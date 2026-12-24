@@ -435,7 +435,7 @@ export class DirectoryCore implements DirectoryDoor {
     const s: Seat = { n: session, accountId, token, out: [], clock: '', clocksSent: { own: '', live: '' }, sites: [], relevantDistance: this.rules.limits.relevantDistance, fullRelevant: true, roster: '', shipsDue: true, shipsAt: 0 };
     this.seats.set(s.n, s);
     this.byAccount.set(accountId, s);
-    const q = u.queue.find((e) => e.accountId === accountId);
+    const q = u.queue.find((e) => e.principal === pilot.principal);
     // (What a waiting request was last told; the directory states its place again, with the reason of a longer wait, now that the socket is back.)
     const queued = q ? { reqId: q.reqId, position: q.toldPosition, etaSeconds: Math.max(0, Math.round((q.toldReadyUpMs - this.time.upMs()) / 1000)), serverMs: this.time.wallMs(), padClass: q.padClass, reason: null } : null;
     const clock = this.clockOf(accountId);
@@ -892,7 +892,7 @@ export class DirectoryCore implements DirectoryDoor {
       liveTick: u.liveTick(),
       nextDueUpMs: u.nextDueUpMs(),
       vessels: u.vessels.size,
-      pilots: [...u.pilots.values()].map((p) => ({ accountId: p.accountId, connected: p.connected, vesselId: p.vesselId, clockId: p.clockId })),
+      pilots: [...u.pilots.values()].map((p) => ({ accountId: p.accountId, kind: p.kind, connected: p.connected, vesselId: p.vesselId, clockId: p.clockId })),
       writeSeq: u.writeSeq,
       durableSeq: this.storage.durableSeq,
     };

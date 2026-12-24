@@ -2467,18 +2467,18 @@ export class UniverseHost {
     // (The craft of the vessel's helm: a seat in it is given again as it was given, naming no craft.)
     const helmCraft = m ? (m.vessel.crafts[m.vessel.helm.craft]?.craftId ?? null) : null;
     for (const p of this.u.pilotsAboard(vesselId, true)) {
-      const seat = island.seatOf(p.accountId);
+      const seat = island.seatOf(p.principal);
       if (!seat) {
         // A SEAT THE DIRECTORY GAVE THAT THE ISLAND HOLDS IN ITS QUEUE (stamped for a later tick) TRAVELS WITH THE VESSEL
         // (review 3, finding 4; request -55, F4, and request -51's path 2): the queued input stays in the queue of the island
         // the vessel leaves and is never applied there. In the craft the directory chose (`PilotRec.seatCraft`).
         if (p.holding) continue;
-        out.push({ accountId: p.accountId, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}) });
+        out.push({ accountId: p.principal, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}) });
         continue;
       }
       if (seat.vesselId !== vesselId) continue;
       const own = seat.craftId !== null && seat.craftId !== helmCraft ? { craftId: seat.craftId } : {};
-      out.push({ accountId: p.accountId, helm: p.accountId === helm, controls: { ...seat.controls, translate: { ...seat.controls.translate } }, sasHold: seat.sasHold ? { ...seat.sasHold } : null, reference: seat.reference, ...own });
+      out.push({ accountId: p.principal, helm: p.principal === helm, controls: { ...seat.controls, translate: { ...seat.controls.translate } }, sasHold: seat.sasHold ? { ...seat.sasHold } : null, reference: seat.reference, ...own });
     }
     return out;
   }
@@ -3191,12 +3191,12 @@ export class UniverseHost {
   private seatsFollow(h: HostedIsland, arrivals: AdvanceReport['arrivals']): void {
     const from = new Map(arrivals.map((a) => [a.vesselId, a.fromVesselId] as const));
     for (const p of this.u.pilots.values()) {
-      const seat = p.vesselId !== null ? h.island.seatOf(p.accountId) : null;
+      const seat = p.vesselId !== null ? h.island.seatOf(p.principal) : null;
       if (!seat || seat.vesselId === p.vesselId) continue;
       // (Only from the vessel the piece came from: a pilot who asked for another ship is where the directory says.)
       let id: string | undefined = seat.vesselId;
       for (let n = 0; n < arrivals.length && id !== undefined && id !== p.vesselId; n++) id = from.get(id);
-      if (id === p.vesselId) this.u.holder.seatFollows(h.id, p.accountId, seat.vesselId, this.epochOf(h.id));
+      if (id === p.vesselId) this.u.holder.seatFollows(h.id, p.principal, seat.vesselId, this.epochOf(h.id));
     }
   }
 
@@ -3301,9 +3301,9 @@ export class UniverseHost {
     for (const p of pieces) if (p.craftIds.length === 1) p.singleVesselId = p.vesselId;
     const seats: [string, string][] = [];
     for (const p of u.pilotsAboard(wholeId, true)) {
-      const seat = island.seatOf(p.accountId);
+      const seat = island.seatOf(p.principal);
       const craftId = seat ? members.find((m) => m.vessel.id === seat.vesselId)?.vessel.crafts[0]?.craftId : undefined;
-      if (craftId !== undefined) seats.push([p.accountId, craftId]);
+      if (craftId !== undefined) seats.push([p.principal, craftId]);
     }
     const rows = u.holder.parted(h.id, wholeId, pieces, seats, ended, tick, this.epochOf(h.id));
     if (rows.length !== pieces.length) {
@@ -4282,7 +4282,7 @@ export class UniverseHost {
       // TO THE PAD (`threatensPad`: above the range's altitude, or its impact point outside the pad's keep-out).
       // (About another body than its pad's it has left the pad by any measure.)
       if (row.pad !== null) {
-        const armed = u.pilotsAboard(id).some((p) => (island.seatOf(p.accountId)?.controls.throttle ?? 0) > 0);
+        const armed = u.pilotsAboard(id).some((p) => (island.seatOf(p.principal)?.controls.throttle ?? 0) > 0);
         const burning = row.liftoffTick !== null || anyEngineBurning(island.member(id)!.vessel);
         if (armed || burning || u.padCounting(id)) u.padAction(id, island.tick, armed, burning, second);
         const pad = u.padPoints().get(row.pad);

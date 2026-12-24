@@ -6,6 +6,7 @@
 import type { PilotPlace, RosterEntry, RosterMessage } from '@/core/contracts/net';
 import { quat } from '@/core/math/quat';
 import { makeOrbit } from '@/sim/orbit/kepler';
+import { sessionOf } from './principal';
 import { TPS, type VesselRec } from './records';
 import type { Universe } from './universe';
 
@@ -67,6 +68,7 @@ function nearestSite(u: Universe, rec: VesselRec): string | null {
 export function pilotFactsOf(u: Universe): PilotFacts[] {
   const out: PilotFacts[] = [];
   for (const p of [...u.pilots.values()].sort((a, b) => (a.accountId < b.accountId ? -1 : 1))) {
+    if (p.kind !== 'session') continue;
     if (!p.connected && (p.lostUpMs === null || u.up - p.lostUpMs > BLINK_MS)) continue;
     const rec = p.vesselId !== null ? u.vessel(p.vesselId) : null;
     const clock = p.clockId !== null ? (u.clocks.get(p.clockId) ?? null) : null;
@@ -90,7 +92,7 @@ export function pilotFactsOf(u: Universe): PilotFacts[] {
 
 /** `roster`: the others as `accountId` sees them. */
 export function rosterOf(u: Universe, accountId: string, facts: readonly PilotFacts[] = pilotFactsOf(u)): RosterMessage {
-  const me = u.pilots.get(accountId);
+  const me = sessionOf(u, accountId);
   const mine = me?.clockId ? (u.clocks.get(me.clockId) ?? null) : null;
   const myTick = Math.round(u.tickOf(mine ?? u.live));
   const entries: RosterEntry[] = [];

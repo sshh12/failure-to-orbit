@@ -11,11 +11,12 @@
  * A change of rate or of `untilTick` RE-ANCHORS the schedule at a tick and an up-time, so the schedule never
  * depends on when a timer was processed.
  */
+import type { PrincipalId } from '@/core/contracts/ids';
 import type { ClockKind, ClockState, TimeLimit, UniverseRules } from '@/core/contracts/net';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { msOf, type ClockRec, type MemberRec, type ProposalRec } from './records';
 
-export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs: number, rate: number, hostAccountId: string | null): ClockRec {
+export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs: number, rate: number, host: PrincipalId | null): ClockRec {
   return {
     id,
     kind,
@@ -24,7 +25,7 @@ export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs:
     rate,
     untilTick: null,
     limitedBy: null,
-    hostAccountId,
+    host,
     leadTicks: 0,
     requestedRate: rate,
     members: new Map(),

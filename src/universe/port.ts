@@ -15,7 +15,7 @@ import type { RestingRows } from './resting';
 import { Universe, type HeldUniverse, type HolderCalls } from './universe';
 
 /** A record as a host reads it: read-only to any depth. What a host has to say of one is a call of the port. */
-export type Seen<T> = T extends (...args: never[]) => unknown
+export type Seen<T> = T extends string | ((...args: never[]) => unknown)
   ? T
   : T extends ReadonlyMap<infer K, infer V>
     ? ReadonlyMap<K, Seen<V>>

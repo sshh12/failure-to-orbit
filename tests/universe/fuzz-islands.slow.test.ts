@@ -470,10 +470,10 @@ function invariants(m: Model): void {
   for (const id of m.ever) if (!u.issuedIds.has(id)) fail(`${id} was live and is not in the issued ids`);
   for (const clock of u.clocks.values()) {
     if (u.tickOf(clock) - live > u.rules.time.leadCap * TPS + TPS) fail(`clock ${clock.id} is past the lead cap`);
-    for (const member of clock.members.values()) if (u.pilots.get(member.accountId)?.clockId !== clock.id) fail(`${member.accountId} is a member of ${clock.id} and sits elsewhere`);
+    for (const member of clock.members.values()) if (u.pilots.get(member.principal)?.clockId !== clock.id) fail(`${member.accountId} is a member of ${clock.id} and sits elsewhere`);
   }
   for (const p of u.pilots.values()) {
-    if (p.clockId !== null && !u.clocks.get(p.clockId)?.members.has(p.accountId)) fail(`${p.accountId} sits on ${p.clockId}, which does not list it`);
+    if (p.clockId !== null && !u.clocks.get(p.clockId)?.members.has(p.principal)) fail(`${p.accountId} sits on ${p.clockId}, which does not list it`);
     // THE ONE FACT OF A SEAT (review 3, findings 4 and 7; request -55, F4: "its pilot invariant is restated so that it sees
     // this finding and F7"). It read "sits in X, which is gone" THROUGH THE LINEAGE: a seat in a tombstone and a seated pilot
     // on no clock passed. The row she sits in is the row itself, not a tombstone; a seated pilot is on a clock.

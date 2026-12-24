@@ -90,10 +90,10 @@ export function inconsistencies(s: LocalUniverseSession): string[] {
   for (const id of host.islands.keys()) if (!u.islands.has(id)) out.push(`the host has an island ${id} the directory does not know`);
   for (const o of s.far.objects) if (!o.removed && !u.vessels.has(o.vessel.id)) out.push(`the far set holds ${o.vessel.id}, which has no row`);
   for (const clock of u.clocks.values()) {
-    for (const m of clock.members.values()) if (u.pilots.get(m.accountId)?.clockId !== clock.id) out.push(`${m.accountId} is a member of ${clock.id} and sits elsewhere`);
+    for (const m of clock.members.values()) if (u.pilots.get(m.principal)?.clockId !== clock.id) out.push(`${m.accountId} is a member of ${clock.id} and sits elsewhere`);
   }
   for (const p of u.pilots.values()) {
-    if (p.clockId !== null && !u.clocks.get(p.clockId)?.members.has(p.accountId)) out.push(`${p.accountId} sits on ${p.clockId}, which does not list it`);
+    if (p.clockId !== null && !u.clocks.get(p.clockId)?.members.has(p.principal)) out.push(`${p.accountId} sits on ${p.clockId}, which does not list it`);
     if (p.vesselId !== null && !u.vessel(p.vesselId)) out.push(`${p.accountId} sits in ${p.vesselId}, which is gone`);
   }
   if (u.liveTick() !== s.tick) out.push(`the live clock reads ${u.liveTick()}, the session ${s.tick}`);

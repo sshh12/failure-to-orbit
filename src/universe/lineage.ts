@@ -12,6 +12,7 @@
  * A tombstone keeps its worldline up to the tick of the operation, so a viewer behind a dock still sees two
  * recorded echoes; whatever pointed at an id follows `mergedInto` (`UniverseCore.vessel`).
  */
+import type { PrincipalId } from '@/core/contracts/ids';
 import type { CensusKind } from '@/core/contracts/net';
 import type { ShipEnd } from '@/core/contracts/universe';
 import type { Vec3 } from '@/core/math/vec3';
@@ -195,7 +196,8 @@ export function dock(u: UniverseCore, baseId: string, otherId: string, at: numbe
     enterIsland(u, island, keep, flying.length > 0);
     gone.push(base, other);
   }
-  u.unindexOwners(keep);
+  // (The craft of what goes are out of the indexes before the assembly enters them: each is in one place.)
+  for (const rec of [keep, ...gone]) u.unindexOwners(rec);
   keep.crafts = keep === base || keep === other ? (keep === base ? crafts : [...other.crafts, ...base.crafts.map((c) => ({ ...c, joinedTick: tick }))]) : crafts;
   keep.kind = 'assembly';
   keep.radius = Math.max(keep.radius, base.radius + other.radius);
@@ -216,9 +218,9 @@ export function dock(u: UniverseCore, baseId: string, otherId: string, at: numbe
   for (const p of pilots) {
     p.vesselId = keep.id;
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
-    const m = clock?.members.get(p.accountId);
+    const m = clock?.members.get(p.principal);
     if (m) m.vesselId = keep.id;
-    u.effect({ kind: 'seat', accountId: p.accountId, vesselId: keep.id, clockId: p.clockId });
+    u.effect({ kind: 'seat', accountId: p.principal, vesselId: keep.id, clockId: p.clockId });
   }
   u.chains.delete(keep.id);
   u.writeRow(keep);
@@ -230,17 +232,17 @@ export function dock(u: UniverseCore, baseId: string, otherId: string, at: numbe
  * breaks its island may seat a pilot in the piece. The directory follows, or it would go on taking the pilot for aboard
  * the other one: the next attach, hand-over or restart would put the pilot there. False: nothing to follow.
  */
-export function seatFollows(u: UniverseCore, islandId: string, accountId: string, vesselId: string): boolean {
-  const p = u.pilots.get(accountId);
+export function seatFollows(u: UniverseCore, islandId: string, who: PrincipalId, vesselId: string): boolean {
+  const p = u.pilots.get(who);
   const from = p && p.vesselId !== null ? u.vessels.get(p.vesselId) : undefined;
   const to = u.vessels.get(vesselId);
   if (!p || !from || !to || from === to || from.islandId !== islandId || to.islandId !== islandId || to.status === 'tombstone') return false;
   p.vesselId = to.id;
   if (!p.holding) to.status = 'attended';
   if (from.status === 'attended' && u.pilotsAboard(from.id).length === 0) from.status = 'unattended';
-  const m = p.clockId !== null ? u.clockOf(p.clockId)?.members.get(accountId) : undefined;
+  const m = p.clockId !== null ? u.clockOf(p.clockId)?.members.get(who) : undefined;
   if (m) m.vesselId = to.id;
-  u.effect({ kind: 'seat', accountId, vesselId: to.id, clockId: p.clockId });
+  u.effect({ kind: 'seat', accountId: who, vesselId: to.id, clockId: p.clockId });
   u.writeRow(from);
   u.writeRow(to);
   return true;
@@ -300,7 +302,7 @@ export interface Piece {
  * the island's holder says it (`dock`); null: the directory's tick of the island. `ended`: the ships that ended with
  * it, and why; said of those that are in no piece (`shipsBroken` says it of a wreck).
  */
-export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readonly Piece[], seatCraft: (accountId: string) => string | null = () => null, at: number | null = null, ended: ReadonlyMap<string, ShipEnd> = new Map()): VesselRec[] {
+export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readonly Piece[], seatCraft: (who: PrincipalId) => string | null = () => null, at: number | null = null, ended: ReadonlyMap<string, ShipEnd> = new Map()): VesselRec[] {
   const whole = u.vessels.get(assemblyVesselId);
   if (!whole || whole.status === 'tombstone' || whole.islandId === null || pieces.length === 0) return [];
   const island = u.islandRec(whole.islandId);
@@ -371,15 +373,15 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
     // kept with his record (`PilotRec.seatCraft`) - the island applies it there at the stamp (contact-docking-23 item 1).
     // Until F24 he went to the keeper piece (Ann's ferry in the review's two-pilot dock) while the island seated him in
     // his own station: two answers to where he is, for the rest of the flight.
-    const craftId = seatCraft(p.accountId) ?? (p.seatCraft ?? null);
+    const craftId = seatCraft(p.principal) ?? (p.seatCraft ?? null);
     const index = pieces.findIndex((piece) => craftId !== null && piece.craftIds.includes(craftId));
     const rec = out[index >= 0 ? index : Math.max(0, keeper)]!;
     p.vesselId = rec.id;
     if (!p.holding) rec.status = 'attended';
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
-    const m = clock?.members.get(p.accountId);
+    const m = clock?.members.get(p.principal);
     if (m) m.vesselId = rec.id;
-    u.effect({ kind: 'seat', accountId: p.accountId, vesselId: rec.id, clockId: p.clockId });
+    u.effect({ kind: 'seat', accountId: p.principal, vesselId: rec.id, clockId: p.clockId });
   }
   if (!out.includes(whole)) {
     // The assembly id's last multi-craft piece is gone: a tombstone that names what it became.

@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { ClockRec, VesselRec } from '@/universe/records';
 import { advanceLimitTicks, carryLimit } from '@/universe/solid';
+import { accountsOf } from '@/universe/principal';
 import { TPS, beside, circular, craft, fly, pick, rig, ship, type Rig } from './fixtures';
 
 const level = (factor: number): number => WARP_LEVELS.indexOf(factor as (typeof WARP_LEVELS)[number]);
@@ -70,7 +71,7 @@ async function scene(): Promise<Scene> {
     const live = rg.u.liveTick();
     const tick = rg.u.tickOf(clock);
     for (const rec of carried()) {
-      const policy = advanceLimitTicks(rg.u, rec, clock.acceptedBy);
+      const policy = advanceLimitTicks(rg.u, rec, accountsOf(rg.u, clock.acceptedBy));
       if (policy === null) continue;
       expect(tick, `the clock stands past the limit of ${rec.id}`).toBeLessThanOrEqual(live + policy);
       if (clock.rate > 1) {

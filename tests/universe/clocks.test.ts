@@ -93,7 +93,7 @@ describe('membership', () => {
     expect(answer.ok).toBe(true);
     const clock = rg.u.clocks.get(rg.u.pilots.get('ann')!.clockId!)!;
     expect(clock.kind).toBe('private');
-    expect(clock.hostAccountId).toBe('ann');
+    expect(clock.host).toBe('ann');
     expect(clock.tick0).toBe(tick);
     expect(clock.rate).toBe(1000);
     expect(rg.u.live.members.has('ann')).toBe(false);
@@ -141,7 +141,7 @@ describe('membership', () => {
     expect(hostClock.rate).toBe(2);
     expect(hostClock.members.has('guest')).toBe(false);
     const own = rg.u.clocks.get(rg.u.pilots.get('guest')!.clockId!)!;
-    expect(own.hostAccountId).toBe('guest');
+    expect(own.host).toBe('guest');
     expect(own.rate).toBe(1);
   });
 

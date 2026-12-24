@@ -35,7 +35,7 @@ async function behindPair(holds: boolean): Promise<{ rg: Rig; islandId: string; 
 describe('review 3, finding 6: one allowance an island - the truth told and the way out (request -55, F6)', () => {
   it('THE REJOIN KEY FOLLOWS EVERY PILOT: the island of two strangers fell behind and holds real time again; the guest of its clock asks 2x - his fork keeps the key, and REJOIN takes him back to the live clock', async () => {
     const { rg, own } = await behindPair(true);
-    const guest = ['ann', 'bob'].find((id) => id !== rg.u.clocks.get(own)!.hostAccountId)!;
+    const guest = ['ann', 'bob'].find((id) => id !== rg.u.clocks.get(own)!.host)!;
     expect(rg.u.timeRequest(guest, rg.u.tickOf(rg.u.clocks.get(own)!), { kind: 'setRate', warpIndex: 1 })).toMatchObject({ ok: true });
     const clock = rg.u.clocks.get(rg.u.pilots.get(guest)!.clockId!)!;
     expect(clock.id).not.toBe(own);

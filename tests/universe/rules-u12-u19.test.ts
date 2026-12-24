@@ -163,7 +163,7 @@ describe('U13: fate', () => {
       // HER OWN CLOCK: the fate's clock made hers, paced at 1x from the run's tick.
       expect(seat.clockId).toBe(run.id);
       expect(pilot.clockId).toBe(run.id);
-      expect(run).toMatchObject({ kind: 'private', unpaced: false, rate: 1, hostAccountId: 'pat' });
+      expect(run).toMatchObject({ kind: 'private', unpaced: false, rate: 1, host: 'pat' });
       expect(rg.u.tickOf(run)).toBe(horizon);
       expect(island.clockId).toBe(run.id);
       // (Her craft is in its fate's run: not quiescent, and U18's key is offered "when it is next quiescent".)

@@ -13,9 +13,11 @@
  * threshold. A launch is refused for the cap only when every remaining object belongs to an account seen
  * inside the floor.
  */
+import { WORLD_OWNER, type AccountId, type OwnerId } from '@/core/contracts/ids';
 import type { ExpiryView } from '@/core/contracts/net';
 import type { RemovalReason } from '@/core/contracts/universe';
 import { chainStateAt } from '@/sim/orbit/conjunction';
+import { ownersBehind } from './access';
 import { refreshHold, removeThroughHolder } from './claims';
 import type { UniverseCore } from './core';
 import { startFate, watchFate } from './fates';
@@ -23,22 +25,24 @@ import { sendHome } from './homecoming';
 import { dissolveIsland, islandInput, stamp } from './islands';
 import { hasCraft, hasStructure, isCraft, isStructure, kindOf } from './kinds';
 import { scrappedOnPad } from './pads';
+import { sessionOf } from './principal';
 import { TPS, byId as recordsById, type AccountRec, type Craft, type VesselRec } from './records';
 
 const ms = (seconds: number): number => (seconds >= Number.MAX_SAFE_INTEGER / 1000 ? Number.MAX_SAFE_INTEGER : seconds * 1000);
 
 /**
  * AN ACCOUNT WITH A SESSION IS IN SESSION (review 1, finding 2; 15.5: "14 days after the owner's last session
- * ... any session of the owner renews all of the owner's craft"). A `PilotRec` is a session, with or without a
+ * ... any session of the owner renews all of the owner's craft"). A session counts with or without a
  * seat, connected or inside its reconnect grace. While it exists the account's "last session" is NOW: its
  * craft do not lapse, their entries say "kept while its owner is online", every sweep moves
  * `lastSessionWallMs` to the sweep's wall time (written ahead: a restart finds a session time no older than one
  * sweep), and the end of the session renews once more, so the retention counts from the session's END. (Before:
  * renewed at `connect` and at a seat only, the date counted from the session's START: a parked ship was removed
- * on day 16 with its owner online, and every ship of a long session lapsed at logout.)
+ * on day 16 with its owner online, and every ship of a long session lapsed at logout.) A goal that acts for an account
+ * is not the account being seen.
  */
-export function inSession(u: UniverseCore, accountId: string): boolean {
-  return u.pilots.has(accountId);
+export function inSession(u: UniverseCore, accountId: AccountId): boolean {
+  return sessionOf(u, accountId) !== undefined;
 }
 
 /**
@@ -53,9 +57,15 @@ export function retentionMs(u: UniverseCore, account: AccountRec, structure = fa
 /**
  * Wall time at which an account's ownership lapses: its last session plus its retention, or THE DATE THE
  * PRESSURE RULE SET (`pressureAtWallMs`: never earlier than the floor after its last session, and never
- * earlier than the notice after the sweep that decided it; lead decision D-B).
+ * earlier than the notice after the sweep that decided it; lead decision D-B). What is the world's never lapses; what is a
+ * crew's is kept by whichever of them was seen last.
  */
-export function lapseWallMs(u: UniverseCore, accountId: string, structure = false): number {
+export function lapseWallMs(u: UniverseCore, owner: OwnerId, structure = false): number {
+  if (owner === WORLD_OWNER) return Number.MAX_SAFE_INTEGER;
+  return Math.max(0, ...ownersBehind(u, owner).map((a) => accountLapses(u, a, structure)));
+}
+
+function accountLapses(u: UniverseCore, accountId: AccountId, structure: boolean): number {
   const a = u.accountRec(accountId);
   if (!a) return 0;
   // An owner who is online does not lapse: the date begins to count when the session ends.
@@ -84,7 +94,7 @@ export function expiryOf(u: UniverseCore, rec: VesselRec): ExpiryView {
   const structure = hasStructure(u, rec);
   const rule = structure ? 'structureRetention' : 'craftRetention';
   let lastLapse = -1;
-  let protector: string | null = null;
+  let protector: OwnerId | null = null;
   for (const c of rec.crafts) {
     if (c.ownerId === null || !isCraft(u, c)) continue;
     const at = lapseWallMs(u, c.ownerId, structure);
@@ -95,10 +105,11 @@ export function expiryOf(u: UniverseCore, rec: VesselRec): ExpiryView {
     }
   }
   if (protector === null) return { atWallMs: null, rule, reasonText: 'Nobody owns it', protectedBy: null };
+  if (protector === WORLD_OWNER) return { atWallMs: null, rule, reasonText: 'It is everybody\'s: it stays', protectedBy: null };
   const assembly = rec.crafts.length > 1;
   const protectedBy = assembly ? u.callsignOf(protector) : null;
   // No date that passes while the owner is here: the entry says why it is kept.
-  if (inSession(u, protector)) return { atWallMs: null, rule, reasonText: 'Kept while its owner is online', protectedBy };
+  if (ownersBehind(u, protector).some((a) => inSession(u, a))) return { atWallMs: null, rule, reasonText: 'Kept while its owner is online', protectedBy };
   // THE DATE SHOWN IS THE EARLIEST THE VESSEL CAN GO, AND IT IS SHOWN BEFORE IT ACTS: at least the notice after the
   // sweep that set it. It is kept longer only while the count is back under the threshold.
   if (!structure && u.accountRec(protector)?.pressureRetention != null) return { atWallMs: cap(lastLapse), rule: 'pressureFloor', reasonText: 'Kept after its owner was last seen (shortened: the universe is nearly full)', protectedBy };
@@ -150,16 +161,16 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     }
   }
   const seen = new Set<string>();
-  const unseated = u.pilotsAboard(rec.id, true).map((p) => p.accountId);
+  const unseated = new Set(u.pilotsAboard(rec.id, true).map((p) => p.accountId));
   for (const p of u.pilotsAboard(rec.id, true)) {
     // (A ship that cannot be read back goes while the server starts: who was connected when it stopped saw nothing of it.)
     if (p.connected && reason !== 'unreadable') seen.add(p.accountId);
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
-    clock?.members.delete(p.accountId);
+    clock?.members.delete(p.principal);
     p.vesselId = null;
     p.clockId = null;
     p.holding = false;
-    u.effect({ kind: 'seat', accountId: p.accountId, vesselId: null, clockId: null });
+    u.effect({ kind: 'seat', accountId: p.principal, vesselId: null, clockId: null });
     // (The end of a flight is told by the event of it, a roll-back by the pad.)
     const text = reason === 'unreadable' ? 'Your ship could not be read back after a server restart and was set aside' : reason === 'recovered' ? 'Your ship was recovered by the range' : null;
     if (text !== null) u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text, vesselIds: [rec.id], untilUpMs: null });
@@ -204,6 +215,7 @@ const byId = (set: ReadonlySet<string> | undefined): string[] => (set ? [...set]
 function disown(u: UniverseCore, rec: VesselRec, craft: Craft, abandonedBy: string | null): void {
   u.unindexOwners(rec);
   craft.ownerId = null;
+  delete craft.placedBy;
   // A craft abandoned while docked still counts against that account's slots while its assembly exists.
   craft.abandonedBy = abandonedBy !== null && rec.crafts.length > 1 ? abandonedBy : null;
   craft.advanceLimit = null;
@@ -214,11 +226,20 @@ function disown(u: UniverseCore, rec: VesselRec, craft: Craft, abandonedBy: stri
   u.carried(rec);
 }
 
+/** The date of a craft's owner has passed: it is not theirs from then on, which may be days before anybody looks. Said to them when they come back. */
+export function lapse(u: UniverseCore, rec: VesselRec, craft: Craft): number {
+  const at = lapseWallMs(u, craft.ownerId!, hasStructure(u, rec));
+  for (const a of ownersBehind(u, craft.ownerId!)) u.wentWhileAway(rec, craft, a, 'expired', at);
+  disown(u, rec, craft, null);
+  return at;
+}
+
 /** A craft changes hands (or goes back to nobody): the index of the row and what its owner let it do follow. */
-export function giveTo(u: UniverseCore, rec: VesselRec, craft: Craft, ownerId: string | null): void {
+export function giveTo(u: UniverseCore, rec: VesselRec, craft: Craft, ownerId: OwnerId | null): void {
   if (craft.ownerId === ownerId) return;
   u.unindexOwners(rec);
   craft.ownerId = ownerId;
+  delete craft.placedBy;
   craft.abandonedBy = null;
   craft.advanceLimit = null;
   u.indexOwners(rec);
@@ -238,19 +259,19 @@ export function anchorCraft(u: UniverseCore, rec: VesselRec, wallMs = u.wall): C
   return bestOwned ?? best;
 }
 
-/** Craft that count against an account's slots, vehicles or structures: those it owns, and those it abandoned while docked for as long as their assembly exists. */
-export function slotsUsed(u: UniverseCore, accountId: string, structures = false): number {
+/** Craft that count against an account's slots, vehicles or structures: those it owns or gave to a crew, and those it abandoned while docked for as long as their assembly exists. */
+export function slotsUsed(u: UniverseCore, accountId: AccountId, structures = false): number {
   let n = 0;
   for (const id of u.owned.get(accountId) ?? []) {
     const rec = u.vessels.get(id);
     if (!rec) continue;
-    for (const c of rec.crafts) if (isCraft(u, c) && isStructure(u, c) === structures && (c.ownerId === accountId || (c.abandonedBy === accountId && rec.crafts.length > 1))) n++;
+    for (const c of rec.crafts) if (isCraft(u, c) && isStructure(u, c) === structures && ((c.placedBy ?? c.ownerId) === accountId || (c.abandonedBy === accountId && rec.crafts.length > 1))) n++;
   }
   return n;
 }
 
 /** Why an account may not have one more craft of this vehicle, or null. */
-export function slotRefusal(u: UniverseCore, accountId: string, vehicleId: string): string | null {
+export function slotRefusal(u: UniverseCore, accountId: AccountId, vehicleId: string): string | null {
   const structure = kindOf(u, vehicleId) === 'structure';
   const most = structure ? u.rules.expiry.structureSlots : u.rules.expiry.shipSlots;
   if (slotsUsed(u, accountId, structure) < most) return null;
@@ -262,7 +283,7 @@ export function slotRefusal(u: UniverseCore, accountId: string, vehicleId: strin
  * unowned-attached, stays part of the assembly and keeps counting against the account's slots.
  * `scrap`: a vessel that is nobody's then, and that nobody else sits in, is removed.
  */
-export function abandon(u: UniverseCore, accountId: string, craftId: string, scrap: boolean): boolean {
+export function abandon(u: UniverseCore, accountId: AccountId, craftId: string, scrap: boolean): boolean {
   for (const id of [...(u.owned.get(accountId) ?? [])]) {
     const rec = u.vessels.get(id);
     const craft = rec?.crafts.find((c) => c.craftId === craftId && c.ownerId === accountId);
@@ -278,7 +299,7 @@ export function abandon(u: UniverseCore, accountId: string, craftId: string, scr
 }
 
 /** Any session of an owner renews all of the owner's craft (and ends what the pressure rule shortened). */
-export function renew(u: UniverseCore, accountId: string): void {
+export function renew(u: UniverseCore, accountId: AccountId): void {
   const a = u.account(accountId);
   a.lastSessionWallMs = u.wall;
   a.pressureRetention = null;
@@ -338,9 +359,9 @@ export function sweep(u: UniverseCore): SweepReport {
   const report: SweepReport = { removed: [], lapsed: [], deferred: [], accountsDeleted: [], pressured: [] };
   // Every account with a session is in session NOW (finding 2): its last session is this sweep's wall time,
   // written ahead. By account id, so that the batch is the same whatever order the sessions opened in.
-  for (const accountId of [...u.pilots.keys()].sort()) {
+  for (const accountId of [...u.pilots.values()].flatMap((p) => (p.kind === 'session' ? [p.accountId] : [])).sort()) {
     const a = u.accountRec(accountId);
-    if (!a || !inSession(u, accountId)) continue;
+    if (!a) continue;
     a.lastSessionWallMs = wall;
     u.write({ kind: 'account', accountId, lastSessionWallMs: wall, sessions: a.sessions });
   }
@@ -355,7 +376,7 @@ export function sweep(u: UniverseCore): SweepReport {
     const owners: AccountRec[] = [];
     for (const [accountId, set] of u.owned) {
       const a = u.accountRec(accountId);
-      if (!a || u.pilots.has(accountId)) continue;
+      if (!a || inSession(u, a.id)) continue;
       let passive = false;
       for (const id of set) {
         const rec = u.vessels.get(id);
@@ -439,11 +460,9 @@ export function sweep(u: UniverseCore): SweepReport {
     for (const c of rec.crafts) {
       if (c.ownerId === null) continue;
       const at = lapseWallMs(u, c.ownerId, structure);
-      if (at <= wall && !u.pilots.has(c.ownerId)) {
+      if (at <= wall) {
         if (rec.reservation !== null) continue;
-        // It is not the owner's from its date on, which may be days before the sweep that finds it: said to the owner when it comes back.
-        u.wentWhileAway(rec, c, c.ownerId, 'expired', at);
-        disown(u, rec, c, null);
+        lapse(u, rec, c);
         lapsed = true;
         if (at > lastLapse) lastLapse = at;
       }
@@ -503,9 +522,10 @@ export function sweep(u: UniverseCore): SweepReport {
   }
   // THE CAP BINDS (lead decision D-B): what the sweep's own rules leave above it goes, what is nobody's first.
   for (const id of relieveCap(u, e.lobbyObjectCap)) report.removed.push({ vesselId: id, reason: 'pressure' });
-  // An account with no ships and no session for `accountRetention` is deleted.
+  // An account with no ships, nobody acting for it and no session for `accountRetention` is deleted.
+  const acting = new Set([...u.pilots.values()].map((p) => p.accountId));
   for (const a of [...u.accounts.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) {
-    if (u.pilots.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0) continue;
+    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0) continue;
     if (wall - a.lastSessionWallMs >= ms(e.accountRetention)) {
       u.accounts.delete(a.id);
       report.accountsDeleted.push(a.id);

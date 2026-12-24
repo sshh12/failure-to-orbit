@@ -88,6 +88,7 @@ import type {
   WorldlineMessage,
   WorldlineSegment,
 } from '@/core/contracts/net';
+import type { PrincipalId } from '@/core/contracts/ids';
 import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { InputAcceptance, JournalRow, ShipEnd, WorldlineRow } from '@/core/contracts/universe';
@@ -100,6 +101,7 @@ import { makeOrbit, propagate } from '@/sim/orbit';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/modules/engine';
 import { vesselReadouts } from '@/sim/vessel/facade';
+import { lentBy, partyOf } from './access';
 import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
@@ -110,7 +112,7 @@ import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } fr
 import { standsUntil } from './pads';
 import { TPS, type Effect, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
-import { limitTickFor, partyOf, viewOf } from './solid';
+import { limitTickFor, viewOf } from './solid';
 import { localDirectory, type DirectoryPort } from './port';
 import type { Universe } from './universe';
 
@@ -806,10 +808,8 @@ export function relevantIdsOf(u: Universe, accountId: string, distance: number):
     const t = u.vessel(pilot.target);
     if (t) out.add(t.id);
   }
-  for (const mate of partyOf(u, accountId)) {
-    const p = u.pilots.get(mate);
-    if (p?.vesselId) out.add(p.vesselId);
-  }
+  const party = partyOf(u, accountId);
+  for (const p of u.pilots.values()) if (p.vesselId !== null && party.has(p.accountId)) out.add(p.vesselId);
   const own = pilot?.vesselId ? u.vessel(pilot.vesselId) : null;
   if (own) for (const p of u.pilots.values()) if (p.vesselId !== null && u.vessel(p.vesselId)?.bodyId === own.bodyId) out.add(u.vessel(p.vesselId)!.id);
   const clock = pilot?.clockId ? u.clocks.get(pilot.clockId) : null;
@@ -926,7 +926,7 @@ export function promptsOf(u: Universe, accountId: string): PromptsMessage {
     for (const p of clock.proposals) {
       if (p.accepted.has(accountId) || p.declined.has(accountId) || p.fromAccountId === accountId) continue;
       const visitor = p.forVesselId !== null;
-      if (!askedBy(clock, p).includes(member) && !(visitor && clock.hostAccountId === accountId)) continue;
+      if (!askedBy(clock, p).includes(member) && !(visitor && clock.host === accountId)) continue;
       const text = visitor ? `${p.fromCallsign} asks you to advance to their time` : p.kind === 'home' ? `${p.fromCallsign} asks you to go home to the live clock together` : `${p.fromCallsign} asks you to warp together, ${p.toTick !== null ? `${spanText((p.toTick - u.tickOf(clock)) / TPS)} ahead` : `at ${p.rate}x`}`;
       prompts.push({ id: p.id, kind: visitor ? 'advanceRequest' : 'warpProposal', fromCallsign: p.fromCallsign, text, expiresUpMs: p.expiresUpMs, onExpire: 'decline' });
     }
@@ -959,13 +959,14 @@ export function rulesOf(u: Universe): RulesMessage {
 export function presenceOf(u: Universe): PresenceSummary {
   const byBody: Record<BodyId, number> = {};
   let flying = 0;
-  for (const p of u.pilots.values()) {
+  const sessions = [...u.pilots.values()].filter((p) => p.kind === 'session');
+  for (const p of sessions) {
     const rec = p.vesselId !== null ? u.vessel(p.vesselId) : null;
     if (!rec) continue;
     flying++;
     byBody[rec.bodyId] = (byBody[rec.bodyId] ?? 0) + 1;
   }
-  return { online: u.pilots.size, flying, byBody, queued: u.queue.length };
+  return { online: sessions.length, flying, byBody, queued: u.queue.length };
 }
 
 /** What the holder of a vessel knows of a craft of an account beyond its row (My Ships, 23). */
@@ -1295,7 +1296,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
   const helmCraft = vessel ? (vessel.crafts[vessel.helm.craft]?.craftId ?? null) : null;
   // (Who steers: the pilot the island has at the vessel's helm; outside an island, the pilot the directory has aboard.)
   const member = host.islandOfMember(vesselId)?.island.member(vesselId) ?? null;
-  const helmPilot = member ? member.pilot : (u.pilotsAboard(vesselId)[0]?.accountId ?? null);
+  const helmPilot = member ? member.pilot : (u.pilotsAboard(vesselId)[0]?.principal ?? null);
   const crafts: AssemblyCraftView[] = senior.map((c, seniority) => {
     const ports: AssemblyCraftView['ports'] = [];
     if (vessel) {
@@ -1308,7 +1309,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
         });
       });
     }
-    return { craftId: c.craftId, name: c.name, vehicleId: c.vehicleId, ownerId: c.ownerId, ownerCallsign: c.ownerId !== null ? u.callsignOf(c.ownerId) : null, attended: helmPilot !== null && helmCraft === c.craftId, seniority, policy: { ...u.rules.docking.defaultLendPolicy }, ports };
+    return { craftId: c.craftId, name: c.name, vehicleId: c.vehicleId, ownerId: c.ownerId, ownerCallsign: c.ownerId !== null ? u.callsignOf(c.ownerId) : null, attended: helmPilot !== null && helmCraft === c.craftId, seniority, policy: lentBy(u, c), ports };
   });
   const anchor = anchorCraft(u, rec) ?? senior[0]!;
   return {
@@ -1316,7 +1317,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
     crafts,
     links: vessel ? vessel.links.map((l) => ({ a: partKeyOf(vessel, l.a), b: partKeyOf(vessel, l.b) })) : [],
     anchorCraftId: anchor.craftId,
-    helm: { accountId: helmPilot, callsign: helmPilot !== null ? u.callsignOf(helmPilot) : null, craftId: helmCraft ?? anchor.craftId },
+    helm: { accountId: helmPilot, callsign: helmPilot !== null ? u.callsignOf(u.pilots.get(helmPilot)?.accountId ?? helmPilot) : null, craftId: helmCraft ?? anchor.craftId },
   };
 }
 
@@ -1847,7 +1848,7 @@ export class IslandStream implements HostListener {
     const rec = this.port.islands.get(islandId);
     if (!rec) return [];
     const out: string[] = [];
-    for (const p of this.port.pilots.values()) if (p.vesselId !== null ? rec.vessels.has(p.vesselId) : this.watched(p.accountId) === islandId) out.push(p.accountId);
+    for (const p of this.port.pilots.values()) if (p.kind === 'session' && (p.vesselId !== null ? rec.vessels.has(p.vesselId) : this.watched(p.accountId) === islandId)) out.push(p.accountId);
     return out.sort();
   }
 
@@ -2084,7 +2085,7 @@ export class IslandStream implements HostListener {
     // own journal row is in a batch that is not durable: the flag read the tick alone and said nothing.
     const l = source.islandId !== null ? this.log(source.islandId) : null;
     const provisional = l !== null ? source.tick > this.durableTickOf(l) || l.rowBatch > this.port.durableSeq : this.provisional;
-    const to = source.islandId !== null ? this.aboard(source.islandId) : [...(this.port.clocks.get(source.clockId)?.members.keys() ?? [])].sort();
+    const to = source.islandId !== null ? this.aboard(source.islandId) : [...(this.port.clocks.get(source.clockId)?.members.keys() ?? [])].filter((id) => this.port.pilots.get(id)?.kind !== 'goal').sort();
     const epoch = source.islandId !== null ? this.port.islands.get(source.islandId)?.epoch ?? 0 : 0;
     // (A stage and the legs are a helm's commands: their event says the tick the command was applied at, which a
     // replica of another session applies it at. Every other event has the tick its advance ended at.)
@@ -2265,7 +2266,7 @@ export class IslandStream implements HostListener {
       case 'clearing': {
         // U5, "RANGE: CLEARING": told to the pilots of both vessels, each about the other.
         for (const [mine, other] of [[e.a, e.b], [e.b, e.a]] as const) {
-          for (const p of u.pilotsAboard(mine)) this.say(p.accountId, eventMessageOf({ type: 'rangeClearing', ut: e.tick / TPS, vesselId: mine, otherVesselId: other, active: e.on }, e.tick, u.islands.get(e.islandId)?.epoch ?? 0, this.provisional));
+          for (const p of u.pilotsAboard(mine)) if (p.kind === 'session') this.say(p.accountId, eventMessageOf({ type: 'rangeClearing', ut: e.tick / TPS, vesselId: mine, otherVesselId: other, active: e.on }, e.tick, u.islands.get(e.islandId)?.epoch ?? 0, this.provisional));
         }
         return;
       }
@@ -2707,11 +2708,14 @@ export class DirectoryDocuments {
    */
   effect(e: Effect, at: number): void {
     const u = this.universe;
+    // (A goal has nobody who reads.)
+    const reads = (who: PrincipalId): boolean => u.pilots.get(who)?.kind !== 'goal';
+    if ('accountId' in e && e.accountId !== null && !reads(e.accountId)) return;
     switch (e.kind) {
       case 'clock': {
         const clock = u.clocks.get(e.clockId);
         if (e.clockId === u.live.id) for (const [accountId, f] of this.feeds) this.stand(f.liveClock, clockMessageOf(u, accountId, 'live'));
-        if (clock) for (const accountId of clock.members.keys()) this.stand(this.feed(accountId).ownClock, clockMessageOf(u, accountId, 'own'));
+        if (clock) for (const accountId of clock.members.keys()) if (reads(accountId)) this.stand(this.feed(accountId).ownClock, clockMessageOf(u, accountId, 'own'));
         return;
       }
       case 'seat':
@@ -2722,7 +2726,7 @@ export class DirectoryDocuments {
         return;
       case 'notice':
         if (e.notice === 'inconsistency') return;
-        for (const accountId of e.accountIds) this.decided(accountId, at, noticeOf(e));
+        for (const accountId of new Set(e.accountIds)) this.decided(accountId, at, noticeOf(e));
         return;
       case 'offer': {
         // The loser's offer by relation (U4): the event `claimLost` with the action open to this pilot.

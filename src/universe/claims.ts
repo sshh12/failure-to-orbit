@@ -17,23 +17,26 @@
  * Grant, denial and release are journaled inputs of the island (`islandInput`), so a replay makes the same
  * claim.
  */
+import type { AccountId } from '@/core/contracts/ids';
 import type { TimeOffer } from '@/core/contracts/net';
 import type { RemovalReason } from '@/core/contracts/universe';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainStateAt, type ForecastChain } from '@/sim/orbit/conjunction';
+import { partyOf, spokenFor } from './access';
 import type { UniverseCore } from './core';
 import { applyDeferred, removeVessel } from './expiry';
 import { groundBetween, hangs, roomBetween, standTogether } from './footprint';
 import { appeared, armedMargin, handOver, islandInput, islandPilots, joinDistance, refusedCall, stamp } from './islands';
+import { accountsOf } from './principal';
 import { TPS, byId, byVessel, ticksOf, type CopyRec, type IslandRec, type VesselRec } from './records';
-import { guardTick, partyOf, solidWindow } from './solid';
+import { guardTick, solidWindow } from './solid';
 
 export type ClaimAnswer = { ok: true } | { ok: false; reason: string };
 
 /** The accounts the limits of U2 do not apply to for an island: the parties of the pilots aboard its vessels. */
-export function islandParty(u: UniverseCore, island: IslandRec): Set<string> {
-  const out = new Set<string>();
-  for (const accountId of islandPilots(u, island)) for (const id of partyOf(u, accountId)) out.add(id);
+export function islandParty(u: UniverseCore, island: IslandRec): Set<AccountId> {
+  const out = new Set<AccountId>();
+  for (const p of islandPilots(u, island)) for (const id of partyOf(u, p.accountId)) out.add(id);
   return out;
 }
 
@@ -244,7 +247,7 @@ export function beginClearing(u: UniverseCore, island: IslandRec, a: VesselRec, 
   }
   island.clearing.set(key, tied ? { a: first.id, b: second.id, later: laterId, laterByCommit: byCommit, tied: true, sinceTick: island.tick } : { a: first.id, b: second.id, later: laterId, laterByCommit: byCommit, sinceTick: island.tick });
   u.effect({ kind: 'clearing', islandId: island.id, a: first.id, b: second.id, later: laterId, on: true, accel, tick: island.tick });
-  const pilots = [...u.pilotsAboard(a.id), ...u.pilotsAboard(b.id)].map((p) => p.accountId);
+  const pilots = [...new Set([...u.pilotsAboard(a.id), ...u.pilotsAboard(b.id)].map((p) => p.accountId))];
   if (pilots.length > 0) u.effect({ kind: 'notice', accountIds: pilots, notice: 'clearing', text: 'RANGE: CLEARING', vesselIds: [first.id, second.id], untilUpMs: null });
 }
 
@@ -344,7 +347,7 @@ function atTimeout(u: UniverseCore, island: IslandRec, key: string, pair: Cleari
     u.revise(later);
     u.effect({ kind: 'relocate', islandId: island.id, vesselId: later.id, awayFrom: earlier.id, dr: place.dr, dv: place.dv, distance: place.distance, tick: island.tick });
     u.effect({ kind: 'census', vesselId: later.id });
-    const pilots = u.pilotsAboard(later.id).map((p) => p.accountId);
+    const pilots = [...new Set(u.pilotsAboard(later.id).map((p) => p.accountId))];
     if (pilots.length > 0) u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE: moved ${Math.round(place.distance)} m to clear another craft`, vesselIds: [later.id, earlier.id], untilUpMs: null });
     // (An owner who is away is told when she is back: the later arrival by the commit order can be her parked ship.)
     u.rangeMoved(later, earlier.id, place.distance);
@@ -467,7 +470,7 @@ function offerByRelation(u: UniverseCore, island: IslandRec, rec: VesselRec): vo
   // and an island that lags is not a pilot who is behind: he cannot jump back to a holder his clock is ahead of.
   const mine = u.clocks.get(island.clockId);
   const loserTick = mine ? Math.max(island.tick, u.tickOf(mine)) : island.tick;
-  for (const accountId of islandPilots(u, island)) {
+  for (const pilot of islandPilots(u, island)) {
     const offers: TimeOffer[] =
       loserTick < holderTick
         ? [{ kind: 'jump', toTick: holderTick, toClockId: holder.id, vesselId: rec.id, inPhase: false, label: 'JUMP' }]
@@ -475,7 +478,7 @@ function offerByRelation(u: UniverseCore, island: IslandRec, rec: VesselRec): vo
             { kind: 'hold', label: 'IN USE: HOLD' },
             { kind: 'askAdvance', vesselId: rec.id, label: 'ASK TO ADVANCE' },
           ];
-    u.effect({ kind: 'offer', accountId, vesselId: rec.id, offers, text: loserTick < holderTick ? 'In use ahead of you' : 'In use behind you' });
+    u.effect({ kind: 'offer', accountId: pilot.principal, vesselId: rec.id, offers, text: loserTick < holderTick ? 'In use ahead of you' : 'In use behind you' });
   }
 }
 
@@ -511,9 +514,9 @@ export function requestReservation(u: UniverseCore, islandId: string, epoch: num
     else {
       // The carry limit of the clock with this vessel aboard: its owners have not accepted being taken there. (A
       // second statement of the window's own limit for the craft the island's party does not exempt.)
-      const accepting = new Set<string>([...clock.acceptedBy, ...exempt]);
+      const accepting = new Set([...accountsOf(u, clock.acceptedBy), ...exempt]);
       for (const c of rec.crafts) {
-        if (c.ownerId === null || accepting.has(c.ownerId)) continue;
+        if (spokenFor(u, c.ownerId, accepting)) continue;
         if (island.tick > Math.min(u.liveTick() + u.advancePolicyTicks(c), guardTick(u))) reason = 'Past the carry limit';
       }
     }

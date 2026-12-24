@@ -16,7 +16,7 @@ import { hasCraft } from './kinds';
 import { watchFate } from './fates';
 import { sameFoot, type Footing } from './footprint';
 import { sendHome } from './homecoming';
-import { DIRECTORY_ACCOUNT, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type VesselRec } from './records';
+import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
 import { rescreenAgainst } from './screening';
 
 /** What an island says about one of its vessels at the tick it reports. */
@@ -67,11 +67,11 @@ export function islandInput(u: UniverseCore, island: IslandRec, input: IslandInp
   if (!u.hostJournals) u.write({ kind: 'journal', row: { islandId: island.id, epoch: island.epoch, kind: 'input', tick: input.tick, input } });
 }
 
-/** The pilots aboard the vessels of an island, by account id. */
-export function islandPilots(u: UniverseCore, island: IslandRec): string[] {
-  const out: string[] = [];
-  for (const p of u.pilots.values()) if (p.vesselId !== null && island.vessels.has(p.vesselId) && !p.holding) out.push(p.accountId);
-  return out.sort();
+/** The pilots aboard the vessels of an island, by id. */
+export function islandPilots(u: UniverseCore, island: IslandRec): PilotRec[] {
+  const out: PilotRec[] = [];
+  for (const p of u.pilots.values()) if (p.vesselId !== null && island.vessels.has(p.vesselId) && !p.holding) out.push(p);
+  return out.sort(byPrincipal);
 }
 
 /** The anchor of an island (5.1): the lowest vessel id among its attended members, else the lowest id. */
@@ -550,7 +550,7 @@ export function splitIsland(u: UniverseCore, islandId: string, vesselIds: readon
 
 /** The vessels that part from an island whose clock is behind go onto a private clock of their own at 1x, keeping its key. */
 function partedFromBehind(u: UniverseCore, clock: ClockRec, vesselIds: readonly string[], tick: number): ClockRec {
-  const pilots = vesselIds.flatMap((id) => u.pilotsAboard(id).map((p) => p.accountId)).sort();
+  const pilots = vesselIds.flatMap((id) => u.pilotsAboard(id).map((p) => p.principal)).sort();
   const own = newPrivateClock(u, pilots[0] ?? null, tick, 1);
   own.behind = true;
   own.behindOf = clock.behindOf;
@@ -562,11 +562,11 @@ function partedFromBehind(u: UniverseCore, clock: ClockRec, vesselIds: readonly 
     own.vessels.add(id);
     rec.clockId = own.id;
     for (const p of u.pilotsAboard(id)) {
-      const m = clock.members.get(p.accountId);
-      clock.members.delete(p.accountId);
-      own.members.set(p.accountId, { accountId: p.accountId, vesselId: id, bound: false, requestedRate: 1, accepted: m?.accepted ?? true });
+      const m = clock.members.get(p.principal);
+      clock.members.delete(p.principal);
+      own.members.set(p.principal, { principal: p.principal, accountId: p.accountId, vesselId: id, bound: false, requestedRate: 1, accepted: m?.accepted ?? true });
       p.clockId = own.id;
-      u.effect({ kind: 'seat', accountId: p.accountId, vesselId: id, clockId: own.id });
+      u.effect({ kind: 'seat', accountId: p.principal, vesselId: id, clockId: own.id });
     }
     u.writeRow(rec);
   }

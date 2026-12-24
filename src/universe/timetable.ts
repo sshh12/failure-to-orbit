@@ -10,6 +10,7 @@
  * ends with clearance plus safing; where another interval follows, the stay ends there (a roll-back,
  * never an overlap).
  */
+import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { BoardAccess } from '@/core/contracts/net';
 
 export interface PadInterval {
@@ -17,7 +18,9 @@ export interface PadInterval {
   /** One past the last tick of the interval. */
   toTick: number;
   vesselId: string | null;
-  accountId: string | null;
+  accountId: AccountId | null;
+  /** Who of the account holds it, where that is one of its goals. */
+  principal?: PrincipalId;
   clockId: string;
   /**
    * 'warming': BOOKED BEFORE THE SEAT, the pad's ground made ready by the host (no
@@ -119,9 +122,9 @@ export class PadTimetable {
   }
 
   /** Book [fromTick, fromTick + length). Throws when it would overlap: the caller asks `isFree` first. */
-  book(fromTick: number, length: number, who: { vesselId: string | null; accountId: string | null; clockId: string; upMs?: number }): PadInterval {
+  book(fromTick: number, length: number, who: { vesselId: string | null; accountId: AccountId | null; principal?: PrincipalId; clockId: string; upMs?: number }): PadInterval {
     if (!this.isFree(fromTick, length)) throw new Error(`pad timetable: [${fromTick}, ${fromTick + length}) overlaps an interval`);
-    const interval: PadInterval = { fromTick, toTick: fromTick + length, vesselId: who.vesselId, accountId: who.accountId, clockId: who.clockId, phase: 'reserved', seatedUpMs: who.upMs ?? 0, flownUpMs: null, stayDeadlineTick: null, stayExtended: false, graceUntilUpMs: null, countTick: null, hotTick: null, ready: null };
+    const interval: PadInterval = { fromTick, toTick: fromTick + length, vesselId: who.vesselId, accountId: who.accountId, ...(who.principal === undefined || who.principal === who.accountId ? {} : { principal: who.principal }), clockId: who.clockId, phase: 'reserved', seatedUpMs: who.upMs ?? 0, flownUpMs: null, stayDeadlineTick: null, stayExtended: false, graceUntilUpMs: null, countTick: null, hotTick: null, ready: null };
     this.intervals.splice(this.firstEndingAfter(fromTick), 0, interval);
     this.changed?.(interval);
     return interval;
