@@ -31,6 +31,8 @@ export interface VehicleFacts {
   stages: number;
   /** Of all stages in vacuum, m/s; null = it does not fly. */
   deltaV: number | null;
+  /** What it lifts into low orbit beside itself and all it carries, burning every stage empty, kg; null = it does not get there by itself. */
+  payloadKg: number | null;
   /** Bodies it can go into orbit of without refuelling, nearest first. */
   reach: string[];
   /** The pads it stands on; null = it needs none. */

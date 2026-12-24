@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DefLibrary, VehicleDef } from '../../src/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '../../src/core/contracts/net';
+import type { VehicleCapabilities } from '../../src/core/contracts/vehicle';
 import { hashLibrary } from '../../src/core/defs/hash';
 import { padsOf } from '../../src/core/defs/sites';
 import type { MenuFacts, PictureRef, VehicleFacts } from '../../src/shell/facts';
 import { offeredVehicles } from '../../src/shell/screens';
 import { deltaVToOrbit } from '../../src/sim/nav/reach';
-import { analyzeVehicle } from '../../src/sim/vessel/analyze';
+import { analyzeVehicle, idealDeltaV } from '../../src/sim/vessel/analyze';
 import { contentHashOf } from './packer';
 
 /** What data/defs/visuals/vehicles says of a vehicle. */
@@ -22,6 +23,28 @@ interface Words {
 
 /** Pictures of what the menu shows, by 'vehicle:<id>' and 'place:<site>'. */
 export type MenuPictures = Readonly<Record<string, readonly PictureRef[]>>;
+
+/** The mass that uses up what a ship has left in low orbit when every stage carries it too, and with which it still leaves its pad. */
+function payloadOf({ stages, deltaVInOrbit }: VehicleCapabilities): number | null {
+  if (deltaVInOrbit === null) return null;
+  const toOrbit = idealDeltaV(stages) - deltaVInOrbit;
+  const first = stages.find((s) => s.massStart > s.massEnd)!;
+  const carries = (kg: number): boolean => {
+    const loaded = stages.map((s) => {
+      if (s.massStart <= s.massEnd) return s;
+      const less = Math.log((s.massStart + kg) / (s.massEnd + kg)) / Math.log(s.massStart / s.massEnd);
+      return { ...s, deltaVVac: s.deltaVVac * less, deltaVSeaLevel: s.deltaVSeaLevel * less };
+    });
+    return idealDeltaV(loaded) >= toOrbit && first.twrSeaLevel * first.massStart > first.massStart + kg;
+  };
+  let [least, most] = [0, first.massStart];
+  while (most - least > 1) {
+    const kg = (least + most) / 2;
+    if (carries(kg)) least = kg;
+    else most = kg;
+  }
+  return least;
+}
 
 export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFacts {
   const costs = new Map<string, { flyby: number; orbit: number } | null>();
@@ -40,6 +63,7 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
     const can = analyzeVehicle(defs, vehicle, { rules, reachCost });
     const words = (defs.sections[`visuals/vehicles/${vehicle.id}`] ?? {}) as Words;
     const flies = can.stages.length > 0;
+    const payload = flies ? payloadOf(can) : null;
     return {
       id: vehicle.id,
       name: words.title ?? vehicle.name,
@@ -54,6 +78,7 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
       seats: can.crewCapacity,
       stages: can.stages.length,
       deltaV: flies ? Math.round(can.deltaVTotal) : null,
+      payloadKg: payload === null ? null : Math.round(payload / 100) * 100,
       reach: can.reach.filter((r) => r.bodyId !== defs.rootBodyId && r.kind === 'orbit' && r.margin >= 0 && !r.needsRefuel).map((r) => r.bodyId),
       padClass: flies ? can.padClass : null,
       picture: pictures[`vehicle:${vehicle.id}`]?.[0] ?? null,

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
-import { latLonToDir } from '@/core/geo/cubeSphere';
+import { dirToLatLon, latLonToDir } from '@/core/geo/cubeSphere';
 import { DEG } from '@/core/math/scalar';
 import type { Vec3 } from '@/core/math/vec3';
 import { GroundRings, groundPrint, PACK_LIMITS, placeAxes, readPack, RING_POINTS, ringDirection, ringSpacing, type Pack } from '@/core/packs';
@@ -39,6 +39,28 @@ async function made(spot: Spot): Promise<{ baked: BakedPack; pack: Pack; ground:
   // Another provider than the baker's: what the game itself stands on.
   const fresh = await createTerrainProvider(defs, source, { bodies: [spot.body], cacheBytes: 768 * 2 ** 20 });
   return { baked, pack, ground: new GroundRings(rings, pack.bytes(rings)), terrain: fresh, up: latLonToDir(spot.latDeg * DEG, spot.lonDeg * DEG) };
+}
+
+/** Water no wave or tide lays bare, m. */
+const DEEP = 100;
+
+/** The nearest deep water to a launch site, from the ground itself: walking away from it in eight directions. */
+async function openSea(): Promise<Spot> {
+  const site = Object.values(defs.sites).find((s) => defs.bodies[s.bodyId]!.ocean)!;
+  const { radius } = defs.bodies[site.bodyId]!;
+  const { latDeg, lonDeg } = site.location;
+  const from = latLonToDir(latDeg * DEG, lonDeg * DEG);
+  const axes = placeAxes(from);
+  const terrain = await createTerrainProvider(defs, source, { bodies: [site.bodyId], cacheBytes: 256 * 2 ** 20 });
+  for (let away = 10e3; away < 1000e3; away += 10e3) {
+    for (let k = 0; k < 8; k++) {
+      const d = ringDirection(from, axes, radius, away * Math.sin((k * Math.PI) / 4), away * Math.cos((k * Math.PI) / 4));
+      await terrain.loadDisc(site.bodyId, d, 10, 'search');
+      const { lat, lon } = dirToLatLon(d);
+      if (terrain.heightAt(site.bodyId, d) < -DEEP) return { id: 'open-sea', body: site.bodyId, latDeg: lat / DEG, lonDeg: lon / DEG };
+    }
+  }
+  throw new Error(`no deep water within 1,000 km of ${site.id}`);
 }
 
 describe.skipIf(!fs.existsSync(path.join(tilesRoot, 'earth', 'manifest.json')))('the pack of a place', () => {
@@ -80,10 +102,13 @@ describe.skipIf(!fs.existsSync(path.join(tilesRoot, 'earth', 'manifest.json')))(
     expect(pack.header.made.ground).not.toBe(groundPrint(defs, site.bodyId, 'another bake'));
   });
 
-  it('of a spot on the open sea: under a megabyte, and its ground is under water', { timeout: 300_000 }, async () => {
-    const { baked, pack, ground, up } = await made({ id: 'open-sea', body: 'earth', latDeg: 18.6, lonDeg: -156.4 });
+  it('of a spot on the open sea: under a megabyte, and its ground is the sea floor', { timeout: 300_000 }, async () => {
+    const { baked, pack, ground, terrain, up } = await made(await openSea());
     expect(baked.br.bytes).toBeLessThan(PACK_LIMITS.place);
-    expect(ground.heightAt(up)!).toBeLessThan(-500);
+    await terrain.loadDisc(pack.one('rings')!.body, up, 10, 'test');
+    const floor = terrain.heightAt(pack.one('rings')!.body, up);
+    expect(floor).toBeLessThan(-DEEP);
+    expect(Math.abs(ground.heightAt(up)! - floor)).toBeLessThan(0.03);
     expect(pack.one('image', 'ground')!.layers).toBe(ground.entry.rings);
   });
 });

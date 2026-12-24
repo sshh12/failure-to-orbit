@@ -16,8 +16,11 @@ import { meshContent, type Content } from './writePack';
 const SELF = fileURLToPath(import.meta.url);
 const HERE = path.dirname(SELF);
 export const LOOKS_ROOT = path.join(repoRoot, 'out', 'bake', 'looks');
-/** The programs that decide what comes out. */
 const MAKERS = ['look.ts', 'piece.ts', 'shape.ts', 'simplify.ts', 'thing.ts', 'writePack.ts', '../../src/core/packs/format.ts', '../../src/core/packs/mesh.ts'];
+
+/** What programs do, in a word: their text without the lines that are only comment. Paths from this directory. */
+export const codePrint = (files: readonly string[]): string =>
+  contentHashOf(Buffer.from(files.map((f) => fs.readFileSync(path.join(HERE, f), 'utf8').split(/\r?\n/).filter((line) => !/^\s*(\/\/|\/?\*|#|$)/.test(line)).join('\n')).join('\n'))).slice(0, 12);
 
 export interface LevelsOfLook {
   print: string;
@@ -28,7 +31,8 @@ export interface LevelsOfLook {
 export class LookStore {
   private readonly near = new Map<string, Look>();
   private readonly prints = new Map<string, string>();
-  private readonly makers = contentHashOf(Buffer.concat(MAKERS.map((f) => fs.readFileSync(path.join(HERE, f))))).slice(0, 12);
+  /** The programs that decide what comes out. */
+  readonly makers = codePrint(MAKERS);
 
   constructor(readonly defs: DefLibrary) {}
 

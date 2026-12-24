@@ -2,13 +2,16 @@
  "v": 1,
  "packs": {
   "far": {
-   "hash": "f5b6d51b63cb8ab983c26896379add94",
-   "bytes": 674448,
+   "hash": "be10331fd2e96d37a693c6086973077c",
+   "bytes": 674484,
    "br": {
-    "hash": "8ca7e80379aa56f32bb615088ca1a71d",
-    "bytes": 234219
+    "hash": "49667292acd28619f9163f2060ae3572",
+    "bytes": 234651
    },
-   "from": "8a37227bc6fc7c2064bc8b3564875a36"
+   "from": "cde878865f1dcde6e767c95fddf125b6",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "kit": {
    "hash": "fdf6f1837c945ab189b0fb837abc72ac",
@@ -17,7 +20,8 @@
     "hash": "cd73d23ce52dddc217579cccb9c54228",
     "bytes": 445564
    },
-   "from": "09be6359389924f1323ca8e7461974d2"
+   "from": "dd1eaf6ce133951024c2542e01101b63",
+   "needs": {}
   },
   "look:adapter-4m-6m6": {
    "hash": "2f2e8863a636e5e2d48ef4cece7e8b61",
@@ -26,7 +30,10 @@
     "hash": "62fbe7f7263c534e56158598ecd3cdeb",
     "bytes": 36176
    },
-   "from": "16080a28721dcd8e4d48d54c2b3ecafb"
+   "from": "1c02bde2242701363e63c98d718e147f",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:adapter-9m": {
    "hash": "0b5ce5866959bab03be9a5ecc052cfea",
@@ -35,7 +42,10 @@
     "hash": "0d5a3accc8849419005a6102bf15f399",
     "bytes": 88294
    },
-   "from": "db26339bc2b83faaab0f0d50897a5581"
+   "from": "7a5b4e5d1e48bfb895719565bccb1990",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:albatross-hab": {
    "hash": "8e27266007c97d56f4caca18257bf570",
@@ -44,7 +54,10 @@
     "hash": "d006278cc94d7c8506a0553e3a2245cd",
     "bytes": 23854
    },
-   "from": "bef9a57909ce89b46000391f28fd93e4"
+   "from": "14e32b7980606879d255b2f286739ee7",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:atlas-9m": {
    "hash": "1caaf149fd3517c025b901cae9a03d40",
@@ -53,7 +66,10 @@
     "hash": "1d03e5c3c3d3347ec785ce850823d616",
     "bytes": 98988
    },
-   "from": "3a21dd37c0045c36f0e7a90af5cf1318"
+   "from": "8189e96c972d3ce2866324f4df76b743",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:atoll-core": {
    "hash": "1312c84e8c2c6ccd63ee31131c5e30dc",
@@ -62,7 +78,10 @@
     "hash": "ffa672fd3b73b602deeb6e10b60cec5d",
     "bytes": 29350
    },
-   "from": "d5e2e2642823a7bc04729bdb317066c7"
+   "from": "982d968eafd0398d28ed7e3589652458",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:avionics-ring-4": {
    "hash": "654144a82c64be40f2f220d5249ad533",
@@ -71,7 +90,10 @@
     "hash": "504dc8229506bb4e9180b21239399e9a",
     "bytes": 26097
    },
-   "from": "3e259390833347b86d6f0dc0ebbe0522"
+   "from": "f373fcc64d1b44fc093d6b999748fa08",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:azimuth-fairing": {
    "hash": "c10589698b8962f9f3a4f4bce7364b94",
@@ -80,7 +102,10 @@
     "hash": "cef89fb6544ae181cb916040e361a3fe",
     "bytes": 28189
    },
-   "from": "6ab9c13acdad53b703155c7952badf85"
+   "from": "086128cd01337fa853b0d19e738ba7cd",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:azimuth-interstage": {
    "hash": "bcc1abe1ef0bc2463322ae9332d795eb",
@@ -89,7 +114,10 @@
     "hash": "4e974860801c492fa5878c7298354fa4",
     "bytes": 82430
    },
-   "from": "d91b47125c5f2892ae9c672987d946b7"
+   "from": "73608659eff919a988fe5f9938d81dbd",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:azimuth-payload-adapter": {
    "hash": "4ec35ac627ddbea56010e35663d16946",
@@ -98,7 +126,10 @@
     "hash": "7540256892a4e72b711ef5d0264c6d6b",
     "bytes": 34447
    },
-   "from": "f36c256a7be5a4f06b0fb4e7eb6d3aed"
+   "from": "f45cf46038b237f5c5d61cbf64439698",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:azimuth-s1": {
    "hash": "72dd5291a919807fee093552ef09109f",
@@ -107,7 +138,10 @@
     "hash": "37402e3a9013b8e7d2759a6138aad252",
     "bytes": 38459
    },
-   "from": "5a1f152b149ef86b4a2d636f98913786"
+   "from": "faf3d469a6905b19456de07a97d1b195",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:azimuth-s2": {
    "hash": "b2918d1685ad0287d3ea6b09ff25c1f0",
@@ -116,7 +150,10 @@
     "hash": "9942eff893f7e72cdbe48f68fba54e91",
     "bytes": 29724
    },
-   "from": "7d4cc67a91737046441df9f4f2091443"
+   "from": "e027ca69c3afd75af4e9c3fca13c0fe3",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:canopus-n": {
    "hash": "22cf2853116c4dcecf7b9700f0111df7",
@@ -125,7 +162,10 @@
     "hash": "70d278615a784cc992e7e648e40eab51",
     "bytes": 78203
    },
-   "from": "ef3cb21845cf9f52ded778a4a1aec137"
+   "from": "1a09cfed28498bc702969c9c426ee82a",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:dock-adapter-h-c": {
    "hash": "51d04742b47dcb0202478764ea9d3c69",
@@ -134,7 +174,10 @@
     "hash": "0acf94d50c96b5e6adfe15a4fe5b87f9",
     "bytes": 63387
    },
-   "from": "3912e38bb5b7b7a919cce6b9cfc10808"
+   "from": "66e54ae993ed07dea1c7c39be7f6b20f",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:dock-port-c": {
    "hash": "c7a2fad65cb57d5945ed55cc22625e1b",
@@ -143,7 +186,10 @@
     "hash": "09c3e23182011d1f38c97ec3042dd47b",
     "bytes": 36601
    },
-   "from": "19a6b36f19c47eb63883c39eb1d51766"
+   "from": "77666c6b74ccb7dd57fe2290f5ef2626",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:dock-port-h": {
    "hash": "184b2eb0ebd2752efbb3c70841d6a437",
@@ -152,7 +198,10 @@
     "hash": "6ae126f69525c94c0233dfeb7f1acd91",
     "bytes": 30827
    },
-   "from": "814155c5b508a937044a19d7a0ba2250"
+   "from": "8f27091dc65f1de8727ded5fc17bacec",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:egret-cabin": {
    "hash": "0623be70aa5c8c272e20549b3e71d69e",
@@ -161,7 +210,10 @@
     "hash": "cc830d3fb5e671e6b118db63c0a84993",
     "bytes": 22989
    },
-   "from": "d6a837ac54de478145e5a53eff64f35c"
+   "from": "263aab47dfdbdade5e8d6f7614130e50",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:egret-tank": {
    "hash": "30e2b124e1f2899c0cdae8f19681ba5a",
@@ -170,7 +222,10 @@
     "hash": "eadcc93c9c23d46f910edbebc9b0a9c4",
     "bytes": 55434
    },
-   "from": "dfda1f503185f3e8540e843b103bc752"
+   "from": "3e8dabb28207ace1c0ef3e2c959cd8ba",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:fairing-6m6-ogive": {
    "hash": "8202c318fbb4f2163b5b8fe5df42a680",
@@ -179,7 +234,10 @@
     "hash": "3296dbe61b8044288c329c2560762853",
     "bytes": 21700
    },
-   "from": "dea4617527b93fba55ee6d07a55d57fc"
+   "from": "7e473d93bf24767e14b674469c42de27",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:heron-ascent-stage": {
    "hash": "028a828396bf97af71353062de31b679",
@@ -188,7 +246,10 @@
     "hash": "8862588e9380194fe2f9b37c1302c3e1",
     "bytes": 69480
    },
-   "from": "46b08c74af4d3751d150212729ca0f43"
+   "from": "363988c1ed73168931058482ebf21e3d",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:heron-capsule-adapter": {
    "hash": "0bd94e3eec42bf33be28f3ea95d094bf",
@@ -197,7 +258,10 @@
     "hash": "435768dc974a77ee89708859d8f256ab",
     "bytes": 22230
    },
-   "from": "be1262b5a765f126f24106cd025bfbc9"
+   "from": "012948e568b35ae155640611eb72489a",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:heron-descent-stage": {
    "hash": "ea9df6df4e1b4174c4bc8d371e274fec",
@@ -206,7 +270,10 @@
     "hash": "59d69a55addaaff598de209eddc550f8",
     "bytes": 81505
    },
-   "from": "ae7cdf552aaf5a7833bbcb7299ecf6b4"
+   "from": "0e84187906705c9c68141288533e2ddf",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:heron-landing-legs": {
    "hash": "d0512f69ed4e23c2cc42388e7a3d1d7c",
@@ -215,7 +282,10 @@
     "hash": "6cb6a34d7177c3a7463f284b8e9d210f",
     "bytes": 17900
    },
-   "from": "b64bcc912db9b6631398d03b776a271c"
+   "from": "d152d467cc617f31274780891213f40d",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:heron-stage-separator": {
    "hash": "d38b60f8291278f62ef814113ab38e73",
@@ -224,16 +294,22 @@
     "hash": "9f3b81bb9e592206299ef76317a4b576",
     "bytes": 23176
    },
-   "from": "6a5ba7abc8aa09bb9c850c25a5265fe5"
+   "from": "9ef943333155534c9dfbb0e2c1a09d9e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:jeep": {
-   "hash": "c844f2616a8d396dfae393b74e39df0f",
-   "bytes": 10664,
+   "hash": "ac734de3c4c1f8a834c2cb8fe209503a",
+   "bytes": 12452,
    "br": {
-    "hash": "a473b078814415f4821a6a61ffe1cbb3",
-    "bytes": 2312
+    "hash": "4c64b4972be26c028ebbe75be362a28e",
+    "bytes": 2728
    },
-   "from": "0d18e97af8897ab23949830f7a1d1553"
+   "from": "7d6e15b11612103ec66fb7bb108426a3",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:kestrel-apex-cover": {
    "hash": "da01f5ce13f0ed8aba80f4ab51a4dd5c",
@@ -242,7 +318,10 @@
     "hash": "51786ef9ba03c6cd6703e44104824272",
     "bytes": 20846
    },
-   "from": "4793bdc004aee3a12dadeaaa36c06ed4"
+   "from": "1e5597e6dc49dd3cc928f210834f4f5f",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:kestrel-capsule": {
    "hash": "205956d7953348785663dd187bdf303a",
@@ -251,7 +330,10 @@
     "hash": "438f35450da14b681cf35d44f1b56457",
     "bytes": 39693
    },
-   "from": "2aa9e9f056f169f93ac2a32709f29351"
+   "from": "316443bf16a38d4e17ae778c2b666361",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:kestrel-les": {
    "hash": "95c5d26c9d7092460fd4b3ed982ec393",
@@ -260,7 +342,10 @@
     "hash": "7da9b4b850a5fd5a3ae3e26d906f5fa6",
     "bytes": 34750
    },
-   "from": "b81553606c8b5b55edb6d42a215942ab"
+   "from": "9d0fd856e18a12c96caacb91bf33fae1",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:kestrel-les-jettison-motor": {
    "hash": "0d097bb0d3d225224cf950da2847136a",
@@ -269,7 +354,10 @@
     "hash": "3ddd7ea42e3aad698809a9171ba8700c",
     "bytes": 18165
    },
-   "from": "afda557e937d57e6e19b8111940b4f45"
+   "from": "08afc0b1b3ed4ca5ce4ff75b72428f5e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:kestrel-les-lf": {
    "hash": "bc9a5b9283987e3a68a4b28844b83216",
@@ -278,7 +366,10 @@
     "hash": "c0addd1187d1ade5f9469c14fd825ac7",
     "bytes": 35543
    },
-   "from": "7f0078cfac95a2e3a2573b3afe65a93d"
+   "from": "450d0b1a53bb3c1b5f594e18e756be89",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:kestrel-sm-fairing": {
    "hash": "c839de916a6cce8f88ea793f8dcb77a2",
@@ -287,7 +378,10 @@
     "hash": "081390c4e007bea6635099a43b3b6c8f",
     "bytes": 16108
    },
-   "from": "32a11ca91a03cbfc190ca0823510bca3"
+   "from": "cf1f7aeac9f9b3bf132aea425d6fe97f",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:launch-clamp-s": {
    "hash": "51d09482d1d9984472d786bfcaf13294",
@@ -296,7 +390,10 @@
     "hash": "5bf7599f3273cc8616947b913d3f9b13",
     "bytes": 9362
    },
-   "from": "191cafed16962b66ac71e214617e769d"
+   "from": "69e3ef21177e7b24bbe0d70e29040824",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:lyra-a": {
    "hash": "8c92352c77fcbc7a615f1b8127f5faf1",
@@ -305,7 +402,10 @@
     "hash": "16f320131a03b0d9933e58fce0e89f9e",
     "bytes": 107980
    },
-   "from": "3295caa33037d16f53e311d823629827"
+   "from": "9465ce71dd90aabef607d1f8909fe81f",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:lyra-d": {
    "hash": "1ed229e31c6c6e732b33486087f58dbe",
@@ -314,16 +414,22 @@
     "hash": "254d274481702ab69ffc3b38301e77bf",
     "bytes": 108665
    },
-   "from": "e0666b84d7e5b3239dfdab146ad36393"
+   "from": "606301150be2ec48d64db73deb88a03e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:lyra-k": {
-   "hash": "6344647284018463aac710e7b912306c",
-   "bytes": 327724,
+   "hash": "1b2c752ff38e7925130fc995b5e18dbd",
+   "bytes": 340984,
    "br": {
-    "hash": "9eca65b04c33732d1125cc57f2bdb67b",
-    "bytes": 83889
+    "hash": "ac550ac3376614e9cc6185f7f638df23",
+    "bytes": 117779
    },
-   "from": "98111917fb7050b44c53a72ec47199f4"
+   "from": "5e30a0a49a84e13286cbf04923c07248",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-interstage-1": {
    "hash": "17e0864ec5bebb491af1af1c4204ad11",
@@ -332,7 +438,10 @@
     "hash": "5c312a089d291874927642d859f133e4",
     "bytes": 63486
    },
-   "from": "c7050ff7e0d41c7b6017b0f1425dfcf8"
+   "from": "8c308ecd150936fcd9f93b4e0564b286",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-interstage-2": {
    "hash": "c995aed99371ff865ef0177b71de0a40",
@@ -341,7 +450,10 @@
     "hash": "6dfdceffafb19606d6276acd42faefd8",
     "bytes": 87406
    },
-   "from": "dc9dac5968f2e6dedfeafd4b59700bf2"
+   "from": "22feda76ab4f474f6c6ae02522ac4ec9",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-lander-fairing": {
    "hash": "2d2e305fc849c62bd26cf12ec590b9c0",
@@ -350,7 +462,10 @@
     "hash": "aff19927dfe57b95f307e93da820376f",
     "bytes": 20444
    },
-   "from": "21ba337e60e63e86a65a0b393ea62faf"
+   "from": "24e252f0f3f2689f0100ed3e3b597fc5",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-launch-clamp": {
    "hash": "9ed51372738e9b25e4f4b2141bdc0dc0",
@@ -359,7 +474,10 @@
     "hash": "a26861ad3594c7354f09cb7fbb3c62ca",
     "bytes": 9611
    },
-   "from": "065df1afe581ab8ac39fb18b06e9f9eb"
+   "from": "ca13afaf99b6c68fabacab6770f02dc8",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-m1": {
    "hash": "aa693626f972eb0688278f82601ef8ae",
@@ -368,7 +486,10 @@
     "hash": "51523feae1fd0a015d5f3efbaab58021",
     "bytes": 70835
    },
-   "from": "77a6395c06dc234e791c11c65e49ab5a"
+   "from": "50d671febe1e190422c87245dbf04abb",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-m1-retro-motors": {
    "hash": "93b0a126ab987b66520218a7830a01ce",
@@ -377,7 +498,10 @@
     "hash": "edd66d3f21e73310da006a0f44e20889",
     "bytes": 13969
    },
-   "from": "d0f19195adf835b8d86f9683a8ee75dc"
+   "from": "2751d1dacf4c13b50a39723e5335b691",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-m2": {
    "hash": "f60c0551ec43c4ac0d8ff63c3cd53ab5",
@@ -386,7 +510,10 @@
     "hash": "b2cd7f97836d87ad7a8cb2d0552c3fad",
     "bytes": 65744
    },
-   "from": "488cd15f096c990b84d0aef828b67d30"
+   "from": "e29823832d9c566dfbaebc0cdd0a7a1d",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-m2-ullage-motors": {
    "hash": "4a701af151ada713fbe1a02691d4b20e",
@@ -395,7 +522,10 @@
     "hash": "ba27b570fce6354998ef8e19fe8a889c",
     "bytes": 6597
    },
-   "from": "d98e8f59749e54823f3775cadf1e516c"
+   "from": "7642898afa2f11ba901030acf438c978",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-m3": {
    "hash": "a56fb16ccdc74c1983e4ae0aa0371768",
@@ -404,7 +534,10 @@
     "hash": "d45d5429407f7f4986d319e1e4918eaa",
     "bytes": 119356
    },
-   "from": "605e282bd9cd250164120eadcb6591fe"
+   "from": "86762aa68a3504b6a3104ae0cf01d2ec",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-m3-rcs-pod": {
    "hash": "d2f3125b8f73875e5340285b1f4cfde0",
@@ -413,7 +546,10 @@
     "hash": "faa594e8862dae64c761339c79ac7e98",
     "bytes": 9550
    },
-   "from": "a068b15b213e724b7b7b0ee16e5b627e"
+   "from": "75db1c87c80a4e5169d90eeff7589b98",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:meridian-payload-adapter": {
    "hash": "09bffe2759ac6bcd014e5ddaf5ad1288",
@@ -422,7 +558,10 @@
     "hash": "8258d36a7fd206910b4d0a2cea554a01",
     "bytes": 25357
    },
-   "from": "43ea7099f9c1bbacbd5a2a583a639b15"
+   "from": "c75cead6304bc1fb2046a1d88b9bc737",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:nose-cap-9m": {
    "hash": "6f4098517d85243158b7126f465a4863",
@@ -431,7 +570,10 @@
     "hash": "3f90c31f03a9b8fc2052b65bcf737925",
     "bytes": 25597
    },
-   "from": "1d00a7304b5a9e30222e68da923fc656"
+   "from": "b6ec64e6d4c21cb1b879daa48b1c6e68",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:pathfinder-bus": {
    "hash": "9f01aac3f58eedffecfd19f7021469a0",
@@ -440,7 +582,10 @@
     "hash": "bbe9dc5744b94fb891054cd0b5bd2e17",
     "bytes": 37616
    },
-   "from": "ba59a0eeb4198e04361821f240dae1b9"
+   "from": "64eabc6f492d97701e692273156a4bc4",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:pelican-tank": {
    "hash": "6c9fee8a98e2289de05b13bc8d64df12",
@@ -449,7 +594,10 @@
     "hash": "40513273e872c0a9d3e45b6a5dc3bbcd",
     "bytes": 24373
    },
-   "from": "185077db85a375e5fa4eb942e628b0dd"
+   "from": "fb19fd8ae286c40c70156f05fbaa2488",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:plover-sm": {
    "hash": "25c06b0c7383a17059ea4f9e5147b40b",
@@ -458,7 +606,10 @@
     "hash": "fbe3c04c7b6499fcb587b8bb2be09223",
     "bytes": 19938
    },
-   "from": "bf3bdc1a3e98719732d4e5cf98239b1d"
+   "from": "5d6e02f2d01a57bb94097825d03321dd",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:rcs-quad-220": {
    "hash": "8070b8056c1b61773b75337e1ab7df6b",
@@ -467,7 +618,10 @@
     "hash": "ca60e7fde8c7e2f13c94c98399fdb0d9",
     "bytes": 11057
    },
-   "from": "4177ff7613266c5dbdc4b48446a4f0f1"
+   "from": "1f3317cbf8424560b64f454db6512efe",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:rcs-quad-440": {
    "hash": "0ffe558eb7467010dd3a22b9461ccceb",
@@ -476,7 +630,10 @@
     "hash": "a0611f2e307979e3200ed29fea98dde2",
     "bytes": 12340
    },
-   "from": "58cfd1bffdfd5886c60b4af56bd45cb0"
+   "from": "9c6b04ce49ce76b344cec03cd1cb2f5e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:solstice-interstage": {
    "hash": "0a828c5906985988630f1459caa7f805",
@@ -485,7 +642,10 @@
     "hash": "cc3481633cfcea1cf704a532b43380fb",
     "bytes": 76945
    },
-   "from": "788e15c32d98eab9a8fabd240630f35c"
+   "from": "1ec136c8dc3461940e029a715775b600",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:solstice-s1": {
    "hash": "b2eb0549faca60206b1bc3c367d54f92",
@@ -494,232 +654,310 @@
     "hash": "67c4721d88c9d5950f669f9666a8b871",
     "bytes": 71828
    },
-   "from": "15ae09c9aecff1f434c7365edc7145db"
+   "from": "33b792e8050eb54146ff38f419317967",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-1": {
-   "hash": "22614e0596df1f32fa1a542e017a2b40",
-   "bytes": 2349452,
+   "hash": "5f3a12890690c15617aec6c7d9e42135",
+   "bytes": 2327532,
    "br": {
-    "hash": "403714030aca15d831332e3119c9f8bc",
-    "bytes": 412637
+    "hash": "6a644644b85dfec7bcb329eb397efce4",
+    "bytes": 428428
    },
-   "from": "db96cc1e94edfe55ff900b1856305eaa"
+   "from": "08d6a41c7e757fe0e322735dce47338e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-2": {
-   "hash": "82072cf3b5488d2ef5a58b5aec42e2c1",
-   "bytes": 2340368,
+   "hash": "835fa9d14747a6b69be8badc136beb3e",
+   "bytes": 2243348,
    "br": {
-    "hash": "93fc0d8ef2145202e83e2e954d3af0e2",
-    "bytes": 382112
+    "hash": "198ae6c2415d7009bea78c1244d823df",
+    "bytes": 401621
    },
-   "from": "191918036e1009a2ad9bb04bbd852b91"
+   "from": "e5e81373d85bcab26743408d88b0c172",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-3": {
-   "hash": "d831d0e356d57076eff7f4501e731118",
-   "bytes": 1878372,
+   "hash": "b04cd8ca7adeaed87882a8a8f47cfa54",
+   "bytes": 1869108,
    "br": {
-    "hash": "0086011ee9c66286f8bf95a81ef2ea57",
-    "bytes": 322084
+    "hash": "f3588db092e8762ee5d456abd694f254",
+    "bytes": 341916
    },
-   "from": "094a64d294500f07dec974b603eac4ff"
+   "from": "f19944d1fedff6a994f7f8e42bce5013",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-4": {
-   "hash": "890e96b28c2d98475cda0a5b38df0d32",
-   "bytes": 1327800,
+   "hash": "a9584143d3d0d3d0cc7c3a688ae7f1b6",
+   "bytes": 1326652,
    "br": {
-    "hash": "66671dd89f351b1783fdd5aa8b9aab15",
-    "bytes": 222418
+    "hash": "53f7376d74096b6a5add932a46a64b39",
+    "bytes": 222985
    },
-   "from": "a96d822f38936df86acbaa5cea39c296"
+   "from": "a8c5ac32c22211ae3a8493402b5c393c",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-5": {
-   "hash": "22122e74b6d09a5929cc3b28d35520f2",
-   "bytes": 1306908,
+   "hash": "c0e3bf41817cf154b3836d8d7f750cf6",
+   "bytes": 1305760,
    "br": {
-    "hash": "3719acbf0ce0324e18ea05a826c82b47",
-    "bytes": 221637
+    "hash": "5dfd309186f198a80c153c60124a63f9",
+    "bytes": 221499
    },
-   "from": "461ccd0d7a8a39cc41e29d14ffcac674"
+   "from": "953eef5b71e0864de334826f031f2053",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-6": {
-   "hash": "694188f5ec4aac64a738696acc882ed5",
-   "bytes": 1307264,
+   "hash": "8a0072344caac805c09e429544ced2e4",
+   "bytes": 1306116,
    "br": {
-    "hash": "435ff6bf73b333b37550d41df186e1e6",
-    "bytes": 221611
+    "hash": "e0ddb77b74984dae0edd7fe9c9138e18",
+    "bytes": 221687
    },
-   "from": "370670bd45a186cdb56b19fe9f4ef43b"
+   "from": "15391423536ae1d453ebb9e74747de74",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-7": {
-   "hash": "f5389dd73b4f300c9305e52880075c96",
-   "bytes": 1329360,
+   "hash": "6c04e18edae88919a3439d7f439d1818",
+   "bytes": 1328208,
    "br": {
-    "hash": "82805461e0a9d4a24e4c1f37f9aef032",
-    "bytes": 225202
+    "hash": "ae620e8b779a640144242fd2ff178200",
+    "bytes": 224393
    },
-   "from": "355578b97ae57e28504eed46fe9ff46b"
+   "from": "aab0ac1335ebbf10724126645a372a85",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-8": {
-   "hash": "b6b5b3dc616b323b828e734584be052f",
-   "bytes": 1307588,
+   "hash": "ef2cf1e28fde9350d9467d7d01091eb7",
+   "bytes": 1306440,
    "br": {
-    "hash": "7edeb80f3301082317644cb815cbaf9c",
-    "bytes": 222445
+    "hash": "765bc84837218a6b0c50a87063b251d8",
+    "bytes": 221972
    },
-   "from": "c5b6b57fc5231294de549b346f633535"
+   "from": "7ae89a1c24aaba77598c1c1cac64cbe9",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:ka-lae/lc-9": {
-   "hash": "2a16e5b45b89477c217874dfbc8af3c8",
-   "bytes": 1894912,
+   "hash": "b9f58b293e6b398dc9c233e3716e71b2",
+   "bytes": 1885648,
    "br": {
-    "hash": "6d59bc389c6d611325c327d6066c0547",
-    "bytes": 324760
+    "hash": "69385a6f517e5e3ee7f5e83f3192a31c",
+    "bytes": 344776
    },
-   "from": "f5db0d3874a335a6c0b7ab7bb536d8f6"
+   "from": "4b6fc006e218095682ba4c1949450bc3",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-1": {
-   "hash": "649e2ab9faf84a00f36a72019bbb7e5f",
-   "bytes": 2351660,
+   "hash": "2e87516606b4d447d563b8cd357fb779",
+   "bytes": 2254640,
    "br": {
-    "hash": "fa8e9b635880e9668076bec8168d1b5d",
-    "bytes": 384294
+    "hash": "4ff5908e3d39dc14b84d9c24c06f3ae1",
+    "bytes": 403921
    },
-   "from": "ff49b79716ebd833c12e7862f6555eee"
+   "from": "1c58e60b895340758301bcb8c61b063b",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-10": {
-   "hash": "e11f7efbd8e9fa2aa0e646045930bced",
-   "bytes": 1904252,
+   "hash": "5e3b53c110499908f600b45262e6cf3f",
+   "bytes": 1894992,
    "br": {
-    "hash": "3463e28a8b2027645e11695fed1f8556",
-    "bytes": 325859
+    "hash": "e663cdee5ab1dace239990d326ddf5ec",
+    "bytes": 345359
    },
-   "from": "133b396e2317c27b2922cb255609f583"
+   "from": "3b258645b35cdee16003834f7b7a4bbd",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-11": {
-   "hash": "e560acd769c51d1ca4a1ce3be1b7ba90",
-   "bytes": 1307468,
+   "hash": "7713d88167609f62a5585942b70e15a7",
+   "bytes": 1306320,
    "br": {
-    "hash": "3e81b37f12c265d0aad289233d07a78b",
-    "bytes": 222219
+    "hash": "e661c012d8fb22b7082f160ca57c43de",
+    "bytes": 221570
    },
-   "from": "33e869fb1e4bda9de7e2f51670460934"
+   "from": "190c4e62b5f9ea0f51fd6683e275d320",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-12": {
-   "hash": "75bc863c77d15c09cd681f1242d5fa60",
-   "bytes": 1308132,
+   "hash": "a43b4a230290c2c712ea7d69e48d770d",
+   "bytes": 1306984,
    "br": {
-    "hash": "92e35f43e46f122152f444a3c1ea388a",
-    "bytes": 221741
+    "hash": "8122251b2e896c21b0c93365b6d59ebc",
+    "bytes": 221983
    },
-   "from": "c5ee63d168706c2f66c5b3575d680c7e"
+   "from": "edddd42bbf28e205058c803b320b7f1e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-13": {
-   "hash": "8a26204e0f7317e8d6740990a13b7ea3",
-   "bytes": 1308728,
+   "hash": "f2757a66ee4b4bf241a76c5e5a6bc3fe",
+   "bytes": 1307576,
    "br": {
-    "hash": "185daa163b6194daa7c0be478ae2f5bb",
-    "bytes": 221904
+    "hash": "42e6ea141dafd10f1f1f785cf44a8993",
+    "bytes": 221293
    },
-   "from": "a01bd26e7dab7c33553d5acd5f0d63b8"
+   "from": "aad30682f58efa3421b7fddda30931f7",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-14": {
-   "hash": "7c3106042c2498d63e558845d7a24ba2",
-   "bytes": 1308112,
+   "hash": "beb583d668323c49dc8242b7c841e21a",
+   "bytes": 1306960,
    "br": {
-    "hash": "84bfe218829d2c27b605b01876d0f823",
-    "bytes": 221275
+    "hash": "e20fa4eaf33c9086941d1b8c0b89e4fc",
+    "bytes": 221653
    },
-   "from": "af5ecd4763103ac8527c1432106127e7"
+   "from": "6da021a6bc359d0dbcc58567756d28ee",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-15": {
-   "hash": "5b2eeb6c10d4b7c759d2ef0a2dda52ce",
-   "bytes": 1309600,
+   "hash": "d9ee31ea94f1d9125207ae2dcea5ccb7",
+   "bytes": 1308452,
    "br": {
-    "hash": "e15138dd3993288f7fe4e6d91dd80b14",
-    "bytes": 221764
+    "hash": "766507aea28bcc73971e5152b747fd27",
+    "bytes": 222061
    },
-   "from": "67547b5be4cc3ba5c2b6cb34ede3ba28"
+   "from": "23adfd8b2d2143ffa203c85a39bc1c83",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-16": {
-   "hash": "c9d1b3ff97dffef0f9f164c5b8007cea",
-   "bytes": 1306516,
+   "hash": "133c965becd1c2a233bb9f0cbf25e705",
+   "bytes": 1305364,
    "br": {
-    "hash": "96fbdedf9300438f000e5cb87fafb405",
-    "bytes": 221823
+    "hash": "00a222232fba97a58c7ebaf59ab51efc",
+    "bytes": 221035
    },
-   "from": "069bde21fc499af1545fd290fff0c0f2"
+   "from": "e2f0075502c8ac02b184082310469e45",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-2": {
-   "hash": "640d5f8d5cdd7e8e33230c43a37c5b6b",
-   "bytes": 2339216,
+   "hash": "1e00fa5c23034450c57b6013c47b46d0",
+   "bytes": 2242196,
    "br": {
-    "hash": "3ae7ad76bb7e215c423d44e4cb6b2b70",
-    "bytes": 381083
+    "hash": "b27991750b3751b34a062f4b28d1f8c6",
+    "bytes": 400910
    },
-   "from": "8f1401e10462ae464deb4a0d225e7e87"
+   "from": "760d6e576601668384af5adb1f208bfd",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-3": {
-   "hash": "0343db72bf39af04156219f4ae9603ab",
-   "bytes": 2347404,
+   "hash": "6505dff30970bd06840765ebfa8833c6",
+   "bytes": 2250384,
    "br": {
-    "hash": "28f1495ebd8b7c7f8009c6fe626f3146",
-    "bytes": 382776
+    "hash": "12b9db12ab75bd71d6fe56e4a17136e2",
+    "bytes": 403327
    },
-   "from": "9373af3efecfb019ae288e87ae49dcd9"
+   "from": "5e525f7e7f9716fa69ec36e3675aa236",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-4": {
-   "hash": "f1cd788bc6e08f6d000f42dad12d7fec",
-   "bytes": 2359004,
+   "hash": "53996d9c607bea1d03f00a33b3fcfa8d",
+   "bytes": 2261984,
    "br": {
-    "hash": "9b15237968937cdc03e9e6b05cfc971d",
-    "bytes": 383214
+    "hash": "a28800c82c71c745330361730faf9677",
+    "bytes": 402934
    },
-   "from": "1ca3fe1e7a1fa57c1f402a020936aec1"
+   "from": "39e6dbd65b31cf5fe61760c775f14ce2",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-5": {
-   "hash": "47484c7ee815cc1310964d35b6f2426e",
-   "bytes": 1878132,
+   "hash": "846406325b059d8ea3bd3cd102a2e238",
+   "bytes": 1868868,
    "br": {
-    "hash": "7f057531a9735fa415fc94b87d88bae9",
-    "bytes": 322927
+    "hash": "2a4ccf562627ed5f478bbe4c800b35c0",
+    "bytes": 340811
    },
-   "from": "75f13454318c735d3cc4129132f17f4c"
+   "from": "38a6fff7fc46a9ca614e7dda181a9fbd",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-6": {
-   "hash": "723d7ce52ccbbe120aa0decc7b7bae18",
-   "bytes": 1896404,
+   "hash": "fa8a86dd96d32af7dbfda6e3d96d58a3",
+   "bytes": 1887144,
    "br": {
-    "hash": "b17b440cf89267ed7912b9c428733e00",
-    "bytes": 325451
+    "hash": "8efc082579cdd00e04a9898282a04f67",
+    "bytes": 345447
    },
-   "from": "a84abdb29ad8e37d0aa1530b8567f719"
+   "from": "3383ca3da67993f6eaa427af82239ced",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-7": {
-   "hash": "003c4b39656db66c4ebde572aa8ecccc",
-   "bytes": 1876504,
+   "hash": "11fee931b8edd13bad9425c5df442f43",
+   "bytes": 1867240,
    "br": {
-    "hash": "86d486eefe8148ae9cbf4f17db5e79ae",
-    "bytes": 321990
+    "hash": "239fe5300d16c59af7f8c9dab908cb85",
+    "bytes": 340938
    },
-   "from": "ab602d29de70faa841b9deb0b001121f"
+   "from": "1fcb16a5b537a75f26c84562ab2e27ba",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-8": {
-   "hash": "4aefd73a7860c0fa7741ba8a15886ee0",
-   "bytes": 1878152,
+   "hash": "e23fefdd12fada00cbaf8fd0d9df534a",
+   "bytes": 1868888,
    "br": {
-    "hash": "0f04c597bc69bb1dbf8a2d2d87f0c690",
-    "bytes": 322986
+    "hash": "e0002989405acb42d6bf07626e9706a3",
+    "bytes": 342101
    },
-   "from": "a566b8f8e4015bb62d169a6a6adb2f27"
+   "from": "29cf02c36c683974781b0dd74901ba6e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:structures:madrakah/lc-9": {
-   "hash": "fbb2a78498d5b90fbdfe818a8bf5760d",
-   "bytes": 1900344,
+   "hash": "6d01fe02b07bd62765e4162ed1206e68",
+   "bytes": 1891084,
    "br": {
-    "hash": "9c3892271bdbca737a55e886fc1f821e",
-    "bytes": 325630
+    "hash": "99176508d77a6df27cd14002d7db6bed",
+    "bytes": 344978
    },
-   "from": "720e07d50b3098450e3cddfe5cc25993"
+   "from": "952fbf0a99f7da2594c1ba6d199f2b04",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:tank-lh2-9m": {
    "hash": "01f74e764166271a0e1b42324ab67ccd",
@@ -728,7 +966,10 @@
     "hash": "12ce4b07ce9e29a9bddc3cde0bf939a7",
     "bytes": 79526
    },
-   "from": "ff8f82684baa083c10f55952142d543d"
+   "from": "52ca096dd649bb56ad9f6e86422a4a61",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:thrust-structure-9m": {
    "hash": "bf4faf68ee2270c8666fb019ff1bd3b8",
@@ -737,97 +978,268 @@
     "hash": "ce4995663234cefd8de107d2b64992a1",
     "bytes": 56322
    },
-   "from": "0a98d9bd16a2dc4b06075ef2ba6e7537"
+   "from": "e5cbad1d60da3139638c10790ed9114b",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:truss-9m": {
-   "hash": "da452af2e317752a120b864058609c92",
-   "bytes": 160056,
+   "hash": "8a1638e8192fee40fe231a8a9ab6aeba",
+   "bytes": 159344,
    "br": {
-    "hash": "1f77fe9fea6ba4ff5fff23fa99e674e2",
-    "bytes": 48984
+    "hash": "23d71b5a6cee29d3f9bc5df9053400a3",
+    "bytes": 48671
    },
-   "from": "525045722eab6d3930805e14c1de1f13"
+   "from": "42c846bc07f75e8c74b1bf29d3cb122f",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:vehicle:azimuth-pathfinder": {
-   "hash": "22e858f3fe649c2fe4054eecc48d6c66",
-   "bytes": 597808,
+   "hash": "fcf319514f5a1cbf611f73cf847431c7",
+   "bytes": 489988,
    "br": {
-    "hash": "56c872c2fe9a0a90a47453c8cd5b56a3",
-    "bytes": 175215
+    "hash": "f72a3d3dcc1140cafc449bb4e4d8db8d",
+    "bytes": 192735
    },
-   "from": "ad110c9b5d7d0d11e520abe8f80596f3"
+   "from": "38753306b181472ac327ab488823c332",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:azimuth-fairing": "c10589698b8962f9f3a4f4bce7364b94",
+    "look:azimuth-interstage": "bcc1abe1ef0bc2463322ae9332d795eb",
+    "look:azimuth-payload-adapter": "4ec35ac627ddbea56010e35663d16946",
+    "look:azimuth-s1": "72dd5291a919807fee093552ef09109f",
+    "look:azimuth-s2": "b2918d1685ad0287d3ea6b09ff25c1f0",
+    "look:launch-clamp-s": "51d09482d1d9984472d786bfcaf13294",
+    "look:lyra-k": "1b2c752ff38e7925130fc995b5e18dbd",
+    "look:pathfinder-bus": "9f01aac3f58eedffecfd19f7021469a0",
+    "look:wren-1": "63e2c77ff16a4e612246293bb2dc3752",
+    "look:wren-1v": "b930af2ac7c64ab442662e23763d5a4e"
+   }
   },
   "look:vehicle:jeep": {
-   "hash": "c029436889ab95130d4bed10d63dd8ac",
-   "bytes": 9788,
+   "hash": "c641b2d16486d5f63854e7dee5fdd597",
+   "bytes": 11576,
    "br": {
-    "hash": "3f0f8380694797769c0574701d7be4e4",
-    "bytes": 1843
+    "hash": "c135a5fb314db129b3ba35402f6ba719",
+    "bytes": 2398
    },
-   "from": "21736730eee06a595f593b78917864cb"
+   "from": "3c9163f8b86786072b373053d6d600cc",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:jeep": "ac734de3c4c1f8a834c2cb8fe209503a"
+   }
   },
   "look:vehicle:meridian-albatross": {
-   "hash": "798cbb7a9a69be2afd56154c7626a935",
-   "bytes": 1568872,
+   "hash": "b3449adccba86c395d417b989448bcbf",
+   "bytes": 1073320,
    "br": {
-    "hash": "fe4a691d44353af3fa6385711441a39b",
-    "bytes": 441819
+    "hash": "6684e0fccffc1f642fcbb3a3fe14ccde",
+    "bytes": 393672
    },
-   "from": "c3925c5821339f03659eac520e3c2678"
+   "from": "563132faa3705242588bf213f1f2b24b",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:adapter-9m": "0b5ce5866959bab03be9a5ecc052cfea",
+    "look:albatross-hab": "8e27266007c97d56f4caca18257bf570",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:canopus-n": "22cf2853116c4dcecf7b9700f0111df7",
+    "look:dock-port-c": "c7a2fad65cb57d5945ed55cc22625e1b",
+    "look:dock-port-h": "184b2eb0ebd2752efbb3c70841d6a437",
+    "look:meridian-interstage-1": "17e0864ec5bebb491af1af1c4204ad11",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m1": "aa693626f972eb0688278f82601ef8ae",
+    "look:meridian-m1-retro-motors": "93b0a126ab987b66520218a7830a01ce",
+    "look:meridian-m2": "f60c0551ec43c4ac0d8ff63c3cd53ab5",
+    "look:meridian-m2-ullage-motors": "4a701af151ada713fbe1a02691d4b20e",
+    "look:nose-cap-9m": "6f4098517d85243158b7126f465a4863",
+    "look:rcs-quad-440": "0ffe558eb7467010dd3a22b9461ccceb",
+    "look:tank-lh2-9m": "01f74e764166271a0e1b42324ab67ccd",
+    "look:thrust-structure-9m": "bf4faf68ee2270c8666fb019ff1bd3b8",
+    "look:truss-9m": "8a1638e8192fee40fe231a8a9ab6aeba",
+    "look:vela-2": "baee6086f97ab56790433aaf3e32e5a9"
+   }
   },
   "look:vehicle:meridian-egret": {
-   "hash": "7cfd6fc88c77b2bd644e734b95216b82",
-   "bytes": 1447568,
+   "hash": "3b09a5609e84049d8bf8c4776c3a0920",
+   "bytes": 960568,
    "br": {
-    "hash": "b447bb1fdb4ce1d9b447dd67b7873d42",
-    "bytes": 444060
+    "hash": "bfb16fa6f817fa14227587ae5af4d7ad",
+    "bytes": 395041
    },
-   "from": "841e7249561c84340b6d5bd617366919"
+   "from": "bb94657ae57911ae5bc51330325c89e7",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:dock-port-c": "c7a2fad65cb57d5945ed55cc22625e1b",
+    "look:egret-cabin": "0623be70aa5c8c272e20549b3e71d69e",
+    "look:egret-tank": "30e2b124e1f2899c0cdae8f19681ba5a",
+    "look:fairing-6m6-ogive": "8202c318fbb4f2163b5b8fe5df42a680",
+    "look:heron-landing-legs": "d0512f69ed4e23c2cc42388e7a3d1d7c",
+    "look:lyra-d": "1ed229e31c6c6e732b33486087f58dbe",
+    "look:meridian-interstage-1": "17e0864ec5bebb491af1af1c4204ad11",
+    "look:meridian-interstage-2": "c995aed99371ff865ef0177b71de0a40",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m1": "aa693626f972eb0688278f82601ef8ae",
+    "look:meridian-m1-retro-motors": "93b0a126ab987b66520218a7830a01ce",
+    "look:meridian-m2": "f60c0551ec43c4ac0d8ff63c3cd53ab5",
+    "look:meridian-m2-ullage-motors": "4a701af151ada713fbe1a02691d4b20e",
+    "look:meridian-m3": "a56fb16ccdc74c1983e4ae0aa0371768",
+    "look:meridian-m3-rcs-pod": "d2f3125b8f73875e5340285b1f4cfde0",
+    "look:meridian-payload-adapter": "09bffe2759ac6bcd014e5ddaf5ad1288",
+    "look:rcs-quad-440": "0ffe558eb7467010dd3a22b9461ccceb",
+    "look:vela-2": "baee6086f97ab56790433aaf3e32e5a9",
+    "look:vela-2v": "66351463fca72e7c7efd0870c15292de"
+   }
   },
   "look:vehicle:meridian-lunar": {
-   "hash": "cc54d9e8f37a7422953959ea65d31ca8",
-   "bytes": 1501812,
+   "hash": "bc7e96c3c7fc5537afb70a6a853731b1",
+   "bytes": 1010436,
    "br": {
-    "hash": "0bb131ce0b470cec2be5ecc2a8be7e2d",
-    "bytes": 557302
+    "hash": "2dda1ee02050608e969594fc09e0cabb",
+    "bytes": 413754
    },
-   "from": "d54927373a1ec2a604c803da6f28b1b3"
+   "from": "7821e1b9e520da000ec32da741d22b92",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:heron-ascent-stage": "028a828396bf97af71353062de31b679",
+    "look:heron-capsule-adapter": "0bd94e3eec42bf33be28f3ea95d094bf",
+    "look:heron-descent-stage": "ea9df6df4e1b4174c4bc8d371e274fec",
+    "look:heron-landing-legs": "d0512f69ed4e23c2cc42388e7a3d1d7c",
+    "look:heron-stage-separator": "d38b60f8291278f62ef814113ab38e73",
+    "look:kestrel-apex-cover": "da01f5ce13f0ed8aba80f4ab51a4dd5c",
+    "look:kestrel-capsule": "205956d7953348785663dd187bdf303a",
+    "look:kestrel-les": "95c5d26c9d7092460fd4b3ed982ec393",
+    "look:kestrel-les-jettison-motor": "0d097bb0d3d225224cf950da2847136a",
+    "look:lyra-a": "8c92352c77fcbc7a615f1b8127f5faf1",
+    "look:lyra-d": "1ed229e31c6c6e732b33486087f58dbe",
+    "look:meridian-interstage-1": "17e0864ec5bebb491af1af1c4204ad11",
+    "look:meridian-interstage-2": "c995aed99371ff865ef0177b71de0a40",
+    "look:meridian-lander-fairing": "2d2e305fc849c62bd26cf12ec590b9c0",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m1": "aa693626f972eb0688278f82601ef8ae",
+    "look:meridian-m1-retro-motors": "93b0a126ab987b66520218a7830a01ce",
+    "look:meridian-m2": "f60c0551ec43c4ac0d8ff63c3cd53ab5",
+    "look:meridian-m2-ullage-motors": "4a701af151ada713fbe1a02691d4b20e",
+    "look:meridian-m3": "a56fb16ccdc74c1983e4ae0aa0371768",
+    "look:meridian-m3-rcs-pod": "d2f3125b8f73875e5340285b1f4cfde0",
+    "look:meridian-payload-adapter": "09bffe2759ac6bcd014e5ddaf5ad1288",
+    "look:vela-2": "baee6086f97ab56790433aaf3e32e5a9",
+    "look:vela-2v": "66351463fca72e7c7efd0870c15292de"
+   }
   },
   "look:vehicle:meridian-pelican-heavy": {
-   "hash": "93a422d8b84882974ae79f519f1a6ff4",
-   "bytes": 1362156,
+   "hash": "56dedf6992cb7c721f162ac0239bf25a",
+   "bytes": 930012,
    "br": {
-    "hash": "75e4460070bc4e0f6f1b20b58766b3d5",
-    "bytes": 409849
+    "hash": "227154d2949f925aa2b14aab42c414b3",
+    "bytes": 375441
    },
-   "from": "db8ddd0732c9b1b50ca86aefec83fe33"
+   "from": "bcc990bf1d97a694aa6d5f3f0772b4e0",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:avionics-ring-4": "654144a82c64be40f2f220d5249ad533",
+    "look:dock-port-h": "184b2eb0ebd2752efbb3c70841d6a437",
+    "look:meridian-interstage-1": "17e0864ec5bebb491af1af1c4204ad11",
+    "look:meridian-interstage-2": "c995aed99371ff865ef0177b71de0a40",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m1": "aa693626f972eb0688278f82601ef8ae",
+    "look:meridian-m1-retro-motors": "93b0a126ab987b66520218a7830a01ce",
+    "look:meridian-m2": "f60c0551ec43c4ac0d8ff63c3cd53ab5",
+    "look:meridian-m2-ullage-motors": "4a701af151ada713fbe1a02691d4b20e",
+    "look:meridian-m3": "a56fb16ccdc74c1983e4ae0aa0371768",
+    "look:meridian-m3-rcs-pod": "d2f3125b8f73875e5340285b1f4cfde0",
+    "look:nose-cap-9m": "6f4098517d85243158b7126f465a4863",
+    "look:rcs-quad-440": "0ffe558eb7467010dd3a22b9461ccceb",
+    "look:tank-lh2-9m": "01f74e764166271a0e1b42324ab67ccd",
+    "look:vela-2": "baee6086f97ab56790433aaf3e32e5a9",
+    "look:vela-2v": "66351463fca72e7c7efd0870c15292de"
+   }
   },
   "look:vehicle:solstice-atoll": {
-   "hash": "8196ecf1071fc3b811352830d1b67887",
-   "bytes": 1152652,
+   "hash": "11bf3ee6507dfe893014b46af82a61a8",
+   "bytes": 836564,
    "br": {
-    "hash": "0f1e1e23e3070e53f58024101dcd1a7c",
-    "bytes": 336823
+    "hash": "7cda20cbab1a1ecaac6850b917c480c7",
+    "bytes": 324910
    },
-   "from": "8a18112cff412c6ca80352142e6fd5c9"
+   "from": "e5be9a357e71374b35c36eecece0297e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:adapter-4m-6m6": "2f2e8863a636e5e2d48ef4cece7e8b61",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:atoll-core": "1312c84e8c2c6ccd63ee31131c5e30dc",
+    "look:avionics-ring-4": "654144a82c64be40f2f220d5249ad533",
+    "look:dock-port-c": "c7a2fad65cb57d5945ed55cc22625e1b",
+    "look:dock-port-h": "184b2eb0ebd2752efbb3c70841d6a437",
+    "look:fairing-6m6-ogive": "8202c318fbb4f2163b5b8fe5df42a680",
+    "look:lyra-a": "8c92352c77fcbc7a615f1b8127f5faf1",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m3": "a56fb16ccdc74c1983e4ae0aa0371768",
+    "look:meridian-m3-rcs-pod": "d2f3125b8f73875e5340285b1f4cfde0",
+    "look:rcs-quad-440": "0ffe558eb7467010dd3a22b9461ccceb",
+    "look:solstice-interstage": "0a828c5906985988630f1459caa7f805",
+    "look:solstice-s1": "b2eb0549faca60206b1bc3c367d54f92",
+    "look:vela-2v": "66351463fca72e7c7efd0870c15292de"
+   }
   },
   "look:vehicle:solstice-kestrel": {
-   "hash": "8bd06b427116cf3e70e99c5d0ba0c265",
-   "bytes": 966160,
+   "hash": "207aac3c321ba0f766b75d3e18a31bdc",
+   "bytes": 748984,
    "br": {
-    "hash": "e647f052f6ee206d64cf7a5c0fc8d068",
-    "bytes": 299658
+    "hash": "58ab5720fd523160c090888d4a292052",
+    "bytes": 298310
    },
-   "from": "d736f4ae8d04efc83bb83b3b8ba07585"
+   "from": "72ffbd8c92f98300e72408a8a370faf8",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:adapter-4m-6m6": "2f2e8863a636e5e2d48ef4cece7e8b61",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:dock-port-c": "c7a2fad65cb57d5945ed55cc22625e1b",
+    "look:heron-capsule-adapter": "0bd94e3eec42bf33be28f3ea95d094bf",
+    "look:kestrel-apex-cover": "da01f5ce13f0ed8aba80f4ab51a4dd5c",
+    "look:kestrel-capsule": "205956d7953348785663dd187bdf303a",
+    "look:kestrel-les-jettison-motor": "0d097bb0d3d225224cf950da2847136a",
+    "look:kestrel-les-lf": "bc9a5b9283987e3a68a4b28844b83216",
+    "look:kestrel-sm-fairing": "c839de916a6cce8f88ea793f8dcb77a2",
+    "look:lyra-a": "8c92352c77fcbc7a615f1b8127f5faf1",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m3": "a56fb16ccdc74c1983e4ae0aa0371768",
+    "look:meridian-m3-rcs-pod": "d2f3125b8f73875e5340285b1f4cfde0",
+    "look:plover-sm": "25c06b0c7383a17059ea4f9e5147b40b",
+    "look:rcs-quad-220": "8070b8056c1b61773b75337e1ab7df6b",
+    "look:solstice-interstage": "0a828c5906985988630f1459caa7f805",
+    "look:solstice-s1": "b2eb0549faca60206b1bc3c367d54f92",
+    "look:vela-2v": "66351463fca72e7c7efd0870c15292de"
+   }
   },
   "look:vehicle:solstice-pelican": {
-   "hash": "9197559e2d99b15d5792a4e14a89cd94",
-   "bytes": 954916,
+   "hash": "bc37f2bb4808ec5f85f1b9a8f176cc38",
+   "bytes": 731564,
    "br": {
-    "hash": "97efd79e7f8e6718bb7febad2ff64df0",
-    "bytes": 292532
+    "hash": "fc1c213e157d7073fd21b8b3d17756fa",
+    "bytes": 290288
    },
-   "from": "7923e4f48a587f50d060a01a0c6b17c5"
+   "from": "b06d0fb6c1abacb10da435a260fa20d9",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:adapter-4m-6m6": "2f2e8863a636e5e2d48ef4cece7e8b61",
+    "look:atlas-9m": "1caaf149fd3517c025b901cae9a03d40",
+    "look:avionics-ring-4": "654144a82c64be40f2f220d5249ad533",
+    "look:dock-port-c": "c7a2fad65cb57d5945ed55cc22625e1b",
+    "look:fairing-6m6-ogive": "8202c318fbb4f2163b5b8fe5df42a680",
+    "look:lyra-d": "1ed229e31c6c6e732b33486087f58dbe",
+    "look:meridian-launch-clamp": "9ed51372738e9b25e4f4b2141bdc0dc0",
+    "look:meridian-m3": "a56fb16ccdc74c1983e4ae0aa0371768",
+    "look:meridian-m3-rcs-pod": "d2f3125b8f73875e5340285b1f4cfde0",
+    "look:pelican-tank": "6c9fee8a98e2289de05b13bc8d64df12",
+    "look:rcs-quad-220": "8070b8056c1b61773b75337e1ab7df6b",
+    "look:solstice-interstage": "0a828c5906985988630f1459caa7f805",
+    "look:solstice-s1": "b2eb0549faca60206b1bc3c367d54f92",
+    "look:vela-2v": "66351463fca72e7c7efd0870c15292de"
+   }
   },
   "look:vela-2": {
    "hash": "baee6086f97ab56790433aaf3e32e5a9",
@@ -836,7 +1248,10 @@
     "hash": "288bcc9ae5ce0dbb4042e217a1d4e123",
     "bytes": 102546
    },
-   "from": "d37fa398840547266044046f1f74d5f8"
+   "from": "0a00c6fadf03bfc965d0791963b22bae",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:vela-2v": {
    "hash": "66351463fca72e7c7efd0870c15292de",
@@ -845,7 +1260,10 @@
     "hash": "006de829fc81464089e47d98e4310aa0",
     "bytes": 106358
    },
-   "from": "af0f36024ef8c16465350dc4e76be1dd"
+   "from": "d025edf3199199f9c77ad20d8fb5ee98",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:wren-1": {
    "hash": "63e2c77ff16a4e612246293bb2dc3752",
@@ -854,7 +1272,10 @@
     "hash": "d78e2019fecd29a2c56b4d5f7b0cecb0",
     "bytes": 80096
    },
-   "from": "324f94d2d5534cdc699c235939f4b2dc"
+   "from": "9d620d404d0d73657e40453aea87358d",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "look:wren-1v": {
    "hash": "b930af2ac7c64ab442662e23763d5a4e",
@@ -863,232 +1284,412 @@
     "hash": "4b325822f22c676f6cb99d44de7c395c",
     "bytes": 65666
    },
-   "from": "f0e5ea18e226e7ea2be6a86576b7571b"
+   "from": "4c159e7463d1d148d732bc904b3f2a3c",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac"
+   }
   },
   "place:ka-lae/lc-1": {
-   "hash": "e0e357924024a08088e595b0077e0959",
-   "bytes": 1987868,
+   "hash": "45b21cf6f94711fa9c7918aef5e74027",
+   "bytes": 1868928,
    "br": {
-    "hash": "246b478d3d890d3c45a102e1213744ac",
-    "bytes": 454434
+    "hash": "ebb2842f811f103c52b53012e2f553a8",
+    "bytes": 447905
    },
-   "from": "0befc6c2d7754720ce569bc19214b836"
+   "from": "0c67f8d9297606cb91d0f31205acd0b2",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-1": "5f3a12890690c15617aec6c7d9e42135",
+    "look:structures:ka-lae/lc-2": "835fa9d14747a6b69be8badc136beb3e"
+   }
   },
   "place:ka-lae/lc-2": {
-   "hash": "b1784c38c7d758c2e286bf3c521f9a2d",
-   "bytes": 1987760,
+   "hash": "04ea64e59eef82cd17f13715f862b047",
+   "bytes": 1867636,
    "br": {
-    "hash": "06251628d7e99b4c6f501aee8cf3134b",
-    "bytes": 457744
+    "hash": "b6c23cb8b63f75b4d52465fc2a436344",
+    "bytes": 449748
    },
-   "from": "3a5fce75099a87c998dc0714d229dc66"
+   "from": "8a26d97338f0809e0a55e9f4058e611e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-1": "5f3a12890690c15617aec6c7d9e42135",
+    "look:structures:ka-lae/lc-2": "835fa9d14747a6b69be8badc136beb3e",
+    "look:structures:ka-lae/lc-8": "ef2cf1e28fde9350d9467d7d01091eb7"
+   }
   },
   "place:ka-lae/lc-3": {
-   "hash": "1c4fa57174392a2fa5d0d46832f76751",
-   "bytes": 1888352,
+   "hash": "e9a7868496dc95bb517bf4b46ba34d7a",
+   "bytes": 1660640,
    "br": {
-    "hash": "1ae1d3b2a4a018e690b6fd8ce92e7e79",
-    "bytes": 537775
+    "hash": "0dda4520dccdbe1a500f184a75e5c635",
+    "bytes": 447442
    },
-   "from": "8771ef6bea133fdeb5c327ba732f3a70"
+   "from": "4017915ff5b8fdedb685428a54689fdc",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-3": "b04cd8ca7adeaed87882a8a8f47cfa54",
+    "look:structures:ka-lae/lc-9": "b9f58b293e6b398dc9c233e3716e71b2"
+   }
   },
   "place:ka-lae/lc-4": {
-   "hash": "2f7dbf21d704c14ea6a16dccada5418a",
-   "bytes": 1547500,
+   "hash": "1bf09b80ce75dd4774897a5d17e98c28",
+   "bytes": 1525584,
    "br": {
-    "hash": "81c3a5266c44c44cc3d7921db4186958",
-    "bytes": 387504
+    "hash": "11298e119d493e3fc8b66ecbd93227e7",
+    "bytes": 389009
    },
-   "from": "cce00c4114d4934d8b7577e170c86d04"
+   "from": "9a1ef18d6c6b7ce6e59cb735f9f284c1",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-1": "5f3a12890690c15617aec6c7d9e42135",
+    "look:structures:ka-lae/lc-4": "a9584143d3d0d3d0cc7c3a688ae7f1b6"
+   }
   },
   "place:ka-lae/lc-5": {
-   "hash": "92c3223c2f759022f523055b25774d83",
-   "bytes": 1764660,
+   "hash": "c0fd8c9bcf7c231be0f88bcc42417121",
+   "bytes": 1666480,
    "br": {
-    "hash": "94c85470bff87fffdc2d84f6823fbd9e",
-    "bytes": 422822
+    "hash": "36bdba66cd899dd9de1dc0ab99321281",
+    "bytes": 413193
    },
-   "from": "713b2fdc7e66189754af7b6816c54add"
+   "from": "270548ed2c30d943960c7598063a38c0",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-2": "835fa9d14747a6b69be8badc136beb3e",
+    "look:structures:ka-lae/lc-5": "c0e3bf41817cf154b3836d8d7f750cf6",
+    "look:structures:ka-lae/lc-8": "ef2cf1e28fde9350d9467d7d01091eb7"
+   }
   },
   "place:ka-lae/lc-6": {
-   "hash": "2014977834d31c46b033ff589cc6411d",
-   "bytes": 1618496,
+   "hash": "c897c40c57f75c782fb1b79c22edf61c",
+   "bytes": 1609232,
    "br": {
-    "hash": "1fdf3681fbd050a798bd6a4d93362680",
-    "bytes": 415936
+    "hash": "977921882ec44f50570079c1458ba2aa",
+    "bytes": 417382
    },
-   "from": "fc35a01952e431d782df754c0e6524cf"
+   "from": "a7181b060dc13140279cdd91b6624fe1",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-3": "b04cd8ca7adeaed87882a8a8f47cfa54",
+    "look:structures:ka-lae/lc-6": "8a0072344caac805c09e429544ced2e4",
+    "look:structures:ka-lae/lc-9": "b9f58b293e6b398dc9c233e3716e71b2"
+   }
   },
   "place:ka-lae/lc-7": {
-   "hash": "c8e62a269f6d9931d3c02ab46cbb8bf8",
+   "hash": "d60053ccd0e18e54a56f6f5f464316b2",
    "bytes": 1076900,
    "br": {
-    "hash": "0c40d0cea46d90d1b7ba3a759d742f36",
-    "bytes": 311155
+    "hash": "64a1ba97ef8d53fa63f5df1b8d5449cc",
+    "bytes": 311127
    },
-   "from": "5c767981af994d6c6f43730c8090e94a"
+   "from": "8daff4bd6082275de1008c52a37ac348",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-7": "6c04e18edae88919a3439d7f439d1818"
+   }
   },
   "place:ka-lae/lc-8": {
-   "hash": "5e1d7d9dcefb55b1d134ca998670ff4e",
-   "bytes": 2114604,
+   "hash": "3e1ee34078341e163e35790d3e345e69",
+   "bytes": 1994508,
    "br": {
-    "hash": "44fd3acf6e82524e89754def62441c8c",
-    "bytes": 477787
+    "hash": "c480f4fc5fbcd193e77ca376cb9db0d5",
+    "bytes": 470035
    },
-   "from": "2947a7e688a2557f709c7dae71051aec"
+   "from": "424da71ed95ada2618c5600ca5a4ed32",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-1": "5f3a12890690c15617aec6c7d9e42135",
+    "look:structures:ka-lae/lc-2": "835fa9d14747a6b69be8badc136beb3e",
+    "look:structures:ka-lae/lc-5": "c0e3bf41817cf154b3836d8d7f750cf6",
+    "look:structures:ka-lae/lc-8": "ef2cf1e28fde9350d9467d7d01091eb7"
+   }
   },
   "place:ka-lae/lc-9": {
-   "hash": "dd4de16a13274e1119e7e9d88214216e",
-   "bytes": 2112648,
+   "hash": "afcf35f76146598094b8265cd83a6ab4",
+   "bytes": 2102116,
    "br": {
-    "hash": "add8eccf348210a3940e0b6c330c1d6e",
-    "bytes": 617804
+    "hash": "f7e160d0e3be135d0a6db47badecf455",
+    "bytes": 621098
    },
-   "from": "b7ed936484b76035ae74c3866825c3ab"
+   "from": "13003f0f663f7e4e290fe493b30cac20",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:ka-lae/lc-3": "b04cd8ca7adeaed87882a8a8f47cfa54",
+    "look:structures:ka-lae/lc-9": "b9f58b293e6b398dc9c233e3716e71b2",
+    "look:vehicle:solstice-kestrel": "207aac3c321ba0f766b75d3e18a31bdc"
+   }
   },
   "place:madrakah/lc-1": {
-   "hash": "ac45afe487712facedb7fb831fa8c94b",
-   "bytes": 1626960,
+   "hash": "8b51901c42d891f67e7aa8f1cc6f7950",
+   "bytes": 1529500,
    "br": {
-    "hash": "708d4f54e470f2bb313a962733e34ec8",
-    "bytes": 391808
+    "hash": "3e2e470be9b7fd4c822a33ea0bbf2a42",
+    "bytes": 382490
    },
-   "from": "508bb6c29cca1081081afd8db4735b47"
+   "from": "46cf648328cfe7f84c312176d9d19be7",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-1": "2e87516606b4d447d563b8cd357fb779",
+    "look:structures:madrakah/lc-2": "1e00fa5c23034450c57b6013c47b46d0",
+    "look:structures:madrakah/lc-3": "6505dff30970bd06840765ebfa8833c6"
+   }
   },
   "place:madrakah/lc-10": {
-   "hash": "2302b9bb369f05c686279dbd13098caa",
-   "bytes": 2348792,
+   "hash": "15bfce34d00baab9575fc353a7aa1bca",
+   "bytes": 2338032,
    "br": {
-    "hash": "ff8a572aeabf3bf68b945807ff4f334f",
-    "bytes": 509511
+    "hash": "4184b08dfa5a5214c2f3f317272086d8",
+    "bytes": 513052
    },
-   "from": "75dda1b65fc1be2278303cbc0f0034cf"
+   "from": "31cf756416f26802875a247ecc130186",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-7": "11fee931b8edd13bad9425c5df442f43",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f",
+    "look:structures:madrakah/lc-11": "7713d88167609f62a5585942b70e15a7",
+    "look:structures:madrakah/lc-12": "a43b4a230290c2c712ea7d69e48d770d"
+   }
   },
   "place:madrakah/lc-11": {
-   "hash": "af6107bc4d6b941021b6758feda033e3",
-   "bytes": 2301648,
+   "hash": "0d87b346cfbd29bb2ffdac45e2203309",
+   "bytes": 2291012,
    "br": {
-    "hash": "d269eb82486e8fc13172a03b4499a5aa",
-    "bytes": 503970
+    "hash": "848acf953c8abf4b190d75d69bcb1b68",
+    "bytes": 508309
    },
-   "from": "f49ce6e79679add55b9e4b2e977b8a43"
+   "from": "a81705f958d7b40d8f3964cd7eb9d602",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f",
+    "look:structures:madrakah/lc-11": "7713d88167609f62a5585942b70e15a7",
+    "look:structures:madrakah/lc-12": "a43b4a230290c2c712ea7d69e48d770d",
+    "look:structures:madrakah/lc-13": "f2757a66ee4b4bf241a76c5e5a6bc3fe"
+   }
   },
   "place:madrakah/lc-12": {
-   "hash": "7340f1f8fe6baed8eac510900fc1adf5",
-   "bytes": 2249580,
+   "hash": "197ee58f75fb6bd50aea468c411e8e2e",
+   "bytes": 2239032,
    "br": {
-    "hash": "592afdfa78577e0ba9593cfd668dc80d",
-    "bytes": 492111
+    "hash": "3d2a2834d38658e7844531768ad2fb23",
+    "bytes": 495170
    },
-   "from": "57bbe7d45d428ac46bfa86bc4da9cb89"
+   "from": "b72b7f9d55a741c77553bf781792592d",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f",
+    "look:structures:madrakah/lc-11": "7713d88167609f62a5585942b70e15a7",
+    "look:structures:madrakah/lc-12": "a43b4a230290c2c712ea7d69e48d770d",
+    "look:structures:madrakah/lc-13": "f2757a66ee4b4bf241a76c5e5a6bc3fe",
+    "look:structures:madrakah/lc-14": "beb583d668323c49dc8242b7c841e21a"
+   }
   },
   "place:madrakah/lc-13": {
-   "hash": "8f2d56cde73c540d536a8b3b5037b1db",
-   "bytes": 2127244,
+   "hash": "c58f9a30aad4ac330123149699f80860",
+   "bytes": 2116696,
    "br": {
-    "hash": "85406ec851f2d99cec9f3989e5a61c2d",
-    "bytes": 467054
+    "hash": "e80104aec11610a8aed4b882330be7e1",
+    "bytes": 471019
    },
-   "from": "16139fe6eb99af5f8c04fdde4dd7cb3c"
+   "from": "6a1dbb1abeab91888044bf2fb3c64355",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f",
+    "look:structures:madrakah/lc-11": "7713d88167609f62a5585942b70e15a7",
+    "look:structures:madrakah/lc-12": "a43b4a230290c2c712ea7d69e48d770d",
+    "look:structures:madrakah/lc-13": "f2757a66ee4b4bf241a76c5e5a6bc3fe",
+    "look:structures:madrakah/lc-14": "beb583d668323c49dc8242b7c841e21a",
+    "look:structures:madrakah/lc-15": "d9ee31ea94f1d9125207ae2dcea5ccb7"
+   }
   },
   "place:madrakah/lc-14": {
-   "hash": "0724571419a152d447abdcd1e3892555",
-   "bytes": 1858608,
+   "hash": "bfcc7926207911900eef85371b40c665",
+   "bytes": 1857324,
    "br": {
-    "hash": "c430ec0b5876c6f2e2656d8b5e1ea391",
-    "bytes": 416372
+    "hash": "902c39820fe081dd272ff26c343f61e7",
+    "bytes": 416906
    },
-   "from": "baccb0b111ac2edc795e3dfff46e0242"
+   "from": "ad774ac995b3e1d9f7f6fc0aadece2de",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f",
+    "look:structures:madrakah/lc-12": "a43b4a230290c2c712ea7d69e48d770d",
+    "look:structures:madrakah/lc-13": "f2757a66ee4b4bf241a76c5e5a6bc3fe",
+    "look:structures:madrakah/lc-14": "beb583d668323c49dc8242b7c841e21a",
+    "look:structures:madrakah/lc-15": "d9ee31ea94f1d9125207ae2dcea5ccb7"
+   }
   },
   "place:madrakah/lc-15": {
-   "hash": "121268ee3f5b8b21779ce6e9fdc20fbe",
-   "bytes": 1787732,
+   "hash": "219c01352432153bc6f5766d78691db5",
+   "bytes": 1786444,
    "br": {
-    "hash": "e0bb20cc73d468814c58fb261e3d0ca8",
-    "bytes": 407674
+    "hash": "3badcb3de596a99afe204cc2fd5c9462",
+    "bytes": 407406
    },
-   "from": "d6664da94b38b71b60732eeddd6bc95b"
+   "from": "1d0d1a1283cbbc992ba039c70e701086",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-13": "f2757a66ee4b4bf241a76c5e5a6bc3fe",
+    "look:structures:madrakah/lc-14": "beb583d668323c49dc8242b7c841e21a",
+    "look:structures:madrakah/lc-15": "d9ee31ea94f1d9125207ae2dcea5ccb7",
+    "look:structures:madrakah/lc-16": "133c965becd1c2a233bb9f0cbf25e705"
+   }
   },
   "place:madrakah/lc-16": {
-   "hash": "0820196a9f998973d71781bcce260be0",
-   "bytes": 1744144,
+   "hash": "0a26a132a115008e6b26104c7f24ee04",
+   "bytes": 1742892,
    "br": {
-    "hash": "879fcee7ad4e22b0501f51aa6733ff12",
-    "bytes": 402858
+    "hash": "c41e9aa4d47ef55779ab46d096808382",
+    "bytes": 403574
    },
-   "from": "6066e8d298b1ef1fef46b723728843bb"
+   "from": "720ba0a69cd67b6c6de0eb820c3b0b5c",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-15": "d9ee31ea94f1d9125207ae2dcea5ccb7",
+    "look:structures:madrakah/lc-16": "133c965becd1c2a233bb9f0cbf25e705"
+   }
   },
   "place:madrakah/lc-2": {
-   "hash": "7f592ef088814d6708398a22f618ce3d",
-   "bytes": 1732124,
+   "hash": "9eb92dd02a1f5b8fb5777db094c57272",
+   "bytes": 1634680,
    "br": {
-    "hash": "30b1449231f909f3a0be766c780cc721",
-    "bytes": 405942
+    "hash": "ecc8f81c2aa9b77ec3d69a3149f60709",
+    "bytes": 397200
    },
-   "from": "d7a89728405b88280213270de9c5b114"
+   "from": "37ce896431244ce077175aedba8c3a44",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-1": "2e87516606b4d447d563b8cd357fb779",
+    "look:structures:madrakah/lc-2": "1e00fa5c23034450c57b6013c47b46d0",
+    "look:structures:madrakah/lc-3": "6505dff30970bd06840765ebfa8833c6"
+   }
   },
   "place:madrakah/lc-3": {
-   "hash": "92a42f73d8dbed667f208459169f2543",
-   "bytes": 1792780,
+   "hash": "7500075159455e9fa1ab6c41f9145a39",
+   "bytes": 1695336,
    "br": {
-    "hash": "872a2074de001edb4e35e30edf294f08",
-    "bytes": 422814
+    "hash": "9ff3832fb8dd4d23d3b084f6d09696a7",
+    "bytes": 414124
    },
-   "from": "d2d5899d53d74ead696d9248cd339c15"
+   "from": "8d13cc4f08a2f44ac56755c178428d73",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-1": "2e87516606b4d447d563b8cd357fb779",
+    "look:structures:madrakah/lc-2": "1e00fa5c23034450c57b6013c47b46d0",
+    "look:structures:madrakah/lc-3": "6505dff30970bd06840765ebfa8833c6"
+   }
   },
   "place:madrakah/lc-4": {
-   "hash": "73b955f8aacd40405766afcb749fc5f7",
-   "bytes": 3143548,
+   "hash": "cafe9075425cc2188f8ed265ba6007c7",
+   "bytes": 3037260,
    "br": {
-    "hash": "24776c4e40f5702dbc3ecd0526fbe2b7",
-    "bytes": 859395
+    "hash": "e53ddeccd06bdeafbc53385758ed2bdf",
+    "bytes": 853478
    },
-   "from": "1bcc58cdfb2050ca34b20ba1898a4cf7"
+   "from": "f4124e5353ff62b9d6b74d9808db9cc1",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-4": "53996d9c607bea1d03f00a33b3fcfa8d",
+    "look:vehicle:meridian-lunar": "bc7e96c3c7fc5537afb70a6a853731b1",
+    "look:structures:madrakah/lc-5": "846406325b059d8ea3bd3cd102a2e238",
+    "look:structures:madrakah/lc-6": "fa8a86dd96d32af7dbfda6e3d96d58a3"
+   }
   },
   "place:madrakah/lc-5": {
-   "hash": "25bd01530b62a1a4c0fd559031e8315b",
-   "bytes": 3129092,
+   "hash": "9a9ef9133f599df4dd66ea43893b3387",
+   "bytes": 2531188,
    "br": {
-    "hash": "531c54cd74c18b6afef419b89f4dd714",
-    "bytes": 817014
+    "hash": "bff14834e714991c88b1ff65188c01ac",
+    "bytes": 601476
    },
-   "from": "7472f9c2bfee194496ff69100950b4a5"
+   "from": "e1e6a9668a2bd9846e22cb646572bc44",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-4": "53996d9c607bea1d03f00a33b3fcfa8d",
+    "look:structures:madrakah/lc-5": "846406325b059d8ea3bd3cd102a2e238",
+    "look:structures:madrakah/lc-6": "fa8a86dd96d32af7dbfda6e3d96d58a3",
+    "look:structures:madrakah/lc-7": "11fee931b8edd13bad9425c5df442f43",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a"
+   }
   },
   "place:madrakah/lc-6": {
-   "hash": "c03bb383f457cc976c2742c807108719",
-   "bytes": 3059276,
+   "hash": "c18e8672f03b010fd0835054fdd5db0f",
+   "bytes": 2461236,
    "br": {
-    "hash": "c40228b171a8e859ffac90a436f47591",
-    "bytes": 798121
+    "hash": "579dfabf246524d7f0a41f931b2867ea",
+    "bytes": 582994
    },
-   "from": "47e24c19f2dc09324091635a5041a36a"
+   "from": "8ef0f6ee5d27cdf4aaebff4044af538e",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-4": "53996d9c607bea1d03f00a33b3fcfa8d",
+    "look:structures:madrakah/lc-5": "846406325b059d8ea3bd3cd102a2e238",
+    "look:structures:madrakah/lc-6": "fa8a86dd96d32af7dbfda6e3d96d58a3",
+    "look:structures:madrakah/lc-7": "11fee931b8edd13bad9425c5df442f43",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68"
+   }
   },
   "place:madrakah/lc-7": {
-   "hash": "482e5fa2f6ee25e95d969c6e0146497a",
-   "bytes": 2451832,
+   "hash": "93d43733b9f832f8611d95d9b0f64a98",
+   "bytes": 2345060,
    "br": {
-    "hash": "fc47db61c4e9e683558b2a91297b35ed",
-    "bytes": 535510
+    "hash": "34205cb1ebebc59bd0145c45cfe2984f",
+    "bytes": 528809
    },
-   "from": "491d0540fcf18ca9a84c8cf7233e8154"
+   "from": "e15d0eef1c699dd66d4d8e36415e1d61",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-4": "53996d9c607bea1d03f00a33b3fcfa8d",
+    "look:structures:madrakah/lc-5": "846406325b059d8ea3bd3cd102a2e238",
+    "look:structures:madrakah/lc-6": "fa8a86dd96d32af7dbfda6e3d96d58a3",
+    "look:structures:madrakah/lc-7": "11fee931b8edd13bad9425c5df442f43",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f"
+   }
   },
   "place:madrakah/lc-8": {
-   "hash": "fedee065bfaf574176ef4a2d242ede01",
-   "bytes": 2463104,
+   "hash": "59cbd4df387e9b112e438042a0dec6ad",
+   "bytes": 2355156,
    "br": {
-    "hash": "7532f409b39e7fd91a2b1621ca972595",
-    "bytes": 529058
+    "hash": "d082b822db5853e9b2395c5e4ec7a493",
+    "bytes": 521157
    },
-   "from": "43bb7f73a73366f771682a17d594f23e"
+   "from": "4bd3e581debe36b35ae0afa3234462e3",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-4": "53996d9c607bea1d03f00a33b3fcfa8d",
+    "look:structures:madrakah/lc-5": "846406325b059d8ea3bd3cd102a2e238",
+    "look:structures:madrakah/lc-6": "fa8a86dd96d32af7dbfda6e3d96d58a3",
+    "look:structures:madrakah/lc-7": "11fee931b8edd13bad9425c5df442f43",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f"
+   }
   },
   "place:madrakah/lc-9": {
-   "hash": "ea702a4b2aae0663182ce94551f856c9",
-   "bytes": 2115984,
+   "hash": "7f54a102e84a0881fb4243a17a4378af",
+   "bytes": 2105160,
    "br": {
-    "hash": "8c1d4c73b1f7b2e33b0293ffbd0e13f8",
-    "bytes": 478099
+    "hash": "318f388851690bd9152bf3a5f9c9e16d",
+    "bytes": 480815
    },
-   "from": "c77895d520d0c80a9722f9c882884416"
+   "from": "c44856bb32b359c85931da6e84759492",
+   "needs": {
+    "kit": "fdf6f1837c945ab189b0fb837abc72ac",
+    "look:structures:madrakah/lc-6": "fa8a86dd96d32af7dbfda6e3d96d58a3",
+    "look:structures:madrakah/lc-7": "11fee931b8edd13bad9425c5df442f43",
+    "look:structures:madrakah/lc-8": "e23fefdd12fada00cbaf8fd0d9df534a",
+    "look:structures:madrakah/lc-9": "6d01fe02b07bd62765e4162ed1206e68",
+    "look:structures:madrakah/lc-10": "5e3b53c110499908f600b45262e6cf3f"
+   }
   }
  }
 }

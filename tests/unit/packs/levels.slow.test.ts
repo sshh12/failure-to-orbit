@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { padsOf } from '@/core/defs/sites';
-import { FAR_TRIANGLES, LEVEL_ERROR_PIXELS, LEVEL_PIXELS, openPiece, type MeshEntry } from '@/core/packs';
+import { FAR_TRIANGLES, LEVEL_ERROR_PIXELS, LEVEL_PIXELS, MID_TRIANGLES, openPiece, type MeshEntry } from '@/core/packs';
 import { structureLookId, structuresOf, vehicleLookId, type Look } from '../../../tools/pack/look';
 import { LookStore } from '../../../tools/pack/lookStore';
 import { isCut, isMarking, isTwoSided } from '../../../tools/pack/piece';
@@ -75,11 +75,12 @@ function holds(id: string): void {
     const far = drawn(content);
     expect(pixelsOff(near, far, 2 * radius, level), `level ${level} of ${id}, pixels`).toBeLessThanOrEqual(LEVEL_ERROR_PIXELS);
     expect(trianglesOf(far)).toBeLessThanOrEqual(before);
+    if (level > 1) expect(trianglesOf(far), `triangles of level ${level} of ${id}`).toBeLessThanOrEqual(level === 2 ? MID_TRIANGLES : FAR_TRIANGLES);
     before = trianglesOf(far);
   }
 }
 
-describe('every coarser level of what flies and stands today is within 1.5 pixels of the thing itself at the size it is drawn at', () => {
+describe('every coarser level of what flies and stands today is within 1.5 pixels of the thing itself at the size it is drawn at, with few enough triangles', () => {
   it('the parts', { timeout: 600_000 }, () => {
     for (const id of Object.keys(defs.parts)) holds(id);
   });
@@ -90,10 +91,7 @@ describe('every coarser level of what flies and stands today is within 1.5 pixel
     for (const i of structuresOf(defs, site.id, pad.id)) holds(structureLookId(site.id, pad.id, i));
   });
 
-  it('a whole rocket, whose farthest level is a few hundred triangles', { timeout: 300_000 }, () => {
-    const id = vehicleLookId(Object.keys(defs.vehicles).find((v) => defs.vehicles[v]!.parts.length > 5)!);
-    holds(id);
-    const far = store.levels(id).levels.at(-1)!;
-    expect(trianglesOf(drawn(far))).toBeLessThanOrEqual(FAR_TRIANGLES * 1.5);
+  it('the whole vehicles, so that a sky full of them can be drawn', { timeout: 600_000 }, () => {
+    for (const id of Object.keys(defs.vehicles)) holds(vehicleLookId(id));
   });
 });

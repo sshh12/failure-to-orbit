@@ -34,9 +34,12 @@
  *
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/pack/cli.ts places [--only=kit,place:<site>/<pad>] [--at=<name>:<body>:<lat>:<lon>] [--cores=6]
  *       the packs of things and places (src/core/packs) into out/bake/packs and their list, deploy/place-packs.json; `--at`
- *       adds a spot of one's own. Fails when one weighs more than it may. Looks that have not changed are not made again
- *   npx tsx tools/pack/cli.ts places --check    which of them are of other definitions or tiles than today's (exit 1)
- *   npx tsx tools/pack/cli.ts upload --places   ... to the packs bucket; `verify` looks for them there too
+ *       adds a spot of one's own. With `--only`, those that lean on one that came out another are made too. Fails when one
+ *       weighs more than it may. Looks that have not changed are not made again
+ *   npx tsx tools/pack/cli.ts places --check    which of them are of other definitions, tiles or programs than today's, or lean on
+ *       a pack that is no longer the one on the list (exit 1)
+ *   npx tsx tools/pack/cli.ts upload --places   ... to the packs bucket; `verify` looks for them there too and fails
+ *       on what `places --check` names
  *   npx tsx tools/pack/cli.ts facts --out=<assets directory of a build>    what the menu says of ships and places
  *
  * Disk: a pack is not written when it would leave less than 25 GB free; data/packs is
@@ -273,9 +276,11 @@ async function main(): Promise<void> {
         const boot = JSON.parse(fs.readFileSync(BOOT_MANIFEST, 'utf8')) as BootManifest;
         if ((await headSize(client, b, packKey(boot.hash))) !== boot.bytes) r.missing.push(`${boot.hash} (the boot pack)`);
         r.missing.push(...(await missingPlacePacks(client, b, readPackList())));
+        // And of the packs of things and places: a page stands on none of their ground when its tiles or sites are others.
+        const stalePlaces = await stalePlacePacks();
         const staleBoot = bootOfOtherTiles(boot, doc);
-        console.log(JSON.stringify({ ...r, stale, staleBoot }));
-        if (r.missing.length > 0 || stale.length > 0 || staleBoot.length > 0) process.exitCode = 1;
+        console.log(JSON.stringify({ ...r, stale, staleBoot, stalePlaces }));
+        if (r.missing.length > 0 || stale.length > 0 || staleBoot.length > 0 || stalePlaces.length > 0) process.exitCode = 1;
         return;
       }
       if (opts.boot) {
@@ -287,7 +292,7 @@ async function main(): Promise<void> {
       }
       if (opts.places) {
         const stale = await stalePlacePacks();
-        if (stale.length > 0) throw new Error(`of other definitions or tiles than today's: ${stale.join(', ')} (bake them again: places)`);
+        if (stale.length > 0) throw new Error(`not of today's definitions, tiles and programs: ${stale.join(', ')} (bake them again: places)`);
         console.log(JSON.stringify(await uploadPlacePacks(client, b, readPackList(), PLACE_PACKS_OUT, log)));
       }
       if (opts.sets) {

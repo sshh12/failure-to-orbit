@@ -127,6 +127,12 @@ describe('what the menu says before the game is there', () => {
       expect(v.heightM).toBeCloseTo(can.height, 0);
       expect(v.seats).toBe(can.crewCapacity);
       if (v.deltaV !== null) expect(v.deltaV).toBeCloseTo(can.deltaVTotal, -1);
+      // What gets to orbit has room for something, and not for more than such a rocket ever lifted.
+      expect(v.payloadKg === null).toBe(can.deltaVInOrbit === null || v.deltaV === null);
+      if (v.payloadKg !== null) {
+        expect(v.payloadKg).toBeGreaterThan(0);
+        expect(v.payloadKg).toBeLessThan(v.massKg * 0.1);
+      }
       expect(v.name.length * v.blurb.length).toBeGreaterThan(0);
       expect(v.reach).not.toContain(defs.rootBodyId);
     }

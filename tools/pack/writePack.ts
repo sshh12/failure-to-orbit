@@ -14,7 +14,7 @@ export interface Content {
   bytes: Uint8Array;
 }
 
-export interface BakedPack extends Omit<ListedPack, 'from'> {
+export interface BakedPack extends Omit<ListedPack, 'from' | 'needs'> {
   of: string;
   file: Buffer;
   wire: Buffer;

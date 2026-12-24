@@ -109,7 +109,9 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 `verify`, commit the two files, then update (section 5).
 
 - `upload` skips what is there, sends indexes last and retries; it refuses a set that is unchecked or was packed from other
-  tiles than `data/tiles` holds now. `verify` fails when an object is missing or a set or the boot pack is of other tiles.
+  tiles than `data/tiles` holds now. `verify` fails when an object is missing, when a set or the boot pack is of other tiles, and
+  when a pack of `deploy/place-packs.json` was made from other definitions, tiles or baking programs than those here (it lists
+  them as `stalePlaces`: bake them again and `upload --places`).
 - A boot pack of other tiles is not used by any client (the first view then waits for the network); `shell` logs
   `boot-pack-of-other-tiles`.
 
@@ -242,4 +244,4 @@ downloads), run under `node tools/dev/heavy.mjs --class=bake --`, and each write
 | Decals | `bake-decals.ts`, always then `decal-coverage.ts`, then `coarse.ts` |
 | Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg with libopus): Opus in WebM |
 | Packs | `npx tsx tools/pack/cli.ts tiles`, `files`, `check`, then `boot --build=data/stack/client/<hash>` |
-| Packs of things and places | `npx tsx tools/pack/cli.ts places` after any change of parts, structures, sites or tiles, then `upload --places`; `places --check` names the stale ones |
+| Packs of things and places | `npx tsx tools/pack/cli.ts places` after any change of parts, structures, materials, sites or tiles, then `upload --places`; `places --check` names the stale ones |

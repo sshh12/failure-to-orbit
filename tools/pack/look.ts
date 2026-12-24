@@ -5,7 +5,7 @@
 import type { DefLibrary } from '../../src/core/contracts/defs';
 import type { QuatTuple } from '../../src/core/math/quat';
 import type { Vec3Tuple } from '../../src/core/math/vec3';
-import { FAR_TRIANGLES, LEVEL_ERROR_PIXELS, LEVEL_PIXELS, type Level } from '../../src/core/packs';
+import { FAR_TRIANGLES, LEVEL_ERROR_PIXELS, LEVEL_PIXELS, MID_TRIANGLES, type Level } from '../../src/core/packs';
 import { padsOf } from '../../src/core/defs/sites';
 import { buildModels, hollowPart, hollowStructure, type BuiltModels, type ModelRequest } from '../../src/render/vehicle/modelBuild';
 import { NEUTRAL_ANIM } from '../../src/render/vehicle/parts/types';
@@ -146,27 +146,65 @@ export const reachOf = (look: Look, level: Exclude<Level, 0>): number => (LEVEL_
 
 /** Side of the picture on which must be seen what a level keeps, px. */
 const SIGHT = 1024;
+const MID_SIGHT = 512;
 const FAR_SIGHT = 128;
+
+const drawnTriangles = (pieces: readonly Piece[]): number => pieces.reduce((s, x) => s + trianglesOf(x.shape) * x.rest.length, 0);
 
 /** Levels 1, 2 and 3. */
 export function levelsOf(near: Look): LookLevel[] {
   const twoSided = near.materials.map(isTwoSided);
   const open = near.materials.map((id) => isCut(id) || isMarking(id));
-  let pieces = near.pieces.map((x) => ({ ...x, shape: x.zone === null ? visible(x.shape, SIGHT, (m) => twoSided[m]!, (m) => open[m]!) : x.shape }));
-  const out: LookLevel[] = [];
-  let spent = 0;
-  for (const level of [1, 2] as const) {
-    const reach = reachOf(near, level);
-    pieces = pieces
-      .map((x) => ({ ...x, shape: simplified(x.shape, reach - spent) }))
+  const all = near.pieces.map((x) => ({ ...x, shape: x.zone === null ? visible(x.shape, SIGHT, (m) => twoSided[m]!, (m) => open[m]!) : x.shape }));
+  /** Of what a finer level left over, which may be `spent` off already. */
+  const coarser = (pieces: readonly Piece[], level: 1 | 2, spent: number): Piece[] =>
+    pieces
+      .map((x) => ({ ...x, shape: simplified(x.shape, reachOf(near, level) - spent) }))
       // A piece of its own that is under a pixel is left out.
-      .filter((x) => trianglesOf(x.shape) > 0 && 2 * ballOf(x.shape.p).radius > reach / 2);
-    spent = reach;
-    if (pieces.length > 0) out.push({ look: { ...near, pieces }, level });
-  }
-  const far = farLevel(near, pieces, twoSided, reachOf(near, 3) - spent);
+      .filter((x) => trianglesOf(x.shape) > 0 && 2 * ballOf(x.shape.p).radius > reachOf(near, level) / 2);
+  const out: LookLevel[] = [];
+  const first = coarser(all, 1, 0);
+  if (first.length > 0) out.push({ look: { ...near, pieces: first }, level: 1 });
+  const second = coarser(first, 2, reachOf(near, 1));
+  if (second.length > 0) out.push({ look: drawnTriangles(second) > MID_TRIANGLES ? midLevel(near, first, second) : { ...near, pieces: second }, level: 2 });
+  let far = farLevel(near, second, twoSided, reachOf(near, 3) - reachOf(near, 2));
+  // Thin things that stand apart need every bit of the way they may be off.
+  if (far && drawnTriangles(far.pieces) > FAR_TRIANGLES) far = farLevel(near, all, twoSided, reachOf(near, 3));
   if (far) out.push({ look: far, level: 3 });
   return out;
+}
+
+/** What a level without maps calls a material. A slot of paint has none. */
+const meanOf = (id: string): string => (id.startsWith('@') ? id : id + MEAN);
+
+/**
+ * Level 2 of a thing of many maps and materials, whose edges `simplified` must keep: its solid faces grow together over
+ * them, each piece by itself since it moves by itself, and are drawn with the means of their maps. What is cut out or
+ * painted on keeps its map: without it a fence is a wall.
+ */
+function midLevel(near: Look, finer: readonly Piece[], second: readonly Piece[]): Look {
+  const twoSided = near.materials.map(isTwoSided);
+  const fine = near.materials.map((id) => isCut(id) || isMarking(id));
+  const those = (s: Shape, are: boolean): Shape => partOf(s, [...s.material.keys()].filter((t) => fine[s.material[t]!] === are));
+  const holes = second.map((x) => ({ ...x, shape: those(x.shape, true) }));
+  const reach = reachOf(near, 2) - reachOf(near, 1);
+  const plain = finer
+    .map((x) => ({ ...x, shape: those(x.shape, false) }))
+    .map((x) => ({ ...x, shape: x.zone === null && trianglesOf(x.shape) > 0 ? visible(x.shape, MID_SIGHT, (m) => twoSided[m]!) : x.shape }))
+    // What a small piece needs beyond its share the larger ones do without.
+    .sort((a, b) => drawnTriangles([a]) - drawnTriangles([b]));
+  let room = MID_TRIANGLES - drawnTriangles(holes);
+  let left = drawnTriangles(plain);
+  const pieces = plain.map((x): Piece => {
+    const share = Math.max(0, Math.min(1, room / Math.max(1, left)));
+    left -= drawnTriangles([x]);
+    const solid = outline(x.shape, reach, Math.floor(trianglesOf(x.shape) * share));
+    room -= trianglesOf(solid) * x.rest.length;
+    const own = holes.find((h) => h.joint === x.joint && h.zone === x.zone && h.glass === x.glass);
+    const plainNumbers = { ...solid, material: solid.material.map((m) => m + near.materials.length) };
+    return { ...x, shape: joined([plainNumbers, ...(own ? [own.shape] : [])].map((shape) => ({ shape, at: HERE }))) };
+  });
+  return { ...near, materials: [...near.materials, ...near.materials.map(meanOf)], pieces: pieces.filter((x) => trianglesOf(x.shape) > 0 && 2 * ballOf(x.shape.p).radius > reachOf(near, 2) / 2) };
 }
 
 /** The whole thing at rest in one piece of few triangles, without maps and markings. */
@@ -178,5 +216,5 @@ function farLevel(near: Look, pieces: readonly Piece[], twoSided: readonly boole
   if (keep.length === 0) return null;
   const shape = outline(visible(partOf(whole, keep), FAR_SIGHT, (m) => twoSided[m]!), reach, FAR_TRIANGLES);
   if (trianglesOf(shape) === 0) return null;
-  return { ...near, materials: near.materials.map((id) => (id.startsWith('@') ? id : id + MEAN)), pieces: [{ joint: null, zone: null, glass: false, rest: [HERE], shape }] };
+  return { ...near, materials: near.materials.map(meanOf), pieces: [{ joint: null, zone: null, glass: false, rest: [HERE], shape }] };
 }

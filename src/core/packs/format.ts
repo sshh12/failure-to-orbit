@@ -23,7 +23,8 @@ export type Level = 0 | 1 | 2 | 3;
 export const LEVEL_PIXELS: readonly [number, number, number, number] = [400, 120, 30, 2];
 export const LEVEL_ERROR_PIXELS = 1.5;
 
-/** Triangles of the coarsest level. */
+/** Triangles of a whole thing, at most: at level 2 (no larger than a finger's width: many of them are in one picture) and at level 3. */
+export const MID_TRIANGLES = 5000;
 export const FAR_TRIANGLES = 300;
 
 /** What a pack may weigh on the wire (brotli), bytes. */
@@ -196,8 +197,10 @@ export interface ListedPack {
   hash: string;
   bytes: number;
   br: { hash: string; bytes: number };
-  /** What it was made from, in a word: a deployment does not go out with packs of other definitions or tiles. */
+  /** What it was made from and with, in a word: a deployment does not go out with packs of other definitions or tiles. */
   from: string;
+  /** Its header's `needs`: name -> hash. They must be the ones on this list, or a page asks for a pack that nobody has. */
+  needs: Record<string, string>;
 }
 
 // ------------------------------------------------------------------------------------------------- reading
