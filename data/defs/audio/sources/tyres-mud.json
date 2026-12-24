@@ -1,0 +1,16 @@
+{
+  "$comment": "Coarse blocks: they hum on a hard road.",
+  "id": "tyres-mud",
+  "machine": "tyres",
+  "level": { "dB": 96, "at": 1, "trim": -4.3 },
+  "cone": "all",
+  "body": { "dB": -10, "cutoff": 600 },
+  "near": 400,
+  "params": {
+    "radius": 0.4,
+    "blocks": 42,
+    "tread": 2.5,
+    "grain": 1.2,
+    "muffleHz": 9000
+  }
+}

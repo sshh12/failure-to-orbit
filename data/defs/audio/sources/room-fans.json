@@ -1,0 +1,15 @@
+{
+  "id": "room-fans",
+  "machine": "hum",
+  "level": { "dB": 50, "at": 1, "trim": -3.8 },
+  "cone": "all",
+  "body": { "dB": 0, "cutoff": 20000 },
+  "near": 20,
+  "params": {
+    "hz": 96,
+    "orders": [[1, 0.5], [2, 0.35], [5, 0.25], [7, 0.12]],
+    "beside": 0.7,
+    "air": [1.8, 1100],
+    "follow": 1
+  }
+}

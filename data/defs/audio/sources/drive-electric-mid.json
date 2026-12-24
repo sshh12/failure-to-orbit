@@ -1,0 +1,16 @@
+{
+  "id": "drive-electric-mid",
+  "machine": "electric",
+  "level": { "dB": 70, "at": 1, "trim": -7.4 },
+  "cone": "all",
+  "body": { "dB": -8, "cutoff": 900 },
+  "near": 90,
+  "params": {
+    "rpm": 8000,
+    "hz": 133,
+    "orders": [[1, 0.5], [4, 1], [6, 0.4], [19, 0.5]],
+    "drive": [4000, 0.5],
+    "grind": 0.8,
+    "muffleHz": 2200
+  }
+}

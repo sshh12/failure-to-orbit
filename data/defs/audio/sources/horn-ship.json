@@ -1,0 +1,14 @@
+{
+  "$comment": "70 to 200 Hz for a ship over 200 m, 143 dB (collision rules, annex III).",
+  "id": "horn-ship",
+  "machine": "tones",
+  "level": { "dB": 143, "at": 1, "trim": -5.6 },
+  "cone": "all",
+  "body": { "dB": -20, "cutoff": 600 },
+  "near": 6000,
+  "params": {
+    "patterns": [[90, 90, 2]],
+    "orders": [[1, 1], [2, 0.8], [3, 0.6], [4, 0.45], [5, 0.3], [7, 0.2], [9, 0.12]],
+    "chord": [1, 1.26, 1.5]
+  }
+}

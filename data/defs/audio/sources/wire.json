@@ -1,0 +1,16 @@
+{
+  "id": "wire",
+  "machine": "scrape",
+  "level": { "dB": 115, "at": 1, "trim": -0.5 },
+  "cone": "all",
+  "body": { "dB": -14, "cutoff": 500 },
+  "near": 1200,
+  "params": {
+    "speed": 67,
+    "grit": 22,
+    "modes": [95, 210, 460, 1150, 2300],
+    "ring": 14,
+    "muffleHz": 8000
+  },
+  "events": { "start": "wire-caught", "stop": "wire-return" }
+}

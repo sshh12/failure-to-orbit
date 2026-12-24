@@ -1,0 +1,18 @@
+{
+  "$comment": "Ahead of a fighter: the fan alone.",
+  "id": "jet-inlet",
+  "machine": "jet",
+  "level": { "dB": 125, "at": 18, "trim": 3.7 },
+  "cone": "all",
+  "body": { "dB": -26, "cutoff": 2500 },
+  "near": 8000,
+  "params": {
+    "blades": 30,
+    "fan": 0.7,
+    "rpm1": 13270,
+    "rpm2": 16810,
+    "nozzle": 0.55,
+    "jetSpeed": 700,
+    "fanDb": 0
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "water-plants",
+  "machine": "flow",
+  "level": { "dB": 45, "at": 1, "trim": -3.6 },
+  "cone": "all",
+  "body": { "dB": 0, "cutoff": 20000 },
+  "near": 14,
+  "params": {
+    "speed": 1,
+    "band": [500, 5200],
+    "rise": 1,
+    "follow": 0.1,
+    "gust": [0.2, 0.7],
+    "drops": [2.2, 2600]
+  }
+}

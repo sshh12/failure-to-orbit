@@ -1,0 +1,12 @@
+{
+  "id": "siren",
+  "machine": "tones",
+  "level": { "dB": 120, "at": 1, "trim": 1.4 },
+  "cone": "fore",
+  "body": { "dB": -20, "cutoff": 600 },
+  "near": 3000,
+  "params": {
+    "patterns": [[650, 1450, 2.2, 1450, 650, 2.2]],
+    "orders": [[1, 1], [2, 0.4], [3, 0.5], [5, 0.2]]
+  }
+}

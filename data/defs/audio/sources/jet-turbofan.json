@@ -1,0 +1,19 @@
+{
+  "$comment": "A fighter from behind: the jet, and what of the fan comes through it. 150 dB in reheat, about 9 less without. It belongs with jet-inlet, which is most of what an idling one is heard by.",
+  "id": "jet-turbofan",
+  "machine": "jet",
+  "level": { "dB": 150, "at": 18, "trim": -20 },
+  "cone": "all",
+  "body": { "dB": -30, "cutoff": 350 },
+  "near": 16000,
+  "params": {
+    "blades": 30,
+    "fan": 0.7,
+    "rpm1": 13270,
+    "rpm2": 16810,
+    "nozzle": 0.55,
+    "jetSpeed": 700,
+    "fanDb": -12,
+    "jetDb": 0
+  }
+}

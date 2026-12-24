@@ -1,0 +1,15 @@
+{
+  "id": "ship-machinery",
+  "machine": "hum",
+  "level": { "dB": 95, "at": 1, "trim": -1.8 },
+  "cone": "all",
+  "body": { "dB": -6, "cutoff": 500 },
+  "near": 250,
+  "params": {
+    "hz": 29.5,
+    "orders": [[1, 0.6], [2, 1], [4, 0.8], [7, 0.5], [13, 0.4], [20, 0.35]],
+    "beside": 0.35,
+    "air": [1.2, 380],
+    "follow": 0.6
+  }
+}

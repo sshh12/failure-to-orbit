@@ -1,0 +1,20 @@
+{
+  "$comment": "Straight six on petrol: three strokes a turn, 180 Hz at 3,600 rpm.",
+  "id": "engine-petrol-6",
+  "machine": "piston",
+  "level": { "dB": 98, "at": 1, "trim": -8 },
+  "cone": "all",
+  "body": { "dB": -12, "cutoff": 900 },
+  "near": 900,
+  "params": {
+    "cylinders": 6,
+    "refRpm": 3600,
+    "redline": 5200,
+    "sharp": 0.65,
+    "uneven": 0.03,
+    "pipes": [[78, 2, 7], [185, 2.2, 6], [430, 3, 5], [1100, 2, 4]],
+    "intakeHz": 320,
+    "clatter": 0.3
+  },
+  "events": { "start": "car-starter", "stop": "car-stop" }
+}

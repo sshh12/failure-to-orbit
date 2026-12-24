@@ -8,6 +8,7 @@
  * sample after the last one is the natural continuation of the process); the value noise ends on its
  * first knot.
  *
+ *   white     as random as it comes                                                RMS 0.1
  *   brown     leaky-integrated white noise (6 dB/octave above ~150 Hz)                RMS 0.1
  *   pink      Kellet's 7-pole approximation (3 dB/octave)                              RMS 0.1
  *   crackle-N Poisson train of steep positive pressure spikes (heavy-tailed amplitudes,
@@ -21,7 +22,7 @@
  *             127 * 173 / Hz seconds (about 41 min at 9 Hz), and neither component alone repeats
  *             faster than 127 / Hz seconds.
  */
-export type NoiseKind = 'brown' | 'pink' | 'slow-a' | 'slow-b' | `crackle-${number}`;
+export type NoiseKind = 'white' | 'brown' | 'pink' | 'slow-a' | 'slow-b' | `crackle-${number}`;
 
 /** Crackle density levels, events per second. */
 export const CRACKLE_LEVELS = [20, 80, 320] as const;
@@ -55,7 +56,9 @@ const isSlow = (kind: NoiseKind): boolean => kind === 'slow-a' || kind === 'slow
 /** The raw (not yet looped) process: fills all of `out`. */
 function generateProcess(kind: NoiseKind, out: Float32Array, sampleRate: number, rng: Xorshift): void {
   const n = out.length;
-  if (kind === 'brown') {
+  if (kind === 'white') {
+    for (let i = 0; i < n; i++) out[i] = 0.1 * Math.sqrt(3) * (rng.next() * 2 - 1);
+  } else if (kind === 'brown') {
     const a = 0.98;
     const gain = 0.1 / ((0.02 * Math.sqrt(1 / 3)) / Math.sqrt(1 - a * a));
     let b = 0;
