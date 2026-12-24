@@ -19,6 +19,6 @@
   },
   "look": [
     { "piece": "ring", "materials": { "body": "alu-machined", "seal": "rubber", "mark": "$tint" }, "args": { "radius": 1.45, "depth": "$depth", "door": [1.2, 2.1] } },
-    { "piece": "door-leaf", "on": "leaf", "materials": { "skin": "panel-white", "pane": "glass-clear" }, "args": { "size": [1.24, 2.14], "pane": [0.35, 0.5] } }
+    { "piece": "door-leaf", "on": "leaf", "materials": { "skin": "panel-white", "frame": "alu-machined", "pane": "glass-clear" }, "args": { "size": [1.24, 2.14], "pane": [0.35, 0.5] } }
   ]
 }

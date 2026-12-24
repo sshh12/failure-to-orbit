@@ -7,6 +7,7 @@ import type { QuatTuple, Vec3Tuple } from '@/core/math';
 import { decalSheetOf, type DecalSheet } from '../decals';
 import { MeshBuilder, xf } from '../geom/builder';
 import { DEG, TAU, beam, bolt, boltCircle, bottle, box, extrude, frustum, pipe, rectPoly, ringSolid, rod, section, torus, zipLoops } from '../geom/prims';
+import { layFlight, layGrating, layRail, type StairGroup, type StairSkin } from '../kit/stairs';
 import type { MatId } from '../materials';
 import { buildModel, noise2 } from '../parts/common';
 import type { PartLight, PartModel } from '../parts/types';
@@ -120,97 +121,19 @@ export function plateWithHole(b: MeshBuilder, outer: [number, number][], holeR: 
   b.soot = soot0;
 }
 
-/**
- * One flight of an industrial stair from `from` to `to` (the centre line of its going): two channel
- * stringers, open-grating treads at about 0.2 m rise, and a handrail on both sides.
- */
-export function stairFlight(b: MeshBuilder, from: Vec3Tuple, to: Vec3Tuple, width: number): void {
+/** The shared stairs in the steel of a launch site. What the builder draws with stays in its hand. */
+const STEEL: Record<StairGroup, MatId> = { tread: 'grating', frame: 'galvanised', rail: 'paint-yellow' };
+function inSteel(b: MeshBuilder, lay: (skin: StairSkin) => void): void {
   const prev = b.material;
-  const dx = to[0] - from[0];
-  const dz = to[2] - from[2];
-  const run = Math.hypot(dx, dz);
-  // Across the flight, horizontal.
-  const ax: Vec3Tuple = [dz / run, 0, -dx / run];
-  const off = (p: Vec3Tuple, s: number, up = 0): Vec3Tuple => [p[0] + ax[0] * s, p[1] + up, p[2] + ax[2] * s];
-  b.mat('galvanised');
-  for (const s of [-1, 1]) beam(b, off(from, (s * width) / 2, -0.12), off(to, (s * width) / 2, -0.12), 0.05, 0.26, ax, 'stringer');
-  if (b.lod < 2) {
-    const n = Math.max(2, Math.round((to[1] - from[1]) / 0.2));
-    b.mat('grating');
-    for (let i = 1; i < n; i += b.pick(1, 2, 1)) {
-      const t = i / n;
-      const c: Vec3Tuple = [from[0] + dx * t, from[1] + (to[1] - from[1]) * t, from[2] + dz * t];
-      b.at(xf.along(off(c, -width / 2 + 0.03), off(c, width / 2 - 0.03), [0, 1, 0]), () => box(b, 0.03, width - 0.06, 0.27, [0, (width - 0.06) / 2, 0], 'tread'));
-    }
-    for (const s of [-1, 1]) handrail(b, [off(from, (s * width) / 2), off(to, (s * width) / 2)], 1.0, 1.3);
-  }
+  lay({ level: b.lod, face: (group) => b.mat(STEEL[group]) });
   b.mat(prev);
 }
 
-/**
- * Open bar grating in the plane y, centred at (cx, cz), `sx` by `sz`: bearing bars on edge along X (or Z),
- * cross bars, and a banding bar round the panel. LOD 0 has every bearing bar (60 mm pitch) as geometry. Beyond
- * it the bars are a cut-out texture (`grating`: open where the steel is not) on a thin
- * plate, with the banding and the cross bars still as geometry at LOD 1; the far LOD is the plate alone. The
- * sky and the structure above show through it from below at every distance, as through the real thing.
- * `plate: false` leaves the far LOD empty and LOD 1 a bare frame (a panel too small to be seen from afar).
- */
-export function gratingPanel(b: MeshBuilder, cx: number, y: number, cz: number, sx: number, sz: number, alongX = true, plate = true): void {
-  if (b.lod === 2 && !plate) return;
-  const prev = b.material;
-  const d = 0.035;
-  if (b.lod > 0 && plate) {
-    b.mat('grating');
-    box(b, sx - 0.02, 0.006, sz - 0.02, [cx, y + d / 2 - 0.004, cz], 'grating-plate');
-  }
-  if (b.lod === 2) {
-    b.mat(prev);
-    return;
-  }
-  b.mat('galvanised');
-  for (const s of [-1, 1]) {
-    box(b, sx, d, 0.012, [cx, y, cz + s * (sz / 2 - 0.006)], 'grating');
-    box(b, 0.012, d, sz - 0.024, [cx + s * (sx / 2 - 0.006), y, cz], 'grating');
-  }
-  const L = alongX ? sx : sz;
-  const W = alongX ? sz : sx;
-  const nc = Math.max(1, Math.round(L / b.pick(0.6, 1.2, 1.2)));
-  for (let i = 1; i < nc; i++) {
-    const t = -L / 2 + (L * i) / nc;
-    if (alongX) box(b, 0.022, d * 0.6, W - 0.024, [cx + t, y - d * 0.15, cz], 'grating');
-    else box(b, W - 0.024, d * 0.6, 0.022, [cx, y - d * 0.15, cz + t], 'grating');
-  }
-  if (b.lod === 0) {
-    const nb = Math.max(2, Math.round(W / 0.06));
-    for (let i = 1; i < nb; i++) {
-      const t = -W / 2 + (W * i) / nb;
-      if (alongX) box(b, L - 0.024, d, 0.008, [cx, y, cz + t], 'grating');
-      else box(b, 0.008, d, L - 0.024, [cx + t, y, cz], 'grating');
-    }
-  }
-  b.mat(prev);
-}
-/** Handrail along a polyline at height y: posts and two rails. */
-export function handrail(b: MeshBuilder, pts: Vec3Tuple[], height = 1.1, spacing = 2): void {
-  if (b.lod === 2) return;
-  const prev = b.material;
-  b.mat('paint-yellow');
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i]!;
-    const c = pts[i + 1]!;
-    for (const h of [height, height * 0.55]) rod(b, [a[0], a[1] + h, a[2]], [c[0], c[1] + h, c[2]], 0.025, b.pick(6, 4, 3), 'rail');
-    if (b.lod === 0) {
-      const l = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-      const n = Math.max(1, Math.round(l / spacing));
-      for (let k = 0; k <= n; k++) {
-        const t = k / n;
-        const p: Vec3Tuple = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t];
-        rod(b, p, [p[0], p[1] + height, p[2]], 0.022, 5, 'rail-post');
-      }
-    }
-  }
-  b.mat(prev);
-}
+export const stairFlight = (b: MeshBuilder, from: Vec3Tuple, to: Vec3Tuple, width: number): void => inSteel(b, (s) => layFlight(b, s, from, to, width));
+
+export const gratingPanel = (b: MeshBuilder, cx: number, y: number, cz: number, sx: number, sz: number, alongX = true, plate = true): void => inSteel(b, (s) => layGrating(b, s, cx, y, cz, sx, sz, alongX, plate));
+
+export const handrail = (b: MeshBuilder, pts: readonly Vec3Tuple[], height = 1.1, spacing = 2): void => inSteel(b, (s) => layRail(b, s, pts, height, spacing));
 
 /**
  * Ground slab between (x0, z0) and (x1, z1): the top is a grid whose vertices carry a grime weight (stains
