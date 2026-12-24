@@ -54,7 +54,7 @@ const unit = v3.normalize;
 /** Angle of a place over a plane, rad. */
 const beside = (up: Vec3, normal: Vec3): number => Math.asin(Math.max(-1, Math.min(1, v3.dot(up, normal))));
 /** Speed along the horizon at `r` on an orbit between `rp` and `ra`. */
-const levelSpeed = (mu: number, rp: number, ra: number, r: number): number => Math.sqrt((2 * mu * rp * ra) / (rp + ra)) / r;
+export const levelSpeed = (mu: number, rp: number, ra: number, r: number): number => Math.sqrt((2 * mu * rp * ra) / (rp + ra)) / r;
 /** What is left between two speeds that lie `angle` apart. */
 const gap = (a: number, b: number, angle: number): number => Math.sqrt(Math.max(0, a * a + b * b - 2 * a * b * Math.cos(angle)));
 
@@ -64,7 +64,7 @@ export function apsesOf(o: Orbit): { rp: number; ra: number } {
 }
 
 /** A place of the craft's own orbit. */
-interface Place {
+export interface Place {
   ut: number;
   r: number;
   up: Vec3;
@@ -75,14 +75,14 @@ interface Place {
   normal: Vec3;
 }
 
-function placeAt(o: Orbit, ut: number): Place {
+export function placeAt(o: Orbit, ut: number): Place {
   const s = propagate(o, ut);
   const up = unit(s.r);
   const climb = v3.dot(s.v, up);
   return { ut, r: v3.len(s.r), up, v: s.v, climb, level: v3.len(v3.addScaled(s.v, up, -climb)), normal: o.conic.W };
 }
 
-const velocity = (at: Place, normal: Vec3, climb: number, level: number): Vec3 => v3.addScaled(v3.scale(at.up, climb), v3.cross(normal, at.up), level);
+export const velocity = (at: Place, normal: Vec3, climb: number, level: number): Vec3 => v3.addScaled(v3.scale(at.up, climb), v3.cross(normal, at.up), level);
 /** The plane over this place that is nearest to `normal`. */
 const planeOver = (at: Place, normal: Vec3): Vec3 => unit(v3.reject(normal, at.up));
 
@@ -355,7 +355,8 @@ export function toStay(own: Orbit, to: Shape, bounds: Bounds, far: number): Way 
       const level = Math.sqrt(Math.max(0, (2 * mu * to.rp + to.rp * to.rp * (at.climb * at.climb - (2 * mu) / at.r)) / (at.r * at.r - to.rp * to.rp)));
       dv = v3.sub(velocity(at, at.normal, at.climb, level), at.v);
     } else {
-      const ra = Math.max(far, to.ra, OUTWARD * at.r);
+      // (Near the edge of what the body holds that would lead out of it.)
+      const ra = Math.max(far, to.ra, Math.min(OUTWARD * at.r, (at.r + bounds.ceiling) / 2));
       const flat = (at.level * at.level) / v3.lenSq(at.v);
       const speed = Math.sqrt((2 * mu * ra * (ra / at.r - 1)) / (ra * ra - at.r * at.r * flat));
       const low = lowEnd(mu, at.r, speed, Math.sqrt(flat));
