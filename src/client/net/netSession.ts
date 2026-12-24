@@ -27,7 +27,8 @@ import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, WIRE_CONSTANTS, type ClockMes
 import type { ClientStores, FlightSession, LaunchQueueEntry, SeatResult, SpawnRequest, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import { CONTROL_TICK_STEPS, type SimEvent, type SimSnapshot, type SurfaceTarget } from '@/core/contracts/sim';
 import { TERRAIN_LOADING, terrainRefusalText, type TerrainProvider, type TerrainRefusal } from '@/core/contracts/terrain';
-import type { EnterRequest } from '@/core/contracts/things';
+import type { Controls } from '@/core/contracts/control';
+import type { FrameRef } from '@/core/contracts/frames';
 import type { ClientMessage, EnteredMessage, InputDroppedMessage, IslandDeltaMessage, IslandOpMessage, ManageMessage, RateLimitedMessage, ServerMessage } from '@/core/contracts/wire';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { quat, type Quat } from '@/core/math/quat';
@@ -666,7 +667,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
-    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameTable.ref(n), canonicalCut: opts.canonicalCut ?? true });
+    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true });
     this.plan = new Planning(this.frames);
     this.near = new NearSet(this.frames, this.policy, opts.defs, this.census, () => this.scheduler.now(), this.rules.limits, this.frameTable, (craft, part) => this.partPlace(craft, part));
     this.far = this.near;
@@ -1700,6 +1701,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     if (own) return own.vesselId;
     for (const e of this.net.census.get().values()) if (e.craftIds.includes(craftId)) return e.vesselId;
     return craftId;
+  }
+
+  /** What a number of the frame table stands for in the own island. */
+  private frameOf(index: number): FrameRef | null {
+    const island = this.replica.island;
+    return index === 0 ? island && { kind: 'orbit', body: island.bodyId } : this.frameTable.ref(index);
   }
 
   /** Where a part of a craft of the own island stands at the replica's tick, for what stands on it. */

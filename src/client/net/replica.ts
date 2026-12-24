@@ -113,7 +113,7 @@ import { anyPending, legsDeployed, type Vessel } from '@/sim/vessel';
 import { turnBetween, type Offset } from './offsets';
 import { slotGuard, type SlotGuard } from './slots';
 import type { OwnBody } from './personRing';
-import { adoptStations, sameStation, type FrameOf } from './stations';
+import { adoptStations, handedOver, planFlies, sameStation, type FrameOf } from './stations';
 import { inputOfCommandEvent } from './wire';
 
 /** What the pilot of this replica says from their seat, and the vessel they believe they sit in. */
@@ -1651,30 +1651,43 @@ export class PredictingReplica {
   }
 
   /** What a key or a delta says of the stations of the member at `slot` at `tick`; those it does not name are as last said. */
-  controlState(tick: number, slot: number, said: readonly WireStation[]): void {
+  controlState(tick: number, slot: number, told: readonly WireStation[]): void {
     const island = this.island;
-    if (!island || said.length === 0) return;
+    if (!island || told.length === 0) return;
     // The member the slot names at that tick, as far as the replica knows it (the member order of the tick's pose
     // table, else today's). While something waits to be replayed at or before the tick, the slot is the server's
     // and not yet this replica's: the state is logged as it is and finds its member when the replay stands there.
     const id = this.dirty <= tick ? null : (this.poses.get(tick)?.ids[slot] ?? island.members[slot]?.vessel.id ?? null);
+    // (What the pilot's own hands do is known here first, and the answers to them say the rest: their station is news only while a plan flies it.)
+    const own = id === null ? null : this.ownStation(id);
+    const said = own === null ? told : told.filter((s) => s.index !== own || planFlies(s) || planFlies(this.reported.get(id!)?.stations.get(own)));
+    if (said.length === 0) return;
     let stations = said;
     if (id !== null) {
       let last = this.reported.get(id);
       if (!last) this.reported.set(id, (last = { tick, stations: new Map() }));
       if (last.tick <= tick) {
         const known = last.stations;
+        // (A hand that let go and gave its lever back did so here as well, with nothing to be told: `handedOver`.)
         stations = said.filter((s) => {
           const was = known.get(s.index);
-          return was === undefined || !sameStation(was, s);
+          return was === undefined || !(sameStation(was, s) || (sameStation({ ...was, drivers: s.drivers }, s) && handedOver(island.member(id)?.vessel, s)));
         });
-        for (const s of stations) known.set(s.index, s);
+        for (const s of said) known.set(s.index, s);
         last.tick = tick;
         if (stations.length === 0) return;
       }
     }
     this.states.push({ tick, order: this.order++, slot, stations, after: this.opsHeard });
     this.mark(tick, 'controls');
+  }
+
+  /** The place of the pilot's own station among those of the member `vesselId`; null: they hold none there. */
+  private ownStation(vesselId: string): number | null {
+    const seat = this.island!.seatOf(this.accountId);
+    if (seat === null || seat.vesselId !== vesselId || seat.station === null) return null;
+    const at = this.island!.member(vesselId)!.vessel.parts.flatMap((p) => p.stations ?? []).indexOf(seat.station);
+    return at < 0 ? null : at;
   }
 
   /** An event of the island at `tick` that tells of another helm's command (`stageFired`, `legsToggled`). */
@@ -2488,6 +2501,7 @@ export class PredictingReplica {
       } else if (e.queuedAt === tick && e.inQueue === null) this.queueOwn(e);
     }
     if (helms) {
+      const queued = island.queued();
       for (const s of this.states) {
         if (s.tick !== tick) continue;
         const id = (helms as Map<object, string>).get(s);
@@ -2497,7 +2511,9 @@ export class PredictingReplica {
         const own = seat !== null && seat.vesselId === m.vessel.id ? seat.station : null;
         // (A button of one's own that the state cannot hold yet: a switch it turns over would be turned back, and over again.)
         const pressed = own !== null && this.own.some((e) => e.input.kind === 'act' && (!e.confirmed || (e.late ?? e.stamp) >= tick));
-        adoptStations(m.vessel, s.stations, { profiles: controlProfiles(this.deps.defs), ut: island.ut, frameOf: this.options.frameOf ?? ((): null => null), own, switches: !pressed });
+        // (Nor one that waits in the island's queue for this tick: the state is of after it, and the step from here turns the switch.)
+        const waits = queued.some((i) => i.kind === 'act' && i.tick <= tick && island.seatOf(i.accountId)?.vesselId === m.vessel.id);
+        adoptStations(m.vessel, s.stations, { profiles: controlProfiles(this.deps.defs), ut: island.ut, frameOf: this.options.frameOf ?? ((): null => null), own, switches: !pressed && !waits });
       }
     }
     for (const t of this.told) {

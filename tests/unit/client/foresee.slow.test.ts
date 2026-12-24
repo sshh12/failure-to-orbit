@@ -19,12 +19,14 @@
 import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
-import type { IslandKeyMessage, IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
+import type { IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
+import type { IslandKeyMessage } from '@/core/contracts/wire';
 import type { SimEvent } from '@/core/contracts/sim';
 import { PredictingReplica, type Correction } from '@/client/net/replica';
 import { canonicalPoseOp } from '@/net';
 import { decodeIsland, type AdvanceReport, type Island, type IslandInput } from '@/sim/island';
-import { wireControlsOf } from '@/universe/messages';
+import { controlProfiles } from '@/sim/control/stations';
+import { stationsOf } from '../../net/client/harness/stations';
 import { contactMissesOf, faultsOf, ownCraftFaultsOf, reversalRun, runOf, stateBodyOf, type RunResult } from '../../net/client/harness/reversalRuns';
 import { library, World } from '../../net/client/harness/world';
 import { setup, type Setup } from '../sim-island/helpers';
@@ -122,7 +124,7 @@ class Fall {
       .filter((m) => m.mode === 'integrated')
       .map((m) => {
         const v = m.vessel;
-        return { slot: m.slot, pos: { ...v.r }, vel: { ...v.v }, att: { x: f32(v.q.x), y: f32(v.q.y), z: f32(v.q.z), w: f32(v.q.w) }, rate: { x: f32(v.w.x), y: f32(v.w.y), z: f32(v.w.z) }, acc: null, controls: wireControlsOf(this.server, m) };
+        return { slot: m.slot, pos: { ...v.r }, vel: { ...v.v }, att: { x: f32(v.q.x), y: f32(v.q.y), z: f32(v.q.z), w: f32(v.q.w) }, rate: { x: f32(v.w.x), y: f32(v.w.y), z: f32(v.w.z) }, frame: null, acc: null, stations: stationsOf(m.vessel, controlProfiles(defs), true) };
       });
     return { type: 'islandKey', island: 1, tick: this.server.tick, vessels };
   }

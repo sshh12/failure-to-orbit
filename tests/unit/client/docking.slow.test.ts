@@ -47,7 +47,7 @@ import { decodeIsland } from '@/sim/island';
 import { UNCARRIED } from '@/universe/messages';
 import { FERRY_PORT, STATION_PORT } from '../docking/dockSession';
 import { islandAt, orbiter, PILOT, setup } from '../sim-island/helpers';
-import { carrierSetting, contactSettings } from '../../net/client/harness/server';
+import { contactSettings } from '../../net/client/harness/server';
 import { comparisonLine, library, profileOf, type Bot } from '../../net/client/harness/world';
 import { dockAgainPilot, keyOf, matedPair, OPEN_DOCK, type DockFlight, type DockWorld } from './dockScene';
 
@@ -171,7 +171,7 @@ function watchEnters(bot: Bot): EnterCost[] {
     let ownMoved = 0;
     if (c) {
       for (const [id, o] of c.offsets) {
-        const s = Math.hypot(o.x, o.y, o.z);
+        const s = Math.hypot(o.move.x, o.move.y, o.move.z);
         largest = Math.max(largest, s);
         if (id === own) ownMoved = s;
       }
@@ -417,15 +417,14 @@ describe('two pilots through a hard dock and an undock over the wire, each a Net
     // request's commit named. RESTATED (builder 13): PROTOCOL 10 CARRIES THEM (THE WIRE CHANGES: PROTOCOL 10, a0b3442c; the
     // replica's apply in the commit after it) and the universe's own stream sends them
     // (`MessagesOptions.carryInputs`; builder 15): THE ENTERS FALL FROM 3 TO 1 FOR ANN AND FROM 2 TO 1 FOR BOB (each her first),
-    // as request netcode-client-8 asked; `NET_CARRIER=enter` flies the stream of before, and the counts of before hold there.
+    // as request netcode-client-8 asked.
     // A SESSION SENDS NO INPUT ITS ISLAND WILL REFUSE: no reference of a pilot who is not at the helm (Bob's seat gave one every
     // 150 ms while he sat aboard, until builder 9's cure; each made the server's island step where Ann's replica railed).
     expect(notAtHelm['bob reference'] ?? 0, line).toBe(0);
     expect(notAtHelm['ann reference'] ?? 0, line).toBe(0);
     // (No island asked for, on either stream: on the compact one Ann's was 'asked' once until the replay followed the schedule.)
     for (const p of ['ann', 'bob'] as const) for (const reason of Object.keys(sent[p])) expect(reason === 'entered' || (UNCARRIED as readonly string[]).includes(reason), `${p}: ${reason}; ${line}`).toBe(true);
-    if (carrierSetting()) expect(sent, line).toEqual({ ann: { entered: 1 }, bob: { entered: 1 } });
-    else expect(sent, line).toEqual({ ann: { entered: 1, 'input station': 1, 'command lights': 1 }, bob: { entered: 1, 'command lights': 1 } });
+    expect(sent, line).toEqual({ ann: { entered: 1 }, bob: { entered: 1 } });
     ann.session.dispose();
     bob.session.dispose();
   }, 300_000);

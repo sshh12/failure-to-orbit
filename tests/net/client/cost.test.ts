@@ -30,7 +30,8 @@ import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { codecCopier, PredictingReplica, RING_STRIDE, stateCopier, type IslandCopier } from '@/client/net/replica';
 import type { IslandDeps, IslandInput } from '@/sim/island';
-import { wireControlsOf } from '@/universe/messages';
+import { controlProfiles } from '@/sim/control/stations';
+import { stationsOf } from './harness/stations';
 import { controls, islandAt, orbiter, PILOT, setup } from '../../unit/sim-island/helpers';
 import { stateBodyOf } from './harness/reversalRuns';
 import { library, profileOf, World } from './harness/world';
@@ -234,7 +235,7 @@ describe("the session's cost on the app's thread", () => {
       const i = 1 + (levers++ % 9);
       sign[i] = -sign[i]!;
       give(i, 0.5 * sign[i]!);
-      replica.controlState(server.tick, server.member(`craft-${i}`)!.slot, wireControlsOf(server, server.member(`craft-${i}`)!));
+      replica.controlState(server.tick, server.member(`craft-${i}`)!.slot, stationsOf(server.member(`craft-${i}`)!.vessel, controlProfiles(s.defs)));
     };
     for (let k = 0; k < 240; k++) {
       if (k % 24 === 12) lever();

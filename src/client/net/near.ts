@@ -19,7 +19,7 @@
  * (`NearStats.unknown`).
  *
  * STAGING. No sample states a stage: a structure has fired the fewest stages that account for the engines that burn and the
- * pieces that are named (`stageOf`). Each is told ONCE (`stageFired`, per vessel and stage, for the life of the session). The
+ * pieces that are named (`stageOf`), and when it is first seen the size its entry of the relevant set states (`build`). Each is told ONCE (`stageFired`, per vessel and stage, for the life of the session). The
  * structure follows when the server names a piece of that stage (or at once when the stage separates nothing): until then the
  * stack is drawn whole, as the server still has it (clamps release seconds after the ignition that fired their stage).
  *
@@ -65,6 +65,23 @@ const STAGE_WAIT_MS = 8000;
 /** No vessel is pushed harder than this, m/s^2 (twenty g: an escape motor, a hard aerobraking; beyond it a sample's place is doubted, `NearSet.band`). */
 const IMPLAUSIBLE_ACCELERATION = 200;
 /** Engines that can burn as the vessel is staged. */
+/** A vessel is drawn once the relevant set has told its size, by which its stages are known; this long it is waited for, ms. */
+const SIZE_WAIT_MS = 1500;
+/** A later stage is taken for a size nearer by this, m: less is propellant that went. */
+const SIZE_STEP = 0.5;
+
+/** The farthest point of a structure from its centre of mass, m, as the relevant set states it of a vessel. */
+function extent(v: Vessel): number {
+  computeMassProps(v);
+  let out = 0;
+  for (const { def, rot, pos } of v.parts) {
+    const at = quat.rotateInv(rot, v3.sub(v.mp.com, pos));
+    const { radius, yMin, yMax } = def.bounds;
+    out = Math.max(out, Math.hypot(Math.hypot(at.x, at.z) + radius, Math.max(Math.abs(at.y - yMin), Math.abs(at.y - yMax))));
+  }
+  return out;
+}
+
 const armed = (v: Vessel): number => v.parts.reduce((n, p) => n + p.modules.filter((m) => m.type === 'engine' && m.active && !m.flameout).length, 0);
 const throttleOf = (t: Track): number => (t.engines.length === 0 ? 0 : t.engines.reduce((a, b) => a + b, 0) / t.engines.length);
 
@@ -78,10 +95,10 @@ type Motion =
   /** On a part of a craft: its place and attitude in the axes of that part. */
   | { kind: 'aboard'; craft: string; part: string; p: Vec3; q: Quat };
 
-/** What `nearSet` said of a vessel: its vehicle (null: only its document says), and whether it is built as that vehicle is. */
+/** What `nearSet` said of a vessel: its vehicle (null: only its document says), and whose its craft are. */
 interface Came {
   vehicleId: string | null;
-  asBuilt: boolean;
+  owners: readonly (string | null)[];
 }
 
 /** Where a part of a craft stands about the body of its island, at the viewer's tick; null: nothing in view has it. */
@@ -100,6 +117,8 @@ interface Track {
   /** The newest sample: its tick, when it arrived, and the share of its thrust each burning engine gives. `stage`: how many stages its structure has fired. */
   tick: number;
   heardMs: number;
+  /** When it was first named. */
+  sinceMs: number;
   stage: number;
   engines: readonly number[];
   flameout: boolean;
@@ -185,6 +204,7 @@ export class NearSet extends FarSet {
   override sync(o: FarObject, tick: number): void {
     const t = this.tracks.get(o.vessel.id);
     if (!t || t.object !== o) return;
+    this.name(t);
     const s = this.stateAtTick(t, tick);
     const v = o.vessel;
     v.r = s.r;
@@ -255,7 +275,10 @@ export class NearSet extends FarSet {
         if (this.tracks.delete(e.id)) this.serial++;
       } else if (e.is === 'came') {
         if (e.what !== 'vessel') continue;
-        this.told.set(e.id, { vehicleId: e.vehicle > 0 ? (this.vehicles[e.vehicle - 1] ?? null) : null, asBuilt: e.revision === 0 });
+        const owners = e.rights?.map((x) => x.owner) ?? [];
+        this.told.set(e.id, { vehicleId: e.vehicle > 0 ? (this.vehicles[e.vehicle - 1] ?? null) : null, owners });
+        // (Said again when a craft changes hands.)
+        this.tracks.get(e.id)?.object?.vessel.crafts.forEach((c, i) => (c.ownerId = owners[i] ?? null));
         this.names++;
       } else {
         const at = this.placed(e.frame, e.p, e.q);
@@ -322,7 +345,8 @@ export class NearSet extends FarSet {
         const allowed = 0.5 * IMPLAUSIBLE_ACCELERATION * dt * dt + (coarse ? 4 : 0.5);
         doubted = v3.dist(r, this.evaluate(t.to, m.tick).r) > allowed;
       }
-      const track = doubted ? t! : this.move(s.id, bodyId, to, q, m.tick, nowMs, viewerTick, m.band);
+      // (What stands is told at the slower rate, however near it is.)
+      const track = doubted ? t! : this.move(s.id, bodyId, to, q, m.tick, nowMs, viewerTick, to.kind === 'conic' ? m.band : 'far');
       track.doubted = doubted;
       if (doubted) {
         track.heardMs = nowMs;
@@ -339,7 +363,7 @@ export class NearSet extends FarSet {
   private move(id: string, bodyId: string, to: Motion, q: Quat, tick: number, nowMs: number, viewerTick: number, band: 'near' | 'far'): Track {
     const t = this.tracks.get(id);
     if (!t) {
-      const made: Track = { id, bodyId, band, from: null, to, blendAtMs: nowMs, qFrom: q, qTo: q, tick, heardMs: nowMs, stage: 0, engines: [], flameout: false, object: null, pending: null, seeded: false, doubted: false, resting: false, staged: null };
+      const made: Track = { id, bodyId, band, from: null, to, blendAtMs: nowMs, qFrom: q, qTo: q, tick, heardMs: nowMs, sinceMs: nowMs, stage: 0, engines: [], flameout: false, object: null, pending: null, seeded: false, doubted: false, resting: false, staged: null };
       this.tracks.set(id, made);
       this.names++;
       this.serial++;
@@ -374,7 +398,7 @@ export class NearSet extends FarSet {
     }
     const to = this.motionOf(bodyId, vessel.r, vessel.v, tick, false, false);
     // (Whichever band names it first: it is given the slower band's time to be named.)
-    const t: Track = { id: vessel.id, bodyId, band: 'far', from: null, to, blendAtMs: nowMs, qFrom: vessel.q, qTo: vessel.q, tick, heardMs: nowMs, stage: vessel.crafts[vessel.helm.craft]?.nextStage ?? 0, engines: [], flameout: false, object: this.objectOf(vessel, bodyId, tick), pending: null, seeded: true, doubted: false, resting: false, staged: null };
+    const t: Track = { id: vessel.id, bodyId, band: 'far', from: null, to, blendAtMs: nowMs, qFrom: vessel.q, qTo: vessel.q, tick, heardMs: nowMs, sinceMs: nowMs, stage: vessel.crafts[vessel.helm.craft]?.nextStage ?? 0, engines: [], flameout: false, object: this.objectOf(vessel, bodyId, tick), pending: null, seeded: true, doubted: false, resting: false, staged: null };
     this.tracks.set(vessel.id, t);
     this.serial++;
   }
@@ -391,7 +415,7 @@ export class NearSet extends FarSet {
    */
   private structure(t: Track, burning: number, nowMs: number, inIsland: boolean, events: SimEvent[], tick: number): void {
     if (!t.object) {
-      const made = this.pieces.get(t.id) ?? this.build(t.id, burning);
+      const made = this.pieces.get(t.id) ?? this.build(t.id, burning, nowMs - t.sinceMs < SIZE_WAIT_MS);
       if (made) {
         this.pieces.delete(t.id);
         t.object = this.objectOf(made, t.bodyId, tick);
@@ -448,6 +472,15 @@ export class NearSet extends FarSet {
     }
   }
 
+  /** Its name, which the relevant set tells, and which may come after the vessel itself. */
+  private name(t: Track): void {
+    const name = this.census.relevantEntry(t.id)?.name;
+    const vessel = t.object?.vessel;
+    if (!name || !vessel || vessel.name === name) return;
+    vessel.name = name;
+    if (vessel.crafts.length === 1) vessel.crafts[0]!.name = name;
+  }
+
   /** The next stages of a structure, one after the other: what it is after each and what came off. Stops where one cannot be fired. */
   private *stagesFrom(vessel: Vessel): Generator<{ stage: number; vessel: Vessel; spawned: Vessel[] }> {
     const craft = vessel.crafts[vessel.helm.craft];
@@ -482,14 +515,14 @@ export class NearSet extends FarSet {
     return Math.max(named, burning > 0 ? (first ?? named) : named);
   }
 
-  /** The structure of a vessel never held: its vehicle with the stages fired, or the piece of that vehicle with this id. */
-  private build(vesselId: string, burning: number): Vessel | null {
+  /** The structure of a vessel never held: its vehicle with the stages fired, or the piece of that vehicle with this id. `waits`: for its size, which is still to come. */
+  private build(vesselId: string, burning: number, waits: boolean): Vessel | null {
     const entry = this.census.relevantEntry(vesselId);
     const told = this.told.get(vesselId);
     const launched = parseSoloId(vesselId)?.craft ?? vesselId;
     const vehicleId = told?.vehicleId ?? entry?.vehicleId ?? this.told.get(launched)?.vehicleId ?? this.census.relevantEntry(launched)?.vehicleId ?? this.tracks.get(launched)?.object?.vessel.crafts[0]?.vehicleId;
     if (!vehicleId || !this.defs.vehicles[vehicleId]) return null;
-    const craft = { craftId: launchedCraftId(launched), ownerId: entry?.ownerIds[0] ?? null, ...(entry && entry.name !== '' ? { name: entry.name } : {}) };
+    const craft = { craftId: launchedCraftId(launched), ownerId: told?.owners[0] ?? entry?.ownerIds[0] ?? null, ...(entry && entry.name !== '' ? { name: entry.name } : {}) };
     try {
       const whole = assembleVessel(this.defs, vehicleId, { craft });
       if (vesselId !== launched) {
@@ -502,12 +535,23 @@ export class NearSet extends FarSet {
         }
         return null;
       }
+      if (entry === null && waits) return null;
+      // (Of the stages that account for what burns and what came off, the one of the size the server states; the fuel aboard is not
+      // told, so the size is only near.)
+      const off = (v: Vessel): number => (entry === null ? 0 : Math.abs(extent(v) - entry.radius));
       let fits = armed(whole) >= burning ? whole : null;
-      if (told?.asBuilt === true && burning === 0) return whole;
+      let least = fits === null ? Infinity : off(fits);
       for (const next of this.stagesFrom(whole)) {
         // (A piece of it that is in view came off it.)
-        if (next.spawned.some((p) => this.tracks.has(p.id) || this.told.has(p.id))) fits = null;
-        if (fits === null && armed(next.vessel) >= burning) fits = next.vessel;
+        if (next.spawned.some((p) => this.tracks.has(p.id) || this.told.has(p.id))) {
+          fits = null;
+          least = Infinity;
+        }
+        if (armed(next.vessel) < burning) continue;
+        const o = off(next.vessel);
+        if (fits !== null && o > least - SIZE_STEP) continue;
+        fits = next.vessel;
+        least = o;
       }
       return fits;
     } catch {

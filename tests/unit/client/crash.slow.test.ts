@@ -18,7 +18,7 @@ import { contactSettings } from '../../net/client/harness/server';
 import { library } from '../../net/client/harness/world';
 
 /** The stream these runs fly on: the compact contact outcome with both withheld-pose rules (the harness's default once the servers have it), or every pose stated. */
-const COMPACT = contactSettings().compact && contactSettings().withhold;
+const COMPACT = contactSettings().compact;
 
 let defs: DefLibrary;
 const runs = new Map<number, RunResult>();

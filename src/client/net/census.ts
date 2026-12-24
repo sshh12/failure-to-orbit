@@ -99,7 +99,7 @@ export type DocumentOutcome =
   /** A delta against a state the client does not hold: the snapshot must be fetched. */
   | 'needSnapshot';
 
-const isVessel = (e: CensusEntry): e is CensusEntry & ShownEntry => e.kind !== 'settlement';
+export const isVessel = (e: CensusEntry): e is CensusEntry & ShownEntry => e.kind !== 'settlement';
 
 export class ClientCensus {
   /** The relevant set as the socket last stated it, with its sequence number (null: none yet on this session). */

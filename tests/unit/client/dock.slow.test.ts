@@ -11,10 +11,12 @@
  * craft dock (soft capture, then the merge); the pilot sits in the one that comes in.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { IslandKeyMessage, IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
+import type { IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
+import type { IslandKeyMessage } from '@/core/contracts/wire';
 import { codecCopier, PredictingReplica, stateCopier } from '@/client/net/replica';
 import type { Island } from '@/sim/island';
-import { wireControlsOf } from '@/universe/messages';
+import { controlProfiles } from '@/sim/control/stations';
+import { stationsOf } from '../../net/client/harness/stations';
 import { dockScene, middle } from '../docking/dockScenes';
 import { input, loadLibrary, PILOT, setup, type Setup } from '../sim-island/helpers';
 
@@ -80,7 +82,7 @@ function dock(copier: 'state' | 'codec'): Dock {
         tick: server.tick,
         vessels: server.members
           .filter((m) => m.mode === 'integrated')
-          .map((m) => ({ slot: m.slot, pos: { ...m.vessel.r }, vel: { ...m.vessel.v }, att: { x: f32(m.vessel.q.x), y: f32(m.vessel.q.y), z: f32(m.vessel.q.z), w: f32(m.vessel.q.w) }, rate: { x: f32(m.vessel.w.x), y: f32(m.vessel.w.y), z: f32(m.vessel.w.z) }, acc: null, controls: wireControlsOf(server, m) })),
+          .map((m) => ({ slot: m.slot, pos: { ...m.vessel.r }, vel: { ...m.vessel.v }, att: { x: f32(m.vessel.q.x), y: f32(m.vessel.q.y), z: f32(m.vessel.q.z), w: f32(m.vessel.q.w) }, rate: { x: f32(m.vessel.w.x), y: f32(m.vessel.w.y), z: f32(m.vessel.w.z) }, frame: null, acc: null, stations: stationsOf(m.vessel, controlProfiles(s.defs), true) })),
       };
       later(WAY, () => replica.key(key));
     }

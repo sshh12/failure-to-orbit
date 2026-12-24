@@ -66,7 +66,7 @@ describe('the lab page in a browser', () => {
     vi.unstubAllGlobals();
     expect(thrown).toBeNull();
     const list = CONTACT_DEFAULT.split(',');
-    expect(settings).toEqual({ compact: list.includes('compact'), withhold: list.includes('withhold') });
+    expect(settings).toEqual({ compact: list.includes('compact') });
   });
 
   it('no module the lab page or its server worker loads reads `process` unguarded', () => {

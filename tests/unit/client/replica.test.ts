@@ -14,13 +14,16 @@
  */
 import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { IslandKeyMessage, IslandOpBody, IslandOpMessage, IslandSlowMessage } from '@/core/contracts/net';
+import type { IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
+import type { IslandKeyMessage, IslandSlowMessage } from '@/core/contracts/wire';
 import type { SimEvent } from '@/core/contracts/sim';
-import { codecCopier, CORRECTION_SIZES_KEPT, PredictingReplica, RING_STRIDE, stateCopier, type Correction, type OwnInput } from '@/client/net/replica';
+import { codecCopier, CORRECTION_SIZES_KEPT, PredictingReplica, RING_STRIDE, stateCopier, type Correction } from '@/client/net/replica';
 import { canonicalPoseOp } from '@/net';
-import type { AdvanceReport, AppliedOp, InputReceipt, Island, IslandInput } from '@/sim/island';
-import { islandSlowOf, slowValuesOf, wireControlsOf } from '@/universe/messages';
+import type { AdvanceReport, AppliedOp, InputReceipt, Island, IslandInput, SeatWord } from '@/sim/island';
+import { islandSlowOf, slowValuesOf } from '@/universe/messages';
 import { stateBodyOf } from '../../net/client/harness/reversalRuns';
+import { ownWord, stationsOf } from '../../net/client/harness/stations';
+import { controlProfiles } from '@/sim/control/stations';
 import { controls, islandAt, loadLibrary, orbiter, PILOT, setup, type Setup } from '../sim-island/helpers';
 
 /** The replica stands this many ticks ahead of the server (150 ms). */
@@ -29,6 +32,8 @@ const LEAD = 18;
 const WAY = 6;
 const OTHER = 'pilot-b';
 const f32 = Math.fround;
+/** A word of a pilot, with the vessel it is meant for. */
+type Word = SeatWord & { vesselId: string };
 
 let s: Setup;
 let bodyId = '';
@@ -121,7 +126,7 @@ class Twin {
   }
 
   /** An input reaches the server: applied at its stamp when the server has not passed it, else at once. */
-  serverInput(input: OwnInput, stamp: number, accountId = PILOT): InputReceipt {
+  serverInput(input: Word, stamp: number, accountId = PILOT): InputReceipt {
     const receipt = this.server.applyInput(said({ ...input, tick: stamp, accountId, seq: ++this.inputSeq }));
     if (receipt.report) this.report(receipt.report);
     return receipt;
@@ -160,7 +165,7 @@ class Twin {
       .filter((m) => m.mode === 'integrated')
       .map((m) => {
         const v = m.vessel;
-        return { slot: m.slot, pos: { ...v.r }, vel: { ...v.v }, att: { x: f32(v.q.x), y: f32(v.q.y), z: f32(v.q.z), w: f32(v.q.w) }, rate: { x: f32(v.w.x), y: f32(v.w.y), z: f32(v.w.z) }, acc: null, controls: wireControlsOf(this.server, m) };
+        return { slot: m.slot, pos: { ...v.r }, vel: { ...v.v }, att: { x: f32(v.q.x), y: f32(v.q.y), z: f32(v.q.z), w: f32(v.q.w) }, rate: { x: f32(v.w.x), y: f32(v.w.y), z: f32(v.w.z) }, frame: null, acc: null, stations: stationsOf(v, controlProfiles(s.defs), true) };
       });
     return { type: 'islandKey', island: 1, tick: this.server.tick, vessels };
   }
@@ -171,8 +176,8 @@ class Twin {
   }
 
   /** The pilot gives an input NOW: into the replica, `up` ticks to the server, the answer `WAY` ticks back. */
-  give(id: string, input: OwnInput, up = WAY): number {
-    const stamp = this.replica.ownInput(id, input)!;
+  give(id: string, input: Word, up = WAY): number {
+    const stamp = this.replica.ownInput(id, ownWord(this.replica.island!, PILOT, input))!;
     this.later(up, () => {
       // (The route, as the universe names it: at once when its island stands at the stamp or past it, else queued.)
       const atOnce = this.server.tick >= stamp;
@@ -375,7 +380,7 @@ describe.each([
       t.serverInput({ kind: 'command', vesselId: 'bravo', command: { kind: 'rcs', on: true } }, at, OTHER);
       t.serverInput({ kind: 'controls', vesselId: 'bravo', controls: controls({ translate: { x, y: 0, z: 0 } }), sasHold: null }, at, OTHER);
       const m = t.server.member('bravo')!;
-      const state = wireControlsOf(t.server, m);
+      const state = stationsOf(m.vessel, controlProfiles(s.defs));
       const slot = m.slot;
       t.later(WAY, () => t.replica.controlState(at, slot, state));
     };
@@ -388,7 +393,7 @@ describe.each([
     // The same state reported again (every delta carries it) is no news.
     const rollbacks = t.replica.stats.rollbacks;
     const m = t.server.member('bravo')!;
-    t.replica.controlState(t.server.tick, m.slot, wireControlsOf(t.server, m));
+    t.replica.controlState(t.server.tick, m.slot, stationsOf(m.vessel, controlProfiles(s.defs)));
     t.run(1);
     expect(t.replica.stats.rollbacks).toBe(rollbacks);
     t.run(60);
@@ -508,7 +513,7 @@ describe.each([
     // While the server has not answered an input of the pilot's, that input explains it: the answer's replay will mend it.
     const waiting = new Twin(false);
     waiting.run(30);
-    waiting.replica.ownInput('unanswered', { kind: 'controls', vesselId: 'alpha', controls: controls({ translate: { x: 1, y: 0, z: 0 } }), sasHold: null });
+    waiting.replica.ownInput('unanswered', ownWord(waiting.replica.island!, PILOT, { kind: 'controls', controls: controls({ translate: { x: 1, y: 0, z: 0 } }), sasHold: null }));
     // (The key must be of a tick at or after the one the input was given at: the replica stands LEAD ahead of the server.)
     waiting.run(LEAD + 4);
     waiting.nudge('alpha', 80);
@@ -578,8 +583,8 @@ describe.each([
       const t = new Twin(false);
       t.run(30);
       // The lever never reached the server (its socket was lost); the session layer sends it again after the resume.
-      const input: OwnInput = { kind: 'controls', vesselId: 'alpha', controls: controls({ translate: { x: -1, y: 0, z: 0 } }), sasHold: null };
-      const stamp = t.replica.ownInput('lost', input)!;
+      const input: Word = { kind: 'controls', vesselId: 'alpha', controls: controls({ translate: { x: -1, y: 0, z: 0 } }), sasHold: null };
+      const stamp = t.replica.ownInput('lost', ownWord(t.replica.island!, PILOT, input))!;
       t.run(lostFor);
       const stood = t.replica.tick;
       const c = t.enter();
@@ -602,13 +607,13 @@ describe.each([
   it("A COMMAND THAT WAITS for the server's answer is applied where the answer says; one that was shown and is refused is taken back", () => {
     const t = new Twin(false);
     t.run(30);
-    const stage: OwnInput = { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } };
+    const stage: Word = { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } };
     const nextStage = (): number => {
       const v = t.replica.island!.member('alpha')!.vessel;
       return v.crafts[v.helm.craft]!.nextStage;
     };
     const first = nextStage();
-    const stamp = t.replica.ownPending('stage', stage)!;
+    const stamp = t.replica.ownPending('stage', ownWord(t.replica.island!, PILOT, stage))!;
     t.later(LEAD + 4, () => {
       const applied = t.serverInput(stage, stamp).appliedTick;
       t.later(WAY, () => t.replica.confirm('stage', applied === stamp ? null : applied));
@@ -631,7 +636,7 @@ describe.each([
     // The lights, shown at once; the server refuses the command.
     const lights = (): boolean => t.replica.island!.member('alpha')!.vessel.lightsOn;
     expect(lights()).toBe(false);
-    t.replica.ownInput('lights', { kind: 'command', vesselId: 'alpha', command: { kind: 'lights' } });
+    t.replica.ownInput('lights', ownWord(t.replica.island!, PILOT, { kind: 'command', command: { kind: 'lights' } }));
     t.run(4);
     expect(lights()).toBe(true);
     expect(t.replica.outcomeOf('lights')).toBe(true);
@@ -654,13 +659,13 @@ describe.each([
   it("A COMMAND THE SERVER ANSWERED WAITS FOR THE SERVER'S FRAME OF ITS TICK: the answer is given when the command is queued; an operation of an earlier tick that is still on its way is in before the command is executed, and nothing of the command is shown on a craft the server had changed", () => {
     const t = new Twin(false);
     t.run(30);
-    const stage: OwnInput = { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } };
+    const stage: Word = { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } };
     const craft = (island: Island): { nextStage: number; parts: number; members: number } => {
       const v = island.member('alpha')!.vessel;
       return { nextStage: v.crafts[v.helm.craft]!.nextStage, parts: v.parts.length, members: island.members.length };
     };
     const before = craft(t.replica.island!);
-    const stamp = t.replica.ownPending('stage', stage)!;
+    const stamp = t.replica.ownPending('stage', ownWord(t.replica.island!, PILOT, stage))!;
     expect(stamp).toBe(t.server.tick + LEAD + 1);
     // The command reaches the server while its island stands before the stamp: queued, and answered at once.
     t.run(2);
@@ -697,10 +702,10 @@ describe.each([
     t.expectTheServersIsland();
 
     // THE CALLER GIVES THE WAIT UP (a link that went: no frame comes): the command is shown where its answer said.
-    const lamp: OwnInput = { kind: 'command', vesselId: 'alpha', command: { kind: 'lights' } };
+    const lamp: Word = { kind: 'command', vesselId: 'alpha', command: { kind: 'lights' } };
     const lights = (): boolean => t.replica.island!.member('alpha')!.vessel.lightsOn;
     const was = lights();
-    const at = t.replica.ownPending('lights', lamp)!;
+    const at = t.replica.ownPending('lights', ownWord(t.replica.island!, PILOT, lamp))!;
     t.run(2);
     t.serverInput(lamp, at);
     t.stalledUntil = at + 400;
@@ -722,7 +727,8 @@ describe.each([
     const slow = (change: (m: IslandSlowMessage) => IslandSlowMessage = (m) => m): void => {
       // (The server states its levels on the grid of its frames, where the ring holds a state at either stride.)
       while (t.server.tick % RING_STRIDE !== 0) t.run(1);
-      const m = change(islandSlowOf('i-1', t.server.tick, slowValuesOf(t.server)));
+      const sent = islandSlowOf('i-1', t.server.tick, slowValuesOf(t.server));
+      const m = change({ ...sent, vessels: sent.vessels.map((v) => ({ ...v, fields: null })) });
       t.later(WAY, () => t.replica.slow({ ...m, island: 1 }));
       t.run(WAY + 1);
     };
@@ -868,7 +874,7 @@ describe.each([
       // (The server one tick past where her replica stands: the craft's end is in no state the replica drew.)
       t.serverSteps(t.replica.tick + 1 - t.server.tick);
       const end = t.server.tick;
-      t.serverInput({ kind: 'destruct', vesselId: 'alpha' } as unknown as OwnInput, end);
+      t.serverInput({ kind: 'destruct', vesselId: 'alpha' } as unknown as Word, end);
       expect(t.server.members.length).toBe(0);
       const ticks: number[] = [];
       t.replica.advance(end + d);

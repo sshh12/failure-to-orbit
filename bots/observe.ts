@@ -12,9 +12,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homeTerrainBodies } from '@/app/homeHeights';
 import { DeviceIdentity, httpIdentityApi } from '@/client/identity';
-import { patchAt } from '@/client/net/census';
+import { isVessel, patchAt } from '@/client/net/census';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type CensusEntry, type CensusSnapshotDocument, type LiveDocument, type RosterEntry, type StatusDocument } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type CensusEntry, type LiveDocument, type RosterEntry, type StatusDocument } from '@/core/contracts/net';
+import type { CensusSnapshotDocument } from '@/core/contracts/wire';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { placeText } from '@/core/pilots';
@@ -79,7 +80,7 @@ export async function look(defs: DefLibrary, documents: PublicDocuments, bodies:
   const out: Sighting[] = [];
   for (const id of bodies) {
     const { tick, entries } = await documents.census(id);
-    out.push(...entries.map((e) => sighted(defs, e, tick)));
+    out.push(...entries.filter(isVessel).map((e) => sighted(defs, e, tick)));
   }
   return out;
 }

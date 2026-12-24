@@ -1718,7 +1718,9 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         const out = new Map<string, CensusEntry>();
         for (const rec of u.vessels.values()) {
           if (rec.status === 'tombstone' || (bodies && !bodies.includes(rec.bodyId))) continue;
-          out.set(rec.id, censusEntryOf(u, rec, PILOT_ACCOUNT, this.universeHost.vesselOf(rec.id)?.vessel.name ?? null));
+          const { kind, ...entry } = censusEntryOf(u, rec, PILOT_ACCOUNT, this.universeHost.vesselOf(rec.id)?.vessel.name ?? null);
+          // (No vessel is a settlement: the public documents alone list those.)
+          if (kind !== 'settlement') out.set(rec.id, { ...entry, kind });
         }
         return out;
       }),

@@ -14,8 +14,9 @@
  *      launch queue as session.ts states it, the clock states as the server words them.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CENSUS_FOR_EVER_TICKS, type AssemblyView, type CensusEntry, type ClockState, type FeedEvent, type MovedShip, type PadState, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type TimeOffer } from '@/core/contracts/net';
+import { CENSUS_FOR_EVER_TICKS, type AssemblyView, type ClockState, type FeedEvent, type MovedShip, type PadState, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type TimeOffer } from '@/core/contracts/net';
 import type { SeatResult } from '@/core/contracts/session';
+import type { CensusEntry as SentEntry } from '@/core/contracts/wire';
 import { Endpoints, type HttpFetch, type HttpResponse } from '@/client/endpoints';
 import { classify, ClientCensus, createNetStores, patchAt } from '@/client/net';
 import { isWeakClient, PublicPoller } from '@/client/poll';
@@ -27,8 +28,10 @@ import { library, profileOf, seeded, World, type Bot } from '../../net/client/ha
 
 const conic = { p: 7e6, e: 0, a: 7e6, inc: 0, lan: 0, argPe: 0, tPeriapsis: 0, mu: 3.986e14 } as unknown as CensusEntry['patches'][number]['conic'];
 
+type CensusEntry = SentEntry & { kind: 'ship' };
+
 function entry(over: Partial<CensusEntry> = {}): CensusEntry {
-  return { vesselId: 'v1', craftIds: ['v1'], kind: 'ship', name: 'Vega', vehicleId: 'veh', ownerIds: ['acc'], ownerCallsigns: ['ACC'], bodyId: 'home', patches: [{ bodyId: 'home', conic, fromTick: 1000, toTick: 9000, forecast: true }], landed: null, headTick: 1000, horizonTick: null, chainEndTick: 9000, clockId: null, reservedBy: null, limitTick: null, radius: 5, expiresWallMs: null, thrusting: false, revision: 1, ...over };
+  return { vesselId: 'v1', craftIds: ['v1'], kind: 'ship', name: 'Vega', vehicleId: 'veh', ownerIds: ['acc'], ownerCallsigns: ['ACC'], bodyId: 'home', patches: [{ bodyId: 'home', conic, fromTick: 1000, toTick: 9000, forecast: true }], landed: null, headTick: 1000, horizonTick: null, chainEndTick: 9000, clockId: null, reservedBy: null, limitTick: null, radius: 5, expiresWallMs: null, thrusting: false, revision: 1, structureRevision: 0, access: [0], ...over };
 }
 
 describe('solid or echo, decided on the client from the entry and the own clock (U2, 5.4)', () => {
@@ -56,7 +59,7 @@ describe('solid or echo, decided on the client from the entry and the own clock 
     expect(classify(entry({ limitTick: 3000, horizonTick: 2000 }), me(2500))).toMatchObject({ presence: 'projectedEcho', reason: 'fatePending' });
     // A clear orbit states "for ever" as its chain's end, a landed vessel has no chain: neither window ends.
     expect(classify(entry({ chainEndTick: 1000 + CENSUS_FOR_EVER_TICKS }), me(1e15)).presence).toBe('solid');
-    expect(classify(entry({ landed: { bodyId: 'home', latitude: 0, longitude: 0, altitude: 0 }, patches: [], chainEndTick: 1000 }), me(1e12)).presence).toBe('solid');
+    expect(classify(entry({ landed: { bodyId: 'home', latitude: 0, longitude: 0, altitude: 0, q: { x: 0, y: 0, z: 0, w: 1 } }, patches: [], chainEndTick: 1000 }), me(1e12)).presence).toBe('solid');
   });
 
   it('a passive vessel reserved by an island of another clock is an echo; reserved by my own it is solid', () => {
@@ -336,9 +339,9 @@ describe('the stores from the socket, through the real server half', () => {
     expect(queue.get()).toEqual(held);
     expect(answer).toBeNull();
     // Seated: the promise resolves once, the store is null.
-    directory!.answer({ ok: true, vesselId, clockId: null });
+    directory!.answer({ ok: true, clockId: 'live', person: 0, station: 1, profile: '', craft: vesselId, say: null });
     await world.run(0.5);
-    expect(answer).toEqual({ ok: true, vesselId, clockId: null });
+    expect(answer).toEqual({ ok: true, vesselId, clockId: 'live' });
     expect(queue.get()).toBeNull();
   });
 
@@ -377,7 +380,7 @@ describe('the stores from the socket, through the real server half', () => {
     await world.run(0.5);
     directory!.queued({ position: 1, etaSeconds: 10, padClass: 'heavy' });
     await world.run(0.5);
-    directory!.answer({ ok: false, reason: 'The pad was withdrawn', alternative: null });
+    directory!.answer({ ok: false, reason: 'The pad was withdrawn', instead: null });
     await world.run(0.5);
     expect(third).toEqual({ ok: false, reason: 'The pad was withdrawn', alternative: null });
     expect(queue.get()).toBeNull();

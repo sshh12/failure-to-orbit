@@ -44,7 +44,7 @@ export interface WorldServer {
   readonly defsHash: string;
   readonly cut: boolean;
   /** The contact stream's settings (`contactSettings`): `afterMerge` is a kind of the stated-pose stream only. */
-  readonly contact: { readonly compact: boolean; readonly withhold: boolean };
+  readonly contact: { readonly compact: boolean };
   /** A client's socket arrives (the server's end of a transport) at the gateway `gateway`. */
   accept(transport: Transport, gateway?: string): void;
   /** The shard's executor for one slice of up-time (awaited: it may wait for terrain; called by `World.run` at 30 Hz). */
@@ -77,7 +77,6 @@ export interface WorldServerContext {
   rules: UniverseRules;
   scheduler: ManualScheduler;
   epochTick: number;
-  followOut: boolean | undefined;
 }
 
 /**
@@ -651,8 +650,6 @@ export interface WorldOptions {
   scenario: string;
   rules?: UniverseRules;
   defs?: DefLibrary;
-  /** The server's stream follows a session out of the island that ended its pilot's vessel (`ServerOptions.followOut`; absent: the run's setting, off by default). */
-  followOut?: boolean;
 }
 
 export class World<S extends WorldServer = InProcessServer> {
@@ -668,22 +665,21 @@ export class World<S extends WorldServer = InProcessServer> {
     readonly defs: DefLibrary,
     readonly rules: UniverseRules,
     scenarioId: string,
-    followOut: boolean | undefined,
     make: (context: WorldServerContext) => S,
   ) {
     const { scenario } = scenarioOf(defs, scenarioId);
-    this.server = make({ defs, rules, scheduler: this.scheduler, epochTick: tickOfInstant(scenario.startUt, `scenarios/${scenarioId}.json: startUt`), followOut });
+    this.server = make({ defs, rules, scheduler: this.scheduler, epochTick: tickOfInstant(scenario.startUt, `scenarios/${scenarioId}.json: startUt`) });
   }
 
   /** A world on the harness's own server (`InProcessServer`): every suite of the client's. */
   static async create(opts: WorldOptions): Promise<World> {
-    return World.on(opts, ({ defs, rules, scheduler, epochTick, followOut }) => new InProcessServer({ defs, terrain: flatTerrain(defs), scheduler, epochTick, rules, ...(followOut !== undefined ? { followOut } : {}) }));
+    return World.on(opts, ({ defs, rules, scheduler, epochTick }) => new InProcessServer({ defs, terrain: flatTerrain(defs), scheduler, epochTick, rules }));
   }
 
   /** A world on a server the caller makes on the world's clock (the rig: the product's shard behind the product's gateway). */
   static async on<T extends WorldServer>(opts: WorldOptions, make: (context: WorldServerContext) => T): Promise<World<T>> {
     const defs = opts.defs ?? (await library());
-    return new World<T>(defs, opts.rules ?? DEFAULT_UNIVERSE_RULES, opts.scenario, opts.followOut, make);
+    return new World<T>(defs, opts.rules ?? DEFAULT_UNIVERSE_RULES, opts.scenario, make);
   }
 
   /** A terrain authority of a client's own (the same flat ground the server stands on). */

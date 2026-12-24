@@ -15,17 +15,21 @@
  */
 import { called } from '../../../support/said';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClientMessage, type ClockState, type ServerMessage, type UniverseRules, type WireCommand } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClockState, type LaunchDelay, type PadClass, type UniverseRules } from '@/core/contracts/net';
+import type { EnterRequest } from '@/core/contracts/things';
+import type { ClientMessage, EnteredMessage, EnterQueuedMessage, ServerMessage } from '@/core/contracts/wire';
+import type { Quat } from '@/core/math/quat';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import { isControlFrame, nearAttitude, quantizePose, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, type Transport } from '@/net';
+import { type Attitude15, isControlFrame, NEAR_ACC_MAX, quantizePose, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, toAttitude15, toByte, type Transport } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { tickOfInstant, utOfTick } from '@/sim/clock';
 import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, warmStartSurface } from '@/sim/island/start';
-import type { Island } from '@/sim/island';
+import { LAST_STATION, type Island } from '@/sim/island';
 import { seededCraftIds, type CraftIdSource, type Vessel } from '@/sim/vessel';
-import { UniverseHost, type SeatInput } from '@/universe/host';
+import { findCraft } from '@/universe/access';
+import { UniverseHost } from '@/universe/host';
 import { MemoryStorage } from '@/universe/memory';
-import { carriedByInput, clockMessageOf, commandResultOf, controlsOfWire, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/messages';
+import { carriedByInput, clockMessageOf, commandResultOf, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/messages';
 import { Universe } from '@/universe/universe';
 import { OutcomeLog, ServerTicks, type ServerTick } from './compare';
 
@@ -42,13 +46,6 @@ export interface ServerOptions {
   serverId?: string;
   /** True while this gateway refuses every Hello with 'standby' (a stage move). */
   standby?: boolean;
-  /**
-   * The stream's rule of request universe-directory-29 (`MessagesOptions.followOut`, the universe's c9848dc8): a
-   * session whose pilot's vessel the island has ended is still handed the operation that ended it and what the
-   * island reports up to the control tick that follows. Absent: `followOutSetting()` (`NET_FOLLOW_OUT=1` or `=0`
-   * for a whole run; else the universe's own default, as the servers fly).
-   */
-  followOut?: boolean;
 }
 
 interface Gate {
@@ -106,8 +103,7 @@ export interface ServerPose {
 
 /**
  * THE CONTACT STREAM THE HARNESS FLIES WHEN NOTHING IS SAID (`NET_CONTACT` unset), as a list of the settings that
- * are on: THE SERVERS' DEFAULT. Stated by `NET_CONTACT=compact,withhold` (the compact contact outcome with both
- * withheld-pose rules) or `NET_CONTACT=stated` (every outcome a whole member, every pose stated: the stream
+ * are on: THE SERVERS' DEFAULT. Stated by `NET_CONTACT=compact` (the compact contact outcome) or `NET_CONTACT=stated` (every outcome a whole member, every pose stated: the stream
  * before the lead's word of 2026-12-03).
  */
 export const CONTACT_DEFAULT = '';
@@ -117,24 +113,10 @@ export const CONTACT_DEFAULT = '';
  * server worker hosts this server in Chrome (labs/net/server.worker.ts), where the stream is the default's
  * (review 1, finding 1: read unguarded, this line threw in the worker and no flight page came up).
  */
-export function contactSettings(): { compact: boolean; withhold: boolean } {
+export function contactSettings(): { compact: boolean } {
   const stated = typeof process !== 'undefined' && process.env ? process.env['NET_CONTACT'] : undefined;
   const list = (stated ?? CONTACT_DEFAULT).split(',');
-  return { compact: list.includes('compact'), withhold: list.includes('withhold') };
-}
-
-/**
- * THE STREAM THE SUITES FLY ON FOR A SESSION WHOSE PILOT'S VESSEL IS GONE IS THE PRODUCT'S: the universe's own
- * default of `MessagesOptions.followOut`, which is ON since the universe's a7ba3fed (the session is handed the
- * operation that ended its pilot's craft and what the island reports up to the control tick that follows; the
- * shard has the rule from that commit). The harness states the option only when a run or a test does:
- * `NET_FOLLOW_OUT=1` / `NET_FOLLOW_OUT=0` in the environment of a run, or `ServerOptions.followOut` (the two
- * arms of tests/unit/client/ownGone.test.ts). Unset, and in a page: undefined, the universe's default.
- * (Until builder 8's 8269c406 the harness stated `false` itself, as every server had it then.)
- */
-export function followOutSetting(): boolean | undefined {
-  const stated = typeof process !== 'undefined' && process.env ? process.env['NET_FOLLOW_OUT'] : undefined;
-  return stated === '1' ? true : stated === '0' ? false : undefined;
+  return { compact: list.includes('compact') };
 }
 
 /**
@@ -147,20 +129,6 @@ export function cutSetting(): boolean {
   const stated = typeof process !== 'undefined' && process.env ? process.env['NET_CUT'] : undefined;
   return stated !== 'stamps';
 }
-
-/**
- * THE SUITES FLY THE PRODUCT'S STREAM, AND IT CARRIES THE ISLAND'S INPUTS (protocol 10; the lead's decision on requests
- * universe-directory-6 and netcode-client-8: one `input` operation in the island's own encoding, in place of the island said
- * again): the universe's own `IslandStream` with `MessagesOptions.carryInputs` (request universe-directory-43 as amended A to
- * D, built by the universe's F19; request netcode-client-12, builder 15: the harness's own carrier, `CarrierStream`, which
- * carried a queued input when the island APPLIED it, is retired). `NET_CARRIER=enter` flies the stream of protocol 9 (every
- * such input costs the sessions aboard the island again), for a comparison.
- */
-export function carrierSetting(): boolean {
-  const stated = typeof process !== 'undefined' && process.env ? process.env['NET_CARRIER'] : undefined;
-  return stated !== 'enter';
-}
-
 
 export class InProcessServer implements ServerHost {
   readonly defs: DefLibrary;
@@ -235,37 +203,30 @@ export class InProcessServer implements ServerHost {
   /** `resync` messages answered with the island (protocol 7). */
   resyncs = 0;
   /** THE LAUNCH QUEUE, SCRIPTED: the spawn requests that arrived, the withdrawals, and the test's hand on the directory's side (`queued`: a place stated; `answer`: seated or refused). */
-  readonly spawns: { accountId: string; reqId: number; request: import('@/core/contracts/session').SpawnRequest }[] = [];
+  readonly spawns: { accountId: string; reqId: number; request: Extract<EnterRequest, { kind: 'craft' }> }[] = [];
   readonly spawnCancels: { accountId: string; reqId: number }[] = [];
-  onSpawn: ((accountId: string, reqId: number, directory: { queued(q: { position: number; etaSeconds: number; padClass: import('@/core/contracts/net').PadClass; reason?: import('@/core/contracts/net').LaunchDelay | null }): void; answer(result: import('@/core/contracts/session').SeatResult): void }) => void) | null = null;
+  onSpawn: ((accountId: string, reqId: number, directory: { queued(q: { position: number; etaSeconds: number; padClass: PadClass; reason?: LaunchDelay | null }): void; answer(result: EnteredMessage['result']): void }) => void) | null = null;
   /** The place each account's waiting request holds (stated again in the welcome of a resume). */
-  private readonly queued = new Map<string, Omit<import('@/core/contracts/net').SpawnQueuedMessage, 'type'>>();
+  private readonly queued = new Map<string, Omit<EnterQueuedMessage, 'type'>>();
   /** Non-null: every session is sent the near tier and the relevant set (`NearTierOptions`); null, the default: neither, as the suites before the observed flight were flown. */
   nearTier: NearTierOptions | null = null;
   private farNotedTick = -Infinity;
   /**
-   * THE CONTACT STREAM'S SETTINGS (`NET_CONTACT=compact,withhold`; both off by default, as every server has them
+   * THE CONTACT STREAM'S SETTINGS (`NET_CONTACT=compact`; off by default, as every server has them
    * until the lead turns them on together). `compact`: the islands report a contact that changed nothing but a
    * member's state in the codec's STATE FORM (`Island.compactOutcomes`, contact-docking's 9788028f), with the
    * shard's glue (server/shard/core.ts, 33a7cda1): the switch on every island the host holds, and the island is
    * told that it no longer knows what a replica holds (`Island.replicaLost`) of every member of an island that
-   * a session is sent whole and of a member whose state form the session's budget let go. `withhold`: BOTH
-   * withheld-pose rules: the host states no pose of a member whose outcome is due (`MessagesOptions.withholdDuePoses`,
-   * the universe's 0a3bc5f7) and no pose of a member leaves while an outcome of it is unsent to the session
-   * (`ServerConfig.withholdPoses`, with the key's members named by id, `setKeyMembers`: the server's 53c733bb).
+   * a session is sent whole and of a member whose state form the session's budget let go. 
    */
-  readonly contact: { compact: boolean; withhold: boolean };
+  readonly contact: { compact: boolean };
   /** THE CANONICAL CUT on every island the host runs (`cutSetting`; `pump`), and on the sessions it serves (`Bot`). */
   readonly cut: boolean = cutSetting();
-  /** THE CARRIER (`carrierSetting`): the universe's stream sends the island's inputs as the `input` operation (`MessagesOptions.carryInputs`). */
-  readonly carrier: boolean = carrierSetting();
   /**
    * The inputs the host's islands took of a kind the operation carries (the universe's `carriedByInput`; the island's answer,
    * `HostListener.inputTaken`), by kind - in the call and queued: what the stream carried (a line's count; seen at the host).
    */
   readonly inputsTaken = { atOnce: 0, queued: 0, byKind: {} as Record<string, number> };
-  /** The stream follows a session out of the island that ended its pilot's vessel (`ServerOptions.followOut`); undefined: the universe's own default. */
-  readonly followOut: boolean | undefined;
   /** Members the island was told it no longer knows a replica's state of (`Island.replicaLost`, and `Island.outcomeLost` below), counted. */
   replicasLost = 0;
   /** Of those, the members a session's budget let a state form of go, told by `Island.outcomeLost` (the dropped-form path, `replicaLost`): `RunResult.outcomesLost`. */
@@ -305,16 +266,12 @@ export class InProcessServer implements ServerHost {
     const time = { upMs: () => this.scheduler.now(), wallMs: () => WALL0 + this.scheduler.now() };
     this.u = new Universe({ defs: opts.defs, system: this.system, rules: this.rules, time, storage: this.storage, epochTick: opts.epochTick, craftIds: this.ids });
     this.host = new UniverseHost({ universe: this.u, terrain: opts.terrain, recordOps: true, padDuties: false });
-    // (The host's own withheld-pose rule is its option since the universe's 0a3bc5f7: on with the session layer's.)
-    this.followOut = opts.followOut ?? followOutSetting();
-    const streamOptions = { withholdDuePoses: this.contact.withhold, ...(this.followOut !== undefined ? { followOut: this.followOut } : {}) };
-    // THE PRODUCT'S STREAM (`carrierSetting`): the universe's `IslandStream` with its own carrier on.
-    this.feed = new HostMessages(this.host, { ...streamOptions, carryInputs: this.carrier });
+    this.feed = new HostMessages(this.host);
     this.host.taps.push({
       // (What the island took of a kind the operation carries, seen at the host. One it queued waits in its queue - and in its
       // bytes and hash - from the tick it stood at to its own: `queuedSpans`, where a replica's ring may hold it at other ticks.)
       inputTaken: (islandId, input, receipt) => {
-        if (!this.carrier || !receipt.accepted) return;
+        if (!receipt.accepted) return;
         const h = this.host.islands.get(islandId);
         if (!h || !carriedByInput(h.island, input)) return;
         const name = called(input);
@@ -499,7 +456,7 @@ export class InProcessServer implements ServerHost {
     gate.driver = new ServerDriver({
       transport,
       scheduler: this.scheduler,
-      config: { build: this.build, defsHash: this.defsHash, serverId: this.serverId, rules: this.rules, nonce: () => nonceOf(++this.tokens), standby: at.standby, withholdPoses: this.contact.withhold },
+      config: { build: this.build, defsHash: this.defsHash, serverId: this.serverId, rules: this.rules, nonce: () => nonceOf(++this.tokens), standby: at.standby },
       upMs: () => this.scheduler.now(),
       wallMs: () => WALL0 + this.scheduler.now(),
       host: this,
@@ -525,13 +482,24 @@ export class InProcessServer implements ServerHost {
     }
   }
 
+  private wallMs(): number {
+    return Math.round(WALL0 + this.scheduler.now());
+  }
+
   private gateOf(driver: ServerDriver): Gate {
     for (const g of this.gates) if (g.driver === driver) return g;
     throw new Error('a driver this server never accepted');
   }
 
-  private liveClock(accountId: string): ClockState {
-    return clockMessageOf(this.u, accountId, 'live')!.clock;
+  /** The craft an account sits in and the number of the station it holds, as its island has it. */
+  private seatOf(accountId: string): { craft: string | null; station: number } {
+    const vesselId = this.u.pilots.get(accountId)?.vesselId ?? null;
+    const hosted = vesselId !== null ? this.host.islandOfMember(vesselId) : null;
+    if (!hosted) return { craft: vesselId, station: 0 };
+    const seat = hosted.island.seatOf(accountId);
+    const waits = hosted.island.queued().filter((i) => i.kind === 'station' && i.account === accountId).at(-1);
+    const said = waits?.kind === 'station' ? { craft: waits.craftId, station: waits.number } : { craft: seat?.craftId ?? null, station: seat?.number ?? 0 };
+    return { craft: said.craft ?? this.host.vesselOf(vesselId!)?.vessel.crafts[0]?.craftId ?? vesselId, station: said.station };
   }
 
   // ------------------------------------------------------------------------------- the gateway's host
@@ -557,9 +525,17 @@ export class InProcessServer implements ServerHost {
     // is sent that craft's island. Without it a second session of the account was sent keys and deltas and never
     // an island (review 1, finding 8: the take-over was proven as two link states only).
     this.feed.resync(accountId);
-    const liveClock = this.liveClock(accountId);
-    driver.authResult({ ok: true, accountId, callsign: accountId.toUpperCase(), session: token, liveClock, serverMs: WALL0 + this.scheduler.now(), upMs: this.scheduler.now() });
-    driver.enter((s) => s.setClock(this.ownClock(accountId) ?? liveClock));
+    driver.authResult({ ok: true, accountId, callsign: accountId.toUpperCase(), session: token, liveTick: this.u.liveTick(), serverMs: this.wallMs(), upMs: this.scheduler.now() });
+    this.tellClocks(accountId, driver);
+  }
+
+  /** The clocks follow the welcome: the live one, and the session's own when it has one. */
+  private tellClocks(accountId: string, driver: ServerDriver): void {
+    const live = clockMessageOf(this.u, accountId, 'live')!;
+    const own = clockMessageOf(this.u, accountId, 'own');
+    driver.enter((s) => s.setClock((own ?? live).clock));
+    driver.push(live);
+    if (own) driver.push(own);
   }
 
   private ownClock(accountId: string): ClockState | null {
@@ -590,9 +566,10 @@ export class InProcessServer implements ServerHost {
     this.u.socketBack(accountId);
     // A resumed session is sent its island again (docs/handoff/universe-directory.md 0.A).
     this.feed.resync(accountId);
-    const liveClock = this.liveClock(accountId);
-    driver.resumeResult({ ok: true, accountId, callsign: accountId.toUpperCase(), session: token, liveClock, serverMs: WALL0 + this.scheduler.now(), upMs: this.scheduler.now(), seat: { vesselId: pilot.vesselId, queued: this.queued.get(accountId) ?? null, clockId: pilot.clockId, relevantSeq: null, lastInputSeq: gate.lastWireSeq } });
-    driver.enter((s) => s.setClock(this.ownClock(accountId) ?? liveClock));
+    // (The craft and the station she holds; none of either: nobody of this account is awake.)
+    const seat = this.seatOf(accountId);
+    driver.resumeResult({ ok: true, accountId, callsign: accountId.toUpperCase(), session: token, liveTick: this.u.liveTick(), serverMs: this.wallMs(), upMs: this.scheduler.now(), seat: pilot.clockId === null ? null : { ...seat, queued: this.queued.get(accountId) ?? null, clockId: pilot.clockId, relevantSeq: null, lastInputSeq: gate.lastWireSeq } });
+    this.tellClocks(accountId, driver);
   }
 
   lost(_info: unknown, driver: ServerDriver): void {
@@ -612,16 +589,38 @@ export class InProcessServer implements ServerHost {
     if (accountId === null) return;
     const pilot = this.u.pilots.get(accountId);
     switch (message.type) {
-      case 'attach': {
-        const answer = this.u.attach(accountId, message.vesselId, message.clockId);
+      case 'enter': {
+        const { reqId, request } = message;
+        if (request.kind === 'craft') {
+          // (This harness places no craft for a launch: a test scripts the directory's side of the launch queue.)
+          this.spawns.push({ accountId, reqId, request });
+          this.onSpawn?.(accountId, reqId, {
+            queued: (q) => {
+              const m = { reqId, serverMs: this.wallMs(), reason: null, ...q };
+              this.queued.set(accountId, m);
+              this.byAccount.get(accountId)?.driver.enter((s) => s.enterQueued(m));
+            },
+            answer: (result) => {
+              this.queued.delete(accountId);
+              this.byAccount.get(accountId)?.driver.enter((s) => s.entered(reqId, result));
+            },
+          });
+          return;
+        }
+        // (A bot is sent no list of ships: it asks for an assembly it never saw by the assembly's own name.)
+        const vesselId = request.kind === 'station' ? (findCraft(this.u, request.craft)?.rec.id ?? (this.u.vessels.has(request.craft) ? request.craft : null)) : null;
+        const answer = vesselId === null ? { ok: false as const, reason: 'There is no such craft' } : this.u.attach(accountId, vesselId, null);
         this.host.settle();
         if (answer.ok) this.u.flownTo(accountId);
-        driver.enter((s) => s.seatResult(message.reqId, answer.ok ? { ok: true, vesselId: message.vesselId, clockId: answer.clockId } : { ok: false, reason: answer.reason, alternative: null }));
-        const clock = this.ownClock(accountId);
-        if (clock) driver.enter((s) => s.setClock(clock));
+        driver.enter((s) => s.entered(reqId, answer.ok ? { ok: true, clockId: answer.clockId, person: 0, ...this.seatOf(accountId), profile: '', say: null } : { ok: false, reason: answer.reason, instead: null }));
+        const clock = clockMessageOf(this.u, accountId, 'own');
+        if (clock) {
+          driver.enter((s) => s.setClock(clock.clock));
+          driver.push(clock);
+        }
         return;
       }
-      case 'detach': {
+      case 'exit': {
         const answer = this.u.leave(accountId);
         this.host.settle();
         driver.enter((s) => s.commandResult(message.reqId, answer.ok, answer.ok ? this.u.liveTick() : null, answer.ok ? null : (answer.reason ?? 'Refused')));
@@ -639,7 +638,7 @@ export class InProcessServer implements ServerHost {
             if (!this.dropSilently) driver.enter((s) => void s.inputRefused(sample.seq));
           }
           if (this.leversDropped.includes(sample.seq)) continue;
-          const a = this.host.input(accountId, { kind: 'controls', vesselId, controls: controlsOfWire(sample), sasHold: sample.sasHold }, sample.applyTick);
+          const a = this.host.input(accountId, { kind: 'sample', vesselId, station: sample.station, controls: sample.controls }, sample.applyTick);
           if (a.acceptance.accepted && a.receipt && a.fate !== 'refused') {
             // THE ROUTE IS TOLD (A): queued for its stamp, or applied at once in the call.
             gate.applied.set(a.seq, { wireSeq: sample.seq, tick: a.receipt.appliedTick, atOnce: a.fate === 'atOnce' });
@@ -647,7 +646,7 @@ export class InProcessServer implements ServerHost {
             this.inputsApplied++;
           } else if (!this.dropSilently) {
             // The universe did not take it (the vessel is no island's, the holder refused): the gateway says so (server/gate/gateway.ts).
-            driver.enter((s) => void s.inputRefused(sample.seq));
+            driver.enter((s) => void s.inputRefused(sample.seq, a.receipt?.reason === LAST_STATION ? 'station' : 'refused'));
             this.inputsRefused++;
           }
           if (a.receipt) this.noteQueued(vesselId, a.receipt.appliedTick);
@@ -655,7 +654,7 @@ export class InProcessServer implements ServerHost {
         }
         return;
       }
-      case 'command': {
+      case 'act': {
         // A request sent again after a resume is answered once ACROSS sockets (wire-protocol hand-off 4: the gateway
         // session remembers per socket; the universe's side must across them): the answer of the first time.
         const had = this.answered.get(`${accountId}/${message.cmdId}`);
@@ -664,15 +663,14 @@ export class InProcessServer implements ServerHost {
           return;
         }
         const vesselId = pilot?.vesselId;
-        const input = vesselId ? seatInputOf(vesselId, message.command) : null;
-        if (!input) {
-          driver.enter((s) => s.commandResult(message.cmdId, false, null, vesselId ? 'This command is not built on this server' : 'Not aboard a vessel'));
+        if (!vesselId) {
+          driver.enter((s) => s.commandResult(message.cmdId, false, null, 'Not aboard a vessel'));
           return;
         }
-        const a = this.host.input(accountId, input, message.tick);
+        const a = this.host.input(accountId, { kind: 'act', vesselId, station: message.station, action: message.action, arg: message.arg }, message.tick);
         if (a.acceptance.accepted && a.receipt) gate.applied.set(a.seq, { wireSeq: null, tick: a.receipt.appliedTick, atOnce: a.fate === 'atOnce' });
         if (a.fate === 'queued' && a.receipt) gate.queuedOf.set(a.seq, { wireSeq: null, cmdId: message.cmdId, stampTick: a.receipt.appliedTick });
-        if (a.receipt) this.noteQueued(vesselId!, a.receipt.appliedTick);
+        if (a.receipt) this.noteQueued(vesselId, a.receipt.appliedTick);
         const r = commandResultOf(message.cmdId, a);
         this.answered.set(`${accountId}/${message.cmdId}`, r);
         if (this.answered.size > 4096) this.answered.delete(this.answered.keys().next().value as string);
@@ -694,23 +692,7 @@ export class InProcessServer implements ServerHost {
         this.resyncs++;
         return;
       }
-      case 'spawn': {
-        // (This harness places no craft for a spawn: a test scripts the directory's side of the launch queue.)
-        this.spawns.push({ accountId, reqId: message.reqId, request: message.request });
-        this.onSpawn?.(accountId, message.reqId, {
-          queued: (q) => {
-            const m = { reqId: message.reqId, serverMs: WALL0 + this.scheduler.now(), reason: null, ...q };
-            this.queued.set(accountId, m);
-            this.byAccount.get(accountId)?.driver.enter((s) => s.spawnQueued(m));
-          },
-          answer: (result) => {
-            this.queued.delete(accountId);
-            this.byAccount.get(accountId)?.driver.enter((s) => s.seatResult(message.reqId, result));
-          },
-        });
-        return;
-      }
-      case 'spawnCancel':
+      case 'enterCancel':
         this.spawnCancels.push({ accountId, reqId: message.reqId });
         this.queued.delete(accountId);
         return;
@@ -783,9 +765,13 @@ export class InProcessServer implements ServerHost {
         const tick = hosted.island.tick;
         let delta = gate.key !== null && tick - gate.key.message.tick < TICKS_PER_SECOND && (tick > gate.key.message.tick || carried) ? this.feed.delta(accountId, gate.key, quantizePose) : null;
         if (carried && delta !== null && isControlFrame(delta)) delta = null;
-        if (delta) gate.driver.push(delta);
+        if (delta) {
+          this.numbers(gate, accountId);
+          gate.driver.push(delta);
+        }
         else if (gate.key === null || tick !== gate.key.message.tick || carried) {
           const key = this.feed.key(accountId);
+          this.numbers(gate, accountId);
           gate.key = key;
           if (key) {
             gate.driver.enter((s) => {
@@ -823,7 +809,8 @@ export class InProcessServer implements ServerHost {
         if (near || far) {
           // (The band and the warm-up are the rules' and the host reads them itself since ee535ed1;
           // the reach is stated because a test may widen a session's.)
-          const n = this.feed.near(accountId, { reach, attitude: nearAttitude, far });
+          const n = this.feed.near(accountId, { reach, attitude: smallestThree, felt: (a) => toByte(a, NEAR_ACC_MAX), far });
+          if (n.set) gate.driver.push(n.set);
           for (const o of n.origins) gate.driver.push(o);
           if (near) {
             gate.lastNearAt = now;
@@ -906,6 +893,12 @@ export class InProcessServer implements ServerHost {
     this.farNotedTick = tick;
   }
 
+  /** The numbers of frames the next message uses go before it. */
+  private numbers(gate: Gate, accountId: string): void {
+    const frames = this.feed.framesOf(accountId);
+    if (frames) gate.driver.push(frames);
+  }
+
   private pass(gate: Gate, m: ServerMessage): void {
     if (m.type === 'inputAck') {
       // The universe's acknowledgement names ITS input numbers: the gateway session is told the wire's sample of each.
@@ -940,6 +933,13 @@ export class InProcessServer implements ServerHost {
   }
 }
 
+/** An attitude as the near tier carries it. */
+function smallestThree(q: Quat): [0 | 1 | 2 | 3, number, number, number] {
+  const a: Attitude15 = { attLargest: 0, qa: 0, qb: 0, qc: 0 };
+  toAttitude15(q, a);
+  return [a.attLargest, a.qa, a.qb, a.qc];
+}
+
 /** Wall time of the virtual server at up-time 0, ms (2029-09-24T18:26:58Z: any fixed instant will do). */
 const WALL0 = 1_884_968_818_000;
 
@@ -947,32 +947,4 @@ function nonceOf(n: number): Uint8Array {
   const out = new Uint8Array(16);
   new DataView(out.buffer).setUint32(0, n, true);
   return out;
-}
-
-/** The island input of a wire command of the seat; null for a command whose mechanics this wave's island does not have. */
-function seatInputOf(vesselId: string, c: WireCommand): SeatInput | null {
-  switch (c.kind) {
-    case 'stage':
-    case 'abort':
-    case 'legs':
-    case 'lights':
-      return { kind: 'command', vesselId, command: { kind: c.kind } };
-    case 'sas':
-    case 'rcs':
-    case 'fineControl':
-      return { kind: 'command', vesselId, command: { kind: c.kind, on: c.on } };
-    case 'sasMode':
-      return { kind: 'command', vesselId, command: { kind: 'sasMode', mode: c.mode } };
-    // (Docking, as the shard has it since the server's 4d0f6f94, `ISLAND_COMMANDS`: the island executes the three for the pilot at the helm.)
-    case 'armPort':
-      return { kind: 'command', vesselId, command: { kind: 'armPort', portId: c.portId, armed: c.armed } };
-    case 'undock':
-      return { kind: 'command', vesselId, command: { kind: 'undock', portId: c.portId } };
-    case 'controlPoint':
-      return { kind: 'command', vesselId, command: { kind: 'controlPoint', partKey: c.partKey } };
-    case 'velocityReference':
-      return { kind: 'reference', vesselId, reference: c.reference };
-    default:
-      return null;
-  }
 }

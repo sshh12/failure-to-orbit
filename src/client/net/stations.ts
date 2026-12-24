@@ -5,7 +5,7 @@
 import type { SetPoint } from '@/core/contracts/control';
 import type { FrameRef } from '@/core/contracts/frames';
 import type { WireSetPoint, WireStation } from '@/core/contracts/wire';
-import { readDrivers, readState } from '@/core/controls/pack';
+import { DRIVERS, packDrivers, readDrivers, readState } from '@/core/controls/pack';
 import { v3 } from '@/core/math/vec3';
 import { lawOf } from '@/sim/control/laws';
 import { machineLevel, machineOf, setMachineLevel } from '@/sim/control/machine';
@@ -35,6 +35,19 @@ const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length &&
 /** Two states of one station that say the same. A memory is left out: it is said in keys only. */
 export const sameStation = (a: WireStation, b: WireStation): boolean =>
   a.index === b.index && a.drivers === b.drivers && a.level === b.level && same(a.controls, b.controls) && JSON.stringify(a.setPoints) === JSON.stringify(b.setPoints);
+
+const PLAN = DRIVERS.indexOf('plan');
+/** A plan has a group of it. */
+export function planFlies(s: WireStation | undefined): boolean {
+  for (let bits = s?.drivers ?? 0; bits > 0; bits = Math.floor(bits / 4)) if (bits % 4 === PLAN) return true;
+  return false;
+}
+
+/** The replica's own station has gone from hands to machine, or back, as the server says it did; what a plan takes or gives up is not made here. */
+export function handedOver(vessel: Vessel | undefined, told: WireStation): boolean {
+  const s = vessel?.parts.flatMap((p) => p.stations ?? [])[told.index];
+  return s !== undefined && !planFlies(told) && packDrivers(s.drivers) === told.drivers;
+}
 
 function setPointOf(p: WireSetPoint, names: readonly string[], frameOf: FrameOf): SetPoint | null {
   const id = names[p.id];

@@ -19,7 +19,7 @@
 import { DEFAULT_CHECKPOINT_CADENCE } from '@/core/contracts/universe';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { decodeFrame, HandleTableIn, isControlFrame, type Transport, type WsSocketLike } from '@/net';
 import { tickOfInstant, utOfTick } from '@/sim/clock';
 import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, warmStartSurface } from '@/sim/island/start';
@@ -141,7 +141,6 @@ export class ShardRig implements WorldServer {
       shipsEveryS: 10,
       padGroundMarginM: 600,
       ...(this.contact.compact ? { compactOutcomes: true } : {}),
-      ...(this.contact.withhold ? { withholdPoses: true } : {}),
     };
     const core: ShardCore = new ShardCore({
       defs: context.defs,
@@ -250,7 +249,6 @@ export class ShardRig implements WorldServer {
             upMs: () => this.up.ms + this.context.scheduler.now() - this.up.at,
             sent: () => undefined,
             log: () => undefined,
-            withholdPoses: this.contact.withhold,
             scheduler: this.context.scheduler,
             wallMs: () => this.wall(),
           });
@@ -308,7 +306,7 @@ export class ShardRig implements WorldServer {
       if (x.type === 'islandKey') whole = posed = true;
       else if (x.type === 'islandDelta') {
         if (!isControlFrame(x)) whole = true;
-        if (x.vessels.some((v) => v.pose !== null || v.contact !== null)) posed = true;
+        if (x.vessels.some((v) => v.pose !== null || v.supported !== null)) posed = true;
       }
     }
     if (whole) this.takes.whole++;
