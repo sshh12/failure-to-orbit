@@ -53,7 +53,7 @@ it('flights that are over leave no row and no object behind', { timeout: 120_000
   expect(last.rows).toEqual(first.rows);
   // (What leaks grows with every round; a log of the newest flights' operations moves by a few and stands.)
   const grows = [...last.memory.keys()].filter((at) => kept.every((k, i) => i === 0 || (k.memory.get(at) ?? 0) > (kept[i - 1]!.memory.get(at) ?? 0)));
-  // The ids that were given (never given again), their numbers on the wire, the ticker's newest lines (a fixed number once
+  // The ids that were given (never given again), their numbers on the wire (found by either), the ticker's newest lines (a fixed number once
   // it is full), and the test's own ground, which counts what it is asked.
-  expect(grows.filter((at) => !/\.goneIds$|\.table\.map$|\.dir\.ticker|\.terrain\.requests$/.test(at))).toEqual([]);
+  expect(grows.filter((at) => !/\.goneIds$|\.table\.(map|strings)$|\.dir\.ticker|\.terrain\.requests$/.test(at))).toEqual([]);
 });
