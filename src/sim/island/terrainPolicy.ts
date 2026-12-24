@@ -106,6 +106,8 @@ export const SLOW_GROUND_SPEED = 200;
 export const WARP_CLAMP_RADAR_ALTITUDE = 300;
 /** Margin by which a point must lie inside a resolved disc to be known final without asking, m. */
 const DISC_MARGIN = 20;
+/** The furthest around a vessel that its next step may ask to have ground, m: what the largest disc holds with its slack. (The time to list a disc grows with the square of its radius, and no report leaves the thread meanwhile.) */
+export const FOLLOW_MAX_REACH = FOLLOW_MAX_RADIUS - FOLLOW_SLACK - DISC_MARGIN;
 /**
  * A refused request is asked again at every this-many-th look of its owner when nothing else says that memory
  * came free (the module comment, rule 3; a count of the owner's calls, no clock).

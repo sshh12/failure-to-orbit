@@ -651,6 +651,8 @@ export class UniverseHost {
   readonly policy: TerrainPolicy;
   readonly terrain: TerrainProvider;
   readonly islands = new Map<string, HostedIsland>();
+  /** The island the executor is at (`run`); null outside it. For whoever asks where a pass stands that does not end. */
+  underway: Island | null = null;
   listener: HostListener = {};
   /** Further listeners beside `listener` (the assembler of the wire's messages, ./messages.ts), told after it, in order. */
   readonly taps: HostListener[] = [];
@@ -3767,9 +3769,11 @@ export class UniverseHost {
         }
         if (!this.islands.has(h.id)) return;
       }
+      const beside = this.besideThoseThatStay(h, far, keep);
       for (const m of members.slice()) {
         const v = m.vessel;
         if (keep.has(v.id) || anyPending(v) || anyEngineBurning(v)) continue;
+        if (beside.has(v.id) && !rec.copies.has(v.id) && this.goesReduced(h, far, m)) continue;
         if (this.part(h, far, m)) changed = true;
         if (!this.islands.has(h.id)) return;
       }
@@ -3808,6 +3812,32 @@ export class UniverseHost {
       island.refreshMargins();
       this.row(h, 'margins', island.tick, null);
     }
+  }
+
+  /** The member is debris in the air: let go of, it goes on in the Reduced tier. */
+  private goesReduced(h: HostedIsland, far: FarSet, m: IslandMember): boolean {
+    if (m.vessel.hold !== null || !far.reducible(m.vessel)) return false;
+    const { island } = h;
+    const s = island.stateOf(m.vessel.id)!;
+    return this.inAir(island.bodyId, v3.add(s.r, quat.rotate(m.vessel.q, m.vessel.mp.com)), island.ut);
+  }
+
+  /**
+   * WHAT FALLS BESIDE A SHIP THAT NOBODY ATTENDS STAYS WITH IT until they have parted, as beside one somebody flies. The ship is in
+   * the island to its fate: debris next to it that was put out was taken back in the same look, every look, each time with its
+   * rows for the store and its ground.
+   */
+  private besideThoseThatStay(h: HostedIsland, far: FarSet, keep: ReadonlySet<string>): ReadonlySet<string> {
+    const beside = new Set<string>();
+    const { island } = h;
+    if (island.members.length < 2) return beside;
+    for (const m of island.members) {
+      const v = m.vessel;
+      if (keep.has(v.id) || beside.has(v.id) || v.hold !== null) continue;
+      const flown = anyPending(v) || anyEngineBurning(v) || (!far.reducible(v) && this.inAir(island.bodyId, island.stateOf(v.id)!.r, island.ut));
+      if (flown) for (const id of island.linkedTo(v.id)) beside.add(id);
+    }
+    return beside;
   }
 
   /**
@@ -4462,6 +4492,7 @@ export class UniverseHost {
     for (const plan of plans) {
       const h = this.islands.get(plan.islandId);
       if (!h) continue;
+      this.underway = h.island;
       // (What the executor finds of it, behind, waiting or held for terrain, is kept beside it: `hosted`.)
       this.touched(h);
       // NO SLICE OF THE DEFERRED LANE CARRIES AN ISLAND WITH A PILOT ABOARD (a seat ends a fate's unattended run:
@@ -4683,6 +4714,7 @@ export class UniverseHost {
       }
       this.settle();
     }
+    this.underway = null;
     // The objects of a clock that has no island are brought on with their clock (a Reduced piece, a fate under way).
     // (By clock id: the order the sets were made in is not state.)
     for (const [clockId, far] of [...this.fars].sort((a, b) => byId(a[0], b[0]))) {
