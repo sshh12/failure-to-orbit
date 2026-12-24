@@ -15,7 +15,11 @@
  * dropped: it is not part of the definition.
  *   resources.json                                                                  array of ResourceDef
  *   surfaces.json                                                                   SurfaceLibrary (its classes an array)
- *   audio/**.json  visuals/**.json                                                  sections (DefLibrary.sections)
+ *   things/<id>/{form,physics,look}.json  kits/*.json                               a part each, with a shape one can enter, stand
+ *                                                                                   on and drive, or the shape of a part of parts/;
+ *                                                                                   the kits are what things share (things.ts)
+ *   render/materials/*.json                                                         what looks are drawn with (materials.ts)
+ *   audio/**.json  visuals/**.json  tyres/*.json                                    sections (DefLibrary.sections)
  * Only files whose name has no extra dot segment are definitions ("earth.json" yes, "earth.atmosphere.json"
  * and "ka-lae.location.json" no): dotted files are sections pulled in through { "$ref": ... }.
  * A data table that lives beside the definitions of a directory is declared in TABLE_FILES
@@ -43,11 +47,14 @@ import type {
   VehicleKind,
   VehicleDef,
 } from '../contracts/defs';
+import type { KitDef } from '../contracts/form';
 import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../contracts/net';
 import { AssemblyError, checkAssemblyShape, flattenVehicle } from './assemblies';
 import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
+import { materialLibrary, MATERIALS_DIR } from './materials';
 import { moduleProblem } from './moduleKinds';
 import { padsOf } from './sites';
+import { checkKit, composeThing, ThingError, type KnownNames, type ThingFiles } from './things';
 import { structuralIssues } from './vehicleStructure';
 
 export interface DefSource {
@@ -601,7 +608,7 @@ export function validateLibrary(lib: DefLibrary): void {
 }
 
 /** Directories whose JSON files are exposed as DefLibrary.sections. */
-export const SECTION_DIRS = ['audio', 'visuals'] as const;
+export const SECTION_DIRS = ['audio', 'visuals', 'tyres'] as const;
 
 /** A section by key (path under data/defs without ".json"); throws a DefError naming the file when absent. */
 export function getSection<T>(lib: DefLibrary, key: string): T {
@@ -618,12 +625,58 @@ export function listSections<T>(lib: DefLibrary, prefix: string): Record<string,
   return out;
 }
 
+/** A thing's fault, or a kit's or a material's, as the loader's. */
+function asDefError<T>(make: () => T): T {
+  try {
+    return make();
+  } catch (e) {
+    if (e instanceof ThingError) throw new DefError(e.file, e.what);
+    throw e;
+  }
+}
+
+const THING_FILES = ['form', 'physics', 'look'] as const;
+
+/**
+ * The parts with those of data/defs/things among them. A table that nobody has written yet (`controls/`, the lamps, the rooms' and
+ * sources' sounds) is not held against a thing that names an entry of it.
+ */
+async function withThings(source: DefSource, files: string[], parts: Record<string, PartDef>, tables: Pick<KnownNames, 'surfaces' | 'resources' | 'materials'>): Promise<Record<string, PartDef>> {
+  const read = async (file: string): Promise<unknown> => resolveRefs(await source.read(file), file, source);
+  const kits = await loadDir<KitDef>(source, files, 'kits');
+  for (const kit of Object.values(kits)) asDefError(() => checkKit(kit));
+  const things: Record<string, ThingFiles> = {};
+  for (const file of files.filter((f) => f.startsWith('things/'))) {
+    const [, id, name, ...deeper] = file.split('/');
+    const what = THING_FILES.find((n) => name === `${n}.json`);
+    if (id && name && deeper.length === 0 && name.slice(0, -5).includes('.')) continue; // A piece some file refers to.
+    if (!id || what === undefined || deeper.length > 0) throw new DefError(file, `a thing is a folder with ${THING_FILES.map((n) => `${n}.json`).join(', ')}`);
+    (things[id] ??= {})[what] = await read(file);
+  }
+  const idsIn = (dir: string): ReadonlySet<string> | undefined => {
+    const ids = files.filter((f) => isDefinitionFile(f, dir)).map((f) => f.slice(dir.length + 1, -5));
+    return ids.length > 0 ? new Set(ids) : undefined;
+  };
+  const lamps = await source.read('render/lamps.json');
+  const known: KnownNames = {
+    ...tables,
+    profiles: idsIn('controls'),
+    rooms: idsIn('audio/rooms'),
+    sounds: idsIn('audio/sources'),
+    tyres: idsIn('tyres'),
+    lamps: Array.isArray(lamps) ? new Set((lamps as { id: string }[]).map((l) => l.id)) : undefined,
+  };
+  const out = { ...parts };
+  for (const id of Object.keys(things).sort()) out[id] = asDefError(() => composeThing(id, things[id]!, kits, known, parts[id]));
+  return out;
+}
+
 export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   const files = await source.list();
   const bodies = await loadDir<BodyDef>(source, files, 'bodies');
   const sites = await loadDir<LaunchSiteDef>(source, files, 'sites');
   for (const s of Object.values(sites)) normaliseSite(s, `sites/${s.id}.json`, bodies[s.bodyId]?.radius);
-  const parts = await loadDir<PartDef>(source, files, 'parts');
+  const stock = await loadDir<PartDef>(source, files, 'parts');
   const assemblies = await loadDir<AssemblyDef>(source, files, 'assemblies');
   for (const a of Object.values(assemblies)) {
     try {
@@ -665,12 +718,16 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   const surfaces = surfaceLibrary(await resolveRefs(await source.read('surfaces.json'), 'surfaces.json', source), (what) => {
     throw new DefError('surfaces.json', what);
   });
+  const shades = files.filter((f) => f.startsWith(MATERIALS_DIR)).sort();
+  const painted = await Promise.all(shades.map(async (file) => ({ file, content: await resolveRefs(await source.read(file), file, source) })));
+  const materials = asDefError(() => materialLibrary(painted));
+  const parts = await withThings(source, files, stock, { surfaces, resources: new Set(Object.keys(resources)), materials });
   const sections: Record<string, unknown> = {};
   for (const file of files.filter((f) => SECTION_DIRS.some((d) => f.startsWith(`${d}/`)) && f.endsWith('.json')).sort()) {
     sections[file.slice(0, -5)] = await resolveRefs(await source.read(file), file, source);
   }
   const rootBodyId = Object.values(bodies).find((b) => b.parent === null)?.id ?? '';
-  const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, scenarios, sections };
+  const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, scenarios, sections, ...(materials ? { materials } : {}) };
   validateLibrary(lib);
   return lib;
 }

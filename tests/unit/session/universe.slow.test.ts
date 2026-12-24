@@ -20,6 +20,7 @@ import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { orbiter } from '../sim-island/helpers';
 import { comState, controls, flatTerrain, loadLibrary, orbitScenario, withScenario } from './fixtures';
 import { inconsistencies } from './helpers';
+import { fliesFromPad } from '@/universe/kinds';
 
 const TPS = 120;
 const CAPSULE = 7;
@@ -76,7 +77,7 @@ describe('universe.spawn in Practice', () => {
   it('every vehicle of the fleet, the presentable ones among them, at either site: assembled on a pad that takes it, the pilot seated in it at once, nothing ever waits; a craft never flown to is rolled back by the next launch', async () => {
     const sim = await session('t-orbit');
     const u = sim.directory;
-    const vehicles = Object.keys(defs.vehicles).sort();
+    const vehicles = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind)).sort();
     expect(vehicles.length).toBeGreaterThanOrEqual(8);
     expect(presentableVehicleIds(defs).length).toBeGreaterThan(0);
     for (const id of presentableVehicleIds(defs)) expect(vehicles).toContain(id);

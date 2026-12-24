@@ -27,6 +27,7 @@ import { loadDefs } from '../../src/core/defs/loader';
 import { padsOf } from '../../src/core/defs/sites';
 import { armFit } from '../../src/render/vehicle/site/armFit';
 import { buildVehicle } from '../../src/sim/vessel/assemble';
+import { fliesFromPad } from '../../src/universe/kinds';
 import { padWorks } from './pad-works';
 
 type Cls = 'heavy' | 'medium' | 'light';
@@ -131,7 +132,7 @@ function needOf(defs: DefLibrary, cls: Cls, pad: PadDef, reference: PadDef | nul
   const clamps = new Set<number>();
   let bodyRadius = 0;
   for (const v of Object.values(defs.vehicles)) {
-    if ((v.padInterface?.class ?? 'heavy') !== cls) continue;
+    if (!fliesFromPad(v.kind) || (v.padInterface?.class ?? 'heavy') !== cls) continue;
     const vessel = buildVehicle(defs, v.id);
     let lo = Infinity;
     let hi = -Infinity;

@@ -8,7 +8,7 @@ import { fork } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
-import { ascentPilots, countOf, fly, letterOf, STATE_CLASSES, STATES_PER_CLASS, type Flown, type HandOver, type Rates } from './handOver';
+import { ascentPilots, countOf, fly, letterOf, launchers, STATE_CLASSES, STATES_PER_CLASS, type Flown, type HandOver, type Rates } from './handOver';
 
 const defs = await loadDefs(fsDefSource('data/defs'));
 
@@ -16,7 +16,7 @@ if (process.send) {
   process.on('message', (state: HandOver) => void fly(defs, state, ascentPilots(defs, state.vehicle)).then((f) => process.send!(f)));
   process.send(null);
 } else {
-  const vehicles = Object.keys(defs.vehicles).sort();
+  const vehicles = launchers(defs);
   const jobs = vehicles.flatMap((vehicle) => STATE_CLASSES.flatMap((kind) => Array.from({ length: STATES_PER_CLASS }, (_, n): HandOver => ({ vehicle, kind, n }))));
   const ends = new Map<string, string>();
   const endsOf = (vehicle: string, kind: string): string => Array.from({ length: STATES_PER_CLASS }, (_, n) => ends.get(`${vehicle} ${kind} ${n}`)!).join('');

@@ -3,10 +3,11 @@ import { expect } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { fliesFromPad } from '@/universe/kinds';
 import { Page } from './page';
 
 export const defs: DefLibrary = await loadDefs(fsDefSource('data/defs'));
-export const vehicles = Object.values(defs.vehicles);
+export const vehicles = Object.values(defs.vehicles).filter((v) => fliesFromPad(v.kind));
 export const crewed = vehicles.filter((v) => v.crew.length > 0).map((v) => v.id);
 const onPad = (vehicle: string): string => Object.values(defs.scenarios).find((s) => s.vehicle === vehicle && s.start.kind === 'pad')!.id;
 const FRAME = 1 / 30;

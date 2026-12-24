@@ -234,10 +234,11 @@ describe('capsule equals the shared mould line', () => {
 });
 
 describe('definition completeness', () => {
-  it('every part fills every field and references its visual section', async () => {
+  it('every part of the rockets fills every field and references its visual section', async () => {
     const fs = await import('node:fs');
-    for (const p of Object.values(defs.parts)) {
-      const raw = JSON.parse(fs.readFileSync(`data/defs/parts/${p.id}.json`, 'utf8')) as Record<string, unknown>;
+    for (const file of fs.readdirSync('data/defs/parts')) {
+      const p = defs.parts[file.slice(0, -5)]!;
+      const raw = JSON.parse(fs.readFileSync(`data/defs/parts/${file}`, 'utf8')) as Record<string, unknown>;
       expect(raw['visual'], p.id).toEqual({ $ref: `../visuals/parts/${p.id}.json`, optional: true });
       for (const key of ['bounds', 'attachNodes', 'thermal', 'contactPoints', 'buoyancy', 'joint', 'modules', 'inertiaShape', 'comOffset']) expect(raw[key], `${p.id}.${key}`).toBeDefined();
       expect(p.bounds.yMax, p.id).toBeGreaterThan(p.bounds.yMin);
@@ -246,7 +247,7 @@ describe('definition completeness', () => {
       for (const s of p.thermal.surfaces) expect(s.arealHeatCapacity, p.id).toBeGreaterThanOrEqual(4000);
       expect(p.dryMass, p.id).toBeGreaterThan(0);
     }
-    expect(Object.keys(defs.resources).sort()).toEqual(['Ablator', 'CH4', 'LH2', 'LOX', 'RCSProp', 'SolidProp']);
+    expect(Object.keys(defs.resources).sort()).toEqual(['Ablator', 'CH4', 'LH2', 'LOX', 'Petrol', 'RCSProp', 'SolidProp']);
   });
 
   it('the vehicle has the 10-entry stage stack, the abort sequence and valid references', () => {
