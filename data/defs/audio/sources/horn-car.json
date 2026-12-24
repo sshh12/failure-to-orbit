@@ -1,0 +1,13 @@
+{
+  "id": "horn-car",
+  "machine": "tones",
+  "level": { "dB": 118, "at": 1, "trim": -4 },
+  "cone": "fore",
+  "body": { "dB": -20, "cutoff": 600 },
+  "near": 1200,
+  "params": {
+    "patterns": [[410, 410, 1]],
+    "orders": [[1, 1], [2, 0.7], [3, 0.7], [4, 0.5], [5, 0.4], [6, 0.3], [8, 0.2]],
+    "chord": [1, 1.24]
+  }
+}

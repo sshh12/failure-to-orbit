@@ -12,9 +12,9 @@
 import type { WireMessage } from '@/core/contracts/net';
 import { WIRE_CONSTANTS } from '@/core/contracts/net';
 import { varUintSize } from '../codec/bytes';
-import { encodeMessage } from '../codec/framing';
+import { encodeMessage } from '../codec/v21/framing';
 import type { HandleTableOut } from '../codec/handles';
-import { farDeltaKey, supersedeKey } from '../codec/messages';
+import { farDeltaKey, supersedeKey } from '../codec/v21/messages';
 import type { Transport } from './types';
 
 export interface SenderOptions {

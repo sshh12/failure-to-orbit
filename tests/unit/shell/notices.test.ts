@@ -75,10 +75,10 @@ describe('what was removed while the owner was away', () => {
     expect(plain(removedWords({ reason: 'limit', ...at }, NOW, rules, fmt).why)).toContain('24 pieces of debris a pilot, 5 000 unowned objects');
   });
 
-  it('a ship whose time ran out is nobody\'s and still there: the sentence offers it back only while it can be boarded', () => {
+  it('a ship somebody took after its time is offered back only while nobody has it', () => {
     const why = (boardable: boolean) => plain(removedWords({ reason: 'expired', removedWallMs: NOW - 3600_000, boardable }, NOW, rules, fmt).why);
-    expect(why(true)).toContain('nobody has it: board it, and it is yours again');
-    expect(why(false)).toContain('It cannot be boarded now');
+    expect(why(true)).toContain('Nobody has it now: board it, and it is yours again');
+    expect(why(false)).toContain('Another pilot has it, or it is gone');
   });
 
   it('says what broke a ship that can still be flown, and when', () => {
@@ -130,7 +130,7 @@ describe('how a ship is kept, as its row says it', () => {
   it('a date the store states is a time left, and its last day is marked', () => {
     const far = keptWords(view({ atWallMs: NOW + 13 * 86400_000, reasonText: 'Kept after its owner was last seen' }), NOW, rules, fmt);
     expect({ ...far, value: plain(far.value) }).toEqual({ value: '13 days', caption: 'kept for', soon: false });
-    const near = keptWords(view({ atWallMs: NOW + 22 * 3600_000, rule: 'pressureFloor' }), NOW, rules, fmt);
+    const near = keptWords(view({ atWallMs: NOW + 22 * 3600_000, rule: 'structureRetention' }), NOW, rules, fmt);
     expect({ ...near, value: plain(near.value) }).toEqual({ value: '22 h', caption: 'left · expires soon', soon: true });
     expect(plain(keptWords(view({ atWallMs: NOW - 5000 }), NOW, rules, fmt).value)).toBe('0 s');
   });

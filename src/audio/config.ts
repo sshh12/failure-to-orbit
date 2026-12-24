@@ -5,7 +5,9 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { NavballState, Readouts, SimEventType, SimSnapshot, WarpState } from '@/core/contracts/sim';
-import { DefError, getSection } from '@/core/defs/loader';
+import type { SurfaceSoundDef } from '@/core/contracts/sound';
+import { DefError, getSection, listSections } from '@/core/defs/loader';
+import { MACHINES, readSource, type SoundSource } from './machines/source';
 
 export type Range = readonly [number, number];
 
@@ -16,6 +18,11 @@ export interface AssetDef {
    * both sides of them, because a codec has nothing to go by at a file's ends. Null for a one-shot.
    */
   loop: { from: number; seconds: number } | null;
+  /**
+   * When the page fetches it, if nobody wanted it before: 'first' = as soon as it may (steps, doors, switches), 'last' = after
+   * those. 'near' = never by itself: the sounds of one craft, one place or a rare moment, for whoever comes near them to ask for.
+   */
+  load: 'first' | 'near' | 'last';
 }
 
 export interface EngineLayerCore {
@@ -237,6 +244,8 @@ export interface AudioConfig {
   environment: EnvironmentConfig;
   mix: MixConfig;
   ui: UiConfig;
+  /** Everything lasting that is not a rocket engine, by profile id (data/defs/audio/sources). */
+  sources: Record<string, SoundSource>;
 }
 
 /** Section keys under DefLibrary.sections. */
@@ -247,7 +256,9 @@ export const AUDIO_SECTIONS = {
   environment: 'audio/environment',
   mix: 'audio/mix',
   ui: 'audio/ui',
+  surfaces: 'audio/surfaces',
 } as const;
+const SOURCES = 'audio/sources/';
 
 // ------------------------------------------------------------------------------------------- validation
 
@@ -312,7 +323,8 @@ const WARP_FIELDS: Record<keyof WarpState, true> = { index: true, factor: true, 
 const MISSION_FIELDS: Record<keyof SimSnapshot['mission'], true> = { failed: true, failureReason: true, crewAlive: true };
 const PATH_GROUPS: Record<string, Record<string, true>> = { readouts: READOUT_FIELDS, navball: NAVBALL_FIELDS, warp: WARP_FIELDS, mission: MISSION_FIELDS };
 
-class Field {
+/** A place in a definition file; every reading names the file and the field when it is not what it must be. */
+export class Field {
   constructor(
     readonly file: string,
     readonly path: string,
@@ -376,6 +388,12 @@ class Field {
     if (!values.includes(s as T)) this.fail(`must be one of ${values.join(', ')}`);
     return s as T;
   }
+  /** A list of numbers, each with its own limits. */
+  tuple(limits: readonly { min?: number; max?: number; gt?: number; int?: boolean }[]): number[] {
+    const a = this.arr();
+    if (a.length !== limits.length) this.fail(`must be ${limits.length} numbers`);
+    return a.map((x, i) => x.num(limits[i]));
+  }
   /** [lo, hi] with lo <= hi. */
   range(opts: { min?: number; max?: number; gt?: number } = {}): Range {
     const a = this.arr();
@@ -406,7 +424,7 @@ function parseAssets(n: Field): Record<string, AssetDef> {
     if (files.has(file)) a.get('file').fail(`"${file}" is used by two assets`);
     files.add(file);
     const loop = a.opt('loop');
-    out[id] = { file, loop: loop ? { from: loop.get('from').num({ min: 0 }), seconds: loop.get('seconds').num({ gt: 0 }) } : null };
+    out[id] = { file, loop: loop ? { from: loop.get('from').num({ min: 0 }), seconds: loop.get('seconds').num({ gt: 0 }) } : null, load: a.opt('load')?.oneOf(['first', 'near', 'last'] as const) ?? 'last' };
   }
   if (Object.keys(out).length === 0) n.get('assets').fail('lists no assets');
   return out;
@@ -418,6 +436,16 @@ function assetRef(n: Field, assets: Record<string, AssetDef>, loop?: boolean): s
   if (!a) n.fail(`unknown asset "${id}" (not in audio/assets.json)`);
   if (loop !== undefined && (a.loop !== null) !== loop) n.fail(`asset "${id}" must be ${loop ? 'a loop' : 'a one-shot'}`);
   return id;
+}
+
+/** The sounds a name stands for: the asset itself, or its takes `<name>-1`, `<name>-2`, ... of which one is played at a time. */
+function takesOf(n: Field, assets: Record<string, AssetDef>): string[] {
+  const name = n.str();
+  if (assets[name]) return [assetRef(n, assets, false)];
+  const takes: string[] = [];
+  while (assets[`${name}-${takes.length + 1}`]) takes.push(`${name}-${takes.length + 1}`);
+  if (takes.length === 0) n.fail(`unknown asset "${name}" (not in audio/assets.json, and no takes "${name}-1", ...)`);
+  return takes;
 }
 
 const band = (n: Field): BandLayer => {
@@ -747,6 +775,48 @@ function parseUi(n: Field, assets: Record<string, AssetDef>): UiConfig {
   };
 }
 
+function parseSurfaces(n: Field, lib: DefLibrary): { surfaces: SurfaceSoundDef[]; ground: SurfaceSoundDef } {
+  const share = { min: 0, max: 10 };
+  const of = (sound: string): SurfaceSoundDef => {
+    const s = n.get(sound);
+    return {
+      peak: s.get('peak').num({ gt: 0, max: 16000 }),
+      road: s.get('road').num(share),
+      grainHz: s.get('grainHz').num({ gt: 0, max: 16000 }),
+      grain: s.get('grain').num(share),
+      rumble: s.get('rumble').num(share),
+      squeal: s.get('squeal').num(share),
+    };
+  };
+  return { surfaces: Object.values(lib.surfaces.classes).map((c) => of(c.sound)), ground: of(lib.surfaces.classes[lib.surfaces.default]!.sound) };
+}
+
+function parseSources(lib: DefLibrary, assets: Record<string, AssetDef>): Record<string, SoundSource> {
+  const world = parseSurfaces(section(lib, AUDIO_SECTIONS.surfaces), lib);
+  const loop = (ref: Field) => {
+    const id = assetRef(ref, assets, true);
+    return { id, start: assets[id]!.loop!.from, seconds: assets[id]!.loop!.seconds };
+  };
+  const out: Record<string, SoundSource> = {};
+  for (const id of Object.keys(listSections(lib, SOURCES))) out[id] = readSource(section(lib, SOURCES + id), id, world, { loop, takes: (ref) => takesOf(ref, assets) });
+  return out;
+}
+
+/** What a thing's look binds must be a channel of the source's machine (reported against the look). */
+function checkLookSounds(lib: DefLibrary, sources: Record<string, SoundSource>): void {
+  for (const part of Object.values(lib.parts)) {
+    part.look?.sounds.forEach((s, i) => {
+      const source = sources[s.profile];
+      const fail = (what: string): never => {
+        throw new DefError(`things/${part.id}/look.json`, `sounds[${i}]: ${what}`);
+      };
+      if (!source) return fail(`there is no sound "${s.profile}"`);
+      const channels = MACHINES[source.machine].channels;
+      for (const name of Object.keys(s.channels)) if (!(name in channels)) fail(`"${s.profile}" is a ${source.machine} and has no channel "${name}" (it has ${Object.keys(channels).join(', ')})`);
+    });
+  }
+}
+
 /** Engine modules in the part library must name a profile that exists (reported against the part file). */
 function checkPartSounds(lib: DefLibrary, engines: EnginesConfig): void {
   for (const part of Object.values(lib.parts)) {
@@ -763,6 +833,8 @@ export function parseAudioConfig(lib: DefLibrary): AudioConfig {
   const assets = parseAssets(section(lib, AUDIO_SECTIONS.assets));
   const engines = parseEngines(section(lib, AUDIO_SECTIONS.engines), assets);
   checkPartSounds(lib, engines);
+  const sources = parseSources(lib, assets);
+  checkLookSounds(lib, sources);
   return {
     assets,
     engines,
@@ -770,6 +842,7 @@ export function parseAudioConfig(lib: DefLibrary): AudioConfig {
     environment: parseEnvironment(section(lib, AUDIO_SECTIONS.environment), assets),
     mix: parseMix(section(lib, AUDIO_SECTIONS.mix)),
     ui: parseUi(section(lib, AUDIO_SECTIONS.ui), assets),
+    sources,
   };
 }
 

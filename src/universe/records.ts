@@ -171,21 +171,12 @@ export class VesselRec {
   toldUpMs = 0;
 
   private _expiryBaseWallMs = 0;
-  /** Wall time the expiry rules count from; the date they give (null = not expiring) and the rule that gives it. */
+  /** Wall time it was left: when it came out of its last island, or when its owner gave it up. A wreck, debris and what is nobody's are kept from then on (./keep.ts). */
   get expiryBaseWallMs(): number {
     return this._expiryBaseWallMs;
   }
   set expiryBaseWallMs(v: number) {
     this._expiryBaseWallMs = v;
-    this.rowChanged();
-  }
-
-  private _expiresWallMs: number | null = null;
-  get expiresWallMs(): number | null {
-    return this._expiresWallMs;
-  }
-  set expiresWallMs(v: number | null) {
-    this._expiresWallMs = v;
     this.rowChanged();
   }
 
@@ -465,14 +456,7 @@ export interface AccountRec {
   timeClimb?: { sinceUpMs: number; top: number };
   lastProposalUpMs: number | null;
   cooldowns: Map<string, number>;
-  /** Retention shortened by the pressure rule, s; null = the rules' retention. */
-  pressureRetention: number | null;
-  /**
-   * The wall time the pressure rule set for the account's craft to go, ms (lead decision D-B): the floor after its
-   * last session, and at least the notice after the sweep that decided it. Null = not shortened. Any session ends it.
-   */
-  pressureAtWallMs: number | null;
-  /** The ships of the account that ended, or lapsed, while its pilot was not aboard, oldest first (`Universe.removedWhileAway`). When the session that was told ends, only those stay that can still be boarded. */
+  /** The ships of the account that ended, or that somebody took after their date, while its pilot was not aboard, oldest first (`Universe.removedWhileAway`). When the session that was told ends, only those stay that can still be boarded. */
   removedShips: Omit<import('@/core/contracts/net').RemovedShip, 'boardable'>[];
   /** The craft of the account that the range MOVED while it had no session (U5 at the timeout), oldest first (`Universe.movedWhileAway`). Emptied like `removedShips`. Absent: none. */
   movedShips?: MovedShip[];
@@ -637,6 +621,8 @@ export type Effect =
    * there. `from`, `to` (rad): the places of the bottom of the pile it is of; the vessel keeps its own about it.
    */
   | { kind: 'towed'; vesselId: string; from: { latitude: number; longitude: number }; to: { latitude: number; longitude: number }; tick: number }
+  /** A craft of the vessel changed hands, its name or who may do what with it: what is held and stored of the vessel says so from here. */
+  | { kind: 'owner'; vesselId: string }
   | { kind: 'clock'; clockId: string }
   | { kind: 'offer'; accountId: PrincipalId; vesselId: string | null; offers: TimeOffer[]; text: string }
   | { kind: 'notice'; accountIds: AccountId[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }

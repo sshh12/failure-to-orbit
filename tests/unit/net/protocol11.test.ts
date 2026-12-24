@@ -21,8 +21,8 @@ import type { ClockState, IslandOpMessage, ServerMessage, UniverseRules } from '
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { ByteWriter } from '@/net/codec/bytes';
-import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
-import { randomMessage } from '@/net/codec/messages';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
 import { ClientSession } from '@/net/session/client';
 import { ServerSession } from '@/net/session/server';
@@ -85,7 +85,7 @@ function randomClock(g: Gen): ClockState {
 
 describe('protocol 11', () => {
   it('an `input` operation states its route, ONE VARINT - 1 byte under 128 ticks, 2 under 16,384, 3 beyond', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(21);
+    expect(WIRE_PROTOCOL_VERSION).toBe(22);
     const bytes = (ahead: number): number => encodeFrame([corpusMessage(5, ahead).message]).length;
     expect([127, 128, 16_383, 16_384].map((ahead) => bytes(ahead) - bytes(0))).toEqual([0, 1, 1, 2]);
   });

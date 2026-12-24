@@ -4,7 +4,7 @@
  * store (filled in the store's order) would decide otherwise than the one that never stopped. Each such
  * choice is a total order on ids; the test of each: TWO DIRECTORIES FILLED IN DIFFERENT ORDERS DECIDE ALIKE.
  *
- * Here: `solid.carryLimit` (the vessels and owners it names) and the expiry sweep (what lapses and goes, and in
+ * Here: `solid.carryLimit` (the vessels and owners it names) and the expiry sweep (what goes, and in
  * which order its report and its effects say so). `clockPlan.situation` is in `review1-time.test.ts` (F1).
  * `timeRules.jumpToClock` (which attended vessel a refusal names) and `sessions.forkLostMembers` (the order of
  * the forks) walk by id since builder F1b; their two-directories tests are builder F3's, below.
@@ -37,9 +37,9 @@ describe('review 1, decisions by insertion order: two directories filled in diff
     expect(b.tick - two.u.liveTick()).toBe(a.tick - one.u.liveTick());
   });
 
-  it('the expiry sweep: the same rows lapse, the same pieces go, and its report and its effects name them in the same order, whatever order the rows and the accounts were made in', async () => {
+  it('the expiry sweep: the same pieces go, the same ships become anybody\'s, and its report and its effects name them in the same order, whatever order the rows and the accounts were made in', async () => {
     const owners = ['ann', 'bob', 'cat', 'dan', 'eve'];
-    const build = async (order: readonly number[]): Promise<{ lapsed: string[]; removed: string[]; effects: string[]; deleted: string[] }> => {
+    const build = async (order: readonly number[]): Promise<{ anybodys: string[]; removed: string[]; effects: string[]; deleted: string[] }> => {
       const rg = await rig();
       // Five owners with two ships and two spent stages each, made in the given order; all last seen now.
       for (const i of order) {
@@ -50,28 +50,30 @@ describe('review 1, decisions by insertion order: two directories filled in diff
         for (const k of [1, 2]) debris(rg, `${who}~${k}`, circular(rg.mu, 7_200_000 + i * 5000 + k * 1000), rg.u.liveTick(), who);
       }
       rg.effects();
-      const lapsed: string[] = [];
+      const anybodys: string[] = [];
       const removed: string[] = [];
       const deleted: string[] = [];
       const effects: string[] = [];
-      // A sweep every ten days until every ownership has lapsed and every account is deleted.
+      // A sweep every ten days until long after the date of every ship.
       for (let k = 0; k < 41; k++) {
         rg.wait(10 * DAY_S);
         const report = rg.u.sweep();
-        lapsed.push(...report.lapsed);
         removed.push(...report.removed.map((r) => `${r.vesselId}:${r.reason}`));
         deleted.push(...report.accountsDeleted);
-        effects.push(...pick(rg.effects(), 'removed').map((e) => e.vesselId));
+        const fx = rg.effects();
+        effects.push(...pick(fx, 'removed').map((e) => e.vesselId));
+        anybodys.push(...pick(fx, 'census').map((e) => e.vesselId));
       }
-      return { lapsed, removed, effects, deleted };
+      return { anybodys, removed, effects, deleted };
     };
     const one = await build([0, 1, 2, 3, 4]);
     const two = await build([3, 0, 4, 2, 1]);
-    expect(one.lapsed).toHaveLength(10);
+    expect(one.anybodys).toHaveLength(10);
     expect(one.removed).toHaveLength(10);
-    expect(one.deleted).toEqual(owners);
-    // By id within a sweep: all ten ships lapse in one sweep, and the ten stages go in one.
-    expect(one.lapsed).toEqual([...one.lapsed].sort());
+    // (Who has a ship somewhere is remembered with it.)
+    expect(one.deleted).toEqual([]);
+    // By id within a sweep: all ten ships become anybody's in one sweep, and the ten stages go in one.
+    expect(one.anybodys).toEqual([...one.anybodys].sort());
     expect(one.effects).toEqual([...one.effects].sort());
     expect(two).toEqual(one);
   });

@@ -3,7 +3,7 @@
  * against a byte budget: a phone's browser ends the page when its GPU process grows past a few hundred
  * megabytes, without an error anyone can catch, so the sum is known at every moment, what is drawn beside the renderer
  * (the navigation ball, the map) makes its own through `beside`, and a model that would go over the budget is kept in its
- * coarser forms only (meshes.ts). Going over it all the same is said.
+ * coarser forms only (meshes.ts, craft/things.ts). Going over it all the same is said.
  */
 import type { GpuMaker } from '@/core/gpu/device';
 

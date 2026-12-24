@@ -1,0 +1,19 @@
+{
+  "$comment": "A fast boat's V12.",
+  "id": "diesel-fast",
+  "machine": "piston",
+  "level": { "dB": 110, "at": 1, "trim": -8.4 },
+  "cone": "all",
+  "body": { "dB": -14, "cutoff": 600 },
+  "near": 3000,
+  "params": {
+    "cylinders": 12,
+    "refRpm": 2100,
+    "redline": 2300,
+    "sharp": 0.8,
+    "uneven": 0.04,
+    "pipes": [[65, 1.8, 6], [150, 2, 6], [380, 2.5, 5], [950, 2, 5]],
+    "intakeHz": 340,
+    "clatter": 0.8
+  }
+}

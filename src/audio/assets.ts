@@ -1,6 +1,7 @@
 /**
  * The sound assets of audio/assets.json: each is fetched from `assetsUrl` and decoded when it is first wanted, or
- * with the others by `rest()`. A sound that cannot be had is reported once and stays silent; the others play.
+ * with the others by `rest()`, all but those that belong to something the player may never come near (`load: 'near'`).
+ * A sound that cannot be had is reported once and stays silent; the others play.
  */
 import type { AudioConfig } from './config';
 
@@ -13,9 +14,9 @@ export interface AssetBank {
 }
 
 export interface SoundAssets extends AssetBank {
-  /** Everything not asked for yet, a few at a time. Resolves when every sound is here or has failed. */
+  /** Everything the page fetches by itself and nobody asked for yet, a few at a time. Resolves when each is here or has failed. */
   rest(): Promise<void>;
-  /** Sounds that are here, and sounds that will not come. */
+  /** Of what the page fetches by itself: sounds that are here, sounds that will not come, and all of them. */
   counts(): { here: number; failed: number; total: number };
 }
 
@@ -26,7 +27,11 @@ export function createSoundAssets(ctx: BaseAudioContext, config: AudioConfig, as
   const here = new Map<string, AudioBuffer>();
   const asked = new Map<string, Promise<void>>();
   const waiting = new Map<string, ((buffer: AudioBuffer) => void)[]>();
-  let failed = 0;
+  const failed = new Set<string>();
+  const order = (id: string): number => (config.assets[id]!.load === 'first' ? 0 : 1);
+  const ofItself = Object.keys(config.assets)
+    .filter((id) => config.assets[id]!.load !== 'near')
+    .sort((a, b) => order(a) - order(b));
 
   const load = async (id: string): Promise<void> => {
     const url = `${base}/${config.assets[id]!.file}`;
@@ -38,7 +43,8 @@ export function createSoundAssets(ctx: BaseAudioContext, config: AudioConfig, as
       for (const use of waiting.get(id) ?? []) use(buffer);
       waiting.delete(id);
     } catch (e) {
-      failed++;
+      failed.add(id);
+      waiting.delete(id);
       onFailure(`the sound "${id}" stays silent: ${url}: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
@@ -61,13 +67,13 @@ export function createSoundAssets(ctx: BaseAudioContext, config: AudioConfig, as
       void ask(id);
     },
     async rest() {
-      const ids = Object.keys(config.assets)[Symbol.iterator]();
+      const ids = ofItself[Symbol.iterator]();
       await Promise.all(
         Array.from({ length: AT_ONCE }, async () => {
           for (const id of ids) await ask(id);
         }),
       );
     },
-    counts: () => ({ here: here.size, failed, total: Object.keys(config.assets).length }),
+    counts: () => ({ here: ofItself.filter((id) => here.has(id)).length, failed: ofItself.filter((id) => failed.has(id)).length, total: ofItself.length }),
   };
 }

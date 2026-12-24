@@ -361,7 +361,6 @@ function recOf(row: VesselRow, mirror: readonly StoredValue[] | null): VesselRec
   rec.splitInto = row.splitInto ? [...row.splitInto] : null;
   rec.lineageTick = row.lineageTick;
   rec.expiryBaseWallMs = row.expiryBaseWallMs;
-  rec.expiresWallMs = row.expiresWallMs;
   rec.pad = row.pad ?? null;
   // The live part: the mirror the store kept after the row, else the row's own (its head, state, radius and mass are the row's columns).
   const own = row.live;

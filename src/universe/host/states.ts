@@ -1,10 +1,11 @@
 /** Where a vessel is at a tick, and what its row says of it. Nothing here moves an island. */
+import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { bears, comStateOf, type FarObject, FarSet, type Island, type IslandMember, orbitOf, railsStateAt, ROTATION_WARP_LIMIT } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import { isControllable, structureOf, type Vessel } from '@/sim/vessel';
+import { isControllable, stagingInfo, structureOf, type Vessel } from '@/sim/vessel';
 import type { NewVessel } from '../core';
 import { type Footing, footprintOf } from '../footprint';
 import type { HostImpl } from '../host';
@@ -12,6 +13,7 @@ import { isCraft } from '../kinds';
 import type { PortVessel } from '../port';
 import { type Craft, TPS } from '../records';
 import type { HostedIsland } from './api';
+import type { Figures } from './documents';
 import { farObject, islandOfMember } from './world';
 
 /** What carries a vessel at rest, by name (`Footing`). */
@@ -60,6 +62,12 @@ export function rowRadius(vessel: Vessel): number {
 
 /** The extent last computed for a structure, with the centre of mass it was computed about (`rowRadius`). */
 export const extents = new WeakMap<object, { x: number; y: number; z: number; radius: number }>();
+
+/** The seats taken in a vessel, and the delta-v its stages have left (in vacuum: the same wherever it is). */
+export function figuresOf(vessel: Vessel, env: VesselEnvironment): Figures {
+  const crew = vessel.parts.reduce((n, p) => n + (p.command?.crew.length ?? 0), 0);
+  return [crew, stagingInfo(vessel, env).reduce((sum, s) => sum + s.deltaVVac, 0)];
+}
 
 // ------------------------------------------------------------------------- vessels of the directory
 

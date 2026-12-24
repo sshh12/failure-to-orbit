@@ -141,19 +141,434 @@
       "file": "creak-3.webm"
     },
     "switch-click-1": {
-      "file": "switch-click-1.webm"
+      "file": "switch-click-1.webm",
+      "load": "first"
     },
     "switch-click-2": {
-      "file": "switch-click-2.webm"
+      "file": "switch-click-2.webm",
+      "load": "first"
     },
     "switch-click-3": {
-      "file": "switch-click-3.webm"
+      "file": "switch-click-3.webm",
+      "load": "first"
     },
     "rcs-puff-1": {
       "file": "rcs-puff-1.webm"
     },
     "rcs-puff-2": {
       "file": "rcs-puff-2.webm"
+    },
+    "propeller-start": {
+      "file": "propeller-start.webm",
+      "load": "near"
+    },
+    "propeller-stop": {
+      "file": "propeller-stop.webm",
+      "load": "near"
+    },
+    "gear-lock-1": {
+      "file": "gear-lock-1.webm",
+      "load": "near"
+    },
+    "gear-lock-2": {
+      "file": "gear-lock-2.webm",
+      "load": "near"
+    },
+    "tyre-chirp-1": {
+      "file": "tyre-chirp-1.webm",
+      "load": "near"
+    },
+    "tyre-chirp-2": {
+      "file": "tyre-chirp-2.webm",
+      "load": "near"
+    },
+    "tyre-chirp-3": {
+      "file": "tyre-chirp-3.webm",
+      "load": "near"
+    },
+    "canopy-close": {
+      "file": "canopy-close.webm",
+      "load": "near"
+    },
+    "switch-heavy-1": {
+      "file": "switch-heavy-1.webm",
+      "load": "first"
+    },
+    "switch-heavy-2": {
+      "file": "switch-heavy-2.webm",
+      "load": "first"
+    },
+    "switch-heavy-3": {
+      "file": "switch-heavy-3.webm",
+      "load": "first"
+    },
+    "switch-heavy-4": {
+      "file": "switch-heavy-4.webm",
+      "load": "first"
+    },
+    "catapult-shot-1": {
+      "file": "catapult-shot-1.webm",
+      "load": "near"
+    },
+    "catapult-shot-2": {
+      "file": "catapult-shot-2.webm",
+      "load": "near"
+    },
+    "water-brake-1": {
+      "file": "water-brake-1.webm",
+      "load": "near"
+    },
+    "water-brake-2": {
+      "file": "water-brake-2.webm",
+      "load": "near"
+    },
+    "shuttle-return": {
+      "file": "shuttle-return.webm",
+      "load": "near"
+    },
+    "hook-deck-1": {
+      "file": "hook-deck-1.webm",
+      "load": "near"
+    },
+    "hook-deck-2": {
+      "file": "hook-deck-2.webm",
+      "load": "near"
+    },
+    "wire-caught-1": {
+      "file": "wire-caught-1.webm",
+      "load": "near"
+    },
+    "wire-caught-2": {
+      "file": "wire-caught-2.webm",
+      "load": "near"
+    },
+    "wire-return": {
+      "file": "wire-return.webm",
+      "load": "near"
+    },
+    "motor-start": {
+      "file": "motor-start.webm",
+      "load": "near"
+    },
+    "car-starter": {
+      "file": "car-starter.webm",
+      "load": "near"
+    },
+    "car-stop": {
+      "file": "car-stop.webm",
+      "load": "near"
+    },
+    "car-door-1": {
+      "file": "car-door-1.webm",
+      "load": "first"
+    },
+    "car-door-2": {
+      "file": "car-door-2.webm",
+      "load": "first"
+    },
+    "gear-lever-1": {
+      "file": "gear-lever-1.webm",
+      "load": "near"
+    },
+    "gear-lever-2": {
+      "file": "gear-lever-2.webm",
+      "load": "near"
+    },
+    "breath-calm": {
+      "file": "breath-calm.webm",
+      "load": "near",
+      "loop": {
+        "from": 0.1,
+        "seconds": 7.75
+      }
+    },
+    "breath-hard": {
+      "file": "breath-hard.webm",
+      "load": "near",
+      "loop": {
+        "from": 0.1,
+        "seconds": 7.8
+      }
+    },
+    "suit-handling-1": {
+      "file": "suit-handling-1.webm",
+      "load": "near"
+    },
+    "suit-handling-2": {
+      "file": "suit-handling-2.webm",
+      "load": "near"
+    },
+    "suit-handling-3": {
+      "file": "suit-handling-3.webm",
+      "load": "near"
+    },
+    "suit-handling-4": {
+      "file": "suit-handling-4.webm",
+      "load": "near"
+    },
+    "valve-1": {
+      "file": "valve-1.webm",
+      "load": "near"
+    },
+    "valve-2": {
+      "file": "valve-2.webm",
+      "load": "near"
+    },
+    "hatch-latch-1": {
+      "file": "hatch-latch-1.webm",
+      "load": "first"
+    },
+    "hatch-latch-2": {
+      "file": "hatch-latch-2.webm",
+      "load": "first"
+    },
+    "soft-capture-1": {
+      "file": "soft-capture-1.webm",
+      "load": "near"
+    },
+    "soft-capture-2": {
+      "file": "soft-capture-2.webm",
+      "load": "near"
+    },
+    "latches-close": {
+      "file": "latches-close.webm",
+      "load": "near"
+    },
+    "springs-release": {
+      "file": "springs-release.webm",
+      "load": "near"
+    },
+    "hook-clank-1": {
+      "file": "hook-clank-1.webm",
+      "load": "near"
+    },
+    "hook-clank-2": {
+      "file": "hook-clank-2.webm",
+      "load": "near"
+    },
+    "load-down-1": {
+      "file": "load-down-1.webm",
+      "load": "near"
+    },
+    "load-down-2": {
+      "file": "load-down-2.webm",
+      "load": "near"
+    },
+    "twist-lock": {
+      "file": "twist-lock.webm",
+      "load": "near"
+    },
+    "step-steel-1": {
+      "file": "step-steel-1.webm",
+      "load": "first"
+    },
+    "step-steel-2": {
+      "file": "step-steel-2.webm",
+      "load": "first"
+    },
+    "step-steel-3": {
+      "file": "step-steel-3.webm",
+      "load": "first"
+    },
+    "step-steel-4": {
+      "file": "step-steel-4.webm",
+      "load": "first"
+    },
+    "step-steel-5": {
+      "file": "step-steel-5.webm",
+      "load": "first"
+    },
+    "step-steel-6": {
+      "file": "step-steel-6.webm",
+      "load": "first"
+    },
+    "step-concrete-1": {
+      "file": "step-concrete-1.webm",
+      "load": "first"
+    },
+    "step-concrete-2": {
+      "file": "step-concrete-2.webm",
+      "load": "first"
+    },
+    "step-concrete-3": {
+      "file": "step-concrete-3.webm",
+      "load": "first"
+    },
+    "step-concrete-4": {
+      "file": "step-concrete-4.webm",
+      "load": "first"
+    },
+    "step-concrete-5": {
+      "file": "step-concrete-5.webm",
+      "load": "first"
+    },
+    "step-concrete-6": {
+      "file": "step-concrete-6.webm",
+      "load": "first"
+    },
+    "step-soil-1": {
+      "file": "step-soil-1.webm",
+      "load": "first"
+    },
+    "step-soil-2": {
+      "file": "step-soil-2.webm",
+      "load": "first"
+    },
+    "step-soil-3": {
+      "file": "step-soil-3.webm",
+      "load": "first"
+    },
+    "step-soil-4": {
+      "file": "step-soil-4.webm",
+      "load": "first"
+    },
+    "step-soil-5": {
+      "file": "step-soil-5.webm",
+      "load": "first"
+    },
+    "step-soil-6": {
+      "file": "step-soil-6.webm",
+      "load": "first"
+    },
+    "step-regolith-1": {
+      "file": "step-regolith-1.webm",
+      "load": "first"
+    },
+    "step-regolith-2": {
+      "file": "step-regolith-2.webm",
+      "load": "first"
+    },
+    "step-regolith-3": {
+      "file": "step-regolith-3.webm",
+      "load": "first"
+    },
+    "step-regolith-4": {
+      "file": "step-regolith-4.webm",
+      "load": "first"
+    },
+    "step-regolith-5": {
+      "file": "step-regolith-5.webm",
+      "load": "first"
+    },
+    "step-regolith-6": {
+      "file": "step-regolith-6.webm",
+      "load": "first"
+    },
+    "rung-1": {
+      "file": "rung-1.webm",
+      "load": "first"
+    },
+    "rung-2": {
+      "file": "rung-2.webm",
+      "load": "first"
+    },
+    "rung-3": {
+      "file": "rung-3.webm",
+      "load": "first"
+    },
+    "rung-4": {
+      "file": "rung-4.webm",
+      "load": "first"
+    },
+    "body-fall-1": {
+      "file": "body-fall-1.webm",
+      "load": "first"
+    },
+    "body-fall-2": {
+      "file": "body-fall-2.webm",
+      "load": "first"
+    },
+    "crash-small-1": {
+      "file": "crash-small-1.webm",
+      "load": "last"
+    },
+    "crash-small-2": {
+      "file": "crash-small-2.webm",
+      "load": "last"
+    },
+    "crash-middle-1": {
+      "file": "crash-middle-1.webm",
+      "load": "last"
+    },
+    "crash-middle-2": {
+      "file": "crash-middle-2.webm",
+      "load": "last"
+    },
+    "crash-large-1": {
+      "file": "crash-large-1.webm",
+      "load": "last"
+    },
+    "crash-large-2": {
+      "file": "crash-large-2.webm",
+      "load": "last"
+    },
+    "glass-break-1": {
+      "file": "glass-break-1.webm",
+      "load": "last"
+    },
+    "glass-break-2": {
+      "file": "glass-break-2.webm",
+      "load": "last"
+    },
+    "composite-crack-1": {
+      "file": "composite-crack-1.webm",
+      "load": "last"
+    },
+    "composite-crack-2": {
+      "file": "composite-crack-2.webm",
+      "load": "last"
+    },
+    "tearing": {
+      "file": "tearing.webm",
+      "load": "last"
+    },
+    "rock-hull-1": {
+      "file": "rock-hull-1.webm",
+      "load": "last"
+    },
+    "rock-hull-2": {
+      "file": "rock-hull-2.webm",
+      "load": "last"
+    },
+    "water-slam-1": {
+      "file": "water-slam-1.webm",
+      "load": "near"
+    },
+    "water-slam-2": {
+      "file": "water-slam-2.webm",
+      "load": "near"
+    },
+    "water-slap-1": {
+      "file": "water-slap-1.webm",
+      "load": "near"
+    },
+    "water-slap-2": {
+      "file": "water-slap-2.webm",
+      "load": "near"
+    },
+    "water-slap-3": {
+      "file": "water-slap-3.webm",
+      "load": "near"
+    },
+    "flooding": {
+      "file": "flooding.webm",
+      "load": "near",
+      "loop": {
+        "from": 0.1,
+        "seconds": 5.8
+      }
+    },
+    "hull-groan-1": {
+      "file": "hull-groan-1.webm",
+      "load": "near"
+    },
+    "hull-groan-2": {
+      "file": "hull-groan-2.webm",
+      "load": "near"
+    },
+    "hull-groan-3": {
+      "file": "hull-groan-3.webm",
+      "load": "near"
     }
   }
 }

@@ -1,0 +1,17 @@
+{
+  "id": "sea-hull-small",
+  "machine": "flow",
+  "level": { "dB": 80, "at": 1, "trim": -0.6 },
+  "cone": "all",
+  "body": { "dB": -12, "cutoff": 500 },
+  "near": 250,
+  "params": {
+    "speed": 14,
+    "band": [130, 4800],
+    "rise": 1.5,
+    "follow": 0.5,
+    "push": 0.8,
+    "gust": [0.6, 0.45],
+    "drops": [0.4, 2400]
+  }
+}

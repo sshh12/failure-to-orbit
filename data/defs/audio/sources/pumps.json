@@ -1,0 +1,15 @@
+{
+  "id": "pumps",
+  "machine": "hum",
+  "level": { "dB": 55, "at": 1, "trim": 1.8 },
+  "cone": "all",
+  "body": { "dB": -3, "cutoff": 900 },
+  "near": 25,
+  "params": {
+    "hz": 49,
+    "orders": [[1, 1], [2, 0.6], [6, 0.7], [12, 0.4]],
+    "beside": 0.9,
+    "air": [0.5, 700],
+    "follow": 1
+  }
+}

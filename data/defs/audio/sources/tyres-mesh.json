@@ -1,0 +1,16 @@
+{
+  "$comment": "Wheels of woven wire with metal treads.",
+  "id": "tyres-mesh",
+  "machine": "tyres",
+  "level": { "dB": 88, "at": 1, "trim": -2 },
+  "cone": "all",
+  "body": { "dB": -8, "cutoff": 400 },
+  "near": 200,
+  "params": {
+    "radius": 0.41,
+    "blocks": 24,
+    "tread": 1.5,
+    "grain": 2,
+    "muffleHz": 7000
+  }
+}

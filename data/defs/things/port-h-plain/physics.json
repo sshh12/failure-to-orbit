@@ -1,0 +1,28 @@
+{
+  "name": "Plain ring",
+  "category": "dock",
+  "dryMass": 200,
+  "comOffset": [0, 0.25, 0],
+  "inertiaShape": { "kind": "shellCylinder", "r": 1.33, "h": 0.5 },
+  "resources": [],
+  "crossfeed": false,
+  "crashTolerance": 2.5,
+  "joint": { "maxAccelG": 12 },
+  "zones": [
+    { "id": "", "v0": 0.3, "v1": 1, "b": 30, "e0": 0.3, "wear": 7e5, "wreck": 2.5, "lose": "module", "fail": [{ "module": "port", "at": 1 }] }
+  ],
+  "aero": [
+    { "kind": "axisymBody", "refArea": 6.605199, "length": 0.5, "diameter": 2.9, "cdAxialFwd": [[0, 0.85], [0.6, 0.85], [0.9, 1], [1.1, 1.25], [1.3, 1.35], [2, 1.45], [3, 1.5], [5, 1.55], [10, 1.6]], "cdAxialAft": [[0, 0.85], [0.6, 0.85], [0.9, 1], [1.1, 1.25], [1.3, 1.35], [2, 1.45], [3, 1.5], [5, 1.55], [10, 1.6]], "cdCross": 1.1, "cpFraction": 0.5 }
+  ],
+  "thermal": { "surfaces": [{ "area": 8.6, "normal": "axisym", "noseRadius": 1.45, "emissivity": 0.8, "arealHeatCapacity": 9000, "maxTemp": 900 }] },
+  "modules": [
+    {
+      "type": "dockingPort", "id": "port", "node": "face", "portType": "h", "gender": "androgynous",
+      "capture": { "range": 0.1, "maxLateral": 0.3, "maxAngleDeg": 5, "maxRollDeg": 5, "rollStepDeg": 90, "minClosing": 0.01, "maxClosing": 0.15, "maxLateralSpeed": 0.05, "maxRateDegPerS": 0.3 },
+      "soft": { "frequencyHz": 0.2, "damping": 1, "maxForce": 40000, "maxTorque": 30000, "retractRate": 0.02, "timeout": 60 },
+      "hard": { "maxForce": 2000000, "maxTorque": 1500000 },
+      "undockImpulse": 2000,
+      "transfer": { "crew": false, "resources": ["LOX", "CH4", "LH2", "RCSProp"], "maxRate": 400 }
+    }
+  ]
+}

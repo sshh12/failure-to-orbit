@@ -1,0 +1,17 @@
+{
+  "$comment": "rpm is a share of the full speed here.",
+  "id": "hoist-electric",
+  "machine": "electric",
+  "level": { "dB": 85, "at": 1, "trim": -9.3 },
+  "cone": "all",
+  "body": { "dB": -10, "cutoff": 700 },
+  "near": 200,
+  "params": {
+    "rpm": 1,
+    "hz": 50,
+    "orders": [[1, 0.4], [6, 1], [12, 0.5], [21, 0.6]],
+    "drive": [2000, 0.4],
+    "grind": 1.5,
+    "muffleHz": 2400
+  }
+}

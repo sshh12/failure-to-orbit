@@ -1,0 +1,16 @@
+{
+  "id": "ship-vent",
+  "machine": "flow",
+  "level": { "dB": 62, "at": 1, "trim": 2 },
+  "cone": "all",
+  "body": { "dB": -4, "cutoff": 2000 },
+  "near": 40,
+  "params": {
+    "speed": 1,
+    "band": [90, 1400],
+    "rise": 2.5,
+    "follow": 0.5,
+    "push": 0.5,
+    "whistle": [240, 6, 0.8]
+  }
+}

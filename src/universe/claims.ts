@@ -24,7 +24,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainStateAt, type ForecastChain } from '@/sim/orbit/conjunction';
 import { partyOf, spokenFor } from './access';
 import type { UniverseCore } from './core';
-import { applyDeferred, removeVessel } from './expiry';
+import { applyDeferred, removeVessel } from './removal';
 import { groundBetween, hangs, roomBetween, standTogether } from './footprint';
 import { appeared, armedMargin, handOver, islandInput, islandPilots, joinDistance, refusedCall, stamp } from './islands';
 import { accountsOf } from './principal';

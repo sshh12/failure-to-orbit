@@ -22,8 +22,8 @@ export interface LiteLayouts {
 
 /** Bytes of one vertex and one instance of each buffer layout below. */
 export const MESH_VERTEX_BYTES = 16;
-export const INSTANCE_BYTES = 80;
-export const TILE_VERTEX_BYTES = 36;
+export const INSTANCE_BYTES = 96;
+export const FLAME_BYTES = 80;
 export const TILE_INSTANCE_BYTES = 160;
 export const SPRITE_BYTES = 48;
 
@@ -40,16 +40,9 @@ const MESH: GPUVertexBufferLayout = {
     { shaderLocation: 2, offset: 12, format: 'unorm16x2' },
   ],
 };
-const TILE: GPUVertexBufferLayout = {
-  arrayStride: TILE_VERTEX_BYTES,
-  attributes: [
-    { shaderLocation: 0, offset: 0, format: 'float32x3' },
-    { shaderLocation: 1, offset: 12, format: 'float32x3' },
-    { shaderLocation: 2, offset: 24, format: 'unorm16x2' },
-    { shaderLocation: 3, offset: 28, format: 'float32x2' },
-  ],
-};
-const INSTANCE = rows(3, 5, INSTANCE_BYTES);
+const INSTANCE = rows(3, 6, INSTANCE_BYTES);
+/** Flames and globes: five rows of their own meaning. */
+const FLAME = rows(3, 5, FLAME_BYTES);
 const TILE_INSTANCE = rows(4, 10, TILE_INSTANCE_BYTES);
 const SPRITE = rows(0, 3, SPRITE_BYTES);
 
@@ -73,16 +66,16 @@ const TABLE: readonly Row[] = [
   { name: 'final', group: 'final', buffers: [], into: 'canvas' },
   { name: 'sky.lut', group: null, buffers: [], into: 'half' },
   { name: 'sky', group: null, buffers: [], into: 'see' },
-  { name: 'ground', group: 'ground', buffers: [TILE, TILE_INSTANCE], into: 'solid', cull: true },
+  { name: 'ground', group: 'ground', buffers: [TILE_INSTANCE], into: 'solid', cull: true },
   { name: 'mip', group: null, buffers: [], into: 'colour' },
   { name: 'mesh', group: 'mesh', buffers: [MESH, INSTANCE], into: 'solid' },
   { name: 'mesh.shadow', group: null, buffers: [MESH, INSTANCE], into: 'shadow' },
   { name: 'clouds', group: null, buffers: [], into: 'see', blend: OVER, later: true },
   { name: 'sprites', group: null, buffers: [SPRITE], into: 'see', blend: OVER, strip: true, later: true },
   { name: 'bloom', group: 'one', buffers: [], into: 'scene', blend: MIX, later: true },
-  { name: 'plume', group: null, buffers: [INSTANCE], into: 'see', blend: OVER, strip: true, later: true },
+  { name: 'plume', group: null, buffers: [FLAME], into: 'see', blend: OVER, strip: true, later: true },
   { name: 'screen', group: 'one', buffers: [SPRITE], into: 'solid', strip: true, later: true },
-  { name: 'globe', group: 'pair', buffers: [INSTANCE], into: 'solid', blend: OVER, strip: true, later: true },
+  { name: 'globe', group: 'pair', buffers: [FLAME], into: 'solid', blend: OVER, strip: true, later: true },
 ];
 
 export const LITE_PIPELINES: readonly LitePipelineName[] = TABLE.map((r) => r.name);
@@ -116,7 +109,7 @@ export function createLayouts(device: GPUDevice): LiteLayouts {
       { binding: 8, visibility: F, sampler: { type: 'comparison' } },
     ]),
     mesh: layout('mesh', [uniform(0, F), texture(1, '2d-array'), texture(2, '2d-array')]),
-    ground: layout('ground', [texture(0, '2d-array'), texture(1, '2d-array'), texture(2, '2d-array'), texture(3, '2d-array'), texture(4, '2d', F, 'uint')]),
+    ground: layout('ground', [texture(0, '2d-array'), texture(1, '2d-array'), texture(2, '2d-array'), texture(3, '2d-array'), texture(4, '2d', F, 'uint'), texture(5, '2d', GPUShaderStage.VERTEX, 'uint')]),
     pair: layout('pair', [texture(0), texture(1)]),
     one: layout('one', [texture(0)]),
     final: layout('final', [texture(0), texture(1), texture(2), uniform(3, F)]),

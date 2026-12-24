@@ -3,7 +3,7 @@ import { beforeAll, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { Seed } from '../../../server/link/messages';
 import { DEG } from '@/core/math/scalar';
-import { removeVessel } from '@/universe/expiry';
+import { removeVessel } from '@/universe/removal';
 import { dock } from '../../../bots/missions/dock';
 import { launch } from '../../../bots/missions/launch';
 import { look } from '../../../bots/observe';

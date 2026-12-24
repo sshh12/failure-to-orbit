@@ -1,5 +1,5 @@
 /**
- * Pose quantisation of island deltas and the near tier.
+ * Pose quantisation of island deltas and of what is near.
  *
  * A delta carries residuals against the LAST KEY the receiver holds, in fixed units: position 1/64 mm
  * against keyPos + keyVel x dt, velocity 1 um/s against keyVel, attitude as the smallest three components of
@@ -10,8 +10,12 @@
  *
  * Quantisation error: position 7.8 um (1/128 mm), velocity 0.5 um/s, attitude below 2e-10 rad (three
  * components off by at most 2^-35 each, the fourth rebuilt from them), angular velocity 0.5 urad/s.
+ *
+ * What stands, rolls or sails on something is stated whole in the frame of its support instead (`supportedPose`): a residual has
+ * no arc to stand on there, and beside a deck a quarter of a millimetre is all anybody sees.
  */
-import type { DeltaPose, KeyVessel } from '@/core/contracts/net';
+import type { DeltaPose } from '@/core/contracts/net';
+import type { SupportedPose } from '@/core/contracts/wire';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
@@ -36,6 +40,10 @@ export interface IslandPose {
   att: Quat;
   rate: Vec3;
 }
+/** What a delta is made against: a member of a key, whose acceleration carries the prediction on, or a plain pose. */
+export interface PoseKey extends IslandPose {
+  acc?: Vec3 | null;
+}
 
 /** Make a pose with zero vectors and the identity attitude. */
 export function makePose(): IslandPose {
@@ -45,16 +53,13 @@ export function makePose(): IslandPose {
 const scratchPred: number[] = [0, 0, 0, 0];
 const scratchCur: number[] = [0, 0, 0, 0];
 
+const keyAcc = (key: PoseKey): Vec3 | null => key.acc ?? null;
+
 /**
  * The key's attitude advanced by `dt` seconds with its rate (VES axes): q + dt/2 q (x) (w, 0), normalised.
  * Writes x, y, z, w into `out`.
  */
-/** The key's acceleration term (a key vessel's `acc`; null for a coasting vessel or a plain pose). */
-function keyAcc(key: KeyVessel | IslandPose): { x: number; y: number; z: number } | null {
-  return 'acc' in key ? (key as KeyVessel).acc : null;
-}
-
-function predictAttitude(key: KeyVessel | IslandPose, dt: number, out: number[]): void {
+function predictAttitude(key: PoseKey, dt: number, out: number[]): void {
   const q = key.att;
   const w = key.rate;
   const h = 0.5 * dt;
@@ -107,7 +112,7 @@ const scratchVal: number[] = [0, 0, 0];
  * Quantise `cur` against `key` (the key as the receiver holds it: float64 position and velocity, float32
  * attitude and rate) `dtTicks` after the key. Writes the POSE group into `out`.
  */
-export function quantizePose(key: KeyVessel | IslandPose, dtTicks: number, cur: IslandPose, out: DeltaPose): void {
+export function quantizePose(key: PoseKey, dtTicks: number, cur: IslandPose, out: DeltaPose): void {
   const dt = dtTicks / TICKS_PER_SECOND;
   // Position against the key's straight-line extrapolation.
   // The prediction: key position + velocity x dt (+ acceleration x dt^2 / 2 when the key has the term).
@@ -176,7 +181,7 @@ const MAX_COMPONENT = 0.7071067811865476 + 1e-9;
  * Rebuild the pose a delta describes from the key it was made against. Returns false when the residuals do
  * not describe a unit quaternion (a malformed delta); `out` is then unspecified.
  */
-export function dequantizePose(key: KeyVessel | IslandPose, dtTicks: number, d: DeltaPose, out: IslandPose): boolean {
+export function dequantizePose(key: PoseKey, dtTicks: number, d: DeltaPose, out: IslandPose): boolean {
   const dt = dtTicks / TICKS_PER_SECOND;
   const S = d.coarsePos ? POS_COARSE : POS_FINE;
   // The same prediction as quantizePose, operation for operation.
@@ -283,3 +288,104 @@ export function nearQuat(L: 0 | 1 | 2 | 3, qa: number, qb: number, qc: number, o
   setQuat(out, L, Math.sqrt(Math.max(0, 1 - a * a - b * b - c * c)), a, b, c);
   return out;
 }
+
+// ------------------------------------------------------------------------- attitudes of 48 bits, supports
+
+/** Steps per unit of the smallest three components in 15 bits each: 1/sqrt(2) is 16383 of them. Good to 0.1 mrad. */
+const ATT_15 = 23_169;
+export const ATT_15_MAX = 16_383;
+
+/** A unit quaternion as its largest component's index and the other three in 15 bits. */
+export interface Attitude15 {
+  attLargest: 0 | 1 | 2 | 3;
+  qa: number;
+  qb: number;
+  qc: number;
+}
+
+const inAtt15 = (x: number): boolean => Number.isInteger(x) && x >= -ATT_15_MAX && x <= ATT_15_MAX;
+
+/** Whether the three can be the smaller ones of a unit quaternion: none is larger than the fourth, but for the rounding. */
+export function isAttitude15(a: number, b: number, c: number): boolean {
+  const fourth = ATT_15 * ATT_15 - a * a - b * b - c * c + 8 * ATT_15;
+  return inAtt15(a) && inAtt15(b) && inAtt15(c) && a * a <= fourth && b * b <= fourth && c * c <= fourth;
+}
+
+export function toAttitude15(q: Quat, out: Attitude15): void {
+  scratchCur[0] = q.x;
+  scratchCur[1] = q.y;
+  scratchCur[2] = q.z;
+  scratchCur[3] = q.w;
+  const L = largestIndex(scratchCur);
+  others(scratchCur, L, scratchCur[L]! < 0 ? -1 : 1, scratchVal);
+  out.attLargest = L;
+  out.qa = Math.round(scratchVal[0]! * ATT_15) + 0;
+  out.qb = Math.round(scratchVal[1]! * ATT_15) + 0;
+  out.qc = Math.round(scratchVal[2]! * ATT_15) + 0;
+}
+
+export function ofAttitude15(p: Attitude15, out: Quat): Quat {
+  const a = p.qa / ATT_15;
+  const b = p.qb / ATT_15;
+  const c = p.qc / ATT_15;
+  setQuat(out, p.attLargest, Math.sqrt(1 - a * a - b * b - c * c), a, b, c);
+  return out;
+}
+
+/** Steps per metre, per m/s and per rad/s of a supported pose. */
+const ON_P = 4000;
+const ON_V = 200;
+const ON_W = 1000;
+const I24 = 8_388_607;
+const I16 = 32_767;
+
+/** `v` in whole steps within +-max; NaN beyond, or when it is no number. (`+ 0`: there is one zero on the wire.) */
+function within(v: number, scale: number, max: number): number {
+  const n = Math.round(v * scale) + 0;
+  return n >= -max && n <= max ? n : NaN;
+}
+
+/**
+ * `pose`, relative to the frame of number `frame`, as a delta states it. False: over 2 km from the frame's origin, faster than
+ * 163 m/s or turning faster than 32 rad/s. Such a member is sent free.
+ */
+export function supportedPose(frame: number, pose: IslandPose, out: SupportedPose): boolean {
+  out.frame = frame;
+  out.px = within(pose.pos.x, ON_P, I24);
+  out.py = within(pose.pos.y, ON_P, I24);
+  out.pz = within(pose.pos.z, ON_P, I24);
+  out.vx = within(pose.vel.x, ON_V, I16);
+  out.vy = within(pose.vel.y, ON_V, I16);
+  out.vz = within(pose.vel.z, ON_V, I16);
+  out.wx = within(pose.rate.x, ON_W, I16);
+  out.wy = within(pose.rate.y, ON_W, I16);
+  out.wz = within(pose.rate.z, ON_W, I16);
+  toAttitude15(pose.att, out);
+  return !Number.isNaN(out.px + out.py + out.pz + out.vx + out.vy + out.vz + out.wx + out.wy + out.wz) && isAttitude15(out.qa, out.qb, out.qc);
+}
+
+/** The pose a supported member stands at, in the axes of its frame. */
+export function fromSupported(p: SupportedPose, out: IslandPose): IslandPose {
+  out.pos.x = p.px / ON_P;
+  out.pos.y = p.py / ON_P;
+  out.pos.z = p.pz / ON_P;
+  out.vel.x = p.vx / ON_V;
+  out.vel.y = p.vy / ON_V;
+  out.vel.z = p.vz / ON_V;
+  out.rate.x = p.wx / ON_W;
+  out.rate.y = p.wy / ON_W;
+  out.rate.z = p.wz / ON_W;
+  ofAttitude15(p, out.att);
+  return out;
+}
+
+/** m/s^2 and rad/s at the end of the byte that says how something near is pushed and turns. */
+export const NEAR_ACC_MAX = 320;
+export const NEAR_TURN_MAX = 8;
+
+/** A value in one signed byte whose steps grow with it (its square root is even): fine about zero, where the eye follows, and never past `max`. */
+export function toByte(v: number, max: number): number {
+  const n = Math.round(127 * Math.sqrt(Math.min(1, Math.abs(v) / max)));
+  return v < 0 ? -n || 0 : n;
+}
+export const ofByte = (n: number, max: number): number => ((n * Math.abs(n)) / 16_129) * max;

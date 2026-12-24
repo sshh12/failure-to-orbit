@@ -133,15 +133,30 @@ export function envelope(x, win = 0.01) {
   return out;
 }
 
+/** The sample in the middle of the quietest 60 ms of a recording that loops. */
+export function quietStart(x) {
+  const env = envelope(x, 0.02);
+  let best = 0;
+  let least = Infinity;
+  for (let w = 0; w < env.length; w++) {
+    const s = env[w] + env[(w + 1) % env.length] + env[(w + 2) % env.length];
+    if (s < least) {
+      least = s;
+      best = w;
+    }
+  }
+  return Math.round((best + 1.5) * 0.02 * SAMPLE_RATE) % x.length;
+}
+
 /**
- * One-shot trim: start a few ms before the first sample above peak-50 dB, end 20 ms after the last
- * sample above peak-60 dB, raised-cosine fades of `fadeIn`/`fadeOut` seconds.
+ * One-shot trim: start a few ms before the first sample above the peak + `startDb`, end 20 ms after the last
+ * sample above the peak + `endDb`, raised-cosine fades of `fadeIn`/`fadeOut` seconds.
  */
-export function trimOneShot(x, { preRoll = 0.004, fadeIn = 0.002, fadeOut = 0.04 } = {}) {
+export function trimOneShot(x, { preRoll = 0.004, fadeIn = 0.002, fadeOut = 0.04, startDb = -50, endDb = -60 } = {}) {
   const p = peak(x);
   if (p === 0) throw new Error('silent recording');
-  const startThr = p * 10 ** (-50 / 20);
-  const endThr = p * 10 ** (-60 / 20);
+  const startThr = p * 10 ** (startDb / 20);
+  const endThr = p * 10 ** (endDb / 20);
   let s = 0;
   while (s < x.length && Math.abs(x[s]) < startThr) s++;
   let e = x.length - 1;
@@ -199,8 +214,22 @@ export function loopSeam(y) {
   return { rmsRatio: rms(across) / median, jumpRatio: Math.abs(y[0] - y[y.length - 1]) / dRms };
 }
 
+/**
+ * The `count` loudest sounds of a recording that holds several, in their order. Where the pauses between them are not
+ * silent (a room answers), only what stands further out counts as a sound, and it lasts until the quietest moment before the next.
+ */
+export function splitAtSilence(x, split) {
+  for (const thresholdDb of [-38, -32, -26, -20]) {
+    try {
+      return splitAt(x, { thresholdDb, ...split }, thresholdDb > -38);
+    } catch (e) {
+      if (thresholdDb === -20) throw e;
+    }
+  }
+}
+
 /** Segments above `thresholdDb` (re: envelope peak) separated by gaps of at least `minGap` seconds. */
-export function splitAtSilence(x, { count, minGap, minLength, thresholdDb = -38 }) {
+function splitAt(x, { count, minGap, minLength, thresholdDb }, toQuietest) {
   const win = 0.005;
   const env = envelope(x, win);
   const thr = peak(env) * 10 ** (thresholdDb / 20);
@@ -222,9 +251,17 @@ export function splitAtSilence(x, { count, minGap, minLength, thresholdDb = -38 
     }
   }
   if (cur !== null) segs.push(cur);
+  if (toQuietest) {
+    segs.forEach((s, i) => {
+      const limit = Math.min(i + 1 < segs.length ? segs[i + 1].start : env.length, s.end + Math.round(0.6 / win));
+      let quiet = s.end;
+      for (let w = s.end; w < limit; w++) if (env[w] < env[quiet]) quiet = w;
+      s.end = quiet;
+    });
+  }
   const pad = Math.round(0.03 / win);
   const parts = segs
-    .map((s) => ({ start: Math.max(0, s.start - pad), end: Math.min(env.length, s.end + 2 * pad) }))
+    .map((s) => ({ start: Math.max(0, s.start - pad), end: Math.min(env.length, s.end + (toQuietest ? 0 : 2 * pad)) }))
     .filter((s) => (s.end - s.start) * win >= minLength)
     .map((s) => ({ ...s, energy: rms(x.subarray(Math.round(s.start * win * SAMPLE_RATE), Math.round(s.end * win * SAMPLE_RATE))) }));
   if (parts.length < count) throw new Error(`found ${parts.length} separate sounds, need ${count}`);

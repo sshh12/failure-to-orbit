@@ -360,7 +360,7 @@ export class UniverseCore {
   readonly busy = new RecordMap<'removal' | 'fate' | 'attach'>().watched((id) => this.touch('busy', id));
   /** Islands that were denied a vessel's reservation, by vessel: the copy is admitted again when it is released (U4). */
   readonly denied = new RecordMap<Set<string>>().watched((id) => this.touch('denied', id));
-  /** Vessels by whoever owns a craft aboard, has it on their quota or abandoned it while it was docked (ship slots, renewal, the pressure rule). */
+  /** Vessels by whoever owns a craft aboard, has it on their quota or abandoned it while it was docked (ship slots, renewal). */
   readonly owned = new Map<OwnerId, Set<string>>();
   /** Where every craft is (./carriers.ts). */
   readonly carriers = new Carriers(
@@ -1051,7 +1051,6 @@ export class UniverseCore {
       splitInto: rec.splitInto ? [...rec.splitInto] : null,
       lineageTick: rec.lineageTick,
       expiryBaseWallMs: rec.expiryBaseWallMs,
-      expiresWallMs: rec.expiresWallMs,
       reservationTick: rec.reservation ? rec.reservation.tick : null,
       pad: rec.pad,
       fate: rec.clockId !== null && (this.fateWatch.get(rec.clockId)?.has(rec.id) ?? false),
@@ -1184,15 +1183,14 @@ export class UniverseCore {
   }
 
   /**
-   * A ship is no longer its owner's: it ended, or its ownership lapsed (15.5: the craft is unowned from then on, and
-   * goes on its own date), at `wallMs`. Kept for its owner's return (`Universe.removedWhileAway`), the newest
-   * `removedShipsMax` of an account.
+   * A ship is no longer its owner's: it ended, or somebody took it after its owner had not been seen for too long. Kept
+   * for its owner's return (`Universe.removedWhileAway`), the newest `removedShipsMax` of an account.
    */
-  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: AccountId, reason: ShipEnd, wallMs = this.wall): void {
+  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: AccountId, reason: ShipEnd): void {
     if (!isCraft(this, craft)) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);
-    list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: Math.round(wallMs) });
+    list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: Math.round(this.wall) });
     const over = list.length - WIRE_CONSTANTS.removedShipsMax;
     if (over <= 0) return;
     list.splice(0, over);
@@ -1381,7 +1379,7 @@ export class UniverseCore {
   account(id: string, callsign = id): AccountRec {
     let a = this.accounts.get(id);
     if (!a) {
-      a = { id, callsign, sessions: 0, lastSessionWallMs: this.wall, links: new Set(), follow: null, timeMessageUpMs: [], cpuSpent: [], lastProposalUpMs: null, cooldowns: new Map(), pressureRetention: null, pressureAtWallMs: null, removedShips: [] };
+      a = { id, callsign, sessions: 0, lastSessionWallMs: this.wall, links: new Set(), follow: null, timeMessageUpMs: [], cpuSpent: [], lastProposalUpMs: null, cooldowns: new Map(), removedShips: [] };
       this.accounts.set(id, a);
     } else this.touch('account', id);
     return a;

@@ -1,0 +1,16 @@
+{
+  "id": "air-canopy",
+  "machine": "flow",
+  "level": { "dB": 118, "at": 1, "trim": 1.7 },
+  "cone": "all",
+  "body": { "dB": -8, "cutoff": 3500 },
+  "near": 60,
+  "params": {
+    "speed": 250,
+    "band": [250, 5200],
+    "rise": 2.6,
+    "follow": 0.7,
+    "push": 0.6,
+    "gust": [0.12, 1.6]
+  }
+}

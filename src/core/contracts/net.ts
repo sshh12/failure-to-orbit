@@ -492,11 +492,13 @@ export interface UniverseRules {
     shipSlots: number;
     /** Structures per account, counted apart from its vehicles. Default 200. */
     structureSlots: number;
+    /** Vehicles that may stand within 100 m of a place where another one is to be put down. Default 60. */
+    vehiclesPerPlace: number;
     /** Debris is kept this long after it left every island; budgets per account and of unowned objects per sphere of influence (oldest first). Defaults 2 h, 24, 5,000. */
     debrisRetention: number;
     debrisPerAccount: number;
     unownedPerSoi: number;
-    /** A landed wreck is kept this long. Default 2 h. */
+    /** A wreck, what is left of a craft that can no longer be flown, is kept this long. Default 7 days. */
     wreckRetention: number;
     /** A vessel escaping beyond this distance from the root body is removed (reason 'lost'). Default 100 AU. */
     lostDistance: number;
@@ -506,19 +508,13 @@ export interface UniverseRules {
     accountRetention: number;
     /** Passive objects per lobby. Default 50,000. */
     lobbyObjectCap: number;
-    /** Pressure rule: above this share of the cap, retention shortens down to these floors (single-session accounts first). Defaults 0.7, 24 h, 72 h. */
+    /** Above this share of the cap what was left behind goes, longest left first, but nothing an owner seen this lately has. Defaults 0.7, 30 days. */
     pressureStart: number;
-    pressureFloorSingleSession: number;
     pressureFloor: number;
-    /** The sweep runs this often. Default 60 s. */
+    /** The sweep runs this often, and before anybody is answered when it is due. Default 1 h. */
     sweepInterval: number;
     /** U19: an outage longer than this extends every expiry deadline by its length. Default 1 h. */
     outageExtensionThreshold: number;
-    /**
-     * 15.5: a removal date that storage pressure has shortened is shown at
-     * least this long before the ship goes, s of wall time. Default 1 h.
-     */
-    pressureNotice: number;
   };
 
   /** Bounds per account and per socket at the gateway. */
@@ -888,20 +884,19 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     structureRetention: 365 * DAY,
     shipSlots: 30,
     structureSlots: 200,
+    vehiclesPerPlace: 60,
     debrisRetention: 2 * 3600,
     debrisPerAccount: 24,
     unownedPerSoi: 5000,
-    wreckRetention: 2 * 3600,
+    wreckRetention: 7 * DAY,
     lostDistance: 100 * AU,
     arcRetention: 24 * 3600,
     accountRetention: 400 * DAY,
     lobbyObjectCap: 50_000,
     pressureStart: 0.7,
-    pressureFloorSingleSession: 24 * 3600,
-    pressureFloor: 72 * 3600,
-    sweepInterval: 60,
+    pressureFloor: 30 * DAY,
+    sweepInterval: 3600,
     outageExtensionThreshold: 3600,
-    pressureNotice: 3600,
   },
   limits: {
     inputsPerSecond: 60,
@@ -1020,15 +1015,12 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'expiry.wreckRetention': 'wall',
   'expiry.arcRetention': 'wall',
   'expiry.accountRetention': 'wall',
-  'expiry.pressureFloorSingleSession': 'wall',
   'expiry.pressureFloor': 'wall',
   'expiry.sweepInterval': 'wall',
   'expiry.outageExtensionThreshold': 'wall',
   'limits.timeMessageWindow': 'upTime',
-  // Request universe-directory-7: the notice of a shortened removal date on the wall clock; the limit notice and
-  // the screening window in the ticks of the clock they are about; the retry of a link or meet request and the
-  // census refresh in up-time. `time.screenWindowPerRate` is a factor and `limits.replanCpuBudget` is CPU time.
-  'expiry.pressureNotice': 'wall',
+  // The limit notice and the screening window in the ticks of the clock they are about; the retry of a link or meet
+  // request and the census refresh in up-time. `time.screenWindowPerRate` is a factor and `limits.replanCpuBudget` is CPU time.
   'time.limitNoticeLead': 'ticks',
   'time.screenWindowMin': 'ticks',
   'time.linkRetryInterval': 'upTime',
@@ -1233,7 +1225,7 @@ export interface CensusEntry {
   limitTick: number | null;
   /** Bounding radius about the centre of mass, m. */
   radius: number;
-  /** Wall time (ms since the Unix epoch) at which it is removed, and why it is kept until then; null = not expiring. */
+  /** Wall time (ms since the Unix epoch) from which it is anybody's, or at which a wreck or debris goes; null: no date counts now. */
   expiresWallMs: number | null;
   /** Under thrust or otherwise integrated: its elements are refreshed at 1 Hz and at burn end. */
   thrusting: boolean;
@@ -1566,8 +1558,9 @@ export interface CapabilityReport {
  * 19: a vessel's state holds the wear of its parts.
  * 20: a vessel's state holds the modules of each part in one block, by the tables of their fields.
  * 21: an owner who gives a craft up says whether it is scrapped; a ship on its pad states the end of its stay.
+ * 22: the rules state how many vehicles may stand in one place, and no shorter terms for those who visited once.
  */
-export const WIRE_PROTOCOL_VERSION = 21;
+export const WIRE_PROTOCOL_VERSION = 22;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -1798,7 +1791,9 @@ export type SessionRefusal =
   | 'outOfOrder'
   | 'rateLimited'
   /** The handshake did not complete in time. */
-  | 'timeout';
+  | 'timeout'
+  /** This kind of session may not send that: a watcher asked for more than to look. */
+  | 'kind';
 
 /** Server -> client: the session is refused (or ended); the server closes the socket after it. */
 export interface RefusedMessage {

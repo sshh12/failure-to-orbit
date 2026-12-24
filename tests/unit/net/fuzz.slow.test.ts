@@ -14,9 +14,9 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { Prng } from '@/core/math/hash';
-import { assembleFrame, decodeFrame, encodeFrame, encodeMessage, FrameReader, MAX_CLIENT_FRAME_MESSAGES, type FrameSource } from '@/net/codec/framing';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage, FrameReader, MAX_CLIENT_FRAME_MESSAGES, type FrameSource } from '@/net/codec/v21/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { MESSAGE_SPECS, randomMessage } from '@/net/codec/messages';
+import { MESSAGE_SPECS, randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
 
 setFlagsFromString('--expose-gc');

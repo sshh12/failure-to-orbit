@@ -7,14 +7,15 @@
  * A census document has a table of its own with the same rules (`DocumentStrings`), written at its head.
  */
 import type { HandlesMessage } from '@/core/contracts/net';
-import type { DecodeErrorCode, StringTableIn, StringTableOut } from './bytes';
+import { WireEncodeError, type DecodeErrorCode, type StringTableIn, type StringTableOut } from './bytes';
 
 /** Largest number of handles one session or document may assign (bounds the client's table). */
 export const MAX_HANDLES = 1 << 22;
 
 /** Server side of a session's handle table. */
-export class HandleTableOut implements StringTableOut {
+export class HandleTableOut implements StringTableOut, StringTableIn {
   private readonly map = new Map<string, number>();
+  private readonly strings: (string | undefined)[] = [undefined];
   private pending: { handle: number; id: string }[] = [];
   private nextHandle = 1;
 
@@ -24,9 +25,15 @@ export class HandleTableOut implements StringTableOut {
       if (this.nextHandle > MAX_HANDLES) throw new Error('HandleTableOut: handle space exhausted');
       h = this.nextHandle++;
       this.map.set(s, h);
+      this.strings.push(s);
       this.pending.push({ handle: h, id: s });
     }
     return h;
+  }
+
+  /** What a handle stands for: the client names strings by the handles it was given. */
+  lookup(handle: number): string | undefined {
+    return this.strings[handle];
   }
 
   /** True when assignments are waiting for a `handles` message. */
@@ -48,18 +55,29 @@ export class HandleTableOut implements StringTableOut {
   }
 }
 
-/** Client side of a session's handle table. */
-export class HandleTableIn implements StringTableIn {
+/** Client side of a session's handle table. A client that writes with it names what the server has named by its handle. */
+export class HandleTableIn implements StringTableIn, StringTableOut {
   private readonly ids: string[] = [''];
+  private readonly handles = new Map<string, number>();
 
   lookup(handle: number): string | undefined {
     return handle > 0 ? this.ids[handle] : undefined;
+  }
+
+  known(s: string): number {
+    return this.handles.get(s) ?? 0;
+  }
+
+  /** Only a server gives handles. */
+  handleOf(s: string): number {
+    throw new WireEncodeError(`handle: a client cannot name ${JSON.stringify(s.slice(0, 40))} by a new handle`);
   }
 
   /** Apply a `handles` message: handles must continue the table without a gap. Returns the failure, if any. */
   apply(msg: HandlesMessage): DecodeErrorCode | null {
     for (const e of msg.entries) {
       if (e.handle !== this.ids.length || this.ids.length > MAX_HANDLES) return 'badValue';
+      this.handles.set(e.id, this.ids.length);
       this.ids.push(e.id);
     }
     return null;

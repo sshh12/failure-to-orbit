@@ -1,0 +1,58 @@
+{
+  "$comment": "Four desks, two a side one behind the other, 1.6 m to walk between them and a wall for the map ahead: +Y along it, +Z up, floor at z = -1.05, the origin in its middle. Outside, along the crown, lies a mast of three sections: `mast` from 0 to 1 raises it and runs it out to 8 m. The dish beside it turns, and tilts about its edge.",
+  "id": "module-ops",
+  "envelope": { "min": [-2.2, -2.8, -2.2], "max": [2.2, 2.8, 2.2] },
+  "kits": [
+    { "kit": "module-shell", "as": "hull" },
+    { "kit": "jacks", "as": "jack" },
+    { "kit": "seat-suited", "as": "desk", "at": [-1.2, -1.75, -0.6], "mirror": true, "repeat": { "count": 2, "step": [0, 2.3, 0] }, "args": { "zone": "hull.room", "side": 1.05, "down": 0.45, "stand": 0.33 } },
+    { "kit": "panel-switch", "as": "mast-switch", "at": [0.85, 2.6, 0.2], "rotDeg": [0, 0, 180], "args": { "zone": "hull.room", "label": "Mast", "joint": "mast", "to": "up", "back": "down" } },
+    { "kit": "rail-run", "as": "rail", "at": [-0.72, -2.3, 1.25], "rotDeg": [0, 180, 0], "mirror": true, "repeat": { "count": 2, "step": [0, 3.1, 0] } }
+  ],
+  "joints": [
+    { "id": "mast", "type": "hinge", "parent": "", "at": [0.9, -2.5, 2.1], "axis": [1, 0, 0], "range": [0, 90], "channel": "mast", "curve": [[0, 0], [0.3, 90], [1, 90]] },
+    { "id": "mast-2", "type": "slide", "parent": "mast", "at": [0, 0, 0], "axis": [0, 1, 0], "range": [0, 2.6], "channel": "mast", "curve": [[0, 0], [0.3, 0], [1, 2.6]] },
+    { "id": "mast-3", "type": "slide", "parent": "mast-2", "at": [0, 0, 0], "axis": [0, 1, 0], "range": [0, 2.6], "channel": "mast", "curve": [[0, 0], [0.3, 0], [1, 2.6]] },
+    { "id": "dish-turn", "type": "spin", "parent": "", "at": [-0.9, 1.7, 2.05], "axis": [0, 0, 1], "range": [-180, 180], "channel": "dish-turn" },
+    { "id": "dish-tilt", "type": "hinge", "parent": "dish-turn", "at": [0, -0.42, 0.06], "axis": [1, 0, 0], "range": [0, 90], "channel": "dish-tilt" }
+  ],
+  "solids": [
+    { "kind": "box", "at": [-1.28, -0.9, -0.3], "size": [0.84, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-1.28, -0.63, -0.64], "size": [0.84, 0.05, 0.7], "surface": "panel" },
+    { "kind": "box", "at": [-1.28, -0.67, 0.06], "size": [0.84, 0.06, 0.5], "surface": "panel" },
+    { "kind": "box", "at": [-1.28, 1.4, -0.3], "size": [0.84, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-1.28, 1.67, -0.64], "size": [0.84, 0.05, 0.7], "surface": "panel" },
+    { "kind": "box", "at": [-1.28, 1.63, 0.06], "size": [0.84, 0.06, 0.5], "surface": "panel" },
+    { "kind": "box", "at": [1.28, -0.9, -0.3], "size": [0.84, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [1.28, -0.63, -0.64], "size": [0.84, 0.05, 0.7], "surface": "panel" },
+    { "kind": "box", "at": [1.28, -0.67, 0.06], "size": [0.84, 0.06, 0.5], "surface": "panel" },
+    { "kind": "box", "at": [1.28, 1.4, -0.3], "size": [0.84, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [1.28, 1.67, -0.64], "size": [0.84, 0.05, 0.7], "surface": "panel" },
+    { "kind": "box", "at": [1.28, 1.63, 0.06], "size": [0.84, 0.06, 0.5], "surface": "panel" },
+    { "kind": "box", "at": [0.9, -2.5, 2.0], "size": [0.24, 0.24, 0.2], "surface": "steel" },
+    { "kind": "box", "at": [0.9, 0.1, 2.02], "size": [0.16, 0.12, 0.06], "surface": "steel" },
+    { "kind": "cylinder", "on": "mast", "at": [0, 1.4, 0], "axis": [0, 1, 0], "radius": 0.075, "height": 2.8, "surface": "steel" },
+    { "kind": "cylinder", "on": "mast-2", "at": [0, 1.41, 0], "axis": [0, 1, 0], "radius": 0.055, "height": 2.8, "surface": "steel" },
+    { "kind": "cylinder", "on": "mast-3", "at": [0, 1.42, 0], "axis": [0, 1, 0], "radius": 0.035, "height": 2.8, "surface": "steel" },
+    { "kind": "cylinder", "at": [-0.9, 1.7, 1.99], "axis": [0, 0, 1], "radius": 0.12, "height": 0.12, "surface": "steel" },
+    { "kind": "box", "on": "dish-turn", "at": [0, -0.21, 0.02], "size": [0.1, 0.5, 0.04], "surface": "steel" },
+    { "kind": "cylinder", "on": "dish-tilt", "at": [0, 0.42, 0.02], "axis": [0, 0, 1], "radius": 0.42, "height": 0.08, "surface": "panel" }
+  ],
+  "marks": [
+    { "id": "screen-l1-1", "at": [-1.56, -0.705, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-l1-2", "at": [-1.28, -0.705, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-l1-3", "at": [-1.0, -0.705, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-l2-1", "at": [-1.56, 1.595, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-l2-2", "at": [-1.28, 1.595, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-l2-3", "at": [-1.0, 1.595, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-r1-1", "at": [1.0, -0.705, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-r1-2", "at": [1.28, -0.705, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-r1-3", "at": [1.56, -0.705, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-r2-1", "at": [1.0, 1.595, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-r2-2", "at": [1.28, 1.595, 0.08], "out": [0, -1, 0] },
+    { "id": "screen-r2-3", "at": [1.56, 1.595, 0.08], "out": [0, -1, 0] },
+    { "id": "map", "at": [-1.15, 2.58, 0.3], "out": [0, -1, 0] },
+    { "id": "traffic", "at": [1.15, 2.58, 0.3], "out": [0, -1, 0] },
+    { "id": "beacon", "on": "mast-3", "at": [0, 2.85, 0], "out": [0, 1, 0] }
+  ]
+}

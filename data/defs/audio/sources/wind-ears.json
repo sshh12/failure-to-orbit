@@ -1,0 +1,16 @@
+{
+  "$comment": "What an ear in the open hears of its own speed through the air.",
+  "id": "wind-ears",
+  "machine": "flow",
+  "level": { "dB": 98, "at": 1, "trim": -7.3 },
+  "cone": "all",
+  "body": { "dB": 0, "cutoff": 20000 },
+  "params": {
+    "speed": 30,
+    "band": [60, 1500],
+    "rise": 2.8,
+    "follow": 0.8,
+    "push": 2.2,
+    "gust": [0.45, 0.8]
+  }
+}

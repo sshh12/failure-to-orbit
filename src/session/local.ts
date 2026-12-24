@@ -1264,7 +1264,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   }
 
   /** A vessel of the session is gone for good: its fate on record, out of the roster at the next control tick. */
-  private lost(fate: HostFate): void {
+  private lost(fate: Omit<HostFate, 'crafts'>): void {
     // (A member the directory removed by its own rule leaves its island before the host reads it: the fate then
     // names the vessel only, and the vessel is the session's own. Hand-off 1.L states the host's gap.)
     const v = fate.vessel ?? this.roster.find((x) => x.id === fate.vesselId) ?? null;

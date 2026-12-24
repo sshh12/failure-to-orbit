@@ -9,8 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import type { NearMessage, NearOriginMessage, NearVessel, ServerMessage } from '@/core/contracts/net';
 import { HandleTableIn, HandleTableOut } from '@/net';
-import { decodeFrame, encodeMessage } from '@/net/codec/framing';
-import { supersedeKey } from '@/net/codec/messages';
+import { decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { supersedeKey } from '@/net/codec/v21/messages';
 import { budgetClassOf, DownstreamBudget } from '@/net/session/budget';
 import { Sender } from '@/net/transport/sender';
 import type { Transport } from '@/net/transport/types';

@@ -19,7 +19,7 @@ import { expect } from 'vitest';
 import type { IslandOpMessage, ServerMessage, UniverseRules, WireControlState } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
-import { decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
+import { decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { quantizePose } from '@/net/codec/quant';
 import { decodeIsland, decodeIslandInput, opOfWire, type Island, type IslandInput } from '@/sim/island';

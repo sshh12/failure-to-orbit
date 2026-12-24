@@ -1,11 +1,12 @@
 /**
- * Solid things of the lite renderer: the models the part generators make, packed to 16 bytes a vertex and drawn as one draw a
- * mesh. It answers to the interface the craft and site features were written against (render/core/mesh/meshSystem.ts), so
- * both renderers show the same craft; the pictures on them are small maps in two texture arrays.
+ * Solid things of the lite renderer: meshes of 16 bytes a vertex (core/packs/mesh.ts), each drawn as one draw for all its places.
+ * What a mesh is of does not matter here: a pack's piece, a generator's model, or many of them put together (assembly.ts). The
+ * pictures on them are small maps in two texture arrays.
  */
 import type { FrameContext, MeshData, ModelData, PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3, Vec3Tuple } from '@/core/math';
 import type { InstanceLook, MeshBatch, MeshInstance, ModelHandle, ModelOptions } from '../core/mesh/meshSystem';
+import { inPicture, pixelsOf, type PlaceView } from '../shared/placeThings';
 import { instanceRows } from '../core/mesh/instanceRows';
 import type { LiteMemory } from './memory';
 import { INSTANCE_BYTES, MESH_VERTEX_BYTES } from './pipelines';
@@ -21,6 +22,9 @@ const LOD_BIAS = 0.7;
 const LOD_PIXELS: readonly number[] = [220, 60, 16];
 /** Under this many pixels a thing is not drawn. */
 const SMALLEST_PIXELS = 1.5;
+/** A surface hotter than this glows, K. */
+export const GLOWS_FROM = 700;
+const NO_TINT = [1, 1, 1, 0] as const;
 
 /** The texture coordinates of a vertex are fractions of one of these many tiles: letters need the fine one, long walls the wide one. */
 const UV_RANGES = [2, 16, 128, 1024] as const;
@@ -139,8 +143,25 @@ export class LiteModel implements ModelHandle {
   }
 }
 
+/** Indices of a form: where they begin and how many. */
+export type Span = readonly [first: number, count: number];
+
+export interface LiteLook extends InstanceLook {
+  /** Only its shadow is drawn. */
+  casterOnly?: boolean;
+}
+
+interface Item {
+  form: Form;
+  span: Span | null;
+  at: number;
+  seen: boolean;
+  casts: boolean;
+}
+
 interface Run {
   form: Form;
+  span: Span | null;
   first: number;
   count: number;
   /** Something of it is in the view; something of it casts into the shadow map. */
@@ -149,18 +170,13 @@ interface Run {
 }
 
 /** What the frame shows and where the shadow map lies: what a batch leaves out by. */
-export interface LiteView {
-  forward: Vec3;
-  /** Tangent of the half angle of the cone round the picture. */
-  cone: number;
-  /** Pixels a metre covers at 1 m. */
-  scale: number;
+export interface LiteView extends PlaceView {
   shadow: { centre: Vec3; radius: number } | null;
 }
 
 export class LiteBatch implements MeshBatch {
   readonly stats = { instances: 0, triangles: 0, shadowTriangles: 0 };
-  private readonly items: { form: Form; at: number; seen: boolean; casts: boolean }[] = [];
+  private readonly items: Item[] = [];
   private runs: Run[] = [];
   private readonly rows = new Float64Array(12);
   private data = new Float32Array(INSTANCE_FLOATS * 32);
@@ -183,7 +199,11 @@ export class LiteBatch implements MeshBatch {
   }
 
   addRows(model: ModelHandle, r: Float64Array, _before: Float64Array, scale: number, i: InstanceLook): void {
-    const m = model as LiteModel;
+    this.addSpans(model as LiteModel, r, scale, i, null);
+  }
+
+  /** A model by the rows of its place; `spans`: only these of its indices. */
+  addSpans(m: LiteModel, r: Float64Array, scale: number, i: LiteLook, spans: readonly Span[] | null): void {
     if (m.forms.length === 0) return;
     const at = this.items.length;
     if ((at + 1) * INSTANCE_FLOATS > this.data.length) {
@@ -192,18 +212,12 @@ export class LiteBatch implements MeshBatch {
       this.data = more;
     }
     const [bx, by, bz] = m.boundsCenter;
-    const cx = r[0]! * bx + r[1]! * by + r[2]! * bz + r[3]!;
-    const cy = r[4]! * bx + r[5]! * by + r[6]! * bz + r[7]!;
-    const cz = r[8]! * bx + r[9]! * by + r[10]! * bz + r[11]!;
+    const c = { x: r[0]! * bx + r[1]! * by + r[2]! * bz + r[3]!, y: r[4]! * bx + r[5]! * by + r[6]! * bz + r[7]!, z: r[8]! * bx + r[9]! * by + r[10]! * bz + r[11]! };
     const radius = m.boundsRadius * scale;
     const v = this.owner.view;
-    const d = Math.sqrt(cx * cx + cy * cy + cz * cz);
-    const pixels = (2 * radius * v.scale) / Math.max(d, radius * 0.5);
-    const ahead = cx * v.forward.x + cy * v.forward.y + cz * v.forward.z;
-    const aside = Math.sqrt(Math.max(d * d - ahead * ahead, 0));
-    const seen = pixels > SMALLEST_PIXELS && aside - Math.max(ahead, 0) * v.cone < radius * Math.sqrt(1 + v.cone * v.cone) && ahead > -radius;
-    const sh = v.shadow;
-    const casts = i.castShadow !== false && sh !== null && Math.hypot(cx - sh.centre.x, cy - sh.centre.y, cz - sh.centre.z) < sh.radius + radius;
+    const pixels = pixelsOf(Math.sqrt(c.x * c.x + c.y * c.y + c.z * c.z), radius, v.scale);
+    const seen = i.casterOnly !== true && pixels > SMALLEST_PIXELS && inPicture(c, radius, v);
+    const casts = i.castShadow !== false && this.owner.casts(c, radius);
     if (!seen && !casts) return;
     let lod = 0;
     while (lod < m.forms.length - 1 && pixels * LOD_BIAS < (m.lodPixels[lod] ?? 0)) lod++;
@@ -211,16 +225,19 @@ export class LiteBatch implements MeshBatch {
     const o = at * INSTANCE_FLOATS;
     this.data.set(r, o);
     this.data.set(form.box, o + 12);
-    const heat = i.temperature !== undefined && i.temperature > 700 ? this.owner.glowOf(i.temperature) : 0;
+    const heat = i.temperature !== undefined && i.temperature > GLOWS_FROM ? this.owner.glowOf(i.temperature) : 0;
     this.data[o + 16] = heat;
     this.data[o + 17] = i.fade ?? 1;
     this.data[o + 18] = (i.emissiveScale ?? 1) * this.owner.exposure;
     this.data[o + 19] = Math.min(0.99, Math.max(0, i.frost ?? 0)) + Math.floor(Math.min(1, Math.max(0, i.soot ?? 0)) * 15);
-    this.items.push({ form, at, seen, casts });
+    const tint = i.tint ?? NO_TINT;
+    for (let k = 0; k < 4; k++) this.data[o + 20 + k] = tint[k]!;
+    if (spans) for (const span of spans) this.items.push({ form, span, at, seen, casts });
+    else this.items.push({ form, span: null, at, seen, casts });
   }
 
   finish(): void {
-    const order = [...this.items].sort((a, b) => this.owner.rank(a.form) - this.owner.rank(b.form));
+    const order = [...this.items].sort((a, b) => this.owner.rank(a.form) - this.owner.rank(b.form) || (a.span?.[0] ?? -1) - (b.span?.[0] ?? -1) || (a.span?.[1] ?? 0) - (b.span?.[1] ?? 0));
     this.stats.instances = 0;
     this.stats.triangles = 0;
     this.stats.shadowTriangles = 0;
@@ -228,8 +245,8 @@ export class LiteBatch implements MeshBatch {
       const place = this.owner.place(this.data, it.at * INSTANCE_FLOATS);
       if (place < 0) return;
       let run = this.runs[this.runs.length - 1];
-      if (!run || run.form !== it.form) {
-        run = { form: it.form, first: place, count: 0, seen: false, casts: false };
+      if (!run || run.form !== it.form || run.span?.[0] !== it.span?.[0] || run.span?.[1] !== it.span?.[1]) {
+        run = { form: it.form, span: it.span, first: place, count: 0, seen: false, casts: false };
         this.runs.push(run);
       }
       run.count++;
@@ -241,22 +258,20 @@ export class LiteBatch implements MeshBatch {
   drawGBuffer(pass: GPURenderPassEncoder): void {
     for (const r of this.runs) {
       if (!r.seen) continue;
-      this.bind(pass, r.form);
-      pass.drawIndexed(r.form.count, r.count, 0, r.form.base, r.first);
-      this.owner.draws++;
+      const [first, count] = r.span ?? [0, r.form.count];
+      this.draw(pass, r, first, count);
       this.stats.instances += r.count;
-      this.stats.triangles += (r.form.count / 3) * r.count;
+      this.stats.triangles += (count / 3) * r.count;
     }
-    this.owner.triangles += this.stats.triangles;
   }
 
   drawShadow(pass: GPURenderPassEncoder): void {
     for (const r of this.runs) {
-      if (!r.casts || r.form.solid === 0) continue;
-      this.bind(pass, r.form);
-      pass.drawIndexed(r.form.solid, r.count, 0, r.form.base, r.first);
-      this.owner.draws++;
-      this.stats.shadowTriangles += (r.form.solid / 3) * r.count;
+      if (!r.casts) continue;
+      const [first, count] = r.span ?? [0, r.form.solid];
+      if (count === 0) continue;
+      this.draw(pass, r, first, count);
+      this.stats.shadowTriangles += (count / 3) * r.count;
     }
   }
 
@@ -269,9 +284,13 @@ export class LiteBatch implements MeshBatch {
     this.runs = [];
   }
 
-  private bind(pass: GPURenderPassEncoder, f: Form): void {
+  private draw(pass: GPURenderPassEncoder, r: Run, first: number, count: number): void {
+    const f = r.form;
     pass.setVertexBuffer(0, f.buffer);
     pass.setIndexBuffer(f.buffer, f.format, f.indexAt);
+    pass.drawIndexed(count, r.count, first, f.base, r.first);
+    this.owner.draws++;
+    this.owner.triangles += (count / 3) * r.count;
   }
 }
 
@@ -285,6 +304,8 @@ export class LiteMeshes {
   draws = 0;
   triangles = 0;
   exposure = 1;
+  /** Triangles a frame has for things: what the ground leaves of all it may have. */
+  room = Infinity;
   view: LiteView = { forward: { x: 1, y: 0, z: 0 }, cone: 1, scale: 1000, shadow: null };
   private readonly data = new Float32Array(MAX_INSTANCES * INSTANCE_FLOATS);
   private count = 0;
@@ -320,7 +341,8 @@ export class LiteMeshes {
     return this.model(name, [packed], materials, bounds, []);
   }
 
-  private model(name: string, all: readonly PackedMesh[], materials: readonly PbrMaterialDef[], { min, max }: MeshData['bounds'], pixels: readonly number[]): LiteModel {
+  /** Meshes whose vertices already have rows of this table for materials (`rowsOf`). */
+  model(name: string, all: readonly PackedMesh[], materials: readonly PbrMaterialDef[], { min, max }: MeshData['bounds'], pixels: readonly number[]): LiteModel {
     // Where the memory is full a thing goes without its finer forms, never without its coarsest.
     let finest = 0;
     while (finest < all.length - 1 && !this.memory.fits(bytesOf(all.slice(finest)))) finest++;
@@ -332,6 +354,22 @@ export class LiteMeshes {
     const model = new LiteModel(name, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], radius, triangles, lodPixels, materials, this, key);
     model.forms.push(...this.upload(key, packed));
     return model;
+  }
+
+  /** The rows of the table for a look's materials, each with the repeats its texture coordinates span. */
+  rowsOf(materials: readonly { def: PbrMaterialDef; tiles: number }[]): Uint8Array {
+    return Uint8Array.from(materials, ({ def, tiles }) => this.row(def, bare(def) ? UV_RANGES[0] : tiles));
+  }
+
+  /** Is there room for `bytes` more of what can be left out? */
+  fits(bytes: number): boolean {
+    return this.memory.fits(bytes);
+  }
+
+  /** Does something at `c` throw its shadow into the frame's map? */
+  casts(c: Vec3, radius: number): boolean {
+    const sh = this.view.shadow;
+    return sh !== null && Math.hypot(c.x - sh.centre.x, c.y - sh.centre.y, c.z - sh.centre.z) < sh.radius + radius;
   }
 
   /** Meshes in one buffer under a name. */
@@ -440,7 +478,7 @@ export class LiteMeshes {
     const wait = def.textures?.baseColor && colour < 0 ? 0.35 : 1;
     const e = def.emissive ?? [0, 0, 0];
     const cut = def.alphaCutoff && colour >= 0 ? def.alphaCutoff : 0;
-    return [def.baseColor[0] * wait, def.baseColor[1] * wait, def.baseColor[2] * wait, def.metallic, colour, relief, def.roughness, def.clearcoat ?? 0, e[0], e[1], e[2], cut, range, 0, 0, 0];
+    return [def.baseColor[0] * wait, def.baseColor[1] * wait, def.baseColor[2] * wait, def.metallic, colour, relief, def.roughness, def.clearcoat ?? 0, e[0], e[1], e[2], cut, range, def.name.startsWith('@') ? 1 : 0, 0, 0];
   }
 
   private row(def: PbrMaterialDef, range: number): number {

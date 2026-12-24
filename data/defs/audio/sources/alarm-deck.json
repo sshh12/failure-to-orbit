@@ -1,0 +1,13 @@
+{
+  "$comment": "State 1 the general alarm, 2 collision, 3 crash on deck.",
+  "id": "alarm-deck",
+  "machine": "tones",
+  "level": { "dB": 110, "at": 1, "trim": 4.4 },
+  "cone": "all",
+  "body": { "dB": -20, "cutoff": 600 },
+  "near": 1500,
+  "params": {
+    "patterns": [[400, 400, 0.3, 0, 0, 0.22], [1390, 1390, 0.05, 0, 0, 0.03, 1390, 1390, 0.05, 0, 0, 0.03, 1390, 1390, 0.05, 0, 0, 0.15], [1040, 2415, 0.55, 2415, 1040, 0.55]],
+    "orders": [[1, 1], [2, 0.4], [3, 0.3], [4, 0.15]]
+  }
+}

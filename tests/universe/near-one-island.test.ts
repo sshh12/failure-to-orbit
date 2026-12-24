@@ -56,7 +56,8 @@ async function controlTicksToOneIsland(rg: HostRig, seconds: number, each?: () =
   for (let k = 0; k <= slices; k++) {
     if (oneIsland(rg)) return k;
     each?.();
-    rg.time.advance(k % 3 === 2 ? 34 : 33);
+    // (The longer one first: 33 ms are less than a control tick.)
+    rg.time.advance(k % 3 === 0 ? 34 : 33);
     await rg.host.runAwaited({ upMs: rg.time.upMs() });
   }
   return null;

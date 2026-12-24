@@ -13,7 +13,7 @@ import { isAssemblyId, launchedCraftId } from '@/sim/vessel';
 import { ownersBehind } from './access';
 import { releaseCopy } from './claims';
 import type { UniverseCore } from './core';
-import { removeVessel } from './expiry';
+import { removeVessel } from './removal';
 import { pileOf } from './footprint';
 import { appeared, islandInput, stamp, toPassive } from './islands';
 import { hasCraft } from './kinds';

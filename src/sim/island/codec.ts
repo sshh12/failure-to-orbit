@@ -280,7 +280,8 @@ export function decodeIslandInput(bytes: Uint8Array): IslandInput {
 }
 
 const defsHashCache = new WeakMap<object, string>();
-function defsHashOf(deps: IslandDeps): string {
+/** The hash of a library, made once: it takes longer than a pass has. */
+export function defsHashOf(deps: Pick<IslandDeps, 'defs'>): string {
   let h = defsHashCache.get(deps.defs);
   if (h === undefined) {
     h = hashLibrary(deps.defs);

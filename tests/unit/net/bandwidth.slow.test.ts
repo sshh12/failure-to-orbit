@@ -18,9 +18,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { IslandDeltaMessage, IslandKeyMessage, IslandOpMessage, ServerMessage } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeDocument, encodeMessage } from '@/net/codec/framing';
+import { assembleFrame, decodeFrame, encodeDocument, encodeMessage } from '@/net/codec/v21/framing';
 import { HandleTableOut } from '@/net/codec/handles';
-import { farDeltaKey, randomMessage } from '@/net/codec/messages';
+import { farDeltaKey, randomMessage } from '@/net/codec/v21/messages';
 import type { IslandPose } from '@/net/codec/quant';
 import { Gen } from '@/net/codec/schema';
 import { budgetClassOf, type BudgetOptions, type DownstreamBudget } from '@/net/session/budget';

@@ -358,7 +358,7 @@ const OPERATIONS: [string, number, (m: Model) => void][] = [
   ['expiry', 2, (m) => {
     m.rg.time.down(Math.round(m.next() * 3 * 3600_000));
     const report = m.rg.u.sweep();
-    m.log.push(`sweep removed ${report.removed.length} lapsed ${report.lapsed.length}`);
+    m.log.push(`sweep removed ${report.removed.length} deferred ${report.deferred.length}`);
   }],
   ['pad', 4, (m) => {
     const account = pickOf(m, ACCOUNTS)!;

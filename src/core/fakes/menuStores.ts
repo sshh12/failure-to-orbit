@@ -497,7 +497,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
 /**
  * Ships for My Ships, naming the first vehicle of the library: one in orbit, one landed, one flown elsewhere.
  * Their expiry is what the directory states to an owner WHO IS ONLINE, as My Ships' reader always is
- * (src/universe/expiry.ts `expiryOf`, since review 1 of universe-directory): no date counts while a session of
+ * (src/universe/keep.ts `expiryOf`): no date counts while a session of
  * the owner exists ("Kept while its owner is online"; the retention runs from the session's end), and a craft in
  * flight does not expire at all. tests/unit/fakes/menuStoresProtocol5.test.ts holds the sentences to the directory's.
  */

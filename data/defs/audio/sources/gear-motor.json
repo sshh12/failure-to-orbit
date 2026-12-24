@@ -1,0 +1,17 @@
+{
+  "$comment": "Undercarriage, flaps, wing fold: rpm is a share of the full speed.",
+  "id": "gear-motor",
+  "machine": "electric",
+  "level": { "dB": 80, "at": 1, "trim": -7.7 },
+  "cone": "all",
+  "body": { "dB": -8, "cutoff": 1400 },
+  "near": 80,
+  "params": {
+    "rpm": 1,
+    "hz": 190,
+    "orders": [[1, 0.3], [2, 1], [5, 0.4], [9, 0.6]],
+    "grind": 0.8,
+    "muffleHz": 3500
+  },
+  "events": { "stop-reached": "gear-lock" }
+}

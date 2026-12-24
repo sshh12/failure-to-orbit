@@ -8,6 +8,7 @@ import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
 import { ownersBehind, partyOf, spokenFor } from './access';
 import type { UniverseCore } from './core';
+import { isClaimable } from './keep';
 import { craftText } from './pilotList';
 import { accountsOf } from './principal';
 import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
@@ -33,9 +34,10 @@ export function joinWait(u: UniverseCore, accountId: AccountId): string | null {
 
 /**
  * `advanceLimit(vessel)` of U2 in ticks: the minimum over its owned craft of each owner's policy, not
- * counting craft owned by an `exempt` account; null when no craft counts (no limit).
+ * counting craft owned by an `exempt` account; null when no craft counts (no limit), and of what is anybody's.
  */
 export function advanceLimitTicks(u: UniverseCore, rec: VesselRec, exempt: ReadonlySet<AccountId>): number | null {
+  if (isClaimable(u, rec)) return null;
   let least: number | null = null;
   for (const c of rec.crafts) {
     if (spokenFor(u, c.ownerId, exempt)) continue;

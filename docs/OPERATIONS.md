@@ -262,6 +262,6 @@ downloads), run under `node tools/dev/heavy.mjs --class=bake --`, and each write
 | Pads | `tools/vehicle/pad-layout.ts`, `site-ground.ts survey`, then `verify` |
 | Roads, runways and berths of a site | by hand in `data/defs/sites/<site>.earthworks.json`; then `site-ground.ts verify` and `tests/unit/terrain-core/siteWorks.slow.test.ts`, which drives every road |
 | Decals | `bake-decals.ts`, always then `decal-coverage.ts`, then `coarse.ts` |
-| Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg with libopus): Opus in WebM |
+| Sound | Files: `tools/audio/generate.mjs`, `choose.mjs` (best take), then `process.mjs` (ffmpeg with libopus): Opus in WebM. Machines: `npx tsx tools/audio/sources.ts --trim` after a change in `data/defs/audio/sources` |
 | Packs | `npx tsx tools/pack/cli.ts tiles`, `files`, `check`, then `boot --build=data/stack/client/<hash>` |
 | Packs of things and places | `npx tsx tools/pack/cli.ts places` after any change of parts, structures, materials, sites or tiles, then `upload --places`; `places --check` names the stale ones |
