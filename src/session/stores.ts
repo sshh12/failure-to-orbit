@@ -14,7 +14,7 @@ import type { Store } from '@/core/contracts/session';
 // ONE SOURCE OF TRUTH: a census entry, an expiry view, a ship record, the assembly view and a feed line are assembled
 // in src/universe/messages.ts, by the functions the host's messages for a socket are made with; a local store shows
 // what a client would be sent.
-export { assemblyOf, censusEntryOf, expiryViewOf, expiryWallMs, feedEventOf, shipRecordOf, type ShipFacts } from '@/universe/messages';
+export { assemblyOf, censusEntryOf, expiryViewOf, expiryWallMs, feedEventOf, shipRecordOf, type ShipFacts } from '@/universe/v21/messages';
 
 export class SessionStore<T> implements Store<T> {
   version = 0;

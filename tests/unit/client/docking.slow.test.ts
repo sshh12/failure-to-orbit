@@ -44,7 +44,7 @@ import type { DockingPortState, SimEvent, SimSnapshot, VesselSnapshot } from '@/
 import { createDockingPilot } from '@/pilot';
 import { TOLERANCE } from '@/client/net/replica';
 import { decodeIsland } from '@/sim/island';
-import { UNCARRIED } from '@/universe/messages';
+import { UNCARRIED } from '@/universe/v21/messages';
 import { FERRY_PORT, STATION_PORT } from '../docking/dockSession';
 import { islandAt, orbiter, PILOT, setup } from '../sim-island/helpers';
 import { carrierSetting, contactSettings } from '../../net/client/harness/server';

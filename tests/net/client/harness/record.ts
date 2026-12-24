@@ -12,7 +12,7 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { Island } from '@/sim/island';
 import type { UniverseHost } from '@/universe/host';
-import { carriedByInput } from '@/universe/messages';
+import { carriedByInput } from '@/universe/v21/messages';
 import { OutcomeLog, ServerTicks } from './compare';
 import type { ServerPose } from './server';
 

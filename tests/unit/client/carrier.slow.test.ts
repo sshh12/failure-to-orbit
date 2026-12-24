@@ -28,7 +28,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { CONTROL_TICKS } from '@/sim/clock';
 import { decodeIsland, type IslandInput } from '@/sim/island';
-import { carriedByInput } from '@/universe/messages';
+import { carriedByInput } from '@/universe/v21/messages';
 import { library, profileOf } from '../../net/client/harness/world';
 import { weldWorld } from './weldScene';
 

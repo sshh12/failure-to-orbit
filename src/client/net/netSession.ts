@@ -29,7 +29,7 @@ import { CONTROL_TICK_STEPS, type SimEvent, type SimSnapshot, type SurfaceTarget
 import { TERRAIN_LOADING, terrainRefusalText, type TerrainProvider, type TerrainRefusal } from '@/core/contracts/terrain';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { ClientDriver, ClientSession, deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, RateWindow, type LeadParams, type Scheduler, type Transport } from '@/net';
+import { ClientDriver, ClientSession, deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, RateWindow, type LeadParams, type Scheduler, type Transport } from '@/net/v21';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { actOf, BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand } from '@/sim/island';

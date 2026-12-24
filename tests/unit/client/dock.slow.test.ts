@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { IslandKeyMessage, IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
 import { codecCopier, PredictingReplica, stateCopier } from '@/client/net/replica';
 import type { Island } from '@/sim/island';
-import { wireControlsOf } from '@/universe/messages';
+import { wireControlsOf } from '@/universe/v21/messages';
 import { dockScene, middle } from '../docking/dockScenes';
 import { input, loadLibrary, PILOT, setup, type Setup } from '../sim-island/helpers';
 

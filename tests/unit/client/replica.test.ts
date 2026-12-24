@@ -19,7 +19,7 @@ import type { SimEvent } from '@/core/contracts/sim';
 import { codecCopier, CORRECTION_SIZES_KEPT, PredictingReplica, RING_STRIDE, stateCopier, type Correction, type OwnInput } from '@/client/net/replica';
 import { canonicalPoseOp } from '@/net';
 import type { AdvanceReport, AppliedOp, InputReceipt, Island, IslandInput } from '@/sim/island';
-import { islandSlowOf, slowValuesOf, wireControlsOf } from '@/universe/messages';
+import { islandSlowOf, slowValuesOf, wireControlsOf } from '@/universe/v21/messages';
 import { stateBodyOf } from '../../net/client/harness/reversalRuns';
 import { controls, islandAt, loadLibrary, orbiter, PILOT, setup, type Setup } from '../sim-island/helpers';
 

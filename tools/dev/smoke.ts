@@ -24,7 +24,7 @@ import { hashLibrary } from '@/core/defs/hash';
 import { loadDefs } from '@/core/defs/loader';
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
 import { otherGround } from '@/client/ground';
-import { ClientDriver, ClientSession, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
+import { ClientDriver, ClientSession, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net/v21';
 import { clockTickAt } from '@/core/contracts/universe';
 
 const VEHICLE = 'azimuth-pathfinder';

@@ -24,7 +24,7 @@ import type { SimEvent } from '@/core/contracts/sim';
 import { PredictingReplica, type Correction } from '@/client/net/replica';
 import { canonicalPoseOp } from '@/net';
 import { decodeIsland, type AdvanceReport, type Island, type IslandInput } from '@/sim/island';
-import { wireControlsOf } from '@/universe/messages';
+import { wireControlsOf } from '@/universe/v21/messages';
 import { contactMissesOf, faultsOf, ownCraftFaultsOf, reversalRun, runOf, stateBodyOf, type RunResult } from '../../net/client/harness/reversalRuns';
 import { library, World } from '../../net/client/harness/world';
 import { setup, type Setup } from '../sim-island/helpers';

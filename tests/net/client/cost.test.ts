@@ -30,7 +30,7 @@ import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { codecCopier, PredictingReplica, RING_STRIDE, stateCopier, type IslandCopier } from '@/client/net/replica';
 import type { IslandDeps, IslandInput } from '@/sim/island';
-import { wireControlsOf } from '@/universe/messages';
+import { wireControlsOf } from '@/universe/v21/messages';
 import { controls, islandAt, orbiter, PILOT, setup } from '../../unit/sim-island/helpers';
 import { stateBodyOf } from './harness/reversalRuns';
 import { library, profileOf, World } from './harness/world';

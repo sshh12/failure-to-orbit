@@ -18,7 +18,7 @@ import { TICKS_PER_SECOND, type CensusEntry, type CensusSnapshotDocument, type L
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { placeText } from '@/core/pilots';
-import { ClientDriver, ClientSession, connectWebSocket, decodeDocument, RealScheduler } from '@/net';
+import { ClientDriver, ClientSession, connectWebSocket, decodeDocument, RealScheduler } from '@/net/v21';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { fixedToInertial, latLonAltAt } from '@/sim/frames/bodyFrames';
 import { conicStateAtTime } from '@/sim/orbit/kepler';

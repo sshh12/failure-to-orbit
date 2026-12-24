@@ -17,7 +17,7 @@ import { called } from '../../../support/said';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClientMessage, type ClockState, type ServerMessage, type UniverseRules, type WireCommand } from '@/core/contracts/net';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import { isControlFrame, nearAttitude, quantizePose, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, type Transport } from '@/net';
+import { isControlFrame, nearAttitude, quantizePose, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, type Transport } from '@/net/v21';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { tickOfInstant, utOfTick } from '@/sim/clock';
 import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, warmStartSurface } from '@/sim/island/start';
@@ -25,7 +25,7 @@ import type { Island } from '@/sim/island';
 import { seededCraftIds, type CraftIdSource, type Vessel } from '@/sim/vessel';
 import { UniverseHost, type SeatInput } from '@/universe/host';
 import { MemoryStorage } from '@/universe/memory';
-import { carriedByInput, clockMessageOf, commandResultOf, controlsOfWire, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/messages';
+import { carriedByInput, clockMessageOf, commandResultOf, controlsOfWire, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/v21/messages';
 import { Universe } from '@/universe/universe';
 import { OutcomeLog, ServerTicks, type ServerTick } from './compare';
 

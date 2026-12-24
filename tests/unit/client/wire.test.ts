@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { WireControls, WireControlState } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import { controlsOfWire, inputOfCommandEvent, inputsOfControlState, wireOfControls } from '@/client/net';
-import { controlsOfWire as hostControlsOfWire, inputOfCommandEvent as hostInputOfCommandEvent, inputsOfControlState as hostInputsOfControlState, wireControlsOf } from '@/universe/messages';
+import { controlsOfWire as hostControlsOfWire, inputOfCommandEvent as hostInputOfCommandEvent, inputsOfControlState as hostInputsOfControlState, wireControlsOf } from '@/universe/v21/messages';
 import { hostRig } from '../../universe/hostRig';
 import { seeded } from '../../net/client/harness/world';
 

@@ -19,8 +19,8 @@ import type { SeatResult } from '@/core/contracts/session';
 import { Endpoints, type HttpFetch, type HttpResponse } from '@/client/endpoints';
 import { classify, ClientCensus, createNetStores, patchAt } from '@/client/net';
 import { isWeakClient, PublicPoller } from '@/client/poll';
-import { decodeDocument, encodeDocument } from '@/net';
-import { CensusBook, presenceOf } from '@/universe/messages';
+import { decodeDocument, encodeDocument } from '@/net/v21';
+import { CensusBook, presenceOf } from '@/universe/v21/messages';
 import { library, profileOf, seeded, World, type Bot } from '../../net/client/harness/world';
 
 // ----------------------------------------------------------------------------------------- 1. classify

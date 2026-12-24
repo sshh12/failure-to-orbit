@@ -18,7 +18,7 @@ import { clockTickAt } from '@/core/contracts/universe';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { warpAltitudeLimitsOf } from '@/sim/bodies/shape';
 import { rootPosition } from '@/sim/orbit/conjunction/chain';
-import { clockMessageOf } from '@/universe/messages';
+import { clockMessageOf } from '@/universe/v21/messages';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
 import { active, comState } from '../session/fixtures';
 

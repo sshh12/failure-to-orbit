@@ -27,7 +27,7 @@ import type { FeedEvent, LinkState, StatusDocument } from '@/core/contracts/net'
 import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { hashLibrary } from '@/core/defs/hash';
-import { decodeDocument, type Scheduler, type Transport } from '@/net';
+import { decodeDocument, type Scheduler, type Transport } from '@/net/v21';
 import type { FlightEnd, IdentityHost } from '@/shell';
 import { nearestTick, utOfTick } from '@/sim/clock';
 import { CALLSIGN_WORDS, callsignProblem, suggestCallsign } from './callsign';
