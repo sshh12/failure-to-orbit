@@ -1,12 +1,12 @@
 /** The ground round a place: its rings of heights, and one picture for each ring. */
 import path from 'node:path';
-import type { DefLibrary, SurfaceDef } from '../../src/core/contracts/defs';
+import type { DefLibrary, SurfaceDef, SurfaceLook } from '../../src/core/contracts/defs';
 import { deepestAvailable, type TerrainProvider, type TileManifest } from '../../src/core/contracts/terrain';
 import { dirToTile, meanTileSize, tileKeyString } from '../../src/core/geo/cubeSphere';
 import { IMAGE_TILE_SIZE } from '../../src/core/geo/tileCodec';
 import type { Vec3 } from '../../src/core/math/vec3';
 import { encodeRings, placeAxes, RING_POINTS, ringDirection, ringSpacing } from '../../src/core/packs';
-import { isMatId, meanMaterialDef } from '../../src/render/vehicle/materials';
+import { meanMaterialDef } from '../../src/render/vehicle/materials';
 import { imageContents } from './images';
 import type { Content } from './writePack';
 
@@ -34,10 +34,14 @@ const ringsOn = (radius: number): number => {
 
 const srgb = (c: number): number => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
 
-/** What a surface is drawn with where no photograph shows it: the mean of the material it is named for; null = the photograph. */
-function colourOf(surface: SurfaceDef): readonly [number, number, number] | null {
-  if (!isMatId(surface.look)) return null;
-  const [r, g, b] = meanMaterialDef(surface.look).baseColor;
+/** The material of what is brought to a site and laid there; null = the place's own ground, whose colour only the photograph knows. */
+const LAID: Readonly<Record<SurfaceLook, string | null>> = { natural: null, concrete: 'concrete', asphalt: 'asphalt', gravel: 'gravel', soil: null, rock: null };
+
+/** The mean of what a surface is laid with, sRGB; null = as it was photographed. */
+export function colourOf(surface: SurfaceDef): readonly [number, number, number] | null {
+  const laid = LAID[surface.look];
+  if (laid === null) return null;
+  const [r, g, b] = meanMaterialDef(laid).baseColor;
   return [srgb(r), srgb(g), srgb(b)];
 }
 

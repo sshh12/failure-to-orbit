@@ -2,7 +2,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DefLibrary } from '../../src/core/contracts/defs';
-import type { PlaceDef } from '../../src/core/contracts/things';
 import { padsOf } from '../../src/core/defs/sites';
 import { FAR_TRIANGLES, kindOf, MID_TRIANGLES, PACK_LIMITS, type ListedPack, type PackList } from '../../src/core/packs';
 import { createTerrainProvider } from '../../src/terrain';
@@ -36,14 +35,13 @@ export function wantedPacks(defs: DefLibrary, extra: readonly Spot[] = []): Want
   const parts = Object.keys(defs.parts).sort();
   const vehicles = Object.keys(defs.vehicles).sort().map(vehicleLookId);
   const pads = Object.values(defs.sites).flatMap((site) => padsOf(site).map((pad) => ({ site: site.id, pad: pad.id })));
-  const { places } = (defs as DefLibrary & { world?: { places: Record<string, PlaceDef> } }).world ?? {};
   return [
     { of: 'kit', looks: [] },
     ...parts.map((id) => ({ of: `look:${id}`, looks: [id] })),
     ...vehicles.map((id) => ({ of: `look:${id}`, looks: [id] })),
     ...pads.map(({ site, pad }) => ({ of: `look:${padLooksId(site, pad)}`, looks: structuresOf(defs, site, pad).map((i) => structureLookId(site, pad, i)) })).filter((p) => p.looks.length > 0),
     { of: 'far', looks: [...parts, ...vehicles] },
-    ...[...spotsOf(defs, places), ...extra].map((spot) => ({ of: `place:${spot.id}`, looks: [], spot })),
+    ...[...spotsOf(defs, defs.world?.places), ...extra].map((spot) => ({ of: `place:${spot.id}`, looks: [], spot })),
   ];
 }
 
