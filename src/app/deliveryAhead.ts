@@ -93,6 +93,8 @@ export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** Fa
       const doc = (await res.json()) as { api?: unknown; pub?: unknown; bootPack?: { url?: unknown } } | null;
       const api = Array.isArray(doc?.api) ? doc.api[0] : undefined;
       if (typeof api === 'string') {
+        // (A server with nobody on it sleeps, and is some seconds in waking: it does that while the page loads. Nobody waits for the answer.)
+        platform(new URL('/wake', new URL(api, pageUrl)).href).catch(() => undefined);
         const listUrl = new URL('/packs.json', new URL(api, pageUrl)).href;
         keep(listUrl, measured('the pack list (asked for by the entry)', platform(listUrl, { cache: 'no-cache' })));
       }
