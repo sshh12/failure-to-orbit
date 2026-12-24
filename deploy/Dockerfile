@@ -8,6 +8,7 @@
 # The allocator is jemalloc, for a game that sleeps: glibc keeps what an ended isolate freed, 450 MB of it, and the
 # settings that make it give that back slow the wake down. jemalloc returns it within seconds, but only with its
 # background thread: by itself it looks for what to return when something is allocated, and asleep nothing is.
+# (thp:never: on a host that hands out 2 MB pages unasked, one small thing in use keeps the whole page billed.)
 # Baked data is NOT in the image: game reads its ground from the packs bucket by range and shell loads the boot
 # pack from it at start. The definitions game reads are the client build's own copy, so the two cannot differ.
 
@@ -56,7 +57,7 @@ ENV NODE_ENV=production \
     PACK_SETS_FILE=/app/deploy/pack-sets.json \
     PG_DUMP=/usr/lib/postgresql/18/bin/pg_dump \
     LD_PRELOAD=libjemalloc.so.2 \
-    MALLOC_CONF=background_thread:true
+    MALLOC_CONF=background_thread:true,thp:never
 USER node
 EXPOSE 8080
 # (--expose-gc: the game collects its garbage once when it falls asleep, server/roles/game.ts.)
