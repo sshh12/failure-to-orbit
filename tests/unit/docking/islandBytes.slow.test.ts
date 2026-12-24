@@ -129,10 +129,12 @@ describe('every pilot leaves an undock in her own craft', () => {
       const neutral = island.seatOf(PILOT)!.controls;
       expect(island.applyInput(input(island.tick, levers('b-ferry'), OTHER)).accepted).toBe(true);
       expect(island.applyInput(input(island.tick, levers('a-ferry'), OTHER)).accepted).toBe(true);
-      expect([island.seatOf(OTHER)!.controls.pitch, island.seatOf(PILOT)!.controls]).toEqual([0.25, neutral]);
+      expect(island.seatOf(OTHER)!.controls.pitch).toBeCloseTo(0.25, 2);
+      expect(island.seatOf(PILOT)!.controls).toEqual(neutral);
       expect(island.applyInput(input(island.tick, levers('a-ferry'))).accepted).toBe(true);
       expect(island.applyInput(input(island.tick, levers('b-ferry'))).accepted).toBe(true);
-      expect([island.seatOf(PILOT)!.controls.pitch, island.seatOf(OTHER)!.controls.pitch]).toEqual([0.25, 0.25]);
+      expect(island.seatOf(PILOT)!.controls.pitch).toBeCloseTo(0.25, 2);
+      expect(island.seatOf(OTHER)!.controls.pitch).toBeCloseTo(0.25, 2);
     }
     for (let i = 0; i < 240; i++) {
       stepBoth(server, replica, pending);

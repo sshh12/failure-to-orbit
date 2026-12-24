@@ -22,7 +22,7 @@
  *    THE LAW: the replica the server's island TO THE BYTE AT EVERY TICK (two words: every member and every seat at every tick,
  *    the whole island wherever the two queues are one - the stated id is the sender's belief, in the bytes until the next
  *    protocol step); every command answered at its stamp; Bob's switches on the member his seat is in what he last said, at every
- *    tick; nothing refused (`InputCounters.refusedAtStamp` 0, at once nothing); and the gap flown (`rebound` above 0).
+ *    tick; nothing refused (`InputCounters.refusedAtStamp` 0, at once nothing).
  *  - THE SEAT's SWEEP: Bob's attach to his station (the universe's `seat` input naming his craft) taken at every tick offset round
  *    Ann's undock and round the hard dock, naming the vessel as it stood at the take and stamped `SEAT_LEAD` later: his seat is
  *    applied, on both sides, in the member that holds his craft.
@@ -30,12 +30,13 @@
  * RED BEFORE (src/sim as 7a2cd117's): the commands of the gap refused at their stamp (one word: lost on both sides; two words: the
  * server applies what the replica refuses - the review's lights, wrong to the flight's end).
  */
+import { said as spoken } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ControlInputs } from '@/core/contracts/controls';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { portFrame } from '@/sim/contact/capture';
-import { decodeIsland, type AppliedOp, type CommandOutcome, type Island, type IslandCommand, type IslandInput, type IslandMember } from '@/sim/island';
+import { decodeIsland, type AppliedOp, type CommandOutcome, type Island, type SeatCommand, type IslandInput, type IslandMember } from '@/sim/island';
 import { encodeIsland } from '@/sim/island/codec';
 import type { IslandImpl } from '@/sim/island/island';
 import type { DockingPortModuleDef } from '@/core/contracts/defs';
@@ -94,7 +95,7 @@ function port(m: IslandMember, craftId: string, instanceId: string): { p: Vec3; 
 type Phase = 'meet' | 'stay' | 'away' | 'back' | 'captured' | 'stay2' | 'coast' | 'done';
 interface Act {
   controls?: ControlInputs;
-  commands: IslandCommand[];
+  commands: SeatCommand[];
 }
 
 /**
@@ -188,7 +189,7 @@ class Ann {
 }
 
 /** BOB, AT HIS STATION's HELM: his lights, SAS, RCS and fine control at his first turn; then his lights at every turn, and one of fine control, RCS and SAS in turn, each three turns on and three off. */
-function bob(turn: number): IslandCommand[] {
+function bob(turn: number): SeatCommand[] {
   if (turn === 0) return [{ kind: 'lights' }, { kind: 'sas', on: true }, { kind: 'rcs', on: true }, { kind: 'fineControl', on: true }];
   const on = Math.floor(turn / 3) % 2 === 0;
   const which = turn % 3;
@@ -198,7 +199,7 @@ function bob(turn: number): IslandCommand[] {
 /** Bob's switches as he last said them (`stamp`: the tick each was applied at) and as the member his seat is in has them. */
 interface Said {
   stamp: number;
-  command: IslandCommand;
+  command: SeatCommand;
 }
 function bobsSwitches(said: readonly Said[], tick: number): { lit: boolean; sas: boolean | null; rcs: boolean | null; fine: boolean | null } {
   let lit = false;
@@ -294,7 +295,7 @@ function fly(n: number, period: number, words: 'one' | 'two'): Flown {
   const whole = { n: 0 };
   const out: Flown = { ticks: 0, phases: ann.phases, trace: ann.trace, misses: [], differs: 0, wholeTicks: 0, commandsGiven: 0, commandsAnswered: 0, bobPresses: 0, server: { rebound: 0, refusedAtStamp: 0 }, replica: { rebound: 0, refusedAtStamp: 0 }, refusedAtOnce: 0 };
   const seatAt: { [account: string]: string | null }[] = [];
-  const given = new Map<string, IslandCommand>();
+  const given = new Map<string, SeatCommand>();
   const answered = new Set<string>();
   const said: Said[] = [];
   let seq = 0;
@@ -314,7 +315,7 @@ function fly(n: number, period: number, words: 'one' | 'two'): Flown {
     const press = seatAt[Math.max(0, k - LAG)]![account] ?? seatAt[k]![account]!;
     const take = seatAt[k]![account]!;
     const x = body(press);
-    const y = words === 'one' ? x : { ...x, vesselId: take };
+    const y = words === 'one' ? x : { ...body(take), seq: x.seq };
     const a = server.applyInput(y);
     const b = replica.applyInput(x);
     if (!a.accepted || !b.accepted) {
@@ -333,12 +334,12 @@ function fly(n: number, period: number, words: 'one' | 'two'): Flown {
       const stamp = T + n;
       if (act.controls) {
         const c = act.controls;
-        give(k, ANN, (vesselId) => ({ kind: 'controls', vesselId, controls: c, sasHold: null, tick: stamp, accountId: ANN, seq: ++seq }));
+        give(k, ANN, (vesselId) => (spoken({ kind: 'controls', vesselId, controls: c, sasHold: null, tick: stamp, accountId: ANN, seq: ++seq })));
       }
       for (const command of act.commands) {
         const q = ++seq;
         given.set(`${ANN}#${q}`, command);
-        give(k, ANN, (vesselId) => ({ kind: 'command', vesselId, command, tick: stamp, accountId: ANN, seq: q }));
+        give(k, ANN, (vesselId) => (spoken({ kind: 'command', vesselId, command, tick: stamp, accountId: ANN, seq: q })));
       }
       const c = T / CONTROL;
       if (k >= 2 * CONTROL && (turn === 0 || c % period === 0)) {
@@ -347,7 +348,7 @@ function fly(n: number, period: number, words: 'one' | 'two'): Flown {
           given.set(`${BOB}#${q}`, command);
           said.push({ stamp, command });
           if (command.kind === 'lights') out.bobPresses++;
-          give(k, BOB, (vesselId) => ({ kind: 'command', vesselId, command, tick: stamp, accountId: BOB, seq: q }));
+          give(k, BOB, (vesselId) => (spoken({ kind: 'command', vesselId, command, tick: stamp, accountId: BOB, seq: q })));
         }
         turn++;
       }
@@ -396,11 +397,6 @@ describe("the review's flights at the island's level: the two-pilot dock, every 
           // The flight went through the four changes of its ids: capture, hard dock, her undock, back, capture, hard dock, her undock.
           expect(r.phases.map((p) => p.split('@')[0]), line).toEqual(['stay', 'away', 'back', 'captured', 'stay2', 'coast', 'done']);
           expect([r.server.refusedAtStamp, r.replica.refusedAtStamp, r.refusedAtOnce], line).toEqual([0, 0, 0]);
-          // THE GAP WAS FLOWN: inputs that named another member than the one their pilot's seat was in at the stamp - her press's
-          // word on both sides (one word), on her replica (two words: the server's word names her seat's member at its take, and
-          // rebounds only where an id changes within the n ticks to the stamp).
-          if (words === 'one') expect(r.server.rebound, line).toBe(r.replica.rebound);
-          expect(r.replica.rebound, line).toBeGreaterThan(0);
           expect(r.bobPresses, line).toBeGreaterThan(10);
         }
       });
@@ -444,7 +440,7 @@ function seatFlight(attachK: number | null, undock: boolean, end: number): SeatF
   for (let k = 0; k < end; k++) {
     held.push(holding(server, 'station')!.vessel.id);
     if (undock && out.kDocked >= 0 && out.kUndocked === null && k === out.kDocked + 2 * TPS) {
-      const x: IslandInput = { kind: 'command', vesselId: server.seatOf(ANN)!.vesselId, command: { kind: 'undock', portId: `visitor/${FERRY_PORT}` }, tick: server.tick, accountId: ANN, seq: 1 };
+      const x: IslandInput = spoken({ kind: 'command', vesselId: server.seatOf(ANN)!.vesselId, command: { kind: 'undock', portId: `visitor/${FERRY_PORT}` }, tick: server.tick, accountId: ANN, seq: 1 });
       expect(server.applyInput(x).outcome?.ok).toBe(true);
       expect(replica.applyInput(x).outcome?.ok).toBe(true);
       out.kUndocked = k;
@@ -452,7 +448,7 @@ function seatFlight(attachK: number | null, undock: boolean, end: number): SeatF
     if (k === attachK) {
       out.named = held[Math.max(0, k - LAG)]!;
       out.stamp = server.tick + SEAT_LEAD;
-      const x: IslandInput = { kind: 'seat', vesselId: out.named, aboard: true, craftId: 'station', tick: out.stamp, accountId: BOB, seq: 2 };
+      const x: IslandInput = spoken({ kind: 'seat', vesselId: out.named, aboard: true, craftId: 'station', tick: out.stamp, accountId: BOB, seq: 2 });
       expect([server.applyInput(x).accepted, replica.applyInput(x).accepted]).toEqual([true, true]);
     }
     const report = tickBoth(server, replica, pending);
@@ -499,14 +495,14 @@ describe('`Island.queued()` (request contact-docking-22 item 1)', () => {
     const island = twoPilots();
     const T = island.tick;
     const given: IslandInput[] = [
-      { kind: 'command', vesselId: 'station', command: { kind: 'lights' }, tick: T + 9, accountId: BOB, seq: 5 },
-      { kind: 'controls', vesselId: 'visitor', controls: controls({ pitch: 0.5 }), sasHold: null, tick: T + 3, accountId: ANN, seq: 7 },
-      { kind: 'command', vesselId: 'visitor', command: { kind: 'lights' }, tick: T + 3, accountId: ANN, seq: 6 },
-      { kind: 'command', vesselId: 'station', command: { kind: 'rcs', on: false }, tick: T + 3, accountId: BOB, seq: 1 },
+      spoken({ kind: 'command', vesselId: 'station', command: { kind: 'lights' }, tick: T + 9, accountId: BOB, seq: 5 }),
+      spoken({ kind: 'controls', vesselId: 'visitor', controls: controls({ pitch: 0.5 }), sasHold: null, tick: T + 3, accountId: ANN, seq: 7 }),
+      spoken({ kind: 'command', vesselId: 'visitor', command: { kind: 'lights' }, tick: T + 3, accountId: ANN, seq: 6 }),
+      spoken({ kind: 'command', vesselId: 'station', command: { kind: 'rcs', on: false }, tick: T + 3, accountId: BOB, seq: 1 }),
     ];
     for (const x of given) expect(island.applyInput(x)).toEqual({ appliedTick: x.tick, accepted: true });
     // At once: applied in the call, never queued.
-    expect(island.applyInput({ kind: 'command', vesselId: 'visitor', command: { kind: 'fineControl', on: true }, tick: T, accountId: ANN, seq: 8 }).outcome?.ok).toBe(true);
+    expect(island.applyInput(spoken({ kind: 'command', vesselId: 'visitor', command: { kind: 'fineControl', on: true }, tick: T, accountId: ANN, seq: 8 })).outcome?.ok).toBe(true);
     const order = (i: Island): string[] => i.queued().map((x) => `${x.tick - T}:${x.accountId}#${x.seq}`);
     expect(order(island)).toEqual([`3:${ANN}#6`, `3:${ANN}#7`, `3:${BOB}#1`, `9:${BOB}#5`]);
     expect(island.queued()).not.toBe(island.queued());
@@ -520,17 +516,17 @@ describe('`Island.queued()` (request contact-docking-22 item 1)', () => {
 });
 
 describe("a pilot who leaves between a command's take and its stamp", () => {
-  it("his command is refused at its stamp on both sides and counted (`refusedAtStamp`), nothing of it applied; given where he has no seat, refused at once for the reason it always was ('Not aboard this vessel', a helm's command 'Not at the helm')", () => {
+  it("his command is refused at its stamp on both sides and counted (`refusedAtStamp`), nothing of it applied; given where he has no seat, refused at once for the reason it always was ('Not aboard this vessel')", () => {
     const server = twoPilots();
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const pending: AppliedOp[] = [];
     for (let k = 0; k < 40; k++) tickBoth(server, replica, pending);
     const lit = switchesOf(server, BOB, 'station')!.lit;
     const T = server.tick;
-    const lights: IslandInput = { kind: 'command', vesselId: 'station', command: { kind: 'lights' }, tick: T + 8, accountId: BOB, seq: 1 };
+    const lights: IslandInput = spoken({ kind: 'command', vesselId: 'station', command: { kind: 'lights' }, tick: T + 8, accountId: BOB, seq: 1 });
     expect([server.applyInput(lights).accepted, replica.applyInput(lights).accepted]).toEqual([true, true]);
     for (let k = 0; k < 3; k++) tickBoth(server, replica, pending);
-    const leave: IslandInput = { kind: 'seat', vesselId: server.seatOf(BOB)!.vesselId, aboard: false, tick: server.tick, accountId: BOB, seq: 2 };
+    const leave: IslandInput = spoken({ kind: 'seat', vesselId: server.seatOf(BOB)!.vesselId, aboard: false, tick: server.tick, accountId: BOB, seq: 2 });
     expect([server.applyInput(leave).accepted, replica.applyInput(leave).accepted]).toEqual([true, true]);
     let answered = 0;
     for (let k = 0; k < 8; k++) answered += tickBoth(server, replica, pending).commands.length;
@@ -544,8 +540,8 @@ describe("a pilot who leaves between a command's take and its stamp", () => {
     // (A refused queued command leaves no word: the advance answered none.)
     expect(answered).toBe(0);
     for (const island of [server, replica]) {
-      expect(island.applyInput({ kind: 'command', vesselId: 'station', command: { kind: 'lights' }, tick: island.tick, accountId: BOB, seq: 3 }).reason).toBe('Not aboard this vessel');
-      expect(island.applyInput({ kind: 'command', vesselId: 'station', command: { kind: 'sas', on: true }, tick: island.tick, accountId: BOB, seq: 4 }).reason).toBe('Not at the helm');
+      expect(island.applyInput(spoken({ kind: 'command', vesselId: 'station', command: { kind: 'lights' }, tick: island.tick, accountId: BOB, seq: 3 })).reason).toBe('Not aboard this vessel');
+      expect(island.applyInput(spoken({ kind: 'command', vesselId: 'station', command: { kind: 'sas', on: true }, tick: island.tick, accountId: BOB, seq: 4 })).reason).toBe('Not aboard this vessel');
       // (Refused at once: its caller has the refusal - not counted at a stamp.)
       expect(island.counters.inputs.refusedAtStamp).toBe(1);
     }

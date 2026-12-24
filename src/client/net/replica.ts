@@ -104,14 +104,13 @@ import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { quatAngle } from '@/net';
-import { checksumsAgree, cutStride, decodeIsland, decodeIslandInput, followSchedule, INPUT_REPLICATION, IslandOpError, IslandStateError, joinRuns, landingsBetween, opOfWire, sameIslandShape, sameOperation, ScheduleError, steppedAt, underThresholdWatch, type AdvanceReport, type JumpRecord, type RateRecord, type AppliedOp, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type IslandShape, type IslandState, type SteppedRun } from '@/sim/island';
+import { checksumsAgree, cutStride, decodeIsland, decodeIslandInput, followSchedule, INPUT_REPLICATION, IslandOpError, IslandStateError, joinRuns, landingsBetween, opOfWire, sameIslandShape, sameOperation, ScheduleError, steppedAt, underThresholdWatch, type AdvanceReport, type JumpRecord, type RateRecord, type AppliedOp, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type IslandShape, type IslandState, type SeatWord, type SteppedRun } from '@/sim/island';
 import { anyPending, legsDeployed, type Vessel } from '@/sim/vessel';
 import { slotGuard, type SlotGuard } from './slots';
 import { inputOfCommandEvent, inputsOfControlState } from './wire';
 
-type Stamp = 'tick' | 'accountId' | 'seq';
-/** An input of the pilot's seat without its stamp: controls, the velocity reference, a command. */
-export type OwnInput = { [K in 'controls' | 'reference' | 'command']: Omit<Extract<IslandInput, { kind: K }>, Stamp> }['controls' | 'reference' | 'command'];
+/** What the pilot of this replica says from their seat, and the vessel they believe they sit in. */
+export type OwnInput = SeatWord & { vesselId: string };
 
 /** Comparison tolerances of ARCHITECTURE 13.4: m, m/s, rad. */
 export const TOLERANCE = { position: 2e-4, velocity: 2e-4, angle: 2e-5 } as const;
@@ -1412,13 +1411,13 @@ export class PredictingReplica {
     // - seq 55 - beside it; her lights the other way from `i1@112588898798` to the flight's end, 1,144 settled ticks, each
     // stream). It is the island's now: not queued again, and its answer, when it comes, finds nothing to move. Matched by stamp
     // and command, each queued input once (`ReplicaStats.ownHeldAtEnter`).
-    const held = island.queued().filter((q) => q.kind === 'command' && q.accountId === this.accountId);
+    const held = island.queued().filter((q) => q.kind === 'act' && q.accountId === this.accountId);
     if (held.length > 0) {
       const taken = new Set<IslandInput>();
       this.own = this.own.filter((e) => {
         if (e.input.kind !== 'command') return true;
-        const command = e.input.command;
-        const q = held.find((x) => !taken.has(x) && x.kind === 'command' && x.tick === e.stamp && sameValue(x.command, command));
+        const own = island.inputOf(this.accountId, e.input, { tick: e.stamp, seq: 0 });
+        const q = held.find((x) => !taken.has(x) && x.kind === 'act' && own.kind === 'act' && x.tick === e.stamp && x.action === own.action && sameValue(x.arg, own.arg));
         if (!q) return true;
         taken.add(q);
         this.stats.ownHeldAtEnter++;
@@ -2182,7 +2181,7 @@ export class PredictingReplica {
 
   /** The server's first route: the input into the island's own queue for its stamp. */
   private queueOwn(e: OwnEntry): void {
-    this.island!.applyInput({ ...e.input, tick: e.stamp, accountId: this.accountId, seq: e.order } as IslandInput);
+    this.island!.applyInput(this.island!.inputOf(this.accountId, e.input, { tick: e.stamp, seq: e.order }));
   }
 
   /** The server's second route: the input applied at once at the tick the replica stands at (the tick the server applied it late at). */
@@ -2199,7 +2198,7 @@ export class PredictingReplica {
       if (g.kind === 'legs' && legsDeployed(v) !== g.deployed) return;
       if (g.kind === 'lights' && v.lightsOn !== g.on) return;
     }
-    const receipt: InputReceipt = island.applyInput({ ...e.input, tick: island.tick, accountId: this.accountId, seq: e.order } as IslandInput);
+    const receipt: InputReceipt = island.applyInput(island.inputOf(this.accountId, e.input, { tick: island.tick, seq: e.order }));
     if (receipt.outcome) e.ok = receipt.outcome.ok;
     if (receipt.report) {
       this.absorb(receipt.report, false, island.tick);
@@ -2464,6 +2463,8 @@ export class PredictingReplica {
    * the bit by rule, which is at a control tick (between two of them a piece of a break-up is a step younger
    * than the server's until its `outcome`: island-core 1.4) and on a vessel no other pilot steers (a lever of
    * another helm that this replica has not heard of yet burns propellant here that it does not burn there).
+   * Not after a `capture`: its two vessels touch, and a member in contact is held to the tolerances, not to the bit
+   * - its thrusters burn a hair more or less than the server's until its next state.
    * While an input of the pilot's own is unanswered, that input explains a difference: the replay its answer
    * brings compares again.
    */
@@ -2473,7 +2474,7 @@ export class PredictingReplica {
     for (const [vesselId, theirs] of last) {
       const member = island.member(vesselId);
       const mine = island.checksumOf(vesselId);
-      const mass = tick % CONTROL_TICK_STEPS === 0 && member !== null && (member.pilot === null || member.pilot === this.accountId);
+      const mass = tick % CONTROL_TICK_STEPS === 0 && theirs.op !== 'capture' && member !== null && (member.pilot === null || member.pilot === this.accountId);
       const agree = mine !== null && (mass ? checksumsAgree(mine, theirs.checksum) : mine.partCount === theirs.checksum.partCount && mine.craftHash === theirs.checksum.craftHash);
       if (agree) continue;
       if (waiting) {
@@ -2844,7 +2845,7 @@ export class PredictingReplica {
     if (!island) return null;
     let best: { tick: number; vesselId: string } | null = null;
     const take = (i: IslandInput | undefined): void => {
-      if (i === undefined || i.kind !== 'seat' || i.accountId !== accountId || !i.aboard) return;
+      if (i === undefined || i.kind !== 'station' || i.account !== accountId) return;
       if (best === null || i.tick >= best.tick) best = { tick: i.tick, vesselId: i.vesselId };
     };
     // (THE ISLAND'S QUEUE IS ITS STATE - the codec carries it, an island sent before a seat's stamp holds the seat there: read by
@@ -2887,7 +2888,7 @@ export class PredictingReplica {
     }
     for (const e of this.own) {
       if (e.pending) continue;
-      if (e.late === tick || (e.late === null && e.stamp === tick && this.arrivedAtStamp(e))) out.push({ input: { ...e.input, tick, accountId: this.accountId, seq: e.order } as IslandInput });
+      if (e.late === tick || (e.late === null && e.stamp === tick && this.arrivedAtStamp(e))) out.push({ input: this.island!.inputOf(this.accountId, e.input, { tick, seq: e.order }) });
     }
     return out;
   }

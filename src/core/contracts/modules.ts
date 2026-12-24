@@ -61,6 +61,8 @@ export interface CommandModuleDef extends ModuleDefBase {
   seats: { id: string; pos: Vec3Tuple; lookDir: Vec3Tuple; upDir: Vec3Tuple }[];
   /** Hatch for future EVA: position and outward direction in the part frame. */
   hatch?: { pos: Vec3Tuple; dir: Vec3Tuple };
+  /** What the hands of whoever flies from this part can do: a file of data/defs/controls. Absent = nobody steers from it. */
+  profile?: string;
   /** Command authority with no crew aboard (uncrewed craft). Absent = false. */
   remote?: boolean;
   /**

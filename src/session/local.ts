@@ -800,7 +800,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.seatWaits = true;
         this.carried = held ? { ...held, translate: { ...held.translate } } : null;
       } else if (this.hostedIsland()) {
-        if (held) this.seat.input({ kind: 'controls', vesselId: next.id, controls: held, sasHold: null });
+        if (held) this.seat.input({ kind: 'controls', controls: held, sasHold: null });
         this.seat.sendReference();
       }
     }
@@ -941,7 +941,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     this.seatWaits = false;
     this.carried = null;
     if (arrived && this.hostedIsland()) {
-      if (carried) this.seat.input({ kind: 'controls', vesselId: this.craft.id, controls: carried, sasHold: null });
+      if (carried) this.seat.input({ kind: 'controls', controls: carried, sasHold: null });
       this.seat.sendReference();
       if (this.view.follow()) this.touch();
       this.plan.patchesDirty = true;

@@ -34,7 +34,8 @@ import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './refer
 import { begin, end, reportRecords } from './report';
 import { wakeUnsupported } from './rest';
 import { keepForRewind } from './rewind';
-import { controlsOf, helmFollowsLife, reseat, seatFor, updateSasHold } from './seats';
+import { stepStations } from '../control/stations';
+import { channelsOf, controlsOf, helmFollowsLife, profilesOf, reseat, seatFor, updateSasHold } from './seats';
 import { following, followOps, shadowFrom, stepShadows } from './twins';
 import { watchThresholds } from './watch';
 import { mergeFragments, weldTouching } from './welds';
@@ -75,6 +76,7 @@ export function step(island: IslandImpl): AdvanceReport {
   // An Armed member whose conic has an event in this step is on rails from here, and is stepped as such.
   if (island.armedTier.count > 0) island.armedTier.wakeDue(island.tick, utNew);
   if (island.tick % CONTROL_TICKS === 0) terrainWork(island);
+  if (island.tick % CONTROL_TICKS === 0) for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), CONTROL_TICKS * dt);
   // The hold direction is the helm's: the seat of the member's pilot, members in slot order (never the order seats were made in).
   for (const rec of island.active) {
     const seat = seatFor(island, rec);
@@ -265,10 +267,16 @@ export function stepOptions(island: IslandImpl, extra?: Partial<StepOptions>): S
   return { mode: island.mode, records, ...extra };
 }
 
+/** The options with where the stations' channels stand, for a vessel some module of which listens to one. */
+export function withChannels(island: IslandImpl, rec: Rec, extra?: Partial<StepOptions>): Partial<StepOptions> | undefined {
+  const channel = channelsOf(island, rec);
+  return channel === null ? extra : { ...extra, channel };
+}
+
 /** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
 function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
   const pre = preStep(island, rec, ut0);
-  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, meetFixtures(island, rec, pre.env)));
+  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, meetFixtures(island, rec, pre.env))));
   return postStep(island, rec, pre, res, ut0, utNew, dt, born);
 }
 

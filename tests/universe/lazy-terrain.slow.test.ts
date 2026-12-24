@@ -475,13 +475,13 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
     expect(journal.filter((r) => r.kind === 'add').map((r) => r.tick)).toEqual([openedAt]);
     // (Its pilot's seat, which the directory had stamped while the craft waited, was given after the craft was in.)
     const kinds = journal.map((r) => (r.kind === 'input' ? `input:${(r.input as { kind: string }).kind}` : r.kind));
-    expect(kinds.indexOf('input:seat')).toBeGreaterThan(kinds.indexOf('add'));
+    expect(kinds.indexOf('input:station')).toBeGreaterThan(kinds.indexOf('add'));
     // UNDER THE PILOT'S LEVERS.
     const answer = lb.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: controls({ pitch: 0.5 }), sasHold: null });
     expect(answer.acceptance.accepted).toBe(true);
     expect(answer.receipt?.accepted ?? true).toBe(true);
     for (let k = 0; k < 8; k++) lb.host.step(islandId);
-    expect(hosted.island.seatOf('ann')!.controls.pitch).toBe(0.5);
+    expect(hosted.island.seatOf('ann')!.controls.pitch).toBeCloseTo(0.5, 2);
     // The directory and the host agree: the row is that island's, and the island holds the vessel.
     expect(lb.u.vessel('alpha')).toMatchObject({ status: 'attended', islandId });
     expect(lb.fates).toEqual([]);

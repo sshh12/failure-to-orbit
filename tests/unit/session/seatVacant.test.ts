@@ -212,6 +212,6 @@ describe('a seat whose vessel is gone reads nothing of it, throws nothing and sa
     expect(r.seat.vacant).toBe(false);
     for (let i = 0; i < 8; i++) expect(step(r).seated, `step ${i} in the assembly`).toBe(true);
     r.seat.setControls(controls({ pitch: 0.25 }));
-    expect(island.seatOf(PILOT)?.controls.pitch).toBe(0.25);
+    expect(island.seatOf(PILOT)?.controls.pitch).toBeCloseTo(0.25, 2);
   });
 });

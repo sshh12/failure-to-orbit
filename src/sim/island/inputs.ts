@@ -1,14 +1,16 @@
 /**
  * INPUTS: their order, the queue, whom an input addresses, and what each kind does.
  */
-import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
-import { v3 } from '@/core/math/vec3';
+import { NOT_YET } from '../control/actions';
 import { TICKS_PER_SECOND } from '../clock';
+import { engage, leave, man, placesOf, profileAt, sample, showSwitches, stationOn } from '../control/stations';
+import { commandOf } from '../control/words';
 import { setSasEnabled, setSasMode, structureOf } from '../vessel';
 import { dockFace } from '../vessel/dock';
-import { type AdvanceReport, COMMAND_AUTHORITY, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
+import { findPart, samePart } from '../vessel/ids';
+import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
 import { encodeMember } from './codec';
-import { command, NO_AUTHORITY } from './commands';
+import { helmOnly, mayPress, NO_AUTHORITY, press, steers } from './commands';
 import type { IslandImpl } from './island';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
@@ -16,7 +18,7 @@ import { clearPair } from './pairs';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
 import { tryRewind } from './rewind';
-import { clampControls, cloneControls, controlIndex, craftCommandsIn, giveHelm, helmCraftId, newSeat, passHelm, seated } from './seats';
+import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
 import { pieceOfDebris } from './welds';
 
@@ -90,15 +92,10 @@ function applyDue(island: IslandImpl, into: AdvanceReport, wanted: IslandInput |
 }
 
 /**
- * A DUE INPUT MAY MAKE THE ISLAND STEP (`mustIntegrate`), unless it will be refused when it is applied
- * (a refused input forces no step; a replica is never told of it). Decided here,
- * before the island decides to integrate, from what an advance on rails does not change - the seats, the helms, the
- * membership, a member's command authority: the levers and the navball's reference of an account that is not at the
- * helm of the vessel the input names (`applyNow`'s 'Not at the helm', and for the levers its command authority) will
- * be refused. That is judged of each due input alone only when every due input is one of those two kinds (they change
- * no seat, helm or member); when another kind is due (a seat, a helm, a command, an addition ...), the step stays as it
- * was. NOTHING IS REFUSED AT THE QUEUE that is not refused there already (an invalid tick): an input queued for a later
- * tick may be made acceptable by a seat or a helm queued before it.
+ * A due input may make the island step (`mustIntegrate`), unless it will be refused when it is applied: a refused one forces no step, for
+ * no replica is told of it. Decided before the island decides to integrate, from what an advance on rails does not change: seats,
+ * helms, members, command authority. Judged only while everything due is of the kinds that can be judged ahead (`INPUT_REPLICATION`):
+ * a station taken before them may make them good.
  */
 export function dueInputMayStep(island: IslandImpl): boolean {
   let due = false;
@@ -111,60 +108,53 @@ export function dueInputMayStep(island: IslandImpl): boolean {
     if (steps === 'always') return true;
   }
   if (!due) return false;
-  for (const i of island.queue) if (i.tick <= island.tick && INPUT_REPLICATION[i.kind].steps === 'accepted' && !refusedAtTheHelm(island, i)) return true;
+  for (const i of island.queue) if (i.tick <= island.tick && INPUT_REPLICATION[i.kind].steps === 'accepted' && !changesNothing(island, i)) return true;
   return false;
 }
 
 /**
- * An input of a kind that steps only when it will be applied (`INPUT_REPLICATION`'s 'accepted': the levers and the
- * navball's reference) will CHANGE NOTHING THE STEP READS when applied now - the conditions of `applyNow`, read without
- * applying: refused (a reference off the helm, a vessel she is not aboard, the levers at a helm without authority), or
- * the levers of a seat that is not at the helm, which are RECORDED for her seat and steer nothing
- * (what a refused lever meant for the schedule holds for a recorded one - it forces no step, and under
- * the canonical cut it is applied at the next landing). Throws for an input of any other kind: no rule here judges one ahead.
+ * An input that steps only when it is applied will change nothing the step reads: it is refused, or it is a sample of a station the
+ * vessel is not steered from, which is kept there and moves nothing.
  */
-function refusedAtTheHelm(island: IslandImpl, input: IslandInput): boolean {
-  if (input.kind !== 'controls' && input.kind !== 'reference') throw new Error(`island: an input of kind "${input.kind}" is not judged ahead (INPUT_REPLICATION states it steps ${INPUT_REPLICATION[input.kind].steps})`);
-  // (Addressed as `applyNow` addresses it, `addressOf`: the member her seat is in - a rails advance moves no seat.)
-  const seat = island.seats.get(input.accountId);
-  const rec = addressOf(island, input);
-  if (!seat || rec === null || seat.vesselId !== rec.vessel.id || rec.pilot !== input.accountId) return true;
-  return input.kind === 'controls' && rec.controllable === false;
+function changesNothing(island: IslandImpl, input: IslandInput): boolean {
+  if (input.kind !== 'controls' && input.kind !== 'act') throw new Error(`island: an input of kind "${input.kind}" is not judged ahead (INPUT_REPLICATION states it steps ${INPUT_REPLICATION[input.kind].steps})`);
+  const seat = seatOfPrincipal(island, input.accountId);
+  const rec = seat === null ? null : island.rec(seat.vesselId);
+  if (seat === null || rec === null || !atStation(seat, input)) return true;
+  if (input.kind === 'controls') return !steers(island, rec, seat) || rec.controllable === false;
+  return helmOnly(seat, input.action) && !steers(island, rec, seat);
 }
 
+/** The station the hand believes it is at is the one it is at. A goal sits nowhere and says 0. */
+const atStation = (seat: Seat, input: { station: number }): boolean => seat.number === input.station;
+
 /**
- * WHERE AN INPUT IS APPLIED: ITS ADDRESS, RESOLVED WHEN IT IS APPLIED (`IslandInput` has the law). A PILOT's INPUT IS HERS, NOT A VESSEL ID's - the same code on the
- * server's island and in every replica, so both apply it to one member and neither translates an id:
- *  - `command`, `controls`, `reference` OF AN ACCOUNT WITH A SEAT IN THIS ISLAND: the member her seat is in. Her seat is moved
- *    with her craft by everything that changes its id - a hard dock (`dockAccess.absorbed`), a member renamed (`renamed`),
- *    every division (`reseat`) - so the queue is never rewritten. The id the input states is the sender's belief at her press
- *    and decides nothing. OF AN ACCOUNT WITHOUT A SEAT (none of the three is ever accepted from one: each needs her seat - a
- *    pilot who left between the take and the stamp, a LocalSession following a piece nobody can sit in): the member it names,
- *    as before, so it is refused for the reason it always was.
- *  - `seat`, ABOARD, NAMING A CRAFT: the member that holds that craft (the named one first, then in slot order: a craft id is
- *    one craft's); null - 'No vessel' - when no member holds it. Naming no craft, and a leave: the member named.
- *  - EVERY OTHER INPUT that names a vessel (the universe's own: the timers, a removal, a reservation, a protection, a destruct,
- *    a helm, a settle): the member it names. Null for a kind that names none or names two (`add`, `rate`, `mergeAt`, `jump`,
- *    `clearing`) and for an id that is no member.
- * A read: it changes nothing (what it counts is counted where the input is applied, `applyNow`).
+ * Where an input is applied, resolved when it is applied: a hand's at its seat, whose vessel a dock or a division may have renamed since;
+ * a `station` naming a craft in the member that holds that craft; every other at the member it names. Null: none, or none is named.
  */
 function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
   switch (input.kind) {
-    case 'command':
-    case 'controls':
-    case 'reference': {
-      const seat = island.seats.get(input.accountId);
-      return island.rec(seat ? seat.vesselId : input.vesselId);
+    case 'act':
+    case 'controls': {
+      const seat = seatOfPrincipal(island, input.accountId);
+      return seat === null ? null : island.rec(seat.vesselId);
     }
-    case 'seat': {
-      const craftId = input.aboard ? (input.craftId ?? null) : null;
+    case 'exit':
+    case 'person': {
+      const seat = island.seats.get(input.account);
+      return seat === undefined ? null : island.rec(seat.vesselId);
+    }
+    case 'station': {
       const named = island.rec(input.vesselId);
+      const craftId = input.craftId ?? (input.key === null ? null : input.key.craft);
       if (craftId === null) return named;
       const holds = (r: Rec): boolean => r.vessel.crafts.some((c) => c.craftId === craftId);
       if (named !== null && holds(named)) return named;
-      for (const r of island.recs) if (holds(r)) return r;
-      return null;
+      return island.recs.find(holds) ?? null;
     }
+    case 'engage':
+    case 'joint':
+      return island.recs.find((r) => findPart(r.vessel, input.key) >= 0) ?? null;
     case 'helm':
     case 'remove':
     case 'reservation':
@@ -173,11 +163,7 @@ function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
     case 'timer':
     case 'settle':
       return island.rec(input.vesselId);
-    case 'add':
-    case 'rate':
-    case 'mergeAt':
-    case 'clearing':
-    case 'jump':
+    default:
       return null;
   }
 }
@@ -189,20 +175,24 @@ function replicaRefuses(island: IslandImpl, input: IslandInput): string | null {
 }
 
 /**
- * The tick of the earliest input queued for a later tick; null = none. Under THE CANONICAL CUT an input that will be
- * refused (the levers or the reference of an account not at the helm: `refusedAtTheHelm`, decided from what a rails
- * advance does not change, and an input of another kind before it is a landing of its own) is no landing: it is
- * applied, and refused, at the next landing.
+ * The tick of the earliest input queued for a later tick; null = none. Under the canonical cut one that will change nothing is no landing:
+ * it is applied at the next one.
  */
 export function nextInputTick(island: IslandImpl): number | null {
   let t: number | null = null;
   for (const i of island.queue) {
     if (i.tick <= island.tick || (t !== null && i.tick >= t)) continue;
-    if (island.canonicalCut && INPUT_REPLICATION[i.kind].steps === 'accepted' && refusedAtTheHelm(island, i)) continue;
+    if (island.canonicalCut && INPUT_REPLICATION[i.kind].steps === 'accepted' && changesNothing(island, i)) continue;
     t = i.tick;
   }
   return t;
 }
+
+/** Why a sample or an act of a hand that has sat down elsewhere since is not taken. */
+const LAST_STATION = 'Of another station';
+
+/** Kinds that change nothing of a member but what its step reads: what is known of the replicas' copies stays good. */
+const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState', 'flow'] as const);
 
 export function applyNow(island: IslandImpl, input: IslandInput): InputReceipt {
   const receipt = applyOne(island, input);
@@ -214,16 +204,13 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
   // (A replica that holds a queued input of a kind it does not apply - it came in the island's bytes - refuses it here, changing nothing.)
   const replicaRefusal = replicaRefuses(island, input);
   if (replicaRefusal !== null) return { appliedTick: island.tick, accepted: false, reason: replicaRefusal };
-  // THE INPUT's ADDRESS, RESOLVED NOW (`addressOf`): a pilot's command, levers and reference go to
-  // the member her seat is in, a seat naming a craft to the member that holds it. Where that is not the vessel the input names
-  // (the sender's belief at her press), it is counted - not state: how often the law mattered.
   const target = addressOf(island, input);
   if (target !== null && 'vesselId' in input && target.vessel.id !== input.vesselId) island.counters.inputs.rebound++;
   // (Whatever changes a member otherwise than its step under its controls does voids what is known of a replica's copy:
   // of every member; where the island follows the break-ups, of the member the input is about, `inputVoids`. A `settle`
   // and a `clearing` change no vessel - a member's mode and conic, a pair of the list - and void nothing, as the host's
   // calls they were did not; nor does a `jump`, which changes where the island lands next and no member.)
-  if (input.kind !== 'controls' && input.kind !== 'settle' && input.kind !== 'clearing' && input.kind !== 'jump') {
+  if (!STILL.has(input.kind)) {
     if (following(island)) inputVoids(island, input, target);
     else voidShadows(island);
   }
@@ -232,108 +219,80 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
   const ok: InputReceipt = { appliedTick, accepted: true };
   switch (input.kind) {
     case 'controls': {
-      // (Her seat is the address: with a seat, `target` is the member it is in; without one she is aboard nothing.)
-      const seat = island.seats.get(input.accountId);
-      const rec = target;
-      if (!seat || !rec || seat.vesselId !== rec.vessel.id) return refuse('Not aboard this vessel');
-      // A SEAT'S LEVERS ARE HERS AND ARE WHAT SHE LAST SAID, AT THE HELM OR NOT - never refused for not being at the helm - recorded for her seat. Several
-      // accounts may sit in one vessel and the helm alone steers it ("one helm or none": `controlsOf`
-      // reads the seat at the helm), so a lever of a seat off the helm changes nothing the step reads (it forces no step:
-      // `refusedAtTheHelm`); when her craft is her own again (an undock, the helm passed to her by rule) the vessel takes
-      // the levers her seat holds then - a neutral said while docked is neutral at the undock.
-      // At the helm without command authority (no living crew in a command part, no remote avionics) the levers stay where they are.
-      if (rec.pilot === input.accountId && rec.controllable === false) return refuse(NO_AUTHORITY);
-      seat.controls = clampControls(input.controls);
-      seat.sasHold = input.sasHold ? v3.clone(input.sasHold) : null;
+      const seat = seatOfPrincipal(island, input.accountId);
+      const station = seat?.station ?? null;
+      const profile = seat?.flown ?? null;
+      if (seat === null || target === null) return refuse('Not aboard this vessel');
+      if (!atStation(seat, input)) return refuse(LAST_STATION);
+      if (station === null || profile === null || input.controls.profile !== profile.number) return refuse('Nothing to steer here');
+      // At the helm without command authority (no living crew, no remote avionics) the levers stay where they are. Off the helm a sample is
+      // kept at its station and steers nothing until the craft is its own again.
+      if (target.controllable === false && steers(island, target, seat)) return refuse(NO_AUTHORITY);
+      sample(station, profile, input.controls.values, station.goal === input.accountId);
       return ok;
     }
-    case 'reference': {
-      const seat = island.seats.get(input.accountId);
-      if (!seat || !target || seat.vesselId !== target.vessel.id || target.pilot !== input.accountId) return refuse('Not at the helm');
-      seat.reference = input.reference;
-      return ok;
-    }
-    case 'command': {
-      // (Addressed to the member her seat is in, `target`; of an account without a seat, the member named - and refused below.)
+    case 'act': {
       const rec = target;
-      const seat = island.seats.get(input.accountId);
-      if (!rec) return refuse('No vessel');
-      // WHO COMMANDS WHAT (`COMMAND_AUTHORITY`, the one table): a command of her own craft from her seat, at the helm or
-      // not; what moves the whole vessel from the helm alone.
-      const helmOnly = COMMAND_AUTHORITY[input.command.kind] === 'helm';
-      if (!seat || seat.vesselId !== rec.vessel.id) return refuse(helmOnly ? 'Not at the helm' : 'Not aboard this vessel');
-      if (helmOnly && rec.pilot !== input.accountId) return refuse('Not at the helm');
-      if (!rec.controllable) return refuse(NO_AUTHORITY);
+      const seat = seatOfPrincipal(island, input.accountId);
+      if (seat === null || rec === null) return refuse('Not aboard this vessel');
+      if (!atStation(seat, input)) return refuse(LAST_STATION);
+      const mayNot = mayPress(island, rec, seat, input.action);
+      if (mayNot !== null) return refuse(mayNot);
       const saved = island.report;
       island.report = emptyReport();
-      // What a replica holds of the commanded member (`following`): a replica executes the same command at this tick
-      // on its own copy. Where that copy is the member to the bit, so it is after the command, and the twin is made
-      // again of the member; where it is not (a member in contact, within the tolerances), the twin takes a command
+      // What a replica holds of the commanded member (`following`): a replica presses the same button at this tick
+      // on its own copy. Where that copy is the member to the bit, so it is after the act, and the twin is made
+      // again of the member; where it is not (a member in contact, within the tolerances), the twin takes an act
       // that sets a switch, and any other leaves the replica's copy unknown.
       const s = following(island) ? island.shadows.get(rec) : undefined;
       const exact = s !== undefined && s.ok && shadowIs(island, rec, s);
-      // (The craft she commanded from, as it was before the command: a stage may seat her elsewhere. And the member it is
-      // applied to, as it was named then: an undock may name it anew.)
+      // (The craft it was pressed in and the member as they were before: a stage may seat them elsewhere, an undock may rename it.)
       const craftBefore = seat.craftId;
       const appliedTo = rec.vessel.id;
-      const result = command(island, rec, input.command, seat);
+      const command = seat.profile === null ? null : commandOf(seat.profile, input);
+      const result = press(island, rec, seat, input.action, input.arg);
       if (s !== undefined && result === null && island.shadows.get(rec) === s) {
         if (exact && !rec.removed && rec.vessel.hold === null) shadowFrom(island, rec, encodeMember(island, rec)).touch = s.touch;
-        else if (!s.ok || !commandOnTwin(island, rec, s, input.command, craftBefore)) voidShadow(island, rec);
+        else if (command === null || !s.ok || !commandOnTwin(island, rec, s, command, craftBefore)) voidShadow(island, rec);
       }
       const report = island.report;
       island.report = saved;
-      // (The outcome names the member the command was applied to - its address - not the id it was given with.)
       const outcome: CommandOutcome = { accountId: input.accountId, seq: input.seq, vesselId: appliedTo, tick: appliedTick, ok: result === null };
       if (result !== null) outcome.reason = result;
       return { appliedTick, accepted: true, outcome, report };
     }
-    case 'seat': {
-      // (Aboard with a craft named: the member that holds that craft at this tick, `addressOf` - whatever id the input states;
-      // none holds it: 'No vessel'. Naming no craft, and a leave: the member named.)
-      const rec = target;
-      if (!rec) return refuse('No vessel');
-      if (input.aboard) {
-        // The craft she sits in: the one the input names (a craft of this member, by its address), else the craft of the vessel's helm.
-        const craftId = input.craftId ?? null;
-        // THE ISLAND'S OWN RULE FOR A CRAFT NAMED (O6): A CRAFT ANOTHER ACCOUNT SITS IN IS HERS -
-        // a seat in it for this account is refused. The directory seats an account in her own craft (by ownership, the
-        // universe's to choose) and never two accounts in one craft, so this refuses nothing the directory would ask.
-        if (craftId !== null) for (const other of island.seats.values()) if (other.accountId !== input.accountId && other.craftId === craftId) return refuse("Another pilot's craft");
-        const old = island.seats.get(input.accountId);
-        if (old) {
-          const prev = island.rec(old.vesselId);
-          if (prev && prev !== rec) {
-            old.vesselId = rec.vessel.id;
-            old.craftId = craftId ?? helmCraftId(island, rec);
-            old.controlPart = null;
-            prev.attended = seated(island, prev);
-            // The helm she left passes by rule (`passHelm`).
-            if (prev.pilot === input.accountId) {
-              prev.pilot = null;
-              passHelm(island, prev);
-            }
-          } else if (craftId !== null && craftId !== old.craftId) {
-            old.craftId = craftId;
-            old.controlPart = null;
-          }
-        } else island.seats.set(input.accountId, newSeat(island, input.accountId, rec, craftId));
-        // A vacant helm is taken at once, at her craft and her control point; an occupied one stays with its pilot
-        // until she hands it over (`helm`) or leaves (`passHelm`).
-        if (rec.pilot === null) giveHelm(island, rec, island.seats.get(input.accountId)!, false);
-        rec.attended = true;
-        wake(island, rec);
-      } else {
-        if (island.seats.get(input.accountId)?.vesselId === rec.vessel.id) island.seats.delete(input.accountId);
-        rec.attended = seated(island, rec);
-        // The helm she left passes by rule (`passHelm`).
-        if (rec.pilot === input.accountId) {
-          rec.pilot = null;
-          passHelm(island, rec);
-        }
-      }
+    case 'station': {
+      if (target === null) return refuse('No vessel');
+      return sitDown(island, target, input) ?? ok;
+    }
+    case 'exit': {
+      const seat = island.seats.get(input.account);
+      if (seat === undefined) return refuse('Not aboard this vessel');
+      standUp(island, seat, true);
+      island.seats.delete(input.account);
+      if (target === null) return ok;
+      vacated(island, target, input.account);
+      return { ...ok, left: target.vessel.id };
+    }
+    case 'engage': {
+      const part = target === null ? undefined : target.vessel.parts[findPart(target.vessel, input.key)];
+      const profile = part === undefined ? null : profileAt(part, input.item, profilesOf(island));
+      if (target === null || part === undefined || profile === null) return refuse('No such station');
+      const station = stationOn(part, input.item) ?? (input.goal === null ? null : man(target.vessel, part, input.item, profile));
+      if (station === null) return ok;
+      const held = [...island.seats.values()].some((x) => x.vesselId === target.vessel.id && samePart(x.part, input.key) && x.item === input.item);
+      engage(station, profile, input.goal, input.groups, input.confirm);
+      if (!held) leave(part, station, profile, false);
+      wake(island, target);
       return ok;
     }
+    case 'enter':
+    case 'person':
+    case 'joint':
+    case 'fixture':
+    case 'fixtureState':
+    case 'flow':
+      return refuse(NOT_YET);
     case 'helm': {
       // A DELIBERATE HAND-OVER: sent BY THE PILOT AT THE HELM,
       // to a pilot seated aboard (herself: another craft or control part). Nothing else is needed for the helm to move:
@@ -436,11 +395,12 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const seat = island.seats.get(input.accountId);
       if (!rec) return refuse('No vessel');
       if (!seat) return refuse('No such pilot');
-      if (input.timer === 'enginesOff') {
-        seat.controls.throttle = 0;
-        return ok;
-      }
-      seat.controls = { ...cloneControls(NEUTRAL_CONTROLS), throttle: seat.controls.throttle };
+      const station = seat.station;
+      const profile = seat.flown;
+      // Their hands are off the sticks; and with the engines, off the levers too. Where the nose is held to is no lever.
+      const rest = input.timer === 'enginesOff' ? 'latched' : 'spring';
+      if (station !== null && profile !== null) sample(station, profile, station.hand.map((x, i) => (profile.def.channels[i]!.rest === rest && profile.def.channels[i]!.range !== 'dir' ? 0 : x)), false);
+      if (input.timer === 'enginesOff') return ok;
       // (The way a SAS that is off was last set to point is nothing the pilot asks for now: it would turn the vessel round.)
       if (rec.pilot === input.accountId && structureOf(rec.vessel).sasAvailable && !rec.vessel.sas.enabled)
         for (const vessel of [rec.vessel, island.shadows.get(rec)?.rec.vessel]) {
@@ -448,6 +408,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
           setSasMode(vessel, 'stability');
           setSasEnabled(vessel, true);
         }
+      showSwitches(rec.vessel, profilesOf(island));
       return ok;
     }
     case 'rate':
@@ -476,4 +437,52 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       island.jumpTo = input.toTick;
       return ok;
   }
+}
+
+type Taking = Extract<IslandInput, { kind: 'station' }>;
+
+/** An account takes a station, leaving the one it has. Null when it sits there now. */
+function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputReceipt | null {
+  const { account } = input;
+  const refuse = (reason: string): InputReceipt => ({ appliedTick: island.tick, accepted: false, reason });
+  if (!(Number.isInteger(input.number) && input.number >= 1 && input.number <= 255)) return refuse('No such station number');
+  const v = rec.vessel;
+  const old = island.seats.get(account);
+  const craft = input.craftId === null ? v.helm.craft : v.crafts.findIndex((c) => c.craftId === input.craftId);
+  // (Told to sit where it sits: the seat, its levers and its helm stay as they are.)
+  const stays = old !== undefined && old.vesselId === v.id && (input.key === null ? input.craftId === null || old.craftId === input.craftId : samePart(old.part, input.key) && (input.item === null || old.item === input.item));
+  if (!stays) {
+    const place = freePlace(island, rec, account, craft, input.key, input.item);
+    if (typeof place === 'string') return refuse(place);
+    const seat = old ?? new Seat(island, account);
+    const prev = old === undefined ? null : island.rec(old.vesselId);
+    if (old !== undefined) standUp(island, old, prev !== rec);
+    seat.controlPart = null;
+    seat.craftId = v.crafts[craft]?.craftId ?? null;
+    takePlace(island, rec, seat, place);
+    island.seats.set(account, seat);
+    if (prev !== null && prev !== rec) vacated(island, prev, account);
+  }
+  const seat = island.seats.get(account)!;
+  seat.number = input.number;
+  // A vacant helm is taken at once by whoever sits where it is flown from; an occupied one stays with its pilot until they hand it over
+  // (`helm`) or leave.
+  if (rec.pilot === null && flies(rec, seat)) giveHelm(island, rec, seat, false);
+  rec.attended = true;
+  wake(island, rec);
+  return null;
+}
+
+/** A passenger's place is nobody's helm; a seat without any place is the vessel's, as good as none. */
+const flies = (rec: Rec, seat: Seat): boolean => {
+  const part = seat.partIn(rec.vessel);
+  return part === null || placesOf(part.def).some((p) => p.item === seat.item && p.helm);
+};
+
+/** An account has left a member: who attends it, and the helm it may have had passes by rule. */
+function vacated(island: IslandImpl, rec: Rec, account: string): void {
+  rec.attended = seated(island, rec);
+  if (rec.pilot !== account) return;
+  rec.pilot = null;
+  passHelm(island, rec);
 }

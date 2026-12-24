@@ -8,7 +8,7 @@ import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
 import type { TargetRef } from '@/core/contracts/net';
 import { dockFace, findPartByKey, type Vessel } from '@/sim/vessel';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { AdvanceReport, IslandCommand } from '@/sim/island';
+import type { AdvanceReport, SeatCommand } from '@/sim/island';
 import type { Planning } from '@/sim/view/planning';
 import type { Presenter } from '@/sim/view/presenter';
 import type { PilotSeat } from '@/sim/view/seat';
@@ -43,10 +43,10 @@ export interface CommandHost {
  */
 export function makeCommands(w: CommandHost): Omit<PlayerCommands, 'cycleActiveVessel'> {
   /** A command of the seat on the active vessel: applied by the island now. */
-  const seat = (command: IslandCommand, fallback: string): CommandResult => {
+  const seat = (command: SeatCommand, fallback: string): CommandResult => {
     const active = w.active;
     if (!w.view.present || active === null) return refuse('No vessel');
-    const receipt = w.seat.input({ kind: 'command', vesselId: active.id, command });
+    const receipt = w.seat.input({ kind: 'command', command });
     const outcome = receipt.outcome;
     if (!outcome || !outcome.ok) return refuse(outcome?.reason ?? receipt.reason ?? fallback);
     if (receipt.report) w.absorb(receipt.report, w.ut);

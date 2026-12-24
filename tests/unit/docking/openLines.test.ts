@@ -73,7 +73,11 @@ describe('the timeout of a soft capture', () => {
 
 describe('the stage action undock in an island', () => {
   it('the tandem\'s sequence releases its tug from the helm of the tug\'s craft (from the capsule\'s craft the stage command has no stages: the walk across craft is the helm rules\'): two members of one craft each, one `undocked`', () => {
-    const lib = dockingLibrary(defs);
+    const docking = dockingLibrary(defs);
+    // (The tug has a brain of its own to be flown by.)
+    const tug = docking.parts['heron-ascent-stage']!;
+    const brain = defs.parts['avionics-ring-4']!.modules.find((m) => m.type === 'command')!;
+    const lib = { ...docking, parts: { ...docking.parts, [tug.id]: { ...tug, modules: [...tug.modules, brain] } } };
     const t = setup(lib);
     const island = islandAt(t, 'earth');
     const orbit = lowOrbit(lib, 'earth', 400e3);

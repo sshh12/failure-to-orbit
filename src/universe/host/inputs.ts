@@ -41,7 +41,7 @@ export function pilotInput(host: HostImpl, accountId: string, input: SeatInput, 
   host.inputSeq.set(accountId, seq);
   // (The number is written with the batch of the input it names, ONCE PER BATCH with the newest: `writeAhead`. A restart does not issue it again.)
   host.seqUnwritten.add(accountId);
-  const full = { ...input, tick: acceptance.appliedTick, accountId, seq } as IslandInput;
+  const full = h.island.inputOf(accountId, input, { tick: acceptance.appliedTick, seq });
   // THE ROUTE (the island's own rule, `Island.applyInput`): stamped for a
   // later tick than the island stands at it is QUEUED and applied at its stamp by a step made there; otherwise
   // it is applied AT ONCE, with whatever is still queued for this tick, and no step is made for it.
@@ -124,16 +124,16 @@ export function dropQueued(host: HostImpl, h: HostedIsland, vesselId: string | n
 /**
  * A PILOT WHO LEAVES THE HELM, OR LOSES IT, BEFORE THE STAMP OF AN INPUT THEY WERE TOLD IS QUEUED: the craft stays in the island,
  * so nothing of `dropQueued` sees it, and at the stamp the island refuses the input and says so nowhere. The host sees the helm
- * change go into the island (a `seat` input that ends the seat, a `helm` input that names another pilot or nobody) and tells every
+ * change go into the island (an `exit`, a `helm` input that names another pilot or nobody) and tells every
  * input of theirs for that vessel that the island would apply AFTER it, 'dropped', with the tick the helm changed at. "After" is
  * the island's canonical order of inputs (tick, account, sequence): what is due before the change is applied by their hand.
  */
-export function dropUnhelmed(host: HostImpl, h: HostedIsland, input: Extract<IslandInput, { kind: 'seat' | 'helm' }>): void {
+export function dropUnhelmed(host: HostImpl, h: HostedIsland, input: Extract<IslandInput, { kind: 'exit' | 'helm' }>): void {
   const list = host.queuedInputs.get(h.id);
   if (!list) return;
   const kept: QueuedInput[] = [];
   for (const q of list) {
-    const loses = q.vesselId === input.vesselId && (input.kind === 'seat' ? !input.aboard && q.accountId === input.accountId : q.accountId !== input.pilot);
+    const loses = input.kind === 'exit' ? q.accountId === input.account : q.vesselId === input.vesselId && q.accountId !== input.pilot;
     const before = q.tick < input.tick || (q.tick === input.tick && (q.accountId < input.accountId || (q.accountId === input.accountId && q.seq < input.seq)));
     if (!loses || before) kept.push(q);
     else host.tell('inputApplied', q.accountId, h.id, q.seq, q.stampTick, Math.max(h.island.tick, input.tick), 'dropped');

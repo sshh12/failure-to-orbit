@@ -2451,7 +2451,7 @@
    }
   },
   "atoll-core": {
-   "fingerprint": "9a4528cfdd24c57a",
+   "fingerprint": "df6916e20ac8b6c7",
    "def": {
     "id": "atoll-core",
     "name": "Atoll station core module",
@@ -3001,7 +3001,8 @@
         1,
         0
        ]
-      }
+      },
+      "profile": "rocket"
      },
      {
       "type": "light",
@@ -3037,7 +3038,7 @@
    }
   },
   "avionics-ring-4": {
-   "fingerprint": "11bedf019022e52a",
+   "fingerprint": "d8488d53d3c17e10",
    "def": {
     "id": "avionics-ring-4",
     "name": "Avionics ring, 4 m (remote command, reaction wheels)",
@@ -3285,7 +3286,8 @@
         0,
         1
        ]
-      }
+      },
+      "profile": "rocket"
      },
      {
       "type": "reactionWheel",
@@ -5987,7 +5989,7 @@
    }
   },
   "kestrel-capsule": {
-   "fingerprint": "d0f022c114a5c810",
+   "fingerprint": "f5626d954dd4dd03",
    "def": {
     "id": "kestrel-capsule",
     "name": "Kestrel crew capsule",
@@ -6529,7 +6531,8 @@
         0.538035,
         -0.842922
        ]
-      }
+      },
+      "profile": "rocket"
      },
      {
       "type": "heatShield",

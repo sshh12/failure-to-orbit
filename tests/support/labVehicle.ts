@@ -172,7 +172,7 @@ export function withLabVehicle(defs: DefLibrary): DefLibrary {
       { resource: 'lab-nto', capacity: 4100 },
     ]),
     part('lab-capsule', 'Crew capsule', 'command', 5400, 2.0, -0.45, 2.85, [
-      { type: 'command', crewCapacity: 3, sas: true, maxRateDegPerS: 10, seats: mould.seats.map((s) => ({ ...s })) },
+      { type: 'command', profile: 'rocket', crewCapacity: 3, sas: true, maxRateDegPerS: 10, seats: mould.seats.map((s) => ({ ...s })) },
       { type: 'heatShield', ablatorResource: 'lab-ablator', area: 12.6, qThreshold: 2e5, heff: 3e7, conductFraction: 0.02 },
       { type: 'light', params: {} },
       // The mission capsule's drogues and mains (their envelopes are what the chute light is judged against).

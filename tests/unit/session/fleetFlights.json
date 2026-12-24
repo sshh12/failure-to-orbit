@@ -1,6 +1,6 @@
 {
  "fleet-azimuth-pathfinder": {
-  "hash": "3b9191c0c913dac6",
+  "hash": "567b1c4a4e7f3c3e",
   "reason": "done",
   "ticks": 13166,
   "steps": 52663,
@@ -20,7 +20,7 @@
   ]
  },
  "fleet-solstice-kestrel": {
-  "hash": "a82d235ae74ba499",
+  "hash": "50d35e4f00b438b2",
   "reason": "done",
   "ticks": 16029,
   "steps": 64115,
@@ -42,7 +42,7 @@
   ]
  },
  "fleet-solstice-atoll": {
-  "hash": "bd74bec56dfeeabe",
+  "hash": "40e56b322434ca3e",
   "reason": "done",
   "ticks": 17128,
   "steps": 68511,
@@ -57,12 +57,12 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240902.3916667",
+   "MAX_Q@938240902.4",
    "ORBIT@938241353.0333333"
   ]
  },
  "fleet-solstice-pelican": {
-  "hash": "b5f5d14bc5c259a6",
+  "hash": "f717e7922848cdc7",
   "reason": "done",
   "ticks": 17219,
   "steps": 68875,
@@ -77,12 +77,12 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240902.5583333",
+   "MAX_Q@938240902.5666667",
    "ORBIT@938241356.0666667"
   ]
  },
  "fleet-meridian-egret": {
-  "hash": "74f1e06940683cac",
+  "hash": "af8f2a37f35272a6",
   "reason": "done",
   "ticks": 18286,
   "steps": 73143,
@@ -101,7 +101,7 @@
   ]
  },
  "fleet-meridian-albatross": {
-  "hash": "65937449d802818e",
+  "hash": "c87565a05aee144e",
   "reason": "done",
   "ticks": 18701,
   "steps": 74803,
@@ -120,7 +120,7 @@
   ]
  },
  "fleet-meridian-pelican-heavy": {
-  "hash": "fa69154be5d829c9",
+  "hash": "1795f3cccaf13376",
   "reason": "done",
   "ticks": 18334,
   "steps": 73335,
@@ -139,10 +139,10 @@
   ]
  },
  "fleet-kestrel-entry": {
-  "hash": "8ddfd32ebf834ed1",
+  "hash": "942c2ea469e3e5b8",
   "reason": "done",
-  "ticks": 86449,
-  "steps": 345795,
+  "ticks": 86451,
+  "steps": 345803,
   "railsAdvances": 0,
   "vessels": [
    "solstice-kestrel splashed full"
@@ -150,25 +150,25 @@
   "milestones": [
    "DROGUES@938243213.2",
    "MAINS@938243308.0666667",
-   "SPLASHDOWN@938243697.425"
+   "SPLASHDOWN@938243697.4916667"
   ]
  },
  "fleet-egret-lunar": {
-  "hash": "d44298515acb550b",
+  "hash": "c688990f519d70f2",
   "reason": "done",
-  "ticks": 27928,
-  "steps": 111711,
+  "ticks": 27927,
+  "steps": 111707,
   "railsAdvances": 0,
   "vessels": [
    "meridian-egret orbiting full"
   ],
   "milestones": [
-   "TOUCHDOWN@938241581.1416667",
-   "LUNAR_LIFTOFF@938241603.0333333"
+   "TOUCHDOWN@938241581.1333333",
+   "LUNAR_LIFTOFF@938241603"
   ]
  },
  "fleet-albatross-departure": {
-  "hash": "a38fbd527eac80b0",
+  "hash": "f1fea9b8a957faf6",
   "reason": "done",
   "ticks": 65562,
   "steps": 262247,

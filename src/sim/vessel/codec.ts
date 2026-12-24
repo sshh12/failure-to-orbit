@@ -50,6 +50,7 @@ import { commandRuntime } from '../modules/command';
 import { layoutsOf } from '../modules';
 import { Flags, readFields, readFlagFields, readFlags, writeFields } from '../modules/fields';
 import { ruinPart } from './ruin';
+import { nameStations, readStationBytes, writeStationBytes } from './stationState';
 import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
 
 /**
@@ -64,7 +65,7 @@ import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, PartRuntime,
  * (ascending index) its index and its solo id; a count, then for each part that states (ascending index) its index, one
  * byte (1 the origin, 2 the count, 3 both), the origin as two strings (craft, name), the count.
  */
-export const CODEC_VERSION = 8;
+export const CODEC_VERSION = 9;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -727,6 +728,7 @@ function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>): Wri
     layoutsOf(p.def).forEach((layout, m) => writeFields(modules, flags, (s) => st.ref(s), layout, p.modules[m]!, p.rt[m]!));
     flags.write(modules);
     rec.block(modules);
+    writeStationBytes(rec, { text: (s) => rec.uint(st.ref(s)), plain: (x) => writePlain(rec, st, x) }, p.stations);
     w.block(rec);
   }
   return w;
@@ -1115,13 +1117,16 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
       command = commandFromSaved(crafts[craft]!.vehicle, instanceId, w.def, seats, gDose);
     }
     const modules = rec.block();
+    const stations = readStationBytes(rec, { text: () => str(strings, rec.uint()), plain: () => readPlain(rec, strings) });
     if (rec.left !== 0) throw new VesselDecodeError('block', `part "${instanceId}": the part record has ${rec.left} bytes this version does not read`);
     if (!crafts[craft]) throw new VesselDecodeError('format', `part "${instanceId}": craft ${craft} does not exist`);
 
     const current = partFingerprint(w.def);
     if (w.fingerprint !== current) throw new VesselDecodeError('fingerprint', `part "${instanceId}": definition "${w.id}" was ${w.fingerprint} when this was written and is ${current} now`);
     v.parts.push(partFromSaved({ instanceId, resources, temps }, modules, strings, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, wear, command }));
+    if (stations !== undefined) v.parts[i]!.stations = stations;
   }
+  nameStations(v);
   if (pr.left !== 0) throw new VesselDecodeError('block', `the parts block has ${pr.left} bytes this version does not read`);
   if (v.helm.craft >= crafts.length || (v.parts.length > 0 && v.helm.controlPart >= v.parts.length)) throw new VesselDecodeError('format', 'the helm names a craft or a part the vessel does not have');
   // The part forest: every parent is a part of the vessel and of the same craft, and no part is its own ancestor.

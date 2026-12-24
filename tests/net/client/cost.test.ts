@@ -22,6 +22,7 @@
  * machine other jobs share); the structure (two vessels in one island, replays of 18 ticks of ten integrated
  * vessels) is always asserted, and the numbers are always printed.
  */
+import { said } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -195,11 +196,11 @@ describe("the session's cost on the app's thread", () => {
     server.refreshMargins();
     let seq = 0;
     const give = (i: number, x: number): void => {
-      server.applyInput({ kind: 'controls', vesselId: `craft-${i}`, controls: controls({ translate: { x, y: 0, z: 0 } }), sasHold: null, tick: server.tick, accountId: pilotOf(i), seq: ++seq } as IslandInput);
+      server.applyInput(said({ kind: 'controls', vesselId: `craft-${i}`, controls: controls({ translate: { x, y: 0, z: 0 } }), sasHold: null, tick: server.tick, accountId: pilotOf(i), seq: ++seq }) as IslandInput);
     };
     // Every craft's thrusters push: all ten are integrated.
     for (let i = 0; i < 10; i++) {
-      server.applyInput({ kind: 'command', vesselId: `craft-${i}`, command: { kind: 'rcs', on: true }, tick: server.tick, accountId: pilotOf(i), seq: ++seq } as IslandInput);
+      server.applyInput(said({ kind: 'command', vesselId: `craft-${i}`, command: { kind: 'rcs', on: true }, tick: server.tick, accountId: pilotOf(i), seq: ++seq }) as IslandInput);
       give(i, 0.3);
     }
     // (The copier is made of the replica's own deps: its islands' terrain asks go through the replica's slot guard.)

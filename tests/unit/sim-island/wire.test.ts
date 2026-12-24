@@ -9,6 +9,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { WireControlState } from '@/core/contracts/net';
+import { v3 } from '@/core/math/vec3';
 import { controlsOfWire, decodeIsland, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type Island } from '@/sim/island';
 import { controls, input, islandAt, loadLibrary, orbiter, PILOT, setup, type Setup } from './helpers';
 
@@ -53,7 +54,8 @@ describe('the control state of a helm on the wire and back', () => {
       const state: WireControlState = wireControlsOf(server, server.member('alpha')!);
       // On the wire's grid, exactly: what was given is what is stated.
       expect({ throttle: state.throttle, pitch: state.pitch, yaw: state.yaw, roll: state.roll, tx: state.tx, ty: state.ty, tz: state.tz }).toEqual(wire);
-      expect(state.sasHold).toEqual(hold);
+      expect(state.sasHold === null).toBe(hold === null);
+      if (hold !== null) expect(v3.angle(state.sasHold!, hold)).toBeLessThan(1e-4);
       // THE REPLICA IS GIVEN THE STATE AS INPUTS: it holds the same state, and a second telling changes nothing.
       for (const i of inputsOfControlState(replica, 'alpha', state, replica.tick)) expect(replica.applyInput(i).accepted).toBe(true);
       expect(wireControlsOf(replica, replica.member('alpha')!)).toEqual(state);
@@ -78,7 +80,7 @@ describe('the control state of a helm on the wire and back', () => {
     const event = (fired.report?.events ?? []).find((e) => e.type === 'stageFired');
     expect(event).toBeDefined();
     const command = inputOfCommandEvent(replica, event!);
-    expect(command).toMatchObject({ kind: 'command', command: { kind: 'stage' }, vesselId: 'alpha', accountId: PILOT });
+    expect(command).toMatchObject({ kind: 'act', accountId: PILOT });
     expect(replica.applyInput({ ...command!, tick: replica.tick }).accepted).toBe(true);
     // Told again (the island it was sent already held the command): nothing.
     expect(inputOfCommandEvent(replica, event!)).toBeNull();

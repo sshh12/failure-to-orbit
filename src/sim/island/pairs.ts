@@ -18,8 +18,8 @@ import type { IslandImpl } from './island';
 import { reach } from './links';
 import { arm, byId, fresh, type Rec } from './members';
 import { restGroup, wakeNow } from './rest';
-import { controlsOf } from './seats';
-import { postStep, preStep, stepOptions } from './step';
+import { controlsOf, seatFor } from './seats';
+import { postStep, preStep, stepOptions, withChannels } from './step';
 import { following, shadowFrom } from './twins';
 
 export const orderedPair = (a: string, b: string): PairRef => (a < b ? { a, b } : { a: b, b: a });
@@ -233,7 +233,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
       pres[k]!.env,
       controlsOf(island, rec),
       dt,
-      stepOptions(island, {
+      stepOptions(island, withChannels(island, rec, {
         pairContact: true,
         pairFree,
         groupRest: true,
@@ -243,7 +243,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
           lists[k] = rec.vessel.parts.slice();
           enter(k + 1);
         },
-      }),
+      })),
     );
     // A vessel that did not come to its sub-steps (held on the body, or gone): the others go on without it.
     if (!entered) enter(k + 1);
@@ -344,7 +344,7 @@ export function refreshMargins(island: IslandImpl): void {
     }
   }
   for (const rec of island.active.slice()) {
-    if (rec.mode === 'rails' && !rec.attended && rec.pilot === null && !rec.nearOther && rec.orbit !== null && aboveGate(island, rec)) arm(island, rec);
+    if (rec.mode === 'rails' && !rec.attended && seatFor(island, rec) === null && !rec.nearOther && rec.orbit !== null && aboveGate(island, rec)) arm(island, rec);
   }
 }
 

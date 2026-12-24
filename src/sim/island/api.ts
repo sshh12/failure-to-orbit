@@ -27,9 +27,14 @@
  * that arrives when the island already stands at its tick is applied at once, so two such inputs in the order
  * of the two calls; operations in the order they are given.
  */
-import type { ControlInputs, SasMode } from '@/core/contracts/controls';
+import type { Flow } from '@/core/contracts/assembly';
+import type { ActionArg, ControlProfile, Controls } from '@/core/contracts/control';
+import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
 import type { IslandOpBody, IslandOpChecksum, UniverseRules } from '@/core/contracts/net';
+import type { PersonOp } from '@/core/contracts/person';
+import type { SettlementState } from '@/core/contracts/settlement';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { TerrainProvider } from '@/core/contracts/terrain';
@@ -39,9 +44,11 @@ import type { BodySystem } from '../bodies/bodySystem';
 import type { PairGroup } from '../contact/pass';
 import type { Orbit } from '../orbit/kepler';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
+import type { StationRuntime } from '../vessel/types';
 import type { GroundOptions } from './frames';
 import type { RailsEvent } from './rails';
 import type { TerrainPolicy, TerrainRefusal } from './terrainPolicy';
+import type { SeatWord } from './wire';
 
 // ------------------------------------------------------------------------------------------ vocabulary
 
@@ -136,56 +143,6 @@ export interface IslandMember {
 
 // ---------------------------------------------------------------------------------------------- inputs
 
-/** Commands of a seat that the island executes this wave (the subset of `WireCommand` whose mechanics exist; contact-docking adds ports, undocking and transfers). */
-export type IslandCommand =
-  | { kind: 'stage' }
-  | { kind: 'abort' }
-  | { kind: 'sas'; on: boolean }
-  | { kind: 'sasMode'; mode: SasMode }
-  | { kind: 'rcs'; on: boolean }
-  | { kind: 'legs' }
-  | { kind: 'lights' }
-  | { kind: 'fineControl'; on: boolean }
-  /** Arm or disarm the docking ports of a part of the vessel (`portId`: the part key `craftId/instanceId`); it persists. */
-  | { kind: 'armPort'; portId: string; armed: boolean }
-  /** Release the docked joint of a port part of the vessel (`portId`: its part key): ARCHITECTURE 7.5, src/sim/island/docking.ts. */
-  | { kind: 'undock'; portId: string }
-  /**
-   * "Control from here" (`WireCommand` of the same kind; `PlayerCommands.setControlPoint`): the helm's control
-   * part becomes the part `partKey` of the vessel, a command part or a docking port OF THE CRAFT THE HELM IS ON
-   * (the CTL frame, the docking instrument's own port and the 'portAlign' hold are that part's); null = that
-   * craft's own command part (`defaultControlPart`). Refused for any other part.
-   */
-  | { kind: 'controlPoint'; partKey: string | null };
-
-/**
- * WHO COMMANDS WHAT - THE ONE TABLE (the lead's decision of 2026-12-08 on review 2's finding 2,: "each
- * owner's commands for their own craft are always accepted"; an undock "is always possible"). The island's command input
- * reads it (`applyNow` of ./inputs.ts); a client may read it to know what a pilot who is not at the helm can press.
- *  - 'craft': A COMMAND OF THE PILOT'S OWN CRAFT, accepted from her seat WHETHER OR NOT SHE IS AT THE HELM, acting on the
- *    craft her seat sits in and nothing else: her stage stack (`stage`) and its abort sequence (`abort`), her craft's ports
- *    armed or disarmed (`armPort`), an undock of a link one side of which is her craft (`undock`), her control point
- *    (`controlPoint`), her craft's lights (`lights`) and landing legs (`legs`).
- *  - 'helm': WHAT MOVES THE WHOLE VESSEL, the helm's alone: the SAS and its mode (`sas`, `sasMode`), the RCS switch (`rcs`),
- *    fine control (`fineControl`). The levers - the throttle, the attitude and the translation levers (`controls`) - and the
- *    navball's reference (`reference`) are inputs of their own, and the helm's alone too.
- * An account with no seat in the vessel commands nothing of it ('Not aboard this vessel' for a craft's command, 'Not at the
- * helm' for the helm's).
- */
-export const COMMAND_AUTHORITY: { readonly [K in IslandCommand['kind']]: 'craft' | 'helm' } = {
-  stage: 'craft',
-  abort: 'craft',
-  armPort: 'craft',
-  undock: 'craft',
-  controlPoint: 'craft',
-  lights: 'craft',
-  legs: 'craft',
-  sas: 'helm',
-  sasMode: 'helm',
-  rcs: 'helm',
-  fineControl: 'helm',
-};
-
 /**
  * What the reservation of an admitted copy stands at (ARCHITECTURE U4). 'none': not reserved (a member that is no
  * copy is always 'none'; a copy is 'none' when admitted, and again when its reservation is released while it stays
@@ -216,37 +173,33 @@ interface InputBase {
  * tick-stamped, journaled input"). A journal of these, applied to the island state of a checkpoint,
  * reproduces the island hash.
  *
- * A PILOT's INPUT IS HERS, NOT A VESSEL ID's (the lead's design on ruling 3(b) of netcode-client-17):
- * the island resolves WHERE an input is applied AT ITS STAMP, on the server's island and in every replica by the same code, so
- * neither translates an id and both are right however the craft's id changed between her press, the server's take and the stamp
- * (an undock, a hard dock, any division - each moves the seat with her craft; the queue is never rewritten):
- *  - a `command`, `controls` or `reference` of an account WITH A SEAT IN THE ISLAND is applied to THE MEMBER HER SEAT IS IN; its
- *    `vesselId` is the sender's belief at her press and decides nothing (where it differs: `InputCounters.rebound`). The island's
- *    authority rules then judge it as ever (not at the helm: refused as not at the helm). Of an account WITHOUT a seat: judged by
- *    the member it names, as before - every one is refused (each needs her seat), for the reasons it always was;
- *  - a `seat` (aboard) naming a craft (`craftId`) is applied in THE MEMBER THAT HOLDS THAT CRAFT at its stamp, whatever its
- *    `vesselId` names ('No vessel' when no member holds it); one naming no craft, and a leave, by the member named;
- *  - every other input (the universe's own: the timers, a removal, a protection, a range-safety destruct ...) by what it names.
- * (`vesselId` stays in the input's bytes until the next protocol step: no codec or wire step was made for this.)
+ * A HAND'S INPUT IS THE HAND'S, NOT A VESSEL'S: a sample, an act and an exit name no vessel. They are applied at the station their
+ * principal sits at when they come due, on the server's island and in every replica by the same code, so nothing has to follow a
+ * craft that changed its id between the press and the stamp. A `station` naming a craft is taken in whatever member holds that
+ * craft then. Everything else acts on what it names.
  */
 export type IslandInput =
-  /** Continuous controls of a pilot, latched until replaced; `sasHold` is the hold direction of a 'maneuver' or target SAS mode (unit, island axes), null otherwise. */
-  | (InputBase & { kind: 'controls'; vesselId: string; controls: ControlInputs; sasHold: Vec3 | null })
   /**
-   * The velocity the pilot's prograde, normal and radial holds refer to: relative to the rotating surface or
-   * to the body's inertial frame (the pilot's navball mode; v1 switched it by altitude). It changes the held
-   * direction, so it is an input and the seat's state.
+   * What the hands ask, latched until replaced. `station`: the number of the station the hand believes it is at (0: whoever gives it
+   * sits nowhere, a goal); a sample meant for the last one moves nothing.
    */
-  | (InputBase & { kind: 'reference'; vesselId: string; reference: 'surface' | 'orbit' })
-  | (InputBase & { kind: 'command'; vesselId: string; command: IslandCommand })
+  | (InputBase & { kind: 'controls'; station: number; controls: Controls })
+  /** A button: `action` is the place of the action in the station's profile. */
+  | (InputBase & { kind: 'act'; station: number; action: number; arg: ActionArg })
+  /** Somebody comes into the island, as their record states them. */
+  | (InputBase & { kind: 'enter'; person: Uint8Array })
+  /** An account leaves the island: its station is free and at rest. */
+  | (InputBase & { kind: 'exit'; account: string })
   /**
-   * A pilot takes or leaves a vessel: the island latches that account's controls for it. `accountId` of the base is the pilot; `aboard` false = left.
-   * `craftId` (optional): THE CRAFT OF THE VESSEL SHE SITS IN (`Island.seatOf(..).craftId`: the craft she leaves an
-   * undock with); absent or null = the craft the vessel's helm is of. ABOARD WITH A CRAFT NAMED, THE SEAT IS TAKEN IN THE MEMBER
-   * THAT HOLDS THAT CRAFT AT THE STAMP, whatever `vesselId` names (another pilot's undock or a hard
-   * dock between the attach's take and its stamp gives the craft a new vessel id); a craft no member holds is refused ('No vessel').
+   * An account sits down. `key` and `item` name the station; both null: the first free one of the craft `craftId`, and with that null
+   * too, of the craft the helm of `vesselId` is of. `number` counts the stations the account has had, 1 to 255 and round again.
    */
-  | (InputBase & { kind: 'seat'; vesselId: string; aboard: boolean; craftId?: string | null })
+  | (InputBase & { kind: 'station'; account: string; vesselId: string; craftId: string | null; key: PartKey | null; item: string | null; number: number })
+  /**
+   * A goal takes channel groups of a station (`groups`: bits, in the profile's order) or, null, gives back all it has. `confirm`: a hand
+   * needs a second press to take over. Given by whoever carries goals out, never by a page.
+   */
+  | (InputBase & { kind: 'engage'; key: PartKey; item: string; goal: GoalId | null; groups: number; confirm: boolean })
   /** Helm grant: the account that flies the vessel from now on (null = vacant), its craft and control part by key. */
   | (InputBase & { kind: 'helm'; vesselId: string; pilot: string | null; craftId: string | null; controlPartKey: string | null })
   /** A vessel enters the island in the vessel codec (the host's add; also the admission of a passive copy, with its old head). */
@@ -328,7 +281,17 @@ export type IslandInput =
    *    turning turned by its body rate times the span in one rotation; one tracking its SAS hold turned from the hold at the
    *    start to the hold at T; temperatures and resources stand, as on every rails advance.
    */
-  | (InputBase & { kind: 'jump'; toTick: number });
+  | (InputBase & { kind: 'jump'; toTick: number })
+  /** A settlement near the island stands in this revision from here on; null = it is near no more. */
+  | (InputBase & { kind: 'fixture'; id: SettlementId; revision: number | null })
+  /** What moved in it, without another revision: a door, a lift. */
+  | (InputBase & { kind: 'fixtureState'; id: SettlementId; seq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
+  /** A pump between two craft begins, or ends. */
+  | (InputBase & { kind: 'flow'; start: Omit<Flow, 'settled'> } | (InputBase & { kind: 'flow'; stop: number }))
+  /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
+  | (InputBase & { kind: 'person'; account: string; op: PersonOp })
+  /** The same of a joint of a craft: it moves to `to`. */
+  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number });
 
 /**
  * The account of the input an island's own call makes (`Island.settle`, `Island.setClearing`): such an input is applied at once where the island stands, before anything queued for that tick
@@ -380,10 +343,11 @@ export interface InputReplication {
  * replica applies it at its stamp and lands at its `toTick` in one advance as its server does (the input's own comment).
  */
 export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputReplication } = {
-  controls: { replica: 'apply', steps: 'accepted', what: "the levers and the hold direction latched in the helm's seat" },
-  reference: { replica: 'apply', steps: 'accepted', what: "the velocity reference of the helm's seat" },
-  command: { replica: 'apply', steps: 'always', what: "what the command changes of the vessel and of the commanding seat (`COMMAND_AUTHORITY`): her craft's stack and abort sequence, ports, links, lamps, legs and her control point; the helm's SAS, RCS and fine control" },
-  seat: { replica: 'apply', steps: 'always', what: 'the seats (who sits in which vessel and craft), the attendance, a vacant helm taken, a helm left passed by rule' },
+  controls: { replica: 'apply', steps: 'accepted', what: 'what the hands ask of the station their principal sits at' },
+  act: { replica: 'apply', steps: 'accepted', what: "what the button does to the craft and to the station: its stack, ports, links and lamps, and at the helm its attitude hold and thrusters" },
+  station: { replica: 'apply', steps: 'always', what: 'who sits where, the attendance, a vacant helm taken, the one that was left passed by rule' },
+  exit: { replica: 'apply', steps: 'always', what: 'a station free and at rest, the attendance, the helm passed by rule' },
+  engage: { replica: 'apply', steps: 'always', what: 'which groups of a station a goal drives' },
   helm: { replica: 'apply', steps: 'always', what: "the vessel's helm (its pilot, craft and control part) handed over by its holder" },
   add: { replica: 'apply', steps: 'always', what: 'the membership: the vessel, its tick of birth and, for an admitted copy, its old head' },
   remove: { replica: 'apply', steps: 'always', what: 'the membership: the member leaves (its departure)' },
@@ -396,6 +360,12 @@ export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputRepl
   settle: { replica: 'apply', steps: 'always', what: "the member's mode decided now (rails, integrated or landed) and, on rails, its conic and next event: judged from the member's state (`memberMustIntegrate`), so a replica that holds the member to the bit decides alike (one the server follows through a contact is held within the tolerances: settle a member in contact on the authoritative island only)" },
   clearing: { replica: 'apply', steps: 'always', what: 'the U5 clearing pairs (contact and capture off between the two until they are clear) with the tick each began' },
   jump: { replica: 'apply', steps: 'never', what: "the jump in force (`Island.jumpTo`): the island's next landing under the canonical cut, in one rails advance" },
+  enter: { replica: 'apply', steps: 'always', what: 'who is in the island on their feet' },
+  person: { replica: 'apply', steps: 'always', what: 'what came of what somebody did' },
+  joint: { replica: 'apply', steps: 'always', what: 'where a joint of a craft goes' },
+  fixture: { replica: 'apply', steps: 'always', what: 'the settlements near the island and their revisions' },
+  fixtureState: { replica: 'apply', steps: 'always', what: 'the doors and lifts of a settlement near the island' },
+  flow: { replica: 'apply', steps: 'always', what: 'the pumps that run' },
 };
 
 /** The answer to `applyInput`: where the input will be (or was) applied, and why it was refused if it was. */
@@ -409,6 +379,8 @@ export interface InputReceipt {
   outcome?: CommandOutcome;
   /** Events, operations and arrivals of an input that was applied at once (a staging command's, a destruct's). */
   report?: AdvanceReport;
+  /** The vessel an account left by an `exit` applied at once: no seat says so any more. */
+  left?: string;
 }
 
 /** The result of a command once it has been applied at its tick (`CommandResult` of the seat). */
@@ -749,8 +721,7 @@ export interface HeldStepCounters {
  */
 export interface InputCounters {
   /**
-   * INPUTS APPLIED TO ANOTHER MEMBER THAN THE ONE THEY NAMED: a `command`, `controls` or `reference` of a pilot with a seat in the
-   * island, which is addressed to the member her seat is in (the id it names is the sender's belief at her press), and a `seat`
+   * INPUTS APPLIED TO ANOTHER MEMBER THAN THE ONE THEY NAMED: a `station`
    * naming a craft, which is addressed to the member that holds that craft - where that member is not the vessel id the input
    * states. Counted where the input is applied (at once or at its stamp), whatever its authority rules then judge.
    */
@@ -1102,18 +1073,12 @@ export interface Island {
   stateOf(vesselId: string): { r: Vec3; v: Vec3 } | null;
   /** What carries a member at rest, by id in order: the members it stands on, and those it only leans on or touches from the side; none: the ground carries it. The authoritative island's to say. */
   carriersOf(vesselId: string): { on: string[]; by: string[] };
-  /**
-   * The pilot's seat as the island holds it: the latched controls, the hold direction and the velocity reference; null = no such pilot.
-   * `craftId` is THE CRAFT SHE SITS IN: the craft of the vessel's helm when she was
-   * seated (or the craft her `seat` input named), kept through a dock (a craft keeps its id in an assembly). AT EVERY
-   * DIVISION (an undock, a staging, a break) A SEAT GOES WITH ITS CRAFT: into the piece that holds her craft's command
-   * part, in the craft that part is of now, at its helm if that piece has nobody at its helm (the lead's rule of
-   * 2026-12-08). Null: a seat that states no craft (a version-1 body); it stays with the vessel object.
-   * `controlPart` is HER CONTROL POINT: the part of her craft she flies it from, by its key;
-   * null = her craft's command part. At the helm it is the helm's control part.
-   * (No tick of an outage: the directory keeps it, request contact-docking-20.)
-   */
-  seatOf(accountId: string): { vesselId: string; craftId: string | null; controlPart: string | null; controls: ControlInputs; sasHold: Vec3 | null; reference: 'surface' | 'orbit' } | null;
+  /** Where an account sits in this island; null = nowhere. */
+  seatOf(accountId: string): Seated | null;
+  /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */
+  inputOf(accountId: string, word: SeatWord, at: { tick: number; seq: number }): IslandInput;
+  /** The same read backwards; null for an input that is no hand's. */
+  wordOf(input: IslandInput): SeatWord | null;
   /**
    * THE ID GUARD (contact-docking-14, S8; NOT STATE, counted from this object's making): how often a division brought into
    * being a vessel of one craft whose solo id another member bore, and the island named it anew - its root part's count
@@ -1293,6 +1258,33 @@ export interface Island {
    */
   setClearing(pair: ClearingPair | PairRef, on: boolean): void;
   setCapture(constraint: CaptureConstraint | PairRef, on: boolean): void;
+}
+
+/**
+ * WHERE A PRINCIPAL SITS: a person's account, or a goal that holds a seat like one. At every division the seat goes with its part; where
+ * that is gone, with the craft: to a free station of the first crewed command part the craft has left.
+ */
+export interface Seated {
+  readonly accountId: string;
+  readonly vesselId: string;
+  /** The craft the seat is of (kept through a dock: a craft keeps its id in an assembly). Null: the vessel has none. */
+  readonly craftId: string | null;
+  /** The part whose station it is and the station's name; null: a seat without one, from which nothing is steered. */
+  readonly part: PartKey | null;
+  readonly item: string | null;
+  /** The count of the stations this principal has had: samples and acts carry it. */
+  readonly number: number;
+  /** The part of the craft it is flown from, by its key; null = the craft's own command part. At the helm, the helm's control part. */
+  readonly controlPart: string | null;
+  /** What the hands may do there. Null: a passenger. */
+  readonly profile: ControlProfile | null;
+  readonly station: StationRuntime | null;
+  /** What is asked, in a pilot's words. */
+  readonly controls: ControlInputs;
+  /** The way the pilot's own instruments hold to; null = they name none. */
+  readonly sasHold: Vec3 | null;
+  /** What prograde, normal and radial are relative to. */
+  readonly reference: 'surface' | 'orbit';
 }
 
 /** How a vessel enters an island (`Island.add`). */

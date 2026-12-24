@@ -27,7 +27,7 @@ describe.skipIf(!hasAllTiles())('the session over the in-process universe', () =
       ['meridian-lunar~interstage-1', 'Meridian M-1', 'flying'],
     ]);
     expect(local.debris).toEqual([]);
-    expect(local.hash).toBe('0834be908092bd9b');
+    expect(local.hash).toBe('96cd85e5183225f3');
     // The universe behind it: one pilot on the live clock, which reads the island's tick; every vessel a row.
     const s = local.sim as LocalUniverseSession;
     const u = s.directory;
@@ -58,7 +58,7 @@ describe.skipIf(!hasAllTiles())('the session over the in-process universe', () =
     expect(s.island.id).toBe(islandId);
     const rows = s.universeHost.journalOf(islandId, cp.journalIndex);
     const kinds = new Set(rows.map((r) => (r.kind === 'input' ? `input:${(r.input as { kind: string }).kind}` : r.kind)));
-    for (const kind of ['step', 'input:controls', 'input:command', 'remove', 'margins']) expect([...kinds]).toContain(kind);
+    for (const kind of ['step', 'input:controls', 'input:act', 'remove', 'margins']) expect([...kinds]).toContain(kind);
     expect(s.island.tick - cp.tick).toBeGreaterThan(40_000);
     const replayed = replayJournal(s.universeHost.islandDeps, cp.bytes, rows);
     expect(replayed.tick).toBe(s.island.tick);

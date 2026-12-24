@@ -15,6 +15,7 @@
  *   - an operation that names a member still pins its waiting outcome before itself (protocol 4's rule), and a
  *     pose offered after a `replace` cannot leave before it (the order of the stream, protocol 7).
  */
+import { said } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -1268,12 +1269,13 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     const made: Record<number, IslandInput> = {};
     const input = (vesselId: string, tick: number, n: number): Op => {
       const base = { tick, accountId: 'directory', seq: n };
-      const i: IslandInput =
+      const i: IslandInput = said(
         n === 1 ? { ...base, kind: 'seat', vesselId, aboard: true, craftId: vesselId }
         : n === 2 ? { ...base, kind: 'protect', vesselId, on: true }
         : n === 3 ? { ...base, accountId: 'bob', kind: 'command', vesselId, command: { kind: 'lights' } }
         : n === 4 ? { ...base, kind: 'rate', rate: 10 }
-        : { ...base, kind: 'helm', vesselId, pilot: 'bob', craftId: null, controlPartKey: null };
+        : { ...base, kind: 'helm', vesselId, pilot: 'bob', craftId: null, controlPartKey: null },
+      );
       made[n] = i;
       return op(vesselId, tick, { op: 'input', input: encodeIslandInput(i), ahead: 0 });
     };

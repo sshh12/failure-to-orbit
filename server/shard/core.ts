@@ -35,7 +35,7 @@ import { canonicalPoseOp, decodeFrame, isControlFrame, nearAttitude, quantizePos
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import type { IslandCommand } from '@/sim/island';
+import type { SeatCommand } from '@/sim/island';
 import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
@@ -195,7 +195,7 @@ interface PadDisc {
   dir: Vec3;
   radius: number;
 }
-/** The commands of a seat the island executes (`IslandCommand`); the rest of `WireCommand` has no mechanics yet (contact-docking). */
+/** The commands of a seat the island executes (`SeatCommand`); the rest of `WireCommand` has no mechanics yet (contact-docking). */
 // (`armPort` and `undock` since contact-docking's 505f6c08: docking inside one island. What a port does with them is the island's.
 // `controlPoint`, "control from here",: the helm's control part becomes a command part or a
 // docking port of the craft the helm is on, null that craft's own command part; the island refuses a part that is neither.)
@@ -800,7 +800,7 @@ export class ShardCore {
     if (!pilot || pilot.vesselId === null) return refuse('Not aboard a vessel');
     let input: SeatInput;
     if (c.kind === 'velocityReference') input = { kind: 'reference', vesselId: pilot.vesselId, reference: c.reference };
-    else if (ISLAND_COMMANDS.has(c.kind)) input = { kind: 'command', vesselId: pilot.vesselId, command: c as IslandCommand };
+    else if (ISLAND_COMMANDS.has(c.kind)) input = { kind: 'command', vesselId: pilot.vesselId, command: c as SeatCommand };
     else return refuse(`The command "${c.kind}" has no mechanics on this server yet`);
     this.flown(s);
     const answer = this.host.input(s.accountId, input, m.tick);

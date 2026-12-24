@@ -82,6 +82,9 @@ interface Case {
   input: (island: Island) => { i: Unstamped; account: string };
   rate?: number;
 }
+/** Kinds no island takes yet. */
+const TO_COME: ReadonlySet<string> = new Set(['enter', 'person', 'joint', 'fixture', 'fixtureState', 'flow']);
+
 const APPLIED: readonly Case[] = [
   { name: 'controls', input: () => ({ i: { kind: 'controls', vesselId: 'alpha', controls: controls({ roll: 0.25 }), sasHold: null }, account: PILOT }) },
   { name: 'reference', input: () => ({ i: { kind: 'reference', vesselId: 'alpha', reference: 'orbit' }, account: PILOT }) },
@@ -89,6 +92,14 @@ const APPLIED: readonly Case[] = [
   { name: 'command abort', input: () => ({ i: { kind: 'command', vesselId: 'alpha', command: { kind: 'abort' } }, account: PILOT }) },
   { name: 'command controlPoint', input: (island) => ({ i: { kind: 'command', vesselId: 'alpha', command: { kind: 'controlPoint', partKey: commandPartKey(island) } }, account: PILOT_B }) },
   { name: 'seat', input: () => ({ i: { kind: 'seat', vesselId: 'beta', aboard: true, craftId: 'beta' }, account: PILOT_C }) },
+  { name: 'leaving the seat', input: () => ({ i: { kind: 'seat', vesselId: 'alpha', aboard: false }, account: PILOT_B }) },
+  {
+    name: 'engage',
+    input: (island) => {
+      const seat = island.seatOf(PILOT)!;
+      return { i: { kind: 'engage', key: seat.part!, item: seat.item!, goal: 'goal-1', groups: 1, confirm: true }, account: 'goal-1' };
+    },
+  },
   { name: 'helm', input: () => ({ i: { kind: 'helm', vesselId: 'alpha', pilot: PILOT_B, craftId: null, controlPartKey: null }, account: PILOT }) },
   {
     name: 'add',
@@ -199,7 +210,7 @@ describe("the island's own input encoding: encodeIslandInput / decodeIslandInput
 
   it('every kind of the table round-trips (`settle`, `clearing` and `jump` among them); the version written is the codec\'s; and the bytes after it are the input as an island blob writes it queued - ONE encoding', () => {
     const all = samples();
-    expect(new Set(all.map((i) => i.kind))).toEqual(new Set(Object.keys(INPUT_REPLICATION)));
+    expect(new Set(all.map((i) => i.kind))).toEqual(new Set(Object.keys(INPUT_REPLICATION).filter((k) => !TO_COME.has(k))));
     for (const x of all) {
       const bytes = encodeIslandInput(x);
       expect([bytes[0], bytes[1]]).toEqual([ISLAND_CODEC_VERSION, 0]);
@@ -244,12 +255,12 @@ describe("the island's own input encoding: encodeIslandInput / decodeIslandInput
 });
 
 describe('INPUT_REPLICATION: what a replica does with each kind', () => {
-  it('the table: every kind is applied by a replica but the destruct, which is authoritative-only; only the levers and the reference step only when accepted; only the jump never steps', () => {
+  it('the table: every kind is applied by a replica but the destruct, which is authoritative-only; only a sample and an act step only when accepted; only the jump never steps', () => {
     expect(Object.entries(INPUT_REPLICATION).filter(([, r]) => r.replica === 'authoritative').map(([k]) => k)).toEqual(['destruct']);
-    expect(Object.entries(INPUT_REPLICATION).filter(([, r]) => r.steps === 'accepted').map(([k]) => k)).toEqual(['controls', 'reference']);
+    expect(Object.entries(INPUT_REPLICATION).filter(([, r]) => r.steps === 'accepted').map(([k]) => k)).toEqual(['controls', 'act']);
     expect(Object.entries(INPUT_REPLICATION).filter(([, r]) => r.steps === 'never').map(([k]) => k)).toEqual(['jump']);
     // (The jump's flights - one landing, no step, the replica one hash with its server - are tests/unit/docking/jump.test.ts.)
-    expect(new Set(APPLIED.map((c) => c.input(scene()).i.kind))).toEqual(new Set(Object.keys(INPUT_REPLICATION).filter((k) => k !== 'destruct' && k !== 'jump')));
+    expect(new Set(APPLIED.map((c) => c.input(scene())).map(({ i, account }) => input(TICK0, i, account).kind))).toEqual(new Set(Object.keys(INPUT_REPLICATION).filter((k) => k !== 'destruct' && k !== 'jump' && !TO_COME.has(k))));
   });
 
   for (const c of APPLIED) {

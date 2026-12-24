@@ -88,16 +88,15 @@ describe("the helm's edges (request contact-docking-16)", () => {
     const now = island.members.find((m) => m.pilot !== null && island.seatOf(other)?.vesselId === m.vessel.id);
     expect(now?.pilot, `the helm after ${first}'s capsule was destroyed`).toBe(other);
     expect(island.members.filter((m) => m.pilot === first)).toEqual([]);
-    // Her levers are hers and are recorded; they steer nothing (the helm alone steers): three seconds of her pitch lever
+    // The part she steered from is gone, and nothing is left for her hands: three seconds of her pitch lever
     // leave the vessel as a copy of the island flown without it, to the bit.
     const seat = island.seatOf(first)!;
     const without = decodeIsland(s.deps, island.encode());
     for (let i = 0; i < 360; i++) {
-      if (i % 4 === 0) expect(island.applyInput(input(island.tick, { kind: 'controls', vesselId: seat.vesselId, controls: controls({ pitch: 1 }), sasHold: null }, first)).accepted).toBe(true);
+      if (i % 4 === 0) expect(island.applyInput(input(island.tick, { kind: 'controls', vesselId: seat.vesselId, controls: controls({ pitch: 1 }), sasHold: null }, first)).accepted).toBe(false);
       island.step();
       without.step();
     }
-    expect(island.seatOf(first)!.controls.pitch).toBe(1);
     for (const m of island.members) {
       const o = without.member(m.vessel.id)!.vessel;
       expect([m.vessel.w, m.vessel.q, m.vessel.v], `${m.vessel.id} under her pitch lever`).toEqual([o.w, o.q, o.v]);
@@ -179,13 +178,15 @@ describe("the helm's edges (request contact-docking-16)", () => {
     expect(helmRecordTrue(handed.island)).toBeNull();
   });
 
-  it("O6: a `seat` input naming a craft another account sits in is refused; her own craft is taken", () => {
+  it('a craft with several seats takes several people: the second sits beside the first, who keeps the helm; a seat somebody is in is refused', () => {
     const { island, id } = assembly(true, 3);
-    const r = island.applyInput(input(island.tick, { kind: 'seat', vesselId: id, aboard: true, craftId: 'station' }, ANN));
-    expect(r.accepted).toBe(false);
-    expect(r.reason).toBe("Another pilot's craft");
-    expect(island.seatOf(ANN)!.craftId).toBe('a-ferry');
-    expect(island.applyInput(input(island.tick, { kind: 'seat', vesselId: id, aboard: true, craftId: 'a-ferry' }, ANN)).accepted).toBe(true);
-    expect(island.seatOf(ANN)!.craftId).toBe('a-ferry');
+    const helmOf = island.member(id)!.pilot;
+    const sam = island.seatOf(SAM)!;
+    expect(island.applyInput(input(island.tick, { kind: 'station', account: ANN, vesselId: id, craftId: null, key: sam.part, item: sam.item, number: 2 }, ANN))).toMatchObject({ accepted: false, reason: 'Somebody sits there' });
+    expect(island.seatOf(ANN)).toMatchObject({ craftId: 'a-ferry', number: 1 });
+    expect(island.applyInput(input(island.tick, { kind: 'station', account: ANN, vesselId: id, craftId: 'station', key: null, item: null, number: 2 }, ANN)).accepted).toBe(true);
+    expect(island.seatOf(ANN)).toMatchObject({ craftId: 'station', number: 2 });
+    expect(island.seatOf(ANN)!.station).not.toBe(island.seatOf(SAM)!.station);
+    expect(island.member(id)!.pilot).toBe(helmOf);
   });
 });

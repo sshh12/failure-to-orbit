@@ -10,10 +10,11 @@
  * THE SCENE (the reviewer's `n-sovereignty` S2, S2b): an Atoll station with its last stage unfired, flown by its owner Sam,
  * and two crew ferries docked at two of its side ports, Ann's and Bob's: one vessel of three craft.
  */
+import { helmAlone, said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SimEvent } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
-import { COMMAND_AUTHORITY, decodeIsland, type Island } from '@/sim/island';
+import { decodeIsland, type Island, type SeatCommand } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { HOST, input, islandAt, loadLibrary, PILOT, setup, type Setup } from '../sim-island/helpers';
 import { arm, meet, middle } from './dockScenes';
@@ -139,10 +140,13 @@ describe("the seat's craft, always: stage, abort and the control point act on th
   });
 });
 
-describe("her own craft's commands from her seat, at the helm or not (COMMAND_AUTHORITY); the helm passes by rule", () => {
-  it('THE TABLE: every command is of her craft or of the helm, and nothing else', () => {
-    expect(Object.entries(COMMAND_AUTHORITY).filter(([, w]) => w === 'craft').map(([k]) => k).sort()).toEqual(['abort', 'armPort', 'controlPoint', 'legs', 'lights', 'stage', 'undock']);
-    expect(Object.entries(COMMAND_AUTHORITY).filter(([, w]) => w === 'helm').map(([k]) => k).sort()).toEqual(['fineControl', 'rcs', 'sas', 'sasMode']);
+describe("her own craft's commands from her seat, at the helm or not; the helm passes by rule", () => {
+  it('stages, ports, legs and lamps are of whoever sits in the craft; what turns the whole ship is the helm alone', () => {
+    const all: SeatCommand[] = [
+      { kind: 'stage' }, { kind: 'abort' }, { kind: 'legs' }, { kind: 'lights' }, { kind: 'armPort', portId: 'a/b', armed: true }, { kind: 'undock', portId: 'a/b' }, { kind: 'controlPoint', partKey: null },
+      { kind: 'sas', on: true }, { kind: 'sasMode', mode: 'stability' }, { kind: 'rcs', on: true }, { kind: 'fineControl', on: true }, { kind: 'reference', reference: 'orbit' },
+    ];
+    expect(all.filter(helmAlone).map((c) => c.kind)).toEqual(['sas', 'sasMode', 'rcs', 'fineControl', 'reference']);
   });
 
   it('TWO VISITORS AT A STATION NOBODY IS ABOARD (S3): THE ONE NOT AT THE HELM UNDOCKS FIRST, and flies off at the helm of her own ferry; the other keeps the helm of the rest', () => {
@@ -200,7 +204,7 @@ describe("her own craft's commands from her seat, at the helm or not (COMMAND_AU
     expect(island.member(hers)!.vessel.sas.enabled).toBe(true);
     expect({ stack: stacks(island).get('station'), sas: island.member(sams)!.vessel.sas.enabled }).toEqual(samsBefore);
     expect(command(island, sams, 'nobody', { kind: 'stage' }).said).toBe('Not aboard this vessel');
-    expect(command(island, sams, 'nobody', { kind: 'sas', on: true }).said).toBe('Not at the helm');
+    expect(command(island, sams, 'nobody', { kind: 'sas', on: true }).said).toBe('Not aboard this vessel');
   });
 
   it('THE HELM VACATED AND PASSED BY RULE: to the pilot aboard whose craft holds the root, else the first aboard; told; the hand-over is the holder\'s alone, to a pilot aboard', () => {

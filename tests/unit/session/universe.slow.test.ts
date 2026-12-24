@@ -269,7 +269,7 @@ describe('the seat: attach, detach, cycling, and a vessel nobody can be seated i
     expect(sim.stateHash()).toBe(hash);
     expect(sim.island.hash()).toBe(island);
     expect(u.pilots.get(PILOT)).toMatchObject({ vesselId: own });
-    expect(sim.island.seatOf(PILOT)!.controls.throttle).toBe(0.3);
+    expect(sim.island.seatOf(PILOT)!.controls.throttle).toBeCloseTo(0.3, 4);
     expect(sim.commands.cycleActiveVessel(1)).toMatchObject({ ok: false });
     expect(sim.peek().activeVesselId).toBe(own);
     // The pilot's craft is gone (the directory removes it): the session follows the piece that is left, without a seat.

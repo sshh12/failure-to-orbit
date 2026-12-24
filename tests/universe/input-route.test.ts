@@ -94,7 +94,7 @@ describe('an acknowledgement says what happened and at which tick (request unive
     const atOnce = decodeIsland(rg.host.islandDeps, bytes);
     expect(queued.mustIntegrate()).toBe(false);
     const stamp = queued.tick + 4;
-    const sample = { kind: 'controls' as const, vesselId: 'alpha', controls: controls({ roll: 0.5 }), sasHold: null, tick: stamp, accountId: 'ann', seq: 99 };
+    const sample = queued.inputOf('ann', { kind: 'controls', controls: controls({ roll: 0.5 }), sasHold: null }, { tick: stamp, seq: 99 });
     const bring = (island: typeof queued, tick: number): number => {
       let steps = 0;
       for (let k = 0; k < 64 && island.tick < tick; k++) {

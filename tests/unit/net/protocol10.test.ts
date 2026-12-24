@@ -7,6 +7,7 @@
  * RULE OF THE WIRE IS ONE VERSION A BUILD - a Hello of any other is refused 'protocol' ("A new version is ready.") before any
  * challenge, as at every step; the Hello and the refusal keep their layout for that (review.test.ts).
  */
+import { said } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -53,7 +54,7 @@ const handInput = (tick: number, vesselId: string, input: Uint8Array, checksum =
   });
   return decodeFrame(w.bytes().slice(), { source: 'server' });
 };
-const lights = (): IslandInput => ({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' }, tick: CORPUS_TICK, accountId: 'ann', seq: 3 });
+const lights = (): IslandInput => (said({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' }, tick: CORPUS_TICK, accountId: 'ann', seq: 3 }));
 
 describe('protocol 10', () => {
   it('an `input` operation of every kind it carries travels as it is, its bytes are the island\'s own encoding of the input, and what each costs is stated', () => {
@@ -69,7 +70,7 @@ describe('protocol 10', () => {
       expect(r.ok && r.messages[0]).toEqual(message);
       const got = (r.ok ? r.messages[0] : null) as IslandOpMessage;
       expect(got.body.op === 'input' && decodeIslandInput(got.body.input)).toEqual(input);
-      expect(got.vesselId).toBe(wireVesselOf(input));
+      expect(got.vesselId).toBe(wireVesselOf(CORPUS_INPUTS[i]!.input));
       sizes.push(`${CORPUS_INPUTS[i]!.name} ${encodeMessage(message).length} B (the input ${(message.body as { input: Uint8Array }).input.length})`);
     }
     console.log(`an input operation in a frame of other messages (seq 4711 on): ${sizes.join('; ')}`);

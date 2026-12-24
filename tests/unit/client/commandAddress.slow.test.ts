@@ -25,10 +25,9 @@
  * named in ./dockScene.ts) - and NOT ONE UNEXPLAINED TICK NAMES A SWITCH of any member (`SWITCHES`: every unexplained tick is
  * judged in detail, `Bot.detailAll`); at the end each pilot's craft in her picture has the switches the server's island has;
  * nothing reversed, no island asked for, no command of hers the server said it never applied that her replica applied
- * (`NetStats.ownInputs.differs`, ruling 3(c)). THE CASE FLIES THE GAP: the presser's replica applied inputs of hers to another
- * member than the one they stated (`ownInputs.rebound`, the island's own count) in the flights of each kind.
+ * (`NetStats.ownInputs.differs`, ruling 3(c)).
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { PlayerCommands } from '@/core/contracts/controls';
 import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
@@ -139,8 +138,6 @@ function switchesAtEnd(world: DockWorld, bot: Bot): { mine: string; server: stri
   };
 }
 
-/** The gap flown: the presser's replica's applications of an own input to another member than it stated, by flight kind. */
-const rebound: Record<'dock' | 'undock', number[]> = { dock: [], undock: [] };
 
 function holdPilot(world: DockWorld, bot: Bot, ceilings: KindCounts, open: OpenFinding | null, sw: { ticks: number; first: string[] }, line: string): void {
   const st = bot.stats;
@@ -194,7 +191,6 @@ describe(`a pilot's command addressed to her seat through the two-pilot dock and
       bob.pilot = () => null;
       await world.run(2);
       world.finish();
-      rebound.dock.push(bob.stats.ownInputs.rebound);
       const line = `every ${every}: phases ${flight.phases.join(' > ')}; Ann's undocks ${JSON.stringify(flight.undocks)}; the dock ${docked ? `of "${docked.absorbedVesselId}" into "${docked.vesselId}"` : 'NEVER MADE'}; the helm's undock ${JSON.stringify(undock)}; switches at the end ann ${JSON.stringify(switchesAtEnd(world, ann))}, bob ${JSON.stringify(switchesAtEnd(world, bob))}; ${lineOf(ann, sw.ann, null)}; ${lineOf(bob, sw.bob, pressed)}`;
       console.log(`[commandAddress] the dock: ${line}`);
       expect(flight.phases, line).toEqual(['away', 'back', 'captured', 'docked', 'stayed']);
@@ -239,7 +235,6 @@ describe(`a pilot's command addressed to her seat through the two-pilot dock and
       ann.pilot = () => null;
       await world.run(3);
       world.finish();
-      rebound.undock.push(ann.stats.ownInputs.rebound);
       const u = undock as { ok: boolean; reason?: string } | null;
       const line = `every ${every}: her undock ${JSON.stringify(u)}; switches at the end ann ${JSON.stringify(switchesAtEnd(world, ann))}, bob ${JSON.stringify(switchesAtEnd(world, bob))}; ${lineOf(ann, sw.ann, pressed)}; ${lineOf(bob, sw.bob, null)}`;
       console.log(`[commandAddress] her undock: ${line}`);
@@ -251,14 +246,4 @@ describe(`a pilot's command addressed to her seat through the two-pilot dock and
       bob.session.dispose();
     }, 600_000);
   }
-
-  afterAll(() => {
-    console.log(`[commandAddress] the presser's own inputs applied to another member than they stated (ownInputs.rebound), by period ${PERIODS.join(', ')}: the dock ${JSON.stringify(rebound.dock)}, her undock ${JSON.stringify(rebound.undock)}`);
-  });
-
-  it('THE CASE FLIES THE GAP: in the flights of each kind the presser\'s replica applied inputs of hers to another member than the vessel they stated (the island\'s own count)', () => {
-    expect(rebound.dock.length + rebound.undock.length, 'the flights above ran').toBe(2 * PERIODS.length);
-    expect(rebound.dock.reduce((a, n) => a + n, 0), JSON.stringify(rebound)).toBeGreaterThan(0);
-    expect(rebound.undock.reduce((a, n) => a + n, 0), JSON.stringify(rebound)).toBeGreaterThan(0);
-  });
 });

@@ -368,7 +368,7 @@ describe('U16: disconnect and logout', () => {
     expect(a.holder).toEqual({ kind: 'directory' });
     expect(a.headTick).toBe(rg.u.liveTick());
     expect(rg.u.pilots.has('ann')).toBe(false);
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toContainEqual(expect.objectContaining({ kind: 'seat', aboard: false, vesselId: 'a' }));
+    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toContainEqual(expect.objectContaining({ kind: 'exit', account: 'ann' }));
     // A returning pilot is seated by U8b.
     rg.wait(50);
     fly(rg, 'ann', 'a');
@@ -383,7 +383,7 @@ describe('U16: disconnect and logout', () => {
     const leaveTick = rg.u.liveTick();
     expect(rg.u.leave('bob').ok).toBe(true);
     const inputs = pick(rg.effects(), 'islandInput').map((e) => e.input);
-    expect(inputs).toEqual([expect.objectContaining({ kind: 'seat', aboard: false, tick: leaveTick, accountId: 'bob' })]);
+    expect(inputs).toEqual([expect.objectContaining({ kind: 'exit', account: 'bob', tick: leaveTick, accountId: 'bob' })]);
     const b = rg.u.vessel('b')!;
     expect(b.status).toBe('unattended');
     expect(b.clockId).toBe('live');

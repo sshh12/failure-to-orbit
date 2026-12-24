@@ -54,7 +54,7 @@ function islandWord(rg: HostRig, accountId: string): { vesselId: string | null; 
     if (s) return { vesselId: s.vesselId, craftId: s.craftId, how: `seated in island ${h.id}` };
   }
   for (const h of hosted) {
-    const q = h.island.queued().find((x) => x.kind === 'seat' && x.accountId === accountId && x.aboard) as Extract<IslandInput, { kind: 'seat' }> | undefined;
+    const q = h.island.queued().find((x) => x.kind === 'station' && x.account === accountId) as Extract<IslandInput, { kind: 'station' }> | undefined;
     if (q) return { vesselId: q.craftId ? (holding(h.island, q.craftId)?.vessel.id ?? null) : q.vesselId, craftId: q.craftId ?? null, how: `a seat queued in island ${h.id} for tick ${q.tick}` };
   }
   return null;

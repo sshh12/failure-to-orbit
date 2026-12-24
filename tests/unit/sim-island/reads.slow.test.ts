@@ -6,6 +6,7 @@
  * position, an island restored from such a checkpoint, and seeded sequences of every mutating call with any
  * number of reads between any two of them.
  */
+import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Prng } from '@/core/math/hash';
 import { v3 } from '@/core/math/vec3';
@@ -113,7 +114,7 @@ describe('reads change nothing', () => {
     let seq = 0;
     let calls = 0;
     let extra = 0;
-    const stamped = (tick: number, body: Unstamped, accountId = PILOT): IslandInput => ({ ...body, tick, accountId, seq: seq++ }) as IslandInput;
+    const stamped = (tick: number, body: Unstamped, accountId = PILOT): IslandInput => said({ ...body, tick, accountId, seq: seq++ });
     const call = (fn: () => unknown): void => {
       between(island, calls++);
       fn();

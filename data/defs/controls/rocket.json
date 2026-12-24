@@ -12,7 +12,8 @@
     { "id": "rcs", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
     { "id": "fine", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
     { "id": "gear", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
-    { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" }
+    { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "reference", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" }
   ],
   "actions": [
     { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
@@ -20,6 +21,7 @@
     { "id": "abort", "does": "abort", "arg": "none", "authority": "craft", "predict": "now" },
     { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
     { "id": "holdMode", "does": "switch", "arg": "number", "authority": "station", "predict": "now", "params": { "channel": "mode" } },
+    { "id": "reference", "does": "switch", "arg": "number", "authority": "station", "predict": "now", "params": { "channel": "reference", "instrument": true } },
     { "id": "rcs", "does": "switch", "arg": "none", "authority": "station", "predict": "now", "params": { "channel": "rcs" } },
     { "id": "fine", "does": "switch", "arg": "none", "authority": "station", "predict": "now", "params": { "channel": "fine" } },
     { "id": "gear", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "gear" } },

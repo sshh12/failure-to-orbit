@@ -20,7 +20,10 @@
  * mode), the previous pose of presentation interpolation (the first frame after a restore is not
  * interpolated), terrain requests (they are issued again at the next control tick) and counters.
  */
-import type { ControlInputs } from '@/core/contracts/controls';
+import type { Flow } from '@/core/contracts/assembly';
+import type { ActionArg, Controls } from '@/core/contracts/control';
+import type { PartKey } from '@/core/contracts/ids';
+import type { PersonOp } from '@/core/contracts/person';
 import type { Vec3 } from '@/core/math/vec3';
 import { hashLibrary } from '@/core/defs/hash';
 import { TICKS_PER_SECOND } from '../clock';
@@ -28,14 +31,14 @@ import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/
 import { decodeVessel, encodeVessel, hashBytes, libraryResolver, rebuildStructure, VesselDecodeError, type DefResolver, type Vessel } from '../vessel';
 import { Reader, Writer } from '../vessel/codec';
 import { poseLeaves, sameLeaf, setVesselLeaves, vesselLeaves } from '../vessel/leaves';
-import type { IslandCommand, IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, NascentOrigin, ReservationState, StepMode } from './api';
+import type { IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, NascentOrigin, ReservationState, StepMode } from './api';
 import { isStateOutcome } from './api';
 import { inputOrder, jumpAccepted } from './inputs';
 import type { IslandImpl } from './island';
 import { fresh, relist, restoreMember, wake, type Rec } from './members';
 import { IslandOpError } from './ops';
 import { setReference } from './reference';
-import type { Seat } from './seats';
+import { Seat } from './seats';
 import type { RailsEvent, RailsEventKind } from './rails';
 import { orbitOf } from './rails';
 
@@ -44,7 +47,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 12;
+export const ISLAND_CODEC_VERSION = 13;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -55,11 +58,12 @@ const EVENT_KINDS: readonly RailsEventKind[] = ['soiEnter', 'soiExit', 'atmosphe
 /** (The index is in the bytes, of this list and those below: a new order is a new version.) */
 const RESERVATIONS: readonly ReservationState[] = ['none', 'requested', 'granted', 'denied', 'committed'];
 const TIMERS: readonly IslandTimer[] = ['handsOff', 'enginesOff'];
-const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'reference', 'command', 'seat', 'helm', 'add', 'remove', 'reservation', 'destruct', 'timer', 'rate', 'mergeAt', 'protect', 'settle', 'clearing', 'jump'];
+const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter', 'exit', 'station', 'engage', 'helm', 'add', 'remove', 'reservation', 'destruct', 'timer', 'rate', 'mergeAt', 'protect', 'settle', 'clearing', 'jump', 'fixture', 'fixtureState', 'flow', 'person', 'joint'];
+/** Channels a profile may have: more is no sample. */
+const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
-const COMMAND_KINDS: readonly IslandCommand['kind'][] = ['stage', 'abort', 'sas', 'sasMode', 'rcs', 'legs', 'lights', 'fineControl', 'armPort', 'undock', 'controlPoint'];
-const SAS_MODES: readonly string[] = ['stability', 'prograde', 'retrograde', 'normal', 'antinormal', 'radialOut', 'radialIn', 'maneuver', 'target', 'antiTarget', 'portAlign'];
+const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use'];
 
 const indexIn = <T>(list: readonly T[], x: T, what: string): number => {
   const i = list.indexOf(x);
@@ -96,14 +100,106 @@ function wOptTick(w: Writer, t: number | null): void {
   if (t !== null) w.f64(t);
 }
 const rOptTick = (r: Reader): number | null => (r.bool() ? r.f64() : null);
-function wControls(w: Writer, c: ControlInputs): void {
-  w.f64(c.pitch);
-  w.f64(c.yaw);
-  w.f64(c.roll);
-  wVec(w, c.translate);
-  w.f64(c.throttle);
+const wOptNum = (w: Writer, x: number | null): void => {
+  w.bool(x !== null);
+  if (x !== null) w.uint(x);
+};
+const rOptNum = (r: Reader): number | null => (r.bool() ? r.uint() : null);
+
+/** What the hands ask: a bit for each channel that is not at rest, then those. */
+function wControls(w: Writer, c: Controls): void {
+  w.u8(c.profile);
+  w.uint(c.values.length);
+  w.uint(c.values.reduce((mask, x, i) => (x === 0 ? mask : mask + 2 ** i), 0));
+  for (const x of c.values) if (x !== 0) w.int(x);
 }
-const rControls = (r: Reader): ControlInputs => ({ pitch: r.f64(), yaw: r.f64(), roll: r.f64(), translate: rVec(r), throttle: r.f64() });
+function rControls(r: Reader): Controls {
+  const profile = r.u8();
+  const count = r.uint();
+  if (count > MOST_CHANNELS) throw new IslandOpError('format', `a sample of ${count} channels`);
+  const mask = r.uint();
+  return { profile, values: Array.from({ length: count }, (_, i) => (Math.floor(mask / 2 ** i) % 2 === 1 ? r.int() : 0)) };
+}
+
+const wKey = (w: Writer, key: PartKey): void => {
+  wStr(w, key.craft);
+  wStr(w, key.part);
+};
+const rKey = (r: Reader): PartKey => ({ craft: rStr(r), part: rStr(r) });
+const wOptKey = (w: Writer, key: PartKey | null): void => {
+  w.bool(key !== null);
+  if (key !== null) wKey(w, key);
+};
+const rOptKey = (r: Reader): PartKey | null => (r.bool() ? rKey(r) : null);
+
+function wArg(w: Writer, a: ActionArg): void {
+  w.u8(indexIn(ARG_KINDS, a.kind, 'argument'));
+  if (a.kind === 'number' || a.kind === 'partNumber') w.num(a.value);
+  if (a.kind === 'part' || a.kind === 'partNumber') {
+    wKey(w, a.key);
+    wOptStr(w, a.item ?? null);
+  }
+  if (a.kind === 'use') {
+    wKey(w, a.key);
+    wStr(w, a.verb);
+    wStr(w, a.item);
+  }
+}
+function rArg(r: Reader): ActionArg {
+  const kind = fromIndex(ARG_KINDS, r.u8(), 'argument');
+  if (kind === 'none') return { kind };
+  if (kind === 'use') return { kind, key: rKey(r), verb: rStr(r), item: rStr(r) };
+  const value = kind === 'number' || kind === 'partNumber' ? r.num() : 0;
+  if (kind === 'number') return { kind, value };
+  const key = rKey(r);
+  const item = rOptStr(r);
+  const named = item === null ? { key } : { key, item };
+  return kind === 'part' ? { kind, ...named } : { kind, ...named, value };
+}
+
+/** A record of another part of the game, whole: said seldom, and its shape is not this codec's. Members in the order of their names. */
+function wPlain(w: Writer, x: unknown): void {
+  if (x === null) w.u8(0);
+  else if (typeof x === 'boolean') w.u8(x ? 2 : 1);
+  else if (typeof x === 'number') {
+    w.u8(3);
+    w.num(x);
+  } else if (typeof x === 'string') {
+    w.u8(4);
+    wStr(w, x);
+  } else if (Array.isArray(x)) {
+    w.u8(5);
+    w.uint(x.length);
+    for (const e of x) wPlain(w, e);
+  } else if (typeof x === 'object') {
+    const all = Object.entries(x).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
+    w.u8(6);
+    w.uint(all.length);
+    for (const [k, v] of all) {
+      wStr(w, k);
+      wPlain(w, v);
+    }
+  } else throw new Error(`island codec: a ${typeof x} has no bytes`);
+}
+function rPlain(r: Reader): unknown {
+  const tag = r.u8();
+  if (tag === 0) return null;
+  if (tag === 1 || tag === 2) return tag === 2;
+  if (tag === 3) return r.num();
+  if (tag === 4) return rStr(r);
+  if (tag === 5) {
+    const out: unknown[] = [];
+    for (let n = r.uint(); n > 0; n--) out.push(rPlain(r));
+    return out;
+  }
+  if (tag === 6) {
+    const out: [string, unknown][] = [];
+    for (let n = r.uint(); n > 0; n--) out.push([rStr(r), rPlain(r)]);
+    return Object.fromEntries(out);
+  }
+  throw new IslandOpError('format', `an unknown value ${tag}`);
+}
+
 function wBytes(w: Writer, b: Uint8Array): void {
   w.uint(b.length);
   w.bytes(b);
@@ -117,28 +213,34 @@ function wInput(w: Writer, i: IslandInput): void {
   w.f64(i.seq);
   switch (i.kind) {
     case 'controls':
-      wStr(w, i.vesselId);
+      w.u8(i.station);
       wControls(w, i.controls);
-      w.bool(i.sasHold !== null);
-      if (i.sasHold !== null) wVec(w, i.sasHold);
       break;
-    case 'reference':
-      wStr(w, i.vesselId);
-      w.bool(i.reference === 'orbit');
+    case 'act':
+      w.u8(i.station);
+      w.u8(i.action);
+      wArg(w, i.arg);
       break;
-    case 'command':
-      wStr(w, i.vesselId);
-      w.u8(indexIn(COMMAND_KINDS, i.command.kind, 'command'));
-      if (i.command.kind === 'sas' || i.command.kind === 'rcs' || i.command.kind === 'fineControl') w.bool(i.command.on);
-      if (i.command.kind === 'sasMode') w.u8(indexIn(SAS_MODES, i.command.mode, 'SAS mode'));
-      if (i.command.kind === 'armPort' || i.command.kind === 'undock') wStr(w, i.command.portId);
-      if (i.command.kind === 'armPort') w.bool(i.command.armed);
-      if (i.command.kind === 'controlPoint') wOptStr(w, i.command.partKey);
+    case 'enter':
+      wBytes(w, i.person);
       break;
-    case 'seat':
+    case 'exit':
+      wStr(w, i.account);
+      break;
+    case 'station':
+      wStr(w, i.account);
       wStr(w, i.vesselId);
-      w.bool(i.aboard);
-      wOptStr(w, i.craftId ?? null);
+      wOptStr(w, i.craftId);
+      wOptKey(w, i.key);
+      wOptStr(w, i.item);
+      w.u8(i.number);
+      break;
+    case 'engage':
+      wKey(w, i.key);
+      wStr(w, i.item);
+      wOptStr(w, i.goal);
+      w.uint(i.groups);
+      w.bool(i.confirm);
       break;
     case 'helm':
       wStr(w, i.vesselId);
@@ -188,36 +290,50 @@ function wInput(w: Writer, i: IslandInput): void {
     case 'jump':
       w.f64(i.toTick);
       break;
+    case 'fixture':
+      wStr(w, i.id);
+      wOptNum(w, i.revision);
+      break;
+    case 'fixtureState':
+      wStr(w, i.id);
+      w.uint(i.seq);
+      wPlain(w, i.patch);
+      break;
+    case 'flow':
+      w.bool('start' in i);
+      if ('start' in i) wPlain(w, i.start);
+      else w.uint(i.stop);
+      break;
+    case 'person':
+      wStr(w, i.account);
+      wPlain(w, i.op);
+      break;
+    case 'joint':
+      wKey(w, i.key);
+      wStr(w, i.joint);
+      w.f64(i.to);
+      break;
   }
 }
+
+type Of<K extends IslandInput['kind']> = Extract<IslandInput, { kind: K }>;
 
 function rInput(r: Reader): IslandInput {
   const kind = fromIndex(INPUT_KINDS, r.u8(), 'input kind');
   const base = { tick: r.f64(), accountId: rStr(r), seq: r.f64() };
   switch (kind) {
     case 'controls':
-      return { ...base, kind, vesselId: rStr(r), controls: rControls(r), sasHold: r.bool() ? rVec(r) : null };
-    case 'reference':
-      return { ...base, kind, vesselId: rStr(r), reference: r.bool() ? 'orbit' : 'surface' };
-    case 'command': {
-      const vesselId = rStr(r);
-      const c = fromIndex(COMMAND_KINDS, r.u8(), 'command');
-      let command: IslandCommand;
-      if (c === 'sas' || c === 'rcs' || c === 'fineControl') command = { kind: c, on: r.bool() };
-      else if (c === 'sasMode') command = { kind: c, mode: fromIndex(SAS_MODES, r.u8(), 'SAS mode') as Extract<IslandCommand, { kind: 'sasMode' }>['mode'] };
-      else if (c === 'armPort') command = { kind: c, portId: rStr(r), armed: r.bool() };
-      else if (c === 'undock') command = { kind: c, portId: rStr(r) };
-      else if (c === 'controlPoint') command = { kind: c, partKey: rOptStr(r) };
-      else command = { kind: c };
-      return { ...base, kind, vesselId, command };
-    }
-    case 'seat': {
-      const seat: Extract<IslandInput, { kind: 'seat' }> = { ...base, kind, vesselId: rStr(r), aboard: r.bool() };
-      // (An input that names no craft has no such field, as it was given.)
-      const craftId = rOptStr(r);
-      if (craftId !== null) seat.craftId = craftId;
-      return seat;
-    }
+      return { ...base, kind, station: r.u8(), controls: rControls(r) };
+    case 'act':
+      return { ...base, kind, station: r.u8(), action: r.u8(), arg: rArg(r) };
+    case 'enter':
+      return { ...base, kind, person: rBytes(r) };
+    case 'exit':
+      return { ...base, kind, account: rStr(r) };
+    case 'station':
+      return { ...base, kind, account: rStr(r), vesselId: rStr(r), craftId: rOptStr(r), key: rOptKey(r), item: rOptStr(r), number: r.u8() };
+    case 'engage':
+      return { ...base, kind, key: rKey(r), item: rStr(r), goal: rOptStr(r), groups: r.uint(), confirm: r.bool() };
     case 'helm':
       return { ...base, kind, vesselId: rStr(r), pilot: rOptStr(r), craftId: rOptStr(r), controlPartKey: rOptStr(r) };
     case 'add':
@@ -242,6 +358,16 @@ function rInput(r: Reader): IslandInput {
       return { ...base, kind, a: rStr(r), b: rStr(r), on: r.bool(), sinceTick: r.f64() };
     case 'jump':
       return { ...base, kind, toTick: r.f64() };
+    case 'fixture':
+      return { ...base, kind, id: rStr(r), revision: rOptNum(r) };
+    case 'fixtureState':
+      return { ...base, kind, id: rStr(r), seq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
+    case 'flow':
+      return r.bool() ? { ...base, kind, start: rPlain(r) as Omit<Flow, 'settled'> } : { ...base, kind, stop: r.uint() };
+    case 'person':
+      return { ...base, kind, account: rStr(r), op: rPlain(r) as PersonOp };
+    case 'joint':
+      return { ...base, kind, key: rKey(r), joint: rStr(r), to: r.f64() };
   }
 }
 
@@ -355,12 +481,9 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
   for (const s of seats) {
     wStr(b, s.accountId);
     wStr(b, s.vesselId);
-    wControls(b, s.controls);
-    b.bool(s.sasHold !== null);
-    if (s.sasHold !== null) wVec(b, s.sasHold);
-    b.bool(s.reference === 'orbit');
-    wOptStr(b, s.craftId);
-    wOptStr(b, s.controlPart);
+    for (const x of [s.craftId, s.controlPart, s.item]) wOptStr(b, x);
+    wOptKey(b, s.part);
+    b.u8(s.number);
   }
   // The queue in the canonical order of inputs: the order they arrived in is no state.
   const queue = island.queue.slice().sort(inputOrder);
@@ -782,9 +905,13 @@ export function decodeIslandInto(make: (init: IslandInit) => IslandImpl, deps: I
     island.pass.remember(contacts);
     for (let n = r.uint(); n > 0; n--) {
       const accountId = rStr(r);
-      const seat: Seat = { accountId, vesselId: rStr(r), craftId: null, controlPart: null, controls: rControls(r), sasHold: r.bool() ? rVec(r) : null, reference: r.bool() ? 'orbit' : 'surface' };
+      const seat = new Seat(island, accountId);
+      seat.vesselId = rStr(r);
       seat.craftId = rOptStr(r);
       seat.controlPart = rOptStr(r);
+      seat.item = rOptStr(r);
+      seat.part = rOptKey(r);
+      seat.number = r.u8();
       island.seats.set(accountId, seat);
     }
     for (let n = r.uint(); n > 0; n--) island.queue.push(rInput(r));

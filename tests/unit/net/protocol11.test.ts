@@ -14,6 +14,7 @@
  * A decoder of 10 cannot read a body, a rules document or a clock of 11: ONE VERSION A BUILD - a Hello of 10 is refused
  * 'protocol' ("A new version is ready.") before any challenge, and a client of 11 by a gateway of 10 alike.
  */
+import { said } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -56,7 +57,7 @@ const handInput = (tick: number, input: Uint8Array, ahead: number): ReturnType<t
   });
   return decodeFrame(w.bytes().slice(), { source: 'server' });
 };
-const lights = (tick: number): IslandInput => ({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' }, tick, accountId: 'ann', seq: 3 });
+const lights = (tick: number): IslandInput => (said({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' }, tick, accountId: 'ann', seq: 3 }));
 const inputOp = (tick: number, ahead: unknown): IslandOpMessage => ({ type: 'islandOp', island: 3, epoch: 2, tick, seq: 4711, vesselId: 'alpha', body: { op: 'input', input: encodeIslandInput(lights(tick)), ahead: ahead as number }, checksum: null });
 
 /** PROTOCOL 10's closed form of a clock's schedule, copied from src/core/contracts/universe.ts as it stood at 10 (the reference of the property case). */

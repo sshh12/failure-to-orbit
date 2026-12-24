@@ -28,6 +28,7 @@
     { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" },
     { "act": "view.guide", "key": "F1", "touch": "sheet", "icon": "guide", "label": "Guide" },
     { "act": "view.navball", "key": "Tab", "touch": "sheet", "icon": "ball", "label": "Ball" },
+    { "act": "reference", "key": "BracketLeft", "touch": "sheet", "icon": "ball", "label": "Ref" },
     { "act": "view.screen1", "key": "Digit9", "touch": "sheet", "icon": "screen", "label": "Left" },
     { "act": "view.screen2", "key": "Digit0", "touch": "sheet", "icon": "screen", "label": "Middle" },
     { "act": "view.screen3", "key": "Minus", "touch": "sheet", "icon": "screen", "label": "Right" }

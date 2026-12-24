@@ -33,7 +33,7 @@ import type { DockingPortModuleDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { portFrame } from '@/sim/contact/capture';
-import type { Island, IslandCommand, IslandInput, IslandMember } from '@/sim/island';
+import type { Island, SeatCommand, IslandInput, IslandMember } from '@/sim/island';
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
 import { armPort } from '@/sim/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
@@ -74,7 +74,7 @@ function islandWord(rg: HostRig, accountId: string): string | null {
     if (s) return s.vesselId;
   }
   for (const h of hosted) {
-    const q = h.island.queued().find((x) => x.kind === 'seat' && x.accountId === accountId && x.aboard) as Extract<IslandInput, { kind: 'seat' }> | undefined;
+    const q = h.island.queued().find((x) => x.kind === 'station' && x.account === accountId) as Extract<IslandInput, { kind: 'station' }> | undefined;
     if (q) return q.craftId ? (holding(h.island, q.craftId)?.vessel.id ?? null) : q.vesselId;
   }
   return null;
@@ -98,8 +98,8 @@ function portOf(m: IslandMember, craftId: string, instanceId: string): { p: Vec3
 class AnnBack {
   phase: 'away' | 'back' | 'captured' = 'away';
   private switched = false;
-  act(island: Island, annCraft: string, bobCraft: string): { controls?: ControlInputs; commands: IslandCommand[] } {
-    const out: { controls?: ControlInputs; commands: IslandCommand[] } = { commands: [] };
+  act(island: Island, annCraft: string, bobCraft: string): { controls?: ControlInputs; commands: SeatCommand[] } {
+    const out: { controls?: ControlInputs; commands: SeatCommand[] } = { commands: [] };
     const mine = holding(island, annCraft);
     const theirs = holding(island, bobCraft);
     if (!mine || !theirs || mine === theirs || this.phase === 'captured') return out;

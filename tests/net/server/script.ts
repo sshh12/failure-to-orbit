@@ -4,15 +4,16 @@
  * pilot's seat with the levers on the wire's grid, and played back over a socket at those ticks: a wire-level
  * client has no replica, it cannot steer, it replays), and the game process's own account of itself (`/ops.json`).
  */
+import { heard } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
-import { TICKS_PER_SECOND, type WireControls } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type WireCommand, type WireControls } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { createAscentPilot } from '@/pilot/generic/ascent';
 import { runHeadless } from '@/pilot/runner';
 import { utOfTick } from '@/sim/clock';
-import type { IslandInput } from '@/sim/island';
+import type { IslandInput, SeatWord } from '@/sim/island';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { PILOT_ACCOUNT } from '@/session/api';
 import type { UniverseHost } from '@/universe/host';
@@ -29,7 +30,7 @@ export const LEAD_TICKS = 18;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 export const wireOf = (c: ControlInputs): WireControls => ({ throttle: clamp(Math.round(c.throttle * 255), 0, 255), pitch: clamp(Math.round(c.pitch * 127), -127, 127), yaw: clamp(Math.round(c.yaw * 127), -127, 127), roll: clamp(Math.round(c.roll * 127), -127, 127), tx: clamp(Math.round(c.translate.x * 127), -127, 127), ty: clamp(Math.round(c.translate.y * 127), -127, 127), tz: clamp(Math.round(c.translate.z * 127), -127, 127) });
 
-export type ScriptEntry = { offset: number; input: Extract<IslandInput, { kind: 'controls' | 'reference' | 'command' }> };
+export type ScriptEntry = { offset: number; input: SeatWord };
 
 export interface Ops {
   state: string;
@@ -132,8 +133,8 @@ export async function recordScript(startTick: number, seconds?: number): Promise
     journal: (_islandId, row) => {
       if (row.kind !== 'input') return;
       const input = row.input as IslandInput;
-      if (input.accountId !== PILOT_ACCOUNT || (input.kind !== 'controls' && input.kind !== 'reference' && input.kind !== 'command')) return;
-      script.push({ offset: input.tick - startTick, input: structuredClone(input) });
+      const word = input.accountId === PILOT_ACCOUNT ? heard(input) : null;
+      if (word !== null) script.push({ offset: input.tick - startTick, input: word });
     },
   });
   const inner = createAscentPilot(analyzeVehicle(defs, defs.vehicles[base.vehicle]!), {});
@@ -179,7 +180,7 @@ export class ScriptPlayer {
       this.client.input(wireOf(i.controls), tick, i.sasHold);
       this.sentInputs++;
     } else if (i.kind === 'reference') this.client.command(tick, { kind: 'velocityReference', reference: i.reference });
-    else this.client.command(tick, i.command);
+    else this.client.command(tick, i.command as WireCommand);
     this.sent++;
   }
 

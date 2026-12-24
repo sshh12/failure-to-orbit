@@ -22,6 +22,7 @@
  * to its replica as its server did in contact-docking's tests/unit/sim-island/inputCarrier.test.ts; the levers and the
  * reference are not this operation's (the control frames: the two pilots' case).
  */
+import { said, type Say } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
@@ -36,7 +37,7 @@ beforeAll(async () => {
   defs = await library();
 });
 
-type Unstamped = IslandInput extends infer I ? (I extends IslandInput ? Omit<I, 'tick' | 'accountId' | 'seq'> : never) : never;
+type Unstamped = Say;
 
 /** The cases: each an input of one kind, by its author, made of the scene's ids (`own` ann's capsule, `c` the covers). */
 interface Case {
@@ -113,7 +114,7 @@ async function fly(c: Case, queued: boolean, word: { rate: number } | null = nul
   const island = (): ReturnType<typeof server.host.journaled> => server.host.journaled(islandId);
   const now = (): number => server.host.islands.get(islandId)!.island.tick;
   let seq = 900;
-  const give = (i: Unstamped, account: string, tick: number): void => void island()!.applyInput({ ...i, tick, accountId: account, seq: ++seq } as IslandInput);
+  const give = (i: Unstamped, account: string, tick: number): void => void island()!.applyInput(said({ ...i, tick, accountId: account, seq: ++seq }));
   // (Bob sits in ann's capsule: his commands are a pilot's aboard who is not at the helm, carried as every seat.)
   give({ kind: 'seat', vesselId: own.id, aboard: true, craftId: null }, 'bob', now());
   await world.run(BEFORE_S);
@@ -121,7 +122,7 @@ async function fly(c: Case, queued: boolean, word: { rate: number } | null = nul
   const v = server.host.islands.get(islandId)!.island.member(own.id)!.vessel;
   const part = v.parts.find((p) => p.command !== null)!;
   const made = [c.make(own.id, covers, `${v.crafts[part.craft]!.craftId}/${part.instanceId}`)].flat();
-  for (const { i, account } of made) expect(carriedByInput({ ...i, tick: 0, accountId: account, seq: 0 } as IslandInput), c.name).toBe(true);
+  for (const { i, account } of made) expect(carriedByInput(server.host.islands.get(islandId)!.island, said({ ...i, tick: 0, accountId: account, seq: 0 })), c.name).toBe(true);
   const T = queued ? now() + 9 : now();
   for (const { i, account } of made) give(i, account, T);
   if (word) replica.clockRate(T, word.rate);

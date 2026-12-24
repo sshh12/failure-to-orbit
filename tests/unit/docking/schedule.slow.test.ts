@@ -97,9 +97,10 @@ function fly(scene: SharedScene, ticks: number, inFlightAt: number, inputs: (ser
       pred = { island: decodeIsland(deps, bytes, { mode: 'predict' }), log: { ops: [], runs: [] } };
     }
     // (The server's inputs; the authoritative copy decoded in flight is given them as a host's journal gives them to a
-    // restored island. A replica is given none: what they did reaches it in the log.)
+    // restored island. A replica is given a seat as the wire gives it one; what the others did reaches it in the log.)
     for (const i of inputs(server)) {
       expect(server.applyInput(i).accepted).toBe(true);
+      if (i.kind === 'station') expect(replica.applyInput(i).accepted).toBe(true);
       if (auth) expect(auth.island.applyInput(i).accepted).toBe(true);
     }
     const step: { ops: AppliedOp[]; runs: SteppedRun[] } = { ops: [], runs: [] };
