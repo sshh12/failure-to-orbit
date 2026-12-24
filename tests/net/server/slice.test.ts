@@ -354,7 +354,7 @@ describe('the vertical slice: combined shape, host stack', () => {
       // newest may have been on their way: those are sent again from the script, with their stamps (THE PLAYER
       // GOES BACK TO THE ENTRY AFTER THE LAST DURABLE SAMPLE). Nothing else is restated: the restored island holds
       // its queue.
-      expect(resumed.resumed).toMatchObject({ vesselId });
+      expect(resumed.resumed).toMatchObject({ craft: vesselId });
       const durable = resumed.resumed!.lastInputSeq;
       expect(durable, 'the last durable input is one the client sent').toBeLessThanOrEqual(inputsBefore);
       expect(inputsBefore - durable, 'samples on their way when the process stopped').toBeLessThanOrEqual(8);
