@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
-import { ascentPilots, countOf, fly, letterOf, STATE_CLASSES, STATES_PER_CLASS, type Rates } from './handOver';
+import { ascentPilots, countOf, fly, launchers, letterOf, STATE_CLASSES, STATES_PER_CLASS, type Rates } from './handOver';
 import recorded from './rates.json';
 
 const STATES = Math.min(STATES_PER_CLASS, Number(process.env.ASCENT_STATES ?? STATES_PER_CLASS));
@@ -15,7 +15,7 @@ const EDGE = 1;
 export async function gridOf(part: number, parts: number): Promise<void> {
   const defs = await loadDefs(fsDefSource('data/defs'));
   const rates = recorded as Rates;
-  for (const vehicle of Object.keys(defs.vehicles).sort().filter((_, i) => i % parts === part))
+  for (const vehicle of launchers(defs).filter((_, i) => i % parts === part))
     describe(`${vehicle}, taken over`, () => {
       for (const kind of STATE_CLASSES)
         it(`${kind}: as many reach orbit as were recorded, and no more are lost`, async () => {

@@ -11,6 +11,7 @@ import { runHeadless } from '@/pilot/runner';
 import { createAscentPilot } from '@/pilot/generic/ascent';
 import { createLocalSession } from '@/session';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
+import { fliesFromPad } from '@/universe/kinds';
 import { fleetTerrain } from '../fleet/flights';
 
 export const STATE_CLASSES = ['pad', 'climb', 'offPath', 'cut', 'falling', 'handsOff', 'thrown', 'tumbling', 'stageLost', 'engineOut'] as const;
@@ -207,4 +208,6 @@ export async function fly(defs: DefLibrary, state: HandOver, make: () => Pilot, 
 /** Launcher by launcher and class by class, the ends of its states in their order: `rates.json`. */
 export type Rates = Record<string, Record<StateClass, Ends>>;
 
+/** What has an ascent to take over. */
+export const launchers = (defs: DefLibrary): string[] => Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind)).sort();
 export const STATES_PER_CLASS = 20;

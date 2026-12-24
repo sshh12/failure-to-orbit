@@ -9,6 +9,7 @@ import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { analyzeVehicle, deltaVToLowOrbit, idealDeltaV, launchBodyOf } from '@/sim/vessel/analyze';
+import { fliesFromPad } from '@/universe/kinds';
 
 const G0 = 9.80665;
 let lib: DefLibrary;
@@ -111,13 +112,13 @@ describe('analyzeVehicle: delta-v per stage against the rocket equation by hand 
 });
 
 describe('analyzeVehicle: the read-outs of the hangar', () => {
-  it('every vehicle reaches low orbit of its launch body and is classified for a pad', () => {
+  it('every vehicle that flies from a pad reaches low orbit of its launch body and is classified for a pad', () => {
     const body = launchBodyOf(lib);
     const toOrbit = deltaVToLowOrbit(lib, body);
     expect(toOrbit).toBeGreaterThan(9000);
     expect(toOrbit).toBeLessThan(9700);
     const classes: Record<string, string> = {};
-    for (const v of Object.values(lib.vehicles)) {
+    for (const v of Object.values(lib.vehicles).filter((x) => fliesFromPad(x.kind))) {
       const c = analyzeVehicle(lib, v);
       expect(c.deltaVInOrbit, v.id).not.toBeNull();
       expect(c.stages).toHaveLength(v.stages.length);

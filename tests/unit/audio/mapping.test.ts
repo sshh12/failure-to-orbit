@@ -26,6 +26,7 @@ import {
 } from '@/audio/mapping';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { fliesFromPad } from '@/universe/kinds';
 
 let cfg: AudioConfig;
 beforeAll(async () => {
@@ -148,14 +149,15 @@ describe('structure-borne paths', () => {
   });
   it('reach a chase camera over the whole zoom range of every vehicle (vacuum is muffled, not mute)', async () => {
     // Only a camera attached to the vessel receives this share (AudioListener.attachedVesselId), so the
-    // range follows the chase rigs: full at the default distance, still clearly there halfway out.
+    // range follows the chase rigs: full at the default distance, still clearly there halfway out. Only what flies is
+    // looked at from so far that nothing of it is left.
     const defs = await loadDefs(fsDefSource());
-    const chase = Object.values(defs.vehicles).map((v) => v.cameras.chase);
-    expect(chase.length).toBeGreaterThan(0);
-    for (const c of chase) {
+    const vehicles = Object.values(defs.vehicles);
+    expect(vehicles.length).toBeGreaterThan(0);
+    for (const { kind, cameras: { chase: c } } of vehicles) {
       expect(attachFactor(c.defaultDistance, prop())).toBeGreaterThan(0.95);
       expect(attachFactor(c.maxDistance / 2, prop())).toBeGreaterThan(0.25);
-      expect(attachFactor(c.maxDistance, prop())).toBeLessThan(0.05);
+      if (fliesFromPad(kind)) expect(attachFactor(c.maxDistance, prop())).toBeLessThan(0.05);
     }
   });
 });

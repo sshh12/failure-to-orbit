@@ -15,13 +15,18 @@
  * OUT of the projection, and nothing else:
  *   VehicleDef   `name`; `kind`; `cameras` (the cockpit camera's part and seat, the chase distances); `cockpit`
  *                (the interior's id); the `label` of a stage group; the `label` and `icon` of a stage; the
- *                `name` of a crew member.
+ *                `name` of a crew member; `access`, `slotClass`, `bays` and `handling` (who may use it, where it fits, what
+ *                it was measured to do: asked of the definitions when a deed or a plan needs them).
  *   ModuleDef    command: `cockpit`, `sensorCamera`, and of each seat `lookDir` and `upDir` (where the camera
  *                looks). A seat's `id` and `pos` stay in: the crew's g dose is taken at the seat.
  *                engine: `plume` and `sound` (references to a visual and to audio).
  * (A module's are named beside what its file must state: ./moduleKinds.ts.)
  * Everything else is IN, also a field added later: a new field is frozen until it is named there, which is
- * the safe side. (A part's `name`, `visual`, bounds and aerodynamics were never in its fingerprint.)
+ * the safe side. (A part's `name`, `visual`, `form`, `look`, `zones`, bounds and aerodynamics are not in its fingerprint.)
+ *
+ * IDENTITY AND TUNING. The projection holds both: a state in the middle of a step means nothing under other masses. What
+ * rests is another matter: a parked craft is known by the NAMES of what it is made of (`partIdentity`,
+ * `vehicleIdentity`), and masses, curves, shapes and looks are read fresh when it is woken. A heavier jeep is still that jeep.
  *
  * Pure functions of the definition; the result is hashed as canonical JSON.
  */
@@ -39,11 +44,40 @@ export function partSimProjection(def: PartDef): unknown {
 
 /** What the simulation reads of a vehicle. */
 export function vehicleSimProjection(vehicle: VehicleDef): unknown {
-  const { name: _name, kind: _kind, cameras: _cameras, cockpit: _cockpit, stageGroups, stages, crew, ...simulated } = vehicle;
+  const { name: _name, kind: _kind, cameras: _cameras, cockpit: _cockpit, access: _access, slotClass: _slotClass, bays: _bays, handling: _handling, stageGroups, stages, crew, ...simulated } = vehicle;
   return {
     ...simulated,
     stageGroups: stageGroups.map((g) => g.id),
     stages: stages.map(({ label: _label, icon: _icon, ...stage }) => stage),
     crew: crew.map((c) => c.seat),
   };
+}
+
+/** The names a resting part is known by, each list sorted: moving an entry about its file changes nothing. */
+export interface PartIdentity {
+  /** `<type>` or `<type>:<id>`: a module that became another kind is another module. */
+  modules: string[];
+  resources: string[];
+  joints: string[];
+  doors: string[];
+  stations: string[];
+  /** A form's sockets are attach nodes of its part, as those of a part without a form are. */
+  sockets: string[];
+}
+
+export function partIdentity(def: PartDef): PartIdentity {
+  const ids = (list: readonly { id: string }[] | undefined): string[] => (list ?? []).map((x) => x.id).sort();
+  return {
+    modules: def.modules.map((m) => (m.id === undefined ? m.type : `${m.type}:${m.id}`)).sort(),
+    resources: (def.resources ?? []).map((r) => r.resource).sort(),
+    joints: ids(def.form?.joints),
+    doors: ids(def.form?.doors),
+    stations: ids(def.form?.stations),
+    sockets: ids(def.attachNodes),
+  };
+}
+
+/** Which parts a resting vehicle has, by instance id. What each of them is, `partIdentity` says. */
+export function vehicleIdentity(vehicle: VehicleDef): Record<string, string> {
+  return Object.fromEntries(vehicle.parts.map((p) => [p.id, p.def]).sort(([a], [b]) => (a! < b! ? -1 : 1)));
 }
