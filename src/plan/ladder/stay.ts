@@ -1,0 +1,69 @@
+/** Goals that lead nowhere else: stay, let go of a port, come back to everybody's time. */
+import type { Goal } from '@/core/contracts/plan';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import { v3 } from '@/core/math/vec3';
+import { apsidesOf, bodyOf, inOrbit, lowOf, onWings } from '../body';
+import { span } from '../say';
+import { AIR } from './air';
+import { GROUND } from './ground';
+import { ORBIT } from './orbit';
+import { climb, leg, type GoalOf, type Ladder } from './rung';
+import { SEA } from './sea';
+
+/** Room between hulls after letting go of a port, m. */
+const BACK_OFF = 100;
+
+/**
+ * `seconds` run from the tick the plan is made at: whoever plans again half way asks for what is left of them. Without an end there is
+ * nothing to do once the craft can stay where it is, and the plan has no legs.
+ */
+export const HOLD: Ladder<GoalOf<'hold'>> = [
+  (s, caps, w, goal, began) => {
+    if (s.landed) return null;
+    if (caps.ground) return climb(GROUND, s, caps, w, goal, began);
+    if (caps.sea) return climb(SEA, s, caps, w, goal, began);
+    const body = bodyOf(w, s.body);
+    if (onWings(s, caps, body)) return climb(AIR, s, caps, w, goal, began);
+    if (body === null || inOrbit(s, body)) return null;
+    const low = lowOf(body.def);
+    const { ap } = apsidesOf(s, body);
+    const orbit: Goal = { kind: 'orbit', body: s.body, pe: low, ap: Number.isFinite(ap) && body.radius + ap < (body.soiRadius ?? Infinity) / 2 ? Math.max(low, ap) : low, plane: 'any' };
+    return climb(ORBIT, s, caps, w, orbit, began);
+  },
+  (s, _caps, _w, goal, began) => {
+    const until = began + Math.round((goal.seconds ?? 0) * TICKS_PER_SECOND);
+    if (s.tick >= until) return 'done';
+    const wait = span((until - s.tick) / TICKS_PER_SECOND);
+    return leg('wait-for', `Staying here, ${wait}`, `Stay here for ${wait}`, { entry: { frame: s.frame }, exit: { frame: s.frame }, clock: { warp: true, until } });
+  },
+];
+
+export const UNDOCK: Ladder<GoalOf<'undock'>> = [
+  (s, caps, w, goal, began) => (caps.sea ? climb(SEA, s, caps, w, goal, began) : caps.ground ? climb(GROUND, s, caps, w, goal, began) : null),
+  // (A craft may be joined to others by other ports: those it keeps.)
+  (s, caps, _w, goal) =>
+    s.dockedTo === null || caps.ports.some((p) => p.key.part === goal.own.part) ? null : leg('configure', 'Undocking', 'Undock', { params: { undock: goal.own }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } }),
+  (s, caps, w) => {
+    if (s.landed) return 'done';
+    const id = w.near(s);
+    const other = id === null ? null : w.craft(id, s.tick);
+    if (id === null || other === null) return 'done';
+    const clear = other.radius + caps.size.radius + BACK_OFF;
+    // (A leg ends within a metre of its point: one that ended there is not flown again.)
+    if (v3.dist(s.r, other.r) >= clear - 1) return 'done';
+    const frame = { kind: 'orbit', body: s.body } as const;
+    return leg('clear-off', 'Backing away', `Back away ${BACK_OFF} m`, {
+      at: { kind: 'craft', craft: id },
+      params: { from: id, distance: clear },
+      entry: { frame, engines: 'off' },
+      exit: { frame, distance: [clear - 1, clear + 1], speed: [0, 0.2] },
+    });
+  },
+];
+
+export const HOME: Ladder<GoalOf<'home'>> = [
+  (s, _caps, w) =>
+    Math.abs(s.tick - w.liveTick) < TICKS_PER_SECOND
+      ? 'done'
+      : leg('home', "Going back to everybody's time", "Go back to everybody's time", { entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame }, clock: { warp: false, until: w.liveTick } }),
+];

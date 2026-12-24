@@ -1,0 +1,579 @@
+/**
+ * WHAT A PLAN KNOWS OF ITS OWN CRAFT, read from the vessel that flies: where it is and what is in its tanks (`planStateOf`, for every plan)
+ * and what it can do (`capabilitiesOf`, once per combination of parts). Burns come from the readout the player sees (`stagingInfo`): the
+ * card and the staging panel cannot disagree.
+ */
+import type { DefLibrary } from '@/core/contracts/defs';
+import type { PartKey } from '@/core/contracts/ids';
+import type { Capabilities, PlanState } from '@/core/contracts/plan';
+import { VACUUM, type VesselEnvironment } from '@/core/contracts/simInternal';
+import { G0 } from '@/core/math/scalar';
+import { hashU32 } from '@/core/math/hash';
+import { quat } from '@/core/math/quat';
+import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { computeAuthority } from '@/sim/control/allocation';
+import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
+import type { BurnResult } from '@/sim/vessel/facade';
+import { partDir, partPoint } from '@/sim/vessel/geometry';
+import { isGroundFixed } from '@/sim/vessel/massProps';
+import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
+import { applyStageInstant } from '@/sim/vessel/staging';
+
+type StageEntry = PlanState['stages'][number];
+
+/** Air at the ground of a body with much of it, kg/m^3: the density a sink speed under canopies is stated for. */
+const SEA_LEVEL_DENSITY = 1.225;
+/** A craft is flown with up to this angle to the airflow without anybody meaning to, rad: it sets the pressure its joints bear. */
+const STRAY_ANGLE = (5 * Math.PI) / 180;
+/** Share of the angle a standing craft tips at that a plan uses: the rest is for the feet that sink in and the push it lands with. */
+const SAFE_TILT = 0.5;
+/** A share of its mass that is rounding, not a part or a drop of propellant. */
+const NOTHING = 1e-9;
+
+// ------------------------------------------------------------------------------------------------ where it is
+
+const isLit = (p: PartRuntime): boolean => p.rt.some((rt) => rt.type === 'engine' && rt.lit);
+
+/** kg of what flies: the clamps stay on the pad. */
+const flyingMass = (vessel: Vessel): number => vessel.parts.reduce((kg, p) => (isGroundFixed(p) ? kg : kg + partMass(p)), 0);
+
+/** What the readout says of each burn still to come, and of what is left after the last stage. `stage`: null for what is dropped before anything burns. */
+interface Drop {
+  stage: number | null;
+  burn: BurnResult | null;
+  /** kg on the way out when its tanks are empty. */
+  dry: number;
+  /** Its engines go with it. */
+  goes: boolean;
+}
+
+function dropsOf(vessel: Vessel, env: VesselEnvironment, craft: number, kg: number): Drop[] {
+  const burns: { stage: number; burn: BurnResult }[] = [];
+  let last = kg;
+  let aboard: boolean[] = [];
+  stagingInfo(vessel, env, craft, (stage, burn) => {
+    if (stage < vessel.crafts[craft]!.vehicle.stages.length) {
+      if (burn.mass0 - burn.mass1 > NOTHING * burn.mass0) burns.push({ stage, burn });
+    } else {
+      last = burn.mass0;
+      aboard = burn.aboard;
+    }
+  });
+  const drops: Drop[] = [];
+  const before = kg - (burns[0]?.burn.mass0 ?? last);
+  if (before > NOTHING * kg) drops.push({ stage: null, burn: null, dry: before, goes: true });
+  burns.forEach(({ stage, burn }, i) => {
+    const next = burns[i + 1]?.burn;
+    const stays = next?.aboard ?? aboard;
+    const dry = burn.mass1 - (next?.mass0 ?? last);
+    drops.push({ stage, burn, dry: dry > NOTHING * kg ? dry : 0, goes: burn.engines.every((p) => !stays[p]) });
+  });
+  return drops;
+}
+
+function entryOf(vessel: Vessel, { burn, dry, goes }: Drop): StageEntry {
+  if (burn === null) return { dry, propellant: 0, left: 0, waste: dry, lit: false, spool: 0, thrust: 0, exhaust: 0, ignitions: 0, minThrottle: 1 };
+  const left = burn.mass0 - burn.mass1;
+  let ignitions: number | null = null;
+  let minThrottle = 0;
+  let spool = 0;
+  let lit = false;
+  for (const i of burn.engines) {
+    const p = vessel.parts[i]!;
+    lit ||= isLit(p);
+    p.def.modules.forEach((m, k) => {
+      const s = p.modules[k]!;
+      if (m.type !== 'engine' || s.type !== 'engine' || m.fixedBurn) return;
+      minThrottle = Math.max(minThrottle, m.throttleable ? m.minThrottle : 1);
+      spool = Math.max(spool, m.spoolUp);
+      if (s.ignitionsLeft !== null) ignitions = Math.min(ignitions ?? Infinity, s.ignitionsLeft);
+    });
+  }
+  return {
+    dry,
+    propellant: burn.capacity,
+    left,
+    waste: goes ? dry + left : dry,
+    lit,
+    spool,
+    thrust: burn.thrustVac,
+    exhaust: burn.dvVac / Math.log(burn.mass0 / burn.mass1),
+    ignitions,
+    minThrottle,
+  };
+}
+
+/** Id of the craft joined to craft number `craft`, and whether that one carries it in a latch. */
+function joinedTo(vessel: Vessel, craft: number): { id: string; carries: boolean } | null {
+  for (const l of vessel.links) {
+    const a = vessel.parts[l.a]!;
+    const b = vessel.parts[l.b]!;
+    if (a.craft === b.craft || (a.craft !== craft && b.craft !== craft)) continue;
+    const other = a.craft === craft ? b : a;
+    return { id: vessel.crafts[other.craft]!.craftId, carries: other.def.modules.some((m) => m.type === 'latch') };
+  }
+  return null;
+}
+
+/** The craft with all that stays joined to it once it has let go of the one `joinedTo` names: the vessel an undocking makes of it. */
+function pieceApart(vessel: Vessel, craft: number, other: string): { piece: Vessel; craft: number } {
+  const id = vessel.crafts[craft]!.craftId;
+  const work = cloneVessel(vessel);
+  const between = new Set([id, other]);
+  const nameOf = (part: number): string => work.crafts[work.parts[part]!.craft]!.craftId;
+  work.links = work.links.filter((l) => nameOf(l.a) === nameOf(l.b) || !between.has(nameOf(l.a)) || !between.has(nameOf(l.b)));
+  const pieces = [work, ...separateVessel(work, [], [], { ut: 0, env: null, instant: true, events: [], spawned: [] })];
+  const piece = pieces.find((v) => indexOfCraft(v, id) >= 0)!;
+  computeMassProps(piece);
+  return { piece, craft: indexOfCraft(piece, id) };
+}
+
+/** What the craft has of its own while it is joined to `other`; `whole`: the state of both. */
+function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft: number, other: string, drops: readonly Drop[]): NonNullable<PlanState['apart']> {
+  const { piece, craft: mine } = pieceApart(vessel, craft, other);
+  const s = planStateOf(piece, env, whole.tick, mine);
+  const own = new Set(piece.crafts.map((c) => c.craftId));
+  const share = drops.map(({ burn }) => {
+    if (burn === null) return 0;
+    const kg = burn.burnt.reduce((sum, n, p) => (own.has(vessel.crafts[vessel.parts[p]!.craft]!.craftId) ? sum + n : sum), 0);
+    return kg / (burn.mass0 - burn.mass1);
+  });
+  return {
+    dockedTo: s.dockedTo,
+    carried: s.configuration['carried']!,
+    kg: s.kg,
+    stages: s.stages,
+    resources: s.resources,
+    ...(s.apart && { apart: s.apart }),
+    share,
+    at: quat.rotateInv(vessel.q, v3.sub(s.r, whole.r)),
+    turned: quat.mul(quat.conj(vessel.q), s.q),
+  };
+}
+
+/** The state a plan is made from. `vessel` is in axes of the body it flies round, as every readout of a vessel takes it; `craft`: which of a docked pair. */
+export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number, craft: number = vessel.helm.craft): PlanState {
+  const kg = flyingMass(vessel);
+  const landed = vessel.hold !== null || vessel.surface !== 'none';
+  const resources: Record<string, number> = {};
+  let chutes = false;
+  for (const p of vessel.parts) {
+    if (isGroundFixed(p)) continue;
+    p.def.resources?.forEach(({ resource }, k) => {
+      resources[resource] = (resources[resource] ?? 0) + p.resources[k]!;
+    });
+    chutes ||= p.modules.some((m) => m.type === 'parachute' && (m.state === 'reefed' || m.state === 'full'));
+  }
+  const joined = joinedTo(vessel, craft);
+  const com = vessel.mp.com;
+  const drops = dropsOf(vessel, env, craft, kg);
+  const state: PlanState = {
+    tick,
+    craft: vessel.crafts[craft]!.craftId,
+    body: env.bodyId,
+    frame: { kind: landed ? 'body' : 'orbit', body: env.bodyId },
+    r: v3.add(vessel.r, quat.rotate(vessel.q, com)),
+    v: v3.add(vessel.v, quat.rotate(vessel.q, v3.cross(vessel.w, com))),
+    q: { ...vessel.q },
+    w: v3.clone(vessel.w),
+    alt: landed ? 0 : shownRadarAltitude(vessel, env),
+    landed,
+    dockedTo: joined?.id ?? null,
+    kg,
+    stages: drops.map((d) => entryOf(vessel, d)),
+    resources,
+    configuration: {
+      legs: legsDeployed(vessel, craft) === true,
+      rcs: vessel.rcsEnabled,
+      chutes,
+      clamped: vessel.hold === 'clamps',
+      carried: joined?.carries ?? false,
+    },
+  };
+  return joined === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, joined.id, drops) };
+}
+
+/** The state once it has let go of the craft it is joined to: a leg that undocks it, or has it put down, ends in this. */
+export function letGo(state: PlanState): PlanState {
+  const { apart, ...whole } = state;
+  if (!apart) return { ...whole, dockedTo: null, configuration: { ...whole.configuration, carried: false } };
+  const { carried, share: _share, at, turned, ...own } = apart;
+  return {
+    ...whole,
+    ...own,
+    configuration: { ...whole.configuration, carried },
+    r: v3.add(whole.r, quat.rotate(whole.q, at)),
+    v: v3.add(whole.v, quat.rotate(whole.q, v3.cross(whole.w, at))),
+    q: quat.normalize(quat.mul(whole.q, turned)),
+    w: quat.rotateInv(turned, whole.w),
+  };
+}
+
+/** Whether the craft let go of another between two states: from there on it has its own tanks and no others. */
+export const parted = (before: PlanState, after: PlanState): boolean => before.apart !== undefined && after.dockedTo !== before.dockedTo;
+
+/** m/s the engines have left, all stages burnt to the end one after another. */
+export function dvLeft({ kg, stages }: Pick<PlanState, 'kg' | 'stages'>): number {
+  let m = kg;
+  let dv = 0;
+  for (const s of stages) {
+    if (s.left > 0) dv += s.exhaust * Math.log(m / (m - s.left));
+    m -= s.left + s.dry;
+  }
+  return dv;
+}
+
+/** The same tanks with `kg` of them burnt, and with the first entry gone when it is `dropped`. */
+function spend<T extends Pick<PlanState, 'kg' | 'stages' | 'apart'>>(s: T, kg: number, dropped: boolean): T {
+  const [first, ...rest] = s.stages.map((x) => ({ ...x }));
+  if (first === undefined) return s;
+  const burnt = Math.min(kg, first.left);
+  first.left -= burnt;
+  if (first.waste > first.dry) first.waste = first.dry + first.left;
+  const drops = dropped && rest.length > 0;
+  const { apart } = s;
+  return {
+    ...s,
+    kg: s.kg - burnt - (drops ? first.left + first.dry : 0),
+    stages: drops ? rest : [first, ...rest],
+    ...(apart && { apart: { ...spend(apart, burnt * (apart.share[0] ?? 0), drops), share: drops ? apart.share.slice(1) : apart.share } }),
+  };
+}
+
+/** The state after `dv` of its main engines, empty stages dropped on the way; `short`: m/s it could not give. Time and place are the leg's own business. */
+export function afterBurn(state: PlanState, dv: number): { after: PlanState; short: number } {
+  let after = state;
+  let want = dv;
+  while (want > 1e-9 && after.stages.length > 0) {
+    const { kg, stages } = after;
+    const { left, exhaust } = stages[0]!;
+    const burnt = left > 0 ? Math.min(left, kg * (1 - Math.exp(-want / exhaust))) : 0;
+    if (burnt > 0) want -= exhaust * Math.log(kg / (kg - burnt));
+    const empty = want > 1e-9 && stages.length > 1;
+    after = spend(after, burnt, empty);
+    if (!empty) break;
+  }
+  return { after, short: want > 1e-6 ? want : 0 };
+}
+
+/** Eight digits that name a state: a plan made from one is not flown from another. */
+export function digestOf(state: PlanState): string {
+  let h = 0;
+  const text = JSON.stringify(state);
+  for (let i = 0; i < text.length; i++) h = hashU32(h ^ text.charCodeAt(i));
+  return h.toString(16).padStart(8, '0');
+}
+
+// ------------------------------------------------------------------------------------------------ what it can do
+
+/** No air and nothing near: what burns give in vacuum does not depend on where the vessel is. */
+const NOWHERE = { mu: 1, radius: 1, atmosphereAt: () => VACUUM } as unknown as VesselEnvironment;
+
+/** Corners enough of a part's outline, in the vessel's axes; a leg is where its foot stands. */
+function outline(p: PartRuntime): Vec3[] {
+  const out: Vec3[] = [];
+  const { radius, yMin, yMax } = p.def.bounds;
+  if (p.def.modules.some((m) => m.type === 'legs')) return feetOf(p);
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 8;
+    const x = radius * Math.sin(a);
+    const z = radius * Math.cos(a);
+    out.push(partPoint(p, [x, yMin, z]), partPoint(p, [x, yMax, z]));
+  }
+  return out;
+}
+
+const feetOf = (p: PartRuntime): Vec3[] => p.def.modules.flatMap((m) => (m.type === 'legs' ? m.legs.map((_, i) => partPoint(p, legFootLocal(m, i, 1))) : []));
+
+const sizeOf = (vessel: Vessel): Capabilities['size'] => {
+  const com = vessel.mp.com;
+  let radius = 0;
+  const lo = { x: Infinity, y: Infinity, z: Infinity };
+  const hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const p of vessel.parts) {
+    if (isGroundFixed(p)) continue;
+    for (const c of outline(p)) {
+      radius = Math.max(radius, v3.dist(c, com));
+      for (const k of ['x', 'y', 'z'] as const) {
+        lo[k] = Math.min(lo[k], c[k]);
+        hi[k] = Math.max(hi[k], c[k]);
+      }
+    }
+  }
+  return { radius, length: hi.y - lo.y, width: Math.max(hi.x - lo.x, hi.z - lo.z), below: com.y - lo.y };
+};
+
+/** Least distance from the axis through the centre of mass to an edge between neighbouring feet: over that edge it tips. */
+function stanceOf(feet: readonly Vec3[], com: Vec3): number {
+  const round = feet.map((f) => ({ x: f.x - com.x, z: f.z - com.z })).sort((a, b) => Math.atan2(a.x, a.z) - Math.atan2(b.x, b.z));
+  let least = Infinity;
+  round.forEach((a, i) => {
+    const b = round[(i + 1) % round.length]!;
+    const along = Math.hypot(b.x - a.x, b.z - a.z);
+    if (along > 0) least = Math.min(least, Math.abs(a.x * b.z - a.z * b.x) / along);
+  });
+  return Number.isFinite(least) ? least : 0;
+}
+
+type Space = NonNullable<Capabilities['space']>;
+
+function legsOf(vessel: Vessel, parts: readonly PartRuntime[], below: number): Space['legs'] {
+  const feet: Vec3[] = [];
+  let work = 0;
+  for (const p of parts) {
+    p.def.modules.forEach((m, k) => {
+      const s = p.modules[k]!;
+      if (m.type !== 'legs' || s.type !== 'legs' || s.broken.some(Boolean)) return;
+      feet.push(...m.legs.map((_, i) => partPoint(p, legFootLocal(m, i, 1))));
+      for (const l of m.legs) work += 0.5 * l.k * l.stroke * l.stroke + l.preload * l.stroke;
+    });
+  }
+  if (feet.length < 3) return null;
+  const stance = stanceOf(feet, vessel.mp.com);
+  // The struts take the whole fall; sideways they take it the longer the craft stands on its edge, the taller it is.
+  const sink = Math.sqrt((2 * work) / vessel.mp.mass);
+  return { stance, slope: SAFE_TILT * Math.atan2(stance, below), sink, sideways: SAFE_TILT * sink * Math.min(1, stance / below) };
+}
+
+function chutesOf(vessel: Vessel, parts: readonly PartRuntime[]): Space['chutes'] {
+  const mods = parts.flatMap((p) => p.def.modules.flatMap((m, k) => (m.type === 'parachute' && isWhole(p, k) ? [m] : [])));
+  if (mods.length === 0) return null;
+  const mains = mods.filter((m) => m.mode === 'main');
+  const first = mods.some((m) => m.mode === 'drogue') ? mods.filter((m) => m.mode === 'drogue') : mods;
+  const area = (mains.length > 0 ? mains : mods).reduce((sum, m) => sum + m.count * m.cdAFull, 0);
+  return {
+    openBelowQ: Math.min(...first.map((m) => m.safe.maxQ)),
+    openAt: Math.min(...first.map((m) => m.safe.maxAlt ?? Infinity)),
+    sink: Math.sqrt((2 * vessel.mp.mass * G0) / (SEA_LEVEL_DENSITY * area)),
+  };
+}
+
+function isWhole(p: PartRuntime, module: number): boolean {
+  const s = p.modules[module]!;
+  return s.type === 'parachute' && s.state !== 'cut' && s.state !== 'failed';
+}
+
+function shieldOf(parts: readonly PartRuntime[]): Space['shield'] {
+  let best: Space['shield'] = null;
+  for (const p of parts) {
+    for (const m of p.def.modules) {
+      if (m.type !== 'heatShield') continue;
+      const k = (p.def.resources ?? []).findIndex((r) => r.resource === m.ablatorResource);
+      const diameter = 2 * Math.sqrt(m.area / Math.PI);
+      if (best === null || diameter > best.diameter) best = { diameter, heat: ((k < 0 ? 0 : p.resources[k]!) * m.heff) / m.area };
+    }
+  }
+  return best;
+}
+
+/** Thrusters pushing along each axis: a thruster asked to push that way gives its share, as the simulation fires it. */
+function thrustersOf(vessel: Vessel): { rcs: Space['rcs']; exhaust: number } {
+  const rcs: Space['rcs'] = [0, 0, 0, 0, 0, 0];
+  let force = 0;
+  let flow = 0;
+  for (const { def, force: dir } of structureOf(vessel).fitted.rcs) {
+    def.thrusters.forEach(({ thrust }, t) => {
+      force += thrust;
+      flow += thrust / (def.isp * G0);
+      for (let axis = 0; axis < 3; axis++) {
+        const along = dir[t * 3 + axis]!;
+        rcs[2 * axis + (along > 0 ? 0 : 1)]! += thrust * along * along;
+      }
+    });
+  }
+  return { rcs, exhaust: flow > 0 ? force / flow : 0 };
+}
+
+/** rad/s^2 about each axis by the simulation's own reckoning, with the named engines at rest or at full thrust. Changes `vessel`. */
+function turning(vessel: Vessel, burning: ReadonlySet<string>): Vec3Tuple {
+  const st = structureOf(vessel);
+  for (const r of st.fitted.rcs) r.state.enabled = true;
+  for (const e of st.fitted.engine) {
+    e.rt.lit = burning.has(vessel.parts[e.part]!.instanceId) && !e.def.fixedBurn;
+    e.state.thrust = e.rt.lit ? e.def.thrustVac : 0;
+  }
+  computeAuthority(vessel, st);
+  const [x, y, z] = vessel.authority;
+  const [ixx, iyy, izz] = vessel.mp.i;
+  return [x / ixx, y / iyy, z / izz];
+}
+
+/** Numbers of `VehicleDef.handling` by the group they make. One name missing: nobody has measured it, and the vehicle does not move like that. */
+export const HANDLING = {
+  air: ['stall', 'rotateSpeed', 'approachSpeed', 'cruiseSpeed', 'topSpeed', 'ceiling', 'glide', 'climb', 'bank', 'takeoffRun', 'landingRun', 'cruiseBurn'],
+  ground: ['wheelbase', 'turnDiameter', 'topSpeed', 'roughSpeed', 'grade', 'clearance', 'range'],
+  sea: ['topSpeed', 'stoppingDistance', 'turnDiameter', 'sideForce'],
+} as const;
+
+type Measured<K extends keyof typeof HANDLING> = Record<(typeof HANDLING)[K][number], number>;
+
+function measured<K extends keyof typeof HANDLING>(handling: Readonly<Record<string, number>> | undefined, group: K): Measured<K> | null {
+  if (!handling || HANDLING[group].some((name) => typeof handling[name] !== 'number')) return null;
+  return handling as Measured<K>;
+}
+
+function movesOf(parts: readonly PartRuntime[], handling: Readonly<Record<string, number>> | undefined): Pick<Capabilities, 'air' | 'ground' | 'sea'> {
+  const modules = parts.flatMap((p) => p.def.modules);
+  const has = (type: (typeof modules)[number]['type']): boolean => modules.some((m) => m.type === type);
+  const wings = has('surface') ? measured(handling, 'air') : null;
+  const lateral = Math.min(...modules.map((m) => (m.type === 'wheels' ? m.lateral : Infinity)));
+  const wheels = Number.isFinite(lateral) && wings === null ? measured(handling, 'ground') : null;
+  const hull = modules.find((m) => m.type === 'hull');
+  const afloat = hull && wings === null ? measured(handling, 'sea') : null;
+  return {
+    air: wings && {
+      stall: wings.stall,
+      rotate: wings.rotateSpeed,
+      approach: wings.approachSpeed,
+      cruise: wings.cruiseSpeed,
+      max: wings.topSpeed,
+      ceiling: wings.ceiling,
+      glide: wings.glide,
+      climb: wings.climb,
+      bank: wings.bank,
+      takeoff: wings.takeoffRun,
+      land: wings.landingRun,
+      hook: has('hook'),
+      launchBar: has('launchBar'),
+      floats: hull !== undefined,
+      burn: wings.cruiseBurn,
+    },
+    ground: wheels && {
+      wheelbase: wheels.wheelbase,
+      turnRadius: wheels.turnDiameter / 2,
+      road: wheels.topSpeed,
+      rough: wheels.roughSpeed,
+      grade: wheels.grade,
+      lateral,
+      clearance: wheels.clearance,
+      range: wheels.range,
+    },
+    sea:
+      hull && afloat
+        ? {
+            draught: hull.waterline.draught,
+            length: hull.waterline.length,
+            beam: hull.waterline.beam,
+            max: afloat.topSpeed,
+            stop: afloat.stoppingDistance,
+            turnRadius: afloat.turnDiameter / 2,
+            sideForce: afloat.sideForce,
+          }
+        : null,
+  };
+}
+
+/** What this combination of parts can do. `burning`: the engines that burn next. Changes `vessel`, a copy. */
+function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: ReadonlySet<string>): Capabilities {
+  computeMassProps(vessel);
+  const { vehicleId, craftId, vehicle } = vessel.crafts[craft]!;
+  // Kind and handling are content beside the simulation: a vehicle that came over the wire has none of it.
+  const def = defs.vehicles[vehicleId] ?? vehicle;
+  const parts = vessel.parts.filter((p) => p.craft === craft && !isGroundFixed(p));
+  const key = (p: PartRuntime): PartKey => ({ craft: craftId, part: p.instanceId });
+  const size = sizeOf(vessel);
+  const ports: Capabilities['ports'] = [];
+  const latches: Capabilities['latches'] = [];
+  vessel.parts.forEach((p, i) => {
+    if (p.craft !== craft) return;
+    for (const { module, index } of portModulesOf(p)) {
+      // (A port a tower or a fairing stands on is free by the time anybody docks.)
+      if (portConditions(vessel, i, index).link !== null) continue;
+      const face = p.def.attachNodes.find((n) => n.id === module.node)!;
+      ports.push({ key: key(p), cls: module.portType, out: v3.toTuple(partDir(p, face.dir)), keyed: module.capture.rollStepDeg > 0, fuel: [...module.transfer.resources] });
+    }
+    for (const m of p.def.modules) if (m.type === 'latch') latches.push({ key: key(p), item: m.at, accepts: [m.cls], carries: m.load });
+  });
+  const has = (type: 'engine' | 'rcs'): boolean => parts.some((p) => p.def.modules.some((m) => m.type === type));
+  const turn = turning(vessel, new Set());
+  const { rcs, exhaust } = thrustersOf(vessel);
+  const qAlpha = Math.min(...parts.map((p) => (p.parent < 0 ? undefined : p.def.joint.maxQAlpha) ?? Infinity));
+  return {
+    vehicle: vehicleId,
+    kind: def.kind,
+    size,
+    ports,
+    latches,
+    space:
+      has('engine') || has('rcs')
+        ? {
+            rcs,
+            rcsExhaust: exhaust,
+            turn,
+            turnBurning: turning(vessel, burning),
+            qAlpha,
+            q: qAlpha / STRAY_ANGLE,
+            legs: legsOf(vessel, parts, size.below),
+            shield: shieldOf(parts),
+            chutes: chutesOf(vessel, parts),
+          }
+        : null,
+    ...movesOf(parts, def.handling),
+  };
+}
+
+/** Empty the tanks of the engines that have burnt, as they are when their stage is dropped. */
+function drain(vessel: Vessel, burnt: ReadonlySet<string>): void {
+  for (const e of structureOf(vessel).fitted.engine) {
+    if (!burnt.has(vessel.parts[e.part]!.instanceId)) continue;
+    for (const tanks of e.tanks) for (const t of tanks) vessel.parts[t.part]!.resources[t.res] = 0;
+  }
+}
+
+const DROPS: ReadonlySet<string> = new Set(['decouple', 'jettisonLES', 'jettisonFairing', 'undock', 'releaseClamps']);
+
+/**
+ * What the craft can do now, and in `next` what is left of it after each stage: legs under a lander are no use to the rocket below, and are
+ * what the flight ends on. While it is joined to another, `apart` is the same for the craft without that one.
+ */
+export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number = vessel.helm.craft): Capabilities {
+  const drops = dropsOf(vessel, NOWHERE, craft, flyingMass(vessel));
+  const names = drops.map((d) => new Set((d.burn?.engines ?? []).map((i) => vessel.parts[i]!.instanceId)));
+  const work = cloneVessel(vessel);
+  work.hold = null;
+  const { stages } = work.crafts[craft]!.vehicle;
+  const at = work.crafts[craft]!.craftId;
+  let next = work.crafts[craft]!.nextStage;
+  const fireTo = (stage: number): void => {
+    for (; next <= stage; next++) applyStageInstant(work, next, indexOfCraft(work, at));
+  };
+  const now = (mine: number, burning: ReadonlySet<string>): Capabilities => {
+    const all = abilities(defs, cloneVessel(work), mine, burning);
+    const other = joinedTo(work, mine);
+    if (other === null) return all;
+    const own = pieceApart(work, mine, other.id);
+    return { ...all, apart: capabilitiesOf(defs, own.piece, own.craft) };
+  };
+  const chain = [now(craft, names[0] ?? new Set())];
+  for (let i = 0; i < drops.length; i++) {
+    drain(work, names[i]!);
+    const after = drops[i + 1];
+    if (after === undefined && !(drops[i]!.dry > 0)) break;
+    fireTo(after?.stage ?? stages.findLastIndex((s) => s.actions.some((a) => DROPS.has(a.kind))));
+    const mine = indexOfCraft(work, at);
+    if (mine < 0) break;
+    chain.push(now(mine, names[i + 1] ?? new Set()));
+  }
+  return chain.reduceRight((later, now) => ({ ...now, next: later }));
+}
+
+const indexOfCraft = (vessel: Vessel, id: string): number => vessel.crafts.findIndex((c) => c.craftId === id);
+
+/** The capabilities that hold once `dropped` entries of `PlanState.stages` are gone. */
+export function capsAfter(caps: Capabilities, dropped: number): Capabilities {
+  let at = caps;
+  for (let i = 0; i < dropped && at.next; i++) at = at.next;
+  return at;
+}
+
+/** The capabilities that hold in `after`, from those that held in `before`: stages may have gone between the two, and the craft it was joined to. */
+export function capsFrom(caps: Capabilities, before: PlanState, after: PlanState): Capabilities {
+  if (!parted(before, after)) return capsAfter(caps, before.stages.length - after.stages.length);
+  return capsAfter(caps.apart ?? caps, before.apart!.stages.length - after.stages.length);
+}
+
+/** This combination and all that can be left of it later. */
+export function* combinations(caps: Capabilities): Iterable<Capabilities> {
+  for (let at: Capabilities | undefined = caps; at; at = at.next) yield at;
+  if (caps.apart) yield* combinations(caps.apart);
+}

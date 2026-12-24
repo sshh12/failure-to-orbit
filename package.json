@@ -25,6 +25,7 @@
     "stack": "node tools/dev/stack.mjs",
     "stack:client": "node tools/dev/heavy.mjs --class=cpu -- node tools/dev/build-client.mjs --target=stack",
     "golden": "tsx tools/dev/gen-golden.ts",
+    "trials": "tsx tools/plan/trials.ts",
     "check:secrets": "node tools/dev/check-secrets.mjs && node deploy/ci/secret-patterns.mjs",
     "check:boundaries": "vitest run tools/dev/boundaries.test.ts",
     "check": "npm run check:secrets && npm run typecheck && npm test && npm run build"
