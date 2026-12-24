@@ -1,0 +1,294 @@
+import type { ActionArg, Driver, SetPoint } from './control';
+import type { FrameRef } from './frames';
+import type { AccountId, CraftId, GoalId, PartKey, PlaceId, SettlementId } from './ids';
+import type { BodyId, ResourceId, SiteId, VehicleId } from './defs';
+import type { DriveDef } from './form';
+import type { Booking, EnterRequest, VehicleKind } from './things';
+import type { Quat } from '../math/quat';
+import type { Vec3, Vec3Tuple } from '../math/vec3';
+
+/**
+ * A craft as a goal names it: a goal is given before its launch, when nothing of it has an id yet.
+ *  mine        the craft the goal flies                    '@' + goal id   the craft another goal flies
+ *  any: carry  a craft of the settlement's owner near it with a latch that takes the load; the same one for the whole goal
+ *  load        what rides in a bay of the launch (this goal's, or that of goal `of`): the bays from the launched vehicle inward
+ * The executor writes the real id in its place in the record, once: `mine` and `load` when `enter` is answered, the others when
+ * their task begins. Plans, bookings and every message down hold ids only.
+ */
+export type CraftRef = CraftId | 'mine' | `@${string}` | { any: 'carry'; of: SettlementId } | { load: string[]; of?: GoalId };
+export interface PartRef {
+  craft: CraftRef;
+  part: string;
+}
+
+/** Any place, on the ground, on a deck, in orbit. Resolved to a frame and a point when used, never stored resolved. */
+export type PlaceRef =
+  | { kind: 'point'; body: BodyId; lat: number; lon: number; heading?: number }
+  | { kind: 'place'; id: PlaceId }
+  /** A slot of its plan, or a spot (landing place, stand) of plan or site: ids are unique in both together. */
+  | { kind: 'slot'; settlement: SettlementId; slot: string }
+  | { kind: 'port'; key: PartRef }
+  /** Beside or on a craft, metres in its root part's axes; `drive`: a strip of its form (deck, berth, stand). */
+  | { kind: 'craft'; craft: CraftRef; offset?: Vec3Tuple; drive?: string }
+  /** A strip on the ground: an earthwork of a site with markings (runway, taxiway, road), landed on or left from this end. */
+  | { kind: 'strip'; site: SiteId; id: string; from: 'start' | 'end' };
+
+/** What the player wants. The way there follows from the vehicle: 'reach' drives, sails, taxis, flies or lands. */
+export type Goal =
+  | { kind: 'orbit'; body: BodyId; pe: number; ap: number; plane: 'any' | { incl: number; node?: number } | { of: CraftRef } }
+  /** `height`: m over the ground, for pass and hold. */
+  | { kind: 'reach'; at: PlaceRef; speed?: number; height?: number; arrive: 'stop' | 'pass' | 'hold' }
+  | { kind: 'meet'; with: CraftRef; distance: number }
+  /** `own` absent: the port the slot's `join` names on what is carried, else the free port that fits. */
+  | { kind: 'dock'; with: PlaceRef; own?: PartRef }
+  | { kind: 'undock'; own: PartRef }
+  | { kind: 'load'; craft: CraftRef }
+  /** Into a slot: on the ground set down, anchored, joined; in orbit docked, or for a slot without `join` brought to the plan's orbit and filled. */
+  | { kind: 'place'; craft: CraftRef; slot: PlaceRef; join: boolean }
+  | { kind: 'pump'; from: CraftRef; to: CraftRef; resource: ResourceId; kg: number | 'full' }
+  | { kind: 'hold'; seconds: number | null }
+  /** Back to the live clock. It is not "back to Earth". */
+  | { kind: 'home' }
+  /** An unmanned craft nobody needs any more gets itself out of the way for good: off the port, clear, down into the air or onto empty ground. */
+  | { kind: 'dispose' };
+
+/** A goal with the craft that does it: a journey over several vehicles is a list of these. */
+export interface Task {
+  craft: CraftRef;
+  goal: Goal;
+}
+
+export type Primitive = 'powered' | 'coast' | 'path' | 'contact' | 'configure';
+
+/** Bounds a state must lie in, in `frame`. Absent = free. */
+export interface Envelope {
+  frame: FrameRef;
+  distance?: [number, number];
+  offAxis?: number;
+  closing?: [number, number];
+  speed?: [number, number];
+  climb?: [number, number];
+  rate?: number;
+  angle?: number;
+  height?: [number, number];
+  pressure?: [number, number];
+  engines?: 'off' | 'ready' | 'burning';
+  landed?: boolean;
+}
+
+/** Checked at 30 Hz while the leg flies. True = the leg may not go on. */
+export interface Guard {
+  id: string;
+  /** Quantity by name from `PlanView`, and the limit it may not pass. */
+  of: string;
+  over?: number;
+  under?: number;
+  /** Seconds it must last. */
+  for: number;
+  /** plan: plan again. abort: fly `Leg.abort` first. safe: stop in a safe state and say so. */
+  then: 'plan' | 'abort' | 'safe';
+  say: string;
+}
+
+export interface Spread {
+  mean: number;
+  sigma: number;
+}
+
+/** Data, shown to the player, stored with the goal. */
+export interface Leg {
+  /** Model of src/plan/legs. */
+  kind: string;
+  /** Channel groups of the station it cannot do without. */
+  needs: string[];
+  /** Where it leads: the page loads that ground and those looks early. */
+  at: PlaceRef | null;
+  primitive: Primitive;
+  params: Record<string, unknown>;
+  entry: Envelope;
+  exit: Envelope;
+  guards: Guard[];
+  abort: string | null;
+  need: { dv: Spread; time: number; ignitions: number; kg: Record<string, number> };
+  /** warp: may be skipped at speed. until: tick the leg waits for. */
+  clock: { warp: boolean; until: number | null };
+  odds: number;
+  say: { now: string; next: string };
+}
+
+export interface FlightPlan {
+  goal: Goal;
+  /** Tick it was made at and digest of the state it was made from: a plan is never flown from another state. */
+  madeAt: number;
+  from: string;
+  legs: Leg[];
+  total: { dv: number; reserve: number; time: number };
+  odds: Odds;
+  /** What the desk books before the leg that uses it. */
+  books: { place: Booking['place']; span: Booking['span']; leg: number }[];
+  /** Whole sentences: "needs 1,300 kg more methane", "no port that fits". */
+  warnings: string[];
+}
+
+/** p is at most 0.99. `flown` < 5: the page says "no flight like this yet". */
+export interface Odds {
+  p: number;
+  flown: number;
+  succeeded: number;
+  /** Leg that fails most often, and why. */
+  weakest: { leg: number; why: string } | null;
+}
+
+export type PlanAnswer = { ok: true; plan: FlightPlan } | { ok: false; reason: string; missing: string[]; instead: Goal | null };
+
+/** Everything a plan may know of its own craft. Built from a vessel in 12 us; rolled forward by `predict`. */
+export interface PlanState {
+  tick: number;
+  craft: CraftId;
+  body: BodyId;
+  frame: FrameRef;
+  /** Island axes about `body`. */
+  r: Vec3;
+  v: Vec3;
+  q: Quat;
+  w: Vec3;
+  /** Over the local ground or sea, m. */
+  alt: number;
+  landed: boolean;
+  dockedTo: CraftId | null;
+  kg: number;
+  /** [0] burns now or would burn next. left: kg in its tanks; waste: kg thrown away if it were staged now. */
+  stages: { dry: number; propellant: number; left: number; waste: number; lit: boolean; spool: number; thrust: number; exhaust: number; ignitions: number | null; minThrottle: number }[];
+  resources: Record<string, number>;
+  configuration: Record<string, boolean>;
+}
+
+/** What the craft can do, from its definition once per combination of parts. A group that is null: it does not move like that. */
+export interface Capabilities {
+  vehicle: VehicleId;
+  kind: VehicleKind;
+  /** m. below: centre of mass to the lowest contact; radius: of the sphere round everything. */
+  size: { radius: number; length: number; width: number; below: number };
+  ports: { key: PartKey; cls: string; out: Vec3Tuple; keyed: boolean; fuel: ResourceId[] }[];
+  latches: { key: PartKey; item: string; accepts: string[]; carries: number }[];
+  space: null | {
+    /** N along +-x, +-y, +-z with all thrusters, and m/s of their exhaust. */
+    rcs: [number, number, number, number, number, number];
+    rcsExhaust: number;
+    /** rad/s^2 about x, y, z at the present mass; with the engine burning. */
+    turn: Vec3Tuple;
+    turnBurning: Vec3Tuple;
+    /** Pa rad the weakest joint takes of pressure times angle to the airflow; Pa of pressure. */
+    qAlpha: number;
+    q: number;
+    legs: null | { stance: number; slope: number; sink: number; sideways: number };
+    shield: null | { diameter: number; heat: number };
+    chutes: null | { openBelowQ: number; openAt: number; sink: number };
+  };
+  air: null | {
+    stall: number; rotate: number; approach: number; cruise: number; max: number; ceiling: number;
+    glide: number; climb: number; bank: number; takeoff: number; land: number;
+    hook: boolean; launchBar: boolean; floats: boolean;
+    burn: number;
+  };
+  ground: null | { wheelbase: number; turnRadius: number; road: number; rough: number; grade: number; lateral: number; clearance: number; range: number };
+  sea: null | { draught: number; length: number; beam: number; max: number; stop: number; turnRadius: number; sideForce: number };
+}
+
+/** A strip in its own frame, whatever it is made of: a deck's `DriveDef` or a runway's earthwork. */
+export interface Strip {
+  id: string;
+  role: NonNullable<DriveDef['role']>;
+  axis: Vec3[];
+  width: number;
+  aim: number;
+  glide: number;
+}
+export interface Resolved {
+  frame: FrameRef;
+  p: Vec3;
+  v: Vec3;
+  up: Vec3;
+  heading: number | null;
+  strip: Strip | null;
+  moving: boolean;
+}
+
+/** The world as an argument. No session, no clock, no request inside. */
+export interface PlanWorld {
+  liveTick: number;
+  /** Ephemerides, gravity, rotation, air: the very object the simulation uses (`BodySystem` of src/sim/bodies, typed there). */
+  system: unknown;
+  ground(body: BodyId, lat: number, lon: number): { height: number; slope: number; rough: number } | null;
+  /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first. */
+  resolve(at: PlaceRef, tick: number): Resolved | { wait: string } | null;
+  craft(id: CraftId, tick: number): { r: Vec3; v: Vec3; q: Quat; body: BodyId; radius: number; ports: { key: PartKey; cls: string; free: boolean }[] } | null;
+  /** Pads, ports, slots, strips and landing places not held by somebody else. */
+  free(at: PlaceRef, span: Booking['span']): boolean;
+  record(leg: string, vehicle: string): { flown: number; succeeded: number; dvBias: number; dvSigma: number };
+  /** Roads, taxiways, harbour lines: lanes joined at their ends, and an 8 m grid of open ground. */
+  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[] } | { why: string };
+}
+
+/** The planner: pure, whole, called again at every engage, failed guard, leg end and change of goal. */
+export type Plan = (state: PlanState, caps: Capabilities, world: PlanWorld, goal: Goal, now: number) => PlanAnswer;
+
+/** What a leg in flight sees at 30 Hz. */
+export interface PlanView {
+  tick: number;
+  state: PlanState;
+  caps: Capabilities;
+  drivers: readonly Driver[];
+  value(name: string): number;
+}
+
+export interface LegModel {
+  readonly kind: string;
+  applies(s: PlanState, caps: Capabilities, w: PlanWorld): string | null;
+  predict(s: PlanState, leg: Leg, w: PlanWorld, noise?: () => number): { after: PlanState; need: Leg['need'] };
+  /** The 30 Hz law. Its memory is thrown away with the leg. */
+  fly(leg: Leg): { step(view: PlanView, out: LegOutput): 'going' | 'done' };
+}
+
+/** A leg moves the craft exactly as a hand does: channels, set-points and actions of the station. */
+export interface LegOutput {
+  channels: Record<string, number>;
+  setPoints: SetPoint[];
+  acts: { action: string; arg: ActionArg }[];
+  time: TimeWish | null;
+}
+export type TimeWish = { kind: 'jump'; tick: number } | { kind: 'rate'; rate: number } | { kind: 'home' } | { kind: 'park'; untilUpMs: number | null };
+
+/** Document `goal`: about 600 B, written in the same batch as the ship it flies. */
+export interface GoalRecord {
+  format: 1;
+  id: GoalId;
+  owner: AccountId;
+  /** How it begins when there is no craft yet: a launch from a pad, a stand, a slot. */
+  enter: EnterRequest | null;
+  craft: CraftId | null;
+  tasks: Task[];
+  /** Index of the task under way. */
+  task: number;
+  /** Goals that must be done before this one begins. */
+  after: GoalId[];
+  /** Up-time it was given at. */
+  at: number;
+  /** waiting: for a turn, a goal of `after`, a booking or its time. */
+  state: 'waiting' | 'flying' | 'held' | 'done' | 'failed';
+  heldBy: 'hand' | 'owner' | 'plan' | null;
+  /** When something must next be done for it: what may wake a sleeping server. Null = nothing by itself. */
+  dueUpMs: number | null;
+  /** One sentence for the owner, always set when held or failed. */
+  reason: string | null;
+  /** The leg in progress, to say what is happening; never resumed from. */
+  leg: { kind: string; say: string; endsAt: number | null } | null;
+  /** soon: own clock, jumps over coasts, then home. live: waits its coasts on the live clock, parked. */
+  coast: 'soon' | 'live';
+  /** What the flight taught: thrust factor, drag factor. */
+  learned: Record<string, number>;
+  failures: number;
+  /** Up-time after which it is given up. Every goal ends. */
+  endsUpMs: number;
+  version: number;
+}

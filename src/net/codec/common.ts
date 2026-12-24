@@ -745,7 +745,7 @@ function statedContact(layout: Codec<ContactOnTheWire>): Codec<R['contact']> {
 }
 
 /** The rules document, field by field (a field added to `UniverseRules` fails to compile here until it is added, or named among the fields that are stated and not carried). */
-export const universeRules: Codec<UniverseRules> = struct<R>({
+const carriedRules: Codec<Omit<R, 'support' | 'person'>> = struct<Omit<R, 'support' | 'person'>>({
   id,
   version: uint,
   effectiveWallMs: f64,
@@ -962,3 +962,11 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
   ),
   planning: struct<R['planning']>({ workerMaxEstimateMs: f64, weakClientCpuScore: nullable(f64) }),
 });
+
+/** The rules of supports and people are stated and not carried: they are definitions, and both ends of a session hold the same. */
+export const universeRules: Codec<UniverseRules> = {
+  min: carriedRules.min,
+  write: (w, v) => carriedRules.write(w, v),
+  read: (r) => ({ ...carriedRules.read(r), support: DEFAULT_UNIVERSE_RULES.support }),
+  random: (g) => ({ ...carriedRules.random(g), support: DEFAULT_UNIVERSE_RULES.support }),
+};

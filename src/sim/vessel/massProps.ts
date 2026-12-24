@@ -3,12 +3,13 @@
  * (sim-design 6.2). Propellant is settled at the bottom of its tank, so the CoM moves as tanks drain.
  */
 import type { PartDef } from '@/core/contracts/defs';
+import type { TensorInertia } from '@/core/contracts/form';
 import { mat3, type Mat3 } from '@/core/math/mat';
 import type { MassProps, PartRuntime, Vessel } from './types';
 import { panelCentroid } from './structure';
 
 /** Principal moments (about the shape's own CoM) per unit mass: [Ixx, Iyy (axial), Izz]. */
-export function unitInertia(shape: PartDef['inertiaShape']): [number, number, number] {
+export function unitInertia(shape: Exclude<PartDef['inertiaShape'], TensorInertia>): [number, number, number] {
   const r = shape.r ?? 0;
   const h = shape.h ?? 0;
   switch (shape.kind) {
@@ -33,6 +34,19 @@ export function unitInertia(shape: PartDef['inertiaShape']): [number, number, nu
       return [(y * y + z * z) / 12, (x * x + z * z) / 12, (x * x + y * y) / 12];
     }
   }
+}
+
+/** The principal moments of a published tensor per unit mass, and the turn about X that takes their axes to the part's. */
+function principal(t: TensorInertia, mass: number): { unit: [number, number, number]; turn: Mat3 } {
+  const [xx, yy, zz] = t.i;
+  const angle = Math.atan2(2 * t.yz, yy - zz) / 2;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const cross = 2 * t.yz * s * c;
+  return {
+    unit: [xx / mass, (yy * c * c + cross + zz * s * s) / mass, (yy * s * s - cross + zz * c * c) / mass],
+    turn: [1, 0, 0, 0, c, -s, 0, s, c],
+  };
 }
 
 /** True for a part that is fixed to the ground and therefore not part of the flying mass (unreleased launch clamp). */
@@ -111,8 +125,14 @@ function partRot(p: PartRuntime): RotCache {
   if (!c || c.qx !== q.x || c.qy !== q.y || c.qz !== q.z || c.qw !== q.w) {
     const identity = q.x === 0 && q.y === 0 && q.z === 0;
     const rm = identity ? null : mat3.fromQuat(q);
-    let unit = unitInertia(p.def.inertiaShape);
+    const shape = p.def.inertiaShape;
+    let unit: [number, number, number];
     let im = rm;
+    if (shape.kind === 'tensor') {
+      const own = principal(shape, p.def.dryMass);
+      unit = own.unit;
+      im = rm ? mat3.mul(rm, own.turn) : own.turn;
+    } else unit = unitInertia(shape);
     if (p.panel) {
       // One fairing panel: a thin curved plate, approximated by a box chord x height x sagitta whose
       // principal frame is the part frame rotated about Y by the panel azimuth.
@@ -170,7 +190,7 @@ export function computeMassProps(vessel: Vessel): void {
     if (dry > 0) addBody(dry, cx, cy, cz, rc.unit[0], rc.unit[1], rc.unit[2], rc.im);
     const res = def.resources;
     if (res) {
-      const rad = def.inertiaShape.r ?? def.bounds.radius;
+      const rad = (def.inertiaShape.kind === 'tensor' ? undefined : def.inertiaShape.r) ?? def.bounds.radius;
       for (let k = 0; k < res.length; k++) {
         const amount = p.resources[k]!;
         if (amount <= 0) continue;

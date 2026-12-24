@@ -24,6 +24,8 @@
  */
 import type { ConicElements } from '../math/conic';
 import type { BodyId, SiteId, VehicleId } from './defs';
+import type { PersonRules } from './person';
+import { SUPPORT_RULES, type SupportRules } from './support';
 
 /** Ticks per second of universe time (1 / PHYSICS_DT). */
 export const TICKS_PER_SECOND = 120;
@@ -663,6 +665,15 @@ export interface UniverseRules {
     /** Clients whose calibration `cpuScore` is below this plan on the server; null until the calibration data of wave 4 sets it (no client is treated as weak). */
     weakClientCpuScore: number | null;
   };
+
+  /**
+   * What stands, rolls or floats on what. Not carried by the `rules` message: a receiver reads the default document's
+   * values, as for the island's numbers of `contact`.
+   */
+  support: SupportRules;
+
+  /** How people move. Absent in a library that has no rules of people. Not carried by the `rules` message either: it is a definition, and both ends hold the same. */
+  person?: PersonRules;
 }
 
 /**
@@ -947,6 +958,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     workerMaxEstimateMs: 50,
     weakClientCpuScore: null,
   },
+  support: SUPPORT_RULES,
 };
 
 /**

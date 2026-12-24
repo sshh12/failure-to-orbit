@@ -534,7 +534,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
           cmq: e.cmq,
         });
         s.cdAAverage += e.refArea * 0.9;
-      } else {
+      } else if (e.kind === 'flatPlate') {
         s.aero.push(plate(i, v3.normalize(partDir(p, e.normal)), partPoint(p, e.pos), e.area));
         s.cdAAverage += (e.area * 1.28) / 2;
       }

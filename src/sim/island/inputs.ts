@@ -15,6 +15,7 @@ import { applyOp, decodeBlob } from './ops';
 import { clearPair } from './pairs';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
+import { tryRewind } from './rewind';
 import { clampControls, cloneControls, controlIndex, craftCommandsIn, giveHelm, helmCraftId, newSeat, passHelm, seated } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
 import { pieceOfDebris } from './welds';
@@ -44,6 +45,10 @@ export function applyInput(island: IslandImpl, input: IslandInput): InputReceipt
   if (input.tick > island.tick) {
     island.queue.push(input);
     return { appliedTick: input.tick, accepted: true };
+  }
+  if (input.tick < island.tick) {
+    const rec = addressOf(island, input);
+    if (rec !== null && tryRewind(island, rec, input)) return { appliedTick: input.tick, accepted: true };
   }
   if (!island.queue.some((i) => i.tick <= island.tick)) return applyNow(island, input);
   island.queue.push(input);

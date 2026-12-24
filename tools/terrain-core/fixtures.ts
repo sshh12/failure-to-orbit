@@ -340,7 +340,7 @@ export async function fixtureDefs(repoRoot: string, o: FixtureDefOptions = {}): 
     rootBodyId: 'earth',
     sites: { 'fixture-pad': site },
     resources: {},
-    surfaces: { default: 'ground', classes: { ground: { id: 'ground', name: 'Ground', friction: 0.8, rollingResistance: 0.05, look: 'natural' } } },
+    surfaces: { default: 'ground', classes: { ground: { id: 'ground', name: 'Ground', friction: 0.8, rollingResistance: 0.05, look: 'natural', frictionWet: 0.6, slide: 0.9, sound: 'soil', dust: null } } },
     parts: {},
     vehicles: {},
     scenarios: {},

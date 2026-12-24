@@ -13,6 +13,9 @@
  *   outcomes.ts     what a replica is told of a member               twins.ts       what a replica holds of a member
  *   inputs.ts       inputs and their order                           commands.ts    a pilot's commands
  *   report.ts       the report under way                             links.ts       reach and connectivity
+ *   carriers.ts     what moves under others, and its load            fixtures.ts    settlements near the island
+ *   persons.ts      people, stepped after the vessels                rewind.ts      a late input at its stamp
+ *   watch.ts        who is close to an outcome of the server's
  * beside armed.ts, docking.ts, far.ts, ops.ts, codec.ts and state.ts.
  *
  * Nothing here reads a clock, a socket or storage. Time moves only through `step` and `advanceTo`.
@@ -43,10 +46,11 @@ import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './refe
 import { emptyReport } from './report';
 import type { Seat } from './seats';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
-import { step, thresholdWatch } from './step';
+import { step } from './step';
 import { TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
 import { Supports } from './supports';
 import type { Shadow } from './twins';
+import { thresholdWatch } from './watch';
 import { weldable } from './welds';
 
 /** What is not in `Island` is for the files of this directory: nobody else names this class (`createIsland`). */

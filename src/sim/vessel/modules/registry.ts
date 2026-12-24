@@ -14,21 +14,42 @@ import type { ContactOut } from '../../dynamics/contact';
 import type { StateBuffer } from '../state';
 import type { Fittings, Probe, Structure } from '../structure';
 import type { ModuleRt, PartRuntime, StepContext, Vessel } from '../types';
+import { air } from './air';
+import { airEngine } from './airEngine';
 import { antenna } from './antenna';
+import { battery } from './battery';
+import { catapult } from './catapult';
 import { command } from './command';
 import { decoupler } from './decoupler';
+import { disc } from './disc';
 import { dockingPort } from './dockingPort';
+import { drive } from './drive';
 import { engine } from './engine';
 import { fairing } from './fairing';
+import { fender } from './fender';
+import { generator } from './generator';
 import { heatShield } from './heatShield';
+import { hook } from './hook';
+import { hull } from './hull';
 import type { ActionHook, Authority, Fitted, Force, KindHooks, ModuleAir, ModuleContact, ModuleKind, ModuleStep, PartFit, Wrench } from './kind';
+import { latch } from './latch';
+import { launchBar } from './launchBar';
 import { launchClamp } from './launchClamp';
 import { legs } from './legs';
 import { les } from './les';
 import { light } from './light';
+import { line } from './line';
+import { load } from './load';
 import { parachute } from './parachute';
 import { rcs } from './rcs';
 import { reactionWheel } from './reactionWheel';
+import { rudder } from './rudder';
+import { screw } from './screw';
+import { stand } from './stand';
+import { surface } from './surface';
+import { valve } from './valve';
+import { wheels } from './wheels';
+import { wire } from './wire';
 
 /** The kinds by the `type` of their modules, IN THE STEP'S ORDER. The compiler holds the list against the contract's (`ModuleKinds`). */
 const MODULE_KINDS: { readonly [K in ModuleType]: ModuleKind<K> } = {
@@ -46,6 +67,27 @@ const MODULE_KINDS: { readonly [K in ModuleType]: ModuleKind<K> } = {
   light,
   antenna,
   dockingPort,
+  wheels,
+  surface,
+  airEngine,
+  disc,
+  hull,
+  screw,
+  rudder,
+  fender,
+  line,
+  hook,
+  wire,
+  catapult,
+  launchBar,
+  drive,
+  latch,
+  stand,
+  battery,
+  generator,
+  load,
+  air,
+  valve,
 };
 
 /**

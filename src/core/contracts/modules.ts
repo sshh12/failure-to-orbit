@@ -2,7 +2,7 @@
  * THE KINDS OF PART MODULE: what a part's file states of each (`def`), what of it changes in flight (`state`) and what a
  * stage can make it do (`action`).
  *
- * A NEW KIND IS: its types here and its line in `ModuleKinds`; its line in the table of src/core/defs/moduleKinds.ts
+ * A NEW KIND IS: its types here (or in ./machines.ts) and its line in `ModuleKinds`; its line in the table of src/core/defs/moduleKinds.ts
  * (what its file must state, what its actions need); one file of src/sim/vessel/modules and its line in that directory's
  * registry. The unions `ModuleDef`, `ModuleState` and `StageAction`, the vessel codec, the rollback copy, the structure's
  * lists, the step's phases, the allocator and the stages follow. The compiler names a line that is missing.
@@ -12,8 +12,40 @@
  */
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 import type { NozzleDef, ParachuteEnvelope, ResourceId } from './defs';
+import type { MachineKinds } from './machines';
 
-export interface CommandModuleDef {
+/** What a module may state whatever its kind. */
+export interface ModuleDefBase {
+  type: string;
+  /** Name within the part, for bindings, channels and documents. Absent = the type: then the part has one of the kind. */
+  id?: string;
+  /** Which control channel moves which input of the module, with a gain. Several modules may listen to one channel. */
+  bind?: Record<string, { channel: string; gain?: number; offset?: number }>;
+}
+
+/** Where one field of a module's state goes. One table serves the island codec, the documents, the wire and the hash. */
+export interface FieldDef {
+  name: string;
+  as: 'bool' | 'u8' | 'u16' | 'i32' | 'f32' | 'f64';
+  /** Values per field; -1 = as many as the definition says. */
+  length?: number;
+  /** fast: in deltas when changed; slow: in the slow round; never: only in the island's bytes. */
+  wire: 'fast' | 'slow' | 'never';
+  /** Step of the wire's integer for floats. */
+  quantum?: number;
+  /** In the document of a parked craft. */
+  save: boolean;
+}
+
+/** A value a module publishes for drawing, sound and the near tier. `near`: one byte there, the range mapped to 0..255, for what others must see. */
+export interface ChannelDecl {
+  name: string;
+  min: number;
+  max: number;
+  near?: boolean;
+}
+
+export interface CommandModuleDef extends ModuleDefBase {
   type: 'command';
   crewCapacity: number;
   sas: boolean;
@@ -39,7 +71,7 @@ export interface CommandModuleState {
   crewAlive: boolean;
 }
 
-export interface EngineModuleDef {
+export interface EngineModuleDef extends ModuleDefBase {
   type: 'engine';
   thrustVac: number;
   ispVac: number;
@@ -83,7 +115,7 @@ export interface EngineModuleState {
   flameout: boolean;
 }
 
-export interface RcsModuleDef {
+export interface RcsModuleDef extends ModuleDefBase {
   type: 'rcs';
   /**
    * `dir` = unit EXHAUST direction in the part frame; the thrust (N) acts opposite, at `pos`. Same
@@ -101,7 +133,7 @@ export interface RcsModuleState {
   levels: number[];
 }
 
-export interface ReactionWheelModuleDef {
+export interface ReactionWheelModuleDef extends ModuleDefBase {
   type: 'reactionWheel';
   torque: Vec3Tuple;
 }
@@ -111,7 +143,7 @@ export interface ReactionWheelModuleState {
   torque: Vec3;
 }
 
-export interface DecouplerModuleDef {
+export interface DecouplerModuleDef extends ModuleDefBase {
   type: 'decoupler';
   /**
    * Separation impulse, N s. When the part is decoupled (`StageAction` 'decouple' / 'jettisonLES') the
@@ -128,7 +160,7 @@ export interface DecouplerModuleState {
   fired: boolean;
 }
 
-export interface FairingModuleDef {
+export interface FairingModuleDef extends ModuleDefBase {
   type: 'fairing';
   panels: number;
   /** Separation impulse per panel, N s. */
@@ -142,7 +174,7 @@ export interface FairingModuleState {
   jettisoned: boolean;
 }
 
-export interface LaunchClampModuleDef {
+export interface LaunchClampModuleDef extends ModuleDefBase {
   type: 'launchClamp';
 }
 
@@ -151,7 +183,7 @@ export interface LaunchClampModuleState {
   released: boolean;
 }
 
-export interface LesModuleDef {
+export interface LesModuleDef extends ModuleDefBase {
   type: 'les';
 }
 
@@ -161,7 +193,7 @@ export interface LesModuleState {
   jettisoned: boolean;
 }
 
-export interface LegsModuleDef {
+export interface LegsModuleDef extends ModuleDefBase {
   type: 'legs';
   /**
    * Pad radius, friction and crash tolerance of leg `i` are `PartDef.contactPoints[i]` (see
@@ -181,7 +213,7 @@ export interface LegsModuleState {
   contact: boolean[];
 }
 
-export interface ParachuteModuleDef {
+export interface ParachuteModuleDef extends ModuleDefBase {
   type: 'parachute';
   mode: 'drogue' | 'main';
   count: number;
@@ -216,7 +248,7 @@ export interface ParachuteModuleState {
   lineDir: Vec3;
 }
 
-export interface HeatShieldModuleDef {
+export interface HeatShieldModuleDef extends ModuleDefBase {
   type: 'heatShield';
   ablatorResource: ResourceId;
   area: number;
@@ -231,7 +263,7 @@ export interface HeatShieldModuleState {
   surfaceTemp: number;
 }
 
-export interface LightModuleDef {
+export interface LightModuleDef extends ModuleDefBase {
   type: 'light';
   params: Record<string, number>;
 }
@@ -241,7 +273,7 @@ export interface LightModuleState {
   on: boolean;
 }
 
-export interface AntennaModuleDef {
+export interface AntennaModuleDef extends ModuleDefBase {
   type: 'antenna';
   params: Record<string, number>;
 }
@@ -252,7 +284,7 @@ export interface AntennaModuleState {
 }
 
 /** A docking port. The part carries an attach node of kind 'dock'. */
-export interface DockingPortModuleDef {
+export interface DockingPortModuleDef extends ModuleDefBase {
   type: 'dockingPort';
   /** Id of the attach node (kind 'dock') that is the mating face. */
   node: string;
@@ -273,6 +305,8 @@ export interface DockingPortModuleDef {
   undockImpulse: number;
   /** What may pass through the docked port: crew, the listed resources, at most `maxRate` kg/s. */
   transfer: { crew: boolean; resources: ResourceId[]; maxRate: number };
+  /** A tunnel that bridges the gap to a port that does not touch it: m face to face, m aside, degrees askew. Absent = it joins face to face only. */
+  flex?: { min: number; max: number; offset: number; angleDeg: number };
 }
 
 export interface DockingPortState {
@@ -299,7 +333,7 @@ export type ParachuteAction = { kind: 'deployParachute'; parts: string[]; mode: 
  * Every kind of module, by the `type` its definition and its state carry. `action`: what a stage, an abort sequence or an
  * action group can make modules of the kind do on the parts it names (instance ids), where it needs nothing but the modules.
  */
-export interface ModuleKinds {
+export interface ModuleKinds extends MachineKinds {
   command: { def: CommandModuleDef; state: CommandModuleState };
   engine: { def: EngineModuleDef; state: EngineModuleState; action: EngineAction };
   rcs: { def: RcsModuleDef; state: RcsModuleState; action: RcsAction };

@@ -14,6 +14,8 @@
  * new union member, so every existing file still loads. The single pad of a v1 site file (`pad`,
  * `padAzimuthDeg`, `structures`) left the contract at the tighten step after sub-wave 3.2.
  */
+import type { Access } from './assembly';
+import type { FormDef, ImpactZoneDef, LookDef, TensorInertia } from './form';
 import type { SwellComponent } from '../geo/oceanSwell';
 import type { Vec3Tuple } from '../math/vec3';
 import type { ModuleAction, ModuleDef } from './modules';
@@ -118,6 +120,8 @@ export interface AtmosphereDef {
   gamma: number;
   /** Specific gas constant, J/(kg K). */
   gasConstant: number;
+  /** Mole fraction of oxygen; absent = 0. Engines that breathe ask for its pressure. */
+  oxygen?: number;
   heating: AtmosphereHeatingDef;
 }
 
@@ -159,6 +163,16 @@ export interface SurfaceDef {
   /** Rolling resistance of a wheel: force over load. */
   rollingResistance: number;
   look: SurfaceLook;
+  /** Coulomb friction when wet. */
+  frictionWet: number;
+  /** What a sliding tyre keeps of the friction, 0..1. */
+  slide: number;
+  /** Ground that gives way under a wheel (Bekker-Wong): cohesion Pa, friction angle rad, shear length m, stiffness N/m^3. Absent = hard. */
+  soft?: { c: number; phi: number; k: number; kEq: number };
+  /** What a step or a tyre on it sounds like: an entry of data/defs/audio. */
+  sound: string;
+  /** What a slipping wheel or a jet raises: linear colour, amount 0..1, grain m. Null = nothing. */
+  dust: { colour: Vec3Tuple; amount: number; grain: number } | null;
 }
 
 export interface SurfaceLibrary {
@@ -503,6 +517,8 @@ export interface RingDef {
 export interface BodyDef {
   id: BodyId;
   name: string;
+  /** Corridor of a return through its air: periapsis height m, its tolerance, height of the top of the entry. Absent = no entry is planned here. */
+  entry?: { periapsis: number; tolerance: number; from: number };
   /** Parent body id; null for the root body of the system. */
   parent: BodyId | null;
   /** m^3/s^2 */
@@ -648,6 +664,8 @@ export interface LaunchSiteDef {
   earthworks?: EarthworkDef[];
   /** Vehicles the site itself keeps ready on a pad, for anybody who comes by; the next one rolls out after a launch. */
   standing?: { pad: string; vehicle: VehicleId }[];
+  /** Calm water behind a pier: the swell times `factor` within `inner` m, untouched beyond `outer` (at least 300 m further out). At most 4 near one viewer. */
+  calms?: { latDeg: number; lonDeg: number; inner: number; outer: number; factor: number }[];
   recoveryZones: { name: string; latDeg: number; lonDeg: number; radiusKm: number }[];
 }
 
@@ -676,7 +694,44 @@ export type AeroElementDef =
       cpFraction: number;
     }
   | { kind: 'bluntCapsule'; refArea: number; diameter: number; cdTable: MachTable; cn: number; cmAlpha: number; cmq: number; refPoint: Vec3Tuple }
-  | { kind: 'flatPlate'; area: number; normal: Vec3Tuple; pos: Vec3Tuple };
+  | { kind: 'flatPlate'; area: number; normal: Vec3Tuple; pos: Vec3Tuple }
+  | AeroSurfaceDef
+  | AeroPodDef;
+
+/** A wing, a tail or a fin. All surfaces of a vessel, of whatever part, make one airframe: they push air on each other. */
+export interface AeroSurfaceDef {
+  kind: 'surface';
+  id: string;
+  /** A joint (a folding wing): no force unless it rests at 0. */
+  on?: string;
+  /** Quarter-chord points, right side; chords; whole span; strips a side. */
+  root: Vec3Tuple;
+  tip: Vec3Tuple;
+  cr: number;
+  ct: number;
+  span: number;
+  n: number;
+  AR?: number;
+  e: number;
+  incidence?: number;
+  mirror?: boolean;
+  vertical?: boolean;
+  downwash?: boolean;
+  airfoil: { a0: number; clmax: number; clmin?: number; cd0: number; cm0: number; tc: number; kA: number; soft?: number };
+  /** `ch`: published channel of a `surface` module of the same craft. */
+  flaps?: { ch: string; from: number; to: number; frac: number; max: number; min?: number; anti?: boolean; slotted?: boolean; le?: boolean; all?: boolean; clm?: number; mix?: number }[];
+}
+
+/** A body in the wind that lifts little: fuselage, tank, gear, whatever `channel` puts out into the air. */
+export interface AeroPodDef {
+  kind: 'pod';
+  at: Vec3Tuple;
+  cda: number;
+  wave?: number;
+  ld?: number;
+  vol?: number;
+  channel?: string;
+}
 
 export interface ThermalSurfaceDef {
   area: number;
@@ -794,11 +849,11 @@ export type CollisionShapeDef =
 export interface PartDef {
   id: PartDefId;
   name: string;
-  /** v2 adds 'dock' and 'habitat'. Part, module and resource ids are never removed or renumbered, only deprecated. */
-  category: 'command' | 'tank' | 'engine' | 'structural' | 'decoupler' | 'aero' | 'utility' | 'legs' | 'chute' | 'dock' | 'habitat';
+  /** What sort of part it is, for lists and for the drawing's defaults. A whole vehicle of one part is 'vehicle'. */
+  category: 'command' | 'tank' | 'engine' | 'structural' | 'decoupler' | 'aero' | 'utility' | 'legs' | 'chute' | 'dock' | 'habitat' | 'vehicle';
   dryMass: number;
   comOffset: Vec3Tuple;
-  inertiaShape: { kind: 'solidCylinder' | 'shellCylinder' | 'cone' | 'sphere' | 'box'; r?: number; h?: number; size?: Vec3Tuple };
+  inertiaShape: { kind: 'solidCylinder' | 'shellCylinder' | 'cone' | 'sphere' | 'box'; r?: number; h?: number; size?: Vec3Tuple } | TensorInertia;
   /** Overall envelope used for default probes, culling and LOD: cylinder radius and y-extent in the part frame. */
   bounds: { radius: number; yMin: number; yMax: number };
   /**
@@ -835,6 +890,12 @@ export interface PartDef {
   joint: { maxAccelG: number; maxQAlpha?: number };
   modules: ModuleDef[];
   visual: PartVisualDef | null;
+  /** Its shape as people, wheels, doors and the drawing know it: solids, floors, rooms, seats, joints. Absent = nothing of it can be entered or stood on. */
+  form?: FormDef | null;
+  /** How it is drawn and heard, over the form. Absent = `visual`. */
+  look?: LookDef | null;
+  /** How its zones take blows. Absent = one zone from `crashTolerance`. */
+  zones?: ImpactZoneDef[];
 }
 
 // ---------------------------------------------------------------------------------------------- vehicles
@@ -937,6 +998,19 @@ export interface VehicleDef {
    * authoring convenience copied onto the command part (`command.cockpit`), which is what consumers read.
    */
   cockpit: string | null;
+  /** Class name that a plan's slot and a carrier's bay compare. */
+  slotClass?: string;
+  /** Measured numbers a law or a plan needs, by name: approach speed, turn diameter, stall. Written by the vehicle trials. */
+  handling?: Record<string, number>;
+  /** Places for loads: the port part that holds one, and what fits. */
+  bays?: {
+    id: string;
+    port: string;
+    join: 'latch' | 'mated';
+    takes: { slotClass: string[] | null; maxKg: number; box: { min: Vec3Tuple; max: Vec3Tuple } };
+  }[];
+  /** Who may use, take and change one of these. Absent = the default of its kind (DEFAULT_ACCESS, ./things.ts). */
+  access?: Access;
 }
 
 // --------------------------------------------------------------------------------------------- scenarios
