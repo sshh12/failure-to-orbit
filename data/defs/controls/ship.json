@@ -1,0 +1,18 @@
+{ "id": "ship", "scheme": "ship",
+  "channels": [
+    { "id": "rudder", "range": "signed", "bits": 8, "rest": "latched", "unmanned": "hold", "group": "course" },
+    { "id": "bells", "range": "signed", "bits": 8, "rest": "latched", "unmanned": "hold", "group": "way" },
+    { "id": "sway", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "side" },
+    { "id": "twist", "range": "signed", "bits": 8, "by": "law", "rest": "spring", "unmanned": "neutral", "group": "side" },
+    { "id": "horn", "range": "flags", "bits": 8, "flags": ["on"], "rest": "spring", "unmanned": "neutral", "group": "horn" },
+    { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" }
+  ],
+  "actions": [
+    { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
+    { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
+    { "id": "heading", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "heading" } },
+    { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
+    { "id": "berth", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "berth" } }
+  ],
+  "assist": { "law": "sail", "levels": ["direct", "assisted"], "default": "assisted",
+    "params": { "harbour": 3000, "harbourSpeed": 3.1, "castOff": 2 } } }

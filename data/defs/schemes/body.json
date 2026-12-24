@@ -1,0 +1,33 @@
+{ "id": "body", "modes": [ { "id": "foot", "while": ["stand", "air", "ladder", "path", "down"] }, { "id": "float", "while": ["float", "swim"] } ],
+  "pointer": "capture",
+  "bind": [
+    { "channel": "moveX", "keys": [["KeyD", 1], ["KeyA", -1]], "ramp": [0.08, 0.05], "pad": "leftX", "touch": "stick.x" },
+    { "channel": "moveY", "keys": [["KeyW", 1], ["KeyS", -1]], "ramp": [0.08, 0.05], "pad": "leftY", "touch": "stick.y" },
+    { "channel": "moveZ", "keys": { "float": [["Space", 1], ["KeyC", -1]] }, "pad": { "float": "triggers" }, "touch": { "float": "edge3-edge2" } },
+    { "channel": "turn", "look": "x", "pad": "rightX", "touch": "look.x" },
+    { "channel": "tilt", "look": "y", "pad": "rightY", "touch": "look.y" },
+    { "channel": "roll", "keys": { "float": [["KeyE", 1], ["KeyQ", -1]] }, "pad": { "float": "bumpers" }, "touch": { "float": "a.slide" } },
+    { "channel": "buttons.jump", "keys": { "foot": [["Space", 1]] }, "pad": { "foot": "south" }, "touch": { "foot": "main" } },
+    { "channel": "buttons.run", "keys": [["ShiftLeft", 1], ["ShiftRight", 1]], "pad": { "foot": "rightTrigger" }, "touch": "stick.rim" },
+    { "channel": "buttons.duck", "keys": { "foot": [["KeyC", 1]] }, "pad": { "foot": "east" }, "touch": { "foot": "edge1" } },
+    { "channel": "buttons.grip", "keys": { "float": [["KeyG", 1]] }, "pad": { "float": "east" }, "touch": { "float": "use.held" } },
+    { "channel": "buttons.stop", "keys": { "float": [["KeyX", 1]] }, "pad": { "float": "south" }, "touch": { "float": "main" } }
+  ],
+  "acts": [
+    { "act": "use", "key": "KeyF", "pad": "west", "touch": "use", "icon": "use", "label": "Use" },
+    { "act": "lamp", "key": "KeyU", "pad": "dpadLeft", "touch": { "foot": "a", "float": "edge1" }, "icon": "lamp", "label": "Lamp" },
+    { "act": "auto", "key": "F4", "pad": "dpadUp", "touch": "auto", "icon": "auto", "label": "Auto" },
+    { "act": "helmet", "key": "KeyH", "touch": "sheet", "icon": "helmet", "label": "Helmet", "show": "suit" },
+    { "act": "boots", "key": "KeyR", "touch": "sheet", "icon": "boots", "label": "Boots", "show": "boots" },
+    { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" },
+    { "act": "help", "touch": "sheet", "key": "F9", "icon": "help", "label": "Rescue", "on": "hold" }
+  ],
+  "surfaces": [
+    { "slot": "stick", "kind": "stick", "label": { "foot": "Walk", "float": "Move" } },
+    { "slot": "main", "kind": "button", "label": { "foot": "Jump", "float": "Stop" } },
+    { "slot": "edge1", "kind": "button", "label": { "foot": "Duck", "float": "Lamp" } },
+    { "slot": "a", "kind": "button", "label": { "foot": "Lamp", "float": "Roll" } },
+    { "slot": "edge2", "kind": "button", "mode": "float", "label": "Down" },
+    { "slot": "edge3", "kind": "button", "mode": "float", "label": "Up" } ],
+  "strip": ["air", "heading", "place"], "dial": null,
+  "views": [ { "id": "eyes", "rig": "walk" }, { "id": "third", "rig": "follow" } ] }

@@ -1,0 +1,33 @@
+{ "id": "rocket", "scheme": "rocket",
+  "channels": [
+    { "id": "throttle", "range": "unsigned", "bits": 16, "rest": "latched", "unmanned": "hold", "group": "power" },
+    { "id": "pitch", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "attitude" },
+    { "id": "yaw", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "attitude" },
+    { "id": "roll", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "attitude" },
+    { "id": "slideX", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "slide" },
+    { "id": "slideY", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "slide" },
+    { "id": "slideZ", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "slide" },
+    { "id": "hold", "range": "dir", "bits": 32, "rest": "latched", "unmanned": "hold", "group": "attitude" },
+    { "id": "mode", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "rcs", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "fine", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "gear", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" }
+  ],
+  "actions": [
+    { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
+    { "id": "stage", "does": "stage", "arg": "none", "authority": "craft", "predict": "now" },
+    { "id": "abort", "does": "abort", "arg": "none", "authority": "craft", "predict": "now" },
+    { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
+    { "id": "holdMode", "does": "switch", "arg": "number", "authority": "station", "predict": "now", "params": { "channel": "mode" } },
+    { "id": "rcs", "does": "switch", "arg": "none", "authority": "station", "predict": "now", "params": { "channel": "rcs" } },
+    { "id": "fine", "does": "switch", "arg": "none", "authority": "station", "predict": "now", "params": { "channel": "fine" } },
+    { "id": "gear", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "gear" } },
+    { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
+    { "id": "armPort", "does": "armPort", "arg": "partNumber", "authority": "craft", "predict": "now" },
+    { "id": "undock", "does": "undock", "arg": "part", "authority": "craft", "predict": "none" },
+    { "id": "controlPoint", "does": "controlPoint", "arg": "part", "authority": "craft", "predict": "now" },
+    { "id": "near", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "near" } }
+  ],
+  "assist": { "law": "attitude", "levels": ["direct", "hold", "velocity"], "default": "hold",
+    "params": { "slideFar": 1.0, "slideNear": 0.2, "farAt": 50, "tilt": 0.52, "tiltLow": 0.35, "lowAt": 20, "across": 5, "sink": 3 } } }

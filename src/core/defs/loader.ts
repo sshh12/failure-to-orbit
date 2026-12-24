@@ -16,6 +16,8 @@
  *   resources.json                                                                  array of ResourceDef
  *   surfaces.json                                                                   SurfaceLibrary (its classes an array)
  *   audio/**.json  visuals/**.json                                                  sections (DefLibrary.sections)
+ *   controls/*.json  schemes/*.json  gear/*.json  rules/persons.json                what hands and people can do (controls.ts); the rules of
+ *                                                                                   people are part of every rules document
  * Only files whose name has no extra dot segment are definitions ("earth.json" yes, "earth.atmosphere.json"
  * and "ka-lae.location.json" no): dotted files are sections pulled in through { "$ref": ... }.
  * A data table that lives beside the definitions of a directory is declared in TABLE_FILES
@@ -43,8 +45,11 @@ import type {
   VehicleKind,
   VehicleDef,
 } from '../contracts/defs';
+import type { ControlProfile, ControlScheme } from '../contracts/control';
+import type { GearDef, PersonRules } from '../contracts/person';
 import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../contracts/net';
 import { AssemblyError, checkAssemblyShape, flattenVehicle } from './assemblies';
+import { checkControls, checkPersonRules } from './controls';
 import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
 import { moduleProblem } from './moduleKinds';
 import { padsOf } from './sites';
@@ -108,11 +113,12 @@ export async function resolveRefs(value: unknown, file: string, source: DefSourc
 
 /**
  * Data tables beside the definitions of a directory, by path under a defs root.
- * A table is not a definition: the loader never reads it, in the first root or in an overlay. The list is
+ * A table is not a definition and is never read as one, in the first root or in an overlay. The list is
  * the declaration: a table that is not listed here is taken for a definition and fails loudly.
- *   bodies/radii.json   mean, equatorial and polar radius of every body (the bodies generator's cross-check)
+ *   bodies/radii.json    mean, equatorial and polar radius of every body (the bodies generator's cross-check)
+ *   rules/persons.json   no rules document: the part about people that every one of them gets (`UniverseRules.person`)
  */
-export const TABLE_FILES: readonly string[] = ['bodies/radii.json'];
+export const TABLE_FILES: readonly string[] = ['bodies/radii.json', 'rules/persons.json'];
 
 /** Directories of a second root that overlayDefSource lays over the first by default. */
 export const OVERLAY_DIRS: readonly string[] = ['bodies'];
@@ -376,7 +382,7 @@ export function validateRules(doc: UniverseRules, file: string): void {
         else walk(value[k], model[k], path(k));
       }
       for (const k of Object.keys(value)) {
-        if (k in model) continue;
+        if (k in model || path(k) === 'person') continue;
         const own = RULE_FIELD_CHECKS[path(k)];
         if (!own) throw new DefError(file, `"${path(k)}" is not a field of UniverseRules`);
         own(value[k], file, path(k));
@@ -500,6 +506,9 @@ export function validateLibrary(lib: DefLibrary): void {
     }
   }
   for (const r of Object.values(lib.rules ?? {})) validateRules(r, `rules/${r.id}.json`);
+  checkControls(lib, (file, what) => {
+    throw new DefError(file, what);
+  });
   for (const p of Object.values(lib.parts)) {
     const file = `parts/${p.id}.json`;
     // Numbers a flight rests on: positive and finite where a zero or a negative is nonsense.
@@ -656,6 +665,16 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   const rulesStated = await loadDir<{ id: string }>(source, files, 'rules');
   const rules: Record<string, UniverseRules> = {};
   for (const id of Object.keys(rulesStated)) rules[id] = completeRules(rulesStated[id], `rules/${id}.json`);
+  const people = await resolveRefs(await source.read('rules/persons.json'), 'rules/persons.json', source);
+  if (people !== undefined) {
+    checkPersonRules(people, (file, what) => {
+      throw new DefError(file, what);
+    });
+    for (const doc of Object.values(rules)) doc.person = people as PersonRules;
+  }
+  const controls = await loadDir<ControlProfile>(source, files, 'controls');
+  const schemes = await loadDir<ControlScheme>(source, files, 'schemes');
+  const gear = await loadDir<GearDef>(source, files, 'gear');
   const resources: Record<string, ResourceDef> = {};
   const resList = await source.read('resources.json');
   if (resList !== undefined) {
@@ -670,7 +689,7 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
     sections[file.slice(0, -5)] = await resolveRefs(await source.read(file), file, source);
   }
   const rootBodyId = Object.values(bodies).find((b) => b.parent === null)?.id ?? '';
-  const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, scenarios, sections };
+  const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, controls, schemes, gear, scenarios, sections };
   validateLibrary(lib);
   return lib;
 }

@@ -1,0 +1,20 @@
+{ "id": "observer", "modes": [{ "id": "fly" }],
+  "bind": [
+    { "channel": "view.x", "keys": [["KeyD", 1], ["KeyA", -1]], "ramp": [0.3, 0.3], "pad": "leftX", "touch": "stick.x" },
+    { "channel": "view.y", "keys": [["KeyW", 1], ["KeyS", -1]], "ramp": [0.3, 0.3], "pad": "leftY", "touch": "stick.y" },
+    { "channel": "view.z", "keys": [["Space", 1], ["KeyC", -1]], "ramp": [0.3, 0.3], "pad": "bumpers", "touch": "c-a" },
+    { "channel": "view.speed", "keys": [["ShiftLeft", 1], ["ShiftRight", 1], ["KeyZ", -1]], "rate": 0.25, "pad": "triggers", "touch": "lever" }
+  ],
+  "acts": [
+    { "act": "view.focus", "key": "KeyF", "pad": "west", "touch": "use", "icon": "focus", "label": "Focus" },
+    { "act": "view.follow", "key": "KeyG", "pad": "north", "touch": "auto", "icon": "follow", "label": "Follow" },
+    { "act": "view.keep", "key": "KeyT", "pad": "south", "touch": "steady", "icon": "steady", "label": "Keep" },
+    { "act": "view.back", "key": "KeyX", "pad": "east", "touch": "sheet", "icon": "back", "label": "Back" },
+    { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Next" }
+  ],
+  "surfaces": [
+    { "slot": "stick", "kind": "stick", "label": "Fly" },
+    { "slot": "lever", "kind": "lever", "label": "Speed" },
+    { "slot": "a", "kind": "button", "label": "Down" }, { "slot": "c", "kind": "button", "label": "Up" } ],
+  "strip": ["viewSpeed", "viewHeight", "place"], "dial": null,
+  "views": [ { "id": "free", "rig": "free" }, { "id": "orbit", "rig": "orbit" }, { "id": "eyes", "rig": "eyes" } ] }

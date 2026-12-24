@@ -1,0 +1,26 @@
+{ "id": "ship", "modes": [{ "id": "steer" }],
+  "bind": [
+    { "channel": "rudder", "keys": [["KeyD", 1], ["KeyA", -1]], "rate": 0.43, "stops": [-1, -0.857, -0.429, 0, 0.429, 0.857, 1], "pad": "leftX", "padRate": 0.43, "touch": "rudder" },
+    { "channel": "bells", "keys": [["KeyW", 1], ["KeyS", -1]], "detents": [-1, -0.65, -0.33, 0, 0.17, 0.33, 0.5, 0.65, 1], "pad": "triggers", "touch": "lever" },
+    { "channel": "sway", "keys": [["KeyE", 1], ["KeyQ", -1]], "ramp": [0.5, 0.2], "pad": "bumpers", "touch": "b.slide" },
+    { "channel": "horn.on", "keys": [["KeyH", 1]], "pad": "leftStickClick", "touch": "a" }
+  ],
+  "acts": [
+    { "act": "use", "key": "KeyF", "pad": "west", "touch": "use", "icon": "use", "label": "Use" },
+    { "act": "set:bells=0", "key": "KeyX", "pad": "south", "touch": "main", "icon": "stop", "label": "Stop" },
+    { "act": "set:rudder=0", "key": "KeyC", "pad": "east", "touch": "rudder.centre", "icon": "centre", "label": "Midship" },
+    { "act": "heading", "key": "KeyT", "pad": "north", "touch": "left2", "icon": "steady", "label": "Heading" },
+    { "act": "assist", "key": "KeyR", "touch": "steady", "icon": "steady", "label": "Steady" },
+    { "act": "auto", "key": "F4", "pad": "dpadUp", "touch": "auto", "icon": "auto", "label": "Auto" },
+    { "act": "lights", "key": "KeyU", "pad": "dpadLeft", "touch": "sheet", "icon": "lamp", "label": "Lamp" },
+    { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" },
+    { "act": "card:berths", "key": "KeyG", "pad": "dpadDown", "touch": "sheet", "icon": "berth", "label": "Berth", "sets": ["berth"] }
+  ],
+  "surfaces": [
+    { "slot": "rudder", "kind": "slider", "label": "Rudder" },
+    { "slot": "lever", "kind": "bells", "label": "Bells" },
+    { "slot": "a", "kind": "button", "label": "Horn" },
+    { "slot": "b", "kind": "button", "label": "Side" },
+    { "slot": "dial", "kind": "dial", "label": "Compass" } ],
+  "strip": ["way", "heading", "ahead"], "dial": "compass",
+  "views": [ { "id": "eyes", "rig": "eyes" }, { "id": "chase", "rig": "chase" } ] }

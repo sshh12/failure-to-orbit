@@ -15,11 +15,13 @@
  * `padAzimuthDeg`, `structures`) left the contract at the tighten step after sub-wave 3.2.
  */
 import type { Access } from './assembly';
+import type { ControlProfile, ControlScheme } from './control';
 import type { FormDef, ImpactZoneDef, LookDef, TensorInertia } from './form';
 import type { SwellComponent } from '../geo/oceanSwell';
 import type { Vec3Tuple } from '../math/vec3';
 import type { ModuleAction, ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
+import type { GearDef } from './person';
 
 export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
 
@@ -1129,6 +1131,13 @@ export interface DefLibrary {
    * absent = none.
    */
   rules?: Record<string, UniverseRules>;
+  /**
+   * What hands can do at a station, how keys, pad and thumbs do it, what people wear and hold. Absent = none. Read a scheme with
+   * `schemeOf` (src/core/defs/controls.ts): here it is without what all schemes share.
+   */
+  controls?: Record<string, ControlProfile>;
+  schemes?: Record<string, ControlScheme>;
+  gear?: Record<string, GearDef>;
   scenarios: Record<ScenarioId, ScenarioDef>;
   /**
    * Every JSON file under the section directories `audio/` and `visuals/` (with $refs resolved), keyed by
