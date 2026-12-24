@@ -1,0 +1,48 @@
+{
+  "id": "qa-lunar-orbit",
+  "name": "QA: 100 km lunar orbit (lander stack)",
+  "vehicle": "meridian-lunar",
+  "site": "ka-lae",
+  "pad": "lc-1",
+  "startUt": 938524746.1,
+  "start": {
+    "kind": "state",
+    "bodyId": "moon",
+    "r": [
+      -521497.8261129594,
+      -1652879.4600325737,
+      -625012.2663974365
+    ],
+    "v": [
+      -1559.2919192105549,
+      367.97180419362,
+      316.1028699586935
+    ],
+    "attitude": "prograde"
+  },
+  "stagesAlreadyFired": 5,
+  "resources": {
+    "capsule": {
+      "RCSProp": 150,
+      "Ablator": 150
+    },
+    "ascent-stage": {
+      "LOX": 8452.174,
+      "CH4": 2347.826,
+      "RCSProp": 233.659
+    },
+    "descent-stage": {
+      "LOX": 18331.674,
+      "CH4": 5092.132,
+      "RCSProp": 148.611
+    }
+  },
+  "target": "moon",
+  "suggestedLanding": {
+    "bodyId": "moon",
+    "latDeg": 0.661471,
+    "lonDeg": 23.435999,
+    "name": "Mare Tranquillitatis"
+  },
+  "milestones": []
+}

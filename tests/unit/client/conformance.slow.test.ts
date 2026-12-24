@@ -43,6 +43,10 @@ type Situation = keyof typeof SITUATIONS | 'ascent';
 /** Made of the lunar surface's: no scenario of the game starts on the ground of a body with air. */
 const LANDED_IN_AIR = { 'landed-earth': { bodyId: 'earth', latDeg: 10, lonDeg: 20 }, 'landed-mars': { bodyId: 'mars', latDeg: 40, lonDeg: 20 } };
 
+/** Starts moved by less than a tenth of a second onto the ticks both sessions predict a craft under drag at. */
+const ON_THE_GRID = [SITUATIONS.chutes];
+const PREDICT_TICKS = 12;
+
 interface Difference {
   /** The path of the field with every array index replaced by `[]`. */
   path: RegExp;
@@ -84,14 +88,13 @@ const DIFFERENCES: readonly Difference[] = [
     only: ['lowOrbit', 'translunar', 'lunarOrbit', 'reentry'],
     reason: 'the same step evaluated the flow about the craft (in vacuum: its velocity against the rotating frame, of no meaning there); a craft that has never been stepped states zeros',
   },
-  { path: /^vessels\[\]\.q\.[xyzw]$|^navball\.(qVesselToHorizon|markers)\.|^navball\.(pitchDeg|headingDeg|rollDeg)$|^readouts\.tiltFromVertical$/, only: ['reentry'], within: 1e-12, reason: 'the attitude after the steps of a far set and then of an island, against the same number of steps of one island: the last bit' },
   // (UNDER DRAG the conic is predicted again every 12 steps: counted from the first step of a LocalSession, on the
-  // tick grid in a NetSession, so that two clients that watch one craft draw one line. Under the canopies the two
-  // counts fall on the same ticks here and the patches agree as the others do; a scenario whose start is not on
-  // that grid would need a row of its own.)
+  // tick grid in a NetSession, so that two clients that watch one craft draw one line. The canopies' start is put on
+  // that grid here (`ON_THE_GRID`), the two counts fall on the same ticks, and the patches agree as the others do.)
   { path: /^readouts\.landingTarget\.predicted\./, only: ['reentry'], within: 1e-9, reason: 'the predicted impact point is the end of the predicted patch (below): its last digits' },
+  { path: /^readouts\.target\.closestApproaches\[\]\.relSpeed$/, within: 1.5e-3, reason: 'an approach is searched to the second, over a window that begins where each session predicted: the speed turns by up to 9 m/s in one' },
   { path: /^readouts\.target\.closestApproaches\[\]\./, within: 1e-7, reason: 'the closest approaches are found on the predicted patches (below), to the resolution of the search in time' },
-  { path: /^patches\.(current|planned)\[\]\.markers\[\]\./, within: 1e-5, reason: 'a marker of a closest approach is where the craft is at the instant the search found (milliseconds apart between two predictions of one orbit; the craft moves 8 m in one)' },
+  { path: /^patches\.(current|planned)\[\]\.markers\[\]\./, within: 1.5e-3, reason: 'a marker of a closest approach is where the craft is at the instant the search found, to the second (as above): 8 km of a low orbit' },
   { path: /^patches\.(current|planned)\[\]\.(nuStart|nuEnd)$/, within: 1e-3, reason: 'a patch begins at the tick it was predicted at, and the session predicts when it is seated (half a second after the start): the true anomaly of that tick' },
   { path: /^patches\.(current|planned)\[\]\./, within: 1e-9, reason: 'the conic of one orbit from the state at another tick (as above): the last digits of its elements, its markers and its end' },
 ];
@@ -101,6 +104,7 @@ let defs: DefLibrary;
 beforeAll(async () => {
   defs = await library();
   const base = defs.scenarios[SITUATIONS.lunarSurface]!;
+  for (const id of ON_THE_GRID) defs.scenarios[id] = { ...defs.scenarios[id]!, startUt: utOfTick(Math.round((defs.scenarios[id]!.startUt * TICKS_PER_SECOND) / PREDICT_TICKS) * PREDICT_TICKS) };
   for (const [id, at] of Object.entries(LANDED_IN_AIR)) defs.scenarios[id] = { ...base, id, start: { kind: 'landed', ...at }, target: null, suggestedLanding: null };
 });
 

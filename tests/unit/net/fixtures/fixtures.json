@@ -2,9 +2,10 @@
   "leo-coast-rcs": {
     "file": "leo-coast-rcs.fspw",
     "frames": 205,
-    "bytes": 15876,
+    "bytes": 24638,
     "messages": {
       "clock": 1,
+      "islandEnter": 1,
       "islandKey": 21,
       "relevantDelta": 21,
       "durable": 21,
@@ -16,25 +17,28 @@
   },
   "ascent-staging": {
     "file": "ascent-staging.fspw",
-    "frames": 410,
-    "bytes": 47814,
+    "frames": 165,
+    "bytes": 66826,
     "messages": {
       "clock": 1,
-      "islandKey": 41,
-      "relevantDelta": 41,
-      "durable": 41,
-      "islandDelta": 360,
-      "event": 26
+      "islandEnter": 1,
+      "islandKey": 17,
+      "relevantDelta": 17,
+      "durable": 17,
+      "islandDelta": 144,
+      "event": 11,
+      "islandOp": 1
     },
     "scenario": "lunar-direct",
-    "seconds": 40
+    "seconds": 16
   },
   "entry-chutes": {
     "file": "entry-chutes.fspw",
     "frames": 302,
-    "bytes": 23687,
+    "bytes": 36226,
     "messages": {
       "clock": 1,
+      "islandEnter": 1,
       "islandKey": 31,
       "relevantDelta": 31,
       "durable": 31,
@@ -45,13 +49,13 @@
   },
   "entry-breakup": {
     "file": "entry-breakup.fspw",
-    "frames": 188,
-    "bytes": 105776,
+    "frames": 187,
+    "bytes": 87340,
     "messages": {
       "islandEnter": 1,
-      "islandKey": 34,
+      "islandKey": 33,
       "islandDelta": 141,
-      "islandOp": 53
+      "islandOp": 49
     },
     "scenario": "island: the stack of 42 parts (stages gone 4) thrown at the air, seed 3",
     "seconds": 16

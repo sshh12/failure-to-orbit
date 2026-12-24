@@ -16,9 +16,9 @@
  *                island has not moved.
  */
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { v3 } from '@/core/math/vec3';
-import { encodeFrame } from '@/net/codec/v21/framing';
+import { encodeFrame } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
 import { CAPSULE, FERRY } from './hostRig';
 import { flyControlTicks, rigWithMessages, wireExact } from './replica';

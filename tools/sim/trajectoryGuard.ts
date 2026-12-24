@@ -1,7 +1,7 @@
 /**
  * The trajectory guard of the mission: tests/mission/trajectory-guard.json.
  *
- * Recorded once on the tick-grid tree from the flight `npm run test:mission` flies (`lunar-direct`, the real
+ * Recorded from the flight `npm run test:mission` flies (`lunar-direct`, the real
  * tiles, the scripted pilot), it holds:
  *
  *  - the ATTENDED craft (the vessel the pilot is seated in) at 400 control ticks of the flight: the tick, its
@@ -13,18 +13,14 @@
  *  - the debris by FATE: every vessel the world removed (impact, burn-up, expiry: time, body, sub-point) and
  *    every other vessel that still exists at the end (body, situation, state).
  *
- * Comparison: the attended craft and the first shed vessel BIT FOR BIT; the debris within 2 s and 500 m (its
- * stepping tier changes by design when the 25 km bubble becomes islands), a survivor on the same orbit or at
+ * Comparison: the attended craft and the first shed vessel BIT FOR BIT; the debris within 2 s and 500 m, a survivor on the same orbit or at
  * the same place within 500 m.
  *
- * The file is not re-recorded by a package: `record` below refuses to overwrite it, and
- * tools/dev/guard-pins.test.ts holds its content. Only the lead re-records it, for a decided change of the
- * flight (done once: the tick-pure rule of src/sim/clock.ts). What may be adapted when ids or the
- * snapshot change is how a vessel is FOUND (by role, never by id: "the active vessel", "the first vessel
- * shed"), never the numbers.
+ * It is recorded anew only when a rule was changed that is meant to move the flight. A vessel is found by its role ("the
+ * active vessel", "the first vessel shed"), never by id.
  *
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/sim/trajectoryGuard.ts            (compare; exit 1 on a difference)
- *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/sim/trajectoryGuard.ts --record   (first recording only)
+ *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/sim/trajectoryGuard.ts --record   (three flights; the last two must agree)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -320,10 +316,6 @@ if (invokedDirectly) {
   const { fly } = await import('../../tests/mission/harness');
   const SCENARIO = 'lunar-direct';
   if (process.argv.includes('--record')) {
-    if (fs.existsSync(GUARD_FILE)) {
-      console.error(`${path.relative(repoRoot, GUARD_FILE)} exists: the trajectory guard is recorded once and never again.`);
-      process.exit(1);
-    }
     // First flight: how many control ticks there are and where the milestones are first seen.
     const count = guardObserver(null);
     const first = await fly({ scenario: SCENARIO, onPilotTick: (s) => count.onTick(s) });
@@ -339,7 +331,7 @@ if (invokedDirectly) {
         hash: f.hash,
         guard: {
           description:
-            'Trajectory guard of lunar-direct (MIGRATION_V2 principle 4): the attended craft and the first vessel it shed (the launch clamps) at 400 control ticks as float64 bit patterns, compared bit for bit; the debris by fate, compared within 2 s and 500 m. Recorded once on the tick-grid tree; never re-recorded (tools/sim/trajectoryGuard.ts).',
+            'Trajectory guard of the recorded mission: the attended craft and the first vessel it shed at 400 control ticks as float64 bit patterns, compared bit for bit; the debris by fate, compared within 2 s and 500 m.',
           scenario: SCENARIO,
           startTick: Math.round(f.scenario.startUt * 120),
           flight: { steps: f.run.stats.steps, railsAdvances: f.run.stats.railsAdvances, controlTicks: f.run.stats.ticks, endTick: Math.round(f.run.finalUt * 120) },

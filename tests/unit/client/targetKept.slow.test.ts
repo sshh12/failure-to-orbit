@@ -1,6 +1,7 @@
 /** A ship that is in view and targeted stays the target, however few samples of it the session's budget has room for. */
 import { expect, it } from 'vitest';
-import { DEFAULT_UNIVERSE_RULES, type NearMessage } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import type { NearMessage } from '@/core/contracts/wire';
 import { library } from '../../net/client/harness/world';
 import { KESTREL, meet, STILL } from './meetScene';
 

@@ -1,0 +1,48 @@
+{
+  "id": "qa-powered-descent",
+  "name": "QA: descent orbit, 15 km perilune up-range of the landing target",
+  "vehicle": "meridian-lunar",
+  "site": "ka-lae",
+  "pad": "lc-1",
+  "startUt": 938533633.1,
+  "start": {
+    "kind": "state",
+    "bodyId": "moon",
+    "r": [
+      -1650738.1497204672,
+      491484.35093144217,
+      376932.7959675782
+    ],
+    "v": [
+      592.8210130097765,
+      1477.888199869154,
+      545.9205873654281
+    ],
+    "attitude": "retrograde"
+  },
+  "stagesAlreadyFired": 6,
+  "resources": {
+    "capsule": {
+      "RCSProp": 150,
+      "Ablator": 150
+    },
+    "ascent-stage": {
+      "LOX": 8452.174,
+      "CH4": 2347.826,
+      "RCSProp": 224.699
+    },
+    "descent-stage": {
+      "LOX": 18112.941,
+      "CH4": 5031.372,
+      "RCSProp": 118.388
+    }
+  },
+  "target": "moon",
+  "suggestedLanding": {
+    "bodyId": "moon",
+    "latDeg": 0.661471,
+    "lonDeg": 23.435999,
+    "name": "Mare Tranquillitatis"
+  },
+  "milestones": []
+}

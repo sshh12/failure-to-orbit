@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { WARP_LEVELS } from '@/core/contracts/defs';
+import { Prng } from '@/core/math/hash';
 import { carryLimit } from '@/universe/solid';
 import { DAY, EPOCH, TPS, YEAR, circular, fly, pick, rig, ship } from './fixtures';
 
@@ -34,6 +35,40 @@ describe('the schedule of a clock', () => {
     }
     expect(clockUpMsAt(c, 9001)).toBeNull();
     expect(clockUpMsAt({ ...c, rate: 0 }, 2000)).toBeNull();
+  });
+
+  it('with a change of rate ahead runs at the old rate up to it and at the new one from it, never back, and its inverse holds', () => {
+    const g = new Prng(112_025);
+    const int = (from: number, to: number): number => from + Math.floor(g.next() * (to - from + 1));
+    const of = <T>(list: readonly T[]): T => list[int(0, list.length - 1)]!;
+    let checked = 0;
+    for (let i = 0; i < 600; i++) {
+      const old = { tick0: int(0, 1) * EPOCH + int(0, 100_000), anchorUpMs: int(0, 4e9), rate: of([0.25, 0.5, 1, 2, 4, 10, 50, 1000]), untilTick: null };
+      const lead = int(1, 10_000);
+      const tick = clockTickAt(old, old.anchorUpMs + lead);
+      const upMs = clockUpMsAt(old, tick)!;
+      const next = { tick0: tick, anchorUpMs: upMs, rate: of([0, 0.5, 1, 2, 4, 1000]), untilTick: null };
+      const clock = { ...old, pending: { tick, upMs, rate: next.rate } };
+      let last = -Infinity;
+      for (let up = old.anchorUpMs - 10; up <= upMs + 2000; up += int(1, 97)) {
+        const now = clockTickAt(clock, up);
+        expect(now).toBe(up < upMs ? Math.min(clockTickAt(old, up), tick) : clockTickAt(next, up));
+        expect(now).toBeGreaterThanOrEqual(last);
+        last = now;
+      }
+      for (let k = 0; k < 8; k++) {
+        const wanted = old.tick0 + int(1, tick - old.tick0 + 5000);
+        const up = clockUpMsAt(clock, wanted);
+        if (up === null) {
+          expect(wanted > tick && next.rate === 0).toBe(true);
+          continue;
+        }
+        expect(clockTickAt(clock, up)).toBeGreaterThanOrEqual(wanted);
+        if (up - 1 >= old.anchorUpMs) expect(clockTickAt(clock, up - 1)).toBeLessThan(wanted);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(2000);
   });
 });
 

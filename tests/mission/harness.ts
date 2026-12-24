@@ -403,6 +403,8 @@ export interface FlightSetup {
   launchDelay?: number;
   sloppy?: boolean;
   thrustScale?: number;
+  /** Start this many ticks later than the scenario says (negative: earlier). */
+  startShiftTicks?: number;
   /** Stop when this milestone is recorded (ascent-only runs). */
   untilMilestone?: string;
   maxDays?: number;
@@ -436,8 +438,10 @@ export interface Flight {
 export async function fly(setup: FlightSetup = {}): Promise<Flight> {
   let defs = await loadLibrary();
   if (setup.thrustScale !== undefined && setup.thrustScale !== 1) defs = scaleEngineThrust(defs, setup.thrustScale);
+  const scenarioId = setup.scenario ?? 'lunar-direct';
+  if (setup.startShiftTicks) defs = { ...defs, scenarios: { ...defs.scenarios, [scenarioId]: { ...defs.scenarios[scenarioId]!, startUt: (Math.round(defs.scenarios[scenarioId]!.startUt * 120) + setup.startShiftTicks) / 120 } } };
   const terrain = await createRealTerrain(defs, setup.wrapSource ? { wrapSource: setup.wrapSource } : {});
-  const sim = openSession(defs, setup.scenario ?? 'lunar-direct', { terrain });
+  const sim = openSession(defs, scenarioId, { terrain });
   const scenario = sim.scenario;
   const observer = new FlightObserver(defs, scenario, sim, terrain);
   const common = {

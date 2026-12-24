@@ -1,61 +1,28 @@
 /**
- * The mission record and its two comparisons (lead-owned; MIGRATION_V2 principle 3 and section 8).
+ * The record of a flight of the recorded mission, and its two comparisons.
  *
- * A MISSION RECORD is what one flight of the headless `lunar-direct` mission leaves behind: per milestone
- * the event time, the state of the active vessel at the first control tick at which the milestone is on
- * record (`captureOffset` seconds after the event), its classical elements and the milestone's own facts.
- * tests/mission/baseline-v1.json is the record of the v1 code on the v1 clock.
+ * A RECORD is what one flight leaves behind: per milestone the event time, the state of the active vessel at the first
+ * control tick at which the milestone is on record (`captureOffset` seconds after the event), its classical elements
+ * and the milestone's own facts. tests/mission/baseline.json is the record of the nominal flight.
  *
- * Why there are two comparisons. The scripted pilot decides at 30 Hz control ticks, so a flight is a chaotic
- * function of its start instant: moving only the start of the UNMODIFIED v1 code by 2 ms changes EARTH_ORBIT
- * by 4.8e-5 in da/a, TLI by 1.6e-3, the lunar touchdown by 47 s and the splashdown by 15 s, while the
- * unshifted code reproduces the baseline bit for bit (measured by sim-core-v2, 2026-11-12). No fixed
- * tolerance separates "the same flight on a moved clock" from "a changed simulation". Therefore:
+ * Why there are two comparisons. The scripted pilot decides at control ticks, so a flight is a chaotic function of its
+ * start: a start moved by a hundredth of a second moves the lunar touchdown by minutes, and an unmoved one repeats to
+ * the bit. No fixed tolerance tells "the same flight a little later" from "another simulation". Therefore:
  *
- *   EXACT     for a step that must not change behaviour and starts at the bit-identical instant: every
- *             milestone's event time, capture time and state are EQUAL. (The golden hash asserts the same
- *             thing for the end state; this comparison says at which milestone a difference starts.)
- *   ENVELOPE  for a step that legitimately moves time (the tick grid; later the session switch): per
- *             milestone, the flight is about the SAME BODY in the SAME SITUATION as the reference, and its
- *             difference from the reference in EVENT MISSION TIME, in da/a, in e and in i lies within
- *             TWICE the largest such difference among a recorded set of CONTROL flights: flights of the
- *             reference code whose only change is a shifted start. The controls measure how far the same
- *             code moves when only time moves; a flight outside twice that is a different simulation. The
- *             mission's own gates (tests/mission/full-mission.test.ts) must pass as well: the envelope
- *             says "the same flight", the gates say "a good flight".
+ *   EXACT     for a change that must not alter the flight: every milestone's event time, capture time and state are
+ *             EQUAL. It names the milestone at which a difference begins, which the golden hash cannot.
+ *   ENVELOPE  for a change that alters it on purpose: per milestone the flight is about the SAME BODY in the SAME
+ *             SITUATION as the baseline, and its difference in event mission time, in da/a, in e and in i lies within
+ *             TWICE the largest such difference among CONTROL flights (tests/mission/controls.json): the baseline's own
+ *             code with nothing but its start moved by a few ticks.
  *
- * What each check can and cannot catch (the independent review of sim-core-v2, 2026-11-12, measured on the
- * four control flights of tests/mission/controls-v1.json). None of them proves unchanged behaviour over the
- * whole flight:
+ * What the envelope catches: about 1e-4 in da/a from the first staging to orbit. Until the first staging the pilot flies
+ * a programme, the controls hardly part, and any change of the levers is outside. After the burn for the Moon it is a
+ * sanity bound (about a percent of a, minutes of event time): what is smaller there is caught by the mission's own gates
+ * and by the unit suites of the code concerned.
  *
- *   EXACT                everything, from the first bit that differs; but only for a step that starts at
- *                        the bit-identical instant, which no flight on the tick grid does against v1.
- *   Same-start equality  (tests/mission/reference-v1-aligned.json: the v1 clock at the tick-aligned start;
- *                        asserted by the mission test) catches a relative change of about 1e-8 in the
- *                        INTEGRATED ASCENT, and nothing after EARTH_ORBIT: from the first rails landing
- *                        the two flights stand on different instants and diverge like any two starts.
- *   ENVELOPE             catches about 5e-5 in da/a from the first staging to orbit (STAGE_SEP_1 to
- *                        EARTH_ORBIT: the controls spread by 5e-5 there and the allowed difference is twice
- *                        that; e is held to the same order). Before the first staging the floors apply
- *                        (one control tick; 1e-12 in da/a, e and i). After TLI it is ONLY A SANITY BOUND:
- *                        the allowed difference is 0.3-1.6 % in a and 150-1,300 s in event time (i up to
- *                        0.2 rad at the lunar lift-off), so a change to the coast, the lunar phases or the
- *                        entry that is smaller than that passes. A flight that ends up about another body
- *                        or in another situation at a milestone fails wherever it happens.
- *   Rails equivalence    in the unit suite (a rails advance against the integration of the same code) is
- *                        SELF-CONSISTENCY: it holds for whatever the code does. The comparison of the rails
- *                        with the v1 code was made once, for the tick-grid step, and is not a test.
- *   The mission's gates  say that the flight is good (landing accuracy, entry corridor, splashdown zone),
- *                        not that it is the same flight.
- *
- * So a change to the coast or to anything after TLI is guarded by the mission's gates and by the unit
- * suites of the code concerned, not by a mission record.
- *
- * In both comparisons: angles are compared as wrapped absolute differences (never relative: a longitude of
- * node of 0.008 rad is as good as one of 3 rad), the true anomaly is never compared (it is the position
- * along the orbit at the capture instant, and capture instants differ), and the capture offset after the
- * event is stated per milestone (a state under thrust taken 1/60 s after the event is not the state at
- * the event).
+ * Angles are compared as wrapped absolute differences, the true anomaly never (it is the place along the orbit at the
+ * capture, and captures differ in time).
  *
  * Pure functions: nothing here flies. The recorder is tools/dev/record-mission-baseline.ts.
  */
@@ -126,16 +93,11 @@ export interface MissionRecord {
 }
 
 export const COMPARE_DOC: MissionRecord['compare'] = {
-  exact:
-    'EXACT, for a step that must not change behaviour and starts at the bit-identical instant: every milestone has the same id, event time (ut), capture time, body, situation, state (r, v, mass), readouts and data, compared for equality. The first milestone that differs is where the change begins.',
-  envelope:
-    'ENVELOPE, for a step that legitimately moves time (the tick grid, the session switch): per milestone, the flight is about the same body in the same situation as the reference, and |event mission time - reference|, |a - a_ref| / |a_ref|, |e - e_ref| and |i - i_ref| must each be within twice the largest such difference among the control flights (the reference code with shifted starts only; recorded by the owner of the step in a controls file), with floors of one control tick (1/30 s) for the time and 1e-12 for the others. The mission gates must pass as well.',
+  exact: 'A change that must not alter the flight: every milestone has the same id, times, body, situation, state, readouts and data, compared for equality.',
+  envelope: 'A change that alters it on purpose: per milestone the same body and situation, and event mission time, da/a, e and i each within twice the largest difference among the control flights, with floors of one control tick for the time and 1e-12 for the others.',
   notes: [
-    'The scripted pilot decides at 30 Hz, so a flight is a chaotic function of its start instant: a 2 ms shift of the unmodified v1 code moves EARTH_ORBIT by 4.8e-5 in da/a and the lunar touchdown by 47 s. A fixed tolerance cannot tell a moved clock from a changed simulation; the control flights can.',
-    'Angles are compared as wrapped absolute differences. The true anomaly (nu) is never compared.',
-    'captureOffset is the time after the event at which the state was taken (the first control tick that sees the milestone): 0 for events that coincide with a control tick, up to 1/30 s otherwise. Under thrust or drag the state at the capture is not the state at the event.',
+    'captureOffset is the time after the event at which the state was taken: up to one control tick. Under thrust or drag the state at the capture is not the state at the event.',
     'Event mission time is ut - startUt of the same record.',
-    'What the envelope catches: about 5e-5 in da/a from the first staging to orbit; after TLI it is a sanity bound only (0.3-1.6 % in a, 150-1,300 s). Same-start equality (reference-v1-aligned.json) catches about 1e-8 in the integrated ascent and nothing after EARTH_ORBIT.',
   ],
 };
 

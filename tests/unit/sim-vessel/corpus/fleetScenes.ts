@@ -2,8 +2,8 @@
  * The fleet's scenes of the released-build corpus (fleet-data acceptance: "a codec fixture of each new vehicle is
  * added to the released-build corpus, so later definition changes are caught"): every vehicle of the fleet as it
  * stands on the pad, full and held by its clamps, its ports in their launch state; and the two vehicles with a
- * craft that docks, in orbit after their launcher left, a port armed. A blob of each is written by record.ts and
- * pinned in tools/dev/guard-pins.test.ts; a later change to a part's or a vehicle's simulated fields shows as a
+ * craft that docks, in orbit after their launcher left, a port armed. A blob of each is written by record.ts;
+ * a later change to a part's or a vehicle's simulated fields shows as a
  * blob that no longer decodes to its recorded state (or needs a migration).
  */
 import type { DefLibrary } from '@/core/contracts/defs';

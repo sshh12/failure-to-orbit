@@ -22,7 +22,7 @@ import { blast } from './breakage';
 import { issue } from './divisions';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, depart, fresh, posed, wake, type Rec } from './members';
-import { envAt, holdsReference, rebaseTo } from './reference';
+import { envAt, holdsReference, rebaseTo, sunToEnv } from './reference';
 import { pushEvents, pushOp } from './report';
 import { wakeUnsupported } from './rest';
 import { reseat } from './seats';
@@ -258,6 +258,7 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       const rec = memberAt(island, op.slot, vesselId);
       // The member as the sender has it after the step: its vessel and the island's items about it.
       restoreMemberBytes(island, rec, op.member);
+      sunToEnv(island, rec);
       rec.controllable = isControllable(rec.vessel);
       const checksum = checksumOfVessel(rec.vessel);
       pushOp(island, { tick, vesselId: rec.vessel.id, body: op, checksum });
@@ -292,6 +293,7 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       // (The member's whole state is sent this way: its `outcome` operation is not written.)
       island.outcomes.delete(rec);
       rec.vessel = vessel;
+      sunToEnv(island, rec);
       // (A weld is a `remove` and this `replace`: the welded vessel's bytes state its parts' origins and counts, and nothing
       // else of the weld is anyone's to remember - src/sim/vessel/ident.ts.)
       rec.previous = null;

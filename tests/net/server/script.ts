@@ -9,12 +9,12 @@ import { hand } from '../../support/words';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
-import { TICKS_PER_SECOND, type WireControls } from '@/core/contracts/net';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { createAscentPilot } from '@/pilot/generic/ascent';
 import { runHeadless } from '@/pilot/runner';
 import { utOfTick } from '@/sim/clock';
-import { controlsOfWire, type IslandInput, type SeatWord } from '@/sim/island';
+import { type IslandInput, type SeatWord } from '@/sim/island';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { PILOT_ACCOUNT } from '@/session/api';
 import type { UniverseHost } from '@/universe/host';
@@ -28,7 +28,11 @@ export const SCENARIO = 'fleet-azimuth-pathfinder';
 /** How far ahead of the pilot's clock an input is sent, ticks (150 ms: the local link has no lag to speak of). */
 export const LEAD_TICKS = 18;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
-export const wireOf = (c: ControlInputs): WireControls => ({ throttle: clamp(Math.round(c.throttle * 255), 0, 255), pitch: clamp(Math.round(c.pitch * 127), -127, 127), yaw: clamp(Math.round(c.yaw * 127), -127, 127), roll: clamp(Math.round(c.roll * 127), -127, 127), tx: clamp(Math.round(c.translate.x * 127), -127, 127), ty: clamp(Math.round(c.translate.y * 127), -127, 127), tz: clamp(Math.round(c.translate.z * 127), -127, 127) });
+/** Levers on steps the wire carries exactly. */
+export const wireExact = (c: ControlInputs): ControlInputs => {
+  const step = (v: number, steps: number): number => clamp(Math.round(v * steps), -steps, steps) / steps;
+  return { throttle: Math.max(0, step(c.throttle, 255)), pitch: step(c.pitch, 127), yaw: step(c.yaw, 127), roll: step(c.roll, 127), translate: { x: step(c.translate.x, 127), y: step(c.translate.y, 127), z: step(c.translate.z, 127) } };
+};
 
 export type ScriptEntry = { offset: number; input: SeatWord };
 
@@ -140,7 +144,7 @@ export async function recordScript(startTick: number, seconds?: number): Promise
   const inner = createAscentPilot(analyzeVehicle(defs, defs.vehicles[base.vehicle]!), {});
   // The levers on the wire's grid: the reference flies what the server will be sent, to the bit.
   const pilot: Pilot = {
-    update: (snapshot: SimSnapshot, commands: PlayerCommands, dt: number): ControlInputs => controlsOfWire(wireOf(inner.update(snapshot, commands, dt))),
+    update: (snapshot: SimSnapshot, commands: PlayerCommands, dt: number): ControlInputs => wireExact(inner.update(snapshot, commands, dt)),
     get done() {
       return inner.done;
     },

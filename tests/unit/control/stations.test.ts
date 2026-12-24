@@ -9,10 +9,11 @@ import type { PartKey } from '@/core/contracts/ids';
 import type { JointDrive } from '@/core/contracts/settlement';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { quat } from '@/core/math/quat';
-import { decodeIsland, decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, inputsOfControlState, type Island, type IslandInput, NOT_YET, wireControlsOf } from '@/sim/island';
+import { decodeIsland, decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, type Island, type IslandInput, NOT_YET } from '@/sim/island';
 import { registerKinds } from '@/sim/modules';
 import { blower, type BlowerDef, type BlowerState } from '../sim-modules/blower';
 import { said, type Say } from '../../support/said';
+import { tellStations } from '../../support/stations';
 import { controls, islandAt, loadLibrary, orbiter, PILOT, setup, type Setup } from '../sim-island/helpers';
 
 const MATE = 'pilot-b';
@@ -261,17 +262,13 @@ describe('hands, assist and plan', () => {
       if (!aboard) give(island, { kind: 'seat', vesselId: SHIP, aboard: false });
       const watcher = decodeIsland(s.deps, island.encode(), { mode: 'predict' });
       byPlan(island, { throttle: 0.3, pitch: 0.5 });
-      const state = wireControlsOf(island, island.member(SHIP)!);
-      const told = inputsOfControlState(watcher, SHIP, state, watcher.tick);
-      expect(told.length).toBeGreaterThan(0);
-      for (const i of told) expect(watcher.applyInput(i).accepted).toBe(true);
+      tellStations(s.defs, island, watcher, SHIP);
       run(island, 1);
       run(watcher, 1);
-      const asked = wireControlsOf(watcher, watcher.member(SHIP)!);
-      expect(asked).toEqual(state);
-      expect(asked.throttle).toBeGreaterThan(0);
       const station = (x: Island) => vessel(x).parts.flatMap((p) => p.stations ?? [])[0]!;
       expect(station(watcher).drivers).toEqual(PLANNED);
+      expect(station(watcher).controls).toEqual(station(island).controls);
+      expect(vessel(watcher).appliedControls.throttle).toBeGreaterThan(0);
       expect(degrees(nose(island), nose(watcher))).toBeLessThan(0.01);
     }
   });

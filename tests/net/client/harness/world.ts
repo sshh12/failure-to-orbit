@@ -17,7 +17,8 @@
  */
 import type { ControlInputs, PlayerCommands } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ServerMessage, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type UniverseRules } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { NetSession, type NetSessionOptions, type NetStats } from '@/client/net';

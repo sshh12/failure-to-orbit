@@ -1,12 +1,7 @@
 /**
  * Records the 17 milestones of the lunar-direct mission, every field as a bit pattern, into
- * tests/unit/session/mission-milestones.json. tests/unit/session/mission.test.ts holds the flight on
+ * tests/unit/session/mission-milestones.json. tests/unit/session/mission.slow.test.ts holds the flight on
  * `createLocalSession` (the objectives observer of src/universe) to it, field by field.
- *
- * THE FILE IN THE REPOSITORY WAS RECORDED ON THE SINGLE-CLOCK HOST (World and its `MissionWatch`, 2026-12-01),
- * before session-switch deleted that host: it is what pins the observer of src/universe to World's milestones,
- * to the bit. Since the switch `createSession` is the session over the universe, so this script records what
- * that session observes: a new recording says nothing about World any more.
  *
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tests/unit/session/recordMilestones.ts
  *

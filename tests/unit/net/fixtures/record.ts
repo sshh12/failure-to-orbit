@@ -1,33 +1,28 @@
 /**
- * Records the message fixtures of tests/unit/net/fixtures from the REAL session (`createSession` of
- * src/session on the QA scenarios), as a server would send them: island keys at 1 Hz and deltas at 10 Hz of
- * the active vessel relative to a reference orbit point (the vessel's own state at the key, advanced on a
- * straight line, as an island's ISL frame would be near its anchor), PART-FAST groups from the engines,
- * legs and chutes, every SimEvent, a staging split for each decoupling, the clock and the census entry of
- * the vessel with its real patches. Each scene is stored as a recording (`.fspw`) plus `fixtures.json`.
- * One more scene comes from an authoritative ISLAND (src/sim/island) instead of the session: `entry-breakup`,
- * the stack of 42 parts thrown at the air (../helpers/breakup.ts): the `islandEnter`, every operation the
- * island reported with its vessel id and its stamp (splits, destroys, outcomes), a key every second and after
- * every change of the member set, deltas at 10 Hz.
+ * Records the message fixtures of tests/unit/net/fixtures: what a server sends about flights of the QA scenarios, made by the
+ * functions a server makes it with (src/universe/messages.ts) over the host of a real session: the key of the pilot's island
+ * every second and deltas between them at 10 Hz, with stations and what changed of the modules, every operation, every event,
+ * the clock and the census entry of the vessel. The last scene is an island alone: the stack of 42 parts thrown at the air
+ * (../helpers/breakup.ts), its enter, its operations, a key every second and after every change of its members, deltas at 10 Hz.
  *
  *   npx tsx tests/unit/net/fixtures/record.ts
- *
- * FakeSession does not exist yet (presentation-sweep builds it); the scenes it will offer (rendezvous, docking
- * approach, assembly, echoes, the time strip) are to be recorded from it when it exists (docs/handoff/
- * wire-protocol.md lists them). This tool records what the real session can fly today.
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CensusEntry, DeltaPose, IslandDeltaMessage, IslandKeyMessage, PartFastEntry, ServerMessage, WireControlState } from '@/core/contracts/net';
-import { CONTROL_TICK_STEPS, type SimSnapshot, type VesselSnapshot } from '@/core/contracts/sim';
-import { assembleFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
+import type { ServerMessage } from '@/core/contracts/wire';
+import { assembleFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
-import { canonicalRadius } from '@/net/codec/v21/census';
 import { quantizePose } from '@/net/codec/quant';
 import { encodeRecording, type RecordedFrame } from '@/net/record/recorder';
+import { controlProfiles } from '@/sim/control/stations';
+import { censusEntryOf, clockMessageOf, eventMessageOf, islandDeltaOf, islandEnterOf, islandKeyOf, islandOpOf, type KeyFrame, type Stated } from '@/universe/messages';
+import type { UniverseHost } from '@/universe/host';
+import { stationsOf } from '@/universe/stations';
+import type { Universe } from '@/universe/universe';
 import { setup } from '../../sim-island/helpers';
-import { controls as neutral, flatTerrain, loadLibrary, makeSim } from '../../session/fixtures';
+import { active, controls as neutral, flatTerrain, loadLibrary, makeSim } from '../../session/fixtures';
 import { flyBreakup } from '../helpers/breakup';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -36,8 +31,8 @@ interface Scene {
   name: string;
   scenario: string;
   seconds: number;
-  /** Controls by time (s): the pilot of the scene. */
-  pilot(t: number, s: SimSnapshot): { throttle: number; pitch: number; roll: number; translate: { x: number; y: number; z: number }; stage: boolean };
+  /** What the pilot of the scene does at a time (s). */
+  pilot(t: number): { throttle: number; pitch: number; roll: number; translate: { x: number; y: number; z: number }; stage: boolean };
 }
 
 const SCENES: Scene[] = [
@@ -50,7 +45,7 @@ const SCENES: Scene[] = [
   {
     name: 'ascent-staging',
     scenario: 'lunar-direct',
-    seconds: 40,
+    seconds: 16,
     pilot: (t) => ({ throttle: 1, pitch: t > 12 && t < 20 ? 0.15 : 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, stage: t > 0.5 && t < 0.6 }),
   },
   {
@@ -61,115 +56,64 @@ const SCENES: Scene[] = [
   },
 ];
 
-const q8 = (x: number) => Math.max(-127, Math.min(127, Math.round(x * 127)));
-
-function controlState(v: VesselSnapshot, c: { throttle: number; pitch: number; roll: number; translate: { x: number; y: number; z: number } }): WireControlState {
-  return { velocityReference: 'orbit', throttle: Math.round(c.throttle * 255), pitch: q8(c.pitch), yaw: 0, roll: q8(c.roll), tx: q8(c.translate.x), ty: q8(c.translate.y), tz: q8(c.translate.z), sasEnabled: true, rcsEnabled: true, fineControl: false, sasMode: 'stability', sasHold: null };
-}
-
-function partFast(v: VesselSnapshot): PartFastEntry[] {
-  const out: PartFastEntry[] = [];
-  v.parts.forEach((p, i) => {
-    for (const m of p.modules ?? []) {
-      if (m.type === 'engine' && (m.active || m.flameout)) out.push({ kind: 'engine', part: i, ignited: m.active, flameout: m.flameout, gimbalX: Math.round(m.gimbal[0] * 1e4) / 1e4, gimbalZ: Math.round(m.gimbal[1] * 1e4) / 1e4 });
-      else if (m.type === 'legs' && m.deploy > 0) out.push({ kind: 'legs', part: i, deploy: Math.round(m.deploy * 255), broken: m.broken.some(Boolean) });
-      else if (m.type === 'parachute' && m.state !== 'stowed') out.push({ kind: 'chute', part: i, state: m.state, inflation: Math.round(m.inflation * 255) });
-    }
-  });
-  return out;
-}
-
-function entryOf(v: VesselSnapshot, s: SimSnapshot, tick: number): CensusEntry {
-  const patches = s.patches.current.slice(0, 4).map((p) => ({ bodyId: p.bodyId, conic: p.conic, fromTick: Math.round(p.tStart * 120), toTick: Number.isFinite(p.tEnd) ? Math.round(p.tEnd * 120) : Math.round(p.tStart * 120) + 1_000_000, forecast: false }));
-  return {
-    vesselId: v.id,
-    craftIds: (v.crafts ?? []).map((c) => c.id),
-    kind: 'ship',
-    name: v.name,
-    vehicleId: v.vehicleId,
-    ownerIds: (v.crafts ?? []).map(() => 'acct-fixture'),
-    ownerCallsigns: (v.crafts ?? []).map(() => 'FIXTURE'),
-    bodyId: v.bodyId,
-    patches,
-    landed: null,
-    headTick: tick,
-    horizonTick: null,
-    chainEndTick: patches.length ? patches[patches.length - 1]!.toTick : tick,
-    clockId: 'live',
-    reservedBy: null,
-    limitTick: null,
-    radius: canonicalRadius(v.boundingRadius),
-    expiresWallMs: null,
-    thrusting: v.thrust > 0,
-    revision: s.revision ?? 0,
-  };
-}
-
-async function recordScene(scene: Scene, defs: Awaited<ReturnType<typeof loadLibrary>>): Promise<{ frames: RecordedFrame[]; counts: Record<string, number> }> {
-  const terrain = flatTerrain(defs, { earth: -100, moon: 0 });
-  const sim = await makeSim(defs, scenario(scene), terrain);
+/** The frames of one session, and how many messages of each kind went into them. */
+function tape(): { frames: RecordedFrame[]; counts: Record<string, number>; out: (atMs: number, msgs: readonly ServerMessage[]) => void } {
   const frames: RecordedFrame[] = [];
   const counts: Record<string, number> = {};
-  // The session's handle table: new strings go out as a `handles` message at the head of the frame.
+  // The session's names: new ones go out as a `handles` message at the head of the frame.
   const table = new HandleTableOut();
-  const out = (atMs: number, msgs: ServerMessage[]) => {
+  const out = (atMs: number, msgs: readonly ServerMessage[]): void => {
+    if (msgs.length === 0) return;
     for (const m of msgs) counts[m.type] = (counts[m.type] ?? 0) + 1;
     const records = msgs.map((m) => encodeMessage(m, table));
     const handles = table.takePending();
     frames.push({ atMs, dir: 's2c', conn: 0, bytes: assembleFrame(handles ? [encodeMessage(handles), ...records] : records) });
   };
-  let key: IslandKeyMessage | null = null;
-  let ref = { r: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, tick: 0 };
-  let opSeq = 0;
+  return { frames, counts, out };
+}
+
+async function recordScene(scene: Scene, defs: Awaited<ReturnType<typeof loadLibrary>>): Promise<{ frames: RecordedFrame[]; counts: Record<string, number> }> {
+  const sim = await makeSim(defs, scene.scenario, flatTerrain(defs, { earth: -100, moon: 0 }));
+  const { universeHost: host, directory: u } = sim as unknown as { universeHost: UniverseHost; directory: Universe };
+  const { frames, counts, out } = tape();
+  const ownRow = () => u.vessels.get(active(sim.peek()).id)!;
+  const own = () => host.islandOfMember(ownRow().id)!;
+  const stated: Stated = { stations: (m) => stationsOf(m.vessel, controlProfiles(defs)), numberOf: () => 0, own: null };
+  // What an island says while it is stepped waits here for the frame of its step.
+  const said: ServerMessage[] = [];
+  let seq = 0;
+  const listened = host.listener;
+  host.listener = {
+    ...listened,
+    ops: (id, ops) => {
+      if (id === own().id) for (const op of ops) said.push(islandOpOf(host, id, op, ++seq));
+    },
+    events: (source, events) => {
+      listened.events?.(source, events);
+      for (const e of events) said.push(eventMessageOf(e, source.tick, 1, false));
+    },
+  };
+  let key: KeyFrame | null = null;
   const steps = scene.seconds * 120;
-  const first = sim.peek();
-  const tick0 = Math.round(first.simUt * 120);
-  out(0, [{ type: 'clock', role: 'own', clock: { id: 'live', kind: 'live', tick0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null }, maxRate: 4, offers: [] }]);
+  own().island.recordOps = true;
+  out(0, [clockMessageOf(u, ownRow().crafts[0]!.ownerId!, 'live')!, islandEnterOf(host, own().id)!]);
   for (let i = 0; i <= steps; i++) {
-    const s = sim.peek();
-    const v = s.vessels.find((x) => x.id === s.activeVesselId)!;
-    const tick = Math.round(s.simUt * 120);
     const t = i / 120;
     const atMs = (1000 * i) / 120;
-    const c = scene.pilot(t, s);
+    const c = scene.pilot(t);
     if (i % CONTROL_TICK_STEPS === 0) {
       sim.setControls({ ...neutral(), throttle: c.throttle, pitch: c.pitch, roll: c.roll, translate: c.translate });
       if (c.stage) sim.commands.stage();
     }
-    if (i % 120 === 0) {
-      ref = { r: { ...v.r }, v: { ...v.v }, tick };
-      key = {
-        type: 'islandKey',
-        island: 1,
-        tick,
-        vessels: [{ slot: 0, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, att: { x: Math.fround(v.q.x), y: Math.fround(v.q.y), z: Math.fround(v.q.z), w: Math.fround(v.q.w) }, rate: { x: Math.fround(v.w.x), y: Math.fround(v.w.y), z: Math.fround(v.w.z) }, acc: null, controls: controlState(v, c) }],
-      };
-      out(atMs, [key, { type: 'relevantDelta', seq: i / 120 + 1, baseSeq: i / 120, tick, changed: [entryOf(v, s, tick)], removed: [], elements: [] }, { type: 'durable', tick: tick - 30 }]);
-    } else if (i % 12 === 0 && key) {
-      const dt = (tick - ref.tick) / 120;
-      const cur = {
-        pos: { x: v.r.x - (ref.r.x + ref.v.x * dt), y: v.r.y - (ref.r.y + ref.v.y * dt), z: v.r.z - (ref.r.z + ref.v.z * dt) },
-        vel: { x: v.v.x - ref.v.x, y: v.v.y - ref.v.y, z: v.v.z - ref.v.z },
-        att: v.q,
-        rate: v.w,
-      };
-      const pose = {} as DeltaPose;
-      quantizePose(key.vessels[0]!, tick - key.tick, cur, pose);
-      const pf = partFast(v);
-      const delta: IslandDeltaMessage = { type: 'islandDelta', island: 1, tick, keyTick: key.tick, vessels: [{ slot: 0, pose, controls: controlState(v, c), partFast: pf.length ? pf : null, contact: null }] };
-      out(atMs, [delta]);
+    out(atMs, said.splice(0, said.length));
+    const { id, island } = own();
+    const delta = i % 120 === 0 || key === null ? null : i % 12 === 0 ? islandDeltaOf(host, id, key, quantizePose, stated) : null;
+    if (delta) out(atMs, [delta]);
+    else if (i % 12 === 0) {
+      key = islandKeyOf(host, id, stated)!;
+      const n = counts['relevantDelta'] ?? 0;
+      out(atMs, [key.message, { type: 'relevantDelta', seq: n + 1, baseSeq: n, tick: island.tick, changed: [censusEntryOf(u, ownRow())], removed: [], elements: [] }, { type: 'durable', tick: island.tick - 30 }]);
     }
-    const events = s.events;
-    if (events.length) {
-      const msgs: ServerMessage[] = events.map((e) => ({ type: 'event', tick, epoch: 1, event: e }));
-      for (const e of events) {
-        if (e.type === 'decoupled' || e.type === 'fairingJettisoned') {
-          msgs.push({ type: 'islandOp', island: 1, epoch: 1, tick, seq: ++opSeq, vesselId: e.vesselId, body: { op: 'split', slot: 0, cutJoints: [v.parts.findIndex((p) => p.instanceId === e.partId)].filter((x) => x >= 0), newVesselIds: e.newVesselIds }, checksum: { partCount: v.parts.length, craftHash: 0, massKg: v.mass } });
-        }
-      }
-      out(atMs, msgs);
-    }
-    sim.snapshot();
     if (sim.needsIntegration || i < steps) sim.step();
     const pending = sim.terrainPending();
     if (pending) await pending;
@@ -177,22 +121,12 @@ async function recordScene(scene: Scene, defs: Awaited<ReturnType<typeof loadLib
   return { frames, counts };
 }
 
-function scenario(scene: Scene): string {
-  return scene.scenario;
-}
-
 /** The break-up scene: seconds flown, and the entry (stages gone, seed) of ../helpers/breakup.ts. */
 const BREAKUP = { name: 'entry-breakup', seconds: 16, stages: 4, seed: 3 };
 
 function recordBreakup(defs: Awaited<ReturnType<typeof loadLibrary>>): { frames: RecordedFrame[]; counts: Record<string, number> } {
   const flight = flyBreakup(setup(defs), BREAKUP.stages, BREAKUP.seed, BREAKUP.seconds, 1);
-  const frames: RecordedFrame[] = [];
-  const counts: Record<string, number> = {};
-  const out = (atMs: number, msgs: ServerMessage[]) => {
-    if (msgs.length === 0) return;
-    for (const m of msgs) counts[m.type] = (counts[m.type] ?? 0) + 1;
-    frames.push({ atMs, dir: 's2c', conn: 0, bytes: assembleFrame(msgs.map((m) => encodeMessage(m))) });
-  };
+  const { frames, counts, out } = tape();
   out(0, [flight.enter]);
   flight.steps.forEach((step, k) => {
     // The operations of the step in the island's order, then the key they led to; a delta every sixth step.

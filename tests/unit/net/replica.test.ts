@@ -218,7 +218,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       ['the capsule', 7, 3],
     ] as const) {
       const flight = flyBreakup(s, stages, seed, 16, 1, { pilot: true, hashes: true });
-      const all = flight.steps.flatMap((st) => st.ops.map(opOnWire));
+      const all = flight.steps.flatMap((st) => st.ops);
       const lastOutcome = new Map<string, number>();
       for (const m of all) if (m.body.op === 'outcome') lastOutcome.set(m.vesselId, m.seq);
       const arrives = (m: IslandOpMessage): boolean => m.body.op !== 'outcome' || lastOutcome.get(m.vesselId) === m.seq;
@@ -231,7 +231,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       let after = 0;
       let lastSeq = 0;
       for (const step of flight.steps) {
-        const ops = overTheWire(step.ops.map(opOnWire).filter(arrives));
+        const ops = overTheWire(step.ops.filter(arrives));
         const hashes = new Map(step.hashes.map((h) => [h.tick, h.hash]));
         while (replica.tick < step.tick) {
           for (const given of flight.inputs) if (given.atTick === replica.tick) replica.applyInput(given.input);
@@ -263,7 +263,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
 
   it("lead decision 1 (a): outcome, operation, outcome of one member through the gateway under a budget that makes outcomes wait: the earlier outcome leaves before the operation, and a replica fed the gateway's output holds the server's hash from the last outcome on", () => {
     const flight = flyBreakup(s, 4, 3, 16, 1, { hashes: true });
-    const all = flight.steps.flatMap((st) => st.ops.map(opOnWire));
+    const all = flight.steps.flatMap((st) => st.ops);
     const inbox: IslandOpMessage[] = [];
     // A quarter of the sustained budget and no burst: the outcomes of the break-up queue up behind their share.
     const gw = new TestGateway({ ...budgetOptionsOf(wireLimits(DEFAULT_UNIVERSE_RULES)), bytesPerSecond: 1500, burstSeconds: 0 }, (sent) => {
@@ -275,7 +275,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       gw.at((k * 1000) / 60);
       const st = flight.steps[k];
       if (st) {
-        for (const op of st.ops) gw.push(opOnWire(op));
+        for (const op of st.ops) gw.push(op);
         // The client predicts as far as the server stands; what the gateway lets through arrives behind it.
         replica.advanceTo(st.tick);
       }
@@ -335,7 +335,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
     const flight = flyBreakup(s, 4, 3, 16, 1);
     const enter = overTheWire([flight.enter])[0]!;
     const replica = decodeIsland(s.deps, enter.state.bytes, { mode: 'predict' });
-    const first = overTheWire(flight.steps.flatMap((st) => st.ops.map(opOnWire)))[0]!;
+    const first = overTheWire(flight.steps.flatMap((st) => st.ops))[0]!;
     // The replica is ahead of the stamp, as a predicting client always is.
     while (replica.tick <= first.tick) replica.step();
     const before = replica.hash();

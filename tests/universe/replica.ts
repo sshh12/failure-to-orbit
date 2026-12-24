@@ -17,6 +17,7 @@
 import { expect } from 'vitest';
 import type { FrameRef } from '@/core/contracts/frames';
 import type { UniverseRules } from '@/core/contracts/net';
+import type { ControlInputs } from '@/core/contracts/controls';
 import type { IslandOpMessage, ServerMessage, WireStation } from '@/core/contracts/wire';
 import { adoptStations } from '@/client/net/stations';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
@@ -26,7 +27,7 @@ import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { NEAR_ACC_MAX } from '@/net';
 import { quantizePose, toAttitude15, toByte, type Attitude15 } from '@/net/codec/quant';
 import { controlProfiles } from '@/sim/control/stations';
-import { controlsOfWire, decodeIsland, decodeIslandInput, inputOfCommandEvent, opOfWire, type Island, type IslandInput } from '@/sim/island';
+import { decodeIsland, decodeIslandInput, inputOfCommandEvent, opOfWire, type Island, type IslandInput } from '@/sim/island';
 import type { SeatInput } from '@/universe/host';
 import { HostMessages, type EnterReason, type NearOptions, type SessionKey } from '@/universe/messages';
 import { bodyOf } from '../unit/net/helpers/onWire';
@@ -58,10 +59,10 @@ export function overTheWire(messages: readonly ServerMessage[], out: HandleTable
   return res.messages as ServerMessage[];
 }
 
-/** A pilot's levers as the wire carries them and the island latches them: what a gateway hands the host for an input sample. */
-export function wireExact(c: { throttle?: number; pitch?: number; yaw?: number; roll?: number }): ReturnType<typeof controlsOfWire> {
-  const axis = (x: number | undefined): number => Math.round((x ?? 0) * 127);
-  return controlsOfWire({ throttle: Math.round((c.throttle ?? 0) * 255), pitch: axis(c.pitch), yaw: axis(c.yaw), roll: axis(c.roll), tx: 0, ty: 0, tz: 0 });
+/** A pilot's levers, those of one hand on the sticks, on steps the wire carries exactly. */
+export function wireExact(c: { throttle?: number; pitch?: number; yaw?: number; roll?: number }): ControlInputs {
+  const axis = (x = 0): number => Math.round(x * 127) / 127;
+  return { throttle: Math.round((c.throttle ?? 0) * 255) / 255, pitch: axis(c.pitch), yaw: axis(c.yaw), roll: axis(c.roll), translate: { x: 0, y: 0, z: 0 } };
 }
 
 export class Replica {

@@ -28,6 +28,8 @@ beforeAll(async () => {
 
 const body = (s: SimSnapshot, id: string) => s.bodies.find((b) => b.id === id)!;
 
+const rooted = (): 'home' | 'star' => (defs.rootBodyId === homeBodyId(defs) ? 'home' : 'star');
+
 /**
  * The frame's statement of an earlier origin (`rebase`, an entry of `previous`) against that body's own snapshot.
  * The frame states it between the two bodies; the body snapshots are built about the root of the body tree and
@@ -36,7 +38,7 @@ const body = (s: SimSnapshot, id: string) => s.bodies.find((b) => b.id === id)!;
  * measured): the same place, stated within a tenth of a millimetre.
  */
 function sameOrigin(stated: { offset: Vec3; velocity: Vec3 }, b: { rRoot: Vec3; vRoot: Vec3 }): void {
-  const exact = defs.rootBodyId === homeBodyId(defs);
+  const exact = rooted() === 'home';
   expect(v3.dist(stated.offset, b.rRoot)).toBeLessThanOrEqual(exact ? 0 : 1e-4);
   expect(v3.dist(stated.velocity, b.vRoot)).toBeLessThanOrEqual(exact ? 0 : 1e-9);
 }
@@ -96,12 +98,12 @@ describe('the render root', () => {
     expect(active(s).rRoot).toEqual(active(s).r);
 
     // A position held in the old frame, rebased, is where it should be in the new one: the Earth-centred
-    // position of "40 m beside the vessel" plus the rebase equals the Moon-centred one, to float rounding.
+    // position of "40 m beside the vessel" plus the rebase equals the Moon-centred one, to the rounding of the origin's place (`sameOrigin`).
     const rebase = tracker.observe(frame)!;
     expect(rebase).toEqual(frame.rebase);
     const earthCentred = v3.add(v3.sub(active(s).rRoot, body(s, 'earth').rRoot), heldOffset);
     const carried = rebasePoint(earthCentred, rebase);
-    expect(v3.dist(carried, v3.add(active(s).rRoot, heldOffset))).toBeLessThan(1e-6);
+    expect(v3.dist(carried, v3.add(active(s).rRoot, heldOffset))).toBeLessThan(rooted() === 'home' ? 1e-6 : 1e-4);
     expect(v3.dist(rebaseVelocity(v3.sub(active(s).vRoot, body(s, 'earth').vRoot), rebase), active(s).vRoot)).toBeLessThan(1e-9);
 
     // Drained: the next snapshot has no rebase, and still says where the old origin is now.
