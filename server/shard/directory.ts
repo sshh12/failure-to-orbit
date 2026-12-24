@@ -93,6 +93,11 @@ export class PassTime implements UniverseTimeSource {
     return this.up;
   }
 
+  /** Up-time at this instant, however long the pass has taken: what the process sets its own clock by. */
+  instantMs(): number {
+    return this.stopped ?? Math.floor(this.base + (this.now() - this.t0));
+  }
+
   wallMs(): number {
     return this.wallNow;
   }

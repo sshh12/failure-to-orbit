@@ -596,7 +596,7 @@ export class ShardCore {
     this.dir.tendStanding();
     this.started = true;
     const live = this.dir.liveClock();
-    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
+    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.dir.time.instantMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
   }
 
   /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
@@ -1501,7 +1501,8 @@ export class ShardCore {
     const at = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
     const heap = process.memoryUsage();
     const metrics: ShardMetrics = {
-      upMs: this.time.upMs(),
+      // (Not the pass's: the process keeps this clock while the universe sleeps, and a pass that puts the ground to rest takes a second.)
+      upMs: this.dir.time.instantMs(),
       liveTick: this.port.liveTick(),
       islands: this.host.islands.size,
       sessions: this.sessions.size,

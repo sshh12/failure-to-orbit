@@ -11,6 +11,7 @@ import type { UniverseHost } from '@/universe/host';
 import { emptyStored } from '@/universe/stored';
 import type { FromShard, Seed, ToShard } from '../../../server/link/messages';
 import { IdleServer } from '../../../server/roles/idle';
+import { PassTime } from '../../../server/shard/directory';
 import { makeRig, RIG_EPOCH, type Rig, type RigOptions } from './rig';
 
 /** A lamp that never lets its vessel rest, when the test wants one. */
@@ -342,6 +343,21 @@ describe('a server with nobody on it', () => {
     expect(s.store.vessels.get(down!.vesselId)).toMatchObject({ status: 'passive', state: { kind: 'landed' } });
     expect(s.events('forced-rest')).toEqual([]);
   }, 120_000);
+
+  it('hands its clock on as it is when the last pass ends: the second it takes to let the ground go is not lost', () => {
+    let now = 5000;
+    const time = new PassTime(() => now, () => now);
+    time.start(80_000);
+    now += 10_000;
+    time.sync();
+    now += 983;
+    expect(time.upMs()).toBe(90_000);
+    expect(time.instantMs()).toBe(90_983);
+    // (Clocks that were stopped for the database stand.)
+    time.stop();
+    now += 4000;
+    expect(time.instantMs()).toBe(90_000);
+  });
 
   it('waits for a database that is away while it wakes, and gives up only on a universe that does not come', () => {
     let now = 0;
