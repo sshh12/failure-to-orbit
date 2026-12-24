@@ -119,15 +119,15 @@ const gameRole = {
       return next;
     };
     let rules: UniverseRules = DEFAULT_UNIVERSE_RULES;
-    let codec = { vessel: 0, island: 0, defsHash: '' };
+    let defsHash = '';
     let gateway: Gateway | null = null;
     let metrics: ShardMetrics | null = null;
     let ready: Extract<FromShard, { t: 'ready' }> | null = null;
     /** The stored rows this start could not read and set aside (the store keeps them in `set_aside`). */
-    const asideRows: { table: string; key: string; error: string; vessels: string[] }[] = [];
+    const asideRows: { table: string; key: string; error: string; vessels: string[]; back: string[] }[] = [];
     let foreignTails: Awaited<ReturnType<PgStore['foreignTails']>> = [];
-    /** What the stored checkpoints and vessels were written under, read back at the start (finding 12). */
-    let storedUnder: Awaited<ReturnType<PgStore['writtenUnder']>> | null = null;
+    /** The versions of the lobby this process holds, and the flight version it was left with. */
+    let versions: Awaited<ReturnType<typeof openSchema>> | null = null;
     let frozen: Extract<FromShard, { t: 'frozen' }> | null = null;
     let lastDrain: Record<string, unknown> | null = null;
     let droppedAfterFreeze = 0;
@@ -368,7 +368,6 @@ const gameRole = {
       token: () => lease.token,
       intervalMs: settings.batchMs,
       marginMs: settings.batchMarginMs,
-      codec: () => codec,
       // (Every journal chunk carries the build that wrote it: a tail of another build is refused at a restart, finding 12.)
       build: ctx.build.buildId,
       wallMs: () => Date.now(),
@@ -401,7 +400,7 @@ const gameRole = {
           const row = (await c.query<{ token: string }>('select token from lease where name = $1 for share', ['directory'])).rows[0];
           if (!row || BigInt(row.token) !== token) throw new LeaseLost(token.toString(), row?.token ?? null);
           await fn(c);
-          await c.query(`update meta set value = value + 1 where key = 'change_seq'`);
+          await c.query(`update meta set value = (value::bigint + 1)::text where key = 'change_seq'`);
           await c.query('commit');
         } catch (e) {
           await c.query('rollback').catch(() => undefined);
@@ -458,7 +457,7 @@ const gameRole = {
         case 'ready':
           ready = m;
           rules = m.rules;
-          codec = { ...m.codec, defsHash: m.defsHash };
+          defsHash = m.defsHash;
           setUp(m.upMs, true);
           gateway = new Gateway({
             rules,
@@ -495,9 +494,9 @@ const gameRole = {
           return;
         case 'setAside': {
           store.setAside(m.row);
-          const { table, key, error, vessels } = m.row;
-          asideRows.push({ table, key, error, vessels });
-          log.error('row-set-aside', { table, key, error, vessels });
+          const { table, key, error, vessels, back } = m.row;
+          asideRows.push({ table, key, error, vessels, back });
+          log.error('row-set-aside', { table, key, error, vessels, back });
           return;
         }
         case 'frozen':
@@ -570,7 +569,7 @@ const gameRole = {
       now: () => Date.now(),
       source: () => (state === 'active' || state === 'recovering' ? documents : null),
       state: publicState,
-      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash: codec.defsHash, tiles, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
+      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash, tiles, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
       liveSession,
       encodeCensus: (document) => encodeDocument(document),
       sent: (bytes, address, anonymous) => sentOn(anonymous ? 'documents' : 'documents.session', bytes, address),
@@ -640,7 +639,7 @@ const gameRole = {
         }
         state = to('starting');
         const t0 = performance.now();
-        const schema = await db.use('lease', (c) => openSchema(c, settings.schema));
+        const schema = (versions = await db.use('lease', (c) => openSchema(c, settings.schema)));
         const before = await db.use('lease', async (c) => (await c.query<{ holder: string }>('select holder from lease where name = $1', ['directory'])).rows[0]?.holder ?? null);
         const got = await lease.takeToken();
         if (!got.held) throw new Error(`the lease's token could not be taken (${got.reason})`);
@@ -656,9 +655,8 @@ const gameRole = {
         // What the store was written under, and the islands whose last flight another build journalled: it is replayed here
         // all the same (a crash and a new build must not keep everybody out), and an island that comes out of it with other
         // vessels than the directory has is set aside.
-        storedUnder = stored ? await store.writtenUnder() : null;
         foreignTails = stored ? await store.foreignTails(ctx.build.buildId) : [];
-        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, lobbyCreated: schema.created, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreignTails.length, readMs: Math.round(performance.now() - t0) });
+        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, tables: schema.tables, flight: schema.flight, leftBy: schema.leftBy, lobbyCreated: schema.created, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, foreignTails: foreignTails.length, readMs: Math.round(performance.now() - t0) });
         renewTimer = setInterval(() => {
           lease.renew().catch((e: unknown) => log.warn('lease-renew-failed', { error: (e as Error).message }));
         }, settings.leaseRenewMs);
@@ -862,7 +860,7 @@ const gameRole = {
             build: ctx.build.buildId,
             state,
             rules: ready ? { id: rules.id, version: rules.version } : null,
-            defsHash: codec.defsHash,
+            defsHash,
             uptimeS: (Date.now() - startedAt) / 1000,
             lease: lease.stats,
             connections: db.open,
@@ -872,7 +870,7 @@ const gameRole = {
             // Rows no start could read: of this start by name, and how many the store keeps in all.
             setAside: { now: asideRows.slice(0, 200), kept: await store.keptAside() },
             foreignTails,
-            storedUnder,
+            versions,
             lastDrain,
             recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, error: recovery.error, forMs: performance.now() - recovery.t0 } : null },
             // (`lag*`: hand-over to durable of each transaction's oldest batch, over the last 512: what a kill can roll back, less a control tick.)

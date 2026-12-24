@@ -176,7 +176,7 @@ describe('a fly-by (U4 RELEASE)', () => {
     expect(island.member('hub')).toBeNull();
     // The vessel itself is back with the directory, on the conic it was on: where an independent propagation of its first state puts it.
     const back = rg.host.farObject('hub')!;
-    expect(back.object.vessel).toBe(station.vessel);
+    expect(back.object.vessel.crafts).toEqual(station.vessel.crafts);
     const tick = island.tick;
     back.far.sync(back.object, tick);
     const com = v3.add(back.object.vessel.r, v3.sub(s0.r, s0.r));

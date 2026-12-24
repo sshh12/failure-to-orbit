@@ -35,12 +35,11 @@ import { canonicalPoseOp, decodeFrame, isControlFrame, nearAttitude, quantizePos
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import { ISLAND_CODEC_VERSION, type IslandCommand } from '@/sim/island';
+import type { IslandCommand } from '@/sim/island';
 import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
-import { CODEC_VERSION } from '@/sim/vessel/codec';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
 import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
@@ -555,7 +554,7 @@ export class ShardCore {
     await this.ground.wake();
     let outageMs = 0;
     let restoredLines: IslandLine[] = [];
-    const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, defsHash, stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
+    const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
     this.dir.makeUniverse();
     this.port = this.dir.u;
     if (stored) {
@@ -580,12 +579,12 @@ export class ShardCore {
     this.dir.tendStanding();
     this.started = true;
     const live = this.dir.liveClock();
-    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash, codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
+    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
   }
 
   /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
   private setAside(stored: StoredUniverse, row: RefusedRow): void {
-    this.say({ t: 'setAside', row: setAside(this.port, stored, row) });
+    this.say({ t: 'setAside', row: setAside(this.port, this.frames, stored, row) });
   }
 
   /** The host of what the store holds. A row the restore finds it cannot read (a journal that does not replay) is set aside, and the host is made again without it. */

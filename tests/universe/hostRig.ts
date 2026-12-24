@@ -17,7 +17,7 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { JournalRow, StoredUniverse } from '@/core/contracts/universe';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
-import type { Vessel } from '@/sim/vessel';
+import { computeMassProps, type Vessel } from '@/sim/vessel';
 import { restoreHost, UniverseHost, type HostFate, type HostOptions } from '@/universe/host';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import type { Effect, VesselRec } from '@/universe/records';
@@ -128,8 +128,8 @@ export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, ask
       // An owned craft has an account behind it (the expiry sweep, which the host runs when it is due, counts from its last session).
       if (owner !== null) out.u.account(owner);
       out.host.enter(vessel, base.earth, out.u.liveTick());
-      // (The row is the directory's own.)
-      return { rec: out.u.row(id)!, vessel };
+      // (The row is the directory's own, and the vessel the one the host holds.)
+      return { rec: out.u.row(id)!, vessel: out.host.farObject(id)?.object.vessel ?? vessel };
     },
     parked(id, owner, ahead, tick = out.u.liveTick(), stagesFired = CAPSULE, along = 0) {
       const vessel = orbiter(base.defs, id, stagesFired, base.mu, leo);
@@ -141,8 +141,10 @@ export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, ask
       vessel.r = { x: leo * Math.cos(angle), y: leo * Math.sin(angle), z: 0 };
       // (`along`: metres a second more along the orbit: it closes on what is ahead of it, for the minutes a test looks at.)
       vessel.v = { x: -(speed + along) * Math.sin(angle), y: (speed + along) * Math.cos(angle), z: 0 };
+      // (Off the pad, the clamps it brought along weigh something.)
+      computeMassProps(vessel);
       out.host.enter(vessel, base.earth, tick);
-      return { rec: out.u.row(id)!, vessel };
+      return { rec: out.u.row(id)!, vessel: out.host.farObject(id)?.object.vessel ?? vessel };
     },
     seat(accountId, vesselId, clockId = null) {
       out.u.connect(accountId, accountId.toUpperCase());

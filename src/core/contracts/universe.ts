@@ -19,6 +19,7 @@
  * is in milliseconds since the Unix epoch. "No such tick" is null, never Infinity (the JSON rule of net.ts).
  */
 import type { BodyId, VehicleId } from './defs';
+import type { DocumentKind } from './versions';
 import type { CensusKind, ClockKind, ClockState, PadClass, ShipDamage } from './net';
 import { TICKS_PER_SECOND } from './net';
 import type { Vec3 } from '../math/vec3';
@@ -251,20 +252,27 @@ export type StoredValue = null | boolean | number | string | StoredValue[] | { [
  *   hosted    key islandId     an island as its host runs it: the clock, the count of its operations, the tick
  *                               its control-tick work last looked at, whose trajectory changed since the last
  *                               report, which members are copies, whether it is behind or held for terrain
- *   far       key vesselId     a vessel its host holds by value outside every island (`dyn` is the vessel): the
- *                               clock that paces it, its body, tier, conic and event, the tick its state is of
+ *   far       key vesselId     a vessel its host holds outside every island: the clock that paces it, its body,
+ *                               tier, conic and event, the tick its state is of. The vessel is its `parked` document;
+ *                               of one that is under way (debris falling through the air, a craft between two
+ *                               islands) it is here, in the vessel codec
  *   host      keys `ids` (the host's own counters), `seq/<accountId>` (the number of an account's last input),
  *             `order/<vesselId>` (the order the vessel came into being in), `tick/<vesselId>` (the tick a
- *             Reduced piece has been stepped to since its `dyn` was written), `carried/<vesselId>` (the seats
+ *             Reduced piece has been stepped to since its `far` was written), `carried/<vesselId>` (the seats
  *             of the pilots aboard a vessel the directory holds), `near/<islandId>` (an island's neighbour list)
+ *
+ * THE DOCUMENTS (`DOCUMENT_TABLES`): what outlives a build, one table a `DocumentKind` (./versions.ts), each written and read by
+ * whoever keeps that kind. A vessel's document is not here: it stands beside the vessel's row (`parked`).
  */
-export type DirectoryTable = 'mirror' | 'chain' | 'clock' | 'member' | 'accepted' | 'island' | 'look' | 'account' | 'session' | 'input' | 'pad' | 'interval' | 'queue' | 'prompt' | 'meeting' | 'deferred' | 'denied' | 'busy' | 'timer' | 'meta' | 'hosted' | 'far' | 'host';
+export type DirectoryTable = 'mirror' | 'chain' | 'clock' | 'member' | 'accepted' | 'island' | 'look' | 'account' | 'session' | 'input' | 'pad' | 'interval' | 'queue' | 'prompt' | 'meeting' | 'deferred' | 'denied' | 'busy' | 'timer' | 'meta' | 'hosted' | 'far' | 'host' | Exclude<DocumentKind, 'vessel'>;
 
 /** The tables the host of the islands writes and reads (the directory does neither). */
 export const HOST_TABLES: readonly DirectoryTable[] = ['hosted', 'far', 'host'];
 
-/** Every table of `DirectoryTable`, in the order a restart reads them: the directory's, then the host's. */
-export const DIRECTORY_TABLES: readonly DirectoryTable[] = ['meta', 'account', 'clock', 'member', 'accepted', 'island', 'look', 'mirror', 'chain', 'session', 'input', 'pad', 'interval', 'queue', 'prompt', 'meeting', 'deferred', 'denied', 'busy', 'timer', ...HOST_TABLES];
+export const DOCUMENT_TABLES: readonly Exclude<DocumentKind, 'vessel'>[] = ['settlement', 'settlementState', 'person', 'crew', 'goal', 'rosterSlot', 'booking', 'legRecord'];
+
+/** Every table of `DirectoryTable`, in the order a restart reads them: the directory's, the host's, the documents. */
+export const DIRECTORY_TABLES: readonly DirectoryTable[] = ['meta', 'account', 'clock', 'member', 'accepted', 'island', 'look', 'mirror', 'chain', 'session', 'input', 'pad', 'interval', 'queue', 'prompt', 'meeting', 'deferred', 'denied', 'busy', 'timer', ...HOST_TABLES, ...DOCUMENT_TABLES];
 
 /**
  * WHEN AN ISLAND IS CHECKPOINTED (15.1, 15.3): at the batch in which it has been STEPPED `ticks` ticks since its
@@ -330,13 +338,11 @@ export interface IslandCheckpoint {
  *   vessels     the newest `vessel` row of every id that was not `removed` (a `holder` or `reservation` write
  *               is the event of a change whose row is in the same batch: a restart reads the row alone);
  *   removed     every id that was removed, with the reason and the wall time (an id is never issued again);
- *   worldlines  the forecast segments of a vessel written since its last `forecastDiscarded` (a cache: the
- *               restore does not read them);
  *   rows        the newest document of every `(table, key)` that was not deleted;
  *   islands     per island that is not closed: its newest checkpoint and the journal rows from
  *               `checkpoint.journalSeq` on, in `seq` order;
- *   dyn         the newest `dyn` of every vessel that has one: the vessel by value, in the vessel codec, as
- *               its host holds it outside every island (15.2 `vessel.dyn`);
+ *   parked      the newest document of every vessel there is, as text (`VesselDoc`): what it is while it rests, and of one
+ *               that is in an island what it goes back to when a build cannot read the island;
  *   outages     every `outage` write, in order.
  *
  * The order of the entries of a map is the store's own: `restoreUniverse` and `restoreHost` read none of it.
@@ -347,10 +353,10 @@ export interface StoredUniverse {
   wallMs: number;
   vessels: Map<string, VesselRow>;
   removed: Map<string, { reason: RemovalReason; wallMs: number }>;
-  worldlines: Map<string, WorldlineRow[]>;
   rows: Map<DirectoryTable, Map<string, StoredValue>>;
-  islands: Map<string, { checkpoint: IslandCheckpoint | null; journal: JournalRow[] }>;
-  dyn: Map<string, Uint8Array>;
+  /** `flight`: the flight version that wrote its bytes, where the store knows it. */
+  islands: Map<string, { checkpoint: IslandCheckpoint | null; journal: JournalRow[]; flight?: string }>;
+  parked: Map<string, string>;
   outages: { fromWallMs: number; toWallMs: number }[];
 }
 
@@ -415,24 +421,22 @@ export interface JournalRow {
  * (all of it or none of it: a batch is one transaction):
  *
  *   vessel             replaces the row of `row.vesselId`; deletes `mirror/<vesselId>`
- *   removed            deletes the row, its worldlines, `mirror/<id>` and `chain/<id>`; the id is kept as removed
- *   worldline          appended to the vessel's segments; `forecastDiscarded` drops them
- *   holder, reservation, account, clock, padInterval   EVENTS of a change whose state is in the same batch
+ *   removed            deletes the row, its document, `mirror/<id>` and `chain/<id>`; the id is kept as removed
+ *   holder, reservation, account, clock, padInterval, worldline, forecastDiscarded   EVENTS of a change whose state is in the same batch
  *                      (a `vessel` write, a `row` of `clock`, `account` or `interval`): an event log may keep
  *                      them; a restart does not read them
  *   row                replaces the document `(table, key)`; `row: null` deletes it
  *   journal            appended to the island's journal (a row with a `seq`)
  *   checkpoint         replaces the island's checkpoint and drops its journal rows before `journalSeq`;
  *                      `bytes: null` drops the island's checkpoint and journal
- *   dyn                replaces the stored vessel of `vesselId` (the vessel codec's bytes); `bytes: null`
- *                      deletes it. (A `removed` write does NOT delete it: the host that wrote it does, in the
- *                      batch in which it lets the vessel go.)
+ *   parked             replaces the document of `vesselId`; `doc: null` deletes it. A document belongs to its row, whichever of the
+ *                      two is written first: at the end of a batch one without a row is gone
  *   outage             appended
  */
 export type DirectoryWrite =
   | { kind: 'row'; table: DirectoryTable; key: string; row: StoredValue | null }
   | { kind: 'checkpoint'; checkpoint: IslandCheckpoint }
-  | { kind: 'dyn'; vesselId: string; bytes: Uint8Array | null }
+  | { kind: 'parked'; vesselId: string; doc: string | null }
   | { kind: 'vessel'; row: VesselRow }
   | { kind: 'removed'; vesselId: string; reason: RemovalReason; wallMs: number }
   | { kind: 'worldline'; row: WorldlineRow }

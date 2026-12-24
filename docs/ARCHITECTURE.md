@@ -151,6 +151,11 @@ a few seconds at most (`time.resumeWindow`; longer after a new build, when the p
 together, and who is still away is away as after a lost link. A seat is held for `disconnect.reconnectGrace`. A stored
 row that cannot be read is set aside and logged; it must never keep the universe from opening.
 
+What rests or coasts is stored as a **document** (`src/universe/documents.ts`): JSON that names a ship's vehicle and says only
+what differs from it, so any later build makes the ship by its own definitions. Bytes of a codec are stored only of flights
+under way, and every flying ship has a document too, of where it last could be put away. A build that cannot read the flights
+of the one before puts those ships back there. A ship whose vehicle no build knows is a solid box until one does.
+
 Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, so
 other sign-in methods can be attached later.
 

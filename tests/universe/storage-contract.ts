@@ -53,9 +53,8 @@ export function storedDiff(a: StoredUniverse, b: StoredUniverse): string[] {
   if (a.wallMs !== b.wallMs) out.push(`wallMs ${a.wallMs} against ${b.wallMs}`);
   maps('vessels', a.vessels, b.vessels);
   maps('removed', a.removed, b.removed);
-  maps('worldlines', a.worldlines, b.worldlines);
   maps('islands', a.islands, b.islands);
-  maps('dyn', a.dyn, b.dyn);
+  maps('parked', a.parked, b.parked);
   for (const table of new Set([...a.rows.keys(), ...b.rows.keys()])) maps(`rows.${table}`, a.rows.get(table) ?? new Map(), b.rows.get(table) ?? new Map());
   if (!same(a.outages, b.outages)) out.push('outages differ');
   return out.slice(0, 12);
@@ -161,27 +160,28 @@ export function storageContract(name: string, make: () => StoreUnderTest | Promi
       await s.dispose?.();
     });
 
-    it('a row replaces, null deletes; a removed vessel takes its row, its live part, its chain and its worldlines with it and stays removed', async () => {
+    it('a row replaces, null deletes; a removed vessel takes its row, its live part, its chain and its document with it and stays removed', async () => {
       const s = await make();
       const row = (headTick: number): DirectoryWrite => ({ kind: 'vessel', row: { vesselId: 'v', kind: 'ship', status: 'passive', holder: { kind: 'directory' }, epoch: 0, headTick, state: null, radius: 1, massKg: 1, crafts: [], clockId: null, reservation: null, mergedInto: null, splitInto: null, lineageTick: null, expiryBaseWallMs: 0, expiresWallMs: null } });
-      s.storage.write({ seq: 1, upMs: 1, wallMs: 1001, writes: [row(1), { kind: 'row', table: 'mirror', key: 'v', row: { headTick: 5 } }, { kind: 'row', table: 'chain', key: 'v', row: { headTick: 1 } }, { kind: 'worldline', row: { vesselId: 'v', kind: 'forecast', bodyId: 'b', fromTick: 1, toTick: 2, r: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 }, samples: null } }] });
+      s.storage.write({ seq: 1, upMs: 1, wallMs: 1001, writes: [{ kind: 'parked', vesselId: 'v', doc: '{"at":1}' }, { kind: 'parked', vesselId: 'nobody', doc: '{}' }, row(1), { kind: 'row', table: 'mirror', key: 'v', row: { headTick: 5 } }, { kind: 'row', table: 'chain', key: 'v', row: { headTick: 1 } }] });
       await settled(s);
       let read = (await s.storage.read())!;
       expect(read.vessels.get('v')!.headTick).toBe(1);
       expect(read.rows.get('mirror')!.get('v')).toEqual({ headTick: 5 });
-      expect(read.worldlines.get('v')!.length).toBe(1);
+      expect([...read.parked], 'a document is that of a row, and written before or after it').toEqual([['v', '{"at":1}']]);
       // A row written after the live part: the store drops the live part (the row holds it).
       s.storage.write({ seq: 2, upMs: 2, wallMs: 1002, writes: [row(9), { kind: 'row', table: 'pad', key: 'p', row: { withdrawn: true } }] });
       await settled(s);
       read = (await s.storage.read())!;
       expect(read.vessels.get('v')!.headTick).toBe(9);
+      expect(read.parked.get('v'), 'a row that is written again keeps its document').toBe('{"at":1}');
       expect(read.rows.get('mirror')!.has('v')).toBe(false);
       s.storage.write({ seq: 3, upMs: 3, wallMs: 1003, writes: [{ kind: 'removed', vesselId: 'v', reason: 'expired', wallMs: 77 }, { kind: 'row', table: 'pad', key: 'p', row: null }] });
       await settled(s);
       read = (await s.storage.read())!;
       expect(read.vessels.has('v')).toBe(false);
       expect(read.rows.get('chain')!.has('v')).toBe(false);
-      expect(read.worldlines.has('v')).toBe(false);
+      expect(read.parked.has('v')).toBe(false);
       expect(read.rows.get('pad')!.has('p')).toBe(false);
       expect(read.removed.get('v')).toEqual({ reason: 'expired', wallMs: 77 });
       await s.dispose?.();

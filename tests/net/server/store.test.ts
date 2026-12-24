@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DirectoryWrite } from '@/core/contracts/universe';
 import { Lease } from '../../../server/db/lease';
 import { Db } from '../../../server/db/pool';
-import { openSchema, SCHEMA_VERSION } from '../../../server/db/schema';
+import { openSchema, TABLES_VERSION } from '../../../server/db/schema';
 import { LeaseLost, PgStore } from '../../../server/db/store';
 import { storageContract } from '../../universe/storage-contract';
 import { scratchLobby, sleep, stackState } from './stack';
@@ -28,7 +28,7 @@ async function makeStore(tag: string, intervalMs = 5): Promise<{ lobby: Awaited<
   lobbies.push(lobby);
   const faults: Error[] = [];
   const wall = { ms: Date.now() };
-  const store = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs, codec: () => ({ vessel: 4, island: 1, defsHash: 'test' }), wallMs: () => wall.ms, onFault: (e) => faults.push(e) });
+  const store = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs, wallMs: () => wall.ms, onFault: (e) => faults.push(e) });
   await store.open();
   return { lobby, store, faults, wall };
 }
@@ -111,7 +111,7 @@ describe('the store over Postgres: what the contract does not ask', () => {
     // commit began waited for that commit, the interval and its own commit. With commits of 40 ms that is 330 ms.)
     const INTERVAL = 250;
     const { lobby, store } = await makeStore('interval', INTERVAL);
-    const slow = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: INTERVAL, marginMs: 50, codec: () => ({ vessel: 4, island: 1, defsHash: 'test' }), wallMs: () => Date.now() });
+    const slow = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: INTERVAL, marginMs: 50, wallMs: () => Date.now() });
     await slow.open();
     expect(store.durableSeq).toBe(0);
     // Every writer transaction of this lobby takes 40 ms more: a trigger on the head it moves.
@@ -169,7 +169,7 @@ describe('the store over Postgres: what the contract does not ask', () => {
       expect(store.stats.paused).toBe(true);
       expect(store.stats.waiting).toBe(1);
       // The new holder writes; nothing of the old one's batch is there, and no row was written twice.
-      const store2 = new PgStore({ db: db2, leaseName: 'directory', token: () => lease2.token, intervalMs: 5, codec: () => ({ vessel: 4, island: 1, defsHash: 'test' }), wallMs: () => Date.now() });
+      const store2 = new PgStore({ db: db2, leaseName: 'directory', token: () => lease2.token, intervalMs: 5, wallMs: () => Date.now() });
       expect(await store2.open()).toBe(1);
       expect((await store2.read())!.rows.get('meta')!.get('sweep')).toEqual({ lastSweepWallMs: 1 });
       store2.write({ seq: 2, upMs: 5, wallMs: 1005, writes: [doc(200)] });
@@ -312,25 +312,25 @@ describe('the store over Postgres: what the contract does not ask', () => {
   it('a row set aside is kept with the batch that removes its ship, and read back whole', async () => {
     const lobby = await scratchLobby('aside');
     lobbies.push(lobby);
-    const store = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: 5, codec: () => ({ vessel: 6, island: 8, defsHash: 'lib-a' }), build: 'build-a', wallMs: () => Date.UTC(2031, 0, 1) });
+    const store = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: 5, build: 'build-a', wallMs: () => Date.UTC(2031, 0, 1) });
     await store.open();
-    store.write({ seq: 1, upMs: 1, wallMs: 1, writes: [{ kind: 'dyn', vesselId: 'v', bytes: new Uint8Array([1, 2, 3]) }] });
+    store.write({ seq: 1, upMs: 1, wallMs: 1, writes: [{ kind: 'row', table: 'far', key: 'v', row: [1, 2, 3] }] });
     await store.flushNow();
-    store.setAside({ table: 'vessel_dyn', key: 'v', error: 'cut short', vessels: ['v'], data: new Uint8Array([9, 8, 7]) });
-    store.write({ seq: 2, upMs: 2, wallMs: 2, writes: [{ kind: 'dyn', vesselId: 'v', bytes: null }] });
+    store.setAside({ table: 'far', key: 'v', error: 'cut short', vessels: ['v'], back: [], data: new Uint8Array([9, 8, 7]) });
+    store.write({ seq: 2, upMs: 2, wallMs: 2, writes: [{ kind: 'row', table: 'far', key: 'v', row: null }] });
     await store.flushNow();
-    expect((await store.read())!.dyn.size).toBe(0);
+    expect((await store.read())!.rows.get('far')!.size).toBe(0);
     expect(await store.keptAside()).toBe(1);
     const row = await lobby.db.use('reader', async (c) => (await c.query<{ error: string; vessels: string[]; build: string; enc: number; data: Buffer }>('select error, vessels, build, enc, data from set_aside')).rows[0]!);
     expect(row).toMatchObject({ error: 'cut short', vessels: ['v'], build: 'build-a', enc: 0 });
     expect([...row.data]).toEqual([9, 8, 7]);
   });
 
-  it('A JOURNAL TAIL OF ANOTHER BUILD IS NAMED (review 2 of server-persistence, finding 12; request -23 part 1): every chunk carries the build that wrote it; the tail after an island\'s newest checkpoint written by build A is another\'s to build B, with its rows, ticks and journal numbers, and nothing to A; a checkpoint that covers it ends it; what the checkpoints and the vessels were written under is read back', async () => {
+  it('A JOURNAL TAIL OF ANOTHER BUILD IS NAMED (review 2 of server-persistence, finding 12; request -23 part 1): every chunk carries the build that wrote it; the tail after an island\'s newest checkpoint written by build A is another\'s to build B, with its rows, ticks and journal numbers, and nothing to A; a checkpoint that covers it ends it; and an island is read back with the flight version that wrote it', async () => {
     const lobby = await scratchLobby('tail');
     lobbies.push(lobby);
     const wall = { ms: Date.UTC(2031, 0, 1, 10, 0, 0) };
-    const a = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: 5, codec: () => ({ vessel: 6, island: 8, defsHash: 'lib-a' }), build: 'build-a', wallMs: () => wall.ms });
+    const a = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: 5, build: 'build-a', flight: '1.2', wallMs: () => wall.ms });
     await a.open();
     // Island i: a checkpoint at journal 0, then a tail of rows 0 to 4; island j: a checkpoint and no tail past it.
     a.write({ seq: 1, upMs: 1, wallMs: wall.ms, writes: [ckpt('i', 0), step('j', 0), step('j', 1), step('j', 2), ckpt('j', 3)] });
@@ -340,8 +340,7 @@ describe('the store over Postgres: what the contract does not ask', () => {
     expect(await a.foreignTails('build-a')).toEqual([]);
     const toB = await a.foreignTails('build-b');
     expect(toB).toEqual([{ islandId: 'i', builds: ['build-a'], rows: 5, seqFrom: 0, seqTo: 4, tickFrom: 0, tickTo: 4 }]);
-    // What the blobs were written under, read back.
-    expect(await a.writtenUnder()).toEqual({ checkpoints: [{ codec: 8, defsHash: 'lib-a', count: 2 }], dyn: [] });
+    expect([...(await a.read())!.islands.values()].map((i) => i.flight)).toEqual(['1.2', '1.2']);
     // A checkpoint that covers the tail (a drain's): no tail is anybody's.
     a.write({ seq: 7, upMs: 7, wallMs: wall.ms, writes: [ckpt('i', 5)] });
     await a.flushNow();
@@ -385,13 +384,19 @@ describe('the store over Postgres: what the contract does not ask', () => {
     }
   });
 
-  it('a lobby is opened again as it is; one of another schema version is refused, and its accounts are still there', async () => {
+  it('a lobby is opened again as it is; one whose tables are older is brought up to date where there is a way and refused where there is none, and its accounts are still there', async () => {
     const { lobby } = await makeStore('schema');
     await lobby.db.use('writer', async (c) => {
-      expect(await openSchema(c, lobby.schema)).toEqual({ schema: lobby.schema, version: SCHEMA_VERSION, created: false });
+      expect(await openSchema(c, lobby.schema)).toMatchObject({ schema: lobby.schema, tables: TABLES_VERSION, created: false });
       await c.query(`insert into account (id, callsign) values (gen_random_uuid(), 'Ann')`);
-      await c.query('update schema_version set version = $1', ['7']);
-      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`is of schema version 7 and this build reads version ${SCHEMA_VERSION} only: wipe it`));
+      const older = String(TABLES_VERSION - 1);
+      await c.query(`update meta set value = $1 where key = 'tables'`, [older]);
+      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`has tables of version ${older} and this build reads version ${TABLES_VERSION}: wipe it`));
+      // (A way of two steps, the second of which fails: the lobby is as it was.)
+      await expect(openSchema(c, lobby.schema, { [TABLES_VERSION - 1]: ['alter table account add column seen int', 'select no_such_column from account'] })).rejects.toThrow(`could not be brought from tables ${older}`);
+      expect((await c.query(`select value from meta where key = 'tables'`)).rows).toEqual([{ value: older }]);
+      expect(await openSchema(c, lobby.schema, { [TABLES_VERSION - 1]: ['alter table account add column seen int not null default 3'] })).toMatchObject({ tables: TABLES_VERSION, created: false });
+      expect((await c.query('select seen from account')).rows).toEqual([{ seen: 3 }]);
       expect((await c.query('select callsign from account')).rows).toEqual([{ callsign: 'Ann' }]);
     });
   });

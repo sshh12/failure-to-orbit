@@ -23,7 +23,7 @@ describe('the vessel codec of a host', () => {
     // codec asks for the library's hash. With checkpoints the island's codec asks for it too, at its first.)
     const rg = await hostRig(undefined, { padDuties: false, checkpoints: null });
     expect(hashed).toHaveBeenCalledTimes(1);
-    expect(rg.storage.batches.flatMap((b) => b.writes).filter((w) => w.kind === 'journal' || w.kind === 'dyn' || w.kind === 'checkpoint')).toEqual([]);
+    expect(rg.storage.batches.flatMap((b) => b.writes).filter((w) => w.kind === 'journal' || w.kind === 'parked' || w.kind === 'checkpoint')).toEqual([]);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     hashed.mockClear();
     // The seat: an island is opened and the craft enters it by value (an `add` row with the vessel in the codec).

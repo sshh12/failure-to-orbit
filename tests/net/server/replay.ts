@@ -5,8 +5,8 @@
  * of the TEST process over the same tile tree and the same library: every open island from its last durable
  * checkpoint with its journal replayed, as the process that starts next will. What comes back is what the next
  * process's `ready` must state, island by island, to the tick and the hash; and the members of every island, so
- * that a vessel that is in two islands' checkpoints, or in a checkpoint and by value outside every island
- * (`vessel_dyn`), is seen.
+ * that a vessel that is in two islands' checkpoints, or in a checkpoint and in the store's list of what is outside
+ * every island (`far`), is seen.
  *
  * THE REPLAY RUNS THE SUITE'S src/sim AND src/universe: on a working tree where another builder has uncommitted
  * edits of them it is not the served commit's code. A proof run is flown through the lead's at-head tool:
@@ -54,7 +54,7 @@ export async function replayStore(defs: DefLibrary, schema = 'lobby'): Promise<R
   let stored;
   let inputs;
   try {
-    const store = new PgStore({ db, leaseName: 'directory', token: () => null, intervalMs: 250, codec: () => ({ vessel: 0, island: 0, defsHash: '' }), wallMs: () => Date.now() });
+    const store = new PgStore({ db, leaseName: 'directory', token: () => null, intervalMs: 250, wallMs: () => Date.now() });
     stored = await store.read();
     inputs = stored ? await store.readSessionInputs() : [];
   } finally {
@@ -86,7 +86,7 @@ export async function replayStore(defs: DefLibrary, schema = 'lobby'): Promise<R
     islands: lines.map((i) => ({ islandId: i.islandId, tick: i.tick, hash: i.hash, seq: i.seq, members: i.members })).sort((a, b) => (a.islandId < b.islandId ? -1 : 1)),
     restoredInexact: ready.restoredInexact,
     inTwoIslands: [...seen].filter(([, n]) => n > 1).map(([id]) => id).sort(),
-    inAnIslandAndByValue: [...stored.dyn.keys()].filter((id) => seen.has(id)).sort(),
+    inAnIslandAndByValue: [...(stored.rows.get('far')?.keys() ?? [])].filter((id) => seen.has(id)).sort(),
     ms: performance.now() - t0,
   };
 }

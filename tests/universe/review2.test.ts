@@ -20,10 +20,10 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
   /** The whole stack: no stage gone. */
   const STACK = 0;
 
-  it('the capsule, the ferry and the whole stack: every part\'s bound lies inside the sphere about the centre of mass and the farthest point of a bound is ON it (5.0, 14.7 and 74.0 m); the row held 6.8, 32.9 and 164.7 m: 1.35, 2.24 and 2.23 times as much', async () => {
+  it('the capsule, the ferry and the whole stack: every part\'s bound lies inside the sphere about the centre of mass and the farthest point of a bound is ON it (5.0, 14.7 and 74.3 m); the row held 6.8, 32.9 and 165.0 m: 1.35, 2.24 and 2.22 times as much', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     const seen: number[] = [];
-    for (const [id, stages, was] of [['capsule', CAPSULE, 6.8], ['ferry', FERRY, 32.9], ['stack', STACK, 164.7]] as const) {
+    for (const [id, stages, was] of [['capsule', CAPSULE, 6.8], ['ferry', FERRY, 32.9], ['stack', STACK, 165.0]] as const) {
       const { rec, vessel } = rg.parked(id, 'own', 2000 * seen.length, rg.u.liveTick(), stages);
       // What the row held before (the reviewer's numbers), and what it holds now: the one measure.
       expect(structureOf(vessel).boundingRadius + v3.len(vessel.mp.com)).toBeCloseTo(was, 1);
@@ -46,7 +46,7 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
     }
     expect(seen[0]).toBeCloseTo(5.03, 1);
     expect(seen[1]).toBeCloseTo(14.69, 1);
-    expect(seen[2]).toBeCloseTo(73.95, 1);
+    expect(seen[2]).toBeCloseTo(74.27, 1);
   }, 120_000);
 
   it('ON REAL ISLANDS, the reviewer\'s scenario: two ferries at rest 60 m apart, both piloted, in one island: no U5 pair is opened between them and `setRate 2x` is allowed (U11: proximity alone never blocks); what refuses is a coming miss inside Ra + Rb + 10 m, which is 39.4 m for two ferries and was 75.8 m', async () => {

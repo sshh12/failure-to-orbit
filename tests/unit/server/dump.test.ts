@@ -39,7 +39,7 @@ describe('the dump of a lobby: the plan', () => {
 });
 
 describe('the dump of a lobby: restored', () => {
-  it('a copy put back an hour later: every parked ship is there to the byte, and the pilot who was in flight has her flight again where the copy had it', async () => {
+  it('a copy put back an hour later: every parked ship is there as it was, and the pilot who was in flight has her flight again where the copy had it', async () => {
     const a = await makeRig(null, { rules: 'default' });
     const made = await a.seed({ form: 'vehicles', orbit: orbit(0), crafts: [{ ...FERRY, name: 'One' }] }, { form: 'vehicles', orbit: orbit(60), crafts: [{ ...FERRY, name: 'Two' }] });
     const ferries = made.made.map((m) => {
@@ -58,7 +58,7 @@ describe('the dump of a lobby: restored', () => {
 
     const b = await makeRig(copy, { rules: 'default', startAtMs: a.now() + 1000, wallSkewMs: 3_600_000 });
     expect(b.last('setAside'), 'every row of the copy reads').toBeUndefined();
-    for (const id of ferries) expect(Buffer.from(b.stored.dyn.get(id)!).equals(Buffer.from(a.stored.dyn.get(id)!)), `the ship ${id}`).toBe(true);
+    for (const id of ferries) expect(b.stored.parked.get(id), `the ship ${id}`).toBe(copy.parked.get(id)!);
     const back = b.last('ready')!.islands;
     expect(back.map((i) => i.members)).toEqual([flight!.members]);
     // (The copy holds the flight to its last batch, a quarter of a second before at most.)

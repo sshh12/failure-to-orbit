@@ -43,6 +43,7 @@ type PortCall =
   | 'effect'
   | 'fateBegan'
   | 'flush'
+  | 'goBack'
   | 'islandBody'
   | 'islandRec'
   | 'liftedOff'

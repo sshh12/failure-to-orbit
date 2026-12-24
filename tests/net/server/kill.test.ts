@@ -364,7 +364,7 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
             point.replay = { ms: Math.round(replayed.ms), seq: replayed.seq, islands: replayed.islands.length };
             if (replayed.restoredInexact.length > 0) fail(`the replay outside the process restored inexactly: ${replayed.restoredInexact.join(', ')}`);
             if (replayed.inTwoIslands.length > 0) fail(`a vessel is a member of two islands in the store's checkpoints: ${replayed.inTwoIslands.join(', ')}`);
-            if (replayed.inAnIslandAndByValue.length > 0) fail(`a vessel is in an island's checkpoint AND stored by value outside every island (vessel_dyn): ${replayed.inAnIslandAndByValue.join(', ')}`);
+            if (replayed.inAnIslandAndByValue.length > 0) fail(`a vessel is in an island's checkpoint AND stored by value outside every island (far): ${replayed.inAnIslandAndByValue.join(', ')}`);
           }
 
           // THE STORE THE NEW PROCESS WILL RESTORE FROM, read here while nothing writes (as the replay is): the open

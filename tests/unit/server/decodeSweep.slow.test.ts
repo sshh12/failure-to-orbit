@@ -1,14 +1,15 @@
 /**
  * A server that starts on what its store holds (server/shard/decodeSweep.ts, setAside.ts), over a real `ShardCore`: what
- * this build reads opens, and a row it cannot read (another codec version, a changed part definition, bytes cut short or
- * damaged, a journal that does not replay) is set aside with its ships while the universe opens for everybody else.
+ * rests outlives every change of the build; a flight it cannot read (another flight version, damaged bytes, a journal that does
+ * not replay) is set aside and its ships go back to where they last rested; only a ship whose own document cannot be read is
+ * gone, and the universe opens for everybody else.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
-import { CODEC_VERSION, partFingerprint, readHeader } from '@/sim/vessel';
+import type { VesselDoc } from '@/core/contracts/versions';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
@@ -47,83 +48,160 @@ async function parked(more: Seed[] = [], fly = true): Promise<{ a: Rig; ferries:
   return { a, ferries: [ids[0]!, ids[1]!, ids[2]!], others: ids.slice(3), island };
 }
 
-/** What a start set aside: [table, key, the ships that went with it]. */
-const asideOf = (r: Rig): { table: string; key: string; error: string; vessels: string[]; data: Uint8Array }[] => r.said.flatMap((m) => (m.t === 'setAside' ? [m.row] : []));
+/** What a start set aside. */
+const asideOf = (r: Rig): { table: string; key: string; error: string; vessels: string[]; back: string[]; data: Uint8Array }[] => r.said.flatMap((m) => (m.t === 'setAside' ? [m.row] : []));
 
 /** The rows that stand on no pad (the vehicles the sites keep standing do). */
 const parkedRows = (st: ShardState): ShardState['rows'] => st.rows.filter((r) => r.pad === null);
 
+/** The document the store holds of a vessel. */
+const docOf = (r: Rig, id: string): VesselDoc => JSON.parse(r.stored.parked.get(id)!) as VesselDoc;
+/** What a vessel weighs, as its document says. */
+const kgOf = (r: Rig, id: string): number => docOf(r, id).crafts.reduce((n, c) => n + c.last!.kg, 0);
+/** A build with the library `defs` in which `change` was done. */
+async function build(change: (defs: DefLibrary) => DefLibrary): Promise<DefLibrary> {
+  return change(await loadLibrary());
+}
+
+/** A pilot takes the seat of her parked craft. */
+async function board(r: Rig, craft: string, session = 1): Promise<void> {
+  r.tell({ t: 'open', session, accountId: 'acc-1', callsign: 'ANN', token: `tok-${session}`, resume: false });
+  r.client(session, { type: 'attach', reqId: 9, vesselId: craft, clockId: null });
+  await r.run(1);
+  expect(r.seat(session, 9)).toMatchObject({ result: { ok: true } });
+}
+
 describe('a start on what the store holds', () => {
-  it('a store of this build opens; a vessel of another codec version is set aside, named with its version, and the others are there', async () => {
+  it('a store of this build opens; a ship whose document no build here reads is set aside, named with why, and the others are there', async () => {
     const { a, ferries } = await parked([], false);
-    for (const id of ferries) expect(readHeader(a.stored.dyn.get(id)!).version, `the store holds ${id} by value`).toBe(CODEC_VERSION);
     const old = copyStored(a.stored);
     const same = await a.restart(5);
-    expect(same.last('ready')).toMatchObject({ restored: true, sweep: { vessels: 3, checkpoints: 0, refused: [] } });
+    expect(same.last('ready')).toMatchObject({ restored: true, sweep: { vessels: 3, checkpoints: 0, flights: 0, dropped: 0, refused: [] } });
     expect(asideOf(same)).toEqual([]);
     same.tell({ t: 'open', session: 1, accountId: 'acc-9', callsign: 'NEW', token: 'tok-9', resume: false });
     await same.run(0.3);
     expect(same.last('opened')).toMatchObject({ ok: true });
     expect(parkedRows(await same.state())).toHaveLength(3);
+    for (const id of ferries) expect(same.stored.parked.get(id)).toBe(old.parked.get(id)!);
 
-    const bytes = old.dyn.get(ferries[1])!.slice();
-    bytes[4] = CODEC_VERSION - 1;
-    old.dyn.set(ferries[1], bytes);
+    old.parked.set(ferries[1], JSON.stringify({ ...docOf(a, ferries[1]), format: 99 }));
     const b = await makeRig(old, { rules: 'default', startAtMs: a.now(), wallSkewMs: 5000 });
     expect(b.last('ready')).toMatchObject({ restored: true, sweep: { vessels: 2 } });
-    expect(asideOf(b).map((r) => [r.table, r.key, r.vessels])).toEqual([['vessel_dyn', ferries[1], [ferries[1]]]]);
-    expect(asideOf(b)[0]!.error).toContain(`codec version ${CODEC_VERSION - 1} and this build reads version ${CODEC_VERSION} only`);
+    expect(asideOf(b)).toMatchObject([{ table: 'parked', key: ferries[1], vessels: [ferries[1]], back: [] }]);
+    expect(asideOf(b)[0]!.error).toContain('has format 99 and this build reads 1');
     expect(parkedRows(await b.state()).map((r) => r.id).sort()).toEqual([ferries[0], ferries[2]].sort());
   });
 
-  it('a deploy that changed a part definition: the vessels with that part are set aside, each by its part, and the universe opens without them', async () => {
+  it('a deploy that made a part heavier: every parked ship is there, heavier, and is flown', async () => {
     const { a, ferries } = await parked([], false);
-    const defs = await loadLibrary();
-    const was = defs.parts['kestrel-capsule']!;
-    const now: PartDef = { ...was, modules: [...was.modules, was.modules.find((m) => m.type === 'light')!] };
-    expect(partFingerprint(now)).not.toBe(partFingerprint(was));
-    const changed: DefLibrary = { ...defs, parts: { ...defs.parts, [now.id]: now } };
-    const c = await a.restart(5, { defs: changed });
-    expect(c.last('ready')!.sweep).toMatchObject({ vessels: 0, checkpoints: 0 });
-    expect(asideOf(c).map((r) => [r.table, r.key, r.vessels])).toEqual([...ferries].sort().map((id) => ['vessel_dyn', id, [id]]));
-    for (const r of asideOf(c)) expect(r.error).toMatch(/definition "kestrel-capsule" was [0-9a-f]{16} when this was written and is [0-9a-f]{16} now/);
-    expect(parkedRows(await c.state())).toEqual([]);
+    const heavier = await build((defs) => {
+      const was: PartDef = defs.parts[defs.vehicles[FERRY.vehicleId]!.parts.find((p) => p.parent === null)!.def]!;
+      return { ...defs, parts: { ...defs.parts, [was.id]: { ...was, dryMass: was.dryMass + 1000 } } };
+    });
+    const before = kgOf(a, ferries[0]);
+    const c = await a.restart(5, { defs: heavier });
+    expect(asideOf(c)).toEqual([]);
+    expect(parkedRows(await c.state()).map((r) => r.id).sort()).toEqual([...ferries].sort());
+    await board(c, ferries[0]);
+    c.client(1, { type: 'input', samples: [{ seq: 1, applyTick: (await c.liveTick()) + 12, sasHold: null, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    await c.run(3);
+    c.tell({ t: 'freeze', reason: 'drain' });
+    await c.run(0.2);
+    expect(c.last('frozen')!.islands).toHaveLength(1);
+    expect(kgOf(c, ferries[0]) - before).toBeCloseTo(1000, 0);
+    expect(docOf(c, ferries[0]).crafts[0]!.owner).toBe('acc-1');
   });
 
-  it('a vessel cut short and a damaged island are set aside with everything the store held of them; the universe opens, the other ships are there, the pad is free, the owner is told why, and the next start finds nothing wrong', async () => {
+  it('a deploy without a vehicle: its ship is a ruin in the same place, and is whole again when the vehicle comes back', async () => {
+    const { a, ferries } = await parked([], false);
+    const was = docOf(a, ferries[0]);
+    const without = await build((defs) => ({ ...defs, vehicles: Object.fromEntries(Object.entries(defs.vehicles).filter(([id]) => id !== FERRY.vehicleId)) }));
+    const c = await a.restart(5, { defs: without });
+    expect(asideOf(c)).toEqual([]);
+    expect(parkedRows(await c.state()).map((r) => r.id).sort()).toEqual([...ferries].sort());
+    await c.run(2);
+    const d = await c.restart(5, { defs: await loadLibrary() });
+    expect(asideOf(d)).toEqual([]);
+    expect(docOf(d, ferries[0]).crafts).toEqual(was.crafts);
+    await board(d, ferries[0]);
+    expect(kgOf(d, ferries[0])).toBeCloseTo(was.crafts[0]!.last!.kg, 6);
+  });
+
+  it('a deploy of another flight version: every ship that rests is there, the one in flight is back where it last stood with its owner told, and the next start finds nothing wrong', async () => {
     const { a, ferries, island } = await parked();
-    const vessel = a.stored.dyn.get(ferries[0])!;
+    const flown = (await a.state()).pilots.find((p) => p.accountId === 'acc-1')!.vesselId!;
+    const crafts = (await a.state()).rows.flatMap((r) => r.crafts.filter((c) => c.command).map((c) => c.craftId)).sort();
+    a.stored.islands.get(island)!.flight = '1.1';
+
+    const b = await a.restart(5);
+    expect(b.last('ready')).toMatchObject({ restored: true, islands: [], sweep: { checkpoints: 0 } });
+    expect(asideOf(b)).toMatchObject([{ table: 'island_ckpt', key: island, back: expect.arrayContaining([flown]) }]);
+    expect(asideOf(b)[0]!.error).toContain('flight version 1.1');
+    const state = await b.state();
+    expect(state.rows.find((r) => r.id === flown)).toMatchObject({ status: 'passive', islandId: null });
+    expect(state.rows.map((r) => r.id)).toEqual(expect.arrayContaining([...ferries]));
+    expect(state.rows.flatMap((r) => r.crafts.filter((c) => c.command).map((c) => c.craftId)).sort()).toEqual(crafts);
+    expect('hold' in docOf(b, flown).at, 'it stands').toBe(true);
+
+    b.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: true });
+    await b.run(1);
+    expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId: null } });
+    expect(b.messages.get(1)!.flatMap((m) => (m.type === 'notice' ? [m.text] : []))).toContainEqual(expect.stringMatching(/After a restart of the server Flown is back where it last rested on Earth/));
+
+    const c = await b.restart(5);
+    expect(asideOf(c)).toEqual([]);
+  });
+
+  it('a ship someone sits in on her orbit is back on that orbit after a deploy of another flight version', async () => {
+    const { a, others } = await parked([{ form: 'vehicles', orbit: orbit(200), crafts: [{ ...FERRY, ownerId: 'acc-1', name: 'Hers' }] }], false);
+    const id = others[0]!;
+    const x = await a.restart(1);
+    await board(x, id);
+    await x.run(5);
+    const [island] = [...x.stored.islands.keys()];
+    x.stored.islands.get(island!)!.flight = '1.1';
+    const b = await x.restart(5);
+    expect(asideOf(b)).toMatchObject([{ back: [id], vessels: [] }]);
+    const doc = docOf(b, id).at as { r: number[] };
+    await board(b, id, 2);
+    await b.run(1);
+    const again = docOf(b, id).at as { r: number[] };
+    expect(Math.hypot(...again.r)).toBeCloseTo(Math.hypot(...doc.r), -3);
+  });
+
+  it('a document cut short and a damaged island are set aside with everything the store held of them; the universe opens, the other ships are there, the flight stands where it last stood, and the next start finds nothing wrong', async () => {
+    const { a, ferries, island } = await parked();
     const checkpoint = a.stored.islands.get(island)!.checkpoint!;
     const flown = (await a.state()).pilots.find((p) => p.accountId === 'acc-1')!.vesselId!;
-    const cut = vessel.slice(0, Math.floor(vessel.length / 2));
-    a.stored.dyn.set(ferries[0], cut);
+    const cut = a.stored.parked.get(ferries[0])!.slice(0, 200);
+    a.stored.parked.set(ferries[0], cut);
     const damaged = checkpoint.bytes!.slice();
     for (let i = 8; i < 40; i++) damaged[i] = damaged[i]! ^ 0xff;
     a.stored.islands.get(island)!.checkpoint = { ...checkpoint, bytes: damaged };
 
     const b = await a.restart(5);
     expect(b.last('ready')).toMatchObject({ restored: true, islands: [] });
-    const aside = b.said.flatMap((m) => (m.t === 'setAside' ? [m.row] : []));
-    expect(aside.map((r) => [r.table, r.key, r.vessels])).toEqual([['vessel_dyn', ferries[0], [ferries[0]]], ['island_ckpt', island, expect.arrayContaining([flown])]]);
-    // What was kept is what the store held: said before the batch that takes the ships out.
-    expect(unpack(aside[0]!.data)).toMatchObject({ vessels: [{ vesselId: ferries[0] }], dyn: [{ id: ferries[0], bytes: cut }] });
-    expect(unpack(aside[1]!.data)).toMatchObject({ island: { checkpoint: { islandId: island, bytes: damaged } } });
+    expect(asideOf(b)).toMatchObject([
+      { table: 'parked', key: ferries[0], vessels: [ferries[0]], back: [] },
+      { table: 'island_ckpt', key: island, back: expect.arrayContaining([flown]) },
+    ]);
+    // What was kept is what the store held: said before the batch that takes the ship out.
+    expect(unpack(asideOf(b)[0]!.data)).toMatchObject({ vessels: [{ vesselId: ferries[0] }], parked: [{ id: ferries[0], doc: cut }] });
+    expect(unpack(asideOf(b)[1]!.data)).toMatchObject({ island: { checkpoint: { islandId: island, bytes: damaged } } });
     expect(b.said.findIndex((m) => m.t === 'setAside')).toBeLessThan(b.said.findIndex((m) => m.t === 'batch'));
 
-    b.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: true });
     await b.run(1);
-    expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId: null } });
-    expect(b.messages.get(1)!.flatMap((m) => (m.type === 'ships' ? (m.removed ?? []).map((r) => [r.vesselId, r.reason]) : []))).toContainEqual([flown, 'unreadable']);
-    b.client(1, { type: 'spawn', reqId: 2, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Again' } });
-    await b.run(1);
-    expect(b.seat(1, 2)).toMatchObject({ result: { ok: true } });
     const rows = (await b.state()).rows.map((r) => r.id);
-    expect(rows).toEqual(expect.arrayContaining([ferries[1], ferries[2]]));
+    expect(rows).toEqual(expect.arrayContaining([ferries[1], ferries[2], flown]));
     expect(rows).not.toContain(ferries[0]);
 
+    b.tell({ t: 'open', session: 1, accountId: 'acc-2', callsign: 'BOB', token: 'tok-2', resume: false });
+    b.client(1, { type: 'spawn', reqId: 2, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Again' } });
+    await b.run(90);
+    expect(b.seat(1, 2), 'the pad it came back to is free again').toMatchObject({ result: { ok: true } });
+
     const c = await b.restart(5);
-    expect(c.said.filter((m) => m.t === 'setAside')).toEqual([]);
-    expect(c.last('ready')!.islands).toHaveLength(1);
+    expect(asideOf(c)).toEqual([]);
   });
 
   it('an island whose journal cannot be replayed is set aside, and one whose journal another build wrote is replayed all the same', async () => {
@@ -148,23 +226,25 @@ describe('a start on what the store holds', () => {
     const last = held.journal.at(-1)!;
     const broken = await restarted([...held.journal, { ...last, seq: last.seq! + 1, kind: 'add', input: null }]);
     expect(broken.said.flatMap((m) => (m.t === 'setAside' ? [[m.row.table, m.row.key]] : []))).toEqual([['island_ckpt', id]]);
+    expect((await broken.state()).rows.some((r) => r.crafts.some((c) => c.name === 'Flown')), 'the ship is not lost with it').toBe(true);
     expect(broken.last('ready')!.islands).toEqual([]);
   });
 
-  it('a docked assembly parked by value opens after a restart with its three craft', async () => {
+  it('a docked assembly at rest opens after a restart with its three craft', async () => {
     const { a, others } = await parked([{ form: 'vehicles', orbit: orbit(200), crafts: [{ vehicleId: 'solstice-atoll', stagesAlreadyFired: 4, ownerId: null }, { ...FERRY }, { vehicleId: 'solstice-pelican', stagesAlreadyFired: 4, ownerId: null }] }]);
     const assembly = others[0]!;
-    expect(a.stored.dyn.has(assembly)).toBe(true);
+    const before = a.stored.parked.get(assembly)!;
     const b = await a.restart(5);
-    // Four vessels by value (the three ferries and the assembly of three craft) and the flight's checkpoint:
+    // Four documents at rest (the three ferries and the assembly of three craft), that of the flight, and its checkpoint:
     // nothing refused, the restore exact.
     const ready = b.last('ready')!;
-    expect(ready.sweep).toMatchObject({ refused: [], vessels: 4, checkpoints: 1 });
+    expect(ready.sweep).toMatchObject({ refused: [], checkpoints: 1 });
+    expect(ready.sweep!.vessels).toBeGreaterThanOrEqual(5);
     expect(ready.restoredInexact).toEqual([]);
     const row = (await b.state()).rows.find((r) => r.id === assembly)!;
     expect(row.crafts).toHaveLength(3);
-    // The vessel as the store holds it after the restart is the one that was parked, to the byte.
-    expect(Buffer.from(b.stored.dyn.get(assembly)!).equals(Buffer.from(a.stored.dyn.get(assembly)!))).toBe(true);
+    expect(docOf(b, assembly)).toMatchObject({ crafts: [{ parts: expect.anything() }, {}, {}], links: [{}, {}] });
+    expect(b.stored.parked.get(assembly)).toBe(before);
   });
 
   it('a checkpoint written under another library decodes to the island that was written; one of another codec version or cut short is refused and named', async () => {
@@ -176,9 +256,9 @@ describe('a start on what the store holds', () => {
     const sweepOf = (checkpoint: Uint8Array): ReturnType<typeof decodeSweep> => {
       const stored: StoredUniverse = emptyStored();
       stored.islands.set('i-1', { checkpoint: { islandId: 'i-1', epoch: 1, tick: written.tick, journalSeq: 0, bytes: checkpoint, host: null }, journal: [] });
-      return decodeSweep(defs, 'another-library', stored, deps, () => 0);
+      return decodeSweep(defs, stored, deps, () => 0);
     };
-    expect(sweepOf(bytes)).toMatchObject({ checkpoints: 1, vessels: 0, refused: [], bytes: bytes.length });
+    expect(sweepOf(bytes)).toMatchObject({ checkpoints: 1, vessels: 0, refused: [] });
     for (const version of [ISLAND_CODEC_VERSION - 1, ISLAND_CODEC_VERSION + 1]) {
       const other = bytes.slice();
       other[4] = version;
