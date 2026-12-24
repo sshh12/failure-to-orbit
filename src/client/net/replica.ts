@@ -90,7 +90,7 @@
  * `INPUT_REPLICATION` marks authoritative-only (a destruct: its `destroy` operation tells it) is REFUSED, counted and never
  * applied (`ReplicaStats.inputs`); bytes that do not read, or of another tick than their stamp, ask for the island. THE
  * REPLICA DERIVES NO ISLAND INPUT BUT FROM THE TWO MESSAGES THAT CARRY THE KINDS THE OPERATION DOES NOT: the control frames
- * (another helm's levers, reference, SAS, RCS and fine control: `inputsOfControlState`) and the events `stageFired` /
+ * (the stations of a craft others sit in: `adoptStations`) and the events `stageFired` /
  * `legsToggled` (`inputOfCommandEvent`) - AND ONE PREDICTION: the clock's rate. The island's rate is its `rate` input, carried,
  * which is the authority (`rates`, the grid of the canonical cut, records it); the clock message comes a one-way trip and more
  * before it, and the replica takes the clock's word as the input it foretells (`clockRate`, builder 12's) until the carried
@@ -99,18 +99,25 @@
  *
  * Nothing here touches time, a socket or the DOM: the session says which tick to stand at.
  */
-import { TICKS_PER_SECOND, WIRE_CONSTANTS, type IslandKeyMessage, type IslandOpChecksum, type IslandOpMessage, type IslandSlowMessage, type WireControlState } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, WIRE_CONSTANTS, type IslandOpChecksum, type IslandOpMessage } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
+import type { ActionArg, Controls } from '@/core/contracts/control';
+import type { IslandKeyMessage, IslandSlowMessage, PersonKeyMessage, WireStation } from '@/core/contracts/wire';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { quatAngle } from '@/net';
-import { checksumsAgree, cutStride, decodeIsland, decodeIslandInput, followSchedule, INPUT_REPLICATION, IslandOpError, IslandStateError, joinRuns, landingsBetween, opOfWire, sameIslandShape, sameOperation, ScheduleError, steppedAt, underThresholdWatch, type AdvanceReport, type JumpRecord, type RateRecord, type AppliedOp, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type IslandShape, type IslandState, type SeatWord, type SteppedRun } from '@/sim/island';
+import { checksumsAgree, cutStride, decodeIsland, decodeIslandInput, followSchedule, INPUT_REPLICATION, IslandOpError, IslandStateError, joinRuns, landingsBetween, opOfWire, sameIslandShape, sameOperation, ScheduleError, steppedAt, underThresholdWatch, type AdvanceReport, type JumpRecord, type RateRecord, type AppliedOp, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type IslandShape, type IslandState, type SteppedRun } from '@/sim/island';
+import { commandOf, type SeatCommand } from '@/sim/control/words';
+import { controlProfiles } from '@/sim/control/stations';
 import { anyPending, legsDeployed, type Vessel } from '@/sim/vessel';
+import { turnBetween, type Offset } from './offsets';
 import { slotGuard, type SlotGuard } from './slots';
-import { inputOfCommandEvent, inputsOfControlState } from './wire';
+import type { OwnBody } from './personRing';
+import { adoptStations, sameStation, type FrameOf } from './stations';
+import { inputOfCommandEvent } from './wire';
 
 /** What the pilot of this replica says from their seat, and the vessel they believe they sit in. */
-export type OwnInput = SeatWord & { vesselId: string };
+export type OwnInput = { vesselId: string; station: number } & ({ kind: 'controls'; controls: Controls } | { kind: 'act'; action: number; arg: ActionArg });
 
 /** Comparison tolerances of ARCHITECTURE 13.4: m, m/s, rad. */
 export const TOLERANCE = { position: 2e-4, velocity: 2e-4, angle: 2e-5 } as const;
@@ -123,8 +130,8 @@ export interface Correction {
   /** Largest position change of a member, m, and that member. */
   size: number;
   vesselId: string | null;
-  /** Per member: drawn position minus true position, island frame, m (the session's visual offset). */
-  offsets: Map<string, Vec3>;
+  /** Per member: how it was drawn minus how it is right, in the island's axes (the session's visual offset). */
+  offsets: Map<string, Offset>;
   /** Why: the kinds of what arrived ('op', 'input', 'outcome', 'retime', 'controls', 'event', 'pose', 'enter', 'refused', 'late', 'route'). */
   causes: string[];
   /**
@@ -447,6 +454,10 @@ export interface ReplicaOptions {
    * server sets it on every island it runs, tests/net/client/harness/server.ts). False: the stamps' cut, as before 27d08111.
    */
   canonicalCut?: boolean;
+  /** The frame a number of the session's frame table stands for. */
+  frameOf?: FrameOf;
+  /** The player's own body, while they are on foot. */
+  ownBody?: OwnBody | null;
 }
 
 /**
@@ -759,7 +770,7 @@ export class PredictingReplica {
   /** The oldest tick `ownSteps` still knows (it is trimmed with the ring: no replay reaches further back). */
   private ownStepsFrom = -Infinity;
   private own: OwnEntry[] = [];
-  private states: { tick: number; order: number; slot: number; controls: WireControlState; after: number }[] = [];
+  private states: { tick: number; order: number; slot: number; stations: readonly WireStation[]; after: number }[] = [];
   /**
    * The highest `seq` of an operation of the island heard so far (outcomes aside: they may wait their turn and
    * change no member list). A FRAME'S SLOTS ARE THE SERVER'S MEMBER LIST WHEN THE FRAME WAS MADE, and a frame
@@ -785,7 +796,7 @@ export class PredictingReplica {
   private slowWaiting: IslandSlowMessage | null = null;
   private slowSuspectTick: number | null = null;
   /** The last control state reported per vessel id (of members: one that is gone is let go when the member count next changes, `trim`), and the member count it was last looked through at. */
-  private readonly reported = new Map<string, { tick: number; controls: WireControlState }>();
+  private readonly reported = new Map<string, { tick: number; stations: Map<number, WireStation> }>();
   private reportedFor = -1;
   private order = 0;
   /** The oldest tick something arrived for since the last advance (Infinity = nothing), and what. */
@@ -796,6 +807,8 @@ export class PredictingReplica {
   /** The highest tick the replica ever stood at: steps beyond it are live. */
   private frontier = -Infinity;
   private lastKey: IslandKeyMessage | null = null;
+  /** The newest word on the player's body, while an input it cannot know of has no answer. */
+  private bodyWaiting: PersonKeyMessage | null = null;
   /** The tick of the island as it was last sent (`enter`): an operation of an earlier stamp is in that island (`op`). */
   private enteredTick = -Infinity;
 
@@ -1008,7 +1021,7 @@ export class PredictingReplica {
     const member = seat ? island.member(seat.vesselId) : null;
     if (!member || member.mode !== 'integrated') return false;
     const v = member.vessel;
-    const staging = this.own.some((e) => !e.pending && (e.late ?? e.stamp) === now && e.input.kind === 'command' && (e.input.command.kind === 'stage' || e.input.command.kind === 'abort'));
+    const staging = this.own.some((e) => !e.pending && (e.late ?? e.stamp) === now && this.divides(e.input));
     // A STAGING THE SERVER ANSWERED THAT WAITS FOR THE SERVER'S FRAME OF ITS TICK (`confirm`) is not in this replica, and
     // neither is the canopy it may arm. With a canopy stowed where opening destroys it NO STEP IS MADE while the
     // command waits (a frame or two: `ANSWER_WAIT_MS` at most; no stand is counted and nothing is drained for it):
@@ -1016,7 +1029,7 @@ export class PredictingReplica {
     // sees the staging it started. Without this the replay that executes the command a frame later runs through
     // the canopy's opening (at 300 ms the picture is 46.8 ticks ahead of the server's frames, and a canopy opens
     // 47 ticks after its stage: seed 1000).
-    const held = this.own.some((e) => e.pending && e.answered !== null && e.answered.at <= now + 1 && this.nowMs - e.answered.sinceMs <= ANSWER_WAIT_MS && e.input.kind === 'command' && (e.input.command.kind === 'stage' || e.input.command.kind === 'abort'));
+    const held = this.own.some((e) => e.pending && e.answered !== null && e.answered.at <= now + 1 && this.nowMs - e.answered.sinceMs <= ANSWER_WAIT_MS && this.divides(e.input));
     if (held && canopyAtRisk(v, true)) {
       this.stats.answerWaits++;
       return true;
@@ -1415,9 +1428,9 @@ export class PredictingReplica {
     if (held.length > 0) {
       const taken = new Set<IslandInput>();
       this.own = this.own.filter((e) => {
-        if (e.input.kind !== 'command') return true;
-        const own = island.inputOf(this.accountId, e.input, { tick: e.stamp, seq: 0 });
-        const q = held.find((x) => !taken.has(x) && x.kind === 'act' && own.kind === 'act' && x.tick === e.stamp && x.action === own.action && sameValue(x.arg, own.arg));
+        const own = e.input;
+        if (own.kind !== 'act') return true;
+        const q = held.find((x) => !taken.has(x) && x.kind === 'act' && x.tick === e.stamp && x.station === own.station && x.action === own.action && sameValue(x.arg, own.arg));
         if (!q) return true;
         taken.add(q);
         this.stats.ownHeldAtEnter++;
@@ -1637,25 +1650,30 @@ export class PredictingReplica {
     this.ops.sort(byTickSeq);
   }
 
-  /** The control state a key or a delta reports for the member at `slot` at `tick` (a helm that is not the pilot's own). */
-  controlState(tick: number, slot: number, controls: WireControlState): void {
+  /** What a key or a delta says of the stations of the member at `slot` at `tick`; those it does not name are as last said. */
+  controlState(tick: number, slot: number, said: readonly WireStation[]): void {
     const island = this.island;
-    if (!island) return;
+    if (!island || said.length === 0) return;
     // The member the slot names at that tick, as far as the replica knows it (the member order of the tick's pose
     // table, else today's). While something waits to be replayed at or before the tick, the slot is the server's
     // and not yet this replica's: the state is logged as it is and finds its member when the replay stands there.
     const id = this.dirty <= tick ? null : (this.poses.get(tick)?.ids[slot] ?? island.members[slot]?.vessel.id ?? null);
-    const member = id !== null ? island.member(id) : null;
-    if (member && member.pilot === this.accountId) return;
+    let stations = said;
     if (id !== null) {
-      const last = this.reported.get(id);
-      if (last && last.tick <= tick && sameState(last.controls, controls)) {
+      let last = this.reported.get(id);
+      if (!last) this.reported.set(id, (last = { tick, stations: new Map() }));
+      if (last.tick <= tick) {
+        const known = last.stations;
+        stations = said.filter((s) => {
+          const was = known.get(s.index);
+          return was === undefined || !sameStation(was, s);
+        });
+        for (const s of stations) known.set(s.index, s);
         last.tick = tick;
-        return;
+        if (stations.length === 0) return;
       }
-      if (!last || last.tick <= tick) this.reported.set(id, { tick, controls });
     }
-    this.states.push({ tick, order: this.order++, slot, controls, after: this.opsHeard });
+    this.states.push({ tick, order: this.order++, slot, stations, after: this.opsHeard });
     this.mark(tick, 'controls');
   }
 
@@ -1675,10 +1693,25 @@ export class PredictingReplica {
     this.onGrid(m.tick);
     this.lastKey = m;
     for (const v of m.vessels) {
-      this.controlState(m.tick, v.slot, v.controls);
-      this.pose(m.tick, v.slot, v.pos, v.vel, v.att, v.rate);
+      this.controlState(m.tick, v.slot, v.stations);
+      // (One stated in the frame of what carries it is held against that frame, not against the island's axes.)
+      if (v.frame === null) this.pose(m.tick, v.slot, v.pos, v.vel, v.att, v.rate);
     }
     this.frame(m.tick);
+  }
+
+  /** The server's word on the player's own body: judged once every input up to its tick is answered, or with the next one. */
+  bodyKey(m: PersonKeyMessage): void {
+    this.judgeBody(true);
+    this.bodyWaiting = m;
+    this.judgeBody(false);
+  }
+
+  private judgeBody(now: boolean): void {
+    const m = this.bodyWaiting;
+    if (m === null || (!now && this.own.some((e) => !e.confirmed && e.stamp <= m.tick))) return;
+    this.bodyWaiting = null;
+    this.options.ownBody?.judge(m);
   }
 
   get heldKey(): IslandKeyMessage | null {
@@ -2089,7 +2122,7 @@ export class PredictingReplica {
         this.takeOut(e, false);
         continue;
       }
-      const words = `own ${e.input.kind === 'command' ? e.input.command.kind : e.input.kind} stamped ${e.stamp}${e.late !== null ? ` (applied at once at ${e.late})` : ''}: the server says "${e.dropped.reason ?? 'not applied'}", this replica's island applied it (settled: frames heard to ${this.heard})`;
+      const words = `own ${this.wordOf(e.input)?.kind ?? e.input.kind} stamped ${e.stamp}${e.late !== null ? ` (applied at once at ${e.late})` : ''}: the server says "${e.dropped.reason ?? 'not applied'}", this replica's island applied it (settled: frames heard to ${this.heard})`;
       e.dropped = null;
       this.stats.ownDiffers.count++;
       if (this.stats.ownDiffers.words.length >= REFUSALS_KEPT) this.stats.ownDiffers.words.shift();
@@ -2151,13 +2184,25 @@ export class PredictingReplica {
     return island.member(seat !== null ? seat.vesselId : input.vesselId)?.vessel ?? null;
   }
 
+  /** The word for a button of the station these hands sit at. */
+  private wordOf(input: OwnInput): SeatCommand | null {
+    const profile = input.kind === 'act' ? (this.island?.seatOf(this.accountId)?.profile ?? null) : null;
+    return profile === null || input.kind !== 'act' ? null : commandOf(profile, input);
+  }
+
+  /** The button drops parts of the craft. */
+  private divides(input: OwnInput): boolean {
+    const word = this.wordOf(input);
+    return word?.kind === 'stage' || word?.kind === 'abort';
+  }
+
   private guardOf(input: OwnInput): OwnEntry['guard'] {
-    if (input.kind !== 'command' || !this.island) return null;
-    const v = this.actedOn(this.island, input);
-    if (!v) return null;
-    if (input.command.kind === 'stage') return { kind: 'stage', nextStage: v.crafts[v.helm.craft]?.nextStage ?? 0 };
-    if (input.command.kind === 'legs') return { kind: 'legs', deployed: legsDeployed(v) };
-    if (input.command.kind === 'lights') return { kind: 'lights', on: v.lightsOn };
+    const word = this.wordOf(input);
+    const v = word === null ? null : this.actedOn(this.island!, input);
+    if (word === null || !v) return null;
+    if (word.kind === 'stage') return { kind: 'stage', nextStage: v.crafts[v.helm.craft]?.nextStage ?? 0 };
+    if (word.kind === 'legs') return { kind: 'legs', deployed: legsDeployed(v) };
+    if (word.kind === 'lights') return { kind: 'lights', on: v.lightsOn };
     return null;
   }
 
@@ -2179,9 +2224,15 @@ export class PredictingReplica {
     return false;
   }
 
+  /** What the hands gave, as the island takes it at `tick`. */
+  private given(e: OwnEntry, tick: number): IslandInput {
+    const { vesselId: _, ...input } = e.input;
+    return { ...input, tick, accountId: this.accountId, seq: e.order };
+  }
+
   /** The server's first route: the input into the island's own queue for its stamp. */
   private queueOwn(e: OwnEntry): void {
-    this.island!.applyInput(this.island!.inputOf(this.accountId, e.input, { tick: e.stamp, seq: e.order }));
+    this.island!.applyInput(this.given(e, e.stamp));
   }
 
   /** The server's second route: the input applied at once at the tick the replica stands at (the tick the server applied it late at). */
@@ -2198,7 +2249,7 @@ export class PredictingReplica {
       if (g.kind === 'legs' && legsDeployed(v) !== g.deployed) return;
       if (g.kind === 'lights' && v.lightsOn !== g.on) return;
     }
-    const receipt: InputReceipt = island.applyInput(island.inputOf(this.accountId, e.input, { tick: island.tick, seq: e.order }));
+    const receipt: InputReceipt = island.applyInput(this.given(e, island.tick));
     if (receipt.outcome) e.ok = receipt.outcome.ok;
     if (receipt.report) {
       this.absorb(receipt.report, false, island.tick);
@@ -2263,6 +2314,7 @@ export class PredictingReplica {
     // (The replay stands where the replica stood: what a replaced island held and this one does not is let go.)
     this.reap();
     this.checkSlow();
+    this.judgeBody(false);
     const goal = Math.max(target, this.floorTick);
     // THE FRAME STOOD OFF THE CUT (the header, rule 1): the replica goes on from the last landing the ring holds, not from
     // there. Not a replay: nothing arrived, nothing was wrong with the picture (the frame's state is the cut's own advance
@@ -2440,8 +2492,12 @@ export class PredictingReplica {
         if (s.tick !== tick) continue;
         const id = (helms as Map<object, string>).get(s);
         const m = id !== undefined ? island.member(id) : null;
-        if (!m || m.pilot === this.accountId) continue;
-        for (const input of inputsOfControlState(island, m.vessel.id, s.controls, tick)) island.applyInput(input);
+        if (!m) continue;
+        const seat = island.seatOf(this.accountId);
+        const own = seat !== null && seat.vesselId === m.vessel.id ? seat.station : null;
+        // (A button of one's own that the state cannot hold yet: a switch it turns over would be turned back, and over again.)
+        const pressed = own !== null && this.own.some((e) => e.input.kind === 'act' && (!e.confirmed || (e.late ?? e.stamp) >= tick));
+        adoptStations(m.vessel, s.stations, { profiles: controlProfiles(this.deps.defs), ut: island.ut, frameOf: this.options.frameOf ?? ((): null => null), own, switches: !pressed });
       }
     }
     for (const t of this.told) {
@@ -2659,6 +2715,7 @@ export class PredictingReplica {
         if (!stepped) this.stats.schedule.landings.ringRails++;
       }
       this.applyAt(island.tick);
+      if (island.tick % CONTROL_TICK_STEPS === 0) this.options.ownBody?.step(island.tick);
     }
   }
 
@@ -2777,7 +2834,7 @@ export class PredictingReplica {
 
   private correctionAgainst(before: PoseTable, fromTick: number, causes: string[], wreck: ReadonlySet<string> = new Set()): Correction | null {
     const island = this.island!;
-    const offsets = new Map<string, Vec3>();
+    const offsets = new Map<string, Offset>();
     let size = 0;
     let worst: string | null = null;
     let beyond = false;
@@ -2790,9 +2847,10 @@ export class PredictingReplica {
       const off = { x: d[o]! - v.r.x, y: d[o + 1]! - v.r.y, z: d[o + 2]! - v.r.z };
       const dr = v3.len(off);
       const dv = Math.hypot(d[o + 3]! - v.v.x, d[o + 4]! - v.v.y, d[o + 5]! - v.v.z);
-      const da = quatAngle({ x: d[o + 6]!, y: d[o + 7]!, z: d[o + 8]!, w: d[o + 9]! }, v.q);
+      const q = { x: d[o + 6]!, y: d[o + 7]!, z: d[o + 8]!, w: d[o + 9]! };
+      const da = quatAngle(q, v.q);
       if (dr > TOLERANCE.position || dv > TOLERANCE.velocity || da > TOLERANCE.angle) beyond = true;
-      if (dr > 0) offsets.set(v.id, off);
+      if (dr > 0 || da > 0) offsets.set(v.id, { move: off, turn: turnBetween(v.q, q) });
       if (dr > size) {
         size = dr;
         worst = v.id;
@@ -2840,13 +2898,13 @@ export class PredictingReplica {
    * the island made of it is the island's own: a seat of the account after the stamp (applied), none (refused - the vessel it
    * names was no member at its stamp: `NetSession.seatState`).
    */
-  seatInput(accountId: string): { tick: number; vesselId: string } | null {
+  seatInput(accountId: string): { tick: number; vesselId: string; craftId: string | null } | null {
     const island = this.island;
     if (!island) return null;
-    let best: { tick: number; vesselId: string } | null = null;
+    let best: { tick: number; vesselId: string; craftId: string | null } | null = null;
     const take = (i: IslandInput | undefined): void => {
       if (i === undefined || i.kind !== 'station' || i.account !== accountId) return;
-      if (best === null || i.tick >= best.tick) best = { tick: i.tick, vesselId: i.vesselId };
+      if (best === null || i.tick >= best.tick) best = { tick: i.tick, vesselId: i.vesselId, craftId: i.craftId };
     };
     // (THE ISLAND'S QUEUE IS ITS STATE - the codec carries it, an island sent before a seat's stamp holds the seat there: read by
     // `Island.queued()`, contact-docking's 0b2e11a2, request contact-docking-22 item 1.)
@@ -2888,7 +2946,7 @@ export class PredictingReplica {
     }
     for (const e of this.own) {
       if (e.pending) continue;
-      if (e.late === tick || (e.late === null && e.stamp === tick && this.arrivedAtStamp(e))) out.push({ input: this.island!.inputOf(this.accountId, e.input, { tick, seq: e.order }) });
+      if (e.late === tick || (e.late === null && e.stamp === tick && this.arrivedAtStamp(e))) out.push({ input: this.given(e, tick) });
     }
     return out;
   }
@@ -2982,9 +3040,4 @@ export class PredictingReplica {
     this.ring.clear();
     this.ringAt.clear();
   }
-}
-
-function sameState(a: WireControlState, b: WireControlState): boolean {
-  const hold = a.sasHold === null ? b.sasHold === null : b.sasHold !== null && a.sasHold.x === b.sasHold.x && a.sasHold.y === b.sasHold.y && a.sasHold.z === b.sasHold.z;
-  return hold && a.throttle === b.throttle && a.pitch === b.pitch && a.yaw === b.yaw && a.roll === b.roll && a.tx === b.tx && a.ty === b.ty && a.tz === b.tz && a.sasEnabled === b.sasEnabled && a.rcsEnabled === b.rcsEnabled && a.fineControl === b.fineControl && a.sasMode === b.sasMode && a.velocityReference === b.velocityReference;
 }

@@ -10,4 +10,12 @@ export { ClientCensus, classify, patchAt, type CensusViewer, type Classified, ty
 export { KEEP_ALIVE_WORKER_SOURCE, workerScheduler, type WorkerLike } from './keepAlive';
 export { REGION_RADIUS } from './groundRegions';
 export { NearSet, NEAR_BLEND_MS, nearLostMs, type NearStats } from './near';
-export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, sameHold, sameWireControls, wireHold, wireOfControls } from './wire';
+export { Documents, type HeldDocument } from './documents';
+export { launchOf, seatOf, spawnOf } from './enter';
+export { FrameTable } from './frames';
+export type { Handlers } from './handlers';
+export { Offsets, type Offset } from './offsets';
+export { People, type PersonEntry, type PersonSample } from './people';
+export type { OwnBody } from './personRing';
+export { Viewing } from './view';
+export { inputOfCommandEvent } from './wire';

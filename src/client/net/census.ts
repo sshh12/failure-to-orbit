@@ -17,7 +17,8 @@
  * A SOLID VESSEL IS NEVER CHAINED ON THE CLIENT: its patches are the entry's, as the server computed them
  * (`patchAt`); the client evaluates a conic and never extends a chain.
  */
-import { CENSUS_FOR_EVER_TICKS, type CensusDocument, type CensusEntry, type CensusPatch, type CensusUnlisted, type OsculatingElements, type Presence, type RelevantDeltaMessage, type RelevantFullMessage } from '@/core/contracts/net';
+import { CENSUS_FOR_EVER_TICKS, type CensusEntry as ShownEntry, type CensusPatch, type CensusUnlisted, type OsculatingElements, type Presence } from '@/core/contracts/net';
+import type { CensusDocument, CensusEntry, RelevantDeltaMessage, RelevantFullMessage } from '@/core/contracts/wire';
 
 /** Who looks: the tick of the viewer's clock and its id (null: no clock yet, the menu's map on the live clock). */
 export interface CensusViewer {
@@ -48,7 +49,7 @@ export interface Classified {
 }
 
 /** Solid or echo of an entry for a viewer (U2, 5.4): the directory's rule read off the entry. */
-export function classify(e: CensusEntry, viewer: CensusViewer): Classified {
+export function classify(e: ShownEntry, viewer: CensusViewer): Classified {
   const timeOffset = e.headTick - viewer.tick;
   if (e.clockId !== null) {
     if (viewer.clockId !== null && e.clockId === viewer.clockId) return { presence: 'solid', reason: null, timeOffset };
@@ -74,7 +75,7 @@ export function classify(e: CensusEntry, viewer: CensusViewer): Classified {
 }
 
 /** A tick of an entry that states "for ever" (`CENSUS_FOR_EVER_TICKS` from the head). */
-function forEver(e: CensusEntry, tick: number): boolean {
+function forEver(e: ShownEntry, tick: number): boolean {
   return tick - e.headTick >= CENSUS_FOR_EVER_TICKS;
 }
 
@@ -83,7 +84,7 @@ function forEver(e: CensusEntry, tick: number): boolean {
  * patch, after the last, and for a landed vessel. `elements`: the 1 Hz osculating elements of a thrusting
  * craft of the relevant set take the place of the chain from their tick on.
  */
-export function patchAt(e: CensusEntry, tick: number, elements: OsculatingElements | null = null): CensusPatch | null {
+export function patchAt(e: ShownEntry, tick: number, elements: OsculatingElements | null = null): CensusPatch | null {
   if (elements && elements.vesselId === e.vesselId && tick >= elements.tick) return { bodyId: elements.bodyId, conic: elements.conic, fromTick: elements.tick, toTick: e.chainEndTick, forecast: true };
   for (const p of e.patches) if (tick >= p.fromTick && tick <= p.toTick) return p;
   return null;
@@ -98,6 +99,8 @@ export type DocumentOutcome =
   /** A delta against a state the client does not hold: the snapshot must be fetched. */
   | 'needSnapshot';
 
+const isVessel = (e: CensusEntry): e is CensusEntry & ShownEntry => e.kind !== 'settlement';
+
 export class ClientCensus {
   /** The relevant set as the socket last stated it, with its sequence number (null: none yet on this session). */
   private relevant = new Map<string, CensusEntry>();
@@ -105,7 +108,7 @@ export class ClientCensus {
   private readonly elements = new Map<string, OsculatingElements>();
   /** Per sphere of influence: the document state held. */
   private readonly spheres = new Map<string, { seq: number; tick: number; wallMs: number; entries: Map<string, CensusEntry>; unlisted: CensusUnlisted | null }>();
-  private merged: ReadonlyMap<string, CensusEntry> = new Map();
+  private merged: ReadonlyMap<string, ShownEntry> = new Map();
   /** The callsigns the entries have stated, by account: they outlive the entry (a wreck keeps its owner's name). */
   private readonly callsigns = new Map<string, string>();
   private dirty = false;
@@ -113,11 +116,15 @@ export class ClientCensus {
   gaps = 0;
 
   /** The merged census (the same map until something changed). */
-  get(): ReadonlyMap<string, CensusEntry> {
+  get(): ReadonlyMap<string, ShownEntry> {
     if (this.dirty) {
-      const out = new Map<string, CensusEntry>();
-      for (const s of this.spheres.values()) for (const [id, e] of s.entries) out.set(id, e);
-      for (const [id, e] of this.relevant) out.set(id, e);
+      const out = new Map<string, ShownEntry>();
+      // (A settlement is no vessel: nothing here takes a target, a seat or an orbit of one.)
+      const take = (entries: ReadonlyMap<string, CensusEntry>): void => {
+        for (const [id, e] of entries) if (isVessel(e)) out.set(id, e);
+      };
+      for (const s of this.spheres.values()) take(s.entries);
+      take(this.relevant);
       for (const e of out.values()) {
         e.ownerIds.forEach((id, i) => {
           const name = e.ownerCallsigns[i];

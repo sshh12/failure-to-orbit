@@ -23,7 +23,8 @@
  * is outside the day's anonymous budget).
  */
 import type { BodyId } from '@/core/contracts/defs';
-import type { CensusDocument, LiveDocument } from '@/core/contracts/net';
+import type { LiveDocument } from '@/core/contracts/net';
+import type { CensusDocument } from '@/core/contracts/wire';
 import type { Scheduler } from '@/net';
 import type { Endpoints } from '../endpoints';
 import type { ClientCensus } from '../net/census';
