@@ -1,5 +1,5 @@
 {
-  "$comment": "One flight of stairs from the middle of its foot, up and ahead along +Y. Its solid is a ramp through the edges of the treads: a flight is a floor to walk on while `rise` over `run` is under tan 35 degrees. Its sides stand 1 m high and carry the rails for hands; `width` is clear between them.",
+  "$comment": "One flight of stairs from the middle of its foot, up and ahead along +Y. Its solid is a ramp through the edges of the treads: a flight is a floor to walk on while `rise` over `run` is under tan 35 degrees. Its sides and its underside are closed; the sides stand 1 m high and carry the rails for hands; `width` is clear between them.",
   "id": "stair-flight",
   "params": { "rise": 2.8, "run": 4, "width": 0.9, "zone": null, "paint": "steel-galv" },
   "form": {
@@ -14,6 +14,9 @@
     ]
   },
   "look": [
-    { "piece": "stairs", "zone": "$zone", "materials": { "tread": "$paint", "frame": "$paint", "rail": "$paint" }, "args": { "rise": "$rise", "run": "$run", "width": "$width" } }
+    { "piece": "stairs", "zone": "$zone", "materials": { "tread": "$paint", "frame": "$paint", "rail": "$paint" }, "args": { "rise": "$rise", "run": "$run", "width": "$width", "rails": false } },
+    { "piece": "prism", "zone": "$zone", "at": ["$width*0.5", 0, 0], "rotDeg": [90, 0, 90], "material": "$paint", "args": { "outline": [[0, -0.1], ["$run", "$rise+-0.1"], ["$run", "$rise+1"], [0, 1]], "height": 0.04 } },
+    { "piece": "prism", "zone": "$zone", "at": ["-$width*0.5+-0.04", 0, 0], "rotDeg": [90, 0, 90], "material": "$paint", "args": { "outline": [[0, -0.1], ["$run", "$rise+-0.1"], ["$run", "$rise+1"], [0, 1]], "height": 0.04 } },
+    { "piece": "prism", "zone": "$zone", "at": ["-$width*0.5", 0, 0], "rotDeg": [90, 0, 90], "material": "$paint", "args": { "outline": [[0, -0.2], ["$run", "$rise+-0.2"], ["$run", "$rise+-0.16"], [0, -0.16]], "height": "$width" } }
   ]
 }

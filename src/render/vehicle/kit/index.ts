@@ -8,6 +8,7 @@ import { doorPieces } from './door';
 import { fittingsPieces } from './fittings';
 import { furniturePieces } from './furniture';
 import { glassPieces } from './glass';
+import { hullPieces } from './hull';
 import { loftPieces } from './loft';
 import { nozzlePieces } from './nozzle';
 import { personPieces } from './person';
@@ -26,7 +27,7 @@ import { wingPieces } from './wing';
 import type { PieceDef } from './schema';
 
 export const PIECES: ReadonlyMap<string, PieceDef> = new Map(
-  [...loftPieces, ...wingPieces, ...wheelPieces, ...strutPieces, ...tubePieces, ...boxPieces, ...deckPieces, ...glassPieces, ...tankPieces, ...trussPieces, ...sheetPieces, ...nozzlePieces, ...textPieces, ...wallPieces, ...ringPieces, ...doorPieces, ...stairsPieces, ...furniturePieces, ...fittingsPieces, ...plantsPieces, ...personPieces].map((p) => [p.id, p]),
+  [...loftPieces, ...hullPieces, ...wingPieces, ...wheelPieces, ...strutPieces, ...tubePieces, ...boxPieces, ...deckPieces, ...glassPieces, ...tankPieces, ...trussPieces, ...sheetPieces, ...nozzlePieces, ...textPieces, ...wallPieces, ...ringPieces, ...doorPieces, ...stairsPieces, ...furniturePieces, ...fittingsPieces, ...plantsPieces, ...personPieces].map((p) => [p.id, p]),
 );
 export { argsOf } from './schema';
 export type { ArgDef, MakePiece, PieceContext, PieceDef } from './schema';

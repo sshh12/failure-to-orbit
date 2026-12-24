@@ -63,7 +63,11 @@
     { "kind": "box", "on": "gate-l", "at": [0, -0.6, 0.45], "size": [0.06, 1.16, 0.9], "surface": "steel", "zone": "bulwark" },
     { "kind": "box", "on": "gate-r", "at": [0, -0.6, 0.45], "size": [0.06, 1.16, 0.9], "surface": "steel", "zone": "bulwark" },
     { "kind": "box", "at": [-1.75, 0.45, 4.375], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "house" },
-    { "kind": "box", "at": [-1.75, 2, 4.375], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "house" }
+    { "kind": "box", "at": [-1.75, 2, 4.375], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "house" },
+      { "kind": "box", "at": [0, 3.85, 5.75], "size": [4.5, 0.05, 1.2], "surface": "panel", "zone": "house" },
+      { "kind": "box", "at": [-0.9, -0.75, 5.75], "size": [2.2, 0.05, 1.2], "surface": "panel", "zone": "house" },
+      { "kind": "box", "at": [-2.35, 1.6, 5.75], "size": [0.05, 4.1, 1.2], "surface": "panel", "zone": "house" },
+      { "kind": "box", "at": [2.35, 1.6, 5.75], "size": [0.05, 4.1, 1.2], "surface": "panel", "zone": "house" }
   ],
   "sockets": [
     { "id": "tow-bow", "at": [0, 11.42, 2.1], "out": [0, 1, 0], "cls": "tow-ship", "size": 0.3 },

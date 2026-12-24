@@ -67,7 +67,10 @@
     { "kind": "box", "at": [3, 2.4, 11.425], "size": [0.24, 0.24, 0.45], "surface": "steel" },
     { "kind": "cylinder", "at": [2.4, 7.65, 12.28], "axis": [1, 0, 0], "radius": 0.03, "height": 1.4, "surface": "steel" },
     { "kind": "box", "at": [1.75, 7.65, 11.74], "size": [0.06, 0.06, 1.08], "surface": "steel" },
-    { "kind": "box", "at": [3.05, 7.65, 11.74], "size": [0.06, 0.06, 1.08], "surface": "steel" }
+    { "kind": "box", "at": [3.05, 7.65, 11.74], "size": [0.06, 0.06, 1.08], "surface": "steel" },
+      { "kind": "box", "at": [0, 9.35, 12.75], "size": [8.25, 0.05, 1.2], "surface": "panel" },
+      { "kind": "box", "at": [-4.35, 4.3, 12.75], "size": [0.05, 9.4, 1.2], "surface": "panel" },
+      { "kind": "box", "at": [4.35, 4.3, 12.75], "size": [0.05, 9.4, 1.2], "surface": "panel" }
   ],
   "stations": [
     { "id": "conn", "eye": [2.4, 7.21, 12.88], "look": [0, 1, 0], "up": [0, 0, 1], "at": [2.4, 7.15, 12.15], "profile": "ship", "helm": false, "straps": 0, "pose": "stand", "hands": [[2.15, 7.62, 12.3], [2.65, 7.62, 12.3]], "feet": [[2.28, 7.18, 11.2], [2.52, 7.18, 11.2]], "paths": [{ "id": "back", "points": [[2.4, 6.4, 11.2], [2.4, 7.15, 12.15]], "door": null }] }
