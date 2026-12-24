@@ -1,0 +1,11 @@
+{
+  "id": "bush-220",
+  "radius": 0.36,
+  "width": 0.22,
+  "stiffness": 250000,
+  "load": 7000,
+  "grip": 0.9,
+  "slipStiffness": 8,
+  "relaxation": 0.35,
+  "inertia": 1.5
+}

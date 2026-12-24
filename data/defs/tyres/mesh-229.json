@@ -1,0 +1,11 @@
+{
+  "id": "mesh-229",
+  "radius": 0.409,
+  "width": 0.229,
+  "stiffness": 7300,
+  "load": 284,
+  "grip": 1.0,
+  "slipStiffness": 3,
+  "relaxation": 0.25,
+  "inertia": 0.75
+}

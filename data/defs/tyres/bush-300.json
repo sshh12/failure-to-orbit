@@ -1,0 +1,11 @@
+{
+  "id": "bush-300",
+  "radius": 0.42,
+  "width": 0.3,
+  "stiffness": 250000,
+  "load": 12500,
+  "grip": 0.9,
+  "slipStiffness": 8,
+  "relaxation": 0.4,
+  "inertia": 3
+}

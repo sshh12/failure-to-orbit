@@ -1,0 +1,11 @@
+{
+  "id": "aero-290",
+  "radius": 0.38,
+  "width": 0.29,
+  "stiffness": 1600000,
+  "load": 65000,
+  "grip": 0.9,
+  "slipStiffness": 10,
+  "relaxation": 0.4,
+  "inertia": 6
+}

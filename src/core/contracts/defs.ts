@@ -177,6 +177,26 @@ export interface SurfaceDef {
   dust: { colour: Vec3Tuple; amount: number; grain: number } | null;
 }
 
+/** A tyre, or a wheel of mesh, of whatever vehicle mounts it (data/defs/tyres/<id>.json). */
+export interface TyreDef {
+  id: string;
+  /** Without load, and the width of the tread, m. */
+  radius: number;
+  width: number;
+  /** Of its give under the wheel's load, N/m. */
+  stiffness: number;
+  /** The load it is made for, N: a heavier one grips less than in proportion. */
+  load: number;
+  /** Its own share of the surface's friction, near 1. */
+  grip: number;
+  /** Force along or across over load, for each unit of slip while slip is small. */
+  slipStiffness: number;
+  /** Way it rolls while such a force builds up, m. */
+  relaxation: number;
+  /** About its axle, with all that turns with it, kg m^2. */
+  inertia: number;
+}
+
 export interface SurfaceLibrary {
   /** The class of ground nothing says more about. */
   default: string;

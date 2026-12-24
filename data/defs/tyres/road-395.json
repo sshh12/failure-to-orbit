@@ -1,0 +1,11 @@
+{
+  "id": "road-395",
+  "radius": 0.594,
+  "width": 0.395,
+  "stiffness": 700000,
+  "load": 24000,
+  "grip": 0.95,
+  "slipStiffness": 7,
+  "relaxation": 0.6,
+  "inertia": 30
+}

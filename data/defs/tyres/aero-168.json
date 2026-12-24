@@ -1,0 +1,11 @@
+{
+  "id": "aero-168",
+  "radius": 0.28,
+  "width": 0.168,
+  "stiffness": 900000,
+  "load": 18000,
+  "grip": 0.9,
+  "slipStiffness": 10,
+  "relaxation": 0.3,
+  "inertia": 2
+}

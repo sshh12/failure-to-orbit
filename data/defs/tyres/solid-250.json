@@ -1,0 +1,11 @@
+{
+  "id": "solid-250",
+  "radius": 0.38,
+  "width": 0.25,
+  "stiffness": 1500000,
+  "load": 13800,
+  "grip": 0.9,
+  "slipStiffness": 10,
+  "relaxation": 0.3,
+  "inertia": 5
+}
