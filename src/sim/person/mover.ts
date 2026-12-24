@@ -56,7 +56,7 @@ export interface Near {
 }
 
 /** Radius of the sole that is cast down, m, and of the needle that asks what lies behind an edge. */
-const SOLE = 0.1;
+export const SOLE = 0.1;
 const NEEDLE = 0.01;
 /** An overlap shallower than this is a touch, m; what is pushed out ends so far away. */
 const TOUCH = 1e-4;

@@ -1,6 +1,7 @@
 /** What a person's step reads, what it is told, and what every mode of moving works on. */
 import type { SurfaceDef } from '@/core/contracts/defs';
 import type { FrameRef, FrameSource } from '@/core/contracts/frames';
+import type { PersonId } from '@/core/contracts/ids';
 import type { GearDef, Person, PersonRules } from '@/core/contracts/person';
 import type { Vec3 } from '@/core/math/vec3';
 import type { SupportWorld } from '../support/types';
@@ -12,7 +13,10 @@ import type { Near, Size, Walker } from './mover';
 export interface PersonWorld extends Neighbourhood {
   /** The body whose ground, sea and air are near. */
   body: string;
-  /** Frames over the control tick that ends now: -12 its start, 4 its end. */
+  /**
+   * Frames over the control tick that ends now: -12 its start, 4 its end. One that ends within the tick must still answer at -12: from
+   * there its people go on. Whoever is in a frame that answers at neither end has no place any more (`PersonEvents.frameLost`).
+   */
   frames: FrameSource;
   support: Pick<SupportWorld, 'gather' | 'ground'>;
   /** Acceleration of something let go at a point, island axes; where the axes fall themselves, what is left of it. */
@@ -25,8 +29,8 @@ export interface PersonWorld extends Neighbourhood {
    * needs one as well: only against an up of its own can people be thrown sideways.
    */
   room(ref: FrameRef, at: Vec3): { up: Vec3 | null } | null;
-  /** Soles of other people within `reach`, in the axes of `ref`. */
-  others(ref: FrameRef, at: Vec3, reach: number): readonly Vec3[];
+  /** Other people within `reach`: their soles, in the axes of `ref`. */
+  others(ref: FrameRef, at: Vec3, reach: number): readonly { id: PersonId; p: Vec3 }[];
 }
 
 /** What the hands ask of a body, by the channels of its control profile. */
@@ -56,8 +60,10 @@ export interface PersonEvents {
   landed: boolean;
   /** The frame is another one than before the step. */
   crossed: boolean;
-  /** The ground, or the frame itself, is not known yet: the person was left where they are. */
+  /** The ground, or the start of the frame, is not known yet: the person was left where they are. */
   waits: boolean;
+  /** The person's frame is gone and was not seen going: only the caller can say where they are now. Nothing but the look was changed. */
+  frameLost: boolean;
 }
 
 export interface Stride {

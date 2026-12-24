@@ -64,7 +64,10 @@ export interface Neighbourhood {
   outside(ref: FrameRef, at: Vec3): number;
   /** The nearest craft whose envelope holds the place. */
   craftAt(ref: FrameRef, at: Vec3): FrameRef | null;
-  /** Height over ground or sea, and whether there is air. */
+  /**
+   * Height over ground or sea, and whether there is air. Where the ground is not known (`SupportWorld.ground` is false: not loaded, or far
+   * below) the height over the highest it can be, so never more than the truth; infinite over a body without a surface.
+   */
   height(ref: FrameRef, at: Vec3): { ground: number; air: boolean };
 }
 

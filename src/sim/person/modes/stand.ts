@@ -1,6 +1,7 @@
 /** ON THE FEET. What moves a person is grip: one budget for setting off, stopping, turning and for what the floor itself does. */
+import { v3 } from '@/core/math/vec3';
 import { newClosest, newPiece, pieceDistance, SEGMENT } from '../../vessel/collide/convex';
-import { GROUND, lower, newFloor, overGround, soles, speedOf, travel, type Floor } from '../mover';
+import { GROUND, lower, newFloor, overGround, SOLE, soles, speedOf, travel, type Floor } from '../mover';
 import type { Stride } from '../stride';
 import { air, leap } from './air';
 
@@ -63,8 +64,13 @@ function push(s: Stride, on: Floor): void {
   const want = s.wanted(running ? sprint(s, vx, vy, soft) : undefined);
   want.x *= wading;
   want.y *= wading;
-  if (!running && !input.jump) mindTheEdge(s, want, vx, vy, mu);
-  part(s, want);
+  const apart = part(s);
+  // Somebody who runs may go over an edge, but nobody is pushed over one.
+  const daring = running || input.jump;
+  if (daring) mindTheEdge(s, apart, vx, vy, mu);
+  want.x += apart.x;
+  want.y += apart.y;
+  if (!daring) mindTheEdge(s, want, vx, vy, mu);
   // Thrown about harder than feet hold, one is carried off, unless a hand has hold of something.
   const carried = p.k > rules.sway.noRun && !(input.grip && inReach(s, rules.sway.rail));
   const most = (carried ? Math.min(mu, rules.sway.noRun) : mu) * s.weight * dt;
@@ -105,7 +111,7 @@ function mindTheEdge(s: Stride, want: { x: number; y: number }, vx: number, vy: 
     const far = Math.min(FORESIGHT, rules.edge.ahead + (along * along) / (2 * mu * s.weight));
     const x = dx * far;
     const y = dy * far;
-    if (lower(near, x, y, size.step + 0.01, 0.01, size.step + rules.edge.drop, ahead)) return;
+    if (lower(near, x, y, size.step + 0.01, 0.01, size.step + rules.edge.drop, ahead) || bridged(s, x, y)) return;
     const [ox, oy] = outward(s, x, y, dx, dy);
     const k = want.x * ox + want.y * oy;
     if (k <= 1e-6) break;
@@ -114,6 +120,18 @@ function mindTheEdge(s: Stride, want: { x: number; y: number }, vx: number, vy: 
   }
   want.x = 0;
   want.y = 0;
+}
+
+/** A gap no wider than the soles, with a floor behind it as near in height as an edge that may be walked down: feet pass over it. */
+function bridged(s: Stride, x: number, y: number): boolean {
+  const { near, size, rules } = s;
+  const below = size.step + rules.edge.drop;
+  if (!lower(near, x, y, size.step + SOLE, SOLE, below, ahead)) return false;
+  const l = Math.sqrt(ahead.nx * ahead.nx + ahead.ny * ahead.ny);
+  if (l < 1e-6) return false;
+  // From the edge the sole rests on straight across to where the other one must be.
+  const across = (2 * SOLE - SOLE * l + 0.01) / l;
+  return lower(near, x + ahead.nx * across, y + ahead.ny * across, size.step + 0.01, 0.01, below, ahead);
 }
 
 const probe = newPiece();
@@ -141,18 +159,25 @@ function outward(s: Stride, x: number, y: number, dx: number, dy: number): [numb
 }
 
 /** People who stand in each other walk apart. It is no collision, so nobody can block a door. */
-function part(s: Stride, want: { x: number; y: number }): void {
+function part(s: Stride): { x: number; y: number } {
+  const way = { x: 0, y: 0 };
   const { right, ahead: north, up } = s.axes;
   for (const o of s.world.others(s.p.frame, s.p.p, PARTED)) {
-    const d = { x: s.p.p.x - o.x, y: s.p.p.y - o.y, z: s.p.p.z - o.z };
+    const d = v3.sub(s.p.p, o.p);
     const x = d.x * right.x + d.y * right.y + d.z * right.z;
     const y = d.x * north.x + d.y * north.y + d.z * north.z;
     const z = d.x * up.x + d.y * up.y + d.z * up.z;
     const l = Math.sqrt(x * x + y * y);
-    if (l >= PARTED || l < 1e-6 || Math.abs(z) > s.size.h) continue;
-    want.x += (x / l) * PARTING;
-    want.y += (y / l) * PARTING;
+    if (l >= PARTED || Math.abs(z) > s.size.h) continue;
+    if (l < 1e-6) {
+      // On the very same spot: both sides know who of the two goes which way.
+      way.x += s.p.id < o.id ? -PARTING : PARTING;
+      continue;
+    }
+    way.x += (x / l) * PARTING;
+    way.y += (y / l) * PARTING;
   }
+  return way;
 }
 
 /** Something to hold on to at the height of the hands. */

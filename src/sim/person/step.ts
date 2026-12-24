@@ -2,7 +2,7 @@
  * ONE STEP OF A PERSON, 1/30 s, the same on both sides. They are stepped after everything that can carry them, over what their frame
  * has done since their last step.
  */
-import type { FrameState } from '@/core/contracts/frames';
+import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/person';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { fly, frameOfTheLoose, handOver, placeIn, sameFrame, speedIn } from './frames';
@@ -28,16 +28,19 @@ const cosOfDegrees = (deg: number): number => sinCos(Math.round((deg / 360) * TU
  * frame has now.
  */
 export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rules: PersonRules, dt: number, presence = false): PersonEvents {
-  const out: PersonEvents = { blow: 0, surface: -1, jumped: false, landed: false, crossed: false, waits: false };
+  const out: PersonEvents = { blow: 0, surface: -1, jumped: false, landed: false, crossed: false, waits: false, frameLost: false };
   if (p.mode !== 'float') look(p, input.turn, input.tilt);
   p.timers.hurt = Math.max(0, p.timers.hurt - dt);
 
   const f0 = world.frames.at(p.frame, -12);
   const f1 = world.frames.at(p.frame, 4);
-  if (f0 === null || f1 === null) return orphan(p, f0, world, out);
+  if (f1 === null) return orphan(p, f0, world, dt, out);
+  if (f0 === null) {
+    out.waits = true;
+    return out;
+  }
 
-  const x0 = placeIn(f0, p.p);
-  const g = v3.scale(v3.add(world.gravity(x0, -12), world.gravity(v3.addScaled(x0, speedIn(f0, p.p, p.v), dt), 4)), 0.5);
+  const g = meanGravity(p, f0, world, dt);
   const pull = v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
 
   sway(p, pull, rules, dt);
@@ -66,8 +69,8 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
     const low = p.mode === 'stand' ? Math.max(rules.speed.snap, rules.edge.drop) : 0;
     const wide = p.mode === 'stand' ? Math.max(size.r + margin, rules.sway.rail + size.r, FORESIGHT) : size.r + margin;
     surround(near, world.support, p.frame, p.p, axes, wide, -low - margin, size.h + margin, f1, land);
-    if (p.frame.kind === 'body' && !near.ground.known) {
-      // The ground is not here yet. Standing still a moment is better than a fall through it.
+    if (p.frame.kind === 'body' && !near.ground.known && world.height(p.frame, p.p).ground <= margin) {
+      // Ground that is not here yet could be met in this step. Standing still a moment is better than a fall through it.
       out.waits = true;
       return out;
     }
@@ -112,27 +115,44 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
     const to = w.grounded
       ? w.floor === GROUND ? { kind: 'body' as const, body: world.body } : near.source[w.floor]!.frame
       : world.room(p.frame, p.p) ? p.frame : frameOfTheLoose(p, world, world.body);
-    if (!sameFrame(p.frame, to)) {
-      const into = world.frames.at(to, 4);
-      if (into) {
-        handOver(p, to, f1, into);
-        out.crossed = true;
-      }
-    }
+    if (changeTo(p, to, f1, world)) out.crossed = true;
   }
   return out;
 }
 
-/** The frame ended within the step: the person goes on in the body's, from where it was last seen. */
-function orphan(p: Person, last: FrameState | null, world: PersonWorld, out: PersonEvents): PersonEvents {
-  const body = world.frames.at({ kind: 'body', body: world.body }, -12);
-  if (last === null || body === null) {
-    out.waits = true;
+/** Mean over the step of what gravity does to somebody carried on at their speed. */
+function meanGravity(p: Person, f0: FrameState, world: PersonWorld, dt: number): Vec3 {
+  const x0 = placeIn(f0, p.p);
+  return v3.scale(v3.add(world.gravity(x0, -12), world.gravity(v3.addScaled(x0, speedIn(f0, p.p, p.v), dt), 4)), 0.5);
+}
+
+/** At the end of the step into another frame, if it is another one and it is there. */
+function changeTo(p: Person, to: FrameRef, from: FrameState, world: PersonWorld): boolean {
+  const into = sameFrame(p.frame, to) ? null : world.frames.at(to, 4);
+  if (into) handOver(p, to, from, into);
+  return into !== null;
+}
+
+/**
+ * The frame ended within the step: free flight from where it was last seen, and then to whatever craft they are at. Nothing is met on
+ * the way: pieces are known at the end of the step only, and what flies along with the person would stand far ahead of them.
+ */
+function orphan(p: Person, last: FrameState | null, world: PersonWorld, dt: number, out: PersonEvents): PersonEvents {
+  const body: FrameRef = { kind: 'body', body: world.body };
+  const b0 = world.frames.at(body, -12);
+  const b1 = world.frames.at(body, 4);
+  if (last === null || b0 === null || b1 === null) {
+    out.frameLost = true;
     return out;
   }
-  handOver(p, { kind: 'body', body: world.body }, last, body);
+  handOver(p, body, last, b0);
+  const to = fly(p.p, p.v, b0, b1, meanGravity(p, b0, world, dt), dt);
+  p.p = to.p;
+  p.v = to.v;
   p.mode = 'air';
   p.hold = null;
+  p.q = null;
+  changeTo(p, frameOfTheLoose(p, world, world.body), b1, world);
   out.crossed = true;
   return out;
 }

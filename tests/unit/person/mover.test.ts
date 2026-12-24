@@ -239,19 +239,24 @@ describe('on foot', () => {
     expect(climb('heavy')).toBeCloseTo(0, 3);
   });
 
-  it('two people in one place walk apart by themselves', () => {
+  it.each([['in one place', v3.new(0.1, 0.05, 0)], ['on the very same spot', v3.zero()]])('two people %s walk apart by themselves', (_name, at) => {
     const w = scene();
     const a = newPerson();
-    const b = newPerson({ p: v3.new(0.1, 0.05, 0) });
-    for (let i = 0; i < 40; i++) {
-      const [pa, pb] = [v3.clone(a.p), v3.clone(b.p)];
-      run({ ...w, others: () => [pb] }, a, {}, DT);
-      run({ ...w, others: () => [pa] }, b, {}, DT);
-    }
+    const b = newPerson({ id: 'q', p: at });
+    together(w, a, {}, b, {}, 1.4);
     expect(v3.dist(a.p, b.p)).toBeGreaterThan(0.45);
     expect(v3.dist(a.p, b.p)).toBeLessThan(0.7);
   });
 });
+
+/** Two people who see each other. */
+function together(w: Scene, a: Person, ia: Partial<BodyInput>, b: Person, ib: Partial<BodyInput>, t: number): void {
+  for (let i = 0; i < Math.round(t / DT); i++) {
+    const [sa, sb] = [{ id: a.id, p: v3.clone(a.p) }, { id: b.id, p: v3.clone(b.p) }];
+    run({ ...w, others: () => [sb] }, a, ia, DT);
+    run({ ...w, others: () => [sa] }, b, ib, DT);
+  }
+}
 
 describe('looking about', () => {
   it('turns clockwise like a compass, and a whole turn of the hand comes back to where it was', () => {
@@ -301,6 +306,37 @@ describe('edges', () => {
     expect(p.mode).toBe('stand');
     expect(p.p.x).toBeGreaterThan(3);
     expect(p.p.x).toBeLessThan(4);
+  });
+
+  /** Two blocks 10 m high, `gap` apart, the further one lower by `lower`. */
+  const slit = (g: number, gap: number, lower = 0) => scene({ g, boxes: [box([-5, 0, 5], [5, 20, 5]), box([gap + 5, 0, 5 - lower], [5, 20, 5])] });
+  const gaps = [EARTH, MOON].flatMap((g) => [0.05, 0.1, 0.15, 0.2].flatMap((gap) => [0, 20, 60].map((deg) => [gap, deg, g] as const)));
+  it.each(gaps)('a walk passes over a gap of %f m that the soles bridge, at %i degrees, weight %f', (gap, deg, g) => {
+    for (const from of [-1, -1.013, -1.031]) {
+      const p = newPerson({ p: v3.new(from, 0, 10) });
+      run(slit(g, gap), p, towards(Math.cos(deg * DEG), Math.sin(deg * DEG)), 5);
+      expect(p.p.x).toBeGreaterThan(1);
+      expect(p.p.z).toBeCloseTo(10, 3);
+    }
+  });
+  it('a walk passes over a gap down to a floor somewhat lower, and not over one wider than the soles', () => {
+    const p = newPerson({ p: v3.new(-1, 0, 10) });
+    run(slit(EARTH, 0.1, 0.3), p, towards(1, 0), 4);
+    expect(p.p.z).toBeCloseTo(9.7, 3);
+    const q = newPerson({ p: v3.new(-1, 0, 10) });
+    run(slit(EARTH, 0.35), q, towards(1, 0), 4);
+    expect(q.p.x).toBeLessThan(0);
+    expect(q.p.z).toBeCloseTo(10, 6);
+  });
+
+  it.each([['on Earth', EARTH, {}], ['on the Moon', MOON, {}], ['with the run button held', EARTH, { run: true }]])('nobody is pushed off a roof by somebody who walks at them, %s', (_name, g, held) => {
+    const w = roof(g);
+    const victim = newPerson({ p: v3.new(3.6, 0, 10) });
+    const walker = newPerson({ id: 'q', p: v3.new(1, 0.02, 10) });
+    together(w, victim, held, walker, towards(1, 0), 8);
+    expect(victim.mode).toBe('stand');
+    expect(victim.p.z).toBeCloseTo(10, 6);
+    expect(walker.p.z).toBeCloseTo(10, 6);
   });
 
   it('goes on along the edge when walking at it aslant', () => {
@@ -549,6 +585,43 @@ describe('from one thing to another', () => {
     expect(p.mode).toBe('stand');
   });
 
+  describe.each([15, 100, 7500])('when a deck at %i m/s comes apart', (u) => {
+    const flying = () => {
+      const deckAt = (t: number): Pose => ({ p: v3.new(u * t, 0, 500), q: quat.identity() });
+      const WRECK = part('wreck');
+      const w = scene({ floor: false, frames: [{ ref: SHIP, at: deckAt }, { ref: WRECK, at: deckAt }], boxes: [box([0, 0, -0.1], [3, 3, 0.1], undefined, SHIP)] });
+      w.support.ground = (_r, q, _s, out) => ((out.z = q.z - 500), (out.n = v3.unitZ()), true);
+      const p = newPerson({ frame: SHIP });
+      run(w, p, {}, 0.5);
+      const from = inIsland(w, p);
+      const whole = w.frames.at.bind(w.frames);
+      w.frames.at = (ref, sub) => (ref.kind === 'part' && ref.craft === 'ship' && sub > 0 ? null : whole(ref, sub));
+      return { w, p, from, WRECK };
+    };
+    it('its people fly on as fast as they were', () => {
+      const { w, p, from } = flying();
+      run(w, p, {}, DT, (e) => expect(e.crossed).toBe(true));
+      expect(p.frame).toEqual(EARTHLY);
+      const free = v3.add(from.x, v3.new(u * DT, 0, (-EARTH * DT * DT) / 2));
+      expect(v3.dist(inIsland(w, p).x, free)).toBeLessThan(1e-3);
+      expect(inIsland(w, p).v.x).toBeCloseTo(u, 3);
+    });
+    it('whoever is inside a piece of it stays there', () => {
+      const { w, p, WRECK } = flying();
+      w.craftAt = () => WRECK;
+      run(w, p, {}, DT);
+      expect(p.frame).toEqual(WRECK);
+      expect(v3.len(p.p)).toBeLessThan(0.01);
+      expect(v3.len(p.v)).toBeLessThan(0.5);
+    });
+  });
+
+  it('says so when a frame is gone that nobody saw going', () => {
+    const w = scene();
+    const p = newPerson({ frame: part('nowhere') });
+    run(w, p, {}, 0.2, (e) => expect([e.frameLost, e.waits]).toEqual([true, false]));
+  });
+
   it('who falls overboard belongs to the ship until well clear of it, then to the world', () => {
     const w = deckScene();
     w.outside = (_ref, at) => Math.max(0, -at.z);
@@ -646,9 +719,27 @@ describe('on a round world that turns', () => {
   it('while the ground is not there yet people wait instead of falling', () => {
     const w = globe();
     w.support.ground = () => false;
+    w.height = (_ref, at) => ({ ground: v3.len(at) - R, air: false });
     const p = newPerson({ p: v3.new(R, 0, 0), up: v3.unitX() });
     run(w, p, { moveY: 1 }, 1, (e) => expect(e.waits).toBe(true));
     expect(p.p).toEqual(v3.new(R, 0, 0));
+  });
+});
+
+describe('high over the ground', () => {
+  it('people fall from where the ground is out of sight down to it', () => {
+    const w = scene();
+    const ground = w.support.ground.bind(w.support);
+    w.support.ground = (ref, at, sub, out) => at.z < 5000 && ground(ref, at, sub, out);
+    w.height = (_ref, at) => ({ ground: at.z, air: true });
+    const p = newPerson({ mode: 'air', p: v3.new(0, 0, 20_000), v: v3.new(100, 0, -50) });
+    let blow = 0;
+    run(w, p, {}, 10);
+    expect(p.p.z).toBeCloseTo(20_000 - 500 - (EARTH * 100) / 2, 3);
+    run(w, p, {}, 60, (e) => void (blow = Math.max(blow, e.blow)));
+    expect(p.mode).toBe('stand');
+    expect(p.p.z).toBeCloseTo(0, 6);
+    expect(blow).toBeCloseTo(Math.sqrt(50 ** 2 + 2 * EARTH * 20_000), 0);
   });
 });
 
