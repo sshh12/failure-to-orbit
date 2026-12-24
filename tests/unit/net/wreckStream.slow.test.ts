@@ -31,12 +31,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type IslandOpMessage, type UniverseRules } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
+import type { IslandOpMessage as WireOpMessage } from '@/core/contracts/wire';
 import type { Quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
-import { assembleFrame, decodeFrame } from '@/net/codec/v21/framing';
-import { specByCode } from '@/net/codec/v21/messages';
+import { assembleFrame, decodeFrame } from '@/net/codec/framing';
+import { specByCode } from '@/net/codec/messages';
 import type { BudgetStats } from '@/net/session/budget';
-import type { ServerSession } from '@/net/v21/server';
+import type { ServerSession } from '@/net/session/server';
 import { decodeIsland, isStateOutcome, islandHash, type Island, type IslandDeps } from '@/sim/island';
 import { encodeVessel } from '@/sim/vessel/codec';
 import { structureOf } from '@/sim/vessel/structure';
@@ -326,7 +327,7 @@ async function fly(defs: DefLibrary, spec: Spec): Promise<Flight> {
   await world.seat(bot, craft.vesselId);
   // THE STREAM: what the session's budget releases, by kind.
   const gates = (server as unknown as { gates: Set<{ driver: { session: ServerSession } }> }).gates;
-  const budget = [...gates][0]!.driver.session.budget;
+  const { budget, handles } = [...gates][0]!.driver.session;
   const released: Flight['released'] = [];
   const take = budget.take.bind(budget);
   budget.take = (nowMs: number) => {
@@ -334,8 +335,8 @@ async function fly(defs: DefLibrary, spec: Spec): Promise<Flight> {
     for (const r of out) {
       let kind: string = specByCode(r.record[0]!)!.type;
       if (kind === 'islandOp') {
-        const m = decodeFrame(assembleFrame([r.record]), { source: 'server' }).messages[0] as IslandOpMessage;
-        kind = m.body.op === 'outcome' ? formOf(m.body.member) : m.body.op === 'stepped' ? 'stepped' : 'op';
+        const m = decodeFrame(assembleFrame([r.record]), { source: 'server', names: handles }).messages[0] as WireOpMessage;
+        kind = m.body.op === 'outcome' ? (m.body.whole ? 'whole' : 'state') : m.body.op === 'stepped' ? 'stepped' : 'op';
       }
       released.push({ atMs: now(), bytes: r.record.length, kind });
     }

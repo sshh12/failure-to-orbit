@@ -280,6 +280,8 @@ export function islandKeyOf(host: UniverseHost, islandId: string, stated: Stated
 export interface Stated {
   stations: (m: IslandMember) => StatedStation[];
   numberOf: NumberOf;
+  /** The vessel the session sits in, or null. Its page steps that one from the same levers, so the fields of its modules are not told: nine engines at work are more bytes than the pose. */
+  own: string | null;
 }
 
 const NO_FIELDS: ReadonlyMap<string, Float64Array> = new Map();
@@ -319,7 +321,7 @@ export function islandDeltaOf(host: UniverseHost, islandId: string, key: KeyFram
       if (m.mode !== 'integrated') return [];
       const changed = stationsChanged(stated.stations(m), key.stations[i]!);
       const stations = changed.length > 0 ? wireStations(changed, stated.numberOf, false) : null;
-      const fast = writeWireFields(m.vessel, 'fast', fastFieldsOf(m.vessel, h.island.tick), key.fields.get(m.vessel.id) ?? null);
+      const fast = m.vessel.id === stated.own ? null : writeWireFields(m.vessel, 'fast', fastFieldsOf(m.vessel, h.island.tick), key.fields.get(m.vessel.id) ?? null);
       // (Its outcome is due: no pose, `statesPose`; its stations when they changed, as a control frame carries them.)
       if (!statesPose(h.island, m, sentWhole)) return stations === null && fast === null ? [] : [{ slot: m.slot, pose: null, supported: null, stations, fast }];
       const pose = {} as DeltaPose;
@@ -2624,7 +2626,7 @@ export class IslandStream implements HostListener {
     const h = islandId !== null ? this.host.islands.get(islandId) : undefined;
     if (islandId === null || !h) return null;
     const f = this.feed(accountId);
-    const frame = islandKeyOf(this.host, islandId, this.statedNow(islandId, f), f.fastAt, this.sentWhole(islandId));
+    const frame = islandKeyOf(this.host, islandId, this.statedNow(accountId, islandId, f), f.fastAt, this.sentWhole(islandId));
     if (!frame) return null;
     f.fastAt = this.fastNow(h);
     const ownVesselId = this.port.pilots.get(accountId)?.vesselId ?? null;
@@ -2636,7 +2638,7 @@ export class IslandStream implements HostListener {
   delta(accountId: string, key: KeyFrame, quantise: PoseQuantiser): IslandDeltaMessage | null {
     const islandId = this.islandOf(accountId);
     if (islandId !== null && !this.operationsTaken(accountId, islandId)) return null;
-    return islandId !== null && islandNumber(islandId) === key.message.island ? islandDeltaOf(this.host, islandId, key, quantise, this.statedNow(islandId, this.feed(accountId)), this.sentWhole(islandId)) : null;
+    return islandId !== null && islandNumber(islandId) === key.message.island ? islandDeltaOf(this.host, islandId, key, quantise, this.statedNow(accountId, islandId, this.feed(accountId)), this.sentWhole(islandId)) : null;
   }
 
   /**
@@ -2659,11 +2661,11 @@ export class IslandStream implements HostListener {
   }
 
   /** What a key or a delta made now states of an island's members besides their poses (`stationsAt`). */
-  private statedNow(islandId: string, f: StreamFeed): Stated {
+  private statedNow(accountId: string, islandId: string, f: StreamFeed): Stated {
     const { island } = this.host.islands.get(islandId)!;
     const l = this.log(islandId);
     this.seen(l, island);
-    return { stations: (m) => this.stationsAt(l, island, m), numberOf: (ref) => f.frames.numberOf(ref) };
+    return { stations: (m) => this.stationsAt(l, island, m), numberOf: (ref) => f.frames.numberOf(ref), own: this.port.pilots.get(accountId)?.vesselId ?? null };
   }
 
   /** The session is gone: what was kept for it is dropped. */
