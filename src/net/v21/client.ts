@@ -42,7 +42,7 @@ import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSa
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { InputWindow } from './inputs';
-import { backoffMs, HELD_ATTEMPT, RateWindow, TimeWindow } from '../session/limits';
+import { backoffMs, HELD_ATTEMPT, RateWindow, TimeWindow } from './limits';
 
 export type ClientPhase = 'idle' | 'connecting' | 'hello' | 'signing' | 'auth' | 'online' | 'backoff' | 'refused' | 'takenOver' | 'closed';
 

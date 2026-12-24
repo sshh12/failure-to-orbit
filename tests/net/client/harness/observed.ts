@@ -14,9 +14,11 @@
  *   - of every vessel: the frames it was drawn in, the frames it was missing between its first and its last,
  *     and the largest step of its drawn place between two frames that its drawn velocity does not explain.
  */
-import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
+import { NEAR_BLEND_MS } from '@/client/net/near';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { anyEngineBurning } from '@/sim/modules/engine';
+import type { Vessel } from '@/sim/vessel';
 import type { Bot, World } from './world';
 
 /** The tiers of ARCHITECTURE 13.5 for a craft that is not the watcher's own. */
@@ -61,19 +63,40 @@ interface Pending {
   atMs: number;
 }
 
+/** A change of thrust this large is one the watcher is to show, as a share of full thrust; and how near what is shown must come to it. */
+const LEVEL_STEP = 0.1;
+const LEVEL_NEAR = 0.02;
+
+/** What the burning engines of a vessel give, each as a share of its vacuum thrust, on average: what the near tier states. */
+function levelOf(vessel: Vessel): number {
+  let sum = 0;
+  let n = 0;
+  for (const p of vessel.parts) {
+    p.modules.forEach((m, i) => {
+      const def = p.def.modules[i];
+      if (m.type !== 'engine' || def?.type !== 'engine' || !(m.thrust > 0)) return;
+      sum += m.thrust / def.thrustVac;
+      n++;
+    });
+  }
+  return n === 0 ? 0 : sum / n;
+}
+
 export class Watch {
   readonly tiers: Record<ObservedTier, TierRecord>;
   readonly pieces = new Map<string, PieceRecord>();
   /** Frames whose tick the server never recorded for the vessel (its island coasted over it, or it was gone). */
   uncompared = 0;
-  /** The engines of `watchedId`: every change on the server (ignition, shutdown, a throttle step) with the delay until the watcher showed it, ms (null: never shown), and whether the watcher was told of the craft at the far band's rate then. */
-  readonly engineChanges: { atMs: number; what: 'ignition' | 'shutdown' | 'throttle'; value: number; shownAfterMs: number | null; inTier: boolean; far: boolean }[] = [];
+  /** The engines of `watchedId`: every change on the server (ignition, shutdown, a step of their thrust) with the delay until the watcher showed it, ms (null: never shown), and whether the watcher was told of the craft at the far band's rate then. */
+  readonly engineChanges: { atMs: number; what: 'ignition' | 'shutdown' | 'throttle'; from: number; value: number; shownAfterMs: number | null; inTier: boolean; far: boolean }[] = [];
   /** `stageFired` events of the watcher's view, by `<vessel>#<stage>`. */
   readonly stagesShown = new Map<string, number>();
   private readonly pending: Pending[] = [];
   private readonly last = new Map<string, { r: Vec3; v: Vec3; tick: number }>();
+  /** When a sample last said that a vessel's engines burn, by vessel. */
+  private readonly burnt = new Map<string, number>();
   private serverBurning: boolean | null = null;
-  private serverThrottle: number | null = null;
+  private serverLevel: number | null = null;
   private eventsSeen = 0;
   private readonly radius: number;
 
@@ -100,15 +123,21 @@ export class Watch {
     const vessel = hosted?.island.member(this.watchedId)?.vessel;
     if (!vessel) return;
     const burning = anyEngineBurning(vessel);
-    const throttle = Math.round(vessel.appliedControls.throttle * 255);
+    const level = levelOf(vessel);
     // (A change of a craft the watcher holds in no tier, out of its reach, is nothing it can show.)
     const s = this.bot.session;
     const inTier = s.near.enginesOf(this.watchedId) !== null || (s.replica.island?.member(this.watchedId) ?? null) !== null;
     const far = s.nearStates()?.states.get(this.watchedId)?.band === 'far';
-    if (this.serverBurning !== null && burning !== this.serverBurning) this.engineChanges.push({ atMs: now, what: burning ? 'ignition' : 'shutdown', value: burning ? 1 : 0, shownAfterMs: null, inTier, far });
-    else if (this.serverThrottle !== null && throttle !== this.serverThrottle) this.engineChanges.push({ atMs: now, what: 'throttle', value: throttle, shownAfterMs: null, inTier, far });
+    if (this.serverBurning !== null && burning !== this.serverBurning) this.engineChanges.push({ atMs: now, what: burning ? 'ignition' : 'shutdown', from: burning ? 0 : 1, value: burning ? 1 : 0, shownAfterMs: null, inTier, far });
+    else if (burning && this.serverLevel !== null && Math.abs(level - this.serverLevel) >= LEVEL_STEP) {
+      // (A thrust taken back before the next sample of its band was in no sample.)
+      const { nearRate, nearFarRate } = DEFAULT_UNIVERSE_RULES.limits;
+      const last = this.engineChanges.at(-1);
+      if (last?.what === 'throttle' && last.shownAfterMs === null && now - last.atMs < 1000 / (far ? nearFarRate : nearRate) && last.value > last.from !== level > last.value) this.engineChanges.pop();
+      this.engineChanges.push({ atMs: now, what: 'throttle', from: this.serverLevel, value: level, shownAfterMs: null, inTier, far });
+    } else if (this.serverBurning === burning) return;
     this.serverBurning = burning;
-    this.serverThrottle = throttle;
+    this.serverLevel = level;
   }
 
   /** The server's side, now and then: a vessel the watcher drew that no island and no far set holds any more has met its fate (an impact, a burn-up, an expiry). */
@@ -141,7 +170,10 @@ export class Watch {
     if (near) {
       for (const [id, st] of near.states) {
         if (!st.drawn) continue;
-        this.pending.push({ tick: near.tick, id, r: st.r, tier: st.band, burning: st.burning, rest: st.rest, sampleAge: near.tick - st.sampleTick, atMs: now });
+        if (st.burning) this.burnt.set(id, now);
+        // (What a thrust did between two samples is still being eased away for `NEAR_BLEND_MS` after the first that says it is over.)
+        const burning = now - (this.burnt.get(id) ?? -Infinity) <= NEAR_BLEND_MS + 1000 / 60;
+        this.pending.push({ tick: near.tick, id, r: st.r, tier: st.band, burning, rest: st.rest, sampleAge: near.tick - st.sampleTick, atMs: now });
         states.set(id, { r: st.r, v: st.v, tick: near.tick });
       }
     }
@@ -168,11 +200,11 @@ export class Watch {
     const shown = s.near.enginesOf(this.watchedId);
     const member = s.replica.island?.member(this.watchedId)?.vessel;
     const burning = member ? anyEngineBurning(member) : shown ? shown.burning : null;
-    const throttle = member ? Math.round(member.appliedControls.throttle * 255) : shown ? Math.round(shown.throttle * 255) : null;
-    if (burning !== null && throttle !== null) {
+    const level = member ? levelOf(member) : shown ? shown.throttle : null;
+    if (burning !== null && level !== null) {
       for (const c of this.engineChanges) {
         if (c.shownAfterMs !== null) continue;
-        if (c.what === 'throttle' ? Math.abs(throttle - c.value) <= 1 : burning === (c.value === 1)) c.shownAfterMs = now - c.atMs;
+        if (c.what === 'throttle' ? (c.value > c.from ? level >= c.value - LEVEL_NEAR : level <= c.value + LEVEL_NEAR) : burning === (c.value === 1)) c.shownAfterMs = now - c.atMs;
       }
     }
     // The staging events of the view.

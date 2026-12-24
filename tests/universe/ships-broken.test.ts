@@ -108,7 +108,7 @@ describe('two docked ships', () => {
     const body = system.body(homeBodyId(defs));
     const r = body.radius + 400_000;
     const { rg, id } = await pairRig({ x: r, y: 0, z: 0 }, { x: 0, y: Math.sqrt(body.mu / r), z: 0 });
-    const feed = new HostMessages(rg.host, {});
+    const feed = new HostMessages(rg.host);
     rg.seat('ann', id);
     rg.u.connect('bob', 'BOB');
     const port = rg.host.vesselOf(id)!.vessel.parts.find((p) => p.instanceId === FERRY_PORT)!;

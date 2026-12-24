@@ -1,7 +1,8 @@
 /** The vehicles that a site keeps standing on its pads, as the pilots of a shard meet them. */
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { makeRig } from './rig';
+import { board, input, launch, levers, press } from '../../support/words';
 
 type Relevant = Extract<ServerMessage, { type: 'relevantDelta' }>;
 
@@ -14,7 +15,7 @@ describe('a vehicle that a site keeps standing', () => {
     const standing = (await a.state()).rows.find((r) => r.pad === 'ka-lae/lc-9')!;
     expect(standing).toMatchObject({ status: 'passive', islandId: null });
     // Ann stands on the next pad, 1.5 km away: she is told of it, and no host has built it yet.
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'solstice-kestrel', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'A' } });
+    a.client(1, launch(1, { vehicleId: 'solstice-kestrel', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'A' }));
     await a.run(1);
     expect(a.seat(1)!.result).toMatchObject({ ok: true });
     const shown = (): { altitude: number } =>
@@ -26,14 +27,14 @@ describe('a vehicle that a site keeps standing', () => {
     const fromAfar = shown().altitude;
 
     open(2, 'bob');
-    a.client(2, { type: 'attach', reqId: 1, vesselId: standing.id, clockId: null });
+    a.client(2, board(1, standing.id));
     await a.run(2);
     expect(a.seat(2)!.result).toMatchObject({ ok: true, vesselId: standing.id });
     expect((await a.state()).rows.find((r) => r.id === standing.id)!.crafts[0]!.ownerId).toBe('acc-bob');
     // It did not jump when it was built.
     expect(Math.abs(shown().altitude - fromAfar)).toBeLessThan(0.5);
     const t0 = await a.liveTick();
-    a.client(2, { type: 'input', samples: [{ seq: 1, applyTick: t0 + 12, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 7, tick: t0 + 12, command: { kind: 'stage' } });
+    a.client(2, input(levers(1, t0 + 12, 255)), press(7, t0 + 12, { kind: 'stage' }));
     await a.run(8);
     const pads = await a.ask<{ pads: { siteId: string; padId: string; range: string }[] }>('live');
     expect(pads.pads.find((p) => p.siteId === 'ka-lae' && p.padId === 'lc-9')!.range).toBe('hot');

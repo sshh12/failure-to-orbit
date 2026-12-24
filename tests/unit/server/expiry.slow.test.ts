@@ -20,6 +20,7 @@ import type { LiveAnswer, Seed, StatusAnswer } from '../../../server/link/messag
 import { SEEDED_MARK } from '../../../server/shard/seed';
 import { loadLibrary } from '../session/fixtures';
 import { makeRig, type Rig, type ShardState } from './rig';
+import { board, launch, scrap } from '../../support/words';
 
 const AU = 1.495978707e11;
 const orbit = (nu: number, alt = 400_000): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude: alt, apoapsisAltitude: alt, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
@@ -120,9 +121,9 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
       ),
     );
     // C takes the seat of its seeded ship: an island that coasts, attended for the whole of what follows.
-    a.client(3, { type: 'attach', reqId: 5, vesselId: flown!, clockId: null });
+    a.client(3, board(5, flown!));
     await a.run(3);
-    expect(a.last('seat')!.result).toMatchObject({ ok: true, vesselId: flown });
+    expect(a.last('entered')!.result).toMatchObject({ ok: true, craft: flown });
     let st = await a.state();
     expect(rowOf(st, flown!)).toMatchObject({ status: 'attended', expiry: { rule: 'attended', atWallMs: null } });
     expect(rowOf(st, assembly!)!.anchor).toBe(rowOf(st, assembly!)!.crafts[0]!.craftId);
@@ -204,8 +205,8 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     // ALL SLOTS OF ONE ACCOUNT TAKEN: the next launch is refused with the question which to abandon, and goes once one is.
     const ships = ids(await a.seed(...Array.from({ length: 30 }, (_, i) => rowShip('acc-c', i * 7, `Ship ${i + 1}`))));
     await a.run(0.2);
-    const spawn = { type: 'spawn', request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'One more' } } as const;
-    a.client(1, { ...spawn, reqId: 1 });
+    const more = { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'One more' } as const;
+    a.client(1, launch(1, more));
     await a.run(0.5);
     // (A refusal is the shard's answer to the call; a launch that is let is booked and seated by the directory's effect -
     // request universe-directory-45 way (a): `seat` reads either.)
@@ -214,10 +215,10 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(refused.reason).toMatch(/abandon/i);
     st = await a.state();
     const craftId = rowOf(st, ships[0]!)!.crafts[0]!.craftId;
-    a.client(1, { type: 'command', cmdId: 2, tick: await a.liveTick(), command: { kind: 'abandon', craftId, scrap: false } });
+    a.client(1, scrap(2, craftId));
     await a.run(0.3);
     expect(a.last('cmd')).toMatchObject({ cmdId: 2, ok: true });
-    a.client(1, { ...spawn, reqId: 3 });
+    a.client(1, launch(3, more));
     await a.run(0.5);
     expect(a.seat(1, 3)).toMatchObject({ reqId: 3, result: { ok: true } });
   });
@@ -249,7 +250,7 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     // A launch was never refused for the cap: a new pilot is seated.
     open(a, 99, 'new');
     await a.run(0.2);
-    a.client(99, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'New' } });
+    a.client(99, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'New' }));
     await a.run(0.5);
     expect(a.seat(99, 1)).toMatchObject({ reqId: 1, result: { ok: true } });
   });
@@ -262,7 +263,7 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     open(a, 1, 'd');
     open(a, 2, 'e');
     await a.run(0.2);
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Held' } });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Held' }));
     await a.run(0.5);
     const craft = (a.seat(1, 1)!.result as { vesselId: string }).vesselId;
     // E's socket is lost at about 1 s of up-time: its grace ends at about 121 s.

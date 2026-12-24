@@ -486,13 +486,13 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
           point.resumeMs = performance.now() - tBack;
           const welcome = f.client.of('welcome').at(-1)!;
           point.lastInputSeq = welcome.resumed?.lastInputSeq;
-          if (seatedAtKill && welcome.resumed?.vesselId !== f.vesselId) fail(`the pilot resumed with the seat ${welcome.resumed?.vesselId ?? 'none'}, not ${f.vesselId}`);
+          if (seatedAtKill && welcome.resumed?.craft !== f.vesselId) fail(`the pilot resumed with the seat ${welcome.resumed?.craft ?? 'none'}, not ${f.vesselId}`);
           // 3. No acknowledged input is lost.
           if ((welcome.resumed?.lastInputSeq ?? 0) < seen.lastAckedSeq) fail(`input ${seen.lastAckedSeq} was acknowledged before the kill; the resumed session holds up to ${welcome.resumed?.lastInputSeq}`);
           if ((welcome.resumed?.lastInputSeq ?? 0) > seen.sentInputs) fail(`the resumed session holds input ${welcome.resumed?.lastInputSeq}, more than the ${seen.sentInputs} sent`);
           if (kind === 'reservation') {
             const w = actor!.of('welcome').at(-1)!;
-            const seatedNow = w.resumed?.vesselId ?? null;
+            const seatedNow = w.resumed?.craft ?? null;
             // (Whole: seated at the kill and after it. Booked: seated once the restored host has warmed the pad's ground again,
             // before the session is back or after. Absent: no seat.)
             if (point.outcome !== 'booked' && (point.outcome === 'whole') !== (seatedNow !== null)) fail(`the reservation is ${String(point.outcome)} in the store and the resumed session's seat is ${seatedNow ?? 'none'}`);
@@ -514,7 +514,7 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
             // AGAIN by the session layer after the resume, as every request without an answer is: the pilot may be
             // seated a moment later by that, which is the request carried out once, not a half. Seed 17 of the first
             // range showed it.)
-            const seatedNow = welcome.resumed?.vesselId ?? null;
+            const seatedNow = welcome.resumed?.craft ?? null;
             if (seatedNow !== (claimed ? f.vesselId : null)) fail(`the restored universe holds the claim as ${claimed ? 'made' : 'not made'} and the resumed session's seat is ${seatedNow ?? 'none'}`);
             const answered = await until('the answer to the claim', () => f.client.answerTo(reqId) !== null, 8_000, 50).then(() => true, () => false);
             if (!answered) {

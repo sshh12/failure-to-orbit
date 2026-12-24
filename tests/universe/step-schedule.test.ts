@@ -17,7 +17,7 @@
  * sessions). It coasts, Ann burns for a second and a half, and it coasts again.
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandOpMessage } from '@/core/contracts/net';
+import type { IslandOpMessage } from '@/core/contracts/wire';
 import { HostMessages } from '@/universe/messages';
 import { FERRY, hostRig } from './hostRig';
 import { Replica, sameIsland, wireExact } from './replica';

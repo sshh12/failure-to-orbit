@@ -20,29 +20,21 @@
  * A malformed or out-of-order server message is refused with a typed reason: the socket is closed and the
  * client reconnects.
  */
-import type {
-  ClientMessage,
-  InputAckMessage,
-  InputMessage,
-  LinkState,
-  ServerMessage,
-  SessionRefusal,
-  TargetRef,
-  TimeRequest,
-  UniverseRules,
-  WireCommand,
-  WireControls,
-} from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
-import type { LaunchQueueEntry, SpawnRequest, Subscriptions } from '@/core/contracts/session';
-import type { Vec3 } from '@/core/math/vec3';
+import type { ActionArg } from '@/core/contracts/control';
+import type { InputAckMessage, LinkState, SessionRefusal, TargetRef, TimeRequest, UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
+import type { LaunchQueueEntry } from '@/core/contracts/session';
+import type { EnterRequest } from '@/core/contracts/things';
+import type { SessionRates, View } from '@/core/contracts/view';
+import { WIRE_PROTOCOL_VERSION, type ClientMessage, type EnterQueuedMessage, type GoalMessage, type InputMessage, type ManageMessage, type ServerMessage, type SubscribeMessage, type WantMessage } from '@/core/contracts/wire';
 import type { DecodeError } from '../codec/bytes';
-import { encodeMessage } from '../codec/v21/framing';
+import { encodeMessage } from '../codec/framing';
 import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { InputWindow } from './inputs';
-import { backoffMs, HELD_ATTEMPT, RateWindow, TimeWindow } from './limits';
+import { backoffMs, HELD_ATTEMPT, PER_SECOND, RateWindow, TimeWindow } from './limits';
+import { MAX_WANTED } from '../codec/things';
 
 export type ClientPhase = 'idle' | 'connecting' | 'hello' | 'signing' | 'auth' | 'online' | 'backoff' | 'refused' | 'takenOver' | 'closed';
 
@@ -57,17 +49,20 @@ export interface ClientConfig {
   accountId: string;
   /** The rules the client starts with (replaced by `rules` messages). */
   rules?: UniverseRules;
+  /** What this device asks for (`setRates` changes it); absent: to play, at all the rules allow. */
+  rates?: SessionRates;
   /** Random numbers in [0, 1) for the backoff jitter. */
   random: () => number;
 }
 
+/** Everything the rules allow. */
+export const FULL_RATES: SessionRates = { kind: 'play', budget: DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond, islandHz: 30, nearHz: 20, peopleHz: 20 };
+
 /**
- * The session's waiting launch request: `LaunchQueueEntry` of the session contract (what
- * `ClientStores.launchQueue` holds), with the wire's request id and the server wall time the estimate was made
- * at (`etaSeconds` counts from `serverMs`). It belongs to the session: a resume keeps it, a new session or a
- * take-over does not.
+ * The `enter` that waits for a pad: with the wire's request id and the server wall time the estimate was made at (`etaSeconds`
+ * counts from `serverMs`). It belongs to the session: a resume keeps it, a new session or a take-over does not.
  */
-export type LaunchQueueState = LaunchQueueEntry & { reqId: number; serverMs: number };
+export type LaunchQueueState = Omit<LaunchQueueEntry, 'request'> & { request: EnterRequest; reqId: number; serverMs: number };
 
 export type ClientAction =
   /** Open a transport to the gateway; `nextCandidate`: the last one is in standby, try the next of the endpoint list. */
@@ -97,26 +92,28 @@ const MAX_RETRY_AFTER_MS = 10 * 60_000;
 
 export class ClientSession {
   phase: ClientPhase = 'idle';
-  private readonly cfg: Required<Omit<ClientConfig, 'rules'>> & { rules: UniverseRules };
+  private readonly cfg: Required<Omit<ClientConfig, 'rules' | 'rates'>> & { rules: UniverseRules };
   private now = 0;
   private readonly actions: ClientAction[] = [];
 
   /** The session token of the last welcome (null before the first). */
   session: string | null = null;
-  accountId: string | null = null;
   callsign: string | null = null;
-  /** The seat (from a seat result or a resume). */
-  vesselId: string | null = null;
+  /** Where the player is, from `entered` or a resume: their clock, the craft they are aboard and the number of the station they hold (0: their own body). */
   clockId: string | null = null;
+  craftId: string | null = null;
+  station = 0;
+  /** What this device asks for, and what the server said it sends at (null before the first welcome). */
+  asked: SessionRates;
+  rates: SessionRates | null = null;
   /** The last relevant-set sequence number delivered. */
   relevantSeq: number | null = null;
   /** The last refusal received, and the last one this client made of the server. */
   refusal: { reason: SessionRefusal; text: string; retryAfterMs: number | null } | null = null;
   ownRefusal: { reason: ClientRefusal; detail: string } | null = null;
   /**
-   * The two queues (lead ruling of 2026-11-16): the ADMISSION queue (a full lobby: `refused.queue`, no session)
-   * and the LAUNCH queue (an admitted player waiting for a pad slot: `spawnQueued`, or the resumed seat's
-   * `queued`).
+   * The two queues : the ADMISSION queue (a full lobby: `refused.queue`, no session)
+   * and the LAUNCH queue (an admitted player waiting for a pad: `enterQueued`, or `queued` of a resume).
    */
   admissionQueue: { position: number; etaSeconds: number } | null = null;
   launchQueue: LaunchQueueState | null = null;
@@ -127,8 +124,11 @@ export class ClientSession {
   readonly inputs = new InputWindow();
   /** What a resume sends again and has not sent yet (`sendResend`). */
   private resend: InputMessage[] = [];
-  private subscriptions: Subscriptions = {};
+  private subscriptions: SubscribeMessage['change'] = {};
   private subscriptionsDirty = false;
+  private isAway = false;
+  private lastView: View | null = null;
+  private viewSeq = 0;
   private subscriptionRate: RateWindow;
   private pending = new Map<number, PendingRequest>();
   private nextId = 1;
@@ -152,13 +152,20 @@ export class ClientSession {
 
   constructor(cfg: ClientConfig) {
     this.cfg = { protocol: cfg.protocol ?? WIRE_PROTOCOL_VERSION, build: cfg.build, defsHash: cfg.defsHash, cpuScore: cfg.cpuScore, accountId: cfg.accountId, random: cfg.random, rules: cfg.rules ?? DEFAULT_UNIVERSE_RULES };
+    this.asked = cfg.rates ?? FULL_RATES;
     this.subscriptionRate = new RateWindow(this.cfg.rules.limits.subscriptionsPerSecond, 1000);
     const l = wireLimits(this.cfg.rules);
     // (The time requests counted as the directory counts them: what slows or stops time never, the ladder as one walk; ./limits.ts `TimeWindow`, request server-persistence-27.)
-    this.pace = { command: new RateWindow(l.commandsPerSecond, 1000), time: new TimeWindow(l.timeMessages, l.timeMessageWindow * 1000), seat: new RateWindow(l.seatRequestsPerSecond, 1000) };
+    this.pace = {
+      act: new RateWindow(l.commandsPerSecond, 1000),
+      time: new TimeWindow(l.timeMessages, l.timeMessageWindow * 1000),
+      enter: new RateWindow(l.seatRequestsPerSecond, 1000),
+      manage: new RateWindow(PER_SECOND.manage, 1000),
+      goal: new RateWindow(PER_SECOND.goal, 1000),
+    };
   }
 
-  private readonly pace: { command: RateWindow; time: TimeWindow; seat: RateWindow };
+  private readonly pace: { act: RateWindow; time: TimeWindow; enter: RateWindow; manage: RateWindow; goal: RateWindow };
 
   // ------------------------------------------------------------------------------------- the driver
 
@@ -231,19 +238,49 @@ export class ClientSession {
     this.status();
   }
 
-  spawn(request: SpawnRequest): number {
-    return this.request((reqId) => ({ type: 'spawn', reqId, request }));
+  /** Come into the world: answered by `entered`, after `enterQueued` while the pads are full. */
+  enter(request: EnterRequest): number {
+    return this.request((reqId) => ({ type: 'enter', reqId, request }));
   }
 
-  attach(vesselId: string, clockId: string | null = null): number {
-    return this.request((reqId) => ({ type: 'attach', reqId, vesselId, clockId }));
+  /** To the menu; answered by a `commandResult` of this id. */
+  exit(): number {
+    return this.request((reqId) => ({ type: 'exit', reqId }));
   }
 
-  detach(): number {
-    return this.request((reqId) => ({ type: 'detach', reqId }));
+  manage(ask: ManageMessage['ask']): number {
+    return this.request((cmdId) => ({ type: 'manage', cmdId, ask }));
   }
 
-  /** Leave the launch queue of a spawn request. */
+  goal(ask: GoalMessage['ask']): number {
+    return this.request((cmdId) => ({ type: 'goal', cmdId, ask }));
+  }
+
+  /** What to look at. Kept, and said again after every welcome. */
+  view(view: View): void {
+    this.lastView = view;
+    if (this.phase === 'online') this.send({ type: 'view', seq: ++this.viewSeq, view });
+  }
+
+  /** Ask for documents this client does not have, in messages of as many as one may name. */
+  want(docs: WantMessage['docs']): void {
+    if (this.phase !== 'online') return;
+    for (let i = 0; i < docs.length; i += MAX_WANTED) this.send({ type: 'want', docs: docs.slice(i, i + MAX_WANTED) });
+  }
+
+  /** The page is hidden or back. */
+  away(on: boolean): void {
+    if (this.isAway === on) return;
+    this.isAway = on;
+    if (this.phase === 'online') this.send({ type: 'away', on });
+  }
+
+  /** The line or the device changed. What the session is for does not. */
+  setRates(rates: SessionRates): void {
+    this.asked = { ...rates, kind: this.asked.kind };
+    if (this.phase === 'online') this.send({ type: 'rates', rates: this.asked });
+  }
+
   /**
    * Ask for the names of vessels and the callsigns of accounts seen without them (a census document carries
    * none): split into requests of the rules' `namesPerRequest`; answered by `nameInfo` messages. Sent only while
@@ -260,15 +297,16 @@ export class ClientSession {
   }
 
   /** Leave the launch queue: sent now, or remembered and sent when the session is resumed. */
-  cancelSpawn(reqId: number): void {
+  cancelEnter(reqId: number): void {
     this.pending.delete(reqId);
     if (this.launchQueue?.reqId === reqId) this.launchQueue = null;
-    if (this.phase === 'online') this.send({ type: 'spawnCancel', reqId });
+    if (this.phase === 'online') this.send({ type: 'enterCancel', reqId });
     else this.pendingCancels.add(reqId);
   }
 
-  command(tick: number, command: WireCommand): number {
-    return this.request((cmdId) => ({ type: 'command', cmdId, tick, command }));
+  /** An action of the station held, by its place in the profile's list; `tick`: the control tick it is for, before the sample of that tick. */
+  act(tick: number, station: number, action: number, arg: ActionArg): number {
+    return this.request((cmdId) => ({ type: 'act', cmdId, tick, station, action, arg }));
   }
 
   time(tick: number, request: TimeRequest): number {
@@ -277,10 +315,6 @@ export class ClientSession {
 
   target(ref: TargetRef | null): void {
     if (this.phase === 'online') this.send({ type: 'target', ref });
-  }
-
-  plan(craftId: string, data: Uint8Array): void {
-    if (this.phase === 'online') this.send({ type: 'plan', craftId, data });
   }
 
   quick(phrase: string, toAccountId: string | null): void {
@@ -299,20 +333,20 @@ export class ClientSession {
   }
 
   /** Change the subscriptions (absent keys keep their value); sent when the rate limit allows. */
-  subscribe(change: Subscriptions): void {
+  subscribe(change: SubscribeMessage['change']): void {
     this.subscriptions = { ...this.subscriptions, ...change };
     this.subscriptionsDirty = true;
     if (this.phase === 'online') this.flushSubscriptions();
   }
 
-  get currentSubscriptions(): Subscriptions {
+  get currentSubscriptions(): SubscribeMessage['change'] {
     return { ...this.subscriptions };
   }
 
-  /** The pilot's controls at `applyTick` (wire units). */
-  input(controls: WireControls, applyTick: number, sasHold: Vec3 | null = null): void {
+  /** The whole hand on `station` at `applyTick`, as `packControls` wrote it. */
+  input(station: number, controls: Uint8Array, applyTick: number): void {
     if (this.phase === 'takenOver' || this.phase === 'closed') return;
-    this.inputs.add(controls, applyTick, sasHold);
+    this.inputs.add(station, controls, applyTick);
     if (this.phase === 'online') {
       const m = this.inputs.message();
       if (m) this.send(m);
@@ -368,7 +402,7 @@ export class ClientSession {
   signed(signature: Uint8Array): void {
     if (this.phase !== 'signing') return;
     this.phase = 'auth';
-    this.send({ type: 'auth', accountId: this.cfg.accountId, signature });
+    this.send({ type: 'auth', accountId: this.cfg.accountId, signature, rates: this.asked });
     this.status();
   }
 
@@ -433,12 +467,12 @@ export class ClientSession {
   }
 
   private onWelcome(m: Extract<ServerMessage, { type: 'welcome' }>): void {
-    const resumed = m.resumed !== null && this.session !== null;
-    const hadSession = this.session !== null;
+    // (A session the server does not take up is refused, 'resume', before it welcomes another.)
+    const resumed = this.session !== null;
     this.phase = 'online';
     this.session = m.session;
-    this.accountId = m.accountId;
     this.callsign = m.callsign;
+    this.rates = m.rates;
     this.attempt = 0;
     this.lostAt = null;
     this.admissionQueue = null;
@@ -447,21 +481,25 @@ export class ClientSession {
     this.standbyStreak = 0;
     this.everWelcomed = true;
     if (m.resumed) {
-      this.vesselId = m.resumed.vesselId;
+      this.craftId = m.resumed.craft;
+      this.station = m.resumed.station;
+      if (this.clockId !== m.resumed.clockId) this.inputs.newClock();
       this.clockId = m.resumed.clockId;
       this.relevantSeq = m.resumed.relevantSeq;
       this.launchQueue = m.resumed.queued ? this.queueEntry(m.resumed.queued) : null;
       this.inputs.retireThrough(m.resumed.lastInputSeq);
     } else {
-      // A new session: what an old session waited for is gone with it.
-      this.vesselId = null;
+      // Nobody of this account is awake: what the hands did steers nothing more.
+      this.craftId = null;
+      this.station = 0;
       this.clockId = null;
       this.relevantSeq = null;
       this.launchQueue = null;
-      this.pendingCancels.clear();
-      this.failPending('the session was not resumed', true);
-      // Inputs of an ended session steer nothing in the new one.
-      if (hadSession) this.inputs.retireThrough(this.inputs.next - 1);
+      if (resumed) this.inputs.newClock();
+      else {
+        this.pendingCancels.clear();
+        this.failPending('the session was not resumed', true);
+      }
     }
     // THE TIME SYNC IS THE CONNECTION'S: the directory's up-time does not run while it is down (15.4) and another
     // gateway has another wall clock, so a sample of before this welcome states a mapping that may no longer
@@ -478,8 +516,11 @@ export class ClientSession {
     this.out({ kind: 'deliver', message: m });
     if (Object.keys(this.subscriptions).length) this.subscriptionsDirty = true;
     this.flushSubscriptions();
+    // (These two are the socket's: a new one knows neither.)
+    if (this.isAway) this.send({ type: 'away', on: true });
+    if (this.lastView) this.send({ type: 'view', seq: ++this.viewSeq, view: this.lastView });
     // A launch-queue cancel made while reconnecting goes now.
-    for (const reqId of this.pendingCancels) this.send({ type: 'spawnCancel', reqId });
+    for (const reqId of this.pendingCancels) this.send({ type: 'enterCancel', reqId });
     this.pendingCancels.clear();
     // Requests made before this welcome, and on a resume every request still waiting, go now.
     for (const p of [...this.pending.values()].sort((a, b) => a.id - b.id)) {
@@ -504,18 +545,18 @@ export class ClientSession {
 
   private onSessionMessage(m: ServerMessage): void {
     switch (m.type) {
-      case 'seatResult':
+      case 'entered':
         this.pending.delete(m.reqId);
         if (this.launchQueue?.reqId === m.reqId) this.launchQueue = null;
         if (m.result.ok) {
-          this.vesselId = m.result.vesselId;
-          this.clockId = m.result.clockId;
+          this.craftId = m.result.craft;
+          this.station = m.result.station;
+          this.onClock(m.result.clockId);
         }
         break;
-      case 'spawnQueued': {
+      case 'enterQueued':
         this.launchQueue = this.queueEntry(m);
         break;
-      }
       case 'rateLimited':
         // The requests the server dropped are answered here as refused (one message per kind per window).
         for (const id of m.ids) {
@@ -550,7 +591,7 @@ export class ClientSession {
         this.subscriptionRate.max = m.rules.limits.subscriptionsPerSecond;
         break;
       case 'clock':
-        if (m.role === 'own') this.clockId = m.clock.id;
+        if (m.role === 'own') this.onClock(m.clock.id);
         break;
       case 'notice':
         // `recovering`: the directory's clocks are about to stand (15.4). The probes go at the burst's rate from
@@ -565,6 +606,12 @@ export class ClientSession {
         break;
     }
     this.out({ kind: 'deliver', message: m });
+  }
+
+  private onClock(id: string): void {
+    if (this.clockId === id) return;
+    this.clockId = id;
+    this.inputs.newClock();
   }
 
   private onAck(m: InputAckMessage): void {
@@ -625,7 +672,7 @@ export class ClientSession {
     if (!im) return;
     const still = new Set(this.inputs.pending.map((s) => s.seq));
     const samples = im.samples.filter((s) => still.has(s.seq));
-    if (samples.length > 0) this.send({ type: 'input', samples });
+    if (samples.length > 0) this.send({ type: 'input', presence: false, samples });
   }
 
   private afterLoss(reason: string): void {
@@ -671,7 +718,7 @@ export class ClientSession {
       this.deliverRefusal({ id, message, sent: false }, `The request is invalid: ${(e as Error).message}`);
       return id;
     }
-    const admitted = message.type === 'time' ? this.pace.time.admit(message.request, this.now) : (message.type === 'command' ? this.pace.command : this.pace.seat).admit(this.now);
+    const admitted = message.type === 'time' ? this.pace.time.admit(message.request, this.now) : this.pace[message.type === 'act' || message.type === 'manage' || message.type === 'goal' ? message.type : 'enter'].admit(this.now);
     if (!admitted) {
       this.deliverRefusal({ id, message, sent: false }, 'Too many requests: wait a moment.');
       return id;
@@ -701,18 +748,16 @@ export class ClientSession {
     }
   }
 
-  /** Answer a request to the app as refused (a seat result or a command result, by kind). */
-  /** The launch-queue entry of a `spawnQueued` (or a resumed seat's `queued`), with the request as `spawn` was given it. */
-  private queueEntry(q: { reqId: number; position: number; etaSeconds: number; serverMs: number; padClass: LaunchQueueEntry['padClass']; reason?: LaunchQueueEntry['reason'] }): LaunchQueueState | null {
+  /** The launch-queue entry of an `enterQueued` (or `queued` of a resume), with the request as `enter` was given it. */
+  private queueEntry(q: Omit<EnterQueuedMessage, 'type'>): LaunchQueueState | null {
     const p = this.pending.get(q.reqId);
-    if (!p || p.message.type !== 'spawn') return null;
-    // The store always states the reason: null while the estimate is the planned one.
-    return { request: p.message.request, padClass: q.padClass, position: q.position, etaSeconds: q.etaSeconds, reason: q.reason ?? null, reqId: q.reqId, serverMs: q.serverMs };
+    if (!p || p.message.type !== 'enter') return null;
+    return { request: p.message.request, padClass: q.padClass, position: q.position, etaSeconds: q.etaSeconds, reason: q.reason, reqId: q.reqId, serverMs: q.serverMs };
   }
 
   private deliverRefusal(p: PendingRequest, reason: string): void {
     const m = p.message;
-    if (m.type === 'spawn' || m.type === 'attach') this.out({ kind: 'deliver', message: { type: 'seatResult', reqId: p.id, result: { ok: false, reason, alternative: null } } });
+    if (m.type === 'enter') this.out({ kind: 'deliver', message: { type: 'entered', reqId: p.id, result: { ok: false, reason, instead: null } } });
     else this.out({ kind: 'deliver', message: { type: 'commandResult', cmdId: p.id, ok: false, appliedTick: null, reason, alternative: null } });
   }
 

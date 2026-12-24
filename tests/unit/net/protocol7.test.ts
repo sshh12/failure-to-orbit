@@ -5,10 +5,13 @@
  * state them; the downstream budget of the ACCOUNT across reconnects (the reconnect storm).
  */
 import { describe, expect, it } from 'vitest';
-import type { ClockState, IslandOpBody, ServerMessage, ShipRecord, TimeOffer, WireControls } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
-import { isControlFrame, obsoletedKeys, operationRole, randomMessage, specOf, supersedeKey } from '@/net/codec/v21/messages';
+import type { ClockState, ShipRecord, TimeOffer, WireControls } from '@/core/contracts/net';
+import type { IslandOpBody, ServerMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { FULL_RATES } from '@/net/session/client';
+import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/framing';
+import { isControlFrame, obsoletedKeys, operationRole, randomMessage, specOf, supersedeKey } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 import { BudgetAccount, budgetClassOf, DownstreamBudget } from '@/net/session/budget';
 import { InputWindow } from '@/net/session/inputs';
@@ -17,9 +20,9 @@ import { Sender } from '@/net/transport/sender';
 import type { Transport } from '@/net/transport/types';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
 import { NARROW, NARROW_RULES } from './helpers/narrow';
+import { blobOf, helm } from './helpers/onWire';
 
 const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
-const LEVERS: WireControls = { throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 };
 
 const decodeOne = (record: Uint8Array): ServerMessage => decodeFrame(assembleFrame([record]), { source: 'server' }).messages[0] as ServerMessage;
 
@@ -27,8 +30,8 @@ const decodeOne = (record: Uint8Array): ServerMessage => decodeFrame(assembleFra
 function online(): { s: ServerSession; sent: () => ServerMessage[]; forwarded: () => string[] } {
   const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules: DEFAULT_UNIVERSE_RULES, nonce: () => new Uint8Array(8) }, 0, 0);
   s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
-  s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: LIVE, serverMs: 0, upMs: 0 });
+  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+  s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0 });
   s.setClock(LIVE);
   s.drain();
   const out: ServerMessage[] = [];
@@ -52,15 +55,11 @@ function online(): { s: ServerSession; sent: () => ServerMessage[]; forwarded: (
   };
 }
 
-const sample = (seq: number, applyTick: number) => ({ seq, applyTick, ...LEVERS, sasHold: null });
+const sample = (seq: number, applyTick: number) => ({ seq, applyTick, station: 1, controls: new Uint8Array([0]) });
 
 describe('protocol 7', () => {
-  it('the version is 7, and the two new messages have their codes', () => {
-    // (8 since the rules' limits end with the six numbers of interest management, builder 5; 9 since the schedule's
-    // `stepped` record, tests/unit/net/protocol9.test.ts; 10 since the `input` operation, tests/unit/net/protocol10.test.ts;
-    // 11 since the input's route, the rules' new fields and the clock's pending change, tests/unit/net/protocol11.test.ts;
-    // everything of protocol 7 stands.)
-    expect(WIRE_PROTOCOL_VERSION).toBe(23);
+  it('the two messages have their codes', () => {
+    expect(WIRE_PROTOCOL_VERSION).toBe(24);
     const rules = decodeOne(encodeMessage({ type: 'rules', rules: DEFAULT_UNIVERSE_RULES })) as Extract<ServerMessage, { type: 'rules' }>;
     expect(rules.rules.limits).toMatchObject({ nearReach: 300_000, nearBand: 20_000, nearRate: 10, nearFarRate: 2, nearWarmTau: 60, relevantDistance: 2_000_000 });
     expect(rules.rules).toEqual(DEFAULT_UNIVERSE_RULES);
@@ -69,54 +68,27 @@ describe('protocol 7', () => {
     expect(budgetClassOf({ type: 'inputDropped', clockTick: 0, ranges: [] })).toBe(1);
   });
 
-  /**
-   * THE RULE FIELDS THAT ARE STATED AND NOT CARRIED (the lead's decisions of 2026-12-03: no protocol 9 for them).
-   * `limits.downstreamStructureBorrow` (the structural loan's cap) and `limits.downstreamOutcomeWait` (the backlog
-   * rule's time) are the SENDER'S; the eighteen numbers of contact of request server-persistence-13 and the two of
-   * request server-persistence-15 (the tolerance of a piece of debris in a lasting contact) are the
-   * AUTHORITATIVE ISLAND'S (a replica solves no contact). The `rules` message has the layout it had: a document
-   * that states other values for them is the same bytes on the wire, and a receiver's document holds the DEFAULT's
-   * values of them. They join the wire at the next protocol step.
-   * (PROTOCOL 11 carries the host's bound of an island's work - `islandWorkPerTick` and its six weights, request lead-22 -
-   * and `time.rateChangeLead`, request lead-20: eight float64s more, 1,534 bytes for the default document; the other
-   * twenty of contact and the sender's two are still not carried: protocol11.test.ts.)
-   */
-  it('THE RULE FIELDS THAT ARE STATED AND NOT CARRIED: the sender\'s two limits and the twenty numbers of contact of the island are not in the `rules` message (1,622 bytes for the default document); a server\'s document that states others arrives with the default\'s values of them and its own of every carried field', () => {
-    const NOT_CARRIED = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'collisionEventInterval', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const;
+  it("a server's own rules travel whole, and its budget goes by them", () => {
     const d = DEFAULT_UNIVERSE_RULES;
-    const plain = encodeMessage({ type: 'rules', rules: d });
-    expect(plain.length).toBe(1622);
-    // A rehearsal's document: every field that is not carried stated otherwise, and one carried field of each block.
-    const contact = { ...d.contact, friction: 0.75 };
-    for (const k of NOT_CARRIED) contact[k] = d.contact[k] * 3 + 1;
+    const contact = Object.fromEntries(Object.entries(d.contact).map(([k, v]) => [k, v * 3 + 1])) as unknown as typeof d.contact;
     const stated = { ...d, id: 'rehearsal', contact, limits: { ...d.limits, downstreamStructureBorrow: 12, downstreamOutcomeWait: 2, downstreamBytesPerSecond: 9000 } };
-    const bytes = encodeMessage({ type: 'rules', rules: stated });
-    // (The same layout: the id is two characters longer, nothing else is.)
-    expect(bytes.length).toBe(plain.length + 'rehearsal'.length - 'default'.length);
-    const got = (decodeOne(bytes) as Extract<ServerMessage, { type: 'rules' }>).rules;
-    expect(got.id).toBe('rehearsal');
-    expect([got.contact.friction, got.limits.downstreamBytesPerSecond]).toEqual([0.75, 9000]);
-    expect([got.limits.downstreamStructureBorrow, got.limits.downstreamOutcomeWait]).toEqual([d.limits.downstreamStructureBorrow, d.limits.downstreamOutcomeWait]);
-    for (const k of NOT_CARRIED) expect(got.contact[k], k).toBe(d.contact[k]);
-    // What is not carried is every field of the block that the wire's layout does not name: 21 are carried (14, and protocol 11's 7), 21 are not.
-    expect(Object.keys(d.contact)).toHaveLength(14 + 7 + NOT_CARRIED.length);
-    // AND THE SENDER READS ITS OWN: a session made with the rehearsal's document has its budget's cap and time from it.
+    expect(decodeOne(encodeMessage({ type: 'rules', rules: stated }))).toEqual({ type: 'rules', rules: stated });
     expect(budgetOptionsOf(stated.limits)).toMatchObject({ structureBorrowSeconds: 12, outcomeWaitSeconds: 2 });
   });
 
-  it('resync: forwarded to the universe, counted by its reason, and limited in the seat window (one dropped by the rate is said as `seat`)', () => {
+  it('resync: forwarded to the universe, counted by its reason, and limited in its window (one dropped by the rate is said)', () => {
     const g = online();
     const perSecond = DEFAULT_UNIVERSE_RULES.limits.seatRequestsPerSecond;
     g.s.tick(1000, 1000);
     for (let i = 0; i < perSecond + 1; i++) g.s.messages([{ type: 'resync', island: 3, epoch: 2, tick: 480 + i, reason: 'checksum' }]);
     expect(g.forwarded()).toEqual(new Array(perSecond).fill('resync'));
     expect(g.s.resyncs.checksum).toBe(perSecond);
-    expect(g.s.dropped.seat).toBe(1);
+    expect(g.s.dropped.resync).toBe(1);
     // The window's one answer names the kind; a resync has no request id.
     g.s.tick(2100, 2100);
     const limited = g.sent().filter((m) => m.type === 'rateLimited');
     expect(limited).toHaveLength(1);
-    expect(limited[0]).toMatchObject({ what: 'seat', dropped: 1, ids: [] });
+    expect(limited[0]).toMatchObject({ what: 'resync', dropped: 1, ids: [] });
     // The next window takes one again.
     g.s.messages([{ type: 'resync', island: 3, epoch: 2, tick: 600, reason: 'ring' }]);
     expect(g.forwarded()).toEqual(['resync']);
@@ -129,17 +101,17 @@ describe('protocol 7', () => {
     g.sent();
     const tick = TICKS_PER_SECOND; // the live clock at up-time 1 s
     const beyond = tick + Math.ceil(DEFAULT_UNIVERSE_RULES.time.roundTripAllowance * TICKS_PER_SECOND) + 5;
-    g.s.messages([{ type: 'input', samples: [sample(1, tick + 2), sample(2, beyond), sample(3, beyond + 1), sample(4, tick + 3)] }]);
+    g.s.messages([{ type: 'input', presence: false, samples: [sample(1, tick + 2), sample(2, beyond), sample(3, beyond + 1), sample(4, tick + 3)] }]);
     expect(g.forwarded()).toEqual(['input 1,4']);
     const told = g.sent().filter((m) => m.type === 'inputDropped');
     expect(told).toEqual([{ type: 'inputDropped', clockTick: tick, ranges: [{ from: 2, to: 3, reason: 'future' }] }]);
     expect(g.s.inputs.stats.dropped.future).toBe(2);
     // The same numbers again are repeats: nothing is forwarded and nothing more is said.
-    g.s.messages([{ type: 'input', samples: [sample(2, tick + 2), sample(3, tick + 2)] }]);
+    g.s.messages([{ type: 'input', presence: false, samples: [sample(2, tick + 2), sample(3, tick + 2)] }]);
     expect(g.forwarded()).toEqual([]);
     expect(g.sent().filter((m) => m.type === 'inputDropped')).toEqual([]);
     // A stamp before the buffer's span, in a message of its own.
-    g.s.messages([{ type: 'input', samples: [sample(5, tick - 5 * TICKS_PER_SECOND - 10)] }]);
+    g.s.messages([{ type: 'input', presence: false, samples: [sample(5, tick - 5 * TICKS_PER_SECOND - 10)] }]);
     expect(g.sent().filter((m) => m.type === 'inputDropped')).toEqual([{ type: 'inputDropped', clockTick: tick, ranges: [{ from: 5, to: 5, reason: 'past' }] }]);
   });
 
@@ -150,7 +122,7 @@ describe('protocol 7', () => {
     const tick = TICKS_PER_SECOND;
     const rate = DEFAULT_UNIVERSE_RULES.limits.inputsPerSecond;
     const many = Array.from({ length: rate + 3 }, (_, i) => sample(i + 1, tick + 1));
-    for (let i = 0; i < many.length; i += 32) g.s.messages([{ type: 'input', samples: many.slice(i, i + 32) }]);
+    for (let i = 0; i < many.length; i += 32) g.s.messages([{ type: 'input', presence: false, samples: many.slice(i, i + 32) }]);
     const dropped = g.sent().filter((m): m is Extract<ServerMessage, { type: 'inputDropped' }> => m.type === 'inputDropped');
     expect(dropped.flatMap((m) => m.ranges)).toEqual([{ from: rate + 1, to: rate + 3, reason: 'rate' }]);
     // The universe did not take number 7 (the directory refused it): told at once, never acknowledged.
@@ -169,10 +141,10 @@ describe('protocol 7', () => {
     // Without a pilot clock nothing can be placed: said, and the numbers are spent.
     const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules: DEFAULT_UNIVERSE_RULES, nonce: () => new Uint8Array(8) }, 0, 0);
     s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-    s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
-    s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: LIVE, serverMs: 0, upMs: 0 });
+    s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+    s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0 });
     s.drain();
-    s.messages([{ type: 'input', samples: [sample(1, 10), sample(2, 11)] }]);
+    s.messages([{ type: 'input', presence: false, samples: [sample(1, 10), sample(2, 11)] }]);
     const said = s.drain().flatMap((a) => (a.kind === 'send' ? a.records.map(decodeOne) : []));
     expect(said).toEqual([{ type: 'inputDropped', clockTick: null, ranges: [{ from: 1, to: 2, reason: 'noClock' }] }]);
     expect(s.inputs.lastSeen).toBe(2);
@@ -180,7 +152,7 @@ describe('protocol 7', () => {
 
   it('the client half forgets the samples an inputDropped names (they are not sent again), and keeps the others', () => {
     const w = new InputWindow();
-    for (let i = 0; i < 4; i++) w.add({ ...LEVERS, throttle: 10 * i }, 100 + i, null);
+    for (let i = 0; i < 4; i++) w.add(1, new Uint8Array([1, 10 * i]), 100 + i);
     const gone = w.dropped({ type: 'inputDropped', clockTick: 90, ranges: [{ from: 2, to: 3, reason: 'future' }] });
     expect(gone.map((s) => s.seq)).toEqual([2, 3]);
     expect(w.pending.map((s) => s.seq)).toEqual([1, 4]);
@@ -209,18 +181,17 @@ describe('protocol 7', () => {
       { ...keyVessel, slot: 1, acc: null, pos: { x: keyVessel.pos.x + apart, y: keyVessel.pos.y, z: keyVessel.pos.z } },
     ],
   });
-  const controls = keyVessel.controls;
-  const delta = (island: number, tick: number, keyTick: number): Extract<ServerMessage, { type: 'islandDelta' }> => ({ type: 'islandDelta', island, tick, keyTick, vessels: [{ slot: 0, pose, controls: null, partFast: null, contact: null }, { slot: 1, pose, controls, partFast: null, contact: null }] });
-  const frame = (island: number, tick: number, keyTick: number, slot = 1): Extract<ServerMessage, { type: 'islandDelta' }> => ({ type: 'islandDelta', island, tick, keyTick, vessels: [{ slot, pose: null, controls: { ...controls, throttle: tick % 256 }, partFast: null, contact: null }] });
+  const delta = (island: number, tick: number, keyTick: number): Extract<ServerMessage, { type: 'islandDelta' }> => ({ type: 'islandDelta', island, tick, keyTick, vessels: [{ slot: 0, pose, supported: null, stations: null, fast: null }, { slot: 1, pose, supported: null, stations: [helm(0)], fast: null }] });
+  const frame = (island: number, tick: number, keyTick: number, slot = 1): Extract<ServerMessage, { type: 'islandDelta' }> => ({ type: 'islandDelta', island, tick, keyTick, vessels: [{ slot, pose: null, supported: null, stations: [helm(tick % 256)], fast: null }] });
   const op = (island: number, vesselId: string, tick: number, seq: number, body: IslandOpBody): Extract<ServerMessage, { type: 'islandOp' }> => ({ type: 'islandOp', island, epoch: 0, tick, seq, vesselId, body, checksum: null });
   const remove = (island: number, tick: number, seq: number) => op(island, 'panel', tick, seq, { op: 'remove', slot: 1, reason: 'left' });
 
-  it('a control frame is a delta of one vessel with the controls group alone: no supersede key, where every other delta has one', () => {
+  it('a control frame is a delta of one vessel with its stations alone: no supersede key, where every other delta has one', () => {
     expect(delta(1, 8, 0).vessels[0]!.pose).not.toBeNull();
     expect(isControlFrame(frame(1, 12, 0))).toBe(true);
     expect(isControlFrame(delta(1, 8, 0))).toBe(false);
     expect(isControlFrame({ vessels: [frame(1, 12, 0).vessels[0]!, frame(1, 12, 0, 0).vessels[0]!] })).toBe(false);
-    expect(isControlFrame({ vessels: [{ slot: 0, pose: null, controls: null, partFast: null, contact: null }] })).toBe(false);
+    expect(isControlFrame({ vessels: [{ slot: 0, pose: null, supported: null, stations: null, fast: null }] })).toBe(false);
     expect(supersedeKey(frame(1, 12, 0))).toBeNull();
     expect(supersedeKey(delta(1, 8, 0))).toBe('islandDelta:1');
     // The bytes are those of protocol 6: a control frame is no new member.
@@ -328,7 +299,7 @@ describe('protocol 7', () => {
     // An outcome is no such operation (it is the whole member, named by its id): nothing is dropped for it.
     const dropped = b.stats.framesDropped;
     offer(delta(1, 132, 120), 4001);
-    offer(op(1, 'alpha', 132, 8, { op: 'outcome', slot: 0, outcomes: ['partDestroyed'], member: new Uint8Array(8) }), 4002);
+    offer(op(1, 'alpha', 132, 8, { op: 'outcome', slot: 0, outcomes: ['partDestroyed'], whole: true, member: blobOf(new Uint8Array(8)) }), 4002);
     expect(b.stats.framesDropped).toBe(dropped);
   });
 
@@ -435,15 +406,15 @@ describe('protocol 7', () => {
     const open = (now: number): ServerSession => {
       const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules: NARROW_RULES, nonce: () => new Uint8Array(8) }, now, now);
       s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-      s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
-      s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: LIVE, serverMs: 0, upMs: 0, budget: account });
+      s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+      s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0, budget: account });
       s.setClock(LIVE);
       s.drain();
       return s;
     };
     const first = open(0);
     // A reliable record of the island's class of twice the bucket: the account is a second of budget in debt.
-    const slow: ServerMessage = { type: 'islandSlow', island: 1, tick: 0, vessels: Array.from({ length: 450 }, (_, i) => ({ slot: i, resources: [{ part: 1, index: 0, fraction: 0 }, { part: 2, index: 0, fraction: 0 }, { part: 3, index: 0, fraction: 0 }], temps: [{ part: 1, kelvin: 300 }, { part: 2, kelvin: 300 }] })) };
+    const slow: ServerMessage = { type: 'islandSlow', island: 1, tick: 0, vessels: Array.from({ length: 450 }, (_, i) => ({ slot: i, resources: [{ part: 1, index: 0, fraction: 0 }, { part: 2, index: 0, fraction: 0 }, { part: 3, index: 0, fraction: 0 }], temps: [{ part: 1, kelvin: 300 }, { part: 2, kelvin: 300 }], fields: null })) };
     const size = encodeMessage(slow).length;
     expect(size).toBeGreaterThan(NARROW_RULES.limits.downstreamBytesPerSecond);
     expect(size).toBeLessThan(1.9 * NARROW_RULES.limits.downstreamBytesPerSecond);

@@ -7,9 +7,11 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { ClientMessage, ServerMessage, UniverseRules } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
+import type { UniverseRules } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { decodeFrame, encodeFrame } from '@/net/codec/framing';
 import { ServerDriver } from '@/net/session/driver';
 import { RealScheduler } from '@/net/time/scheduler';
 import { Sender } from '@/net/transport/sender';
@@ -51,7 +53,7 @@ async function gateway(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, onSocket?:
         onFrameIn: () => g.framesIn++,
         host: {
           verifyAuth: (_r, d) => {
-            d.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 't', liveClock: live, serverMs: sch.now(), upMs: sch.now() });
+            d.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 't', liveTick: 0, serverMs: sch.now(), upMs: sch.now() });
             d.enter((s) => s.setClock(live));
           },
           resume: (_r, d) => d.resumeResult({ ok: false, text: 'no' }),

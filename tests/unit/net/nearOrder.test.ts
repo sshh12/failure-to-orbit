@@ -7,16 +7,17 @@
  * queues guarantee both: the downstream budget and the socket's send queue.
  */
 import { describe, expect, it } from 'vitest';
-import type { NearMessage, NearOriginMessage, NearVessel, ServerMessage } from '@/core/contracts/net';
+import type { NearOriginMessage } from '@/core/contracts/net';
+import type { NearMessage, NearSample, ServerMessage } from '@/core/contracts/wire';
 import { HandleTableIn, HandleTableOut } from '@/net';
-import { decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
-import { supersedeKey } from '@/net/codec/v21/messages';
+import { decodeFrame, encodeMessage } from '@/net/codec/framing';
+import { supersedeKey } from '@/net/codec/messages';
 import { budgetClassOf, DownstreamBudget } from '@/net/session/budget';
 import { Sender } from '@/net/transport/sender';
 import type { Transport } from '@/net/transport/types';
 import { NARROW } from './helpers/narrow';
 
-const vessel = (island: number): NearVessel => ({ vesselId: `v${island}`, island, coarse: false, px: 1, py: 2, pz: 3, vx: 0, vy: 0, vz: 0, attLargest: 3, qa: 0, qb: 0, qc: 0, throttle: 0, thrust: null, stage: 0, burning: false, flameout: false, controls: null });
+const vessel = (island: number): NearSample => ({ id: `v${island}`, arc: { island, px: 1, py: 2, pz: 3, vx: 0, vy: 0, vz: 0, attLargest: 3, qa: 0, qb: 0, qc: 0, ax: 0, ay: 0, az: 0, thrust: [] }, supported: null, flameout: false, piloted: false, channels: null });
 const near = (band: 'near' | 'far', tick: number, islands: number[] = [7]): NearMessage => ({ type: 'near', band, tick, vessels: islands.map(vessel) });
 const origin = (island: number, tick: number): NearOriginMessage => ({ type: 'nearOrigin', island, bodyId: 'home', tick, r: { x: 7e6, y: 0, z: 0 }, v: { x: 0, y: 7500, z: 0 } });
 const name = (m: ServerMessage): string => (m.type === 'near' ? `near:${m.band}@${m.tick}` : m.type === 'nearOrigin' ? `origin:${m.island}@${m.tick}` : m.type);
@@ -65,6 +66,7 @@ describe('the order of the near tier', () => {
     const table = new HandleTableOut();
     // (The strings of the vessels' ids travel once, ahead of everything: the mapping of the session's handles.)
     encodeMessage(near('near', 0), table);
+    encodeMessage(origin(7, 0), table);
     sender.pushRecord(encodeMessage(table.takePending()!), null, 0);
     const push = (m: ServerMessage, at: number): void => sender.pushRecord(encodeMessage(m, table), supersedeKey(m), at);
     // The socket is backed up. A sample of each band is queued, then the origin that replaces their orbit.

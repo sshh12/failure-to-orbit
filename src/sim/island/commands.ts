@@ -25,11 +25,18 @@ export function helmOnly(seat: Seat, action: number): boolean {
   return def !== undefined && needsHelm(def, seat.helmPlace);
 }
 
-/** Why a button is refused before it is tried; null = whoever sits there may press it. */
-export function mayPress(island: IslandImpl, rec: Rec, seat: Seat, action: number, arg: ActionArg): string | null {
+/** Why the station has no such button, whatever the craft does until it is pressed; null when it has. */
+export function noSuchButton(seat: Seat, action: number, arg: ActionArg): string | null {
   const def = seat.profile?.actions[action];
   if (seat.station === null || def === undefined) return 'No such button here';
-  if (arg.kind !== def.arg && !(def.optional === true && arg.kind === 'none')) return 'Not what this button takes';
+  return arg.kind !== def.arg && !(def.optional === true && arg.kind === 'none') ? 'Not what this button takes' : null;
+}
+
+/** Why a button is refused before it is tried; null = whoever sits there may press it. */
+export function mayPress(island: IslandImpl, rec: Rec, seat: Seat, action: number, arg: ActionArg): string | null {
+  const none = noSuchButton(seat, action, arg);
+  if (none !== null) return none;
+  const def = seat.profile!.actions[action]!;
   // (Whose craft it is does not reach the island: nobody has a right here that it could be judged by.)
   if (def.authority === 'take') return NOT_YET;
   if (helmOnly(seat, action) && !steers(island, rec, seat)) return 'Not at the helm';

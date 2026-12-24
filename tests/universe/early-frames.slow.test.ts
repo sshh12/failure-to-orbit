@@ -13,7 +13,7 @@
  * moved between the row and the tick is a resync.
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandDeltaMessage, ServerMessage } from '@/core/contracts/net';
+import type { IslandDeltaMessage, ServerMessage } from '@/core/contracts/wire';
 import { wireLimits } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import type { SeatInput } from '@/universe/host';
@@ -108,14 +108,16 @@ describe('a watcher is told of another pilot\'s input when it is journaled (requ
         const batch = bob.sync('keysAndDeltas');
         if (process.env.EARLY_TRACE && stamps.length > 0) process.stderr.write(`k=${k} at=${at} stamps=${stamps.join(',')} batch=${batch.map((m) => (m.type === 'islandDelta' ? `delta@${m.tick}` : m.type)).join(',')} key=${bob.key?.message.tick}\n`);
         const frames = framesOf(batch);
-        for (const f of frames) expect(f.vessels.map((v) => [v.pose, v.contact, v.partFast, v.controls !== null]), `a control frame of tick ${f.tick}`).toEqual([[null, null, null, true]]);
-        for (const stamp of stamps) expect(frames.map((f) => f.tick), `the input ann stamped for ${stamp} (the island stood at ${at - 4} when she gave it, and stands at ${at})`).toContain(stamp);
-        for (const f of frames) {
-          if (!stamps.includes(f.tick)) continue;
+        for (const f of frames) expect(f.vessels.map((v) => [v.pose, v.supported, v.fast, v.stations !== null]), `a control frame of tick ${f.tick}`).toEqual([[null, null, null, true]]);
+        // (A lever is told as a frame of its tick; a button, which is no lever, by the operation that carries it alone.)
+        const ticks = batch.flatMap((m) => (m.type === 'islandOp' || m.type === 'islandDelta' ? [m.tick] : []));
+        for (const stamp of stamps) expect(ticks, `the input ann stamped for ${stamp} (the island stood at ${at - 4} when she gave it, and stands at ${at})`).toContain(stamp);
+        for (const tick of ticks) {
+          if (!stamps.includes(tick)) continue;
           told++;
-          leadTicks += f.tick - at;
+          leadTicks += tick - at;
           // (The island stands at the input's tick, the input still queued: the key or the delta of this sync is made there.)
-          if (f.tick === at) onKey++;
+          if (tick === at) onKey++;
         }
         stamps = [];
         expect(rg.host.islandOfMember('beta')!.id).toBe(rg.host.islandOfMember('alpha')!.id);

@@ -53,10 +53,11 @@
     },
     {
       "atMs": 100,
-      "do": "spawn",
+      "do": "enter",
       "client": "a",
       "request": {
-        "vehicleId": "meridian-lunar",
+        "kind": "craft",
+        "vehicle": "meridian-lunar",
         "site": "ka-lae",
         "pad": "lc-1",
         "slot": {
@@ -71,8 +72,9 @@
     "clients": {
       "a": {
         "phase": "refused",
-        "accountId": null,
-        "vesselId": null,
+        "callsign": null,
+        "craft": null,
+        "station": 0,
         "pendingRequests": [],
         "unackedInputs": 0,
         "subscriptions": {},
@@ -86,8 +88,9 @@
       },
       "b": {
         "phase": "refused",
-        "accountId": null,
-        "vesselId": null,
+        "callsign": null,
+        "craft": null,
+        "station": 0,
         "pendingRequests": [],
         "unackedInputs": 0,
         "subscriptions": {},
@@ -99,8 +102,9 @@
       },
       "c": {
         "phase": "refused",
-        "accountId": null,
-        "vesselId": null,
+        "callsign": null,
+        "craft": null,
+        "station": 0,
         "pendingRequests": [],
         "unackedInputs": 0,
         "subscriptions": {},
@@ -151,7 +155,7 @@
         "atMs": 0,
         "dir": "c2s",
         "conn": 0,
-        "hex": "0101141709622d323032362d313006646566732d310000"
+        "hex": "0101141809622d323032362d313006646566732d310000"
       },
       {
         "atMs": 0,
@@ -165,7 +169,7 @@
         "atMs": 0,
         "dir": "c2s",
         "conn": 0,
-        "hex": "0101141709622d323032362d313106646566732d300000"
+        "hex": "0101141809622d323032362d313106646566732d300000"
       },
       {
         "atMs": 0,

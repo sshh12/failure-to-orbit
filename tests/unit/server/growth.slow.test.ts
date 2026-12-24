@@ -1,7 +1,8 @@
 /** A server that runs for weeks: a flight that is over leaves its vessels' ids behind and nothing else, in the store or in memory. */
 import { expect, it } from 'vitest';
-import type { ClientMessage } from '@/core/contracts/net';
+import type { ClientMessage } from '@/core/contracts/wire';
 import { makeRig } from './rig';
+import { input, launch, levers, press } from '../../support/words';
 
 /** The size of every map, set and list reachable from `root`, summed by where it is. */
 function sizes(root: object): Map<string, number> {
@@ -31,12 +32,14 @@ it('flights that are over leave no row and no object behind', { timeout: 120_000
     const pilot = ++session % 2;
     a.tell({ t: 'open', session, accountId: `acc-${pilot}`, callsign: `P${pilot}`, token: `tok-${session}`, resume: false });
     await a.run(0.2);
-    say({ type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Kite' } });
+    say(launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Kite' }));
     await a.run(1);
+    const { result } = a.seat(session)!;
+    const station = result.ok ? result.station : 0;
     const tick = (await a.liveTick()) + 12;
-    say({ type: 'input', samples: [{ seq: 1, applyTick: tick, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 1, tick, command: { kind: 'stage' } });
+    say(input(levers(1, tick, 255, 0, 0, station)), press(1, tick, { kind: 'stage' }, station));
     await a.run(4);
-    say({ type: 'command', cmdId: 2, tick: (await a.liveTick()) + 12, command: { kind: 'stage' } });
+    say(press(2, (await a.liveTick()) + 12, { kind: 'stage' }, station));
     await a.run(2);
     a.tell({ t: 'lost', session, over: false });
     await a.run(20);

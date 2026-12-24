@@ -85,7 +85,7 @@ export interface StoreOptions {
 
 /**
  * The client's own number of an account's last input whose journal row a batch holds, and the session (its
- * token) the numbering is of: what `ResumedSeat.lastInputSeq` is after a restart of the process. It travels
+ * token) the numbering is of: what `WelcomeMessage.resumed.lastInputSeq` is after a restart of the process. It travels
  * BESIDE a batch (the storage contract knows the universe's numbers, the wire the client's) and is written in
  * the batch's transaction.
  */

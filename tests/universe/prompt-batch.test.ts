@@ -16,7 +16,7 @@
  * Bob asks Ann to link: a prompt for Ann, decided in batch P.
  */
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { v3 } from '@/core/math/vec3';
 import { HostMessages } from '@/universe/messages';
 import { FERRY, hostRig } from './hostRig';

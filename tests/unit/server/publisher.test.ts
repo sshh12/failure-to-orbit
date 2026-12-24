@@ -7,7 +7,8 @@
  */
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import type { CensusDocument, LiveDocument, StatusDocument } from '@/core/contracts/net';
+import type { LiveDocument, StatusDocument } from '@/core/contracts/net';
+import type { CensusDocument } from '@/core/contracts/wire';
 import { decodeDocument, encodeDocument } from '@/net';
 import type { LobbyFacts } from '../../../server/link/messages';
 import { AddressCount, AddressRate, DayBudget, DayShare } from '../../../server/pub/budget';

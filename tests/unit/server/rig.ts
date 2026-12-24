@@ -5,8 +5,9 @@
  * contract (`applyBatch`). The ground is the flat stand-in unless a provider is given.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { ClientMessage, ServerMessage, UniverseRules } from '@/core/contracts/net';
+import type { UniverseRules } from '@/core/contracts/net';
 import type { TerrainProvider } from '@/core/contracts/terrain';
+import type { ClientMessage, EnterQueuedMessage, EnteredMessage, ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_CHECKPOINT_CADENCE, type CheckpointCadence, type StoredUniverse } from '@/core/contracts/universe';
 import { decodeFrame, encodeFrame, HandleTableIn } from '@/net';
 import { applyBatch, emptyStored } from '@/universe/stored';
@@ -41,8 +42,6 @@ export interface RigOptions {
   storedInputs?: Map<string, SessionInput>;
   /** The islands whose journal another build wrote (`start`). */
   foreignTails?: string[];
-  /** THE COMPACT CONTACT OUTCOME (`ShardSettings.compactOutcomes`, a deployment's `COMPACT_OUTCOMES=on`): the shard's islands report state-form outcomes where they are exact. Off unless given, as every server has it. */
-  compactOutcomes?: boolean;
 }
 
 export interface ShardState {
@@ -92,28 +91,36 @@ export interface Rig {
   last<T extends FromShard['t']>(t: T): Extract<FromShard, { t: T }> | undefined;
   /**
    * THE SEAT A SESSION WAS GIVEN, whichever way it came (the universe's d793d042): a
-   * launch on a pad is BOOKED before its seat - the session is told `spawnQueued` at position 1 with 0 s while the ground
-   * under the pad warms - and SEATED a pass or more later, by the directory's effect, as a `seatResult` in the session's
-   * frames; a seat the shard answers in the call (an attach, a refusal, a launch on a directory that books nothing) is the
-   * link's `seat`. The latest for `reqId` (any request when absent), a frame's before the link's; undefined: none yet.
+   * launch on a pad is BOOKED before its seat - the session is told `enterQueued` at position 1 with 0 s while the ground
+   * under the pad warms - and SEATED a pass or more later, by the directory's effect, as an `entered` in the session's
+   * frames; a seat the shard answers in the call (a craft that stands there, a refusal, a launch on a directory that books nothing) is the
+   * link's `entered`. The latest for `reqId` (any request when absent), a frame's before the link's; undefined: none yet.
    */
-  seat(session: number, reqId?: number): Extract<FromShard, { t: 'seat' }> | undefined;
-  /** What the session was told of its launch while it waited (`spawnQueued` in its frames), the latest for `reqId`. */
-  queued(session: number, reqId?: number): Extract<ServerMessage, { type: 'spawnQueued' }> | undefined;
+  seat(session: number, reqId?: number): Seated | undefined;
+  /** What the session was told of its launch while it waited (`enterQueued` in its frames), the latest for `reqId`. */
+  queued(session: number, reqId?: number): EnterQueuedMessage | undefined;
   /** A core made from what the store holds now, `outageS` of wall time later: the process died and came back (no up-time passed). */
   restart(outageS: number, o?: RigOptions): Promise<Rig>;
 }
 
+/** An answer to an `enter`. `vesselId`: a ship of one craft has its name. */
+export interface Seated {
+  reqId: number;
+  result: (Extract<EnteredMessage['result'], { ok: true }> & { vesselId: string }) | Extract<EnteredMessage['result'], { ok: false }>;
+}
+
+const seated = ({ reqId, result }: Pick<EnteredMessage, 'reqId' | 'result'>): Seated => ({ reqId, result: result.ok ? { ...result, vesselId: result.craft! } : result });
+
 /** `Rig.seat` over what a rig keeps (the link's words, each session's frames): exported for the rigs of their own that some cases keep. */
-export function seatOf(said: readonly FromShard[], messages: ReadonlyMap<number, readonly ServerMessage[]>, session: number, reqId?: number): Extract<FromShard, { t: 'seat' }> | undefined {
+export function seatOf(said: readonly FromShard[], messages: ReadonlyMap<number, readonly ServerMessage[]>, session: number, reqId?: number): Seated | undefined {
   const list = messages.get(session) ?? [];
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i]!;
-    if (m.type === 'seatResult' && (reqId === undefined || m.reqId === reqId)) return { t: 'seat', session, reqId: m.reqId, result: m.result };
+    if (m.type === 'entered' && (reqId === undefined || m.reqId === reqId)) return seated(m);
   }
   for (let i = said.length - 1; i >= 0; i--) {
     const m = said[i]!;
-    if (m.t === 'seat' && m.session === session && (reqId === undefined || m.reqId === reqId)) return m;
+    if (m.t === 'entered' && m.session === session && (reqId === undefined || m.reqId === reqId)) return seated(m);
   }
   return undefined;
 }
@@ -131,7 +138,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
   /** The batches handed over whose commit has not come back (`Rig.commitMs`), in order. */
   const commits: { seq: number; atMs: number }[] = [];
   const logged: Record<string, unknown>[] = [];
-  const settings: ShardSettings = { rulesName: o.rules ?? 'local', rulesDoc: o.rulesDoc ?? null, epochTick: RIG_EPOCH, cadence: o.cadence ?? DEFAULT_CHECKPOINT_CADENCE, idleHeartbeatS: 5, idleReleaseS: o.idleReleaseS ?? 600, readyAheadS: 60, forcedRestS: o.forcedRestS, forcedRestAllS: o.forcedRestAllS, trailingBatchTicks: o.trailingBatchTicks ?? 30, shipsEveryS: 10, padGroundMarginM: 600, ...(o.compactOutcomes ? { compactOutcomes: true } : {}) };
+  const settings: ShardSettings = { rulesName: o.rules ?? 'local', rulesDoc: o.rulesDoc ?? null, epochTick: RIG_EPOCH, cadence: o.cadence ?? DEFAULT_CHECKPOINT_CADENCE, idleHeartbeatS: 5, idleReleaseS: o.idleReleaseS ?? 600, readyAheadS: 60, forcedRestS: o.forcedRestS, forcedRestAllS: o.forcedRestAllS, trailingBatchTicks: o.trailingBatchTicks ?? 30, shipsEveryS: 10, padGroundMarginM: 600 };
   const log = (event: string, fields?: Record<string, unknown>): void => void logged.push({ event, ...fields });
   const send = (batch: FromShard[]): void => {
     for (const m of unpack(pack(batch)) as FromShard[]) {
@@ -213,7 +220,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
       const list = messages.get(session) ?? [];
       for (let i = list.length - 1; i >= 0; i--) {
         const m = list[i]!;
-        if (m.type === 'spawnQueued' && (reqId === undefined || m.reqId === reqId)) return m;
+        if (m.type === 'enterQueued' && (reqId === undefined || m.reqId === reqId)) return m;
       }
       return undefined;
     },

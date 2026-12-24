@@ -5,6 +5,9 @@
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { WIRE_CONSTANTS, type TimeRequest } from '@/core/contracts/net';
 
+/** Messages a second of the kinds the rules have no number for: what a hand can need, with room. A view moves five times a second; the rest are asks. */
+export const PER_SECOND = { view: 5, want: 8, manage: 5, goal: 5, rates: 2, away: 5 } as const;
+
 /** Admits at most `max` events in any window of `windowMs` (a sliding window over event times). */
 export class RateWindow {
   private times: number[] = [];

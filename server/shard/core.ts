@@ -16,33 +16,35 @@
  * A PASS (`pass`): what arrived is carried out in the order it arrived; up-time is read once and stands for
  * the pass; `host.run` brings every island to its plan at that up-time (an island that needs ground which is not in
  * stands, alone: no pass awaits a tile); every session is handed what it must be sent
- * (`IslandStream.take` joined with `DirectoryDocuments.take`: written, then told), a delta of its island, and a
- * key once a second; the batches the directory made go out with it. Between passes the caller SLEEPS to the next
+ * (`IslandStream.take` joined with `DirectoryDocuments.take`: written, then told) and what each part of
+ * `./out` has for it; the batches the directory made go out with it. Between passes the caller SLEEPS to the next
  * control-tick boundary, or, when nothing flies and nobody is connected, to the directory's earliest timer (the
  * idle state of 6.2).
  */
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type ClientMessage, type UniverseRules, type WireCommand } from '@/core/contracts/net';
-import type { SeatResult } from '@/core/contracts/session';
+import { TICKS_PER_SECOND, type UniverseRules } from '@/core/contracts/net';
+import type { SpawnRequest } from '@/core/contracts/session';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
+import type { EnterRequest } from '@/core/contracts/things';
 import type { CheckpointCadence, StoredUniverse, UniverseTimeSource } from '@/core/contracts/universe';
+import type { ClientMessage, EnteredMessage, ServerMessage } from '@/core/contracts/wire';
 import { padOf, padsOf as sitePads } from '@/core/defs/sites';
 import { hashLibrary } from '@/core/defs/hash';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { canonicalPoseOp, decodeFrame, isControlFrame, nearAttitude, quantizePose } from '@/net';
+import { canonicalPoseOp, decodeFrame } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import type { SeatCommand } from '@/sim/island';
+import { LAST_STATION } from '@/sim/island';
 import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
-import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
+import { restoreHost, UniverseHost, UnreadableRow, type HostOptions } from '@/universe/host';
 import { Restless, restlessBy } from '@/universe/host/forcedRest';
-import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
+import { commandResultOf, islandNumber, IslandStream, shipFiguresOf } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
 import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
@@ -53,6 +55,10 @@ import { setAside } from './setAside';
 import { DirectoryCore, rulesOfSettings, type IslandPart, type SessionPart } from './directory';
 import { homeGround, ShardGround, type PadGround } from './ground';
 import { LaneExecutor } from './lanes';
+import { IslandOut, SlowOut } from './out/island';
+import { NearOut } from './out/near';
+import { Beat, type Out, type ShardSession } from './out/out';
+import { RecordsOut } from './out/records';
 import { seedVessels } from './seed';
 
 export interface ShardSettings {
@@ -81,10 +87,6 @@ export interface ShardSettings {
   shipsEveryS: number;
   /** How far beyond a pad's blend radius the ground must be final before a craft is put on the pad, m: a deployment's setting of the terrain's residency (`PAD_GROUND_MARGIN_M`). */
   padGroundMarginM: number;
-  /** THE COMPACT CONTACT OUTCOME (`COMPACT_OUTCOMES=on`): this shard's islands report state-form outcomes where they are exact (absent or false: every outcome is a whole member). */
-  compactOutcomes?: boolean;
-  /** NO POSE OF A MEMBER WHOSE OUTCOME IS DUE (`WITHHOLD_POSES`; the host's half of the setting: `MessagesOptions.withholdDuePoses`; the session layer's half is the gateway's). Absent or false: every pose is stated. */
-  withholdPoses?: boolean;
 }
 
 export interface ShardDeps {
@@ -133,38 +135,18 @@ class Told<T> {
   }
 }
 
-/** What this core keeps of a session: its island's frames and their cadence (what the directory decided for it and its documents are kept where the directory stands). */
-interface Session {
-  n: number;
-  accountId: string;
-  token: string;
-  key: SessionKey | null;
-  /** The island tick the session was last sent a frame of (framed again at the same tick after a take that carried an input: `partOf`). */
-  frameTick: number;
-  ownSlot: number | null | undefined;
-  /** Up-time of the last once-a-second work (the relevant set, `durable`, the pads, the ships). */
-  secondAt: number;
-  halfAt: number;
-  /** Up-time of the last sample of each band of the near tier. */
-  nearAt: number;
-  farAt: number;
-  /** The vessels the session's gateway was told are debris (`FromShard` `debris`). */
-  debrisTold: Set<string>;
-}
+type EnterMessage = Extract<ClientMessage, { type: 'enter' }>;
 
 /** How often a shard with nobody connected looks again for what will not come to rest, ms of up-time. */
 const RESTLESS_LOOK_MS = 10_000;
 
 const CONTROL_MS = (CONTROL_TICK_STEPS * 1000) / TICKS_PER_SECOND;
-const SLOW_VALUES = 24;
 /** How many long or late passes the metrics keep. */
 const SLOW_PASSES_KEPT = 32;
 /** A wait of an island for ground is logged from this long, ms (a shorter one is a few frames of one flight). */
 const WAIT_WORTH_A_LINE_MS = 100;
 /** A pass that holds the isolate's thread is logged from this long, ms. */
 const PASS_WORTH_A_LINE_MS = 1000;
-/** How many vessel names a session's gateway is remembered to have been told are debris. */
-const DEBRIS_TOLD_KEPT = 4096;
 /** How many of an account's newest lever samples are remembered by the host's number (five seconds of sixty a second: the input buffer's span). */
 const HOST_SEQS_KEPT = 300;
 /** How many accounts the count of refused messages is kept for (`ShardCore.refuseClient`): emptied past it. */
@@ -197,12 +179,6 @@ interface PadDisc {
   dir: Vec3;
   radius: number;
 }
-/** The commands of a seat the island executes (`SeatCommand`); the rest of `WireCommand` has no mechanics yet (contact-docking). */
-// (`armPort` and `undock` since contact-docking's 505f6c08: docking inside one island. What a port does with them is the island's.
-// `controlPoint`, "control from here",: the helm's control part becomes a command part or a
-// docking port of the craft the helm is on, null that craft's own command part; the island refuses a part that is neither.)
-const ISLAND_COMMANDS = new Set(['stage', 'abort', 'sas', 'sasMode', 'rcs', 'legs', 'lights', 'fineControl', 'armPort', 'undock', 'controlPoint']);
-
 export class ShardCore {
   /** The directory's up-time and wall time as this isolate reads them: they stand for the length of a pass. */
   readonly time: UniverseTimeSource;
@@ -235,8 +211,13 @@ export class ShardCore {
   private sleepAsked: number | null = null;
   private slept = false;
   private readonly inbox: ToShard[] = [];
-  private readonly sessions = new Map<number, Session>();
-  private readonly byAccount = new Map<string, Session>();
+  private readonly sessions = new Map<number, ShardSession>();
+  private readonly byAccount = new Map<string, ShardSession>();
+  /** What a session is told of the island it is in and of what flies near, by part (./out), made with the host. */
+  private islandOut!: IslandOut;
+  private records!: RecordsOut;
+  private outs: readonly Out[] = [];
+  private readonly feedBeat = new Beat(() => 1000);
   private started = false;
   private frozen: 'drain' | 'recovering' | null = null;
   private freezeAsked: 'drain' | 'recovering' | null = null;
@@ -267,7 +248,7 @@ export class ShardCore {
    * What waits for the surface under a pad, in arrival order: an attach (`awaitPadSurface`), or no request (`ask` null)
    * for a craft that stands there with nobody aboard and is about to be shown (`materialise`).
    */
-  private readonly padWaits: { key: string; disc: PadDisc; ask: { s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> } | null }[] = [];
+  private readonly padWaits: { key: string; disc: PadDisc; ask: { s: ShardSession; m: EnterMessage } | null }[] = [];
   /** The sites whose ground a booked pad asked for and that is not in yet (`warmPadGround`). */
   private readonly padSitesAsked = new Set<string>();
   /** The vehicle each account last asked to launch (`spawn`; replaced by its next, gone with its cancel or an answer that is no wait): what a booked pad is warmed for (`bookedDisc`). */
@@ -378,7 +359,7 @@ export class ShardCore {
    * by a later pass, or refused with the authority's sentence when the budget does not hold the pads). Nothing
    * else waits with it: the passes go on.
    */
-  private awaitGround(s: Session, m: Extract<ClientMessage, { type: 'spawn' | 'attach' }>, siteId: string): boolean {
+  private awaitGround(s: ShardSession, m: EnterMessage, siteId: string): boolean {
     if (own(this.deps.defs.sites, siteId) === undefined || this.ground.siteIn(siteId)) return false;
     this.groundWaits++;
     const settle = (fn: () => void): void => {
@@ -390,7 +371,7 @@ export class ShardCore {
       (r) =>
         settle(() => {
           if (this.sessions.get(s.n) !== s) return;
-          if (!r.ok && r.reason === 'overBudget') this.seat(s, m.reqId, { ok: false, reason: terrainRefusalText(r), alternative: null });
+          if (!r.ok && r.reason === 'overBudget') this.refuseEnter(s, m.reqId, terrainRefusalText(r));
           else this.client(s, m);
         }),
       (e: unknown) =>
@@ -433,7 +414,7 @@ export class ShardCore {
    * it). (A spawn waited here too until request universe-directory-45: its pad is booked and warmed before the seat
    * now, `warmPadGround`.)
    */
-  private awaitPadSurface(ask: { s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> } | null, vehicleId: string, siteId: string, padId: string): boolean {
+  private awaitPadSurface(ask: { s: ShardSession; m: EnterMessage } | null, vehicleId: string, siteId: string, padId: string): boolean {
     const disc = this.padDisc(vehicleId, siteId, padId);
     if (disc === null) return false;
     const key = `${vehicleId}@${siteId}/${padId}`;
@@ -637,15 +618,15 @@ export class ShardCore {
   }
 
   /**
-   * The sessions' stream of a host's islands, made where the host stands, with the host's half of `WITHHOLD_POSES`
-   * (no pose of a member whose outcome is due: the universe's rule, a setting of this shard). What the directory
+   * The sessions' stream of a host's islands and the parts that ask it, made where the host stands. What the directory
    * decided for a session is not the stream's to word: it says where it was told, to the directory's half.
    */
   private streamOf(host: UniverseHost): IslandStream {
-    // PROTOCOL 10's CARRIER: every input the island takes of a carried kind is an
-    // `input` operation in place of the island said again; the session layer sends it as a control record
-    // (src/net/session/budget.ts, "CARRIED INPUTS").
-    return new IslandStream(host, { withholdDuePoses: this.deps.settings.withholdPoses === true, carryInputs: true, told: (e, at) => this.dir.effect(e, at) });
+    const stream = new IslandStream(host, { told: (e, at) => this.dir.effect(e, at) });
+    this.islandOut = new IslandOut(host, stream);
+    this.records = new RecordsOut(this.port, stream);
+    this.outs = [this.islandOut, new NearOut(this.port, stream, () => this.rules.limits), new SlowOut(stream), this.records];
+    return stream;
   }
 
   /**
@@ -700,7 +681,7 @@ export class ShardCore {
     // (A second session of the account takes the first over; a resume is the same session's socket back.)
     this.dir.connect(m.accountId, m.callsign, m.token);
     this.host.settle();
-    const s: Session = { n: m.session, accountId: m.accountId, token: m.token, key: null, frameTick: -1, ownSlot: undefined, secondAt: -Infinity, halfAt: -Infinity, nearAt: -Infinity, farAt: -Infinity, debrisTold: new Set() };
+    const s: ShardSession = { n: m.session, accountId: m.accountId, token: m.token };
     this.sessions.set(s.n, s);
     this.byAccount.set(s.accountId, s);
     // Whatever replica the client holds is not the server's island any more: its next messages hold the island.
@@ -737,9 +718,13 @@ export class ShardCore {
     }
   }
 
-  private seat(s: Session, reqId: number, result: SeatResult): void {
+  private entered(s: ShardSession, reqId: number, result: EnteredMessage['result']): void {
     this.dir.shipsDue(s.n);
-    this.gate.hold({ t: 'seat', session: s.n, reqId, result });
+    this.gate.hold({ t: 'entered', session: s.n, reqId, result });
+  }
+
+  private refuseEnter(s: ShardSession, reqId: number, reason: string, instead: EnterRequest | null = null): void {
+    this.entered(s, reqId, { ok: false, reason, instead });
   }
 
   /** What a pad is asked to take of a vehicle at a site: a function of the library and the rules, measured once and kept. Null when either is unknown. */
@@ -758,60 +743,86 @@ export class ShardCore {
     return facts;
   }
 
-  private spawn(s: Session, m: Extract<ClientMessage, { type: 'spawn' }>): void {
-    const defs = this.deps.defs;
-    const site = own(defs.sites, m.request.site);
-    const vehicle = own(defs.vehicles, m.request.vehicleId);
-    if (!site || !vehicle) {
-      this.seat(s, m.reqId, { ok: false, reason: site ? `No such vehicle: ${m.request.vehicleId}` : `No such site: ${m.request.site}`, alternative: null });
-      return;
-    }
-    // (A spawn's pass holds every island of the isolate for as long as it lasts: what it took is in the metrics, `slow`.)
+  /** Somebody asks to be somewhere: at the helm of a ship from a pad, or of one that is there. */
+  private enter(s: ShardSession, m: EnterMessage): void {
+    const r = m.request;
+    if (r.kind === 'craft') this.launch(s, m, r);
+    else if (r.kind === 'station') this.sitDown(s, m, r);
+    else this.refuseEnter(s, m.reqId, 'You can only be in a ship for now: launch one, or take the seat of one of yours');
+  }
+
+  private launch(s: ShardSession, m: EnterMessage, r: Extract<EnterRequest, { kind: 'craft' }>): void {
+    if (r.load?.length || r.access !== undefined || (r.owner !== undefined && r.owner !== s.accountId)) return this.refuseEnter(s, m.reqId, 'A launch carries nothing in its bays yet, and is its pilot\'s own');
+    // (The surface under its pad is not waited for here: the directory books the pad and holds the launch first in its queue until this
+    // host's `warmPad` says the ground is ready, `warmPadGround`. The site's ground is in before the directory is asked.)
+    if (this.awaitGround(s, m, r.site)) return;
+    // (A launch's pass holds every island of the isolate for as long as it lasts: what it took is in the metrics, `slow`.)
+    this.carried.add('launch');
     const t0 = this.deps.now();
-    const facts = this.factsOf(vehicle.id, site.id)!;
+    const facts = this.factsOf(r.vehicle, r.site)!;
     const t1 = this.deps.now();
     // (The vehicle a booked pad is warmed for, until the launch is answered otherwise or cancelled: `bookedDisc`.)
-    this.spawnVehicles.set(s.accountId, vehicle.id);
-    const answer = this.dir.spawn(s.accountId, m.reqId, m.request, facts);
+    this.spawnVehicles.set(s.accountId, r.vehicle);
+    // (No pad named: the smallest that is free and takes it.)
+    const request: SpawnRequest = { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name };
+    const answer = this.dir.spawn(s.accountId, m.reqId, request, facts);
     if (answer.state !== 'queued') this.spawnVehicles.delete(s.accountId);
     this.host.settle();
-    this.carried.add(`spawn: the vehicle's measure ${(t1 - t0).toFixed(0)} ms, the directory and the craft on its pad ${(this.deps.now() - t1).toFixed(0)} ms`);
-    if (answer.state === 'seated') this.seat(s, m.reqId, { ok: true, vesselId: answer.vesselId, clockId: answer.clockId });
-    else if (answer.state === 'refused') this.seat(s, m.reqId, { ok: false, reason: answer.reason, alternative: answer.alternative });
+    this.carried.add(`launch: the vehicle's measure ${(t1 - t0).toFixed(0)} ms, the directory and the craft on its pad ${(this.deps.now() - t1).toFixed(0)} ms`);
+    if (answer.state === 'seated') this.entered(s, m.reqId, this.dir.entered(s.accountId, m.reqId, { ok: true, vesselId: answer.vesselId, clockId: answer.clockId }));
+    else if (answer.state === 'refused') this.refuseEnter(s, m.reqId, answer.reason, answer.alternative && { ...r, site: answer.alternative.site, pad: answer.alternative.pad, slot: answer.alternative.slot });
     // (A request that waits is told its place by the directory's own effects, and its seat when its turn comes.)
   }
 
-  private command(s: Session, m: Extract<ClientMessage, { type: 'command' }>): void {
-    const pilot = this.port.pilots.get(s.accountId);
-    const refuse = (reason: string): void => void this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: false, appliedTick: null, reason, alternative: null });
-    const c: WireCommand = m.command;
-    if (c.kind === 'abandon') {
-      const ok = this.dir.abandon(s.accountId, c.craftId, c.scrap);
+  private sitDown(s: ShardSession, m: EnterMessage, r: Extract<EnterRequest, { kind: 'station' }>): void {
+    if (r.station !== undefined) return this.refuseEnter(s, m.reqId, 'You can only take the helm for now');
+    const u = this.port;
+    let row: PortVessel | undefined;
+    for (const rec of u.vessels.values()) if (rec.status !== 'tombstone' && rec.crafts.some((c) => c.craftId === r.craft)) row = rec;
+    if (!row) return this.refuseEnter(s, m.reqId, 'No such ship');
+    // (A craft that stands on a pad and no host holds is built on the pad's ground when its seat is taken.)
+    const pad = row.pad ?? null;
+    if (pad !== null) {
+      const slash = pad.indexOf('/');
+      if (this.awaitGround(s, m, pad.slice(0, slash))) return;
+      if (row.crafts.length === 1 && this.awaitPadSurface({ s, m }, row.crafts[0]!.vehicleId, pad.slice(0, slash), pad.slice(slash + 1))) return;
+    }
+    this.carried.add('station');
+    const a = this.dir.attach(s.accountId, row.id, null);
+    this.host.settle();
+    this.entered(s, m.reqId, this.dir.entered(s.accountId, m.reqId, a));
+  }
+
+  private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null): void {
+    this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null });
+  }
+
+  /** What concerns the directory and no tick. */
+  private manage(s: ShardSession, m: Extract<ClientMessage, { type: 'manage' }>): void {
+    const { ask } = m;
+    if (ask.kind === 'scrap') {
+      const ok = this.dir.abandon(s.accountId, ask.craft, true);
       this.host.settle();
       this.dir.shipsDue(s.n);
-      this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok, appliedTick: null, reason: ok ? null : 'That craft cannot be abandoned', alternative: null });
-      return;
+      return this.answer(s, m.cmdId, ok ? null : 'That craft cannot be scrapped');
     }
-    if (c.kind === 'prepare') {
-      const facts = this.factsOf(c.vehicleId, c.site);
-      if (!facts) return refuse('No such vehicle or site');
-      const answer = this.dir.prepare(s.accountId, { site: c.site, pad: c.pad, name: c.name, access: c.access }, facts);
-      this.host.settle();
-      this.dir.shipsDue(s.n);
-      if (!answer.ok) return refuse(answer.reason);
-      this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: true, appliedTick: null, reason: null, alternative: null });
-      return;
-    }
-    if (!pilot || pilot.vesselId === null) return refuse('Not aboard a vessel');
-    let input: SeatInput;
-    if (c.kind === 'velocityReference') input = { kind: 'reference', vesselId: pilot.vesselId, reference: c.reference };
-    else if (ISLAND_COMMANDS.has(c.kind)) input = { kind: 'command', vesselId: pilot.vesselId, command: c as SeatCommand };
-    else return refuse(`The command "${c.kind}" has no mechanics on this server yet`);
+    if (ask.kind !== 'prepare') return this.answer(s, m.cmdId, 'The game cannot do that yet');
+    if (ask.load?.length) return this.answer(s, m.cmdId, 'A vehicle is prepared with nothing in its bays for now');
+    const answer = this.dir.prepare(s.accountId, { site: ask.site, pad: ask.pad, name: ask.name, access: ask.access }, this.factsOf(ask.vehicle, ask.site)!);
+    this.host.settle();
+    this.dir.shipsDue(s.n);
+    this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
+  }
+
+  /** A button of the station the session says it is at: the island judges at the tick whether it is. */
+  private act(s: ShardSession, m: Extract<ClientMessage, { type: 'act' }>): void {
+    const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? null;
+    if (vesselId === null) return this.answer(s, m.cmdId, 'Not aboard a vessel');
     this.flown(s);
-    const answer = this.host.input(s.accountId, input, m.tick);
+    const answer = this.host.input(s.accountId, { kind: 'act', vesselId, station: m.station, action: m.action, arg: m.arg }, m.tick);
     const r = commandResultOf(m.cmdId, answer);
     this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: r.ok, appliedTick: r.appliedTick, reason: r.reason, alternative: r.alternative });
-    // (A command the island queued for its stamp: the host's number of it, for a drop the universe may still tell.)
+    // (One the island queued for its stamp: the host's number of it, for a drop the universe may still tell.)
     if (r.ok && answer.fate === 'queued') {
       let cmds = this.hostCmds.get(s.accountId);
       if (!cmds) this.hostCmds.set(s.accountId, (cmds = new Map()));
@@ -823,11 +834,11 @@ export class ShardCore {
   /**
    * An input the directory or the island did not take (counted; logged once a second at most: a client can send
    * sixty a second). ITS CLIENT IS TOLD AT ONCE (`drop`: the session's `inputDropped`, protocol 7): the sample
-   * will never be applied, and a predicting client flies on it until it hears.
+   * will never be applied, and a predicting client flies on it until it hears. One for a station its hand has left says so.
    */
-  private refusedInput(s: Session, seq: number, reason: string): void {
+  private refusedInput(s: ShardSession, seq: number, reason: string): void {
     this.inputsRefused++;
-    this.say({ t: 'drop', session: s.n, seq });
+    this.say({ t: 'drop', session: s.n, seq, reason: reason === LAST_STATION ? 'station' : 'refused' });
     const up = this.time.upMs();
     if (up - this.refusalLoggedUp < 1000) return;
     this.refusalLoggedUp = up;
@@ -835,28 +846,26 @@ export class ShardCore {
   }
 
   /**
-   * A MESSAGE `refusalOf` REFUSED (./validate.ts): its sender is told why where the message has an answer (a launch or a
-   * seat: `seat`; a command, a time request, a detach: `cmd`; an input: `drop`), and the refusal is counted against the
+   * A MESSAGE `refusalOf` REFUSED (./validate.ts): its sender is told why where the message has an answer (an
+   * `enter`: `entered`; an act, a time request, whatever is managed: `cmd`; an input: `drop`), and the refusal is counted against the
    * account (`clientRefusals`, the metrics' `clientRefused`) and logged once a second at most. Nothing else is done.
    */
-  private refuseClient(s: Session, m: ClientMessage, reason: string): void {
+  private refuseClient(s: ShardSession, m: ClientMessage, reason: string): void {
     this.clientRefused++;
     if (this.clientRefusals.size >= CLIENT_REFUSALS_KEPT && !this.clientRefusals.has(s.accountId)) this.clientRefusals.clear();
     this.clientRefusals.set(s.accountId, (this.clientRefusals.get(s.accountId) ?? 0) + 1);
     switch (m.type) {
-      case 'spawn':
-      case 'attach':
-        this.seat(s, m.reqId, { ok: false, reason, alternative: null });
+      case 'enter':
+        this.refuseEnter(s, m.reqId, reason);
         break;
-      case 'command':
+      case 'act':
       case 'time':
-        this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: false, appliedTick: null, reason, alternative: null });
-        break;
-      case 'detach':
-        this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.reqId, ok: false, appliedTick: null, reason, alternative: null });
+      case 'manage':
+      case 'goal':
+        this.answer(s, m.cmdId, reason);
         break;
       case 'input':
-        for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq });
+        for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq, reason: 'refused' });
         break;
       default:
         break;
@@ -873,7 +882,7 @@ export class ShardCore {
   }
 
   /** The session flies the craft it was seated in (its first input): the stay on the pad counts from here (9.4). */
-  private flown(s: Session): void {
+  private flown(s: ShardSession): void {
     const pilot = this.port.pilots.get(s.accountId);
     if (!pilot || pilot.flown || pilot.vesselId === null) return;
     this.dir.flownTo(s.accountId);
@@ -881,19 +890,19 @@ export class ShardCore {
     this.dir.shipsDue(s.n);
   }
 
-  private client(s: Session, m: ClientMessage): void {
+  private client(s: ShardSession, m: ClientMessage): void {
     const u = this.port;
     switch (m.type) {
       case 'input': {
         const pilot = u.pilots.get(s.accountId);
         if (!pilot || pilot.vesselId === null) {
           this.inputCounts.noSeat += m.samples.length;
-          for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq });
+          for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq, reason: 'refused' });
           return;
         }
         this.flown(s);
         for (const sample of m.samples) {
-          const r = this.host.input(s.accountId, { kind: 'controls', vesselId: pilot.vesselId, controls: controlsOfWire(sample), sasHold: sample.sasHold }, sample.applyTick);
+          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId, station: sample.station, controls: sample.controls }, sample.applyTick);
           // WRITTEN, THEN TOLD: the acknowledgement promises an applied tick, so it waits for the batch that holds
           // the input's journal row (`Told`: the batch still to be made counts). It is told in the CLIENT's
           // number of the input: the host numbers an account's inputs itself, commands included.
@@ -911,43 +920,31 @@ export class ShardCore {
         }
         return;
       }
-      case 'command':
-        this.command(s, m);
+      case 'act':
+        this.act(s, m);
         return;
-      case 'spawn':
-        // (THE SURFACE UNDER ITS PAD IS NOT WAITED FOR HERE ANY MORE - request universe-directory-45 way (a): the directory
-        // books the pad and holds the launch first in its queue until this host's `warmPad` says the ground is ready,
-        // `warmPadGround`; the site's ground is still in before the directory is asked.)
-        if (this.awaitGround(s, m, m.request.site)) return;
-        this.carried.add('spawn');
-        this.spawn(s, m);
+      case 'enter':
+        this.enter(s, m);
         return;
-      case 'spawnCancel': {
+      case 'enterCancel':
         this.spawnVehicles.delete(s.accountId);
         this.dir.cancelSpawn(s.accountId);
         this.host.settle();
         return;
-      }
-      case 'attach': {
-        // (A craft that stands on a pad and no host holds is built on the pad's ground when its seat is taken.)
-        const row = u.vessels.get(m.vesselId);
-        const pad = row?.pad ?? null;
-        if (pad !== null && this.awaitGround(s, m, pad.slice(0, pad.indexOf('/')))) return;
-        if (pad !== null && row!.crafts.length === 1 && this.awaitPadSurface({ s, m }, row!.crafts[0]!.vehicleId, pad.slice(0, pad.indexOf('/')), pad.slice(pad.indexOf('/') + 1))) return;
-        this.carried.add('attach');
-        const a = this.dir.attach(s.accountId, m.vesselId, m.clockId);
-        this.host.settle();
-        this.seat(s, m.reqId, a.ok ? { ok: true, vesselId: a.vesselId, clockId: a.clockId } : { ok: false, reason: a.reason, alternative: null });
-        return;
-      }
-      case 'detach': {
+      case 'exit': {
         const a = this.dir.leave(s.accountId);
         this.stream.leaves(s.accountId);
         this.host.settle();
         this.dir.shipsDue(s.n);
-        this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.reqId, ok: a.ok, appliedTick: a.ok ? u.liveTick() : null, reason: a.ok ? null : a.reason ?? 'No seat to leave', alternative: null });
+        this.answer(s, m.reqId, a.ok ? null : (a.reason ?? 'No seat to leave'), a.ok ? u.liveTick() : null);
         return;
       }
+      case 'manage':
+        this.manage(s, m);
+        return;
+      case 'goal':
+        this.answer(s, m.cmdId, 'The game cannot do that yet');
+        return;
       case 'time': {
         const answer = this.dir.timeRequest(s.accountId, m.tick, m.request);
         this.host.settle();
@@ -964,7 +961,6 @@ export class ShardCore {
         return;
       case 'subscribe':
         this.dir.subscribe(s.n, m.change);
-        s.secondAt = -Infinity;
         return;
       case 'names':
         this.dir.names(s.n, m.vessels, m.accounts);
@@ -983,7 +979,7 @@ export class ShardCore {
         return;
       }
       default:
-        // `plan` is not carried by this server yet; pings and the time sync never leave the gateway.
+        // (What a client looks at, wants or can take changes nothing here; pings and the time sync never leave the gateway.)
         return;
     }
   }
@@ -1108,103 +1104,24 @@ export class ShardCore {
   // ------------------------------------------------------------------------------------------- a pass
 
   /**
-   * What a session is sent of this pass: THE ISLAND'S PART, made here where the host stands (the stream's take
-   * with every entry's place, the key or the delta, the near tier, the slow values, the durable tick and the
-   * feed's lines), handed to the directory's half, which joins it with what the directory decided for the
-   * session, adds its documents and says the frame (`DirectoryDoor.tellAll`: every session's part of the pass
-   * in one call).
+   * What a session is sent of this pass: THE ISLAND'S PART, made here where the host stands (the stream's take with every entry's place,
+   * then whatever the parts of ./out have for it, and the feed's lines), handed to the directory's half, which joins it with what the
+   * directory decided for the session, adds its documents and says the frame (`DirectoryDoor.tellAll`: every session's part in one call).
    */
-  private partOf(s: Session, second: boolean, half: boolean): IslandPart {
-    const u = this.port;
-    const part: IslandPart = { stream: this.stream.take(s.accountId, s.key ? { key: s.key, quantise: quantizePose } : null), debris: null, closing: this.closingMarks.length > 0 ? this.closingMarks : null, key: null, delta: null, near: [], slow: null, second: null };
-    for (const { message: m } of part.stream.entries) {
-      // The island sent whole (entered, moved, a new epoch, asked for again by `resync`): the replica made from
-      // it holds no key, so the frame of this pass is a KEY, never a delta against the key of the replica it replaces.
-      if (m.type === 'islandEnter') {
-        s.key = null;
-        // THE STATE FORM IS A DIFFERENCE AGAINST WHAT A REPLICA HOLDS: a
-        // session that is sent the island whole (it joined, it asked again, the island moved) holds another
-        // replica than the one the island's differences are against, so the island is told that it no longer
-        // knows what a replica holds of these members: each one's next outcome is whole.
-        if (this.deps.settings.compactOutcomes) {
-          const h = this.host.islands.get(m.islandId);
-          if (h) for (const id of m.members) h.island.replicaLost(id);
-        }
-      }
-      // An outcome of a vessel that is debris or a wreck by the directory's row: the session is told so before the
-      // frame (its budget gives such an outcome its turn after every other member's; `ServerSession.setDebris`).
-      if (m.type === 'islandOp' && m.body.op === 'outcome' && !s.debrisTold.has(m.vesselId)) {
-        const kind = u.vessels.get(m.vesselId)?.kind;
-        if (kind === 'debris' || kind === 'wreck') {
-          if (s.debrisTold.size >= DEBRIS_TOLD_KEPT) s.debrisTold.clear();
-          s.debrisTold.add(m.vesselId);
-          (part.debris ??= []).push(m.vesselId);
-        }
-      }
-    }
-    const pilot = u.pilots.get(s.accountId);
-    const islandId = pilot?.vesselId ? u.vessels.get(pilot.vesselId)?.islandId ?? null : null;
-    const h = islandId !== null ? this.host.islands.get(islandId) : null;
-    // A FRAME AFTER EVERY TAKE THAT HANDED THE SESSION A CARRIED INPUT (the lead's ruling of 2026-12-08, until the
-    // wire states a take's tick itself): the client places another pilot's input by where the server stood when it
-    // took it, and reads that from the frame that follows the take - the `tick` of a key or of a delta (a delta
-    // states it with no group changed, no pose in it). Otherwise a session is framed when its island has moved
-    // since its last frame; a take in a pass in which the island stood (the input queued ahead, carried out in the
-    // pass after the one that framed the island's tick) had no frame after it. Framed again at the same tick then.
-    const carried = part.stream.entries.some(({ message: m }) => m.type === 'islandOp' && m.body.op === 'input');
-    if (h && (h.island.tick !== s.frameTick || carried)) {
-      const tick = h.island.tick;
-      part.delta = s.key !== null && tick - s.key.message.tick < TICKS_PER_SECOND ? this.stream.delta(s.accountId, s.key, quantizePose) : null;
-      // (A delta of one member that states its controls alone has the shape of a control frame, whose tick is the
-      // change's, not the island's (`isControlFrame`): after a carried input the frame is then a key.)
-      if (carried && part.delta !== null && isControlFrame(part.delta)) part.delta = null;
-      if (part.delta === null) {
-        const key = this.stream.key(s.accountId);
-        if (key) {
-          // (The slot of the session's own vessel in its island's keys, when it is another, and the key's members by
-          // id: both are said before the frame that carries the key, where the frame is said.)
-          const ownSlotChanged = key.ownSlot !== s.ownSlot;
-          s.ownSlot = key.ownSlot;
-          s.key = key;
-          part.key = { message: key.message, ids: key.vesselIds, ownSlot: key.ownSlot, ownSlotChanged };
-        }
-      }
-      s.frameTick = tick;
-    } else if (!h) {
-      s.key = null;
-      s.frameTick = -1;
-    }
-    // THE NEAR TIER (14, tier B): the vessels of the other islands of the pilot's
-    // clock and the objects outside every island within the tier's reach of its vessel, the near band at 10 Hz
-    // and the far band at 2 Hz, each its own message; EVERY NEW REFERENCE ORBIT FIRST (a sample is an offset from
-    // its island's orbit: the gateway's queues keep that order to the socket, src/net/session/budget.ts). Every
-    // number of it is the rules' (`UniverseRules.limits`, protocol 8).
-    {
-      const tier = this.rules.limits;
-      const up = this.time.upMs();
-      const nearDue = up - s.nearAt >= 1000 / tier.nearRate;
-      const farDue = up - s.farAt >= 1000 / tier.nearFarRate;
-      if ((nearDue || farDue) && pilot?.vesselId) {
-        // (The tier's reach, band and warm-up are the rules', read by the stream itself: request server-persistence-10.)
-        const n = this.stream.near(s.accountId, { attitude: nearAttitude, far: farDue });
-        for (const o of n.origins) part.near.push(o);
-        // (Counted from when it was due, not from the pass that came to it: a rate, whatever the length of a pass.)
-        const next = (at: number, rate: number): number => (up - at < 2000 / rate ? at + 1000 / rate : up);
-        if (nearDue) {
-          s.nearAt = next(s.nearAt, tier.nearRate);
-          if (n.near) part.near.push(n.near);
-        }
-        if (farDue) {
-          s.farAt = next(s.farAt, tier.nearFarRate);
-          if (n.far) part.near.push(n.far);
-        }
-      }
-    }
-    if (half) part.slow = this.stream.slow(s.accountId, SLOW_VALUES);
-    // (The second's part of the island: the durable tick, and the feed's lines as the stream made them, without
-    // their callsigns: accounts are the directory's.)
-    if (second) part.second = { durable: this.stream.durable(s.accountId), lines: this.stream.feedOf(s.accountId) };
-    return part;
+  private partOf(s: ShardSession, up: number): IslandPart {
+    const stream = this.stream.take(s.accountId, this.islandOut.frames(s));
+    this.islandOut.taken(s, stream);
+    const messages: ServerMessage[] = [];
+    for (const o of this.outs) if (o.due(s, up)) o.push(s, messages);
+    return {
+      stream,
+      debris: this.records.debris(s, stream),
+      closing: this.closingMarks.length > 0 ? this.closingMarks : null,
+      members: this.islandOut.members(s),
+      messages,
+      // (Without their callsigns: accounts are the directory's.)
+      lines: this.feedBeat.take(s, up) ? this.stream.feedOf(s.accountId) : null,
+    };
   }
 
   /** Whether the universe stands and this core makes passes of it (it was started or took a dead isolate's islands over): a pass of such a core begins with the pass's time. */
@@ -1388,11 +1305,8 @@ export class ShardCore {
     if (!this.frozen && this.ground.awake) {
       const tStep = this.deps.now();
       this.doing = 'the islands';
-      // THE COMPACT CONTACT OUTCOME (`COMPACT_OUTCOMES`; contact-docking's 9788028f): the islands of this shard
-      // report a contact that changed nothing but the member's state in the codec's state form. The island's
-      // switch, set here on every island the host holds (a host's setting like `recordOps`; the universe's
-      // `HostOptions` has no word for it yet).
-      if (this.deps.settings.compactOutcomes) for (const h of this.host.islands.values()) if (!h.island.compactOutcomes) h.island.compactOutcomes = true;
+      // (A contact that changed nothing of a member but its state is told in some 230 bytes where the whole member is 2,760.)
+      for (const h of this.host.islands.values()) h.island.compactOutcomes = true;
       // (The lanes' executor: every island to its clock while `lagCap` is 0; a freeze that was asked brings them there in any lane.)
       this.lanes.pass(up, this.freezeAsked !== null);
       for (const w of this.host.takeTerrainWaits()) if (w.behind || w.ms >= WAIT_WORTH_A_LINE_MS) this.deps.log('terrain-wait', { island: w.islandId, vessels: w.vesselIds.slice(0, 8), ms: Math.round(w.ms), behind: w.behind, over: w.over });
@@ -1424,7 +1338,7 @@ export class ShardCore {
         if (cmdId !== undefined) {
           cmds!.delete(d.seq);
           this.inputCounts.droppedCommands++;
-          this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: false, appliedTick: null, reason: 'The craft left its island before the command was applied', alternative: null });
+          this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: false, appliedTick: null, reason: d.reason === 'station' ? 'You sat down elsewhere before it was done' : 'The craft left its island before it was done', alternative: null });
           continue;
         }
         const seq = seqs?.get(d.seq);
@@ -1433,7 +1347,7 @@ export class ShardCore {
         if (this.acksTold.get(s.n)?.has(seq)) this.inputCounts.ackedThenDropped++;
         else this.withdrawn.add(`${s.n}:${seq}`);
         this.inputCounts.droppedQueued++;
-        this.say({ t: 'drop', session: s.n, seq });
+        this.say({ t: 'drop', session: s.n, seq, reason: d.reason });
       }
     }
     // Written, then told: the answers of the calls that are durable now.
@@ -1449,8 +1363,6 @@ export class ShardCore {
       this.say(told);
     }
     // (The input numbers whose batch is durable are what a resume retires: kept where the batches leave, `DirectoryCore.flushOut`.)
-    const second = (s: Session): boolean => (up - s.secondAt >= 1000 ? ((s.secondAt = up), true) : false);
-    const half = (s: Session): boolean => (up - s.halfAt >= 500 ? ((s.halfAt = up), true) : false);
     const tTell = this.deps.now();
     this.doing = 'telling the sessions';
     // EVERY SESSION'S ISLAND PART IS MADE FIRST, THEN ALL ARE HANDED OVER IN ONE CALL (making a
@@ -1461,7 +1373,7 @@ export class ShardCore {
     const parts: SessionPart[] = [];
     // (The ends of followings the islands told since the last pass: every session is told them before its frame.)
     this.closingMarks = this.closing?.take() ?? [];
-    for (const s of this.sessions.values()) parts.push({ session: s.n, part: this.partOf(s, second(s), half(s)) });
+    for (const s of this.sessions.values()) parts.push({ session: s.n, part: this.partOf(s, up) });
     if (parts.length > 0) for (let due = this.dir.tellAll(parts); due !== null; due = this.dir.tellShips(due.session, shipFiguresOf(this.host, due.ids)));
     this.totals.tellMs += this.deps.now() - tTell;
     this.dir.tickLines(this.stream.takeNews());

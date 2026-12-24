@@ -118,19 +118,14 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
   }, 120_000);
 
   /**
-   * THE SAME SCENE WITH A SESSION EACH, FED THE STREAM ALONE, BEFORE AND AFTER PROTOCOL 10's CARRIER
-   * (the lead's count for F19's item 1: the islandEnter of a docking and seat scene must fall to
-   * the entries alone). Bob's seat is an island input (Ann was sent the island for it), Ann's undock a command (Bob
-   * was); carried, each is an `input` operation, and each replica is the island at every pass end of the flight.
+   * THE SAME SCENE WITH A SESSION EACH, FED THE STREAM ALONE. Bob's seat is an island input, Ann's undock a command: each is an
+   * `input` operation, and each replica is the island at every pass end of the flight.
    */
-  it.each([
-    ['the stream of protocol 9 (carryInputs false)', false],
-    ['protocol 10\'s carrier (carryInputs true)', true],
-  ])('a seat and an undock, %s: the islandEnter of each session, and each replica the island at every pass end', async (_stream, carryInputs) => {
+  it('a seat and an undock: each session is sent the island once, and each replica is the island at every pass end', async () => {
     const { defs, system } = await world();
     const { lib } = tandemLibrary(defs, 'station');
     const rg = await hostRig(undefined, { padDuties: false, recordOps: true }, { defs: lib, system, epochTick: EPOCH });
-    const feed = new HostMessages(rg.host, { carryInputs });
+    const feed = new HostMessages(rg.host);
     const ids = seededCraftIds();
     const pair = assembleVessel(lib, TANDEM, { stagesAlreadyFired: 1, craft: { craftId: ids.next(TANDEM), joinedTick: rg.u.liveTick(), ids } });
     pair.crafts[0]!.ownerId = 'ann';
@@ -169,11 +164,9 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     await flyControlTicks(rg, 1.5, each);
     const h = rg.host.islands.get(islandId)!;
     expect(h.island.seatOf('ann')!.vesselId).not.toBe(h.island.seatOf('bob')!.vesselId);
-    // BEFORE: Ann is sent the island again for Bob's seat, Bob for Ann's undock. AFTER: each entered once, nothing more.
-    expect(ann.reasons()).toEqual(carryInputs ? [['entered', 1]] : [['entered', 1], ['input station', 1]]);
-    expect(bob.reasons()).toEqual(carryInputs ? [['entered', 1]] : [['entered', 1], ['command lights', 1]]);
+    for (const r of [ann, bob]) expect(r.reasons()).toEqual([['entered', 1]]);
     expect(compared).toBeGreaterThan(100);
-    console.info(`seat and undock, ${carryInputs ? 'carried' : 'protocol 9'}: islandEnter ann ${JSON.stringify(ann.reasons())}, bob ${JSON.stringify(bob.reasons())}; carried inputs handed ann ${ann.inputs}, bob ${bob.inputs}; ${compared} pass ends compared`);
+    console.info(`seat and undock: islandEnter ann ${JSON.stringify(ann.reasons())}, bob ${JSON.stringify(bob.reasons())}; carried inputs handed ann ${ann.inputs}, bob ${bob.inputs}; ${compared} pass ends compared`);
     rg.host.dispose();
   }, 120_000);
 });

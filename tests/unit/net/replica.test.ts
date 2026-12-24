@@ -14,18 +14,26 @@
  * releases it, is given to `RollbackReplica`, which is what a predicting client does with a late operation.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { IslandEnterMessage, IslandOpMessage } from '@/core/contracts/net';
+import type { IslandEnterMessage } from '@/core/contracts/net';
+import type { IslandOpMessage } from '@/core/contracts/wire';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
 import { budgetOptionsOf } from '@/net/session/server';
 import { decodeIsland, opOfWire, sameOperation, type AppliedOp, type Island, type IslandDeps } from '@/sim/island';
 import { loadLibrary, replicaAgrees, setup, TOLERANCE, type Setup } from '../sim-island/helpers';
 import { flyBreakup, startBreakup } from './helpers/breakup';
 import { TestGateway } from './helpers/gateway';
+import { bodyOf, opOnWire } from './helpers/onWire';
+import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 
 /** Through the wire: the messages a client holds after decoding the frame a server encoded. */
 function overTheWire<T extends IslandEnterMessage | IslandOpMessage>(messages: readonly T[]): T[] {
-  const res = decodeFrame(encodeFrame(messages), { source: 'server', maxBytes: 64 * 1024 * 1024 });
+  const names = new HandleTableOut();
+  const records = messages.map((m) => encodeMessage(m, names));
+  const pending = names.takePending();
+  const handles = new HandleTableIn();
+  if (pending) decodeFrame(encodeFrame([pending]), { source: 'server', handles });
+  const res = decodeFrame(assembleFrame(records), { source: 'server', handles, maxBytes: 64 * 1024 * 1024 });
   if (!res.ok) throw new Error(JSON.stringify(res.error));
   return res.messages as T[];
 }
@@ -61,7 +69,7 @@ class RollbackReplica {
   }
 
   private applyStamped(island: Island): void {
-    for (const m of this.log) if (m.tick === island.tick) island.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(m.body, m.tick)!, checksum: m.checksum });
+    for (const m of this.log) if (m.tick === island.tick) island.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(bodyOf(m), m.tick)!, checksum: m.checksum });
   }
 
   private step(): void {
@@ -144,7 +152,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
         while (server.tick < enter.tick + 8 * 120 && server.members.length > 0) {
           // The server's tick, as `flyBreakup` flies it: the pilot's inputs of the tick, its step; what it reports, through the wire.
           for (const given of inputs) if (given.atTick === server.tick) server.applyInput(given.input);
-          const reportedNow: IslandOpMessage[] = server.step().ops.map((op) => ({ type: 'islandOp', island: 1, epoch: 1, tick: op.tick, seq: ++seq, vesselId: op.vesselId, body: op.body, checksum: op.checksum }));
+          const reportedNow = server.step().ops.map((op) => opOnWire({ type: 'islandOp', island: 1, epoch: 1, tick: op.tick, seq: ++seq, vesselId: op.vesselId, body: op.body, checksum: op.checksum }));
           offered += reportedNow.length;
           const ops = reportedNow.length > 0 ? overTheWire(reportedNow) : [];
           // The pilot's own inputs of this tick (a predicting client applies them itself), then its own step.
@@ -152,7 +160,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
           const own = replica.step();
           for (const m of ops) {
             if (m.tick !== replica.tick) continue;
-            const body = opOfWire(m.body, m.tick);
+            const body = opOfWire(bodyOf(m), m.tick);
             expect(body).not.toBeNull();
             const reported: AppliedOp = { tick: m.tick, vesselId: m.vesselId, body: body!, checksum: m.checksum };
             // The replica's own step made this separation too, and counted its members differently: the two bodies
@@ -210,7 +218,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       ['the capsule', 7, 3],
     ] as const) {
       const flight = flyBreakup(s, stages, seed, 16, 1, { pilot: true, hashes: true });
-      const all = flight.steps.flatMap((st) => st.ops);
+      const all = flight.steps.flatMap((st) => st.ops.map(opOnWire));
       const lastOutcome = new Map<string, number>();
       for (const m of all) if (m.body.op === 'outcome') lastOutcome.set(m.vesselId, m.seq);
       const arrives = (m: IslandOpMessage): boolean => m.body.op !== 'outcome' || lastOutcome.get(m.vesselId) === m.seq;
@@ -223,7 +231,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       let after = 0;
       let lastSeq = 0;
       for (const step of flight.steps) {
-        const ops = overTheWire(step.ops.filter(arrives));
+        const ops = overTheWire(step.ops.map(opOnWire).filter(arrives));
         const hashes = new Map(step.hashes.map((h) => [h.tick, h.hash]));
         while (replica.tick < step.tick) {
           for (const given of flight.inputs) if (given.atTick === replica.tick) replica.applyInput(given.input);
@@ -233,7 +241,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
             // What arrives is in the order of its sequence numbers, with gaps where an outcome was replaced.
             expect(m.seq).toBeGreaterThan(lastSeq);
             lastSeq = m.seq;
-            replica.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(m.body, m.tick)!, checksum: m.checksum });
+            replica.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(bodyOf(m), m.tick)!, checksum: m.checksum });
           }
           const expected = hashes.get(replica.tick);
           if (expected === undefined) continue;
@@ -255,7 +263,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
 
   it("lead decision 1 (a): outcome, operation, outcome of one member through the gateway under a budget that makes outcomes wait: the earlier outcome leaves before the operation, and a replica fed the gateway's output holds the server's hash from the last outcome on", () => {
     const flight = flyBreakup(s, 4, 3, 16, 1, { hashes: true });
-    const all = flight.steps.flatMap((st) => st.ops);
+    const all = flight.steps.flatMap((st) => st.ops.map(opOnWire));
     const inbox: IslandOpMessage[] = [];
     // A quarter of the sustained budget and no burst: the outcomes of the break-up queue up behind their share.
     const gw = new TestGateway({ ...budgetOptionsOf(wireLimits(DEFAULT_UNIVERSE_RULES)), bytesPerSecond: 1500, burstSeconds: 0 }, (sent) => {
@@ -267,7 +275,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       gw.at((k * 1000) / 60);
       const st = flight.steps[k];
       if (st) {
-        for (const op of st.ops) gw.push(op);
+        for (const op of st.ops) gw.push(opOnWire(op));
         // The client predicts as far as the server stands; what the gateway lets through arrives behind it.
         replica.advanceTo(st.tick);
       }
@@ -327,13 +335,13 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
     const flight = flyBreakup(s, 4, 3, 16, 1);
     const enter = overTheWire([flight.enter])[0]!;
     const replica = decodeIsland(s.deps, enter.state.bytes, { mode: 'predict' });
-    const first = overTheWire(flight.steps.flatMap((st) => st.ops))[0]!;
+    const first = overTheWire(flight.steps.flatMap((st) => st.ops.map(opOnWire)))[0]!;
     // The replica is ahead of the stamp, as a predicting client always is.
     while (replica.tick <= first.tick) replica.step();
     const before = replica.hash();
     let refusal: { problem?: string; tick?: number } = {};
     try {
-      replica.applyReported({ tick: first.tick, vesselId: first.vesselId, body: opOfWire(first.body, first.tick)!, checksum: first.checksum });
+      replica.applyReported({ tick: first.tick, vesselId: first.vesselId, body: opOfWire(bodyOf(first), first.tick)!, checksum: first.checksum });
     } catch (e) {
       refusal = (e as { info: { problem: string; tick: number } }).info;
     }

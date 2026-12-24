@@ -64,7 +64,6 @@ export function nearLostMs(limits: NearRates): { near: number; far: number } {
 const STAGE_WAIT_MS = 8000;
 /** No vessel is pushed harder than this, m/s^2 (twenty g: an escape motor, a hard aerobraking; beyond it a sample's place is doubted, `NearSet.band`). */
 const IMPLAUSIBLE_ACCELERATION = 200;
-/** Engines that can burn as the vessel is staged. */
 /** A vessel is drawn once the relevant set has told its size, by which its stages are known; this long it is waited for, ms. */
 const SIZE_WAIT_MS = 1500;
 /** A later stage is taken for a size nearer by this, m: less is propellant that went. */
@@ -82,7 +81,22 @@ function extent(v: Vessel): number {
   return out;
 }
 
+/** Engines that can burn as the vessel is staged. */
 const armed = (v: Vessel): number => v.parts.reduce((n, p) => n + p.modules.filter((m) => m.type === 'engine' && m.active && !m.flameout).length, 0);
+/** Half the length of a structure, m: no sphere smaller than this holds it, however its fuel has moved its centre of mass. */
+function halfLength(v: Vessel): number {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const { def, rot, pos } of v.parts) {
+    for (const y of [def.bounds.yMin, def.bounds.yMax]) {
+      const at = v3.add(pos, quat.rotate(rot, { x: 0, y, z: 0 })).y;
+      low = Math.min(low, at);
+      high = Math.max(high, at);
+    }
+  }
+  return (high - low) / 2;
+}
+
 const throttleOf = (t: Track): number => (t.engines.length === 0 ? 0 : t.engines.reduce((a, b) => a + b, 0) / t.engines.length);
 
 /** Below this speed against the turning body a vessel that burns nothing stands on it, m/s (the coarse grid resolves 1 m/s). */
@@ -133,7 +147,7 @@ interface Track {
   /** It stands where the server said it came to rest: nothing more is said of it until it moves or leaves. */
   resting: boolean;
   /** What its stages were last worked out from (`stageOf`). */
-  staged: { vessel: Vessel; burning: number; names: number } | null;
+  staged: { vessel: Vessel; burning: number; names: number; radius: number | null } | null;
 }
 
 export interface NearStats {
@@ -411,7 +425,8 @@ export class NearSet extends FarSet {
 
   /**
    * The structure drawn, and the staging it shows. A sample states the thrust of each engine that burns and no stage: THE STAGES
-   * FIRED ARE THE FEWEST THAT ACCOUNT FOR WHAT THE SERVER SAID, which is how many engines burn and which pieces it names.
+   * FIRED ARE THE FEWEST THAT ACCOUNT FOR WHAT THE SERVER SAID, which is how many engines burn, which pieces it names and what size
+   * the vessel has left (a piece that comes off out of the tier's reach is never named).
    */
   private structure(t: Track, burning: number, nowMs: number, inIsland: boolean, events: SimEvent[], tick: number): void {
     if (!t.object) {
@@ -501,18 +516,26 @@ export class NearSet extends FarSet {
   private stageOf(t: Track, burning: number): number {
     const held = t.pending ? t.pending.vessel : t.object?.vessel;
     if (!held) return t.stage;
-    if (t.staged !== null && t.staged.vessel === held && t.staged.burning === burning && t.staged.names === this.names) return t.stage;
-    t.staged = { vessel: held, burning, names: this.names };
+    const radius = this.census.relevantEntry(t.id)?.radius ?? null;
+    if (t.staged !== null && t.staged.vessel === held && t.staged.burning === burning && t.staged.names === this.names && t.staged.radius === radius) return t.stage;
+    t.staged = { vessel: held, burning, names: this.names, radius };
     let named = t.stage;
     let first = armed(held) >= burning ? t.stage : null;
+    // (What is larger than the sphere the server states has lost a stage since. A radius from before a staging is only larger.)
+    let fits = radius === null || halfLength(held) <= radius + SIZE_STEP ? t.stage : null;
     for (const next of this.stagesFrom(held)) {
       if (next.spawned.some((p) => this.tracks.has(p.id) || this.told.has(p.id))) {
         named = next.stage;
         first = null;
       }
       if (first === null && armed(next.vessel) >= burning) first = next.stage;
+      if (fits === null && radius !== null) {
+        const half = halfLength(next.vessel);
+        // (Between half its length and all of it; a wreck fits no stage.)
+        if (half <= radius + SIZE_STEP && radius <= 2 * half + SIZE_STEP) fits = next.stage;
+      }
     }
-    return Math.max(named, burning > 0 ? (first ?? named) : named);
+    return Math.max(named, fits ?? named, burning > 0 ? (first ?? named) : named);
   }
 
   /** The structure of a vessel never held: its vehicle with the stages fired, or the piece of that vehicle with this id. `waits`: for its size, which is still to come. */

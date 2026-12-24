@@ -250,7 +250,7 @@ describe('the normal mix: five wire-level clients, combined shape, host stack, o
           sent[k]! += player.sentInputs;
           // The throttle closed: coasting, seated, in the air.
           phase[k] = 'coast';
-          c.input({ throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }, c.tickNow()! + LEAD_TICKS, null);
+          c.input({ throttle: 0, pitch: 0, yaw: 0, }, c.tickNow()! + LEAD_TICKS);
           sent[k]!++;
           await sleep(COAST_S * 1000);
           // The pilot leaves; (connected and without a craft for the time away, where the mix has one;) the next pad.

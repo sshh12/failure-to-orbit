@@ -11,8 +11,8 @@ import { ByteWriter } from '@/net/codec/bytes';
 import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { MAX_STEPPED_RUN_TICKS, operationRole, randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
-import { ClientSession } from '@/net/session/client';
-import { ServerSession } from '@/net/session/server';
+import { ClientSession } from '@/net/v21/client';
+import { ServerSession } from '@/net/v21/server';
 
 type Op = Extract<ServerMessage, { type: 'islandOp' }>;
 

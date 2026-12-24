@@ -31,7 +31,8 @@
  * response, and a test drives five hundred readers through it without a socket.
  */
 import { gzipSync } from 'node:zlib';
-import type { CensusDocument, LiveDocument, LobbySummary, StatusDocument } from '@/core/contracts/net';
+import type { LiveDocument, LobbySummary, StatusDocument } from '@/core/contracts/net';
+import type { CensusDocument } from '@/core/contracts/wire';
 import type { CensusAnswer, LiveAnswer, LobbyFacts, StatusAnswer } from '../link/messages';
 import { accountOfToken } from '../gate/sessionToken';
 import { RequestRate, RouteBytes, type DayBudget, type RouteByteSettings } from './budget';

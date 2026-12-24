@@ -14,10 +14,11 @@
  * numbers that are a clock's or a heap's.
  */
 import { createHash } from 'node:crypto';
-import type { ClientMessage, ServerMessage } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import type { FromShard, Seed } from '../../../server/link/messages';
 import { loadLibrary } from '../session/fixtures';
 import type { Rig } from './rig';
+import { board, input, launch, levers, press, scrap } from '../../support/words';
 
 const SITE = 'ka-lae';
 const LEAD = 18;
@@ -101,7 +102,7 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
   for (const [n, pad, vehicle] of [[1, 'lc-1', 'meridian-lunar'], [2, 'lc-2', 'meridian-lunar']] as const) {
     a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `PILOT${n}`, token: `tok-${n}`, resume: false });
     await run(a, 0.2);
-    a.client(n, { type: 'subscribe', change: { padSites: [SITE] } }, { type: 'spawn', reqId: 1, request: { vehicleId: vehicle, site: SITE, pad, slot: { kind: 'live' }, name: `Log ${n}` } });
+    a.client(n, launch(1, { vehicleId: vehicle, site: SITE, pad, slot: { kind: 'live' }, name: `Log ${n}` }));
     await run(a, 0.5);
   }
   const [first, second] = seatsOf(a) as [string, string];
@@ -113,8 +114,8 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
   const t0 = await a.liveTick();
   let seq = 0;
   let asked = 100;
-  const lever = (k: number): ClientMessage => ({ type: 'input', samples: [{ seq: ++seq, applyTick: t0 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: -(k % 4), yaw: k % 7 === 0 ? 2 : 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
-  a.client(1, lever(0), { type: 'command', cmdId: 7, tick: t0 + LEAD, command: { kind: 'sas', on: true } }, { type: 'command', cmdId: 8, tick: t0 + LEAD, command: { kind: 'stage' } });
+  const lever = (k: number): ClientMessage => input(levers(++seq, t0 + LEAD + 4 * k, 255, -(k % 4), k % 7 === 0 ? 2 : 0));
+  a.client(1, lever(0), press(7, t0 + LEAD, { kind: 'sas', on: true }), press(8, t0 + LEAD, { kind: 'stage' }));
   // (The second pilot's session: 2, then 3 once its socket was lost and it resumed; null while it has none.)
   let other: number | null = 2;
   for (let k = 1; k <= 240; k++) {
@@ -123,10 +124,10 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
     // (Every island's tick and hash, three times a second: the flight itself is in the record, not only what was said of it.)
     if (k % 10 === 5) a.tell({ t: 'ask', id: ++asked, what: 'islands' });
     // The second pilot lifts off too (two islands under thrust, each in the other's near tier), a sample every third pass.
-    if (k === 20) a.client(2, { type: 'input', samples: [{ seq: 1, applyTick: t0 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 20, tick: t0 + LEAD + 4 * k, command: { kind: 'stage' } });
-    if (k > 20 && k % 3 === 0 && other !== null) a.client(other, { type: 'input', samples: [{ seq: k, applyTick: t0 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: (k % 5) - 2, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    if (k === 20) a.client(2, input(levers(1, t0 + LEAD + 4 * k, 255)), press(20, t0 + LEAD + 4 * k, { kind: 'stage' }));
+    if (k > 20 && k % 3 === 0 && other !== null) a.client(other, input(levers(k, t0 + LEAD + 4 * k, 255, (k % 5) - 2)));
     if (k === 40) a.tell({ t: 'ask', id: ++asked, what: 'live' }, { t: 'ask', id: ++asked, what: 'census', soi: bodyId, since: null }, { t: 'ask', id: ++asked, what: 'census', soi: bodyId, since: 1 });
-    if (k === 70) a.client(2, { type: 'time', cmdId: 70, tick: t0 + LEAD + 4 * k, request: { kind: 'setRate', warpIndex: 1 } }, { type: 'command', cmdId: 71, tick: t0 + LEAD + 4 * k, command: { kind: 'velocityReference', reference: 'orbit' } });
+    if (k === 70) a.client(2, { type: 'time', cmdId: 70, tick: t0 + LEAD + 4 * k, request: { kind: 'setRate', warpIndex: 1 } }, press(71, t0 + LEAD + 4 * k, { kind: 'reference', reference: 'orbit' }));
     if (k === 90) {
       const enter = a.messages.get(1)!.filter((m): m is Extract<ServerMessage, { type: 'islandEnter' }> => m.type === 'islandEnter').at(-1)!;
       a.client(1, { type: 'resync', island: enter.island, epoch: enter.epoch, tick: enter.tick, reason: 'checksum' }, { type: 'resync', island: enter.island + 7, epoch: enter.epoch, tick: enter.tick, reason: 'bound' });
@@ -140,11 +141,11 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
       other = 3;
     }
     // (It leaves its seat in the air and takes it again.)
-    if (k === 152) a.client(3, { type: 'detach', reqId: 152 });
-    if (k === 160) a.client(3, { type: 'attach', reqId: 160, vesselId: second, clockId: null });
+    if (k === 152) a.client(3, { type: 'exit', reqId: 152 });
+    if (k === 160) a.client(3, board(160, second));
     if (k === 150) a.tell({ t: 'ask', id: ++asked, what: 'status' }, { t: 'ask', id: ++asked, what: 'state' }, { t: 'ask', id: ++asked, what: 'islands' });
     if (k === 170) a.tell({ t: 'seed', id: ++asked, seeds: [{ form: 'row', kind: 'debris', crafts: [{ vehicleId: 'solstice-kestrel', ownerId: 'acc-2', command: false, name: 'Piece' }], massKg: 800, radius: 2, at: { orbit: orbit(10, 500_000) } }, { form: 'vehicles', orbit: orbit(60, 400_000), crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-2', name: 'Parked' }] }] });
-    if (k === 200) a.client(3, { type: 'command', cmdId: 200, tick: t0 + LEAD + 4 * k, command: { kind: 'abandon', craftId: 'no-such-craft', scrap: false } }, { type: 'spawnCancel', reqId: 1 });
+    if (k === 200) a.client(3, scrap(200, 'no-such-craft'), { type: 'enterCancel', reqId: 1 });
     if (k === 210) a.tell({ t: 'freeze', reason: 'recovering' });
     if (k === 220) a.tell({ t: 'thaw' });
   }
@@ -166,7 +167,7 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
   await run(b, 0.2);
   const t1 = Math.max(...(await b.islands()).map((i) => i.tick));
   for (let k = 0; k < 60; k++) {
-    b.client(11, { type: 'input', samples: [{ seq: ++seq, applyTick: t1 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: k % 3, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    b.client(11, input(levers(++seq, t1 + LEAD + 4 * k, 255, k % 3)));
     if (k % 10 === 5) b.tell({ t: 'ask', id: ++asked, what: 'islands' });
     await pass(b);
   }

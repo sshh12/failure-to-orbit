@@ -13,6 +13,7 @@ import type { FromShard, Seed, ToShard } from '../../../server/link/messages';
 import { IdleServer } from '../../../server/roles/idle';
 import { PassTime } from '../../../server/shard/directory';
 import { makeRig, RIG_EPOCH, type Rig, type RigOptions } from './rig';
+import { board } from '../../support/words';
 
 /** A lamp that never lets its vessel rest, when the test wants one. */
 const planted = vi.hoisted(() => ({ on: false }));
@@ -175,7 +176,7 @@ const touches = (s: Server, vesselId: string): boolean => (s.rig!.core as unknow
 async function boards(s: Server, session: number, vesselId: string): Promise<void> {
   s.open(session, 'ann');
   await s.run(3);
-  s.rig!.client(session, { type: 'attach', reqId: session, vesselId, clockId: null });
+  s.rig!.client(session, board(session, vesselId));
   await s.run(1);
   expect(s.rig!.seat(session)!.result).toMatchObject({ ok: true, vesselId, clockId: 'live' });
 }

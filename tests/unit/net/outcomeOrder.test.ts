@@ -19,15 +19,16 @@ import { said } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { IslandOpBody, ServerMessage } from '@/core/contracts/net';
+import type { IslandOpBody, ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { BudgetOptions } from '@/net/session/budget';
-import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
-import { randomMessage } from '@/net/codec/v21/messages';
+import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/framing';
+import { randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 import { encodeIslandInput, type IslandInput } from '@/sim/island';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
 import { NARROW, NARROW_RULES } from './helpers/narrow';
+import { blobOf, helm } from './helpers/onWire';
 
 type Key = Extract<ServerMessage, { type: 'islandKey' }>;
 type Delta = Extract<ServerMessage, { type: 'islandDelta' }>;
@@ -36,11 +37,9 @@ type Op = Extract<ServerMessage, { type: 'islandOp' }>;
 const decodeOne = (record: Uint8Array): ServerMessage => decodeFrame(assembleFrame([record]), { source: 'server' }).messages[0] as ServerMessage;
 
 /**
- * A gateway session WITH THE RULE ON (`ServerConfig.withholdPoses`). The rule is a setting, OFF BY DEFAULT until
- * protocol 9's compact contact outcome (the lead's decision of 2026-12-03): every case below but the one that
- * says "off" runs with it on, as it will run once the outcomes are small enough to leave within a few ticks.
+ * A gateway session: no key and no delta states a member whose outcome waits.
  */
-const withholding = (budget: BudgetOptions, onSent: (s: Sent) => void, on = true): TestGateway => new TestGateway(budget, onSent, DEFAULT_UNIVERSE_RULES, on);
+const withholding = (budget: BudgetOptions, onSent: (s: Sent) => void): TestGateway => new TestGateway(budget, onSent);
 
 function sampleOf<T>(make: (g: Gen) => T | undefined): T {
   for (let seed = 1; seed < 500; seed++) {
@@ -49,7 +48,7 @@ function sampleOf<T>(make: (g: Gen) => T | undefined): T {
   }
   throw new Error('no random instance has what the test needs');
 }
-const keyVessel = sampleOf((g) => randomMessage('islandKey', g).vessels[0]);
+const keyVessel = { ...sampleOf((g) => randomMessage('islandKey', g).vessels[0]), frame: null, stations: [helm(0, [])] };
 const pose = sampleOf((g) => randomMessage('islandDelta', g).vessels.find((v) => v.pose !== null)?.pose ?? undefined);
 
 const MEMBERS = 30;
@@ -58,7 +57,7 @@ const ISLAND = 1;
 const distanceOf = (k: number): number => (k === 0 ? 0 : (MEMBERS - k) * 10);
 const idOf = (k: number): string => (k === 0 ? 'craft' : `craft~piece-${k}`);
 const key = (tick: number, members = MEMBERS): Key => ({ type: 'islandKey', island: ISLAND, tick, vessels: Array.from({ length: members }, (_, k) => ({ ...keyVessel, slot: k, acc: null, pos: { x: keyVessel.pos.x + distanceOf(k), y: keyVessel.pos.y, z: keyVessel.pos.z } })) });
-const delta = (tick: number, keyTick: number, members = MEMBERS): Delta => ({ type: 'islandDelta', island: ISLAND, tick, keyTick, vessels: Array.from({ length: members }, (_, k) => ({ slot: k, pose, controls: null, partFast: null, contact: null })) });
+const delta = (tick: number, keyTick: number, members = MEMBERS): Delta => ({ type: 'islandDelta', island: ISLAND, tick, keyTick, vessels: Array.from({ length: members }, (_, k) => ({ slot: k, pose, supported: null, stations: null, fast: null })) });
 let opSeq = 0;
 const op = (vesselId: string, tick: number, body: IslandOpBody): Op => ({ type: 'islandOp', island: ISLAND, epoch: 0, tick, seq: ++opSeq, vesselId, body, checksum: null });
 /**
@@ -67,7 +66,7 @@ const op = (vesselId: string, tick: number, body: IslandOpBody): Op => ({ type: 
  * member is, is a RECORD that leaves by its own rule, tests/unit/net/records.test.ts). Until that decision these cases named
  * `partDestroyed`, and every whole outcome was latest-wins.
  */
-const outcome = (k: number, tick: number, bytes = 1000): Op => op(idOf(k), tick, { op: 'outcome', slot: k, outcomes: [], member: new Uint8Array(bytes).fill(k + 1) });
+const outcome = (k: number, tick: number, bytes = 1000): Op => op(idOf(k), tick, { op: 'outcome', slot: k, outcomes: [], whole: true, member: blobOf(new Uint8Array(bytes).fill(k + 1)) });
 
 /** What left, in order, as text: `outcome:<slot>`, `key@<tick>[slots]`, `delta@<tick>[slots]`, `op:<kind>`. */
 function names(sent: Sent[]): string[] {
@@ -284,7 +283,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     // break-up costs"). A key a second and a delta at every control tick go on.
     const WATCHER = MEMBERS;
     const keyW = (tick: number): Key => ({ ...key(tick), vessels: [...key(tick).vessels, { ...keyVessel, slot: WATCHER, acc: null, pos: { x: keyVessel.pos.x - 2000, y: keyVessel.pos.y, z: keyVessel.pos.z } }] });
-    const deltaW = (tick: number, keyTick: number): Delta => ({ ...delta(tick, keyTick), vessels: [...delta(tick, keyTick).vessels, { slot: WATCHER, pose, controls: null, partFast: null, contact: null }] });
+    const deltaW = (tick: number, keyTick: number): Delta => ({ ...delta(tick, keyTick), vessels: [...delta(tick, keyTick).vessels, { slot: WATCHER, pose, supported: null, stations: null, fast: null }] });
     const lines: string[] = [];
     for (const state of ['the structure reserve there', 'the structure reserve spent by a break-up a minute before'] as const) {
       const sent: Sent[] = [];
@@ -324,12 +323,12 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
       const lastGoneS = (Math.max(...outs.map((s) => s.atMs)) - t0) / 1000;
       const firstGoneS = (Math.min(...outs.map((s) => s.atMs)) - t0) / 1000;
       const perSecond = Array.from({ length: 10 }, (_, i) => sent.filter((s) => s.atMs >= t0 + i * 1000 && s.atMs < t0 + (i + 1) * 1000).reduce((n, s) => n + s.record.length, 0));
-      const deltasPerSecond = Array.from({ length: 10 }, (_, i) => sent.filter((s) => s.key === `islandDelta:${ISLAND}` && s.atMs >= t0 + i * 1000 && s.atMs < t0 + (i + 1) * 1000).length);
+      const framesPerSecond = Array.from({ length: 10 }, (_, i) => sent.filter((s) => (s.key === `islandDelta:${ISLAND}` || s.type === 'islandKey') && s.atMs >= t0 + i * 1000 && s.atMs < t0 + (i + 1) * 1000).length);
       const first = decodeOne(outs[0]!.record) as Op;
-      lines.push(`${state} (${reserveBefore} B of it): the first outcome after ${firstGoneS.toFixed(2)} s (slot ${first.body.op === 'outcome' ? first.body.slot : '?'}: the capsule, the one member that is no debris), THE LAST AFTER ${lastGoneS.toFixed(2)} s; bytes in each of the first ten seconds ${perSecond.join(', ')} (${Math.round(perSecond.reduce((a, b) => a + b, 0) / 10)} B/s over them); deltas a second ${deltasPerSecond.join(', ')}; poses withheld ${gw.session.budget.stats.posesWithheld - withheldBefore}; outcomes paid from the reserve ${gw.session.budget.stats.outcomesFromReserve}`);
-      // The capsule (the one craft among debris) is the first out, the watcher's deltas keep their floor, and the last outcome has gone inside the stated time.
+      lines.push(`${state} (${reserveBefore} B of it): the first outcome after ${firstGoneS.toFixed(2)} s (slot ${first.body.op === 'outcome' ? first.body.slot : '?'}: the capsule, the one member that is no debris), THE LAST AFTER ${lastGoneS.toFixed(2)} s; bytes in each of the first ten seconds ${perSecond.join(', ')} (${Math.round(perSecond.reduce((a, b) => a + b, 0) / 10)} B/s over them); frames a second ${framesPerSecond.join(', ')}; poses withheld ${gw.session.budget.stats.posesWithheld - withheldBefore}; outcomes paid from the reserve ${gw.session.budget.stats.outcomesFromReserve}`);
+      // The capsule (the one craft among debris) is the first out, the watcher sees its own craft anew ten times a second (a key says it as a delta does), and the last outcome has gone inside the stated time.
       expect(first.body.op === 'outcome' && first.body.slot).toBe(0);
-      expect(Math.min(...deltasPerSecond)).toBeGreaterThanOrEqual(10);
+      expect(Math.min(...framesPerSecond)).toBeGreaterThanOrEqual(10);
       expect(lastGoneS).toBeLessThanOrEqual(state === 'the structure reserve there' ? 0.1 : 20);
     }
     console.log(lines.join('\n'));
@@ -341,12 +340,12 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
 
   describe('the compact contact outcome: an `outcome` in the state form (docs/requests/server-persistence-9.md)', () => {
     /** The state form: the first byte 0, its version, then the bytes of the difference (230 bytes for a ferry at rest against a station). */
-    const stateOutcome = (k: number, tick: number, bytes = 230): Op => op(idOf(k), tick, { op: 'outcome', slot: k, outcomes: [], member: new Uint8Array(bytes).map((_, i) => (i === 0 ? 0 : i === 1 ? 1 : (k + tick) & 0xff)) });
+    const stateOutcome = (k: number, tick: number, bytes = 230): Op => op(idOf(k), tick, { op: 'outcome', slot: k, outcomes: [], whole: false, member: blobOf(new Uint8Array(bytes).map((_, i) => (i === 0 ? 0 : i === 1 ? 1 : (k + tick) & 0xff))) });
     const tickOf = (s: Sent): number => (decodeOne(s.record) as Op).tick;
 
     it('IT IS NEVER REPLACED AND NEVER DROPPED: five of one member at five ticks all arrive, in their order, ahead of the key offered after them, with the rule "no pose ahead of an outcome" OFF; a whole outcome of the member that still waited goes before the first of them', () => {
       const sent: Sent[] = [];
-      const gw = withholding({ bytesPerSecond: 2000, burstSeconds: 0 }, (s) => sent.push(s), false);
+      const gw = withholding({ bytesPerSecond: 2000, burstSeconds: 0 }, (s) => sent.push(s));
       gw.session.setOwnSlot(0);
       gw.at(1000);
       gw.push(key(120, 3));
@@ -375,8 +374,8 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
         expect(mine.map((o) => o.tick)).toEqual([...mine.map((o) => o.tick)].sort((a, b) => a - b));
       }
       const two = ops.filter((o) => o.vesselId === idOf(2));
-      expect(two[0]!.body.op === 'outcome' && two[0]!.body.member[0]).not.toBe(0);
-      expect(two.slice(1).every((o) => o.body.op === 'outcome' && o.body.member[0] === 0)).toBe(true);
+      expect(two[0]!.body.op === 'outcome' && two[0]!.body.whole).toBe(true);
+      expect(two.slice(1).every((o) => o.body.op === 'outcome' && !o.body.whole)).toBe(true);
       // The key offered after them left after the last of them, and names every member (nothing is withheld).
       const order = sent.map((s) => s.type);
       expect(order.lastIndexOf('islandOp')).toBeLessThan(order.indexOf('islandKey'));
@@ -923,7 +922,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
       const lines: string[] = [];
       for (const state of ['the structure reserve there', 'the reserve\'s upper half and the ordinary burst spent a minute before'] as const) {
         const sent: Sent[] = [];
-        const gw = withholding(NARROW, (s) => sent.push(s), false);
+        const gw = withholding(NARROW, (s) => sent.push(s));
         gw.session.setOwnSlot(0);
         gw.session.setDebris(Array.from({ length: MEMBERS - 1 }, (_, i) => idOf(i + 1)));
         let keyTick = 0;
@@ -967,7 +966,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
 
     it('THE ONE WAY OUT: a member that journals differences faster than the link carries them has its waiting ones let go once two seconds of the budget wait, and THE HOST IS TOLD (`replicaLost`: the island reports the member whole next); the other records keep leaving', () => {
       const sent: Sent[] = [];
-      const gw = withholding({ bytesPerSecond: 600, burstSeconds: 0 }, (s) => sent.push(s), false);
+      const gw = withholding({ bytesPerSecond: 600, burstSeconds: 0 }, (s) => sent.push(s));
       gw.session.setOwnSlot(0);
       gw.at(1000);
       gw.push(key(120, 3));
@@ -995,7 +994,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
   it('THE ORDER LIVES IN THE SESSION LAYER (the lead\'s case of 2026-12-03): thirty whole-member outcomes queued by arrival with the own craft\'s LAST, a budget that passes a few a second: the own craft\'s is the first out, then the others by distance; with the rule off and the key\'s members named', () => {
     const sent: Sent[] = [];
     // 3 kB/s and no burst: a whole member of 1,000 bytes a few times a second (the outcomes' floor share and what is left).
-    const gw = withholding({ bytesPerSecond: 3000, burstSeconds: 0 }, (s) => sent.push(s), false);
+    const gw = withholding({ bytesPerSecond: 3000, burstSeconds: 0 }, (s) => sent.push(s));
     gw.session.setOwnSlot(0);
     gw.at(1000);
     gw.session.setKeyMembers(Array.from({ length: MEMBERS }, (_, k) => idOf(k)));
@@ -1016,7 +1015,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     const three = (tick: number): Key => ({ type: 'islandKey', island: ISLAND, tick, vessels: [0, FAR, NEAR].map((dx, k) => ({ ...keyVessel, slot: k, acc: null, pos: { x: keyVessel.pos.x + dx, y: keyVessel.pos.y, z: keyVessel.pos.z } })) });
     // (The mechanics of "THE ORDER LIVES IN THE SESSION LAYER" below: 3 kB/s, no burst, two whole members of 2.5 kB each.)
     const sent: Sent[] = [];
-    const gw = withholding({ bytesPerSecond: 3000, burstSeconds: 0 }, (s) => sent.push(s), false);
+    const gw = withholding({ bytesPerSecond: 3000, burstSeconds: 0 }, (s) => sent.push(s));
     gw.session.setOwnSlot(0);
     gw.at(1000);
     gw.session.setKeyMembers([idOf(0), idOf(1), idOf(2)]);
@@ -1032,7 +1031,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
 
   it('THE OWN CRAFT IS FIRST WHENEVER IT COMES (the client\'s measure: its own craft\'s outcome 85 ticks behind a backlog): twenty-nine pieces\' outcomes of EARLIER rounds wait under a budget that binds; the own craft\'s outcome, offered a second later, is the next one out, ahead of all of them; and a craft\'s goes before any debris\' of an earlier round', () => {
     const sent: Sent[] = [];
-    const gw = withholding({ bytesPerSecond: 2000, burstSeconds: 0 }, (s) => sent.push(s), false);
+    const gw = withholding({ bytesPerSecond: 2000, burstSeconds: 0 }, (s) => sent.push(s));
     gw.session.setOwnSlot(0);
     gw.at(1000);
     gw.session.setKeyMembers(Array.from({ length: MEMBERS }, (_, k) => idOf(k)));
@@ -1064,7 +1063,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
 
   it('AN ISLAND SENT WHOLE AT A TICK MAKES ITS OLDER OUTCOMES DEAD WEIGHT: three outcomes stamped five ticks before the enter still wait when it is offered: none goes out after it; one stamped after the enter does', () => {
     const sent: Sent[] = [];
-    const gw = withholding({ bytesPerSecond: 600, burstSeconds: 0 }, (s) => sent.push(s), false);
+    const gw = withholding({ bytesPerSecond: 600, burstSeconds: 0 }, (s) => sent.push(s));
     gw.session.setOwnSlot(0);
     gw.at(1000);
     gw.push(key(120, 4));
@@ -1085,34 +1084,6 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     const outcomes = sent.filter((s) => s.type === 'islandOp').map((s) => decodeOne(s.record) as Op);
     expect(outcomes.map((o) => o.tick)).toEqual([492]);
     expect(types.indexOf('islandEnter')).toBeLessThan(types.indexOf('islandOp'));
-  });
-
-  it('THE RULE IS A SETTING, OFF BY DEFAULT UNTIL PROTOCOL 9: with it off a key and its deltas name every member while outcomes wait, and the outcomes still leave by rank, the own craft first', () => {
-    const sent: Sent[] = [];
-    // (No loan: the case needs outcomes that WAIT, and the rules' six seconds would lend these four their bytes at once.)
-    const gw = withholding({ bytesPerSecond: 600, burstSeconds: 0, ...NO_LOAN }, (s) => sent.push(s), false);
-    gw.session.setOwnSlot(0);
-    gw.at(1000);
-    gw.session.setKeyMembers([0, 1, 2, 3].map(idOf));
-    gw.push(key(120, 4));
-    for (let t = 1500; t <= 4000; t += 500) gw.at(t);
-    sent.length = 0;
-    for (const k of [1, 2, 3, 0]) gw.push(outcome(k, 480, 700));
-    gw.session.setKeyMembers([0, 1, 2, 3].map(idOf));
-    gw.push(key(484, 4));
-    expect(gw.session.budget.outcomesWaiting).toBeGreaterThan(0);
-    for (let t = 4033; t <= 20_000; t += 33) {
-      gw.at(t);
-      if (t < 5000) gw.push(delta(484 + Math.round((t - 4000) * 0.12), 484, 4));
-    }
-    const all = names(sent);
-    expect(slotsOf(all.find((n) => n.startsWith('key@484'))!)).toEqual([0, 1, 2, 3]);
-    const deltas = all.filter((n) => n.startsWith('delta@'));
-    expect(deltas.length).toBeGreaterThan(0);
-    for (const d of deltas) expect(slotsOf(d)).toEqual([0, 1, 2, 3]);
-    expect(gw.session.budget.stats.posesWithheld).toBe(0);
-    // The order of the outcomes holds either way: the own craft, then the nearest (slot 3 at 270 m, 2, 1).
-    expect(all.filter((n) => n.startsWith('outcome:')).map((n) => Number(n.slice(8)))).toEqual([0, 3, 2, 1]);
   });
 
   it('BY THE MEMBER\'S ID, NOT BY A SLOT THAT WENT STALE (request server-persistence-8): a member leaves the island by a `destroy` that leaves nothing of it, and the next key, whose members the host names, leaves out exactly the members whose outcomes are unsent, at the slots they have NOW; its deltas likewise; the own craft\'s outcome is first by its id', () => {
@@ -1259,7 +1230,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     gw.at(1000);
     gw.push(key(120, OTHERS + 1));
     sent.length = 0;
-    const form = (k: number, tick: number): Op => op(idOf(k), tick, { op: 'outcome', slot: k, outcomes: [], member: new Uint8Array(100).map((_, i) => (i === 0 ? 0 : i === 1 ? 1 : (k + tick) & 0xff)) });
+    const form = (k: number, tick: number): Op => op(idOf(k), tick, { op: 'outcome', slot: k, outcomes: [], whole: false, member: blobOf(new Uint8Array(100).map((_, i) => (i === 0 ? 0 : i === 1 ? 1 : (k + tick) & 0xff))) });
     for (let k = OTHERS; k >= 1; k--) gw.push(form(k, 124));
     gw.push(delta(124, 120, OTHERS + 1));
     for (const t of [1033, 1066, 1100]) gw.at(t);

@@ -7,19 +7,22 @@
  * nothing; the enter after it (no resync before it) is free again.
  */
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
-import { randomMessage } from '@/net/codec/v21/messages';
+import type { ServerMessage } from '@/core/contracts/wire';
+import { randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
-import { encodeMessage } from '@/net/codec/v21/framing';
+import { encodeMessage } from '@/net/codec/framing';
 import { TestGateway } from './helpers/gateway';
 import { NARROW } from './helpers/narrow';
+import { HandleTableOut } from '@/net/codec/handles';
+
+const sizeOf = (m: ServerMessage): number => encodeMessage(m, new HandleTableOut()).length;
 
 /** The largest of five hundred random enters (the codec's own generator). */
 function enterOf(): Extract<ServerMessage, { type: 'islandEnter' }> {
   let best: Extract<ServerMessage, { type: 'islandEnter' }> | null = null;
   for (let seed = 1; seed < 500; seed++) {
     const m = randomMessage('islandEnter', new Gen(seed));
-    if (best === null || encodeMessage(m).length > encodeMessage(best).length) best = m;
+    if (best === null || sizeOf(m) > sizeOf(best)) best = m;
   }
   return best!;
 }
@@ -27,7 +30,7 @@ function enterOf(): Extract<ServerMessage, { type: 'islandEnter' }> {
 describe('a resync is paid from the session\'s budget', () => {
   it('THE ENTER THAT ANSWERS A RESYNC IS CHARGED ITS BYTES; one that answers nothing is free (up to the allowance), and so is the next', () => {
     const enter = enterOf();
-    const bytes = encodeMessage(enter).length;
+    const bytes = sizeOf(enter);
     const asked = new TestGateway(NARROW, () => undefined);
     const plain = new TestGateway(NARROW, () => undefined);
     for (const gw of [asked, plain]) gw.at(1000);

@@ -17,9 +17,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ServerMessage } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame, HandleTableIn, ManualScheduler } from '@/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { decodeFrame, encodeFrame, HandleTableIn, FULL_RATES, ManualScheduler } from '@/net';
 import { dumpJobPlan } from '../../../deploy/roles/dump';
 import { healthDocument, installFaultHandlers } from '../../../deploy/fault';
 import { settingsFromEnv } from '../../../server/config';
@@ -29,6 +30,7 @@ import type { Accounts } from '../../../server/gate/identity';
 import { gameHealth, type GameState } from '../../../server/health';
 import { repoRoot } from '../../../tools/sim/realWorld';
 import { makeRig } from './rig';
+import { input, launch, levers } from '../../support/words';
 
 const ENV = { DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '0' };
 const TOKEN = '0123456789abcdef';
@@ -202,7 +204,7 @@ describe('review 2, finding 11: the handshake\'s way to Postgres is bounded', ()
       const s = fakeSocket();
       g.accept(s as never, address);
       s.say(hello);
-      s.say({ type: 'auth', accountId: '0b1e7c1e-0000-4000-8000-00000000000a', signature: new Uint8Array(64) });
+      s.say({ type: 'auth', accountId: '0b1e7c1e-0000-4000-8000-00000000000a', signature: new Uint8Array(64), rates: FULL_RATES });
       await settle();
       return s.sent.find((m): m is Extract<ServerMessage, { type: 'refused' }> => m.type === 'refused');
     };
@@ -235,15 +237,14 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
     const toShard: { t: string; session?: number }[] = [];
     const accounts = { verify: (proof: { accountId: string }) => Promise.resolve({ accountId: proof.accountId, callsign: 'PILOT' }) } as unknown as Accounts;
     const g = new Gateway({ rules: DEFAULT_UNIVERSE_RULES, build: 'b', defsHash: 'd', serverId: 'lobby', accounts, toShard: (m) => void toShard.push(m as never), kick: () => undefined, standby: () => false, upMs: () => 60_000, sent: () => undefined, log: () => undefined, scheduler: new ManualScheduler(1_000), wallMs: () => wall });
-    const LIVE = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
     const fly = async (k: number, leave: boolean): Promise<void> => {
       const s = fakeSocket();
       g.accept(s as never, `203.0.113.${k % 250}`);
       s.say(hello);
-      s.say({ type: 'auth', accountId: `0b1e7c1e-0000-4000-8000-${String(k).padStart(12, '0')}`, signature: new Uint8Array(64) });
+      s.say({ type: 'auth', accountId: `0b1e7c1e-0000-4000-8000-${String(k).padStart(12, '0')}`, signature: new Uint8Array(64), rates: FULL_RATES });
       await settle();
       const open = toShard.filter((m) => m.t === 'open').at(-1)!;
-      g.fromShard({ t: 'opened', session: open.session!, ok: true, liveClock: LIVE, upMs: 60_000, seat: { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 } } as never);
+      g.fromShard({ t: 'opened', session: open.session!, ok: true, liveTick: 0, upMs: 60_000, seat: null } as never);
       expect(s.sent.some((m) => m.type === 'welcome'), `account ${k} welcomed`).toBe(true);
       // What it does: a ping (its window holds it for a second).
       s.say({ type: 'ping', seq: 1 });
@@ -261,12 +262,12 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
     const a = await makeRig(null, { rules: 'default' });
     for (const [n, pad] of [[1, 'lc-1'], [2, 'lc-2']] as const) {
       a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `P${n}`, token: `tok-${n}`, resume: false });
-      a.client(n, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Kept ${n}` } });
+      a.client(n, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Kept ${n}` }));
     }
     await a.run(2);
     for (const n of [1, 2]) expect(a.seat(n, 1)?.result, `pilot ${n} seated`).toMatchObject({ ok: true });
     const t0 = await a.liveTick();
-    for (const n of [1, 2]) for (let seq = 1; seq <= 5; seq++) a.client(n, { type: 'input', samples: [{ seq, applyTick: t0 + 8 * seq, sasHold: null, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    for (const n of [1, 2]) for (let seq = 1; seq <= 5; seq++) a.client(n, input(levers(seq, t0 + 8 * seq, 0)));
     await a.run(1.5);
     expect(a.last('metrics')!.metrics.kept).toMatchObject({ hostSeqs: 2, accountsGone: 0 });
     for (const n of [1, 2]) a.tell({ t: 'lost', session: n, over: false });

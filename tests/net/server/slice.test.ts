@@ -26,21 +26,21 @@
  * whole flight (its hand-off). The numbers of a run are written to out/scratch/server-persistence/slice.json.
  */
 import { heard } from '../../support/said';
+import { hand } from '../../support/words';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
-import { TICKS_PER_SECOND, type WireCommand, type WireControls } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type WireControls } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimSnapshot } from '@/core/contracts/sim';
 import { hashLibrary } from '@/core/defs/hash';
 import { createAscentPilot } from '@/pilot/generic/ascent';
 import { runHeadless } from '@/pilot/runner';
 import { utOfTick } from '@/sim/clock';
-import type { IslandInput, SeatWord } from '@/sim/island';
+import { controlsOfWire, type IslandInput, type SeatWord } from '@/sim/island';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { PILOT_ACCOUNT } from '@/session/api';
 import type { UniverseHost } from '@/universe/host';
-import { controlsOfWire } from '@/universe/messages';
 import { createRealTerrain, loadLibrary, openSession, repoRoot } from '../../../tools/sim/realWorld';
 import { withScenario } from '../../unit/session/fixtures';
 import { Db } from '../../../server/db/pool';
@@ -182,11 +182,10 @@ describe('the vertical slice: combined shape, host stack', () => {
     const send = (e: ScriptEntry, tick: number): void => {
       const i = e.input;
       if (i.kind === 'controls') {
-        client.input(wireOf(i.controls), tick, i.sasHold);
+        client.sample(hand(i.controls, i.sasHold), tick);
         sentInputs++;
         stamps.set(sentInputs, tick);
-      } else if (i.kind === 'reference') client.command(tick, { kind: 'velocityReference', reference: i.reference });
-      else client.command(tick, i.command as WireCommand);
+      } else client.command(tick, i.kind === 'reference' ? i : i.command);
       sent++;
     };
     /**
@@ -355,7 +354,7 @@ describe('the vertical slice: combined shape, host stack', () => {
       // newest may have been on their way: those are sent again from the script, with their stamps (THE PLAYER
       // GOES BACK TO THE ENTRY AFTER THE LAST DURABLE SAMPLE). Nothing else is restated: the restored island holds
       // its queue.
-      expect(resumed.resumed).toMatchObject({ vesselId });
+      expect(resumed.resumed).toMatchObject({ craft: vesselId });
       const durable = resumed.resumed!.lastInputSeq;
       expect(durable, 'the last durable input is one the client sent').toBeLessThanOrEqual(inputsBefore);
       expect(inputsBefore - durable, 'samples on their way when the process stopped').toBeLessThanOrEqual(8);
@@ -435,7 +434,7 @@ describe('the vertical slice: combined shape, host stack', () => {
         if (m.type === 'event') return [{ atS: offsetS(m.tick), type: 'event', event: m.event }];
         if (m.type === 'islandOp') {
           const b = m.body;
-          const body = b.op === 'add' || b.op === 'replace' ? { op: b.op, bytes: b.vessel.rawLength } : b.op === 'outcome' ? { op: b.op, slot: b.slot, outcomes: b.outcomes, memberBytes: b.member.byteLength } : b.op === 'capture' ? { ...b, state: b.state.byteLength } : b;
+          const body = b.op === 'add' || b.op === 'replace' ? { op: b.op, bytes: b.vessel.rawLength } : b.op === 'outcome' ? { op: b.op, slot: b.slot, outcomes: b.outcomes, memberBytes: b.member.rawLength } : b.op === 'capture' ? { ...b, state: b.state.byteLength } : b;
           return [{ atS: offsetS(m.tick), type: 'islandOp', epoch: m.epoch, seq: m.seq, vesselId: m.vesselId, body }];
         }
         if (m.type === 'islandEnter') return [{ atS: offsetS(m.tick), type: 'islandEnter', islandId: m.islandId, epoch: m.epoch, members: m.members, stateBytes: m.state.rawLength }];

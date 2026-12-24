@@ -7,7 +7,7 @@
  * ARE NOT. Both memberships, as the host says the two (the island's events of a report, then the fate).
  */
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import type { SimEvent } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import { cloneVessel } from '@/sim/vessel';

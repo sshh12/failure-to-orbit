@@ -27,7 +27,7 @@ const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
 async function jump(seconds: number): Promise<void> {
   // (`recordOps`: the island's log, its step schedule among it, is what the stream carries to a replica.)
   const rg = await hostRig(undefined, { padDuties: false, shared: true, recordOps: true });
-  const feed = new HostMessages(rg.host, { carryInputs: true });
+  const feed = new HostMessages(rg.host);
   rg.parked('alpha', 'ann', 0, undefined, CAPSULE);
   rg.seat('ann', 'alpha');
   await rg.fly(2);

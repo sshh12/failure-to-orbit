@@ -221,7 +221,7 @@ describe('Postgres restarted under a live directory: combined shape, host stack,
           point.answer = answer ? (answer.ok ? 'ok' : answer.reason) : null;
           if (!answered) fail('the claim was never answered');
           else if (!answer!.ok) fail(`the claim was refused: ${answer!.reason}`);
-          if (client.kept.filter((m) => m.type === 'seatResult' && m.reqId === reqId).length > 1) fail('the claim was answered more than once');
+          if (client.kept.filter((m) => m.type === 'entered' && m.reqId === reqId).length > 1) fail('the claim was answered more than once');
           await sleep(300);
           const pilots = islandOf(await ops())?.pilots ?? [];
           if (!pilots.some((x) => x.accountId === client.accountId)) fail('the claim is answered and the pilot is not aboard');

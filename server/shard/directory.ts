@@ -13,24 +13,29 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type CensusDocument, type ClockMessage, type ClockState, type CommandResultMessage, type DurableMessage, type FeedEvent, type IslandDeltaMessage, type IslandKeyMessage, type IslandSlowMessage, type ServerMessage, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type ClockMessage, type ClockState, type CommandResultMessage, type FeedEvent, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import type { StoredUniverse, UniverseStorage, UniverseTimeSource } from '@/core/contracts/universe';
+import type { CensusDocument, EnteredMessage, ServerMessage } from '@/core/contracts/wire';
 import type { Vec3 } from '@/core/math/vec3';
 import { assembleFrame, encodeMessage, HandleTableOut } from '@/net';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/keep';
 import { isCraft, isStructure } from '@/universe/kinds';
 import type { PrepareAnswer, PrepareRequest } from '@/universe/prepared';
-import { CensusBook, clockMessageOf, DirectoryDocuments, nameInfoOf, padsMessageOf, presenceOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
+import { CensusBook, clockMessageOf, DirectoryDocuments, enteredOf, nameInfoOf, padsMessageOf, presenceOf, resumedOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
 import { LobbyNews } from '@/universe/news';
 import type { SpawnAnswer } from '@/universe/pads';
-import { pilotFactsOf, rosterOf, type PilotFacts } from '@/universe/pilotList';
+import { pilotFactsOf, type PilotFacts } from '@/universe/pilotList';
 import type { Effect, VehicleFacts } from '@/universe/records';
 import { restoreUniverse, Universe } from '@/universe/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { CensusAnswer, FromShard, LiveAnswer, LobbyFacts, StatusAnswer } from '../link/messages';
 import type { ClosingMark } from './closing';
+import { DocumentsOut } from './out/documents';
+import type { KeyMembers } from './out/island';
+import type { ShardSession } from './out/out';
+import { PeopleOut } from './out/people';
 import { own as ownEntry } from './validate';
 import { encodeBounded } from './wireBound';
 
@@ -129,7 +134,7 @@ export interface InputRow {
 
 /**
  * WHAT THE SHARD'S CORE MADE OF A SESSION'S ISLAND IN ONE PASS, where the host stands (`IslandStream`): the take
- * with every entry's place, the frame, the near tier, the slow values and, once a second, the durable tick and
+ * with every entry's place, what the parts of ./out made of it and, once a second,
  * the feed's lines. The directory's side joins it with its own (`DirectoryCore.tell`).
  */
 export interface IslandPart {
@@ -138,14 +143,12 @@ export interface IslandPart {
   debris: string[] | null;
   /** The outcomes that ended a following since the last pass (./closing.ts): said to the session before its frame, each a record. */
   closing: ClosingMark[] | null;
-  /** The frame of the pass: a key with the ids of its members (and the slot of the session's own vessel when it changed), or a delta. */
-  key: { message: IslandKeyMessage; ids: string[]; ownSlot: number | null; ownSlotChanged: boolean } | null;
-  delta: IslandDeltaMessage | null;
-  /** The near tier's messages of the pass, in order: every new reference orbit, the near band, the far band. */
-  near: ServerMessage[];
-  slow: IslandSlowMessage | null;
-  /** The second's part of the island; null in a pass that is not the session's second. */
-  second: { durable: DurableMessage | null; lines: FeedLine[] } | null;
+  /** What the gateway's session is told of the key among `messages`; null when there is none. */
+  members: KeyMembers | null;
+  /** What the parts of ./out said of the island, in order. */
+  messages: ServerMessage[];
+  /** The feed's lines, once a second; null between. */
+  lines: FeedLine[] | null;
 }
 
 /** One session's island part of a pass, for the directory's half to join and say (`DirectoryDoor.tellAll`). */
@@ -195,9 +198,11 @@ export interface DirectoryDoor {
   tendStanding(): void;
   timeRequest(accountId: string, tick: number, request: TimeRequest): ReturnType<Universe['timeRequest']>;
   timeResult(accountId: string, cmdId: number, answer: ReturnType<Universe['timeRequest']>): CommandResultMessage;
+  /** How an `enter` that was answered at once is worded: the seat that was taken, or why there is none. */
+  entered(accountId: string, reqId: number, seat: { ok: true; vesselId: string; clockId: string | null } | { ok: false; reason: string }): EnteredMessage['result'];
   setTarget(accountId: string, vesselId: string | null): void;
   flownTo(accountId: string): void;
-  subscribe(session: number, change: { padSites?: readonly string[]; relevantDistance?: number }): void;
+  subscribe(session: number, change: { relevantDistance?: number }): void;
   names(session: number, vessels: readonly string[], accounts: readonly string[]): void;
   /** A phrase of `QUICK_PHRASES`, to one pilot or to everybody online (null). */
   quick(session: number, phrase: string, toAccountId: string | null): void;
@@ -245,20 +250,12 @@ export interface DirectoryDeps {
 }
 
 /** What the directory's half keeps of a session. */
-interface Seat {
-  n: number;
-  accountId: string;
-  token: string;
+interface Seat extends ShardSession {
   /** What waits for the session's next frame. */
   out: ServerMessage[];
   /** The pilot clock the gateway's session was last told, as text, and the clocks the session was last sent (own and live). */
   clock: string;
   clocksSent: { own: string; live: string };
-  sites: string[];
-  relevantDistance: number;
-  fullRelevant: boolean;
-  /** The pilot list the session was last sent, as text: it is sent when it changed. */
-  roster: string;
   shipsDue: boolean;
   shipsAt: number;
 }
@@ -280,6 +277,8 @@ export class DirectoryCore implements DirectoryDoor {
   private rules!: UniverseRules;
   private universe: Universe | null = null;
   private docs: DirectoryDocuments | null = null;
+  private documentsOut!: DocumentsOut;
+  private peopleOut!: PeopleOut;
   private readonly joined = new TakeJoin();
   private stored: StoredUniverse | null = null;
   private outbox: FromShard[] = [];
@@ -287,12 +286,12 @@ export class DirectoryCore implements DirectoryDoor {
   private readonly byAccount = new Map<string, Seat>();
   /**
    * The client's own number of the last input of an account whose journal row is durable, with the session
-   * (its token) the numbering is of: what a resume retires (`ResumedSeat.lastInputSeq`). It is the store's across
+   * (its token) the numbering is of: what a resume retires (`WelcomeMessage.resumed`). It is the store's across
    * a restart: every batch leaves with the numbers of the inputs it holds (`FromShard.batch.inputs`), the
    * directory role writes them in the batch's transaction and hands them back at `start`.
    */
   private readonly lastInput = new Map<string, { session: string; seq: number }>();
-  /** Inputs taken by an island and not yet handed to the store: the batch each one's journal row is in (`at`), in order. */
+  /** The newest input of each account that an island took and the store was not handed yet, by the batch its journal row is in (`at`), in order. */
   private inputRows: InputRow[] = [];
   /** The numbers that left beside a batch and are not durable yet. */
   private inputsSent: { at: number; input: SessionInput }[] = [];
@@ -347,8 +346,15 @@ export class DirectoryCore implements DirectoryDoor {
     this.outbox.push(m);
   }
 
+  /** One row an account and batch, with the newest number: a sample is no row of its own. */
   inputRow(row: InputRow): void {
-    this.inputRows.push(row);
+    for (let i = this.inputRows.length - 1; i >= 0 && this.inputRows[i]!.at === row.at; i--) {
+      const r = this.inputRows[i]!;
+      if (r.accountId !== row.accountId || r.session !== row.session) continue;
+      r.seq = Math.max(r.seq, row.seq);
+      return;
+    }
+    this.inputRows.push({ ...row });
   }
 
   shipsDue(session: number): void {
@@ -389,6 +395,8 @@ export class DirectoryCore implements DirectoryDoor {
       this.universe.setRules(this.rules);
     }
     this.docs = new DirectoryDocuments(this.universe);
+    this.documentsOut = new DocumentsOut(this.docs);
+    this.peopleOut = new PeopleOut(this.universe, () => this.pilots.facts);
   }
 
   restarted(buildChanged: boolean): number {
@@ -431,18 +439,18 @@ export class DirectoryCore implements DirectoryDoor {
     if (old) {
       this.seats.delete(old.n);
     }
-    const pilot = u.pilots.get(accountId)!;
-    const s: Seat = { n: session, accountId, token, out: [], clock: '', clocksSent: { own: '', live: '' }, sites: [], relevantDistance: this.rules.limits.relevantDistance, fullRelevant: true, roster: '', shipsDue: true, shipsAt: 0 };
+    const { principal } = u.pilots.get(accountId)!;
+    const s: Seat = { n: session, accountId, token, out: [], clock: '', clocksSent: { own: '', live: '' }, shipsDue: true, shipsAt: 0 };
     this.seats.set(s.n, s);
     this.byAccount.set(accountId, s);
-    const q = u.queue.find((e) => e.principal === pilot.principal);
+    const q = u.queue.find((e) => e.principal === principal);
     // (What a waiting request was last told; the directory states its place again, with the reason of a longer wait, now that the socket is back.)
-    const queued = q ? { reqId: q.reqId, position: q.toldPosition, etaSeconds: Math.max(0, Math.round((q.toldReadyUpMs - this.time.upMs()) / 1000)), serverMs: this.time.wallMs(), padClass: q.padClass, reason: null } : null;
+    const queued = q ? { reqId: q.reqId, position: q.toldPosition, etaSeconds: Math.max(0, Math.ceil((q.toldReadyUpMs - this.time.upMs()) / 1000)), serverMs: Math.round(this.time.wallMs()), padClass: q.padClass, reason: null } : null;
     const clock = this.clockOf(accountId);
     s.clock = JSON.stringify(clock);
     // (The numbering is the session's: a number of another session of the account retires nothing.)
     const last = this.lastInput.get(accountId);
-    this.say({ t: 'opened', session, ok: true, liveClock: clockMessageOf(u, accountId, 'live')!.clock, upMs: this.time.upMs(), seat: { vesselId: pilot.vesselId, queued, clockId: pilot.clockId, relevantSeq: null, lastInputSeq: resume && last && last.session === token ? last.seq : 0 } });
+    this.say({ t: 'opened', session, ok: true, liveTick: u.liveTick(), upMs: this.time.upMs(), seat: resumedOf(u, accountId, queued, resume && last && last.session === token ? last.seq : 0) });
     this.say({ t: 'clock', session, clock });
     if (!resume) this.lastInput.delete(accountId);
     s.out.push(rulesOf(u));
@@ -495,6 +503,10 @@ export class DirectoryCore implements DirectoryDoor {
     return timeResultOf(this.u, accountId, cmdId, answer);
   }
 
+  entered(accountId: string, reqId: number, seat: { ok: true; vesselId: string; clockId: string | null } | { ok: false; reason: string }): EnteredMessage['result'] {
+    return enteredOf(this.u, { kind: 'seatResult', accountId, reqId, ok: seat.ok, vesselId: seat.ok ? seat.vesselId : null, clockId: seat.ok ? seat.clockId : null, reason: seat.ok ? null : seat.reason }).result;
+  }
+
   setTarget(accountId: string, vesselId: string | null): void {
     this.u.setTarget(accountId, vesselId);
   }
@@ -503,11 +515,9 @@ export class DirectoryCore implements DirectoryDoor {
     this.u.flownTo(accountId);
   }
 
-  subscribe(session: number, change: { padSites?: readonly string[]; relevantDistance?: number }): void {
+  subscribe(session: number, change: { relevantDistance?: number }): void {
     const s = this.seats.get(session);
-    if (!s) return;
-    if (change.padSites !== undefined) s.sites = [...change.padSites];
-    if (change.relevantDistance !== undefined) s.relevantDistance = change.relevantDistance;
+    if (s && change.relevantDistance !== undefined) this.documentsOut.within(s, change.relevantDistance);
   }
 
   names(session: number, vessels: readonly string[], accounts: readonly string[]): void {
@@ -677,7 +687,7 @@ export class DirectoryCore implements DirectoryDoor {
       // (The acknowledgements of the pilot's inputs are the shard's own, in the client's numbers.)
       if (m.type === 'inputAck') continue;
       if (m.type === 'clock') s.clocksSent[m.role] = JSON.stringify(m.clock);
-      if (m.type === 'seatResult') s.shipsDue = true;
+      if (m.type === 'entered') s.shipsDue = true;
       out.push(m);
     }
     if (part.debris !== null) this.say({ t: 'debris', session, ids: part.debris });
@@ -700,30 +710,16 @@ export class DirectoryCore implements DirectoryDoor {
         this.say({ t: 'clock', session, clock: (own ?? live).clock });
       }
     }
-    if (part.key) {
-      if (part.key.ownSlotChanged) this.say({ t: 'ownSlot', session, slot: part.key.ownSlot });
-      // (The key's members by id, said before the frame that carries it: the session withholds the poses of
-      // a member whose outcome it has not sent BY THE MEMBER'S ID, read off this key; request server-persistence-8.)
-      this.say({ t: 'keyMembers', session, ids: part.key.ids });
-      out.push(part.key.message);
-    } else if (part.delta) out.push(part.delta);
-    for (const m of part.near) out.push(m);
-    if (part.slow) out.push(part.slow);
-    if (part.second) {
-      if (part.second.durable) out.push(part.second.durable);
-      const relevant = this.docs!.relevant(s.accountId, s.relevantDistance, s.fullRelevant);
-      s.fullRelevant = false;
-      if (relevant) out.push(relevant);
-      if (s.sites.length > 0) out.push(padsMessageOf(u, s.sites.filter((id) => ownEntry(this.deps.defs.sites, id) !== undefined)));
-      // The feed ticker's lines that were made for this pilot since the last second.
-      const feed = this.docs!.feedOf(part.second.lines);
+    if (part.members) {
+      if (part.members.moved) this.say({ t: 'ownSlot', session, slot: part.members.ownSlot });
+      // (Said before the frame that carries the key: the session withholds the pose of a member whose outcome it has not sent, by the member's id.)
+      this.say({ t: 'keyMembers', session, ids: part.members.ids });
+    }
+    out.push(...part.messages);
+    for (const o of [this.documentsOut, this.peopleOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
+    if (part.lines) {
+      const feed = this.docs!.feedOf(part.lines);
       if (feed) out.push(feed);
-      const roster = rosterOf(u, s.accountId, this.pilots.facts);
-      const text = JSON.stringify(roster.entries);
-      if (text !== s.roster) {
-        s.roster = text;
-        out.push(roster);
-      }
       // The account's ships: after every change of a seat, and at the deployment's interval while it is connected (My Ships states the orbit).
       if (s.shipsDue || this.time.upMs() - s.shipsAt >= this.deps.settings.shipsEveryS * 1000) {
         s.shipsDue = false;

@@ -23,12 +23,12 @@ import { HandleTableOut } from '@/net/codec/handles';
 import { farDeltaKey, randomMessage } from '@/net/codec/v21/messages';
 import type { IslandPose } from '@/net/codec/quant';
 import { Gen } from '@/net/codec/schema';
-import { budgetClassOf, type BudgetOptions, type DownstreamBudget } from '@/net/session/budget';
-import { budgetOptionsOf } from '@/net/session/server';
+import { budgetClassOf, type BudgetOptions, type DownstreamBudget } from '@/net/v21/budget';
+import { budgetOptionsOf } from '@/net/v21/server';
 import { advance, coastingEntry, deltaOf, keyOf, SCENE_CRAFT, scenePoses, type Motion } from '@/net/testing/scenes';
 import { loadLibrary, setup } from '../sim-island/helpers';
 import { flyBreakup, type FlownStep } from './helpers/breakup';
-import { TestGateway } from './helpers/gateway';
+import { TestGateway } from './helpers/gatewayV21';
 import { NARROW_RULES } from './helpers/narrow';
 
 const limits = wireLimits(NARROW_RULES);

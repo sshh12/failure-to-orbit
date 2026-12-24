@@ -3,7 +3,7 @@
  * behind a 150 ms link of its own, on the product's shard behind the product's gateway (`ShardRig`).
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import { CensusBook } from '@/universe/v21/messages';
+import { CensusBook } from '@/universe/messages';
 import type { Crew } from '../../../bots/missions/mission';
 import { Clock, Player, type AtTheControls, type PlayerLink } from '../../../bots/player';
 import { makeShardRig, type ShardRig } from '../../net/client/harness/shard';

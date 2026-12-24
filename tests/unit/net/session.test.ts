@@ -4,13 +4,15 @@
  * backoff, the downstream budget, the back-pressure sender, time sync and the input-margin loop.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState, RemovedShip, ServerMessage } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
+import type { ClockState, RemovedShip } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
 import { WireEncodeError } from '@/net/codec/bytes';
-import { decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { decodeFrame, encodeMessage } from '@/net/codec/framing';
 import { DownstreamBudget } from '@/net/session/budget';
 import { NO_LOAN } from './helpers/gateway';
-import { ClientSession } from '@/net/session/client';
+import { ClientSession, FULL_RATES } from '@/net/session/client';
 import { InputBuffer, InputWindow } from '@/net/session/inputs';
 import { backoffMs } from '@/net/session/limits';
 import { ServerSession, type ServerConfig } from '@/net/session/server';
@@ -43,29 +45,28 @@ function sent(s: ServerSession): ServerMessage[] {
 function online(c = cfg()): ServerSession {
   const s = new ServerSession(c, 0, 0);
   s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
-  s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: live, serverMs: 0, upMs: 0 });
+  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+  s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0 });
   s.setClock(live);
   s.drain();
   return s;
 }
 
-const sample = (seq: number, applyTick: number) => ({ seq, applyTick, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0, sasHold: null });
+const sample = (seq: number, applyTick: number) => ({ seq, applyTick, station: 1, controls: new Uint8Array([0]) });
 
 describe('the gateway session', () => {
   it('refuses messages out of order with a typed reason and closes', () => {
     const s = new ServerSession(cfg(), 0, 0);
-    s.messages([{ type: 'input', samples: [] }]);
+    s.messages([{ type: 'input', presence: false, samples: [] }]);
     expect(s.refusals).toEqual([{ reason: 'outOfOrder', detail: 'input before hello' }]);
     expect(s.phase).toBe('closed');
     const t = online();
-    t.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(1) }]);
+    t.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(1), rates: FULL_RATES }]);
     expect(t.refusals[0]!.reason).toBe('outOfOrder');
   });
 
   it('a client that still speaks protocol 4 is told so before any challenge: refused "protocol", "A new version is ready.", and the socket closes', () => {
-    // (Protocol 11 since the input's route, the rules' new fields and the clock's pending change, tests/unit/net/protocol11.test.ts; 10 since the `input` operation, tests/unit/net/protocol10.test.ts; 9 since the schedule's `stepped` record, tests/unit/net/protocol9.test.ts; 8 since the rules' limits hold the near tier's numbers, 7 since `resync` and `inputDropped`, tests/unit/net/protocol7.test.ts: a client of 4 to 10 is told the same.)
-    expect(WIRE_PROTOCOL_VERSION).toBe(23);
+    expect(WIRE_PROTOCOL_VERSION).toBe(24);
     const s = new ServerSession(cfg(), 0, 0);
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();
@@ -118,13 +119,13 @@ describe('the gateway session', () => {
     expect(c.nextDeadline()).toBe(WIRE_CONSTANTS.reconnectBackoffMs[0]);
   });
 
-  it('drops commands, time requests and subscriptions beyond the rules limits (answering the commands)', () => {
+  it('drops acts, time requests and subscriptions beyond the rules limits (answering the acts)', () => {
     const s = online();
     const n = rules.limits.commandsPerSecond;
-    s.messages(Array.from({ length: n + 3 }, (_, i): ClientMessage => ({ type: 'command', cmdId: i + 1, tick: 10, command: { kind: 'stage' } })));
+    s.messages(Array.from({ length: n + 3 }, (_, i): ClientMessage => ({ type: 'act', cmdId: i + 1, tick: 10, station: 1, action: 1, arg: { kind: 'none' } })));
     const actions = s.drain();
     expect(actions.filter((a) => a.kind === 'forward')).toHaveLength(n);
-    expect(s.dropped.command).toBe(3);
+    expect(s.dropped.act).toBe(3);
     // (A COUNTED kind floods the window - since request server-persistence-27 the window counts what the directory counts, and
     // what stops time, a hold, is never dropped: tests/unit/net/timeWindow.test.ts.)
     const t = online();
@@ -142,10 +143,10 @@ describe('the gateway session', () => {
 
   it('answers a request sent again (after a resume) once, from memory', () => {
     const s = online();
-    s.messages([{ type: 'command', cmdId: 7, tick: 1, command: { kind: 'stage' } }]);
+    s.messages([{ type: 'act', cmdId: 7, tick: 1, station: 1, action: 1, arg: { kind: 'none' } }]);
     s.commandResult(7, true, 1, null);
     s.drain();
-    s.messages([{ type: 'command', cmdId: 7, tick: 1, command: { kind: 'stage' } }]);
+    s.messages([{ type: 'act', cmdId: 7, tick: 1, station: 1, action: 1, arg: { kind: 'none' } }]);
     const again = s.drain();
     expect(again.some((a) => a.kind === 'forward')).toBe(false);
     expect(s.dropped.repeats).toBe(1);
@@ -156,7 +157,7 @@ describe('the gateway session', () => {
     s.tick(1000, 1000);
     const nowTick = 120;
     const limit = nowTick + rules.time.roundTripAllowance * 120;
-    s.messages([{ type: 'input', samples: [sample(1, nowTick + 4), sample(2, limit + 1), sample(3, nowTick + 8)] }]);
+    s.messages([{ type: 'input', presence: false, samples: [sample(1, nowTick + 4), sample(2, limit + 1), sample(3, nowTick + 8)] }]);
     expect(s.inputs.stats.dropped.future).toBe(1);
     s.inputApplied(1, nowTick + 4);
     s.inputApplied(3, nowTick + 9);
@@ -166,7 +167,7 @@ describe('the gateway session', () => {
     // Margin: the earliest-arriving input was stamped 4 ticks ahead of the clock: 33.3 ms.
     expect(ack.marginMs).toBe(33.3);
     const r = online();
-    r.messages([{ type: 'input', samples: Array.from({ length: rules.limits.inputsPerSecond + 5 }, (_, i) => sample(i + 1, 4)) }]);
+    r.messages([{ type: 'input', presence: false, samples: Array.from({ length: rules.limits.inputsPerSecond + 5 }, (_, i) => sample(i + 1, 4)) }]);
     expect(r.inputs.stats.dropped.rate).toBe(5);
   });
 
@@ -184,7 +185,7 @@ describe('the gateway session', () => {
 describe('inputs, backoff', () => {
   it('the input window repeats unacknowledged changes of the last 250 ms and retires what is acknowledged', () => {
     const w = new InputWindow();
-    for (let k = 0; k < 20; k++) w.add({ throttle: k, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }, 1000 + 4 * k, null);
+    for (let k = 0; k < 20; k++) w.add(1, new Uint8Array([1, k]), 1000 + 4 * k);
     const m = w.message()!;
     // 250 ms = 30 ticks before the newest (1076): the samples stamped 1048 .. 1076.
     expect(m.samples.map((s) => s.seq)).toEqual([13, 14, 15, 16, 17, 18, 19, 20]);
@@ -195,7 +196,7 @@ describe('inputs, backoff', () => {
 
   it('the input buffer keeps inputs with their applied ticks for inputBufferMs', () => {
     const b = new InputBuffer(60);
-    b.accept({ type: 'input', samples: [sample(1, 10), sample(2, 14)] }, 0, 0, 1, 1e9, -1e9);
+    b.accept({ type: 'input', presence: false, samples: [sample(1, 10), sample(2, 14)] }, 0, 0, 1, 1e9, -1e9);
     b.applied(1, 10);
     b.prune(WIRE_CONSTANTS.inputBufferMs - 1);
     expect(b.retained().map((r) => [r.sample.seq, r.appliedTick])).toEqual([
@@ -208,7 +209,7 @@ describe('inputs, backoff', () => {
 
   it('REQUEST server-persistence-5: an acknowledgement says the route (applied at once is `late`, whatever the tick), and an input that was queued and never applied is told dropped though the buffer held it as applied', () => {
     const b = new InputBuffer(60);
-    b.accept({ type: 'input', samples: [sample(1, 10), sample(2, 14), sample(3, 18), sample(4, 22)] }, 0, 0, 1, 1e9, -1e9);
+    b.accept({ type: 'input', presence: false, samples: [sample(1, 10), sample(2, 14), sample(3, 18), sample(4, 22)] }, 0, 0, 1, 1e9, -1e9);
     // 1: queued for its stamp. 2: applied at once AT its stamp. 3: applied at once past it. 4: queued, acknowledged, then its vessel left.
     b.applied(1, 10);
     b.applied(2, 14, true);
@@ -231,7 +232,7 @@ describe('inputs, backoff', () => {
     c.transportOpen();
     c.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
     c.signed(new Uint8Array(2));
-    c.messages([{ type: 'welcome', session: 'tok', accountId: 'a', callsign: 'A', rulesId: rules.id, rulesVersion: rules.version, liveClock: live, serverMs: 0, upMs: 0, resumed: null }]);
+    c.messages([{ type: 'welcome', session: 'tok', callsign: 'A', rates: FULL_RATES, liveTick: 0, serverMs: 0, upMs: 0, resumed: null }]);
     const waits: { at: number; wait: number }[] = [];
     let now = 0;
     c.transportClosed({ code: 1006, reason: '', clean: false });
@@ -279,7 +280,7 @@ describe('the downstream budget', () => {
     expect(b.stats.burstSeconds).toBeLessThanOrEqual(120.1);
   });
 
-  it('(b) near deltas take what the budget leaves, between the floor and the target; contact deltas go at 60 Hz from the burst', () => {
+  it('(b) near deltas take what the budget leaves, between the floor and the target', () => {
     const rate = (size: number, opts = { burstSeconds: 0 }, extra: (b: DownstreamBudget, t: number) => void = () => undefined): number => {
       const b = new DownstreamBudget({ ...NARROW, ...opts });
       let n = 0;
@@ -307,15 +308,6 @@ describe('the downstream budget', () => {
     });
     expect(crowded).toBeGreaterThanOrEqual(9.9);
     expect(crowded).toBeLessThanOrEqual(10.1);
-    // Contact: 60 Hz while the burst allowance lasts.
-    const contact = new DownstreamBudget(NARROW);
-    let n = 0;
-    for (let t = 0; t < 10_000; t += 1000 / 60) {
-      contact.offer(rec(160), 1, 'islandDelta:1', t, { contact: true });
-      for (const r of contact.take(t)) if (r.key === 'islandDelta:1' && t >= 5000) n++;
-    }
-    expect(n / 5).toBeGreaterThan(55);
-    expect(contact.deltaRate(10_000)).toBeGreaterThan(55);
   });
 
   it('what is shed in which order: outcomes to their share, far deltas and the near-tier message to the far floor, class 3 to its share, the near deltas last', () => {
@@ -564,21 +556,18 @@ describe('time sync and the input margin', () => {
 describe('request universe-directory-7 (protocol 5): why a launch-queue estimate grew, and the craft removed while their owner was away', () => {
   const only = <T extends ServerMessage['type']>(s: ServerSession, type: T): Extract<ServerMessage, { type: T }>[] => sent(s).filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
 
-  it('spawnQueued carries a kind and the seconds it adds, never a sentence; the client store states the reason, null while the estimate is the planned one', () => {
+  it('enterQueued carries a kind and the seconds it adds, never a sentence; the client store states the reason, null while the estimate is the planned one', () => {
     const s = online();
-    const planned: ServerMessage = { type: 'spawnQueued', reqId: 1, position: 1, etaSeconds: 140, serverMs: 10, padClass: 'heavy' };
-    const grown: ServerMessage = { type: 'spawnQueued', reqId: 1, position: 1, etaSeconds: 290, serverMs: 160_000, padClass: 'heavy', reason: { kind: 'padOccupied', seconds: 150 } };
-    const stated: ServerMessage = { ...planned, reason: null };
+    const planned: ServerMessage = { type: 'enterQueued', reqId: 1, position: 1, etaSeconds: 140, serverMs: 10, padClass: 'heavy', reason: null };
+    const grown: ServerMessage = { type: 'enterQueued', reqId: 1, position: 1, etaSeconds: 290, serverMs: 160_000, padClass: 'heavy', reason: { kind: 'padOccupied', seconds: 150 } };
+    const stated: ServerMessage = { ...planned, etaSeconds: 139 };
     s.push(planned);
     s.push(grown);
     s.push(stated);
-    // What the sender stated is what arrives: absent, a reason, null.
-    const got = only(s, 'spawnQueued');
+    // What the sender stated is what arrives: nothing more, a reason, nothing more.
+    const got = only(s, 'enterQueued');
     expect(got).toEqual([planned, grown, stated]);
-    expect(got[0]!.reason).toBeUndefined();
     expect(got[2]!.reason).toBeNull();
-    // A reason is one byte of kind and a float64 after the null marker's byte: 9 bytes more than a stated null.
-    expect(encodeMessage(grown).length - encodeMessage(stated).length).toBe(9);
     expect(() => encodeMessage({ ...grown, reason: { kind: 'padOccupied', seconds: -1 } })).toThrow(WireEncodeError);
     expect(() => encodeMessage({ ...grown, reason: { kind: 'because', seconds: 1 } } as unknown as ServerMessage)).toThrow(WireEncodeError);
     // The client: the launch-queue entry of the session contract.
@@ -588,10 +577,10 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     c.transportOpen();
     c.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
     c.signed(new Uint8Array(2));
-    c.messages([{ type: 'welcome', session: 'tok', accountId: 'a', callsign: 'A', rulesId: rules.id, rulesVersion: rules.version, liveClock: live, serverMs: 0, upMs: 0, resumed: null }]);
+    c.messages([{ type: 'welcome', session: 'tok', callsign: 'A', rates: FULL_RATES, liveTick: 0, serverMs: 0, upMs: 0, resumed: null }]);
     expect(c.phase).toBe('online');
-    const request = { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'LC-1', slot: { kind: 'live' as const }, name: 'Queued' };
-    const reqId = c.spawn(request);
+    const request = { kind: 'craft' as const, vehicle: 'meridian-lunar', site: 'ka-lae', pad: 'LC-1', slot: { kind: 'live' as const }, name: 'Queued' };
+    const reqId = c.enter(request);
     c.messages([{ ...planned, reqId } as ServerMessage]);
     expect(c.launchQueue).toMatchObject({ request, position: 1, etaSeconds: 140, reason: null });
     c.messages([{ ...grown, reqId } as ServerMessage]);
@@ -605,8 +594,8 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     const RETENTION = 100;
     const s = new ServerSession(cfg({ rules: { ...rules, expiry: { ...rules.expiry, accountRetention: RETENTION } } }), 0, 0);
     s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-    s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
-    s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: live, serverMs: WALL, upMs: 0 });
+    s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+    s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: WALL, upMs: 0 });
     s.setClock(live);
     s.drain();
     const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed'];

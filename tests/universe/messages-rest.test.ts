@@ -1,21 +1,22 @@
 /**
  * THE MESSAGES OF THE HOST THAT COMPLETE THE SET (hand-off 1.F; lead list item 2): `islandSlow`, the near tier
- * (`nearOrigin`, `near` in its two bands), `worldline`, `assembly`, `feed`, `commandResult`. Each in the exact
- * types of net.ts, each through the wire's own codec, and each against the state it tells of.
+ * (`nearOrigin`, `near` in its two bands), `assembly`, `feed`, `commandResult`. Each in the exact
+ * types of wire.ts, each through the wire's own codec, and each against the state it tells of.
  */
 import { describe, expect, it } from 'vitest';
-import type { NearMessage, NearOriginMessage, ServerMessage } from '@/core/contracts/net';
+import type { NearOriginMessage } from '@/core/contracts/net';
+import type { NearMessage, NearSample, ServerMessage } from '@/core/contracts/wire';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { nearAttitude, nearQuat } from '@/net/codec/quant';
+import { ofAttitude15 } from '@/net/codec/quant';
 import { decodeIsland } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import { assemblyOf, assemblyViewOf, commandResultOf, farSetNumber, islandNumber, slowValuesOf, timeResultOf, worldlineOf, type NearOptions } from '@/universe/messages';
+import { assemblyOf, assemblyViewOf, commandResultOf, farSetNumber, islandNumber, slowValuesOf, timeResultOf, type NearOptions } from '@/universe/messages';
 import { controls } from '../unit/sim-island/helpers';
 import { LENT, TPS, rulesWith } from './fixtures';
 import { FERRY } from './hostRig';
-import { overTheWire, rigWithMessages } from './replica';
+import { NEAR_GRIDS, overTheWire, rigWithMessages } from './replica';
 
 const wire = <T extends ServerMessage>(m: T): T => {
   const [back] = overTheWire([m], new HandleTableOut(), new HandleTableIn());
@@ -89,7 +90,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     rg.seat('cat', 'gamma');
     await rg.fly(1);
     rg.host.input('bob', { kind: 'controls', vesselId: 'beta', controls: controls({ throttle: 1 }), sasHold: null });
-    const options: NearOptions = { reach: 100_000, nearBand: 20_000, warmTau: 60, attitude: nearAttitude };
+    const options: NearOptions = { reach: 100_000, nearBand: 20_000, ...NEAR_GRIDS };
     const origins = new Map<number, NearOriginMessage>();
     const mu = rg.mu;
     const truth = (id: string): { r: { x: number; y: number; z: number }; q: { x: number; y: number; z: number; w: number } } => {
@@ -110,18 +111,18 @@ describe('the messages that complete the set, each through the wire\'s codec', (
       const back = wire(m!);
       expect(back).toEqual(m);
       expect(back.band).toBe(band);
-      expect(back.vessels.map((v) => v.vesselId).sort()).toEqual(ids);
-      for (const v of back.vessels) {
+      expect(back.vessels.map((v) => v.id).sort()).toEqual(ids);
+      for (const { id, arc } of back.vessels) {
+        const v = arc!;
         const o = origins.get(v.island)!;
         expect(o, `the reference orbit of island ${v.island}`).toBeDefined();
         const at = o.tick === back.tick ? { r: o.r, v: o.v } : propagate(makeOrbit(o.bodyId, mu, o.r, o.v, o.tick / TPS), back.tick / TPS);
-        const grid = v.coarse ? 1 : 1000;
+        const grid = band === 'far' ? 1 : 1000;
         const r = { x: at.r.x + v.px / grid, y: at.r.y + v.py / grid, z: at.r.z + v.pz / grid };
-        const t = truth(v.vesselId);
-        expect(v3.dist(r, t.r), `${v.vesselId} in the ${band} band`).toBeLessThan(tolerance);
-        const q = nearQuat(v.attLargest, v.qa, v.qb, v.qc, quat.identity());
+        const t = truth(id);
+        expect(v3.dist(r, t.r), `${id} in the ${band} band`).toBeLessThan(tolerance);
+        const q = ofAttitude15(v, quat.identity());
         expect(Math.abs(q.x * t.q.x + q.y * t.q.y + q.z * t.q.z + q.w * t.q.w)).toBeGreaterThan(1 - 1e-6);
-        expect(v.coarse).toBe(band === 'far');
         if (band === 'near') nearSeen++;
         else farSeen++;
       }
@@ -135,13 +136,12 @@ describe('the messages that complete the set, each through the wire\'s codec', (
       check(tier.far, 'far', ['gamma'], 1);
       // Never the session's own island, never what is beyond its reach.
       const all = [...(tier.near?.vessels ?? []), ...(tier.far?.vessels ?? [])];
-      expect(all.some((v) => v.vesselId === 'alpha' || v.vesselId === 'distant')).toBe(false);
-      const beta = tier.near!.vessels.find((v) => v.vesselId === 'beta')!;
-      expect(beta.island).toBe(islandNumber(rg.host.islandOfMember('beta')!.id));
-      expect(beta.burning).toBe(true);
-      expect(beta.thrust).not.toBeNull();
-      expect(beta.throttle).toBe(255);
-      expect(tier.near!.vessels.find((v) => v.vesselId === 'junk')!.island).toBe(farSetNumber('live'));
+      expect(all.some((v) => v.id === 'alpha' || v.id === 'distant')).toBe(false);
+      const beta = tier.near!.vessels.find((v) => v.id === 'beta')!;
+      expect(beta.arc!.island).toBe(islandNumber(rg.host.islandOfMember('beta')!.id));
+      expect(beta.piloted).toBe(true);
+      expect(beta.arc!.thrust.length).toBeGreaterThan(0);
+      expect(tier.near!.vessels.find((v) => v.id === 'junk')!.arc!.island).toBe(farSetNumber('live'));
     });
     // A reference orbit is sent when it is first used, not at every message: three islands, three orbits (a
     // burning ship that leaves its orbit by more than the reach would get a new one).
@@ -158,12 +158,12 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     rg.ship('delta', 'dan', { x: 0, y: 50_000, z: 0 }, v3.zero(), FERRY);
     for (const [account, vessel] of [['ann', 'alpha'], ['bob', 'beta'], ['cat', 'gamma']] as const) rg.seat(account, vessel);
     await rg.fly(1);
-    const ids = (m: { vessels: { vesselId: string }[] } | null): string[] => (m ? m.vessels.map((v) => v.vesselId).sort() : []);
-    const byRules = feed.near('ann', { attitude: nearAttitude });
+    const ids = (m: { vessels: { id: string }[] } | null): string[] => (m ? m.vessels.map((v) => v.id).sort() : []);
+    const byRules = feed.near('ann', NEAR_GRIDS);
     expect(ids(byRules.near)).toEqual(['beta']);
     expect(ids(byRules.far)).toEqual(['gamma']);
     // A session's own numbers: a reach of 100 km takes the fourth ship in, a near band of 20 km the third.
-    const stated = feed.near('ann', { reach: 100_000, nearBand: 20_000, attitude: nearAttitude });
+    const stated = feed.near('ann', { reach: 100_000, nearBand: 20_000, ...NEAR_GRIDS });
     expect(ids(stated.near)).toEqual(['beta', 'gamma']);
     expect(ids(stated.far)).toEqual(['delta']);
     // The relevant set with no distance stated is within `limits.relevantDistance`: the first three ships.
@@ -173,7 +173,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     // A pilot in the fourth ship: it is followed wherever it is about the body, and so is a target.
     rg.seat('dan', 'delta');
     await rg.fly(1);
-    expect(ids(feed.near('ann', { attitude: nearAttitude }).far)).toEqual(['delta', 'gamma']);
+    expect(ids(feed.near('ann', NEAR_GRIDS).far)).toEqual(['delta', 'gamma']);
     expect((feed.relevant('ann', null, true) as { entries: { vesselId: string }[] }).entries.map((e) => e.vesselId).sort()).toEqual(['alpha', 'beta', 'delta', 'gamma']);
     rg.host.dispose();
   }, 120_000);
@@ -194,15 +194,15 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     await rg.fly(3);
     const hb = rg.host.islandOfMember('beta')!;
     expect(hb.id).not.toBe(rg.host.islandOfMember('alpha')!.id);
-    const options: NearOptions = { reach: 100_000, nearBand: 20_000, warmTau: 60, attitude: nearAttitude };
+    const options: NearOptions = { reach: 100_000, nearBand: 20_000, ...NEAR_GRIDS };
     const origins = new Map<number, NearOriginMessage>();
     const mu = rg.mu;
     /** The sample of beta in ann's near tier now, as a client reads it: the reference orbit at the sample's tick and the offset on the millimetre grid. */
-    const sample = (): { tick: number; r: { x: number; y: number; z: number }; v: { x: number; y: number; z: number }; b: NearMessage['vessels'][number] } => {
+    const sample = (): { tick: number; r: { x: number; y: number; z: number }; v: { x: number; y: number; z: number }; b: NonNullable<NearSample['arc']> } => {
       const tier = feed.near('ann', options);
       for (const o of tier.origins) origins.set(o.island, wire(o));
       const m = wire(tier.near!);
-      const b = m.vessels.find((v) => v.vesselId === 'beta')!;
+      const b = m.vessels.find((v) => v.id === 'beta')!.arc!;
       const o = origins.get(b.island)!;
       const at = o.tick === m.tick ? { r: o.r, v: o.v } : propagate(makeOrbit(o.bodyId, mu, o.r, o.v, o.tick / TPS), m.tick / TPS);
       return { tick: m.tick, b, r: { x: at.r.x + b.px / 1000, y: at.r.y + b.py / 1000, z: at.r.z + b.pz / 1000 }, v: { x: at.v.x + b.vx / 1000, y: at.v.y + b.vy / 1000, z: at.v.z + b.vz / 1000 } };
@@ -219,8 +219,8 @@ describe('the messages that complete the set, each through the wire\'s codec', (
       return { ...copy.stateOf('beta')!, q: copy.member('beta')!.vessel.q };
     };
     /** How far the attitude a sample states is from an attitude, rad. */
-    const turned = (b: NearMessage['vessels'][number], q: { x: number; y: number; z: number; w: number }): number => {
-      const s = nearQuat(b.attLargest, b.qa, b.qb, b.qc, quat.identity());
+    const turned = (b: NonNullable<NearSample['arc']>, q: { x: number; y: number; z: number; w: number }): number => {
+      const s = ofAttitude15(b, quat.identity());
       return 2 * Math.acos(Math.min(1, Math.abs(s.x * q.x + s.y * q.y + s.z * q.z + s.w * q.w)));
     };
     // UNDER THRUST, THROUGH THE LEVER'S RETURN AND WHILE THE ENGINE RUNS DOWN: every sample within the grid of where the craft is at the sample's tick.
@@ -253,9 +253,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
       const { tick, r, v, b } = sample();
       const m = { tick };
       // The engine is off, and told off.
-      expect(b.burning).toBe(false);
-      expect(b.thrust).toBeNull();
-      expect(b.throttle).toBe(0);
+      expect(b.thrust).toEqual([]);
       if (hb.island.tick < m.tick) behind++;
       const truth = truthAt(tick);
       worstResting = Math.max(worstResting, v3.dist(r, truth.r));
@@ -343,7 +341,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     expect(feed.feedOf('ann')!.events.map((e) => e.text)).toEqual([`ANN's ${names['alpha']} was destroyed on impact`]);
   });
 
-  it('worldline, assembly, feed, commandResult: from the store\'s rows, the directory\'s row, the island\'s events and the host\'s answers', async () => {
+  it('assembly, feed, commandResult: from the directory\'s row, the island\'s events and the host\'s answers', async () => {
     const { rg, feed } = await rigWithMessages(LENT);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.ship('beta', 'bob', { x: 0, y: 60, z: 0 }, v3.zero(), FERRY);
@@ -385,34 +383,8 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     expect(new Set(lines.events.map((e) => e.id)).size).toBe(2);
     expect(feed.feedOf('ann')).toBeNull();
 
-    // WORLDLINE: the committed segments of a vessel from the rows the directory wrote ahead (the store's).
-    await rg.fly(2);
     rg.u.leave('ann');
     rg.host.settle();
-    await rg.fly(1);
-    const rows = rg.storage.writes('worldline').map((w) => w.row);
-    expect(rows.some((r) => r.vesselId === 'alpha' && r.kind === 'conic')).toBe(true);
-    const line = worldlineOf(rg.u, rows, 'alpha', 0, rg.u.liveTick());
-    const sentLine = wire(line);
-    expect(sentLine.vesselId).toBe('alpha');
-    expect(sentLine.segments.length).toBeGreaterThan(0);
-    const last = sentLine.segments[sentLine.segments.length - 1]!;
-    expect(last.kind).toBe('conic');
-    if (last.kind === 'conic') {
-      // The last committed conic runs to the tick asked for, and is the orbit the row stands on.
-      expect(last.toTick).toBe(rg.u.liveTick());
-      const rec = rg.u.vessel('alpha')!;
-      const now = propagate(makeOrbit(rg.earth, rg.mu, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz }, rec.headTick / TPS), rg.u.liveTick() / TPS);
-      expect(Math.abs(last.conic.p / (1 - last.conic.e * last.conic.e) - makeOrbit(rg.earth, rg.mu, now.r, now.v, rg.u.liveTick() / TPS).conic.a)).toBeLessThan(1);
-    }
-    for (let i = 1; i < sentLine.segments.length; i++) {
-      const a = sentLine.segments[i - 1]!;
-      const b = sentLine.segments[i]!;
-      if (a.kind !== 'arc' && b.kind !== 'arc') expect(b.fromTick).toBeGreaterThanOrEqual(a.toTick);
-    }
-    // Nothing of another vessel, nothing outside the ticks asked for.
-    expect(worldlineOf(rg.u, rows, 'alpha', rg.u.liveTick() + 10, rg.u.liveTick() + 20).segments.length).toBeLessThanOrEqual(1);
-    expect(worldlineOf(rg.u, rows, 'nobody', 0, rg.u.liveTick()).segments).toEqual([]);
 
     // ASSEMBLY: null aboard a single craft; of two docked craft the view by seniority, with the anchor and the helm.
     rg.seat('bob', 'beta');
