@@ -899,6 +899,7 @@ const carriedRules: Codec<Omit<R, 'support' | 'person'>> = struct<Omit<R, 'suppo
     structureRetention: f64,
     shipSlots: f64,
     structureSlots: f64,
+    vehiclesPerPlace: f64,
     debrisRetention: f64,
     debrisPerAccount: f64,
     unownedPerSoi: f64,
@@ -908,11 +909,9 @@ const carriedRules: Codec<Omit<R, 'support' | 'person'>> = struct<Omit<R, 'suppo
     accountRetention: f64,
     lobbyObjectCap: f64,
     pressureStart: f64,
-    pressureFloorSingleSession: f64,
     pressureFloor: f64,
     sweepInterval: f64,
     outageExtensionThreshold: f64,
-    pressureNotice: f64,
   }),
   limits: statedLimits(
     struct<LimitsOnTheWire>({
