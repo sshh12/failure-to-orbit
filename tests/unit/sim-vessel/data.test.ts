@@ -247,7 +247,7 @@ describe('definition completeness', () => {
       for (const s of p.thermal.surfaces) expect(s.arealHeatCapacity, p.id).toBeGreaterThanOrEqual(4000);
       expect(p.dryMass, p.id).toBeGreaterThan(0);
     }
-    expect(Object.keys(defs.resources).sort()).toEqual(['Ablator', 'CH4', 'LH2', 'LOX', 'Petrol', 'RCSProp', 'SolidProp']);
+    expect(Object.keys(defs.resources).sort()).toEqual(['Ablator', 'CH4', 'JetFuel', 'LH2', 'LOX', 'Petrol', 'RCSProp', 'SolidProp']);
   });
 
   it('the vehicle has the 10-entry stage stack, the abort sequence and valid references', () => {

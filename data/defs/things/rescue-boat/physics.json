@@ -1,0 +1,42 @@
+{
+  "$comment": "Her weight is the one she draws 1.9 m with, so there is no tank whose fuel would lift her out of it.",
+  "name": "Petrel",
+  "dryMass": 160000,
+  "comOffset": [0, 0, 0.7],
+  "inertiaShape": { "kind": "tensor", "i": [9922500, 952576, 10732176], "yz": 0 },
+  "crashTolerance": 4,
+  "joint": { "maxAccelG": 15 },
+  "zones": [
+    { "id": "hull", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.5, "wear": 1e7, "wreck": 9, "lose": "module", "fail": [{ "module": "screw-1", "at": 0.7 }, { "module": "screw-2", "at": 0.7 }] },
+    { "id": "cabin", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.3, "wear": 1e7, "wreck": 9, "lose": "module", "fail": [{ "module": "lamps", "at": 0.5 }, { "module": "searchlight-lamp", "at": 0.5 }] },
+    { "id": "", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.3, "wear": 1e7, "wreck": 9, "lose": "solid" }
+  ],
+  "modules": [
+    {
+      "type": "hull",
+      "waterline": { "length": 31.5, "beam": 6.1, "draught": 1.9, "depth": 4.2, "cwp": 0.78 },
+      "gm": 1.1,
+      "kg": 2.6,
+      "period": { "heave": 2.9, "pitch": 3, "roll": 5 },
+      "damping": { "heave": 0.4, "pitch": 0.35, "roll": 0.09, "rollWithSpeed": 6, "rollQuadratic": 8 },
+      "addedMass": { "surge": 0.05, "sway": 1.18, "yaw": 0.783 },
+      "yawRadius": 0.25,
+      "hullForce": { "Yb": 0.276, "Yr": 0.0497, "Nb": 0.121, "Nr": -0.0506, "crossFlowCd": 0.8 },
+      "wetted": 183.9,
+      "residuary": [[0, 0.002], [0.2, 0.003], [0.3, 0.0055], [0.4, 0.01], [0.5, 0.0125], [0.6, 0.0105], [0.8, 0.0072], [1, 0.0055]],
+      "windArea": { "front": 35, "side": 110 },
+      "columns": [10, 4]
+    },
+    { "type": "screw", "id": "screw-1", "bind": { "throttle": { "channel": "throttle" } }, "at": [1.5, -13.5, -1.7], "diameter": 1.26, "kt0": 0.62, "kt1": 0.42, "revsAhead": 13.2, "revsAstern": 8, "spool": 3, "wake": 0.03, "deduction": 0.06, "astern": 0.75, "power": 2030000 },
+    { "type": "screw", "id": "screw-2", "bind": { "throttle": { "channel": "throttle" } }, "at": [-1.5, -13.5, -1.7], "diameter": 1.26, "kt0": 0.62, "kt1": 0.42, "revsAhead": 13.2, "revsAstern": 8, "spool": 3, "wake": 0.03, "deduction": 0.06, "astern": 0.75, "power": 2030000 },
+    { "type": "rudder", "id": "rudder-1", "bind": { "steer": { "channel": "steer" } }, "at": [1.5, -15.2, -1.4], "area": 0.5, "aspect": 1.4, "inSlipstream": 0.9, "screw": "screw-1", "maxDeg": 35, "rateDeg": 2.5 },
+    { "type": "rudder", "id": "rudder-2", "bind": { "steer": { "channel": "steer" } }, "at": [-1.5, -15.2, -1.4], "area": 0.5, "aspect": 1.4, "inSlipstream": 0.9, "screw": "screw-2", "maxDeg": 35, "rateDeg": 2.5 },
+    { "type": "line", "id": "line-ahead", "at": "mooring-ahead", "length": 40, "k": 400000, "max": 250000 },
+    { "type": "line", "id": "line-aft", "at": "mooring-aft", "length": 40, "k": 400000, "max": 250000 },
+    { "type": "drive", "id": "cabin-door", "joint": "cabin-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "drive", "id": "searchlight-turn", "joint": "searchlight-turn", "rate": 0.8, "soft": 0.3, "bind": { "to": { "channel": "lamp-turn", "gain": 170 } } },
+    { "type": "drive", "id": "searchlight", "joint": "searchlight", "rate": 0.6, "soft": 0.3, "bind": { "to": { "channel": "lamp-tilt", "gain": 60 } } },
+    { "type": "light", "id": "searchlight-lamp", "params": { "intensity": 4 }, "bind": { "on": { "channel": "searchlight" } } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
+  ]
+}

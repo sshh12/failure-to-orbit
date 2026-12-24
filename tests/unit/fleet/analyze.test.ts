@@ -118,7 +118,7 @@ describe('analyzeVehicle: the read-outs of the hangar', () => {
     expect(toOrbit).toBeGreaterThan(9000);
     expect(toOrbit).toBeLessThan(9700);
     const classes: Record<string, string> = {};
-    for (const v of Object.values(lib.vehicles).filter((x) => fliesFromPad(x.kind))) {
+    for (const v of Object.values(lib.vehicles).filter((x) => fliesFromPad(x))) {
       const c = analyzeVehicle(lib, v);
       expect(c.deltaVInOrbit, v.id).not.toBeNull();
       expect(c.stages).toHaveLength(v.stages.length);

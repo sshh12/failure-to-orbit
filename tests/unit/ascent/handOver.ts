@@ -209,5 +209,5 @@ export async function fly(defs: DefLibrary, state: HandOver, make: () => Pilot, 
 export type Rates = Record<string, Record<StateClass, Ends>>;
 
 /** What has an ascent to take over. */
-export const launchers = (defs: DefLibrary): string[] => Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind)).sort();
+export const launchers = (defs: DefLibrary): string[] => Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id])).sort();
 export const STATES_PER_CLASS = 20;

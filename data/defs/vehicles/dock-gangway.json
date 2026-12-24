@@ -1,0 +1,14 @@
+{
+  "id": "dock-gangway",
+  "name": "Gangway",
+  "kind": "structure",
+  "slotClass": "gangway",
+  "parts": [{ "id": "gangway", "def": "dock-gangway", "parent": null, "stageGroup": "structure" }],
+  "stageGroups": [{ "id": "structure", "label": "Structure" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 25, "minDistance": 4, "maxDistance": 500 } },
+  "cockpit": null
+}

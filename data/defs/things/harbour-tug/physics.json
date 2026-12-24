@@ -1,0 +1,41 @@
+{
+  "$comment": "Her weight is the one she draws 3.8 m with, so there is no tank whose fuel would lift her out of it.",
+  "name": "Puffin",
+  "dryMass": 550000,
+  "comOffset": [0, 0, 0.3],
+  "inertiaShape": { "kind": "tensor", "i": [25059375, 11038720, 27104220], "yz": 0 },
+  "crashTolerance": 4,
+  "joint": { "maxAccelG": 10 },
+  "zones": [
+    { "id": "hull", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.5, "wear": 3e7, "wreck": 9, "lose": "module", "fail": [{ "module": "screw-1", "at": 0.7 }, { "module": "screw-2", "at": 0.7 }] },
+    { "id": "bulwark", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.3, "wear": 3e7, "wreck": 9, "lose": "solid" },
+    { "id": "house", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.3, "wear": 3e7, "wreck": 9, "lose": "module", "fail": [{ "module": "lamps", "at": 0.5 }] },
+    { "id": "", "v0": 1.5, "v1": 4, "b": 20, "e0": 0.3, "wear": 3e7, "wreck": 9, "lose": "solid" }
+  ],
+  "modules": [
+    {
+      "type": "hull",
+      "waterline": { "length": 27, "beam": 11.2, "draught": 3.8, "depth": 5.2, "cwp": 0.86 },
+      "gm": 2.3,
+      "kg": 4.1,
+      "period": { "heave": 4.2, "pitch": 3.6, "roll": 6 },
+      "damping": { "heave": 0.35, "pitch": 0.32, "roll": 0.1, "rollWithSpeed": 6, "rollQuadratic": 8 },
+      "addedMass": { "surge": 0.05, "sway": 0.391, "yaw": 0.4 },
+      "yawRadius": 0.25,
+      "hullForce": { "Yb": 0.646, "Yr": 0.116, "Nb": 0.06, "Nr": -0.09, "crossFlowCd": 0.9 },
+      "wetted": 315.6,
+      "residuary": [[0, 0.004], [0.2, 0.005], [0.3, 0.009], [0.35, 0.018], [0.42, 0.045], [0.5, 0.09]],
+      "windArea": { "front": 70, "side": 160 },
+      "columns": [8, 4]
+    },
+    { "type": "screw", "id": "screw-1", "bind": { "throttle": { "channel": "throttle" } }, "at": [2.6, -10.5, -3.2], "diameter": 2.4, "kt0": 0.51, "kt1": 0.62, "revsAhead": 4.3, "revsAstern": 4.3, "spool": 4, "wake": 0.1, "deduction": 0.05, "astern": 0.92, "power": 2.4e6 },
+    { "type": "screw", "id": "screw-2", "bind": { "throttle": { "channel": "throttle" } }, "at": [-2.6, -10.5, -3.2], "diameter": 2.4, "kt0": 0.51, "kt1": 0.62, "revsAhead": 4.3, "revsAstern": 4.3, "spool": 4, "wake": 0.1, "deduction": 0.05, "astern": 0.92, "power": 2.4e6 },
+    { "type": "fender", "id": "fender", "from": "fender-l", "to": "fender-r", "count": 3, "k": 2.5e6, "damping": 0.6, "max": 2e6 },
+    { "type": "line", "id": "tow-line", "at": "tow-bow", "length": 80, "k": 1.5e6, "max": 800000 },
+    { "type": "line", "id": "stern-line", "at": "tow-stern", "length": 80, "k": 1.5e6, "max": 800000 },
+    { "type": "drive", "id": "gate-l", "joint": "gate-l", "rate": 1.4, "soft": 0.3, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "drive", "id": "gate-r", "joint": "gate-r", "rate": 1.4, "soft": 0.3, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "drive", "id": "wheelhouse-door", "joint": "wheelhouse-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
+  ]
+}

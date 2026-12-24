@@ -59,7 +59,7 @@ describe('the vehicles fit the pads they launch from (EXACT limits: a spawn comp
   it('every vehicle the menu offers fits at least one pad at each site (the menu offers every site)', () => {
     const rules = lib.rules?.['default'] ?? DEFAULT_UNIVERSE_RULES;
     const offered = presentableVehicleIds(lib);
-    for (const id of Object.keys(lib.vehicles)) {
+    for (const id of Object.keys(lib.vehicles).filter((v) => fliesFromPad(lib.vehicles[v]))) {
       for (const site of Object.values(lib.sites)) {
         const ok = site.pads.filter((p) => fits(p, lib.vehicles[id]!, rules) === null).map((p) => p.id);
         expect(ok.length, `${id} at ${site.id}${offered.includes(id) ? ' (offered)' : ''}`).toBeGreaterThan(0);
@@ -76,7 +76,7 @@ describe('the vehicles fit the pads they launch from (EXACT limits: a spawn comp
 
 describe('validateVehicle: the fleet', () => {
   it('reports nothing for the eight vehicles under the class limits proposed from the fleet table', () => {
-    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v.kind)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'solstice-atoll', 'solstice-kestrel', 'solstice-pelican']);
+    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'solstice-atoll', 'solstice-kestrel', 'solstice-pelican']);
     for (const v of Object.values(lib.vehicles)) expect(validateVehicle(lib, v, { rules: PROPOSED }), v.id).toEqual([]);
   });
 

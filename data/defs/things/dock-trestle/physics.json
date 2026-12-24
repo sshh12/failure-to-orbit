@@ -1,0 +1,12 @@
+{
+  "name": "Trestle span",
+  "category": "structural",
+  "dryMass": 750000,
+  "comOffset": [0, 0, -3],
+  "inertiaShape": { "kind": "box", "size": [10, 25, 6] },
+  "crashTolerance": 8,
+  "joint": { "maxAccelG": 50 },
+  "modules": [
+    { "type": "light", "id": "lamps", "params": { "intensity": 3 }, "bind": { "on": { "channel": "lights" } } }
+  ]
+}

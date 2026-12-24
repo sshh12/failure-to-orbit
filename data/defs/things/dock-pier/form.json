@@ -1,0 +1,40 @@
+{
+  "$comment": "A span of a pier: Y along it, z = 0 its deck, 6.5 m over the still water. Ships lie at its +X side: their side at the water is 17.7 m from the edge, for a deck that reaches out over the pier. The kerbs leave the last 5.5 m at each end free, for a road or a gangway that comes in between two spans.",
+  "id": "dock-pier",
+  "envelope": { "min": [-10.1, -16.5, -23], "max": [27.7, 16.5, 9.2] },
+  "kits": [
+    { "kit": "ladder", "as": "water-ladder", "at": [-10.05, 5, -7.5], "rotDeg": [0, 0, -90], "args": { "length": 7.5, "foot": null, "head": [0, 0.95, 7.5] } }
+  ],
+  "solids": [
+    { "kind": "box", "at": [0, 0, -0.45], "size": [20, 33, 0.9], "surface": "concrete" },
+    { "kind": "box", "at": [0, -11, -1.4], "size": [18.8, 1.2, 1], "surface": "concrete" },
+    { "kind": "box", "at": [0, 0, -1.4], "size": [18.8, 1.2, 1], "surface": "concrete" },
+    { "kind": "box", "at": [0, 11, -1.4], "size": [18.8, 1.2, 1], "surface": "concrete" },
+    { "kind": "cylinder", "at": [-7.6, -11, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [7.6, -11, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [-7.6, 0, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [7.6, 0, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [-7.6, 11, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [7.6, 11, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "box", "at": [-9.8, 0, 0.125], "size": [0.4, 22, 0.25], "surface": "concrete" },
+    { "kind": "box", "at": [9.8, 0, 0.125], "size": [0.4, 22, 0.25], "surface": "concrete" },
+    { "kind": "cylinder", "at": [9, -9.5, 0.4], "axis": [0, 0, 1], "radius": 0.3, "height": 0.8, "surface": "steel" },
+    { "kind": "cylinder", "at": [9, 9.5, 0.4], "axis": [0, 0, 1], "radius": 0.3, "height": 0.8, "surface": "steel" },
+    { "kind": "cylinder", "at": [9, -9.5, 0.75], "axis": [0, 0, 1], "radius": 0.45, "height": 0.12, "surface": "steel" },
+    { "kind": "cylinder", "at": [9, 9.5, 0.75], "axis": [0, 0, 1], "radius": 0.45, "height": 0.12, "surface": "steel" },
+    { "kind": "cylinder", "at": [-9.1, 0, 4.4], "axis": [0, 0, 1], "radius": 0.12, "height": 8.8, "surface": "steel" },
+    { "kind": "box", "at": [-8.4, 0, 8.725], "size": [1.4, 0.24, 0.15], "surface": "steel" },
+    { "kind": "box", "at": [18.625, -8.25, -6.7], "size": [17.15, 4, 2.8], "surface": "steel" },
+    { "kind": "box", "at": [18.625, 8.25, -6.7], "size": [17.15, 4, 2.8], "surface": "steel" }
+  ],
+  "drive": [
+    { "id": "deck", "outline": [[-9.6, -16.5, 0], [9.6, -16.5, 0], [9.6, 16.5, 0], [-9.6, 16.5, 0]], "surface": "concrete", "role": "lane", "axis": [[0, -16.5, 0], [0, 16.5, 0]] }
+  ],
+  "marks": [
+    { "id": "fender-a", "at": [27.68, -16.5, -6.5], "out": [1, 0, 0] },
+    { "id": "fender-b", "at": [27.68, 16.5, -6.5], "out": [1, 0, 0] },
+    { "id": "bollard-a", "at": [9, -9.5, 0.75], "out": [1, 0, 0] },
+    { "id": "bollard-b", "at": [9, 9.5, 0.75], "out": [1, 0, 0] },
+    { "id": "lamp", "at": [-7.8, 0, 8.6], "out": [0, 0, -1] }
+  ]
+}

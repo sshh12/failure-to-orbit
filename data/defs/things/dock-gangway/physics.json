@@ -1,0 +1,14 @@
+{
+  "$comment": "Who stands on its end is lifted at under 0.3 g.",
+  "name": "Gangway",
+  "category": "structural",
+  "dryMass": 9500,
+  "comOffset": [0, 8, 0.5],
+  "inertiaShape": { "kind": "box", "size": [4, 20, 1.4] },
+  "crashTolerance": 8,
+  "joint": { "maxAccelG": 50 },
+  "modules": [
+    { "type": "drive", "id": "turn", "joint": "turn", "rate": 0.05, "soft": 2, "stop": "person", "presets": { "down": 6, "up": 14 } },
+    { "type": "drive", "id": "reach", "joint": "reach", "rate": 0.25, "soft": 1.5, "stop": "person", "presets": { "in": 0, "out": 3 } }
+  ]
+}

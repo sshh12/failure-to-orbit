@@ -1,0 +1,64 @@
+{
+  "$comment": "Empty and dry; the fuel, 1,211 l, is in the wings. A leg and its tyre share their give: each spring here is the leg alone.",
+  "name": "Plover",
+  "dryMass": 1712,
+  "comOffset": [0, 0, 0],
+  "inertiaShape": { "kind": "tensor", "i": [5885, 4262, 8456], "yz": 156 },
+  "resources": [
+    { "resource": "JetFuel", "capacity": 970, "tankBottomY": -0.6, "tankHeight": 0.9 }
+  ],
+  "crashTolerance": 5,
+  "joint": { "maxAccelG": 15 },
+  "zones": [
+    { "id": "nose", "v0": 1.2, "v1": 4, "b": 22, "e0": 0.15, "wear": 1e6, "wreck": 13, "lose": "module", "fail": [{ "module": "prop", "at": 0.4 }, { "module": "engine", "at": 0.7 }] },
+    { "id": "wing", "v0": 1.2, "v1": 4, "b": 22, "e0": 0.15, "wear": 1e6, "wreck": 13, "lose": "module", "fail": [{ "module": "roll", "at": 0.4 }, { "module": "flap", "at": 0.5 }] },
+    { "id": "tail", "v0": 1.2, "v1": 4, "b": 22, "e0": 0.15, "wear": 1e6, "wreck": 13, "lose": "module", "fail": [{ "module": "pitch", "at": 0.5 }, { "module": "yaw", "at": 0.4 }] },
+    { "id": "body", "v0": 1.2, "v1": 4, "b": 22, "e0": 0.15, "wear": 1e6, "wreck": 13, "lose": "part" },
+    { "id": "", "v0": 2.5, "v1": 3.7, "b": 6, "e0": 0.3, "wear": 1e6, "wreck": 8, "lose": "module", "fail": [{ "module": "wheels-nose", "at": 1 }, { "module": "wheels-main", "at": 1 }] }
+  ],
+  "aero": [
+    { "kind": "surface", "id": "wing", "root": [0, 0.1, 0.95], "tip": [6.86, 0, 1.31], "cr": 1.8, "ct": 1.45, "span": 13.72, "incidence": 1.5, "n": 6, "e": 0.82, "airfoil": { "a0": -0.055, "clmax": 1.5, "clmin": 1, "cd0": 0.0085, "cm0": -0.05, "tc": 0.17, "kA": 0.87, "soft": 0.22 }, "flaps": [{ "ch": "flap", "from": 0.08, "to": 0.67, "frac": 0.36, "max": 35, "min": 0, "slotted": true, "clm": 1.12 }, { "ch": "roll", "from": 0.67, "to": 1, "frac": 0.25, "max": -22, "min": 18, "anti": true, "clm": 0.4 }] },
+    { "kind": "surface", "id": "tail", "root": [0, -5.6, 0.35], "tip": [3.095, -5.7, 0.35], "cr": 1.15, "ct": 0.75, "span": 6.19, "n": 2, "e": 0.8, "incidence": -1.5, "downwash": false, "airfoil": { "a0": 0, "clmax": 1.2, "cd0": 0.009, "cm0": 0, "tc": 0.12, "kA": 0.87, "soft": 0.2 }, "flaps": [{ "ch": "pitch", "from": 0, "to": 1, "frac": 0.42, "max": -28, "min": 18, "clm": 0.5 }] },
+    { "kind": "surface", "id": "fin", "root": [0, -5.3, 0.3], "tip": [0, -6, 2.6], "cr": 1.6, "ct": 0.9, "span": 2.3, "n": 2, "mirror": false, "AR": 2.4, "e": 0.8, "downwash": false, "airfoil": { "a0": 0, "clmax": 1.1, "cd0": 0.009, "cm0": 0, "tc": 0.12, "kA": 0.87, "soft": 0.2 }, "flaps": [{ "ch": "yaw", "from": 0, "to": 1, "frac": 0.4, "max": 25, "min": -25, "clm": 0.5 }] },
+    { "kind": "pod", "at": [0, 0.3, 0], "cda": 0.44, "ld": 13, "vol": 12 },
+    { "kind": "pod", "at": [0, 0.4, -1], "cda": 0.21 }
+  ],
+  "buoyancy": [
+    { "pos": [0, 1, 0], "radius": 0.8 },
+    { "pos": [0, -1.5, 0], "radius": 0.8 }
+  ],
+  "modules": [
+    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "throttle" } }, "cycle": "shaft", "mil": 559300, "max": 559300, "idle": 22400, "milAt": 1, "TR": 1.1, "tau": 1.2, "sfc": 1e-7, "needs": "oxygen", "fuel": "JetFuel" },
+    { "type": "disc", "id": "prop", "at": [0, 3.3, 0], "axis": [0, 1, 0], "radius": 1.22, "driven": "engine", "eta": 0.8, "fom": 0.72, "ctMax": 0.2, "revs": 36.667 },
+    { "type": "surface", "id": "pitch", "channel": "pitch", "rate": 1.6, "bind": { "to": { "channel": "pitch" } } },
+    { "type": "surface", "id": "roll", "channel": "roll", "rate": 2.5, "bind": { "to": { "channel": "roll" } } },
+    { "type": "surface", "id": "yaw", "channel": "yaw", "rate": 2, "bind": { "to": { "channel": "yaw" } } },
+    { "type": "surface", "id": "flap", "channel": "flap", "rate": 0.15, "bind": { "to": { "channel": "flap" } } },
+    {
+      "type": "wheels",
+      "id": "wheels-nose",
+      "tyre": "bush-220",
+      "lateral": 0.3,
+      "bind": { "steer": { "channel": "steer" } },
+      "steer": { "max": 0.873, "rate": 1.2 },
+      "wheels": [
+        { "id": "nose", "at": [0, 2.7, -1.3508], "up": [0, 0, 1], "spring": 78900, "stroke": 0.25, "compress": 7000, "rebound": 7000, "steer": 1, "drive": false, "brake": 0, "park": false }
+      ]
+    },
+    {
+      "type": "wheels",
+      "id": "wheels-main",
+      "tyre": "bush-300",
+      "lateral": 0.3,
+      "bind": { "brake": { "channel": "brake" }, "park": { "channel": "park" } },
+      "wheels": [
+        { "id": "main-l", "at": [-1.74, -0.75, -1.3028], "up": [0, 0, 1], "spring": 140600, "stroke": 0.3, "compress": 12000, "rebound": 12000, "pair": "main-r", "steer": 0, "drive": false, "brake": 7000, "park": true },
+        { "id": "main-r", "at": [1.74, -0.75, -1.3028], "up": [0, 0, 1], "spring": 140600, "stroke": 0.3, "compress": 12000, "rebound": 12000, "pair": "main-l", "steer": 0, "drive": false, "brake": 7000, "park": true }
+      ]
+    },
+    { "type": "drive", "id": "door-l", "joint": "door-l", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 75 } },
+    { "type": "drive", "id": "door-r", "joint": "door-r", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 75 } },
+    { "type": "drive", "id": "cargo", "joint": "cargo", "rate": 0.8, "soft": 0.5, "stop": "person", "presets": { "shut": 0, "open": 140 } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
+  ]
+}

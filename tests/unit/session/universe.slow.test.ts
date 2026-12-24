@@ -77,7 +77,7 @@ describe('universe.spawn in Practice', () => {
   it('every vehicle of the fleet, the presentable ones among them, at either site: assembled on a pad that takes it, the pilot seated in it at once, nothing ever waits; a craft never flown to is rolled back by the next launch', async () => {
     const sim = await session('t-orbit');
     const u = sim.directory;
-    const vehicles = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind)).sort();
+    const vehicles = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id])).sort();
     expect(vehicles.length).toBeGreaterThanOrEqual(8);
     expect(presentableVehicleIds(defs).length).toBeGreaterThan(0);
     for (const id of presentableVehicleIds(defs)) expect(vehicles).toContain(id);
@@ -141,6 +141,7 @@ describe('universe.spawn in Practice', () => {
   it('a vehicle too large for the class of the pad is refused with the reason and a pad that takes it; so are an unknown site, pad or vehicle and a slot that is not now; nothing changes', async () => {
     const sim = await session('t-orbit');
     const heavy = Object.keys(defs.vehicles)
+      .filter((id) => fliesFromPad(defs.vehicles[id]))
       .map((id) => ({ id, caps: analyzeVehicle(defs, defs.vehicles[id]!, { rules: defs.rules!['local']! }) }))
       .sort((a, b) => b.caps.massWet - a.caps.massWet)[0]!;
     expect(heavy.caps.padClass).not.toBe('light');

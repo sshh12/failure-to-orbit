@@ -1,0 +1,14 @@
+{
+  "id": "dock-trestle",
+  "name": "Trestle span",
+  "kind": "structure",
+  "slotClass": "trestle",
+  "parts": [{ "id": "span", "def": "dock-trestle", "parent": null, "stageGroup": "structure" }],
+  "stageGroups": [{ "id": "structure", "label": "Structure" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 40, "minDistance": 5, "maxDistance": 800 } },
+  "cockpit": null
+}

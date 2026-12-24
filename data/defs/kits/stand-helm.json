@@ -1,0 +1,22 @@
+{
+  "$comment": "A place to steer from on foot, where the soles are and looking along +Y: a console with a wheel. The wheel turns with `channel`, `lock` degrees of hers for `full` of the channel either way.",
+  "id": "stand-helm",
+  "params": { "profile": "ship", "helm": true, "zone": null, "channel": ".wheel", "full": 35, "lock": 270, "screens": 2 },
+  "form": {
+    "joints": [
+      { "id": "wheel", "type": "hinge", "parent": "", "at": [0, 0.4, 1.13], "axis": [0, 0.9, -0.436], "range": ["-$lock", "$lock"], "channel": "$channel", "curve": [["-$full", "-$lock"], ["$full", "$lock"]] }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, 0.77, 0.525], "size": [0.9, 0.6, 1.05], "surface": "panel" }
+    ],
+    "stations": [
+      { "id": "", "eye": [0, 0.06, 1.68], "look": [0, 1, 0], "up": [0, 0, 1], "at": [0, 0, 0.95], "profile": "$profile", "helm": "$helm", "straps": 0, "pose": "stand", "hands": [[-0.19, 0.42, 1.17], [0.19, 0.42, 1.17]], "handsOn": "wheel", "feet": [[-0.12, 0.03, 0], [0.12, 0.03, 0]], "paths": [{ "id": "back", "points": [[0, -0.75, 0], [0, 0, 0.95]], "door": null }] }
+    ]
+  },
+  "look": [
+    { "piece": "console", "zone": "$zone", "at": [0, 0.77, 0], "materials": { "frame": "panel-grey", "top": "steel-dark", "screen": "screen" }, "args": { "size": [0.9, 0.6, 1.05], "screens": "$screens" } },
+    { "piece": "ring-tube", "on": "wheel", "zone": "$zone", "material": "steel-dark", "args": { "radius": 0.19, "tube": 0.016, "axis": [0, 0.9, -0.436] } },
+    { "piece": "rod", "on": "wheel", "zone": "$zone", "material": "steel", "args": { "from": [-0.18, 0, 0], "to": [0.18, 0, 0], "radius": 0.012 } },
+    { "piece": "rod", "zone": "$zone", "material": "steel-dark", "args": { "from": [0, 0.4, 1.13], "to": [0, 0.6, 1.02], "radius": 0.025 } }
+  ]
+}

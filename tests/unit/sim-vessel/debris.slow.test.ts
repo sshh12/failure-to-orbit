@@ -118,8 +118,9 @@ describe('single-part fragments meet the ground', () => {
         expect(r.lowest, label).toBeGreaterThan(0);
         if (v.destroyed) {
           // A fragile part (2-3 m/s tolerance) that topples from a tilted attitude may break as its far end
-          // slaps down: an impact at the surface, and never when it is set down upright.
-          expect(att.name, label).not.toBe('upright');
+          // slaps down: an impact at the surface, and never when it is set down upright. (A car, a boat or a wing stands
+          // on its stern then, which nobody calls upright.)
+          if (!def.form) expect(att.name, label).not.toBe('upright');
           const destroyed = r.events.find((e) => e.type === 'partDestroyed');
           expect(destroyed && destroyed.type === 'partDestroyed' ? destroyed.cause : '', label).toBe('impact');
           // It can only break where falling over supplies the speed: the far end of a body that topples about

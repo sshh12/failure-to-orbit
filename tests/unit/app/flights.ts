@@ -7,7 +7,7 @@ import { fliesFromPad } from '@/universe/kinds';
 import { Page } from './page';
 
 export const defs: DefLibrary = await loadDefs(fsDefSource('data/defs'));
-export const vehicles = Object.values(defs.vehicles).filter((v) => fliesFromPad(v.kind));
+export const vehicles = Object.values(defs.vehicles).filter((v) => fliesFromPad(v));
 export const crewed = vehicles.filter((v) => v.crew.length > 0).map((v) => v.id);
 const onPad = (vehicle: string): string => Object.values(defs.scenarios).find((s) => s.vehicle === vehicle && s.start.kind === 'pad')!.id;
 const FRAME = 1 / 30;

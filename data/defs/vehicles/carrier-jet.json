@@ -1,0 +1,13 @@
+{
+  "id": "carrier-jet",
+  "name": "Skua",
+  "kind": "aircraft",
+  "parts": [{ "id": "airframe", "def": "carrier-jet", "parent": null, "stageGroup": "aircraft" }],
+  "stageGroups": [{ "id": "aircraft", "label": "Aircraft" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 18, "minDistance": 6, "maxDistance": 800 } },
+  "cockpit": null
+}
