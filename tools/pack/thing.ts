@@ -5,10 +5,12 @@ import type { Vec3Tuple } from '../../src/core/math/vec3';
 import { argsOf, PIECES, type PieceContext } from '../../src/render/vehicle/kit';
 import { MeshBuilder } from '../../src/render/vehicle/geom/builder';
 import { HERE, libraryMaterial, shapeOf, type Numbering, type Piece, type Place } from './piece';
-import { joined, turning, type Shape } from './shape';
+import { joined, partOf, turning, type Shape } from './shape';
 
 /** What a thing without a look is drawn with. */
 const BARE = 'paint-grey';
+/** What one looks out through from inside. */
+const GLASS = new Set(['glass-clear', 'glass-tint']);
 
 /** Pieces on one joint and in one room are one; glass is by itself: it is drawn after everything else. */
 export function thingPieces(form: FormDef, look: LookDef | null, numbers: Numbering): Piece[] {
@@ -20,7 +22,14 @@ export function thingPieces(form: FormDef, look: LookDef | null, numbers: Number
     groups.set(key, g);
   };
   if (look && 'kit' in look.model) {
-    look.model.kit.forEach((piece, i) => add(piece.on ?? null, piece.zone, piece.piece === 'glass', made(form, piece, i, numbers), { p: piece.at, q: piece.turn }));
+    look.model.kit.forEach((piece, i) => {
+      const shape = made(form, piece, i, numbers);
+      // A pane is made with its frame, which stays when the glass does not.
+      for (const glass of [false, true]) {
+        const of = [...shape.material.keys()].filter((t) => GLASS.has(numbers.list[shape.material[t]!]!) === glass);
+        if (of.length > 0) add(piece.on ?? null, piece.zone, glass, partOf(shape, of), { p: piece.at, q: piece.turn });
+      }
+    });
   } else if (look) {
     throw new Error(`the look of "${form.id}" is not made of pieces`);
   } else {

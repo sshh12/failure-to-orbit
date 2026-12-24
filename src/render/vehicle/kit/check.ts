@@ -950,7 +950,8 @@ export function budgetOf({ part, kind }: Pick<Thing, 'part' | 'kind'>): Budget {
   const longest = Math.max(...sub(envelope.max, envelope.min));
   if (kind === 'sea') return longest > 60 ? BUDGETS.ship : BUDGETS.boat;
   if (kind === 'aircraft') return BUDGETS.aircraft;
-  if (kind === 'ground') return zones.length > 0 ? BUDGETS.module : BUDGETS.car;
+  // A cab is a seat with a roof; what holds air is lived in, and is furnished.
+  if (kind === 'ground') return zones.some((z) => z.sealed) ? BUDGETS.module : BUDGETS.car;
   return zones.length > 0 || longest > 4 ? BUDGETS.module : BUDGETS.car;
 }
 

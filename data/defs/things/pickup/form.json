@@ -6,10 +6,10 @@
   "kits": [
     { "kit": "wheel", "as": "w-front", "at": [-0.815, 1.8, 0.198], "mirror": true, "args": { "steer": 33.3, "tread": "mud" } },
     { "kit": "wheel", "as": "w-rear", "at": [-0.815, -1.69, 0.267], "mirror": true, "args": { "tread": "mud" } },
-    { "kit": "seat", "as": "driver", "at": [-0.4, 0.1, 0.85], "args": { "profile": "road", "helm": true, "door": "front-l", "hands": [[-0.165, 0.46, 0.515], [0.165, 0.46, 0.515]], "handsOn": "handwheel", "feet": [[-0.1, 0.67, -0.2], [0.1, 0.67, -0.2]] } },
-    { "kit": "seat", "as": "mate", "at": [0.4, 0.1, 0.85], "args": { "side": 0.95, "door": "front-r" } },
-    { "kit": "seat", "as": "back-l", "at": [-0.4, -0.8, 0.85], "args": { "door": "rear-l" } },
-    { "kit": "seat", "as": "back-r", "at": [0.4, -0.8, 0.85], "args": { "side": 0.95, "door": "rear-r" } }
+    { "kit": "seat", "as": "driver", "at": [-0.4, 0.1, 0.85], "args": { "zone": "cab", "profile": "road", "helm": true, "door": "front-l", "hands": [[-0.165, 0.46, 0.515], [0.165, 0.46, 0.515]], "handsOn": "handwheel", "feet": [[-0.1, 0.67, -0.2], [0.1, 0.67, -0.2]] } },
+    { "kit": "seat", "as": "mate", "at": [0.4, 0.1, 0.85], "args": { "zone": "cab", "side": 0.95, "door": "front-r" } },
+    { "kit": "seat", "as": "back-l", "at": [-0.4, -0.8, 0.85], "args": { "zone": "cab", "door": "rear-l" } },
+    { "kit": "seat", "as": "back-r", "at": [0.4, -0.8, 0.85], "args": { "zone": "cab", "side": 0.95, "door": "rear-r" } }
   ],
   "joints": [
     { "id": "handwheel", "type": "hinge", "parent": "", "at": [-0.4, 0.52, 1.28], "axis": [0, 0.9, -0.436], "range": [-500, 500], "channel": "w-front-l.steer", "curve": [[-33.3, -500], [33.3, 500]] },
@@ -18,14 +18,17 @@
     { "id": "door-rear-l", "type": "hinge", "parent": "", "at": [-0.83, -0.12, 0.65], "axis": [0, 0, -1], "range": [0, 75], "channel": "door-rear-l" },
     { "id": "door-rear-r", "type": "hinge", "parent": "", "at": [0.83, -0.12, 0.65], "axis": [0, 0, 1], "range": [0, 75], "channel": "door-rear-r" },
     { "id": "tailgate", "type": "hinge", "parent": "", "at": [0, -2.8, 0.8], "axis": [1, 0, 0], "range": [0, 90], "channel": "tailgate" },
-    { "id": "needle-speed", "type": "hinge", "parent": "", "at": [-0.48, 0.65, 1.12], "axis": [0, 1, 0], "range": [-120, 120], "channel": "wheels.speed", "curve": [[0, -120], [50, 120]] },
-    { "id": "needle-revs", "type": "hinge", "parent": "", "at": [-0.32, 0.65, 1.12], "axis": [0, 1, 0], "range": [-120, 120], "channel": "wheels.rpm", "curve": [[0, -120], [6000, 120]] }
+    { "id": "needle-speed", "type": "hinge", "parent": "", "at": [-0.485, 0.75, 1.274], "axis": [0, 1, 0], "range": [-120, 120], "channel": "wheels.speed", "curve": [[0, -120], [50, 120]] },
+    { "id": "needle-revs", "type": "hinge", "parent": "", "at": [-0.315, 0.75, 1.274], "axis": [0, 1, 0], "range": [-120, 120], "channel": "wheels.rpm", "curve": [[0, -120], [6000, 120]] }
   ],
   "doors": [
-    { "id": "front-l", "zoneA": "", "zoneB": "", "at": [-0.83, 0.38, 0.65], "up": [0, 0, 1], "width": 0.9, "height": 1.12, "joint": "door-front-l" },
-    { "id": "front-r", "zoneA": "", "zoneB": "", "at": [0.83, 0.38, 0.65], "up": [0, 0, 1], "width": 0.9, "height": 1.12, "joint": "door-front-r" },
-    { "id": "rear-l", "zoneA": "", "zoneB": "", "at": [-0.83, -0.52, 0.65], "up": [0, 0, 1], "width": 0.8, "height": 1.12, "joint": "door-rear-l" },
-    { "id": "rear-r", "zoneA": "", "zoneB": "", "at": [0.83, -0.52, 0.65], "up": [0, 0, 1], "width": 0.8, "height": 1.12, "joint": "door-rear-r" }
+    { "id": "front-l", "zoneA": "", "zoneB": "cab", "at": [-0.83, 0.38, 0.65], "up": [0, 0, 1], "width": 0.9, "height": 1.12, "joint": "door-front-l" },
+    { "id": "front-r", "zoneA": "", "zoneB": "cab", "at": [0.83, 0.38, 0.65], "up": [0, 0, 1], "width": 0.9, "height": 1.12, "joint": "door-front-r" },
+    { "id": "rear-l", "zoneA": "", "zoneB": "cab", "at": [-0.83, -0.52, 0.65], "up": [0, 0, 1], "width": 0.8, "height": 1.12, "joint": "door-rear-l" },
+    { "id": "rear-r", "zoneA": "", "zoneB": "cab", "at": [0.83, -0.52, 0.65], "up": [0, 0, 1], "width": 0.8, "height": 1.12, "joint": "door-rear-r" }
+  ],
+  "zones": [
+    { "id": "cab", "pieces": [{ "at": [0, -0.29, 1.22], "size": [1.52, 1.76, 1.1] }], "up": [0, 0, 1], "volume": 2.9, "sealed": false, "sound": "cockpit-small", "light": "cabin-white" }
   ],
   "solids": [
     { "kind": "box", "at": [0, -0.14, 0.485], "size": [1, 5.28, 0.13], "surface": "steel", "zone": "body" },
@@ -36,7 +39,7 @@
     { "kind": "box", "at": [0.73, 1.82, 1], "size": [0.34, 1.08, 0.08], "surface": "steel", "zone": "body" },
     { "kind": "box", "at": [-0.71, 1.115, 0.77], "size": [0.3, 0.33, 0.54], "surface": "steel", "zone": "body" },
     { "kind": "box", "at": [0.71, 1.115, 0.77], "size": [0.3, 0.33, 0.54], "surface": "steel", "zone": "body" },
-    { "kind": "box", "at": [0, 2.51, 0.725], "size": [1.76, 0.3, 0.55], "surface": "steel", "zone": "body" },
+    { "kind": "box", "at": [0, 2.51, 0.745], "size": [1.76, 0.3, 0.59], "surface": "steel", "zone": "body" },
     { "kind": "box", "at": [0, 0.815, 1.09], "size": [1.56, 0.27, 0.22], "surface": "panel", "zone": "body" },
     { "kind": "hull", "points": [[-0.76, 0.95, 1.18], [-0.72, 0.62, 1.8], [-0.76, 0.91, 1.18], [-0.72, 0.58, 1.8], [0.76, 0.95, 1.18], [0.72, 0.62, 1.8], [0.76, 0.91, 1.18], [0.72, 0.58, 1.8]], "surface": "panel", "zone": "cab" },
     { "kind": "box", "at": [0, -0.3, 1.83], "size": [1.52, 1.84, 0.06], "surface": "steel", "zone": "cab" },
@@ -45,8 +48,8 @@
     { "kind": "box", "at": [-0.81, -1.075, 1.225], "size": [0.1, 0.29, 1.15], "surface": "steel", "zone": "cab" },
     { "kind": "box", "at": [0.81, -1.075, 1.225], "size": [0.1, 0.29, 1.15], "surface": "steel", "zone": "cab" },
     { "kind": "box", "at": [0, -1.195, 1.225], "size": [1.52, 0.05, 1.15], "surface": "steel", "zone": "cab" },
-    { "kind": "box", "on": "door-front-l", "at": [0, -0.45, 0.56], "size": [0.06, 0.88, 1.12], "surface": "steel", "zone": "body" },
-    { "kind": "box", "on": "door-front-r", "at": [0, -0.45, 0.56], "size": [0.06, 0.88, 1.12], "surface": "steel", "zone": "body" },
+    { "kind": "hull", "on": "door-front-l", "points": [[-0.03, -0.01, 0], [-0.03, -0.01, 0.72], [-0.03, -0.22, 1.12], [-0.03, -0.89, 1.12], [-0.03, -0.89, 0], [0.03, -0.01, 0], [0.03, -0.01, 0.72], [0.03, -0.22, 1.12], [0.03, -0.89, 1.12], [0.03, -0.89, 0]], "surface": "steel", "zone": "body" },
+    { "kind": "hull", "on": "door-front-r", "points": [[-0.03, -0.01, 0], [-0.03, -0.01, 0.72], [-0.03, -0.22, 1.12], [-0.03, -0.89, 1.12], [-0.03, -0.89, 0], [0.03, -0.01, 0], [0.03, -0.01, 0.72], [0.03, -0.22, 1.12], [0.03, -0.89, 1.12], [0.03, -0.89, 0]], "surface": "steel", "zone": "body" },
     { "kind": "box", "on": "door-rear-l", "at": [0, -0.4, 0.56], "size": [0.06, 0.78, 1.12], "surface": "steel", "zone": "body" },
     { "kind": "box", "on": "door-rear-r", "at": [0, -0.4, 0.56], "size": [0.06, 0.78, 1.12], "surface": "steel", "zone": "body" },
     { "kind": "box", "at": [0, -2.015, 0.75], "size": [1.42, 1.53, 0.1], "surface": "ramp-metal", "zone": "body" },

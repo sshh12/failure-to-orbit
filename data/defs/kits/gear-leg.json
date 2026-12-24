@@ -14,6 +14,6 @@
     ]
   },
   "look": [
-    { "piece": "strut", "on": "fold", "rotDeg": [-90, 0, 0], "materials": { "cylinder": "paint-white", "rod": "steel" }, "args": { "length": "$length", "radius": "$strut", "stroke": "$stroke*0.6" } }
+    { "piece": "strut", "on": "fold", "rotDeg": [-90, 0, 0], "materials": { "cylinder": "paint-white", "rod": "steel-dark" }, "args": { "length": "$length", "radius": "$strut", "stroke": "$stroke*0.6" } }
   ]
 }
