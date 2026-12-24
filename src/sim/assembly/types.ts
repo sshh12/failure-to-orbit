@@ -13,8 +13,17 @@ export interface ReachInput {
   assemblies: readonly Assembly[];
   /** Visitors held at a port join the graph here and nowhere else. */
   berths: readonly Berth[];
-  /** True where the way is shut now (a door, a valve). */
-  shut(key: { craft: string; part: string; item: string }): boolean;
+  /** True where the way is shut now. `item`: the id of a door of the part's form; for `flow`, of the port module whose valve is meant. */
+  shut(key: Gate): boolean;
+  /** Pa in a zone, for walkers: nobody goes from one pressure to another. Absent = the same everywhere. */
+  pressure?(zone: Zone): number;
+}
+
+/** A door or a valve of a part. */
+export interface Gate {
+  craft: string;
+  part: string;
+  item: string;
 }
 
 export interface ReachResult {
