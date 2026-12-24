@@ -304,6 +304,8 @@ export class LiteMeshes {
   draws = 0;
   triangles = 0;
   exposure = 1;
+  /** Triangles a frame has for things: what the ground leaves of all it may have. */
+  room = Infinity;
   view: LiteView = { forward: { x: 1, y: 0, z: 0 }, cone: 1, scale: 1000, shadow: null };
   private readonly data = new Float32Array(MAX_INSTANCES * INSTANCE_FLOATS);
   private count = 0;

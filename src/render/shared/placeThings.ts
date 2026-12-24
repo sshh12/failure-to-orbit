@@ -19,6 +19,8 @@ export interface PartOfThing {
   /** The ball round it at rest, in the axes of the thing. */
   centre: Vec3;
   radius: number;
+  /** It moves now and is drawn by itself. */
+  apart?: boolean;
 }
 
 /** A craft, a structure, a group of them: what stands or moves as one. */
@@ -42,6 +44,8 @@ export interface Placing {
   /** The level all of it is drawn at in one piece, null: from its parts. */
   whole: Level | null;
   triangles: number;
+  /** The finest level it was allowed. */
+  finest: Level;
 }
 
 export interface PlaceLimits {
@@ -53,6 +57,8 @@ export interface PlaceLimits {
 
 /** What a level is drawn at once stays until the size has gone this much past the switch: nothing flickers between two. */
 const SLACK = 1.15;
+/** What was drawn coarser for the sake of the rest gets finer again only where so much of the room would stay free. */
+const SPARE = 0.1;
 const NEAREST_SIZE = LEVEL_PIXELS[1];
 
 export const pixelsOf = (distance: number, radius: number, scale: number): number => (2 * radius * scale) / Math.max(distance, radius * 0.5);
@@ -82,23 +88,34 @@ export class ThingPlacer {
    * `weigh`: triangles of a level of a look, as far as they are known. `also`: things that count though they are out of the
    * picture (their shadow falls into it).
    */
-  place(things: readonly Thing[], view: PlaceView, limits: PlaceLimits, weigh: (look: string, level: Level) => number, also: (centre: Vec3, radius: number) => boolean = () => false): Map<string, Placing> {
-    const shown: { thing: Thing; pixels: number; finest: Level; placing: Placing }[] = [];
+  place(things: readonly Thing[], view: PlaceView, limits: PlaceLimits, weigh: (look: string, level: Level, apart?: boolean) => number, also: (centre: Vec3, radius: number) => boolean = () => false): Map<string, Placing> {
+    const shown: { thing: Thing; pixels: number; free: Level; finest: Level; placing: Placing }[] = [];
     for (const thing of things) {
       const centre = centreOf(thing);
       const pixels = pixelsOf(v3.len(centre), thing.radius, view.scale);
       if (pixels < LEVEL_PIXELS[3] || !(inPicture(centre, thing.radius, view) || also(centre, thing.radius))) continue;
-      shown.push({ thing, pixels, finest: 1, placing: null! });
+      shown.push({ thing, pixels, free: 1, finest: 1, placing: null! });
     }
     // (One that was among the nearest stays there until another is clearly larger.)
     const rank = (s: (typeof shown)[number]): number => s.pixels * (this.before.get(s.thing.id)?.whole === null ? SLACK : 1);
     shown.sort((a, b) => rank(b) - rank(a));
     let total = 0;
     shown.forEach((s, i) => {
-      s.finest = i < limits.nearest || s.pixels < NEAREST_SIZE ? 1 : 2;
+      s.free = i < limits.nearest || s.pixels < NEAREST_SIZE ? 1 : 2;
+      s.finest = Math.max(s.free, this.before.get(s.thing.id)?.finest ?? 1) as Level;
       s.placing = this.placing(s.thing, s.pixels, s.finest, view, weigh);
       total += s.placing.triangles;
     });
+    for (const s of shown) {
+      for (let finer = s.free; finer < s.finest; finer++) {
+        const placing = this.placing(s.thing, s.pixels, finer, view, weigh);
+        const all = total - s.placing.triangles + placing.triangles;
+        if (all > limits.triangles * (1 - SPARE)) continue;
+        s.finest = finer;
+        s.placing = placing;
+        total = all;
+      }
+    }
     for (const coarser of [2, 3] as const) {
       for (let i = shown.length - 1; i >= 0 && total > limits.triangles; i--) {
         const s = shown[i]!;
@@ -113,11 +130,11 @@ export class ThingPlacer {
     return this.before;
   }
 
-  private placing(thing: Thing, pixels: number, finest: Level, view: PlaceView, weigh: (look: string, level: Level) => number): Placing {
+  private placing(thing: Thing, pixels: number, finest: Level, view: PlaceView, weigh: (look: string, level: Level, apart?: boolean) => number): Placing {
     const was = this.before.get(thing.id);
     const at = (level: Level): Level => Math.max(level, finest) as Level;
     const own = at(levelOf(pixels, was?.whole ?? null) ?? 3);
-    if (thing.whole !== null && own >= thing.whole.from) return { pixels, levels: [], whole: own, triangles: weigh(thing.whole.look, own) };
+    if (thing.whole !== null && own >= thing.whole.from) return { pixels, levels: [], whole: own, triangles: weigh(thing.whole.look, own), finest };
     const middle = v3.len(centreOf(thing));
     // From afar all parts are as far as the whole: they change their levels together, not one by one as it comes nearer.
     const together = middle > 3 * thing.radius;
@@ -128,9 +145,9 @@ export class ThingPlacer {
       const wanted = levelOf(size, was?.levels[i] ?? null);
       if (wanted === null) return null;
       const level = at(wanted);
-      triangles += weigh(p.look, level);
+      triangles += weigh(p.look, level, p.apart);
       return level;
     });
-    return { pixels, levels, whole: null, triangles };
+    return { pixels, levels, whole: null, triangles, finest };
   }
 }

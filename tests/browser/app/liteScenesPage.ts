@@ -9,12 +9,15 @@ import { createLiteCraft } from '@/render/lite/craft';
 import { packLooks } from '@/render/shared/looks';
 import { createTileSource } from '@/terrain/tileSource';
 import { createTerrainProvider } from '@/terrain';
-import type { Vec3 } from '@/core/math/vec3';
+import { quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { sceneOf, type Scene, type SceneId } from '../../render/liteScenes';
 
 export interface Drawn {
   draws: number;
   triangles: number;
+  /** The most of a frame while the camera flies in and out. */
+  most: { draws: number; triangles: number; ground: number };
   tiles: number;
   memoryMB: number;
   pipelines: number;
@@ -77,7 +80,20 @@ export async function open(packs: Record<string, string> | null): Promise<{ draw
         times.push(performance.now() - t);
       }
       times.sort((a, b) => a - b);
-      return { draws: r.meshes.draws, triangles: Math.round(r.meshes.triangles), tiles: r.groundStats.drawn, memoryMB: Math.round(r.memory.bytes / 1048576), pipelines: LITE_PIPELINES.length, script: [times[45]!, times[85]!], notShown: craft.vessels.stats.notShown };
+      const [draws, triangles, tiles] = [r.meshes.draws, r.meshes.triangles, r.groundStats.drawn];
+      const most = { draws: 0, triangles: 0, ground: 0 };
+      const { camera } = scene;
+      const ahead = quat.rotate(camera.qViewToRoot, { x: 0, y: 0, z: -1 });
+      const way = { pad: 90, orbit: 20, moon: 14, forty: 260 }[id];
+      for (let i = 0; i < 360; i++) {
+        await frame();
+        r.render(scene.snapshot, { ...camera, positionRoot: v3.addScaled(camera.positionRoot, ahead, (way * (1 - Math.cos((i / 180) * Math.PI))) / 2) }, [], 1 / 60);
+        const { vessels, site } = craft;
+        most.draws = Math.max(most.draws, r.meshes.draws);
+        most.triangles = Math.max(most.triangles, r.meshes.triangles);
+        most.ground = Math.max(most.ground, r.meshes.triangles - vessels.stats.triangles - vessels.stats.shadowTriangles - site.stats.triangles - site.stats.shadowTriangles);
+      }
+      return { draws, triangles, most, tiles, memoryMB: Math.round(r.memory.bytes / 1048576), pipelines: LITE_PIPELINES.length, script: [times[45]!, times[85]!], notShown: craft.vessels.stats.notShown };
     },
   };
 }

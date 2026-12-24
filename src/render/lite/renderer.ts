@@ -28,6 +28,8 @@ import { MaterialMaps, MipMaker } from './textures';
 export const SCENE_PIXELS = 1.0e6;
 const CANVAS_PIXELS = 2.2e6;
 const BLOOM_LEVELS = 4;
+/** Triangles of a frame, shadows included, but for a few thousand of what changes between two frames: a phone draws 0.4 million. */
+const FRAME_TRIANGLES = 385_000;
 /** Flames of one frame, and its puffs, glows and lamps. */
 const MAX_PLUMES = 96;
 const MAX_SPRITES = 1024;
@@ -395,6 +397,8 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       .sort((a, b) => v3.len(a.centerRelCam) / defs.bodies[a.id]!.radius - v3.len(b.centerRelCam) / defs.bodies[b.id]!.radius)
       .slice(0, 2);
     ground.prepare(f, near, light.air?.def.id ?? null);
+    // (For the next frame: things are chosen before the ground is.)
+    meshes.room = FRAME_TRIANGLES - ground.triangles;
     backdrop.prepare(f, scale, light.air?.def ?? null, (id) => ground.covers(id));
     if (light.air && light.air.air !== airShown) {
       airShown = light.air.air;
@@ -466,7 +470,8 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       if (land && ground.drawCount > 0) {
         pass.setPipeline(land);
         pass.setBindGroup(1, groundGroup);
-        meshes.triangles += ground.draw(pass);
+        ground.draw(pass);
+        meshes.triangles += ground.triangles;
         meshes.draws += ground.drawCalls;
       }
       const above = use('sky');

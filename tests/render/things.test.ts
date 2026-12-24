@@ -42,6 +42,15 @@ describe('what of a crowd is drawn', () => {
     expect(levels).toEqual([...levels].sort());
     expect(levels[0]).toBeLessThan(levels[39]!);
   });
+
+  it('stays as it is while the room for it goes a little up and down, and is finer once there is clearly more', () => {
+    const crowd = Array.from({ length: 40 }, (_, i) => craft(`c${i}`, 30 + i));
+    const placer = new ThingPlacer();
+    const levels = (triangles: number): string => [...placer.place(crowd, VIEW, { nearest: 4, triangles }, weigh)].map(([id, p]) => `${id}:${p.whole ?? p.levels[0]}`).sort().join();
+    const first = levels(60_000);
+    expect(new Set([64_000, 60_000, 63_000].map(levels))).toEqual(new Set([first]));
+    expect(levels(120_000)).not.toBe(first);
+  });
 });
 
 const mesh = (look: string, level: Level): LookMesh => ({ key: `${look}/${level}`, level, centre: [0, 0, 0], radius: 1, materials: [], pieces: [], triangles: 1 });

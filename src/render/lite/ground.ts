@@ -390,11 +390,14 @@ export class LiteGround {
     this.stats.scale = this.scale;
   }
 
-  draw(pass: GPURenderPassEncoder): number {
-    if (this.draws.length === 0) return 0;
+  /** Of the frame that was prepared. */
+  get triangles(): number {
+    return this.draws.reduce((sum, d) => sum + (d.quadrant < 0 ? 4 : 1), 0) * (this.perQuadrant / 3);
+  }
+
+  draw(pass: GPURenderPassEncoder): void {
     pass.setVertexBuffer(0, this.instances);
     pass.setIndexBuffer(this.indices, 'uint16');
-    let triangles = 0;
     this.drawCalls = 0;
     // Whole tiles, then each of the four quadrants that stand in for a child: at most five draws.
     for (let from = 0; from < this.draws.length; ) {
@@ -403,11 +406,9 @@ export class LiteGround {
       while (this.draws[to]?.quadrant === quadrant) to++;
       const count = quadrant < 0 ? this.perQuadrant * 4 : this.perQuadrant;
       pass.drawIndexed(count, to - from, Math.max(quadrant, 0) * this.perQuadrant, 0, from);
-      triangles += (count / 3) * (to - from);
       this.drawCalls++;
       from = to;
     }
-    return triangles;
   }
 
   /** Draws of the last frame: many tiles are one. */

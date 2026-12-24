@@ -2,7 +2,8 @@
  * Craft and structures as a phone draws them. Of what is in the picture (shared/placeThings.ts) each thing is ONE mesh, put together
  * from its parts at the level each needs (assembly.ts), and another, coarser one for its shadow; all things alike share them. A
  * part that moves is left out of the mesh and drawn by itself until it stands again; a hot wall and a lit lamp are drawn with
- * numbers of their own. Something small, or one too many, is drawn from a look of all of it in one piece.
+ * numbers of their own. Something small, or one too many, is drawn from a look of all of it in one piece. Where the memory has no
+ * room for a mesh the thing is put together from its coarsest looks; it is never left out.
  */
 import type { FrameContext } from '@/core/contracts/render';
 import type { Quat, QuatTuple } from '@/core/math/quat';
@@ -12,7 +13,7 @@ import type { Level, MeshMaterial } from '@/core/packs';
 import { instanceRows } from '../../core/mesh/instanceRows';
 import type { LookMesh, LookPiece, LookStore } from '../../shared/looks';
 import { centreOf, ThingPlacer, type PartOfThing, type PlaceLimits, type Placing, type Thing } from '../../shared/placeThings';
-import { assemble, type AssemblyItem } from '../assembly';
+import { assemble, type Assembled, type AssemblyItem } from '../assembly';
 import { GLOWS_FROM, type LiteBatch, type LiteLook, type LiteMeshes, type LiteModel, type Span } from '../meshes';
 import type { FarPiece, GeneratedLooks } from './generated';
 
@@ -161,6 +162,9 @@ interface Made {
   /** Indices of each part in the mesh. */
   spans: (Span | null)[];
   own: Item[];
+  /** Triangles of a frame it is drawn in, its shadow's among them; those of the model alone. */
+  cost: number;
+  bare: number;
   usedAt: number;
 }
 
@@ -183,7 +187,21 @@ interface State {
   leaving: { made: Made; from: number } | null;
   builtAt: number;
   far: string | null;
+  /** The memory had no room for a mesh of these looks, of so many bytes: until there is, the coarsest looks are taken. */
+  refused: { of: string; bytes: number } | null;
   usedAt: number;
+}
+
+/** A thing of the frame: what it is to be drawn from, and what it costs as it is drawn now. */
+interface Plan {
+  t: DrawnThing;
+  s: State;
+  placing: Placing;
+  rooms: boolean;
+  meshes: (LookMesh | null)[];
+  /** Parts that are not in the mesh as they are now. */
+  live: boolean[];
+  cost: number;
 }
 
 export class ThingDrawer {
@@ -202,18 +220,22 @@ export class ThingDrawer {
   private now = 0;
   private stale = 0;
   private spent = 0;
+  private limits: PlaceLimits;
+  /** Triangles of the frame's things, as they are drawn. */
+  load = 0;
 
   constructor(
     label: string,
     private readonly meshes: LiteMeshes,
     private readonly looks: LookStore,
     private readonly generated: GeneratedLooks,
-    /** What all the things of a frame may cost, shadows included. */
-    private readonly limits: PlaceLimits,
+    /** What all the things of a frame may cost now, shadows included. */
+    private readonly allowed: () => PlaceLimits,
     /** A material of a look by its name, on the ground of a place. */
     private readonly material: (id: string, ground: string) => PbrMaterialDef,
   ) {
     this.batch = meshes.createBatch(label);
+    this.limits = allowed();
   }
 
   /** Nothing of what was drawn last is still to come. */
@@ -226,6 +248,7 @@ export class ThingDrawer {
     this.now = frame.realTime;
     this.spent = 0;
     this.stale = 0;
+    this.limits = this.allowed();
     const { stats } = this;
     stats.waiting = stats.assembled = stats.whole = stats.moving = 0;
     this.batch.begin(frame);
@@ -235,13 +258,16 @@ export class ThingDrawer {
       if (!whole) stats.waiting++;
       return whole;
     });
+    for (const t of ready) {
+      const { shown } = this.stateOf(t.id);
+      for (const p of t.parts) p.apart = !!shown?.made && shown.parts.get(p.key)?.version !== p.version;
+    }
     const faced = ready.map((t) => ({ ...t, whole: this.wholeOf(t) }));
     const placed = this.placer.place(faced, this.meshes.view, this.limits, this.weigh, (c, r) => this.meshes.casts(c, r));
     stats.things = placed.size;
-    for (const t of faced) {
-      const placing = placed.get(t.id);
-      if (placing) this.drawThing(t, placing);
-    }
+    const plans = faced.flatMap((t) => (placed.has(t.id) ? [this.plan(t, placed.get(t.id)!)] : []));
+    this.load = plans.reduce((sum, p) => sum + p.cost, 0);
+    for (const p of plans) this.drawThing(p);
     this.batch.finish();
     this.forget();
   }
@@ -273,7 +299,7 @@ export class ThingDrawer {
 
   private stateOf(id: string): State {
     let s = this.states.get(id);
-    if (!s) this.states.set(id, (s = { shown: null, leaving: null, builtAt: -Infinity, far: null, usedAt: 0 }));
+    if (!s) this.states.set(id, (s = { shown: null, leaving: null, builtAt: -Infinity, far: null, refused: null, usedAt: 0 }));
     s.usedAt = this.frame;
     return s;
   }
@@ -289,29 +315,51 @@ export class ThingDrawer {
     return far !== null && this.looks.at(far, 3) ? { look: far, from: 3 } : null;
   }
 
-  /** (What casts is a level coarser.) */
-  private readonly weigh = (look: string, level: Level): number => {
+  /** (What casts is a level coarser, but for a part drawn by itself.) */
+  private readonly weigh = (look: string, level: Level, apart = false): number => {
     const own = this.looks.at(look, level)?.triangles ?? 0;
-    return level === 3 ? own * 2 : own + (this.looks.at(look, (level + 1) as Level)?.triangles ?? 0);
+    return level === 3 || apart ? own * 2 : own + (this.looks.at(look, (level + 1) as Level)?.triangles ?? 0);
   };
 
   // ------------------------------------------------------------------------------------------------ drawing
 
-  private drawThing(t: DrawnThing, placing: Placing): void {
+  private plan(t: DrawnThing, placing: Placing): Plan {
     const s = this.stateOf(t.id);
+    if (placing.whole !== null) return { t, s, placing, rooms: false, meshes: [], live: [], cost: placing.triangles };
+    const rooms = Math.sqrt(t.origin.x ** 2 + t.origin.y ** 2 + t.origin.z ** 2) - t.radius < ROOM_REACH;
+    let meshes = this.meshesOf(t, placing);
+    if (s.refused) {
+      if (s.refused.of !== keysOf(meshes) || this.meshes.fits(s.refused.bytes)) s.refused = null;
+      else meshes = this.meshesOf(t, placing, 3);
+    }
+    const live = t.parts.map((p, i) => meshes[i] !== null && s.shown?.parts.get(p.key)?.version !== p.version);
+    let cost = placing.triangles;
+    if (s.shown?.made) {
+      cost = s.shown.made.cost;
+      live.forEach((is, i) => (cost += is ? meshes[i]!.triangles * 2 : 0));
+    }
+    return { t, s, placing, rooms, meshes, live, cost };
+  }
+
+  /** The looks of a thing's parts at the levels they need, or at a coarser one. */
+  private meshesOf(t: DrawnThing, placing: Placing, from: Level = 1): (LookMesh | null)[] {
+    return t.parts.map((p, i) => {
+      const placed = placing.levels[i] ?? null;
+      if (placed === null) return null;
+      const level = Math.max(placed, from) as Level;
+      return this.looks.at(p.look, p.broken && level === 3 ? 2 : level);
+    });
+  }
+
+  private drawThing(plan: Plan): void {
+    const { t, s, placing, rooms, meshes, live } = plan;
     instanceRows(this.thingRows, t.origin, t.q, 1, 1, 1);
     this.look.tint = t.tint;
     if (placing.whole !== null) {
       this.drawWhole(t, placing.whole);
       return;
     }
-    const rooms = Math.sqrt(t.origin.x ** 2 + t.origin.y ** 2 + t.origin.z ** 2) - t.radius < ROOM_REACH;
-    const meshes = t.parts.map((p, i) => {
-      const level = placing.levels[i] ?? null;
-      return level === null ? null : this.looks.at(p.look, p.broken && level === 3 ? 2 : level);
-    });
-    const live = t.parts.map((p, i) => meshes[i] !== null && s.shown?.parts.get(p.key)?.version !== p.version);
-    if (this.due(t, s, meshes, rooms)) this.build(t, s, meshes, rooms, live);
+    if (this.due(plan)) this.build(plan);
     const { shown } = s;
     if (!shown?.made) {
       // (No time for it in this frame: what it was drawn as from further off is there for a frame more.)
@@ -327,8 +375,10 @@ export class ThingDrawer {
       this.drawMade(shown.made, still, t);
       if (s.leaving) {
         const left = 1 - (this.now - s.leaving.from) / FADE_SECONDS;
-        if (left <= 0 || live.some(Boolean) || !s.leaving.made.model) s.leaving = null;
+        // (Two meshes of one thing are drawn at once only where the frame has room for both.)
+        if (left <= 0 || live.some(Boolean) || !s.leaving.made.model || this.load + s.leaving.made.bare > this.limits.triangles) s.leaving = null;
         else {
+          this.load += s.leaving.made.bare;
           s.leaving.made.usedAt = this.frame;
           this.look.fade = t.fade * left;
           this.look.castShadow = false;
@@ -443,7 +493,7 @@ export class ThingDrawer {
   // ----------------------------------------------------------------------------------------------- assembling
 
   /** Is the mesh a thing is drawn with no longer what it should be? */
-  private due(t: DrawnThing, s: State, meshes: readonly (LookMesh | null)[], rooms: boolean): boolean {
+  private due({ t, s, placing, rooms, meshes, cost }: Plan): boolean {
     const { shown } = s;
     let due = !shown?.made || shown.inside !== t.inside || shown.rooms !== rooms;
     if (shown && !due) {
@@ -452,21 +502,31 @@ export class ThingDrawer {
     }
     if (!due) {
       const [soot, frost] = [most(t.parts, 'soot'), most(t.parts, 'frost')];
+      // What gets finer waits until what gets coarser has made room for it.
+      const room = placing.triangles <= cost || this.load - cost + placing.triangles <= this.limits.triangles;
       due = t.parts.some((p, i) => {
         const was = shown!.parts.get(p.key);
         if (this.now - p.changedAt < SETTLED) return false;
-        if ((was?.mesh ?? '') !== (meshes[i]?.key ?? '') || was?.version !== p.version) return true;
+        if ((room && (was?.mesh ?? '') !== (meshes[i]?.key ?? '')) || was?.version !== p.version) return true;
         return Math.abs(was.soot * soot - p.soot) > WEAR_SLACK || Math.abs(was.frost * frost - p.frost) > WEAR_SLACK;
       });
     }
     if (!due) return false;
-    if (shown?.made ? this.spent < BUILD_MS && this.now - s.builtAt >= REBUILD_EVERY : this.spent < FIRST_BUILD_MS) return true;
+    // What is drawn finer than the frame has room for does not wait its turn.
+    const soon = !shown?.made || (this.load > this.limits.triangles && placing.triangles < cost);
+    if (soon ? this.spent < FIRST_BUILD_MS : this.spent < BUILD_MS && this.now - s.builtAt >= REBUILD_EVERY) return true;
     this.stale++;
     return false;
   }
 
-  private build(t: DrawnThing, s: State, meshes: readonly (LookMesh | null)[], rooms: boolean, live: boolean[]): void {
+  private build(plan: Plan): void {
     const from = performance.now();
+    if (!this.assembled(plan, plan.meshes, false)) this.assembled(plan, this.meshesOf(plan.t, plan.placing, 3), true);
+    this.spent += performance.now() - from;
+  }
+
+  /** The thing is put together from these looks. False: the memory has no room for it, and it does not have to be (`must`). */
+  private assembled({ t, s, rooms, live, cost }: Plan, meshes: readonly (LookMesh | null)[], must: boolean): boolean {
     const soot = most(t.parts, 'soot');
     const frost = most(t.parts, 'frost');
     const parts: Shown['parts'] = new Map();
@@ -478,43 +538,54 @@ export class ThingDrawer {
       if (s.shown?.made && this.now - p.changedAt < SETTLED) return;
       const worn = { soot: share(p.soot, soot), frost: share(p.frost, frost) };
       parts.set(p.key, { nth: i, version: p.version, mesh: meshes[i]?.key ?? '', ...worn });
-      live[i] = false;
       const mine = meshes[i] ? this.itemsOf(p, i, meshes[i]!, t, rooms) : [];
       items.push(...mine);
       const place = placeOf(p);
       const at = (r: Float64Array): string => Array.from(r, (v, k) => Math.round(v * (k % 4 === 3 ? 1e3 : 1e4))).join();
       content += `;${p.look},${worn.soot},${worn.frost},${at(place)}`;
       for (const x of p.posed ?? []) content += `/${x.joint},${kindOf(p, x)},${x.soot ?? ''},${x.frost ?? ''},${at(x.rows)}`;
-      key += `|${meshes[i]?.key ?? ''}`;
+      // (The number too: a mesh says by it which of its indices are whose.)
+      key += `|${i}:${meshes[i]?.key ?? ''}`;
     });
     key += content;
     let made = this.made.get(key);
     if (!made) {
-      made = this.put(t, items, parts, meshes, rooms, key, { soot, frost });
-      if (!made) return;
-      this.made.set(key, made);
+      const put = this.put(t, items, parts, meshes, rooms, key, { soot, frost }, must);
+      if (typeof put === 'number') {
+        s.refused = { of: keysOf(meshes), bytes: put };
+        return false;
+      }
+      this.made.set(key, (made = put));
       this.stats.assembled++;
     }
     made.usedAt = this.frame;
+    t.parts.forEach((p, i) => (live[i] &&= !parts.has(p.key)));
     if (s.shown?.made?.model && s.shown.made !== made && !live.some(Boolean)) s.leaving = { made: s.shown.made, from: this.now };
     s.shown = { made, parts, soot, frost, inside: t.inside, rooms, middle: made.model?.boundsCenter ?? [0, 0, 0], atRest: t.whole !== null && t.parts.every((p) => this.atRest(p)) };
     s.builtAt = this.now;
     s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(content), () => this.farPieces(t)) : null;
-    this.spent += performance.now() - from;
+    this.load += made.cost - cost;
+    live.forEach((is, i) => (this.load += is ? meshes[i]!.triangles * 2 : 0));
+    return true;
   }
 
-  private put(t: DrawnThing, items: readonly Item[], parts: Shown['parts'], meshes: readonly (LookMesh | null)[], rooms: boolean, key: string, all: { soot: number; frost: number }): Made | undefined {
+  /** The meshes of a thing, or the bytes they would take where there is no room for them. */
+  private put(t: DrawnThing, items: readonly Item[], parts: Shown['parts'], meshes: readonly (LookMesh | null)[], rooms: boolean, key: string, all: { soot: number; frost: number }, must: boolean): Made | number {
     const wear = (i: number): { soot: number; frost: number } => parts.get(t.parts[i]!.key)!;
     const entry = (it: Item): AssemblyItem => {
       const part = t.parts[it.part]!;
       const { soot, frost } = wear(it.part);
       return { piece: it.piece, materials: this.tableOf(it.mesh, t.ground)[it.kind === 'dark' ? 'dark' : 'lit'], rows: mul(new Float64Array(12), placeOf(part), it.pose.rows), soot: it.pose.soot === null ? soot : share(it.pose.soot, all.soot), frost: it.pose.frost === null ? frost : share(it.pose.frost, all.frost) };
     };
-    /** One model, and where in it each part is: the items of a part follow each other. */
-    const modelOf = (list: readonly Item[], casters: boolean, name: string): { model: LiteModel; spans: (Span | null)[] } | null => {
+    const together = (list: readonly Item[], casters = false): (Assembled & { list: readonly Item[] }) | null => {
       if (list.length === 0) return null;
-      const { packed, spans, bounds } = assemble(list.map(entry), casters);
-      if (packed.indices.length === 0 || !this.meshes.fits(packed.vertices.byteLength + packed.indices.byteLength)) return null;
+      const one = assemble(list.map(entry), casters);
+      return one.packed.indices.length === 0 ? null : { ...one, list };
+    };
+    /** One model, and where in it each part is: the items of a part follow each other. */
+    const modelOf = (one: ReturnType<typeof together>, name: string): { model: LiteModel; spans: (Span | null)[] } | null => {
+      if (!one) return null;
+      const { packed, spans, bounds, list } = one;
       const of: (Span | null)[] = t.parts.map(() => null);
       list.forEach((it, i) => {
         const had = of[it.part];
@@ -525,16 +596,22 @@ export class ThingDrawer {
       return { model: this.meshes.model(`${name}.${hash(key)}`, [packed], defs, bounds, []), spans: of };
     };
     const drawn = items.filter((it) => !it.pose.standIn);
-    const solid = modelOf(drawn.filter((it) => it.kind === 'solid' || it.kind === 'dark'), false, 'thing');
-    const lit = modelOf(drawn.filter((it) => it.kind === 'lit'), false, 'lamps');
+    const solid = together(drawn.filter((it) => it.kind === 'solid' || it.kind === 'dark'));
+    const lit = together(drawn.filter((it) => it.kind === 'lit'));
     const coarse = t.parts.flatMap((p, i): Item[] => {
       const mesh = meshes[i];
       if (!mesh || !parts.has(p.key)) return [];
       const caster = mesh.level === 3 ? mesh : (this.looks.at(p.look, (mesh.level + 1) as Level) ?? mesh);
       return this.itemsOf(p, i, caster, t, rooms).filter((it) => it.kind !== 'own' && (it.pose.casts || it.pose.standIn));
     });
-    const caster = modelOf(coarse, true, 'caster');
-    return { model: solid?.model ?? null, spans: solid?.spans ?? t.parts.map(() => null), lit: lit?.model ?? null, caster, own: drawn.filter((it) => it.kind === 'own'), usedAt: this.frame };
+    const caster = together(coarse, true);
+    const meshed = [solid, lit, caster];
+    const bytes = meshed.reduce((sum, one) => sum + (one ? one.packed.vertices.byteLength + one.packed.indices.byteLength : 0), 0);
+    if (!must && !this.meshes.fits(bytes)) return bytes;
+    const own = drawn.filter((it) => it.kind === 'own');
+    const model = modelOf(solid, 'thing');
+    const cost = meshed.reduce((sum, one) => sum + (one?.packed.indices.length ?? 0) / 3, 0) + own.reduce((sum, it) => sum + (it.piece.indices.length / 3) * (it.pose.casts ? 2 : 1), 0);
+    return { model: model?.model ?? null, spans: model?.spans ?? t.parts.map(() => null), lit: modelOf(lit, 'lamps')?.model ?? null, caster: modelOf(caster, 'caster'), own, cost, bare: (solid?.packed.indices.length ?? 0) / 3, usedAt: this.frame };
   }
 
   /** Does the part stand as its look has it? Known for looks that say how they stand. */
@@ -607,6 +684,7 @@ export class ThingDrawer {
   }
 }
 
+const keysOf = (meshes: readonly (LookMesh | null)[]): string => meshes.map((m) => m?.key ?? '').join();
 const shines = (k: Kind): boolean => k === 'lit' || k === 'own';
 const most = (parts: readonly DrawnPart[], what: 'soot' | 'frost'): number => {
   let m = 0;

@@ -19,7 +19,7 @@ import { createLitePads, onGround, type LitePads } from './pads';
 import { ThingDrawer } from './things';
 import { createLiteVessels, type LiteVessels } from './vessels';
 
-/** Of a frame's 0.4 million triangles the ground has the rest. A phone shows no more than a few things as near as one can stand. */
+/** The most either is worth, where the ground leaves as much. A phone shows no more than a few things as near as one can stand. */
 const CRAFT: PlaceLimits = { nearest: 4, triangles: 115_000 };
 const PADS: PlaceLimits = { nearest: 3, triangles: 80_000 };
 
@@ -56,11 +56,14 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
     if (!def) onSite.set(key, (def = onGround(materialOf(id), tones.get(ground) ?? null)));
     return def;
   };
-  const drawer = (label: string, limits: PlaceLimits): ThingDrawer => new ThingDrawer(label, meshes, looks, generated, limits, material);
-  const vessels = createLiteVessels(defs, looks, generated, drawer('vehicle', CRAFT));
-  const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS), meshes, tones, report);
-  const effects = createLiteEffectsFeature(renderer, options);
+  const drawer = (label: string, most: PlaceLimits, taken: () => number): ThingDrawer =>
+    new ThingDrawer(label, meshes, looks, generated, () => ({ ...most, triangles: Math.min(most.triangles, Math.max(meshes.room - taken(), 0)) }), material);
   const cabin = createLiteCabinFeature(renderer, defs, options.painter, options.cabins);
+  // Craft first: a pad's towers make do with what they leave.
+  const craft = drawer('vehicle', CRAFT, () => cabin.triangles);
+  const vessels = createLiteVessels(defs, looks, generated, craft);
+  const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS, () => cabin.triangles + craft.load), meshes, tones, report);
+  const effects = createLiteEffectsFeature(renderer, options);
   return { vessels, site, effects, cabin, list: [vessels, site, effects, cabin] };
 }
 

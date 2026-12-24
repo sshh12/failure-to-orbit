@@ -32,6 +32,8 @@ for (const from of ['the page', 'packs'] as const) {
       await saveScreenshot(page, 'lite', `${id}-${from === 'packs' ? 'packs' : 'page'}`);
       expect.soft(drawn.draws, id).toBeLessThan(150);
       expect.soft(drawn.triangles, id).toBeLessThan(400_000);
+      expect.soft(drawn.most.draws, `${id}, flown through`).toBeLessThan(150);
+      expect.soft(drawn.most.triangles, `${id}, flown through`).toBeLessThan(400_000);
       expect.soft(drawn.pipelines).toBeLessThanOrEqual(15);
     }
     expect(await page.evaluate(() => (window as unknown as { stage: { said: string[] } }).stage.said)).toEqual([]);
