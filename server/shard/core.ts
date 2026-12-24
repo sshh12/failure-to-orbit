@@ -540,6 +540,7 @@ export class ShardCore {
   private async start(stored: StoredUniverse | null, buildChanged: boolean, inputs: readonly SessionInput[], foreignTails: readonly string[]): Promise<void> {
     const t0 = this.deps.now();
     const defs = this.deps.defs;
+    const defsHash = hashLibrary(defs);
     this.system = createBodySystem(defs);
     this.rules = rulesOfSettings(defs, this.deps.settings);
     // (The pilots' last durable input numbers, up-time going on from the store's, the store's durable number: the directory's.)
@@ -554,7 +555,7 @@ export class ShardCore {
     await this.ground.wake();
     let outageMs = 0;
     let restoredLines: IslandLine[] = [];
-    const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
+    const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, defsHash, stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
     this.dir.makeUniverse();
     this.port = this.dir.u;
     if (stored) {
@@ -579,7 +580,7 @@ export class ShardCore {
     this.dir.tendStanding();
     this.started = true;
     const live = this.dir.liveClock();
-    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
+    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash, codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
   }
 
   /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
@@ -1159,12 +1160,14 @@ export class ShardCore {
         // (The tier's reach, band and warm-up are the rules', read by the stream itself: request server-persistence-10.)
         const n = this.stream.near(s.accountId, { attitude: nearAttitude, far: farDue });
         for (const o of n.origins) part.near.push(o);
+        // (Counted from when it was due, not from the pass that came to it: a rate, whatever the length of a pass.)
+        const next = (at: number, rate: number): number => (up - at < 2000 / rate ? at + 1000 / rate : up);
         if (nearDue) {
-          s.nearAt = up;
+          s.nearAt = next(s.nearAt, tier.nearRate);
           if (n.near) part.near.push(n.near);
         }
         if (farDue) {
-          s.farAt = up;
+          s.farAt = next(s.farAt, tier.nearFarRate);
           if (n.far) part.near.push(n.far);
         }
       }

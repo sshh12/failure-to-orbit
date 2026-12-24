@@ -3,8 +3,8 @@
  * 2026-12-01.
  *
  * ONE BUCKET. `bytesPerSecond` is the SUSTAINED average per client, not an instantaneous cap: while
- * records of the island or of the near-tier message wait, the bucket refills at `burstBytesPerSecond`
- * for at most `burstSeconds` (60 s) in any `burstWindowSeconds` (600 s). An `islandEnter` is outside
+ * the records of the island and of the near-tier message that wait would take it below half, the bucket refills at
+ * `burstBytesPerSecond` for at most `burstSeconds` (60 s) in any `burstWindowSeconds` (600 s). An `islandEnter` is outside
  * the bucket up to `islandEnterFreeBytes` (256 kB); the excess is charged.
  *
  * A SHARE OF THAT BURST ALLOWANCE IS RESERVED FOR STRUCTURE (`burstStructureShare`; lead decision of
@@ -232,6 +232,8 @@ interface Waiting {
   seq: number;
   /** Counted in `stats.capHeld` already. */
   capHeld: boolean;
+  /** A near delta that a `take` left behind although it was due: it waits for bytes, not for the next `take`. */
+  short: boolean;
   /** A CARRIED INPUT (`OfferInfo.carried`): a control record of the operations' lane, never held for the loan's cap. */
   carried: boolean;
   /** A RECORD (`OfferInfo.record`, `promote`): a whole outcome that ends or changes what its member is - in the operations' lane, never replaced, paid as a carried input. */
@@ -619,7 +621,7 @@ export class DownstreamBudget {
         }
       }
     }
-    const w: Waiting = { record, key, cls, since: nowMs, cost: info.islandEnter && !info.enterCharged && this.acct.slow === null ? Math.max(0, record.length - this.enterFree) : record.length, contact: info.contact ?? false, outcome: false, frameOf: info.frame && info.island !== undefined ? info.island : null, reserve: false, rank: info.rank ?? 0, round: 0, state: false, member: null, opIsland: info.op ? info.island ?? null : null, opTick: info.op ? info.tick ?? null : null, own: cls === 1 && info.op !== null && info.op !== undefined && info.own === true, names: null, seq: ++this.offers, capHeld: false, carried: cls === 1 && info.op !== null && info.op !== undefined && info.op.outcomeOf === null && info.carried === true, asRecord: false };
+    const w: Waiting = { record, key, cls, since: nowMs, cost: info.islandEnter && !info.enterCharged && this.acct.slow === null ? Math.max(0, record.length - this.enterFree) : record.length, contact: info.contact ?? false, outcome: false, frameOf: info.frame && info.island !== undefined ? info.island : null, reserve: false, rank: info.rank ?? 0, round: 0, state: false, member: null, opIsland: info.op ? info.island ?? null : null, opTick: info.op ? info.tick ?? null : null, own: cls === 1 && info.op !== null && info.op !== undefined && info.own === true, names: null, seq: ++this.offers, capHeld: false, short: false, carried: cls === 1 && info.op !== null && info.op !== undefined && info.op.outcomeOf === null && info.carried === true, asRecord: false };
     // AN ISLAND SENT WHOLE AT A TICK MAKES ITS OLDER OUTCOMES DEAD WEIGHT (the lead's word of 2026-12-03, from the
     // client's line: nine islands were sent again in a run, and each whole member that still waited from before
     // was paid for nothing and arrived after the island it no longer belonged to): the outcomes of that island
@@ -669,6 +671,7 @@ export class DownstreamBudget {
         // In place: a newer key or sample takes the older one's turn (never moves behind what followed it).
         w.since = q[i]!.since;
         w.seq = q[i]!.seq;
+        w.short = q[i]!.short;
         q[i] = w;
         this.stats.superseded[cls]++;
         return;
@@ -1201,10 +1204,20 @@ export class DownstreamBudget {
 
   /** Records to send now, in order. */
   take(nowMs: number): Released[] {
+    const out = this.pay(nowMs);
+    for (const w of this.near) if (this.dueAt(w.key, this.targetOf(w, nowMs)) <= nowMs) w.short = true;
+    return out;
+  }
+
+  private pay(nowMs: number): Released[] {
     if (this.last !== null && nowMs > this.last) {
       const dt = (nowMs - this.last) / 1000;
-      // While records of the island or of the near-tier message wait and the allowance lasts, refill at the burst rate.
-      const pressed = this.ops.length + this.island.length + this.near.length + this.far.length + this.tier.length + this.outcomes.length > 0 && this.tokens < this.bucket;
+      // While what waits of the island and of the near-tier message leaves less than half of the bucket and the allowance
+      // lasts, refill at the burst rate. (A delta mostly waits for its time and not for bytes: were that enough, a few
+      // minutes of quiet flight would use up what the next break-up needs.)
+      let wanted = 0;
+      for (const q of this.lanes) if (q !== this.control && q !== this.census) for (const w of q) wanted += w.cost;
+      const pressed = wanted > 0 && this.tokens - wanted < this.bucket / 2;
       const burst = pressed && this.burstLeft(nowMs) > 0;
       if (burst) {
         const lastB = this.bursts[this.bursts.length - 1];
@@ -1360,8 +1373,9 @@ export class DownstreamBudget {
       }
       if (!pays(w)) return false;
       q.splice(i, 1);
-      // A near delta that waited a target period or more past the time it was due (and offered): the stream is short.
-      if (q === this.near && nowMs - Math.max(due, w.since) >= 1000 / this.rateTarget) this.nearShortAt = nowMs;
+      // A near delta that waited for its bytes a target period or more past the time it was due (and offered): the stream
+      // is short. One that only waited for a late timer is not, or every busy server would hold the near tier at its floor.
+      if (q === this.near && w.short && nowMs - Math.max(due, w.since) >= 1000 / this.rateTarget) this.nearShortAt = nowMs;
       // The schedule counts from when the record was due (a release some send ticks later does not stretch the
       // period: a floor is a rate), unless it went a whole period late.
       if (w.key !== null) this.lastRelease.set(w.key, nowMs - due < 1000 / rate ? due : nowMs);

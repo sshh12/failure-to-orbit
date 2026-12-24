@@ -66,9 +66,10 @@ export interface Ops {
   } | null;
 }
 
-/** THE SEEDING STEP over the operator's route (`POST /ops/seed`, behind the operator switch; server/shard/seed.ts): the vessels made, in the order asked. */
-export async function seed(seeds: Seed[]): Promise<{ vesselId: string; craftIds: string[]; kind: string }[]> {
-  const res = await fetch(`${endpoints().api[0]}/ops/seed`, { method: 'POST', headers: { 'x-ops-token': stackState().control!.token, 'content-type': 'application/json' }, body: JSON.stringify({ seeds }) });
+/** THE SEEDING STEP over the operator's route (`POST /ops/seed`, behind the operator switch; server/shard/seed.ts) of the stack's game process, or of `server`: the vessels made, in the order asked. */
+export async function seed(seeds: Seed[], server?: { url: string; token: string }): Promise<{ vesselId: string; craftIds: string[]; kind: string }[]> {
+  const { url, token } = server ?? { url: endpoints().api[0]!, token: stackState().control!.token };
+  const res = await fetch(`${url}/ops/seed`, { method: 'POST', headers: { 'x-ops-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ seeds }) });
   if (res.status !== 200) throw new Error(`/ops/seed answered ${res.status}: ${await res.text()}`);
   const answer = (await res.json()) as SeedAnswer;
   return answer.made.map((m, i) => {

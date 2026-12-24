@@ -66,8 +66,8 @@ export class Watch {
   readonly pieces = new Map<string, PieceRecord>();
   /** Frames whose tick the server never recorded for the vessel (its island coasted over it, or it was gone). */
   uncompared = 0;
-  /** The engines of `watchedId`: every change on the server (ignition, shutdown, a throttle step) with the delay until the watcher showed it, ms (null: never shown). */
-  readonly engineChanges: { atMs: number; what: 'ignition' | 'shutdown' | 'throttle'; value: number; shownAfterMs: number | null; inTier: boolean }[] = [];
+  /** The engines of `watchedId`: every change on the server (ignition, shutdown, a throttle step) with the delay until the watcher showed it, ms (null: never shown), and whether the watcher was told of the craft at the far band's rate then. */
+  readonly engineChanges: { atMs: number; what: 'ignition' | 'shutdown' | 'throttle'; value: number; shownAfterMs: number | null; inTier: boolean; far: boolean }[] = [];
   /** `stageFired` events of the watcher's view, by `<vessel>#<stage>`. */
   readonly stagesShown = new Map<string, number>();
   private readonly pending: Pending[] = [];
@@ -104,8 +104,9 @@ export class Watch {
     // (A change of a craft the watcher holds in no tier, out of its reach, is nothing it can show.)
     const s = this.bot.session;
     const inTier = s.near.enginesOf(this.watchedId) !== null || (s.replica.island?.member(this.watchedId) ?? null) !== null;
-    if (this.serverBurning !== null && burning !== this.serverBurning) this.engineChanges.push({ atMs: now, what: burning ? 'ignition' : 'shutdown', value: burning ? 1 : 0, shownAfterMs: null, inTier });
-    else if (this.serverThrottle !== null && throttle !== this.serverThrottle) this.engineChanges.push({ atMs: now, what: 'throttle', value: throttle, shownAfterMs: null, inTier });
+    const far = s.nearStates()?.states.get(this.watchedId)?.band === 'far';
+    if (this.serverBurning !== null && burning !== this.serverBurning) this.engineChanges.push({ atMs: now, what: burning ? 'ignition' : 'shutdown', value: burning ? 1 : 0, shownAfterMs: null, inTier, far });
+    else if (this.serverThrottle !== null && throttle !== this.serverThrottle) this.engineChanges.push({ atMs: now, what: 'throttle', value: throttle, shownAfterMs: null, inTier, far });
     this.serverBurning = burning;
     this.serverThrottle = throttle;
   }

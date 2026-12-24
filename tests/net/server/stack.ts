@@ -116,8 +116,22 @@ export async function scratchLobby(tag: string): Promise<{ db: Db; lease: Lease;
   };
 }
 
+export interface GameProcess {
+  url: string;
+  /** What its operator's door and its stop message ask for. */
+  token: string;
+  status(path: '/healthz' | '/readyz'): Promise<number>;
+  ops(): Promise<string>;
+  log(): string;
+  exit(): number | null;
+  /** Ended as a deploy ends it: it writes what it holds and exits by itself. */
+  drain(): Promise<void>;
+  /** Ended without a word. */
+  end(): Promise<void>;
+}
+
 /** A game process of this tree on a lobby of the stack's database, beside the stack's own: for what is asked of one process and its database. */
-export async function gameProcess(schema: string, env: Record<string, string> = {}): Promise<{ status(path: '/healthz' | '/readyz'): Promise<number>; ops(): Promise<string>; log(): string; exit(): number | null; end(): Promise<void> }> {
+export async function gameProcess(schema: string, env: Record<string, string> = {}): Promise<GameProcess> {
   const probe = createServer().listen(0, '127.0.0.1');
   await new Promise((r) => probe.once('listening', r));
   const { port } = probe.address() as AddressInfo;
@@ -125,7 +139,7 @@ export async function gameProcess(schema: string, env: Record<string, string> = 
   const token = 'a-token-of-the-test-0123';
   const child = spawn(process.execPath, ['--import', 'tsx', 'deploy/main.ts'], {
     cwd: repoRoot,
-    env: { ...process.env, ROLES: 'game', PORT: String(port), HOST: '127.0.0.1', DATABASE_URL: stackState().postgres.url, LOBBY_SCHEMA: schema, LOBBY_EPOCH_TICK: '112588900000', TILES_DIR: 'data/tiles', OPS_TOKEN: token, ...env },
+    env: { ...process.env, ROLES: 'game', PORT: String(port), HOST: '127.0.0.1', DATABASE_URL: stackState().postgres.url, LOBBY_SCHEMA: schema, LOBBY_EPOCH_TICK: '112588900000', TILES_DIR: 'data/tiles', OPS_TOKEN: token, STACK_CONTROL_TOKEN: token, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const ended = new Promise((r) => child.once('exit', r));
@@ -133,10 +147,16 @@ export async function gameProcess(schema: string, env: Record<string, string> = 
   for (const s of [child.stdout, child.stderr]) s.on('data', (d: Buffer) => (log += d.toString()));
   const url = `http://127.0.0.1:${port}`;
   return {
+    url,
+    token,
     status: (path) => fetch(`${url}${path}`).then((r) => r.status, () => 0),
     ops: async () => (await fetch(`${url}/ops`, { headers: { 'x-ops-token': token } })).text(),
     log: () => log,
     exit: () => child.exitCode,
+    drain: async () => {
+      await fetch(`${url}/_ctl/stop`, { method: 'POST', headers: { 'x-stack-token': token } });
+      await ended;
+    },
     end: async () => {
       child.kill();
       await ended;

@@ -4,13 +4,13 @@
  * `seed mod 3`, its profile `floor(seed / 3) mod 6`: 55 or 56 runs of each of the 18 combinations). What a
  * seed flies and what is asserted: ./harness/reversalRuns.ts.
  *
- * RESUMABLE BY SEED RANGE. It runs in process (no stack):
+ * It runs in process (no stack), and with `REVERSAL_REPORT` resumable by seed range:
  *
  *   NET=1 REVERSAL_FROM=0 REVERSAL_COUNT=1000 REVERSAL_REPORT=out/scratch/netcode-client/reversals.jsonl \
  *     node tools/dev/heavy.mjs --class=cpu -- npx vitest run tests/net/client/reversals.test.ts
  *
- * Every finished run is appended to `REVERSAL_REPORT` as one JSON line; seeds already in that file are not
- * flown again, so a run that was cut off goes on where it stopped. The test fails on any run with a fault and
+ * Every finished run is appended to that file as one JSON line; seeds already in it are not flown again, so a run that
+ * was cut off goes on where it stopped (a file of its own for each state of the tree). The test fails on any run with a fault and
  * prints the table of the whole report (runs, faults, corrections and their sizes per kind and profile).
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -38,11 +38,11 @@ const faultsOf = (r: RunResult): string[] => [...lineFaultsOf(r), ...(HOLD_CONTA
 
 const FROM = Number(process.env['REVERSAL_FROM'] ?? 0);
 const COUNT = Number(process.env['REVERSAL_COUNT'] ?? 1000);
-const REPORT = process.env['REVERSAL_REPORT'] ?? 'out/scratch/netcode-client/reversals.jsonl';
+const REPORT = process.env['REVERSAL_REPORT'];
 
 function done(): Map<number, RunResult> {
   const out = new Map<number, RunResult>();
-  if (!existsSync(REPORT)) return out;
+  if (!REPORT || !existsSync(REPORT)) return out;
   for (const line of readFileSync(REPORT, 'utf8').split('\n')) {
     if (!line.trim()) continue;
     const r = JSON.parse(line) as RunResult;
@@ -111,14 +111,14 @@ export function orderOf(results: readonly RunResult[]): string {
 
 describe(`the zero-reversal line: seeds ${FROM} to ${FROM + COUNT - 1}`, () => {
   it('every seeded run is free of reversals, of rejoined pieces, of a staging event shown twice and of a threshold outcome shown before the server made it', async () => {
-    mkdirSync(path.dirname(REPORT), { recursive: true });
+    if (REPORT) mkdirSync(path.dirname(REPORT), { recursive: true });
     const defs = await library();
     const have = done();
     for (let seed = FROM; seed < FROM + COUNT; seed++) {
       if (have.has(seed)) continue;
       const r = await reversalRun(defs, seed);
       have.set(seed, r);
-      appendFileSync(REPORT, `${JSON.stringify(r)}\n`);
+      if (REPORT) appendFileSync(REPORT, `${JSON.stringify(r)}\n`);
     }
     const results = [...have.values()].filter((r) => r.seed >= FROM && r.seed < FROM + COUNT).sort((a, b) => a.seed - b.seed);
     const faulty = results.filter((r) => faultsOf(r).length > 0);

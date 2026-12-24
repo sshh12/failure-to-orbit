@@ -3,7 +3,7 @@
  * authority, one `ShardCore`, and the loop that asks it for a pass and SLEEPS to the next boundary (never
  * spinning; an idle universe sleeps to its earliest timer and is woken by what arrives).
  *
- * It loads its library and the ground of the launch bodies BEFORE THE LEASE IS TAKEN and says `prepared`: a deployment
+ * It loads its library and the ground of the home bodies BEFORE THE LEASE IS TAKEN and says `prepared`: a deployment
  * whose definitions or tiles cannot be read is found out while the process it would replace still flies everybody, and
  * the takeover itself is a restore from memory.
  */
@@ -44,7 +44,7 @@ export interface IsolateInit {
   withholdPoses: boolean;
 }
 
-/** The slot a launch body is held under from the preparation until the shard's own hold of it stands. */
+/** The slot a home body is held under from the preparation until the shard's own hold of it stands. */
 const preparedSlot = (bodyId: string): string => `shard/prepared:${bodyId}`;
 /** How often a shard with a slow read of tiles under way says so, ms (the process ends one that says nothing: `ISOLATE_SILENCE_MS`). */
 const WAITING_EVERY_MS = 1000;
@@ -79,10 +79,10 @@ export async function runIsolate(): Promise<void> {
     const tiles = shardTiles(init.tiles, log);
     const terrain = await createTerrainProvider(defs, tiles.source, shardTerrainOptions(init.tileStoreBytes, init.tileStoreMaxBytes));
     const t0 = performance.now();
-    const launch = homeGround(new BodyFrames(createBodySystem(defs), terrain)).launch;
-    for (const id of launch) {
+    const { home } = homeGround(new BodyFrames(createBodySystem(defs), terrain));
+    for (const id of home) {
       const r = await terrain.loadBody(id, preparedSlot(id));
-      if (!r.ok) throw new Error(`shard: the ground of the launch body "${id}" does not fit the tile store (TILE_STORE_MAX_MB)`);
+      if (!r.ok) throw new Error(`shard: the ground of the home body "${id}" does not fit the tile store (TILE_STORE_MAX_MB)`);
     }
     link.send([{ t: 'prepared', ms: performance.now() - t0 }]);
     setInterval(() => {
@@ -97,8 +97,8 @@ export async function runIsolate(): Promise<void> {
       wall: () => Date.now(),
       send: (messages) => {
         link.send(messages);
-        // (The shard holds the launch bodies itself now: this hold would keep their pinned pads past a rest.)
-        if (messages.some((m) => m.t === 'ready')) for (const id of launch) terrain.release(preparedSlot(id));
+        // (The shard holds them itself now: this hold would keep the launch bodies' pinned pads, and the others, past a rest.)
+        if (messages.some((m) => m.t === 'ready')) for (const id of home) terrain.release(preparedSlot(id));
       },
       log,
     });
