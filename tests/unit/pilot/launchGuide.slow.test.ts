@@ -8,6 +8,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { LaunchGuide } from '@/pilot/launchGuide';
+import { fliesFromPad } from '@/universe/kinds';
 import { fly } from '../fleet/flights';
 import { weakestJoint } from '../fleet/ascent';
 import { HANDS, Novice } from './novice';
@@ -25,7 +26,8 @@ const guideFor = (vehicle: string): LaunchGuide => new LaunchGuide({ airLoadLimi
 describe('following the card', () => {
   beforeAll(() => expect(offeredFirst.length).toBeGreaterThan(0));
 
-  const flights = Object.keys(defs.vehicles).flatMap((vehicle) =>
+  const launched = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind));
+  const flights = launched.flatMap((vehicle) =>
     (offeredFirst.includes(vehicle)
       ? ([['tidy', 1], ['slow', 1], ['slow', 2], ['rough', 1], ['rough', 2], ['late', 1]] as const)
       : ([['slow', 9], ['rough', 1], ['late', 12]] as const)
