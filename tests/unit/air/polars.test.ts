@@ -1,7 +1,9 @@
 /**
  * Two aircraft held in the wind at every angle, clean and ready to land, with each control over, turning, near the ground and
- * past the speed of sound. `polars.json` is what the prototype gave for them, which was fitted to published flight data; a
- * row is [craft, m/s, alpha, beta, altitude, height, rates, controls, [lift, drag, side, pitch, roll, yaw]].
+ * past the speed of sound. `polars.json` is what the prototype gave for them, which was fitted to published flight data, with
+ * one change to its input: the fins stall at the same angle to both sides (`clmin` = `clmax`), because a symmetric craft must
+ * not be pushed sideways at a high angle. A row is [craft, m/s, alpha, beta, altitude, height, rates, controls, [lift, drag,
+ * side, pitch, roll, yaw]].
  */
 import { expect, it } from 'vitest';
 import { jet, tunnel, utilityPlane } from './craft';

@@ -4,9 +4,12 @@
  * parts together, because a wing may be several parts and because a wing bends the air that a tail of another part meets.
  * A part that is gone takes its strips with it: the airframe is built again from what is left.
  *
- * Surfaces of one craft with one `id` are ONE WING when one of them alone does not reach the `span` it states: then they share
- * the wing's slope and its wake. Surfaces that each reach their span are wings of their own whatever they are called, so four
- * equal fins of one definition stay four fins.
+ * Surfaces of one craft with one `id` are ONE WING when one of them alone does not reach the `span` it states: then those that
+ * lie along one line share a slope and a wake, and those that stand across them are another wing. So four equal fins whose span
+ * is stated from tip to tip are two wings that cross; four that each reach their span are four.
+ *
+ * Every surface flies along the +Y of its own part. That need not be the vessel's: a craft that docked to another one keeps
+ * its shape, turned any way, and the air knows nothing of whose axes the vessel took.
  */
 import type { AeroPodDef, AeroSurfaceDef, PartDef } from '@/core/contracts/defs';
 import { quat, type Quat } from '@/core/math/quat';
@@ -24,11 +27,16 @@ export interface AirPart {
   readonly panel: object | null;
 }
 
-/** A value from outside that moves something of the airframe, by the name a module of craft `craft` publishes it under. */
-export interface AirChannel {
-  readonly craft: number;
-  readonly name: string;
-}
+/**
+ * A value from outside that moves something of the airframe, and its unit.
+ *  servo  what a `surface` module of craft `craft` publishes as `name` for the flaps of all its wings: -1..1
+ *  pod    how far part `part` has put out what it publishes as `name`, a gear leg or a brake: 0..1
+ *  joint  the joint `joint` of the form of part `part` that a surface folds about: its distance from 0
+ */
+export type AirChannel =
+  | { readonly kind: 'servo'; readonly craft: number; readonly name: string }
+  | { readonly kind: 'pod'; readonly part: number; readonly name: string }
+  | { readonly kind: 'joint'; readonly part: number; readonly joint: string };
 
 /** A propeller or a rotor whose slipstream meets strips: module `mod` of part `part`. */
 export interface AirDisc {
@@ -78,6 +86,8 @@ export interface Section {
   readonly flaps: readonly Flap[];
   /** Channel of the joint it folds about; -1 = it does not fold. */
   readonly fold: number;
+  /** -1 on a piece that lifts the other way than the first of its wing: it turns the wake the other way round. */
+  readonly sense: number;
   readonly strips: Strip[];
 }
 
@@ -94,6 +104,10 @@ export interface Wing {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** The way it flies, unit: its wake trails the other way. */
+  readonly fx: number;
+  readonly fy: number;
+  readonly fz: number;
 }
 
 export interface Pod {
@@ -124,6 +138,10 @@ export interface Airframe {
 
 /** A surface that reaches this share of the span it states is whole; the rest is dihedral and what the hull hides. */
 const WHOLE = 0.9;
+/** Pieces of a wing lie along one line up to its dihedral: below the 36 degrees between the lines of five fins in a ring. */
+const ONE_LINE = Math.cos(35 * DEG);
+/** The two sides of a surface that stand up have no line in common below this share of their area: each side's own is taken. */
+const UPRIGHT = 0.2;
 /** A wing's wake is a vortex a side, this share of the span apart, and this many spans long. */
 export const WAKE_WIDTH = Math.PI / 4;
 const WAKE_LENGTH = 60;
@@ -143,31 +161,39 @@ interface Panel {
   tip: Vec3;
   chord: Vec3;
   normal: Vec3;
+  /** The way it flies, and the line it spans square to that, unit: such that it lifts along its normal. */
+  fore: Vec3;
+  line: Vec3;
   area: number;
   tanL: number;
   cosL: number;
   craft: number;
+  part: number;
 }
+/** The sides of one element of a part. */
+type Surface = Panel[];
 
 export function buildAirframe(parts: readonly AirPart[]): Airframe | null {
   const channels: AirChannel[] = [];
-  const channelOf = (craft: number, name: string | undefined): number => {
-    if (name === undefined) return -1;
-    const at = channels.findIndex((c) => c.craft === craft && c.name === name);
-    return at >= 0 ? at : channels.push({ craft, name }) - 1;
+  const index = new Map<string, number>();
+  const channelOf = (c: AirChannel): number => {
+    const key = JSON.stringify(c);
+    let at = index.get(key);
+    if (at === undefined) index.set(key, (at = channels.push(c) - 1));
+    return at;
   };
 
-  const surfaces: Panel[][] = [];
+  const surfaces: Surface[] = [];
   const pods: Pod[] = [];
   const discs: (AirDisc & { at: Vec3; axis: Vec3; radius: number })[] = [];
   parts.forEach((p, part) => {
     if (p.shielded || p.panel !== null) return;
     for (const e of p.def.aero ?? []) {
-      if (e.kind === 'surface') surfaces.push(panelsOf(p, e));
+      if (e.kind === 'surface') surfaces.push(panelsOf(p, part, e));
       else if (e.kind === 'pod') {
         const at = pointOf(p, e.at);
         const axis = quat.rotate(p.rot, v3.unitY());
-        pods.push({ def: e, channel: channelOf(p.craft, e.channel), x: at.x, y: at.y, z: at.z, ax: axis.x, ay: axis.y, az: axis.z });
+        pods.push({ def: e, channel: e.channel === undefined ? -1 : channelOf({ kind: 'pod', part, name: e.channel }), x: at.x, y: at.y, z: at.z, ax: axis.x, ay: axis.y, az: axis.z });
       }
     }
     p.def.modules.forEach((m, mod) => {
@@ -194,7 +220,14 @@ export function buildAirframe(parts: readonly AirPart[]): Airframe | null {
         const key = flaps.map((f) => s.flaps!.indexOf(f)).join();
         let section = own.get(key);
         if (section === undefined) {
-          section = { foil: s.airfoil, least: leastOf(s), flaps: flaps.map((f) => flapOf(f, p.side, channelOf(p.craft, f.ch))), fold: channelOf(p.craft, s.on), strips: [] };
+          section = {
+            foil: s.airfoil,
+            least: leastOf(s),
+            flaps: flaps.map((f) => flapOf(f, p.side, channelOf({ kind: 'servo', craft: p.craft, name: f.ch }))),
+            fold: s.on === undefined ? -1 : channelOf({ kind: 'joint', part: p.part, joint: s.on }),
+            sense: v3.dot(p.line, d.across) < 0 ? -1 : 1,
+            strips: [],
+          };
           own.set(key, section);
           sections.push(section);
         }
@@ -211,7 +244,7 @@ export function buildAirframe(parts: readonly AirPart[]): Airframe | null {
           ny: p.normal.y,
           nz: p.normal.z,
           // (Only of wings that are asked before this one: an evaluation may not see the wake of the one before it.)
-          wash: drafts.slice(0, i).flatMap((w, from) => (w.wakes && at.y < w.front - w.chord / 2 ? [{ from, ...washOf(w, at) }] : [])),
+          wash: drafts.slice(0, i).flatMap((w, from) => (w.wakes && v3.dot(at, w.fore) < w.front - w.chord / 2 ? [{ from, ...washOf(w, at) }] : [])),
           slip: discs.flatMap((disc, n) => {
             const share = slipShare(disc, at);
             return share > 0 ? [{ disc: n, ...v3.scale(disc.axis, share) }] : [];
@@ -220,7 +253,7 @@ export function buildAirframe(parts: readonly AirPart[]): Airframe | null {
         strips++;
       }
     }
-    return { sections, area: d.area, span: d.span, aspect: d.aspect, e: d.panels[0]!.def.e, tanL: Math.abs(d.tanL), cosL: 1 / Math.hypot(1, d.tanL), ...d.centre };
+    return { sections, area: d.area, span: d.span, aspect: d.aspect, e: d.panels[0]!.def.e, tanL: Math.abs(d.tanL), cosL: 1 / Math.hypot(1, d.tanL), ...d.centre, fx: d.fore.x, fy: d.fore.y, fz: d.fore.z };
   });
 
   const largest = wings.reduce<Wing | null>((a, w) => (a === null || w.area > a.area ? w : a), null);
@@ -232,7 +265,7 @@ function pointOf(p: AirPart, t: Readonly<Vec3Tuple>): Vec3 {
 }
 
 /** The sides of a surface. A wing's normal points up on both, a fin's to port: so equal flap angles of two fins push alike. */
-function panelsOf(p: AirPart, s: AeroSurfaceDef): Panel[] {
+function panelsOf(p: AirPart, part: number, s: AeroSurfaceDef): Surface {
   const root = v3.fromTuple(s.root);
   const tip = v3.fromTuple(s.tip);
   const along = v3.normalize(v3.sub(tip, root));
@@ -245,32 +278,48 @@ function panelsOf(p: AirPart, s: AeroSurfaceDef): Panel[] {
   const cosL = Math.sqrt(1 - along.y * along.y);
   const area = ((s.cr + s.ct) / 2) * v3.dist(root, tip) * cosL;
   const own = s.vertical || tip.x >= root.x ? 1 : -1;
+  const fore = quat.rotate(p.rot, v3.unitY());
   return (s.mirror === false ? [1] : [1, -1]).map((m) => {
     const side = (v: Vec3): Vec3 => ({ x: v.x * m, y: v.y, z: v.z });
-    const lift = s.vertical && m < 0 ? v3.neg(side(normal)) : side(normal);
+    const chordHere = quat.rotate(p.rot, side(chord));
+    const normalHere = quat.rotate(p.rot, s.vertical && m < 0 ? v3.neg(side(normal)) : side(normal));
     return {
       def: s,
       side: own * m,
       root: v3.add(quat.rotate(p.rot, side(root)), p.pos),
       tip: v3.add(quat.rotate(p.rot, side(tip)), p.pos),
-      chord: quat.rotate(p.rot, side(chord)),
-      normal: quat.rotate(p.rot, lift),
+      chord: chordHere,
+      normal: normalHere,
+      fore,
+      line: v3.normalize(v3.reject(v3.cross(chordHere, normalHere), fore)),
       area,
       tanL: -along.y / cosL,
       cosL,
       craft: p.craft,
+      part,
     };
   });
 }
 
-/** The panels of each wing: see the head of this file. */
-function groupsOf(surfaces: readonly Panel[][]): Panel[][] {
-  const named = new Map<string, Panel[][]>();
+/** The surfaces of each wing: see the head of this file. */
+function groupsOf(surfaces: readonly Surface[]): Surface[][] {
+  const named = new Map<string, Surface[]>();
   for (const s of surfaces) {
     const key = `${s[0]!.craft}:${s[0]!.def.id}`;
     named.set(key, [...(named.get(key) ?? []), s]);
   }
-  return [...named.values()].flatMap((list) => (list.every((s) => reachOf(s) >= WHOLE * s[0]!.def.span) ? list : [list.flat()]));
+  return [...named.values()].flatMap((list) => (list.every((s) => reachOf([s]) >= WHOLE * s[0]!.def.span) ? list.map((s) => [s]) : alongLines(list)));
+}
+
+/** Pieces sorted by the line they lie along; which way along it does not matter, since a piece may be built in either way up. */
+function alongLines(pieces: readonly Surface[]): Surface[][] {
+  let wings: Surface[][] = [];
+  for (const s of pieces) {
+    const line = acrossOf([s]);
+    const joins = (w: Surface[]): boolean => w.some((o) => Math.abs(v3.dot(acrossOf([o]), line)) > ONE_LINE);
+    wings = [...wings.filter((w) => !joins(w)), [...wings.filter(joins).flat(), s]];
+  }
+  return wings;
 }
 
 /** Two fins of one surface: each has the span to itself. */
@@ -278,20 +327,27 @@ function isPair(panels: readonly Panel[]): boolean {
   return panels.every((p) => p.def.vertical && p.def.mirror !== false);
 }
 
-/** The way a wing's circulation runs, across the flight: from tip to tip, such that it lifts along the normal. Zero for one that lies square to it. */
-function acrossOf(panels: readonly Panel[]): Vec3 {
+/** The way a wing's circulation runs, unit, square to its way of flying: from tip to tip, such that it lifts along the normal of its first piece. */
+function acrossOf(wing: readonly Surface[]): Vec3 {
   const sum = v3.zero();
-  for (const p of panels) v3.addScaledTo(sum, sum, v3.cross(p.chord, p.normal), p.area);
-  sum.y = 0;
-  const l = v3.len(sum);
-  return l > 1e-6 ? v3.scale(sum, 1 / l) : v3.zero();
+  for (const s of wing) {
+    const own = v3.zero();
+    let area = 0;
+    for (const p of s) {
+      v3.addScaledTo(own, own, p.line, p.area);
+      area += p.area;
+    }
+    const line = v3.len(own) > UPRIGHT * area ? own : v3.scale(s[0]!.line, area);
+    v3.addScaledTo(sum, sum, line, v3.dot(line, sum) < 0 ? -1 : 1);
+  }
+  return v3.normalize(sum);
 }
 
 /** Tip to tip, or root to tip of one fin of a pair, m. */
-function reachOf(panels: readonly Panel[]): number {
-  const one = isPair(panels) ? panels.filter((p) => p.side > 0) : panels;
+function reachOf(wing: readonly Surface[]): number {
+  const one = isPair(wing.flat()) ? wing.map((s) => s.filter((p) => p.side > 0)) : wing;
   const across = acrossOf(one);
-  const ends = one.flatMap((p) => [v3.dot(p.root, across), v3.dot(p.tip, across)]);
+  const ends = one.flat().flatMap((p) => [v3.dot(p.root, across), v3.dot(p.tip, across)]);
   return Math.max(...ends) - Math.min(...ends);
 }
 
@@ -302,15 +358,17 @@ interface Draft {
   aspect: number;
   tanL: number;
   centre: Vec3;
-  /** y of its innermost quarter-chord point, and the chord there. */
+  fore: Vec3;
+  across: Vec3;
+  /** Its innermost quarter-chord point, how far along `fore`, and the chord there. */
   front: number;
   chord: number;
-  across: Vec3;
   wakes: boolean;
 }
 
-function draftOf(panels: Panel[]): Draft {
-  const def = panels[0]!.def;
+function draftOf(wing: Surface[]): Draft {
+  const panels = wing.flat();
+  const { def, fore } = panels[0]!;
   let area = 0;
   let tanL = 0;
   const centre = v3.zero();
@@ -325,8 +383,8 @@ function draftOf(panels: Panel[]): Draft {
     }
   }
   v3.addScaledTo(centre, v3.zero(), centre, 1 / area);
-  const across = acrossOf(panels);
-  const reach = reachOf(panels);
+  const across = acrossOf(wing);
+  const reach = reachOf(wing);
   // What is left of a broken wing spans what is left.
   const span = reach >= WHOLE * def.span ? def.span : reach;
   const out = (p: Panel): number => Math.abs(v3.dot(v3.sub(p.root, centre), across));
@@ -338,10 +396,11 @@ function draftOf(panels: Panel[]): Draft {
     aspect: def.AR !== undefined ? (def.AR * span) / def.span : (span * span * (isPair(panels) ? 2 : 1)) / area,
     tanL: tanL / area,
     centre,
-    front: inner.root.y,
-    chord: inner.def.cr,
+    fore,
     across,
-    wakes: def.downwash !== false && v3.lenSq(across) > 0,
+    front: v3.dot(inner.root, fore),
+    chord: inner.def.cr,
+    wakes: def.downwash !== false,
   };
 }
 
@@ -369,8 +428,8 @@ function flapOf(f: NonNullable<AeroSurfaceDef['flaps']>[number], side: number, c
 /** Velocity at `p` per unit circulation of a wing: a vortex across it and one trailing from near each tip. */
 function washOf(w: Draft, p: Vec3): Vec3 {
   const h = (WAKE_WIDTH * w.span) / 2;
-  const y = w.front - (w.tanL * h) / 2;
-  const end = (side: number, back: number): Vec3 => ({ x: w.centre.x + side * h * w.across.x, y: y - back, z: w.centre.z + side * h * w.across.z });
+  const middle = v3.addScaled(w.centre, w.fore, w.front - (w.tanL * h) / 2 - v3.dot(w.centre, w.fore));
+  const end = (side: number, back: number): Vec3 => v3.addScaled(v3.addScaled(middle, w.across, side * h), w.fore, -back);
   const far = WAKE_LENGTH * w.span;
   const core = WAKE_CORE * w.span;
   return v3.add(v3.add(vortex(p, end(-1, far), end(-1, 0), core), vortex(p, end(-1, 0), end(1, 0), core)), vortex(p, end(1, 0), end(1, far), core));

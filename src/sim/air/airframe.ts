@@ -53,6 +53,8 @@ const LEAST_BETA2 = 0.21;
  * flow past this, rad, or past its stall at low speed where that is more.
  */
 const HELD_AT_MOST = 0.6;
+/** The stump of a broken wing lifts so little for its angle that it would never stall: past this no flow holds at any speed, rad. */
+const HELD_BY_STUMP = 0.8;
 /** The stall begins this far before the angle of greatest lift and is over `soft` after it, rad. */
 const STALL_BEGINS = 0.05;
 const STALL_SOFT = 0.14;
@@ -75,8 +77,8 @@ const smooth = (a: number, b: number, x: number): number => {
 let circulation = new Float64Array(8);
 
 /**
- * `controls[i]`: what stands behind `frame.channels[i]` - a flap's servo -1..1, what a pod puts out into the wind 0..1, a
- * folding joint its distance from 0. `slip[i]`: speed that `frame.discs[i]` adds to the air behind it, m/s.
+ * `controls[i]`: the value of `frame.channels[i]`, in the unit of its kind. `slip[i]`: speed that `frame.discs[i]` adds to the
+ * air behind it, m/s.
  */
 export function airframeForces(frame: Airframe, air: AirMotion, controls: Float64Array, slip: Float64Array, out: Float64Array): void {
   out.fill(0, 0, AIR_OUT);
@@ -89,8 +91,6 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
   const sup = smooth(SUBSONIC, SUPERSONIC, mach);
   const beta = Math.sqrt(Math.max(LEAST_BETA2, mach * mach - 1));
   const beta2 = 1 - Math.min(mach, SUBSONIC) ** 2;
-  // Its wake is behind a wing only as far as the craft flies nose first.
-  const nose = speed > 1e-3 ? Math.max(0, vy / speed) : 0;
   let fx = 0;
   let fy = 0;
   let fz = 0;
@@ -125,7 +125,7 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
     let circ = 0;
 
     for (let s = 0; s < wing.sections.length; s++) {
-      const { foil, least: inverted, flaps, fold, strips } = wing.sections[s]!;
+      const { foil, least: inverted, flaps, fold, sense, strips } = wing.sections[s]!;
       if (fold >= 0 && Math.abs(controls[fold]!) > 1e-6) continue;
       let turned = 0;
       let zero = foil.a0;
@@ -155,7 +155,7 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
         const sin = Math.sin(d);
         cd0 += f.drag * sin * sin;
       }
-      const limit = sup > 0 ? Math.max(HELD_AT_MOST, most / slow) : Infinity;
+      const limit = sup > 0 ? Math.min(HELD_BY_STUMP, Math.max(HELD_AT_MOST, most / slow)) : HELD_BY_STUMP;
       const stall = zero + Math.min(most / a, limit);
       const under = zero + Math.max(least / a, -limit);
       const soft = foil.soft ?? STALL_SOFT;
@@ -246,10 +246,12 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
         dx += brake * rx * rx;
         dy += brake * ry * ry;
         dz += brake * rz * rz;
-        circ += v * cl * p.area;
+        circ += sense * v * cl * p.area;
       }
     }
-    circulation[g] = circ * perCirculation * nose;
+    // Its wake is behind a wing only as far as it flies nose first.
+    const ahead = speed > 1e-3 ? (vx * wing.fx + vy * wing.fy + vz * wing.fz) / speed : 0;
+    circulation[g] = circ * perCirculation * Math.max(0, ahead);
   }
 
   const pods = frame.pods;

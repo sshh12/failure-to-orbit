@@ -225,10 +225,11 @@ export interface Tunnel {
 
 export const still: AirMotion = { density: 0, sound: 340, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, cx: 0, cy: 0, cz: 0, height: Infinity, ux: 0, uy: 0, uz: 1 };
 
-/** The control values an airframe asks for, by name; a name it does not have is an error of the test. */
+/** The control values an airframe asks for, by name, a joint's as `joint@part`; a name it does not have is an error of the test. */
 export function setControls(frame: Airframe, values: Record<string, number>): Float64Array {
-  for (const k in values) if (!frame.channels.some((c) => c.name === k)) throw new Error(`no part of the airframe listens to ${k}`);
-  return Float64Array.from(frame.channels, (c) => values[c.name] ?? 0);
+  const names = frame.channels.map((c) => (c.kind === 'joint' ? `${c.joint}@${c.part}` : c.name));
+  for (const k in values) if (!names.includes(k)) throw new Error(`no part of the airframe listens to ${k}`);
+  return Float64Array.from(names, (name) => values[name] ?? 0);
 }
 
 export function tunnel(c: Craft): Tunnel {

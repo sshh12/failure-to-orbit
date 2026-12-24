@@ -1,9 +1,10 @@
 /** What a pilot notices of the air: how slow the craft flies, how it stalls, falls, meets a deck, and what a broken wing does. */
 import { describe, expect, it } from 'vitest';
 import type { AeroSurfaceDef } from '@/core/contracts/defs';
-import { quat } from '@/core/math/quat';
+import { quat, type Quat } from '@/core/math/quat';
 import { DEG, G0 } from '@/core/math/scalar';
-import { AIR_DAMPING, AIR_OUT, AIR_TORQUE, airframeForces } from '@/sim/air/airframe';
+import type { Vec3 } from '@/core/math/vec3';
+import { AIR_DAMPING, AIR_OUT, AIR_TORQUE, airframeForces, type AirMotion } from '@/sim/air/airframe';
 import { buildAirframe, type AirPart } from '@/sim/air/build';
 import { jet, model, part, setControls, standardAir, still, tunnel, utilityPlane, type Craft, type Tunnel } from './craft';
 
@@ -142,6 +143,45 @@ describe('flying', () => {
   });
 });
 
+describe('a craft that docked to another one', () => {
+  const turns = [
+    ['at 45 degrees', { x: 0, y: 0, z: 1 }, 45],
+    ['all but crosswise', { x: 0, y: 0, z: 1 }, 89],
+    ['crosswise', { x: 0, y: 0, z: 1 }, 90],
+    ['nose to nose', { x: 0, y: 0, z: 1 }, 180],
+    ['standing on its tail', { x: 1, y: 0, z: 0 }, 90],
+    ['askew', { x: 0.36, y: 0.48, z: 0.8 }, 131],
+  ] as const;
+
+  it.each(turns)('joined %s flies as it flew alone: level, near the ground, falling flat, backwards and fast', (_, axis, degrees) => {
+    const turn = quat.fromAxisAngle(axis, degrees * DEG);
+    for (const c of [jet, utilityPlane()]) {
+      const alone = buildAirframe(c.parts)!;
+      const joined = buildAirframe(c.parts.map((p) => ({ ...p, pos: quat.rotate(turn, p.pos), rot: quat.mul(turn, p.rot) })))!;
+      const values = { pitch: 0.2, roll: 0.3, yaw: 0.2, flap: 0.5 };
+      const own = new Float64Array(AIR_OUT);
+      const out = new Float64Array(AIR_OUT);
+      for (const [alpha, beta, V, height] of [[6, 0, 80, Infinity], [6, 5, 80, 3], [90, 0, 80, Infinity], [40, -30, 60, Infinity], [175, 0, 60, Infinity], [3, 1, 500, Infinity]] as const) {
+        const a = alpha * DEG;
+        const b = beta * DEG;
+        const v = { x: V * Math.sin(b), y: V * Math.cos(b) * Math.cos(a), z: -V * Math.cos(b) * Math.sin(a) };
+        const w = { x: 0.1, y: 0.2, z: -0.1 };
+        const motion = (q: Quat): AirMotion => {
+          const [tv, tw, up] = [v, w, { x: 0, y: 0, z: 1 }].map((x) => quat.rotate(q, x)) as [Vec3, Vec3, Vec3];
+          return { ...still, ...standardAir(1000), vx: tv.x, vy: tv.y, vz: tv.z, wx: tw.x, wy: tw.y, wz: tw.z, ux: up.x, uy: up.y, uz: up.z, height };
+        };
+        airframeForces(alone, motion(quat.identity()), setControls(alone, values), Float64Array.of(10), own);
+        airframeForces(joined, motion(turn), setControls(joined, values), Float64Array.of(10), out);
+        for (const at of [0, AIR_TORQUE]) {
+          const back = quat.rotate(quat.conj(turn), { x: out[at]!, y: out[at + 1]!, z: out[at + 2]! });
+          const size = Math.hypot(own[at]!, own[at + 1]!, own[at + 2]!);
+          expect(Math.hypot(back.x - own[at]!, back.y - own[at + 1]!, back.z - own[at + 2]!) / size, `${alpha}/${beta} deg at ${V} m/s`).toBeLessThan(1e-9);
+        }
+      }
+    }
+  });
+});
+
 describe('a wing of several parts', () => {
   const whole = utilityPlane().parts[0]!.def.aero![0] as AeroSurfaceDef;
   /** The right half of the wing between two shares of it, as a part placed at its inner end; `side` -1 = the left. */
@@ -194,22 +234,68 @@ describe('a wing of several parts', () => {
     expect(lean(broken)).toBeGreaterThan(1.15 * lean(sound));
   });
 
-  it('carries nothing on the ends that are folded', () => {
+  it('carries nothing on an end that is folded, and rolls over on it when only that one is', () => {
     const folding = tunnel(utilityPlane([middle, piece(0.5, 1, 3, 1, 'fold'), piece(0.5, 1, 3, -1, 'fold')]));
-    const spread = folding.coefficients({ V: 60, alpha: 6 }).lift;
-    expect(spread).toBeCloseTo(tunnel(utilityPlane()).coefficients({ V: 60, alpha: 6 }).lift, 9);
-    const folded = folding.coefficients({ V: 60, alpha: 6, controls: { fold: 0.02 } }).lift;
-    expect(folded).toBeLessThan(0.7 * spread);
+    const at = { V: 60, alpha: 6 };
+    const spread = folding.coefficients(at);
+    expect(spread.lift).toBeCloseTo(tunnel(utilityPlane()).coefficients(at).lift, 9);
+    const both = folding.coefficients({ ...at, controls: { 'fold@1': 0.02, 'fold@2': 0.02 } });
+    expect(both.lift).toBeLessThan(0.7 * spread.lift);
+    expect(both.roll).toBeCloseTo(0, 9);
+    const starboard = folding.coefficients({ ...at, controls: { 'fold@1': 0.02 } });
+    expect(starboard.lift).toBeGreaterThan(1.1 * both.lift);
+    expect(starboard.roll).toBeGreaterThan(0.05);
+    expect(folding.coefficients({ ...at, controls: { 'fold@2': 0.02 } }).roll).toBeCloseTo(-starboard.roll, 9);
   });
 
-  it('leaves equal fins on a round body fins of their own: it points into the wind alike from every side', () => {
-    const fin: AeroSurfaceDef = { ...whole, id: 'fin', root: [0.5, -4, 0], tip: [1.5, -4.4, 0], cr: 1, ct: 0.6, span: 1, n: 2, mirror: false, incidence: 0, flaps: [], airfoil: { ...whole.airfoil, a0: 0, cm0: 0, clmin: 1.5 } };
-    const ring = [0, 1, 2, 3].map((k) => ({ ...part([fin]), rot: quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, (k * Math.PI) / 2) }));
+  it('is braked like a plate when only a stump of it falls flat, and is not carried off by it', () => {
+    const stump = piece(0, 0.05, 1, 1);
+    const area = ((whole.cr + whole.ct) / 2) * whole.tip[0] * 0.05;
+    const t = tunnel({ ...jet, area, parts: [stump] });
+    for (const alpha of [90, 135]) expect(t.coefficients({ V: 60, alpha }).lift).toBeLessThan(0.1);
+    expect(t.coefficients({ V: 60, alpha: 90 }).drag).toBeGreaterThan(1);
+  });
+
+  // One definition, turned about the body: its `span` is that of one fin, or from tip to tip over the body.
+  const finOf = (span: number): AeroSurfaceDef => ({ ...whole, id: 'fin', root: [0.5, -4, 0], tip: [1.5, -4.4, 0], cr: 1, ct: 0.6, span, n: 2, mirror: false, incidence: 0, flaps: [], airfoil: { ...whole.airfoil, a0: 0, cm0: 0, clmin: 1.5 } });
+  const around = (count: number, s: AeroSurfaceDef): AirPart[] => Array.from({ length: count }, (_, k) => ({ ...part([s]), rot: quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, (k * 2 * Math.PI) / count) }));
+
+  it('flies the same made of two equal halves, one turned over, as in one piece, and so does the tail behind it', () => {
+    const half: AeroSurfaceDef = { ...finOf(6), root: [0, 0, 0], tip: [3, -0.5, 0] };
+    const tail: AeroSurfaceDef = { ...finOf(2), id: 'tail', root: [0, -5, 0.3], tip: [1, -5, 0.3], mirror: true };
+    const one = tunnel({ ...jet, parts: [part([{ ...half, mirror: true }, tail])] });
+    const two = tunnel({ ...jet, parts: [...around(2, half), part([tail])] });
+    for (const alpha of [5, 25, 90, 170]) {
+      const o = one.forces({ V: 60, alpha }).slice();
+      two.forces({ V: 60, alpha }).forEach((x, i) => expect(x, `${alpha} deg`).toBeCloseTo(o[i]!, 6));
+    }
+  });
+
+  it.each([2, 3, 4, 6])('a ring of %i fins turns the nose into the wind from any side, whichever way their span is stated', (count) => {
+    for (const span of [1, 3]) {
+      const t = tunnel({ ...jet, parts: around(count, finOf(span)) });
+      for (let alpha = -180; alpha <= 180; alpha += 15) expect(t.forces({ V: 100, alpha, beta: 10 }).every(Number.isFinite)).toBe(true);
+      // (A small angle: at a large one a ring of three is no longer round to the wind.)
+      const up = t.forces({ V: 100, alpha: 1 })[AIR_TORQUE]!;
+      expect(up).toBeLessThan(-250);
+      if (count > 2) expect(t.forces({ V: 100, beta: 1 })[AIR_TORQUE + 2]! / up).toBeCloseTo(1, 2);
+    }
+  });
+
+  it('steers by twin fins also when their file does not call them vertical', () => {
+    const twin: AeroSurfaceDef = { ...finOf(1), root: [1, -4, 0], tip: [1, -4.4, 1], mirror: true };
+    const t = tunnel({ ...jet, parts: [part([twin])] });
+    expect(t.forces({ V: 100, beta: 4 })[AIR_TORQUE + 2]!).toBeLessThan(-1000);
+    expect(t.forces({ V: 100, alpha: 90, beta: 4 }).every(Number.isFinite)).toBe(true);
+  });
+
+  it('leaves equal fins on a round body fins of their own: a ring of four turns it as one pair would', () => {
+    const ring = around(4, finOf(1));
     const t = tunnel({ ...jet, parts: ring });
     const up = t.forces({ V: 100, alpha: 4 })[AIR_TORQUE]!;
     expect(up).toBeLessThan(-1000);
     expect(t.forces({ V: 100, beta: 4 })[AIR_TORQUE + 2]!).toBeCloseTo(up, 3);
-    // The two that lie edge on to the wind do next to nothing: a ring of four turns it as one pair would.
+    // (The two that lie edge on to the wind do next to nothing.)
     const pair = tunnel({ ...jet, parts: [ring[0]!, ring[2]!] });
     expect(pair.forces({ V: 100, alpha: 4 })[AIR_TORQUE]! / up).toBeCloseTo(1, 2);
   });
