@@ -451,9 +451,13 @@ export function seatCraftOf(u: UniverseCore, rec: VesselRec, accountId: AccountI
   return rec.crafts.length === 1 || rec.crafts.some((c) => c.command && c.ownerId !== accountId) ? theirs.craftId : null;
 }
 
+/** Station numbers go from 1 to this and round again; 0 is one's own body. */
+const LAST_NUMBER = 255;
+
 /** The island's `station` input that puts a pilot aboard `rec` at the stamp `at`: in `craftId`, when it is named. */
-function seatInput(at: { tick: number; accountId: string; seq: number }, who: PrincipalId, rec: VesselRec, craftId: string | null): IslandInput {
-  return { ...at, accountId: who, kind: 'station', account: who, vesselId: rec.id, craftId, key: null, item: null, number: 1 };
+function seatInput(at: { tick: number; accountId: string; seq: number }, pilot: PilotRec, rec: VesselRec, craftId: string | null): IslandInput {
+  const who = pilot.principal;
+  return { ...at, accountId: who, kind: 'station', account: who, vesselId: rec.id, craftId, key: null, item: null, number: pilot.station };
 }
 
 /** Put a pilot in a vessel on a clock at a tick: the vessel is attended from here, in an island before a control input is accepted. */
@@ -504,6 +508,8 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   rebind(u, clock);
   // (She sees from here what broke on her ship while she was away.)
   for (const c of rec.crafts) if (c.ownerId === pilot.accountId) delete c.damaged;
+  const account = u.account(pilot.accountId);
+  pilot.station = account.station = ((account.station ?? 0) % LAST_NUMBER) + 1;
   pilot.vesselId = rec.id;
   pilot.clockId = clock.id;
   pilot.handsOf = pilot.sessionId;
@@ -522,7 +528,7 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   // written by the next call that happened to read the pilot: a kill between the two lost it.
   u.touch('input', pilot.principal);
   const island = islandOf(u, rec);
-  if (island) islandInput(u, island, seatInput(stamp(island, Math.max(island.tick, tick)), pilot.principal, rec, craft));
+  if (island) islandInput(u, island, seatInput(stamp(island, Math.max(island.tick, tick)), pilot, rec, craft));
   if (pilot.kind === 'session') renew(u, pilot.accountId);
   u.writeRow(rec);
   u.effect({ kind: 'seat', accountId: pilot.principal, vesselId: rec.id, clockId: clock.id });

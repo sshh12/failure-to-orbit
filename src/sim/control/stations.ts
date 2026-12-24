@@ -349,6 +349,12 @@ function answer(s: StationRuntime, profile: Profile): void {
   for (let i = 0; i < channels.length; i++) s.applied[i] = s.controls.values[i]!;
 }
 
+/** Once a control tick: a hand that has moved long enough takes over, one that has let go long enough gives back. */
+export function handOverAll(s: StationRuntime, profile: Profile, dt: number): void {
+  if (s.warned > 0) s.warned = Math.max(0, s.warned - dt);
+  if (s.manned) for (let g = 0; g < profile.groups.length; g++) handOver(s, profile, g, dt);
+}
+
 /** Once a control tick, before the vessel is stepped: who drives, then what the modules get. */
 export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, dt: number): void {
   nameStations(vessel);
@@ -358,8 +364,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
     for (const s of part.stations) {
       const profile = profileAt(part, s.station, profiles);
       if (profile === null) continue;
-      if (s.warned > 0) s.warned = Math.max(0, s.warned - dt);
-      if (s.manned) for (let g = 0; g < profile.groups.length; g++) handOver(s, profile, g, dt);
+      handOverAll(s, profile, dt);
       shown(vessel, part, s, profile);
       const { assist } = profile.def;
       const law = assist ? lawOf(assist.law) : null;

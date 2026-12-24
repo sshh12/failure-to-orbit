@@ -15,15 +15,9 @@
  * longest a record that nothing replaces has waited. Every five seconds each of the two sends a command and the
  * time to its answer is taken: AN OPERATION IS ANSWERED INSIDE `WRECK_ANSWER_MS` (1,500) THROUGHOUT (asserted).
  *
- * THE CONTACT STREAM THIS SUITE FLIES IS THE ONE THE CLIENT'S LINE WAS FLOWN ON: BOTH SETTINGS ON
- * (`STACK_GAME_COMPACT_OUTCOMES=on`: the state form; `STACK_GAME_WITHHOLD_POSES=on`: both withheld-pose rules, the
- * host's and the session layer's). THE SERVER'S DEFAULTS ARE OFF, awaiting the user's word (the lead, 2026-12-03),
- * so the command states them and the suite refuses a stack that has not both; `WRECK_STATED=1` flies the
- * stated-pose stream with whole members on purpose (the comparison of 5.8).
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/wreck.test.ts
  *
- *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_COMPACT_OUTCOMES=on STACK_GAME_WITHHOLD_POSES=on npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/wreck.test.ts
- *
- * The numbers: out/scratch/server-persistence/wreck-compact-withhold.json (`wreck.json` with `WRECK_STATED=1`).
+ * The numbers: out/scratch/server-persistence/wreck.json.
  * HOST NUMBERS on a loopback link, never a deployed number.
  */
 import fs from 'node:fs';
@@ -66,15 +60,11 @@ const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
 describe('a wreck on a pad through the gateway: combined shape, host stack, one isolate', () => {
   it(`a craft falls back on its pad after ${THRUST_S} s of thrust; for ${WATCH_S} s its pilot's link and a watcher's are read by class, and their commands are answered`, async () => {
     const report: Record<string, unknown> = { where: 'host stack (Windows host Node processes, embedded Postgres 18), combined shape, ONE isolate, a loopback link; never a deployed number', commit: servedCommit(), thrustS: THRUST_S, watchS: WATCH_S };
-    const file = path.join(repoRoot, 'out', 'scratch', 'server-persistence', `wreck${process.env.WRECK_THRUST_S ? `-${THRUST_S}` : ''}${process.env.STACK_GAME_COMPACT_OUTCOMES === 'on' ? '-compact' : ''}${process.env.STACK_GAME_WITHHOLD_POSES === 'on' ? '-withhold' : ''}.json`);
+    const file = path.join(repoRoot, 'out', 'scratch', 'server-persistence', `wreck${process.env.WRECK_THRUST_S ? `-${THRUST_S}` : ''}.json`);
     const write = (): void => {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, `${JSON.stringify(report, null, 1)}\n`);
     };
-    // THE STREAM IS STATED, NEVER ASSUMED: both settings on (the file's header), or the stated-pose stream on purpose.
-    const both = process.env.STACK_GAME_COMPACT_OUTCOMES === 'on' && process.env.STACK_GAME_WITHHOLD_POSES === 'on';
-    if (process.env.WRECK_STATED === '1') expect(process.env.STACK_GAME_COMPACT_OUTCOMES !== 'on' && process.env.STACK_GAME_WITHHOLD_POSES !== 'on', 'WRECK_STATED=1 flies the stated-pose stream: neither setting on').toBe(true);
-    else expect(both, 'this suite flies the contact stream with both settings on: start the stack with STACK_GAME_COMPACT_OUTCOMES=on STACK_GAME_WITHHOLD_POSES=on (or WRECK_STATED=1 for the stated-pose stream)').toBe(true);
     const defs = await loadLibrary();
     const scenario = defs.scenarios[SCENARIO]!;
     const health = (await (await fetch(`${endpoints().api[0]}/healthz`)).json()) as { buildId: string };
@@ -104,14 +94,14 @@ describe('a wreck on a pad through the gateway: combined shape, host stack, one 
       await sleep(1500);
 
       // ---- THE FALL: the first stage lit and the clamps let go, full throttle, then the throttle closed.
-      const levers = (throttle: number) => ({ throttle, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 });
+      const levers = (throttle: number) => ({ throttle, pitch: 0, yaw: 0 });
       const t0 = pilot.tickNow()! + LEAD_TICKS;
-      pilot.input(levers(255), t0, null);
+      pilot.input(levers(255), t0);
       pilot.command(t0, { kind: 'stage' });
       await sleep(THRUST_S * 1000);
       // (THE BURN IS CUT BY WALL TIME: its length in ticks is this run's own, and with it the wreck. Two runs are two wrecks.)
       const tCut = pilot.tickNow()! + LEAD_TICKS;
-      pilot.input(levers(0), tCut, null);
+      pilot.input(levers(0), tCut);
       const tClosed = performance.now();
       // (`WRECK_MUST_BREAK=0`: a fall that breaks nothing is measured all the same, from twelve seconds after the
       // throttle closed: a hard landing whose contacts are told without a part lost.)
@@ -185,16 +175,13 @@ describe('a wreck on a pad through the gateway: combined shape, host stack, one 
         const all = outcomesOf(pilot);
         const sent = all.slice(outcomesBefore);
         const form = (list: typeof all) => {
-          const state = list.filter((m) => m.body.op === 'outcome' && m.body.member[0] === 0);
-          const bytes = (l: typeof all): number => l.reduce((n, m) => n + (m.body.op === 'outcome' ? m.body.member.length : 0), 0);
+          const state = list.filter((m) => m.body.op === 'outcome' && !m.body.whole);
+          const bytes = (l: typeof all): number => l.reduce((n, m) => n + (m.body.op === 'outcome' ? m.body.member.bytes.length : 0), 0);
           return { whole: list.length - state.length, wholeMemberBytes: bytes(list) - bytes(state), state: state.length, stateMemberBytes: bytes(state) };
         };
         const ticks = sent.map((m) => m.tick);
         // (The first part broke before the watch began: every outcome from the fall on is counted, and those of the minute apart.)
         report.outcomes = {
-          // (`STACK_GAME_WITHHOLD_POSES=on` is both withheld-pose rules since builder 9: the host's in the shard, the session layer's in the gateway.)
-          compactOutcomes: process.env.STACK_GAME_COMPACT_OUTCOMES === 'on',
-          withholdPoses: process.env.STACK_GAME_WITHHOLD_POSES === 'on',
           fromTheFall: form(all),
           inTheMinute: form(sent),
           theLastArrivedAfterMs: arrival.lastMs === null ? null : Math.round(arrival.lastMs),

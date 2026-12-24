@@ -1,7 +1,7 @@
 /**
  * The server half of the session layer: what the gateway runs per socket
  * (U16). A pure state machine with no I/O, like the client half: the driver feeds it decoded client
- * messages, transport events, the time and the host's answers (the account and resume checks, seat results,
+ * messages, transport events, the time and the host's answers (the account and resume checks, what an enter came to,
  * the shard's input applications, everything to send downstream), and carries out what it asks (send encoded
  * records, close, verify a signature or a resume, forward a client message to the universe, declare the
  * socket lost).
@@ -14,12 +14,11 @@
  *    A role in standby refuses at once; a handshake not done in `handshakeTimeoutMs` is refused ('timeout');
  *    at most `handshakeMessages` messages are accepted before the welcome;
  *  - malformed frames and messages out of order are refused with a typed reason, and the socket is closed;
- *  - a limit for every kind of client message (`wireLimits(rules)`): inputs, commands, time messages,
- *    subscriptions, plans, quick-comms, targets, seat requests, pings, time-sync probes, input samples per
- *    frame. The windows can be the ACCOUNT's (`AccountLimits`, given by the host with the auth or resume
+ *  - a limit for every kind of client message (`wireLimits(rules)`, `PER_SECOND`), and for the input samples of a frame. The windows can be the ACCOUNT's (`AccountLimits`, given by the host with the auth or resume
  *    answer), so a reconnect does not reset them. What a limit drops is answered by ONE `rateLimited` message
  *    per kind per window; the rate is checked before a repeated request is answered from memory;
- *  - stamps: an input, a command or a time request stamped outside [clock(up) - inputBufferMs,
+ *  - a WATCHER may only look: anything outside `WATCHER_MESSAGES` ends its session ('kind');
+ *  - stamps: an input, an act or a time request stamped outside [clock(up) - inputBufferMs,
  *    clock(up) + roundTripAllowance] is dropped (inputs) or refused (requests); without a pilot clock every
  *    stamped message is refused (fail closed);
  *  - the gateway's input buffer with acknowledged ticks and the `inputAck` sent with keys and deltas (the
@@ -27,8 +26,7 @@
  *  - the per-client downstream budget (DownstreamBudget) with session-local handles; an island delta is cut
  *    into the members NEAR the pilot's own vessel and the FAR ones, which the budget sends at rates of their
  *    own (`setOwnSlot`; `limits.deltaNearDistance`, `deltaFarRateFloor`);
- *  - NO POSE AHEAD OF AN OUTCOME (the lead's decision of 2026-12-03; budget.ts, "OUTCOMES AT A BREAK-UP"; A SETTING,
- *    `ServerConfig.withholdPoses`, a game server's `WITHHOLD_POSES`; the order of the outcomes below is not): only
+ *  - NO POSE AHEAD OF AN OUTCOME (budget.ts, "OUTCOMES AT A BREAK-UP"): only
  *    this layer knows what a session has been SENT. While an `outcome` of a member waits in the session's budget,
  *    the member's slot is left out of every key and delta offered: such a frame was made after the contact, and
  *    a replica that has not been sent the outcome would find the pose out of its bounds and ask for the whole
@@ -43,20 +41,22 @@
  *  - declared loss: a ping every `disconnect.pingInterval` when idle, the socket lost after
  *    `disconnect.lossTimeout` without a frame.
  */
-import type { ClientMessage, ClockState, IslandKeyMessage, RateLimitedMessage, RemovedShip, ResumedSeat, ServerMessage, SessionRefusal, SpawnQueuedMessage, UniverseRules, WireLimits } from '@/core/contracts/net';
-import { TICKS_PER_SECOND, WIRE_CONSTANTS, WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
+import type { ClockState, RemovedShip, SessionRefusal, UniverseRules, WireLimits } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, WIRE_CONSTANTS, wireLimits } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
-import type { SeatResult, Subscriptions } from '@/core/contracts/session';
+import type { Subscriptions } from '@/core/contracts/session';
 import { clockTickAt } from '@/core/contracts/universe';
+import type { SessionRates } from '@/core/contracts/view';
+import { WATCHER_MESSAGES, WIRE_PROTOCOL_VERSION, type ClientMessage, type EnteredMessage, type EnterQueuedMessage, type IslandKeyMessage, type RateLimitedMessage, type ServerMessage, type WelcomeMessage } from '@/core/contracts/wire';
 import type { DecodeError } from '../codec/bytes';
-import { encodeMessage } from '../codec/v21/framing';
+import { encodeMessage } from '../codec/framing';
 import { HandleTableOut } from '../codec/handles';
-import { farDeltaKey, isControlFrame, isStateOutcome, MAX_DROP_RANGES, obsoletedKeys, operationRole, supersedeKey } from '../codec/v21/messages';
+import { farDeltaKey, isControlFrame, MAX_DROP_RANGES, obsoletedKeys, operationRole, supersedeKey } from '../codec/messages';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { budgetClassOf, DownstreamBudget, OUTCOME_TIER, type BudgetAccount, type BudgetOptions } from './budget';
 import { InputBuffer } from './inputs';
-import { RateWindow, TimeWindow } from './limits';
+import { PER_SECOND, RateWindow, TimeWindow } from './limits';
 
 export type ServerPhase = 'awaitHello' | 'challenged' | 'verifying' | 'resuming' | 'online' | 'closed';
 
@@ -79,7 +79,15 @@ const RECORD_KINDS: ReadonlySet<string> = new Set(['partDestroyed', 'jointBroken
 const RANK_TIER = OUTCOME_TIER;
 const RANK_UNKNOWN_DISTANCE = 1e12;
 
-type LimitedKind = RateLimitedMessage['what'] | 'ping' | 'timeSync';
+type LimitedKind = RateLimitedMessage['what'] | 'away' | 'ping' | 'timeSync';
+
+/** The least a device may ask for, bytes a second: what its own craft needs at the floor rate. */
+const LEAST_BUDGET = 4000;
+
+/** What the server sends at of what a device asked for. */
+export function ratesInForce(asked: SessionRates, l: WireLimits): SessionRates {
+  return { ...asked, budget: Math.min(l.downstreamBytesPerSecond, Math.max(LEAST_BUDGET, asked.budget)), islandHz: ([30, 15, 10] as const).find((hz) => hz <= Math.min(asked.islandHz, l.deltaRateTarget)) ?? 10 };
+}
 
 /**
  * The rate windows of one account (limits are per account). The host keeps one per account
@@ -95,14 +103,22 @@ export class AccountLimits {
   constructor(rules: Pick<UniverseRules, 'limits'>) {
     const l = wireLimits(rules);
     this.time = new TimeWindow(l.timeMessages, l.timeMessageWindow * 1000);
+    // (An island asked for again is as dear as one entered, and counted with it.)
+    const enter = new RateWindow(l.seatRequestsPerSecond, 1000);
     this.windows = {
       input: new RateWindow(l.inputsPerSecond, 1000),
-      command: new RateWindow(l.commandsPerSecond, 1000),
+      act: new RateWindow(l.commandsPerSecond, 1000),
       time: this.time.counted,
-      seat: new RateWindow(l.seatRequestsPerSecond, 1000),
+      enter,
+      resync: enter,
+      manage: new RateWindow(PER_SECOND.manage, 1000),
+      goal: new RateWindow(PER_SECOND.goal, 1000),
+      view: new RateWindow(PER_SECOND.view, 1000),
+      want: new RateWindow(PER_SECOND.want, 1000),
+      rates: new RateWindow(PER_SECOND.rates, 1000),
+      away: new RateWindow(PER_SECOND.away, 1000),
       names: new RateWindow(l.nameRequestsPerSecond, 1000),
       subscribe: new RateWindow(l.subscriptionsPerSecond, 1000),
-      plan: new RateWindow(l.plansPerSecond, 1000),
       quick: new RateWindow(l.quicksPerSecond, 1000),
       target: new RateWindow(l.targetsPerSecond, 1000),
       ping: new RateWindow(l.pingsPerSecond, 1000),
@@ -134,15 +150,6 @@ export interface ServerConfig {
   budget?: BudgetOptions;
   /** True while the role is in standby (a stage move): every Hello is refused with 'standby'. */
   standby?: boolean;
-  /**
-   * NO POSE AHEAD OF AN OUTCOME (the file's header): the rule is A SETTING, OFF UNLESS THIS IS TRUE. A game
-   * server turns it on with `WITHHOLD_POSES` (it belongs with the compact contact outcome: a state form leaves
-   * within a few ticks, and the client's line was flown on that stream; with a whole member an outcome, thirty
-   * of them take up to a second under the budget, and a piece that has neither pose nor outcome meanwhile is put
-   * back by 13 to 24 m when its outcome arrives). The outcomes' order by rank, their share of the structure
-   * reserve and the own craft's rule are not part of the setting: they hold either way.
-   */
-  withholdPoses?: boolean;
 }
 
 /**
@@ -151,12 +158,12 @@ export interface ServerConfig {
  * structure reserve go on where the account's last session left them; else they are this socket's).
  */
 export type AuthResult =
-  | { ok: true; accountId: string; callsign: string; session: string; liveClock: ClockState; serverMs: number; upMs: number; limits?: AccountLimits; budget?: BudgetAccount }
+  | { ok: true; accountId: string; callsign: string; session: string; liveTick: number; serverMs: number; upMs: number; limits?: AccountLimits; budget?: BudgetAccount }
   | { ok: false; reason: SessionRefusal; text: string; retryAfterMs?: number | null; queue?: { position: number; etaSeconds: number } | null };
 
 /** The host's answer to `resume` (which carries the signature as well as the token). */
 export type ResumeResult =
-  | { ok: true; accountId: string; callsign: string; session: string; liveClock: ClockState; serverMs: number; upMs: number; seat: ResumedSeat; limits?: AccountLimits; budget?: BudgetAccount }
+  | { ok: true; accountId: string; callsign: string; session: string; liveTick: number; serverMs: number; upMs: number; seat: WelcomeMessage['resumed']; limits?: AccountLimits; budget?: BudgetAccount }
   | { ok: false; reason?: 'resume' | 'auth' | 'rateLimited' | 'full'; text: string; retryAfterMs?: number | null };
 
 /** What the host must check before it answers: the signature of nonce || serverId || build by the account's device key. */
@@ -168,6 +175,8 @@ export interface IdentityProof {
   /** The CLIENT's build (from its Hello: the one it signed). */
   build: string;
   cpuScore: number | null;
+  /** The session only looks on. */
+  watching: boolean;
 }
 
 export type ServerAction =
@@ -246,11 +255,15 @@ export class ServerSession {
   /** The pilot's clock (for the stamp windows and the margin), set by the host. */
   clock: ClockState | null = null;
   subscriptions: Subscriptions = {};
+  /** What the device asked for, held to what the rules allow; null before its `auth`. */
+  rates: SessionRates | null = null;
+  /** The page is hidden. */
+  away = false;
   /** Refusals this side made, newest last. */
   readonly refusals: ServerRefusalRecord[] = [];
   /** Requests handled, by id (bounded: the last `requestMemory`), with their answer once known. */
   private readonly seen = new Map<number, ServerMessage | null>();
-  readonly dropped: Record<LimitedKind | 'repeats' | 'stamp', number> = { input: 0, command: 0, time: 0, seat: 0, subscribe: 0, plan: 0, quick: 0, target: 0, names: 0, ping: 0, timeSync: 0, repeats: 0, stamp: 0 };
+  readonly dropped: Record<LimitedKind | 'repeats' | 'stamp', number> = { input: 0, act: 0, time: 0, enter: 0, manage: 0, goal: 0, view: 0, want: 0, rates: 0, away: 0, resync: 0, subscribe: 0, quick: 0, target: 0, names: 0, ping: 0, timeSync: 0, repeats: 0, stamp: 0 };
   /** `resync` requests forwarded, by the reason the client gave. */
   readonly resyncs: Record<Extract<ClientMessage, { type: 'resync' }>['reason'], number> = { ring: 0, checksum: 0, bound: 0, operation: 0 };
 
@@ -347,7 +360,7 @@ export class ServerSession {
     }
     if (r.limits) this.account = r.limits;
     if (r.budget) this.budget.adopt(r.budget, this.now);
-    this.welcome(r.accountId, r.callsign, r.session, r.liveClock, r.serverMs, r.upMs, null);
+    this.welcome(r.accountId, r.callsign, r.session, r.liveTick, r.serverMs, r.upMs, null);
   }
 
   resumeResult(r: ResumeResult): void {
@@ -358,27 +371,27 @@ export class ServerSession {
     }
     if (r.limits) this.account = r.limits;
     if (r.budget) this.budget.adopt(r.budget, this.now);
-    this.resumeAfterSeq = r.seat.lastInputSeq;
+    this.resumeAfterSeq = r.seat?.lastInputSeq ?? 0;
     // The resumed client sends the inputs the outage swallowed once: admitted beyond the input rate, once per
     // input-buffer span per account (a reconnect loop gets no second catch-up).
     if (this.up - this.account.lastCatchUpMs >= WIRE_CONSTANTS.inputBufferMs) {
       this.account.lastCatchUpMs = this.up;
       this.inputs.grantBurst(Math.ceil((this.limits.inputsPerSecond * WIRE_CONSTANTS.inputBufferMs) / 1000));
     }
-    this.welcome(r.accountId, r.callsign, r.session, r.liveClock, r.serverMs, r.upMs, r.seat);
+    this.welcome(r.accountId, r.callsign, r.session, r.liveTick, r.serverMs, r.upMs, r.seat);
   }
 
-  /** The answer to a spawn or an attach. */
-  seatResult(reqId: number, result: SeatResult): void {
-    this.answer(reqId, { type: 'seatResult', reqId, result });
+  /** What an `enter` came to. */
+  entered(reqId: number, result: EnteredMessage['result']): void {
+    this.answer(reqId, { type: 'entered', reqId, result });
   }
 
-  /** A spawn request waits in the launch queue (user decision of 2026-11-13). */
-  spawnQueued(m: Omit<SpawnQueuedMessage, 'type'>): void {
-    this.push({ type: 'spawnQueued', ...m });
+  /** An `enter` waits for a pad. */
+  enterQueued(m: Omit<EnterQueuedMessage, 'type'>): void {
+    this.push({ type: 'enterQueued', ...m });
   }
 
-  /** The answer to a command, a time request or a detach. */
+  /** The answer to an act, a time request, whatever was managed, or an exit. */
   commandResult(cmdId: number, ok: boolean, appliedTick: number | null, reason: string | null, alternative: Extract<ServerMessage, { type: 'commandResult' }>['alternative'] = null): void {
     this.answer(cmdId, { type: 'commandResult', cmdId, ok, appliedTick, reason, alternative });
   }
@@ -450,12 +463,12 @@ export class ServerSession {
   }
 
   /**
-   * The shard did NOT take input `seq` (the directory or the island's holder refused it): it will never be
-   * applied, and the client is told at once (`inputDropped`, reason 'refused'). False when this session does
+   * The shard did NOT take input `seq` (its sender did not hold that station at its tick, or the directory or the island's
+   * holder refused it): it will never be applied, and the client is told at once (`inputDropped`). False when this session does
    * not hold that input.
    */
-  inputRefused(seq: number): boolean {
-    if (!this.inputs.refused(seq)) return false;
+  inputRefused(seq: number, reason: 'refused' | 'station' = 'refused'): boolean {
+    if (!this.inputs.refused(seq, reason)) return false;
     if (this.phase === 'online') {
       this.queueDropped(null);
       this.flush();
@@ -542,7 +555,8 @@ export class ServerSession {
       case 'challenged': {
         if (m.type !== 'auth') return this.refuse('outOfOrder', `${m.type} during the handshake`);
         const hello = this.hello!;
-        const proof: IdentityProof = { accountId: m.accountId, signature: m.signature, nonce: this.nonce!, serverId: this.cfg.serverId, build: hello.build, cpuScore: hello.cpuScore };
+        this.rates = ratesInForce(m.rates, this.limits);
+        const proof: IdentityProof = { accountId: m.accountId, signature: m.signature, nonce: this.nonce!, serverId: this.cfg.serverId, build: hello.build, cpuScore: hello.cpuScore, watching: m.rates.kind === 'watch' };
         if (hello.resume) {
           this.setPhase('resuming');
           this.out({ kind: 'resume', session: hello.resume.session, relevantSeq: hello.resume.relevantSeq, ...proof });
@@ -574,13 +588,14 @@ export class ServerSession {
     this.queue({ type: 'challenge', nonce: this.nonce, serverId: this.cfg.serverId });
   }
 
-  private welcome(accountId: string, callsign: string, session: string, liveClock: ClockState, serverMs: number, upMs: number, seat: ResumedSeat | null): void {
+  private welcome(accountId: string, callsign: string, session: string, liveTick: number, serverMs: number, upMs: number, seat: WelcomeMessage['resumed']): void {
     this.accountId = accountId;
     this.callsign = callsign;
     this.session = session;
     this.wallOffset = serverMs - this.now;
     this.setPhase('online');
-    this.queue({ type: 'welcome', session, accountId, callsign, rulesId: this.cfg.rules.id, rulesVersion: this.cfg.rules.version, liveClock, serverMs, upMs, resumed: seat });
+    this.budget.ask(this.rates!.budget, this.rates!.islandHz);
+    this.queue({ type: 'welcome', session, serverMs, upMs, liveTick, callsign, rates: this.rates!, resumed: seat });
     this.flush();
   }
 
@@ -601,43 +616,49 @@ export class ServerSession {
   }
 
   private onSessionMessage(m: ClientMessage): void {
+    if (this.rates!.kind === 'watch' && !WATCHER_MESSAGES.includes(m.type)) return this.refuse('kind', 'A session that only watches cannot do that.');
     switch (m.type) {
       case 'hello':
       case 'auth':
         return this.refuse('outOfOrder', `${m.type} after the welcome`);
       case 'input': {
+        if (m.presence) {
+          // (Counted on the axis people move on, and nobody has a body to move.)
+          this.inputs.spend(m, 'station');
+          this.queueDropped(null);
+          return;
+        }
         const win = this.stampWindow();
         const fresh = m.samples.filter((s) => s.seq > this.resumeAfterSeq);
         if (fresh.length !== m.samples.length) this.dropped.repeats += m.samples.length - fresh.length;
         if (!win) {
-          this.inputs.spend({ type: 'input', samples: fresh }, 'noClock');
+          this.inputs.spend({ type: 'input', presence: false, samples: fresh }, 'noClock');
           this.queueDropped(null);
           return;
         }
         this.inputs.useWindow(this.account.windows.input);
         const before = this.inputs.stats.dropped.rate;
-        const accepted = this.inputs.accept({ type: 'input', samples: fresh }, this.now, win.tick, win.rate, win.max, win.min);
+        const accepted = this.inputs.accept({ type: 'input', presence: false, samples: fresh }, this.now, win.tick, win.rate, win.max, win.min);
         const rated = this.inputs.stats.dropped.rate - before;
         if (rated > 0) this.noteDrop('input', rated, []);
         // What was not placed is said AT ONCE (protocol 7): the client flies on those levers until it hears.
         this.queueDropped(win.tick);
-        if (accepted.length) this.out({ kind: 'forward', message: { type: 'input', samples: accepted } });
+        if (accepted.length) this.out({ kind: 'forward', message: { type: 'input', presence: false, samples: accepted } });
         return;
       }
       case 'resync':
-        // Answered by the `islandEnter` of the session's next frame: as dear as an attach, and counted with it. THE ENTER
-        // THAT ANSWERS IT IS PAID IN FULL from the session's budget (review 2's finding 8: the enter's free allowance made
-        // a client that asks again twice a second 15.6 kB/s of an island of one craft that the budget never charged).
-        if (!this.admitsEnter([])) return;
+        // Answered by the `islandEnter` of the session's next frame, WHICH IS PAID IN FULL from the session's budget: with the
+        // enter's free allowance a client that asks again twice a second would get an island's bytes the budget never charged.
+        if (!this.admitsEnter('resync', [])) return;
         this.resyncs[m.reason]++;
         this.resyncAnswerDue = true;
         this.out({ kind: 'forward', message: m });
         return;
-      case 'command':
+      case 'act':
       case 'time': {
         // The rate first: a request repeated past the limit is not answered from memory either. (A time request is counted
         // as the directory counts it: what slows or stops time never, the ladder climbed key by key as one walk; request -27.)
-        const admitted = m.type === 'time' ? this.account.time.admit(m.request, this.now) : this.account.windows.command.admit(this.now);
+        const admitted = m.type === 'time' ? this.account.time.admit(m.request, this.now) : this.account.windows.act.admit(this.now);
         if (!admitted) return this.noteDrop(m.type, 1, [m.cmdId]);
         if (this.repeat(m.cmdId)) return;
         // ARCHITECTURE 26: a stamp beyond clock(up) + roundTripAllowance is refused. A late request is re-timed
@@ -651,19 +672,39 @@ export class ServerSession {
         this.out({ kind: 'forward', message: m });
         return;
       }
-      case 'spawn':
-      case 'attach':
-        if (!this.admitsEnter([m.reqId])) return;
+      case 'enter':
+        if (!this.admitsEnter('enter', [m.reqId])) return;
         if (this.repeat(m.reqId)) return;
         this.out({ kind: 'forward', message: m });
         return;
-      case 'detach':
-        if (!this.account.windows.seat.admit(this.now)) return this.noteDrop('seat', 1, [m.reqId]);
+      case 'exit':
+        if (!this.account.windows.enter.admit(this.now)) return this.noteDrop('enter', 1, [m.reqId]);
         if (this.repeat(m.reqId)) return;
         this.out({ kind: 'forward', message: m });
         return;
-      case 'spawnCancel':
-        if (!this.account.windows.seat.admit(this.now)) return this.noteDrop('seat', 1, [m.reqId]);
+      case 'enterCancel':
+        if (!this.account.windows.enter.admit(this.now)) return this.noteDrop('enter', 1, [m.reqId]);
+        this.out({ kind: 'forward', message: m });
+        return;
+      case 'manage':
+      case 'goal':
+        if (!this.account.windows[m.type].admit(this.now)) return this.noteDrop(m.type, 1, [m.cmdId]);
+        if (this.repeat(m.cmdId)) return;
+        this.out({ kind: 'forward', message: m });
+        return;
+      case 'rates':
+        // (What a session is for does not change in it.)
+        if (!this.account.windows.rates.admit(this.now)) return this.noteDrop('rates', 1, []);
+        this.rates = ratesInForce({ ...m.rates, kind: this.rates!.kind }, this.limits);
+        this.budget.ask(this.rates.budget, this.rates.islandHz);
+        return;
+      case 'away':
+        if (m.on === this.away) return;
+        if (!this.account.windows.away.admit(this.now)) {
+          this.dropped.away++;
+          return;
+        }
+        this.away = m.on;
         this.out({ kind: 'forward', message: m });
         return;
       case 'subscribe':
@@ -675,9 +716,10 @@ export class ServerSession {
         if (!this.account.windows.names.admit(this.now) || m.vessels.length + m.accounts.length > this.limits.namesPerRequest) return this.noteDrop('names', 1, []);
         this.out({ kind: 'forward', message: m });
         return;
-      case 'plan':
       case 'quick':
       case 'target':
+      case 'view':
+      case 'want':
         if (!this.account.windows[m.type].admit(this.now)) return this.noteDrop(m.type, 1, []);
         this.out({ kind: 'forward', message: m });
         return;
@@ -687,10 +729,10 @@ export class ServerSession {
   }
 
   /** Whether a request may go on that is answered with an island sent whole: within the seat window, and by a slowed account once it has paid for the last one. */
-  private admitsEnter(ids: number[]): boolean {
+  private admitsEnter(what: 'enter' | 'resync', ids: number[]): boolean {
     const wait = this.budget.enterWaitMs(this.now);
-    if (wait === 0 && this.account.windows.seat.admit(this.now)) return true;
-    this.noteDrop('seat', 1, ids, this.now + wait);
+    if (wait === 0 && this.account.windows[what].admit(this.now)) return true;
+    this.noteDrop(what, 1, ids, this.now + wait);
     return false;
   }
 
@@ -699,8 +741,7 @@ export class ServerSession {
     this.dropped[what] += n;
     let d = this.drops.get(what);
     if (!d) {
-      const w = what === 'seat' ? this.account.windows.seat : what === 'input' ? this.account.windows.input : this.account.windows[what];
-      d = { count: 0, ids: [], until: Math.max(until, w.nextFreeAt(this.now)) };
+      d = { count: 0, ids: [], until: Math.max(until, this.account.windows[what].nextFreeAt(this.now)) };
       this.drops.set(what, d);
     }
     d.count += n;
@@ -787,8 +828,8 @@ export class ServerSession {
     }
     if (m.type === 'islandKey') {
       this.classify(m);
-      // NO POSE AHEAD OF AN OUTCOME (where the setting is on): the members whose outcome this session has not been sent are left out of the key.
-      const held = this.cfg.withholdPoses === true ? this.unsentSlots(m.island, this.keyView!) : null;
+      // NO POSE AHEAD OF AN OUTCOME: the members whose outcome this session has not been sent are left out of the key.
+      const held = this.unsentSlots(m.island, this.keyView!);
       if (held !== null) {
         const vessels = m.vessels.filter((v) => !held.has(v.slot));
         this.budget.stats.posesWithheld += m.vessels.length - vessels.length;
@@ -803,7 +844,7 @@ export class ServerSession {
     if (m.type === 'islandDelta' && !isControlFrame(m)) {
       const ofView = view !== null && view.island === m.island && view.tick === m.keyTick ? view : null;
       // ... and out of the deltas: while the outcome waits, and for as long as the delta's key does not hold the member.
-      const held = this.cfg.withholdPoses === true ? this.unsentSlots(m.island, ofView) : null;
+      const held = this.unsentSlots(m.island, ofView);
       // (A delta that loses members is still sent, with those it keeps, be it none: the stream of the island's
       // frames keeps its rate and its ticks while an outcome waits.)
       let cutSome = false;
@@ -977,15 +1018,17 @@ export class ServerSession {
     // The island of an operation, and of a frame read in the island's member list (THE ORDER OF THE STREAM: budget.ts).
     const frame = (m.type === 'islandEnter' || m.type === 'islandKey' || m.type === 'islandSlow' || m.type === 'islandDelta') && !controlFrame;
     const island = frame || m.type === 'islandOp' ? m.island : null;
+    const stateOutcome = m.type === 'islandOp' && m.body.op === 'outcome' && !m.body.whole;
     let op = operationRole(m);
+    // (Nothing takes its place, but the budget must know whose it is: a member with too many waiting is let go and told whole.)
+    if (op !== null && stateOutcome) op = { ...op, outcomeOf: op.names[0]! };
     if (op !== null && alsoNames !== undefined) op = { outcomeOf: op.outcomeOf, names: [...op.names, ...alsoNames.filter((n) => !op!.names.includes(n))] };
-    const stateOutcome = m.type === 'islandOp' && m.body.op === 'outcome' && isStateOutcome(m.body.member);
-    // (A CARRIED INPUT, protocol 10's `input` operation: a control record of the operations' lane, never held for the cap: budget.ts.)
+    // (A CARRIED INPUT: a control record of the operations' lane, never held for the cap: budget.ts.)
     const carried = m.type === 'islandOp' && m.body.op === 'input';
     // (The enter that answers a `resync` the client asked: no free allowance - its bytes are the session's like any.)
     const enterCharged = m.type === 'islandEnter' && this.resyncAnswerDue;
     if (enterCharged) this.resyncAnswerDue = false;
-    this.budget.offer(record, budgetClassOf(m), key, this.now, { obsoletes: obsoletedKeys(m), islandEnter: m.type === 'islandEnter', ...(enterCharged ? { enterCharged: true } : {}), contact: m.type === 'islandDelta' && m.vessels.some((v) => v.contact !== null), op, island, frame, controlFrame, nearOrigin: m.type === 'nearOrigin', rank, stateOutcome, ...(own ? { own: true } : {}), ...(carried ? { carried: true } : {}), ...(asRecord === true && !stateOutcome ? { record: true } : {}), ...(m.type === 'islandOp' || m.type === 'islandEnter' ? { tick: m.tick } : {}) });
+    this.budget.offer(record, budgetClassOf(m), key, this.now, { obsoletes: obsoletedKeys(m), islandEnter: m.type === 'islandEnter', ...(enterCharged ? { enterCharged: true } : {}), op, island, frame, controlFrame, nearOrigin: m.type === 'nearOrigin', rank, stateOutcome, ...(own ? { own: true } : {}), ...(carried ? { carried: true } : {}), ...(asRecord === true && !stateOutcome ? { record: true } : {}), ...(m.type === 'islandOp' || m.type === 'islandEnter' ? { tick: m.tick } : {}) });
   }
 
   /** Release what the budget allows now (`closing`: everything, the socket is about to close). */

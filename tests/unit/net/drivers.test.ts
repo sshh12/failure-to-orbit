@@ -6,18 +6,21 @@
  * of a driver; an error inside a machine would close one socket and is counted as a failure here.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState, ServerMessage, WireMessage, WireMessageType } from '@/core/contracts/net';
-import { WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import type { ClockState } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage, WireMessage, WireMessageType } from '@/core/contracts/wire';
+import { wireLimits } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
-import { MESSAGE_SPECS, randomMessage } from '@/net/codec/v21/messages';
+import { MESSAGE_SPECS, randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
-import { ClientSession } from '@/net/session/client';
+import { ClientSession, FULL_RATES } from '@/net/session/client';
 import { ClientDriver, ServerDriver, type ServerHost } from '@/net/session/driver';
 import { ManualScheduler } from '@/net/time/scheduler';
 import { createLoopbackPair, type LoopbackTransport } from '@/net/transport/loopback';
 import { CLOSE, type Transport } from '@/net/transport/types';
 import { NARROW_RULES } from './helpers/narrow';
+import { blobOf } from './helpers/onWire';
 
 const rules = NARROW_RULES;
 const live: ClockState = {
@@ -44,6 +47,7 @@ const AUTH: ClientMessage = {
   type: 'auth',
   accountId: 'a',
   signature: new Uint8Array(4),
+  rates: FULL_RATES,
 };
 
 interface Gateway {
@@ -87,7 +91,7 @@ function gateway(sch: ManualScheduler, withClock: boolean, host: Partial<ServerH
           accountId: 'a',
           callsign: 'A',
           session: 't',
-          liveClock: live,
+          liveTick: 0,
           serverMs: sch.now(),
           upMs: sch.now(),
         });
@@ -118,7 +122,7 @@ function online(g: Gateway): void {
 }
 
 describe('blocker 1: one frame from an authenticated client', () => {
-  const FRAME = Uint8Array.from(Buffer.from('0107120101ffffffffffff3fc30000000000000000', 'hex'));
+  const FRAME = Uint8Array.from(Buffer.from('01070d0201ffffffffffff3fc3010100', 'hex'));
 
   it('decodes as an input stamped at -(2^53 - 1)', () => {
     const r = decodeFrame(FRAME, { source: 'client' });
@@ -158,10 +162,12 @@ describe('blocker 1: one frame from an authenticated client', () => {
     online(bad);
     online(good);
     const cmd: ClientMessage = {
-      type: 'command',
+      type: 'act',
       cmdId: 1,
       tick: 10,
-      command: { kind: 'lights' },
+      station: 1,
+      action: 1,
+      arg: { kind: 'none' },
     } as ClientMessage;
     bad.client.send(encodeFrame([cmd]));
     good.client.send(encodeFrame([cmd]));
@@ -255,7 +261,7 @@ describe('blocker 2: floods', () => {
     g.received.length = 0;
     // (A POSITION: no kind that changes the member. What ends or changes what a member is, is a RECORD that is never replaced
     // - and is bounded by the member's structure, never one a control tick for a minute: tests/unit/net/records.test.ts.)
-    const outcome = (k: number): ServerMessage => ({ type: 'islandOp', island: 1, epoch: 1, tick: 1000 + 4 * k, seq: k + 1, vesselId: 'k7x2m9q4b1zt', body: { op: 'outcome', slot: 0, outcomes: [], member: new Uint8Array(7656).fill(k & 0xff) }, checksum: null });
+    const outcome = (k: number): ServerMessage => ({ type: 'islandOp', island: 1, epoch: 1, tick: 1000 + 4 * k, seq: k + 1, vesselId: 'k7x2m9q4b1zt', body: { op: 'outcome', slot: 0, outcomes: [], whole: true, member: blobOf(new Uint8Array(7656).fill(k & 0xff)) }, checksum: null });
     const near = (k: number): ServerMessage => ({ type: 'near', band: 'near', tick: 1000 + 4 * k, vessels: [] });
     const CONTROL_TICKS = 60 * 30;
     for (let k = 0; k < CONTROL_TICKS; k++) {
@@ -313,7 +319,7 @@ describe('blocker 2: floods', () => {
     online(g);
     stalled = true;
     // (POSITIONS, latest-wins: request server-persistence-25 - a record is never replaced, and none comes a control tick for a minute.)
-    const outcome = (k: number): ServerMessage => ({ type: 'islandOp', island: 1, epoch: 1, tick: 1000 + 4 * k, seq: k + 1, vesselId: 'k7x2m9q4b1zt', body: { op: 'outcome', slot: 0, outcomes: [], member: new Uint8Array(3000).fill(k & 0xff) }, checksum: null });
+    const outcome = (k: number): ServerMessage => ({ type: 'islandOp', island: 1, epoch: 1, tick: 1000 + 4 * k, seq: k + 1, vesselId: 'k7x2m9q4b1zt', body: { op: 'outcome', slot: 0, outcomes: [], whole: true, member: blobOf(new Uint8Array(3000).fill(k & 0xff)) }, checksum: null });
     const from = sch.now();
     let closedAt = -1;
     let waitingMost = 0;
@@ -476,11 +482,9 @@ describe('structure-aware fuzz of the drivers (decoded messages, extreme fields,
                       {
                         type: 'welcome',
                         session: 't',
-                        accountId: 'a',
                         callsign: 'A',
-                        rulesId: rules.id,
-                        rulesVersion: rules.version,
-                        liveClock: live,
+                        rates: FULL_RATES,
+                        liveTick: 0,
                         serverMs: sch.now(),
                         upMs: sch.now(),
                         resumed: null,
@@ -529,9 +533,9 @@ describe('structure-aware fuzz of the drivers (decoded messages, extreme fields,
         sessions++;
       }
       // The app keeps using the session meanwhile.
-      if (i % 7 === 0) driver.enter((c) => c.command(Math.floor(sch.now() * 0.12), { kind: 'lights' } as never));
+      if (i % 7 === 0) driver.enter((c) => c.act(Math.floor(sch.now() * 0.12), 1, 1, { kind: 'none' }));
       // And once in a while a request the encoder refuses (an app bug): answered as refused, never queued.
-      if (i % 997 === 0) driver.enter((c) => c.command(0.5, { kind: 'lights' } as never));
+      if (i % 997 === 0) driver.enter((c) => c.act(0.5, 1, 1, { kind: 'none' }));
       expect(() => sch.advanceBy(g.int(0, 80))).not.toThrow();
     }
     console.log(`client fuzz: ${sent} frames to ${sessions} client sessions, ${errors} internal errors`, firstErrors);

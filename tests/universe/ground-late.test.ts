@@ -2,6 +2,7 @@
  * GROUND THAT IS LATE (src/sim/island/terrainPolicy.ts, `UniverseHost.run`): what a pilot over it, and everybody else, sees
  * of a bucket that is slow or away. The ground arrives when the test says (./slowGround.ts).
  */
+import { board, press } from '../support/words';
 import { describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
@@ -63,7 +64,7 @@ describe('ground that is late', () => {
       const craft = { vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4 };
       const seeded = await a.seed({ form: 'vehicles', orbit: orbit('moon', 1000), crafts: [{ ...craft, ownerId: 'acc-1' }] }, { form: 'vehicles', orbit: orbit('earth', 400_000), crafts: [{ ...craft, ownerId: 'acc-2' }] });
       const ids = seeded.made.map((m) => (m.ok ? m.vesselId : ''));
-      ids.forEach((vesselId, i) => a.client(i + 1, { type: 'attach', reqId: 1, vesselId, clockId: null }));
+      ids.forEach((vesselId, i) => a.client(i + 1, board(1, vesselId)));
       for (let k = 0; k < 90; k++) await pass();
       ground.delayMs = delayMs;
       const bob: string[] = [];
@@ -71,7 +72,7 @@ describe('ground that is late', () => {
       let last = -1;
       for (let k = 0; k < 300; k++) {
         const from = a.messages.get(2)!.length;
-        if (k % 10 === 0) a.client(2, { type: 'command', cmdId: 10 + k, tick: Math.ceil((await a.state()).liveTick) + 12, command: { kind: 'lights' } });
+        if (k % 10 === 0) a.client(2, press(10 + k, Math.ceil((await a.state()).liveTick) + 12, { kind: 'lights' }));
         await pass();
         for (const m of a.messages.get(2)!.slice(from)) if (m.type !== 'clock') bob.push(`${k} ${m.type}`);
         const tick = (await a.islands()).find((i) => i.members.includes(ids[0]!))!.tick;

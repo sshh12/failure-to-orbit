@@ -14,7 +14,7 @@ import type { Holding } from '@/sim/settlement/craft';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { comStateOf, IslandEnv, orbitOf, type BodyFrames } from '@/sim/island';
 import { deedOf, mayBeParked, parkedOf, readDocument, VESSEL_DOCUMENT, vesselOf, writeDocument, type Writing } from '../documents';
-import { footprintOf } from '../footprint';
+import { footprintOf, standing } from '../footprint';
 import type { LastPlace } from '../grounded';
 import { TPS } from '../records';
 
@@ -267,7 +267,7 @@ export function placeOf(written: VesselDoc, defs: DefLibrary, frames: BodyFrames
   const { rFixed, qFixed } = vessel.anchor!;
   const radius = v3.len(rFixed);
   const r = { x: Math.asin(rFixed.z / radius), y: Math.atan2(rFixed.y, rFixed.x), z: radius - frames.info(frame.body).radius };
-  return { bodyId: frame.body, landed: true, at: () => ({ r, v: v3.zero() }), foot: { reach: footprintOf(vessel, qFixed, r.x, r.y), on: [], by: [] }, own, adrift: false, doc };
+  return { bodyId: frame.body, landed: true, at: () => ({ r, v: v3.zero() }), foot: { reach: footprintOf(vessel, qFixed, r.x, r.y), on: [], by: [], q: standing(qFixed) }, own, adrift: false, doc };
 }
 
 /** A document that says of a vessel only where it is. */

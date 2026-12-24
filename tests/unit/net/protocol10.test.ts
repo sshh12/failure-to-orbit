@@ -18,8 +18,8 @@ import { MAX_BLOB_BYTES } from '@/net/codec/v21/common';
 import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { ISLAND_INPUT_HEAD_BYTES, islandInputTick, operationRole, randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
-import { ClientSession } from '@/net/session/client';
-import { ServerSession } from '@/net/session/server';
+import { ClientSession } from '@/net/v21/client';
+import { ServerSession } from '@/net/v21/server';
 import { decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, type IslandInput } from '@/sim/island';
 import { CORPUS_INPUTS, CORPUS_TICK, corpusMessage, wireVesselOf } from './protocol10Inputs';
 

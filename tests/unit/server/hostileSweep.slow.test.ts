@@ -20,13 +20,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ServerMessage } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_CHECKPOINT_CADENCE } from '@/core/contracts/universe';
 import { decodeFrame, encodeFrame, HandleTableIn } from '@/net';
 import { repoRoot } from '../../../tools/sim/realWorld';
 import type { FromShard } from '../../../server/link/messages';
 import { ShardHost } from '../../../server/shard/host';
 import { hasTiles } from '../sim-island/lazyGround';
+import type { SeatCommand } from '@/sim/control/words';
+import { board, input, launch, levers, press } from '../../support/words';
 
 const PROTO = Object.getOwnPropertyNames(Object.prototype);
 const LONG = 'x'.repeat(65536);
@@ -48,16 +50,16 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
     const handles = new HandleTableIn();
     const waiters: { want: (m: FromShard) => boolean; resolve: (m: FromShard | null) => void }[] = [];
     const host = new ShardHost({
-      init: { name: 'game', defsDir: path.join(repoRoot, 'data', 'defs'), tiles: { kind: 'dir', root: path.join(repoRoot, 'data', 'tiles') }, tileStoreBytes: 256 * 1024 * 1024, tileStoreMaxBytes: 256 * 1024 * 1024, rules: 'default', rulesFile: null, epochTick: 112_588_900_000, cadence: { ...DEFAULT_CHECKPOINT_CADENCE }, idleHeartbeatS: 30, idleReleaseS: 600, readyAheadS: 60, trailingBatchTicks: 30, shipsEveryS: 10, padGroundMarginM: 600, compactOutcomes: false, withholdPoses: false },
+      init: { name: 'game', defsDir: path.join(repoRoot, 'data', 'defs'), tiles: { kind: 'dir', root: path.join(repoRoot, 'data', 'tiles') }, tileStoreBytes: 256 * 1024 * 1024, tileStoreMaxBytes: 256 * 1024 * 1024, rules: 'default', rulesFile: null, epochTick: 112_588_900_000, cadence: { ...DEFAULT_CHECKPOINT_CADENCE }, idleHeartbeatS: 30, idleReleaseS: 600, readyAheadS: 60, trailingBatchTicks: 30, shipsEveryS: 10, padGroundMarginM: 600 },
       flushMs: 8,
       heapLimitMb: 1024,
       onMessage: (m) => {
         // (A launch is booked before its seat - request universe-directory-45 way (a) - and seated by the directory's effect, a
-        // `seatResult` in the session's frame: read here as the link's `seat` is.)
+        // `entered` in the session's frame: read here as the link's is.)
         const list: FromShard[] = [m];
         if (m.t === 'server') {
           const d = decodeFrame(m.frame, { source: 'server', handles });
-          if (d.ok) for (const x of d.messages as ServerMessage[]) if (x.type === 'seatResult') list.push({ t: 'seat', session: m.session, reqId: x.reqId, result: x.result });
+          if (d.ok) for (const x of d.messages as ServerMessage[]) if (x.type === 'entered') list.push({ t: 'entered', session: m.session, reqId: x.reqId, result: x.result });
         }
         for (const x of list) {
           said.push(x);
@@ -94,48 +96,51 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
       host.send({ t: 'start', stored: null, buildChanged: false, inputs: [] }, true);
       expect((await next((m) => m.t === 'ready' || m.t === 'fatal', 150_000))?.t).toBe('ready');
       // TWO PILOTS SEATED ON TWO PADS: Ann sends everything; Bob's things are the other account's ids.
-      const seated: Record<number, { vesselId: string; craftId: string }> = {};
+      const seated: Record<number, string> = {};
       for (const [n, account, pad] of [[1, 'acc-1', 'lc-1'], [2, 'acc-2', 'lc-2']] as const) {
         host.send({ t: 'open', session: n, accountId: account, callsign: account.toUpperCase(), token: `tok-${n}`, resume: false }, true);
         expect((await next((m) => m.t === 'opened' && m.session === n, 120_000))?.t).toBe('opened');
-        host.send({ t: 'client', session: n, frame: encodeFrame([{ type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Pilot ${n}` } }]) }, true);
-        const seat = (await next((m) => m.t === 'seat' && m.session === n, 120_000)) as Extract<FromShard, { t: 'seat' }> | null;
+        host.send({ t: 'client', session: n, frame: encodeFrame([launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Pilot ${n}` })]) }, true);
+        const seat = (await next((m) => m.t === 'entered' && m.session === n, 120_000)) as Extract<FromShard, { t: 'entered' }> | null;
         expect(seat?.result, `pilot ${n} seated`).toMatchObject({ ok: true });
-        seated[n] = { vesselId: (seat!.result as { vesselId: string }).vesselId, craftId: (seat!.result as { vesselId: string }).vesselId };
+        seated[n] = (seat!.result as { craft: string }).craft;
       }
       const bob = seated[2]!;
-      const OTHERS = [bob.vesselId, bob.craftId, 'acc-2'];
+      const OTHERS = [bob, 'acc-2'];
       const HOSTILE: unknown[] = [...PROTO, '', LONG, ...NUMBERS, ...WRONG, ...OTHERS];
       // EVERY MESSAGE KIND, A WELL-FORMED ONE, AND ITS FIELDS.
       let id = 100;
       const kinds: { name: string; make: () => ClientMessage; fields: Path[] }[] = [
-        { name: 'spawn', make: () => ({ type: 'spawn', reqId: ++id, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'X' } }), fields: [['reqId'], ['request', 'vehicleId'], ['request', 'site'], ['request', 'pad'], ['request', 'name'], ['request', 'mission'], ['request', 'slot', 'kind']] },
-        { name: 'spawn cohort', make: () => ({ type: 'spawn', reqId: ++id, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'cohort', tick: 112_588_900_000 }, name: 'X' } }), fields: [['request', 'slot', 'tick']] },
-        { name: 'spawn clock', make: () => ({ type: 'spawn', reqId: ++id, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'clock', clockId: 'live' }, name: 'X' } }), fields: [['request', 'slot', 'clockId']] },
-        { name: 'spawnCancel', make: () => ({ type: 'spawnCancel' }) as ClientMessage, fields: [[]] },
-        { name: 'attach', make: () => ({ type: 'attach', reqId: ++id, vesselId: seated[1]!.vesselId, clockId: null }), fields: [['reqId'], ['vesselId'], ['clockId']] },
-        { name: 'input', make: () => ({ type: 'input', samples: [{ seq: ++id, applyTick: 112_588_900_000, sasHold: null, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }) as ClientMessage, fields: [['samples', 0, 'seq'], ['samples', 0, 'applyTick'], ['samples', 0, 'throttle'], ['samples', 0, 'pitch'], ['samples', 0, 'sasHold']] },
-        { name: 'target', make: () => ({ type: 'target', ref: { kind: 'vessel', id: seated[1]!.vesselId } }) as ClientMessage, fields: [['ref', 'id'], ['ref', 'kind'], ['ref']] },
-        { name: 'subscribe', make: () => ({ type: 'subscribe', change: { padSites: ['ka-lae'], censusBodies: ['earth'], relevantDistance: 1000, worldlineOf: null } }) as ClientMessage, fields: [['change', 'padSites', 0], ['change', 'censusBodies', 0], ['change', 'relevantDistance'], ['change', 'worldlineOf']] },
-        { name: 'names', make: () => ({ type: 'names', vessels: [seated[1]!.vesselId], accounts: ['acc-1'] }), fields: [['vessels', 0], ['accounts', 0]] },
+        { name: 'enter craft', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'X' }), fields: [['reqId'], ['request', 'vehicle'], ['request', 'site'], ['request', 'pad'], ['request', 'name'], ['request', 'owner'], ['request', 'access'], ['request', 'load'], ['request', 'slot', 'kind']] },
+        { name: 'enter craft, cohort', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'cohort', tick: 112_588_900_000 }, name: 'X' }), fields: [['request', 'slot', 'tick']] },
+        { name: 'enter craft, clock', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'clock', clockId: 'live' }, name: 'X' }), fields: [['request', 'slot', 'clockId']] },
+        { name: 'enterCancel', make: () => ({ type: 'enterCancel', reqId: ++id }), fields: [['reqId']] },
+        { name: 'enter station', make: () => board(++id, seated[1]!), fields: [['reqId'], ['request', 'craft'], ['request', 'station']] },
+        { name: 'enter place', make: () => ({ type: 'enter', reqId: ++id, request: { kind: 'place', place: 'p' } }), fields: [['request', 'place'], ['request', 'kind']] },
+        { name: 'enter beside', make: () => ({ type: 'enter', reqId: ++id, request: { kind: 'beside', account: 'acc-2' } }), fields: [['request', 'account']] },
+        { name: 'input', make: () => input(levers(++id, 112_588_900_000, 0)), fields: [['samples', 0, 'seq'], ['samples', 0, 'applyTick'], ['samples', 0, 'station'], ['samples', 0, 'controls']] },
+        { name: 'target', make: () => ({ type: 'target', ref: { kind: 'vessel', id: seated[1]! } }) as ClientMessage, fields: [['ref', 'id'], ['ref', 'kind'], ['ref']] },
+        { name: 'subscribe', make: () => ({ type: 'subscribe', change: { censusBodies: ['earth'], relevantDistance: 1000 } }), fields: [['change', 'censusBodies', 0], ['change', 'relevantDistance']] },
+        { name: 'names', make: () => ({ type: 'names', vessels: [seated[1]!], accounts: ['acc-1'] }), fields: [['vessels', 0], ['accounts', 0]] },
         { name: 'resync', make: () => ({ type: 'resync', island: 1, epoch: 1, tick: 112_588_900_000, reason: 'ring' }) as ClientMessage, fields: [['island'], ['epoch'], ['tick'], ['reason']] },
       ];
-      const cmd = (command: Record<string, unknown>, fields: string[]): (typeof kinds)[number] => ({ name: `command ${command['kind'] as string}`, make: () => ({ type: 'command', cmdId: ++id, tick: 112_588_900_000, command }) as ClientMessage, fields: [['cmdId'], ['tick'], ...fields.map((f) => ['command', f])] });
+      const act = (command: SeatCommand, fields: string[]): (typeof kinds)[number] => ({ name: `act ${command.kind}`, make: () => press(++id, 112_588_900_000, command), fields: [['cmdId'], ['tick'], ['station'], ['action'], ...fields.map((f) => ['arg', ...f.split('.')])] });
+      const manage = (ask: Record<string, unknown>, fields: string[]): (typeof kinds)[number] => ({ name: `manage ${ask['kind'] as string}`, make: () => ({ type: 'manage', cmdId: ++id, ask }) as ClientMessage, fields: [['cmdId'], ...fields.map((f) => ['ask', f])] });
       kinds.push(
-        cmd({ kind: 'lights' }, ['kind']),
-        cmd({ kind: 'sas', on: true }, ['on']),
-        cmd({ kind: 'sasMode', mode: 'stability' }, ['mode']),
-        cmd({ kind: 'armPort', portId: 'p1', armed: true }, ['portId', 'armed']),
-        cmd({ kind: 'undock', portId: 'p1' }, ['portId']),
-        cmd({ kind: 'controlPoint', partKey: null }, ['partKey']),
-        cmd({ kind: 'lendPolicy', craftId: 'c', policy: {} }, ['craftId', 'policy']),
-        cmd({ kind: 'advanceLimit', craftId: 'c', seconds: 10 }, ['craftId', 'seconds']),
-        cmd({ kind: 'transfer', from: 'a', to: 'b', resource: 'LOX', rate: 1 }, ['from', 'to', 'resource', 'rate']),
-        cmd({ kind: 'crossfeed', portId: 'p1', on: true }, ['portId', 'on']),
-        cmd({ kind: 'rename', craftId: 'c', name: 'n' }, ['craftId', 'name']),
-        cmd({ kind: 'abandon', craftId: 'c', scrap: false }, ['craftId']),
-        cmd({ kind: 'velocityReference', reference: 'surface' }, ['reference']),
-        cmd({ kind: 'cycleVessel', direction: 1 }, ['direction']),
+        act({ kind: 'lights' }, ['kind']),
+        act({ kind: 'sas', on: true }, ['value']),
+        act({ kind: 'sasMode', mode: 'stability' }, ['value']),
+        act({ kind: 'armPort', portId: 'c/p1', armed: true }, ['key.craft', 'key.part', 'value']),
+        act({ kind: 'undock', portId: 'c/p1' }, ['key.craft', 'key.part']),
+        act({ kind: 'reference', reference: 'surface' }, ['value']),
+        manage({ kind: 'scrap', craft: 'c' }, ['craft']),
+        manage({ kind: 'claim', craft: 'c' }, ['craft']),
+        manage({ kind: 'thing', craft: 'c', name: 'n' }, ['craft', 'name', 'owner']),
+        manage({ kind: 'crew', crew: null, name: 'n' }, ['crew', 'name', 'invite']),
+        manage({ kind: 'prepare', vehicle: 'meridian-lunar', site: 'ka-lae', pad: null, name: 'n', access: 'owner' }, ['vehicle', 'site', 'pad', 'name', 'access', 'load']),
+        { name: 'goal', make: () => ({ type: 'goal', cmdId: ++id, ask: { kind: 'cancel', id: 'g' } }), fields: [['cmdId'], ['ask', 'id'], ['ask', 'kind']] },
+        { name: 'want', make: () => ({ type: 'want', docs: [{ kind: 'thing', id: 'c', revision: 0 }] }), fields: [['docs', 0, 'id'], ['docs', 0, 'kind'], ['docs', 0, 'revision']] },
+        { name: 'away', make: () => ({ type: 'away', on: true }), fields: [['on']] },
       );
       const time = (request: Record<string, unknown>, fields: string[]): (typeof kinds)[number] => ({ name: `time ${request['kind'] as string}`, make: () => ({ type: 'time', cmdId: ++id, tick: 112_588_900_000, request }) as ClientMessage, fields: [['cmdId'], ['tick'], ...fields.map((f) => ['request', f])] });
       kinds.push(
@@ -151,8 +156,8 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
         time({ kind: 'meet', accountId: 'acc-2', atTick: 112_588_900_000 }, ['accountId', 'atTick']),
         time({ kind: 'home' }, []),
       );
-      // (Last: a detach the codec admits takes Ann out of her seat, and every command after it would be refused for that alone.)
-      kinds.push({ name: 'detach', make: () => ({ type: 'detach', reqId: ++id }) as ClientMessage, fields: [['reqId']] });
+      // (Last: an exit the codec admits takes Ann out of her seat, and every command after it would be refused for that alone.)
+      kinds.push({ name: 'exit', make: () => ({ type: 'exit', reqId: ++id }), fields: [['reqId']] });
       const rows: string[] = [];
       let codec = 0;
       let carried = 0;
@@ -181,18 +186,18 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
             }
             // WHAT CAME BACK of it: its answer where it has one.
             const answerOf = (x: FromShard): boolean =>
-              ((m.type === 'spawn' || m.type === 'attach') && x.t === 'seat' && x.session === 1 && x.reqId === m.reqId) ||
-              ((m.type === 'command' || m.type === 'time') && x.t === 'cmd' && x.session === 1 && x.cmdId === m.cmdId) ||
-              (m.type === 'detach' && x.t === 'cmd' && x.session === 1 && x.cmdId === m.reqId) ||
+              (m.type === 'enter' && x.t === 'entered' && x.session === 1 && x.reqId === m.reqId) ||
+              ((m.type === 'act' || m.type === 'manage' || m.type === 'goal' || m.type === 'time') && x.t === 'cmd' && x.session === 1 && x.cmdId === m.cmdId) ||
+              (m.type === 'exit' && x.t === 'cmd' && x.session === 1 && x.cmdId === m.reqId) ||
               (m.type === 'input' && (x.t === 'drop' || x.t === 'ack') && x.session === 1 && x.seq === m.samples[0]!.seq);
-            const hasAnswer = m.type === 'spawn' || m.type === 'attach' || m.type === 'command' || m.type === 'time' || m.type === 'detach' || m.type === 'input';
+            const hasAnswer = m.type === 'enter' || m.type === 'act' || m.type === 'manage' || m.type === 'goal' || m.type === 'time' || m.type === 'exit' || m.type === 'input';
             const answer = hasAnswer ? await next(answerOf, 3000, from) : null;
-            const result = answer === null ? (hasAnswer ? 'no answer' : 'carried, no answer of its own') : answer.t === 'seat' ? JSON.stringify(answer.result).slice(0, 120) : answer.t === 'cmd' ? `${answer.ok ? 'ok' : `refused: ${answer.reason}`}` : answer.t;
-            const isRefused = answer !== null && ((answer.t === 'seat' && !answer.result.ok) || (answer.t === 'cmd' && !answer.ok) || answer.t === 'drop');
+            const result = answer === null ? (hasAnswer ? 'no answer' : 'carried, no answer of its own') : answer.t === 'entered' ? JSON.stringify(answer.result).slice(0, 120) : answer.t === 'cmd' ? `${answer.ok ? 'ok' : `refused: ${answer.reason}`}` : answer.t;
+            const isRefused = answer !== null && ((answer.t === 'entered' && !answer.result.ok) || (answer.t === 'cmd' && !answer.ok) || answer.t === 'drop');
             if (isRefused) refused++;
             // A NAME OF NOTHING (a prototype's key, the empty string, a 64 kB string) where the message acts on what it names: never let.
             const namesNothing = typeof value === 'string' && (PROTO.includes(value) || value === '' || value.length > 1000);
-            if (namesNothing && hasAnswer && answer !== null && !isRefused && m.type !== 'input' && !(m.type === 'spawn' && at.join('.') === 'request.name')) {
+            if (namesNothing && hasAnswer && answer !== null && !isRefused && m.type !== 'input' && !(at.at(-1) === 'name')) {
               acceptedNamingNothing++;
               if (wrongs.length < 12) wrongs.push(`${k.name} ${at.join('.')} = ${shown}: ${result}`);
             }
@@ -252,8 +257,9 @@ function hostileSocket() {
 
 describe('the hostile sweep against the session layer\'s own kinds (the lead\'s extension of 2026-12-15)', () => {
   it('HELLO, AUTH, A RESUME, PING AND TIME SYNC, EVERY FIELD WITH EACH HOSTILE VALUE, through THE REAL GATEWAY: no throw leaves a socket\'s handler; the socket is answered or refused and closed; a key name of nothing is never let in; and after every one a fresh socket is welcomed', async () => {
-    const { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } = await import('@/core/contracts/net');
-    const { ManualScheduler } = await import('@/net');
+    const { DEFAULT_UNIVERSE_RULES } = await import('@/core/contracts/net');
+    const { WIRE_PROTOCOL_VERSION } = await import('@/core/contracts/wire');
+    const { FULL_RATES, ManualScheduler } = await import('@/net');
     const { Gateway } = await import('../../../server/gate/gateway');
     const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
     const ACCOUNT = '0b1e7c1e-0000-4000-8000-00000000000a';
@@ -265,10 +271,9 @@ describe('the hostile sweep against the session layer\'s own kinds (the lead\'s 
       },
     };
     const toShard: { t: string; session?: number }[] = [];
-    const LIVE = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
     const g = new Gateway({ rules: DEFAULT_UNIVERSE_RULES, build: 'b', defsHash: 'd', serverId: 'lobby', accounts: accounts as never, toShard: (m) => void toShard.push(m as never), kick: () => undefined, standby: () => false, upMs: () => 1000, sent: () => undefined, log: () => undefined, scheduler: new ManualScheduler(1_000), wallMs: () => 1_900_000_000_000, authPerAddressMinute: 1_000_000 });
     const hello = (resume: { session: string; relevantSeq: number | null } | null = null): ClientMessage => ({ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume });
-    const auth: ClientMessage = { type: 'auth', accountId: ACCOUNT, signature: new Uint8Array(64) };
+    const auth: ClientMessage = { type: 'auth', accountId: ACCOUNT, signature: new Uint8Array(64), rates: FULL_RATES };
     /** A good handshake on a fresh socket: welcomed (the shard's `opened` answered here). */
     const welcomed = async (): Promise<boolean> => {
       const s = hostileSocket();
@@ -276,7 +281,7 @@ describe('the hostile sweep against the session layer\'s own kinds (the lead\'s 
       s.raw(encodeFrame([hello(), auth]));
       await settle();
       const open = toShard.filter((m) => m.t === 'open').at(-1);
-      if (open) g.fromShard({ t: 'opened', session: open.session!, ok: true, liveClock: LIVE, upMs: 1000, seat: { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 } } as never);
+      if (open) g.fromShard({ t: 'opened', session: open.session!, ok: true, liveTick: 0, upMs: 1000, seat: null });
       const ok = s.sent.some((m) => m.type === 'welcome') && s.threw === null;
       s.close(1000, 'bye');
       return ok;
@@ -317,7 +322,7 @@ describe('the hostile sweep against the session layer\'s own kinds (the lead\'s 
             s.raw(encodeFrame(f.before));
             await settle();
             const open = toShard.filter((x) => x.t === 'open').at(-1);
-            if (f.before.some((x) => x.type === 'auth') && open) g.fromShard({ t: 'opened', session: open.session!, ok: true, liveClock: LIVE, upMs: 1000, seat: { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 } } as never);
+            if (f.before.some((x) => x.type === 'auth') && open) g.fromShard({ t: 'opened', session: open.session!, ok: true, liveTick: 0, upMs: 1000, seat: null });
           }
           s.raw(bytes);
           await settle();

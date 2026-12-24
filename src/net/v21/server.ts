@@ -54,9 +54,9 @@ import { HandleTableOut } from '../codec/handles';
 import { farDeltaKey, isControlFrame, isStateOutcome, MAX_DROP_RANGES, obsoletedKeys, operationRole, supersedeKey } from '../codec/v21/messages';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
-import { budgetClassOf, DownstreamBudget, OUTCOME_TIER, type BudgetAccount, type BudgetOptions } from '../session/budget';
+import { budgetClassOf, DownstreamBudget, OUTCOME_TIER, type BudgetAccount, type BudgetOptions } from './budget';
 import { InputBuffer } from './inputs';
-import { RateWindow, TimeWindow } from '../session/limits';
+import { RateWindow, TimeWindow } from './limits';
 
 export type ServerPhase = 'awaitHello' | 'challenged' | 'verifying' | 'resuming' | 'online' | 'closed';
 

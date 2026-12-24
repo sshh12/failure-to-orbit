@@ -10,9 +10,10 @@
  * again. The gateway's driver also enforces the upstream bucket (bytes and frames per second, before decoding)
  * and the send-queue caps (bytes and age: a slow consumer is closed).
  */
-import type { ClientMessage, LinkState, ServerMessage } from '@/core/contracts/net';
+import type { LinkState } from '@/core/contracts/net';
 import { wireLimits } from '@/core/contracts/net';
-import { decodeFrame } from '../codec/v21/framing';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import { decodeFrame } from '../codec/framing';
 import { HandleTableIn } from '../codec/handles';
 import type { Scheduler, TimerHandle } from '../time/scheduler';
 import { Sender, type SenderOptions } from '../transport/sender';
@@ -115,7 +116,7 @@ export class ClientDriver {
           this.openTransport(a.attempt, a.nextCandidate);
           break;
         case 'send':
-          this.sender?.push(a.message);
+          this.sender?.push(a.message, this.handles);
           break;
         case 'close':
           // The last words leave whatever the buffer holds.
@@ -293,7 +294,7 @@ export class ServerDriver {
           return;
         }
         opts.onFrameIn?.(bytes.slice());
-        const res = decodeFrame(bytes, { source: 'client', maxInputSamples: this.maxSamples });
+        const res = decodeFrame(bytes, { source: 'client', names: this.session.handles, maxInputSamples: this.maxSamples });
         this.enter((s) => (res.ok ? s.messages(res.messages as ClientMessage[]) : s.malformed(res.error)));
       },
       close: (info) => this.enter((s) => s.transportClosed(info)),

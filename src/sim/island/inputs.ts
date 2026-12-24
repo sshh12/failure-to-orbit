@@ -10,7 +10,7 @@ import { dockFace } from '../vessel/dock';
 import { findPart, samePart } from '../vessel/ids';
 import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
 import { encodeMember } from './codec';
-import { helmOnly, mayPress, NO_AUTHORITY, press, steers } from './commands';
+import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press, steers } from './commands';
 import type { IslandImpl } from './island';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
@@ -45,6 +45,12 @@ export function applyInput(island: IslandImpl, input: IslandInput): InputReceipt
   // given, at once and not queued: what can be refused then is (a refused jump forces no landing).
   if (input.kind === 'jump' && !jumpAccepted(input.toTick, input.tick)) return { appliedTick: island.tick, accepted: false, reason: 'Invalid jump' };
   if (input.tick > island.tick) {
+    // (What names a station its hand will not be at then moves nothing: said now, while its sender still waits for the answer.)
+    if ((input.kind === 'controls' || input.kind === 'act') && numberAt(island, input) !== input.station) return { appliedTick: island.tick, accepted: false, reason: LAST_STATION };
+    if (input.kind === 'act') {
+      const wrong = notThere(seatOfPrincipal(island, input.accountId), input);
+      if (wrong !== null) return { appliedTick: island.tick, accepted: false, reason: wrong };
+    }
     island.queue.push(input);
     return { appliedTick: input.tick, accepted: true };
   }
@@ -188,8 +194,18 @@ export function nextInputTick(island: IslandImpl): number | null {
   return t;
 }
 
+/** The number of the station a hand is at when its input comes to be applied: by what waits in the queue before it, else as it sits now. */
+function numberAt(island: IslandImpl, input: IslandInput): number {
+  let next: IslandInput | null = null;
+  for (const i of island.queue) if ((i.kind === 'station' || i.kind === 'exit') && i.account === input.accountId && inputOrder(i, input) <= 0 && (next === null || inputOrder(next, i) <= 0)) next = i;
+  return next === null ? (seatOfPrincipal(island, input.accountId)?.number ?? 0) : next.kind === 'station' ? next.number : 0;
+}
+
+/** Why no button of the station the act names is that one; null when one is, or when its hand sits down there only later. */
+const notThere = (seat: Seat | null, input: Extract<IslandInput, { kind: 'act' }>): string | null => (seat === null || !atStation(seat, input) ? null : noSuchButton(seat, input.action, input.arg));
+
 /** Why a sample or an act of a hand that has sat down elsewhere since is not taken. */
-const LAST_STATION = 'Of another station';
+export const LAST_STATION = 'Of another station';
 
 /** Kinds that change nothing of a member but what its step reads: what is known of the replicas' copies stays good. */
 const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState', 'flow'] as const);

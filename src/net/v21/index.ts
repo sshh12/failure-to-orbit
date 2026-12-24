@@ -17,8 +17,8 @@ export { connectWebSocket, nodeWsTransport, webSocketTransport, WS_SERVER_OPTION
 export { FrameAssembler, lengthPrefixed, streamTransport, type ByteStreamLike } from '../transport/stream';
 export { ManualScheduler, RealScheduler, type Scheduler, type TimerHandle } from '../time/scheduler';
 export { addSample, estimateClock, initialLead, leadParams, nextLead, offsetOf, rttOf, stampTick, upAnchorMoved, UP_ANCHOR_TOLERANCE_MS, type LeadParams, type SyncEstimate, type SyncSample } from '../time/sync';
-export { BudgetAccount, budgetClassOf, DownstreamBudget, type BudgetClass, type BudgetOptions, type BudgetStats, type OfferInfo, type Released } from '../session/budget';
-export { backoffMs, RateWindow, TimeWindow } from '../session/limits';
+export { BudgetAccount, budgetClassOf, DownstreamBudget, type BudgetClass, type BudgetOptions, type BudgetStats, type OfferInfo, type Released } from './budget';
+export { backoffMs, RateWindow, TimeWindow } from './limits';
 export { DelayLine, NO_DELAY, roundTripProfile, type DirectionProfile, type InjectorProfile, type ScheduledUnit } from '../injector/model';
 export { InjectedTransport, injectTransport, type Direction, type InjectorStep, type LoggedUnit } from '../injector/injected';
 export { parseProfile, pipeWithInjection, type InjectedPipe, type PipeStats } from '../injector/proxy';

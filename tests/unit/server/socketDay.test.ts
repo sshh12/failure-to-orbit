@@ -4,11 +4,11 @@
  * account and in one total for all; past either it is slowed to what a ship still flies with, told so, and never cut off.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState, ServerMessage } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame, ManualScheduler } from '@/net';
-import { randomMessage } from '@/net/codec/v21/messages';
-import { encodeMessage } from '@/net/codec/v21/framing';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { assembleFrame, decodeFrame, encodeMessage, FULL_RATES, HandleTableOut, ManualScheduler } from '@/net';
+import { randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 import { settingsFromEnv } from '../../../server/config';
 import { AdmissionQueue } from '../../../server/gate/admission';
@@ -18,16 +18,16 @@ import type { FromShard, ToShard } from '../../../server/link/messages';
 import { fakeSocket } from './fakeSocket';
 
 const T0 = Date.UTC(2026, 11, 22, 19, 0, 0);
-const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
-const SEAT = { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 };
 const SLOW = 8000;
 
+const sizeOf = (m: ServerMessage): number => encodeMessage(m, new HandleTableOut()).length;
+
 /** An island sent whole, the largest the codec's own generator makes. */
-const island = Array.from({ length: 300 }, (_, k) => randomMessage('islandEnter', new Gen(k + 1))).reduce((a, b) => (encodeMessage(b).length > encodeMessage(a).length ? b : a));
+const island = Array.from({ length: 300 }, (_, k) => randomMessage('islandEnter', new Gen(k + 1))).reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a));
 /** What a member of it does then: an operation takes along whatever of its island waits before it. */
 const lights = { ...Array.from({ length: 300 }, (_, k) => randomMessage('islandOp', new Gen(k + 1))).find((m) => m.body.op === 'input')!, island: island.island };
 /** How many of them make the 27 kB of an island with eight ships. */
-const ISLANDS = Math.ceil(27_000 / encodeMessage(island).length);
+const ISLANDS = Math.ceil(27_000 / sizeOf(island));
 
 interface Pilot {
   accountId: string;
@@ -50,12 +50,18 @@ function lobby(env: Record<string, string>) {
       if (m.t === 'client') {
         const asked = decodeFrame(m.frame, { source: 'client' });
         const answers = asked.ok ? asked.messages.filter((x) => x.type === 'resync').length : 0;
-        for (let n = 0; n < answers; n++) for (const x of [...Array<ServerMessage>(ISLANDS).fill(island), lights]) gate.fromShard({ t: 'server', session: m.session, frame: encodeFrame([x]) } as unknown as FromShard);
+        for (let n = 0; n < answers; n++) for (const x of [...Array<ServerMessage>(ISLANDS).fill(island), lights]) gate.fromShard({ t: 'server', session: m.session, frame: frameOf(x) } as unknown as FromShard);
       }
       if (m.t !== 'open') return;
-      queueMicrotask(() => gate.fromShard({ t: 'opened', session: m.session, ok: true, text: '', liveClock: LIVE, upMs: 0, seat: SEAT } as unknown as FromShard));
+      queueMicrotask(() => gate.fromShard({ t: 'opened', session: m.session, ok: true, text: '', liveTick: 0, upMs: 0, seat: null } as unknown as FromShard));
     },
   });
+  const names = new HandleTableOut();
+  const frameOf = (m: ServerMessage): Uint8Array => {
+    const record = encodeMessage(m, names);
+    const named = names.takePending();
+    return assembleFrame(named ? [encodeMessage(named), record] : [record]);
+  };
   const pilots: Pilot[] = [];
   const join = async (accountId: string, address = '203.0.113.5'): Promise<Pilot> => {
     const socket = fakeSocket();
@@ -71,7 +77,7 @@ function lobby(env: Record<string, string>) {
     };
     gate.accept(socket as never, address);
     socket.say({ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null } as ClientMessage);
-    socket.say({ type: 'auth', accountId, signature: new Uint8Array(64) });
+    socket.say({ type: 'auth', accountId, signature: new Uint8Array(64), rates: FULL_RATES });
     await new Promise((resolve) => setImmediate(resolve));
     pilots.push(p);
     return p;

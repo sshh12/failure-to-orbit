@@ -50,7 +50,7 @@ class Site {
     this.runs.defsHash = hashLibrary(world.defs);
     const letIn = world.server.verifyAuth.bind(world.server);
     world.server.verifyAuth = (proof, driver) =>
-      void this.service.accounts.verify(proof).then((known) => (known ? letIn(proof, driver) : driver.authResult({ ok: false, reason: 'auth', text: 'This device key is not known.' })));
+      void this.service.accounts.verify({ watching: false, ...proof }).then((known) => (known ? letIn(proof, driver) : driver.authResult({ ok: false, reason: 'auth', text: 'This device key is not known.' })));
   }
 
   static async open(): Promise<Site> {

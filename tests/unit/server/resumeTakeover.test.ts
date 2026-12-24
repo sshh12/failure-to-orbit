@@ -8,17 +8,17 @@
  *     `lost` with `over: true` for it, and the token is tab B's.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { ManualScheduler } from '@/net';
+import type { ClockState } from '@/core/contracts/net';
+import type { ClientMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { FULL_RATES, ManualScheduler } from '@/net';
 import { Gateway } from '../../../server/gate/gateway';
 import type { Accounts } from '../../../server/gate/identity';
 import type { FromShard, ToShard } from '../../../server/link/messages';
 import { fakeSocket } from './fakeSocket';
 
-const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-const SEAT = { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 };
 
 describe('a resume and the session that stands', () => {
   const account = '0b1e7c1e-0000-4000-8000-00000000000a';
@@ -31,10 +31,10 @@ describe('a resume and the session that stands', () => {
     const a = fakeSocket();
     g.accept(a as never, '203.0.113.5');
     a.say(hello(null));
-    a.say({ type: 'auth', accountId: account, signature: new Uint8Array(64) });
+    a.say({ type: 'auth', accountId: account, signature: new Uint8Array(64), rates: FULL_RATES });
     await tick();
     const openA = toShard.find((m): m is Extract<ToShard, { t: 'open' }> => m.t === 'open')!;
-    g.fromShard({ t: 'opened', session: openA.session, ok: true, liveClock: LIVE, upMs: 0, seat: SEAT } as FromShard);
+    g.fromShard({ t: 'opened', session: openA.session, ok: true, liveTick: 0, upMs: 0, seat: null });
     expect(a.sent.some((m) => m.type === 'welcome')).toBe(true);
     return { g, a, toShard, tokenA: openA.token };
   };
@@ -45,7 +45,7 @@ describe('a resume and the session that stands', () => {
     const b = fakeSocket();
     g.accept(b as never, '203.0.113.5');
     b.say(hello('the-token-of-a-session-that-ended'));
-    b.say({ type: 'auth', accountId: account, signature: new Uint8Array(64) });
+    b.say({ type: 'auth', accountId: account, signature: new Uint8Array(64), rates: FULL_RATES });
     await tick();
     const told = toShard.slice(before);
     const openB = told.find((m): m is Extract<ToShard, { t: 'open' }> => m.t === 'open')!;
@@ -54,7 +54,7 @@ describe('a resume and the session that stands', () => {
     expect(g.liveToken('the-token-of-a-session-that-ended')).toBe(false);
     expect(g.accountOfToken('the-token-of-a-session-that-ended')).toBeNull();
     expect(g.liveToken(tokenA)).toBe(true);
-    g.fromShard({ t: 'opened', session: openB.session, ok: false, text: 'The session ended.' } as FromShard);
+    g.fromShard({ t: 'opened', session: openB.session, ok: false, text: 'The session ended.' });
     expect(a.closed, 'the standing session\'s socket').toBe(null);
     expect(told.filter((m) => m.t === 'lost'), 'what the shard was told of the standing session').toEqual([]);
     expect(g.stats.takenOver).toBe(0);
@@ -68,12 +68,12 @@ describe('a resume and the session that stands', () => {
     const b = fakeSocket();
     g.accept(b as never, '203.0.113.6');
     b.say(hello(tokenA));
-    b.say({ type: 'auth', accountId: account, signature: new Uint8Array(64) });
+    b.say({ type: 'auth', accountId: account, signature: new Uint8Array(64), rates: FULL_RATES });
     await tick();
     const openB = toShard.slice(before).find((m): m is Extract<ToShard, { t: 'open' }> => m.t === 'open')!;
     expect(a.closed, 'nothing is taken over before the shard answers').toBe(null);
     expect(toShard.slice(before).filter((m) => m.t === 'lost')).toEqual([]);
-    g.fromShard({ t: 'opened', session: openB.session, ok: true, liveClock: LIVE, upMs: 0, seat: SEAT } as FromShard);
+    g.fromShard({ t: 'opened', session: openB.session, ok: true, liveTick: 0, upMs: 0, seat: null });
     expect(a.closed).toMatchObject({ reason: 'taken over' });
     const told = toShard.slice(before);
     expect(told.map((m) => m.t)).toEqual(['open', 'lost']);

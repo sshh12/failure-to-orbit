@@ -1,5 +1,5 @@
 /**
- * THE TYPED MESSAGES OF THE HOST (src/core/contracts/net.ts, protocol 4): one
+ * THE TYPED MESSAGES OF THE HOST (src/core/contracts/wire.ts): one
  * function per message over the state of a `UniverseHost` and its directory, in the exact types of the wire
  * contract, and `HostMessages`, which listens to a host and hands each session what it must be sent, in order.
  *
@@ -17,10 +17,9 @@
  *                 checksum), and a `remove` for every member the host takes out, numbered per island;
  *   inputAck      every input of the pilot with the tick it was applied at: the replica applies its own input
  *                 at that tick, after the operations of that stamp;
- *   islandDelta   A CONTROL FRAME: when another pilot's input changed the control state of its vessel
- *                 (levers, hold direction, velocity reference, SAS, RCS, fine control), a delta AT THE TICK THE
- *                 INPUT WAS APPLIED AT that names that one member with its `controls`. A replica gives that
- *                 helm the inputs that make the state (`inputsOfControlState`) when it stands at that tick;
+ *   islandDelta   A CONTROL FRAME: when another hand's sample, or a plan's, changed the station it is at, a delta AT THE TICK
+ *                 THE SAMPLE IS APPLIED AT that names that one member with that one station. A replica lays it over its own
+ *                 when it stands at that tick. A button goes in the `input` operation;
  *   event         `stageFired` and `legsToggled` of a member carry another pilot's stage and legs commands:
  *                 their tick is the tick the command was applied at (`inputOfCommandEvent`).
  *
@@ -43,10 +42,7 @@ import type {
   AssemblyCraftView,
   AssemblyMessage,
   AssemblyView,
-  CensusDeltaDocument,
-  CensusEntry,
   CensusPatch,
-  CensusSnapshotDocument,
   CensusUnlisted,
   ClockMessage,
   CommandResultMessage,
@@ -59,59 +55,72 @@ import type {
   FeedEvent,
   FeedMessage,
   InputAckMessage,
-  IslandDeltaMessage,
   IslandEnterMessage,
-  IslandKeyMessage,
-  IslandOpMessage,
-  IslandSlowMessage,
-  KeyVessel,
   NameInfoMessage,
-  NearMessage,
   NearOriginMessage,
-  NearVessel,
   NoticeMessage,
   OsculatingElements,
   PadsMessage,
   PresenceSummary,
   Prompt,
   PromptsMessage,
-  RelevantDeltaMessage,
-  RelevantFullMessage,
   RulesMessage,
-  SeatResultMessage,
-  ServerMessage,
   ShipRecord,
   ShipsMessage,
-  SpawnQueuedMessage,
   TimeOffer,
-  WireControlState,
-  WorldlineMessage,
-  WorldlineSegment,
 } from '@/core/contracts/net';
+import type {
+  CensusDeltaDocument,
+  CensusEntry,
+  CensusSnapshotDocument,
+  EnteredMessage,
+  EnterQueuedMessage,
+  FramesMessage,
+  InputDropReason,
+  IslandDeltaMessage,
+  IslandKeyMessage,
+  IslandOpMessage,
+  IslandSlowMessage,
+  KeyVessel,
+  NearArc,
+  NearMessage,
+  NearSample,
+  NearSetMessage,
+  RelevantDeltaMessage,
+  RelevantFullMessage,
+  ServerMessage,
+  WelcomeMessage,
+} from '@/core/contracts/wire';
 import type { PrincipalId } from '@/core/contracts/ids';
 import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
-import type { InputAcceptance, JournalRow, ShipEnd, WorldlineRow } from '@/core/contracts/universe';
+import type { InputAcceptance, JournalRow, ShipEnd } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
 import { quat } from '@/core/math/quat';
+import { accessBits } from '@/core/rights';
 import { spanText } from '@/core/spans';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember, type SeatWord } from '@/sim/island';
+import { controlProfiles, placesOf } from '@/sim/control/stations';
+import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
+import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import { structureOf, type Vessel } from '@/sim/vessel';
-import { anyEngineBurning } from '@/sim/modules/engine';
-import { lentBy, partyOf } from './access';
+import type { Vessel } from '@/sim/vessel';
+import type { StationRuntime } from '@/sim/vessel/types';
+import { accessOf, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { vesselOfRows } from './core';
+import { restsAs } from './footprint';
+import { FrameTable } from './frameTable';
 import { anchorCraft, expiryOf, isClaimable, sweep, sweepDue } from './keep';
 import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, Still, UniverseHost } from './host';
 import { standsUntil } from './pads';
-import { TPS, type Effect, type TimeAnswer, type VesselRec } from './records';
+import { TPS, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, viewOf } from './solid';
+import { sameStation, stationsChanged, stationsOf, wireStations, type NumberOf, type StatedStation } from './stations';
 import { localDirectory, type DirectoryPort } from './port';
 import type { Universe } from './universe';
 
@@ -124,7 +133,7 @@ export interface PoseState {
 }
 
 /** The wire's quantiser of a pose against a key (`quantizePose` of src/net): handed in by whoever may import src/net. */
-export type PoseQuantiser = (key: KeyVessel, dtTicks: number, cur: PoseState, out: DeltaPose) => void;
+export type PoseQuantiser = (key: Pick<KeyVessel, 'pos' | 'vel' | 'att' | 'rate' | 'acc'>, dtTicks: number, cur: PoseState, out: DeltaPose) => void;
 
 /**
  * A key with the vessel id of each of its entries (`vesselIds[i]` is the vessel of `message.vessels[i]`). A SLOT
@@ -139,6 +148,10 @@ export interface KeyFrame {
    * no delta against this key either; the next key states them. Absent when there is none.
    */
   omitted?: string[];
+  /** By entry of `message.vessels`: its stations as the key states them, before a session's numbers were put in. */
+  stations: StatedStation[][];
+  /** By vessel id: the module fields told as they change, as they stood ONE KEY EARLIER. A delta says all that changed since: one that never left a full socket is made good by the next. */
+  fields: ReadonlyMap<string, Float64Array>;
 }
 
 /**
@@ -181,17 +194,12 @@ export function islandEnterOf(host: UniverseHost, islandId: string): IslandEnter
 
 /** `islandOp`: one operation of an island's report, as it is. `seq` is the island's count of its operations. */
 export function islandOpOf(host: UniverseHost, islandId: string, op: AppliedOp, seq: number): IslandOpMessage {
-  return { type: 'islandOp', island: islandNumber(islandId), epoch: host.u.islands.get(islandId)?.epoch ?? 0, tick: op.tick, seq, vesselId: op.vesselId, body: op.body, checksum: op.checksum };
+  return { type: 'islandOp', island: islandNumber(islandId), epoch: host.u.islands.get(islandId)?.epoch ?? 0, tick: op.tick, seq, vesselId: op.vesselId, body: bodyOf(op.body), checksum: op.checksum };
 }
 
-const axis = (x: number): number => Math.max(-127, Math.min(127, Math.round(x * 127)));
-
-/**
- * THE CONTROL STATE OF A HELM ON THE WIRE AND BACK is src/sim/island/wire.ts: the
- * rule a server and a client must make alike, where src/client may import it. The four names are re-exported
- * here, where they were.
- */
-export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, wireControlsOf };
+/** The island's own body; of an outcome, its member as a blob (raw: a gateway may deflate it) and whether that is all of the member. */
+const bodyOf = (body: AppliedOp['body']): IslandOpMessage['body'] =>
+  body.op !== 'outcome' ? body : { ...body, whole: !isStateOutcome(body.member), member: { encoding: 'raw', rawLength: body.member.length, bytes: body.member } };
 
 const poseOf = (m: IslandMember): PoseState => ({ pos: m.vessel.r, vel: m.vessel.v, att: m.vessel.q, rate: m.vessel.w });
 
@@ -221,11 +229,8 @@ function statedInKey(m: IslandMember): boolean {
  * operation is the statement, and a frame does not wait where a whole member may (the session layer's budget).
  * NOT of a member that rests: one held on its body, asleep, or lying against another within the tolerances is
  * not due (the island's read is false for it), no operation states it, and its pose is the only thing that does.
- * AN OPTION OF THE ASSEMBLER, ON BY DEFAULT (`MessagesOptions.withholdDuePoses`, which says with what it belongs).
  */
-function statesPose(island: Island, m: IslandMember, sentWhole: ((vesselId: string) => boolean) | null, withhold: boolean): boolean {
-  // (`withhold`: `MessagesOptions.withholdDuePoses`, on by default; the exported functions state every pose unless asked.)
-  if (!withhold) return true;
+function statesPose(island: Island, m: IslandMember, sentWhole: ((vesselId: string) => boolean) | null): boolean {
   if (sentWhole !== null && sentWhole(m.vessel.id)) return false;
   return !island.outcomePending(m.vessel.id);
 }
@@ -237,34 +242,56 @@ function statesPose(island: Island, m: IslandMember, sentWhole: ((vesselId: stri
  * orbit where the island has one), float64; attitude and rates as float32 values; `acc` the proper acceleration
  * of a thrusting member in island axes.
  */
-export function islandKeyOf(host: UniverseHost, islandId: string, controlsOf: ((m: IslandMember) => WireControlState) | null = null, sentWhole: ((vesselId: string) => boolean) | null = null, withhold = false): KeyFrame | null {
+export function islandKeyOf(host: UniverseHost, islandId: string, stated: Stated, fields: ReadonlyMap<string, Float64Array> = NO_FIELDS, sentWhole: ((vesselId: string) => boolean) | null = null): KeyFrame | null {
   const h = host.islands.get(islandId);
   if (!h) return null;
   const vessels: KeyVessel[] = [];
   const vesselIds: string[] = [];
+  const stations: StatedStation[][] = [];
   const omitted: string[] = [];
   for (const m of h.island.members) {
     if (!statedInKey(m)) continue;
     const v = m.vessel;
     // (Its outcome is due: the operation states it whole, `statesPose`.)
-    if (!statesPose(h.island, m, sentWhole, withhold)) {
+    if (!statesPose(h.island, m, sentWhole)) {
       omitted.push(v.id);
       continue;
     }
     const a = v.thrust > 0 ? quat.rotate(v.q, v.properAccel) : null;
+    const of = stated.stations(m);
     vessels.push({
       slot: m.slot,
+      frame: null,
       pos: { ...v.r },
       vel: { ...v.v },
       att: { x: f32(v.q.x), y: f32(v.q.y), z: f32(v.q.z), w: f32(v.q.w) },
       rate: { x: f32(v.w.x), y: f32(v.w.y), z: f32(v.w.z) },
       acc: a ? { x: f32(a.x), y: f32(a.y), z: f32(a.z) } : null,
-      controls: controlsOf ? controlsOf(m) : wireControlsOf(h.island, m),
+      stations: wireStations(of, stated.numberOf, true),
     });
     vesselIds.push(v.id);
+    stations.push(of);
   }
   const message: IslandKeyMessage = { type: 'islandKey', island: islandNumber(islandId), tick: h.island.tick, vessels };
-  return omitted.length > 0 ? { message, vesselIds, omitted } : { message, vesselIds };
+  return { message, vesselIds, stations, fields, ...(omitted.length > 0 ? { omitted } : {}) };
+}
+
+/** What a key and a delta state of a member besides its pose: its stations, and the session's numbers for their frames. */
+export interface Stated {
+  stations: (m: IslandMember) => StatedStation[];
+  numberOf: NumberOf;
+}
+
+const NO_FIELDS: ReadonlyMap<string, Float64Array> = new Map();
+
+/** The module fields of a vessel that are told as they change, worked out once a tick for however many sessions. */
+const fastFields = new WeakMap<Vessel, { tick: number; values: Float64Array }>();
+function fastFieldsOf(v: Vessel, tick: number): Float64Array {
+  const known = fastFields.get(v);
+  if (known?.tick === tick) return known.values;
+  const values = wireValues(v, 'fast');
+  fastFields.set(v, { tick, values });
+  return values;
 }
 
 /**
@@ -274,31 +301,30 @@ export function islandKeyOf(host: UniverseHost, islandId: string, controlsOf: ((
  * stepped (the helm's craft on rails or at rest: `statedInKey`) is in no delta: between two keys it is the
  * function of the tick it always was, and the next key states it again.
  */
-export function islandDeltaOf(host: UniverseHost, islandId: string, key: KeyFrame, quantise: PoseQuantiser, controlsOf: ((m: IslandMember) => WireControlState) | null = null, sentWhole: ((vesselId: string) => boolean) | null = null, withhold = false): IslandDeltaMessage | null {
+export function islandDeltaOf(host: UniverseHost, islandId: string, key: KeyFrame, quantise: PoseQuantiser, stated: Stated, sentWhole: ((vesselId: string) => boolean) | null = null): IslandDeltaMessage | null {
   const h = host.islands.get(islandId);
   if (!h || h.island.tick < key.message.tick) return null;
   // (A member the key left out for its due outcome is in no delta against it, due still or not: `KeyFrame.omitted`.)
-  const stated = key.omitted ? h.island.members.filter((m) => statedInKey(m) && !key.omitted!.includes(m.vessel.id)) : h.island.members.filter(statedInKey);
+  const members = key.omitted ? h.island.members.filter((m) => statedInKey(m) && !key.omitted!.includes(m.vessel.id)) : h.island.members.filter(statedInKey);
   // (The same members at the same slots: a member that came or went, stepped or not, moves the slots; one that
   // began to be stepped, or took a pilot, is not in the key.)
-  if (stated.length !== key.vesselIds.length || stated.some((m, i) => m.vessel.id !== key.vesselIds[i] || m.slot !== key.message.vessels[i]!.slot)) return null;
+  if (members.length !== key.vesselIds.length || members.some((m, i) => m.vessel.id !== key.vesselIds[i] || m.slot !== key.message.vessels[i]!.slot)) return null;
   const dt = h.island.tick - key.message.tick;
   return {
     type: 'islandDelta',
     island: key.message.island,
     tick: h.island.tick,
     keyTick: key.message.tick,
-    vessels: stated.flatMap((m, i): IslandDeltaMessage['vessels'] => {
+    vessels: members.flatMap((m, i): IslandDeltaMessage['vessels'] => {
       if (m.mode !== 'integrated') return [];
-      const slot = m.slot;
-      const now = controlsOf ? controlsOf(m) : wireControlsOf(h.island, m);
-      const was = key.message.vessels[i]!.controls;
-      const same = (Object.keys(now) as (keyof WireControlState)[]).every((k) => (k === 'sasHold' ? JSON.stringify(now.sasHold) === JSON.stringify(was.sasHold) : now[k] === was[k]));
-      // (Its outcome is due: no pose, `statesPose`; its control state when it changed, as a control frame carries it.)
-      if (!statesPose(h.island, m, sentWhole, withhold)) return same ? [] : [{ slot, pose: null, controls: now, partFast: null, contact: null }];
+      const changed = stationsChanged(stated.stations(m), key.stations[i]!);
+      const stations = changed.length > 0 ? wireStations(changed, stated.numberOf, false) : null;
+      const fast = writeWireFields(m.vessel, 'fast', fastFieldsOf(m.vessel, h.island.tick), key.fields.get(m.vessel.id) ?? null);
+      // (Its outcome is due: no pose, `statesPose`; its stations when they changed, as a control frame carries them.)
+      if (!statesPose(h.island, m, sentWhole)) return stations === null && fast === null ? [] : [{ slot: m.slot, pose: null, supported: null, stations, fast }];
       const pose = {} as DeltaPose;
       quantise(key.message.vessels[i]!, dt, poseOf(m), pose);
-      return [{ slot, pose, controls: same ? null : now, partFast: null, contact: null }];
+      return [{ slot: m.slot, pose, supported: null, stations, fast }];
     }),
   };
 }
@@ -317,8 +343,10 @@ export interface DroppedInput {
   /** The host's number of the input (`UniverseHost.input`'s `seq`). */
   seq: number;
   stampTick: number;
-  /** The tick its vessel left the island at. */
+  /** The tick its vessel left the island at, or its hand the station. */
   tick: number;
+  /** 'station': its hand sat down elsewhere first. */
+  reason: Extract<InputDropReason, 'refused' | 'station'>;
 }
 
 /**
@@ -343,16 +371,17 @@ export function inputAckOf(inputs: readonly AppliedInput[], marginMs: number | n
 // ------------------------------------------------------------------------------ another pilot's inputs
 
 /**
- * The control state an input of a pilot leaves on its vessel, AT THE TICK THE INPUT IS APPLIED AT: said when the
- * input is journaled, which for an input stamped ahead is before the island stands there (`HostMessages.foretell`).
+ * How a sample leaves the station it is of, AT THE TICK IT IS APPLIED AT: said when the input is journaled, which for one stamped ahead is
+ * before the island stands there (`IslandStream.foretell`).
  */
 export interface ControlChange {
   tick: number;
   vesselId: string;
-  /** The member's slot (when the input was journaled; a slot that has moved by the tick is a resync: `HostMessages.seen`). */
+  /** The member's slot (when the input was journaled; a slot that has moved by the tick is a resync: `IslandStream.seen`). */
   slot: number;
-  author: string;
-  controls: WireControlState;
+  /** Null: said of the island as it stands, to everybody. */
+  author: string | null;
+  stations: StatedStation[];
 }
 
 /** What a gateway holds for a session when it asks for its messages: the key it last pushed and the wire's quantiser. */
@@ -362,60 +391,16 @@ export interface SessionFrames {
 }
 
 /**
- * A CONTROL FRAME: an `islandDelta` STAMPED WITH THE TICK AN INPUT OF ANOTHER PILOT IS APPLIED AT, naming that one
- * member with the `controls` group alone: the control state the input leaves. It is made when the input is
- * journaled ("with inputs"), so its tick may lie AHEAD of the
- * island by the input's margin: a receiver holds it until its replica stands at that tick and applies it there
- * (`inputsOfControlState`), after the operations of that stamp. It carries no pose (an input moves nothing, and
- * the pose of a tick that has not been stepped does not exist): the gateway's own deltas carry the poses.
+ * A CONTROL FRAME: an `islandDelta` STAMPED WITH THE TICK ANOTHER HAND'S SAMPLE IS APPLIED AT, naming that one member with the station the
+ * sample is of. It is made when the input is journaled ("with inputs"), so its tick may lie AHEAD of the island by the input's margin: a
+ * receiver holds it until its replica stands at that tick and applies it there, after the operations of that stamp. It carries no pose
+ * (an input moves nothing, and the pose of a tick that has not been stepped does not exist): the deltas carry the poses.
  * Null when the change is older than the session's key (the key states it).
  */
-export function controlFrameOf(island: number, c: ControlChange, frames: SessionFrames | null): IslandDeltaMessage | null {
+export function controlFrameOf(island: number, c: ControlChange, frames: SessionFrames | null, numberOf: NumberOf): IslandDeltaMessage | null {
   const key = frames ? frames.key.message : null;
   if (key && (key.island !== island || c.tick < key.tick)) return null;
-  return { type: 'islandDelta', island, tick: c.tick, keyTick: key ? key.tick : c.tick, vessels: [{ slot: c.slot, pose: null, controls: c.controls, partFast: null, contact: null }] };
-}
-
-/**
- * THE CONTROL STATE AN INPUT LEAVES, from the state before it: what `Island.applyInput` does to what
- * `wireControlsOf` reads, and nothing else. What the island refuses changes nothing: an input of an account that
- * is not at the vessel's helm; a lever or a switch of a vessel without command authority; SAS switched on where
- * there is none. Levers are taken to the wire's grid as `wireControlsOf` takes the seat's.
- */
-export function controlsAfter(island: Island, m: IslandMember, state: WireControlState, input: IslandInput): WireControlState {
-  const word = island.wordOf(input);
-  if (word === null) return state;
-  const seat = island.seatOf(input.accountId);
-  if (!seat || seat.vesselId !== m.vessel.id || m.pilot !== input.accountId) return state;
-  if (word.kind === 'reference') return { ...state, velocityReference: word.reference };
-  if (!m.controllable) return state;
-  if (word.kind === 'controls') {
-    const c = word.controls;
-    const hold = word.sasHold;
-    return {
-      ...state,
-      throttle: Math.max(0, Math.min(255, Math.round(c.throttle * 255))),
-      pitch: axis(c.pitch),
-      yaw: axis(c.yaw),
-      roll: axis(c.roll),
-      tx: axis(c.translate.x),
-      ty: axis(c.translate.y),
-      tz: axis(c.translate.z),
-      sasHold: hold ? { x: f32(hold.x), y: f32(hold.y), z: f32(hold.z) } : null,
-    };
-  }
-  switch (word.command.kind) {
-    case 'sas':
-      return word.command.on && !structureOf(m.vessel).sasAvailable ? state : { ...state, sasEnabled: word.command.on };
-    case 'sasMode':
-      return { ...state, sasMode: word.command.mode };
-    case 'rcs':
-      return { ...state, rcsEnabled: word.command.on };
-    case 'fineControl':
-      return { ...state, fineControl: word.command.on };
-    default:
-      return state;
-  }
+  return { type: 'islandDelta', island, tick: c.tick, keyTick: key ? key.tick : c.tick, vessels: [{ slot: c.slot, pose: null, supported: null, stations: wireStations(c.stations, numberOf, false), fast: null }] };
 }
 
 // --------------------------------------------------------------------------------------------- the clock
@@ -498,7 +483,7 @@ export function censusEntryOf(u: Universe, rec: VesselRec, viewer: string | null
     ownerCallsigns: rec.crafts.map((c) => (anybodys || c.ownerId === null ? null : u.callsignOf(c.ownerId))),
     bodyId: rec.bodyId,
     patches,
-    landed: rec.landed ? { bodyId: rec.bodyId, latitude: rec.x, longitude: rec.y, altitude: rec.z } : null,
+    landed: rec.landed ? { bodyId: rec.bodyId, latitude: rec.x, longitude: rec.y, altitude: rec.z, q: restsAs(rec) } : null,
     headTick: head,
     horizonTick: chain && chain.horizonTick !== null && Number.isFinite(chain.horizonTick) ? chain.horizonTick : null,
     chainEndTick,
@@ -510,6 +495,8 @@ export function censusEntryOf(u: Universe, rec: VesselRec, viewer: string | null
     expiresWallMs: expiryWallMs(expiryOf(u, rec)),
     thrusting: rec.integrated,
     revision: rec.revision,
+    structureRevision: 0,
+    access: rec.crafts.map((c) => accessBits(thingOf(u, rec, c).access)),
   };
 }
 
@@ -904,14 +891,39 @@ export function padsMessageOf(u: Universe, siteIds: readonly SiteId[]): PadsMess
   return { type: 'pads', pads: siteIds.flatMap((id) => u.padStates(id)) };
 }
 
-/** `spawnQueued` from the directory's effect: the place and the honest wait, with the server's wall clock, and why the wait is longer than the plain plan (lead decision F12). */
-export function spawnQueuedOf(u: Universe, e: Extract<Effect, { kind: 'spawnQueued' }>): SpawnQueuedMessage {
-  return { type: 'spawnQueued', reqId: e.reqId, position: e.position, etaSeconds: e.etaSeconds, serverMs: Math.round(u.wall), padClass: e.padClass, reason: e.reason };
+/** `enterQueued` from the directory's effect: the place and the honest wait, with the server's wall clock, and why the wait is longer than the plain plan. */
+export function enterQueuedOf(u: Universe, e: Extract<Effect, { kind: 'spawnQueued' }>): EnterQueuedMessage {
+  return { type: 'enterQueued', reqId: e.reqId, position: e.position, etaSeconds: Math.ceil(e.etaSeconds), serverMs: Math.round(u.wall), padClass: e.padClass, reason: e.reason };
 }
 
-/** `seatResult` from the directory's effect. */
-export function seatResultOf(e: Extract<Effect, { kind: 'seatResult' }>): SeatResultMessage {
-  return { type: 'seatResult', reqId: e.reqId, result: e.ok && e.vesselId !== null ? { ok: true, vesselId: e.vesselId, clockId: e.clockId } : { ok: false, reason: e.reason ?? 'Refused', alternative: null } };
+/** The profile of the first place a craft is flown from; '' for one that is flown from nowhere. */
+function profileOf(u: Universe, vehicleId: string): string {
+  for (const p of u.defs.vehicles[vehicleId]?.parts ?? []) {
+    const def = u.defs.parts[p.def];
+    const place = def === undefined ? undefined : placesOf(def).find((x) => x.helm && x.profile !== null);
+    if (place) return place.profile!;
+  }
+  return '';
+}
+
+/** The craft of a vessel its pilot sits in. */
+const craftOf = (rec: VesselRec, pilot: PilotRec) => rec.crafts.find((c) => c.craftId === pilot.seatCraft) ?? rec.crafts.find((c) => c.command && c.ownerId === pilot.accountId) ?? rec.crafts.find((c) => c.command) ?? rec.crafts[0];
+
+/** Where a session that is back finds itself, for its `welcome`; null when nobody of the account sits anywhere and nothing waits for a pad. */
+export function resumedOf(u: Universe, accountId: string, queued: Omit<EnterQueuedMessage, 'type'> | null, lastInputSeq: number): WelcomeMessage['resumed'] {
+  const pilot = u.pilots.get(accountId);
+  const rec = pilot && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
+  if (!pilot || (!rec && queued === null)) return null;
+  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+}
+
+/** `entered` from the directory's effect: the seat that was taken, with the number its samples and buttons name it by. */
+export function enteredOf(u: Universe, e: Extract<Effect, { kind: 'seatResult' }>): EnteredMessage {
+  const pilot = u.pilots.get(e.accountId);
+  const rec = e.ok && e.vesselId !== null ? u.vessel(e.vesselId) : null;
+  if (!rec || !pilot || e.clockId === null) return { type: 'entered', reqId: e.reqId, result: { ok: false, reason: e.reason ?? 'Refused', instead: null } };
+  const craft = craftOf(rec, pilot);
+  return { type: 'entered', reqId: e.reqId, result: { ok: true, clockId: e.clockId, person: 0, station: pilot.station, profile: craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say: null } };
 }
 
 /** `notice` from the directory's effect: the keep-out of an island above its budget, else information. */
@@ -1143,12 +1155,17 @@ export function slowValuesOf(island: Island): SlowValue[] {
 
 const slowKey = (s: SlowValue): string => `${s.vesselId}|${s.part}|${s.index}`;
 
-/** `islandSlow` of the given values (resource fractions and part temperatures on the wire's grids), by member. */
-export function islandSlowOf(islandId: string, tick: number, values: readonly SlowValue[]): IslandSlowMessage {
+/** `islandSlow` of the given values (resource fractions and part temperatures on the wire's grids) and of what changed of the modules (`fields`, by slot), by member. */
+export function islandSlowOf(islandId: string, tick: number, values: readonly SlowValue[], fields: ReadonlyMap<number, Uint8Array> = new Map()): IslandSlowMessage {
   const bySlot = new Map<number, IslandSlowMessage['vessels'][number]>();
+  const entryOf = (slot: number): IslandSlowMessage['vessels'][number] => {
+    let entry = bySlot.get(slot);
+    if (!entry) bySlot.set(slot, (entry = { slot, resources: [], temps: [], fields: fields.get(slot) ?? null }));
+    return entry;
+  };
+  for (const slot of fields.keys()) entryOf(slot);
   for (const s of values) {
-    let entry = bySlot.get(s.slot);
-    if (!entry) bySlot.set(s.slot, (entry = { slot: s.slot, resources: [], temps: [] }));
+    const entry = entryOf(s.slot);
     if (s.index >= 0) entry.resources.push({ part: s.part, index: s.index, fraction: s.q / SLOW_GRID });
     else entry.temps.push({ part: s.part, kelvin: s.q / KELVIN_GRID });
   }
@@ -1157,8 +1174,10 @@ export function islandSlowOf(islandId: string, tick: number, values: readonly Sl
 
 // --------------------------------------------------------------------------------- the near tier (14, B)
 
-/** The wire's near-tier attitude (`nearAttitude` of src/net: the index of the largest component and the three others on its grid). */
+/** The wire's near-tier attitude (`toAttitude15` of src/net: the index of the largest component and the three others on its grid). */
 export type NearAttitude = (q: Quat) => [0 | 1 | 2 | 3, number, number, number];
+/** The wire's grid of an acceleration felt, m/s^2 (`toByte` of src/net with the greatest it carries). */
+export type NearAcceleration = (a: number) => number;
 
 /**
  * What a gateway asks the near tier with: the wire's attitude grid. THE TIER'S NUMBERS ARE THE RULES'
@@ -1171,15 +1190,15 @@ export interface NearOptions {
   reach?: number;
   /** Within this distance a vessel is in the `near` band (fine grid); beyond it in the `far` band (coarse grid), m. Absent: `limits.nearBand`. */
   nearBand?: number;
-  /** An island whose reach time to another owner's vessel is at most this is warm: its pilots' controls are sent, s (7.3). Absent: `limits.nearWarmTau`. */
-  warmTau?: number;
   /** False: the far band is not due, and nothing that it states is looked at. */
   far?: boolean;
   attitude: NearAttitude;
+  felt: NearAcceleration;
 }
 
-/** The near tier of one session: the reference orbits that are new to it, and its two bands (null when a band is empty, or not asked for). */
+/** The near tier of one session: who came into it and who left, the reference orbits that are new to it, and its two bands (null when a band is empty, or not asked for). To be sent in this order. */
 export interface NearTier {
+  set: NearSetMessage | null;
   origins: NearOriginMessage[];
   near: NearMessage | null;
   far: NearMessage | null;
@@ -1201,20 +1220,26 @@ export function farSetNumber(clockId: string): number {
 /** Units per metre of the near tier's fine and coarse grids (1 mm and 1 m; the wire's `NEAR_FINE`, `NEAR_COARSE`). */
 const NEAR_FINE_GRID = 1000;
 const NEAR_COARSE_GRID = 1;
+const THRUST_GRID = 65535;
 
-function nearVesselOf(vessel: Vessel | Still, island: number, s: { r: Vec3; v: Vec3; q?: Quat }, at: { r: Vec3; v: Vec3 }, coarse: boolean, controls: WireControlState | null, attitude: NearAttitude): NearVessel {
+function nearArcOf(vessel: Vessel | Still, island: number, s: { r: Vec3; v: Vec3; q?: Quat }, at: { r: Vec3; v: Vec3 }, coarse: boolean, o: NearOptions): NearArc {
   const grid = coarse ? NEAR_COARSE_GRID : NEAR_FINE_GRID;
   // (Its attitude at the sample's tick where the host states one, `UniverseHost.memberShownAt`: a craft that turns while its island rests.)
-  const [attLargest, qa, qb, qc] = attitude(s.q ?? vessel.q);
+  const q = s.q ?? vessel.q;
+  const [attLargest, qa, qb, qc] = o.attitude(q);
   const flies = 'parts' in vessel;
-  const burning = flies && anyEngineBurning(vessel);
-  const push = flies && vessel.thrust > 0 && v3.len(vessel.properAccel) > 0 ? v3.normalize(vessel.properAccel) : null;
-  let flameout = false;
-  if (flies) for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'engine' && m.flameout) flameout = true;
+  const thrust: number[] = [];
+  if (flies) {
+    for (const p of vessel.parts) {
+      p.modules.forEach((m, i) => {
+        const def = p.def.modules[i];
+        if (m.type === 'engine' && m.thrust > 0 && def?.type === 'engine') thrust.push(Math.max(0, Math.min(THRUST_GRID, Math.round((m.thrust / def.thrustVac) * THRUST_GRID))));
+      });
+    }
+  }
+  const a = flies && vessel.thrust > 0 ? quat.rotate(q, vessel.properAccel) : null;
   return {
-    vesselId: vessel.id,
     island,
-    coarse,
     // (An integer of the grid, never a negative zero: what the wire's decoder gives back is what was sent.)
     px: Math.round((s.r.x - at.r.x) * grid) + 0,
     py: Math.round((s.r.y - at.r.y) * grid) + 0,
@@ -1226,45 +1251,14 @@ function nearVesselOf(vessel: Vessel | Still, island: number, s: { r: Vec3; v: V
     qa: qa + 0,
     qb: qb + 0,
     qc: qc + 0,
-    throttle: Math.max(0, Math.min(255, Math.round((controls ? controls.throttle / 255 : flies ? vessel.appliedControls.throttle : vessel.throttle) * 255))),
-    thrust: push ? { x: axis(push.x), y: axis(push.y), z: axis(push.z) } : null,
-    stage: flies ? (vessel.crafts[vessel.helm.craft]?.nextStage ?? 0) : vessel.stage,
-    burning,
-    flameout,
-    controls,
+    ax: a ? o.felt(a.x) + 0 : 0,
+    ay: a ? o.felt(a.y) + 0 : 0,
+    az: a ? o.felt(a.z) + 0 : 0,
+    thrust,
   };
 }
 
-// ----------------------------------------------------------------------------------------- the worldline
-
-/**
- * `worldline`: the COMMITTED segments of one vessel between two ticks, from the worldline rows the directory
- * wrote ahead (the store's; a forecast row is no committed segment). A conic row is the conic through its
- * state at its first tick, a landed row a rest on the body, an arc row its 1 Hz samples; a segment ends where
- * the next row begins, the last at its own end or at `toTick`.
- */
-export function worldlineOf(u: Universe, rows: readonly WorldlineRow[], vesselId: string, fromTick: number, toTick: number): WorldlineMessage {
-  const mine = rows.filter((r) => r.vesselId === vesselId && r.kind !== 'forecast').sort((a, b) => a.fromTick - b.fromTick);
-  const segments: WorldlineSegment[] = [];
-  mine.forEach((row, i) => {
-    const next = mine[i + 1];
-    const from = Math.max(row.fromTick, fromTick);
-    const to = Math.min(next ? next.fromTick : Math.max(row.toTick, toTick), toTick);
-    if (to < from) return;
-    if (row.kind === 'landed') segments.push({ kind: 'rest', bodyId: row.bodyId, latitude: row.r.x, longitude: row.r.y, altitude: row.r.z, fromTick: from, toTick: to });
-    else if (row.kind === 'conic') segments.push({ kind: 'conic', bodyId: row.bodyId, conic: makeOrbit(row.bodyId, u.system.body(row.bodyId).mu, row.r, row.v, row.fromTick / TPS).conic, fromTick: from, toTick: to });
-    else {
-      const samples: { tick: number; r: Vec3; v: Vec3 }[] = [];
-      const s = row.samples ?? [];
-      for (let k = 0; k * 6 + 5 < s.length; k++) {
-        const tick = row.fromTick + k * TPS;
-        if (tick >= from && tick <= to) samples.push({ tick, r: { x: s[k * 6]!, y: s[k * 6 + 1]!, z: s[k * 6 + 2]! }, v: { x: s[k * 6 + 3]!, y: s[k * 6 + 4]!, z: s[k * 6 + 5]! } });
-      }
-      if (samples.length > 0) segments.push({ kind: 'arc', bodyId: row.bodyId, samples });
-    }
-  });
-  return { type: 'worldline', vesselId, fromTick, toTick, segments };
-}
+const flamedOut = (vessel: Vessel | Still): boolean => 'parts' in vessel && vessel.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.flameout));
 
 // ------------------------------------------------------------------------------------------ the assembly
 
@@ -1325,6 +1319,17 @@ export function feedEventOf(n: number, wallMs: number, tick: number | null, kind
 
 /** How many lines of the feed the stream keeps for whoever takes them (`IslandStream.takeNews`). */
 const NEWS_KEPT = 64;
+
+/** The number of a vehicle on the wire: its place in the sorted list, from 1; 0 for one that is not in it. */
+const vehicleNumbers = new WeakMap<object, ReadonlyMap<string, number>>();
+function vehicleNumber(defs: Pick<Universe['defs'], 'vehicles'>, vehicleId: string): number {
+  let known = vehicleNumbers.get(defs.vehicles);
+  if (known === undefined) vehicleNumbers.set(defs.vehicles, (known = new Map(Object.keys(defs.vehicles).sort().map((id, i) => [id, i + 1]))));
+  return known.get(vehicleId) ?? 0;
+}
+
+/** Where the hands of an author stand at a station: a hand's own, or what a plan writes. */
+const handOf = (s: StationRuntime, author: string): number[] => (s.goal === author ? s.controls.values : s.hand).slice();
 
 /** The rows the feed names ships by. */
 interface FeedRows {
@@ -1542,52 +1547,45 @@ class Trail<T> {
 }
 
 /**
- * WHAT A STREAM STILL HAS NO CARRIER FOR, as `HostMessages.entersOf` names it: each costs the sessions aboard the
- * island said again. SINCE PROTOCOL 10 (`MessagesOptions.carryInputs`) every island
- * input is carried - the levers and the reference by the control frames, `stage` and `legs` by their events, a
- * destruct by its `destroy` operation, every other kind by the `input` operation (`carriedByInput`) - and two remain:
+ * WHAT A STREAM HAS NO CARRIER FOR, as `HostMessages.entersOf` names it: each costs the sessions aboard the island said again. Every island
+ * input is carried - the samples by the control frames, `stage` and `legs` by their events, a destruct by its `destroy` operation, every
+ * other kind by the `input` operation (`carriedByInput`) - and two remain:
  *  - 'add': THE HOST'S `add` CALL, no input (formation, an admitted copy, a merge, a vessel that arrives): the wire's
  *    `add` operation holds the vessel alone, and the island needs the call's `AddOptions` (`bornTick`, `revision`, its
  *    conic and next event, `entering`, `admittedFromHead`) and the seats of the pilots aboard;
- *  - 'input unplaced': A PILOT'S LEVERS THE FRAMES FORETOLD AND THE ISLAND DID NOT DO SO (`IslandStream.seen`): a member
- *    order that moved between the row and the tick, a refusal that arose in between - the frames told a state the
- *    island does not hold, and no message takes it back.
- * With `carryInputs` false (the stream of protocol 9, for a gateway whose receiver does not read the operation) every
- * input the operation would carry, and a destruct, is one more (`UNCARRIED_BEFORE_PROTOCOL_10`).
+ *  - 'input unplaced': A FRAME NAMED A MEMBER BY A SLOT THAT MOVED before its tick (`IslandStream.seen`): it told a state of another
+ *    member, and no message takes it back.
  */
 export const UNCARRIED = ['add', 'input unplaced'] as const;
-/** What the stream of protocol 9 had no carrier for besides (`carryInputs` false), each said again in the island: an input of its kind other than the levers, the reference and the helm's four, `stage` and `legs`; every other command as 'command abort' or 'command lights'. */
-export const UNCARRIED_BEFORE_PROTOCOL_10 = ['input exit', 'input station', 'input engage', 'input helm', 'input add', 'input remove', 'input reservation', 'input destruct', 'input timer', 'input rate', 'input mergeAt', 'input protect', 'input settle', 'input clearing', 'command abort', 'command lights'] as const;
-export type Uncarried = (typeof UNCARRIED)[number] | `input ${IslandInput['kind']}` | 'command abort' | 'command lights';
+export type Uncarried = (typeof UNCARRIED)[number];
 
 /**
- * The inputs the `input` operation carries: every one a replica applies as the island did, but the levers and the ball's reference (the
- * control frames carry them, and a refused one is no landing) and the stage and the legs (events of the island tell of them). The other
- * switches of a helm are carried besides the frames that foretell them: a division gives them to both pieces, and a frame of the same
- * stamp, set after the operations, cannot say one that was applied before it.
+ * The inputs the `input` operation carries: every one a replica applies as the island did, but the samples (the control frames carry
+ * them, and a refused one is no landing) and the stage and the legs (events of the island tell of them).
  */
 export function carriedByInput(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
-  if (INPUT_REPLICATION[input.kind].replica !== 'apply' || input.kind === 'controls') return false;
-  const word = island.wordOf(input);
-  return word === null || (word.kind === 'command' && word.command.kind !== 'stage' && word.command.kind !== 'legs');
+  return INPUT_REPLICATION[input.kind].replica === 'apply' && input.kind !== 'controls' && !byEvent(island, input);
 }
 
-/** What the control frames of a vessel say. */
-const inFrames = (word: SeatWord | null): boolean =>
-  word !== null && (word.kind !== 'command' || word.command.kind === 'sas' || word.command.kind === 'sasMode' || word.command.kind === 'rcs' || word.command.kind === 'fineControl');
+/** Told by the island's own events, at the tick they are applied at. */
+function byEvent(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
+  if (input.kind !== 'act') return false;
+  const word = island.wordOf(input);
+  return word?.kind === 'command' && (word.command.kind === 'stage' || word.command.kind === 'legs');
+}
 
-/** The member a hand's input is for: where its principal sits, or will by the queue. */
-function memberOf(island: Island, accountId: string): IslandMember | null {
-  const seat = island.seatOf(accountId);
+/** The member an input is for: where its principal sits, or will by the queue; a goal's, where it has a station. */
+function memberOf(island: Island, principal: PrincipalId): IslandMember | null {
+  const seat = island.seatOf(principal);
   if (seat !== null) return island.member(seat.vesselId);
-  for (const i of island.queued()) if (i.kind === 'station' && i.account === accountId) return island.member(i.vesselId);
-  return null;
+  for (const i of island.queued()) if (i.kind === 'station' && i.account === principal) return island.member(i.vesselId);
+  return island.members.find((m) => m.vessel.parts.some((p) => p.stations?.some((s) => s.goal === principal) === true)) ?? null;
 }
 
 /** Why a session was sent an island: it entered one, it is in another, the island's epoch changed, it asked, or a call the wire cannot carry. */
 export type EnterReason = 'entered' | 'moved' | 'epoch' | 'asked' | Uncarried;
 
-/** An input of a pilot that changes its vessel's control state, between its journal row and its effect. */
+/** A sample or a button of a station, between its journal row and its effect. */
 interface PendingInput {
   /** The tick it is applied at: the island's own for one given where the island stands, else its stamp. */
   tick: number;
@@ -1598,16 +1596,10 @@ interface PendingInput {
   /** Queued for a later tick (applied at the head of the advance that leaves it), not in the host's call. */
   queued: boolean;
   input: IslandInput;
-  /** The control state of its vessel once it is applied, as foretold, and whether that is another than the state before it. */
-  after: WireControlState;
-  changes: boolean;
-  /** What the watchers were told for its tick (`after` as it was foretold then); null: nothing yet. */
-  told: WireControlState | null;
-}
-
-function sameControls(a: WireControlState, b: WireControlState): boolean {
-  const hold = a.sasHold === null ? b.sasHold === null : b.sasHold !== null && a.sasHold.x === b.sasHold.x && a.sasHold.y === b.sasHold.y && a.sasHold.z === b.sasHold.z;
-  return hold && a.throttle === b.throttle && a.pitch === b.pitch && a.yaw === b.yaw && a.roll === b.roll && a.tx === b.tx && a.ty === b.ty && a.tz === b.tz && a.sasEnabled === b.sasEnabled && a.rcsEnabled === b.rcsEnabled && a.fineControl === b.fineControl && a.sasMode === b.sasMode && a.velocityReference === b.velocityReference;
+  /** What a sample leaves of its station, as foretold: the station, where its hands stand, and whether it is another than before. Null: nothing (a button, or hands that are not there yet). */
+  after: { station: StatedStation; hand: readonly number[]; changes: boolean } | null;
+  /** What the watchers were told for its tick; null: nothing yet. */
+  told: StatedStation | null;
 }
 
 interface IslandLog {
@@ -1650,11 +1642,19 @@ interface StreamFeed {
   resync: boolean;
   /** How often the session was sent an island, by reason. */
   enters: Map<EnterReason, number>;
+  /** The numbers of the frames the session was told. */
+  frames: FrameTable;
+  /** The module fields that are told as they change, as they stood at the session's last key (or in the island it was sent), by vessel. */
+  fastAt: Map<string, Float64Array>;
+  /** Those told now and then, as it holds them. */
+  slowFields: Map<string, Float64Array>;
   /** The slow values the session holds (those of the island it was sent, then what `slow` sent), and where the round robin stands. */
   slowSent: Map<string, number>;
   slowCursor: number;
   /** The reference orbits the session holds for the islands of its near tier, by island number. */
   nearOrigins: Map<number, NearOrigin>;
+  /** What it was told is near, by vessel id, with what was said of its owners. */
+  nearSet: Map<string, string>;
   /** Feed lines not yet taken. */
   lines: FeedLine[];
   /** The acknowledgements not yet told, in the order the inputs came, EACH WITH THE NUMBER OF THE BATCH THAT HOLDS ITS JOURNAL ROW (`take`). */
@@ -1697,45 +1697,8 @@ interface DecidedFeed {
   pass: number;
 }
 
-/** How a `HostMessages` assembles its stream, where a gateway decides it. */
-export interface MessagesOptions {
-  /**
-   * NO POSE OF A MEMBER WHOSE OUTCOME IS DUE (`statesPose`, builder F11's 0bc1b4dd). ON BY DEFAULT (the lead's
-   * word of 2026-12-03 on the contact stream; it was an option that was off, request universe-directory-23,
-   * while an outcome was a whole member that could wait a second in the session layer's downstream budget: a
-   * pose withheld that long put a wreck's piece back by 13 to 24 m when its outcome arrived). THE RULE BELONGS
-   * WITH THE ISLAND'S COMPACT OUTCOMES (contact-docking's 319117c1, 3f1934ea: a break-up's first second is state
-   * forms, not whole members, and they leave within a few ticks of the touch): a pose withheld for those ticks
-   * is right, and one stated in them is what a predicting client refuses and asks its island again for. A
-   * gateway that still sends whole members under a budget states `false`.
-   */
-  withholdDuePoses?: boolean;
-  /**
-   * A pilot whose ship ended goes on watching its island (`IslandStream.watched`, `followOut`). On by default; a gateway
-   * whose receiver cannot hold a replica without its own ship states `false`, and is handed nothing from the pass in
-   * which the ship is gone.
-   */
-  followOut?: boolean;
-  /**
-   * PROTOCOL 10's CARRIER (request universe-directory-43 and its amendment; the lead's decision on request
-   * universe-directory-6): EVERY INPUT THE ISLAND TAKES of a kind `carriedByInput` names goes to the sessions of
-   * the island as the `input` operation - one island input in the island's own encoding (`encodeIslandInput`) -
-   * WHEN THE ISLAND TAKES IT: one queued for a later tick when it is queued, stamped at its tick; one applied in the
-   * call at the island's tick - EXACTLY ONCE to each session that holds the island's bytes from before it, never to
-   * the author of a command - IN PLACE OF THE ISLAND SAID AGAIN (`UNCARRIED`). `IslandStream.inputTaken` has the
-   * rule. ON BY DEFAULT SINCE F20 (resolved by the client's builder 15 in 9ba228f2: its
-   * harness flies this stream and carries nothing over it; server-persistence-20: the shard states true): false is
-   * the stream of protocol 9 (the island said again for each, `UNCARRIED_BEFORE_PROTOCOL_10`), for a receiver that
-   * does not read the operation - a gateway that feeds one states it.
-   */
-  carryInputs?: boolean;
-}
-
-/**
- * How an `IslandStream` is made where the host stands: how it assembles its stream, and WHERE THE DIRECTORY'S SIDE
- * HEARS WHAT THE HOST TOLD THAT IS THE DIRECTORY'S TO WORD.
- */
-export interface StreamOptions extends MessagesOptions {
+/** How an `IslandStream` is made where the host stands: WHERE THE DIRECTORY'S SIDE HEARS WHAT THE HOST TOLD THAT IS THE DIRECTORY'S TO WORD. */
+export interface StreamOptions {
   /**
    * The host has carried out an effect the directory decided FOR A SESSION (its clock, a seat, a prompt, a
    * notice, an offer, a pad released, the launch queue, a seat result) and says so: the stream hands it on, AT
@@ -1764,12 +1727,6 @@ export class IslandStream implements HostListener {
   private readonly logs = new Map<string, IslandLog>();
   private readonly feeds = new Map<string, StreamFeed>();
 
-  /** `MessagesOptions.withholdDuePoses`. */
-  private readonly withholdDuePoses: boolean;
-  /** `MessagesOptions.followOut`. */
-  private readonly followsOut: boolean;
-  /** `MessagesOptions.carryInputs`. */
-  private readonly carriesInputs: boolean;
   /** The author of every carried command in a log (`inputTaken`): she is not handed her own (`handed`). */
   private readonly commandAuthors = new WeakMap<IslandOpMessage, string>();
   /** `StreamOptions.told`. */
@@ -1785,9 +1742,6 @@ export class IslandStream implements HostListener {
     readonly host: UniverseHost,
     options: StreamOptions,
   ) {
-    this.withholdDuePoses = options.withholdDuePoses ?? true;
-    this.followsOut = options.followOut ?? true;
-    this.carriesInputs = options.carryInputs ?? true;
     this.told = options.told;
     host.taps.push(this);
   }
@@ -1815,7 +1769,7 @@ export class IslandStream implements HostListener {
 
   private feed(accountId: string): StreamFeed {
     let f = this.feeds.get(accountId);
-    if (!f) this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), slowSent: new Map(), slowCursor: 0, nearOrigins: new Map(), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
+    if (!f) this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames: new FrameTable(), fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, nearOrigins: new Map(), nearSet: new Map(), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
     return f;
   }
 
@@ -1839,6 +1793,8 @@ export class IslandStream implements HostListener {
     const f = this.feed(accountId);
     f.resync = true;
     f.nearOrigins.clear();
+    f.nearSet.clear();
+    f.frames.clear();
   }
 
   /** How often a session was sent an island, by reason (a gateway's count; the test of the rule of a replica). */
@@ -1916,26 +1872,16 @@ export class IslandStream implements HostListener {
       return;
     }
     const input = row.input as IslandInput;
-    const word = h.island.wordOf(input);
-    if (inFrames(word)) {
-      // Applied in the call that follows (the island stands at its tick), or queued for a later one. EITHER WAY THE
-      // WATCHERS ARE TOLD NOW what it leaves at the tick it is applied at (`foretell`). (The helm's four are carried
-      // besides, as the island applies them: `inputTaken`.)
-      const m = memberOf(h.island, input.accountId);
-      if (!m) return;
-      const vesselId = m.vessel.id;
-      const now = input.tick <= h.island.tick;
-      const before = wireControlsOf(h.island, m);
-      l.pending.push({ tick: now ? h.island.tick : input.tick, vesselId, author: input.accountId, slot: m.slot, queued: !now, input, after: before, changes: false, told: null });
-      this.foretell(l, h.island, vesselId);
-      return;
-    }
-    // A stage and the legs are told by the island's own events, at the tick they are applied at.
-    if (word?.kind === 'command' && (word.command.kind === 'stage' || word.command.kind === 'legs')) return;
-    // PROTOCOL 10: the input goes as the `input` operation when the island has taken it (`inputTaken`).
-    if (this.carriesInputs) return;
-    if (input.kind === 'act') l.uncarried.push({ what: word?.kind === 'command' && word.command.kind === 'abort' ? 'command abort' : 'command lights', author: input.accountId });
-    else l.uncarried.push({ what: `input ${input.kind}`, author: null });
+    // (A stage and the legs are told by the island's own events; every other input goes as the `input` operation when the island has taken it, `inputTaken`.)
+    if (input.kind !== 'controls' && (input.kind !== 'act' || byEvent(h.island, input))) return;
+    // Applied in the call that follows (the island stands at its tick), or queued for a later one. EITHER WAY THE
+    // WATCHERS ARE TOLD NOW what a sample leaves at the tick it is applied at (`foretell`). (A button is kept here
+    // because the samples after it state the switches it turned.)
+    const m = memberOf(h.island, input.accountId);
+    if (!m) return;
+    const now = input.tick <= h.island.tick;
+    l.pending.push({ tick: now ? h.island.tick : input.tick, vesselId: m.vessel.id, author: input.accountId, slot: m.slot, queued: !now, input, after: null, told: null });
+    this.foretell(l, h.island, m.vessel.id);
   }
 
   /**
@@ -1957,7 +1903,7 @@ export class IslandStream implements HostListener {
    *    A destruct is never carried: its `destroy` operation is.
    */
   inputTaken(islandId: string, input: IslandInput, receipt: InputReceipt): void {
-    if (!this.carriesInputs || !receipt.accepted) return;
+    if (!receipt.accepted) return;
     const h = this.host.islands.get(islandId);
     if (!h || !carriedByInput(h.island, input)) return;
     const l = this.log(islandId);
@@ -1975,36 +1921,35 @@ export class IslandStream implements HostListener {
   }
 
   /**
-   * A WATCHER IS TOLD OF ANOTHER PILOT'S INPUT WHEN IT IS JOURNALED
-   * (the near tier "with inputs"): the control state each pending input of a vessel leaves, at the tick it is
-   * applied at, is worked out from the state the island holds now and the inputs before it (`controlsAfter`, in
-   * the order the island applies them: by tick, and within a tick as its one helm gave them), and every state
-   * that is another than the one before it, or than what was told for that input before, goes into the control
-   * frames. An input stamped ahead is therefore told one input margin before the island stands at its tick (a
-   * watcher that predicts ahead of the server no longer draws the other craft without the input until the input
-   * has been applied and has come back: 250 ms at a 150 ms round trip, 1.25 mm at 0.04 m/s^2). One given where
-   * the island stands is told in the same call, as before. What was foretold is checked against the island when
-   * the input has been applied (`seen`).
+   * A WATCHER IS TOLD OF ANOTHER HAND'S SAMPLE WHEN IT IS JOURNALED (the near tier "with inputs"): how each pending input leaves its
+   * station at the tick it is applied at is tried on a copy of the stations the island holds now, with the inputs before it, in the
+   * order the island applies them, and every state that is another than the one before it, or than what was told for that input
+   * before, goes into the control frames. An input stamped ahead is therefore told one input margin before the island stands at its
+   * tick: a watcher that predicts ahead of the server draws the other craft with the input from its tick on. What was foretold is
+   * checked against the island when the input has been applied (`seen`).
    */
   private foretell(l: IslandLog, island: Island, vesselId: string): void {
-    const m = island.member(vesselId);
-    if (!m) return;
-    let state = wireControlsOf(island, m);
-    // (Stable: the inputs of one tick in the order they were journaled, which is the order of their helm's numbers.)
+    if (!island.member(vesselId)) return;
+    const profiles = controlProfiles(this.port.defs);
+    const ahead = new StationsAhead(island, vesselId);
+    // (Stable: the inputs of one tick in the order they were journaled, which is the order of their hand's numbers.)
     const mine = l.pending.filter((p) => p.vesselId === vesselId).sort((a, b) => a.tick - b.tick);
     // (A state that is told AGAIN, because an input stamped for an earlier tick came after it, is followed by every
     // state after it once more: a receiver applies the states of one tick in the order they arrive.)
     let again = false;
     for (const p of mine) {
-      const next = controlsAfter(island, m, state, p.input);
-      p.changes = !sameControls(next, state);
-      p.after = next;
-      if (p.told !== null ? again || !sameControls(p.told, next) : p.changes) {
+      const own = p.input.kind === 'controls' ? ahead.stationOf(p.author) : null;
+      const before = own === null ? null : stationsOf(ahead.stations, profiles, own)[0]!;
+      const taken = ahead.give({ ...p.input, tick: p.tick } as IslandInput);
+      p.after = null;
+      if (!taken || own === null || before === null) continue;
+      const station = stationsOf(ahead.stations, profiles, ahead.stationOf(p.author))[0]!;
+      p.after = { station, hand: handOf(ahead.stationOf(p.author)!, p.author), changes: !sameStation(station, before) };
+      if (p.told !== null ? again || !sameStation(p.told, station) : p.after.changes) {
         if (p.told !== null) again = true;
-        l.controls.push({ tick: p.tick, vesselId, slot: p.slot, author: p.author, controls: next });
-        p.told = next;
+        l.controls.push({ tick: p.tick, vesselId, slot: p.slot, author: p.author, stations: [station] });
+        p.told = station;
       }
-      state = next;
     }
   }
 
@@ -2012,10 +1957,10 @@ export class IslandStream implements HostListener {
    * What the pending inputs of an island did, read off the island as it stands. APPLIED: an input given where the
    * island stood (in the host's call that followed its row), whatever was queued for that tick or an earlier one
    * when it was (the island applies the due inputs together), and a queued one whose tick the island has left
-   * (it is applied at the head of the advance that leaves it). WHAT WAS FORETOLD IS THE ISLAND'S, OR THE WATCHERS
-   * ARE SENT THE ISLAND: the state of each vessel after the last of its applied inputs is what `foretell` said,
-   * at the slot its frames named; where it is not (a member order that moved between the row and the tick, an
-   * input the island refused for a reason that arose in between) the call has no carrier (`input unplaced`).
+   * (it is applied at the head of the advance that leaves it). WHAT WAS FORETOLD IS THE ISLAND'S, OR THE WATCHERS ARE TOLD ANEW: where
+   * the hands of the last applied sample of each author do not stand as foretold (the island refused it for a reason that arose in
+   * between, or its author had not sat down yet when it came), the station is said as it stands; where the slot its frames named is
+   * another member's by now, the call has no carrier (`input unplaced`).
    */
   private seen(l: IslandLog, island: Island): void {
     if (l.pending.length === 0) return;
@@ -2023,6 +1968,7 @@ export class IslandStream implements HostListener {
     for (let i = 0; i < l.pending.length; i++) if (!l.pending[i]!.queued) given = i;
     const left: PendingInput[] = [];
     const last = new Map<string, PendingInput>();
+    const vessels = new Set<string>();
     for (let i = 0; i < l.pending.length; i++) {
       const p = l.pending[i]!;
       const applied = island.tick > p.tick || !p.queued || (i < given && p.tick <= l.pending[given]!.tick);
@@ -2030,31 +1976,43 @@ export class IslandStream implements HostListener {
         left.push(p);
         continue;
       }
-      const held = last.get(p.vesselId);
-      if (!held || held.tick <= p.tick) last.set(p.vesselId, p);
-      // (With the rule `frame.early` off: a queued input is told here, when it has been applied.)
-      if (p.told === null && p.changes) l.controls.push({ tick: p.tick, vesselId: p.vesselId, slot: p.slot, author: p.author, controls: p.after });
+      vessels.add(p.vesselId);
+      if (p.input.kind !== 'controls') continue;
+      const held = last.get(p.author);
+      if (!held || held.tick <= p.tick) last.set(p.author, p);
     }
     l.pending = left;
-    for (const [vesselId, p] of last) {
-      const m = island.member(vesselId);
+    for (const p of last.values()) {
+      const m = island.member(p.vesselId);
       // (A member that is gone went by an operation of its own.)
       if (!m) continue;
-      if ((m.slot !== p.slot || !sameControls(wireControlsOf(island, m), p.after))) l.uncarried.push({ what: 'input unplaced', author: null });
-      // What is still to come of this vessel stands on the state the island holds now.
-      if (left.some((x) => x.vesselId === vesselId)) this.foretell(l, island, vesselId);
+      if (m.slot !== p.slot) {
+        if (p.told !== null) l.uncarried.push({ what: 'input unplaced', author: null });
+        continue;
+      }
+      const own = new StationsAhead(island, p.vesselId);
+      const station = own.stationOf(p.author);
+      if (station === null) continue;
+      const hand = handOf(station, p.author);
+      if (p.after !== null && p.after.hand.every((x, i) => x === hand[i])) continue;
+      l.controls.push({ tick: island.tick, vesselId: p.vesselId, slot: p.slot, author: p.author, stations: stationsOf(own.stations, controlProfiles(this.port.defs), station) });
     }
+    // What is still to come of these vessels stands on the state the island holds now.
+    for (const id of vessels) if (left.some((x) => x.vesselId === id)) this.foretell(l, island, id);
   }
 
   /**
-   * The control state a key or a delta states for a member AT THE ISLAND'S TICK: with the inputs queued for that
+   * The stations a key or a delta states for a member AT THE ISLAND'S TICK: with the inputs queued for that
    * tick, which the island applies before it steps from it (a replica that stands there steps with them too, and
    * a frame of such an input, told when it was journaled, says the same state for the same tick).
    */
-  private controlsAt(l: IslandLog, island: Island, m: IslandMember): WireControlState {
-    let out: WireControlState | null = null;
-    for (const p of l.pending) if (p.queued && p.vesselId === m.vessel.id && p.tick <= island.tick) out = p.after;
-    return out ?? wireControlsOf(island, m);
+  private stationsAt(l: IslandLog, island: Island, m: IslandMember): StatedStation[] {
+    const profiles = controlProfiles(this.port.defs);
+    const due = l.pending.filter((p) => p.queued && p.vesselId === m.vessel.id && p.tick <= island.tick);
+    if (due.length === 0) return stationsOf(m.vessel, profiles);
+    const ahead = new StationsAhead(island, m.vessel.id);
+    for (const p of due) ahead.give(p.input);
+    return stationsOf(ahead.stations, profiles);
   }
 
   inputApplied(accountId: string, islandId: string, seq: number, stampTick: number, appliedTick: number, fate: InputFate): void {
@@ -2070,9 +2028,9 @@ export class IslandStream implements HostListener {
     // client's own numbers: `inputDropped { reason: 'refused' }` for a lever sample, a `commandResult` that is
     // not ok for a command.
     if (fate === 'refused') return;
-    if (fate === 'dropped') {
+    if (fate === 'dropped' || fate === 'elsewhere') {
       f.acks = f.acks.filter((a) => a.seq !== seq);
-      f.dropped.push({ seq, stampTick, tick: appliedTick });
+      f.dropped.push({ seq, stampTick, tick: appliedTick, reason: fate === 'elsewhere' ? 'station' : 'refused' });
       return;
     }
     // (The batch of its journal row, as `journal` saw the host write it; a host that told of no row: the next batch.)
@@ -2216,7 +2174,7 @@ export class IslandStream implements HostListener {
     // (What the island said to its end is still to be handed to a session that follows it out: `followOut`. The log
     // goes with the last session that follows it, `letGo`.)
     const l = this.logs.get(islandId);
-    if (l && this.followsOut) {
+    if (l) {
       for (const f of this.feeds.values()) {
         if (f.islandId !== islandId || f.opCursor >= l.ops.end) continue;
         l.closed = true;
@@ -2245,18 +2203,19 @@ export class IslandStream implements HostListener {
    * True when the session was handed its island's log by this rule.
    */
   private followOut(accountId: string, f: StreamFeed, frames: SessionFrames | null, hand: (message: ServerMessage) => void): boolean {
-    // (An option of the assembler, on by default: `MessagesOptions.followOut` says for whose sake a gateway states `false`.)
-    if (!this.followsOut || f.islandId === null || f.vesselId === null) return false;
+    if (f.islandId === null || f.vesselId === null) return false;
     const l = this.logs.get(f.islandId);
     const pilot = this.port.pilots.get(accountId);
     if (!l || !pilot || pilot.vesselId !== null) return false;
     const row = vesselOfRows(this.port.vessels, f.vesselId);
     if (row !== null && row.status !== 'tombstone') return false;
     const islandId = f.islandId;
+    const numberOf: NumberOf = (ref) => f.frames.numberOf(ref);
     for (const op of l.ops.from(f.opCursor)) if (this.handed(accountId, op)) hand(op);
     const number = islandNumber(islandId);
     for (const c of l.controls.from(f.controlCursor)) {
-      const frame = c.author === accountId ? null : controlFrameOf(number, c, frames);
+      const frame = c.author === accountId ? null : controlFrameOf(number, c, frames, numberOf);
+      this.numbersFirst(f, hand);
       if (frame) hand(frame);
     }
     f.opCursor = l.ops.end;
@@ -2309,6 +2268,17 @@ export class IslandStream implements HostListener {
 
   // ---------------------------------------------------------------------------------- what a session is sent
 
+  /** The numbers of frames the session was not told yet go before what names them. */
+  private numbersFirst(f: StreamFeed, hand: (message: ServerMessage) => void): void {
+    const frames = f.frames.take();
+    if (frames !== null) hand(frames);
+  }
+
+  /** The numbers of frames that a key or a delta made since the last call uses: sent before it. Null: none are new. */
+  framesOf(accountId: string): FramesMessage | null {
+    return this.feeds.get(accountId)?.frames.take() ?? null;
+  }
+
   /** Whether an operation of the log goes to this session: every one but a carried command of its own (`inputTaken`). */
   private handed(accountId: string, op: IslandOpMessage): boolean {
     return op.body.op !== 'input' || this.commandAuthors.get(op) !== accountId;
@@ -2328,7 +2298,7 @@ export class IslandStream implements HostListener {
    */
   private watched(accountId: string): string | null {
     const f = this.feeds.get(accountId);
-    if (!this.followsOut || !f || f.islandId === null || f.vesselId === null || this.port.pilots.get(accountId)?.vesselId !== null) return null;
+    if (!f || f.islandId === null || f.vesselId === null || this.port.pilots.get(accountId)?.vesselId !== null) return null;
     const row = vesselOfRows(this.port.vessels, f.vesselId);
     return (row === null || row.status === 'tombstone') && this.host.islands.has(f.islandId) ? f.islandId : null;
   }
@@ -2392,11 +2362,14 @@ export class IslandStream implements HostListener {
         f.resync = false;
         // (The slow part state of the island it was sent is what the session holds.)
         f.slowSent = new Map(slowValuesOf(h.island).map((s) => [slowKey(s), s.q]));
+        f.slowFields = new Map(h.island.members.map((m) => [m.vessel.id, wireValues(m.vessel, 'slow')]));
+        f.fastAt = this.fastNow(h);
       } else {
         for (const op of l.ops.from(f.opCursor)) if (this.handed(accountId, op)) island(op);
         const number = islandNumber(islandId);
         for (const c of l.controls.from(f.controlCursor)) {
-          const frame = c.author === accountId ? null : controlFrameOf(number, c, frames);
+          const frame = c.author === accountId ? null : controlFrameOf(number, c, frames, (ref) => f.frames.numberOf(ref));
+          this.numbersFirst(f, island);
           if (frame) island(frame);
         }
       }
@@ -2478,7 +2451,15 @@ export class IslandStream implements HostListener {
       picked.push(s);
       f.slowCursor = at;
     }
-    return picked.length > 0 ? islandSlowOf(islandId, h.island.tick, picked) : null;
+    const fields = new Map<number, Uint8Array>();
+    for (const { slot, vessel } of h.island.members) {
+      const now = wireValues(vessel, 'slow');
+      const bytes = writeWireFields(vessel, 'slow', now, f.slowFields.get(vessel.id) ?? null);
+      if (bytes !== null) fields.set(slot, bytes);
+      f.slowFields.set(vessel.id, now);
+    }
+    if (f.slowFields.size > h.island.members.length) for (const id of [...f.slowFields.keys()]) if (!h.island.member(id)) f.slowFields.delete(id);
+    return picked.length > 0 || fields.size > 0 ? islandSlowOf(islandId, h.island.tick, picked, fields) : null;
   }
 
   /**
@@ -2489,7 +2470,7 @@ export class IslandStream implements HostListener {
    * of it; sent when it is first used and when a vessel has moved further than `reach` from it).
    */
   near(accountId: string, o: NearOptions): NearTier {
-    const out: NearTier = { origins: [], near: null, far: null };
+    const out: NearTier = { set: null, origins: [], near: null, far: null };
     const u = this.port;
     const f = this.feed(accountId);
     const pilot = u.pilots.get(accountId);
@@ -2508,14 +2489,15 @@ export class IslandStream implements HostListener {
     const me = this.host.memberShownAt(h, mine, tick);
     const bodyId = h.island.bodyId;
     const mu = u.system.body(bodyId).mu;
-    const near: NearVessel[] = [];
-    const far: NearVessel[] = [];
+    const near: NearSample[] = [];
+    const far: NearSample[] = [];
+    const here = new Set<string>();
+    const entries: NearSetMessage['entries'] = [];
     const used = new Set<number>();
     // (The tier's numbers are the rules' unless the caller states one for this session: `NearOptions`.)
     const limits = u.rules.limits;
     const reach = o.reach ?? limits.nearReach;
     const nearBand = o.nearBand ?? limits.nearBand;
-    const warmTau = o.warmTau ?? limits.nearWarmTau;
     // (A ship with a pilot and the target are followed wherever they are about the body: a rendezvous begins an orbit apart.)
     const farDue = o.far !== false;
     /** Where a reference orbit is at this tick: most of a crowd shares one. */
@@ -2525,11 +2507,15 @@ export class IslandStream implements HostListener {
       if (!at) origins.set(origin, (at = origin.tick === tick ? { r: origin.r, v: origin.v } : propagate(makeOrbit(bodyId, mu, origin.r, origin.v, origin.tick / TPS), tick / TPS)));
       return at;
     };
-    const place = (island: number, own: NearOrigin | null, vessel: Vessel | Still, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null, piloted: boolean, resting = false): void => {
+    const place = (island: number, own: NearOrigin | null, vessel: Vessel | Still, s: { r: Vec3; v: Vec3; q?: Quat }, piloted: boolean): void => {
       const distance = v3.dist(s.r, me.r);
       if (distance > reach && !piloted && vessel.id !== pilot!.target) return;
       const coarse = distance > nearBand;
+      // (Whoever drifts out into the other band has not left.)
+      here.add(vessel.id);
       if (coarse && !farDue) return;
+      const came = this.cameOf(f, vessel.id);
+      if (came !== null) entries.push(came);
       let origin = own ?? f.nearOrigins.get(island) ?? null;
       let at = origin && origin.bodyId === bodyId ? originAt(origin) : null;
       if (!origin || !at || (own === null && v3.dist(s.r, at.r) > reach)) {
@@ -2542,32 +2528,54 @@ export class IslandStream implements HostListener {
         out.origins.push({ type: 'nearOrigin', island, bodyId, tick: origin.tick, r: { ...origin.r }, v: { ...origin.v } });
       }
       used.add(island);
-      (coarse || resting ? far : near).push(nearVesselOf(vessel, island, s, at, coarse, controls, o.attitude));
+      (coarse ? far : near).push({ id: vessel.id, arc: nearArcOf(vessel, island, s, at, coarse, o), supported: null, flameout: flamedOut(vessel), piloted, channels: null });
     };
     for (const other of this.host.islands.values()) {
       if (other.id === h.id || other.clockId !== h.clockId || other.island.bodyId !== bodyId) continue;
-      const tau = this.host.factsOf(other.id)?.tau ?? null;
-      const warm = tau !== null && tau <= warmTau;
       const ref = other.island.reference;
       const own: NearOrigin | null = ref ? { bodyId, tick: ref.tick, r: ref.r0, v: ref.v0 } : null;
       // (Each member where it IS at this session's tick: an island that rests stands at the tick of its last landing.)
-      for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), warm && m.pilot !== null ? wireControlsOf(other.island, m) : null, m.pilot !== null);
+      for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), m.pilot !== null);
     }
     const outside = this.host.far(h.clockId);
     for (const obj of outside.moving) {
       if (obj.removed || obj.bodyId !== bodyId) continue;
       // (On its conic at this tick, wherever the far set last brought it to.)
-      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null, u.pilotsAboard(obj.vessel.id).length > 0);
+      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), u.pilotsAboard(obj.vessel.id).length > 0);
     }
-    // WHAT RESTS IS STATED AT THE FAR BAND'S RATE HOWEVER NEAR IT STANDS, on the grid of its distance: it does not move
-    // between two samples. (What stands within reach, and what is followed wherever it is.)
+    // WHAT RESTS IS STATED AT THE FAR BAND'S RATE HOWEVER NEAR IT STANDS, in the band of its distance (whose grid it is on): it
+    // does not move between two samples. (What stands within reach, and what is followed wherever it is.)
     const followed = farDue ? [pilot!.target, ...(clock?.vessels ?? [])] : [];
-    for (const still of this.host.stillNear({ clockId: h.clockId, bodyId, at: me.r, tick, reach: farDue ? reach : nearBand, resting: farDue, followed })) place(farSetNumber(h.clockId), null, still, still, null, u.pilotsAboard(still.id).length > 0, !still.coasts);
+    for (const still of this.host.stillNear({ clockId: h.clockId, bodyId, at: me.r, tick, reach: farDue ? reach : nearBand, resting: farDue, followed })) place(farSetNumber(h.clockId), null, still, still, u.pilotsAboard(still.id).length > 0);
     // (Which orbits are still used is known when both bands were looked at.)
     if (farDue) for (const island of [...f.nearOrigins.keys()]) if (!used.has(island)) f.nearOrigins.delete(island);
+    if (farDue) {
+      for (const id of [...f.nearSet.keys()]) {
+        if (here.has(id)) continue;
+        f.nearSet.delete(id);
+        entries.push({ is: 'gone', id });
+      }
+    }
+    if (entries.length > 0) out.set = { type: 'nearSet', tick, entries };
     if (near.length > 0) out.near = { type: 'near', band: 'near', tick, vessels: near };
     if (far.length > 0) out.far = { type: 'near', band: 'far', tick, vessels: far };
     return out;
+  }
+
+  /** What a session is told once of a vessel that came near: what it is, whose, and who may do what with it; null when it was told just that. */
+  private cameOf(f: StreamFeed, id: string): NearSetMessage['entries'][number] | null {
+    const row = vesselOfRows(this.port.vessels, id);
+    const crafts = row?.crafts ?? [];
+    const rights = crafts.map((c) => ({ owner: c.ownerId, access: accessBits(accessOf(this.port, c)) }));
+    const said = JSON.stringify([crafts.map((c) => c.vehicleId), rights]);
+    if (f.nearSet.get(id) === said) return null;
+    f.nearSet.set(id, said);
+    return { is: 'came', what: 'vessel', id, vehicle: crafts.length === 1 && row!.kind === 'ship' ? vehicleNumber(this.port.defs, crafts[0]!.vehicleId) : 0, revision: 0, rights };
+  }
+
+  /** The module fields told as they change, as they stand now, by vessel. */
+  private fastNow(h: HostedIsland): Map<string, Float64Array> {
+    return new Map(h.island.members.map((m) => [m.vessel.id, fastFieldsOf(m.vessel, h.island.tick)]));
   }
 
   /**
@@ -2611,8 +2619,12 @@ export class IslandStream implements HostListener {
   key(accountId: string): SessionKey | null {
     const islandId = this.islandOf(accountId);
     if (islandId !== null && !this.operationsTaken(accountId, islandId)) return null;
-    const frame = islandId !== null ? islandKeyOf(this.host, islandId, this.controlsNow(islandId), this.sentWhole(islandId), this.withholdDuePoses) : null;
+    const h = islandId !== null ? this.host.islands.get(islandId) : undefined;
+    if (islandId === null || !h) return null;
+    const f = this.feed(accountId);
+    const frame = islandKeyOf(this.host, islandId, this.statedNow(islandId, f), f.fastAt, this.sentWhole(islandId));
     if (!frame) return null;
+    f.fastAt = this.fastNow(h);
     const ownVesselId = this.port.pilots.get(accountId)?.vesselId ?? null;
     const at = ownVesselId !== null ? frame.vesselIds.indexOf(ownVesselId) : -1;
     return { ...frame, ownVesselId, ownSlot: at >= 0 ? frame.message.vessels[at]!.slot : null };
@@ -2622,7 +2634,7 @@ export class IslandStream implements HostListener {
   delta(accountId: string, key: KeyFrame, quantise: PoseQuantiser): IslandDeltaMessage | null {
     const islandId = this.islandOf(accountId);
     if (islandId !== null && !this.operationsTaken(accountId, islandId)) return null;
-    return islandId !== null && islandNumber(islandId) === key.message.island ? islandDeltaOf(this.host, islandId, key, quantise, this.controlsNow(islandId), this.sentWhole(islandId), this.withholdDuePoses) : null;
+    return islandId !== null && islandNumber(islandId) === key.message.island ? islandDeltaOf(this.host, islandId, key, quantise, this.statedNow(islandId, this.feed(accountId)), this.sentWhole(islandId)) : null;
   }
 
   /**
@@ -2644,13 +2656,12 @@ export class IslandStream implements HostListener {
     return !f || !l || f.islandId !== islandId || f.opCursor >= l.ops.end;
   }
 
-  /** The control states of an island's members for a key or a delta made now (`controlsAt`); null when the island is not held. */
-  private controlsNow(islandId: string): ((m: IslandMember) => WireControlState) | null {
-    const h = this.host.islands.get(islandId);
-    if (!h) return null;
+  /** What a key or a delta made now states of an island's members besides their poses (`stationsAt`). */
+  private statedNow(islandId: string, f: StreamFeed): Stated {
+    const { island } = this.host.islands.get(islandId)!;
     const l = this.log(islandId);
-    this.seen(l, h.island);
-    return (m) => this.controlsAt(l, h.island, m);
+    this.seen(l, island);
+    return { stations: (m) => this.stationsAt(l, island, m), numberOf: (ref) => f.frames.numberOf(ref) };
   }
 
   /** The session is gone: what was kept for it is dropped. */
@@ -2755,10 +2766,10 @@ export class DirectoryDocuments {
         return;
       }
       case 'spawnQueued':
-        this.decided(e.accountId, at, spawnQueuedOf(u, e));
+        this.decided(e.accountId, at, enterQueuedOf(u, e));
         return;
       case 'seatResult':
-        this.decided(e.accountId, at, seatResultOf(e));
+        this.decided(e.accountId, at, enteredOf(u, e));
         return;
       default:
         return;
@@ -2859,10 +2870,10 @@ export class HostMessages {
   /** Where the two are joined: what a session still waits for, and what it was told `provisional` (`TakeJoin`). */
   readonly joined = new TakeJoin();
 
-  constructor(host: UniverseHost, options: MessagesOptions = {}) {
+  constructor(host: UniverseHost) {
     const documents = new DirectoryDocuments(localDirectory(host));
     this.documents = documents;
-    this.stream = new IslandStream(host, { ...options, told: (e, at) => documents.effect(e, at) });
+    this.stream = new IslandStream(host, { told: (e, at) => documents.effect(e, at) });
   }
 
   get host(): UniverseHost {
@@ -2922,6 +2933,11 @@ export class HostMessages {
   /** `feed`: the lines of the feed ticker and the ops log since the last call, oldest first; null when there is none. */
   feedOf(accountId: string): FeedMessage | null {
     return this.documents.feedOf(this.stream.feedOf(accountId));
+  }
+
+  /** The numbers of frames that a key or a delta made since the last call uses: `IslandStream.framesOf`. */
+  framesOf(accountId: string): FramesMessage | null {
+    return this.stream.framesOf(accountId);
   }
 
   /** The key of the session's island now, with the session's own vessel by id and its slot in this key: `IslandStream.key`. */

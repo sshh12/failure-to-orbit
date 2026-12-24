@@ -52,7 +52,7 @@ interface Scene {
 
 async function scene(shared: boolean): Promise<Scene> {
   const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared, sharedDirectory: shared });
-  const feed = new HostMessages(rg.host, { carryInputs: true });
+  const feed = new HostMessages(rg.host);
   rg.parked('alpha', 'ann', 0, undefined, FERRY);
   rg.seat('ann', 'alpha');
   // (Her first request, 2x, takes her off the live clock onto a private clock of her own - a fork: an island of its own,

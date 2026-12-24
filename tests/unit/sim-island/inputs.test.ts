@@ -118,13 +118,19 @@ describe('inputs and seats', () => {
     const leave = { ...input(at, { kind: 'seat', vesselId: 'alpha', aboard: false }), seq: 0 };
     const lights = { ...input(at, { kind: 'command', vesselId: 'alpha', command: { kind: 'lights' } }), seq: 1 };
     // Both queued ahead, in either order: the same state, hashed the same before they are applied.
+    const rcs = { ...input(at, { kind: 'command', vesselId: 'alpha', command: { kind: 'rcs', on: true } }), seq: 0 };
+    const p = coasting();
+    const q = coasting();
+    for (const i of [rcs, lights]) p.applyInput(i);
+    for (const i of [lights, rcs]) q.applyInput(i);
+    expect(q.hash()).toBe(p.hash());
+    // A button pressed for after its pilot has left: refused at once where that is known, else when it is due.
     const x = coasting();
     const y = coasting();
     x.applyInput(leave);
-    x.applyInput(lights);
+    expect(x.applyInput(lights).accepted).toBe(false);
     y.applyInput(lights);
     y.applyInput(leave);
-    expect(y.hash()).toBe(x.hash());
     // The second one arrives at its tick, when the first is still queued for it: applied after it all the same.
     const z = coasting();
     z.applyInput(leave);

@@ -1,5 +1,6 @@
 /**
- * The two ends of the pilot's inputs.
+ * The two ends of a hand on its station's controls. Every sample is the whole hand with the number of the station it is meant
+ * for; whether its sender holds that station is judged where the ticks are made, not here.
  *
  * Client: `InputWindow` numbers samples, keeps those not yet acknowledged, and builds each `input` message
  * from the newest sample plus the unacknowledged changes of the last `inputRepeatMs`; an acknowledgement
@@ -11,9 +12,9 @@
  * builds the `inputAck` sent with the next key or delta: seq ranges applied as stamped, one entry per late
  * input.
  */
-import type { InputAckMessage, InputDroppedMessage, InputMessage, InputSample, WireControls } from '@/core/contracts/net';
+import type { InputAckMessage } from '@/core/contracts/net';
 import { TICKS_PER_SECOND, WIRE_CONSTANTS, WIRE_RANGES } from '@/core/contracts/net';
-import type { Vec3 } from '@/core/math/vec3';
+import type { InputDroppedMessage, InputDropReason, InputMessage, InputSample } from '@/core/contracts/wire';
 import { RateWindow } from './limits';
 
 /** The repeat window and the gateway's buffer span in ticks. */
@@ -32,15 +33,15 @@ export class InputWindow {
   }
 
   /**
-   * Record the controls set at `applyTick`; returns the sample. Samples more than the gateway's buffer span
+   * Record the hand on `station` at `applyTick`, as `packControls` wrote it; returns the sample. Samples more than the gateway's buffer span
    * older than it are forgotten unacknowledged (dropped by a rate limit, or of a stall that outlasted the
    * buffer: they can steer nothing any more).
    */
-  add(controls: WireControls, applyTick: number, sasHold: Vec3 | null): InputSample {
+  add(station: number, controls: Uint8Array, applyTick: number): InputSample {
     // Stamps never go backwards (a lead that shrank must not reorder the pilot's controls).
     const tick = Math.max(applyTick, this.lastTick);
     this.lastTick = tick;
-    const s: InputSample = { seq: this.nextSeq++, applyTick: tick, ...pickControls(controls), sasHold: sasHold ? { ...sasHold } : null };
+    const s: InputSample = { seq: this.nextSeq++, applyTick: tick, station, controls: controls.slice() };
     this.unacked.push(s);
     if (this.unacked[0]!.applyTick < applyTick - BUFFER_TICKS) this.unacked = this.unacked.filter((x) => x.applyTick >= applyTick - BUFFER_TICKS);
     return s;
@@ -55,12 +56,18 @@ export class InputWindow {
     this.unacked = this.unacked.filter((s) => s.applyTick <= latestTick);
   }
 
+  /** The hand is on another clock now: stamps count on that one, and what was stamped on the old one steers nothing more. */
+  newClock(): void {
+    this.lastTick = -Infinity;
+    this.unacked = [];
+  }
+
   /** The `input` message to send now: unacknowledged samples within the repeat window of the newest, oldest first. */
   message(): InputMessage | null {
     if (this.unacked.length === 0) return null;
     const newest = this.unacked[this.unacked.length - 1]!.applyTick;
     const samples = this.unacked.filter((s) => s.applyTick >= newest - REPEAT_TICKS).slice(-64);
-    return { type: 'input', samples };
+    return { type: 'input', presence: false, samples };
   }
 
   /**
@@ -72,7 +79,7 @@ export class InputWindow {
     if (this.unacked.length === 0) return out;
     const from = this.unacked[this.unacked.length - 1]!.applyTick - BUFFER_TICKS;
     this.unacked = this.unacked.filter((s) => s.applyTick >= from);
-    for (let i = 0; i < this.unacked.length; i += 64) out.push({ type: 'input', samples: this.unacked.slice(i, i + 64) });
+    for (let i = 0; i < this.unacked.length; i += 64) out.push({ type: 'input', presence: false, samples: this.unacked.slice(i, i + 64) });
     return out;
   }
 
@@ -113,12 +120,8 @@ export class InputWindow {
   }
 }
 
-function pickControls(c: WireControls): WireControls {
-  return { throttle: c.throttle, pitch: c.pitch, yaw: c.yaw, roll: c.roll, tx: c.tx, ty: c.ty, tz: c.tz };
-}
-
 /** Why the gateway dropped an input sample ('past': stamped before the buffer's span; 'noClock': no pilot clock is set). */
-export type InputDrop = 'repeat' | 'rate' | 'future' | 'past' | 'noClock';
+export type InputDrop = 'repeat' | 'rate' | 'future' | 'past' | 'noClock' | 'station';
 
 interface Buffered {
   sample: InputSample;
@@ -146,7 +149,7 @@ export class InputBuffer {
   private margins: { atMs: number; ms: number }[] = [];
   private marginChanged = false;
   private marginReportedAt = -Infinity;
-  readonly stats: InputBufferStats = { accepted: 0, dropped: { repeat: 0, rate: 0, future: 0, past: 0, noClock: 0 } };
+  readonly stats: InputBufferStats = { accepted: 0, dropped: { repeat: 0, rate: 0, future: 0, past: 0, noClock: 0, station: 0 } };
 
   constructor(inputsPerSecond: number) {
     this.rate = new RateWindow(inputsPerSecond, 1000);
@@ -158,31 +161,31 @@ export class InputBuffer {
   }
 
   /** Samples dropped and not yet told (`takeDropped`): seq, reason, in the order dropped. */
-  private droppedNow: { seq: number; reason: Exclude<InputDrop, 'repeat'> | 'refused' }[] = [];
+  private droppedNow: { seq: number; reason: InputDropReason }[] = [];
 
   /** Note a sample that will never be applied: the client is told at once (`inputDropped`, protocol 7). */
-  noteDropped(seq: number, reason: Exclude<InputDrop, 'repeat'> | 'refused'): void {
+  noteDropped(seq: number, reason: InputDropReason): void {
     this.droppedNow.push({ seq, reason });
   }
 
   /**
-   * The shard did not take input `seq` (the directory or the island's holder refused it), or took it for a tick
-   * still ahead and its vessel left the island before. False when the buffer does
+   * The shard did not take input `seq` ('station': its sender does not hold that station at its tick; 'refused': the directory or
+   * the island's holder), or took it for a tick still ahead and its vessel left the island before. False when the buffer does
    * not hold that input. The client is told (`takeDropped`).
    */
-  refused(seq: number): boolean {
+  refused(seq: number, reason: 'refused' | 'station' = 'refused'): boolean {
     const i = this.buffer.findIndex((x) => x.sample.seq === seq);
     // (A sample held as applied is taken too: it was queued for a tick still ahead, and its vessel left the island
     // before it. If its acknowledgement has left, the client has `stamped` and then `inputDropped` for one number:
     // the later one is the truth.)
     if (i < 0) return false;
     this.buffer.splice(i, 1);
-    this.droppedNow.push({ seq, reason: 'refused' });
+    this.droppedNow.push({ seq, reason });
     return true;
   }
 
-  /** Drop every sample of a message the session cannot place at all (no pilot clock): their numbers are spent, and the client is told. */
-  spend(msg: InputMessage, reason: 'noClock'): void {
+  /** Drop every sample of a message the session cannot place at all (no clock; no body to move): their numbers are spent, and the client is told. */
+  spend(msg: InputMessage, reason: 'noClock' | 'station'): void {
     for (const s of msg.samples) {
       if (s.seq <= this.lastSeq) continue;
       this.lastSeq = s.seq;
@@ -196,11 +199,11 @@ export class InputBuffer {
   }
 
   /** The samples dropped since the last call, as the inclusive ranges of an `inputDropped` message (ascending by number; one range per run of one reason); null when there are none. */
-  takeDropped(): { from: number; to: number; reason: Exclude<InputDrop, 'repeat'> | 'refused' }[] | null {
+  takeDropped(): { from: number; to: number; reason: InputDropReason }[] | null {
     if (this.droppedNow.length === 0) return null;
     const list = this.droppedNow.sort((a, b) => a.seq - b.seq);
     this.droppedNow = [];
-    const ranges: { from: number; to: number; reason: Exclude<InputDrop, 'repeat'> | 'refused' }[] = [];
+    const ranges: { from: number; to: number; reason: InputDropReason }[] = [];
     for (const d of list) {
       const last = ranges[ranges.length - 1];
       if (last && last.reason === d.reason && d.seq <= last.to + 1) last.to = Math.max(last.to, d.seq);

@@ -11,12 +11,12 @@ import type { OutcomeOp, PoseOp, ThresholdOutcome } from '@/sim/island/api';
 import { ByteReader, ByteWriter } from '@/net/codec/bytes';
 import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { canonicalPoseOp, deltaMatchesKey, farDeltaKey, isCanonicalPoseOp, obsoletedKeys, operationRole, supersedeKey } from '@/net/codec/v21/messages';
-import { budgetClassOf, DownstreamBudget } from '@/net/session/budget';
-import { NO_LOAN } from './helpers/gateway';
-import { ClientSession } from '@/net/session/client';
-import { InputWindow } from '@/net/session/inputs';
+import { budgetClassOf, DownstreamBudget } from '@/net/v21/budget';
+import { NO_LOAN } from './helpers/gatewayV21';
+import { ClientSession } from '@/net/v21/client';
+import { InputWindow } from '@/net/v21/inputs';
 import { SCENE_CRAFT } from '@/net/testing/scenes';
-import { Sender } from '@/net/transport/sender';
+import { Sender } from '@/net/v21/sender';
 import { diff } from './cases/assert';
 import { NARROW } from './helpers/narrow';
 

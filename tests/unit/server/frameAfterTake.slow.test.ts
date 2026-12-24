@@ -19,10 +19,11 @@
  * a pass in which the island stood), then two pilots lifting off from Ka Lae with a lever sample every pass.
  */
 import { expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { encodeFrame, isControlFrame } from '@/net';
 import { loadLibrary } from '../session/fixtures';
 import { makeRig } from './rig';
+import { board, input, launch, levers, press } from '../../support/words';
 
 const SITE = 'ka-lae';
 const LEAD = 18;
@@ -81,32 +82,34 @@ it('A FRAME AFTER EVERY TAKE THAT CARRIED AN INPUT: every part of a pass that ha
     if (!m.ok) throw new Error(`seed ${i} was refused: ${m.error}`);
     return m.vesselId;
   });
-  a.client(1, { type: 'attach', reqId: 1, vesselId: ids[0]!, clockId: null });
-  a.client(2, { type: 'attach', reqId: 1, vesselId: ids[1]!, clockId: null });
+  a.client(1, board(1, ids[0]!));
+  a.client(2, board(1, ids[1]!));
   await run(1.5);
-  a.client(2, { type: 'detach', reqId: 2 });
+  a.client(2, { type: 'exit', reqId: 2 });
   await run(0.5);
-  a.client(2, { type: 'attach', reqId: 3, vesselId: ids[1]!, clockId: null });
+  a.client(2, board(3, ids[1]!));
   await run(0.5);
-  a.client(2, { type: 'command', cmdId: 4, tick: (await a.liveTick()) + LEAD, command: { kind: 'sas', on: true } });
+  const { result } = a.seat(2, 3)!;
+  const station = result.ok ? result.station : 0;
+  a.client(2, press(4, (await a.liveTick()) + LEAD, { kind: 'sas', on: true }, station));
   await run(0.5);
   a.tell({ t: 'lost', session: 2, over: false });
   await run(0.5);
   a.tell({ t: 'open', session: 3, accountId: 'acc-2', callsign: 'BOB', token: 'tok-2', resume: true });
   await run(0.5);
-  a.client(3, { type: 'command', cmdId: 5, tick: (await a.liveTick()) + LEAD, command: { kind: 'lights' } });
+  a.client(3, press(5, (await a.liveTick()) + LEAD, { kind: 'lights' }, station));
   await run(1);
   // Two pilots on pads of the site, lifting off with a lever sample every pass (each alone in its island: nothing of one is carried to the other).
   for (const [n, pad] of [[4, 'lc-1'], [5, 'lc-2']] as const) {
     a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `P${n}`, token: `tok-${n}`, resume: false });
     await run(0.2);
-    a.client(n, { type: 'subscribe', change: { padSites: [SITE] } }, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: SITE, pad, slot: { kind: 'live' }, name: `P${n}` } });
+    a.client(n, launch(1, { vehicleId: 'meridian-lunar', site: SITE, pad, slot: { kind: 'live' }, name: `P${n}` }));
     await run(1.5);
   }
   const t0 = await a.liveTick();
   for (let k = 0; k < 120; k++) {
-    for (const n of [4, 5]) a.client(n, { type: 'input', samples: [{ seq: k + 1, applyTick: t0 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
-    if (k === 0) for (const n of [4, 5]) a.client(n, { type: 'command', cmdId: 9, tick: t0 + LEAD, command: { kind: 'stage' } });
+    for (const n of [4, 5]) a.client(n, input(levers(k + 1, t0 + LEAD + 4 * k, 255)));
+    if (k === 0) for (const n of [4, 5]) a.client(n, press(9, t0 + LEAD, { kind: 'stage' }));
     await a.run(1 / 30 - 0.001);
   }
   console.log([`${passes} passes of the core watched`, ...[...tally].map(([n, t]) => `session ${n}: ${t.carried} parts handed a carried input, ${t.framed} framed after it (${t.keys} by a key), ${t.again} framed again at the last frame's tick (${t.againBytes} B)${t.bare.length ? `; WITHOUT A FRAME: ${t.bare.join('; ')}` : ''}`)].join('\n'));

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { dumpPlan, readMarker } from '../../../server/db/dump';
 import type { Seed } from '../../../server/link/messages';
 import { makeRig } from './rig';
+import { input, launch, levers, press } from '../../support/words';
 
 const orbit = (nu: number): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
 const FERRY = { vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: null };
@@ -47,10 +48,10 @@ describe('the dump of a lobby: restored', () => {
       return m.vesselId;
     });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' } });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' }));
     await a.run(0.5);
     const t0 = await a.liveTick();
-    a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: t0 + 12, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 7, tick: t0 + 12, command: { kind: 'stage' } });
+    a.client(1, input(levers(1, t0 + 12, 255)), press(7, t0 + 12, { kind: 'stage' }));
     await a.run(4);
     // The hourly job reads in the middle of the flight, whatever the last checkpoint was.
     const copy = structuredClone(a.stored);

@@ -43,8 +43,6 @@ export interface IsolateInit {
   trailingBatchTicks: number;
   shipsEveryS: number;
   padGroundMarginM: number;
-  compactOutcomes: boolean;
-  withholdPoses: boolean;
 }
 
 /** The slot a home body is held under from the preparation until the shard's own hold of it stands. */
@@ -67,7 +65,7 @@ export function lobbyRules(init: Pick<IsolateInit, 'rules' | 'rulesFile'>, log: 
 
 /** A shard's settings of what an isolate is started with and the lobby's rules. */
 export function shardSettings(init: Omit<IsolateInit, 'kind'>, rules: { rulesName: string; rulesDoc: UniverseRules | null }): ShardSettings {
-  return { ...rules, epochTick: init.epochTick, cadence: init.cadence, idleHeartbeatS: init.idleHeartbeatS, idleReleaseS: init.idleReleaseS, readyAheadS: init.readyAheadS, forcedRestS: init.forcedRestS, forcedRestAllS: init.forcedRestAllS, trailingBatchTicks: init.trailingBatchTicks, shipsEveryS: init.shipsEveryS, padGroundMarginM: init.padGroundMarginM, compactOutcomes: init.compactOutcomes, withholdPoses: init.withholdPoses };
+  return { ...rules, epochTick: init.epochTick, cadence: init.cadence, idleHeartbeatS: init.idleHeartbeatS, idleReleaseS: init.idleReleaseS, readyAheadS: init.readyAheadS, forcedRestS: init.forcedRestS, forcedRestAllS: init.forcedRestAllS, trailingBatchTicks: init.trailingBatchTicks, shipsEveryS: init.shipsEveryS, padGroundMarginM: init.padGroundMarginM };
 }
 
 export async function runIsolate(): Promise<void> {

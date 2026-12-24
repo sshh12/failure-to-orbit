@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES, type UniverseRules } from '@/core/contracts/net';
 import type { FromShard, IslandLine } from '../../../server/link/messages';
 import { makeRig, type Rig, type ShardState } from './rig';
+import { input, launch, levers, press } from '../../support/words';
 
 const TPS = 120;
 const LEAD = 18;
@@ -53,7 +54,7 @@ interface Flown {
 async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: number; by: number } }): Promise<Flown> {
   const a = await makeRig(null, o.rules ? { rulesDoc: o.rules, trailingBatchTicks: o.batch ?? 30 } : { rules: 'default' });
   a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
-  a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Lanes' } });
+  a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Lanes' }));
   await a.run(0.5);
   // (A launch is booked before its seat and seated by the directory's effect - request universe-directory-45 way (a).)
   expect(a.seat(1, 1)!.result).toMatchObject({ ok: true });
@@ -66,9 +67,9 @@ async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: 
     while (due.length > 0 && due[0]!.send <= tick) {
       const { entry, seq } = due.shift()!;
       stamps.set(seq, t0 + entry.at);
-      const sample = { seq, applyTick: t0 + entry.at, sasHold: null, throttle: entry.throttle, pitch: entry.pitch, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 };
-      if (entry.stage) a.client(1, { type: 'input', samples: [sample] }, { type: 'command', cmdId: 7, tick: t0 + entry.at, command: { kind: 'stage' } });
-      else a.client(1, { type: 'input', samples: [sample] });
+      const sample = levers(seq, t0 + entry.at, entry.throttle, entry.pitch);
+      if (entry.stage) a.client(1, input(sample), press(7, t0 + entry.at, { kind: 'stage' }));
+      else a.client(1, input(sample));
     }
     await a.run(1 / 30);
   }

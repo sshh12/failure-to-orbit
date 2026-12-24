@@ -11,8 +11,8 @@
  * THE BOUNDARY: `refusalOf` below, called by the shard's core for every message of a session BEFORE the message is
  * carried out (`ShardCore.carryOut`, case `client`). It only reads (the library, the directory's records through Maps); a
  * message it refuses has changed nothing anywhere - the directory, an island, the shard's own caches - and its sender is
- * told why (a request with an answer: its `seat` or `cmd` refused with the reason; an input: `drop`; a message with no
- * answer of its own - `target`, `subscribe`, `names`, `resync`, `spawnCancel` - the shard's log and the account's count).
+ * told why (a request with an answer: its `entered` or `cmd` refused with the reason; an input: `drop`; a message with no
+ * answer of its own - `target`, `subscribe`, `names`, `resync`, `enterCancel` - the shard's log and the account's count).
  * PAST IT a throw is no client's: what the message names is the library's and the directory's own, and a throw there is
  * the server's state or code at fault - the process says `fatal` and restarts from the store, whose batches are whole
  * (the persistence design: a kill at any point leaves a prefix of whole batches). That a client cannot get there is held
@@ -20,7 +20,9 @@
  * against the product's isolate.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import { QUICK_PHRASES, type ClientMessage, type WireCommand } from '@/core/contracts/net';
+import { QUICK_PHRASES } from '@/core/contracts/net';
+import type { EnterRequest } from '@/core/contracts/things';
+import type { ClientMessage, ManageMessage } from '@/core/contracts/wire';
 import { padsOf } from '@/core/defs/sites';
 import { shipNameRefusal } from '../gate/callsign';
 
@@ -43,34 +45,24 @@ const whole = (x: number): boolean => Number.isSafeInteger(x);
  */
 export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMap<string, unknown>): string | null {
   switch (m.type) {
-    case 'spawn': {
-      const r = m.request;
-      const site = own(defs.sites, r.site);
-      if (!site) return `No such site: ${r.site}`;
-      if (!site.pads.some((p) => p.id === r.pad)) return `No such pad at ${site.id}: ${r.pad}`;
-      if (!own(defs.vehicles, r.vehicleId)) return `No such vehicle: ${r.vehicleId}`;
-      if (r.mission !== undefined && !own(defs.scenarios, r.mission)) return `No such mission: ${r.mission}`;
-      if (r.slot.kind === 'cohort' && !whole(r.slot.tick)) return 'The launch slot names no tick';
-      if (r.slot.kind === 'clock' && !clocks.has(r.slot.clockId)) return `No such clock: ${r.slot.clockId}`;
-      // (Every player reads it: in the list of pilots, over the ship, in the news.)
-      return shipNameRefusal(r.name);
-    }
-    case 'attach':
-      // (A seat on a clock the directory does not hold is no seat: refused here, where the directory would pass over the name.)
-      return m.clockId !== null && !clocks.has(m.clockId) ? `No such clock: ${m.clockId}` : null;
+    case 'enter':
+      return enterRefusal(m.request, defs, clocks);
+    case 'manage':
+      return manageRefusal(m.ask, defs);
     case 'subscribe': {
       const c = m.change;
-      for (const id of c.padSites ?? []) if (!own(defs.sites, id)) return `No such site: ${id}`;
+      if ((c.censusBodies?.length ?? 0) > LIST_MAX) return 'Too many names in one subscription';
       for (const id of c.censusBodies ?? []) if (!own(defs.bodies, id)) return `No such body: ${id}`;
-      if ((c.padSites?.length ?? 0) > LIST_MAX || (c.censusBodies?.length ?? 0) > LIST_MAX) return 'Too many names in one subscription';
       if (c.relevantDistance !== undefined && !(Number.isFinite(c.relevantDistance) && c.relevantDistance >= 0)) return 'The relevant distance is no distance';
       return null;
     }
     case 'names':
       return m.vessels.length + m.accounts.length > LIST_MAX ? 'Too many names in one request' : null;
-    case 'command':
-      if (!whole(m.tick)) return 'The command names no tick';
-      return commandRefusal(m.command, defs);
+    case 'act':
+      if (!whole(m.tick)) return 'The act names no tick';
+      return (m.arg.kind === 'number' || m.arg.kind === 'partNumber') && !Number.isFinite(m.arg.value) ? 'The act names no number' : null;
+    case 'want':
+      return m.docs.length > LIST_MAX ? 'Too many documents in one request' : null;
     case 'time': {
       if (!whole(m.tick)) return 'The request names no tick';
       const q = m.request;
@@ -92,24 +84,26 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
   }
 }
 
-/** A command's names and numbers (`refusalOf`). */
-function commandRefusal(c: WireCommand, defs: DefLibrary): string | null {
-  switch (c.kind) {
-    case 'transfer':
-      if (!own(defs.resources, c.resource)) return `No such resource: ${c.resource}`;
-      return Number.isFinite(c.rate) ? null : 'The transfer names no rate';
-    case 'advanceLimit':
-      return Number.isFinite(c.seconds) && c.seconds >= 0 ? null : 'The limit names no time';
-    case 'rename':
-      return shipNameRefusal(c.name);
-    case 'prepare': {
-      if (!own(defs.vehicles, c.vehicleId)) return `No such vehicle: ${c.vehicleId}`;
-      const site = own(defs.sites, c.site);
-      if (!site) return `No such site: ${c.site}`;
-      if (c.pad !== null && !padsOf(site).some((p) => p.id === c.pad)) return `No such pad: ${c.pad}`;
-      return shipNameRefusal(c.name);
-    }
-    default:
-      return null;
-  }
+/** Where somebody asks to be, by the names in it (`refusalOf`). */
+function enterRefusal(r: EnterRequest, defs: DefLibrary, clocks: ReadonlyMap<string, unknown>): string | null {
+  if (r.kind !== 'craft') return null;
+  const site = own(defs.sites, r.site);
+  if (!site) return `No such site: ${r.site}`;
+  if (r.pad !== null && !padsOf(site).some((p) => p.id === r.pad)) return `No such pad at ${site.id}: ${r.pad}`;
+  if (!own(defs.vehicles, r.vehicle)) return `No such vehicle: ${r.vehicle}`;
+  if (r.slot.kind === 'cohort' && !whole(r.slot.tick)) return 'The launch slot names no tick';
+  if (r.slot.kind === 'clock' && !clocks.has(r.slot.clockId)) return `No such clock: ${r.slot.clockId}`;
+  // (Every player reads it: in the list of pilots, over the ship, in the news.)
+  return shipNameRefusal(r.name);
+}
+
+/** What somebody asks of the directory, by the names in it (`refusalOf`). */
+function manageRefusal(ask: ManageMessage['ask'], defs: DefLibrary): string | null {
+  if (ask.kind === 'thing') return ask.name === undefined ? null : shipNameRefusal(ask.name);
+  if (ask.kind !== 'prepare') return null;
+  if (!own(defs.vehicles, ask.vehicle)) return `No such vehicle: ${ask.vehicle}`;
+  const site = own(defs.sites, ask.site);
+  if (!site) return `No such site: ${ask.site}`;
+  if (ask.pad !== null && !padsOf(site).some((p) => p.id === ask.pad)) return `No such pad: ${ask.pad}`;
+  return shipNameRefusal(ask.name);
 }

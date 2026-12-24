@@ -11,7 +11,8 @@
  *   node tools/dev/heavy.mjs --class=cpu -- npx vitest run tests/unit/server/wireBound.test.ts
  */
 import { describe, expect, it } from 'vitest';
-import type { ClockMessage, ServerMessage } from '@/core/contracts/net';
+import type { ClockMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { assembleFrame, decodeFrame, encodeMessage, HandleTableIn, HandleTableOut } from '@/net';
 import { encodeBounded } from '../../../server/shard/wireBound';
 import { makeRig } from './rig';

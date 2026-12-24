@@ -250,7 +250,6 @@ export class ShardRig implements WorldServer {
             upMs: () => this.up.ms + this.context.scheduler.now() - this.up.at,
             sent: () => undefined,
             log: () => undefined,
-            withholdPoses: this.contact.withhold,
             scheduler: this.context.scheduler,
             wallMs: () => this.wall(),
           });

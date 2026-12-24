@@ -16,9 +16,10 @@
  * tick is stepped).
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandEnterMessage, IslandOpMessage, ServerMessage } from '@/core/contracts/net';
-import { isStateOutcome, type Island } from '@/sim/island';
+import type { IslandOpMessage, ServerMessage } from '@/core/contracts/wire';
+import type { Island } from '@/sim/island';
 import { makeRig } from './rig';
+import { input, launch, levers, press } from '../../support/words';
 
 interface Hosted {
   id: string;
@@ -38,28 +39,26 @@ interface Said {
   due: boolean;
 }
 
-const sample = (seq: number, applyTick: number, throttle: number) => ({ seq, applyTick, sasHold: null, throttle, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 });
-
 describe('a state form that a session\'s budget let go, at the shard', () => {
   it('THE GATEWAY\'S `replicaLost` IS `Island.outcomeLost`: a member of a wreck that the island has no twin of, and one HELD ON THE BODY, is due a whole outcome at once and told WHOLE at the next control tick; no member said lost is told a state form before a whole outcome', async () => {
-    const rig = await makeRig(null, { compactOutcomes: true });
+    const rig = await makeRig(null);
     const islands = (): Hosted[] => [...(rig.core as unknown as { host: { islands: Map<string, Hosted> } }).host.islands.values()];
     rig.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
     await rig.run(0.2);
-    rig.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Stack' } });
+    rig.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Stack' }));
     await rig.run(0.5);
     // (A launch is booked before its seat and seated by the directory's effect - request universe-directory-45 way (a).)
     const seat = rig.seat(1, 1)!;
     expect(seat.result).toMatchObject({ ok: true });
     const own = (seat.result as { vesselId: string }).vesselId;
     const sent = (): ServerMessage[] => rig.messages.get(1) ?? [];
-    const number = (sent().find((m) => m.type === 'islandEnter') as IslandEnterMessage).island;
+    const number = sent().find((m) => m.type === 'islandEnter')!.island;
     // Lift-off by staging at full throttle, four seconds of thrust, then the throttle closed: the stack falls back.
     const t0 = await rig.liveTick();
-    rig.client(1, { type: 'input', samples: [sample(1, t0 + 12, 255)] }, { type: 'command', cmdId: 1, tick: t0 + 12, command: { kind: 'stage' } });
+    rig.client(1, input(levers(1, t0 + 12, 255)), press(1, t0 + 12, { kind: 'stage' }));
     await rig.run(4);
     const t1 = await rig.liveTick();
-    rig.client(1, { type: 'input', samples: [sample(2, t1 + 12, 0)] });
+    rig.client(1, input(levers(2, t1 + 12, 0)));
     const ops = (): IslandOpMessage[] => sent().filter((m): m is IslandOpMessage => m.type === 'islandOp');
     const broken = (): boolean => ops().some((m) => m.body.op === 'destroy' || m.body.op === 'split');
     for (let s = 0; s < 120 && !broken(); s++) await rig.run(1);
@@ -97,7 +96,7 @@ describe('a state form that a session\'s budget let go, at the shard', () => {
     for (const x of said) {
       const mine = all.slice(x.atOp).filter((m) => m.vesselId === x.vesselId);
       const first = mine.find((m) => m.body.op === 'outcome');
-      const form = first && first.body.op === 'outcome' ? (isStateOutcome(first.body.member) ? 'state' : 'whole') : null;
+      const form = first && first.body.op === 'outcome' ? (first.body.whole ? 'whole' : 'state') : null;
       // THE LAW OF THE FORM: the first outcome a member is told after it was said lost is WHOLE (a state form is a
       // difference against what a replica holds, and the island was told that it does not know that).
       expect(form === null || form === 'whole', `${x.vesselId}: the first outcome after it was said lost is a ${form} form (+${first ? first.tick - x.atTick : 0} ticks)`).toBe(true);

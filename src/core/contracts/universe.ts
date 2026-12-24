@@ -194,8 +194,8 @@ export interface VesselLive {
   state: RowState;
   radius: number;
   massKg: number;
-  /** How a vessel at rest stands: how far it reaches over the ground, m, in eight directions from east through north, the vessels that bear its weight, and those it leans on or touches from the side; null when it is not at rest. */
-  foot: { reach: number[]; on: string[]; by: string[] } | null;
+  /** How a vessel at rest stands: how far it reaches over the ground, m, in eight directions from east through north, the vessels that bear its weight, those it leans on or touches from the side, and its axes in those that turn with the body, x y z w (absent: upright); null when it is not at rest. */
+  foot: { reach: number[]; on: string[]; by: string[]; q?: number[] } | null;
   /** Not coasting; in contact; in soft capture (the island's last report). */
   integrated: boolean;
   inContact: boolean;

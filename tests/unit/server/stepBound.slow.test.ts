@@ -26,7 +26,7 @@
  * The milliseconds of a pass are printed, never asserted.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ServerMessage } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import type { IslandPlan } from '@/core/contracts/universe';
 import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
@@ -36,6 +36,7 @@ import { debrisOf, shedPieces } from '../docking/wreckScenes';
 import { setup } from '../sim-island/helpers';
 import { loadLibrary } from '../session/fixtures';
 import { makeRig } from './rig';
+import { board, input, launch, levers, press } from '../../support/words';
 
 const SITE = 'ka-lae';
 const LEAD = 18;
@@ -107,7 +108,7 @@ async function flight(): Promise<Flown> {
   // Two sessions; Bob is seated on a pad of the site.
   a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false }, { t: 'open', session: 2, accountId: 'acc-2', callsign: 'BOB', token: 'tok-2', resume: false });
   for (let k = 0; k < 6; k++) await step();
-  a.client(2, { type: 'subscribe', change: { padSites: [SITE] } }, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: SITE, pad: 'lc-1', slot: { kind: 'live' }, name: 'Bob' } });
+  a.client(2, launch(1, { vehicleId: 'meridian-lunar', site: SITE, pad: 'lc-1', slot: { kind: 'live' }, name: 'Bob' }));
   for (let k = 0; k < 15; k++) await step();
   // (A launch is booked before its seat and seated by the directory's effect - request universe-directory-45 way (a).)
   const seat = a.seat(2, 1);
@@ -117,8 +118,8 @@ async function flight(): Promise<Flown> {
   // BOB LIFTS OFF and flies under thrust from here on: a lever sample every pass.
   const t0 = await a.liveTick();
   let seq = 0;
-  const lever = (k: number): ClientMessage => ({ type: 'input', samples: [{ seq: ++seq, applyTick: t0 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
-  a.client(2, lever(0), { type: 'command', cmdId: 1, tick: t0 + LEAD, command: { kind: 'stage' } });
+  const lever = (k: number): ClientMessage => input(levers(++seq, t0 + LEAD + 4 * k, 255));
+  a.client(2, lever(0), press(1, t0 + LEAD, { kind: 'stage' }));
   let k = 0;
   const fly = async (): Promise<void> => {
     await step();
@@ -158,7 +159,7 @@ async function flight(): Promise<Flown> {
     host.enter(v, far.object.bodyId, far.object.bornTick);
   }
   // ANN ATTACHES to her ship: her island is made, and the pile is admitted into it.
-  a.client(1, { type: 'attach', reqId: 2, vesselId: annVessel, clockId: null });
+  a.client(1, board(2, annVessel));
   let from = -1;
   for (let n = 0; n < 60 && from < 0; n++) {
     await fly();

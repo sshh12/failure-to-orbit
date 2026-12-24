@@ -32,6 +32,7 @@ import { shardTerrainOptions } from '../../../server/shard/ground';
 import { loadLibrary, repoRoot } from '../../../tools/sim/realWorld';
 import { makeRig } from './rig';
 import { hasTiles } from '../sim-island/lazyGround';
+import { launch } from '../../support/words';
 
 /** The vehicle the stack's suites fly (tests/net/server/script.ts: fleet-azimuth-pathfinder) and a pad of its site nobody stood on. */
 const VEHICLE = 'azimuth-pathfinder';
@@ -61,7 +62,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the collision surface under a pad i
     };
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'PILOT1', token: 'tok-1', resume: false });
     for (let n = 0; n < 6; n++) await pass();
-    a.client(1, { type: 'subscribe', change: { padSites: [SITE] } }, { type: 'spawn', reqId: 1, request: { vehicleId: VEHICLE, site: SITE, pad: PAD, slot: { kind: 'live' }, name: 'Pad surface' } });
+    a.client(1, launch(1, { vehicleId: VEHICLE, site: SITE, pad: PAD, slot: { kind: 'live' }, name: 'Pad surface' }));
     const requestedAt = passNo + 1;
     // (A launch seated on its booked pad is told by the directory's own effect, `seatResult` in the session's frame - not the shard's answer to a call.)
     const seatOf = (): { ok: boolean; vesselId?: string } | null => a.seat(1, 1)?.result ?? null;

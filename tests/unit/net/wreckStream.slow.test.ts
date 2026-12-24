@@ -36,7 +36,7 @@ import { v3 } from '@/core/math/vec3';
 import { assembleFrame, decodeFrame } from '@/net/codec/v21/framing';
 import { specByCode } from '@/net/codec/v21/messages';
 import type { BudgetStats } from '@/net/session/budget';
-import type { ServerSession } from '@/net/session/server';
+import type { ServerSession } from '@/net/v21/server';
 import { decodeIsland, isStateOutcome, islandHash, type Island, type IslandDeps } from '@/sim/island';
 import { encodeVessel } from '@/sim/vessel/codec';
 import { structureOf } from '@/sim/vessel/structure';

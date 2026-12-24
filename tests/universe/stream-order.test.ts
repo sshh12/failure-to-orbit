@@ -17,7 +17,7 @@
  * take.
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandOpMessage } from '@/core/contracts/net';
+import type { IslandOpMessage } from '@/core/contracts/wire';
 import { quantizePose } from '@/net/codec/quant';
 import { crashToleranceOf } from '@/sim/contact/damage';
 import type { SessionKey } from '@/universe/messages';

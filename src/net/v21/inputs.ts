@@ -14,7 +14,7 @@
 import type { InputAckMessage, InputDroppedMessage, InputMessage, InputSample, WireControls } from '@/core/contracts/net';
 import { TICKS_PER_SECOND, WIRE_CONSTANTS, WIRE_RANGES } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
-import { RateWindow } from '../session/limits';
+import { RateWindow } from './limits';
 
 /** The repeat window and the gateway's buffer span in ticks. */
 const REPEAT_TICKS = Math.round((WIRE_CONSTANTS.inputRepeatMs * TICKS_PER_SECOND) / 1000);

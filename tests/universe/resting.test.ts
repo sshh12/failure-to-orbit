@@ -1,13 +1,12 @@
 /** A universe full of parked things: who flies there meets and sees what is near, nobody pays for the rest, and the public census stays small. */
 import { describe, expect, it } from 'vitest';
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
-import type { CensusDocument } from '@/core/contracts/net';
+import type { CensusDocument } from '@/core/contracts/wire';
 import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientCensus } from '@/client/net';
-import { decodeDocument, encodeDocument } from '@/net';
-import { nearAttitude } from '@/net/codec/quant';
+import { decodeDocument, encodeDocument } from '@/net/codec/framing';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
 import { FarSet } from '@/sim/island';
 import { structureOf } from '@/sim/vessel';
@@ -15,6 +14,7 @@ import { CensusBook, HostMessages, relevantIdsOf } from '@/universe/messages';
 import { circular, rig, rulesWith, TPS, type Rig } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { place, stand } from './parked';
+import { NEAR_GRIDS } from './replica';
 
 /** A field of parked ships: `side` by `side`, `apart` metres from each other, north and east of the site. */
 function field(rg: HostRig, side: number, apart: number): string[] {
@@ -67,22 +67,22 @@ describe('a field of parked ships', () => {
     rg.seat('ann', 'visitor');
     rg.u.setTarget('ann', 'mark');
     await rg.fly(0.2);
-    const tier = new HostMessages(rg.host).near('ann', { reach: 9_000, nearBand: 1e6, attitude: nearAttitude });
+    const tier = new HostMessages(rg.host).near('ann', { reach: 9_000, nearBand: 1e6, ...NEAR_GRIDS });
     const me = rg.island('visitor')!.stateOf('visitor')!.r;
     const tick = rg.u.liveTick();
     const within = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 9_000; });
     expect(within.length).toBeGreaterThan(3);
     expect(within.length).toBeLessThan(ids.length);
-    expect([...(tier.near?.vessels ?? []), ...tier.far!.vessels].map((v) => v.vesselId).sort()).toEqual([...within, 'mark'].sort());
+    expect([...(tier.near?.vessels ?? []), ...(tier.far?.vessels ?? [])].map((v) => v.id).sort()).toEqual([...within, 'mark'].sort());
     // A parked ship does not move between two samples: it is stated when the slow band is due, to the millimetre while it stands close.
     const feed = new HostMessages(rg.host);
     const close = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 5_000; });
-    const options = { reach: 9_000, nearBand: 5_000, attitude: nearAttitude };
-    expect(feed.near('ann', { ...options, far: false })).toEqual({ origins: [], near: null, far: null });
+    const options = { reach: 9_000, nearBand: 5_000, ...NEAR_GRIDS };
+    expect(feed.near('ann', { ...options, far: false })).toEqual({ set: null, origins: [], near: null, far: null });
     const due = feed.near('ann', { ...options, far: true });
     expect(close.length).toBeGreaterThan(1);
-    expect(due.far!.vessels.filter((v) => !v.coarse).map((v) => v.vesselId).sort()).toEqual([...close].sort());
-    expect(due.far!.vessels.map((v) => v.vesselId).sort()).toEqual([...within, 'mark'].sort());
+    expect(due.near!.vessels.map((v) => v.id).sort()).toEqual([...close].sort());
+    expect([...due.near!.vessels, ...due.far!.vessels].map((v) => v.id).sort()).toEqual([...within, 'mark'].sort());
   });
 
   it('is not looked at by those who fly elsewhere, nor by a universe with nobody in it', async () => {
@@ -225,10 +225,10 @@ describe('the public census of a full sphere', () => {
     const follow = (): string[] => {
       const seq = client.seqOf(rg.moon);
       const d = seq === null ? null : book.delta(rg.moon, seq);
-      client.document(wire(d ?? book.snapshot(rg.moon)));
+      client.document(wire(d ?? book.snapshot(rg.moon)) as Parameters<ClientCensus['document']>[0]);
       const fresh = new ClientCensus();
       const all = wire(book.snapshot(rg.moon));
-      fresh.document(all);
+      fresh.document(all as Parameters<ClientCensus['document']>[0]);
       expect([...client.get().keys()].sort()).toEqual([...fresh.get().keys()].sort());
       expect(client.unlistedOf(rg.moon)).toEqual(fresh.unlistedOf(rg.moon));
       return [...client.get().keys()].sort();

@@ -23,9 +23,10 @@
  *                   flew).
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage } from '@/core/contracts/net';
+import type { ClientMessage } from '@/core/contracts/wire';
 import { DirectoryDocuments } from '@/universe/messages';
 import { makeRig } from './rig';
+import { input, launch, levers, press } from '../../support/words';
 
 const LEAD = 18;
 const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -73,7 +74,7 @@ async function flight(): Promise<Flown> {
     for (const [n, pad] of [[1, 'lc-1'], [2, 'lc-2']] as const) {
       a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `PILOT${n}`, token: `tok-${n}`, resume: false });
       for (let k = 0; k < 6; k++) await step();
-      a.client(n, { type: 'subscribe', change: { padSites: ['ka-lae'] } }, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Pad ${n}` } });
+      a.client(n, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Pad ${n}` }));
       for (let k = 0; k < 15; k++) await step();
     }
     // The third session: open in the menu, no craft (a pilot record all the same: a link request can name it).
@@ -98,8 +99,8 @@ async function flight(): Promise<Flown> {
     // link with the third session.
     t0 = await a.liveTick();
     let seq = 0;
-    const lever = (k: number): ClientMessage => ({ type: 'input', samples: [{ seq: ++seq, applyTick: t0 + LEAD + 4 * k, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
-    a.client(1, lever(0), { type: 'command', cmdId: 31, tick: t0 + LEAD, command: { kind: 'stage' } });
+    const lever = (k: number): ClientMessage => input(levers(++seq, t0 + LEAD + 4 * k, 255));
+    a.client(1, lever(0), press(31, t0 + LEAD, { kind: 'stage' }));
     const flyingFrom = pass + 1;
     let askedFlying = 0;
     let fromFlying = 0;

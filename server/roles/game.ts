@@ -435,7 +435,7 @@ const gameRole = {
     const tileOrigin: TileOrigin = settings.tilesDir !== null ? { kind: 'dir', root: settings.tilesDir } : { kind: 'packs', list: handedOut!, cacheDir: settings.tileCacheDir, cacheBytes: settings.tileCacheBytes };
     const tiles = await tilesInForce(tileOrigin, handedOut);
 
-    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, tileStoreMaxBytes: settings.tileStoreMaxBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, forcedRestS: settings.forcedRestS, forcedRestAllS: settings.forcedRestAllS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
+    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, tileStoreMaxBytes: settings.tileStoreMaxBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, forcedRestS: settings.forcedRestS, forcedRestAllS: settings.forcedRestAllS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM };
     const shardExit = (code: number): void => {
       if (state !== 'draining' && state !== 'stopped') die('the shard isolate ended', { code });
     };
@@ -604,7 +604,6 @@ const gameRole = {
             admission: admissionQueue,
             socketsBeforeWelcome,
             authPerAddressMinute: settings.authPerAddressMinute,
-            withholdPoses: settings.withholdPoses,
           });
           state = to('active');
           log.info('active', { restored: m.restored, restoreMs: Math.round(m.restoreMs), outageMs: m.outageMs, islands: m.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })), restoredInexact: m.restoredInexact, sinceStartMs: Date.now() - startedAt, token: lease.stats.token });

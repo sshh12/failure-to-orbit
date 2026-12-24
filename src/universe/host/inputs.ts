@@ -127,16 +127,17 @@ export function dropQueued(host: HostImpl, h: HostedIsland, vesselId: string | n
  * change go into the island (an `exit`, a `helm` input that names another pilot or nobody) and tells every
  * input of theirs for that vessel that the island would apply AFTER it, 'dropped', with the tick the helm changed at. "After" is
  * the island's canonical order of inputs (tick, account, sequence): what is due before the change is applied by their hand.
+ * So it is with one who SITS DOWN ELSEWHERE: what they said at the last station is for that one, and moves nothing at the next.
  */
-export function dropUnhelmed(host: HostImpl, h: HostedIsland, input: Extract<IslandInput, { kind: 'exit' | 'helm' }>): void {
+export function dropUnhelmed(host: HostImpl, h: HostedIsland, input: Extract<IslandInput, { kind: 'exit' | 'helm' | 'station' }>): void {
   const list = host.queuedInputs.get(h.id);
   if (!list) return;
   const kept: QueuedInput[] = [];
   for (const q of list) {
-    const loses = input.kind === 'exit' ? q.accountId === input.account : q.vesselId === input.vesselId && q.accountId !== input.pilot;
+    const loses = input.kind !== 'helm' ? q.accountId === input.account : q.vesselId === input.vesselId && q.accountId !== input.pilot;
     const before = q.tick < input.tick || (q.tick === input.tick && (q.accountId < input.accountId || (q.accountId === input.accountId && q.seq < input.seq)));
     if (!loses || before) kept.push(q);
-    else host.tell('inputApplied', q.accountId, h.id, q.seq, q.stampTick, Math.max(h.island.tick, input.tick), 'dropped');
+    else host.tell('inputApplied', q.accountId, h.id, q.seq, q.stampTick, Math.max(h.island.tick, input.tick), input.kind === 'station' ? 'elsewhere' : 'dropped');
   }
   if (kept.length !== list.length) touch(host, h);
   if (kept.length === 0) host.queuedInputs.delete(h.id);

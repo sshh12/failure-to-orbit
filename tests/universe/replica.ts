@@ -6,8 +6,7 @@
  *   - an `islandEnter` IS the island: whatever preceded it in the stream is in it and is forgotten;
  *   - the operations stamped k, in their order, when it stands at k (island-core 1.4);
  *   - then its own inputs acknowledged for k;
- *   - then the control state every key and delta reports at k for a member that is not its own, given to that
- *     member's helm as inputs (`inputsOfControlState`), in the order they arrived;
+ *   - then the stations every key and delta reports at k, laid over the replica's (`adoptStations`), in the order they arrived;
  *   - then the stage and legs commands the island's events of k tell of (`inputOfCommandEvent`);
  *   - then its own advance.
  *
@@ -16,17 +15,33 @@
  * floor between, and counts every byte it is sent by message type.
  */
 import { expect } from 'vitest';
-import type { IslandOpMessage, ServerMessage, UniverseRules, WireControlState } from '@/core/contracts/net';
+import type { FrameRef } from '@/core/contracts/frames';
+import type { UniverseRules } from '@/core/contracts/net';
+import type { IslandOpMessage, ServerMessage, WireStation } from '@/core/contracts/wire';
+import { adoptStations } from '@/client/net/stations';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
-import { decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { quantizePose } from '@/net/codec/quant';
-import { decodeIsland, decodeIslandInput, opOfWire, type Island, type IslandInput } from '@/sim/island';
+import { NEAR_ACC_MAX } from '@/net';
+import { quantizePose, toAttitude15, toByte, type Attitude15 } from '@/net/codec/quant';
+import { controlProfiles } from '@/sim/control/stations';
+import { controlsOfWire, decodeIsland, decodeIslandInput, inputOfCommandEvent, opOfWire, type Island, type IslandInput } from '@/sim/island';
 import type { SeatInput } from '@/universe/host';
-import { HostMessages, controlsOfWire, inputOfCommandEvent, inputsOfControlState, type EnterReason, type MessagesOptions, type SessionKey } from '@/universe/messages';
+import { HostMessages, type EnterReason, type NearOptions, type SessionKey } from '@/universe/messages';
+import { bodyOf } from '../unit/net/helpers/onWire';
 import { TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
+
+/** The near tier on the wire's grids. */
+export const NEAR_GRIDS: Pick<NearOptions, 'attitude' | 'felt'> = {
+  attitude: (q) => {
+    const on: Attitude15 = { attLargest: 0, qa: 0, qb: 0, qc: 0 };
+    toAttitude15(q, on);
+    return [on.attLargest, on.qa, on.qb, on.qc];
+  },
+  felt: (a) => toByte(a, NEAR_ACC_MAX),
+};
 
 /** Through the wire: the messages a client holds after decoding the frame a server encoded. */
 export function overTheWire(messages: readonly ServerMessage[], out: HandleTableOut, into: HandleTableIn): ServerMessage[] {
@@ -87,7 +102,9 @@ export class Replica {
   /** `stepped` records received, and the runs they named, in order. */
   runsHeard = 0;
   readonly heardRuns: { first: number; count: number }[] = [];
-  private states: { tick: number; slot: number; controls: WireControlState }[] = [];
+  private states: { tick: number; slot: number; stations: readonly WireStation[] }[] = [];
+  /** The frames the session was told of, by their numbers. */
+  private readonly frames = new Map<number, FrameRef>();
   private told: { tick: number; event: SimEvent }[] = [];
   /**
    * WHERE THE REPLICA LANDS ON RAILS: 'stamps' - at the records' stamps and where it is
@@ -117,6 +134,7 @@ export class Replica {
     this.feed = feed;
     this.out = new HandleTableOut();
     this.into = new HandleTableIn();
+    this.frames.clear();
     this.key = null;
     this.sent.clear();
     this.due = [];
@@ -182,11 +200,13 @@ export class Replica {
       if (delta === null || number === undefined) {
         this.key = this.feed.key(this.accountId);
         if (this.key) {
+          this.numbers();
           const [key] = overTheWire([this.key.message], this.out, this.into);
           this.count(key!);
           this.receive(key!);
         }
       } else if (frames === 'keysAndDeltas') {
+        this.numbers();
         const [d] = overTheWire([delta], this.out, this.into);
         this.count(d!);
         this.receive(d!);
@@ -194,6 +214,12 @@ export class Replica {
     }
     if (h && this.island) this.to(h.island.tick);
     return batch;
+  }
+
+  /** What the session is told of frames before a key or a delta uses their numbers. */
+  private numbers(): void {
+    const told = this.feed.framesOf(this.accountId);
+    if (told) for (const m of overTheWire([told], this.out, this.into)) this.receive(m);
   }
 
   private receive(m: ServerMessage): void {
@@ -246,9 +272,11 @@ export class Replica {
       this.ops.push(m);
       this.operations++;
     } else if (m.type === 'islandKey') {
-      for (const v of m.vessels) this.states.push({ tick: m.tick, slot: v.slot, controls: v.controls });
+      for (const v of m.vessels) this.states.push({ tick: m.tick, slot: v.slot, stations: v.stations });
     } else if (m.type === 'islandDelta') {
-      for (const v of m.vessels) if (v.controls) this.states.push({ tick: m.tick, slot: v.slot, controls: v.controls });
+      for (const v of m.vessels) if (v.stations) this.states.push({ tick: m.tick, slot: v.slot, stations: v.stations });
+    } else if (m.type === 'frames') {
+      for (const e of m.entries) this.frames.set(e.index, e.ref);
     } else if (m.type === 'event') {
       this.events.push(m.event);
       if (m.event.type === 'stageFired' || m.event.type === 'legsToggled') this.told.push({ tick: m.tick, event: m.event });
@@ -295,7 +323,7 @@ export class Replica {
           hashHere();
           island.applyInput(input);
           this.inputsApplied.push(input);
-        } else island.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(m.body, m.tick)!, checksum: m.checksum });
+        } else island.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(bodyOf(m), m.tick)!, checksum: m.checksum });
       }
       this.ops = this.ops.filter((o) => o.tick !== now);
       hashHere();
@@ -313,8 +341,10 @@ export class Replica {
       expect(this.states.filter((s) => s.tick < now), 'a control state arrived for a tick the replica has left').toEqual([]);
       for (const s of this.states.filter((x) => x.tick === now)) {
         const m = island.members[s.slot];
-        if (!m || m.pilot === this.accountId) continue;
-        for (const input of inputsOfControlState(island, m.vessel.id, s.controls, now)) island.applyInput(input);
+        if (!m) continue;
+        const seat = island.seatOf(this.accountId);
+        const own = seat !== null && seat.vesselId === m.vessel.id ? seat.station : null;
+        adoptStations(m.vessel, s.stations, { profiles: controlProfiles(this.rg.host.islandDeps.defs), ut: island.ut, frameOf: (n) => this.frames.get(n) ?? null, own, switches: own === null });
       }
       this.states = this.states.filter((x) => x.tick !== now);
       for (const t of this.told.filter((x) => x.tick === now)) {
@@ -411,8 +441,8 @@ export async function flyControlTicks(rg: HostRig, seconds: number, each: (slice
   }
 }
 
-export async function rigWithMessages(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, messages: MessagesOptions = {}): Promise<{ rg: HostRig; feed: HostMessages }> {
+export async function rigWithMessages(rules: UniverseRules = DEFAULT_UNIVERSE_RULES): Promise<{ rg: HostRig; feed: HostMessages }> {
   // (No shared range: the craft of these flights are entered by value, not launched through a pad of the directory.)
   const rg = await hostRig(rules, { recordOps: true, padDuties: false });
-  return { rg, feed: new HostMessages(rg.host, messages) };
+  return { rg, feed: new HostMessages(rg.host) };
 }

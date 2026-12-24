@@ -4,9 +4,10 @@
  * offsets, the client stamping inputs at its lead and correcting the lead from the margin reports.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClockState, ServerMessage } from '@/core/contracts/net';
+import type { ClockState } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
-import { decodeFrame } from '@/net/codec/v21/framing';
+import { decodeFrame } from '@/net/codec/framing';
 import { injectTransport } from '@/net/injector/injected';
 import type { InjectorProfile } from '@/net/injector/model';
 import { ClientSession } from '@/net/session/client';
@@ -20,7 +21,7 @@ const rules = DEFAULT_UNIVERSE_RULES;
 const live: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
 const WALL0 = 1_763_000_000_000;
 const UP0 = 3_600_000;
-const NEUTRAL = { throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 } as never;
+const NEUTRAL = new Uint8Array([0]);
 
 function run(profile: InjectorProfile, seconds: number) {
   const sch = new ManualScheduler();
@@ -51,7 +52,7 @@ function run(profile: InjectorProfile, seconds: number) {
         },
         host: {
           verifyAuth: (_r, d) => {
-            d.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 't', liveClock: live, serverMs: WALL0 + sch.now(), upMs: up() });
+            d.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 't', liveTick: 0, serverMs: WALL0 + sch.now(), upMs: up() });
             d.enter((x) => x.setClock(live));
           },
           resume: (_r, d) => d.resumeResult({ ok: false, text: 'no' }),
@@ -90,7 +91,7 @@ function run(profile: InjectorProfile, seconds: number) {
     const stamp = stampTick(clockTickAt(live, serverUpNow), lead);
     if (stamp < lastStamp) stampsBack++;
     lastStamp = stamp;
-    client.enter((s) => s.input(NEUTRAL, stamp));
+    client.enter((s) => s.input(1, NEUTRAL, stamp));
   }
   return { session, server: server as ServerDriver | null, applied, late, margins, leads, stampsBack, syncProbes };
 }

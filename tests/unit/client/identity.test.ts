@@ -44,7 +44,7 @@ async function codeOf(p: DeviceIdentity): Promise<string> {
 async function letIn(service: AccountService, p: DeviceIdentity): Promise<boolean> {
   const nonce = crypto.getRandomValues(new Uint8Array(16));
   const me = p.sessionIdentity();
-  return (await service.accounts.verify({ accountId: me.accountId, nonce, serverId: 'lobby', build: 'b1', cpuScore: 1, signature: await me.sign(nonce, 'lobby', 'b1') })) !== null;
+  return (await service.accounts.verify({ accountId: me.accountId, nonce, serverId: 'lobby', build: 'b1', cpuScore: 1, watching: false, signature: await me.sign(nonce, 'lobby', 'b1') })) !== null;
 }
 
 describe('the device identity', () => {

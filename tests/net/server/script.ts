@@ -5,19 +5,19 @@
  * client has no replica, it cannot steer, it replays), and the game process's own account of itself (`/ops.json`).
  */
 import { heard } from '../../support/said';
+import { hand } from '../../support/words';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
-import { TICKS_PER_SECOND, type WireCommand, type WireControls } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type WireControls } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { createAscentPilot } from '@/pilot/generic/ascent';
 import { runHeadless } from '@/pilot/runner';
 import { utOfTick } from '@/sim/clock';
-import type { IslandInput, SeatWord } from '@/sim/island';
+import { controlsOfWire, type IslandInput, type SeatWord } from '@/sim/island';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { PILOT_ACCOUNT } from '@/session/api';
 import type { UniverseHost } from '@/universe/host';
-import { controlsOfWire } from '@/universe/messages';
 import type { Seed, SeedAnswer, ShardMetrics } from '../../../server/link/messages';
 import { createRealTerrain, loadLibrary, openSession, repoRoot } from '../../../tools/sim/realWorld';
 import { withScenario } from '../../unit/session/fixtures';
@@ -177,10 +177,9 @@ export class ScriptPlayer {
   send(e: ScriptEntry, tick: number): void {
     const i = e.input;
     if (i.kind === 'controls') {
-      this.client.input(wireOf(i.controls), tick, i.sasHold);
+      this.client.sample(hand(i.controls, i.sasHold), tick);
       this.sentInputs++;
-    } else if (i.kind === 'reference') this.client.command(tick, { kind: 'velocityReference', reference: i.reference });
-    else this.client.command(tick, i.command as WireCommand);
+    } else this.client.command(tick, i.kind === 'reference' ? i : i.command);
     this.sent++;
   }
 

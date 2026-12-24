@@ -299,7 +299,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     const documents = new DirectoryDocuments(rg.u);
     const told = (): unknown[] => {
       for (const e of rg.effects()) documents.effect(e, 0);
-      return documents.take('gus').entries.map((x) => x.message).filter((m) => m.type === 'spawnQueued');
+      return documents.take('gus').entries.map((x) => x.message).filter((m) => m.type === 'enterQueued');
     };
     // A launch request is decided: a place in the queue. Its batch is taken by the store and is not durable yet.
     launch(rg, 'gus', pad, 7);
