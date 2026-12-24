@@ -26,7 +26,6 @@ export const ringPieces: readonly PieceDef[] = [
       const corner = Math.hypot(door[0], door[1]) / 2;
       if (walled && corner > 0.94 * R) throw new Error(`a doorway of ${door[0]} x ${door[1]} m does not fit into a ring of ${R} m`);
       const wide = walled ? R - corner : 0.17 * R;
-      const segs = [48, 32, 20, 12][ctx.level]!;
       const step = Math.min(0.03, depth / 4);
       const lip = Math.min(0.02, 0.1 * wide);
       // From the outer edge inwards: the rim the latches bite, the seal in its groove, the coloured band, the web round the doorway.
@@ -34,14 +33,19 @@ export const ringPieces: readonly PieceDef[] = [
       const r2 = R - 0.56 * wide;
       const r3 = R - 0.75 * wide;
       const inner = walled ? r3 : R - wide;
-      const turn = (group: 'body' | 'seal' | 'mark', points: P2[]): void => {
+      // However coarse the round edge of the web is, the corners of the doorway stay inside it.
+      const segs = [12, 20, 32, 48].slice(3 - ctx.level).find((n) => !walled || r3 * Math.cos(Math.PI / n) > corner) ?? 48;
+      const paint = (group: 'body' | 'seal' | 'mark', edge: number, ao = 1): void => {
         ctx.face(group);
+        b.masks(edge, ao, 0, 0);
+      };
+      const turn = (group: 'body' | 'seal' | 'mark', points: P2[]): void => {
+        paint(group, 0.25);
         const p = Profile.at(...points[0]!);
         for (const q of points.slice(1)) p.corner(...q);
         lathe(b, p, { segs, join: true });
       };
       b.begin(true, 'ring');
-      b.masks(0.25, 1, 0, 0);
       const back: P2 = [inner, -depth];
       const outside: P2[] = [back, [R - lip, -depth], [R, -depth + lip], [R, -lip], [R - lip, 0]];
       const inside: P2[] = walled ? [] : [[inner, -step], back];
@@ -57,13 +61,13 @@ export const ringPieces: readonly PieceDef[] = [
         if (!walled) turn('body', [[r3, -step], ...inside]);
       }
       if (!walled) return;
-      ctx.face('body');
+      paint('body', 0.25);
       const [x, z] = [door[0] / 2, door[1] / 2];
       const hole = roundRect(door[0], door[1], 0, 1);
       web(b, r3, segs, hole, -step, 1);
       web(b, r3, segs, hole, -depth, -1);
       // The doorway through it.
-      b.masks(0.4, 0.9, 0, 0);
+      paint('body', 0.4, 0.9);
       for (const [p, q, n] of [[[x, z], [-x, z], [0, -1]], [[-x, z], [-x, -z], [1, 0]], [[-x, -z], [x, -z], [0, 1]], [[x, -z], [x, z], [-1, 0]]] as [P2, P2, P2][]) {
         const t: [number, number, number] = [-n[1], 0, n[0]];
         const at = (c: P2, y: number): number => b.v(c[0], y, c[1], n[0], 0, n[1], t[0], 0, t[2], c[0] * t[0] + c[1] * t[2], -y);
@@ -71,18 +75,18 @@ export const ringPieces: readonly PieceDef[] = [
       }
       if (ctx.level > 1) return;
 
-      b.masks(0.4, 1, 0, 0);
+      paint('body', 0.4);
       const frame = Math.min(0.03, 0.12 * wide);
       plate(b, hole.map(([a, c]): P2 => [a + Math.sign(a) * frame, c + Math.sign(c) * frame]), hole, -step, -step / 3, {}, 'door-frame');
       // An arrow over the door says which way is up: a ring mates upright only.
       const over = r3 - z;
       if (over > 0.1) {
-        ctx.face('mark');
+        paint('mark', 0.4);
         const m = z + over / 2;
         plate(b, [[0.3 * over, m - 0.14 * over], [0, m + 0.2 * over], [-0.3 * over, m - 0.14 * over]], null, -step, -step + 0.003, {}, 'up');
       }
       if (ctx.level > 0) return;
-      ctx.face('body');
+      paint('body', 0.4);
       const latch = 0.24 * wide;
       for (let i = 0; i < 12; i++) b.at(xf.rotY(((i + 0.5) / 12) * TAU), () => box(b, 1.7 * latch, 0.008, latch, [0, 0.002, R - 0.2 * wide], 'latch'));
     },

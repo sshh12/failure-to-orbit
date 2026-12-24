@@ -14,7 +14,8 @@ import { generateStructure } from '@/render/vehicle/site';
 type Level = PieceContext['level'];
 const LEVELS: readonly Level[] = [0, 1, 2, 3];
 
-function make(id: string, args: Record<string, unknown>, level: Level = 0, wall?: PieceContext['wall']): BuiltMesh {
+/** A piece as a look makes it: a face that is named starts out new and unshaded. `apart`: this face gets a material of its own. */
+function make(id: string, args: Record<string, unknown>, level: Level = 0, wall?: PieceContext['wall'], apart?: string): BuiltMesh {
   const piece = PIECES.get(id)!;
   const errors: string[] = [];
   const all = argsOf(piece, args, id, errors);
@@ -22,10 +23,16 @@ function make(id: string, args: Record<string, unknown>, level: Level = 0, wall?
   const b = new MeshBuilder(level);
   const face = (group: string): void => {
     expect(piece.faces, `${id} paints "${group}"`).toContain(group);
-    b.mat('alu-machined');
+    b.mat(group === apart ? 'copper' : 'alu-machined').masks(0, 1, 0, 0);
   };
   piece.make(all, { level, mirrored: false, ...(wall ? { wall } : {}), face }, b);
   return b.build();
+}
+/** Only what one face of a piece makes, and all the rest of it. */
+function split(id: string, args: Record<string, unknown>, level: Level, face: string): [face: BuiltMesh, rest: BuiltMesh] {
+  const m = make(id, args, level, undefined, face);
+  const of = (mine: boolean): BuiltMesh => ({ ...m, indices: Uint32Array.from(m.groups.filter((g) => (m.materialIds[g.material] === 'copper') === mine).flatMap((g) => [...m.indices.slice(g.start, g.start + g.count)])) });
+  return [of(true), of(false)];
 }
 const triangles = (m: BuiltMesh): number => m.indices.length / 3;
 
@@ -35,9 +42,9 @@ const cross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b
 const on = (p: Vec3Tuple, d: Vec3Tuple, t: number): Vec3Tuple => [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
 const vertex = (m: BuiltMesh, i: number): Vec3Tuple => [m.positions[i * 3]!, m.positions[i * 3 + 1]!, m.positions[i * 3 + 2]!];
 
-/** Every distance at which a ray meets the skin of a mesh, nearest first. */
-function hits(m: BuiltMesh, from: Vec3Tuple, dir: Vec3Tuple): number[] {
-  const out: number[] = [];
+/** Every distance at which a ray meets the skin of a mesh, nearest first, and whether it leaves the solid there or enters it. */
+function crossings(m: BuiltMesh, from: Vec3Tuple, dir: Vec3Tuple): { at: number; leaves: boolean }[] {
+  const out: { at: number; leaves: boolean }[] = [];
   for (let t = 0; t < m.indices.length; t += 3) {
     const [a, b, c] = [vertex(m, m.indices[t]!), vertex(m, m.indices[t + 1]!), vertex(m, m.indices[t + 2]!)];
     const [e, f, s] = [sub(b, a), sub(c, a), sub(from, a)];
@@ -46,10 +53,14 @@ function hits(m: BuiltMesh, from: Vec3Tuple, dir: Vec3Tuple): number[] {
     if (Math.abs(det) < 1e-12) continue;
     const q = cross(s, e);
     const [u, v, at] = [dot(s, p) / det, dot(dir, q) / det, dot(f, q) / det];
-    if (u >= 0 && v >= 0 && u + v <= 1 && at > 0) out.push(at);
+    if (u >= 0 && v >= 0 && u + v <= 1 && at > 0) out.push({ at, leaves: det < 0 });
   }
-  return out.sort((x, y) => x - y);
+  return out.sort((x, y) => x.at - y.at);
 }
+const hits = (m: BuiltMesh, from: Vec3Tuple, dir: Vec3Tuple): number[] => crossings(m, from, dir).map((c) => c.at);
+const last = (m: BuiltMesh, from: Vec3Tuple, dir: Vec3Tuple): number => hits(m, from, dir).pop() ?? -Infinity;
+/** Whether a point is in one of the solids of a mesh. */
+const within = (m: BuiltMesh, p: Vec3Tuple): boolean => crossings(m, p, [0.6, 0.48, 0.64]).reduce((n, c) => n + (c.leaves ? 1 : -1), 0) > 0;
 /** Directions spread evenly over a globe. */
 const around = (n: number): Vec3Tuple[] =>
   Array.from({ length: n }, (_, i) => {
@@ -210,6 +221,7 @@ const ROOM: [piece: string, args: Record<string, unknown>][] = [
   ['ring', { radius: 0.6, depth: 0.2 }],
   ['door-leaf', { size: [1.24, 2.14], pane: [0.35, 0.5] }],
   ['door-leaf', { size: [0.9, 2], pane: [0, 0], handle: 'lever' }],
+  ['door-leaf', { size: [0.4, 0.3] }],
   ['hatch-leaf', { size: [0.8, 0.8], pane: [0.2, 0.2] }],
   ['roller-door', { size: [6, 4], pane: [0.7, 0.35] }],
   ['stairs', { rise: 2.4, run: 3.2, width: 1 }],
@@ -264,6 +276,33 @@ describe('the pieces of rooms', () => {
     for (const [x, z] of [[0.7, 0], [-0.7, 0.6], [0, 1.2], [0.3, -1.2]] as const) expect(hits(port, [x, 1, z], [0, -1, 0]).length, `${x} ${z}`).toBeGreaterThanOrEqual(2);
   });
 
+  it('a port with a doorway close to its edge is whole at every distance', () => {
+    for (const args of [{ radius: 0.4, depth: 0.1, door: [0.5, 0.5] }, { radius: 0.5, depth: 0.2, door: [0.6, 0.65] }, { radius: 1, depth: 0.2, door: [1.3, 1.35] }]) {
+      for (const level of LEVELS) {
+        const m = make('ring', args, level);
+        expect(checkMesh(m), `${JSON.stringify(args)} at level ${level}`).toMatchObject({ leaks: [], flipped: 0, insideOut: [], degenerate: 0 });
+        const [x, z] = args.door.map((d) => 0.49 * d) as [number, number];
+        for (const s of [-1, 1]) expect(hits(m, [s * x, 1, z], [0, -1, 0])).toEqual([]);
+      }
+    }
+  });
+
+  it('the handle of a low door is on the door', () => {
+    for (const handle of ['grip', 'lever']) {
+      for (const h of [0.3, 0.8, 1.2, 2.1]) {
+        const { min, max } = make('door-leaf', { size: [0.8, h], handle }).bounds;
+        expect([min[2], max[2]], `${handle} on a door of ${h} m`).toEqual([Math.fround(-h / 2), Math.fround(h / 2)]);
+      }
+    }
+  });
+
+  it('steel that is walked on, gripped and docked to is worn at its edges', () => {
+    for (const id of ['ring', 'stairs', 'ladder', 'rail', 'grating']) {
+      const { masks } = make(id, ROOM.find((r) => r[0] === id)![1]);
+      expect(Math.min(...masks!.filter((_, i) => i % 4 === 0)), id).toBeGreaterThan(40);
+    }
+  });
+
   it('stairs go up in even steps to the floor they lead to', () => {
     const [rise, run] = [2.4, 3.2];
     const flight = make('stairs', { rise, run, width: 1, rails: false });
@@ -298,10 +337,12 @@ describe('the pieces of rooms', () => {
   it('a garden and everybody in it keep to their share of what a frame may draw', () => {
     const LIMITS = [8000, 2000, 600, 200];
     for (const wear of WEAR) {
-      LEVELS.forEach((level) => {
-        const whole = PERSON.reduce((n, part) => n + triangles(make('person-part', { part, wear }, level)), 0);
-        expect(whole, `${wear} at level ${level}`).toBeLessThanOrEqual(LIMITS[level]!);
-      });
+      for (const open of [false, true]) {
+        LEVELS.forEach((level) => {
+          const whole = PERSON.reduce((n, part) => n + triangles(make('person-part', { part, wear, open }, level)), 0);
+          expect(whole, `${wear}${open ? ' with the visor up' : ''} at level ${level}`).toBeLessThanOrEqual(LIMITS[level]!);
+        });
+      }
     }
     const beds = ['greens', 'stalks', 'vines'].map((kind) => triangles(make('plants', { area: [2.4, 1], kind, density: kind === 'vines' ? 3 : 12 })));
     for (const n of beds) expect(n).toBeLessThan(900);
@@ -329,6 +370,73 @@ describe('a person', () => {
             const skin = Math.max(hits(a, [0, 0, -down], d).pop() ?? 0, hits(b, [0, 0, 0], xf.dir(turn, d)).pop() ?? 0);
             expect(skin, `${wear}: ${upper} and ${lower} bent by ${angle}, towards ${d.map((x) => x.toFixed(2)).join(' ')}`).toBeGreaterThan(0.94 * width);
           }
+        }
+      }
+    }
+  });
+
+  const BUILDS = ['slim', 'middle', 'broad', 'stout'];
+  /** Over the middle of the spine: the root of the neck and the middle of the back, where the head and the pack are held. */
+  const NECK = 0.2;
+  const BACK: Vec3Tuple = [-0.14, 0, 0.05];
+
+  it('carries the pack on the back, with no daylight between', () => {
+    for (const wear of ['soft-suit', 'hard-suit']) {
+      for (const build of BUILDS) {
+        for (const level of LEVELS) {
+          const [chest, pack] = [make('person-part', { part: 'chest', wear, build }, level), make('person-part', { part: 'pack', wear, build }, level)];
+          for (const z of [-0.1, -0.03, 0.04, 0.11]) {
+            for (const y of [-0.07, 0.003, 0.07]) {
+              const back = hits(chest, [-1, y, z], [1, 0, 0])[0]! - 1;
+              const rear = hits(pack, sub([-1, y, z], BACK), [1, 0, 0])[0]! - 1;
+              expect(rear).toBeLessThan(back - 0.05);
+              for (let x = rear + 0.002; x < back; x += 0.004) expect(within(pack, sub([x, y, z], BACK)), `${build} in a ${wear} at level ${level}: air at ${x.toFixed(3)} ${y} ${z}`).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('has the head on the neck at any distance', () => {
+    for (const wear of WEAR) {
+      for (const build of BUILDS) {
+        for (const level of LEVELS) {
+          const [chest, head] = [make('person-part', { part: 'chest', wear, build }, level), make('person-part', { part: 'head', wear, build }, level)];
+          const top = last(chest, [0.01, 0.01, 0], [0, 0, 1]);
+          const chin = NECK - 1 + hits(head, [0.01, 0.01, -1], [0, 0, 1])[0]!;
+          expect(chin, `${build} in ${wear} at level ${level}`).toBeLessThan(top - 0.005);
+        }
+      }
+    }
+  });
+
+  it('wears the cap over the whole crown', () => {
+    for (const level of LEVELS) {
+      const [cap, rest] = split('person-part', { part: 'head', wear: 'clothes' }, level, 'trim');
+      let seen = 0;
+      for (let x = -0.12; x < 0.12; x += 0.0083) {
+        for (let y = -0.076; y < 0.08; y += 0.0083) {
+          const top = hits(cap, [x, y, 1], [0, 0, -1])[0];
+          const bare = hits(rest, [x, y, 1], [0, 0, -1])[0];
+          if (top === undefined) continue;
+          seen++;
+          expect(bare ?? Infinity, `level ${level}: the head comes through the cap at ${x.toFixed(3)} ${y.toFixed(3)}`).toBeGreaterThan(top);
+        }
+      }
+      expect(seen).toBeGreaterThan(200);
+    }
+  });
+
+  it('has a zip and straps that lie on the chest', () => {
+    for (const build of BUILDS) {
+      for (const [wear, face, y] of [['clothes', 'hard', 0.001], ['soft-suit', 'trim', 0.115 * { slim: 0.92, middle: 1, broad: 1.09, stout: 1.18 }[build]!]] as const) {
+        const [band, chest] = split('person-part', { part: 'chest', wear, build }, 0, face);
+        for (let z = -0.12; z < 0.18; z += 0.013) {
+          const [out, into] = hits(band, [1, y, z], [-1, 0, 0]);
+          const cloth = hits(chest, [1, y, z], [-1, 0, 0])[0]!;
+          expect(cloth - out!, `${build} in ${wear}, ${z.toFixed(2)} m up: hidden`).toBeGreaterThan(0.001);
+          expect(cloth - into!, `${build} in ${wear}, ${z.toFixed(2)} m up: in the air`).toBeLessThanOrEqual(0);
         }
       }
     }

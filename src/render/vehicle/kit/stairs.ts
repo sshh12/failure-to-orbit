@@ -107,7 +107,14 @@ export function layGrating(b: MeshBuilder, s: StairSkin, cx: number, y: number, 
 // -------------------------------------------------------------------------------------------------- the pieces
 
 const FACES = ['tread', 'frame', 'rail'] as const;
-const skin = (ctx: PieceContext): StairSkin => ({ level: ctx.level, face: (group) => ctx.face(group) });
+/** Steel worn this much at its edges, whatever part of it is made next. */
+const skin = (ctx: PieceContext, b: MeshBuilder, edge: number, ao = 1): StairSkin => ({
+  level: ctx.level,
+  face: (group) => {
+    ctx.face(group);
+    b.masks(edge, ao, 0, 0);
+  },
+});
 /** Metres between the stiles of a ladder: two boots side by side. */
 const LADDER_WIDTH = 0.42;
 
@@ -119,10 +126,10 @@ export const stairsPieces: readonly PieceDef[] = [
     args: { rise: { is: 'number', over: 0 }, run: { is: 'number', over: 0 }, width: { is: 'number', over: 0 }, rails: { is: 'flag', or: true } },
     make(args, ctx, b) {
       const { rise, run, width, rails } = args as { rise: number; run: number; width: number; rails: boolean };
-      const s = skin(ctx);
+      const s = skin(ctx, b, 0.2, 0.95);
       // A flight lies with the middle of its treads on its line; what is stepped on is their upper side.
       const [foot, head]: [Vec3Tuple, Vec3Tuple] = [[0, -TREAD / 2, 0], [0, rise - TREAD / 2, -run]];
-      b.masks(0.2, 0.95, 0, 0).at(STOOD_UP, () => {
+      b.at(STOOD_UP, () => {
         layFlight(b, s, foot, head, width, rails);
         if (s.level < 2) return;
         // From afar the treads run together.
@@ -138,11 +145,12 @@ export const stairsPieces: readonly PieceDef[] = [
     args: { length: { is: 'number', over: 0 }, rung: { is: 'number', over: 0, or: 0.3 } },
     make(args, ctx, b) {
       const { length, rung } = args as { length: number; rung: number };
-      b.masks(0.3, 1, 0, 0).at(STOOD_UP, () => {
-        ctx.face('frame');
+      const s = skin(ctx, b, 0.3);
+      b.at(STOOD_UP, () => {
+        s.face('frame');
         for (const side of [-1, 1]) rod(b, [(side * LADDER_WIDTH) / 2, 0, 0], [(side * LADDER_WIDTH) / 2, length, 0], 0.024, [8, 5, 3, 3][ctx.level]!, 'stile');
         if (ctx.level === 3) return;
-        ctx.face('tread');
+        s.face('tread');
         for (let i = 1; i * rung < length + 1e-6; i++) rod(b, [-LADDER_WIDTH / 2, i * rung, 0], [LADDER_WIDTH / 2, i * rung, 0], 0.016, [7, 4, 3][ctx.level]!, 'rung');
       });
     },
@@ -155,7 +163,7 @@ export const stairsPieces: readonly PieceDef[] = [
     make(args, ctx, b) {
       const { path, height } = args as { path: Vec3Tuple[]; height: number };
       const pts = path.map(([x, y, z]): Vec3Tuple => [x, z, -y]);
-      b.masks(0.3, 1, 0, 0).at(STOOD_UP, () => layRail(b, skin(ctx), pts, height, 1.3));
+      b.at(STOOD_UP, () => layRail(b, skin(ctx, b, 0.3), pts, height, 1.3));
     },
   },
   {
@@ -165,7 +173,7 @@ export const stairsPieces: readonly PieceDef[] = [
     args: { size: { is: 'numbers', size: 2 } },
     make(args, ctx, b) {
       const [sx, sy] = args.size as [number, number];
-      b.masks(0.2, 1, 0, 0).at(STOOD_UP, () => layGrating(b, skin(ctx), 0, -0.0175, 0, sx, sy, sx >= sy, true));
+      b.at(STOOD_UP, () => layGrating(b, skin(ctx, b, 0.2), 0, -0.0175, 0, sx, sy, sx >= sy, true));
     },
   },
 ];

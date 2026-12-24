@@ -13,6 +13,7 @@ import { STOOD_UP } from './stairs';
 
 const PARTS = ['hips', 'chest', 'head', 'pack', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'bootL', 'bootR'] as const;
 type Part = (typeof PARTS)[number];
+const FACES = ['cloth', 'hard', 'visor', 'skin', 'hair', 'trim'] as const;
 
 /** Metres between the joints of the person that is posed, and where the sole is under the ankle. */
 const THIGH = 0.44;
@@ -138,7 +139,8 @@ function limb(b: MeshBuilder, level: number, long: number, upper: number, swell:
   }
   if (pleats === 0) ring(-0.1 * long, (swell + upper) / 2, 0.3 * x);
   ring(0, upper);
-  body(b, level, rows, { ends: [lower, upper], tag });
+  // Its ends in steps as long as those round it.
+  body(b, level, rows, { ends: [lower, upper], round: 2, tag });
   return rows;
 }
 
@@ -154,7 +156,7 @@ interface Doing {
   side: number;
   open: boolean;
 }
-const paint = (d: Doing, group: 'cloth' | 'hard' | 'visor' | 'skin' | 'trim', edge = 0, ao = 1): void => {
+const paint = (d: Doing, group: (typeof FACES)[number], edge = 0, ao = 1): void => {
   d.ctx.face(group);
   d.b.masks(edge, ao, 0, 0);
 };
@@ -225,7 +227,7 @@ function hand(d: Doing): void {
   const inwards = -side;
   const wrist = o.wrist * 1.04;
   if (level === 2) return body(b, level, [[-0.15, 0.002, inwards * 0.016, 0.034 * k, 0.012 * k], [-0.06, 0.002, 0, 0.042 * k, 0.02 * k], [0, 0, 0, wrist, wrist]], { ends: [0.015, wrist], tag: 'palm' });
-  body(b, level, [[-0.095, 0.002, inwards * 0.004, 0.041 * k, 0.015 * k], [-0.055, 0.002, 0, 0.041 * k, 0.018 * k], [-0.02, 0, 0, Math.max(wrist, 0.032 * k), 0.022 * k], [0, 0, 0, wrist, wrist]], { ends: [0.012, wrist], tag: 'palm' });
+  body(b, level, [[-0.095, 0.002, inwards * 0.004, 0.041 * k, 0.015 * k], [-0.055, 0.002, 0, 0.041 * k, 0.018 * k], [-0.02, 0, 0, Math.max(wrist, 0.032 * k), 0.022 * k], [0, 0, 0, wrist, wrist]], { ends: [0.012, wrist], round: 2, segs: level === 0 ? 12 : 5, tag: 'palm' });
   const finger = (from: Vec3Tuple, mid: Vec3Tuple, to: Vec3Tuple, r: number, tag: string): void => tube(b, [from, mid, to], (i) => r * (1 - 0.12 * i), { segs: level === 0 ? 5 : 3, tag });
   if (level === 0) {
     for (let i = 0; i < 4; i++) {
@@ -257,6 +259,59 @@ function fore(d: Doing): void {
   cuff(d, rows, -FORE + 0.045, 0.034, 0.01);
 }
 
+/**
+ * A closed patch on the front of the trunk with these sections, from `y[0]` to `y[1]` across and `z[0]` to `z[1]` up, `over` metres thick: it
+ * bends with what it lies on, so that it neither hangs in the air nor sinks in.
+ */
+function laid(d: Doing, rows: readonly Row[], square: number, y: readonly [number, number], z: readonly [number, number], across: number, over: number, tag: string): void {
+  const { b } = d;
+  if (b.skips) return;
+  b.begin(true, tag);
+  const front = (v: number, h: number): number => {
+    const k = Math.min(rows.length - 1, Math.max(1, rows.findIndex((r) => r[0] >= h)));
+    const [p, q] = [rows[k - 1]!, rows[k]!];
+    const t = (h - p[0]) / (q[0] - p[0]);
+    const mix = (i: number): number => p[i]! + (q[i]! - p[i]!) * t;
+    return mix(1) + mix(3) * (1 - Math.abs(v / mix(4)) ** square) ** (1 / square);
+  };
+  // A step at every section: the trunk is flat in between.
+  const heights = [z[0], ...rows.map((r) => r[0]).filter((h) => h > z[0] + 0.004 && h < z[1] - 0.004), z[1]];
+  const widths = Array.from({ length: across + 1 }, (_, i) => y[0] + ((y[1] - y[0]) * i) / across);
+  const e = 0.003;
+  const spots = heights.map((h) =>
+    widths.map((v) => {
+      const n = norm3([1, (front(v - e, h) - front(v + e, h)) / (2 * e), (front(v, h - e) - front(v, h + e)) / (2 * e)]);
+      const at = (off: number): Vec3Tuple => [front(v, h) + n[0] * off, v + n[1] * off, h + n[2] * off];
+      return { n, out: at(over), in: at(-0.004), v, h };
+    }),
+  );
+  const up = heights.length - 1;
+  for (const f of [1, -1]) {
+    const ids = spots.map((row) =>
+      row.map((q) => {
+        const n = scale3(q.n, f);
+        const t: Vec3Tuple = [0, f, 0];
+        return b.vt(f > 0 ? q.out : q.in, n, norm3(sub3(t, scale3(n, dot3(t, n)))), f * q.v, q.h);
+      }),
+    );
+    for (let j = 0; j < up; j++) for (let i = 0; i < across; i++) {
+      const [p, q, r, s] = [ids[j]![i]!, ids[j]![i + 1]!, ids[j + 1]![i + 1]!, ids[j + 1]![i]!];
+      if (f > 0) b.quad(p, q, r, s);
+      else b.quad(p, s, r, q);
+    }
+  }
+  // Its edge, once round, anticlockwise seen from ahead.
+  const edge = [...spots[0]!.slice(0, -1), ...spots.slice(0, -1).map((row) => row[across]!), ...spots[up]!.slice(1).reverse(), ...spots.slice(1).map((row) => row[0]!).reverse()];
+  edge.forEach((p, i) => {
+    const q = edge[(i + 1) % edge.length]!;
+    const t = norm3(sub3(q.in, p.in));
+    const n = norm3(cross3(t, sub3(p.out, p.in)));
+    const flat = norm3(sub3(t, scale3(n, dot3(t, n))));
+    const at = (c: Vec3Tuple): number => b.vt(c, n, flat, dot3(c, flat), dot3(c, cross3(n, flat)));
+    b.quad(at(p.in), at(q.in), at(q.out), at(p.out));
+  });
+}
+
 /** Half widths front to back and across, scaled by the girth of the trunk. */
 const wide = (g: number, rows: readonly (readonly [number, number, number, number])[]): Row[] => rows.map(([z, x, rx, ry]): Row => [z, x, 0, rx * g, ry * g]);
 
@@ -284,9 +339,10 @@ function chest(d: Doing): void {
     if (level > 1) return;
     softBox(b, 2 * level, [0.07, 0.2, 0.13], [0.165 * g, 0, -0.03], 0.012, 'controls');
     if (level > 0) return;
+    const panel = 0.165 * g + 0.035;
     paint(d, 'trim', 0.2);
-    for (let i = 0; i < 3; i++) box(b, 0.012, 0.03, 0.02, [0.203 * g, (i - 1) * 0.052, 0.005], 'switch');
-    box(b, 0.006, 0.15, 0.035, [0.2025 * g, 0, -0.05], 'readout');
+    for (let i = 0; i < 3; i++) box(b, 0.012, 0.03, 0.02, [panel + 0.003, (i - 1) * 0.052, 0.005], 'switch');
+    box(b, 0.006, 0.15, 0.035, [panel + 0.001, 0, -0.05], 'readout');
     paint(d, 'hard', 0.3);
     for (const s of [-1, 1]) {
       tube(b, [[0.165 * g, s * 0.075, -0.07], [0.19 * g, s * 0.13, -0.1], [0.12 * g, s * 0.2 * g, -0.07], [-0.06 * g, s * 0.2 * g, -0.02]], 0.013, { segs: 7, tag: 'hose' });
@@ -297,26 +353,30 @@ function chest(d: Doing): void {
   const suited = d.wear === 'soft-suit';
   const fat = (suited ? 1.12 : 1) * g;
   paint(d, 'cloth');
-  body(b, level, wide(fat, [[-0.19, 0.002, 0.092, 0.127], [-0.08, 0.006, 0.1, 0.136], [0.03, 0.012, 0.114, 0.16], [0.1, 0.008, 0.112, 0.18], [0.15, -0.002, 0.098, 0.19], [0.2, -0.008, 0.074, 0.176], [0.222, -0.01, 0.06, 0.11]]), { square: 2.3, ends: [0.09, 0.014], round: 2, segs, tag: 'chest' });
+  const rows = wide(fat, [[-0.19, 0.002, 0.092, 0.127], [-0.08, 0.006, 0.1, 0.136], [0.03, 0.012, 0.114, 0.16], [0.1, 0.008, 0.112, 0.18], [0.15, -0.002, 0.098, 0.19], [0.2, -0.008, 0.074, 0.176], [0.222, -0.01, 0.06, 0.11]]);
+  const square = 2.3;
+  body(b, level, rows, { square, ends: [0.09, 0.014], round: 2, segs, tag: 'chest' });
   if (level > 0) return;
   if (suited) {
     paint(d, 'hard', 0.3);
     for (const s of [-1, 1]) b.at(xf.along([0.108 * fat, s * 0.065, 0.02], [1, s * 0.25, -0.1]), () => lathe(b, Profile.at(0, 0).corner(0.024, 0).corner(0.024, 0.02).corner(0.016, 0.026).corner(0, 0.026), { segs: 10, tag: 'connector' }));
     paint(d, 'trim');
-    for (const s of [-1, 1]) softBox(b, 0, [0.02, 0.028, 0.24], [0.108 * fat, s * 0.115, 0.01], 0.006, 'strap');
+    for (const s of [-1, 1]) laid(d, rows, square, [s * 0.115 * g - 0.014, s * 0.115 * g + 0.014], [-0.13, 0.19], 1, 0.007, 'strap');
     return;
   }
   // Collar, zip and breast pockets.
-  cuffRing(d, [-0.01, 0, 0.226], 0.064, 0.034);
-  for (const s of [-1, 1]) softBox(b, 0, [0.014, 0.075, 0.085], [0.118 * fat, s * 0.07, 0.04], 0.005, 'pocket');
+  const [r, tall] = [0.064, 0.034];
+  const collar = Profile.at(0.84 * r, 0).corner(r, 0).corner(r, tall).corner(0.84 * r, tall).corner(0.84 * r, 0).close();
+  b.at(xf.mul(xf.translate(-0.01, 0, 0.209), STOOD_UP), () => lathe(b, collar, { segs: 20, tag: 'collar' }));
+  for (const s of [-1, 1]) laid(d, rows, square, [s * 0.07 * g - 0.0375, s * 0.07 * g + 0.0375], [-0.005, 0.08], 2, 0.005, 'pocket');
   paint(d, 'hard', 0.2);
-  box(b, 0.006, 0.008, 0.3, [0.123 * fat, 0, 0.0], 'zip');
+  laid(d, rows, square, [-0.004, 0.004], [-0.17, 0.205], 1, 0.003, 'zip');
 }
 
-/** A collar or a neck ring, open in the middle. */
-function cuffRing(d: Doing, at: Vec3Tuple, r: number, tall: number): void {
-  const p = Profile.at(0.84 * r, -tall / 2).corner(r, -tall / 2).corner(r, tall / 2).corner(0.84 * r, tall / 2).corner(0.84 * r, -tall / 2).close();
-  d.b.at(xf.mul(xf.translate(...at), STOOD_UP), () => lathe(d.b, p, { segs: d.level === 0 ? 20 : 8, tag: 'collar' }));
+/** What a helmet is locked on by. It reaches into what is worn under it. */
+function neckRing(d: Doing, x: number, r: number, low: number, high: number): void {
+  paint(d, 'hard', 0.3);
+  body(d.b, d.level, [[low, x, 0, r, r], [high, x, 0, r, r]], { ends: [0.002, 0.002], round: 0, segs: [20, 8, 6, 4][d.level]!, tag: 'neck-ring' });
 }
 
 /** Longitudes from straight ahead and heights a visor covers, rad. */
@@ -324,6 +384,8 @@ interface Window {
   half: number;
   low: number;
   high: number;
+  /** From so far that its neck ring is gone a helmet reaches this much deeper, m. */
+  neck?: number;
 }
 
 /** A helmet: a hollow globe with a window ahead, and the visor in it. From afar a full globe with the visor set on it. */
@@ -337,10 +399,12 @@ function helmet(d: Doing, group: 'cloth' | 'hard', mid: Vec3Tuple, r: Vec3Tuple,
     return b.vt(at(a, h, k), n, norm3(sub3(t0, scale3(n, dot3(t0, n)))), f * a * r[1], h * r[2]);
   };
   const steps = (from: number, to: number, n: number): number[] => Array.from({ length: n }, (_, i) => from + ((to - from) * i) / n);
-  const [ahead, behind, middle, cap] = ([[8, 10, 5, 4], [4, 5, 3, 2], [2, 4, 1, 1], [1, 3, 1, 1]] as const)[level]!;
+  // An open one is seen from inside too, and has a face in it: it makes do with fewer steps where nobody looks for its outline.
+  const [ahead, behind, middle, cap] = ([open ? [8, 8, 5, 3] : [8, 10, 5, 4], open ? [4, 4, 3, 2] : [4, 5, 3, 2], [2, 4, 1, 1], [1, 3, 1, 1]] as const)[level]!;
   const az = [...steps(-w.half, w.half, ahead), ...steps(w.half, TAU - w.half, behind)];
   // The poles are left out of the grid: a ring close to them is closed by a fan.
-  const el = [...steps(-1.35, w.low, cap), ...steps(w.low, w.high, middle), ...steps(w.high, 1.35, cap), 1.35];
+  const deeper = level === 3 ? (w.neck ?? 0) : 0;
+  const el = [...steps(deeper > 0 ? -1 : -1.35, w.low, cap), ...steps(w.low, w.high, middle), ...steps(w.high, 1.35, cap), 1.35];
   const inWindow = (i: number, j: number): boolean => i < ahead && j >= cap && j < cap + middle;
   // Behind a shut visor that is not clear there is nothing to see.
   const hollow = level < 2 && (open || group === 'cloth');
@@ -359,7 +423,7 @@ function helmet(d: Doing, group: 'cloth' | 'hard', mid: Vec3Tuple, r: Vec3Tuple,
       }
     }
     for (const top of [false, true]) {
-      const pole = b.vt([mid[0], mid[1], mid[2] + (top ? k : -k) * r[2]], [0, 0, top !== inside ? 1 : -1], [1, 0, 0], 0, 0);
+      const pole = b.vt([mid[0], mid[1], mid[2] + (top ? k * r[2] : -k * r[2] - deeper)], [0, 0, top !== inside ? 1 : -1], [1, 0, 0], 0, 0);
       const row = rows[top ? el.length - 1 : 0]!;
       for (let i = 0; i < az.length; i++) b.tri(pole, row[top !== inside ? i : i + 1]!, row[top !== inside ? i + 1 : i]!);
     }
@@ -423,25 +487,39 @@ function helmet(d: Doing, group: 'cloth' | 'hard', mid: Vec3Tuple, r: Vec3Tuple,
 
 function face(d: Doing): void {
   const { b, level } = d;
+  const capped = d.wear === 'clothes';
   paint(d, 'skin');
-  if (level < 3 && d.wear === 'clothes') body(b, level, [[-0.03, -0.012, 0, 0.056, 0.058], [0.04, -0.004, 0, 0.05, 0.052], [0.1, 0.004, 0, 0.05, 0.052]], { ends: [0.02, 0.01], segs: [12, 7, 4][level]!, tag: 'neck' });
-  body(b, level, [[0.072, 0.036, 0, 0.044, 0.036], [0.1, 0.024, 0, 0.068, 0.055], [0.135, 0.014, 0, 0.084, 0.067], [0.18, 0.006, 0, 0.092, 0.073], [0.225, 0.0, 0, 0.095, 0.076], [0.262, -0.004, 0, 0.083, 0.067]], { square: 2.1, ends: [0.018, 0.052], segs: [16, 8, 6, 4][level]!, tag: 'skull' });
+  if (level < 3 && capped) body(b, level, [[-0.03, -0.012, 0, 0.056, 0.058], [0.04, -0.004, 0, 0.05, 0.052], [0.1, 0.004, 0, 0.05, 0.052]], { ends: [0.02, 0.01], segs: [12, 7, 4][level]!, tag: 'neck' });
+  const skull: Row[] = [[0.072, 0.036, 0, 0.044, 0.036], [0.1, 0.024, 0, 0.068, 0.055], [0.135, 0.014, 0, 0.084, 0.067], [0.18, 0.006, 0, 0.092, 0.073]];
+  // Under a cap it ends below the crown, or its corners would come through from afar. There it runs down to a neck as well.
+  if (capped) body(b, level, [...skull, [0.217, 0, 0, 0.091, 0.073]], { square: 2.1, ends: [level === 3 ? 0.15 : 0.018, 0.006], round: 2, segs: [16, 8, 6, 4][level]!, tag: 'skull' });
+  else body(b, level, [...skull, [0.225, 0, 0, 0.095, 0.076], [0.262, -0.004, 0, 0.083, 0.067]], { square: 2.1, ends: [0.018, 0.052], round: 1 - level, segs: level === 0 ? 14 : 6, tag: 'skull' });
+  if (capped ? level < 3 : level === 0) {
+    paint(d, 'hair');
+    const hair: Row[] = [[0.15, -0.014, 0, 0.07, 0.0745], [0.217, -0.014, 0, 0.08, 0.077]];
+    if (!capped) hair.push([0.265, -0.016, 0, 0.075, 0.071]);
+    body(b, level, hair, { ends: [0.02, capped ? 0.004 : 0.056], round: 1, segs: [14, 8, 6][level]!, tag: 'hair' });
+  }
   if (level > 0) return;
+  paint(d, 'skin');
   body(b, 1, [[0.128, 0.102, 0, 0.014, 0.014], [0.165, 0.094, 0, 0.007, 0.007]], { ends: [0.007, 0.01], segs: 6, tag: 'nose' });
-  if (d.wear === 'clothes') for (const s of [-1, 1]) softBox(b, 0, [0.036, 0.014, 0.052], [-0.002, s * 0.074, 0.165], 0.006, 'ear');
+  if (capped) for (const s of [-1, 1]) softBox(b, 0, [0.036, 0.014, 0.052], [-0.002, s * 0.074, 0.165], 0.006, 'ear');
+  // Lips are skin in its own shade.
+  paint(d, 'skin', 0, 0.6);
+  box(b, 0.01, 0.036, 0.006, [0.0885, 0, 0.099], 'mouth');
   paint(d, 'hard');
-  for (const s of [-1, 1]) softBox(b, 0, [0.01, 0.022, 0.011], [0.089, s * 0.031, 0.182], 0.003, 'eye');
+  for (const s of [-1, 1]) box(b, 0.01, 0.022, 0.009, [0.089, s * 0.031, 0.182], 'eye');
 }
 
 function head(d: Doing): void {
   const { b, level } = d;
   if (d.wear === 'hard-suit') {
-    helmet(d, 'hard', [0.006, 0, 0.255], [0.205, 0.19, 0.215], { half: 1.2, low: -0.62, high: 0.62 });
-    if (d.open && level < 2) face(d);
-    if (level > 1) return;
-    paint(d, 'hard', 0.3);
-    cuffRing(d, [0, 0, 0.052], 0.142, 0.05);
+    helmet(d, 'hard', [0.006, 0, 0.255], [0.205, 0.19, 0.215], { half: 1.2, low: -0.62, high: 0.62, neck: 0.07 });
+    // In a globe this large the head sits higher, or the rim would hide the mouth.
+    if (d.open && level < 2) b.at(xf.translate(0, 0, 0.05), () => face(d));
+    if (level < 3) neckRing(d, 0, 0.142, -0.005, 0.08);
     if (level > 0) return;
+    paint(d, 'hard', 0.3);
     for (const s of [-1, 1]) softBox(b, 0, [0.09, 0.04, 0.05], [0.03, s * 0.2, 0.32], 0.01, 'lamp');
     paint(d, 'trim');
     b.at(xf.translate(-0.02, 0, 0.255), () => tube(b, Array.from({ length: 13 }, (_, i): Vec3Tuple => [0, 0.194 * Math.cos((i * Math.PI) / 12), 0.219 * Math.sin((i * Math.PI) / 12)]), 0.007, { segs: 5, tag: 'band' }));
@@ -450,10 +528,10 @@ function head(d: Doing): void {
   if (d.wear === 'soft-suit') {
     helmet(d, 'cloth', [0.012, 0, 0.18], [0.16, 0.148, 0.19], { half: 1.1, low: -0.45, high: 0.55 });
     // A clear visor shows who is behind it.
-    if (level < 2) face(d);
-    if (level > 1) return;
-    paint(d, 'hard', 0.3);
-    cuffRing(d, [-0.004, 0, 0.022], 0.118, 0.035);
+    if (level < 2) {
+      face(d);
+      neckRing(d, -0.004, 0.118, -0.01, 0.04);
+    }
     return;
   }
   face(d);
@@ -472,9 +550,18 @@ function head(d: Doing): void {
 function pack(d: Doing): void {
   const { b, level } = d;
   if (d.wear === 'clothes') return;
+  const soft = d.wear === 'soft-suit';
   paint(d, 'hard', 0.25);
-  if (d.wear === 'soft-suit') return softBox(b, level, [0.1, 0.3, 0.34], [-0.045, 0, -0.03], 0.025, 'pack');
-  softBox(b, level, [0.2, 0.44, 0.58], [-0.115, 0, 0.0], 0.03, 'pack');
+  const [size, x, z]: [Vec3Tuple, number, number] = soft ? [[0.1, 0.3, 0.34], -0.045, -0.03] : [[0.2, 0.44, 0.58], -0.115, 0];
+  // What it is strapped on by reaches into the back of the slimmest, and stays clear of the arms. From afar the pack itself does.
+  const front = x + size[0] / 2;
+  const reach = 0.08;
+  if (level === 3) return box(b, reach - x + size[0] / 2, size[1], size[2], [(reach + x - size[0] / 2) / 2, 0, z], 'pack');
+  softBox(b, level, size, [x, 0, z], 0.03, 'pack');
+  paint(d, 'hard', 0.1, 0.7);
+  box(b, reach - front + 0.02, soft ? 0.2 : 0.24, 0.3, [(reach + front - 0.02) / 2, 0, -0.03], 'harness');
+  if (soft) return;
+  paint(d, 'hard', 0.25);
   if (level > 1) return;
   softBox(b, 2 * level, [0.17, 0.34, 0.12], [-0.12, 0, 0.33], 0.03, 'pack-top');
   paint(d, 'trim', 0.2);
@@ -503,7 +590,7 @@ export const personPieces: readonly PieceDef[] = [
   {
     // `open`: the visor is up. Skin is seen where nothing covers it; `trim` is the cap in clothes, the band of a suit.
     id: 'person-part',
-    faces: ['cloth', 'hard', 'visor', 'skin', 'trim'],
+    faces: FACES,
     args: { part: { is: 'word', of: PARTS }, wear: { is: 'word', of: Object.keys(OUTFITS) }, build: { is: 'word', of: Object.keys(BUILDS), or: 'middle' }, open: { is: 'flag', or: false } },
     make: personPart,
   },

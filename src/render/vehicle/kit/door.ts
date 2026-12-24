@@ -154,19 +154,20 @@ function handwheel(b: MeshBuilder, ctx: PieceContext, r: number, half: number, z
 
 const HANDLES = ['none', 'grip', 'lever'] as const;
 
-/** What one opens the leaf by, a metre over its sill on both sides: a plate flush with it where the leaf slides behind a wall, a lever where it swings. */
-function handle(b: MeshBuilder, ctx: PieceContext, kind: (typeof HANDLES)[number], x: number, half: number, z: number): void {
+/** What one opens the leaf by, on both sides at height z, no taller than `room`: a plate flush with it where it slides behind a wall, a lever where it swings. */
+function handle(b: MeshBuilder, ctx: PieceContext, kind: (typeof HANDLES)[number], x: number, half: number, z: number, room: number): void {
   if (kind === 'none' || ctx.level > 1) return;
   ctx.face('frame');
   b.masks(0.4, 1, 0, 0);
+  const up = Math.min(0.03, room / 4);
   for (const s of [-1, 1]) {
     if (kind === 'grip') {
-      box(b, 0.05, PROUD, 0.34, [x + 0.09, s * (half + PROUD / 2), z], 'grip');
+      box(b, 0.05, PROUD, Math.min(0.34, room), [x + 0.09, s * (half + PROUD / 2), z], 'grip');
       continue;
     }
-    box(b, 0.045, 0.01, 0.16, [x + 0.07, s * (half + 0.005), z], 'rose');
+    box(b, 0.045, 0.01, Math.min(0.16, room), [x + 0.07, s * (half + 0.005), z], 'rose');
     const off = s * (half + 0.055);
-    const path: Vec3Tuple[] = [[x + 0.07, s * half, z + 0.03], [x + 0.07, off, z + 0.03], [x + 0.2, off, z + 0.03]];
+    const path: Vec3Tuple[] = [[x + 0.07, s * half, z + up], [x + 0.07, off, z + up], [x + 0.2, off, z + up]];
     tube(b, path, 0.01, { segs: ctx.level === 0 ? 8 : 4, tag: 'lever' });
   }
 }
@@ -203,13 +204,14 @@ export const doorPieces: readonly PieceDef[] = [
         const low = -h / 2 + 0.14;
         const split = (top + low) / 2;
         const x0 = -w / 2 + (args.handle === 'none' ? 0.12 : 0.3);
+        const broad = w / 2 - 0.12 - x0;
         for (const [z0, z1] of [[low, split - 0.05], [split + 0.05, top]] as P2[]) {
-          if (z1 - z0 < 0.1) continue;
-          for (const s of [-1, 1]) box(b, w / 2 - 0.12 - x0, PROUD, z1 - z0, [(w / 2 - 0.12 + x0) / 2, s * (half + PROUD / 2), (z0 + z1) / 2], 'panel');
+          if (broad < 0.1 || z1 - z0 < 0.1) continue;
+          for (const s of [-1, 1]) box(b, broad, PROUD, z1 - z0, [x0 + broad / 2, s * (half + PROUD / 2), (z0 + z1) / 2], 'panel');
         }
       }
       if (glazed) glaze(b, ctx, window, half);
-      handle(b, ctx, args.handle as (typeof HANDLES)[number], -w / 2, half, -h / 2 + 1.05);
+      handle(b, ctx, args.handle as (typeof HANDLES)[number], -w / 2, half, -h / 2 + Math.min(1.05, h / 2), 0.6 * h);
     },
   },
   {
