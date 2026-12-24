@@ -45,8 +45,9 @@ import { hashU32 } from '@/core/math/hash';
 import { createCraft, createPart, emptyVessel } from './assemble';
 import { defaultRooted, identStated, originOf, rootedOf, type PartOrigin } from './ident';
 import { launchedCraftId, singleCraftVesselId } from './ids';
-import { commandRuntime } from './modules/command';
-import { cloneModuleState, createModuleRt, createModuleState } from './modules/registry';
+import { commandRuntime } from '../modules/command';
+import { createModuleRt, createModuleState } from '../modules';
+import { copyState } from '../modules/fields';
 import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, ModuleRt, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
 
 /**
@@ -1304,7 +1305,7 @@ function partFromSaved(
     if (sm.type !== md.type || !sameShape(state, sm.state) || !sameShape(rt, sm.rt)) {
       throw new VesselDecodeError('block', `${where}: the block of module ${m} is a "${sm.type}" state that does not fit the definition's "${md.type}" module`);
     }
-    p.modules[m] = cloneModuleState(Object.assign(state, sm.state));
+    p.modules[m] = copyState(Object.assign(state, sm.state));
     p.rt[m] = Object.assign(rt, sm.rt) as ModuleRt;
   }
   p.craft = rest.craft;

@@ -24,7 +24,7 @@ import { expect } from 'vitest';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { StoredUniverse } from '@/core/contracts/universe';
-import { anyEngineBurning } from '@/sim/vessel/modules/engine';
+import { anyEngineBurning } from '@/sim/modules/engine';
 import type { HostListener, HostOptions } from '@/universe/host';
 import { HostMessages } from '@/universe/messages';
 import { applyBatch, copyBatch, copyStored, emptyStored, type Batch } from '@/universe/stored';

@@ -25,8 +25,8 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Quat } from '@/core/math/quat';
-import { LEG_BOTTOM_STIFFNESS, LEG_OVERSTROKE, LEG_REBOUND_DAMPING_FACTOR } from '../vessel/modules/legs';
-import { moduleFeet, modulesAloft, touchModules } from '../vessel/modules/registry';
+import { LEG_BOTTOM_STIFFNESS, LEG_OVERSTROKE, LEG_REBOUND_DAMPING_FACTOR } from '../modules/legs';
+import { moduleFeet, modulesAloft, touchModules } from '../modules';
 import { eventPartId } from '../vessel/ids';
 import { wearOf } from './crush';
 import type { Probe, Structure } from '../vessel/structure';

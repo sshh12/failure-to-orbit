@@ -10,11 +10,11 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { applyActuators, computeAuthority } from '@/sim/control/allocation';
 import { assembleVessel, splitForStage } from '@/sim/vessel/public';
-import { armPort, portConditions, portModulesOf, portStateAt, refreshPortStates } from '@/sim/vessel/modules/dockingPortState';
-import { givesCommandAuthority, hasCommandAuthority, isRemoteCapable } from '@/sim/vessel/modules/remoteCommand';
+import { armPort, portConditions, portModulesOf, portStateAt, refreshPortStates } from '@/sim/modules/dockingPortState';
+import { givesCommandAuthority, hasCommandAuthority, isRemoteCapable } from '@/sim/modules/remoteCommand';
 import { structureOf } from '@/sim/vessel/structure';
 import type { Vessel } from '@/sim/vessel/types';
-import { moduleStep, pushModules } from '@/sim/vessel/modules/registry';
+import { moduleStep, pushModules } from '@/sim/modules';
 
 let defs: DefLibrary;
 beforeAll(async () => {

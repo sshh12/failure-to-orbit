@@ -5,7 +5,7 @@ import { abort as abortVessel, fireNextStage, setFineControl, setRcsEnabled, set
 import { defaultControlPart } from '../vessel/assemble';
 import { dockFace } from '../vessel/dock';
 import { findPartByKey, partKeyOf } from '../vessel/ids';
-import { armPort } from '../vessel/modules/dockingPortState';
+import { armPort } from '../modules/dockingPortState';
 import type { IslandCommand } from './api';
 import { issue, originOf } from './divisions';
 import { afterUndocked, undockPort } from './docking';

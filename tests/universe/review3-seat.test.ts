@@ -15,7 +15,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import type { Island, IslandInput, IslandMember } from '@/sim/island';
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, beside, circular, fly, rig, ship, world, type Rig } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';

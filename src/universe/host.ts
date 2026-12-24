@@ -89,7 +89,7 @@ import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { CREW_LOST_BY } from '@/sim/dynamics/failure';
 import { anyPending, cloneVessel, decodeVessel, encodeVessel, isControllable, launchedCraftId, libraryResolver, structureOf, type DefResolver, type Vessel } from '@/sim/vessel';
-import { anyEngineBurning } from '@/sim/vessel/modules/engine';
+import { anyEngineBurning } from '@/sim/modules/engine';
 import { upMsAtTick } from './clock';
 import { RecordMap, type NewVessel } from './core';
 import type { VesselReport } from './islands';

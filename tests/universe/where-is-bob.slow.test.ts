@@ -35,7 +35,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { portFrame } from '@/sim/contact/capture';
 import type { Island, IslandCommand, IslandInput, IslandMember } from '@/sim/island';
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { HostMessages } from '@/universe/messages';
 import { EPOCH, TPS, world } from './fixtures';

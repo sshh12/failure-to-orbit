@@ -1,6 +1,6 @@
 /**
  * Control authority and actuator allocation: what every actuator of the vessel can do about its centre of mass now, and one
- * torque command shared out among them. The actuators themselves are kinds of module (../vessel/modules: gimbals, reaction
+ * torque command shared out among them. The actuators themselves are kinds of module (../modules: gimbals, reaction
  * wheels, thrusters); this file knows only their sum.
  *
  * Torque commands are normalised per VES axis: u.x = pitch (+ nose toward +Z), u.y = roll (+ about +Y),
@@ -12,8 +12,8 @@
  * already dominate it, which keeps the thrusters quiet during main-engine burns.
  */
 import type { Vec3 } from '@/core/math/vec3';
-import type { Authority, ModuleStep, Wrench } from '../vessel/modules/kind';
-import { actuateModules, moduleAuthority } from '../vessel/modules/registry';
+import type { Authority, ModuleStep, Wrench } from '../modules/kind';
+import { actuateModules, moduleAuthority } from '../modules';
 import type { Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 

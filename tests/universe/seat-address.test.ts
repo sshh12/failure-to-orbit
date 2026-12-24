@@ -17,7 +17,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import type { InputFate } from '@/universe/host';
 import { assembleVessel, assemblyId, seededCraftIds } from '@/sim/vessel';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, world } from './fixtures';
 import { hostRig } from './hostRig';

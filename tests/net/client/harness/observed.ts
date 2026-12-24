@@ -16,7 +16,7 @@
  */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { anyEngineBurning } from '@/sim/vessel/modules/engine';
+import { anyEngineBurning } from '@/sim/modules/engine';
 import type { Bot, World } from './world';
 
 /** The tiers of ARCHITECTURE 13.5 for a craft that is not the watcher's own. */

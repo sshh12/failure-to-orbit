@@ -21,7 +21,7 @@ import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim
 import { DEG } from '@/core/math/scalar';
 import { createDockingPilot, type DockingPilot } from '@/pilot';
 import type { Island } from '@/sim/island';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { active, flatTerrain, loadLibrary, makeSim } from '../session/fixtures';
 import { armTargetPort, FERRY_PORT, STATION_PORT, tandemLibrary } from './dockSession';
 

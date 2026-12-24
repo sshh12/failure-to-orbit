@@ -143,7 +143,7 @@ describe("THE LINE IS THE PAD'S CLEARANCE (the rules' pads.clearAltitude and pad
     sim.setControls(controls({ throttle: 1 }));
     expect(sim.commands.stage()).toEqual({ ok: true });
     // Up some metres, then down at walking pace onto the pad it left: the thrust follows the vertical speed (an engine's
-    // thrust is a share of its full thrust from its least share up, src/sim/vessel/modules/engine.ts; the craft's
+    // thrust is a share of its full thrust from its least share up, src/sim/modules/engine.ts; the craft's
     // thrust-to-weight at full thrust is read on the way up). Heights are the radar's over the craft's place on its pad.
     const start = sim.peek().readouts;
     const h0 = start.altitudeRadar;

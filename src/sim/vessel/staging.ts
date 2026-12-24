@@ -1,6 +1,6 @@
 /**
  * Staging: the stage stack, the abort sequence, delayed actions and the execution of a stage's actions (sim-design section
- * 11): those that take the vessel apart here, those of the modules by their kinds (./modules/).
+ * 11): those that take the vessel apart here, those of the modules by their kinds (../modules/).
  *
  * Decoupling convention: a `decouple` / `jettisonLES` action names a part with a `decoupler` module; the joint between that
  * part and its PARENT is cut, so the named part stays with its own subtree (interstages stay on the lower stage because the
@@ -19,7 +19,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { undock } from './dock';
 import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
-import { canOperate, operateModules } from './modules/registry';
+import { canOperate, operateModules } from '../modules';
 import { actionParts, applyImpulse, jettisonPanels, mergeVessels, separateVessel } from './split';
 import { invalidateStructure, partPoint, settleStored, structureOf } from './structure';
 import { STAGE_LOCKOUT, type CraftRuntime, type PartRuntime, type StepContext, type Vessel } from './types';

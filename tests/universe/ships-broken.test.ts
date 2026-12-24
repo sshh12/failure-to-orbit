@@ -8,7 +8,7 @@ import type { FeedEvent } from '@/core/contracts/net';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { assembleVessel, assemblyId, seededCraftIds } from '@/sim/vessel';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { HostMessages, shipsOf } from '@/universe/messages';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, world } from './fixtures';

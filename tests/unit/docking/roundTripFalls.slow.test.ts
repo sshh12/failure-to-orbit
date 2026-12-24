@@ -11,7 +11,7 @@
  * `footDeployed` (-8.6 m): the island decoded from the bytes of the tick of the collapse stepped to other last bits of the
  * crushed legs' contact force, and of the craft's velocity, attitude, rate, g load and proper acceleration (the first tick:
  * the one after the collapse, +159 at 22 m). The legs' module now places every locked leg's pad at every step, a collapsed
- * one's too (src/sim/vessel/modules/legs.ts).
+ * one's too (src/sim/modules/legs.ts).
  *
  * THE SWEEP: the hard falls of hardFall.ts - the scenario lander, the lander at touchdown mass and the capsule, from every
  * height of its table on the Moon and at the same impact speeds on the Earth, and the client's own start.

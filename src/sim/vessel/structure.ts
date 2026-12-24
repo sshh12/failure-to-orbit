@@ -8,13 +8,13 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { freeProbe, newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
-import type { PartFit } from './modules/kind';
-import type { LegsRef } from './modules/legs';
-import { emptyFittings, fitModules, moduleFeet, settleModules, shieldedBy } from './modules/registry';
+import type { PartFit } from '../modules/kind';
+import type { LegsRef } from '../modules/legs';
+import { emptyFittings, emptyRuns, fitModules, moduleFeet, settleModules, shieldedBy, type ModuleRuns } from '../modules';
 import type { CarriedState, HeatShieldDef, HeatShieldState, PartRuntime, ProbeState, Vessel } from './types';
 
 export { partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
-export { legFootLocal } from './modules/legs';
+export { legFootLocal } from '../modules/legs';
 
 export interface TankRef {
   part: number;
@@ -50,7 +50,7 @@ export interface Probe {
 
 /**
  * What a structure keeps of ONE module of a kind: its definition, its state and what the step needs of them, worked out once.
- * A kind that keeps something adds its record here from its own file (./modules/).
+ * A kind that keeps something adds its record here from its own file (../modules/).
  */
 export interface ModuleRefs {}
 
@@ -143,13 +143,15 @@ export interface Structure {
    * upstream part; refreshed periodically).
    */
   carried: CarriedState;
-  /** The modules, by kind. */
+  /** The modules that act together, by kind. */
   fitted: Fittings;
+  /** The modules that act one by one, by what they do. */
+  runs: ModuleRuns;
   aero: AeroElem[];
   thermal: ThermalRef[];
   /** The probes of the vessel's structure, which meet the ground at all times. */
   probes: Probe[];
-  /** The probes of modules, which meet it as their kind says (`KindHooks.feet`, `contact`). */
+  /** The probes of modules, which meet it as their kind says (`feet`, `contact` of ../modules/kind.ts). */
   feet: Probe[];
   buoy: BuoyRef[];
   buoyVolume: number;
@@ -338,6 +340,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
   const s: Structure = {
     carried: { probes: [], buoyWet: [], wake: [] },
     fitted: emptyFittings(),
+    runs: emptyRuns(),
     aero: [],
     thermal: [],
     probes: [],

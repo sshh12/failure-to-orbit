@@ -2,7 +2,7 @@
  * What the world orchestrator reads from a vessel: staging info, snapshot building, vessel-level
  * readouts, the integration predicate and the state hash.
  */
-import { hasCommandAuthority } from './modules/remoteCommand';
+import { hasCommandAuthority } from '../modules/remoteCommand';
 import type { ModuleType, TimedStageAction } from '@/core/contracts/defs';
 import type { ChuteEnvelope, CraftSnapshot, FidelityTier, PartSnapshot, Readouts, StageInfo, VesselSituation, VesselSnapshot } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -14,9 +14,9 @@ import { partSkinTemperature } from '../dynamics/thermal';
 import { stateHash } from './codec';
 import { fairingOfPanel, partKeyOf } from './ids';
 import { computeMassProps, isGroundFixed, partDryMass } from './massProps';
-import { ispAt } from './modules/engine';
-import { chuteEnvelope } from './modules/parachute';
-import { moduleActing, moduleFeet, moduleView } from './modules/registry';
+import { ispAt } from '../modules/engine';
+import { chuteEnvelope } from '../modules/parachute';
+import { moduleActing, moduleFeet, moduleView } from '../modules';
 import { anyPending, helmCraft, legsDeployed, nextLiveStage } from './staging';
 import { structureOf } from './structure';
 import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
