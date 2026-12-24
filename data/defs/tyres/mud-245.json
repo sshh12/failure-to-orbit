@@ -1,0 +1,11 @@
+{
+  "id": "mud-245",
+  "radius": 0.4,
+  "width": 0.245,
+  "stiffness": 230000,
+  "load": 5050,
+  "grip": 1.0,
+  "slipStiffness": 10,
+  "relaxation": 0.4,
+  "inertia": 2.4
+}

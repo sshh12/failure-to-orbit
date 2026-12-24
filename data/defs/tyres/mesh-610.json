@@ -1,0 +1,11 @@
+{
+  "id": "mesh-610",
+  "radius": 0.495,
+  "width": 0.61,
+  "stiffness": 40000,
+  "load": 1083,
+  "grip": 1.0,
+  "slipStiffness": 3,
+  "relaxation": 0.3,
+  "inertia": 6
+}

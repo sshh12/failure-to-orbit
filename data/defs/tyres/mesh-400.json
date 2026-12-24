@@ -1,0 +1,11 @@
+{
+  "id": "mesh-400",
+  "radius": 0.45,
+  "width": 0.4,
+  "stiffness": 63000,
+  "load": 3200,
+  "grip": 1.0,
+  "slipStiffness": 3,
+  "relaxation": 0.3,
+  "inertia": 4
+}
