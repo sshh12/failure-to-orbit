@@ -46,7 +46,7 @@ import { wakeUnsupported } from './rest';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
 import type { Seat } from './seats';
-import { inputOfWord, type SeatWord, wordOf } from './wire';
+import { inputOfWord, type SeatWord, type StationWord, wordOf } from './wire';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
 import { step } from './step';
 import { TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
@@ -223,7 +223,7 @@ export class IslandImpl implements Island {
     return this.seats.get(accountId) ?? null;
   }
 
-  inputOf(accountId: string, word: SeatWord, at: { tick: number; seq: number }): IslandInput {
+  inputOf(accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput {
     return inputOfWord(this, accountId, word, at);
   }
 

@@ -20,9 +20,9 @@
  * on the contact stream: it belongs with the island's compact outcomes). This suite takes the default.
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandOpMessage, KeyVessel } from '@/core/contracts/net';
+import type { IslandOpMessage, KeyVessel } from '@/core/contracts/wire';
 import { v3 } from '@/core/math/vec3';
-import { dequantizePose, makePose, quantizePose, type IslandPose } from '@/net/codec/quant';
+import { dequantizePose, makePose, quantizePose, type IslandPose, type PoseKey } from '@/net/codec/quant';
 import { decodeIsland } from '@/sim/island';
 import type { SessionKey } from '@/universe/messages';
 import { TPS } from './fixtures';
@@ -102,7 +102,8 @@ describe('the stream of an island in which vessels touch', () => {
           if (d.pose === null) continue;
           const of = key!.message.vessels.find((v: KeyVessel) => v.slot === d.slot)!;
           const pose = makePose();
-          expect(dequantizePose(of, delta.tick - key!.message.tick, d.pose, pose)).toBe(true);
+          expect(of.frame).toBeNull();
+          expect(dequantizePose(of as PoseKey, delta.tick - key!.message.tick, d.pose, pose)).toBe(true);
           check(d.slot, pose, `delta at ${delta.tick}`);
         }
       }

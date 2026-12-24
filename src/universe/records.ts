@@ -460,6 +460,8 @@ export interface AccountRec {
   removedShips: Omit<import('@/core/contracts/net').RemovedShip, 'boardable'>[];
   /** The craft of the account that the range MOVED while it had no session (U5 at the timeout), oldest first (`Universe.movedWhileAway`). Emptied like `removedShips`. Absent: none. */
   movedShips?: MovedShip[];
+  /** The number of the last station anybody of the account sat down at, 1 to 255 and round again: never the same twice running, whatever ended in between. */
+  station?: number;
 }
 
 /**
@@ -506,6 +508,8 @@ export interface PilotRec extends Principal {
    * vessel of several craft of his alone).
    */
   seatCraft?: string;
+  /** The number of the station the seat is at (`Seated.number`): what they say names it, so nothing said at the last one reaches this one. */
+  station: number;
 }
 
 /** An open question of one pilot to another: to link, to meet at a tick (`meetTick`), or to come to the asker's time (`invite`). */

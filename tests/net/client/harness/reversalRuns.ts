@@ -232,7 +232,7 @@ export function watchCorrections(world: World, bot: Bot, ownId: string): MemberM
   const note = (c: ReturnType<typeof replica.advance>, before: Map<string, Held>): void => {
     if (!c) return;
     for (const [id, off] of c.offsets) {
-      const size = Math.hypot(off.x, off.y, off.z);
+      const size = Math.hypot(off.move.x, off.move.y, off.move.z);
       if (size <= OWN_BOUND) continue;
       const was = before.get(id);
       const now = replica.island?.member(id)?.vessel;

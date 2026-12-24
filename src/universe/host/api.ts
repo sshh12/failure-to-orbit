@@ -2,7 +2,7 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { CheckpointCadence, JournalRow, RemovalReason } from '@/core/contracts/universe';
-import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandOp, type SeatWord, TerrainPolicy } from '@/sim/island';
+import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import type { DirectoryPort, PortVessel } from '../port';
 import type { Effect } from '../records';
@@ -11,7 +11,7 @@ import type { Effect } from '../records';
 export type PoseOp = Extract<IslandOp, { op: 'pose' }>;
 
 /** What a pilot says from their seat, and the vessel they believe they sit in (the host stamps it, the island addresses it). */
-export type SeatInput = SeatWord & { vesselId: string };
+export type SeatInput = (SeatWord | StationWord) & { vesselId: string };
 
 /**
  * WHAT BECAME OF AN INPUT THE DIRECTORY ACCEPTED. The applied tick alone does not say it: an input that finds its island BEFORE its
@@ -26,7 +26,9 @@ export type InputFate =
   /** The island did not take it (a vessel it does not hold, a pilot who is not at its helm): it is never applied. */
   | 'refused'
   /** It was 'queued', and its vessel left the island, or the island was closed, before the island applied it: it is never applied. The tick told with it is the tick the vessel left at. */
-  | 'dropped';
+  | 'dropped'
+  /** The same, because its hand sat down at another station before: what they said was for the last one. */
+  | 'elsewhere';
 
 /** What became of a vessel that is gone for good. */
 export interface HostFate {

@@ -12,11 +12,12 @@
  *   - an outcome the host names the end of a following AFTER it was offered leaves the latest-wins lane in the next flush.
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandOpBody, ServerMessage, WireThresholdOutcome } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame } from '@/net/codec/v21/framing';
+import type { WireThresholdOutcome } from '@/core/contracts/net';
+import type { IslandOpBody, ServerMessage } from '@/core/contracts/wire';
+import { assembleFrame, decodeFrame } from '@/net/codec/framing';
 import { TestGateway, type Sent } from './helpers/gateway';
 import { NARROW } from './helpers/narrow';
+import { blobOf } from './helpers/onWire';
 
 type Op = Extract<ServerMessage, { type: 'islandOp' }>;
 const decodeOne = (record: Uint8Array): ServerMessage => decodeFrame(assembleFrame([record]), { source: 'server' }).messages[0] as ServerMessage;
@@ -25,7 +26,7 @@ const ISLAND = 1;
 let opSeq = 0;
 const op = (vesselId: string, tick: number, body: IslandOpBody): Op => ({ type: 'islandOp', island: ISLAND, epoch: 0, tick, seq: ++opSeq, vesselId, body, checksum: null });
 /** A WHOLE outcome of `vesselId` (its blob's first byte is not 0: not the state form), `bytes` long. */
-const whole = (vesselId: string, slot: number, tick: number, outcomes: WireThresholdOutcome[], bytes = 2000): Op => op(vesselId, tick, { op: 'outcome', slot, outcomes, member: new Uint8Array(bytes).map((_, i) => (i === 0 ? 7 : (tick + i) & 0xff)) });
+const whole = (vesselId: string, slot: number, tick: number, outcomes: WireThresholdOutcome[], bytes = 2000): Op => op(vesselId, tick, { op: 'outcome', slot, outcomes, whole: true, member: blobOf(new Uint8Array(bytes).map((_, i) => (i === 0 ? 7 : (tick + i) & 0xff))) });
 
 /** What left, in order: `<vessel>@<tick>` for an outcome, `op:<kind>` for any other operation - but the scene's own debris (`atTheCap`), which leaves at its floor share whenever it can. */
 function left(sent: Sent[]): string[] {
@@ -44,7 +45,7 @@ function left(sent: Sent[]): string[] {
  */
 function atTheCap(): { gw: TestGateway; sent: Sent[] } {
   const sent: Sent[] = [];
-  const gw = new TestGateway({ ...NARROW, burstSeconds: 0 }, (s) => sent.push(s), DEFAULT_UNIVERSE_RULES, false);
+  const gw = new TestGateway({ ...NARROW, burstSeconds: 0 }, (s) => sent.push(s));
   gw.at(1000);
   for (let k = 1; k <= 20; k++) gw.push(whole(`debris-${k}`, 10 + k, 100, []));
   gw.at(1033);
@@ -136,7 +137,7 @@ describe('records and positions on a spent burst (request server-persistence-25)
     gw.push(whole('dave', 4, 104, ['awake']));
     gw.at(1066);
     expect(left(sent)).toEqual(['bob@104', 'op:destroy', 'dave@104']);
-    const form = op('erin', 108, { op: 'outcome', slot: 5, outcomes: ['jointBroken'], member: new Uint8Array(100).map((_, i) => (i === 0 ? 0 : i === 1 ? 1 : i & 0xff)) });
+    const form = op('erin', 108, { op: 'outcome', slot: 5, outcomes: ['jointBroken'], whole: false, member: blobOf(new Uint8Array(100).map((_, i) => (i === 0 ? 0 : i === 1 ? 1 : i & 0xff))) });
     gw.push(form);
     expect(gw.session.budget.stats.records, 'a state form is counted as a state form, not a record').toBe(2);
     expect(gw.session.budget.stats.stateOutcomes).toBe(1);

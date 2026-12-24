@@ -1,11 +1,13 @@
 /** Two friends in one universe, over the shard's core in process (./rig.ts): what each of them sees and hears of the other. */
 import { describe, expect, it } from 'vitest';
-import { QUICK_PHRASES, type ServerMessage } from '@/core/contracts/net';
+import { QUICK_PHRASES } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { makeRig, type Rig } from './rig';
+import { input, launch, levers, press } from '../../support/words';
 
 async function seated(rig: Rig, n: number, pad: string): Promise<string> {
   rig.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `PILOT-${n}`, token: `tok-${n}`, resume: false });
-  rig.client(n, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Ship ${n}` } });
+  rig.client(n, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Ship ${n}` }));
   await rig.run(0.5);
   const seat = rig.seat(n)?.result;
   if (!seat?.ok) throw new Error(`pilot ${n} has no seat: ${JSON.stringify(seat)}`);
@@ -14,7 +16,7 @@ async function seated(rig: Rig, n: number, pad: string): Promise<string> {
 
 async function liftOff(rig: Rig, n: number): Promise<void> {
   const tick = (await rig.liveTick()) + 12;
-  rig.client(n, { type: 'input', samples: [{ seq: 1, applyTick: tick, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 7, tick, command: { kind: 'stage' } });
+  rig.client(n, input(levers(1, tick, 255)), press(7, tick, { kind: 'stage' }));
 }
 
 /** The ids a session's relevant set holds after each message that changed it. */
@@ -93,7 +95,7 @@ describe('two friends in one universe', () => {
     expect(Math.abs(flown - (await b.liveTick()))).toBeLessThan(60);
     b.tell({ t: 'open', session: 3, accountId: 'acc-1', callsign: 'PILOT-1', token: 'tok-1', resume: true });
     await b.run(2);
-    expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId: ship } });
+    expect(b.last('opened')).toMatchObject({ ok: true, seat: { craft: ship } });
     expect(await tickOf()).toBeGreaterThan(flown + 200);
   }, 60_000);
 
@@ -111,8 +113,8 @@ describe('two friends in one universe', () => {
     const [tick, frames, acks] = [await tickOf(), told('islandDelta') + told('islandKey'), acked()];
     const reqId = 71;
     rig.tell({ t: 'open', session: 2, accountId: 'acc-2', callsign: 'PILOT-2', token: 'tok-2', resume: false });
-    rig.client(1, { type: 'input', samples: [{ seq: 90, applyTick: tick + 12, sasHold: null, throttle: 200, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
-    rig.client(2, { type: 'spawn', reqId, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-2', slot: { kind: 'live' }, name: 'Two' } });
+    rig.client(1, input(levers(90, tick + 12, 200)));
+    rig.client(2, launch(reqId, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-2', slot: { kind: 'live' }, name: 'Two' }));
     await rig.run(1.8);
     expect(await tickOf()).toBeGreaterThan(tick + 200);
     expect(told('islandDelta') + told('islandKey')).toBeGreaterThan(frames + 10);

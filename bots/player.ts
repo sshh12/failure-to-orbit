@@ -188,7 +188,7 @@ export class Player implements AtTheControls {
     // (Whose ship is gone has no seat to leave.)
     await this.leaveSeat().catch(() => undefined);
     for (const ship of [...this.fleet]) {
-      const r = await this.link.universe.abandon(ship.craftId, true);
+      const r = await this.link.universe.abandon(ship.craftId);
       if (!r.ok) throw new Error(`${this.callsign} cannot scrap ${ship.name}: ${r.reason}`);
     }
     await this.until('told that no ship is left', () => this.fleet.length === 0, SEAT_S);

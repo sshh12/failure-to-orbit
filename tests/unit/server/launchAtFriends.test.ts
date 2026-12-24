@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { Universe } from '@/universe/universe';
 import { makeRig } from './rig';
+import { board, input, launch, levers, press } from '../../support/words';
 
 const ORBIT = { bodyId: 'earth', periapsisAltitude: 1_200_000, apoapsisAltitude: 1_200_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
 
@@ -14,7 +15,7 @@ describe('a launch at the time of a friend', () => {
     for (const [session, accountId, callsign] of [[1, 'acc-1', 'ANN'], [2, 'acc-2', 'DAN']] as const) rg.tell({ t: 'open', session, accountId, callsign, token: `tok-${session}`, resume: false });
     await rg.run(0.1);
     const made = await rg.seed({ form: 'vehicles', orbit: ORBIT, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-1', name: 'Orbiter' }] } as never);
-    rg.client(1, { type: 'attach', reqId: 1, vesselId: (made.made[0] as { vesselId: string }).vesselId, clockId: null });
+    rg.client(1, board(1, (made.made[0] as { vesselId: string }).vesselId));
     await rg.run(1);
     rg.client(1, { type: 'time', cmdId: 1, tick: tick('acc-1'), request: { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(10) } });
     await rg.run(inMenu ? 20 : 5);
@@ -24,16 +25,16 @@ describe('a launch at the time of a friend', () => {
       rg.tell({ t: 'open', session: 3, accountId: 'acc-1', callsign: 'ANN', token: 'tok-3', resume: false });
       await rg.run(3);
     }
-    rg.client(2, { type: 'spawn', reqId: 5, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'clock', clockId: u.pilots.get('acc-1')!.clockId! }, name: 'Finch' } });
+    rg.client(2, launch(5, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'clock', clockId: u.pilots.get('acc-1')!.clockId! }, name: 'Finch' }));
     await rg.run(4);
     const { vesselId } = u.pilots.get('acc-2')!;
     expect(vesselId).not.toBeNull();
-    const throttle = (seq: number, throttle: number): void => rg.client(2, { type: 'input', samples: [{ seq, applyTick: tick('acc-2') + 16, sasHold: null, throttle, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    const throttle = (seq: number, throttle: number): void => rg.client(2, input(levers(seq, tick('acc-2') + 16, throttle)));
     throttle(1, 0);
     await rg.run(2);
     throttle(2, 255);
     await rg.run(0.3);
-    rg.client(2, { type: 'command', cmdId: 70, tick: tick('acc-2') + 16, command: { kind: 'stage' } });
+    rg.client(2, press(70, tick('acc-2') + 16, { kind: 'stage' }));
     await rg.run(90);
     expect(u.pilots.get('acc-2')!.vesselId).toBe(vesselId);
     expect(u.vessels.get(vesselId!)).toMatchObject({ status: 'attended', pad: null });

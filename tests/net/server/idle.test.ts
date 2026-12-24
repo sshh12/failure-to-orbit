@@ -74,8 +74,8 @@ describe('the idle state at the warm level: combined shape, host stack', () => {
       await until('the account\'s ships', () => d.client.of('ships').some((m) => m.ships.some((s) => s.vesselId === d.vesselId)), 15_000, 50);
       const craftId = d.client.of('ships').at(-1)!.ships.find((s) => s.vesselId === d.vesselId)!.craftId;
       const before = d.client.of('commandResult').length;
-      d.client.command(d.client.tickNow()!, { kind: 'abandon', craftId, scrap: false });
-      await until('the answer to the abandon', () => d.client.of('commandResult').length > before, 10_000, 20);
+      d.client.scrap(craftId);
+      await until('the answer to it', () => d.client.of('commandResult').length > before, 10_000, 20);
       d.client.stop();
     };
 
@@ -114,7 +114,8 @@ describe('the idle state at the warm level: combined shape, host stack', () => {
     }
     const tLeft = performance.now();
     let last: Ops = await ops();
-    await until('the shard at rest', async () => ((last = await ops()), last.universe?.resting === true), (RELEASE_S + 900) * 1000, 2_000);
+    // (What is still due of the two launches first: a shard is up again a minute before its next timer.)
+    await until('the shard at rest', async () => ((last = await ops()), last.universe?.resting === true && last.universe.nextDueUpMs === null), (RELEASE_S + 900) * 1000, 2_000);
     report.restAfterTheLastClientS = (performance.now() - tLeft) / 1000;
     // (The metrics of a resting shard are the heartbeat's: wait for one that was made at rest.)
     await until('a metrics sample of the resting shard', async () => ((last = await ops()), last.shard?.ground.awake === false), 120_000, 2_000);

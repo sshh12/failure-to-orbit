@@ -6,7 +6,7 @@
  * rests on) and the start check's durability settings (the stack's store suite); 15, the numbers that left server/.
  */
 import { describe, expect, it } from 'vitest';
-import type { CensusDocument } from '@/core/contracts/net';
+import type { CensusDocument } from '@/core/contracts/wire';
 import { settingsFromEnv } from '../../../server/config';
 import { Gateway } from '../../../server/gate/gateway';
 import type { Accounts } from '../../../server/gate/identity';
@@ -16,6 +16,7 @@ import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { encodeDocument } from '@/net';
 import { loadLibrary } from '../session/fixtures';
 import { makeRig } from './rig';
+import { launch } from '../../support/words';
 
 const ENV = { DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '0' };
 
@@ -157,7 +158,7 @@ describe('review 1, findings 12 and 14: flush-now and the isolate\'s report', ()
     // (The case says the island's word itself, by the listeners of the core's host.)
     const a = await makeRig(null, { rules: 'default' });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'A' } });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'A' }));
     await a.run(0.5);
     const batches = (): Extract<FromShard, { t: 'batch' }>[] => a.said.filter((m): m is Extract<FromShard, { t: 'batch' }> => m.t === 'batch');
     expect(batches().length).toBeGreaterThan(0);

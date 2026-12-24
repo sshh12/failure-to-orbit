@@ -1718,7 +1718,9 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         const out = new Map<string, CensusEntry>();
         for (const rec of u.vessels.values()) {
           if (rec.status === 'tombstone' || (bodies && !bodies.includes(rec.bodyId))) continue;
-          out.set(rec.id, censusEntryOf(u, rec, PILOT_ACCOUNT, this.universeHost.vesselOf(rec.id)?.vessel.name ?? null));
+          const { kind, ...entry } = censusEntryOf(u, rec, PILOT_ACCOUNT, this.universeHost.vesselOf(rec.id)?.vessel.name ?? null);
+          // (No vessel is a settlement: the public documents alone list those.)
+          if (kind !== 'settlement') out.set(rec.id, { ...entry, kind });
         }
         return out;
       }),
@@ -1938,12 +1940,22 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.flushStores();
         return Promise.resolve(OK);
       },
-      abandon: (craftId, scrap = false) => {
-        const done = this.directory.abandon(PILOT_ACCOUNT, craftId, scrap);
+      abandon: (craftId) => {
+        const row = [...this.directory.vessels.values()].find((r) => r.status !== 'tombstone' && r.crafts.some((c) => c.craftId === craftId && c.ownerId === PILOT_ACCOUNT));
+        if (!row) return Promise.resolve(refused('No such craft of this account'));
+        if (row.crafts.every((c) => c.craftId === craftId || c.ownerId === null)) {
+          // (Whoever sits in what goes gets up first: a craft on its pad is back in the hangar with that. Nor does the picture stay with it.)
+          if (this.seatedIn() === row.id) void this.universe.detach();
+          if (this.active?.id === row.id) {
+            this.active = null;
+            this.mission = null;
+          }
+        }
+        if (this.directory.vessels.has(row.id)) this.directory.abandon(PILOT_ACCOUNT, craftId, true);
         this.universeHost.settle();
         this.touch();
         this.flushStores();
-        return Promise.resolve(done ? OK : refused('No such craft of this account, or a pilot is seated in it'));
+        return Promise.resolve(OK);
       },
       // (Its own pads are free whenever a launch asks for them: nothing is gained by holding one.)
       prepare: () => Promise.resolve(refused('Practice keeps no vehicle standing ready: launch it when you want it')),

@@ -45,7 +45,7 @@ describe('the ship beside a pilot', () => {
         expect(client.answerTo(seat)).toMatchObject({ ok: true });
         const other = ships[1 - i]!.vesselId;
         client.onMessage = (m) => {
-          if (m.type === 'near' && m.band === 'near' && m.vessels.some((v) => v.vesselId === other)) told[i]!++;
+          if (m.type === 'near' && m.band === 'near' && m.vessels.some((v) => v.id === other)) told[i]!++;
         };
       }
       await until('both pilots to see the other ship', () => told.every((n) => n > 0), 10_000, 20);

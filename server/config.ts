@@ -140,22 +140,6 @@ export interface ServerSettings {
   drainMaxS: number;
   /** How often the log states the refusals that moved (failed recoveries, wrong operator tokens, refused sockets, the publisher's and the API's refusals), s (review 1, finding 13: one line a minute while a counter moves). */
   refusalLogS: number;
-  /**
-   * NO POSE OF A MEMBER WHOSE OUTCOME IS DUE OR UNSENT, BOTH RULES UNDER ONE SETTING (`WITHHOLD_POSES`): the host
-   * states no pose of a member whose outcome is due (`MessagesOptions.withholdDuePoses` of src/universe, in the
-   * shard), and the gateway's session layer leaves a member whose outcome a session has not been sent out of
-   * that session's keys and deltas (`ServerConfig.withholdPoses` of src/net). `WITHHOLD_POSES=on` turns both on.
-   * OFF BY DEFAULT IN THIS FILE (the lead's word of 2026-12-03 is to turn it on by default, with the setting
-   * below: the hand-off's section 0 says why builder 9 did not commit that line and who does).
-   */
-  withholdPoses: boolean;
-  /**
-   * THE COMPACT CONTACT OUTCOME (`COMPACT_OUTCOMES`; contact-docking's 9788028f):
-   * the shard's islands report a contact that changed nothing but a member's state in the island codec's state
-   * form (about 230 bytes where a whole member is 2,760). `COMPACT_OUTCOMES=on` turns it on. OFF BY DEFAULT IN
-   * THIS FILE (as the setting above: the two go on together, and the stream the client's line was flown on is both).
-   */
-  compactOutcomes: boolean;
   /** How often a connected pilot is sent its ships without a change of a seat, s (My Ships states the orbit; a deployment's setting, not a rule: review 1, finding 15). */
   shipsEveryS: number;
   /** How far beyond a pad's blend radius the ground is held final under a site's pads, m (the same finding: a number of the terrain's residency, stated by the deployment). */
@@ -289,8 +273,6 @@ export function settingsFromEnv(env: Env): ServerSettings {
     isolateSilenceMs: numberOf(env, 'ISOLATE_SILENCE_MS', 5000),
     drainMaxS: numberOf(env, 'DRAIN_MAX_S', 40),
     refusalLogS: numberOf(env, 'REFUSAL_LOG_S', 60),
-    withholdPoses: env.WITHHOLD_POSES === 'on',
-    compactOutcomes: env.COMPACT_OUTCOMES === 'on',
     shipsEveryS: numberOf(env, 'SHIPS_EVERY_S', 10),
     padGroundMarginM: numberOf(env, 'PAD_GROUND_MARGIN_M', 600),
     lobbyName: env.LOBBY_NAME ?? 'Public',

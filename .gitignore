@@ -14,6 +14,8 @@ test-results/
 playwright-report/
 blob-report/
 out/
+# (What the shard tells its sessions is source.)
+!server/shard/out/
 coverage/
 .vitest/
 

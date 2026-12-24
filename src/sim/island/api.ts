@@ -48,7 +48,7 @@ import type { StationRuntime } from '../vessel/types';
 import type { GroundOptions } from './frames';
 import type { RailsEvent } from './rails';
 import type { TerrainPolicy, TerrainRefusal } from './terrainPolicy';
-import type { SeatWord } from './wire';
+import type { SeatWord, StationWord } from './wire';
 
 // ------------------------------------------------------------------------------------------ vocabulary
 
@@ -1076,7 +1076,7 @@ export interface Island {
   /** Where an account sits in this island; null = nowhere. */
   seatOf(accountId: string): Seated | null;
   /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */
-  inputOf(accountId: string, word: SeatWord, at: { tick: number; seq: number }): IslandInput;
+  inputOf(accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput;
   /** The same read backwards; null for an input that is no hand's. */
   wordOf(input: IslandInput): SeatWord | null;
   /**

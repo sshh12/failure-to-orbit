@@ -6,6 +6,8 @@
  * delta carries the stepped members only, as before, against the key that holds them all.
  */
 import { describe, expect, it } from 'vitest';
+import type { WireStation } from '@/core/contracts/wire';
+import { readState } from '@/core/controls/pack';
 import { v3 } from '@/core/math/vec3';
 import { quantizePose } from '@/net/codec/quant';
 import { FERRY } from './hostRig';
@@ -17,6 +19,8 @@ describe('a key states the craft the server holds at rest under its pilot (reque
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.seat('ann', 'alpha');
     await rg.fly(3);
+    const rocket = rg.host.islandDeps.defs.controls!['rocket']!;
+    const values: number[] = [];
     const hosted = rg.host.islandOfMember('alpha')!;
     const member = hosted.island.member('alpha')!;
     // The server does not step her craft: it coasts on rails, a function of the tick.
@@ -32,7 +36,8 @@ describe('a key states the craft the server holds at rest under its pilot (reque
     expect(key.message.tick).toBe(hosted.island.tick);
     expect(stated.pos).toEqual({ ...member.vessel.r });
     expect(stated.vel).toEqual({ ...member.vessel.v });
-    expect(stated.controls.throttle).toBe(0);
+    const throttle = (s: WireStation): number => (readState(rocket, s.controls, values) ? values[0]! : NaN);
+    expect(throttle(stated.stations[0]!)).toBe(0);
     // A delta of the coast against that key: the key still holds (the same members at the same slots) and no member is stepped.
     await rg.fly(0.2);
     const coasting = feed.delta('ann', key, quantizePose)!;
@@ -46,7 +51,7 @@ describe('a key states the craft the server holds at rest under its pilot (reque
     const burning = feed.delta('ann', key, quantizePose)!;
     expect(burning).not.toBeNull();
     expect(burning.vessels.map((v) => v.slot)).toEqual([member.slot]);
-    expect(burning.vessels[0]!.controls?.throttle).toBe(Math.round(0.2 * 255));
+    expect(throttle(burning.vessels[0]!.stations![0]!)).toBe(Math.round(0.2 * 255) * 257);
     // The next key states her craft as before.
     expect(feed.key('ann')!.vesselIds).toEqual(['alpha']);
     rg.host.dispose();

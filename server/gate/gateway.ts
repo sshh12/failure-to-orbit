@@ -11,7 +11,8 @@
  * with the reason `standby`: a client then moves to the next candidate of its endpoint document.
  */
 import { randomBytes } from 'node:crypto';
-import type { ClientMessage, ServerMessage, UniverseRules } from '@/core/contracts/net';
+import type { UniverseRules } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import { AccountLimits, BudgetAccount, decodeFrame, encodeFrame, HandleTableIn, MAX_CLIENT_FRAME_MESSAGES, nodeWsTransport, RealScheduler, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, type Transport, type WsSocketLike } from '@/net';
 import type { FromShard, ToShard } from '../link/messages';
 import { AddressCount, DayBudget, DayShare, slowedWords } from '../pub/budget';
@@ -39,8 +40,6 @@ export interface GatewayOptions {
   admissionCap?: () => number | null;
   /** The admission queue (`./admission.ts`): who waits for a place, and what a refused account is told of its own. */
   admission?: AdmissionQueue;
-  /** NO POSE OF A MEMBER WHILE ITS OUTCOME IS UNSENT (`ServerConfig.withholdPoses` of the session layer): a deployment's setting (`WITHHOLD_POSES`, which turns the host's rule on in the shard as well; a gateway made without it has the rule off). */
-  withholdPoses?: boolean;
   /** SOCKETS WITHOUT A WELCOME (review 1, finding 10): how many may stand at once in all and from one address (absent: unbounded, a test's gateway). */
   socketsBeforeWelcome?: { total: number; perAddress: number };
   /** PROOFS AN ADDRESS MAY PRESENT IN A MINUTE (review 2, finding 11; `AUTH_PER_ADDRESS_MINUTE`): beyond, the socket is answered busy without a query (absent: unbounded, a test's gateway). */
@@ -71,7 +70,7 @@ export interface GatewayInputs {
   /** Acknowledgements of the shard that found no buffered input (the session was gone, or the input older than the buffer's span). */
   acksUnmatched: number;
   acks: number;
-  /** Samples the gateway placed and the universe did not take, told to their client (`inputDropped`, reason 'refused'). */
+  /** Samples the gateway placed and the universe did not take, told to their client (`inputDropped`, reason 'refused' or 'station'). */
   refusedTold: number;
   /** `resync` requests forwarded to the shard (protocol 7), by the reason the client gave. */
   resyncs: { ring: number; checksum: number; bound: number; operation: number };
@@ -275,7 +274,7 @@ export class Gateway implements ServerHost {
       upMs: opts.upMs,
       wallMs: this.wallMs,
       host: this,
-      config: { build: opts.build, defsHash: opts.defsHash, serverId: opts.serverId, rules: opts.rules, nonce: () => new Uint8Array(randomBytes(16)), standby, withholdPoses: opts.withholdPoses === true },
+      config: { build: opts.build, defsHash: opts.defsHash, serverId: opts.serverId, rules: opts.rules, nonce: () => new Uint8Array(randomBytes(16)), standby },
     });
     conn = { driver, address, n: null, accountId: null, callsign: '', token: '', claimed: null, pending: null, waiting: true, open: false, over: false, slowed: false, forward: [] };
     this.conns.set(driver, conn);
@@ -464,6 +463,8 @@ export class Gateway implements ServerHost {
   // ------------------------------------------------------------------------------ the session layer's host
 
   verifyAuth(req: IdentityProof, driver: ServerDriver): void {
+    // (There is nothing to look on with yet, and a session is a pilot's: it would take the one that flies over.)
+    if (req.watching) return driver.authResult({ ok: false, reason: 'maintenance', text: 'Looking on is not open yet.' });
     this.identify(
       req,
       driver,
@@ -514,6 +515,7 @@ export class Gateway implements ServerHost {
   }
 
   resume(req: IdentityProof & { session: string; relevantSeq: number | null }, driver: ServerDriver): void {
+    if (req.watching) return driver.resumeResult({ ok: false, text: 'Looking on is not open yet.' });
     // The token alone takes no flight: the device key signs the fresh nonce, and the shard holds the token's session.
     this.identify(
       req,
@@ -623,7 +625,7 @@ export class Gateway implements ServerHost {
       this.opts.timed?.('gate.down.push', performance.now() - t1);
       return;
     }
-    if (m.t !== 'opened' && m.t !== 'clock' && m.t !== 'ownSlot' && m.t !== 'debris' && m.t !== 'closing' && m.t !== 'keyMembers' && m.t !== 'ack' && m.t !== 'drop' && m.t !== 'seat' && m.t !== 'cmd') return;
+    if (m.t !== 'opened' && m.t !== 'clock' && m.t !== 'ownSlot' && m.t !== 'debris' && m.t !== 'closing' && m.t !== 'keyMembers' && m.t !== 'ack' && m.t !== 'drop' && m.t !== 'entered' && m.t !== 'cmd') return;
     const conn = this.bySession.get(m.session);
     if (m.t === 'ack') {
       this.closedInputs.acks++;
@@ -650,7 +652,7 @@ export class Gateway implements ServerHost {
           conn.token = claimed ?? '';
           this.byAccount.set(conn.accountId!, conn);
         }
-        const base = { ok: true as const, accountId: conn.accountId!, callsign: conn.callsign, session: conn.token, liveClock: m.liveClock, serverMs: this.wallMs(), upMs: m.upMs, limits: this.limitsOf(conn.accountId!), budget: this.bucketOf(conn.accountId!) };
+        const base = { ok: true as const, accountId: conn.accountId!, callsign: conn.callsign, session: conn.token, liveTick: m.liveTick, serverMs: this.wallMs(), upMs: m.upMs, limits: this.limitsOf(conn.accountId!), budget: this.bucketOf(conn.accountId!) };
         if (kind === 'resume') d.resumeResult({ ...base, seat: m.seat });
         else d.authResult(base);
         this.stats.online = this.byAccount.size;
@@ -678,13 +680,13 @@ export class Gateway implements ServerHost {
         });
         return;
       case 'drop':
-        // The universe did not take the sample: its client is told at once (`inputDropped`, reason 'refused').
+        // The universe did not take the sample: its client is told at once, and whether it was for a station they had left.
         d.enter((s) => {
-          if (s.inputRefused(m.seq)) this.closedInputs.refusedTold++;
+          if (s.inputRefused(m.seq, m.reason)) this.closedInputs.refusedTold++;
         });
         return;
-      case 'seat':
-        d.enter((s) => s.seatResult(m.reqId, m.result));
+      case 'entered':
+        d.enter((s) => s.entered(m.reqId, m.result));
         return;
       case 'cmd':
         d.enter((s) => s.commandResult(m.cmdId, m.ok, m.appliedTick, m.reason, m.alternative));

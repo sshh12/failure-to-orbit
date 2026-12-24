@@ -28,6 +28,7 @@ import { applyBatch, emptyStored } from '@/universe/stored';
 import type { FromShard, Seed } from '../../../server/link/messages';
 import type { SessionInput } from '../../../server/db/store';
 import { makeRig, type Rig } from './rig';
+import { board, input, levers, press } from '../../support/words';
 
 const VEHICLE = 'solstice-kestrel';
 const NODE_NU = 60;
@@ -60,18 +61,18 @@ async function wreck(): Promise<Flown & { passes: number }> {
   const seeded = await a.seed({ form: 'vehicles', orbit: orbit(20, NODE_NU), crafts: [{ vehicleId: VEHICLE, stagesAlreadyFired: STAGES_FIRED, ownerId: 'acc-1', name: 'Ann' }] });
   for (const m of seeded.made) if (!m.ok) throw new Error(`a seed was refused: ${m.error}`);
   const annShip = (seeded.made[0] as { vesselId: string }).vesselId;
-  a.client(1, { type: 'attach', reqId: 1, vesselId: annShip, clockId: null });
+  a.client(1, board(1, annShip));
   await pass(a);
   // (Her first lever sample: the craft she sat in is flown from here, its island integrated.)
   const t0 = await a.liveTick();
-  a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: t0 + 18, sasHold: null, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+  a.client(1, input(levers(1, t0 + 18, 0)));
   const batches = (): Extract<FromShard, { t: 'batch' }>[] => a.said.filter((m): m is Extract<FromShard, { t: 'batch' }> => m.t === 'batch');
   const vesselsSeeded = (await a.state()).rows.length;
   let passes = 0;
   let bornAt = -1;
   for (; passes < 30 * 20; passes++) {
     // ANN STAGES three times, half a second apart: each separation is a piece born (the stage), told the directory.
-    if (passes === 6 || passes === 21 || passes === 36) a.client(1, { type: 'command', cmdId: 100 + passes, tick: (await a.liveTick()) + 18, command: { kind: 'stage' } });
+    if (passes === 6 || passes === 21 || passes === 36) a.client(1, press(100 + passes, (await a.liveTick()) + 18, { kind: 'stage' }));
     await pass(a);
     if (process.env['KILL_PROBE'] === '1' && passes % 15 === 0) {
       const st = await a.state();

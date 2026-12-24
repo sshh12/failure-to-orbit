@@ -1,5 +1,5 @@
 /** A client's end of a socket to the real `Gateway`: what it says, what it was sent, and how it was closed. */
-import type { ClientMessage, ServerMessage } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import { decodeFrame, encodeFrame, HandleTableIn } from '@/net';
 
 export function fakeSocket() {

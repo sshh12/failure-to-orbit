@@ -4,9 +4,12 @@
  * `at(now)` passes time (and a client ping a second, so the socket is not declared lost); `push(m)` hands the
  * session what a universe would; every record the budget releases is reported with the time it left.
  */
-import type { ClockState, ServerMessage, UniverseRules, WireMessageType } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { specByCode } from '@/net/codec/v21/messages';
+import type { ClockState, UniverseRules } from '@/core/contracts/net';
+import type { ServerMessage, WireMessageType } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { FULL_RATES } from '@/net/session/client';
+import { specByCode } from '@/net/codec/messages';
 import type { BudgetOptions } from '@/net/session/budget';
 import { ServerSession } from '@/net/session/server';
 
@@ -40,13 +43,11 @@ export class TestGateway {
     budget: BudgetOptions,
     private readonly onSent: (sent: Sent) => void,
     rules: UniverseRules = DEFAULT_UNIVERSE_RULES,
-    /** `ServerConfig.withholdPoses`: no pose of a member while its outcome is unsent (a setting, off unless stated). */
-    withholdPoses = false,
   ) {
-    const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules, nonce: () => new Uint8Array(8), budget, withholdPoses }, 0, 0);
+    const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules, nonce: () => new Uint8Array(8), budget }, 0, 0);
     s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-    s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
-    s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: LIVE, serverMs: 0, upMs: 0 });
+    s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+    s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0 });
     s.setClock(LIVE);
     s.drain();
     if (s.phase !== 'online') throw new Error(`the test gateway is ${s.phase}`);

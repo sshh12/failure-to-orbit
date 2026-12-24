@@ -25,7 +25,7 @@ import { library, PROFILE_NAMES } from './harness/world';
  * pilot's own craft is put back by no more than half a metre, its own break is shown within two frames of the
  * picture reaching its tick, and a piece is put back by no more than the larger of 5 m and its speed x 0.3 s.
  * WHAT IS HELD PER STREAM (`contactSettings().compact`: the harness's default once the servers have it, or
- * `NET_CONTACT=compact,withhold`):
+ * `NET_CONTACT=compact`):
  *   - ON BOTH STREAMS: the own craft's line in every landing and overheat run (`ownCraftFaultsOf`: it is the
  *     client's alone since the picture stands before a foreseen outcome, review 1 finding 2);
  *   - ON THE COMPACT STREAM: the whole line in every run, the staging runs with it (`contactFaultsOf`);

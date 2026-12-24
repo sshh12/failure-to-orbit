@@ -33,7 +33,12 @@ export interface Footing {
   readonly on: readonly string[];
   /** The vessels it leans on, or only touches from the side: they may keep it up, and are no part of its pile. */
   readonly by: readonly string[];
+  /** How it stands: its axes in those that turn with the body, x y z w (a list takes two thirds of the room, and there are thousands); absent: upright, as a pad stands it. */
+  readonly q?: readonly number[];
 }
+
+/** For a document: nothing of it is the row's own. */
+export const footCopy = (foot: Footing | null) => (foot === null ? null : { reach: [...foot.reach], on: [...foot.on], by: [...foot.by], ...(foot.q === undefined ? {} : { q: [...foot.q] }) });
 
 /** The directions a footprint is measured in: every 45 degrees from east through north. */
 const AXES = 8;
@@ -43,6 +48,14 @@ const CORNER = 1 / Math.cos(STEP / 2);
 
 const eastAt = (lon: number): Vec3 => ({ x: -Math.sin(lon), y: Math.cos(lon), z: 0 });
 const northAt = (lat: number, lon: number): Vec3 => ({ x: -Math.sin(lat) * Math.cos(lon), y: -Math.sin(lat) * Math.sin(lon), z: Math.cos(lat) });
+
+export const standing = (q: Quat): readonly number[] => [q.x, q.y, q.z, q.w];
+
+/** How a row at rest stands: as it was measured, else upright with its first axis to the east. */
+export function restsAs(rec: Readonly<Pick<VesselRec, 'x' | 'y' | 'foot'>>): Quat {
+  const q = rec.foot?.q;
+  return q !== undefined ? { x: q[0]!, y: q[1]!, z: q[2]!, w: q[3]! } : quat.fromBasis(eastAt(rec.y), northAt(rec.x, rec.y), v3.normalize(v3.cross(eastAt(rec.y), northAt(rec.x, rec.y))));
+}
 
 /** The footprint last measured, by the anchor that fixes the vessel to the ground: it does not turn there, and only a change of its parts changes it. */
 const measured = new WeakMap<object, { structure: object; foot: readonly number[] }>();
@@ -54,7 +67,8 @@ export function footprintOf(vessel: Vessel, qFixed: Quat, lat: number, lon: numb
   if (known !== undefined && known.structure === structure) return known.foot;
   const e = quat.rotateInv(qFixed, eastAt(lon));
   const n = quat.rotateInv(qFixed, northAt(lat, lon));
-  const foot: number[] = [];
+  // (Made at its length: a row holds it for as long as the craft stands, and a list that grew keeps twice the room.)
+  const foot = new Array<number>(AXES).fill(0.5);
   for (let k = 0; k < AXES; k++) {
     const d = v3.add(v3.scale(e, Math.cos(k * STEP)), v3.scale(n, Math.sin(k * STEP)));
     let reach = 0;
@@ -64,7 +78,7 @@ export function footprintOf(vessel: Vessel, qFixed: Quat, lat: number, lon: numb
       const along = v3.dot(quat.rotate(p.rot, { x: 0, y: 1, z: 0 }), d);
       reach = Math.max(reach, v3.dot(p.pos, d) + Math.max(along * b.yMin, along * b.yMax) + b.radius * Math.sqrt(Math.max(0, 1 - along * along)));
     }
-    foot.push(Math.ceil(reach * 10) / 10);
+    foot[k] = Math.ceil(reach * 10) / 10;
   }
   if (vessel.anchor !== null) measured.set(vessel.anchor, { structure, foot });
   return foot;
@@ -116,7 +130,8 @@ export function roomBetween(u: UniverseCore, a: VesselRec, b: VesselRec, tick: n
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, k) => id === b[k]);
-export const sameFoot = (a: Footing | null, b: Footing | null): boolean => a === b || (a !== null && b !== null && a.reach.every((x, k) => x === b.reach[k]) && sameIds(a.on, b.on) && sameIds(a.by, b.by));
+const sameTurn = (a: readonly number[] | undefined, b: readonly number[] | undefined): boolean => a === b || (a !== undefined && b !== undefined && a.every((x, k) => x === b[k]));
+export const sameFoot = (a: Footing | null, b: Footing | null): boolean => a === b || (a !== null && b !== null && sameTurn(a.q, b.q) && a.reach.every((x, k) => x === b.reach[k]) && sameIds(a.on, b.on) && sameIds(a.by, b.by));
 
 /** Farther apart than this, m, one carries the other no more (the footprints are measured to a decimetre). */
 const CARRIES_WITHIN = 0.2;

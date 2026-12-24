@@ -1,6 +1,6 @@
 /**
  * PROTOCOL 10's CARRIER, THE HOST'S STREAM (request universe-directory-43 and its amendment of 2026-12-08; the lead's
- * decision on request universe-directory-6; `IslandStream.inputTaken`, `MessagesOptions.carryInputs`).
+ * decision on request universe-directory-6; `IslandStream.inputTaken`).
  *
  * THE LAW: a session that is given an island's bytes at one tick is handed, from then on, EVERY input the island takes
  * that those bytes do not hold (of a kind `carriedByInput` names), EXACTLY ONCE, in the island's canonical order within a
@@ -16,10 +16,11 @@
  * input's tick to a second after it - the next landing, the next control tick, a second later among them - every
  * replica stands at the island's tick and is its replicated hash; Bob's replica applied the input exactly once (Ann's
  * not, when it is her own command); Cy's not at all when it was in the bytes it was sent; no session was sent the
- * island for it. The twin: the stream of protocol 9 (`carryInputs` false) sends the island again for each.
+ * island for it.
  */
 import { said } from '../support/said';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
 import { decodeIslandInput } from '@/sim/island/codec';
@@ -43,9 +44,9 @@ interface Scene {
 }
 
 /** `rails`: the three parked on one orbit 600 m apart (the island coasts on rails and lands on its grid, canonical-cut.test.ts's scene); else 150 m apart, inside each other's margin (the island steps every tick). */
-async function scene(carryInputs: boolean, rails = false): Promise<Scene> {
+async function scene(rails = false): Promise<Scene> {
   const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared: true });
-  const feed = new HostMessages(rg.host, { carryInputs });
+  const feed = new HostMessages(rg.host);
   if (rails) {
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', 'bob', 600, undefined, FERRY);
@@ -167,7 +168,7 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
     ['an island that steps every tick (150 m apart)', false],
     ['an island on rails that lands on its grid (600 m apart)', true],
   ])('%s - every kind the host gives, at once and queued nine ticks ahead off the grid: each replica fed the stream alone is the island\'s replicated hash at every pass end from the input\'s tick to a second after it; Bob is handed it exactly once, Ann not her own command, Cy not when the island she was sent after the queueing holds it; no session is sent the island for any', async (_what, rails) => {
-    const s = await scene(true, rails);
+    const s = await scene(rails);
     const lines: string[] = [];
     for (const { name, given } of KINDS) {
       for (const queued of [false, true]) {
@@ -186,7 +187,7 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
   }, 240_000);
 
   it('two inputs of two accounts queued for one tick, given against the canonical order (amendment B): carried in the island\'s order, the replicas are the island where it applied them', async () => {
-    const s = await scene(true);
+    const s = await scene();
     const h = s.rg.host.islands.get(s.islandId)!;
     const t = h.island.tick + AHEAD;
     const island = s.rg.host.journaled(s.islandId)!;
@@ -220,7 +221,7 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
    * island's).
    */
   it('THE ROUTE STATED (protocol 11, `ahead`): an input queued nine ticks ahead is carried with ahead 9 - its stamp less the island\'s tick at the take; one at the island\'s tick, and one stamped five ticks before it (late, carried restamped there), with 0; every replica is the island after', async () => {
-    const s = await scene(true);
+    const s = await scene();
     const h = s.rg.host.islands.get(s.islandId)!;
     const island = s.rg.host.journaled(s.islandId)!;
     const carried = (): { tick: number; ahead: number; seq: number; at: number }[] =>
@@ -260,15 +261,12 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
   /**
    * THE RESERVATION SCENE (host.test.ts's held island, U4): a ship parked 150 m ahead of Ann with its head two seconds
    * ahead of her clock; when her clock reaches it the island admits it (the host's `add` call: an islandEnter, which no
-   * carrier ends) and the directory grants its reservation (an island input). Before the carrier Ann's session is sent
-   * the island again for the grant; carried, it is an `input` operation, and her replica is the island at every pass end.
+   * carrier ends) and the directory grants its reservation (an island input). The grant
+   * is an `input` operation, and her replica is the island at every pass end.
    */
-  it.each([
-    ['the stream of protocol 9 (carryInputs false)', false],
-    ['protocol 10\'s carrier (carryInputs true)', true],
-  ])('a copy admitted and its reservation granted, %s: the islandEnter of the session, and its replica the island at every pass end', async (_stream, carryInputs) => {
+  it('a copy admitted and its reservation granted: the islandEnter of the session, and its replica the island at every pass end', async () => {
     const rg = await hostRig(undefined, { recordOps: true });
-    const feed = new HostMessages(rg.host, { carryInputs });
+    const feed = new HostMessages(rg.host);
     rg.parked('ann-1', 'ann', 0, undefined, FERRY);
     const { islandId } = rg.seat('ann', 'ann-1');
     const ann = new Replica(rg, feed, 'ann');
@@ -288,66 +286,45 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
     const rec = rg.u.islands.get(islandId)!;
     expect([...rec.copies.values()].map((c) => [c.vesselId, c.reservation])).toEqual([['parked', 'granted']]);
     const reasons = Object.fromEntries(ann.reasons());
-    expect(reasons).toEqual(carryInputs ? { entered: 1, add: 1 } : { entered: 1, add: 1, 'input reservation': 1 });
+    expect(reasons).toEqual({ entered: 1, add: 1 });
     expect(compared).toBeGreaterThan(100);
-    console.info(`a reservation, ${carryInputs ? 'carried' : 'protocol 9'}: islandEnter ${JSON.stringify(ann.reasons())}; carried inputs handed ${ann.inputs} (${ann.inputsApplied.map((i) => i.kind).join(', ')}); ${compared} pass ends compared`);
+    console.info(`a reservation: islandEnter ${JSON.stringify(ann.reasons())}; carried inputs handed ${ann.inputs} (${ann.inputsApplied.map((i) => i.kind).join(', ')}); ${compared} pass ends compared`);
   }, 120_000);
 
   /**
-   * THE STREAM'S BYTES A SECOND FOR FIVE PILOTS UNDER THRUST, BEFORE AND AFTER (the lead's measure for F19's item 1): five
+   * THE STREAM'S BYTES A SECOND FOR FIVE PILOTS UNDER THRUST: five
    * ferries 150 m apart in one island, each pilot at her own throttle and stick (a lever every four control ticks), and
    * each switching her lights once, at the fifth second. Every session fed the stream through the wire's codec, a key a
    * second and a delta at the floor between (./replica.ts `sync('keysAndDeltas')`); what each is sent, by message type.
    */
-  it('five pilots under thrust for ten seconds, each switching her lights once: what every session is sent a second, on the stream of protocol 9 and carried', async () => {
-    const said: string[] = [];
-    const totals: number[] = [];
-    for (const carryInputs of [false, true]) {
-      const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared: true });
-      const feed = new HostMessages(rg.host, { carryInputs });
-      const pilots = ['ann', 'bob', 'cy', 'dee', 'eve'];
-      pilots.forEach((p, i) => rg.ship(`${p}-1`, p, { x: 0, y: 150 * i, z: 0 }, v3.zero(), FERRY));
-      for (const p of pilots) rg.seat(p, `${p}-1`);
-      await rg.fly(2);
-      const islandId = rg.host.islandOfMember('ann-1')!.id;
-      for (const p of pilots) expect(rg.host.islandOfMember(`${p}-1`)!.id).toBe(islandId);
-      const replicas = pilots.map((p) => new Replica(rg, feed, p));
-      for (const r of replicas) r.sync('keysAndDeltas');
-      const before = replicas.map((r) => [...r.bytes.values()].reduce((a, b) => a + b, 0));
-      const SECONDS = 10;
-      await flyControlTicks(rg, SECONDS, (k) => {
-        replicas.forEach((r, i) => {
-          r.sync('keysAndDeltas');
-          if (k % 4 === i % 4) r.press({ kind: 'controls', vesselId: `${pilots[i]}-1`, controls: wireExact({ throttle: 0.02 + 0.01 * Math.sin(k * 0.1 + i), pitch: 0.2 * Math.sin(k * 0.05 + i) }), sasHold: null });
-          if (k === 150 + i) r.press({ kind: 'command', vesselId: `${pilots[i]}-1`, command: { kind: 'lights' } });
-        });
+  it('five pilots under thrust for ten seconds, each switching her lights once: what every session is sent a second', async () => {
+    const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared: true });
+    const feed = new HostMessages(rg.host);
+    const pilots = ['ann', 'bob', 'cy', 'dee', 'eve'];
+    pilots.forEach((p, i) => rg.ship(`${p}-1`, p, { x: 0, y: 150 * i, z: 0 }, v3.zero(), FERRY));
+    for (const p of pilots) rg.seat(p, `${p}-1`);
+    await rg.fly(2);
+    const islandId = rg.host.islandOfMember('ann-1')!.id;
+    for (const p of pilots) expect(rg.host.islandOfMember(`${p}-1`)!.id).toBe(islandId);
+    const replicas = pilots.map((p) => new Replica(rg, feed, p));
+    for (const r of replicas) r.sync('keysAndDeltas');
+    const before = replicas.map((r) => [...r.bytes.values()].reduce((a, b) => a + b, 0));
+    const SECONDS = 10;
+    await flyControlTicks(rg, SECONDS, (k) => {
+      replicas.forEach((r, i) => {
+        r.sync('keysAndDeltas');
+        if (k % 4 === i % 4) r.press({ kind: 'controls', vesselId: `${pilots[i]}-1`, controls: wireExact({ throttle: 0.02 + 0.01 * Math.sin(k * 0.1 + i), pitch: 0.2 * Math.sin(k * 0.05 + i) }), sasHold: null });
+        if (k === 150 + i) r.press({ kind: 'command', vesselId: `${pilots[i]}-1`, command: { kind: 'lights' } });
       });
-      for (const r of replicas) r.sync('keysAndDeltas');
-      const perSecond = replicas.map((r, i) => ([...r.bytes.values()].reduce((a, b) => a + b, 0) - before[i]!) / SECONDS);
-      const mean = perSecond.reduce((a, b) => a + b, 0) / perSecond.length;
-      totals.push(mean);
-      const kinds = [...replicas[1]!.bytes].map(([t, n]) => `${t} ${(n / SECONDS).toFixed(0)}`).join(', ');
-      said.push(`${carryInputs ? 'carried' : 'protocol 9'}: ${mean.toFixed(0)} B/s a session (${perSecond.map((x) => x.toFixed(0)).join(', ')}); bob's by type ${kinds}; islandEnter bob ${JSON.stringify(replicas[1]!.reasons())}`);
-      if (carryInputs) for (const r of replicas) expect(r.reasons()).toEqual([['entered', 1]]);
-      else expect(replicas[1]!.reasons()).toEqual([['entered', 1], ['command lights', 4]]);
-      rg.host.dispose();
-    }
-    console.info(`five pilots under thrust, ten seconds:\n  ${said.join('\n  ')}`);
-    // The four other pilots' lights are four islands said again on the stream of protocol 9; carried, four inputs.
-    expect(totals[1]!).toBeLessThan(totals[0]!);
+    });
+    for (const r of replicas) r.sync('keysAndDeltas');
+    const perSecond = replicas.map((r, i) => ([...r.bytes.values()].reduce((a, b) => a + b, 0) - before[i]!) / SECONDS);
+    const mean = perSecond.reduce((a, b) => a + b, 0) / perSecond.length;
+    const kinds = [...replicas[1]!.bytes].map(([t, n]) => `${t} ${(n / SECONDS).toFixed(0)}`).join(', ');
+    console.info(`five pilots under thrust, ten seconds: ${mean.toFixed(0)} B/s a session (${perSecond.map((x) => x.toFixed(0)).join(', ')}); bob's by type ${kinds}; islandEnter bob ${JSON.stringify(replicas[1]!.reasons())}`);
+    for (const r of replicas) expect(r.reasons()).toEqual([['entered', 1]]);
+    // (A delta at every control tick, before any budget: well inside what a line is given.)
+    expect(mean).toBeLessThan(DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond / 2);
+    rg.host.dispose();
   }, 240_000);
-
-  it('TWIN: the stream of protocol 9 (carryInputs false) sends the island again for each - a seat, a protect, Ann\'s lights to Bob', async () => {
-    const s = await scene(false);
-    const island = s.rg.host.journaled(s.islandId)!;
-    const tick = (): number => s.rg.host.islands.get(s.islandId)!.island.tick;
-    island.applyInput(said({ tick: tick(), accountId: 'dan', seq: 1, kind: 'seat', vesselId: 'gamma', aboard: true }));
-    s.bob.sync();
-    island.applyInput({ tick: tick(), accountId: DIRECTORY_ACCOUNT, seq: s.rg.u.nextInputSeq(s.islandId) ?? 0, kind: 'protect', vesselId: 'gamma', on: true });
-    s.bob.sync();
-    s.ann.press({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' } });
-    s.bob.sync();
-    expect(s.bob.reasons()).toEqual([['entered', 1], ['input station', 1], ['input protect', 1], ['command lights', 1]]);
-    expect(s.bob.inputs).toBe(0);
-  }, 60_000);
 });

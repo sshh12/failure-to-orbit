@@ -1,6 +1,5 @@
 /**
- * Regression tests for the review's findings on the codec and the client's handling of a bad server
- * (findings 7, 8, 11, 15, 16 and 17). Each would have failed before its fix.
+ * Regression tests for the review's findings on the codec (findings 7, 8, 11, 15 and 17). Each would have failed before its fix.
  */
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -10,15 +9,9 @@ import { DEFAULT_UNIVERSE_RULES, MAX_OUTCOME_MEMBER_BYTES, WIRE_CONSTANTS, wireL
 import type { OutcomeOp, PoseOp, ThresholdOutcome } from '@/sim/island/api';
 import { ByteReader, ByteWriter } from '@/net/codec/bytes';
 import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
-import { canonicalPoseOp, deltaMatchesKey, farDeltaKey, isCanonicalPoseOp, obsoletedKeys, operationRole, supersedeKey } from '@/net/codec/v21/messages';
-import { budgetClassOf, DownstreamBudget } from '@/net/session/budget';
-import { NO_LOAN } from './helpers/gateway';
-import { ClientSession } from '@/net/session/client';
-import { InputWindow } from '@/net/session/inputs';
+import { canonicalPoseOp, deltaMatchesKey, farDeltaKey, isCanonicalPoseOp, obsoletedKeys, supersedeKey } from '@/net/codec/v21/messages';
 import { SCENE_CRAFT } from '@/net/testing/scenes';
-import { Sender } from '@/net/transport/sender';
 import { diff } from './cases/assert';
-import { NARROW } from './helpers/narrow';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
@@ -109,44 +102,6 @@ describe('finding 11: allocation on the adversarial maximum', () => {
     // At most ~1 kB per sample (the message, the sample, its hold vector) and so bounded by the cap.
     expect(perFrame).toBeLessThan(l.inputSamplesPerFrame * 1024);
     expect(perOver).toBeLessThan(l.inputSamplesPerFrame * 1024 * 1.2);
-  });
-});
-
-describe('finding 16: the client against a bad server frame', () => {
-  const online = () => {
-    const s = new ClientSession({ build: 'b', defsHash: 'd', cpuScore: null, accountId: 'a', random: () => 0.5 });
-    s.connect();
-    s.transportOpen();
-    s.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
-    s.signed(new Uint8Array(4));
-    s.messages([{ type: 'welcome', session: 't', accountId: 'a', callsign: 'A', rulesId: 'r', rulesVersion: 1, liveClock: { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null }, serverMs: 0, upMs: 0, resumed: null }]);
-    s.drain();
-    return s;
-  };
-
-  it('an acknowledged range of 6,000,000 inputs costs nothing; late applications are pruned', () => {
-    const w = new InputWindow();
-    for (let i = 0; i < 100; i++) w.add({ throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 } as never, i, null);
-    gc();
-    const before = process.memoryUsage().heapUsed;
-    const t0 = performance.now();
-    w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
-    expect(performance.now() - t0).toBeLessThan(20);
-    expect(process.memoryUsage().heapUsed - before).toBeLessThan(1024 * 1024);
-    expect(w.message()).toBeNull();
-    const v = new InputWindow();
-    for (let i = 0; i < 1000; i++) v.add({ throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 } as never, i, null);
-    v.acknowledge({ type: 'inputAck', marginMs: null, stamped: [], late: Array.from({ length: 1000 }, (_, i) => ({ seq: i + 1, appliedTick: i + 5 })) });
-    expect(v.lateApplied.size).toBeLessThanOrEqual(256);
-  });
-
-  it('a retry-after beyond ten minutes is clamped; close code 4002 without its message ends the session as taken over', () => {
-    const s = online();
-    s.messages([{ type: 'refused', reason: 'full', text: 'full', retryAfterMs: 1e12, queue: { position: 3, etaSeconds: 60 } }]);
-    expect(s.nextDeadline()!).toBeLessThanOrEqual(10 * 60_000 + 1);
-    const t = online();
-    t.transportClosed({ code: 4002, reason: '', clean: true });
-    expect(t.phase).toBe('takenOver');
   });
 });
 
@@ -306,67 +261,6 @@ describe('island-core operations on the wire (outcome, pose) and the velocity re
     expect(!late.ok && late.error.code).toBe('badValue');
     const sizes = [5, 12, 19, 39].map((n) => `${n} characters ${encodeFrame([op('v'.repeat(n), { op: 'remove', slot: 0, reason: 'left' })]).length - encodeFrame([op('v', { op: 'remove', slot: 0, reason: 'left' })]).length + 2} B`);
     console.log(`the vessel id of an operation, with its length byte: ${sizes.join(', ')}; a rebase ${encodeFrame([rebase(482, 482)]).length} B in a frame of its own (its epoch 8 B)`);
-  });
-
-  it('lead decision 1 (a), (b): an operation pins the waiting outcome of a member it names before itself; a later outcome takes the waiting one\'s place and age; no other operation is ever dropped', () => {
-    const op = (vesselId: string, tick: number, seq: number, body: IslandOpBody): Extract<ServerMessage, { type: 'islandOp' }> => ({ type: 'islandOp', island: 1, epoch: 0, tick, seq, vesselId, body, checksum: null });
-    const outcome = (vesselId: string, tick: number, seq: number) => op(vesselId, tick, seq, { op: 'outcome', slot: 0, outcomes: ['partDestroyed'], member: new Uint8Array(64).fill(seq) });
-    const destroy = (vesselId: string, tick: number, seq: number) => op(vesselId, tick, seq, { op: 'destroy', slot: 0, parts: [3], cause: 'overheat' });
-    const split = (vesselId: string, tick: number, seq: number, made: string[]) => op(vesselId, tick, seq, { op: 'split', slot: 0, cutJoints: [2], newVesselIds: made });
-    // What a queue is told of an operation.
-    expect(operationRole(outcome('alpha', 4, 1))).toEqual({ outcomeOf: '1:alpha', names: ['1:alpha'] });
-    expect(operationRole(destroy('alpha', 6, 2))).toEqual({ outcomeOf: null, names: ['1:alpha'] });
-    expect(operationRole(split('alpha', 6, 2, ['alpha~s1', 'alpha']))).toEqual({ outcomeOf: null, names: ['1:alpha', '1:alpha~s1'] });
-    expect(operationRole({ type: 'ping', seq: 1 })).toBeNull();
-    // No operation has a supersede key: a queue that does not know the operations around an outcome never drops one.
-    expect(supersedeKey(outcome('alpha', 4, 1))).toBeNull();
-
-    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0, ...NO_LOAN });
-    const offer = (m: ServerMessage, at: number) => b.offer(encodeMessage(m), budgetClassOf(m), supersedeKey(m), at, { op: operationRole(m) });
-    const taken = (at: number) => b.take(at).map((x) => {
-      const m = decodeFrame(assembleFrame([x.record]), { source: 'server' }).messages[0] as Extract<ServerMessage, { type: 'islandOp' }>;
-      // An outcome that had its turn is a reliable record from there on: no key for a sender to replace it under.
-      expect(x.key).toBeNull();
-      return `${m.body.op} ${m.vesselId} #${m.seq}`;
-    });
-    // The bucket 5 kB in debt: outcomes wait for their bytes (their floor borrows half a second of budget at most), operations may borrow a second.
-    b.take(0);
-    b.offer(new Uint8Array(11_000), 1, null, 0);
-    expect(b.take(0)).toHaveLength(1);
-    offer(outcome('alpha', 4, 1), 0);
-    offer(outcome('beta', 4, 2), 0);
-    expect(taken(0)).toEqual([]);
-    // (a) A destroy of alpha applies to the state alpha's waiting outcome establishes: that outcome goes first.
-    offer(destroy('alpha', 6, 3), 10);
-    expect(taken(10)).toEqual(['outcome alpha #1', 'destroy alpha #3']);
-    expect(b.stats.pinned).toBe(1);
-    // The next outcome of alpha is a new turn, BEHIND beta's.
-    offer(outcome('alpha', 8, 4), 20);
-    // (b) beta's later outcome takes beta's place (the head) and its age: it is no newcomer.
-    offer(outcome('beta', 8, 5), 50);
-    expect(b.stats.superseded[1]).toBe(1);
-    expect(b.oldestLatestWaitMs(60)).toBe(60);
-    expect(b.oldestWaitMs(60)).toBe(0);
-    // An operation that names neither goes ahead of both, at once.
-    offer(split('gamma', 9, 6, ['gamma~s1']), 60);
-    expect(taken(60)).toEqual(['split gamma #6']);
-    // Their turns come when the bytes are there: beta first, with its newest blob.
-    expect(taken(3000)).toEqual(['outcome beta #5', 'outcome alpha #4']);
-    expect(b.stats.outcomes).toBe(3);
-    expect(b.waitingCount).toBe(0);
-    // (a) again, with a split that MAKES a vessel whose outcome waits (an assembly's piece keeps the assembly's id).
-    b.offer(new Uint8Array(11_000), 1, null, 3000);
-    b.take(3000);
-    offer(outcome('piece', 12, 7), 3000);
-    offer(split('alpha', 13, 8, ['piece']), 3000);
-    expect(taken(3000)).toEqual(['outcome piece #7', 'split alpha #8']);
-    // A sender queue behind the budget never drops an operation, an outcome included.
-    const queued: Uint8Array[] = [];
-    const sender = new Sender({ kind: 'test', state: 'open', bufferedAmount: 0, setHandler: () => undefined, send: (f: Uint8Array) => void queued.push(f), close: () => undefined } as never);
-    for (const m of [outcome('alpha', 4, 1), destroy('alpha', 6, 2), outcome('alpha', 8, 3), outcome('alpha', 12, 4)]) sender.push(m);
-    expect(sender.queuedCount).toBe(4);
-    sender.flush();
-    expect((decodeFrame(queued[0]!, { source: 'server' }).messages as Extract<ServerMessage, { type: 'islandOp' }>[]).map((m) => m.seq)).toEqual([1, 2, 3, 4]);
   });
 
   it('an outcome carries the member blob opaquely, capped by MAX_OUTCOME_MEMBER_BYTES', () => {

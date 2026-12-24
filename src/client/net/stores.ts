@@ -5,7 +5,8 @@
  *
  * A store's `get()` returns the same object until it changes; `version` counts the changes.
  */
-import { DEFAULT_UNIVERSE_RULES, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type MovedShip, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type ServerMessage, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type MovedShip, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import type { ClientStores, LaunchQueueEntry, Store } from '@/core/contracts/session';
 
 export class MutableStore<T> implements Store<T> {

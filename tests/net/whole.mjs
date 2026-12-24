@@ -24,7 +24,7 @@ const PARTS = {
   asleep: { rules: 'default', game: { IDLE_RELEASE_S: 20 }, files: ['server/asleep'] },
   idle: { rules: 'default', game: { IDLE_LEVEL: 'warm', IDLE_RELEASE_S: 20 }, files: ['server/idle'] },
   expiry: { rules: 'staging', game: { IDLE_LEVEL: 'warm', IDLE_RELEASE_S: 20 }, env: { IDLE_EXPIRY: 1 }, files: ['server/idle'] },
-  wreck: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, COMPACT_OUTCOMES: 'on', WITHHOLD_POSES: 'on' }, files: ['server/wreck'] },
+  wreck: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/wreck'] },
   documents: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, PUB_BYTES_PER_DAY: 8_000_000, PUB_PER_ADDRESS_BYTES_PER_DAY: 300_000, TRUSTED_PROXIES: 'edge' }, files: ['server/pub'] },
   production: { rules: 'default', game: { OPERATOR_SWITCH: 'off', ADMISSION_CAP: 2 }, files: ['server/switch'] },
   observed: { files: ['client/observed'] },

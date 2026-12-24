@@ -82,7 +82,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       ? 'It goes back to the hangar and its pad is free. Nothing is lost.'
       : s.isAssembly
         ? `It stays docked to its station, unowned, and keeps counting against your ${deps.format.number(rules.expiry.shipSlots)} ships until the station is gone.`
-        : 'It becomes unowned at once and stays where it is. You cannot take it back.';
+        : 'It is gone for good, wherever it is. If another pilot sits in it, it stays, and is nobody\'s.';
     ctx.modal({
       name: 'abandon',
       tone: 'warn',
@@ -117,7 +117,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const facts = el('p', 'sh-body sh-dim', '');
   // "Show on the map" is offered only where a host answers it (review 2, N14: a button and a key that did nothing).
   const canTrack = deps.spectate?.ship === true;
-  const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up: it stays where it is and is no longer yours.');
+  const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up for good.');
   const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(canTrack ? [button('ship-track', 'Show on the map', () => void track(), deps.keys.label('KeyF'))] : []));
   const track = (): boolean => {
     const s = selected();

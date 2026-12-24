@@ -146,8 +146,8 @@ describe('an acknowledgement says what happened and at which tick (request unive
     const ack = acks();
     expect(ack.flatMap((m) => [...m.late.map((l) => l.seq), ...m.stamped.flatMap((s) => [s.from, s.to])])).toEqual([first.seq]);
     expect(feed.dropped('ann')).toEqual([
-      { seq: lever.seq, stampTick: now + 7, tick: left },
-      { seq: sas.seq, stampTick: now + 8, tick: left },
+      { seq: lever.seq, stampTick: now + 7, tick: left, reason: 'refused' },
+      { seq: sas.seq, stampTick: now + 8, tick: left, reason: 'refused' },
     ]);
     expect(feed.dropped('ann')).toEqual([]);
     // The craft the cruise ends with does not have the command.
@@ -193,8 +193,8 @@ describe('an acknowledgement says what happened and at which tick (request unive
     expect(named).not.toContain(lever.seq);
     expect(named).not.toContain(sas.seq);
     expect(feed.dropped('ann')).toEqual([
-      { seq: lever.seq, stampTick: now + 7, tick: left },
-      { seq: sas.seq, stampTick: now + 8, tick: left },
+      { seq: lever.seq, stampTick: now + 7, tick: left, reason: 'refused' },
+      { seq: sas.seq, stampTick: now + 8, tick: left, reason: 'refused' },
     ]);
     expect(feed.dropped('ann')).toEqual([]);
     // The craft that flies on past both stamps does not have the command.
@@ -236,8 +236,8 @@ describe('an acknowledgement says what happened and at which tick (request unive
       { seq: sas.seq, stampTick: now + 8, appliedTick: left, fate: 'dropped' },
     ]);
     expect(restored.dropped('ann')).toEqual([
-      { seq: lever.seq, stampTick: now + 7, tick: left },
-      { seq: sas.seq, stampTick: now + 8, tick: left },
+      { seq: lever.seq, stampTick: now + 7, tick: left, reason: 'refused' },
+      { seq: sas.seq, stampTick: now + 8, tick: left, reason: 'refused' },
     ]);
   }, 120_000);
 

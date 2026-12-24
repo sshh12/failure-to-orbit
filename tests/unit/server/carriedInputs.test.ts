@@ -16,11 +16,12 @@
  */
 import { called } from '../../support/said';
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { decodeIslandInput, type IslandInput } from '@/sim/island';
 import type { FromShard, Seed } from '../../../server/link/messages';
 import { loadLibrary } from '../session/fixtures';
 import { makeRig } from './rig';
+import { board, press } from '../../support/words';
 
 const SITE = 'ka-lae';
 /** A command's stamp ahead of the live clock, ticks (the flight log's). */
@@ -52,8 +53,8 @@ describe('protocol 10\'s carrier on the shard (request server-persistence-20)', 
       return m.vesselId;
     });
     const [ann, bob] = ids as [string, string];
-    a.client(1, { type: 'attach', reqId: 1, vesselId: ann, clockId: null });
-    a.client(2, { type: 'attach', reqId: 1, vesselId: bob, clockId: null });
+    a.client(1, board(1, ann));
+    a.client(2, board(1, bob));
     await run(1.5);
     const island = (await a.islands()).find((i) => i.members.includes(ann));
     // THE PRECONDITION: one island holds both ships, both pilots aboard.
@@ -63,20 +64,21 @@ describe('protocol 10\'s carrier on the shard (request server-persistence-20)', 
 
     // BOB LEAVES HIS SEAT AND TAKES IT AGAIN; SWITCHES HIS SAS ON (the helm's); HIS SOCKET IS LOST AND HE RESUMES
     // (the island's `timer`); SWITCHES HIS LIGHTS.
-    a.client(2, { type: 'detach', reqId: 2 });
+    a.client(2, { type: 'exit', reqId: 2 });
     await run(0.5);
-    a.client(2, { type: 'attach', reqId: 3, vesselId: bob, clockId: null });
+    a.client(2, board(3, bob));
     await run(0.5);
-    a.client(2, { type: 'command', cmdId: 4, tick: (await a.liveTick()) + LEAD, command: { kind: 'sas', on: true } });
+    const station = a.said.flatMap((m) => (m.t === 'entered' && m.session === 2 && m.result.ok ? [m.result.station] : [])).at(-1)!;
+    a.client(2, press(4, (await a.liveTick()) + LEAD, { kind: 'sas', on: true }, station));
     await run(0.5);
     a.tell({ t: 'lost', session: 2, over: false });
     await run(0.5);
     a.tell({ t: 'open', session: 3, accountId: 'acc-2', callsign: 'BOB', token: 'tok-2', resume: true });
     await run(0.5);
     from.bob3 = a.messages.get(3)?.length ?? 0;
-    a.client(3, { type: 'command', cmdId: 5, tick: (await a.liveTick()) + LEAD, command: { kind: 'lights' } });
+    a.client(3, press(5, (await a.liveTick()) + LEAD, { kind: 'lights' }, station));
     await run(1);
-    const answers = a.said.slice(saidFrom).filter((m): m is Extract<FromShard, { t: 'seat' }> => m.t === 'seat' && m.session === 2).map((m) => m.result);
+    const answers = a.said.slice(saidFrom).filter((m): m is Extract<FromShard, { t: 'entered' }> => m.t === 'entered' && m.session === 2).map((m) => m.result);
     const annSaw = a.messages.get(1)!.slice(from.ann);
     const bobSaw = [...a.messages.get(2)!.slice(from.bob), ...(a.messages.get(3) ?? []).slice(from.bob3)];
     const carried = (list: ServerMessage[]): { op: Op; input: IslandInput }[] => list.flatMap((m) => (m.type === 'islandOp' && m.body.op === 'input' ? [{ op: m, input: decodeIslandInput(m.body.input) }] : []));

@@ -11,13 +11,16 @@
  * again in src/client/net/wire.ts, with a test that held the two equal). src/universe/messages.ts re-exports
  * them under the same names.
  */
+import type { ActionArg } from '@/core/contracts/control';
 import type { ControlInputs } from '@/core/contracts/controls';
 import { TICKS_PER_SECOND, type WireControls, type WireControlState } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
+import { readControls } from '@/core/controls/pack';
 import type { Vec3 } from '@/core/math/vec3';
 import { placesOf, type Profile, profileAt } from '../control/stations';
 import { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '../control/words';
 import { legsDeployed } from '../vessel';
+import { nameOfPart, samePart } from '../vessel/ids';
 import type { Island, IslandInput, IslandMember } from './api';
 import type { IslandImpl } from './island';
 import { profilesOf, type Seat, seatFor, seatOfPrincipal } from './seats';
@@ -66,21 +69,26 @@ export function controlsOfWire(c: WireControls): ControlInputs {
   return { pitch: c.pitch / 127, yaw: c.yaw / 127, roll: c.roll / 127, translate: { x: c.tx / 127, y: c.ty / 127, z: c.tz / 127 }, throttle: c.throttle / 255 };
 }
 
+/** What a socket brings of a pilot: a sample, or a button, of the station whose number it names. */
+export type StationWord = { kind: 'sample'; station: number; controls: Uint8Array } | { kind: 'act'; station: number; action: number; arg: ActionArg };
+
 /** What a pilot says from their seat, in words: the levers, what their holds refer to, a button. */
 export type SeatWord =
   | { kind: 'controls'; controls: ControlInputs; sasHold: Vec3 | null }
   | { kind: 'reference'; reference: 'surface' | 'orbit' }
   | { kind: 'command'; command: SeatCommand };
 
-/** The station of an account now, or the one it takes by an input that waits in the queue: its number and what hands may do there. */
-function handOfAccount(island: IslandImpl, accountId: string): { number: number; profile: Profile | null } {
+/** The station of an account now, or the one it takes by an input that waits in the queue: its number and what hands may do there. `asked`: the one they name, when they still hold it. */
+function handOfAccount(island: IslandImpl, accountId: string, asked?: number): { number: number; profile: Profile | null } {
   let waits: Extract<IslandInput, { kind: 'station' }> | null = null;
   for (const i of island.queue) if (i.kind === 'station' && i.account === accountId && (waits === null || i.tick >= waits.tick)) waits = i;
   const seat = seatOfPrincipal(island, accountId);
-  if (waits === null) return { number: seat?.number ?? 0, profile: seat?.flown ?? null };
+  if (waits === null || (seat !== null && seat.number === asked)) return { number: seat?.number ?? 0, profile: seat?.flown ?? null };
   const vessel = island.rec(waits.vesselId)?.vessel;
   for (const part of vessel?.parts ?? []) {
+    if (waits.key !== null && !samePart(nameOfPart(vessel!, vessel!.parts.indexOf(part)), waits.key)) continue;
     for (const place of placesOf(part.def)) {
+      if (waits.item !== null && place.item !== waits.item) continue;
       const profile = place.helm ? profileAt(part, place.item, profilesOf(island)) : null;
       if (profile !== null) return { number: waits.number, profile };
     }
@@ -89,7 +97,15 @@ function handOfAccount(island: IslandImpl, accountId: string): { number: number;
 }
 
 /** A pilot's word as an input of the station they sit at (or will, by the queue). One who sits nowhere gets an input the island refuses. */
-export function inputOfWord(island: IslandImpl, accountId: string, word: SeatWord, at: { tick: number; seq: number }): IslandInput {
+export function inputOfWord(island: IslandImpl, accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput {
+  if (word.kind === 'act') return { kind: 'act', tick: at.tick, accountId, seq: at.seq, station: word.station, action: word.action, arg: word.arg };
+  if (word.kind === 'sample') {
+    const { profile } = handOfAccount(island, accountId, word.station);
+    const values: number[] = [];
+    // (What cannot be read is no hand of this station: the island refuses it, and nothing moves.)
+    const read = profile !== null && readControls(profile.def, word.controls, values);
+    return { kind: 'controls', tick: at.tick, accountId, seq: at.seq, station: word.station, controls: read ? { profile: profile.number, values } : { profile: NO_PROFILE, values: [] } };
+  }
   const { number: station, profile } = handOfAccount(island, accountId);
   const base = { tick: at.tick, accountId, seq: at.seq, station };
   if (word.kind === 'controls') return { ...base, kind: 'controls', controls: { profile: profile?.number ?? 0, values: profile === null ? [] : handOf(profile.def, word.controls, word.sasHold) } };
@@ -97,8 +113,9 @@ export function inputOfWord(island: IslandImpl, accountId: string, word: SeatWor
   return { ...base, kind: 'act', ...(act ?? { action: NO_ACTION, arg: { kind: 'none' } }) };
 }
 
-/** A button no profile has. */
+/** A button no profile has, and a profile nobody has: a sample of it could not be read. */
 const NO_ACTION = 255;
+export const NO_PROFILE = 255;
 
 /** What a pilot said with an input: `inputOfWord` read backwards. Null for any other input, and for a button the words do not have. */
 export function wordOf(island: IslandImpl, input: IslandInput): SeatWord | null {

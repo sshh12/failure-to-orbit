@@ -4,9 +4,11 @@
  * eight is, by a new session or by a resume, and a player elsewhere always finds a place.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState, RefusedMessage } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { ManualScheduler } from '@/net';
+import type { RefusedMessage } from '@/core/contracts/net';
+import type { ClientMessage } from '@/core/contracts/wire';
+import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { FULL_RATES, ManualScheduler } from '@/net';
 import { settingsFromEnv } from '../../../server/config';
 import { AdmissionQueue } from '../../../server/gate/admission';
 import { Gateway } from '../../../server/gate/gateway';
@@ -14,8 +16,6 @@ import type { Accounts } from '../../../server/gate/identity';
 import type { FromShard, ToShard } from '../../../server/link/messages';
 import { fakeSocket } from './fakeSocket';
 
-const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
-const SEAT = { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 };
 
 function lobby(env: Record<string, string> = {}) {
   const settings = settingsFromEnv({ DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '0', ...env });
@@ -29,14 +29,14 @@ function lobby(env: Record<string, string> = {}) {
       if (m.t !== 'open') return;
       const ok = !m.resume || tokens.get(m.accountId) === m.token;
       if (!m.resume) tokens.set(m.accountId, m.token);
-      queueMicrotask(() => gate.fromShard({ t: 'opened', session: m.session, ok, text: 'ended', liveClock: LIVE, upMs: 0, seat: SEAT } as unknown as FromShard));
+      queueMicrotask(() => gate.fromShard({ t: 'opened', session: m.session, ok, text: 'ended', liveTick: 0, upMs: 0, seat: null } as unknown as FromShard));
     },
   });
   const join = async (accountId: string, address: string, resume = false) => {
     const socket = fakeSocket();
     gate.accept(socket as never, address);
     socket.say({ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: resume ? { session: tokens.get(accountId)!, relevantSeq: null } : null } as ClientMessage);
-    socket.say({ type: 'auth', accountId, signature: new Uint8Array(64) });
+    socket.say({ type: 'auth', accountId, signature: new Uint8Array(64), rates: FULL_RATES });
     await new Promise((resolve) => setImmediate(resolve));
     return { socket, in: socket.sent.some((m) => m.type === 'welcome'), refused: socket.sent.find((m): m is RefusedMessage => m.type === 'refused') ?? null };
   };

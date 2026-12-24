@@ -85,7 +85,7 @@ describe.skipIf(process.env.FOOTAGE_BOTS !== '1')('trailer footage: five bot pil
       // FLOWN TO at once (src/universe/pads.ts flownTo: "its first input"): one sample with every lever at rest. The
       // pad is then 'occupied' ("In use" in the menu) and its stay is maxStay (300 s); an unflown seat is 'reserved'
       // ("Taken · by a briefing") and is rolled back after reservationHold (90 s), too short for the pad shot.
-      client.input({ throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }, client.tickNow()! + 18, null);
+      client.input({ throttle: 0, pitch: 0, yaw: 0, }, client.tickNow()! + 18);
       log(`${client.callsign} seated '${name}' on ${SEATS[k]!.site}/${SEATS[k]!.pad} (${seat.vesselId}); first input sent (flown to)`);
       if (k < SEATS.length - 1) await sleep(4_000);
     }

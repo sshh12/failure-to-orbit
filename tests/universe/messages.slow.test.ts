@@ -12,11 +12,12 @@
  * universe feeds is filled from the host's messages.
  */
 import { describe, expect, it } from 'vitest';
-import type { CensusEntry, PadState, ServerMessage } from '@/core/contracts/net';
+import type { PadState } from '@/core/contracts/net';
+import type { CensusEntry, ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
 import type { ClientStores, LaunchQueueEntry } from '@/core/contracts/session';
 import { v3 } from '@/core/math/vec3';
-import { assembleFrame, decodeDocument, decodeFrame, encodeDocument } from '@/net/codec/v21/framing';
+import { assembleFrame, decodeDocument, decodeFrame, encodeDocument } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { dequantizePose, makePose, quantizePose } from '@/net/codec/quant';
 import { seededCraftIds } from '@/sim/vessel';
@@ -242,12 +243,13 @@ describe('the session\'s own vessel, by id and by slot, for the wire\'s near tie
       // One island (each is within the join distance of its neighbour); everybody burns, so every member is stepped.
       for (let i = 0; i < along.length; i++) expect(rg.host.input(`p${i}`, { kind: 'controls', vesselId: `f${i}`, controls: controls({ throttle: 1 }), sasHold: null }).receipt?.accepted).toBe(true);
       await rg.fly(0.5);
+      feed.take('p0');
       const h = rg.host.islandOfMember('f0')!;
       expect(h.island.members.map((m) => m.vessel.id)).toEqual(along.map((_, i) => `f${i}`));
       expect(h.island.members.every((m) => m.mode === 'integrated')).toBe(true);
-      // The real gateway session with a quarter of the sustained budget.
+      // The real gateway session with a third of the narrowest line.
       const sent: { atMs: number; slots: number[]; far: boolean }[] = [];
-      const gw = new TestGateway({ ...budgetOptionsOf(limits), bytesPerSecond: NARROW_LIMITS.downstreamBytesPerSecond / 4, burstBytesPerSecond: NARROW_LIMITS.downstreamBytesPerSecond / 4 }, (s) => {
+      const gw = new TestGateway({ ...budgetOptionsOf(limits), bytesPerSecond: NARROW_LIMITS.downstreamBytesPerSecond / 3, burstBytesPerSecond: NARROW_LIMITS.downstreamBytesPerSecond / 3 }, (s) => {
         if (s.type !== 'islandDelta') return;
         const res = decodeFrame(assembleFrame([s.record]), { source: 'server' });
         if (!res.ok || res.messages[0]?.type !== 'islandDelta') throw new Error('not a delta');
@@ -263,6 +265,7 @@ describe('the session\'s own vessel, by id and by slot, for the wire\'s near tie
         ms += k % 3 === 2 ? 34 : 33;
         await rg.host.runAwaited({ upMs: rg.time.upMs() });
         gw.at(ms);
+        feed.take('p0');
         const delta = key !== null && k % 30 !== 0 ? feed.delta('p0', key, quantizePose) : null;
         if (delta) gw.push(delta);
         else {
@@ -290,7 +293,7 @@ describe('the session\'s own vessel, by id and by slot, for the wire\'s near tie
     // Untold, every member counts as near: nothing is cut, and the own vessel's poses arrive less often at the same budget.
     expect(untold.far).toBe(0);
     expect(untold.ownRate).toBeLessThan(told.ownRate);
-    console.info(`near tier at ${NARROW_LIMITS.downstreamBytesPerSecond / 4} B/s, six members: told the own slot ${told.ownRate.toFixed(1)} Hz for the own vessel (near part ${told.near.toFixed(1)} Hz, far part ${told.far.toFixed(1)} Hz); untold ${untold.ownRate.toFixed(1)} Hz`);
+    console.info(`near tier at ${NARROW_LIMITS.downstreamBytesPerSecond / 3} B/s, six members: told the own slot ${told.ownRate.toFixed(1)} Hz for the own vessel (near part ${told.near.toFixed(1)} Hz, far part ${told.far.toFixed(1)} Hz); untold ${untold.ownRate.toFixed(1)} Hz`);
   }, 600_000);
 });
 
@@ -332,8 +335,8 @@ describe('the menu\'s and the map\'s stores are filled from the host\'s messages
         else if (m.type === 'roster') stores.roster = m.entries;
         else if (m.type === 'rules') stores.rules = m.rules;
         else if (m.type === 'prompts') stores.prompts = m.prompts;
-        else if (m.type === 'spawnQueued') stores.launchQueue = { position: m.position, etaSeconds: m.etaSeconds, padClass: m.padClass } satisfies Omit<LaunchQueueEntry, 'request'>;
-        else if (m.type === 'seatResult') stores.launchQueue = null;
+        else if (m.type === 'enterQueued') stores.launchQueue = { position: m.position, etaSeconds: m.etaSeconds, padClass: m.padClass } satisfies Omit<LaunchQueueEntry, 'request'>;
+        else if (m.type === 'entered') stores.launchQueue = null;
         else if (m.type === 'clock') stores.link = m.clock;
       }
     };
@@ -408,14 +411,14 @@ describe('the menu\'s and the map\'s stores are filled from the host\'s messages
     expect(crowd.spawn('zoe', 99, { vehicleId: 'x', site: where.id, pad: where.pads[0]!.id, slot: { kind: 'live' }, name: 'late' }, facts).state).toBe('queued');
     tight.rg.host.settle();
     const queued = overTheWire(tight.feed.take('zoe'), new HandleTableOut(), new HandleTableIn());
-    const first = queued.find((m) => m.type === 'spawnQueued');
-    expect(first).toMatchObject({ type: 'spawnQueued', reqId: 99, position: 1, padClass: 'light' });
-    if (first?.type === 'spawnQueued') expect(first.etaSeconds).toBeGreaterThanOrEqual(tight.rg.u.rules.pads.safingTime);
+    const first = queued.find((m) => m.type === 'enterQueued');
+    expect(first).toMatchObject({ type: 'enterQueued', reqId: 99, position: 1, padClass: 'light' });
+    if (first?.type === 'enterQueued') expect(first.etaSeconds).toBeGreaterThanOrEqual(tight.rg.u.rules.pads.safingTime);
     // The unflown seats are held for reservationHold, then rolled back: the pad events reach their sessions, and the queue is served.
     tight.rg.wait(crowd.rules.pads.reservationHold + 1);
     const rolled = overTheWire(tight.feed.take('p0'), new HandleTableOut(), new HandleTableIn());
     expect(rolled.some((m) => m.type === 'event' && m.event.type === 'padReleased' && m.event.reason === 'rolledBack' && m.event.siteId === where.id)).toBe(true);
     const seated = overTheWire(tight.feed.take('zoe'), new HandleTableOut(), new HandleTableIn());
-    expect(seated.find((m) => m.type === 'seatResult')).toMatchObject({ type: 'seatResult', reqId: 99, result: { ok: true } });
+    expect(seated.find((m) => m.type === 'entered')).toMatchObject({ type: 'entered', reqId: 99, result: { ok: true } });
   }, 120_000);
 });

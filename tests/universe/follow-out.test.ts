@@ -12,7 +12,7 @@
  * that case stands with the docking cases.)
  */
 import { describe, expect, it } from 'vitest';
-import type { IslandOpMessage, ServerMessage } from '@/core/contracts/net';
+import type { IslandOpMessage, ServerMessage } from '@/core/contracts/wire';
 import type { JournalRow } from '@/core/contracts/universe';
 import type { AppliedOp } from '@/sim/island';
 import type { HostMessages } from '@/universe/messages';
@@ -40,10 +40,10 @@ const words = (tick: number, kind: string, vesselId: string): string => `${tick}
 
 /**
  * `alpha` (ann's) coasts; `beta` (bob's when `watcher`, else nobody's) comes at it at `closing` m/s from 60 m.
- * Every pass: the executor, then `take` for each session. `leaves`: ann leaves before that pass. `watches`: `MessagesOptions.followOut`.
+ * Every pass: the executor, then `take` for each session. `leaves`: ann leaves before that pass.
  */
-async function meet(closing: number, watcher: boolean, passes: number, leaves: number | null = null, watches = true): Promise<Flown> {
-  const { rg, feed } = await rigWithMessages(undefined, { followOut: watches });
+async function meet(closing: number, watcher: boolean, passes: number, leaves: number | null = null): Promise<Flown> {
+  const { rg, feed } = await rigWithMessages();
   rg.parked('alpha', 'ann', 0, undefined, CAPSULE);
   rg.parked('beta', watcher ? 'bob' : null, 60, undefined, FERRY, -closing);
   const { islandId } = rg.seat('ann', 'alpha');
@@ -137,14 +137,6 @@ describe('a pilot whose ship ended goes on watching its island', () => {
     expect(f.said.some((s) => / remove alpha$/.test(s))).toBe(true);
     expect(f.handed.get('ann')).toEqual([]);
     expect([f.passesAfter, f.framesAfter]).toEqual([[], []]);
-    f.rg.host.dispose();
-  }, 120_000);
-
-  it('with the option off she is handed nothing from the pass in which her ship is gone', async () => {
-    const f = await meet(300, true, 60, null, false);
-    expect(f.gone).not.toBeNull();
-    expect(f.handed.get('ann')).toEqual([]);
-    expect(f.handed.get('bob')).toEqual(f.said);
     f.rg.host.dispose();
   }, 120_000);
 });

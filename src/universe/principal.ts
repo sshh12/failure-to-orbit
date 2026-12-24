@@ -41,7 +41,7 @@ export function principalsOf(u: UniverseCore, accountId: AccountId): PilotRec[] 
 
 /** A new pilot, seated nowhere. `connection`: the session's token; a goal is its own. */
 export function newPilot(u: UniverseCore, who: Principal, connection: string): PilotRec {
-  return { ...who, sessionId: connection, connected: true, lostUpMs: null, vesselId: null, clockId: null, holding: false, lastInputUpMs: u.up, lastStampedTick: 0, flown: false, target: null, removedTold: 0 };
+  return { ...who, sessionId: connection, connected: true, lostUpMs: null, vesselId: null, station: 0, clockId: null, holding: false, lastInputUpMs: u.up, lastStampedTick: 0, flown: false, target: null, removedTold: 0 };
 }
 
 /**

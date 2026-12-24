@@ -63,9 +63,9 @@ interface Gone {
   metAtLoss: number;
 }
 
-async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone> {
+async function fly(scene: 'alone' | 'breakup'): Promise<Gone> {
   const scenario = scene === 'alone' ? ALONE : STACK;
-  const world = await World.create({ scenario, defs, followOut });
+  const world = await World.create({ scenario, defs });
   const removed = new Set<string>();
   const made: number[] = [];
   let ownId = '';
@@ -128,11 +128,10 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
 }
 
 for (const scene of ['alone', 'breakup'] as const) {
-  for (const followOut of [false, true]) {
-    describe(`the pilot's own craft destroyed ${scene === 'alone' ? 'ALONE (a lander into the ground at 150 m/s)' : 'IN A BREAK-UP (the stack falls back onto its pad)'}, ${followOut ? "WITH the stream's cure (followOut)" : 'WITHOUT it (the stream ends one operation early)'}`, () => {
+    describe(`the pilot's own craft destroyed ${scene === 'alone' ? 'ALONE (a lander into the ground at 150 m/s)' : 'IN A BREAK-UP (the stack falls back onto its pad)'}`, () => {
       let g: Gone;
       beforeAll(async () => {
-        g = await fly(scene, followOut);
+        g = await fly(scene);
       }, 240_000);
 
       it('the seat follows: not seated, no active vessel, the view follows where the craft was, and nothing of it is drawn; the events of its end are told once; nothing is reversed', () => {
@@ -140,18 +139,12 @@ for (const scene of ['alone', 'breakup'] as const) {
         const island = s.replica.island!;
         const count = (type: string): number => g.bot.events.filter((e) => e.event.type === type && e.event.vesselId === g.ownId).length;
         const line = `the server made ${g.made} operations of the pilot's craft, the replica was handed ${g.heard}; resyncs asked ${s.netStats().resyncsAsked}; the replica's island holds ${island.members.map((m) => `${m.vessel.id}(${m.vessel.parts.length})`).join(', ') || 'no member'}; the snapshot: ${g.last.vessels.map((v) => `${v.id}(${v.parts.length})`).join(', ') || 'nothing'}, active ${g.last.activeVesselId}, followed ${(g.last as SimSnapshot & { followedVesselId?: string | null }).followedVesselId}; seated ${s.seated}; vesselRemoved of the craft told ${count('vesselRemoved')}x, crewLost ${count('crewLost')}x; frames after it with the craft drawn ${g.drawnAfter}, with an active vessel ${g.activeAfter}; vessels the server removed ${g.removed.size}`;
-        console.log(`[ownGone] ${scene}, followOut ${followOut}: ${line}`);
+        console.log(`[ownGone] ${scene}: ${line}`);
         // The scene is one: the server ended the craft and said so.
         expect(g.removed.has(g.ownId), line).toBe(true);
-        // The stream: with the cure every operation of the craft is handed, the one that ended it too, and the replica no
-        // longer holds it; without it the last is not (the case the client must stand: its replica keeps what is left).
-        if (followOut) {
-          expect(g.heard, line).toBe(g.made);
-          expect(island.member(g.ownId), line).toBeNull();
-        } else {
-          expect(g.heard, line).toBeLessThan(g.made);
-          expect(island.member(g.ownId), line).not.toBeNull();
-        }
+        // Every operation of the craft is handed, the one that ended it too, and the replica no longer holds it.
+        expect(g.heard, line).toBe(g.made);
+        expect(island.member(g.ownId), line).toBeNull();
         // THE SEAT.
         expect(s.seated, line).toBe(false);
         expect(g.last.activeVesselId, line).toBeNull();
@@ -210,5 +203,4 @@ for (const scene of ['alone', 'breakup'] as const) {
         s.dispose();
       }, 120_000);
     });
-  }
 }

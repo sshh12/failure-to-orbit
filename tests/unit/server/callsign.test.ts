@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage } from '@/core/contracts/net';
+import type { ClientMessage } from '@/core/contracts/wire';
 import { checkCallsign } from '../../../server/gate/callsign';
 import { refusalOf } from '../../../server/shard/validate';
 import { loadLibrary } from '../../../tools/sim/realWorld';
+import { launch as launching } from '../../support/words';
 
 const reason = (name: string): string | null => {
   const r = checkCallsign(name);
@@ -30,8 +31,8 @@ describe('what a ship may be called', async () => {
   const defs = await loadLibrary();
   const site = Object.values(defs.sites)[0]!;
   const said = (message: Partial<ClientMessage>): string | null => refusalOf(message as ClientMessage, defs, new Map());
-  const launch = (name: string): string | null => said({ type: 'spawn', reqId: 1, request: { vehicleId: Object.keys(defs.vehicles)[0]!, site: site.id, pad: site.pads[0]!.id, slot: { kind: 'live' }, name } });
-  const rename = (name: string): string | null => said({ type: 'command', cmdId: 1, tick: 0, command: { kind: 'rename', craftId: 'c', name } });
+  const launch = (name: string): string | null => said(launching(1, { vehicleId: Object.keys(defs.vehicles)[0]!, site: site.id, pad: site.pads[0]!.id, slot: { kind: 'live' }, name }));
+  const rename = (name: string): string | null => said({ type: 'manage', cmdId: 1, ask: { kind: 'thing', craft: 'c', name } });
 
   it('a launch and a rename are refused, with the reason, a name that is a slur, that speaks as the game or that is no plain name', () => {
     for (const ask of [launch, rename]) {

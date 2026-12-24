@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import type { SeatInput } from '@/universe/host';
-import { UNCARRIED, UNCARRIED_BEFORE_PROTOCOL_10 } from '@/universe/messages';
+import { UNCARRIED } from '@/universe/messages';
 import { FERRY } from './hostRig';
 import { Replica, ServerHashes, flyControlTicks, rigWithMessages, wireExact } from './replica';
 import { NARROW_LIMITS } from '../unit/net/helpers/narrow';
@@ -159,13 +159,8 @@ describe('an islandEnter is not a way to say that something changed', () => {
     );
   }, 900_000);
 
-  // (BEFORE AND AFTER PROTOCOL 10's CARRIER, request universe-directory-43: the merge tick is an island input; on the
-  // stream of protocol 9 it is the island said again to both sessions, carried it is an `input` operation and nothing more.)
-  it.each([
-    ['the stream of protocol 9 (carryInputs false)', false],
-    ['protocol 10\'s carrier (carryInputs true)', true],
-  ])('through a merge and a split, %s: the reason of every islandEnter, and both replicas at every control tick', async (_stream, carryInputs) => {
-    const { rg, feed } = await rigWithMessages(undefined, { carryInputs });
+  it('through a merge and a split: the reason of every islandEnter, and both replicas at every control tick', async () => {
+    const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     // 2.5 km off and 200 m aside, passing at 40 m/s: the islands merge on the way in and split on the way out.
     rg.ship('beta', 'bob', { x: 200, y: 2500, z: 0 }, { x: 0, y: -40, z: 0 }, FERRY);
@@ -201,23 +196,20 @@ describe('an islandEnter is not a way to say that something changed', () => {
     });
     expect(merged).toBeGreaterThan(0);
     expect(split).toBeGreaterThan(merged);
-    // THE MERGE. Decided ahead: the merge tick is a directory input of both islands, which the wire cannot carry
-    // (one islandEnter each). At the merge the session whose island changed is in another island (one
-    // islandEnter); the one that stayed is sent the island for the vessel that entered with its seat (`add`: no
-    // operation of the wire carries a vessel with the options and the seats it enters with).
-    // (Carried, the merge tick is an `input` operation: no islandEnter for it.)
-    const mergeAt: [string, number][] = carryInputs ? [] : [['input mergeAt', 1]];
-    expect(atMerge).toEqual({ ann: JSON.stringify([['entered', 1], ...mergeAt, ['add', 1]]), bob: JSON.stringify([['entered', 1], ...mergeAt, ['moved', 1]]) });
+    // THE MERGE. Decided ahead, its tick is an `input` operation: no islandEnter for it. At the merge the session whose island
+    // changed is in another island (one islandEnter); the one that stayed is sent the island for the vessel that entered with
+    // its seat (`add`: no operation of the wire carries a vessel with the options and the seats it enters with).
+    expect(atMerge).toEqual({ ann: JSON.stringify([['entered', 1], ['add', 1]]), bob: JSON.stringify([['entered', 1], ['moved', 1]]) });
     // THE SPLIT. One islandEnter for the session whose island changed; NONE for the one that stayed: the vessel
     // that left is a `remove` operation.
-    const stayed = ann.hosted()!.id === rg.host.islandOfMember('alpha')!.id && JSON.parse(atSplit!.ann).length === 2 + mergeAt.length;
+    const stayed = ann.hosted()!.id === rg.host.islandOfMember('alpha')!.id && JSON.parse(atSplit!.ann).length === 2;
     expect(stayed).toBe(true);
-    expect(JSON.parse(atSplit!.ann)).toEqual([['entered', 1], ...mergeAt, ['add', 1]]);
-    expect(JSON.parse(atSplit!.bob)).toEqual([['entered', 1], ...mergeAt, ['moved', 2]]);
+    expect(JSON.parse(atSplit!.ann)).toEqual([['entered', 1], ['add', 1]]);
+    expect(JSON.parse(atSplit!.bob)).toEqual([['entered', 1], ['moved', 2]]);
     // And nothing since: every reason is one of the list the request to the wire names, or an identity change.
     expect(said()).toEqual(atSplit);
-    for (const [why] of [...ann.reasons(), ...bob.reasons()]) expect(['entered', 'moved', ...UNCARRIED, ...(carryInputs ? [] : UNCARRIED_BEFORE_PROTOCOL_10)]).toContain(why);
-    if (carryInputs) expect(ann.inputs + bob.inputs).toBeGreaterThan(0);
+    for (const [why] of [...ann.reasons(), ...bob.reasons()]) expect(['entered', 'moved', ...UNCARRIED]).toContain(why);
+    expect(ann.inputs + bob.inputs).toBeGreaterThan(0);
     expect(ann.kinds.get('controlFrame') ?? 0).toBeGreaterThan(20);
     // (Where both coast the islands advance on rails: a control tick is compared where the island stood at it.)
     const compared = server.compare(ann) + server.compare(bob);

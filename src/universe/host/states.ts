@@ -7,7 +7,7 @@ import { anyEngineBurning } from '@/sim/modules/engine';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { isControllable, stagingInfo, structureOf, type Vessel } from '@/sim/vessel';
 import type { NewVessel } from '../core';
-import { type Footing, footprintOf } from '../footprint';
+import { type Footing, footprintOf, standing } from '../footprint';
 import type { HostImpl } from '../host';
 import { isCraft } from '../kinds';
 import type { PortVessel } from '../port';
@@ -103,7 +103,8 @@ export function rowState(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3
     const radius = v3.len(fixed);
     const lat = Math.asin(fixed.z / radius);
     const lon = Math.atan2(fixed.y, fixed.x);
-    const foot = { reach: footprintOf(vessel, vessel.anchor?.qFixed ?? quat.mul(quat.conj(turned), vessel.q), lat, lon), on: carriers.on, by: carriers.by };
+    const q = vessel.anchor?.qFixed ?? quat.mul(quat.conj(turned), vessel.q);
+    const foot = { reach: footprintOf(vessel, q, lat, lon), on: carriers.on, by: carriers.by, q: standing(q) };
     return { landed: true, r: { x: lat, y: lon, z: radius - host.frames.info(bodyId).radius }, v: { x: 0, y: 0, z: 0 }, foot };
   }
   const com = comStateOf(vessel);
@@ -117,7 +118,8 @@ export function carriersOf(host: HostImpl, island: Island, vessel: Vessel): Carr
   const was = host.u.vessels.get(vessel.id)?.foot ?? NOTHING;
   const kept = (ids: readonly string[], had: readonly string[]): readonly string[] => {
     const left = had.filter((id) => !island.member(id));
-    return left.length > 0 ? [...ids, ...left].sort() : ids;
+    // (Most stand on nothing: thousands of rows share the one empty list.)
+    return left.length > 0 ? [...ids, ...left].sort() : ids.length > 0 ? ids : NOTHING.on;
   };
   return { on: kept(now.on, was.on), by: kept(now.by, was.by) };
 }

@@ -9,12 +9,12 @@
  * up). Handles that a message needs are queued before it.
  * The queue is capped in bytes and in age (`overflowed`): over a cap the owner closes the socket.
  */
-import type { WireMessage } from '@/core/contracts/net';
+import type { WireMessage } from '@/core/contracts/wire';
 import { WIRE_CONSTANTS } from '@/core/contracts/net';
-import { varUintSize } from '../codec/bytes';
-import { encodeMessage } from '../codec/v21/framing';
-import type { HandleTableOut } from '../codec/handles';
-import { farDeltaKey, supersedeKey } from '../codec/v21/messages';
+import { varUintSize, type StringTableOut } from '../codec/bytes';
+import { encodeMessage } from '../codec/framing';
+import { HandleTableOut } from '../codec/handles';
+import { farDeltaKey, supersedeKey } from '../codec/messages';
 import type { Transport } from './types';
 
 export interface SenderOptions {
@@ -51,9 +51,9 @@ export interface SenderStats {
 }
 
 /** The records of a message, ready to queue: the handles it introduced (if any), then the message. */
-export function recordsOf(m: WireMessage, table: HandleTableOut | null = null): { records: Uint8Array[]; key: string | null } {
+export function recordsOf(m: WireMessage, table: StringTableOut | null = null): { records: Uint8Array[]; key: string | null } {
   const record = encodeMessage(m, table);
-  const handles = table?.takePending() ?? null;
+  const handles = table instanceof HandleTableOut ? table.takePending() : null;
   return { records: handles ? [encodeMessage(handles), record] : [record], key: supersedeKey(m) };
 }
 
@@ -77,7 +77,7 @@ export class Sender {
   }
 
   /** Queue a message (encoded now, against `table` for its handles). */
-  push(m: WireMessage, table: HandleTableOut | null = null, nowMs = 0): void {
+  push(m: WireMessage, table: StringTableOut | null = null, nowMs = 0): void {
     const { records, key } = recordsOf(m, table);
     if (m.type === 'islandKey') this.dropDeltas(String(m.island));
     for (let i = 0; i < records.length; i++) this.pushRecord(records[i]!, i === records.length - 1 ? key : null, nowMs);

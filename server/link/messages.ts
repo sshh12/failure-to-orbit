@@ -8,9 +8,9 @@
  * session protocol exists once), encoded against the LINK's handle table (`LinkTables`): the gateway's session
  * encodes them again against its client's own table and budget.
  */
-import type { CensusDocument, ClockState, FeedEvent, PadState, PresenceSummary, ResumedSeat, TimeOffer, UniverseRules } from '@/core/contracts/net';
-import type { SeatResult } from '@/core/contracts/session';
+import type { ClockState, FeedEvent, PadState, PresenceSummary, TimeOffer, UniverseRules } from '@/core/contracts/net';
 import type { StoredUniverse } from '@/core/contracts/universe';
+import type { CensusDocument, EnteredMessage, WelcomeMessage } from '@/core/contracts/wire';
 import type { TerrainWaitCounts } from '@/universe/host';
 import type { ForcedRest } from '@/universe/host/forcedRest';
 import type { SessionInput, StoreBatch } from '../db/store';
@@ -170,7 +170,7 @@ export interface ShardMetrics {
   lateMax: number;
   /**
    * THE LAST PASSES THAT WERE LONG OR LATE (more than half a control tick either way; at most 32, oldest first):
-   * the directory's up-time at the pass, its length, its lateness, and what it carried out (`spawn`, `attach`,
+   * the directory's up-time at the pass, its length, its lateness, and what it carried out (`launch`, `station`,
    * `open`, `seed`, `ground`: a request that had waited for a site's ground; `loading`: a site's ground was on
    * its way while it ran).
    */
@@ -221,7 +221,7 @@ export type FromShard =
   /** A stored row this build cannot read was taken out of the universe before it opened: the store keeps it with the batch that removes its ships. */
   | { t: 'setAside'; row: SetAsideRow }
   /** The answer to `open`. */
-  | { t: 'opened'; session: number; ok: true; liveClock: ClockState; upMs: number; seat: ResumedSeat }
+  | { t: 'opened'; session: number; ok: true; liveTick: number; upMs: number; seat: WelcomeMessage['resumed'] }
   | { t: 'opened'; session: number; ok: false; text: string }
   /** Messages for a session, as one frame of the wire codec (a `handles` message of the link's table first when it grew). */
   | { t: 'server'; session: number; frame: Uint8Array }
@@ -240,10 +240,10 @@ export type FromShard =
   | { t: 'keyMembers'; session: number; ids: string[] }
   /** Input `seq` of the session (the client's own number) was applied at `tick` and is durable. */
   | { t: 'ack'; session: number; seq: number; tick: number; atOnce: boolean }
-  /** Input `seq` of the session (the client's own number) was NOT taken by the universe and never will be: the session tells its client at once (`inputDropped`, protocol 7). */
-  | { t: 'drop'; session: number; seq: number }
-  /** The answer to a spawn or an attach, and to a command, a time request or a detach (the session answers a repeated request from it). */
-  | { t: 'seat'; session: number; reqId: number; result: SeatResult }
+  /** Input `seq` of the session (the client's own number) was NOT taken by the universe and never will be: the session tells its client at once (`inputDropped`). 'station': it was for a station its hand had left. */
+  | { t: 'drop'; session: number; seq: number; reason: 'refused' | 'station' }
+  /** The answer to an `enter`, and to an act, a time request, whatever was managed or an exit (the session answers a repeated request from it). */
+  | { t: 'entered'; session: number; reqId: number; result: EnteredMessage['result'] }
   | { t: 'cmd'; session: number; cmdId: number; ok: boolean; appliedTick: number | null; reason: string | null; alternative: TimeOffer | null }
   /** A batch of the directory's writes for the store; `inputs`: the pilots' last input numbers (the client's own) whose journal rows it holds, written in its transaction. */
   /** `now`: FLUSH NOW (15.1): an advance behind this batch was destructive between two owners; the writer commits it without waiting for its interval. */

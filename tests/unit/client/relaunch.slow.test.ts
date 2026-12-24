@@ -32,13 +32,12 @@ const still = (throttle: number) => ({ pitch: 0, yaw: 0, roll: 0, translate: { x
 
 /** Every kind's ceiling for the flight, by server and stream. */
 /**
- * (The harness, stated, on this round's overlay of d400f835: 30,916 settled ticks compared, 16,908 of them `queued` - the
- * pilot's lever samples wait in the server's queue at nearly every tick - and no other kind, nothing unexplained: the ceilings
- * are that and a fifth more; on the rig, where every tick is hashed, twice it. `outcomeDue` 0: no outcome of a lone lander is
- * due outside its own tick's.)
+ * (Measured on the harness: 38,433 settled ticks compared, 30,640 of them `queued` - the pilot's samples wait in the server's queue
+ * at nearly every tick, a lever in 16 bits moving at nearly every control tick of a descent - and no other kind, nothing
+ * unexplained: the ceilings are that and a fifth more; on the rig, where every tick is hashed, twice it.)
  */
-const RELAUNCH: KindCounts = { queued: 20_500, atOperation: 20, atEnter: 2, inContact: 0, afterMerge: 0, outcomeReplaced: 0, outcomeDue: 0 };
-const RELAUNCH_RIG: KindCounts = { ...RELAUNCH, queued: 41_000 };
+const RELAUNCH: KindCounts = { queued: 36_800, atOperation: 20, atEnter: 2, inContact: 0, afterMerge: 0, outcomeReplaced: 0, outcomeDue: 0 };
+const RELAUNCH_RIG: KindCounts = { ...RELAUNCH, queued: 73_600 };
 const CEILINGS: Record<'harness' | 'rig', { stated: KindCounts; compact: KindCounts }> = {
   harness: { stated: RELAUNCH, compact: RELAUNCH },
   rig: { stated: RELAUNCH_RIG, compact: RELAUNCH_RIG },

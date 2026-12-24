@@ -5,9 +5,12 @@
  * endpoint document at every connection attempt, as a browser does: it is never handed an address.
  */
 import { webcrypto } from 'node:crypto';
-import type { ClockState, ServerMessage, TimeRequest, WireCommand, WireControls } from '@/core/contracts/net';
-import type { SeatResult, SpawnRequest, Subscriptions } from '@/core/contracts/session';
-import type { Vec3 } from '@/core/math/vec3';
+import type { ClockState, TimeRequest } from '@/core/contracts/net';
+import type { SpawnRequest } from '@/core/contracts/session';
+import type { EnterRequest } from '@/core/contracts/things';
+import type { ServerMessage } from '@/core/contracts/wire';
+import type { SeatCommand } from '@/sim/control/words';
+import { board, launch, levers, press } from '../../support/words';
 import { clockTickAt } from '@/core/contracts/universe';
 import { ClientDriver, ClientSession, connectWebSocket, isControlFrame, RealScheduler, type Transport } from '@/net';
 import { proofBytes } from '../../../server/gate/identity';
@@ -15,6 +18,9 @@ import { endpoints, until } from './stack';
 
 /** Message types that arrive tens of times a second: counted, and only the newest of each is kept. */
 const HIGH_RATE = new Set(['islandKey', 'islandDelta', 'islandSlow', 'inputAck', 'near', 'relevantDelta', 'durable', 'timeSyncReply']);
+
+/** The answer to a launch or a seat asked for; a ship of one craft has its name. */
+export type Seat = { ok: true; vesselId: string; station: number } | { ok: false; reason: string };
 
 export class WireClient {
   readonly session: ClientSession;
@@ -51,6 +57,8 @@ export class WireClient {
   refusals: string[] = [];
   /** How every socket of this client ended: the close code and reason. */
   readonly closes: string[] = [];
+  /** The number of the station the pilot sits at, as last told. */
+  station = 0;
   private candidate = 0;
 
   private constructor(
@@ -154,8 +162,10 @@ export class WireClient {
       if (m.role === 'own') this.ownClock = m.clock;
       else this.liveClock = m.clock;
     } else if (m.type === 'welcome') {
-      this.liveClock = m.liveClock;
       this.ownClock = null;
+      this.station = m.resumed?.station ?? 0;
+    } else if (m.type === 'entered') {
+      if (m.result.ok) this.station = m.result.station;
     } else if (m.type === 'inputAck') {
       this.lateInputs += m.late.length;
       this.ackedInputs += m.late.length + m.stamped.reduce((n, r) => n + r.to - r.from + 1, 0);
@@ -203,52 +213,45 @@ export class WireClient {
     return clockTickAt(clock, this.scheduler.now() + sync.upOffsetMs);
   }
 
-  async spawn(request: SpawnRequest, timeoutMs = 20_000): Promise<SeatResult> {
-    let reqId = -1;
-    this.driver.enter((s) => {
-      reqId = s.spawn(request);
-    });
-    let result: SeatResult | null = null;
-    await until(`the answer to the spawn of ${this.callsign}`, () => {
-      const m = this.kept.find((x) => x.type === 'seatResult' && x.reqId === reqId);
-      if (m && m.type === 'seatResult') result = m.result;
-      return result !== null;
-    }, timeoutMs, 20);
-    return result!;
+  async spawn(request: SpawnRequest, timeoutMs = 20_000): Promise<Seat> {
+    const reqId = this.sendSpawn(request);
+    await until(`the answer to the launch of ${this.callsign}`, () => this.answerTo(reqId) !== null, timeoutMs, 20);
+    return this.answerTo(reqId)!;
   }
 
-  /** Send a spawn and do not wait for its answer (`answerTo` reads it once it is there). */
+  private sendEnter(request: EnterRequest): number {
+    let reqId = -1;
+    this.driver.enter((s) => {
+      reqId = s.enter(request);
+    });
+    return reqId;
+  }
+
+  /** Ask for a launch and do not wait for its answer (`answerTo` reads it once it is there). */
   sendSpawn(request: SpawnRequest): number {
-    let reqId = -1;
-    this.driver.enter((s) => {
-      reqId = s.spawn(request);
-    });
-    return reqId;
+    return this.sendEnter(launch(0, request).request);
   }
 
-  /** Send an attach and do not wait for its answer. */
+  /** Ask for the helm of a craft and do not wait for the answer. */
   sendAttach(vesselId: string): number {
-    let reqId = -1;
-    this.driver.enter((s) => {
-      reqId = s.attach(vesselId);
-    });
-    return reqId;
+    return this.sendEnter(board(0, vesselId).request);
   }
 
-  /** The answer to a spawn or an attach, if it has arrived. */
-  answerTo(reqId: number): SeatResult | null {
-    const m = this.kept.find((x) => x.type === 'seatResult' && x.reqId === reqId);
-    return m && m.type === 'seatResult' ? m.result : null;
+  /** The answer to a launch or a seat asked for, if it has arrived. */
+  answerTo(reqId: number): Seat | null {
+    const m = this.kept.find((x) => x.type === 'entered' && x.reqId === reqId);
+    if (m?.type !== 'entered') return null;
+    return m.result.ok ? { ok: true, vesselId: m.result.craft!, station: m.result.station } : { ok: false, reason: m.result.reason };
   }
 
   /** Leave the seat; resolves with the server's answer. */
   async detach(timeoutMs = 10_000): Promise<{ ok: boolean; reason: string | null }> {
     let id = -1;
     this.driver.enter((s) => {
-      id = s.detach();
+      id = s.exit();
     });
     let answer: { ok: boolean; reason: string | null } | null = null;
-    await until(`the answer to the detach of ${this.callsign}`, () => {
+    await until(`the answer to the leave of ${this.callsign}`, () => {
       const m = this.kept.find((x) => x.type === 'commandResult' && x.cmdId === id);
       if (m && m.type === 'commandResult') answer = { ok: m.ok, reason: m.reason };
       return answer !== null;
@@ -256,12 +259,14 @@ export class WireClient {
     return answer!;
   }
 
-  subscribe(change: Subscriptions): void {
-    this.driver.enter((s) => s.subscribe(change));
+  /** The levers for a tick: throttle of 255, the stick of 127. */
+  input(c: { throttle: number; pitch: number; yaw: number }, applyTick: number): void {
+    this.sample(levers(0, applyTick, c.throttle, c.pitch, c.yaw).controls, applyTick);
   }
 
-  input(controls: WireControls, applyTick: number, sasHold: Vec3 | null): void {
-    this.driver.enter((s) => s.input(controls, applyTick, sasHold));
+  /** What the hands do at the station, packed by its profile. */
+  sample(controls: Uint8Array, applyTick: number): void {
+    this.driver.enter((s) => s.input(this.station, controls, applyTick));
   }
 
   /** The number the session's next lever sample gets (the samples sent so far are those below it, from `first`). */
@@ -280,10 +285,20 @@ export class WireClient {
     return out;
   }
 
-  command(tick: number, command: WireCommand): number {
+  command(tick: number, command: SeatCommand): number {
+    const { action, arg } = press(0, tick, command);
     let id = -1;
     this.driver.enter((s) => {
-      id = s.command(tick, command);
+      id = s.act(tick, this.station, action, arg);
+    });
+    return id;
+  }
+
+  /** Out of the universe with a craft of one's own. */
+  scrap(craft: string): number {
+    let id = -1;
+    this.driver.enter((s) => {
+      id = s.manage({ kind: 'scrap', craft });
     });
     return id;
   }

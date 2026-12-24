@@ -9,7 +9,7 @@
  * message that cannot be encoded for any other reason (a number out of its range, a string too long) is LEFT OUT of
  * the frame. Both are returned to the caller, which names them in the log and counts them: nothing is silent.
  */
-import type { ServerMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import { encodeMessage, WireEncodeError, type HandleTableOut } from '@/net';
 
 /** How many lists one message may have cut before it is left out (a message has a handful of bounded lists). */

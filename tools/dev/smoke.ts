@@ -16,9 +16,10 @@
  */
 import { spawnSync } from 'node:child_process';
 import { webcrypto } from 'node:crypto';
-import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClockState, type LiveDocument, type ServerMessage, type StatusDocument, type WireCommand } from '@/core/contracts/net';
-import type { SeatResult } from '@/core/contracts/session';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClockState, type LiveDocument, type StatusDocument } from '@/core/contracts/net';
 import type { PackList } from '@/core/contracts/terrain';
+import type { EnteredMessage, ServerMessage } from '@/core/contracts/wire';
+import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { fetchDefSource } from '@/core/defs/fetchSource';
 import { hashLibrary } from '@/core/defs/hash';
 import { loadDefs } from '@/core/defs/loader';
@@ -26,6 +27,9 @@ import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints
 import { otherGround } from '@/client/ground';
 import { ClientDriver, ClientSession, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
 import { clockTickAt } from '@/core/contracts/universe';
+import { loadLibrary } from '../sim/realWorld';
+import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
+import { actOf, handOf, type SeatCommand } from '@/sim/island';
 
 const VEHICLE = 'azimuth-pathfinder';
 const THRUST_S = 8;
@@ -168,6 +172,7 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
 
   const heard: ServerMessage[] = [];
   let clock: ClockState | null = null;
+  let own = false;
   let thrustSince: number | null = null;
   let thrustTo = 0;
   const scheduler = new RealScheduler();
@@ -182,15 +187,18 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
       throw err;
     },
     onMessage: (m) => {
-      if (m.type === 'welcome') clock = m.liveClock;
-      else if (m.type === 'clock' && m.role === 'own') clock = m.clock;
+      // (The pilot's own clock, and the live one until there is one.)
+      if (m.type === 'clock') {
+        if (m.role === 'own' || !own) clock = m.clock;
+        own ||= m.role === 'own';
+      }
       else if (m.type === 'islandKey') {
         // (Only its own island is near a craft on a pad; what thrusts here is what was launched here.)
         if (m.vessels.some((v) => v.acc !== null && Math.hypot(v.acc.x, v.acc.y, v.acc.z) > 9.8)) {
           thrustSince ??= m.tick;
           thrustTo = m.tick;
         }
-      } else if (m.type === 'seatResult' || m.type === 'commandResult' || m.type === 'ships' || m.type === 'refused') heard.push(m);
+      } else if (m.type === 'entered' || m.type === 'commandResult' || m.type === 'ships' || m.type === 'refused') heard.push(m);
     },
   });
   const of = <T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }>[] => heard.filter((m) => m.type === type) as Extract<ServerMessage, { type: T }>[];
@@ -198,15 +206,15 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
     need(clock && session.clock, 'the session has no clock');
     return stampTick(clockTickAt(clock, scheduler.now() + session.clock.upOffsetMs), initialLead(session.clock.rttMs, leadParams(DEFAULT_UNIVERSE_RULES)));
   };
-  /** A command, pressed again as a pilot would when the server found its stamp ahead (the clock estimate is a probe old). */
-  const command = async (c: WireCommand): Promise<void> => {
+  /** Asked again as a pilot would when the server found the stamp ahead (the clock estimate is a probe old). */
+  const done = async (what: string, ask: (s: ClientSession) => number): Promise<void> => {
     for (let press = 1; ; press++) {
       let id = -1;
-      driver.enter((s) => void (id = s.command(tick(), c)));
-      const r = await until(`the answer to "${c.kind}"`, () => of('commandResult').find((m) => m.cmdId === id), 15_000);
+      driver.enter((s) => void (id = ask(s)));
+      const r = await until(`the answer to "${what}"`, () => of('commandResult').find((m) => m.cmdId === id), 15_000);
       if (r.ok) return;
-      need(press < 10 && r.reason?.includes('time window'), `"${c.kind}" was refused: ${r.reason}`);
-      console.log(`note  "${c.kind}" was stamped ahead of the server's clock; pressed again`);
+      need(press < 10 && r.reason?.includes('time window'), `"${what}" was refused: ${r.reason}`);
+      console.log(`note  "${what}" was stamped ahead of the server's clock; pressed again`);
       await sleep(500);
     }
   };
@@ -220,11 +228,11 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
 
     const live = (await (await get(`${e.pub[0]}/live.json`)).json()) as LiveDocument;
     const t0 = performance.now();
-    let seat: SeatResult | null = null;
+    let seat: EnteredMessage['result'] | null = null;
     for (const pad of live.pads.filter((p) => p.state === 'free')) {
       let id = -1;
-      driver.enter((s) => void (id = s.spawn({ vehicleId: VEHICLE, site: pad.siteId, pad: pad.padId, slot: { kind: 'live' }, name: 'Smoke' })));
-      seat = (await until('the answer to the spawn', () => of('seatResult').find((m) => m.reqId === id), 60_000)).result;
+      driver.enter((s) => void (id = s.enter({ kind: 'craft', vehicle: VEHICLE, site: pad.siteId, pad: pad.padId, slot: { kind: 'live' }, name: 'Smoke' })));
+      seat = (await until('the answer to the launch', () => of('entered').find((m) => m.reqId === id), 60_000)).result;
       if (seat.ok) {
         passed('a pad', `${pad.siteId}/${pad.padId} in ${Math.round(performance.now() - t0)} ms`);
         break;
@@ -232,19 +240,28 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
     }
     need(seat !== null, 'no pad is free');
     need(seat.ok, `no pad took the craft: ${seat.ok ? '' : seat.reason}`);
-    const vesselId = seat.vesselId;
-    const levers = setInterval(() => driver.enter((s) => void (session.phase === 'online' && s.input({ throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }, tick(), null))), 100);
+    const { station, craft } = seat;
+    const profile = (await loadLibrary()).controls?.[seat.profile];
+    need(profile && craft, `the seat is of no craft, or its profile "${seat.profile}" is not known here`);
+    const act = (command: SeatCommand): Promise<void> => {
+      const press = actOf(profile, command);
+      need(press, `the station has no "${command.kind}"`);
+      return done(command.kind, (s) => s.act(tick(), station, press.action, press.arg));
+    };
+    const room = new Uint8Array(MAX_CONTROLS_BYTES);
+    const full = room.slice(0, packControls(profile, handOf(profile, { ...NEUTRAL_CONTROLS, throttle: 1 }, null), room));
+    const levers = setInterval(() => driver.enter((s) => void (session.phase === 'online' && s.input(station, full, tick()))), 100);
     try {
       await sleep(500);
-      await command({ kind: 'stage' });
+      await act({ kind: 'stage' });
       // (Just after a deploy every flight stands until the pilots who flew are back, as long as the rules let it.)
       await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * TICKS_PER_SECOND, (DEFAULT_UNIVERSE_RULES.time.resumeWindowBuildChange + 40) * 1000);
     } finally {
       clearInterval(levers);
     }
     passed('a launch', `${THRUST_S} s of thrust as the server states it`);
-    const ship = await until('the craft in the account\'s ships', () => of('ships').at(-1)?.ships.find((s) => s.vesselId === vesselId), 15_000);
-    await command({ kind: 'abandon', craftId: ship.craftId, scrap: true });
+    await until('the craft in the account\'s ships', () => of('ships').at(-1)?.ships.some((s) => s.craftId === craft), 15_000);
+    await done('scrap', (s) => s.manage({ kind: 'scrap', craft }));
     passed('left', 'the craft is scrapped');
   } finally {
     driver.stop();

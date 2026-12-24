@@ -7,8 +7,9 @@
  * server's slice, 2026-12-03: 855 of 872 inputs after a restart of 1.5 s).
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState, ServerMessage } from '@/core/contracts/net';
-import { ClientSession, CLOSE } from '@/net';
+import type { ClockState } from '@/core/contracts/net';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import { ClientSession, CLOSE, FULL_RATES } from '@/net';
 
 const live: ClockState = { id: 'live', kind: 'live', tick0: 1000, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
 
@@ -41,7 +42,7 @@ class Link {
     this.hear({ type: 'challenge', nonce: new Uint8Array(16), serverId: 'gw' });
     this.c.signed(new Uint8Array(64));
     this.pump();
-    this.hear({ type: 'welcome', session: 's1', accountId: 'a', callsign: 'ANN', rulesId: 'default', rulesVersion: 1, liveClock: live, serverMs: this.now + this.wallOffset, upMs: this.now + this.upOffset, resumed: resumed ? { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 } : null });
+    this.hear({ type: 'welcome', session: 's1', callsign: 'ANN', rates: FULL_RATES, liveTick: 0, serverMs: this.now + this.wallOffset, upMs: this.now + this.upOffset, resumed: resumed ? { clockId: 'live', craft: null, station: 0, queued: null, relevantSeq: null, lastInputSeq: 0 } : null });
   }
 
   /** Answer every probe that waits, each after a round trip of `rttMs` (symmetric). */
@@ -110,6 +111,7 @@ describe('the client\'s time sync across a resume', () => {
     l.c.connect();
     l.at(0);
     l.welcome(false);
+    l.hear({ type: 'entered', reqId: 1, result: { ok: true, clockId: 'live', person: 0, station: 1, profile: 'helm', craft: 'c', say: null } });
     for (let t = 0; t <= 1000; t += 50) {
       l.at(Math.max(l.now, t));
       l.answerProbes(2);
@@ -118,7 +120,7 @@ describe('the client\'s time sync across a resume', () => {
     l.at(1100);
     l.c.transportClosed({ code: CLOSE.lost, reason: 'lost', clean: false });
     l.sent = [];
-    for (let i = 0; i < 300; i++) l.c.input({ throttle: i % 256, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }, 2000 + 2 * i, null);
+    for (let i = 0; i < 300; i++) l.c.input(1, new Uint8Array([1, i % 256]), 2000 + 2 * i);
     let opened = false;
     for (let t = 1100; t <= 20_000 && !opened; t += 100) {
       l.now = t;

@@ -68,7 +68,7 @@ export function effectiveAccess(thing: Owned, keep: Pick<Keep, 'claimableAtWallM
 }
 
 /** What the owner lets others do with a craft: their own word, else its vehicle's, else what is usual for its kind. */
-function accessOf(u: UniverseCore, craft: Craft): Access {
+export function accessOf(u: Pick<UniverseCore, 'defs'>, craft: Readonly<Pick<Craft, 'ownerId' | 'access' | 'vehicleId'>>): Access {
   if (craft.ownerId === WORLD_OWNER) return WORLD_ACCESS;
   return craft.access ?? u.defs.vehicles[craft.vehicleId]?.access ?? DEFAULT_ACCESS[kindOf(u, craft.vehicleId) ?? 'spacecraft'];
 }

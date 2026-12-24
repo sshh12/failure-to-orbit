@@ -22,6 +22,7 @@ import { decodeSweep } from '../../../server/shard/decodeSweep';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { fixtureLibrary } from '../sim-island/fixtureDefs';
 import { makeRig, type Rig, type ShardState } from './rig';
+import { board, input, launch, levers, press } from '../../support/words';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sim-island', 'fixtures');
 const orbit = (nu: number, periapsisAltitude = 400_000, apoapsisAltitude = periapsisAltitude): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude, apoapsisAltitude, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
@@ -37,10 +38,10 @@ async function parked(more: Seed[] = [], fly = true): Promise<{ a: Rig; ferries:
   });
   if (fly) {
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' } });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' }));
     await a.run(0.5);
     const t0 = await a.liveTick();
-    a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: t0 + 12, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 7, tick: t0 + 12, command: { kind: 'stage' } });
+    a.client(1, input(levers(1, t0 + 12, 255)), press(7, t0 + 12, { kind: 'stage' }));
     await a.run(4);
   } else await a.run(1.5);
   a.tell({ t: 'freeze', reason: 'drain' });
@@ -65,9 +66,9 @@ async function build(change: (defs: DefLibrary) => DefLibrary): Promise<DefLibra
 }
 
 /** A pilot takes the seat of her parked craft. */
-async function board(r: Rig, craft: string, session = 1): Promise<void> {
+async function seat(r: Rig, craft: string, session = 1): Promise<void> {
   r.tell({ t: 'open', session, accountId: 'acc-1', callsign: 'ANN', token: `tok-${session}`, resume: false });
-  r.client(session, { type: 'attach', reqId: 9, vesselId: craft, clockId: null });
+  r.client(session, board(9, craft));
   await r.run(1);
   expect(r.seat(session, 9)).toMatchObject({ result: { ok: true } });
 }
@@ -77,7 +78,7 @@ async function hers(from: Extract<Seed, { form: 'vehicles' }>['orbit'], vehicleI
   const a = await makeRig(null, { rules: 'default' });
   const [made] = (await a.seed({ form: 'vehicles', orbit: from, crafts: [{ vehicleId, stagesAlreadyFired, ownerId: 'acc-1', name: 'Hers' }] })).made;
   if (!made!.ok) throw new Error(made!.error);
-  await board(a, made!.vesselId);
+  await seat(a, made!.vesselId);
   return { a, id: made!.vesselId };
 }
 
@@ -124,8 +125,8 @@ describe('a start on what the store holds', () => {
     const c = await a.restart(5, { defs: heavier });
     expect(asideOf(c)).toEqual([]);
     expect(parkedRows(await c.state()).map((r) => r.id).sort()).toEqual([...ferries].sort());
-    await board(c, ferries[0]);
-    c.client(1, { type: 'input', samples: [{ seq: 1, applyTick: (await c.liveTick()) + 12, sasHold: null, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    await seat(c, ferries[0]);
+    c.client(1, input(levers(1, (await c.liveTick()) + 12, 0)));
     await c.run(3);
     c.tell({ t: 'freeze', reason: 'drain' });
     await c.run(0.2);
@@ -145,7 +146,7 @@ describe('a start on what the store holds', () => {
     const d = await c.restart(5, { defs: await loadLibrary() });
     expect(asideOf(d)).toEqual([]);
     expect(docOf(d, ferries[0]).crafts).toEqual(was.crafts);
-    await board(d, ferries[0]);
+    await seat(d, ferries[0]);
     expect(kgOf(d, ferries[0])).toBeCloseTo(was.crafts[0]!.last!.kg, 6);
   });
 
@@ -167,7 +168,7 @@ describe('a start on what the store holds', () => {
 
     b.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: true });
     await b.run(1);
-    expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId: null } });
+    expect(b.last('opened')).toMatchObject({ ok: true, seat: null });
     expect(b.messages.get(1)!.flatMap((m) => (m.type === 'notice' ? [m.text] : []))).toContainEqual(expect.stringMatching(/After a restart of the server Flown is back where it last rested on Earth/));
 
     const c = await b.restart(5);
@@ -178,14 +179,14 @@ describe('a start on what the store holds', () => {
     const { a, others } = await parked([{ form: 'vehicles', orbit: orbit(200), crafts: [{ ...FERRY, ownerId: 'acc-1', name: 'Hers' }] }], false);
     const id = others[0]!;
     const x = await a.restart(1);
-    await board(x, id);
+    await seat(x, id);
     await x.run(5);
     const [island] = [...x.stored.islands.keys()];
     x.stored.islands.get(island!)!.flight = '1.1';
     const b = await x.restart(5);
     expect(asideOf(b)).toMatchObject([{ back: [id], vessels: [] }]);
     const doc = docOf(b, id).at as { r: number[] };
-    await board(b, id, 2);
+    await seat(b, id, 2);
     await b.run(1);
     const again = docOf(b, id).at as { r: number[] };
     expect(Math.hypot(...again.r)).toBeCloseTo(Math.hypot(...doc.r), -3);
@@ -193,16 +194,16 @@ describe('a start on what the store holds', () => {
 
   it.each([['stayed in her seat', false], ['stepped out on the way and took it again', true]])('a ship that burnt off her orbit while her pilot %s is back on that orbit after a deploy of another flight version', async (_, stepsOut) => {
     const { a, id } = await hers(orbit(0, 200_000), 'meridian-lunar', 3);
-    const throttle = async (seq: number, to: number): Promise<void> => a.client(1, { type: 'input', samples: [{ seq, applyTick: (await a.liveTick()) + 12, sasHold: null, throttle: to, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    const throttle = async (seq: number, to: number): Promise<void> => a.client(1, input(levers(seq, (await a.liveTick()) + 12, to)));
     await throttle(1, 255);
     await a.run(360);
     await throttle(2, 0);
     await a.run(5);
     if (stepsOut) {
-      a.client(1, { type: 'detach', reqId: 2 });
+      a.client(1, { type: 'exit', reqId: 2 });
       await a.run(5);
       expect(docOf(a, id).last, 'her coast is no place to go back to, and her document says where one is').toBeTruthy();
-      await board(a, id);
+      await seat(a, id);
     }
     const b = await deployed(a);
     expect(asideOf(b)).toMatchObject([{ vessels: [], back: expect.arrayContaining([id]) }]);
@@ -221,7 +222,7 @@ describe('a start on what the store holds', () => {
     expect(asideOf(b)).toMatchObject([{ vessels: [], back: expect.arrayContaining([id]) }]);
     await b.run(5);
     expect((await b.state()).rows.some((r) => r.crafts.some((c) => c.name.startsWith('Hers')))).toBe(true);
-    await board(b, id, 2);
+    await seat(b, id, 2);
     const c = await b.restart(5);
     expect(asideOf(c)).toEqual([]);
     expect((await c.state()).rows.some((r) => r.crafts.some((x) => x.name.startsWith('Hers')))).toBe(true);
@@ -230,14 +231,14 @@ describe('a start on what the store holds', () => {
   it('a ship left in the air with nobody there, whose flight no build here reads, is back where it last stood and is boarded there', async () => {
     const a = await makeRig(null, { rules: 'default', forcedRestS: 5, forcedRestAllS: 5 });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' } });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' }));
     await a.run(0.5);
     const t0 = await a.liveTick();
-    a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: t0 + 12, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] }, { type: 'command', cmdId: 7, tick: t0 + 12, command: { kind: 'stage' } });
+    a.client(1, input(levers(1, t0 + 12, 255)), press(7, t0 + 12, { kind: 'stage' }));
     // (Until it is clear of its pad: one that is not goes back to the hangar with its pilot.)
     await a.run(65);
     const id = (await a.state()).pilots[0]!.vesselId!;
-    a.client(1, { type: 'detach', reqId: 2 });
+    a.client(1, { type: 'exit', reqId: 2 });
     await a.run(0.5);
     a.tell({ t: 'lost', session: 1, over: true });
     for (let k = 0; k < 60 && a.stored.vessels.get(id)!.status !== 'passive'; k++) await a.run(1);
@@ -252,7 +253,7 @@ describe('a start on what the store holds', () => {
     expect(asideOf(b)).toMatchObject([{ table: 'far', key: id, vessels: [], back: [id] }]);
     expect((await b.state()).rows.find((r) => r.id === id)).toMatchObject({ status: 'passive', islandId: null });
     expect('hold' in docOf(b, id).at, 'it stands').toBe(true);
-    await board(b, id, 2);
+    await seat(b, id, 2);
     await b.run(5);
     expect((await b.state()).rows.find((r) => r.id === id)).toMatchObject({ status: 'attended' });
     expect(asideOf(await b.restart(5))).toEqual([]);
@@ -305,7 +306,7 @@ describe('a start on what the store holds', () => {
     expect(rows).not.toContain(ferries[0]);
 
     b.tell({ t: 'open', session: 1, accountId: 'acc-2', callsign: 'BOB', token: 'tok-2', resume: false });
-    b.client(1, { type: 'spawn', reqId: 2, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Again' } });
+    b.client(1, launch(2, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Again' }));
     await b.run(90);
     expect(b.seat(1, 2), 'the pad it came back to is free again').toMatchObject({ result: { ok: true } });
 
@@ -316,9 +317,9 @@ describe('a start on what the store holds', () => {
   it('an island whose journal cannot be replayed is set aside, and one whose journal another build wrote is replayed all the same', async () => {
     const a = await makeRig(null, { rules: 'default' });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' } });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' }));
     await a.run(0.5);
-    a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: (await a.liveTick()) + 12, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    a.client(1, input(levers(1, (await a.liveTick()) + 12, 255)));
     await a.run(3);
     const [id, held] = [...a.stored.islands][0]!;
     expect(held.journal.length).toBeGreaterThan(1);

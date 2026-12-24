@@ -16,11 +16,11 @@
  * runtime's sin/cos; a decoded conic re-encodes to the same bytes. `canonicalConic` gives the sender the
  * conic its receivers will hold.
  */
-import type { Access, AccessLevel } from '@/core/contracts/assembly';
 import type { CensusPatch, OsculatingElements } from '@/core/contracts/net';
 import type { CensusEntry } from '@/core/contracts/wire';
 import type { ConicElements } from '@/core/math/conic';
 import type { Vec3 } from '@/core/math/vec3';
+import { accessBits, accessOf } from '@/core/rights';
 import { MAX_VARINT_SIGNED, WireEncodeError, type ByteReader, type ByteWriter } from './bytes';
 import { exhaustive, handle, handleOrNull, quat32 } from './common';
 import type { Codec, Gen } from './schema';
@@ -190,18 +190,7 @@ export function randomConic(g: Gen, mu: number): ConicElements {
 
 // ----------------------------------------------------------------------------------------------- access
 
-const LEVELS = exhaustive<AccessLevel>()(['owner', 'crew', 'anyone'] as const);
-
-/** Who may use, take and edit a thing, in two bits each, `use` lowest. */
-export const accessBits = (a: Access): number => LEVELS.indexOf(a.use) + 4 * LEVELS.indexOf(a.take) + 16 * LEVELS.indexOf(a.edit);
-
-/** Null: bits that say nothing. */
-export function accessOf(bits: number): Access | null {
-  const use = LEVELS[bits & 3];
-  const take = LEVELS[(bits >> 2) & 3];
-  const edit = LEVELS[bits >> 4];
-  return use && take && edit ? { use, take, edit } : null;
-}
+export { accessBits, accessOf };
 
 export const accessCode: Codec<number> = {
   min: 1,

@@ -322,9 +322,9 @@ describe('reconnect and resume', () => {
     expect(stepsBack.length, line).toBe(1);
     expect(cruise, line).toEqual({ stoodBack: 1, leftAheadTicks: 0 });
     expect(bot.events.filter((e) => e.event.type === 'resynced').length, line).toBe(0);
-    // (The island of the resume is brought to the tick the display held at before the clock is stated: what it
-    // moves there, 3.5e11 m from the root body, is float noise and counted as the one correction of the test.)
-    expect(bot.stats.corrections.count, line).toBeLessThanOrEqual(1);
+    // (The clock is stated before the island: the display stands back on what it holds, and then takes the server's island. What each
+    // moves there, 3.5e11 m from the root body, is float noise and counted.)
+    expect(bot.stats.corrections.count, line).toBeLessThanOrEqual(2);
     expect(bot.stats.corrections.maxSize, line).toBeLessThan(0.01);
     bot.session.dispose();
   }, 180_000);

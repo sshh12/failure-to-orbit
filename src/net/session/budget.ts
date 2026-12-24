@@ -33,9 +33,8 @@
  *   5  FAR deltas and the near-tier messages at `deltaFarRateFloor` (2 Hz)      may borrow half as deep
  *   6  outcomes up to their floor credit (`outcomeFloorShare`), one member      may borrow half as deep
  *      after another
- *   7  what is left, in this order: NEAR deltas up to the target rate (30 Hz; 60 Hz in the exact contact
- *      form while the burst allowance lasts), class 3, FAR deltas up to the target rate, the near-tier
- *      messages, outcomes
+ *   7  what is left, in this order: NEAR deltas up to the target rate, class 3, FAR deltas up to the target
+ *      rate, the near-tier messages, outcomes
  *
  * So when the budget binds, the sender sheds in this order: the outcome blobs (the latest of a member takes
  * the waiting one's place: their rate falls to their floor share), the far members' delta rate (to its
@@ -160,9 +159,9 @@
  * against the records that nothing replaces (`oldestWaitMs`): a stream this budget keeps waiting is stale,
  * not a queue; a client that does not read is caught behind the budget, in the sender (driver.ts).
  */
-import type { WireMessage } from '@/core/contracts/net';
 import { WIRE_LIMIT_DEFAULTS } from '@/core/contracts/net';
-import type { OperationRole } from '../codec/v21/messages';
+import type { WireMessage } from '@/core/contracts/wire';
+import type { OperationRole } from '../codec/operations';
 
 export type BudgetClass = 0 | 1 | 2 | 3;
 
@@ -180,10 +179,10 @@ export function budgetClassOf(m: WireMessage): BudgetClass {
       return 1;
     case 'near':
     case 'nearOrigin':
+    case 'people':
       return 2;
     case 'relevantFull':
     case 'relevantDelta':
-    case 'worldline':
     case 'conjunctions':
     case 'pads':
     case 'ships':
@@ -192,6 +191,10 @@ export function budgetClassOf(m: WireMessage): BudgetClass {
     case 'prompts':
     case 'feed':
     case 'rules':
+    case 'document':
+    case 'goals':
+    case 'worldThings':
+    case 'crews':
       return 3;
     default:
       return 0;
@@ -206,8 +209,6 @@ interface Waiting {
   since: number;
   /** Bytes charged to the bucket (less than the record for an island enter). */
   cost: number;
-  /** A near delta with a vessel in the exact contact form. */
-  contact: boolean;
   /** An `outcome` operation (waiting for its member's turn, or pinned among the operations). */
   outcome: boolean;
   /** The island whose member list this record is read in (an enter, a key, a delta, a slow message): it does not cross an operation of that island. Null for every other record. */
@@ -321,8 +322,6 @@ export interface OfferInfo {
   islandEnter?: boolean;
   /** An `islandEnter` that answers the client's own `resync`: charged in full, outside the enters' free allowance (review 2's finding 8). */
   enterCharged?: boolean;
-  /** An island delta with a vessel in the exact contact form. */
-  contact?: boolean;
   /** An island operation: what it is in the queue (`operationRole` of the message). */
   op?: OperationRole | null;
   /** The island of an operation (`op`) or of a frame (`frame`). */
@@ -361,7 +360,6 @@ export interface Released {
   key: string | null;
 }
 
-const CONTACT_RATE_HZ = 60;
 /** How long a round of outcomes is open from its first, ms: three control ticks (the outcomes of one break-up are stamped at one or two). */
 const OUTCOME_ROUND_MS = 100;
 /**
@@ -422,6 +420,8 @@ export class BudgetAccount {
 export class DownstreamBudget {
   readonly bytesPerSecond: number;
   readonly burstBytesPerSecond: number;
+  /** What a device asked for that takes less than the rules' sustained rate, bytes a second: it has that rate and no burst. Infinity: the rules alone. */
+  private asked = Infinity;
   /** The ordinary burst allowance, s in any window: what the structure reserve leaves of `burstSeconds`. */
   private readonly burstSecondsMax: number;
   private readonly burstWindowMs: number;
@@ -432,7 +432,8 @@ export class DownstreamBudget {
   private readonly enterFree: number;
   private readonly floorShare: number;
   private readonly outcomeShare: number;
-  private readonly rateTarget: number;
+  private rateTarget: number;
+  private readonly rateMost: number;
   private readonly rateFloor: number;
   private readonly farFloor: number;
   /** One second of the sustained rate: the bucket's size, and the debt limit of the levels that may borrow. */
@@ -460,7 +461,7 @@ export class DownstreamBudget {
   /** The schedule of every rate-bound key (deltas, the near-tier messages): the time its last release counts from, ms. */
   private readonly lastRelease = new Map<string, number>();
   /** The near delta streams that are running: the size and the time of the last delta released of each key. */
-  private readonly nearStreams = new Map<string, { cost: number; at: number; contact: boolean }>();
+  private readonly nearStreams = new Map<string, { cost: number; at: number }>();
   /** The round of the outcomes offered now, and when its first outcome was offered, ms. */
   private round = 0;
   private roundAt = -Infinity;
@@ -485,6 +486,7 @@ export class DownstreamBudget {
     this.floorShare = opts.relevantFloorShare ?? d.relevantFloorShare;
     this.outcomeShare = opts.outcomeFloorShare ?? d.outcomeFloorShare;
     this.rateTarget = opts.deltaRateTarget ?? d.deltaRateTarget;
+    this.rateMost = this.rateTarget;
     this.rateFloor = opts.deltaRateFloor ?? d.deltaRateFloor;
     this.farFloor = opts.deltaFarRateFloor ?? d.deltaFarRateFloor;
     this.bucket = this.bytesPerSecond;
@@ -495,6 +497,12 @@ export class DownstreamBudget {
     this.censusCredit = this.bucket * this.floorShare;
     this.outcomeCredit = this.bucket * this.outcomeShare;
     this.stats = { sentBytes: [0, 0, 0, 0], superseded: [0, 0, 0, 0], maxReliableWaitMs: 0, deltas: 0, deltaRateHz: 0, farDeltas: 0, outcomes: 0, pinned: 0, pinnedBytes: 0, structureReserveBytes: 0, burstSeconds: 0, framesDropped: 0, framesPinned: 0, nearDropped: 0, outcomesFromReserve: 0, outcomeReserveBytes: 0, posesWithheld: 0, stateOutcomes: 0, stateOutcomesLost: 0, outcomesDeadAtEnter: 0, ownAhead: 0, ownForced: 0, ownForcedBytes: 0, loanBytes: 0, loanPeakBytes: 0, capHeld: 0, carriedForced: 0, carriedForcedBytes: 0, records: 0, recordsPromoted: 0, positionsTaken: 0, recordsForced: 0, recordsForcedBytes: 0 };
+  }
+
+  /** What the device asks for: bytes a second, and deltas a second of its island. It can take less than the rules allow, never more. */
+  ask(bytesPerSecond: number, deltasPerSecond: number): void {
+    this.asked = bytesPerSecond < this.bytesPerSecond ? bytesPerSecond : Infinity;
+    this.rateTarget = Math.max(this.rateFloor, Math.min(this.rateMost, deltasPerSecond));
   }
 
   /** The account's balance, bytes: what the bucket holds (negative: in debt) less the structural loan outstanding. */
@@ -524,9 +532,9 @@ export class DownstreamBudget {
     this.stats.capHeld++;
   }
 
-  /** The sustained rate now: the rules', or a slowed account's. */
+  /** The sustained rate now: the rules', a slowed account's, or what the device asked for. */
   private get rate(): number {
-    return Math.min(this.bytesPerSecond, this.acct.slow ?? Infinity);
+    return Math.min(this.bytesPerSecond, this.acct.slow ?? Infinity, this.asked);
   }
 
   // The account's part, read and written where it stands (this budget's own account until `adopt`).
@@ -580,7 +588,7 @@ export class DownstreamBudget {
     } else {
       if (account.last !== null && nowMs > account.last) {
         // (The time nobody was connected refills at the sustained rate; what it leaves above zero repays the loan first, as in `take`.)
-        let tokens = account.tokens + ((nowMs - account.last) / 1000) * Math.min(this.bytesPerSecond, account.slow ?? Infinity);
+        let tokens = account.tokens + ((nowMs - account.last) / 1000) * Math.min(this.bytesPerSecond, account.slow ?? Infinity, this.asked);
         if (account.debt > 0 && tokens > 0) {
           const pay = Math.min(account.debt, tokens);
           tokens -= pay;
@@ -621,7 +629,7 @@ export class DownstreamBudget {
         }
       }
     }
-    const w: Waiting = { record, key, cls, since: nowMs, cost: info.islandEnter && !info.enterCharged && this.acct.slow === null ? Math.max(0, record.length - this.enterFree) : record.length, contact: info.contact ?? false, outcome: false, frameOf: info.frame && info.island !== undefined ? info.island : null, reserve: false, rank: info.rank ?? 0, round: 0, state: false, member: null, opIsland: info.op ? info.island ?? null : null, opTick: info.op ? info.tick ?? null : null, own: cls === 1 && info.op !== null && info.op !== undefined && info.own === true, names: null, seq: ++this.offers, capHeld: false, short: false, carried: cls === 1 && info.op !== null && info.op !== undefined && info.op.outcomeOf === null && info.carried === true, asRecord: false };
+    const w: Waiting = { record, key, cls, since: nowMs, cost: info.islandEnter && !info.enterCharged && this.acct.slow === null ? Math.max(0, record.length - this.enterFree) : record.length, outcome: false, frameOf: info.frame && info.island !== undefined ? info.island : null, reserve: false, rank: info.rank ?? 0, round: 0, state: false, member: null, opIsland: info.op ? info.island ?? null : null, opTick: info.op ? info.tick ?? null : null, own: cls === 1 && info.op !== null && info.op !== undefined && info.own === true, names: null, seq: ++this.offers, capHeld: false, short: false, carried: cls === 1 && info.op !== null && info.op !== undefined && info.op.outcomeOf === null && info.carried === true, asRecord: false };
     // AN ISLAND SENT WHOLE AT A TICK MAKES ITS OLDER OUTCOMES DEAD WEIGHT (the lead's word of 2026-12-03, from the
     // client's line: nine islands were sent again in a run, and each whole member that still waited from before
     // was paid for nothing and arrived after the island it no longer belonged to): the outcomes of that island
@@ -1106,7 +1114,7 @@ export class DownstreamBudget {
 
   /** Burst seconds left in the window. */
   burstLeft(nowMs: number): number {
-    if (this.acct.slow !== null) return 0;
+    if (this.acct.slow !== null || this.asked !== Infinity) return 0;
     const from = nowMs - this.burstWindowMs;
     this.bursts = this.bursts.filter(([, e]) => e > from);
     let used = 0;
@@ -1170,8 +1178,7 @@ export class DownstreamBudget {
       }
       // The delta that waits, or the like of the one that has just left and whose next is not offered yet.
       const waiting = this.near.find((w) => w.key === key);
-      const target = stream.contact && this.burstLeft(nowMs) > 0 ? CONTACT_RATE_HZ : this.rateTarget;
-      const wait = Math.max(0, this.dueAt(key, target) - nowMs) / 1000;
+      const wait = Math.max(0, this.dueAt(key, this.rateTarget) - nowMs) / 1000;
       reserved += Math.max(0, (waiting ? waiting.cost : stream.cost) - wait * rate);
     }
     for (const w of this.near) if (w.key === null || !this.nearStreams.has(w.key)) reserved += w.cost;
@@ -1198,14 +1205,10 @@ export class DownstreamBudget {
     return key === null ? -Infinity : (this.lastRelease.get(key) ?? -Infinity) + 1000 / hz;
   }
 
-  private targetOf(w: Waiting, nowMs: number): number {
-    return w.contact && this.burstLeft(nowMs) > 0 ? CONTACT_RATE_HZ : this.rateTarget;
-  }
-
   /** Records to send now, in order. */
   take(nowMs: number): Released[] {
     const out = this.pay(nowMs);
-    for (const w of this.near) if (this.dueAt(w.key, this.targetOf(w, nowMs)) <= nowMs) w.short = true;
+    for (const w of this.near) if (this.dueAt(w.key, this.rateTarget) <= nowMs) w.short = true;
     return out;
   }
 
@@ -1332,7 +1335,7 @@ export class DownstreamBudget {
       this.release(this.outcomes.shift()!, nowMs, out);
     }
     // 7: what is left: near deltas up to the target, class 3, far deltas up to the target, the near-tier messages, outcomes.
-    if (!this.takeDue(this.near, (w) => this.targetOf(w, nowMs), (w) => this.affords(w, this.tokens - this.reservedForOutcome()), nowMs, out)) return out;
+    if (!this.takeDue(this.near, () => this.rateTarget, (w) => this.affords(w, this.tokens - this.reservedForOutcome()), nowMs, out)) return out;
     // Under the near deltas: only what leaves the next of them payable as well.
     const spend = (q: Waiting[], due: (w: Waiting) => boolean): boolean => {
       for (let i = 0; i < q.length; ) {
@@ -1397,7 +1400,7 @@ export class DownstreamBudget {
     if (w.key === null) this.stats.maxReliableWaitMs = Math.max(this.stats.maxReliableWaitMs, nowMs - w.since);
     if (w.key !== null && w.key.startsWith(NEAR_DELTA)) {
       this.stats.deltas++;
-      this.nearStreams.set(w.key, { cost: w.cost, at: nowMs, contact: w.contact });
+      this.nearStreams.set(w.key, { cost: w.cost, at: nowMs });
       this.nearTimes.push(nowMs);
       this.deltaRate(nowMs);
     } else if (w.key !== null && w.key.startsWith(FAR_DELTA)) this.stats.farDeltas++;

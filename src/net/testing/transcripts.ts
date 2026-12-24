@@ -14,9 +14,11 @@
  * `server-persistence` its gateway as the server side (`TranscriptServerSide`), and both check the same
  * outcome. Everything runs on a `ManualScheduler`: deterministic, and a minute of protocol in milliseconds.
  */
-import type { ClientMessage, ClockState, ServerMessage, TimeRequest, UniverseRules, WireCommand } from '@/core/contracts/net';
+import type { ActionArg } from '@/core/contracts/control';
+import type { ClockState, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { SpawnRequest, Subscriptions } from '@/core/contracts/session';
+import type { EnterRequest } from '@/core/contracts/things';
+import type { ClientMessage, ServerMessage, SubscribeMessage } from '@/core/contracts/wire';
 import { hashU32, Prng } from '@/core/math/hash';
 import type { IdentityProof } from '../session/server';
 
@@ -45,7 +47,7 @@ function signatureValid(p: IdentityProof): boolean {
   const want = transcriptSignature(p.accountId, p.nonce, p.serverId, p.build);
   return p.signature.length === want.length && want.every((b, i) => p.signature[i] === b);
 }
-import { encodeFrame } from '../codec/v21/framing';
+import { encodeFrame } from '../codec/framing';
 import { injectTransport, type InjectedTransport } from '../injector/injected';
 import type { InjectorProfile } from '../injector/model';
 import { fromHex, toHex, type RecordedFrame } from '../record/recorder';
@@ -85,16 +87,17 @@ export interface TranscriptClientConfig {
   seed: number;
 }
 
+type Subscribed = SubscribeMessage['change'];
+
 export type TranscriptStep = { atMs: number } & (
   | { do: 'connect'; client: string }
   | { do: 'leave'; client: string }
-  | { do: 'spawn'; client: string; request: SpawnRequest }
-  | { do: 'attach'; client: string; vesselId: string }
-  | { do: 'detach'; client: string }
-  | { do: 'subscribe'; client: string; change: Subscriptions }
+  | { do: 'enter'; client: string; request: EnterRequest }
+  | { do: 'exit'; client: string }
+  | { do: 'subscribe'; client: string; change: Subscribed }
   /** `count` samples, one every `everyMs`, stamped from `firstTick` on (the server clock ticks with the up-time). */
   | { do: 'inputs'; client: string; count: number; everyMs: number }
-  | { do: 'command'; client: string; command: WireCommand }
+  | { do: 'act'; client: string; action: number; arg: ActionArg }
   | { do: 'time'; client: string; request: TimeRequest }
   /** The client's link fails (no close handshake). */
   | { do: 'drop'; client: string }
@@ -114,11 +117,12 @@ export type TranscriptStep = { atMs: number } & (
 
 export interface ClientOutcome {
   phase: string;
-  accountId: string | null;
-  vesselId: string | null;
+  callsign: string | null;
+  craft: string | null;
+  station: number;
   pendingRequests: number[];
   unackedInputs: number;
-  subscriptions: Subscriptions;
+  subscriptions: Subscribed;
   /** Reason of the last refusal received, and of the last refusal this client made of the server. */
   refusal: string | null;
   ownRefusal: string | null;
@@ -135,7 +139,7 @@ export interface HostAccountOutcome {
   appliedInputs: number;
   duplicateInputs: number;
   lastInputSeq: number;
-  subscriptions: Subscriptions;
+  subscriptions: Subscribed;
   /** Requests the universe handled, as "type#id", sorted. */
   handled: string[];
   seat: string | null;
@@ -176,7 +180,7 @@ export interface Transcript {
 
 /** A client half: what `runTranscript` needs of a client implementation. */
 export interface TranscriptClientHalf {
-  /** Carry out an app step (connect, leave, spawn, attach, detach, subscribe, inputs, command, time). */
+  /** Carry out an app step (connect, leave, enter, exit, subscribe, inputs, act, time). */
   apply(step: TranscriptStep, nowMs: number): void;
   outcome(): ClientOutcome;
 }
@@ -247,9 +251,9 @@ class DefaultClientHalf implements TranscriptClientHalf {
       // The device key of the account (the scripted host checks it like a real signature).
       sign: (nonce, serverId, build) => transcriptSignature(cfg.accountId, nonce, serverId, build),
       onMessage: (m) => {
-        if (m.type === 'seatResult') this.answers.set(m.reqId, m.result.ok);
+        if (m.type === 'entered') this.answers.set(m.reqId, m.result.ok);
         else if (m.type === 'commandResult') this.answers.set(m.cmdId, m.ok);
-        else if (m.type === 'spawnQueued' && this.places[this.places.length - 1] !== m.position) this.places.push(m.position);
+        else if (m.type === 'enterQueued' && this.places[this.places.length - 1] !== m.position) this.places.push(m.position);
         else if (m.type === 'takenOver') this.takenOverAt = ctx.scheduler.now();
       },
       onFrameOut: () => {
@@ -267,20 +271,17 @@ class DefaultClientHalf implements TranscriptClientHalf {
       case 'leave':
         d.enter((s) => s.leave());
         break;
-      case 'spawn':
-        d.enter((s) => s.spawn(step.request));
+      case 'enter':
+        d.enter((s) => s.enter(step.request));
         break;
-      case 'attach':
-        d.enter((s) => s.attach(step.vesselId));
-        break;
-      case 'detach':
-        d.enter((s) => s.detach());
+      case 'exit':
+        d.enter((s) => s.exit());
         break;
       case 'subscribe':
         d.enter((s) => s.subscribe(step.change));
         break;
-      case 'command':
-        d.enter((s) => s.command(tickAt(nowMs), step.command));
+      case 'act':
+        d.enter((s) => s.act(tickAt(nowMs), s.station, step.action, step.arg));
         break;
       case 'time':
         d.enter((s) => s.time(tickAt(nowMs), step.request));
@@ -295,15 +296,16 @@ class DefaultClientHalf implements TranscriptClientHalf {
 
   /** One input sample now, stamped one control tick ahead of the live clock. */
   input(nowMs: number, k: number): void {
-    this.driver.enter((s) => s.input({ throttle: (k * 37) % 256, pitch: (k % 9) - 4, yaw: 0, roll: (k % 5) - 2, tx: 0, ty: 0, tz: 0 }, tickAt(nowMs) + 4));
+    this.driver.enter((s) => s.input(s.station, new Uint8Array([0, (k * 37) % 256, k % 9, k % 5]), tickAt(nowMs) + 4));
   }
 
   outcome(): ClientOutcome {
     const s = this.session;
     return {
       phase: s.phase,
-      accountId: s.accountId,
-      vesselId: s.vesselId,
+      callsign: s.callsign,
+      craft: s.craftId,
+      station: s.station,
       pendingRequests: s.pendingRequests,
       unackedInputs: s.inputs.pending.length,
       subscriptions: s.currentSubscriptions,
@@ -323,10 +325,11 @@ const tickAt = (nowMs: number): number => Math.floor((nowMs * TICKS_PER_SECOND) 
 
 interface UniverseAccount {
   callsign: string;
+  station: number;
   applied: Set<number>;
   duplicates: number;
   lastInputSeq: number;
-  subscriptions: Subscriptions;
+  subscriptions: Subscribed;
   handled: string[];
   handledKeys: Set<string>;
   answers: Map<string, ServerMessage>;
@@ -348,7 +351,7 @@ class ScriptedServerSide implements TranscriptServerSide, ServerHost {
     private readonly ctx: ServerContext,
   ) {
     for (const [id, callsign] of Object.entries(t.host.accounts)) {
-      this.accounts.set(id, { callsign, applied: new Set(), duplicates: 0, lastInputSeq: 0, subscriptions: {}, handled: [], handledKeys: new Set(), answers: new Map(), seat: null, session: null, driver: null, lostAtMs: null });
+      this.accounts.set(id, { callsign, station: 0, applied: new Set(), duplicates: 0, lastInputSeq: 0, subscriptions: {}, handled: [], handledKeys: new Set(), answers: new Map(), seat: null, session: null, driver: null, lostAtMs: null });
     }
   }
 
@@ -362,6 +365,11 @@ class ScriptedServerSide implements TranscriptServerSide, ServerHost {
       config: { build: h.build, defsHash: h.defsHash, serverId: h.serverId, rules: this.ctx.rules, nonce: () => new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), standby: h.standby ?? false },
     });
     this.drivers.set(clientId, d);
+  }
+
+  /** A transcript is a run without faults: one that only a reconnect hides fails it. */
+  error(e: unknown): void {
+    throw e;
   }
 
   push(clientId: string, message: ServerMessage): void {
@@ -386,7 +394,7 @@ class ScriptedServerSide implements TranscriptServerSide, ServerHost {
       }
       // One session per account flies at a time: a new session takes the flight over.
       if (a.driver && a.driver !== d && a.driver.session.phase !== 'closed') a.driver.enter((s) => s.takeOver());
-      const result: AuthResult = { ok: true, accountId: req.accountId, callsign: a.callsign, session: `tok-${req.accountId}-${++this.sessionCount}`, liveClock: liveClock(), serverMs: this.ctx.scheduler.now(), upMs: this.ctx.upMs() };
+      const result: AuthResult = { ok: true, accountId: req.accountId, callsign: a.callsign, session: `tok-${req.accountId}-${++this.sessionCount}`, liveTick: 0, serverMs: this.ctx.scheduler.now(), upMs: this.ctx.upMs() };
       a.driver = d;
       a.session = result.session;
       a.lostAtMs = null;
@@ -420,10 +428,10 @@ class ScriptedServerSide implements TranscriptServerSide, ServerHost {
         accountId,
         callsign: a.callsign,
         session: req.session,
-        liveClock: liveClock(),
+        liveTick: 0,
         serverMs: now,
         upMs: this.ctx.upMs(),
-        seat: { vesselId: a.seat, queued: null, clockId: a.seat ? 'live' : null, relevantSeq: null, lastInputSeq: a.lastInputSeq },
+        seat: { clockId: 'live', craft: a.seat, station: a.station, queued: null, relevantSeq: null, lastInputSeq: a.lastInputSeq },
       };
       d.resumeResult(result);
       d.enter((s) => s.setClock(liveClock()));
@@ -451,12 +459,11 @@ class ScriptedServerSide implements TranscriptServerSide, ServerHost {
       case 'subscribe':
         a.subscriptions = { ...a.subscriptions, ...m.change };
         return;
-      case 'spawn':
-      case 'attach':
-      case 'detach':
-      case 'command':
+      case 'enter':
+      case 'exit':
+      case 'act':
       case 'time': {
-        const id = m.type === 'command' || m.type === 'time' ? m.cmdId : m.reqId;
+        const id = m.type === 'act' || m.type === 'time' ? m.cmdId : m.reqId;
         // Request ids are unique within a session (a resumed session keeps its token).
         const key = `${a.session}:${m.type}#${id}`;
         const cached = a.answers.get(key);
@@ -482,23 +489,22 @@ class ScriptedServerSide implements TranscriptServerSide, ServerHost {
       // To the account's current session (the one that asked may have been replaced by a resume).
       (a.driver ?? d).push(msg);
     };
-    if (m.type === 'spawn') {
-      h.queuePlaces.forEach((position, i) => this.later(h.seatDelayMs * (i + 1), () => (a.driver ?? d).push({ type: 'spawnQueued', reqId: m.reqId, position, etaSeconds: position * 150, serverMs: this.ctx.scheduler.now(), padClass: 'heavy' })));
-      this.later(h.seatDelayMs * (h.queuePlaces.length + 1), () => {
-        a.seat = `${d.session.accountId}-${m.request.vehicleId}`;
-        send({ type: 'seatResult', reqId: m.reqId, result: { ok: true, vesselId: a.seat, clockId: 'live' } });
+    if (m.type === 'enter') {
+      const r = m.request;
+      if (r.kind === 'craft') h.queuePlaces.forEach((position, i) => this.later(h.seatDelayMs * (i + 1), () => (a.driver ?? d).push({ type: 'enterQueued', reqId: m.reqId, position, etaSeconds: position * 150, serverMs: Math.round(this.ctx.scheduler.now()), padClass: 'heavy', reason: null })));
+      this.later(h.seatDelayMs * (r.kind === 'craft' ? h.queuePlaces.length + 1 : 1), () => {
+        a.seat = r.kind === 'craft' ? `${d.session.accountId}-${r.vehicle}` : r.kind === 'station' ? r.craft : null;
+        // (Another number at every seat taken.)
+        a.station++;
+        send({ type: 'entered', reqId: m.reqId, result: { ok: true, clockId: 'live', person: 1, station: a.station, profile: 'helm', craft: a.seat, say: null } });
       });
-    } else if (m.type === 'attach') {
-      this.later(h.seatDelayMs, () => {
-        a.seat = m.vesselId;
-        send({ type: 'seatResult', reqId: m.reqId, result: { ok: true, vesselId: m.vesselId, clockId: 'live' } });
-      });
-    } else if (m.type === 'detach') {
+    } else if (m.type === 'exit') {
       this.later(h.seatDelayMs, () => {
         a.seat = null;
+        a.station = 0;
         send({ type: 'commandResult', cmdId: m.reqId, ok: true, appliedTick: tickAt(this.ctx.scheduler.now()), reason: null, alternative: null });
       });
-    } else if (m.type === 'command' || m.type === 'time') {
+    } else if (m.type === 'act' || m.type === 'time') {
       this.later(h.seatDelayMs, () => send({ type: 'commandResult', cmdId: m.cmdId, ok: true, appliedTick: m.tick, reason: null, alternative: null }));
     }
   }
