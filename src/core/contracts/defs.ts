@@ -20,6 +20,7 @@ import type { SwellComponent } from '../geo/oceanSwell';
 import type { Vec3Tuple } from '../math/vec3';
 import type { ModuleAction, ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
+import type { TownPlan } from './townPlan';
 
 export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
 
@@ -1130,6 +1131,8 @@ export interface DefLibrary {
    */
   rules?: Record<string, UniverseRules>;
   scenarios: Record<ScenarioId, ScenarioDef>;
+  /** Layouts of towns and stations by id (data/defs/plans). Absent = none. */
+  plans?: Record<string, TownPlan>;
   /**
    * Every JSON file under the section directories `audio/` and `visuals/` (with $refs resolved), keyed by
    * its path relative to data/defs without the extension, e.g. 'audio/engines', 'visuals/plumes',

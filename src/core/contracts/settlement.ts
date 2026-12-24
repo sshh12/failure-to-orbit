@@ -156,7 +156,8 @@ export interface SettlementChange {
   remove?: CraftId[];
   link?: LinkDoc[];
   cut?: [PartKey, PartKey][];
-  set?: { craft: CraftId; part?: string; name?: string; access?: Access; owner?: OwnerId; damage?: number; gone?: true }[];
+  /** `damage`: of the part, or of one `zone` of it; the new amount, not what was added. */
+  set?: { craft: CraftId; part?: string; zone?: string; name?: string; access?: Access; owner?: OwnerId; damage?: number; gone?: true }[];
   claims?: SettlementDoc['claims'];
   filled?: Record<string, CraftId>;
   doc?: { name?: string; access?: Access; owner?: OwnerId };

@@ -11,6 +11,7 @@
  *                                                                                   structural checks (vehicleStructure.ts)
  *   rules/*.json                                                                    one UniverseRules document per file, stored as
  *                                                                                   overrides of the default document (completeRules)
+ *   plans/*.json                                                                    layouts of towns and stations (plans.ts)
  * A key that starts with '$' other than "$ref" annotates a file ("$comment": JSON has no comments) and is
  * dropped: it is not part of the definition.
  *   resources.json                                                                  array of ResourceDef
@@ -43,10 +44,12 @@ import type {
   VehicleKind,
   VehicleDef,
 } from '../contracts/defs';
+import type { TownPlan } from '../contracts/townPlan';
 import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../contracts/net';
 import { AssemblyError, checkAssemblyShape, flattenVehicle } from './assemblies';
 import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
 import { moduleProblem } from './moduleKinds';
+import { checkPlans } from './plans';
 import { padsOf } from './sites';
 import { structuralIssues } from './vehicleStructure';
 
@@ -672,5 +675,9 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   const rootBodyId = Object.values(bodies).find((b) => b.parent === null)?.id ?? '';
   const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, scenarios, sections };
   validateLibrary(lib);
+  lib.plans = await loadDir<TownPlan>(source, files, 'plans');
+  checkPlans(lib, (file, what) => {
+    throw new DefError(file, what);
+  });
   return lib;
 }

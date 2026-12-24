@@ -17,6 +17,7 @@ export interface PlanSite {
   id: string;
   name: string;
   body: BodyId;
+  /** Degrees, as in every data file. */
   lat: number;
   lon: number;
   headingDeg: number;

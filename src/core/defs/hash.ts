@@ -54,6 +54,7 @@ export function hashLibrary(defs: DefLibrary): string {
       vehicles: defs.vehicles,
       rules: defs.rules ?? {},
       scenarios: defs.scenarios,
+      plans: defs.plans ?? {},
       sections: defs.sections,
     }),
   );

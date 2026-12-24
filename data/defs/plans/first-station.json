@@ -1,0 +1,19 @@
+{
+ "id": "first-station",
+ "name": "First station",
+ "sites": [
+
+ ],
+ "orbit": {"body": "earth", "altitude": 400000, "inclinationDeg": 19.08},
+ "slots": [
+  {"id": "spar", "accepts": ["spar"], "at": null, "headingDeg": 0, "join": [], "after": []},
+  {"id": "node-1", "accepts": ["node"], "at": null, "headingDeg": 0, "join": [{"slot": "spar", "socket": "b", "own": "a"}], "after": ["spar"]},
+  {"id": "hab", "accepts": ["room"], "at": null, "headingDeg": 0, "join": [{"slot": "node-1", "socket": "l", "own": "a"}], "after": ["node-1"]},
+  {"id": "garden", "accepts": ["garden", "room"], "at": null, "headingDeg": 0, "join": [{"slot": "node-1", "socket": "r", "own": "a"}], "after": ["node-1"]},
+  {"id": "node-2", "accepts": ["node"], "at": null, "headingDeg": 0, "join": [{"slot": "node-1", "socket": "b", "own": "a"}], "after": ["node-1"]},
+  {"id": "lock", "accepts": ["lock"], "at": null, "headingDeg": 0, "join": [{"slot": "node-2", "socket": "l", "own": "a"}], "after": ["node-2"]},
+  {"id": "cupola", "accepts": ["cupola"], "at": null, "headingDeg": 0, "join": [{"slot": "node-2", "socket": "t", "own": "b"}], "after": ["node-2"]},
+  {"id": "tank", "accepts": ["tank"], "at": null, "headingDeg": 0, "join": [{"slot": "node-2", "socket": "r", "own": "a"}], "after": ["node-2"]}
+ ],
+ "spots": []
+}
