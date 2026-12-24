@@ -13,6 +13,7 @@ import { decide, found, mayScrap, placeUnder, struck, townAt, type Bystander, ty
 import { jacksAt, placePose, setDown, stanceOf } from '@/sim/settlement/plan';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { buildVehicle } from '@/sim/vessel/assemble';
+import type { PartRuntime } from '@/sim/vessel/types';
 import { CREW, documentOf, factsFor, makersOf, moduleOfClass, MOON, random, rolling, townOf } from './kit';
 
 const defs = await loadDefs(fsDefSource());
@@ -172,12 +173,19 @@ describe('what is refused, and in which words', () => {
   const facts = (more: Partial<Facts> = {}, who = 'ann'): Facts => factsFor(who, plan, make, more);
   const m = (slot: string, craft = 'new', owner = 'ann', dx = 0, dy = 0, turn = 0): SettlementModule => inSlotOf(town, slot, craft, owner, dx, dy, turn);
   const bystander = (p: Vec3, more: Partial<Bystander> = {}): Bystander => ({ name: "Ben's lander", p, q: quat.identity(), solid: standing(moduleOfClass('node', 'x', 'ben'), make), ahead: 0, own: false, ...more });
-  /** A place `x`, `y` m from a slot in the slot's own axes. */
-  const beside = (slot: string, x: number, y: number): Vec3 => {
+  const poseOf = (slot: string) => {
     const s = plan.slots.find((q) => q.id === slot)!;
-    const at = placePose(town.site!, { at: s.at!, headingDeg: s.headingDeg }, MOON, v3.len(v3.fromTuple(town.modules[0]!.p)));
-    return v3.add(at.p, quat.rotate(at.q, v3.new(x, y, 0)));
+    return placePose(town.site!, { at: s.at!, headingDeg: s.headingDeg }, MOON, v3.len(v3.fromTuple(town.modules[0]!.p)));
   };
+  /** A place `x`, `y` m from a slot in the slot's own axes. */
+  const beside = (slot: string, x: number, y: number): Vec3 => v3.add(poseOf(slot).p, quat.rotate(poseOf(slot).q, v3.new(x, y, 0)));
+  /** A room that follows no plan, there, turned from the slot. */
+  const roomAt = (craft: string, slot: string, x: number, y: number, turnDeg = 0): SettlementModule => ({
+    ...moduleOfClass('room', craft, 'ann'),
+    p: v3.toTuple(beside(slot, x, y)),
+    q: quat.toTuple(quat.mul(poseOf(slot).q, quat.fromAxisAngle(v3.new(0, 0, 1), turnDeg * DEG))),
+  });
+  const withThese = (doc: SettlementDoc, ...add: SettlementModule[]): SettlementDoc => applyChange(doc, { settlement: 'town', revision: doc.revision + 1, add });
 
   it.each<[string, () => Decidable, () => Facts, SettlementDoc?]>([
     // anchor
@@ -186,6 +194,7 @@ describe('what is refused, and in which words', () => {
     ['It is still moving', () => anchorOp({ ...candidate(m('garden-1')), vessel: { ...candidate(m('garden-1')).vessel, hold: null } }, 'garden-1'), () => facts()],
     ['Ben is still inside', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({ people: [someone({ key: { craft: 'new', part: 'hull' }, inside: true })] })],
     ['You are still inside', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({ people: [someone({ account: 'ann', key: { craft: 'new', part: 'hull' }, inside: true })] })],
+    ['Ben is standing on it', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({ people: [someone({ key: { craft: 'new', part: 'hull' } })] })],
     ['It is still pumping', () => anchorOp(candidate(m('garden-1'), { pumping: true }), 'garden-1'), () => facts()],
     ['Truck 2 still holds it', () => anchorOp(candidate(m('garden-1'), { held: 'Truck 2' }), 'garden-1'), () => facts()],
     ['new belongs to Eve', () => anchorOp(candidate(m('garden-1', 'new', 'eve')), 'garden-1'), () => facts()],
@@ -199,6 +208,9 @@ describe('what is refused, and in which words', () => {
     ['It stands in a tunnel of commons', () => anchorOp(candidate({ ...moduleOfClass('cupola', 'new', 'ann'), p: v3.toTuple(beside('commons', 0, -4.25)), q: town.modules.find((x) => x.craft === 'commons')!.q }), null), () => facts()],
     ["Ben's lander stands there, 3 days ahead", () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({ bystanders: [bystander(beside('garden-1', 0, -9), { ahead: 3 * DAY })] })],
     ['You have as many modules as one player may have', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({ room: 0 })],
+    // (The folded garden ends 3.3 m behind its middle; unfolded it reaches 12.1 m.)
+    ['shed stands where it will unfold', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts(), withThese(town, roomAt('shed', 'garden-1', 0, -8.4))],
+    ['garden-1 will unfold there', () => anchorOp(candidate(roomAt('shed', 'garden-1', 0, -8.4)), null), () => facts(), done(town, anchorOp(candidate(m('garden-1', 'garden-1')), 'garden-1'))],
     // join, part
     ['This port of node-2 is joined already', () => ({ op: 'join', a: { craft: 'node-2', part: 'b' }, b: { craft: 'hab-1', part: 'b' } }), () => facts()],
     ['Both ports are of node-1', () => ({ op: 'join', a: { craft: 'node-1', part: 'b' }, b: { craft: 'node-1', part: 'r' } }), () => facts()],
@@ -216,6 +228,8 @@ describe('what is refused, and in which words', () => {
     ['Shut the doors of hab-1 first', () => ({ op: 'lift', craft: 'hab-1' }), () => facts({ open: () => true })],
     ['Rover is docked to it', () => ({ op: 'lift', craft: 'node-1' }), () => facts({ berths: [{ host: { craft: 'node-1', part: 'r' }, name: 'Rover', ahead: 0 }] })],
     ['Ben is inside without a suit: this is the only way out', () => ({ op: 'lift', craft: 'lock-1' }), () => facts({ people: [someone({ key: { craft: 'hab-1', part: 'hull' }, inside: true, suit: false })] })],
+    ['Ben is in the tunnel', () => ({ op: 'lift', craft: 'hab-1' }), () => facts({ people: [someone({ key: { craft: 'node-2', part: 'l' }, inside: true, suit: false })] })],
+    ['Ben is in the tunnel, 2 h ahead', () => ({ op: 'lift', craft: 'node-2' }), () => facts({ people: [someone({ key: { craft: 'hab-1', part: 'a' }, inside: true, ahead: 7200 })] })],
     // names, claims
     ['Take it first', () => ({ op: 'edit', craft: 'hab-1', name: 'x' }), () => facts(), { ...town, modules: town.modules.map((x) => (x.craft === 'hab-1' ? { ...x, owner: null } : x)) }],
     ['This town belongs to the world', () => ({ op: 'edit', craft: null, name: 'x' }), () => facts(), { ...town, owner: '#world', access: { use: 'anyone', take: 'anyone', edit: 'owner' } }],
@@ -244,6 +258,17 @@ describe('what is refused, and in which words', () => {
     const op = anchorOp(candidate(m('garden-1')), 'garden-1');
     expect(decide(town, op, facts({ bystanders: [at] }))).toBe("Ben's lander stands there");
     expect(typeof decide(town, op, facts({ bystanders: [{ ...at, own: true }] }))).toBe('object');
+  });
+
+  it('a tunnel is not run where something will unfold, nor does anything unfold through a tunnel', () => {
+    // A garden as narrow, unfolded, as the gap between two rooms.
+    const narrow: TownPlan = { ...plan, slots: plan.slots.map((s) => (s.id === 'garden-1' ? { ...s, outline: [-0.8, -12.1, 0.8, 3.3] } : s)) };
+    const rooms = withThese(town, roomAt('west', 'garden-1', -4.55, -8, 90), roomAt('east', 'garden-1', 4.55, -8, 90));
+    const garden = anchorOp(candidate(m('garden-1', 'garden')), 'garden-1');
+    const ports = ['a', 'b'].flatMap((a) => ['a', 'b'].map((b): Decidable => ({ op: 'join', a: { craft: 'west', part: a }, b: { craft: 'east', part: b } })));
+    const tunnel = ports.find((op) => typeof decide(rooms, op, facts()) !== 'string')!;
+    expect(decide(done(rooms, tunnel), garden, facts({ plan: narrow }))).toBe('A tunnel of east runs where it will unfold');
+    expect(decide(done(rooms, garden, facts({ plan: narrow })), tunnel, facts({ plan: narrow }))).toBe('garden will unfold where the tunnel would run');
   });
 
   it('a module that carries another is not lifted', () => {
@@ -330,6 +355,23 @@ describe('blows', () => {
     expect(decide(lost, { op: 'mend', key: { craft: 'node-1', part: 'a' }, by: 'ann' }, factsFor('ann', plan, make))).toBe('Nothing is left of it to mend');
     // What is lost is not in the way any more.
     expect(bodyOf(lost, make).modules.find((m) => m.craft === 'node-1')!.sets.some((s) => s.part === 'a')).toBe(false);
+  });
+
+  it('a wreck that is hit again is no news', () => {
+    // Losing this rim costs a machine of the port, not the port.
+    const wreckable = (p: PartRuntime): PartRuntime => (p.instanceId === 'a' ? { ...p, def: { ...p.def, zones: p.def.zones!.map((z) => ({ ...z, lose: 'module' as const })) } } : p);
+    const kept: typeof make = {
+      ...make,
+      craft(d) {
+        const built = make.craft(d);
+        return { ...built, parts: built.parts.map(wreckable) };
+      },
+    };
+    const blow = { report: 'strike' as const, key: { craft: 'node-1', part: 'a' }, zone: 'rim', damage: 0.9, by: 'x' };
+    const once = applyChange(town, struck(town, blow, kept)!);
+    const twice = applyChange(once, struck(once, blow, kept)!);
+    expect(twice.modules.find((m) => m.craft === 'node-1')!.parts.a).toEqual({ zones: { rim: 1 } });
+    expect(struck(twice, blow, kept)).toBeNull();
   });
 
   it('a module whose hull is lost is gone with all that hung on it', () => {

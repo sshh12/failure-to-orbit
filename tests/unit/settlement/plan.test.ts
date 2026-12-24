@@ -162,7 +162,7 @@ describe('the first station', () => {
     expect(resolveSlot(begun, station, 'node-1', 6371000)).toEqual({ kind: 'port', host: { craft: 's1', part: 'b' }, own: 'a' });
 
     const classes: Record<string, string> = { s1: 'spar', n1: 'node', x: 'tank' };
-    const craftOf = (id: string) => ({ vehicle: classes[id]! });
+    const craftOf = (id: string) => moduleOfClass(classes[id]!, id, 'ann');
     // The wrong end of the spar, and a tank where a node belongs, fill nothing.
     expect(filledByDock(begun, station, [{ craft: 's1', part: 'a' }, { craft: 'n1', part: 'a' }], facts, craftOf)).toBeNull();
     expect(filledByDock(begun, station, [{ craft: 's1', part: 'b' }, { craft: 'x', part: 'a' }], facts, craftOf)).toBeNull();
@@ -171,6 +171,14 @@ describe('the first station', () => {
     const undone = decide(grown, { op: 'vacate', craft: 'n1' }, facts);
     if (typeof undone === 'string') throw new Error(undone);
     expect(applyChange(grown, undone).filled).toEqual({ spar: 's1' });
+  });
+
+  it('keeps a reserved place for whoever reserved it, whoever docks there', () => {
+    const doc: SettlementDoc = { ...project, filled: { spar: 's1' }, claims: [{ slot: 'node-1', by: 'goal-ann', untilUpMs: 1000 }] };
+    const docked = (owner: string, upMs = 0) => filledByDock(doc, station, [{ craft: 's1', part: 'b' }, { craft: 'n1', part: 'a' }], { ...facts, upMs }, (id) => moduleOfClass(id === 'n1' ? 'node' : 'spar', id, owner));
+    expect(docked('eve')).toBeNull();
+    // Her own, her crew mate's, and anybody's once the time is over.
+    for (const change of [docked('ann'), docked('ben'), docked('eve', 1000)]) expect(change).toMatchObject({ filled: { spar: 's1', 'node-1': 'n1' }, claims: [] });
   });
 
   it.each<[string, string, string, Partial<Flyer>]>([

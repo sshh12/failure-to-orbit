@@ -5,6 +5,7 @@
  */
 import type { Access, Owned } from '@/core/contracts/assembly';
 import type { BodyId } from '@/core/contracts/defs';
+import type { Pose } from '@/core/contracts/frames';
 import type { AccountId, CraftId, OwnerId, PartKey, PrincipalId, SettlementId } from '@/core/contracts/ids';
 import { WIRE_RANGES } from '@/core/contracts/net';
 import type { CraftDoc, LinkDoc, SettlementAsk, SettlementChange, SettlementDeed, SettlementDoc, SettlementModule, SettlementReport } from '@/core/contracts/settlement';
@@ -168,6 +169,12 @@ const later = (ahead: number): string => (ahead >= 1 ? `, ${spanText(ahead)} ahe
 /** "Bob is still inside, 3 days ahead", "You are still inside". */
 const says = (facts: Facts, who: Someone, are: string): string => (who.account === facts.account ? `You are ${are}` : `${who.name} is ${are}${later(who.ahead)}`);
 
+/** Somebody in, on or at one of these crafts, whichever clock they are on. */
+function aboard(facts: Facts, crafts: ReadonlySet<CraftId>): string | null {
+  const who = facts.people.find((p) => p.key !== null && crafts.has(p.key.craft));
+  return who ? says(facts, who, who.inside ? 'still inside' : 'standing on it') : null;
+}
+
 /** As fine as the limits are: nobody reads "0.6 m, at most 0.6 m". */
 const metres = (m: number): string => `${m < 10 ? Number(m.toFixed(2)) : Math.round(m)} m`;
 const degrees = (d: number): string => {
@@ -294,9 +301,8 @@ function anchor(doc: SettlementDoc, op: Order<'anchor'> & { what: Candidate }, f
   if (body !== doc.body) return `It is not where ${doc.name} is`;
   if (ahead > 0) return 'Bring it home first';
   if (vessel.hold !== 'asleep' || vessel.anchor === null || (on !== null && on !== doc.id)) return 'It is still moving';
-  const crafts = new Set(vessel.crafts.map((c) => c.craftId));
-  const aboard = facts.people.find((p) => p.key !== null && crafts.has(p.key.craft) && p.inside);
-  if (aboard) return says(facts, aboard, 'still inside');
+  const there = aboard(facts, new Set(vessel.crafts.map((c) => c.craftId)));
+  if (there !== null) return there;
   if (pumping) return 'It is still pumping';
   if (held !== null) return `${held} still holds it`;
 
@@ -325,7 +331,7 @@ function anchor(doc: SettlementDoc, op: Order<'anchor'> & { what: Candidate }, f
     which.slot = slot.id;
   }
 
-  const stands = inTheWay(doc, modules, slot, facts);
+  const stands = inTheWay(doc, modules, facts);
   if (stands !== null) return stands;
 
   const made = change(doc, { add: modules, ...(links.length > 0 ? { link: links } : {}), ...(slot !== null ? { claims: claimsBut(doc, slot.id, facts.upMs) } : {}) });
@@ -360,40 +366,49 @@ function intoSlot(doc: SettlementDoc, slot: PlanSlot, modules: readonly Settleme
   return nearest.m;
 }
 
-/** What stands where these modules would, or will when they have unfolded. */
-function inTheWay(doc: SettlementDoc, modules: readonly SettlementModule[], slot: PlanSlot | null, facts: Facts): string | null {
-  const solid = (m: SettlementModule): Standing => standing(m, facts.make);
+type Solid = Pick<Standing, 'pieces' | 'box'>;
+/** `b`, placed in the axes of `a`, stands in it deeper than things that touch. */
+const inside = (a: Solid, b: Solid, at: Pose): boolean => (overlap(a, b, at.p, at.q)?.depth ?? 0) > SETTLEMENT_RULES.overlap;
+
+/** What stands where these modules would, or will when they and what stands already have unfolded. */
+function inTheWay(doc: SettlementDoc, modules: readonly SettlementModule[], facts: Facts): string | null {
+  const there = doc.modules.map((m) => ({ m, s: standing(m, facts.make), soon: unfolding(doc, m, facts) }));
+  const tunnels = doc.links.flatMap((l) => (l.join === 'flex' ? [{ from: moduleIn(doc, l.a.craft)!, s: tunnel(doc, l, facts) }] : []));
   for (const m of modules) {
-    const s = solid(m);
-    for (const other of doc.modules) {
-      const at = relative(m, other);
-      if ((overlap(s, solid(other), at.p, at.q)?.depth ?? 0) > SETTLEMENT_RULES.overlap) return `It stands in ${other.name}`;
+    const s = standing(m, facts.make);
+    const soon = unfolding(doc, m, facts);
+    for (const other of there) {
+      const at = relative(m, other.m);
+      if (inside(s, other.s, at)) return `It stands in ${other.m.name}`;
+      if (soon.some((room) => inside(room, other.s, at))) return `${other.m.name} stands where it will unfold`;
+      if (other.soon.some((room) => [s, ...soon].some((mine) => inside(mine, room, at)))) return `${other.m.name} will unfold there`;
     }
-    for (const l of doc.links) {
-      const a = moduleIn(doc, l.a.craft);
-      if (l.join !== 'flex' || a === undefined) continue;
-      const at = relative(m, a);
-      if ((overlap(s, tunnel(doc, l, facts), at.p, at.q)?.depth ?? 0) > SETTLEMENT_RULES.overlap) return `It stands in a tunnel of ${a.name}`;
+    // (What came with it stands beside it already; only its unfolding can meet that.)
+    for (const other of modules) if (other !== m && soon.some((room) => inside(room, standing(other, facts.make), relative(m, other)))) return `${other.name} stands where it will unfold`;
+    for (const t of tunnels) {
+      const at = relative(m, t.from);
+      if (inside(s, t.s, at)) return `It stands in a tunnel of ${t.from.name}`;
+      if (soon.some((room) => inside(room, t.s, at))) return `A tunnel of ${t.from.name} runs where it will unfold`;
     }
     for (const b of facts.bystanders) {
       const turn = quat.conj(quat.fromTuple(m.q));
-      const p = quat.rotate(turn, v3.sub(b.p, v3.fromTuple(m.p)));
-      const q = quat.mul(turn, b.q);
-      const now = (overlap(s, b.solid, p, q)?.depth ?? 0) > SETTLEMENT_RULES.overlap;
-      const then = !b.own && slot?.outline !== undefined && m.slot === slot.id && unfolded(s, slot.outline, facts).some((room) => (overlap(room, b.solid, p, q)?.depth ?? 0) > SETTLEMENT_RULES.overlap);
-      if (now || then) return `${b.name} stands there${later(b.ahead)}`;
+      const at = { p: quat.rotate(turn, v3.sub(b.p, v3.fromTuple(m.p))), q: quat.mul(turn, b.q) };
+      if (inside(s, b.solid, at) || (!b.own && soon.some((room) => inside(room, b.solid, at)))) return `${b.name} stands there${later(b.ahead)}`;
     }
   }
   return null;
 }
 
-/** What a module covers when unfolded and does not yet: up to four blocks round it, as high as it is. */
-function unfolded(s: Standing, outline: readonly [number, number, number, number], facts: Facts): Pick<Standing, 'pieces' | 'box'>[] {
+/** What a module in its slot covers when unfolded and does not yet: up to four blocks round it, as high as it is; in its own axes. */
+function unfolding(doc: SettlementDoc, m: SettlementModule, facts: Facts): Solid[] {
+  const outline = m.slot === null || facts.plan?.id !== doc.plan ? undefined : facts.plan?.slots.find((s) => s.id === m.slot)?.outline;
+  if (outline === undefined) return [];
+  const { box } = standing(m, facts.make);
   const [x0, y0, x1, y1] = outline;
-  const a0 = s.box[0]!;
-  const b0 = s.box[1]!;
-  const a1 = s.box[3]!;
-  const b1 = s.box[4]!;
+  const a0 = box[0]!;
+  const b0 = box[1]!;
+  const a1 = box[3]!;
+  const b1 = box[4]!;
   const parts: [number, number, number, number][] = [
     [x0, y0, x1, b0],
     [x0, b1, x1, y1],
@@ -404,13 +419,13 @@ function unfolded(s: Standing, outline: readonly [number, number, number, number
     .filter(([l, n, r, f]) => r - l > SETTLEMENT_RULES.overlap && f - n > SETTLEMENT_RULES.overlap)
     .map(([l, n, r, f]) => {
       const corners: Vec3Tuple[] = [];
-      for (const x of [l, r]) for (const y of [n, f]) for (const z of [s.box[2]!, s.box[5]!]) corners.push([x, y, z]);
-      return { pieces: facts.make.hulls([corners], 0).groups.flatMap((g) => g.pieces), box: Float64Array.of(l, n, s.box[2]!, r, f, s.box[5]!) };
+      for (const x of [l, r]) for (const y of [n, f]) for (const z of [box[2]!, box[5]!]) corners.push([x, y, z]);
+      return { pieces: facts.make.hulls([corners], 0).groups.flatMap((g) => g.pieces), box: Float64Array.of(l, n, box[2]!, r, f, box[5]!) };
     });
 }
 
 /** The solids of a tunnel, as something that can stand in the way. */
-function tunnel(doc: SettlementDoc, l: LinkDoc, facts: Facts): Pick<Standing, 'pieces' | 'box'> {
+function tunnel(doc: SettlementDoc, l: LinkDoc, facts: Facts): Solid {
   const a = moduleIn(doc, l.a.craft);
   const b = moduleIn(doc, l.b.craft);
   const pieces = a && b ? tunnelPieces(l, standing(a, facts.make), standing(b, facts.make), facts.make) : [];
@@ -439,8 +454,7 @@ function linkOf(doc: SettlementDoc, a: PartKey, b: PartKey, facts: Facts): LinkD
   if (typeof pair === 'string') return pair;
   const link = bridge(pair);
   if (typeof link === 'string') return link;
-  const other = link.join === 'flex' ? between(doc, link, facts) : null;
-  return other !== null ? `${other.name} stands where the tunnel would run` : link;
+  return (link.join === 'flex' ? between(doc, link, facts) : null) ?? link;
 }
 
 interface End {
@@ -490,17 +504,17 @@ function bridge([pa, pb]: [End, End]): LinkDoc | string {
   return link('flex', f.gap);
 }
 
-/** What stands where a tunnel would run. */
-function between(doc: SettlementDoc, link: LinkDoc, facts: Facts): SettlementModule | null {
+/** What stands, or will unfold, where a tunnel would run. */
+function between(doc: SettlementDoc, link: LinkDoc, facts: Facts): string | null {
   const tube = tunnel(doc, link, facts);
   const from = moduleIn(doc, link.a.craft)!;
-  return (
-    doc.modules.find((m) => {
-      if (m.craft === link.a.craft || m.craft === link.b.craft) return false;
-      const at = relative(from, m);
-      return (overlap(tube, standing(m, facts.make), at.p, at.q)?.depth ?? 0) > SETTLEMENT_RULES.overlap;
-    }) ?? null
-  );
+  for (const m of doc.modules) {
+    if (m.craft === link.a.craft || m.craft === link.b.craft) continue;
+    const at = relative(from, m);
+    if (inside(tube, standing(m, facts.make), at)) return `${m.name} stands where the tunnel would run`;
+    if (unfolding(doc, m, facts).some((room) => inside(tube, room, at))) return `${m.name} will unfold where the tunnel would run`;
+  }
+  return null;
 }
 
 function part(doc: SettlementDoc, op: Order<'part'>, facts: Facts): Verdict {
@@ -508,12 +522,16 @@ function part(doc: SettlementDoc, op: Order<'part'>, facts: Facts): Verdict {
   if (no !== null) return no;
   const l = doc.links.find((x) => joins(x, op.a, op.b));
   if (l === undefined) return 'These two are not joined';
-  const someone = facts.people.find((p) => p.key !== null && (sameKey(p.key, l.a) || sameKey(p.key, l.b)));
-  if (someone) return says(facts, someone, 'in the tunnel');
-  if (facts.open(l.a) || facts.open(l.b)) return 'Shut both doors first';
-  const shut = shutIn(doc, [l], facts);
-  if (shut) return `${says(facts, shut, 'inside without a suit')}: this is the only way out`;
-  return change(doc, { cut: [[l.a, l.b]] });
+  return notCut(doc, [l], 'Shut both doors first', facts) ?? change(doc, { cut: [[l.a, l.b]] });
+}
+
+/** Why these links have to stay; null = they may go. A tunnel is gone with its link, so nobody may be in it, at whichever of its two ends. */
+function notCut(doc: SettlementDoc, cut: readonly LinkDoc[], open: string, facts: Facts): string | null {
+  const within = facts.people.find((p) => p.key !== null && cut.some((l) => sameKey(p.key!, l.a) || sameKey(p.key!, l.b)));
+  if (within) return says(facts, within, 'in the tunnel');
+  if (cut.some((l) => facts.open(l.a) || facts.open(l.b))) return open;
+  const shut = shutIn(doc, cut, facts);
+  return shut ? `${says(facts, shut, 'inside without a suit')}: this is the only way out` : null;
 }
 
 /** Somebody without a suit who can walk to a door to the outside now, and could not when these links are cut. */
@@ -542,8 +560,8 @@ function lift(doc: SettlementDoc, op: Order<'lift'>, facts: Facts): Verdict {
   const no = noRight(facts, m, 'take', m.name);
   if (no !== null) return no;
   if (!facts.live) return 'Come home to use it';
-  const there = facts.people.find((p) => p.key?.craft === m.craft);
-  if (there) return says(facts, there, there.inside ? 'still inside' : 'standing on it');
+  const there = aboard(facts, new Set([m.craft]));
+  if (there !== null) return there;
   const guest = facts.berths.find((b) => b.host.craft === m.craft);
   if (guest) return `${guest.name} is docked to it${later(guest.ahead)}`;
   const s = standing(m, facts.make);
@@ -556,10 +574,7 @@ function lift(doc: SettlementDoc, op: Order<'lift'>, facts: Facts): Verdict {
     if (hit !== null && hit.depth > SETTLEMENT_RULES.overlap / 2 && v3.dot(hit.way, up) > 0.7) return `${other.name} stands on it`;
   }
   const cut = doc.links.filter((l) => l.a.craft === m.craft || l.b.craft === m.craft);
-  if (cut.some((l) => facts.open(l.a) || facts.open(l.b))) return `Shut the doors of ${m.name} first`;
-  const shut = shutIn(doc, cut, facts);
-  if (shut) return `${says(facts, shut, 'inside without a suit')}: this is the only way out`;
-  return change(doc, { remove: [m.craft] });
+  return notCut(doc, cut, `Shut the doors of ${m.name} first`, facts) ?? change(doc, { remove: [m.craft] });
 }
 
 // ----------------------------------------------------------------------------------------------------- names, claims
@@ -635,14 +650,19 @@ function offOrbit(orbit: Flyer['orbit'], plan: NonNullable<TownPlan['orbit']>): 
   return lean > rules.inclinationDeg ? `Its orbit is tilted ${degrees(lean)} from the plan's` : null;
 }
 
-/** The slot that a dock of these two ports has filled; null = it is no join of the plan. Nobody has to be asked: it has happened. */
-export function filledByDock(doc: SettlementDoc, plan: TownPlan, ends: readonly [PartKey, PartKey], facts: Pick<Facts, 'classOf' | 'upMs'>, craftOf: (id: CraftId) => Pick<CraftDoc, 'vehicle' | 'design'> | null): SettlementChange | null {
+/**
+ * The slot that a dock of these two ports has filled; null = none. A slot that somebody has reserved is filled only by a craft they may
+ * change, their own or their crew's: anybody may dock at a station, and a guest at the port does not end a reservation.
+ */
+export function filledByDock(doc: SettlementDoc, plan: TownPlan, ends: readonly [PartKey, PartKey], facts: Pick<Facts, 'classOf' | 'upMs' | 'accountOf' | 'crews'>, craftOf: (id: CraftId) => Pick<CraftDoc, 'vehicle' | 'design' | keyof Owned> | null): SettlementChange | null {
   if (doc.site !== null || doc.plan !== plan.id) return null;
   for (const [own, host] of [ends, [ends[1], ends[0]] as const]) {
     const craft = craftOf(own.craft);
     if (craft === null || Object.values(doc.filled ?? {}).includes(own.craft)) continue;
     for (const s of plan.slots) {
       if (inSlot(doc, s.id) !== null || !s.accepts.includes(facts.classOf(craft) ?? '')) continue;
+      const by = claimOf(doc, s.id, facts.upMs);
+      if (by !== null && !mayUse(facts.accountOf(by), craft, 'edit', facts.crews)) continue;
       if (s.join.some((j) => j.own === own.part && j.socket === host.part && inSlot(doc, j.slot) === host.craft)) return filling(doc, s, own.craft, facts.upMs);
     }
   }
@@ -674,9 +694,11 @@ export function struck(doc: SettlementDoc, blow: Extract<SettlementReport, { rep
   if (hit < 0) return null;
   const was = m.parts[blow.key.part];
   const zone = blow.zone === '' ? undefined : blow.zone;
-  const damage = Math.min(1, (zone === undefined ? (was?.damage ?? 0) : (was?.zones?.[zone] ?? 0)) + blow.damage);
+  const had = (zone === undefined ? was?.damage : was?.zones?.[zone]) ?? 0;
+  const damage = Math.min(1, had + blow.damage);
   const lose = parts[hit]!.def.zones?.find((z) => z.id === blow.zone)?.lose ?? 'part';
-  if (damage < 1 || lose !== 'part') return change(doc, { set: [{ craft: m.craft, part: blow.key.part, ...(zone !== undefined ? { zone } : {}), damage }] });
+  // (What rubs on a wreck hits it ten times a second: nothing new is no change.)
+  if (damage < 1 || lose !== 'part') return damage === had ? null : change(doc, { set: [{ craft: m.craft, part: blow.key.part, ...(zone !== undefined ? { zone } : {}), damage }] });
 
   const gone = new Set([hit]);
   parts.forEach((p, i) => {
@@ -697,8 +719,8 @@ export function mayScrap(craft: Pick<CraftDoc, 'craft' | 'name' | keyof Owned>, 
   if (state.town !== null) return `It stands in ${state.town}: lift it first`;
   if (state.at === null || !state.resting) return 'It has to stand still on the ground first';
   if (state.held !== null) return `${state.held} still holds it`;
-  const aboard = facts.people.find((p) => p.key?.craft === craft.craft);
-  if (aboard) return says(facts, aboard, aboard.inside ? 'still inside' : 'standing on it');
+  const there = aboard(facts, new Set([craft.craft]));
+  if (there !== null) return there;
   for (const p of facts.people) {
     const d = p.at === null ? Infinity : v3.dist(p.at, state.at);
     if (d < SETTLEMENT_RULES.scrapSight) return says(facts, p, `only ${metres(d)} away`);
