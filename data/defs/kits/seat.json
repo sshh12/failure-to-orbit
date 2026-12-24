@@ -1,0 +1,25 @@
+{
+  "$comment": "A seat with its station, at the middle of the cushion. `side`: where one gets in, to the left when negative; `down`: how far under the seat the ground is there; `door`: what shuts that way.",
+  "id": "seat",
+  "params": { "profile": null, "helm": false, "straps": 40, "side": -0.95, "down": 0.85, "door": null },
+  "form": {
+    "stations": [
+      {
+        "id": "",
+        "eye": [0, 0.08, 0.78],
+        "look": [0, 1, 0],
+        "up": [0, 0, 1],
+        "at": [0, 0, 0.1],
+        "profile": "$profile",
+        "helm": "$helm",
+        "straps": "$straps",
+        "paths": [{ "id": "side", "points": [["$side", 0.1, "-$down"], ["$side*0.6", 0.1, 0.1], [0, 0, 0.1]], "door": "$door" }]
+      }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, 0, -0.05], "size": [0.5, 0.5, 0.14], "surface": "fabric" },
+      { "kind": "box", "at": [0, -0.28, 0.3], "size": [0.5, 0.1, 0.62], "surface": "fabric" }
+    ]
+  },
+  "look": [{ "piece": "seat", "materials": { "pad": "fabric", "frame": "steel-dark" }, "args": { "width": 0.5, "back": 0.62 } }]
+}

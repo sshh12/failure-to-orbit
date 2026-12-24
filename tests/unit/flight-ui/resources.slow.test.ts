@@ -20,6 +20,7 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import { formatPercent } from '@/ui/format';
 import { describeResources, summarizeResources, type ResourceGroupView } from '@/ui/model';
 import { active, flatTerrain, loadLibrary, makeSim, orbitScenario } from '../session/fixtures';
+import { fliesFromPad } from '@/universe/kinds';
 
 let defs: DefLibrary;
 let terrain: TerrainProvider;
@@ -90,13 +91,13 @@ function resourcesBefore(v: VesselSnapshot, vehicle: VehicleDef): ResourceGroupV
   });
 }
 
-/** Every vehicle of the library that has stage groups (each of them: a vehicle without one cannot be assembled). */
-const libraryVehicles = (): VehicleDef[] => Object.values(defs.vehicles).filter((v) => v.stageGroups.length > 0);
+/** Every vehicle of the library that has stages to drain. */
+const libraryVehicles = (): VehicleDef[] => Object.values(defs.vehicles).filter((v) => fliesFromPad(v.kind));
 
 describe('resource groups of a single-craft vessel: the computation of before the sweep and the one of today', () => {
   it('every vehicle of the library, in the real session, with 0 to all of its stages fired: the same groups in the same order, with the same labels and bars', async () => {
     const vehicles = libraryVehicles();
-    expect(vehicles.length).toBe(Object.keys(defs.vehicles).length);
+    for (const v of vehicles) expect(v.stageGroups.length, v.id).toBeGreaterThan(0);
     expect(vehicles.length).toBeGreaterThan(0);
     let compared = 0;
     let most = 0;

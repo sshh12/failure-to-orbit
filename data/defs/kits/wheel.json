@@ -1,0 +1,16 @@
+{
+  "$comment": "A wheel on a strut, at the hub's place with the strut hanging free. The channels are those a `wheels` module publishes for the wheel of the use's name. Metres and degrees.",
+  "id": "wheel",
+  "params": { "r": 0.4, "w": 0.245, "stroke": 0.24, "steer": 0, "tread": "road", "rim": "steel-dark" },
+  "form": {
+    "joints": [
+      { "id": "travel", "type": "slide", "parent": "", "at": [0, 0, 0], "axis": [0, 0, 1], "range": [0, "$stroke*1.1"], "channel": ".travel" },
+      { "id": "steer", "type": "hinge", "sense": "same", "parent": "travel", "at": [0, 0, 0], "axis": [0, 0, -1], "range": ["-$steer", "$steer"], "channel": ".steer" },
+      { "id": "spin", "type": "spin", "parent": "steer", "at": [0, 0, 0], "axis": [-1, 0, 0], "channel": ".spin" }
+    ],
+    "marks": [{ "id": "contact", "on": "travel", "at": [0, 0, "-$r"], "out": [0, 0, -1] }]
+  },
+  "look": [
+    { "piece": "wheel", "on": "spin", "materials": { "tyre": "rubber", "rim": "$rim" }, "args": { "radius": "$r", "width": "$w", "tread": "$tread" } }
+  ]
+}
