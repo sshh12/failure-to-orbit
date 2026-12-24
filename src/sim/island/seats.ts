@@ -1,35 +1,170 @@
 /**
- * PILOTS: the seats, the levers latched for them, who is at a vessel's helm and how the helm passes, and the direction the SAS
- * of a member is told to hold.
+ * SEATS: who sits at which station, who is at a vessel's helm and how the helm passes, and the direction the SAS of a member is told
+ * to hold. What a hand asks is kept at the station (../control/stations.ts), on the part the seat is of.
  */
+import type { ControlProfile } from '@/core/contracts/control';
 import { type ControlInputs, NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { enuBasis } from '../frames/bodyFrames';
 import { flightDirections } from '../nav/navball';
+import type { PartKey } from '@/core/contracts/ids';
+import type { PartDef } from '@/core/contracts/defs';
+import { type ChannelSource, leverOf } from '../modules';
+import { channelsAt, controlProfiles, handsAt, leave, man, placesOf, type Profile, profileAt, type Profiles, stationOn } from '../control/stations';
+import { holdOf, leversOf } from '../control/words';
 import { setSasHoldDirection, type Vessel } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
-import { findPartByKey, findPartOfLineage, partKeyOf } from '../vessel/ids';
+import { findPart, findPartByKey, findPartOfLineage, nameOfPart, partKeyOf, samePart } from '../vessel/ids';
+import type { PartRuntime, StationRuntime } from '../vessel/types';
+import type { Seated } from './api';
 import type { IslandImpl } from './island';
 import { byId, type Rec, wake } from './members';
 import { posOf, velOf } from './reference';
 
-/** The pilot's seat: what the island latches for one account. */
-export interface Seat {
-  accountId: string;
-  vesselId: string;
-  /** The craft of that vessel she sits in (`Island.seatOf`); null = none stated. */
-  craftId: string | null;
-  /**
-   * HER CONTROL POINT: the part
-   * of her craft she flies it from - a command part or a docking port, by its part key - set by her `controlPoint` command
-   * whether or not she is at the helm; null = her craft's own command part (`defaultControlPart`). At the helm it is the
-   * helm's control part (the CTL frame, the docking instrument's own port, the 'portAlign' hold).
-   */
-  controlPart: string | null;
-  controls: ControlInputs;
-  sasHold: Vec3 | null;
-  reference: 'surface' | 'orbit';
-  // (No tick of an outage: the directory keeps the outage and runs its timers on up-time.)
+/** The seat of one principal (`Seated` of ./api.ts). */
+export class Seat implements Seated {
+  vesselId = '';
+  craftId: string | null = null;
+  controlPart: string | null = null;
+  part: PartKey | null = null;
+  item: string | null = null;
+  number = 0;
+  /** Where the part was found last: what it is looked for first. */
+  #at = 0;
+  /** The station as it was last seen: a member that leaves inside a step is followed to the step's end under it. */
+  #last: StationRuntime | null = null;
+  readonly #island: IslandImpl;
+
+  constructor(
+    island: IslandImpl,
+    readonly accountId: string,
+  ) {
+    this.#island = island;
+  }
+
+  /** The part the seat is of, in the vessel as it is; null when it has none, or none any more. */
+  partIn(vessel: Vessel): PartRuntime | null {
+    const key = this.part;
+    if (key === null) return null;
+    const there = vessel.parts[this.#at];
+    if (there !== undefined && there.instanceId === key.part && vessel.crafts[there.craft]!.craftId === key.craft) return there;
+    const i = findPart(vessel, key);
+    if (i < 0) return null;
+    this.#at = i;
+    return vessel.parts[i]!;
+  }
+
+  get station(): StationRuntime | null {
+    const vessel = this.#island.rec(this.vesselId)?.vessel;
+    if (vessel === undefined) return this.#last;
+    const part = this.partIn(vessel);
+    return (this.#last = part === null || this.item === null ? null : stationOn(part, this.item));
+  }
+
+  /** The profile with its numbers. */
+  get flown(): Profile | null {
+    const s = this.station;
+    return s === null ? null : (profileNumbered(this.#island, s.controls.profile) ?? null);
+  }
+
+  /** The craft is flown from here, when the helm is given to who sits here. */
+  get helmPlace(): boolean {
+    const vessel = this.#island.rec(this.vesselId)?.vessel;
+    const part = vessel === undefined ? null : this.partIn(vessel);
+    return part !== null && placesOf(part.def).some((p) => p.item === this.item && p.helm);
+  }
+
+  get profile(): ControlProfile | null {
+    return this.flown?.def ?? null;
+  }
+
+  get controls(): ControlInputs {
+    const s = this.station;
+    const p = this.profile;
+    return s === null || p === null ? cloneControls(NEUTRAL_CONTROLS) : leversOf(p, s.controls.values);
+  }
+
+  get sasHold(): Vec3 | null {
+    const s = this.station;
+    const p = this.profile;
+    return s === null || p === null ? null : holdOf(p, s.controls.values);
+  }
+
+  get hand(): { controls: ControlInputs; sasHold: Vec3 | null } {
+    const s = this.station;
+    const p = this.flown;
+    if (s === null || p === null) return { controls: cloneControls(NEUTRAL_CONTROLS), sasHold: null };
+    const values = handsAt(s, p);
+    return { controls: leversOf(p.def, values), sasHold: holdOf(p.def, values) };
+  }
+
+  get reference(): 'surface' | 'orbit' {
+    const i = this.profile?.channels.findIndex((c) => c.id === 'reference') ?? -1;
+    return i >= 0 && this.station!.controls.values[i] !== 0 ? 'orbit' : 'surface';
+  }
+}
+
+export const profilesOf = (island: IslandImpl): Profiles => controlProfiles(island.deps.defs);
+
+function profileNumbered(island: IslandImpl, number: number): Profile | undefined {
+  for (const p of profilesOf(island).values()) if (p.number === number) return p;
+  return undefined;
+}
+
+/** Somebody else sits there. */
+const taken = (island: IslandImpl, vesselId: string, part: PartKey, item: string, account: string): boolean => {
+  for (const s of island.seats.values()) if (s.accountId !== account && s.vesselId === vesselId && samePart(s.part, part) && s.item === item) return true;
+  return false;
+};
+
+/** Where an account sits down: the station named, or the first free one the craft is flown from, the crewed parts first. A string: why not. */
+export function freePlace(island: IslandImpl, rec: Rec, account: string, craft: number, key: PartKey | null, item: string | null): { part: number; item: string } | null | string {
+  const v = rec.vessel;
+  if (key !== null) {
+    const i = findPart(v, key);
+    const place = i < 0 ? undefined : placesOf(v.parts[i]!.def).find((p) => item === null || p.item === item);
+    if (place === undefined) return 'No such seat';
+    return taken(island, v.id, key, place.item, account) ? 'Somebody sits there' : { part: i, item: place.item };
+  }
+  let any = false;
+  for (const crewed of [true, false]) {
+    for (let i = 0; i < v.parts.length; i++) {
+      const p = v.parts[i]!;
+      if (p.craft !== craft || (p.command !== null && p.command.crew.length > 0) !== crewed) continue;
+      for (const place of placesOf(p.def)) {
+        if (!place.helm) continue;
+        any = true;
+        if (!taken(island, v.id, nameOfPart(v, i), place.item, account)) return { part: i, item: place.item };
+      }
+    }
+  }
+  // (A craft without any place to fly it from is followed from a seat that steers nothing.)
+  return any ? 'No free seat' : null;
+}
+
+/** The seat is at this place from here on, with its levers as they stand there. */
+export function takePlace(island: IslandImpl, rec: Rec, seat: Seat, place: { part: number; item: string } | null): void {
+  const v = rec.vessel;
+  seat.vesselId = v.id;
+  if (place === null) {
+    seat.part = seat.item = null;
+    return;
+  }
+  const part = v.parts[place.part]!;
+  seat.part = nameOfPart(v, place.part);
+  seat.item = place.item;
+  seat.craftId = v.crafts[part.craft]!.craftId;
+  const profile = profileAt(part, place.item, profilesOf(island));
+  if (profile !== null) man(v, part, place.item, profile);
+}
+
+/** The station the seat is at is left. `closed`: for good, and its levers with it. */
+export function standUp(island: IslandImpl, seat: Seat, closed: boolean): void {
+  const vessel = island.rec(seat.vesselId)?.vessel;
+  const part = vessel === undefined ? null : seat.partIn(vessel);
+  const station = seat.station;
+  const profile = seat.flown;
+  if (part !== null && station !== null && profile !== null) leave(part, station, profile, closed);
 }
 
 /**
@@ -54,33 +189,36 @@ function seatPart(pieces: readonly Rec[], craftId: string): { rec: Rec; craftId:
   return any;
 }
 
+/** The part a seat is of, after ONE division: whatever became of its craft, whoever sits there went with it. */
+function ownPart(pieces: readonly Rec[], seat: Seat): { rec: Rec; craftId: string; part: number } | null {
+  if (seat.part === null) return null;
+  for (const rec of pieces) {
+    const part = findPartOfLineage(rec.vessel, seat.part.craft, seat.part.part);
+    if (part >= 0) return { rec, craftId: rec.vessel.crafts[rec.vessel.parts[part]!.craft]!.craftId, part };
+  }
+  return null;
+}
+
 /**
  * A seat's craft LIVES in `v`: a command part of the craft `craftId` is aboard - the part she sits in
  * (the helm follows life; a seat whose craft has none is not at the helm and is passed no helm).
  */
 export function craftCommandsIn(v: Vessel, craftId: string): boolean {
-  for (const p of v.parts) if (p.command !== null && v.crafts[p.craft]!.craftId === craftId) return true;
+  for (const p of v.parts) if ((p.command !== null || placesOf(p.def).some((place) => place.helm)) && v.crafts[p.craft]!.craftId === craftId) return true;
   return false;
 }
 
 export const cloneControls = (c: ControlInputs): ControlInputs => ({ pitch: c.pitch, yaw: c.yaw, roll: c.roll, translate: { x: c.translate.x, y: c.translate.y, z: c.translate.z }, throttle: c.throttle });
 
-export function clampControls(inputs: ControlInputs): ControlInputs {
-  const c = cloneControls(inputs);
-  const clampUnit = (x: number): number => (Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0);
-  c.pitch = clampUnit(c.pitch);
-  c.yaw = clampUnit(c.yaw);
-  c.roll = clampUnit(c.roll);
-  c.translate.x = clampUnit(c.translate.x);
-  c.translate.y = clampUnit(c.translate.y);
-  c.translate.z = clampUnit(c.translate.z);
-  c.throttle = Number.isFinite(c.throttle) ? Math.max(0, Math.min(1, c.throttle)) : 0;
-  return c;
-}
-
-/** A new seat in a member's vessel: in the craft named, else in the craft the vessel's helm is of. */
-export function newSeat(island: IslandImpl, accountId: string, rec: Rec, craftId: string | null = null): Seat {
-  return { accountId, vesselId: rec.vessel.id, craftId: craftId ?? helmCraftId(island, rec), controlPart: null, controls: cloneControls(NEUTRAL_CONTROLS), sasHold: null, reference: 'surface' };
+/** A new seat in a member's vessel: at the first free station of the craft the vessel's helm is of. */
+export function newSeat(island: IslandImpl, accountId: string, rec: Rec): Seat {
+  const seat = new Seat(island, accountId);
+  seat.number = 1;
+  seat.vesselId = rec.vessel.id;
+  seat.craftId = helmCraftId(island, rec);
+  const place = freePlace(island, rec, accountId, rec.vessel.helm.craft, null, null);
+  takePlace(island, rec, seat, typeof place === 'string' ? null : place);
+  return seat;
 }
 
 /** The id of the craft a member's helm is of; null for a vessel without one. */
@@ -108,9 +246,28 @@ function controlPointIn(island: IslandImpl, rec: Rec, seat: Seat): string | null
   return partKeyOf(v, i);
 }
 
+/** What a member is steered with: what the station at its helm answers, or everything at rest. */
 export function controlsOf(island: IslandImpl, rec: Rec): ControlInputs {
-  const seat = rec.pilot !== null ? island.seats.get(rec.pilot) : undefined;
-  return seat && seat.vesselId === rec.vessel.id ? seat.controls : NEUTRAL_CONTROLS;
+  const seat = seatFor(island, rec);
+  const station = seat?.station ?? null;
+  const profile = seat?.profile ?? null;
+  return station === null || profile === null ? NEUTRAL_CONTROLS : leversOf(profile, station.applied);
+}
+
+const listening = new WeakMap<PartDef, boolean>();
+
+/** Some module of the part takes its input from a channel. */
+function listens(def: PartDef): boolean {
+  let known = listening.get(def);
+  if (known === undefined) listening.set(def, (known = def.modules.some((m) => m.bind !== undefined)));
+  return known;
+}
+
+/** Where the channels of a member's stations stand for its modules; null = none of them listens. */
+export function channelsOf(island: IslandImpl, rec: Rec): ChannelSource | null {
+  const v = rec.vessel;
+  if (!v.parts.some((p) => listens(p.def))) return null;
+  return channelsAt(v, profilesOf(island), seatFor(island, rec)?.station ?? null, (channel) => leverOf(v, channel));
 }
 
 /** Some account has a seat in the member's vessel. */
@@ -119,9 +276,42 @@ export function seated(island: IslandImpl, rec: Rec): boolean {
   return false;
 }
 
+/** Who steers a member: the pilot at its helm, or, with nobody there, the goal that has a station it is flown from. */
 export function seatFor(island: IslandImpl, rec: Rec): Seat | null {
-  const seat = rec.pilot !== null ? island.seats.get(rec.pilot) : undefined;
+  if (rec.pilot === null) return goalSeat(island, rec, null);
+  const seat = island.seats.get(rec.pilot);
   return seat && seat.vesselId === rec.vessel.id ? seat : null;
+}
+
+/** The station of a member that a goal has (`goal` null: any goal, at a station the vessel is flown from), as a seat of that goal. */
+function goalSeat(island: IslandImpl, rec: Rec, goal: string | null): Seat | null {
+  const { parts } = rec.vessel;
+  for (let i = 0; i < parts.length; i++) {
+    const stations = parts[i]!.stations;
+    if (stations === undefined) continue;
+    for (const s of stations) {
+      if (s.goal === null || (goal !== null && s.goal !== goal)) continue;
+      if (goal === null && placesOf(parts[i]!.def).find((p) => p.item === s.station)?.helm !== true) continue;
+      const seat = new Seat(island, s.goal);
+      seat.vesselId = rec.vessel.id;
+      seat.craftId = rec.vessel.crafts[parts[i]!.craft]!.craftId;
+      seat.part = nameOfPart(rec.vessel, i);
+      seat.item = s.station;
+      return seat;
+    }
+  }
+  return null;
+}
+
+/** Where a principal is: its own seat, or the station it has as a goal. */
+export function seatOfPrincipal(island: IslandImpl, id: string): Seat | null {
+  const seat = island.seats.get(id);
+  if (seat !== undefined) return seat;
+  for (const rec of island.recs) {
+    const at = goalSeat(island, rec, id);
+    if (at !== null) return at;
+  }
+  return null;
 }
 
 /**
@@ -153,12 +343,20 @@ export function reseat(island: IslandImpl, rec: Rec, pieces: readonly Rec[], con
   aboard.sort((a, b) => byId(a.accountId, b.accountId));
   const holds = (p: Rec, craftId: string): boolean => p.vessel.crafts.some((c) => c.craftId === craftId);
   for (const seat of aboard) {
+    const own = ownPart(all, seat);
     const craftId = seat.craftId;
-    const at = craftId === null ? null : seatPart(all, craftId);
+    const at = own ?? (craftId === null ? null : seatPart(all, craftId));
     let to = at?.rec ?? (craftId === null ? undefined : all.find((p) => holds(p, craftId)));
     if (to === undefined) to = seat.accountId === helmPilot && controlKey !== null ? (all.find((p) => findPartByKey(p.vessel, controlKey) >= 0) ?? rec) : rec;
     seat.vesselId = to.vessel.id;
     if (at !== null) seat.craftId = at.craftId;
+    if (own !== null) seat.part = nameOfPart(to.vessel, own.part);
+    else if (seat.part !== null) {
+      // The part they sat in is gone and the craft is not: another place in it, with its levers at rest.
+      const craft = to.vessel.crafts.findIndex((c) => c.craftId === seat.craftId);
+      const place = craft < 0 ? null : freePlace(island, to, seat.accountId, craft, null, null);
+      takePlace(island, to, seat, typeof place === 'string' ? null : place);
+    }
     // Her control point is a part of her craft by its key: named again where it is now, or her command part if it left her.
     if (seat.controlPart !== null) seat.controlPart = controlPointIn(island, to, seat);
   }

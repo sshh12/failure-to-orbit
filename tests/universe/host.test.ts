@@ -368,7 +368,7 @@ describe('UniverseHost: a jump (U8) on real islands', () => {
     expect(rg.u.vessel('mal-1')!.status).toBe('passive');
     const again = rg.seat('mal', 'mal-1');
     expect(again.island.member('mal-1')).toMatchObject({ attended: true, pilot: 'mal' });
-    const seats = rg.journal(again.islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'seat');
+    const seats = rg.journal(again.islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'station');
     expect(seats).toHaveLength(1);
   });
 

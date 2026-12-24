@@ -13,7 +13,8 @@ import { vesselLeaves } from '../vessel/leaves';
 import { computeMassProps } from '../vessel/massProps';
 import { applyImpulse, separateVessel } from '../vessel/split';
 import type { StepContext, StructuralRecord } from '../vessel/types';
-import type { IslandCommand, IslandInput, ReferenceOrbit } from './api';
+import type { SeatCommand } from '../control/words';
+import type { IslandInput, ReferenceOrbit } from './api';
 import { encodeMember, memberVessel } from './codec';
 import { takeIssuedIds } from './divisions';
 import type { IslandImpl } from './island';
@@ -334,7 +335,7 @@ export function voidShadows(island: IslandImpl): void {
  * a stage or an abort, whose pieces are what the replica holds of the member's pieces of the same ids. False:
  * the twin did not take it as the member did (or it is another command): the replica's copy is not known.
  */
-export function commandOnTwin(island: IslandImpl, rec: Rec, s: Shadow, c: IslandCommand, craftId: string | null): boolean {
+export function commandOnTwin(island: IslandImpl, rec: Rec, s: Shadow, c: SeatCommand, craftId: string | null): boolean {
   const twin = s.rec.vessel;
   switch (c.kind) {
     case 'stage':
@@ -380,20 +381,19 @@ export function commandOnTwin(island: IslandImpl, rec: Rec, s: Shadow, c: Island
 /** What an input other than the levers leaves of what is known of the replicas' copies, where the island follows the break-ups (`following`); `target`: its address (`addressOf`). */
 export function inputVoids(island: IslandImpl, input: IslandInput, target: Rec | null): void {
   switch (input.kind) {
-    case 'controls':
-    case 'reference':
     case 'rate':
     case 'mergeAt':
     case 'reservation':
     case 'protect':
     case 'add':
-    case 'command':
+    case 'act':
     case 'settle':
     case 'clearing':
     case 'jump':
-      // Nothing of another member's vessel, and of its own nothing a replica is not given the same way (a command is seen to where it is executed).
+      // Nothing of another member's vessel, and of its own nothing a replica is not given the same way (an act is seen to where it is executed).
       return;
-    case 'seat':
+    case 'station':
+    case 'exit':
     case 'helm':
     case 'timer':
     case 'remove': {

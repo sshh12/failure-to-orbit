@@ -48,6 +48,7 @@
  * `DECODED_REPORT=<file>` appends what a run counted; `DECODED_SEEDS`, `DECODED_CALLS`, `DECODED_LANDING_CALLS`
  * size it; `DECODED_AUDIT=0` runs the comparison without the assertion mode.
  */
+import { said } from '../../support/said';
 import fs from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -71,7 +72,7 @@ import {
   type AdvanceReport,
   type FarSink,
   type Island,
-  type IslandCommand,
+  type SeatCommand,
   type IslandDeps,
   type IslandInput,
   type IslandTimer,
@@ -385,7 +386,7 @@ class Host {
     this.queued = this.queued.filter((t) => t >= tick);
     const at = ahead || this.queued.includes(tick) ? tick + 1 + this.pick(40) : tick;
     if (at > tick) this.queued.push(at);
-    return { k: 'input', input: { ...body, tick: at, accountId, seq: this.seq++ } as IslandInput };
+    return { k: 'input', input: said({ ...body, tick: at, accountId, seq: this.seq++ }) };
   }
 
   private id(): string {
@@ -528,7 +529,7 @@ class Host {
     }
     if (w < 53) {
       const stage = room && ids.length + 3 <= this.cfg.maxMembers && rng.next() < 0.3;
-      const command: IslandCommand = stage ? { kind: 'stage' } : this.of<IslandCommand>([{ kind: 'rcs', on: rng.next() < 0.7 }, { kind: 'sas', on: rng.next() < 0.5 }, { kind: 'lights' }, { kind: 'sasMode', mode: rng.next() < 0.5 ? 'prograde' : 'stability' }, { kind: 'fineControl', on: rng.next() < 0.5 }]);
+      const command: SeatCommand = stage ? { kind: 'stage' } : this.of<SeatCommand>([{ kind: 'rcs', on: rng.next() < 0.7 }, { kind: 'sas', on: rng.next() < 0.5 }, { kind: 'lights' }, { kind: 'sasMode', mode: rng.next() < 0.5 ? 'prograde' : 'stability' }, { kind: 'fineControl', on: rng.next() < 0.5 }]);
       return this.stamp(rig, rng.next() < 0.5, { kind: 'command', vesselId: helm ?? this.of(ids), command });
     }
     if (w < 58) return this.stamp(rig, rng.next() < 0.4, { kind: 'seat', vesselId: this.of(ids), aboard: rng.next() < 0.6 }, this.of(['pilot-b', 'pilot-c']));
@@ -882,7 +883,7 @@ describe('an island decoded from its codec answers every call as the island that
     expect(all.mixedPoints).toBeGreaterThan(SEEDS * 20);
     // Every kind of call the generator has was made.
     for (const k of ['step', 'advance', 'add', 'addValue:call', 'addValue:op', 'outside', 'guest', 'join', 'park', 'remove', 'settle', 'margins', 'pose', 'outcome', 'pair', 'terrain', 'hint']) expect(all.kinds.has(k), k).toBe(true);
-    for (const k of ['controls', 'command', 'seat', 'helm', 'timer', 'reservation', 'rate', 'mergeAt', 'add', 'remove', 'destruct']) expect([...all.kinds].some((x) => x.startsWith(`input:${k}`)), `input ${k}`).toBe(true);
+    for (const k of ['controls', 'act', 'station', 'exit', 'helm', 'timer', 'reservation', 'rate', 'mergeAt', 'add', 'remove', 'destruct']) expect([...all.kinds].some((x) => x.startsWith(`input:${k}`)), `input ${k}`).toBe(true);
     expect([...all.kinds].some((x) => x.endsWith(' ahead'))).toBe(true);
   }, 3_600_000);
 

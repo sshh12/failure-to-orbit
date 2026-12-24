@@ -28,6 +28,7 @@
  * epoch: a replay from a checkpoint taken before a debug mutator does not reproduce the island after it. A
  * flight with a mutator is no mission proof anyway (`cheatCounter`).
  */
+import type { PartKey } from '@/core/contracts/ids';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { JournalRow } from '@/core/contracts/universe';
 import { clockUpMsAt } from '@/core/contracts/universe';
@@ -86,6 +87,8 @@ interface SeatKept {
   reference: 'surface' | 'orbit';
   /** The craft she sits in, when it is not the craft of the vessel's helm; null: the helm's. */
   craftId: string | null;
+  at: { key: PartKey; item: string } | null;
+  number: number;
 }
 
 /** A row of the island's journal, written as the host writes its own (`UniverseHost.journalRow`). */
@@ -122,7 +125,7 @@ function seatsOf(u: Universe, island: Island): SeatKept[] {
     if (!seat) continue;
     const v = island.member(seat.vesselId)?.vessel;
     const helmCraft = v ? (v.crafts[v.helm.craft]?.craftId ?? null) : null;
-    out.push({ accountId: p.principal, vesselId: seat.vesselId, controls: seat.controls, sasHold: seat.sasHold, reference: seat.reference, craftId: seat.craftId !== helmCraft ? seat.craftId : null });
+    out.push({ accountId: p.principal, vesselId: seat.vesselId, ...seat.hand, reference: seat.reference, craftId: seat.craftId !== helmCraft ? seat.craftId : null, at: seat.part !== null && seat.item !== null ? { key: seat.part, item: seat.item } : null, number: seat.number });
   }
   return out.sort((a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0));
 }
@@ -179,9 +182,9 @@ function remake(host: UniverseHost, h: HostedIsland, tick: number, bodyId: strin
   const apply = (input: IslandInput): void => void host.giveInput(made, input);
   for (const s of seats) {
     if (!island.member(s.vesselId)) continue;
-    apply(s.craftId !== null ? { ...stamp(rec, tick), accountId: s.accountId, kind: 'seat', vesselId: s.vesselId, aboard: true, craftId: s.craftId } : { ...stamp(rec, tick), accountId: s.accountId, kind: 'seat', vesselId: s.vesselId, aboard: true });
-    apply({ tick, accountId: s.accountId, seq: 0, kind: 'controls', vesselId: s.vesselId, controls: s.controls, sasHold: s.sasHold });
-    apply({ tick, accountId: s.accountId, seq: 0, kind: 'reference', vesselId: s.vesselId, reference: s.reference });
+    apply({ ...stamp(rec, tick), accountId: s.accountId, kind: 'station', account: s.accountId, vesselId: s.vesselId, craftId: s.craftId, key: s.at?.key ?? null, item: s.at?.item ?? null, number: s.number });
+    apply(island.inputOf(s.accountId, { kind: 'controls', controls: s.controls, sasHold: s.sasHold }, { tick, seq: 0 }));
+    apply(island.inputOf(s.accountId, { kind: 'reference', reference: s.reference }, { tick, seq: 0 }));
   }
   journal(host, made, 'margins', null);
   island.refreshMargins();

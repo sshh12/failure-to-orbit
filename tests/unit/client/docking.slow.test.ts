@@ -36,6 +36,7 @@
  *    or undock are counted by their reason, exactly, and what each cost its pilot
  *    is stated (`watchEnters`).
  */
+import { called, heard } from '../../support/said';
 import { deflateRawSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
@@ -267,7 +268,7 @@ describe('two pilots through a hard dock and an undock over the wire, each a Net
     const bob = world.addBot('bob', profileOf('rtt150', 4));
     // (What each island sent costs its pilot, watched from before Bob's seat: his attach is a call the wire has no carrier for.)
     const cost = { ann: watchEnters(ann), bob: watchEnters(bob) };
-    // THE INPUTS THE SERVER'S ISLAND IS GIVEN BY A PILOT WHO IS NOT AT THE HELM OF THE VESSEL THEY NAME, by kind (builder 9,
+    // THE INPUTS THE SERVER'S ISLAND IS GIVEN BY A PILOT WHO IS NOT AT THE HELM OF THE VESSEL THEY SIT IN, by kind (builder 9,
     // `NetSession.seatInput`): the island refuses a `reference` 'Not at the helm' when it comes due, and a due input made it
     // STEP at that tick where no other replica was told of it (request contact-docking-6 and the lead's decision). Bob sat
     // aboard the pair and his seat gave its reference every 150 ms; a session sends no input its island will refuse.
@@ -276,8 +277,9 @@ describe('two pilots through a hard dock and an undock over the wire, each a Net
       const island = world.server.host.islandOfMember(f.vesselId)!.island;
       const apply = island.applyInput.bind(island);
       island.applyInput = (input) => {
-        const named = (input as { vesselId?: string }).vesselId;
-        if (input.kind !== 'seat' && named !== undefined && island.member(named) && island.member(named)!.pilot !== input.accountId) notAtHelm[`${input.accountId} ${input.kind}`] = (notAtHelm[`${input.accountId} ${input.kind}`] ?? 0) + 1;
+        const at = island.seatOf(input.accountId)?.vesselId;
+        const name = `${input.accountId} ${called(input)}`;
+        if (heard(input) !== null && at !== undefined && island.member(at)!.pilot !== input.accountId) notAtHelm[name] = (notAtHelm[name] ?? 0) + 1;
         return apply(input);
       };
     }
@@ -423,7 +425,7 @@ describe('two pilots through a hard dock and an undock over the wire, each a Net
     // (No island asked for, on either stream: on the compact one Ann's was 'asked' once until the replay followed the schedule.)
     for (const p of ['ann', 'bob'] as const) for (const reason of Object.keys(sent[p])) expect(reason === 'entered' || (UNCARRIED as readonly string[]).includes(reason), `${p}: ${reason}; ${line}`).toBe(true);
     if (carrierSetting()) expect(sent, line).toEqual({ ann: { entered: 1 }, bob: { entered: 1 } });
-    else expect(sent, line).toEqual({ ann: { entered: 1, 'input seat': 1, 'command lights': 1 }, bob: { entered: 1, 'command lights': 1 } });
+    else expect(sent, line).toEqual({ ann: { entered: 1, 'input station': 1, 'command lights': 1 }, bob: { entered: 1, 'command lights': 1 } });
     ann.session.dispose();
     bob.session.dispose();
   }, 300_000);

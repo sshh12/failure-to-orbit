@@ -280,6 +280,7 @@
   "modules": [
     {
       "type": "command",
+      "profile": "rocket",
       "crewCapacity": 4,
       "sas": true,
       "maxRateDegPerS": 2,

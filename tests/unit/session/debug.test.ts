@@ -83,7 +83,7 @@ describe('debug.setVesselState on a LocalSession over the universe', () => {
     // The pilot is still seated, with the controls it had.
     expect(u.pilots.get(PILOT)).toMatchObject({ vesselId: id, clockId: 'live' });
     expect(sim.island.seatOf(PILOT)).toMatchObject({ vesselId: id });
-    expect(sim.island.seatOf(PILOT)!.controls.throttle).toBe(0.25);
+    expect(sim.island.seatOf(PILOT)!.controls.throttle).toBeCloseTo(0.25, 4);
     expect(sim.island.member(id)!.attended).toBe(true);
     // And it flies on from there, about the Moon, the directory with it.
     sim.setControls(controls());

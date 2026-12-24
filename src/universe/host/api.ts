@@ -2,7 +2,7 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { CheckpointCadence, JournalRow, RemovalReason } from '@/core/contracts/universe';
-import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandOp, TerrainPolicy } from '@/sim/island';
+import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandOp, type SeatWord, TerrainPolicy } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import type { DirectoryPort, PortVessel } from '../port';
 import type { Effect } from '../records';
@@ -10,8 +10,8 @@ import type { Effect } from '../records';
 /** The island's `pose` operation. */
 export type PoseOp = Extract<IslandOp, { op: 'pose' }>;
 
-/** An input of a pilot's seat without its stamp (the host stamps it): controls, the velocity reference, a command. */
-export type SeatInput = { [K in 'controls' | 'reference' | 'command']: Omit<Extract<IslandInput, { kind: K }>, 'tick' | 'accountId' | 'seq'> }['controls' | 'reference' | 'command'];
+/** What a pilot says from their seat, and the vessel they believe they sit in (the host stamps it, the island addresses it). */
+export type SeatInput = SeatWord & { vesselId: string };
 
 /**
  * WHAT BECAME OF AN INPUT THE DIRECTORY ACCEPTED. The applied tick alone does not say it: an input that finds its island BEFORE its

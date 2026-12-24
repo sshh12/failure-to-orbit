@@ -238,10 +238,19 @@ export function giveDecided(host: HostImpl, e: Extract<Effect, { kind: 'islandIn
       return;
     }
   }
+  // (So does one who leaves a vessel that is on its way: they sit in none here yet.)
+  if (input.kind === 'exit' && host.movingIn.size > 0 && h.island.seatOf(input.account) === null) {
+    for (const [vesselId, w] of host.movingIn) {
+      if (w.islandId !== h.id) continue;
+      w.inputs.push(input);
+      putMovingIn(host, vesselId);
+    }
+    return;
+  }
   const receipt = giveInput(host, h, input);
   if (receipt.report) absorb(host, h, receipt.report);
   // (A helm that changes hands: what its pilot was told is queued for later is never applied, `dropUnhelmed`.)
-  if ((input.kind === 'seat' || input.kind === 'helm') && host.queuedInputs.size > 0) dropUnhelmed(host, h, input);
+  if ((input.kind === 'exit' || input.kind === 'helm') && host.queuedInputs.size > 0) dropUnhelmed(host, h, input);
 }
 
 /**

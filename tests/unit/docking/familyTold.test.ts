@@ -22,6 +22,7 @@
  *    the server decides the loss at the first step, a replica holds the dose at its limit.
  * RED BEFORE (src/sim as 0b2e11a2's): each kind told at the next control tick, the replica's island not the server's between.
  */
+import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
@@ -142,7 +143,7 @@ describe('the family told at its tick: the replica the server\'s island to the b
     v.w = quat.rotateInv(v.q, spin);
     island.add(v, { pilot: PILOT, attended: true });
     const r = fly(island, 3 * TPS, (k, give) => {
-      if (k === 5 || k === 137) give({ kind: 'command', vesselId: island.seatOf(PILOT)!.vesselId, command: { kind: 'stage' }, tick: island.tick, accountId: PILOT, seq: k });
+      if (k === 5 || k === 137) give(said({ kind: 'command', vesselId: island.seatOf(PILOT)!.vesselId, command: { kind: 'stage' }, tick: island.tick, accountId: PILOT, seq: k }));
     });
     holds(r, 'chuteFailed');
   });

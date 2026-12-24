@@ -17,9 +17,12 @@ export { AUTHORITATIVE_ONLY, decodeIslandInput, defsHashOf, encodeIslandInput, I
 export { IslandStateError, sameIslandShape } from './state';
 export { ArmedAuditError } from './armed';
 export { cutStride, followSchedule, joinRuns, landingsBetween, nextControlTick, nextGridTick, ScheduleError, steppedAt, type FollowOptions, type JumpRecord, type RateRecord, type ScheduleLog } from './schedule';
-export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, wireControlsOf } from './wire';
+export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, type SeatWord, wireControlsOf } from './wire';
 export { ROTATION_WARP_LIMIT, SAS_TRACK_ERROR } from './advance';
 export { pairReach, reachTime } from './links';
+export { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '../control/words';
+export { needsHelm } from '../control/machine';
+export { NOT_YET } from '../control/actions';
 export type { Seat } from './seats';
 export { underThresholdWatch } from './watch';
 export { bears } from './supports';

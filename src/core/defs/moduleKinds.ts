@@ -102,6 +102,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       maxRateDegPerS: from0,
       seats: listOf(record({ id: text, pos: vector, lookDir: direction, upDir: direction }), 0),
       hatch: optional(record({ pos: vector, dir: direction })),
+      profile: optional(text),
       remote: optional(flag),
       cockpit: optional(orNull(text)),
       sensorCamera: optional(camera),

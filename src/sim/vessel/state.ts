@@ -11,7 +11,7 @@
  * mass properties, the air, the loads, the sun sample, the contact summary and its timers; of each craft the
  * owner, the stage stack's place, its timers, the lend policy and the pending actions; of each part the
  * resources, the temperatures, the shielding, the joint's stress, the wear, the crew's dose, every module's state and
- * runtime; and the state that is ordered like the structure (probes, wet spheres, wakes).
+ * runtime, its stations; and the state that is ordered like the structure (probes, wet spheres, wakes).
  *
  * WHAT IS THE SHAPE, and so not in it: the vessel's id; of each part the instance id, the definition, the
  * craft, the parent, the stage group, the pose in the vessel, the fairing panel it is; of each craft the id
@@ -38,6 +38,7 @@
 import type { PartDef } from '@/core/contracts/defs';
 import { identKey } from './ident';
 import { readModules, writeModules } from '../modules';
+import { readStations, writeStations } from './stationState';
 import type { CarriedState, PendingAction, ProbeState, Vessel } from './types';
 
 /** What a state copy of a vessel is valid for: the ids, the part set and where each part is. Two vessels of one shape take each other's numbers. */
@@ -303,6 +304,7 @@ export function writeVesselState(b: StateBuffer, v: Vessel): void {
     a[n++] = p.wear;
     if (p.command !== null) a[n++] = p.command.gDose;
     n = writeModules(b, a, n, p);
+    n = writeStations(b, a, n, p);
   }
 
   const c = v.carried;
@@ -508,6 +510,7 @@ export function readVesselState(b: StateBuffer, v: Vessel): boolean {
     p.wear = a[n++]!;
     if (p.command !== null) p.command.gDose = a[n++]!;
     n = readModules(b, a, n, p);
+    n = readStations(b, a, n, p);
   }
 
   // The state that is ordered like the structure: into the objects the structure's probes point at where the

@@ -1,0 +1,52 @@
+import type { ActionArg, ActionDef } from '@/core/contracts/control';
+import { fullSteps } from '@/core/controls/bind';
+import { v3 } from '@/core/math/vec3';
+import { machineOf } from '../machine';
+import type { ActionContext, ActionHandler } from './types';
+
+/** Slower than this a craft is at rest, m/s. */
+const AT_REST = 0.5;
+
+const channelOf = (ctx: ActionContext, def: ActionDef): number => ctx.profile.def.channels.findIndex((c) => c.id === def.params?.['channel']);
+
+function set(ctx: ActionContext, i: number, value: number): string | null {
+  const channel = ctx.profile.def.channels[i]!;
+  const machine = machineOf(channel.id);
+  if (machine !== null) return machine.write(ctx.vessel, ctx.craft, value, ctx.ut, (e) => ctx.emit(e));
+  ctx.station.controls.values[i] = value;
+  return null;
+}
+
+function check(ctx: ActionContext, def: ActionDef, arg: ActionArg): string | null {
+  const i = channelOf(ctx, def);
+  if (i < 0) return 'No such switch';
+  if (arg.kind === 'number' && !(Number.isInteger(arg.value) && arg.value >= 0 && arg.value <= fullSteps(ctx.profile.def.channels[i]!))) return 'No such position';
+  if (def.params?.['resting'] === true && v3.len(ctx.vessel.aero.airVelocity) > AT_REST) return 'Only at rest';
+  return null;
+}
+
+/** A number sets the channel in its own steps; without one it is turned over. */
+export const switchOver: ActionHandler = {
+  does: 'switch',
+  check,
+  run(ctx, def, arg) {
+    const i = channelOf(ctx, def);
+    const machine = machineOf(ctx.profile.def.channels[i]!.id);
+    const now = machine ? machine.read(ctx.vessel, ctx.craft) : ctx.station.controls.values[i]!;
+    return set(ctx, i, arg.kind === 'number' ? arg.value : now === 0 ? 1 : 0);
+  },
+};
+
+/** One notch more or less of a channel with several. */
+export const step: ActionHandler = {
+  does: 'step',
+  check,
+  run(ctx, def) {
+    const i = channelOf(ctx, def);
+    const channel = ctx.profile.def.channels[i]!;
+    const now = ctx.station.controls.values[i]!;
+    const full = fullSteps(channel);
+    const next = now + Math.round(Number(def.params?.['by'] ?? 0) * full);
+    return set(ctx, i, Math.min(full, Math.max(channel.range === 'signed' ? -full : 0, next)));
+  },
+};

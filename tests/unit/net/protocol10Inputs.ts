@@ -4,12 +4,13 @@
  * island journals it - the account and sequence of its author, stamped at the tick it is applied at - and the message that
  * carries it.
  */
+import { said, type Say } from '../../support/said';
 import type { IslandOpMessage } from '@/core/contracts/net';
 import { encodeIslandInput, type IslandInput } from '@/sim/island';
 
 export const CORPUS_TICK = 112_588_903_840;
 
-type Unstamped = IslandInput extends infer I ? (I extends IslandInput ? Omit<I, 'tick' | 'accountId' | 'seq'> : never) : never;
+type Unstamped = Say;
 
 /** The inputs of the corpus, by name: the input and its author. */
 export const CORPUS_INPUTS: readonly { name: string; input: Unstamped; account: string }[] = [
@@ -31,8 +32,8 @@ export const CORPUS_INPUTS: readonly { name: string; input: Unstamped; account: 
   { name: 'clearing', input: { kind: 'clearing', a: 'alpha', b: 'beta', on: true, sinceTick: CORPUS_TICK - 400 }, account: 'directory' },
 ];
 
-/** The vessel an input names on the wire (`IslandOpMessage.vesselId`): its own `vesselId`, or '' for a kind that names none. */
-export function wireVesselOf(input: IslandInput): string {
+/** The vessel an input is for on the wire (`IslandOpMessage.vesselId`): the one it names or its author sits in, or '' for a kind that is for none. */
+export function wireVesselOf(input: Unstamped): string {
   return 'vesselId' in input ? input.vesselId : '';
 }
 
@@ -42,6 +43,6 @@ export function wireVesselOf(input: IslandInput): string {
  */
 export function corpusMessage(i: number, ahead = 0): { input: IslandInput; message: IslandOpMessage } {
   const c = CORPUS_INPUTS[i]!;
-  const input = { ...c.input, tick: CORPUS_TICK, accountId: c.account, seq: 17 + i } as IslandInput;
-  return { input, message: { type: 'islandOp', island: 3, epoch: 2, tick: CORPUS_TICK, seq: 4711 + i, vesselId: wireVesselOf(input), body: { op: 'input', input: encodeIslandInput(input), ahead }, checksum: null } };
+  const input = said({ ...c.input, tick: CORPUS_TICK, accountId: c.account, seq: 17 + i });
+  return { input, message: { type: 'islandOp', island: 3, epoch: 2, tick: CORPUS_TICK, seq: 4711 + i, vesselId: wireVesselOf(c.input), body: { op: 'input', input: encodeIslandInput(input), ahead }, checksum: null } };
 }

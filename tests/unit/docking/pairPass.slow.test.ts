@@ -3,6 +3,7 @@
  * contact without tunnelling, the three damage regimes as operations and events, explosions that reach a
  * neighbour, a checkpoint in the middle of a contact, and a replica that follows the server through one.
  */
+import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -164,10 +165,10 @@ describe('contact', () => {
     const { island, station, ferry } = approach(s, 0.05, 0.02);
     for (let i = 0; i < 240; i++) island.step();
     // The ferry's thrusters push it into the wall for ten seconds.
-    island.applyInput({ kind: 'seat', tick: island.tick, accountId: 'pilot', seq: 1, vesselId: 'ferry', aboard: true });
+    island.applyInput(said({ kind: 'seat', tick: island.tick, accountId: 'pilot', seq: 1, vesselId: 'ferry', aboard: true }));
     island.applyInput({ kind: 'helm', tick: island.tick, accountId: 'pilot', seq: 2, vesselId: 'ferry', pilot: 'pilot', craftId: null, controlPartKey: null });
-    expect(island.applyInput({ kind: 'command', tick: island.tick, accountId: 'pilot', seq: 3, vesselId: 'ferry', command: { kind: 'rcs', on: true } }).outcome?.ok).toBe(true);
-    island.applyInput({ kind: 'controls', tick: island.tick, accountId: 'pilot', seq: 4, vesselId: 'ferry', controls: { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 1, z: 0 }, throttle: 0 }, sasHold: null });
+    expect(island.applyInput(said({ kind: 'command', tick: island.tick, accountId: 'pilot', seq: 3, vesselId: 'ferry', command: { kind: 'rcs', on: true } })).outcome?.ok).toBe(true);
+    island.applyInput(said({ kind: 'controls', tick: island.tick, accountId: 'pilot', seq: 4, vesselId: 'ferry', controls: { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 1, z: 0 }, throttle: 0 }, sasHold: null }));
     let min = Infinity;
     let thrust = 0;
     for (let i = 0; i < 1200; i++) {

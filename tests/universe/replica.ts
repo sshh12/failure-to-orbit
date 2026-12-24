@@ -307,7 +307,7 @@ export class Replica {
         this.inputsApplied.push(q.input);
       }
       this.queueAt = this.queueAt.filter((x) => x.at !== now);
-      for (const d of this.due.filter((x) => x.tick <= now).sort((a, b) => a.seq - b.seq)) island.applyInput({ ...d.input, tick: now, accountId: this.accountId, seq: d.seq } as IslandInput);
+      for (const d of this.due.filter((x) => x.tick <= now).sort((a, b) => a.seq - b.seq)) island.applyInput(island.inputOf(this.accountId, d.input, { tick: now, seq: d.seq }));
       this.due = this.due.filter((x) => x.tick > now);
       // The other helms: the control state the frames report at this tick, then the commands the events tell of.
       expect(this.states.filter((s) => s.tick < now), 'a control state arrived for a tick the replica has left').toEqual([]);

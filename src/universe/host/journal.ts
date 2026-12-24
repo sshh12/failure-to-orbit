@@ -165,7 +165,7 @@ export function journaledIsland(host: HostImpl, islandId: string): Island | null
   const journaled = new Map<string | symbol, unknown>();
   journaled.set('applyInput', (input: IslandInput): InputReceipt => {
     // (The row keeps the controls as they were given: the caller's object is its own to change afterwards.)
-    const kept = input.kind === 'controls' && host.retainJournal ? { ...input, controls: { ...input.controls, translate: { ...input.controls.translate } }, sasHold: input.sasHold ? { ...input.sasHold } : null } : input;
+    const kept = input.kind === 'controls' && host.retainJournal ? { ...input, controls: { ...input.controls, values: input.controls.values.slice() } } : input;
     return giveInput(host, h, input, kept);
   });
   journaled.set('settle', (vesselId: string): void => {

@@ -7,7 +7,7 @@
  * THE SCENES: an Atoll station and two crew ferries, each ferry flown by its own pilot, docked at two of the station's
  * side ports (one vessel of three craft, two links). TWO PILOTED CRAFT: nobody aboard the station. THREE: the station
  * flown too. What moves the whole vessel is the helm's; a pilot's own craft's commands are hers at the helm or not
- * (`COMMAND_AUTHORITY`, ownCraft.test.ts); the helm is handed over by its holder (`helm`) or passes by rule.
+ * (ownCraft.test.ts); the helm is handed over by its holder (`helm`) or passes by rule.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SimEvent } from '@/core/contracts/sim';

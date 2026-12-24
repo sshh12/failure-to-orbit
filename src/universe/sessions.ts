@@ -386,7 +386,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: 
   }
   const island = islandOf(u, rec);
   const tick = Math.max(island ? island.tick : rec.headTick, u.tickOf(clock));
-  if (island) islandInput(u, island, { ...stamp(island, tick), accountId: who, kind: 'seat', vesselId: rec.id, aboard: false });
+  if (island) islandInput(u, island, { ...stamp(island, tick), accountId: who, kind: 'exit', account: who });
   clock.members.delete(who);
   const others = u.pilotsAboard(rec.id).filter((p) => p !== pilot);
   release();
@@ -451,9 +451,9 @@ export function seatCraftOf(u: UniverseCore, rec: VesselRec, accountId: AccountI
   return rec.crafts.length === 1 || rec.crafts.some((c) => c.command && c.ownerId !== accountId) ? theirs.craftId : null;
 }
 
-/** The island's `seat` input that puts a pilot aboard `rec` at the stamp `at`: in `craftId`, when it is named. */
+/** The island's `station` input that puts a pilot aboard `rec` at the stamp `at`: in `craftId`, when it is named. */
 function seatInput(at: { tick: number; accountId: string; seq: number }, who: PrincipalId, rec: VesselRec, craftId: string | null): IslandInput {
-  return { ...at, accountId: who, kind: 'seat', vesselId: rec.id, aboard: true, ...(craftId === null ? {} : { craftId }) };
+  return { ...at, accountId: who, kind: 'station', account: who, vesselId: rec.id, craftId, key: null, item: null, number: 1 };
 }
 
 /** Put a pilot in a vessel on a clock at a tick: the vessel is attended from here, in an island before a control input is accepted. */

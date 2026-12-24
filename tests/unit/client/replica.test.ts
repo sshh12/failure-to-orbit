@@ -12,6 +12,7 @@
  * island's bounds; a stall; the island sent again while an own input is unanswered; a command that waits for
  * the server's answer, and one that is refused after it was shown; `islandSlow` as a check.
  */
+import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { IslandKeyMessage, IslandOpBody, IslandOpMessage, IslandSlowMessage } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -121,7 +122,7 @@ class Twin {
 
   /** An input reaches the server: applied at its stamp when the server has not passed it, else at once. */
   serverInput(input: OwnInput, stamp: number, accountId = PILOT): InputReceipt {
-    const receipt = this.server.applyInput({ ...input, tick: stamp, accountId, seq: ++this.inputSeq } as IslandInput);
+    const receipt = this.server.applyInput(said({ ...input, tick: stamp, accountId, seq: ++this.inputSeq }));
     if (receipt.report) this.report(receipt.report);
     return receipt;
   }

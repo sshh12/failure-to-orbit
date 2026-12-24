@@ -2,7 +2,9 @@
 import { type ControlInputs, NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import type { StoredValue } from '@/core/contracts/universe';
 import type { Vec3 } from '@/core/math/vec3';
-import type { AdvanceReport, Island, IslandInput } from '@/sim/island';
+import type { PartKey } from '@/core/contracts/ids';
+import type { AdvanceReport, Island, IslandInput, SeatWord } from '@/sim/island';
+import { samePart } from '@/sim/vessel/ids';
 import type { HostImpl } from '../host';
 import type { Effect } from '../records';
 import { absorb } from './absorb';
@@ -23,18 +25,23 @@ export interface CarriedSeat {
   accountId: string;
   /** It flies the vessel (the helm): its controls are the latched ones. */
   helm: boolean;
+  /** What the hands ask (`Seated.hand`): what a plan has set travels in the vessel itself. */
   controls: ControlInputs;
   sasHold: Vec3 | null;
   reference: 'surface' | 'orbit';
   /** The craft of the vessel they sit in, when it is not the craft of the vessel's helm (every pilot sits in their own craft); absent: the helm's craft. */
   craftId?: string;
+  /** The station they sit at; absent: the first free one of the craft. */
+  at?: { key: PartKey; item: string };
+  /** The count of the stations they have had (`Seated.number`). */
+  number: number;
 }
 
-export const seatDoc = (s: CarriedSeat): StoredValue => ({ accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(s.craftId !== undefined ? { craftId: s.craftId } : {}) });
+export const seatDoc = (s: CarriedSeat): StoredValue => ({ accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(s.craftId !== undefined ? { craftId: s.craftId } : {}), ...(s.at !== undefined ? { at: { key: { ...s.at.key }, item: s.at.item } } : {}), number: s.number });
 
 export function seatOfDoc(doc: StoredValue): CarriedSeat {
   const s = doc as unknown as CarriedSeat;
-  return { accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(typeof s.craftId === 'string' ? { craftId: s.craftId } : {}) };
+  return { accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(typeof s.craftId === 'string' ? { craftId: s.craftId } : {}), ...(s.at !== undefined ? { at: { key: { ...s.at.key }, item: s.at.item } } : {}), number: s.number };
 }
 
 export function putCarried(host: HostImpl, vesselId: string): void {
@@ -68,12 +75,12 @@ export function seatsOf(host: HostImpl, island: Island, vesselId: string): Carri
       // input stays with the island the vessel leaves and is never applied there. In the craft the directory chose
       // (`PilotRec.seatCraft`).
       if (p.holding) continue;
-      out.push({ accountId: p.principal, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}) });
+      out.push({ accountId: p.principal, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}), number: 1 });
       continue;
     }
     if (seat.vesselId !== vesselId) continue;
     const own = seat.craftId !== null && seat.craftId !== helmCraft ? { craftId: seat.craftId } : {};
-    out.push({ accountId: p.principal, helm: p.principal === helm, controls: { ...seat.controls, translate: { ...seat.controls.translate } }, sasHold: seat.sasHold ? { ...seat.sasHold } : null, reference: seat.reference, ...own });
+    out.push({ accountId: p.principal, helm: p.principal === helm, ...seat.hand, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number });
   }
   return out;
 }
@@ -97,12 +104,18 @@ export function reseat(host: HostImpl, h: HostedIsland, vesselId: string, seats:
   let passing = 0;
   for (const s of seats) {
     const at = (): { tick: number; accountId: string; seq: number } => ({ tick: h.island.tick, accountId: s.accountId, seq: (rec ? host.u.nextInputSeq(h.id) : null) ?? passing++ });
+    const say = (word: SeatWord): void => {
+      const { tick, accountId, seq } = at();
+      give(h.island.inputOf(accountId, word, { tick, seq }));
+    };
     // (In the craft they sat in where it was not the helm's. The helm's seat was
     // made by the `add` in the helm's craft; one that sat elsewhere is put back in their own.)
-    if (!s.helm || s.craftId !== undefined) give(s.craftId !== undefined ? { ...at(), kind: 'seat', vesselId, aboard: true, craftId: s.craftId } : { ...at(), kind: 'seat', vesselId, aboard: true });
+    const now = h.island.seatOf(s.accountId);
+    if (!s.helm || s.craftId !== undefined || now === null || now.number !== s.number || (s.at !== undefined && !(samePart(now.part, s.at.key) && now.item === s.at.item)))
+      give({ ...at(), kind: 'station', account: s.accountId, vesselId, craftId: s.craftId ?? null, key: s.at?.key ?? null, item: s.at?.item ?? null, number: s.number });
     if (!s.helm) continue;
-    give({ ...at(), kind: 'reference', vesselId, reference: s.reference });
-    give({ ...at(), kind: 'controls', vesselId, controls: s.controls, sasHold: s.sasHold });
+    say({ kind: 'reference', reference: s.reference });
+    say({ kind: 'controls', controls: s.controls, sasHold: s.sasHold });
   }
 }
 
@@ -139,7 +152,7 @@ export function seatHeld(host: HostImpl, e: Extract<Effect, { kind: 'seat' }>): 
       // A SEAT NAMES ITS CRAFT: the one the directory chose for them (`PilotRec.seatCraft`). Naming none, the island would seat
       // them in the craft of the vessel's helm, whose commands they would then give.
       const craftId = host.u.pilots.get(e.accountId)?.seatCraft;
-      kept.seats.push({ accountId: e.accountId, helm, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(craftId !== undefined ? { craftId } : {}) });
+      kept.seats.push({ accountId: e.accountId, helm, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(craftId !== undefined ? { craftId } : {}), number: 1 });
       if (helm) kept.pilot = e.accountId;
       kept.attended = true;
       host.carried.set(e.vesselId, kept);

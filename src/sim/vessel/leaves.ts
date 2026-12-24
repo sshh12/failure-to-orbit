@@ -7,7 +7,8 @@
  * THE ORDER: depth first; an object's members by their names in code-unit order (never the order they were
  * put in: a vessel that was decoded and one that was assembled are walked alike); an array's and a typed
  * array's elements by index. LEFT OUT: the members named `def` (a part's definition), `vehicle` (a craft's
- * vehicle definition) and `struct` (the structure cache, derived): shared, never state; and `name` (the
+ * vehicle definition) and `struct` (the structure cache, derived): shared, never state; `stations` (every holder
+ * of the vessel is given what hands and plans ask by itself, as inputs); and `name` (the
  * vessel's and its craft's labels, which the island's member blobs do not carry: a replica may hold others).
  *
  * THE SHAPE MARK is a hash over everything that is not a number or a boolean: the member names, the lengths
@@ -17,7 +18,7 @@
  */
 import type { Vessel } from './types';
 
-const SKIP = new Set(['def', 'vehicle', 'struct', 'name']);
+const SKIP = new Set(['def', 'vehicle', 'struct', 'name', 'stations']);
 
 /** FNV-1a over the UTF-16 code units of a string, continued from `h`. */
 function mix(h: number, s: string): number {

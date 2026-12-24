@@ -96,7 +96,7 @@ import type { Quat } from '@/core/math/quat';
 import { quat } from '@/core/math/quat';
 import { spanText } from '@/core/spans';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
+import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember, type SeatWord } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/modules/engine';
@@ -383,14 +383,15 @@ export function controlFrameOf(island: number, c: ControlChange, frames: Session
  * there is none. Levers are taken to the wire's grid as `wireControlsOf` takes the seat's.
  */
 export function controlsAfter(island: Island, m: IslandMember, state: WireControlState, input: IslandInput): WireControlState {
-  if (input.kind !== 'controls' && input.kind !== 'reference' && input.kind !== 'command') return state;
+  const word = island.wordOf(input);
+  if (word === null) return state;
   const seat = island.seatOf(input.accountId);
   if (!seat || seat.vesselId !== m.vessel.id || m.pilot !== input.accountId) return state;
-  if (input.kind === 'reference') return { ...state, velocityReference: input.reference };
+  if (word.kind === 'reference') return { ...state, velocityReference: word.reference };
   if (!m.controllable) return state;
-  if (input.kind === 'controls') {
-    const c = input.controls;
-    const hold = input.sasHold;
+  if (word.kind === 'controls') {
+    const c = word.controls;
+    const hold = word.sasHold;
     return {
       ...state,
       throttle: Math.max(0, Math.min(255, Math.round(c.throttle * 255))),
@@ -403,15 +404,15 @@ export function controlsAfter(island: Island, m: IslandMember, state: WireContro
       sasHold: hold ? { x: f32(hold.x), y: f32(hold.y), z: f32(hold.z) } : null,
     };
   }
-  switch (input.command.kind) {
+  switch (word.command.kind) {
     case 'sas':
-      return input.command.on && !structureOf(m.vessel).sasAvailable ? state : { ...state, sasEnabled: input.command.on };
+      return word.command.on && !structureOf(m.vessel).sasAvailable ? state : { ...state, sasEnabled: word.command.on };
     case 'sasMode':
-      return { ...state, sasMode: input.command.mode };
+      return { ...state, sasMode: word.command.mode };
     case 'rcs':
-      return { ...state, rcsEnabled: input.command.on };
+      return { ...state, rcsEnabled: word.command.on };
     case 'fineControl':
-      return { ...state, fineControl: input.command.on };
+      return { ...state, fineControl: word.command.on };
     default:
       return state;
   }
@@ -1556,22 +1557,31 @@ class Trail<T> {
  */
 export const UNCARRIED = ['add', 'input unplaced'] as const;
 /** What the stream of protocol 9 had no carrier for besides (`carryInputs` false), each said again in the island: an input of its kind other than the levers, the reference and the helm's four, `stage` and `legs`; every other command as 'command abort' or 'command lights'. */
-export const UNCARRIED_BEFORE_PROTOCOL_10 = ['input seat', 'input helm', 'input add', 'input remove', 'input reservation', 'input destruct', 'input timer', 'input rate', 'input mergeAt', 'input protect', 'input settle', 'input clearing', 'command abort', 'command lights'] as const;
+export const UNCARRIED_BEFORE_PROTOCOL_10 = ['input exit', 'input station', 'input engage', 'input helm', 'input add', 'input remove', 'input reservation', 'input destruct', 'input timer', 'input rate', 'input mergeAt', 'input protect', 'input settle', 'input clearing', 'command abort', 'command lights'] as const;
 export type Uncarried = (typeof UNCARRIED)[number] | `input ${IslandInput['kind']}` | 'command abort' | 'command lights';
 
 /**
- * THE KINDS THE `input` OPERATION CARRIES (protocol 10; request universe-directory-43 item 1 as its amendment A has
- * it): every input of a kind `INPUT_REPLICATION` marks 'apply' (a replica applies it at its tick as the authoritative
- * island did) BUT the levers and the navball's reference (`controls`, `reference`: the control frames carry them, and
- * a refused one is no landing) and the commands `stage` and `legs` (the island's events `stageFired` and
- * `legsToggled` carry them). The helm's four commands (`sas`, `sasMode`, `rcs`, `fineControl`) ARE carried, besides
- * the frames that foretell them (amendment A: a division gives the vessel's switches to both pieces, so where one is
- * applied before a division at one stamp a frame of that stamp, which a replica sets after the operations, cannot
- * say it). Never an authoritative-only kind (`destruct`: its `destroy` operation tells it).
+ * The inputs the `input` operation carries: every one a replica applies as the island did, but the levers and the ball's reference (the
+ * control frames carry them, and a refused one is no landing) and the stage and the legs (events of the island tell of them). The other
+ * switches of a helm are carried besides the frames that foretell them: a division gives them to both pieces, and a frame of the same
+ * stamp, set after the operations, cannot say one that was applied before it.
  */
-export function carriedByInput(input: IslandInput): boolean {
-  if (INPUT_REPLICATION[input.kind].replica !== 'apply' || input.kind === 'controls' || input.kind === 'reference') return false;
-  return input.kind !== 'command' || (input.command.kind !== 'stage' && input.command.kind !== 'legs');
+export function carriedByInput(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
+  if (INPUT_REPLICATION[input.kind].replica !== 'apply' || input.kind === 'controls') return false;
+  const word = island.wordOf(input);
+  return word === null || (word.kind === 'command' && word.command.kind !== 'stage' && word.command.kind !== 'legs');
+}
+
+/** What the control frames of a vessel say. */
+const inFrames = (word: SeatWord | null): boolean =>
+  word !== null && (word.kind !== 'command' || word.command.kind === 'sas' || word.command.kind === 'sasMode' || word.command.kind === 'rcs' || word.command.kind === 'fineControl');
+
+/** The member a hand's input is for: where its principal sits, or will by the queue. */
+function memberOf(island: Island, accountId: string): IslandMember | null {
+  const seat = island.seatOf(accountId);
+  if (seat !== null) return island.member(seat.vesselId);
+  for (const i of island.queued()) if (i.kind === 'station' && i.account === accountId) return island.member(i.vesselId);
+  return null;
 }
 
 /** Why a session was sent an island: it entered one, it is in another, the island's epoch changed, it asked, or a call the wire cannot carry. */
@@ -1906,23 +1916,25 @@ export class IslandStream implements HostListener {
       return;
     }
     const input = row.input as IslandInput;
-    if (input.kind === 'controls' || input.kind === 'reference' || (input.kind === 'command' && (input.command.kind === 'sas' || input.command.kind === 'sasMode' || input.command.kind === 'rcs' || input.command.kind === 'fineControl'))) {
+    const word = h.island.wordOf(input);
+    if (inFrames(word)) {
       // Applied in the call that follows (the island stands at its tick), or queued for a later one. EITHER WAY THE
       // WATCHERS ARE TOLD NOW what it leaves at the tick it is applied at (`foretell`). (The helm's four are carried
       // besides, as the island applies them: `inputTaken`.)
-      const m = h.island.member(input.vesselId);
+      const m = memberOf(h.island, input.accountId);
       if (!m) return;
+      const vesselId = m.vessel.id;
       const now = input.tick <= h.island.tick;
       const before = wireControlsOf(h.island, m);
-      l.pending.push({ tick: now ? h.island.tick : input.tick, vesselId: input.vesselId, author: input.accountId, slot: m.slot, queued: !now, input, after: before, changes: false, told: null });
-      this.foretell(l, h.island, input.vesselId);
+      l.pending.push({ tick: now ? h.island.tick : input.tick, vesselId, author: input.accountId, slot: m.slot, queued: !now, input, after: before, changes: false, told: null });
+      this.foretell(l, h.island, vesselId);
       return;
     }
     // A stage and the legs are told by the island's own events, at the tick they are applied at.
-    if (input.kind === 'command' && (input.command.kind === 'stage' || input.command.kind === 'legs')) return;
+    if (word?.kind === 'command' && (word.command.kind === 'stage' || word.command.kind === 'legs')) return;
     // PROTOCOL 10: the input goes as the `input` operation when the island has taken it (`inputTaken`).
     if (this.carriesInputs) return;
-    if (input.kind === 'command') l.uncarried.push({ what: input.command.kind === 'abort' ? 'command abort' : 'command lights', author: input.accountId });
+    if (input.kind === 'act') l.uncarried.push({ what: word?.kind === 'command' && word.command.kind === 'abort' ? 'command abort' : 'command lights', author: input.accountId });
     else l.uncarried.push({ what: `input ${input.kind}`, author: null });
   }
 
@@ -1945,13 +1957,13 @@ export class IslandStream implements HostListener {
    *    A destruct is never carried: its `destroy` operation is.
    */
   inputTaken(islandId: string, input: IslandInput, receipt: InputReceipt): void {
-    if (!this.carriesInputs || !receipt.accepted || !carriedByInput(input)) return;
+    if (!this.carriesInputs || !receipt.accepted) return;
     const h = this.host.islands.get(islandId);
-    if (!h) return;
+    if (!h || !carriedByInput(h.island, input)) return;
     const l = this.log(islandId);
     const tick = Math.max(input.tick, h.island.tick);
     const applied: IslandInput = input.tick === tick ? input : { ...input, tick };
-    const vesselId = 'vesselId' in applied ? applied.vesselId : '';
+    const vesselId = 'vesselId' in applied ? applied.vesselId : applied.kind === 'act' || applied.kind === 'exit' ? (receipt.outcome?.vesselId ?? receipt.left ?? memberOf(h.island, applied.accountId)?.vessel.id ?? '') : '';
     // THE ROUTE (protocol 11, `ahead`; request lead-25, universe-directory-49 A): the stamp less the tick the island stood at
     // when it took the input. The host tells this right after the island's `applyInput` (`UniverseHost.giveInput`), which
     // moves no island: so 0 for an input taken in the call (a late one restamped at the island's tick among them) and the
@@ -1959,7 +1971,7 @@ export class IslandStream implements HostListener {
     // carry it as it is; tests/universe/input-carrier.test.ts 'THE ROUTE STATED').
     const message: IslandOpMessage = { type: 'islandOp', island: islandNumber(islandId), epoch: this.port.islands.get(islandId)?.epoch ?? 0, tick, seq: ++h.opSeq, vesselId, body: { op: 'input', input: encodeIslandInput(applied), ahead: tick - h.island.tick }, checksum: null };
     l.ops.push(message);
-    if (input.kind === 'command') this.commandAuthors.set(message, input.accountId);
+    if (input.kind === 'act') this.commandAuthors.set(message, input.accountId);
   }
 
   /**

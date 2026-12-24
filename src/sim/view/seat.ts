@@ -12,7 +12,7 @@ import { PHYSICS_DT } from '@/core/contracts/defs';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { dirFromLatLon } from '../frames/bodyFrames';
-import type { InputReceipt, Island, IslandInput } from '../island';
+import type { InputReceipt, Island, SeatWord } from '../island';
 import type { BodyFrames } from '../island/frames';
 import { IMPACT_DISC_RADIUS, IMPACT_HINT_DWELL } from '../island/terrainPolicy';
 import type { Vessel } from '../vessel';
@@ -20,9 +20,8 @@ import type { Planning } from './planning';
 import type { Presenter } from './presenter';
 import { comOf } from './snapshot';
 
-type Stamp = 'tick' | 'accountId' | 'seq';
-/** An input of the pilot without its stamp (the seat stamps it for the island's tick). */
-export type PilotInput = { [K in IslandInput['kind']]: Omit<Extract<IslandInput, { kind: K }>, Stamp> }['controls' | 'reference' | 'command' | 'seat'];
+/** What the pilot says from the seat (the seat stamps it for the island's tick). */
+export type PilotInput = SeatWord;
 
 /** What the seat reads of its host. */
 export interface SeatHost {
@@ -104,10 +103,10 @@ export class PilotSeat {
     this.seen = null;
     const seat = h.island.seatOf(this.accountId);
     if (seat) {
-      const stamp = { tick: h.island.tick, accountId: this.accountId, seq: 0 };
+      const stamp = { tick: h.island.tick, seq: 0 };
       const to = h.inputs ?? h.island;
-      if (seat.sasHold !== null) to.applyInput({ ...stamp, kind: 'controls', vesselId: seat.vesselId, controls: seat.controls, sasHold: null });
-      if (h.island.member(seat.vesselId)?.vessel.sas.mode === 'maneuver') to.applyInput({ ...stamp, kind: 'command', vesselId: seat.vesselId, command: { kind: 'sasMode', mode: 'stability' } });
+      if (seat.sasHold !== null) to.applyInput(h.island.inputOf(this.accountId, { kind: 'controls', controls: seat.controls, sasHold: null }, stamp));
+      if (h.island.member(seat.vesselId)?.vessel.sas.mode === 'maneuver') to.applyInput(h.island.inputOf(this.accountId, { kind: 'command', command: { kind: 'sasMode', mode: 'stability' } }, stamp));
     }
     h.plan.clear();
     h.relimit();
@@ -116,7 +115,8 @@ export class PilotSeat {
 
   /** Give the seat an input stamped for the island's tick (applied at once). */
   input(i: PilotInput): InputReceipt {
-    return (this.h.inputs ?? this.h.island).applyInput({ ...i, tick: this.h.island.tick, accountId: this.accountId, seq: 0 });
+    const { island } = this.h;
+    return (this.h.inputs ?? island).applyInput(island.inputOf(this.accountId, i, { tick: island.tick, seq: 0 }));
   }
 
   /** The pilot's continuous controls: latched by the island for the seat. */
@@ -128,7 +128,7 @@ export class PilotSeat {
     const live = (x: number): boolean => Number.isFinite(x) && x !== 0;
     if ((Number.isFinite(c.throttle) && c.throttle > 0) || live(c.pitch) || live(c.yaw) || live(c.roll) || live(c.translate.x) || live(c.translate.y) || live(c.translate.z)) h.liveInput();
     if (!h.view.present) return;
-    this.input({ kind: 'controls', vesselId: this.craft.id, controls: inputs, sasHold: h.island.seatOf(this.accountId)?.sasHold ?? null });
+    this.input({ kind: 'controls', controls: inputs, sasHold: h.island.seatOf(this.accountId)?.sasHold ?? null });
     // (An island that has no seat for the pilot latched nothing: the levers were refused there, and nothing a snapshot shows changed.)
     const n = h.island.seatOf(this.accountId)?.controls;
     if (!n) return;
@@ -158,7 +158,7 @@ export class PilotSeat {
     if (!seat || seat.vesselId !== this.craft.id || h.island.member(this.craft.id)?.pilot !== this.accountId) return;
     const mode = this.craft.sas.mode;
     const hold = mode === 'maneuver' ? h.plan.maneuverHold() : (SAS_TARGET_MODES as readonly SasMode[]).includes(mode) ? h.view.targetHold(mode) : this.driftHold(mode);
-    if (hold !== null || seat.sasHold !== null) this.input({ kind: 'controls', vesselId: this.craft.id, controls: seat.controls, sasHold: hold });
+    if (hold !== null || seat.sasHold !== null) this.input({ kind: 'controls', controls: seat.controls, sasHold: hold });
   }
 
   /** The velocity the pilot's holds refer to follows the navball's mode. */
@@ -170,7 +170,7 @@ export class PilotSeat {
     const seat = h.island.seatOf(this.accountId);
     if (seat === null || seat.vesselId !== this.craft.id || h.island.member(this.craft.id)?.pilot !== this.accountId) return;
     const reference = h.plan.navballMode === 'surface' ? 'surface' : 'orbit';
-    if (seat.reference !== reference) this.input({ kind: 'reference', vesselId: this.craft.id, reference });
+    if (seat.reference !== reference) this.input({ kind: 'reference', reference });
   }
 
   /**
@@ -185,7 +185,7 @@ export class PilotSeat {
     h.plan.setTarget(ref, h.frames.altitudeAt(a.bodyId, comOf(a).r, h.island.ut), h.frames.base(a.bodyId).def.navballSwitchAltitude);
     const mode = this.craft.sas.mode;
     const needsPort = mode === 'portAlign' && h.plan.targetCraft?.portId == null;
-    if (h.view.present && (SAS_TARGET_MODES as readonly SasMode[]).includes(mode) && (h.plan.targetCraft === null || needsPort)) this.input({ kind: 'command', vesselId: this.craft.id, command: { kind: 'sasMode', mode: 'stability' } });
+    if (h.view.present && (SAS_TARGET_MODES as readonly SasMode[]).includes(mode) && (h.plan.targetCraft === null || needsPort)) this.input({ kind: 'command', command: { kind: 'sasMode', mode: 'stability' } });
     this.sendReference();
     h.relimit();
     h.touch();
@@ -251,7 +251,7 @@ export class PilotSeat {
     const h = this.h;
     if (!h.plan.dropNode(id)) return;
     if (completed) h.view.push({ type: 'nodeCompleted', ut: h.island.ut, vesselId: this.craft.id, nodeId: id });
-    if (h.plan.nodes.length === 0 && h.view.present && this.craft.sas.mode === 'maneuver') this.input({ kind: 'command', vesselId: this.craft.id, command: { kind: 'sasMode', mode: 'stability' } });
+    if (h.plan.nodes.length === 0 && h.view.present && this.craft.sas.mode === 'maneuver') this.input({ kind: 'command', command: { kind: 'sasMode', mode: 'stability' } });
     h.relimit();
     h.touch();
   }

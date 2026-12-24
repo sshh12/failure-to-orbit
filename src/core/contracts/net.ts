@@ -1559,8 +1559,9 @@ export interface CapabilityReport {
  * 20: a vessel's state holds the modules of each part in one block, by the tables of their fields.
  * 21: an owner who gives a craft up says whether it is scrapped; a ship on its pad states the end of its stay.
  * 22: the rules state how many vehicles may stand in one place, and no shorter terms for those who visited once.
+ * 23: a vessel's state holds its stations, and the island's inputs are samples and acts of a station.
  */
-export const WIRE_PROTOCOL_VERSION = 22;
+export const WIRE_PROTOCOL_VERSION = 23;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one

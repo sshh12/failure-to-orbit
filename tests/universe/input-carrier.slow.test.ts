@@ -18,6 +18,7 @@
  * not, when it is her own command); Cy's not at all when it was in the bytes it was sent; no session was sent the
  * island for it. The twin: the stream of protocol 9 (`carryInputs` false) sends the island again for each.
  */
+import { said } from '../support/said';
 import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
@@ -83,10 +84,10 @@ type Given = { by: 'island'; input: (tick: number, seq: number) => IslandInput }
 
 /** Every kind the host gives an island and the `input` operation carries (the `add` input the host never gives: its own `add` call is a row of its own, `UNCARRIED`; a `remove` input is the directory's, flown in the product's scenes). */
 const KINDS: { name: string; given: Given }[] = [
-  { name: 'seat (Dan aboard Cy\'s ferry)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: 'dan', seq, kind: 'seat', vesselId: 'gamma', aboard: true }) } },
+  { name: 'seat (Dan aboard Cy\'s ferry)', given: { by: 'island', input: (tick, seq) => (said({ tick, accountId: 'dan', seq, kind: 'seat', vesselId: 'gamma', aboard: true })) } },
   { name: 'helm (to Dan)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: 'cy', seq, kind: 'helm', vesselId: 'gamma', pilot: 'dan', craftId: null, controlPartKey: null }) } },
   { name: 'helm (back to Cy)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: 'dan', seq, kind: 'helm', vesselId: 'gamma', pilot: 'cy', craftId: null, controlPartKey: null }) } },
-  { name: 'seat (Dan leaves)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: 'dan', seq, kind: 'seat', vesselId: 'gamma', aboard: false }) } },
+  { name: 'seat (Dan leaves)', given: { by: 'island', input: (tick, seq) => (said({ tick, accountId: 'dan', seq, kind: 'seat', vesselId: 'gamma', aboard: false })) } },
   { name: 'reservation (granted)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: DIRECTORY_ACCOUNT, seq, kind: 'reservation', vesselId: 'gamma', state: 'granted' }) } },
   { name: 'reservation (committed)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: DIRECTORY_ACCOUNT, seq, kind: 'reservation', vesselId: 'gamma', state: 'committed' }) } },
   { name: 'timer (Bob\'s stick is released)', given: { by: 'island', input: (tick, seq) => ({ tick, accountId: 'bob', seq, kind: 'timer', timer: 'handsOff', vesselId: 'beta' }) } },
@@ -340,13 +341,13 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
     const s = await scene(false);
     const island = s.rg.host.journaled(s.islandId)!;
     const tick = (): number => s.rg.host.islands.get(s.islandId)!.island.tick;
-    island.applyInput({ tick: tick(), accountId: 'dan', seq: 1, kind: 'seat', vesselId: 'gamma', aboard: true });
+    island.applyInput(said({ tick: tick(), accountId: 'dan', seq: 1, kind: 'seat', vesselId: 'gamma', aboard: true }));
     s.bob.sync();
     island.applyInput({ tick: tick(), accountId: DIRECTORY_ACCOUNT, seq: s.rg.u.nextInputSeq(s.islandId) ?? 0, kind: 'protect', vesselId: 'gamma', on: true });
     s.bob.sync();
     s.ann.press({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' } });
     s.bob.sync();
-    expect(s.bob.reasons()).toEqual([['entered', 1], ['input seat', 1], ['input protect', 1], ['command lights', 1]]);
+    expect(s.bob.reasons()).toEqual([['entered', 1], ['input station', 1], ['input protect', 1], ['command lights', 1]]);
     expect(s.bob.inputs).toBe(0);
   }, 60_000);
 });

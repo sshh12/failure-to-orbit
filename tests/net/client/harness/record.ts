@@ -7,6 +7,7 @@
  * a bot compares the ticks its ring holds that the record has). (`InProcessServer` keeps its own copy of these rules: moving it
  * onto this class is a change of the harness's server whose proof is the 18 solo flights' tick set - not made this round.)
  */
+import { called } from '../../../support/said';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { Island } from '@/sim/island';
@@ -46,8 +47,8 @@ export class IslandRecord {
         const queued = input.tick > h.island.tick;
         this.takenAt.set(`${islandId}|${input.accountId}|${input.seq}|${input.tick}`, h.island.tick);
         if (this.takenAt.size > 8192) for (const k of [...this.takenAt.keys()].slice(0, 4096)) this.takenAt.delete(k);
-        if (!carries || !carriedByInput(input)) return;
-        const name = input.kind === 'command' ? `command ${input.command.kind}` : input.kind;
+        if (!carries || !carriedByInput(h.island, input)) return;
+        const name = called(input);
         this.inputsTaken.byKind[name] = (this.inputsTaken.byKind[name] ?? 0) + 1;
         if (queued) this.inputsTaken.queued++;
         else this.inputsTaken.atOnce++;

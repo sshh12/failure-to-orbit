@@ -529,6 +529,7 @@ export function validateLibrary(lib: DefLibrary): void {
     const file = `parts/${p.id}.json`;
     // Numbers a flight rests on: positive and finite where a zero or a negative is nonsense.
     if (!(isFiniteNumber(p.dryMass) && p.dryMass > 0)) throw new DefError(file, `"dryMass" must be a positive number of kg, got ${String(p.dryMass)}`);
+    for (const m of p.modules) if (m.type === 'command' && m.profile !== undefined && !lib.controls?.[m.profile]) throw new DefError(file, `"profile" names the unknown control profile "${m.profile}"`);
     for (const r of p.resources ?? []) {
       if (!lib.resources[r.resource]) throw new DefError(file, `unknown resource "${r.resource}"`);
       if (!(isFiniteNumber(r.capacity) && r.capacity >= 0)) throw new DefError(file, `the capacity of "${r.resource}" must be a number of kg from 0, got ${String(r.capacity)}`);

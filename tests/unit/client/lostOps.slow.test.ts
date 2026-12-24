@@ -72,7 +72,7 @@ describe(`a lost operation moves a line the flights hold at 0 (${COMPACT ? 'comp
     await world.seat(bob, f.vesselId);
     // (Ann's second command Bob hears carried: a toggle of her lights while the pair stays mated - nothing after it puts the
     // switch right but her next toggle, and an odd number of them is lost for good.)
-    const drop = dropNth(bob, 'input', 2, (m) => m.body.op === 'input' && decodeIslandInput(m.body.input).kind === 'command');
+    const drop = dropNth(bob, 'input', 2, (m) => m.body.op === 'input' && decodeIslandInput(m.body.input).kind === 'act');
     let turns = 0;
     let pressed = 0;
     ann.pilot = (_s, commands) => {

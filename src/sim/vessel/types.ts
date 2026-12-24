@@ -10,6 +10,7 @@
  * of the base craft; `q` maps VES to the inertial axes of the central body (BCI, parallel to ROOT); `w` is
  * the angular velocity in VES axes; `r`, `v` are the position and velocity of the VES origin in BCI.
  */
+import type { StationState } from '@/core/contracts/control';
 import type { ControlInputs, SasMode } from '@/core/contracts/controls';
 import type { PartDef, TimedStageAction, VehicleDef } from '@/core/contracts/defs';
 import type { LendPolicy } from '@/core/contracts/net';
@@ -108,6 +109,21 @@ export interface DockLink {
   roll: number;
 }
 
+/**
+ * A station's state with what taking over by hand needs besides. It is kept with its part, so it stays with the seat it is of
+ * through every dock, undock and break; only stations somebody holds, or that hold something, have one.
+ */
+export interface StationRuntime extends StationState {
+  /** The person's last sample, which waits here while a plan has the group. */
+  hand: number[];
+  /** Where a latched channel stood when the hand was last off it: to move it is to leave this. */
+  still: number[];
+  /** Seconds left in which a second press takes over from a plan that asks for one. */
+  warned: number;
+  /** Somebody sits there. */
+  manned: boolean;
+}
+
 export interface PartRuntime {
   instanceId: string;
   def: PartDef;
@@ -135,6 +151,8 @@ export interface PartRuntime {
   wear: number;
   /** Set on a part with a command module: crew, cockpit, cameras and the remote flag of this part. */
   command: CommandRuntime | null;
+  /** The stations of the part that are held or hold something, by name. Absent = none. */
+  stations?: StationRuntime[];
   /**
    * THE PART'S ORIGIN (contact-docking-14; ./ident.ts has the rules): the craft it was launched in and its
    * name there, which no other part of the universe shares; set when the part comes into being and never written again.

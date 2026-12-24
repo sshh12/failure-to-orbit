@@ -14,6 +14,7 @@
  * host's for a PIECE of debris a pilot targets or sits in, and the operator's seeding step puts no piece into an
  * island: the universe's tests/universe/input-carrier.test.ts carries it to three replicas.)
  */
+import { called } from '../../support/said';
 import { describe, expect, it } from 'vitest';
 import type { ServerMessage } from '@/core/contracts/net';
 import { decodeIslandInput, type IslandInput } from '@/sim/island';
@@ -79,7 +80,7 @@ describe('protocol 10\'s carrier on the shard (request server-persistence-20)', 
     const annSaw = a.messages.get(1)!.slice(from.ann);
     const bobSaw = [...a.messages.get(2)!.slice(from.bob), ...(a.messages.get(3) ?? []).slice(from.bob3)];
     const carried = (list: ServerMessage[]): { op: Op; input: IslandInput }[] => list.flatMap((m) => (m.type === 'islandOp' && m.body.op === 'input' ? [{ op: m, input: decodeIslandInput(m.body.input) }] : []));
-    const word = (i: IslandInput): string => (i.kind === 'seat' ? `seat ${i.aboard ? 'on' : 'off'}` : i.kind === 'timer' ? `timer ${i.timer}` : i.kind === 'command' ? `command ${i.command.kind}` : i.kind);
+    const word = (i: IslandInput): string => (i.kind === 'station' ? 'seat on' : i.kind === 'exit' ? 'seat off' : i.kind === 'timer' ? `timer ${i.timer}` : called(i));
     const ann_ = carried(annSaw);
     const bob_ = carried(bobSaw);
     console.log(`carried to Ann: ${ann_.map((c) => `${word(c.input)}@${c.op.tick} (${c.op.vesselId || '-'}, ${c.op.body.op === 'input' ? c.op.body.input.length : 0} B)`).join(', ')}; to Bob: ${bob_.map((c) => word(c.input)).join(', ')}; islandEnter to Ann ${annSaw.filter((m) => m.type === 'islandEnter').length}, to Bob ${bobSaw.filter((m) => m.type === 'islandEnter').length}; Bob's seat answers ${JSON.stringify(answers)}`);
@@ -106,6 +107,6 @@ describe('protocol 10\'s carrier on the shard (request server-persistence-20)', 
     expect(words.filter((w) => w === 'command lights').length, 'Bob\'s lights, carried once').toBe(1);
     for (const c of ann_) expect(c.op.tick, `${word(c.input)}: the operation's stamp is the input's`).toBe(c.input.tick);
     // NEVER TO THE AUTHOR OF A COMMAND: Bob is not sent his own SAS or lights.
-    expect(bob_.filter((c) => c.input.kind === 'command').length, 'Bob\'s own command not sent back to him').toBe(0);
+    expect(bob_.filter((c) => c.input.kind === 'act').length, 'Bob\'s own command not sent back to him').toBe(0);
   }, 300_000);
 });

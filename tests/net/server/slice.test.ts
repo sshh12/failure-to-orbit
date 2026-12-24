@@ -25,17 +25,18 @@
  * on the server's state, and netcode-client's `NetSession` flies the first half minute of an ascent today, not a
  * whole flight (its hand-off). The numbers of a run are written to out/scratch/server-persistence/slice.json.
  */
+import { heard } from '../../support/said';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
-import { TICKS_PER_SECOND, type WireControls } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type WireCommand, type WireControls } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimSnapshot } from '@/core/contracts/sim';
 import { hashLibrary } from '@/core/defs/hash';
 import { createAscentPilot } from '@/pilot/generic/ascent';
 import { runHeadless } from '@/pilot/runner';
 import { utOfTick } from '@/sim/clock';
-import type { IslandInput } from '@/sim/island';
+import type { IslandInput, SeatWord } from '@/sim/island';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { PILOT_ACCOUNT } from '@/session/api';
 import type { UniverseHost } from '@/universe/host';
@@ -59,7 +60,7 @@ const FRAME_SLACK_TICKS = 2 * CONTROL_TICK_STEPS;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 const wireOf = (c: ControlInputs): WireControls => ({ throttle: clamp(Math.round(c.throttle * 255), 0, 255), pitch: clamp(Math.round(c.pitch * 127), -127, 127), yaw: clamp(Math.round(c.yaw * 127), -127, 127), roll: clamp(Math.round(c.roll * 127), -127, 127), tx: clamp(Math.round(c.translate.x * 127), -127, 127), ty: clamp(Math.round(c.translate.y * 127), -127, 127), tz: clamp(Math.round(c.translate.z * 127), -127, 127) });
 
-type ScriptEntry = { offset: number; input: Extract<IslandInput, { kind: 'controls' | 'reference' | 'command' }> };
+type ScriptEntry = { offset: number; input: SeatWord };
 
 interface Ops {
   state: string;
@@ -109,8 +110,8 @@ async function recordScript(startTick: number): Promise<{ script: ScriptEntry[];
     journal: (_islandId, row) => {
       if (row.kind !== 'input') return;
       const input = row.input as IslandInput;
-      if (input.accountId !== PILOT_ACCOUNT || (input.kind !== 'controls' && input.kind !== 'reference' && input.kind !== 'command')) return;
-      script.push({ offset: input.tick - startTick, input: structuredClone(input) });
+      const word = input.accountId === PILOT_ACCOUNT ? heard(input) : null;
+      if (word !== null) script.push({ offset: input.tick - startTick, input: word });
     },
   });
   const inner = createAscentPilot(analyzeVehicle(defs, defs.vehicles[base.vehicle]!), {});
@@ -185,7 +186,7 @@ describe('the vertical slice: combined shape, host stack', () => {
         sentInputs++;
         stamps.set(sentInputs, tick);
       } else if (i.kind === 'reference') client.command(tick, { kind: 'velocityReference', reference: i.reference });
-      else client.command(tick, i.command);
+      else client.command(tick, i.command as WireCommand);
       sent++;
     };
     /**
@@ -283,7 +284,7 @@ describe('the vertical slice: combined shape, host stack', () => {
             const input = row.input as IslandInput;
             if (input.kind !== 'controls' || input.accountId !== client.accountId || input.tick < frozenTick - 2 * TICKS_PER_SECOND) continue;
             const entry = byStamp.get(input.tick);
-            const same = entry && entry.input.kind === 'controls' ? JSON.stringify(wireOf(entry.input.controls)) === JSON.stringify(wireOf(input.controls)) : null;
+            const same = entry && entry.input.kind === 'controls' ? JSON.stringify(wireOf(entry.input.controls)) === JSON.stringify(wireOf((heard(input) as Extract<SeatWord, { kind: 'controls' }>).controls)) : null;
             out.push({ rowAtS: Math.round(((row.tick - startTick) / TICKS_PER_SECOND) * 1000) / 1000, stampAtS: Math.round(((input.tick - startTick) / TICKS_PER_SECOND) * 1000) / 1000, aheadOfTheFreeze: input.tick - frozenTick, asTheScript: same });
           }
         }

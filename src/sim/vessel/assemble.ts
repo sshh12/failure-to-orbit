@@ -14,6 +14,7 @@ import { INITIAL_PART_TEMP, type CraftRuntime, type PartRuntime, type Vessel } f
 import { assemblyId, assertIssuedId, assertLaunchName, type CraftIdSource } from './ids';
 import { createModuleRt, createModuleState, placeModules } from '../modules';
 import { copyState } from '../modules/fields';
+import { cloneStation } from './stationState';
 import { settleStored } from './structure';
 
 export class VesselAssemblyError extends Error {
@@ -345,6 +346,7 @@ export function cloneVessel(src: Vessel): Vessel {
       temps: p.temps.slice(),
       panel: p.panel ? { ...p.panel } : null,
       command: p.command ? { ...p.command, crew: p.command.crew.map((c) => ({ ...c })) } : null,
+      ...(p.stations ? { stations: p.stations.map(cloneStation) } : {}),
     })),
     crafts: src.crafts.map(cloneCraft),
     links: src.links.map((l) => ({ ...l })),

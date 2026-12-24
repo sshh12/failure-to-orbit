@@ -32,7 +32,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientDriver, ClientSession, deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, RateWindow, type LeadParams, type Scheduler, type Transport } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
-import { BodyFrames, COMMAND_AUTHORITY, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
+import { actOf, BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { PATCH_REFRESH_STEPS, Planning } from '@/sim/view/planning';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
@@ -1389,8 +1389,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   /** The seat's own inputs (`PilotSeat.input`): the hold goes with the next levers; a reference or a command goes out stamped now. */
-  private seatInput(input: IslandInput): InputReceipt {
+  private seatInput(given: IslandInput): InputReceipt {
     const tick = this.replica.tick;
+    const input = this.replica.island?.wordOf(given) ?? null;
+    const vesselId = this.activeId;
+    if (input === null || vesselId === null) return { appliedTick: tick, accepted: false, reason: 'not an input of the seat' };
     if (input.kind === 'controls') {
       this.holdWanted = input.sasHold ? { ...input.sasHold } : null;
       return { appliedTick: tick + 1, accepted: true };
@@ -1406,16 +1409,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       // (Judged as the island judges it, request contact-docking-23: at the member HER SEAT is in, whatever vessel the seat's input states.)
       const island = this.replica.island;
       const seat = island !== null ? island.seatOf(this.accountId) : null;
-      if (island !== null && island.member(seat !== null ? seat.vesselId : input.vesselId)?.pilot !== this.accountId) return { appliedTick: tick, accepted: false, reason: 'Not at the helm' };
-      this.sendCommand({ kind: 'velocityReference', reference: input.reference }, { kind: 'reference', vesselId: input.vesselId, reference: input.reference }, false);
+      if (island !== null && island.member(seat !== null ? seat.vesselId : vesselId)?.pilot !== this.accountId) return { appliedTick: tick, accepted: false, reason: 'Not at the helm' };
+      this.sendCommand({ kind: 'velocityReference', reference: input.reference }, { kind: 'reference', vesselId, reference: input.reference }, false);
       return { appliedTick: tick, accepted: true };
     }
-    if (input.kind === 'command') {
-      const c = input.command;
-      this.sendCommand(c as WireCommand, { kind: 'command', vesselId: input.vesselId, command: c }, c.kind === 'stage' || c.kind === 'abort' || c.kind === 'legs');
-      return { appliedTick: tick, accepted: true };
-    }
-    return { appliedTick: tick, accepted: false, reason: 'not an input of the seat' };
+    const c = input.command;
+    this.sendCommand(c as WireCommand, { kind: 'command', vesselId, command: c }, c.kind === 'stage' || c.kind === 'abort' || c.kind === 'legs');
+    return { appliedTick: tick, accepted: true };
   }
 
   /** What an advance of the replica changed of the session's view of it. */
@@ -2775,10 +2775,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   /** Why a command of what moves the whole ship is not this pilot's to give now: another pilot has the helm. Null: it is. */
-  private helmRefuses(kind: WireCommand['kind']): string | null {
-    if ((COMMAND_AUTHORITY as Partial<Record<WireCommand['kind'], 'craft' | 'helm'>>)[kind] !== 'helm') return null;
+  private helmRefuses(command: SeatCommand): string | null {
     const island = this.replica.island;
     const seat = island?.seatOf(this.accountId) ?? null;
+    const profile = seat?.profile ?? null;
+    const act = profile === null ? null : actOf(profile, command);
+    if (act === null || !needsHelm(profile!.actions[act.action]!, true)) return null;
     const pilot = seat !== null ? (island!.member(seat.vesselId)?.pilot ?? null) : null;
     return pilot === null || pilot === this.accountId ? null : `${this.callsignOf(pilot) ?? 'Another pilot'} has the helm`;
   }
@@ -2790,7 +2792,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       const id = vessel();
       if (id === null || !this.replica.island) return refused('No vessel');
       if (this.cruising()) return refused(CRUISING);
-      const helm = this.helmRefuses(wire.kind);
+      const helm = this.helmRefuses(wire as SeatCommand);
       if (helm !== null) return refused(helm);
       return this.sendCommand(wire, { kind: 'command', vesselId: id, command: wire as Extract<OwnInput, { kind: 'command' }>['command'] }, structural);
     };

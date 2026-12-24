@@ -57,7 +57,7 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     // EACH IN HER OWN CRAFT; the helm stays with Ann (Bob's seat does not take an occupied helm).
     expect({ ann: seatOf('ann'), bob: seatOf('bob') }).toEqual({ ann: `${pair.id}/${ferry} at the helm`, bob: `${pair.id}/${station} aboard` });
     // THE INPUT NAMES HIS CRAFT: the seat inputs of the island's journal.
-    const seats = rg.journal(islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'seat').map((r) => r.input as { accountId: string; craftId?: string | null });
+    const seats = rg.journal(islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'station').map((r) => r.input as { accountId: string; craftId?: string | null });
     expect(seats.map((s) => `${s.accountId} ${s.craftId ?? 'the helm\'s'}`)).toEqual([`ann ${ferry}`, `bob ${station}`]);
     // THE UNDOCK, by Ann at the helm: each leaves in her own craft.
     const port = pair.parts.find((p) => p.instanceId === FERRY_PORT)!;
@@ -112,7 +112,7 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
       return s ? `${s.vesselId}/${s.craftId}` : 'not seated in the island';
     };
     expect({ ann: seated('ann'), bob: seated('bob'), carol: seated('carol') }).toEqual({ ann: `${pair.id}/${ferry}`, bob: `${pair.id}/${station}`, carol: 'not seated in the island' });
-    const seats = rg.journal(islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'seat').map((r) => r.input as { accountId: string; craftId?: string | null });
+    const seats = rg.journal(islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'station').map((r) => r.input as { accountId: string; craftId?: string | null });
     expect(seats.map((s) => `${s.accountId} ${s.craftId ?? 'the helm\'s'}`)).toEqual([`ann ${ferry}`, `bob ${station}`]);
     rg.host.dispose();
   }, 120_000);
@@ -170,7 +170,7 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     const h = rg.host.islands.get(islandId)!;
     expect(h.island.seatOf('ann')!.vesselId).not.toBe(h.island.seatOf('bob')!.vesselId);
     // BEFORE: Ann is sent the island again for Bob's seat, Bob for Ann's undock. AFTER: each entered once, nothing more.
-    expect(ann.reasons()).toEqual(carryInputs ? [['entered', 1]] : [['entered', 1], ['input seat', 1]]);
+    expect(ann.reasons()).toEqual(carryInputs ? [['entered', 1]] : [['entered', 1], ['input station', 1]]);
     expect(bob.reasons()).toEqual(carryInputs ? [['entered', 1]] : [['entered', 1], ['command lights', 1]]);
     expect(compared).toBeGreaterThan(100);
     console.info(`seat and undock, ${carryInputs ? 'carried' : 'protocol 9'}: islandEnter ann ${JSON.stringify(ann.reasons())}, bob ${JSON.stringify(bob.reasons())}; carried inputs handed ann ${ann.inputs}, bob ${bob.inputs}; ${compared} pass ends compared`);

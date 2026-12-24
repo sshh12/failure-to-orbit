@@ -344,8 +344,8 @@ export function moduleMoving(st: Structure): ModuleType | null {
 /** Where a control channel of a part stands: what the station that moves it says. */
 export type ChannelSource = (part: PartRuntime, channel: string) => number;
 
-/** Of a vessel without stations: the levers of its helm as they were last applied. */
-function lever(vessel: Vessel, channel: string): number {
+/** Of a vessel without stations: the levers of its helm as they were last applied; undefined = the helm has no such lever. */
+export function leverOf(vessel: Vessel, channel: string): number | undefined {
   const c = vessel.appliedControls;
   switch (channel) {
     case 'throttle':
@@ -361,7 +361,7 @@ function lever(vessel: Vessel, channel: string): number {
     case 'slideZ':
       return c.translate.z;
     default:
-      return 0;
+      return undefined;
   }
 }
 
@@ -399,7 +399,7 @@ const context: ModuleContext = {
   input(name) {
     const b = now.def.bind?.[name];
     if (b === undefined) return 0;
-    return (source === null ? lever(context.vessel, b.channel) : source(now.p, b.channel)) * (b.gain ?? 1) + (b.offset ?? 0);
+    return (source === null ? (leverOf(context.vessel, b.channel) ?? 0) : source(now.p, b.channel)) * (b.gain ?? 1) + (b.offset ?? 0);
   },
   amount: (resource) => held(context.vessel, now.tanks(resource)),
   predict: false,

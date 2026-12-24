@@ -16,6 +16,7 @@
  * flown WITH the rule and WITHOUT it: without it the seed misses the line (the case is one), with it the line
  * holds.
  */
+import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { IslandKeyMessage, IslandOpBody, IslandOpMessage } from '@/core/contracts/net';
@@ -58,7 +59,7 @@ beforeAll(async () => {
   craftId = craft.vesselId;
   // (The pilot takes her seat in it, as an attach does: an input of the island.)
   const start = decodeIsland(s.deps, world.server.host.islandOfMember(craftId)!.island.encode(), { mode: 'authoritative' });
-  start.applyInput({ kind: 'seat', vesselId: craftId, aboard: true, tick: start.tick, accountId: PILOT, seq: 1 } as IslandInput);
+  start.applyInput(said({ kind: 'seat', vesselId: craftId, aboard: true, tick: start.tick, accountId: PILOT, seq: 1 }));
   bytes = start.encode();
   start.dispose();
   // The server's own flight, alone: where it first breaks the craft.

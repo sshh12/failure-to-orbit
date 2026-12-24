@@ -29,6 +29,7 @@
  * issue the same ones (a piece craft's id does not come from the counter of a source, nor from what an island
  * remembers).
  */
+import type { PartKey } from '@/core/contracts/ids';
 import { ID_SEPARATORS } from '@/core/defs/loader';
 import type { CraftRuntime, PartRuntime, Vessel } from './types';
 
@@ -121,6 +122,23 @@ export function findPartByKey(vessel: Vessel, key: string): number {
   for (let i = 0; i < vessel.parts.length; i++) {
     const p = vessel.parts[i]!;
     if (p.instanceId === instanceId && vessel.crafts[p.craft]!.craftId === craftId) return i;
+  }
+  return -1;
+}
+
+/** The same name in two fields, as a station, an act and a person say it. */
+export function nameOfPart(vessel: Vessel, index: number): PartKey {
+  const p = vessel.parts[index]!;
+  return { craft: vessel.crafts[p.craft]!.craftId, part: p.instanceId };
+}
+
+export const samePart = (a: PartKey | null, b: PartKey | null): boolean => a === b || (a !== null && b !== null && a.part === b.part && a.craft === b.craft);
+
+/** Index of the part so named, -1 when it is not on this vessel. */
+export function findPart(vessel: Vessel, key: PartKey): number {
+  for (let i = 0; i < vessel.parts.length; i++) {
+    const p = vessel.parts[i]!;
+    if (p.instanceId === key.part && vessel.crafts[p.craft]!.craftId === key.craft) return i;
   }
   return -1;
 }

@@ -21,7 +21,8 @@ import { type RailsEvent, railsStateAt } from './rails';
 import { anchor, envAt, placeCom, posOf, rebase, refAt, setReference, sunToEnv, velOf } from './reference';
 import { end } from './report';
 import { wakeUnsupported } from './rest';
-import { helmFollowsLife, newSeat } from './seats';
+import { unman } from '../control/stations';
+import { helmFollowsLife, newSeat, profilesOf } from './seats';
 import { following } from './twins';
 
 export const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -140,6 +141,8 @@ function insert(island: IslandImpl, rec: Rec): void {
 }
 
 export function add(island: IslandImpl, vessel: Vessel, options: AddOptions = {}): IslandMember {
+  // (Nobody comes with it: whoever sat in it takes their seat here anew.)
+  unman(vessel, profilesOf(island));
   const rec = newRec(island, vessel, options);
   insert(island, rec);
   sunToEnv(island, rec);

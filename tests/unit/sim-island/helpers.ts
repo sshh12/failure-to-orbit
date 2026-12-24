@@ -4,6 +4,7 @@
  * orbits, and small driving helpers. Nothing here knows the island's internals: the tests go through
  * `src/sim/island` as a host does.
  */
+import { said, type Say } from '../../support/said';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
@@ -57,13 +58,13 @@ export function islandAt(s: Setup, bodyId: string, mode: StepMode = 'authoritati
   return createIsland(s.deps, { id, tick: TICK0, bodyId, mode });
 }
 
-/** An input without its stamp (each member of the union on its own). */
-export type Unstamped = IslandInput extends infer I ? (I extends IslandInput ? Omit<I, 'tick' | 'accountId' | 'seq'> : never) : never;
+/** An input without its stamp: a pilot's words, or the island's own. */
+export type Unstamped = Say;
 
 let seq = 0;
 /** An input of `PILOT` (or of `accountId`) stamped for `tick`. */
 export function input(tick: number, i: Unstamped, accountId = PILOT): IslandInput {
-  return { ...i, tick, accountId, seq: seq++ } as IslandInput;
+  return said({ ...i, tick, accountId, seq: seq++ });
 }
 
 /** The account a test's host gives its own inputs under (a `protect`, a `remove`). */

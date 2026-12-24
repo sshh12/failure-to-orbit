@@ -86,7 +86,8 @@ describe('a pilot stays with her craft', () => {
     for (const island of [server, replica]) {
       expect(island.applyInput(input(island.tick, { kind: 'controls', vesselId: 'visitor', controls: { pitch: 0.25, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 }, sasHold: null })).accepted).toBe(true);
       expect(island.applyInput(input(island.tick, { kind: 'controls', vesselId: 'station', controls: { pitch: 0.5, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 }, sasHold: null })).accepted).toBe(true);
-      expect(island.seatOf(PILOT)).toMatchObject({ vesselId: 'visitor', controls: { pitch: 0.5 } });
+      expect(island.seatOf(PILOT)).toMatchObject({ vesselId: 'visitor' });
+      expect(island.seatOf(PILOT)!.controls.pitch).toBeCloseTo(0.5, 2);
       expect(island.member('station')!.pilot).toBeNull();
     }
     for (let i = 0; i < 240; i++) {

@@ -44,7 +44,7 @@
  *  - the host's settings (`recordOps`, `compactOutcomes`, the pair hook, the mode), the counters, the terrain
  *    requests, hints and holds, the members' environments and names: left as they are on the island.
  */
-import type { ControlInputs } from '@/core/contracts/controls';
+import type { PartKey } from '@/core/contracts/ids';
 import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
 import type { Orbit } from '../orbit/kepler';
 import { hasVesselShape, readVesselState, sameVesselShape, StateBuffer, vesselShapeOf, writeVesselState, type VesselShape } from '../vessel/state';
@@ -52,7 +52,7 @@ import type { CaptureConstraint, ClearingPair, IslandInput, IslandState, IslandS
 import { inputOrder } from './inputs';
 import type { IslandImpl } from './island';
 import { setReference } from './reference';
-import type { Seat } from './seats';
+import { Seat } from './seats';
 import type { RailsEventKind } from './rails';
 
 const MODES: readonly MemberMode[] = ['landed', 'rails', 'armed', 'integrated'];
@@ -126,17 +126,6 @@ function shapeOf(island: IslandImpl): IslandShape {
   const shape: IslandShape = { bodyId: island.bodyId, vessels };
   island.stateShape = shape;
   return shape;
-}
-
-function writeControls(a: Float64Array, n: number, c: ControlInputs): number {
-  a[n++] = c.pitch;
-  a[n++] = c.yaw;
-  a[n++] = c.roll;
-  a[n++] = c.translate.x;
-  a[n++] = c.translate.y;
-  a[n++] = c.translate.z;
-  a[n++] = c.throttle;
-  return n;
 }
 
 /** Everything of the island but its members' vessels, appended to the buffer. */
@@ -218,22 +207,19 @@ function writeIslandItems(island: IslandImpl, b: StateBuffer): void {
     const s = refs[k] as Seat;
     // (The slot of the seat object becomes the account's: the object is the island's, the state holds its values.)
     refs[k] = s.accountId;
-    n = writeControls(a, n, s.controls);
-    a[n++] = s.sasHold === null ? 0 : 1;
-    a[n++] = s.sasHold === null ? 0 : s.sasHold.x;
-    a[n++] = s.sasHold === null ? 0 : s.sasHold.y;
-    a[n++] = s.sasHold === null ? 0 : s.sasHold.z;
-    a[n++] = s.reference === 'orbit' ? 1 : 0;
+    a[n++] = s.number;
   }
-  // (The vessel each seat is in, after the accounts; then the craft of it she sits in; then the part she controls from.)
+  // (The vessel each seat is in, after the accounts; then the craft of it she sits in; then the part it is flown from, the part it is of and its place there.)
   const seats = b.r - r0;
   for (let k = 0; k < seats; k++) {
     const s = island.seats.get(refs[r0 + k] as string)!;
     refs[b.r + k] = s.vesselId;
     refs[b.r + seats + k] = s.craftId;
     refs[b.r + 2 * seats + k] = s.controlPart;
+    refs[b.r + 3 * seats + k] = s.part;
+    refs[b.r + 4 * seats + k] = s.item;
   }
-  b.r += 3 * seats;
+  b.r += 5 * seats;
   b.n = n;
 }
 
@@ -401,26 +387,16 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
     if (!inOrder) island.seats.clear();
     for (let k = 0; k < seats; k++) {
       const accountId = refs[r + k] as string;
-      let seat = had.get(accountId);
-      if (seat === undefined) seat = { accountId, vesselId: '', craftId: null, controlPart: null, controls: { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 }, sasHold: null, reference: 'surface' };
+      const seat = had.get(accountId) ?? new Seat(island, accountId);
       seat.vesselId = refs[r + seats + k] as string;
       seat.craftId = refs[r + 2 * seats + k] as string | null;
       seat.controlPart = refs[r + 3 * seats + k] as string | null;
-      const c = seat.controls;
-      c.pitch = a[n++]!;
-      c.yaw = a[n++]!;
-      c.roll = a[n++]!;
-      c.translate.x = a[n++]!;
-      c.translate.y = a[n++]!;
-      c.translate.z = a[n++]!;
-      c.throttle = a[n++]!;
-      if (a[n] === 0) seat.sasHold = null;
-      else seat.sasHold = { x: a[n + 1]!, y: a[n + 2]!, z: a[n + 3]! };
-      n += 4;
-      seat.reference = a[n++] !== 0 ? 'orbit' : 'surface';
+      seat.part = refs[r + 4 * seats + k] as PartKey | null;
+      seat.item = refs[r + 5 * seats + k] as string | null;
+      seat.number = a[n++]!;
       if (!inOrder) island.seats.set(accountId, seat);
     }
-    r += 4 * seats;
+    r += 6 * seats;
     b.n = n;
     b.r = r;
     const recs = island.recs;

@@ -13,6 +13,7 @@
  * `pump()` is the shard's executor for one slice of up-time: it awaits terrain (`runAwaited`) and is therefore
  * called by the suites' loop (./world.ts), never from inside a timer.
  */
+import { called } from '../../../support/said';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClientMessage, type ClockState, type ServerMessage, type UniverseRules, type WireCommand } from '@/core/contracts/net';
 import type { TerrainProvider } from '@/core/contracts/terrain';
@@ -313,10 +314,10 @@ export class InProcessServer implements ServerHost {
       // (What the island took of a kind the operation carries, seen at the host. One it queued waits in its queue - and in its
       // bytes and hash - from the tick it stood at to its own: `queuedSpans`, where a replica's ring may hold it at other ticks.)
       inputTaken: (islandId, input, receipt) => {
-        if (!this.carrier || !receipt.accepted || !carriedByInput(input)) return;
+        if (!this.carrier || !receipt.accepted) return;
         const h = this.host.islands.get(islandId);
-        if (!h) return;
-        const name = input.kind === 'command' ? `command ${input.command.kind}` : input.kind;
+        if (!h || !carriedByInput(h.island, input)) return;
+        const name = called(input);
         this.inputsTaken.byKind[name] = (this.inputsTaken.byKind[name] ?? 0) + 1;
         if (input.tick > h.island.tick) {
           this.inputsTaken.queued++;
