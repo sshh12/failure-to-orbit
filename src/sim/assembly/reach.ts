@@ -4,7 +4,8 @@
  *
  *   doors of a form            between two zones of one part, or to the zone of the part it sits on (`@parent`)
  *   two parts of one craft     where a door of either ends at the socket they share
- *   ports                      face to face over a link or a berth, as far as both let the passage through
+ *   ports                      face to face over a link or a berth, as far as both let the passage through; nobody walks
+ *                              through the door of a port with nobody at it
  *
  * Power and pipes run in the walls: they know no doors, and all zones of a part are one to them.
  */
@@ -36,6 +37,8 @@ const PARENT_ZONE = '@parent';
 
 interface Door {
   id: string;
+  /** Its place among the doors of the part. */
+  index: number;
   a: number;
   b: number;
   /** Middle of the opening, part frame. */
@@ -43,6 +46,8 @@ interface Door {
   area: number;
   /** An opening for air alone. */
   valve: boolean;
+  /** From the part a port sits on to the room behind the port's face: a way for people only while somebody is at the port. */
+  ofPort: boolean;
 }
 
 interface Port {
@@ -84,13 +89,15 @@ function planOf(def: PartDef): PartPlan {
     if (i < 0) throw new Error(`${def.id}: door "${d.id}" names the zone "${z}", which the form does not have`);
     return i;
   };
-  const doors = (form?.doors ?? []).map((d) => ({
+  const doors = (form?.doors ?? []).map((d, index) => ({
     id: d.id,
+    index,
     a: place(d.zoneA, d),
     b: place(d.zoneB, d),
     mid: v3.addScaled(v3.fromTuple(d.at), v3.fromTuple(d.up), d.height / 2),
     area: d.width * d.height,
     valve: d.joint !== null && valves.has(d.joint),
+    ofPort: false,
   }));
   const ports = def.modules.flatMap((m): Port[] => {
     if (m.type !== 'dockingPort') return [];
@@ -111,6 +118,7 @@ function planOf(def: PartDef): PartPlan {
       },
     ];
   });
+  for (const d of doors) d.ofPort = leadsToParent(d) && ports.some((q) => q.zone === innerOf(d));
   const plan: PartPlan = {
     zones,
     nodes: Math.max(1, zones.length),
@@ -155,14 +163,24 @@ interface Passageway {
 /** The ways between two parts that meet: any door of the one with any door of the other, or one alone. `za`, `zb`: the zones there when no door says which. */
 function throughDoors(doorsA: readonly Door[], za: number, doorsB: readonly Door[], zb: number): Passageway[] {
   if (doorsA.length === 0 && doorsB.length === 0) return [{ za, zb, doorA: null, doorB: null }];
-  const inner = (d: Door): number => (d.a >= 0 ? d.a : d.b);
-  const sideA = doorsA.length > 0 ? doorsA.map((d) => ({ z: inner(d), d })) : [{ z: za, d: null }];
-  const sideB = doorsB.length > 0 ? doorsB.map((d) => ({ z: inner(d), d })) : [{ z: zb, d: null }];
+  const sideA = doorsA.length > 0 ? doorsA.map((d) => ({ z: innerOf(d), d })) : [{ z: za, d: null }];
+  const sideB = doorsB.length > 0 ? doorsB.map((d) => ({ z: innerOf(d), d })) : [{ z: zb, d: null }];
   return sideA.flatMap((x) => sideB.flatMap((y) => (x.z < 0 || y.z < 0 ? [] : [{ za: x.z, zb: y.z, doorA: x.d, doorB: y.d }])));
+}
+
+/** The ways from port to port, which are the same wherever these two kinds meet. */
+const over = new WeakMap<Port, WeakMap<Port, readonly Passageway[]>>();
+function overPorts(a: Port, b: Port): readonly Passageway[] {
+  let from = over.get(a);
+  if (from === undefined) over.set(a, (from = new WeakMap()));
+  let ways = from.get(b);
+  if (ways === undefined) from.set(b, (ways = throughDoors(a.doors, a.zone, b.doors, b.zone)));
+  return ways;
 }
 
 const leadsOut = (d: Door): boolean => d.a === OUTSIDE || d.b === OUTSIDE;
 const leadsToParent = (d: Door): boolean => d.a === PARENT || d.b === PARENT;
+const innerOf = (d: Door): number => (d.a >= 0 ? d.a : d.b);
 const doorsAt = (doors: readonly Door[], at: Vec3, half: number, leads: (d: Door) => boolean): Door[] => doors.filter((d) => leads(d) && v3.dist(d.mid, at) <= half);
 
 /** Where a part meets its parent: the ways between them, and the doors of either that end there and not in the open. */
@@ -172,13 +190,41 @@ interface Joint {
   ends: readonly Door[];
 }
 
-/** By the child: how the two stand to each other never changes while the one hangs on the other. */
-const joints = new WeakMap<PartRuntime, Joint>();
+/** What a part brings into every graph it is in; made once, and again when it goes over to another craft. */
+interface Fixed {
+  def: PartDef;
+  craft: string;
+  plan: PartPlan;
+  zones: readonly Zone[];
+  /** By the place of the door. */
+  gates: readonly Gate[];
+  /** How it stands to its parent never changes while the one hangs on the other. */
+  joint: Joint | null;
+}
+const fixed = new WeakMap<PartRuntime, Fixed>();
 
-function jointOf(p: PartRuntime, parent: PartRuntime): Joint {
-  const had = joints.get(p);
-  if (had !== undefined && had.parent === parent) return had;
-  const own = planOf(p.def);
+function fixedOf(p: PartRuntime, craft: string): Fixed {
+  const had = fixed.get(p);
+  if (had !== undefined && had.craft === craft && had.def === p.def) return had;
+  const plan = planOf(p.def);
+  const part = p.instanceId;
+  const made: Fixed = {
+    def: p.def,
+    craft,
+    plan,
+    zones: Array.from({ length: plan.nodes }, (_, z) => ({ craft, part, zone: plan.zones[z]?.id ?? '' })),
+    gates: plan.doors.map((d) => ({ craft, part, item: d.id })),
+    joint: null,
+  };
+  fixed.set(p, made);
+  return made;
+}
+
+function jointOf(n: Node, parent: PartRuntime): Joint {
+  const { p, fix } = n;
+  const had = fix.joint;
+  if (had !== null && had.parent === parent) return had;
+  const own = fix.plan;
   const other = planOf(parent.def);
   const ways: Passageway[] = [];
   const ends = new Set<Door>();
@@ -197,9 +243,7 @@ function jointOf(p: PartRuntime, parent: PartRuntime): Joint {
     ends.add(d);
     ways.push(...throughDoors([], zoneNear(other.zones, into(parent, outOf(p, d.mid))), [d], 0));
   }
-  const joint = { parent, ways, ends: [...ends] };
-  joints.set(p, joint);
-  return joint;
+  return (fix.joint = { parent, ways, ends: [...ends] });
 }
 
 /** A part where it stands in the graph. */
@@ -207,8 +251,11 @@ interface Node {
   p: PartRuntime;
   craft: string;
   plan: PartPlan;
+  fix: Fixed;
   /** Number of its first zone. */
   first: number;
+  /** The ports somebody is at, for walkers. */
+  taken: Port[] | null;
 }
 
 /** All parts in order; `start[k]` = the place of the first part of assembly k. */
@@ -219,12 +266,26 @@ function layOut(assemblies: readonly Assembly[]): { nodes: Node[]; start: number
   for (const v of assemblies) {
     start.push(nodes.length);
     for (const p of v.parts) {
-      const plan = planOf(p.def);
-      nodes.push({ p, craft: v.crafts[p.craft]!.craftId, plan, first: count });
+      const { craftId: craft } = v.crafts[p.craft]!;
+      const fix = fixedOf(p, craft);
+      const { plan } = fix;
+      nodes.push({ p, craft, plan, fix, first: count, taken: null });
       count += plan.nodes;
     }
   }
   return { nodes, start, count };
+}
+
+/** By assembly and part, the number of the part's first zone in a result. */
+export function firstZones(assemblies: readonly Assembly[]): number[][] {
+  let count = 0;
+  return assemblies.map((v) =>
+    v.parts.map((p) => {
+      const first = count;
+      count += planOf(p.def).nodes;
+      return first;
+    }),
+  );
 }
 
 /** The port of a part that looks at another part: of an adapter's two the nearer. */
@@ -236,6 +297,8 @@ function portTowards(n: Node, other: Node | null): Port | null {
   const far = (q: Port): number => Math.min(...goal.map((g) => v3.dist(outOf(n.p, q.at), g)));
   return ports.reduce((best, q) => (far(q) < far(best) ? q : best));
 }
+
+const nodeOf = (nodes: readonly Node[], key: PartKey): Node | undefined => nodes.find((n) => n.p.instanceId === key.part && n.craft === key.craft);
 
 interface Meeting {
   a: Node;
@@ -254,10 +317,9 @@ function meetings(input: ReachInput, nodes: readonly Node[], start: readonly num
       out.push({ a, b, pa: portTowards(a, b), pb: portTowards(b, a), join: l.join });
     }
   });
-  const find = (key: PartKey): Node | undefined => nodes.find((n) => n.p.instanceId === key.part && n.craft === key.craft);
   for (const { own, host } of input.berths) {
-    const a = find(own);
-    const b = find(host);
+    const a = nodeOf(nodes, own);
+    const b = nodeOf(nodes, host);
     // (A berth whose other side is not here joins nothing.)
     if (a !== undefined && b !== undefined) out.push({ a, b, pa: portTowards(a, null), pb: portTowards(b, null), join: 'mated' });
   }
@@ -270,7 +332,7 @@ const wayIn = (plan: PartPlan): number => (plan.doors.length === 0 ? PLAIN_OPENI
 /** Every edge that is open now, in a fixed order: the parts' own, then the links, then the berths. `over`: it crosses from port to port. For air, how wide it is and which doors could shut it. */
 type Visit = (a: number, b: number, over: boolean, area: number, gates: readonly Gate[]) => void;
 const NO_GATES: readonly Gate[] = [];
-const gateOf = (n: Node, d: Door): Gate => ({ craft: n.craft, part: n.p.instanceId, item: d.id });
+const gateOf = (n: Node, d: Door): Gate => n.fix.gates[d.index]!;
 
 function eachWay(input: ReachInput, passage: Passage, nodes: readonly Node[], start: readonly number[], visit: Visit): void {
   const doors = passage === 'walk' || passage === 'air';
@@ -283,6 +345,15 @@ function eachWay(input: ReachInput, passage: Passage, nodes: readonly Node[], st
     const gates = [...(w.doorA === null ? [] : [gateOf(a, w.doorA)]), ...(w.doorB === null ? [] : [gateOf(b, w.doorB)])];
     visit(a.first + w.za, b.first + w.zb, over, gates.length === 0 ? wayIn(a.plan) : Math.min(w.doorA?.area ?? Infinity, w.doorB?.area ?? Infinity), gates);
   };
+  const met = meetings(input, nodes, start);
+  if (passage === 'walk') {
+    for (const { a, b, pa, pb, join } of met) {
+      if (join === 'latch') continue;
+      if (pa !== null) (a.taken ??= []).push(pa);
+      if (pb !== null) (b.taken ??= []).push(pb);
+    }
+  }
+  const deserted = (n: Node, d: Door | null): boolean => passage === 'walk' && d !== null && d.ofPort && n.taken?.some((q) => q.zone === innerOf(d)) !== true;
   let k = -1;
   let cable = -1;
   nodes.forEach((n, i) => {
@@ -298,14 +369,14 @@ function eachWay(input: ReachInput, passage: Passage, nodes: readonly Node[], st
       const up = nodes[start[k]! + n.p.parent]!;
       if (!doors) {
         if (passage === 'power' || (!plan.solid && !up.plan.solid)) visit(up.first, n.first, false, 0, NO_GATES);
-      } else if (plan.zones.length > 0 && up.plan.zones.length > 0) for (const w of jointOf(n.p, up.p).ways) enter(up, n, false, w);
+      } else if (plan.zones.length > 0 && up.plan.zones.length > 0) for (const w of jointOf(n, up.p).ways) if (!deserted(n, w.doorB)) enter(up, n, false, w);
     }
     if (passage === 'power' && plan.cabled) {
       if (cable >= 0) visit(cable, n.first, false, 0, NO_GATES);
       else cable = n.first;
     }
   });
-  for (const { a, b, pa, pb, join } of meetings(input, nodes, start)) {
+  for (const { a, b, pa, pb, join } of met) {
     if (passage === 'power') visit(a.first, b.first, true, 0, NO_GATES);
     else if (join === 'latch' || pa === null || pb === null) continue;
     else if (passage === 'flow') {
@@ -313,12 +384,12 @@ function eachWay(input: ReachInput, passage: Passage, nodes: readonly Node[], st
       if (valve(a, pa) && valve(b, pb)) visit(a.first, b.first, true, 0, NO_GATES);
     } else if (pa.crew && pb.crew && (passage === 'air' || (pa.keyed && pb.keyed))) {
       // Two ports that may meet at any roll have no common floor: air goes over, nobody walks.
-      if (a.plan.zones.length > 0 && b.plan.zones.length > 0) for (const w of throughDoors(pa.doors, pa.zone, pb.doors, pb.zone)) enter(a, b, true, w);
+      if (a.plan.zones.length > 0 && b.plan.zones.length > 0) for (const w of overPorts(pa, pb)) enter(a, b, true, w);
     }
   }
 }
 
-const zoneOf = (n: Node, z: number): Zone => ({ craft: n.craft, part: n.p.instanceId, zone: n.plan.zones[z]?.id ?? '' });
+const zoneOf = (n: Node, z: number): Zone => n.fix.zones[z]!;
 
 export const reach: Reach = (input, passage) => {
   const { nodes, start, count } = layOut(input.assemblies);
@@ -336,7 +407,7 @@ export const reach: Reach = (input, passage) => {
     else group[ra] = rb;
   });
   const zones: Zone[] = [];
-  for (const n of nodes) for (let z = 0; z < n.plan.nodes; z++) zones.push(zoneOf(n, z));
+  for (const n of nodes) for (const z of n.fix.zones) zones.push(z);
   for (let i = 0; i < count; i++) group[i] = group[group[i]!]!;
   return { zones, group };
 };
@@ -390,10 +461,11 @@ export interface AirWays {
   out: { zone: number; area: number }[];
 }
 
+/** Of a berth it is enough to know one side: the door there then leads to somebody's room, which keeps its air, and not into the open. */
 export function airWays(input: ReachInput): AirWays {
   const { nodes, start } = layOut(input.assemblies);
   const ways: AirWays = {
-    zones: nodes.flatMap((n) => Array.from({ length: n.plan.nodes }, (_, z) => zoneOf(n, z))),
+    zones: nodes.flatMap((n) => n.fix.zones),
     rooms: nodes.flatMap((n) => (n.plan.zones.length === 0 ? [{ volume: 0, sealed: false }] : n.plan.zones.map((z) => ({ volume: z.volume, sealed: z.sealed })))),
     between: [],
     out: [],
@@ -411,18 +483,27 @@ export function airWays(input: ReachInput): AirWays {
       if (p.parent < 0) return;
       const n = nodes[start[k]! + i]!;
       const up = nodes[start[k]! + p.parent]!;
-      const { ends } = jointOf(p, up.p);
+      const { ends } = jointOf(n, up.p);
       close(n, ends);
       close(up, ends);
     });
   });
   const takenAt = new Map<Node, Set<Port>>();
+  const take = (n: Node, q: Port): void => {
+    close(n, q.doors);
+    takenAt.set(n, (takenAt.get(n) ?? new Set()).add(q));
+  };
   for (const { a, b, pa, pb, join } of meetings(input, nodes, start)) {
     if (join === 'latch' || pa === null || pb === null) continue;
-    close(a, pa.doors);
-    close(b, pb.doors);
-    takenAt.set(a, (takenAt.get(a) ?? new Set()).add(pa));
-    takenAt.set(b, (takenAt.get(b) ?? new Set()).add(pb));
+    take(a, pa);
+    take(b, pb);
+  }
+  for (const { own, host } of input.berths) {
+    for (const key of [own, host]) {
+      const n = nodeOf(nodes, key);
+      const q = n === undefined ? null : portTowards(n, null);
+      if (n !== undefined && q !== null) take(n, q);
+    }
   }
   for (const n of nodes) {
     const plan = n.plan;

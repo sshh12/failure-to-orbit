@@ -58,8 +58,8 @@ describe('fuel from ship to ship', () => {
     expect(f.mix.map((m) => m.resource)).toEqual(['LOX', 'CH4']);
     const [lox, ch4] = [s.all('LOX'), s.all('CH4')];
     const before = s.kg('lander', 'LOX') + s.kg('lander', 'CH4');
-    expect(flowEnds(s.yard, flows)).toBe(1200 + 50 * 120);
-    expect(settleFlows(s.yard, flows, 1200 + 50 * 120).map((e) => e.why)).toEqual(['done']);
+    expect(flowEnds(s.input, flows)).toBe(1200 + 50 * 120);
+    expect(settleFlows(s.input, flows, 1200 + 50 * 120).map((e) => e.why)).toEqual(['done']);
     expect(s.kg('lander', 'LOX') + s.kg('lander', 'CH4') - before).toBeCloseTo(20_000, 6);
     expect(s.all('LOX')).toBeCloseTo(lox, 6);
     expect(s.all('CH4')).toBeCloseTo(ch4, 6);
@@ -85,11 +85,11 @@ describe('fuel from ship to ship', () => {
         const times = [...cuts, third, to].sort((a, b) => a - b);
         for (const t of times) {
           // Something happens at `third`, and at the end of a flow the others are led anew, as an island does it.
-          for (let next = flowEnds(s.yard, flows); next !== null && next <= t; next = flowEnds(s.yard, flows)) {
-            ends.push(...settleFlows(s.yard, flows, next));
+          for (let next = flowEnds(s.input, flows); next !== null && next <= t; next = flowEnds(s.input, flows)) {
+            ends.push(...settleFlows(s.input, flows, next));
             routeFlows(s.input, flows);
           }
-          ends.push(...settleFlows(s.yard, flows, t));
+          ends.push(...settleFlows(s.input, flows, t));
           if (t === third && second && !flows.some((f) => f.id === 2)) {
             const f = startFlow(s.input, flows, ask({ id: 2, from: 'lander', to: 'other', kg: 3_000 }), t, name);
             expect(typeof f === 'string' ? f : f.rate).toSatisfy((x: unknown) => typeof x === 'string' || x === 200);
@@ -113,8 +113,8 @@ describe('fuel from ship to ship', () => {
     const first = started(startFlow(s.input, flows, ask(), 0, name));
     const second = started(startFlow(s.input, flows, ask({ id: 2, to: 'other', kg: 1_000 }), 0, name));
     expect([first.rate, second.rate]).toEqual([200, 200]);
-    const end = flowEnds(s.yard, flows)!;
-    expect(settleFlows(s.yard, flows, end).map((e) => e.flow.id)).toEqual([2]);
+    const end = flowEnds(s.input, flows)!;
+    expect(settleFlows(s.input, flows, end).map((e) => e.flow.id)).toEqual([2]);
     expect(routeFlows(s.input, flows)).toEqual([]);
     expect(first.rate).toBe(400);
   });
@@ -124,22 +124,22 @@ describe('fuel from ship to ship', () => {
     s.yard.parts[0]!.resources[1] = 100;
     const flows: Flow[] = [];
     started(startFlow(s.input, flows, ask(), 0, name));
-    expect(settleFlows(s.yard, flows, 100_000)).toMatchObject([{ why: 'empty', resource: 'CH4' }]);
+    expect(settleFlows(s.input, flows, 100_000)).toMatchObject([{ why: 'empty', resource: 'CH4' }]);
     expect(s.kg('tanker', 'CH4')).toBe(0);
     for (const stop of ['valve', 'link', 'engine'] as const) {
       const t = row();
       const pumps: Flow[] = [];
       started(startFlow(t.input, pumps, ask(), 0, name));
       const had = t.kg('lander', 'LOX');
-      expect(settleFlows(t.yard, pumps, 1200)).toEqual([]);
+      expect(settleFlows(t.input, pumps, 1200)).toEqual([]);
       const came = t.kg('lander', 'LOX') - had;
       expect(came).toBeCloseTo((4000 * 18) / 23, 6);
       if (stop === 'valve') t.shut.add('lander/port/dockingPort');
       else if (stop === 'link') t.yard.links.shift();
       else for (const m of t.yard.parts[4]!.modules) if (m.type === 'engine') m.thrust = 1000;
-      const ends = [...settleFlows(t.yard, pumps, 1200), ...routeFlows(t.input, pumps)];
+      const ends = [...settleFlows(t.input, pumps, 1200), ...routeFlows(t.input, pumps)];
       expect(ends.map((e) => e.why)).toEqual([stop === 'engine' ? 'burn' : 'parted']);
-      expect(settleFlows(t.yard, pumps, 9000)).toEqual([]);
+      expect(settleFlows(t.input, pumps, 9000)).toEqual([]);
       expect(t.kg('lander', 'LOX') - had).toBe(came);
     }
   });
@@ -161,6 +161,59 @@ describe('fuel from ship to ship', () => {
     s.yard.parts[0]!.resources[0] = 10;
     for (const p of s.yard.parts) if (p.craft === 1) p.resources = p.def.resources?.map((r) => r.capacity) ?? [];
     expect(why({})).toBe('Egret is full of oxygen');
+    expect(why({ from: 'gone' })).toBe('That ship is not docked here any more');
+    expect(why({ to: 'gone', kg: 10, mix: [{ resource: 'LOX', share: 1 }] })).toBe('That ship is not docked here any more');
+    for (const kg of [0, -5, NaN, Infinity]) expect(why({ kg })).toBe('Say how much');
+  });
+
+  it('never brings the giver anything, nor more than the port lets through, whatever mix is asked for', () => {
+    const lox = (share: number): FlowAsk['mix'] => [{ resource: 'LOX', share }];
+    const wrong = [[], lox(-1), lox(20), lox(0.5), lox(NaN), lox(Infinity), [...lox(2)!, { resource: 'CH4', share: -1 }], [...lox(1)!, { resource: 'CH4', share: 0 }], [...lox(0.5)!, ...lox(0.5)!]];
+    for (const mix of wrong) {
+      const s = row({ giver: 0.5 });
+      const had = s.yard.parts.map((p) => [...p.resources]);
+      const flows: Flow[] = [];
+      expect(startFlow(s.input, flows, ask({ mix }), 0, name)).toBe('Say what to pump, in shares of one whole');
+      settleFlows(s.input, flows, 1200);
+      expect(s.yard.parts.map((p) => p.resources)).toEqual(had);
+    }
+    // What a message rounds is still a whole.
+    const s = row({ giver: 0.5 });
+    const flows: Flow[] = [];
+    const before = s.kg('lander', 'LOX') + s.kg('lander', 'CH4');
+    const f = started(startFlow(s.input, flows, ask({ mix: [{ resource: 'LOX', share: 0.7827 }, { resource: 'CH4', share: 0.2174 }] }), 0, name));
+    settleFlows(s.input, flows, 1200);
+    expect(s.kg('lander', 'LOX') + s.kg('lander', 'CH4') - before).toBeCloseTo(10 * f.rate, 6);
+  });
+
+  it('fills and drains only the tanks a pipe leads to', () => {
+    const wall = partDef('wall', { crossfeed: false });
+    const build = (): { yard: Yard; input: ReachInput } => {
+      const yard = new Yard();
+      for (const [craft, side] of [['tanker', 1], ['lander', -1]] as const) {
+        yard.craft(craft, craft === 'tanker' ? 'Pelican' : 'Egret');
+        const upper = yard.part('upper', tank('u', 10_000, 3_000));
+        const w = yard.part('wall', wall, upper, { x: 0, y: -1, z: 0 });
+        yard.part('lower', tank('l', 10_000, 3_000), w, { x: 0, y: -5, z: 0 });
+        yard.part('port', portDef('ring'), upper, { x: 2 * side, y: 2, z: 0 }, facing(side, 0));
+      }
+      yard.link(3, 7);
+      return { yard, input: { assemblies: [yard], berths: [], shut: () => false } };
+    };
+    const lox = [{ resource: 'LOX', share: 1 }];
+    const run = (tanks: [upper: number, lower: number, upper2: number, lower2: number]): { said: string; kg: number[] } => {
+      const { yard, input } = build();
+      const parts = [0, 2, 4, 6].map((i) => yard.parts[i]!);
+      parts.forEach((p, k) => (p.resources = [tanks[k]!, 0, 0]));
+      const flows: Flow[] = [];
+      const f = startFlow(input, flows, ask({ mix: lox }), 0, name);
+      const ends = settleFlows(input, flows, 100_000);
+      return { said: typeof f === 'string' ? f : ends.map((e) => e.why).join(), kg: parts.map((p) => p.resources[0]!) };
+    };
+    expect(run([4_000, 9_000, 0, 0])).toEqual({ said: 'empty', kg: [0, 9_000, 4_000, 0] });
+    expect(run([9_000, 9_000, 4_000, 0])).toEqual({ said: 'full', kg: [3_000, 9_000, 10_000, 0] });
+    expect(run([0, 9_000, 0, 0]).said).toBe('No pipe leads to the oxygen Pelican has left');
+    expect(run([9_000, 0, 10_000, 0]).said).toBe('No pipe leads to the room Egret has for oxygen');
   });
 
   it('pumps no more than was set aside when the giver is a town', () => {
@@ -174,9 +227,9 @@ describe('fuel from ship to ship', () => {
     const input: ReachInput = { ...s.input, assemblies: [s.yard, hut], berths: [{ own: { craft: 'lander', part: 'port' }, host: { craft: 'town', part: 'port' }, roll: 0, gap: 1.5 }] };
     const had = s.kg('lander', 'LOX') + s.kg('lander', 'CH4');
     const f = started(startFlow(input, flows, ask({ from: 'town', kg: 5_000, mix: [{ resource: 'LOX', share: 0.75 }, { resource: 'CH4', share: 0.25 }] }), 0, name));
-    settleFlows(s.yard, flows, 600);
+    settleFlows(input, flows, 600);
     expect(f.left).toBeCloseTo(3_000, 9);
-    expect(settleFlows(s.yard, flows, 6_000).map((e) => e.why)).toEqual(['done']);
+    expect(settleFlows(input, flows, 6_000).map((e) => e.why)).toEqual(['done']);
     expect(s.kg('lander', 'LOX') + s.kg('lander', 'CH4') - had).toBeCloseTo(5_000, 6);
     expect(hut.parts[0]!.resources[0]).toBe(22_000);
   });
@@ -221,10 +274,11 @@ describe('the ships of today', () => {
         const mass = (): number => v.parts.reduce((s, p) => s + p.resources.reduce((a, b) => a + b, 0), 0);
         const before = mass();
         const flows: Flow[] = [];
-        const f = startFlow({ assemblies: [v], berths: [], shut: () => false }, flows, { id: 1, from: 'one', to: 'two', mix: null, kg: 100, by: 'ann' }, 0, name);
+        const input: ReachInput = { assemblies: [v], berths: [], shut: () => false };
+        const f = startFlow(input, flows, { id: 1, from: 'one', to: 'two', mix: null, kg: 100, by: 'ann' }, 0, name);
         expect(typeof f === 'string' ? `${giver} to ${taker}: ${f}` : 'runs').toMatch(/^runs$|has no |has nothing|do not pass LH2/);
         if (typeof f === 'string') continue;
-        expect(settleFlows(v, flows, flowEnds(v, flows)!)).toHaveLength(1);
+        expect(settleFlows(input, flows, flowEnds(input, flows)!)).toHaveLength(1);
         expect(Math.abs(mass() - before)).toBeLessThan(1e-6);
         filled++;
       }

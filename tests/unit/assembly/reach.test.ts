@@ -101,6 +101,7 @@ function draw(seed: number): Drawn {
   }
   const berths: ReachInput['berths'][number][] = [];
   const free = [...ports];
+  const met = new Set<string>();
   while (free.length > 1 && rnd() < 0.9) {
     const a = free.splice(Math.floor(rnd() * free.length), 1)[0]!;
     const b = free.splice(Math.floor(rnd() * free.length), 1)[0]!;
@@ -110,9 +111,12 @@ function draw(seed: number): Drawn {
     const edge = { a: `${a.name}/lip`, b: `${b.name}/lip`, link: true };
     both(['power'], { ...edge, gates: [] });
     if (join === 'latch') continue;
+    met.add(edge.a).add(edge.b);
     if (a.crew && b.crew) both(a.keyed && b.keyed ? ['walk', 'air'] : ['air'], { ...edge, gates: [] });
     if (a.pipe && b.pipe) both(['flow'], { ...edge, gates: [`${a.name}/dockingPort`, `${b.name}/dockingPort`] });
   }
+  // Nobody goes through the door of a port with nobody at it.
+  meant.walk = meant.walk.filter((e) => e.link || !e.b.endsWith('/lip') || met.has(e.b));
   const shut = new Set(gates.filter(() => rnd() < 0.25));
   const pressure = new Map(zones.map((z) => [z, rnd() < 0.1 ? 0 : 56500 + 200 * rnd()]));
   return { input: { assemblies: yards, berths, shut: (g) => shut.has(gate(g)), pressure: (z) => pressure.get(`${z.craft}/${z.part}/${z.zone}`)! }, zones, meant, shut, pressure };
@@ -286,7 +290,8 @@ describe('a ring of six', () => {
       const left: Assembly = { parts: yard.parts, crafts: yard.crafts, links: all.filter((_, k) => k !== open) };
       const input: ReachInput = { assemblies: [left], berths: [], shut: () => false };
       const r = reach(input, 'walk');
-      expect(new Set(r.group).size).toBe(1);
+      // The two port doors that lead to nobody now are no way; every room still is.
+      expect(new Set(r.zones.flatMap((z, i) => (z.part === 'hut' ? [r.group[i]] : []))).size).toBe(1);
       const [a, b] = [open, (open + 1) % 6].map((k) => zoneIndex(r, { craft: `n${k}`, part: 'hut' }));
       expect(new Set(way(input, r, a!, b!, 'walk')!.map((k) => k.craft)).size).toBe(6);
     }

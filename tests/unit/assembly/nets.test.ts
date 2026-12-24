@@ -1,7 +1,8 @@
+import type { Berth } from '@/core/contracts/assembly';
 import type { PartDef } from '@/core/contracts/defs';
 import type { ModuleDef } from '@/core/contracts/modules';
 import type { JointDrive, SettlementState } from '@/core/contracts/settlement';
-import { airMass, dailyDaylight, groundDaylight, powerPlans, pumpOut, served, sunlitShare, TICKS, powerFrom, advancePower, lineAt, ventSeconds, reach, zoneIndex, type Daylight, type PowerPlan } from '@/sim/assembly';
+import { airMass, dailyDaylight, groundDaylight, powerPlans, pumpOut, served, sunlitShare, TICKS, powerFrom, advancePower, lineAt, ventSeconds, reach, zoneIndex, type Daylight, type PowerPlan, type ReachInput } from '@/sim/assembly';
 import { createBodySystem } from '@/sim/bodies';
 import { advanceTo, applyPatch, carryOver, endHeld, jointAt, makeTown, newState, openDoors, patchOf, pressureAt, readPower, setAside, setDrive, siteDaylight, tankOf, townReach, type Town } from '@/sim/settlement/state';
 import { describe, expect, it } from 'vitest';
@@ -44,7 +45,7 @@ const lock = partDef('lock', {
 const field = partDef('field', { modules: [{ type: 'generator', source: 'sun', kW: 50, cable: true }] });
 
 /** Four modules in a row, each door ring joined to the next, and a solar field on a cable. */
-function makeRow(o: { damaged?: Record<string, number>; without?: string; sun?: Daylight } = {}): Town {
+function makeRow(o: { damaged?: Record<string, number>; without?: string; sun?: Daylight; berths?: Berth[] } = {}): Town {
   const yard = new Yard();
   const row: [string, PartDef][] = [['works', hut('works', works)], ['hab', hut('hab', hab)], ['commons', hut('commons', [])], ['lock', lock]];
   let before = -1;
@@ -64,7 +65,7 @@ function makeRow(o: { damaged?: Record<string, number>; without?: string; sun?: 
   }
   yard.craft('field');
   yard.part('main', field);
-  return makeTown({ assembly: yard, air: { nominal: NOMINAL, outside: 0 }, daylight: o.sun ?? moonSun(), joints: law, damage: (p) => (p.instanceId === 'main' ? (o.damaged?.[yard.crafts[p.craft]!.craftId] ?? 0) : 0) });
+  return makeTown({ assembly: yard, berths: o.berths ?? [], air: { nominal: NOMINAL, outside: 0 }, daylight: o.sun ?? moonSun(), joints: law, damage: (p) => (p.instanceId === 'main' ? (o.damaged?.[yard.crafts[p.craft]!.craftId] ?? 0) : 0) });
 }
 const at = (craft: string, part = 'main'): { craft: string; part: string } => ({ craft, part });
 const move = (town: Town, state: SettlementState, craft: string, part: string, joint: string, to: number, upMs: number, rate = 1.25): SettlementState =>
@@ -108,10 +109,15 @@ describe('the sun', () => {
 
 describe('power', () => {
   it('sheds the garden first and the light last, and dims before it goes out', () => {
-    const net: PowerPlan = { zones: [], steady: 0, sun: 50, loads: { garden: 15, work: 8, comfort: 10, locks: 2, light: 7 }, capacity: 100, batteries: [] };
+    const net: PowerPlan = { zones: [], steady: 0, sun: 50, loads: { garden: 15, work: 8, comfort: 10, locks: 2, light: 7 }, own: 0, capacity: 100, batteries: [] };
     expect(served(net, 1, 0)).toEqual({ garden: 1, work: 1, comfort: 1, locks: 1, light: 1 });
     expect(served(net, 0, 0.6)).toEqual({ garden: expect.closeTo(0.2, 9), work: 1, comfort: 1, locks: 1, light: 1 });
     expect(served(net, 0, 0.1)).toEqual({ garden: 0, work: 0, comfort: 0, locks: 0, light: 5 / 7 });
+    // What the air modules have of their own: locks still work and lights are dim when there is nothing else.
+    const own = { ...net, own: 0.3 };
+    expect(served(own, 0, 0)).toEqual({ garden: 0, work: 0, comfort: 0, locks: expect.closeTo(0.3 / 9, 9), light: expect.closeTo(0.3 / 9, 9) });
+    expect(served(own, 0, 0.6)).toEqual(served(net, 0, 0.6));
+    expect(served({ ...net, own: 30 }, 0, 0)).toEqual({ garden: 0, work: 0, comfort: 0, locks: 1, light: 1 });
   });
 
   it('is one network over docked ports, cargo latches and cables, and none over a gap', () => {
@@ -146,13 +152,25 @@ describe('power', () => {
     const fresh = newState(town, 'town', 0);
     const read = (t: number): ReturnType<typeof readPower>[0] => readPower(town, advanceTo(town, fresh, t), t)[0]!;
     expect(read(sunset + 7 * HOUR).served.light).toBe(1);
-    expect(read(sunset + 7.2 * HOUR)).toMatchObject({ stored: 0, served: { light: 0 } });
+    expect(read(sunset + 7.2 * HOUR)).toMatchObject({ stored: 0, served: { comfort: 0, light: expect.closeTo(0.3 / 4, 9) } });
     expect(read(LUNAR_DAY + 10 * HOUR).stored).toBeCloseTo(8 * 36_000, -2);
     expect(read(LUNAR_DAY + 38 * HOUR).stored).toBe(300 * 3600);
   });
 
+  it('changes its light from day to day whatever a day is long', () => {
+    for (let day = 1000; day < 1040; day += 0.37) {
+      const sun = dailyDaylight((noon) => noon, day);
+      for (let t = 0, k = 0; k < 300; k++) {
+        const { until } = sun(t);
+        expect(until).toBeGreaterThan(t);
+        expect(sun(until - 1)).toEqual(sun(t));
+        t = until;
+      }
+    }
+  });
+
   it('runs a station in orbit from noon to noon by its share of sun', () => {
-    const net: PowerPlan = { zones: [0], steady: 0, sun: 60, loads: { garden: 0, work: 40, comfort: 0, locks: 0, light: 0 }, capacity: 120 * 3600, batteries: [] };
+    const net: PowerPlan = { zones: [0], steady: 0, sun: 60, loads: { garden: 0, work: 40, comfort: 0, locks: 0, light: 0 }, own: 0, capacity: 120 * 3600, batteries: [] };
     const day = 86_400 * 120;
     const sun = dailyDaylight((noon) => sunlitShare(6771, 6371, (noon / day) * 0.2), day);
     const start = powerFrom(net, 60 * 3600, sun, TICKS, 0);
@@ -224,6 +242,77 @@ describe('air', () => {
   });
 });
 
+describe('a room without power for everybody', () => {
+  /** One hut with 4 kW of light and 10 kW of garden, holed for an hour; Pa in it a day after it was mended. */
+  function mended(kW: number, own: number): number {
+    const build = (damage: number): Town => {
+      const yard = new Yard();
+      yard.craft('hab');
+      yard.part('main', hut('hab', [{ type: 'generator', source: 'steady', kW }, { type: 'load', kW: 4, shed: 'light' }, { type: 'load', id: 'plants', kW: 10, shed: 'garden' }, { type: 'air', zone: 'in', supply: 0.02, own }]));
+      return makeTown({ assembly: yard, berths: [], air: { nominal: NOMINAL, outside: 0 }, daylight: () => ({ share: 0, until: Infinity }), joints: law, damage: () => damage });
+    };
+    const [whole, holed] = [build(0), build(0.7)];
+    let s = carryOver(whole, newState(whole, 'town', 0), holed, HOUR);
+    expect(pressure(holed, s, 'hab', 2 * HOUR)).toBeLessThan(NOMINAL / 10);
+    s = carryOver(holed, s, whole, 2 * HOUR);
+    return pressure(whole, s, 'hab', 26 * HOUR);
+  }
+
+  it('gets its air back while the garden is short, and in the dark from what the air module has of its own', () => {
+    expect(mended(13.5, 0.3)).toBe(NOMINAL);
+    expect(mended(0, 0.3)).toBe(NOMINAL);
+    expect(mended(13.5, 0)).toBe(NOMINAL);
+    expect(mended(0, 0)).toBeLessThan(NOMINAL / 10);
+  });
+
+  it('gets it from sunrise on where the air module has nothing of its own', () => {
+    const build = (damage: number): Town => {
+      const yard = new Yard();
+      yard.craft('hab');
+      yard.part('main', hut('hab', [{ type: 'generator', source: 'sun', kW: 3 }, { type: 'load', kW: 4, shed: 'light' }, { type: 'air', zone: 'in', supply: 0.02, own: 0 }]));
+      return makeTown({ assembly: yard, berths: [], air: { nominal: NOMINAL, outside: 0 }, daylight: moonSun(), joints: law, damage: () => damage });
+    };
+    const [whole, holed] = [build(0), build(0.7)];
+    const night = LUNAR_DAY / 2 + HOUR;
+    let s = carryOver(whole, newState(whole, 'town', 0), holed, night);
+    s = carryOver(holed, s, whole, night + HOUR);
+    expect(pressure(whole, s, 'hab', LUNAR_DAY - HOUR)).toBeLessThan(NOMINAL / 10);
+    expect(pressure(whole, s, 'hab', LUNAR_DAY + 2 * HOUR)).toBe(NOMINAL);
+  });
+});
+
+describe('a visitor at a port of a town', () => {
+  const visit: Berth = { own: { craft: 'rover', part: 'port' }, host: at('lock', 'right'), roll: 0, gap: 2 };
+
+  it('finds the air kept when the door to it opens, and the town loses it when the door stands open behind it', () => {
+    const [alone, visited] = [makeRow(), makeRow({ berths: [visit] })];
+    let s = carryOver(alone, newState(alone, 'town', 0), visited, HOUR);
+    s = move(visited, s, 'lock', 'right', 'door', 1.25, HOUR);
+    const later = HOUR + 10 * 60_000;
+    expect(pressure(visited, s, 'lock', later, 'cabin')).toBeGreaterThan(NOMINAL * 0.9);
+    s = carryOver(visited, s, alone, later);
+    expect(pressure(alone, s, 'lock', later + 10 * 60_000, 'cabin')).toBeLessThan(NOMINAL / 10);
+  });
+
+  it('is somebody to walk to only where the visitor is in the same time', () => {
+    const town = makeRow({ berths: [visit] });
+    let s = newState(town, 'town', 0);
+    s = move(town, s, 'lock', 'right', 'door', 1.25, HOUR);
+    const t = 3 * HOUR;
+    s = advanceTo(town, s, t);
+    const together = (input: ReachInput): boolean => {
+      const r = reach(input, 'walk');
+      return r.group[zoneIndex(r, at('lock'), 'cabin')] === r.group[zoneIndex(r, at('lock', 'right'))];
+    };
+    const rover = new Yard();
+    rover.craft('rover');
+    rover.part('port', portDef('ring'));
+    const input = { ...townReach(town, s, 'walk', t), pressure: (): number => NOMINAL };
+    expect(together(input)).toBe(false);
+    expect(together({ ...input, assemblies: [...input.assemblies, rover] })).toBe(true);
+  });
+});
+
 describe('a town nobody looks at', () => {
   /** A year of doors, holes, visitors' pumps and nights, `cuts` looks in between. */
   function year(seed: number, cuts: number): { state: SettlementState; asked: number } {
@@ -291,7 +380,7 @@ describe('a town nobody looks at', () => {
       yard.craft('b');
       const b = yard.part('main', hut('b', second));
       if (joined) yard.link(a, b, 'latch');
-      return makeTown({ assembly: yard, air: { nominal: NOMINAL, outside: 0 }, daylight: moonSun(), joints: law, damage: () => 0 });
+      return makeTown({ assembly: yard, berths: [], air: { nominal: NOMINAL, outside: 0 }, daylight: moonSun(), joints: law, damage: () => 0 });
     };
     const [one, two] = [build(true), build(false)];
     const sum = (town: Town, s: SettlementState, t: number): number => readPower(town, s, t).reduce((x, n) => x + n.stored, 0);
@@ -354,6 +443,8 @@ describe('the tanks of a town', () => {
   it('say why there is nothing to be had', () => {
     const town = makeRow();
     let s = newState(town, 'town', 0);
+    for (const share of [-1, 0, NaN, 2]) expect(setAside(town, s, { id: 1, key: at('works'), mix: [{ resource: 'LOX', share }], kg: 100, by: 'x' }, name)).toBe('Say what to pump, in shares of one whole');
+    for (const kg of [0, NaN, Infinity]) expect(setAside(town, s, { id: 1, key: at('works'), mix, kg, by: 'x' }, name)).toBe('Say how much');
     expect(setAside(town, s, { id: 1, key: at('works'), mix, kg: -10, by: 'x' }, name)).toBe('The tank for LOX is full');
     expect(setAside(town, s, { id: 1, key: at('field'), mix, kg: 10, by: 'x' }, name)).toBe('There is no tank for LOX');
     const all = setAside(town, s, { id: 1, key: at('works'), mix: [{ resource: 'LOX', share: 1 }], kg: 1e9, by: 'x' }, name);

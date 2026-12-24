@@ -5,12 +5,13 @@
  *
  * and the events are few: the sun rises or sets, the batteries are full or empty. When they are empty the loads go short in a fixed
  * order (`SHED`); what is still generated is all used, so an empty battery stays empty until there is more than everybody asks for.
+ * What an air module has of its own is on no line: it never runs out, and keeps locks and light from going out altogether.
  */
 import type { PowerNet } from '@/core/contracts/assembly';
 import type { LoadModuleDef } from '@/core/contracts/machines';
 import { saturate } from '@/core/math/scalar';
 import { lineAt, type LineClock } from './linear';
-import { reach } from './reach';
+import { firstZones, reach } from './reach';
 import type { ReachInput } from './types';
 
 export type LoadGroup = LoadModuleDef['shed'];
@@ -26,6 +27,8 @@ export interface PowerPlan {
   steady: number;
   sun: number;
   loads: Record<LoadGroup, number>;
+  /** kW of the air modules' own: for locks and light where the network leaves them short, and for nothing else. */
+  own: number;
   /** kJ, of the batteries that are switched on, and which these are. */
   capacity: number;
   batteries: { craft: string; part: string; capacity: number }[];
@@ -37,28 +40,28 @@ export function powerPlans(input: ReachInput): PowerPlan[] {
   const all = new Map<number, PowerPlan>();
   zones.forEach((_, i) => {
     const g = group[i]!;
-    const plan = all.get(g) ?? { zones: [], steady: 0, sun: 0, loads: { garden: 0, work: 0, comfort: 0, locks: 0, light: 0 }, capacity: 0, batteries: [] };
+    const plan = all.get(g) ?? { zones: [], steady: 0, sun: 0, loads: { garden: 0, work: 0, comfort: 0, locks: 0, light: 0 }, own: 0, capacity: 0, batteries: [] };
     plan.zones.push(i);
     all.set(g, plan);
   });
-  let i = 0;
-  for (const v of input.assemblies) {
-    for (const p of v.parts) {
-      const plan = all.get(group[i]!)!;
+  const first = firstZones(input.assemblies);
+  input.assemblies.forEach((v, a) => {
+    v.parts.forEach((p, i) => {
+      const plan = all.get(group[first[a]![i]!]!)!;
       const craft = v.crafts[p.craft]!.craftId;
       p.def.modules.forEach((m, k) => {
         const s = p.modules[k]!;
         if (!('on' in s) || !s.on) return;
         if (m.type === 'generator') plan[m.source] += m.kW;
         else if (m.type === 'load') plan.loads[m.shed] += m.kW;
+        else if (m.type === 'air') plan.own += m.own;
         else if (m.type === 'battery') {
           plan.capacity += m.kWh * KWH;
           plan.batteries.push({ craft, part: p.instanceId, capacity: m.kWh * KWH });
         }
       });
-      while (i < zones.length && zones[i]!.part === p.instanceId && zones[i]!.craft === craft) i++;
-    }
-  }
+    });
+  });
   return [...all.values()].filter((n) => n.steady + n.sun + n.capacity + wanted(n) > 0);
 }
 
@@ -69,6 +72,9 @@ export const generated = (n: PowerPlan, light: number): number => n.steady + n.s
 /** Whether everything that is switched on gets what it asks for. */
 export const powered = (n: PowerPlan, stored: number, light: number): boolean => stored > 0 || generated(n, light) >= wanted(n);
 
+/** Whether there is any power at all. */
+export const hasPower = (n: PowerPlan, stored: number, light: number): boolean => stored > 0 || generated(n, light) > 0;
+
 /** What each group of loads gets of what it asks for, 0..1. The last to be cut off runs on what is left: lights are dim before they are out. */
 export function served(n: PowerPlan, stored: number, light: number): Record<LoadGroup, number> {
   const out = { garden: 1, work: 1, comfort: 1, locks: 1, light: 1 };
@@ -78,12 +84,15 @@ export function served(n: PowerPlan, stored: number, light: number): Record<Load
     if (n.loads[g] > 0) out[g] = saturate(1 - short / n.loads[g]);
     short -= n.loads[g];
   }
+  const dark = n.loads.locks * (1 - out.locks) + n.loads.light * (1 - out.light);
+  if (dark > 0) for (const g of ['locks', 'light'] as const) out[g] += (1 - out[g]) * saturate(n.own / dark);
   return out;
 }
 
 /** How much of the full light falls on the panels, and until when that holds (Infinity = for good). `t` on the clock of the network. */
 export interface Light {
   share: number;
+  /** Always later than the moment asked for. */
   until: number;
 }
 export type Daylight = (t: number) => Light;
@@ -101,10 +110,10 @@ export function powerFrom(n: PowerPlan, stored: number, light: Daylight, clock: 
 }
 
 /**
- * The network at `to`: on the line that began with the last event before it. `turned` hears of every event at which it began or
- * ceased to give everybody what they ask for. What hangs on it must have been the same since its line began.
+ * The network at `to`: on the line that began with the last event before it. `turned` hears of every event at which it went
+ * dead or came to life again (`hasPower`). What hangs on it must have been the same since its line began.
  */
-export function advancePower(n: PowerPlan, net: PowerNet, light: Daylight, clock: LineClock, to: number, turned?: (t: number, powered: boolean) => void): PowerNet {
+export function advancePower(n: PowerPlan, net: PowerNet, light: Daylight, clock: LineClock, to: number, turned?: (t: number, live: boolean) => void): PowerNet {
   let now = net;
   for (;;) {
     const { value, rate, at } = now.stored;
@@ -114,9 +123,9 @@ export function advancePower(n: PowerPlan, net: PowerNet, light: Daylight, clock
     const next = Math.min(turn, day.until);
     if (next > to) return now;
     const stored = turn <= day.until ? (rate > 0 ? n.capacity : 0) : lineAt(now.stored, clock, next, 0, n.capacity);
-    const was = powered(n, value, day.share);
+    const was = hasPower(n, value, day.share);
     now = powerFrom(n, stored, light, clock, next);
-    const is = powered(n, stored, light(next).share);
+    const is = hasPower(n, stored, light(next).share);
     if (is !== was) turned?.(next, is);
   }
 }
@@ -160,12 +169,15 @@ export function groundDaylight(height: (t: number) => number, day: number): Dayl
     return last;
   };
 }
-/** Light that is looked up once a day and holds from midnight to midnight; days are counted from a noon at 0. */
+/** Light that is looked up once a day and holds from midnight to midnight; days are counted from a noon at 0. Midnights are whole numbers of the clock, so that a day never ends at the moment it begins. */
 export function dailyDaylight(shareAt: (noon: number) => number, day: number): Daylight {
   let last = { k: NaN, light: { share: 0, until: 0 } };
+  const midnight = (k: number): number => Math.round((k + 0.5) * day);
   return (t) => {
-    const k = Math.floor(t / day + 0.5);
-    if (k !== last.k) last = { k, light: { share: shareAt(k * day), until: (k + 0.5) * day } };
+    let k = Math.floor(t / day + 0.5);
+    if (midnight(k) <= t) k++;
+    else if (midnight(k - 1) > t) k--;
+    if (k !== last.k) last = { k, light: { share: shareAt(k * day), until: midnight(k) } };
     return last.light;
   };
 }

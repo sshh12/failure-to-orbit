@@ -9,13 +9,14 @@
 import type { JointDrive, SettlementState } from '@/core/contracts/settlement';
 import type { ResourceId } from '@/core/contracts/defs';
 import type { PartKey, SettlementId } from '@/core/contracts/ids';
-import type { Linear, Passage } from '@/core/contracts/assembly';
+import type { Berth, Linear, Passage } from '@/core/contracts/assembly';
 import { quat } from '@/core/math/quat';
 import { DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { advanceAir, airPlans, holeArea, relayAir, type AirPlan, type AirRun, type AirWorld } from '@/sim/assembly/air';
 import { lineAt, UP_TIME } from '@/sim/assembly/linear';
-import { advancePower, generated, groundDaylight, powered, powerFrom, powerPlans, served, wanted, type Daylight, type LoadGroup, type PowerPlan } from '@/sim/assembly/power';
+import { wholeMix } from '@/sim/assembly/flow';
+import { advancePower, generated, groundDaylight, hasPower, powerFrom, powerPlans, served, wanted, type Daylight, type LoadGroup, type PowerPlan } from '@/sim/assembly/power';
 import { airWays, shutBy, type AirWays } from '@/sim/assembly/reach';
 import type { Assembly, Gate, ReachInput } from '@/sim/assembly/types';
 import type { BodySystem } from '@/sim/bodies';
@@ -23,6 +24,8 @@ import type { PartRuntime } from '@/sim/vessel/types';
 
 export interface TownParts {
   assembly: Assembly;
+  /** Who is at its ports, on whatever clock: behind the door there is a room and not the open. When one comes or goes the town is made anew and takes over its state (`carryOver`). */
+  berths: readonly Berth[];
   air: AirWorld;
   /** The sun over the town, by up-time. */
   daylight: Daylight;
@@ -43,7 +46,7 @@ export interface Town extends TownParts {
   readonly power: readonly PowerPlan[];
   /** The rooms with every door open: their order, sizes and names. */
   readonly rooms: AirWays;
-  /** What feeds a room: kg/s, and the network it runs on. */
+  /** What feeds a room: kg/s, and the network it runs on; null = it runs on what it has of its own. */
   readonly feeds: readonly { zone: number; supply: number; net: PowerPlan | null }[];
 }
 
@@ -51,13 +54,13 @@ const nameOf = (key: PartKey): string => `${key.craft}/${key.part}`;
 const sameKey = (a: PartKey, b: PartKey): boolean => a.part === b.part && a.craft === b.craft;
 
 export function makeTown(parts: TownParts): Town {
-  const { assembly } = parts;
+  const { assembly, berths } = parts;
   const places = new Map<string, Place>();
   for (const p of assembly.parts) {
     const key = { craft: assembly.crafts[p.craft]!.craftId, part: p.instanceId };
     places.set(nameOf(key), { p, key });
   }
-  const open: ReachInput = { assemblies: [assembly], berths: [], shut: () => false };
+  const open: ReachInput = { assemblies: [assembly], berths, shut: () => false };
   const power = powerPlans(open);
   const rooms = airWays(open);
   const netOf = new Map<number, PowerPlan>();
@@ -67,7 +70,7 @@ export function makeTown(parts: TownParts): Town {
     const { p } = places.get(nameOf(z))!;
     return p.def.modules.flatMap((m, k) => {
       const s = p.modules[k];
-      return m.type === 'air' && m.zone === z.zone && s?.type === 'air' && s.on ? [{ zone, supply: m.supply, net: netOf.get(zone) ?? null }] : [];
+      return m.type === 'air' && m.zone === z.zone && s?.type === 'air' && s.on ? [{ zone, supply: m.supply, net: m.own > 0 ? null : (netOf.get(zone) ?? null) }] : [];
     });
   });
   return { ...parts, places, power, rooms, feeds };
@@ -114,7 +117,7 @@ export function openness(town: Town, state: SettlementState, upMs: number): (gat
 
 /** The graph of a town for one passage, doors as they stand now. */
 export function townReach(town: Town, state: SettlementState, passage: Passage, upMs: number): ReachInput {
-  const input: ReachInput = { assemblies: [town.assembly], berths: [], shut: shutBy(passage, openness(town, state, upMs)) };
+  const input: ReachInput = { assemblies: [town.assembly], berths: town.berths, shut: shutBy(passage, openness(town, state, upMs)) };
   return passage === 'walk' ? { ...input, pressure: (zone) => pressureAt(town, state, zone, zone.zone, upMs) } : input;
 }
 
@@ -141,12 +144,12 @@ function airShut(town: Town, state: SettlementState, upMs: number): ReachInput['
   });
 }
 
-const waysAt = (town: Town, state: SettlementState, upMs: number): AirWays => airWays({ assemblies: [town.assembly], berths: [], shut: airShut(town, state, upMs) });
+const waysAt = (town: Town, state: SettlementState, upMs: number): AirWays => airWays({ assemblies: [town.assembly], berths: town.berths, shut: airShut(town, state, upMs) });
 
-/** The rooms as they hang together at `upMs`; `lit`: whether a network gives everybody what they ask for. */
-function roomsAt(town: Town, state: SettlementState, upMs: number, lit: (net: PowerPlan) => boolean): AirPlan[] {
+/** The rooms as they hang together at `upMs`; `alive`: whether a network has any power. */
+function roomsAt(town: Town, state: SettlementState, upMs: number, alive: (net: PowerPlan) => boolean): AirPlan[] {
   const made = new Map<number, number>();
-  for (const f of town.feeds) if (f.net === null || lit(f.net)) made.set(f.zone, (made.get(f.zone) ?? 0) + f.supply);
+  for (const f of town.feeds) if (f.net === null || alive(f.net)) made.set(f.zone, (made.get(f.zone) ?? 0) + f.supply);
   return airPlans(
     waysAt(town, state, upMs),
     (z) => holeArea(town.damage(town.places.get(nameOf(town.rooms.zones[z]!))!.p)),
@@ -192,8 +195,8 @@ const chargeAt = (town: Town, state: SettlementState, net: PowerPlan, upMs: numb
   return entry === undefined ? net.capacity : lineAt(entry.stored, UP_TIME, upMs, 0, net.capacity);
 };
 
-const litAt = (town: Town, state: SettlementState, upMs: number): ((net: PowerPlan) => boolean) => {
-  return (net) => powered(net, chargeAt(town, state, net, upMs), town.daylight(upMs).share);
+const liveAt = (town: Town, state: SettlementState, upMs: number): ((net: PowerPlan) => boolean) => {
+  return (net) => hasPower(net, chargeAt(town, state, net, upMs), town.daylight(upMs).share);
 };
 
 /** What the panel says of a network: kJ, kW, and what each group of loads gets of what it asks for. */
@@ -225,12 +228,12 @@ export function newState(town: Town, id: SettlementId, upMs: number): Settlement
 export function advanceTo(town: Town, state: SettlementState, upMs: number): SettlementState {
   if (upMs <= state.upMs) return state;
   const from = state.upMs;
-  const turns: { t: number; net: PowerPlan; powered: boolean }[] = [];
+  const turns: { t: number; net: PowerPlan; live: boolean }[] = [];
   const power = town.power.flatMap((net) => {
     const first = net.batteries[0];
     const entry = chargeOf(state, net);
     const start = entry === undefined ? powerFrom(net, net.capacity, town.daylight, UP_TIME, from) : { zones: net.zones, capacity: net.capacity, stored: entry.stored };
-    const { stored } = advancePower(net, start, town.daylight, UP_TIME, upMs, (t, is) => turns.push({ t, net, powered: is }));
+    const { stored } = advancePower(net, start, town.daylight, UP_TIME, upMs, (t, is) => turns.push({ t, net, live: is }));
     return first === undefined ? [] : [{ zone: { craft: first.craft, part: first.part }, stored, capacity: net.capacity }];
   });
   const still = state.drives.map((d) => (d.from === d.to ? -Infinity : town.joints.still(d)));
@@ -238,8 +241,8 @@ export function advanceTo(town: Town, state: SettlementState, upMs: number): Set
   let air = state.air;
   // Air that stands goes on standing until something happens.
   if (events.length > 0 || air.some((a) => a.pressure.rate !== 0)) {
-    const lit = litAt(town, state, from);
-    const plans = (t: number): AirPlan[] => roomsAt(town, state, t, (net) => turns.filter((x) => x.net === net && x.t <= t).reduce((_, x) => x.powered, lit(net)));
+    const alive = liveAt(town, state, from);
+    const plans = (t: number): AirPlan[] => roomsAt(town, state, t, (net) => turns.filter((x) => x.net === net && x.t <= t).reduce((_, x) => x.live, alive(net)));
     air = airEntries(town, advanceAir(runOf(town, plans), linesOf(town, state), events, from, upMs));
   }
   const drives = still.some((t) => t > from && t <= upMs) ? state.drives.map((d, i) => (still[i]! <= upMs && d.from !== d.to ? { ...d, from: d.to } : d)) : state.drives;
@@ -262,8 +265,8 @@ function settle(town: Town, was: { town: Town; state: SettlementState } | null, 
     });
   }
   const next = { ...state, power };
-  const before = was === null ? [] : roomsAt(was.town, was.state, upMs, litAt(was.town, was.state, upMs));
-  const after = roomsAt(town, next, upMs, litAt(town, next, upMs));
+  const before = was === null ? [] : roomsAt(was.town, was.state, upMs, liveAt(was.town, was.state, upMs));
+  const after = roomsAt(town, next, upMs, liveAt(town, next, upMs));
   const air = airEntries(town, relayAir(runOf(town, () => after), before, after, linesOf(town, state), upMs));
   return { ...next, air };
 }
@@ -330,15 +333,18 @@ function pour(town: Town, state: SettlementState, key: PartKey, mix: Held['mix']
  */
 export function setAside(town: Town, state: SettlementState, ask: Held, name: (r: ResourceId) => string): { state: SettlementState; held: Held } | string {
   if (state.held.some((h) => h.id === ask.id)) throw new Error(`something is set aside under ${ask.id} already`);
+  const mix = wholeMix(ask.mix);
+  if (mix === null) return 'Say what to pump, in shares of one whole';
+  if (!Number.isFinite(ask.kg) || ask.kg === 0) return 'Say how much';
   let most = Math.abs(ask.kg);
-  for (const { resource, share } of ask.mix) {
+  for (const { resource, share } of mix) {
     const tank = tankOf(town, state, ask.key, resource);
     if (tank === null) return `There is no tank for ${name(resource)}`;
     const has = ask.kg > 0 ? tank.kg : tank.room;
     if (has <= 0) return ask.kg > 0 ? `There is no ${name(resource)} left` : `The tank for ${name(resource)} is full`;
-    if (share > 0) most = Math.min(most, has / share);
+    most = Math.min(most, has / share);
   }
-  const held: Held = { ...ask, kg: ask.kg > 0 ? most : -most };
+  const held: Held = { ...ask, mix, kg: ask.kg > 0 ? most : -most };
   const tanks = held.kg > 0 ? pour(town, state, held.key, held.mix, -held.kg) : state.tanks;
   return { state: { ...state, seq: state.seq + 1, tanks, held: [...state.held, held] }, held };
 }
