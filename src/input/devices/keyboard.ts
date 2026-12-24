@@ -2,7 +2,7 @@
  * The keyboard: which keys are down, by `KeyboardEvent.code`, so it is the same on every layout.
  *
  * A key is the game's only while `wants` says so: the menu and text fields keep theirs, and a chord of the browser (reload,
- * find, a new tab) stays the browser's. A key that went down as the game's is the game's until it is let go.
+ * find, a new tab, closing the window) stays the browser's. A key that went down as the game's is the game's until it is let go.
  */
 import type { Edge } from './signals';
 
@@ -26,11 +26,17 @@ export interface Keyboard {
 export function createKeyboard(wants: (code: string) => boolean): Keyboard {
   const held = new Set<string>();
   let edges: Edge[] = [];
+  const loseAll = (): void => {
+    for (const code of held) edges.push({ code, to: 'lost' });
+    held.clear();
+  };
   return {
     held,
     down(code, repeat, mods) {
+      // A Mac never tells of a key that is let go while Command is down.
+      if (mods.meta) loseAll();
       if (held.has(code)) return true;
-      if (mods.ctrl || mods.meta || !wants(code)) return false;
+      if (mods.ctrl || mods.alt || mods.meta || !wants(code)) return false;
       // Down since before the game wanted it: it means something here once it has been let go.
       if (repeat) return true;
       held.add(code);
@@ -42,10 +48,7 @@ export function createKeyboard(wants: (code: string) => boolean): Keyboard {
       edges.push({ code, to: 'up' });
       return true;
     },
-    loseAll() {
-      for (const code of held) edges.push({ code, to: 'lost' });
-      held.clear();
-    },
+    loseAll,
     take() {
       const out = edges;
       edges = [];

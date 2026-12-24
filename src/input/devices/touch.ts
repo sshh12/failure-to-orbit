@@ -32,7 +32,7 @@ export interface TouchControl {
 export interface TouchGrip {
   slot: string;
   kind: TouchKind;
-  /** Middle of the stick where it stands now; of every other control its own. */
+  /** Middle of the stick where it stands now, which may be close to the edge of the glass; of every other control its own. */
   x: number;
   y: number;
   /** The finger. */
@@ -93,7 +93,9 @@ export interface Touch {
 
 /** Points within which a still finger trembles. */
 const PLAY = 0.9;
-const STICK = { radius: 56, dead: 0.08, rim: 0.8, beyond: 40, fromEdge: 32 };
+const STICK = { radius: 56, dead: 0.08, rim: 0.8, beyond: 40 };
+/** The middle of a fingertip does not come nearer than `margin` to the edge of the glass; under `least` points of way nothing can be steered. */
+const EDGE = { margin: 4, least: 8 };
 /** A lever's way in shares of its length: with its finger beside it five times as long. */
 const LEVER = { share: 0.85, fine: 0.2, beside: 12 };
 /** A whole twist is a sixth of a turn; near the middle a finger has no direction. */
@@ -132,6 +134,8 @@ const upright = (kind: TouchKind): boolean => kind === 'lever' || kind === 'spri
 const family = (kind: TouchKind): string => (upright(kind) ? 'lever' : kind === 'ring' ? 'button' : kind);
 const inside = (c: TouchControl, x: number, y: number, by = 0): boolean => (c.round ? Math.hypot(x - c.x, y - c.y) <= c.w / 2 + by : Math.abs(x - c.x) <= c.w / 2 + by && Math.abs(y - c.y) <= c.h / 2 + by);
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
+/** Points of a whole throw from `from` to the side of `way`: `whole`, or what room the glass has there. A thumb that lands near the edge must be able to steer that way too. */
+const throwOf = (whole: number, from: number, way: number, size: number): number => Math.min(whole, Math.max(EDGE.least, (way < 0 ? from : size - from) - EDGE.margin));
 
 export function createTouch(): Touch {
   let width = 1;
@@ -165,6 +169,24 @@ export function createTouch(): Touch {
     }
     if (best) return best;
     return controls.find((c) => c.kind === 'stick' && !fingers.some((f) => f.control === c) && (c.zone ? x >= c.zone.x && x <= c.zone.x + c.zone.w && y >= c.zone.y && y <= c.zone.y + c.zone.h : inside(c, x, y))) ?? null;
+  };
+
+  /** Where a finger is from the middle of its stick, in throws, right and up. */
+  const tilt = (f: Finger): { x: number; y: number } => {
+    const dx = f.x - f.fromX;
+    const dy = f.y - f.fromY;
+    return { x: dx / throwOf(STICK.radius, f.fromX, dx, width), y: -dy / throwOf(STICK.radius, f.fromY, dy, height) };
+  };
+  const atRim = (f: Finger): boolean => {
+    const { x, y } = tilt(f);
+    return f.rim || Math.hypot(x, y) > STICK.rim;
+  };
+  /** How far a lever or slider can be pulled to a side from where it was taken, in shares of its way: half of it, or what room there is. */
+  const pullOf = (f: Finger, way: number): number => {
+    const c = f.control!;
+    const [length, from, size, on] = upright(c.kind) ? [c.h, f.fromY, height, -way] : [c.w, f.fromX, width, way];
+    const whole = (length * LEVER.share) / 2;
+    return throwOf(whole, from, on, size) / whole / 2;
   };
 
   const sector = (r: TouchRing, x: number, y: number): number | null => {
@@ -344,7 +366,7 @@ export function createTouch(): Touch {
         const beside = level ? Math.abs(ny - c.y) > c.h / 2 + LEVER.beside : Math.abs(nx - c.x) > c.w / 2 + LEVER.beside;
         const share = ((level ? dx / c.w : -dy / c.h) / LEVER.share) * (beside ? LEVER.fine : 1);
         // Held at the end of its way, it comes back at once when the finger does.
-        f.pull = Math.max(-0.5, Math.min(0.5, f.pull + share));
+        f.pull = Math.max(-pullOf(f, -1), Math.min(pullOf(f, 1), f.pull + share));
         travel.set(c.slot, (travel.get(c.slot) ?? 0) + share);
       } else if (c.kind === 'dial') turnDial(c.slot);
     },
@@ -384,17 +406,16 @@ export function createTouch(): Touch {
     stick(slot) {
       const f = on(slot);
       if (!f) return null;
-      const x = (f.x - f.fromX) / STICK.radius;
-      const y = (f.fromY - f.y) / STICK.radius;
-      return { ...shapeStick(x, y, STICK.dead, 1), rim: f.rim || Math.hypot(x, y) > STICK.rim };
+      const { x, y } = tilt(f);
+      return { ...shapeStick(x, y, STICK.dead, 1), rim: atRim(f) };
     },
     pull(slot) {
       const f = on(slot);
-      return f && (upright(f.control!.kind) || f.control!.kind === 'slider') ? clamp1(2 * f.pull) : null;
+      return f && (upright(f.control!.kind) || f.control!.kind === 'slider') ? clamp1(f.pull / pullOf(f, f.pull)) : null;
     },
     slide(slot) {
       const f = on(slot);
-      return f ? shapeStick((f.x - f.fromX) / STICK.radius, 0, STICK.dead, 1).x : null;
+      return f ? shapeStick(tilt(f).x, 0, STICK.dead, 1).x : null;
     },
     twist(slot) {
       const f = on(slot);
@@ -408,9 +429,7 @@ export function createTouch(): Touch {
         const c = f.control;
         if (!c || f.dead) return [];
         const stick = c.kind === 'stick';
-        const place = (v: number, size: number): number => Math.max(STICK.fromEdge, Math.min(size - STICK.fromEdge, v));
-        const rim = stick && (f.rim || Math.hypot(f.x - f.fromX, f.y - f.fromY) > STICK.rim * STICK.radius);
-        return [{ slot: c.slot, kind: c.kind, x: stick ? place(f.fromX, width) : c.x, y: stick ? place(f.fromY, height) : c.y, fingerX: f.x, fingerY: f.y, rim }];
+        return [{ slot: c.slot, kind: c.kind, x: stick ? f.fromX : c.x, y: stick ? f.fromY : c.y, fingerX: f.x, fingerY: f.y, rim: stick && atRim(f) }];
       });
     },
     get ring() {

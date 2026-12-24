@@ -97,7 +97,7 @@ describe('keys of the page', () => {
     const flight = p.place;
     p.place = null;
     p.wait(0.1);
-    expect(p.frame.values).toEqual([]);
+    expect(p.frame.values).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(key('ArrowUp')).toBe(false);
     p.place = flight;
     p.wait(0.1);
@@ -109,11 +109,24 @@ describe('keys of the page', () => {
     off.push(listenKeyboard(p.keyboard));
     expect(key('KeyR', { ctrlKey: true })).toBe(false);
     expect(key('KeyW', { metaKey: true })).toBe(false);
+    expect(key('KeyW', { altKey: true })).toBe(false);
     expect(key('KeyW', {}, new Box('INPUT', 'text'))).toBe(false);
     expect(key('F5')).toBe(false);
     p.wait(0.1);
     expect(p.frame.values.every((v) => v === 0)).toBe(true);
     expect(key('KeyW', { shiftKey: true })).toBe(true);
+  });
+
+  it('Command on a Mac lets go of every key, as no release is told while it is down', () => {
+    const p = new Player().go('rocket');
+    off.push(listenKeyboard(p.keyboard));
+    key('KeyW');
+    p.wait(0.1);
+    expect(p.value('pitch')).toBe(-1);
+    expect(key('MetaLeft', { metaKey: true })).toBe(false);
+    send('keyup', { code: 'MetaLeft' });
+    p.wait(0.1);
+    expect(p.value('pitch')).toBe(0);
   });
 
   it('leaving the page lets go of the stick at once and keeps the throttle; coming back begins from rest', () => {

@@ -6,6 +6,8 @@
  * - What was held for one place is not meant for the next: a stick has its new middle under the thumb, a key counts again
  *   after it was let go.
  * - A lever starts where the place says it stands and is only ever moved from there, so it never jumps.
+ * - What is sent is the hand's own word. A lever that an assist or a plan moves is not sent back: that would be a message in
+ *   every tick, and would read as a hand that takes it.
  */
 import type { ActionArg, ActionDef, ChannelDef, ControlProfile, Driver, PadAxis } from '@/core/contracts/control';
 import type { PointerState } from '@/core/contracts/controls';
@@ -33,7 +35,7 @@ export interface HandDevices {
 
 /** The place whose channels the hands move: a station, one's own body, or a watcher's free camera. */
 export interface HandPlace {
-  /** Changes with every change of place. */
+  /** Changes with every change of place. The same one after the menu: they sit where they sat, in the same mode. */
   number: number;
   /** Null for a watcher, who moves only the camera. */
   profile: ControlProfile | null;
@@ -57,8 +59,16 @@ export interface HandPerson {
 }
 
 export interface HandsFrame {
-  /** Wire steps by the profile's channels, in its order; 0 for those the hands do not write. */
+  /**
+   * Wire steps by the profile's channels, in its order; 0 for those the hands do not write. While the menu has the page: of the
+   * place it was opened at, let go (springs 0, levers as they were), so send them there. Empty before the first place.
+   */
   values: readonly number[];
+  /**
+   * Channel groups an assist or a plan has and whose lever the player took in this frame. Not every such push shows in `values`:
+   * a throttle that is cut looks the same as one the hand had left at 0.
+   */
+  takes: string[];
   /** `arg` null: it needs something of the world (the thing used, the heading now), which whoever sends it fills in. */
   acts: { action: string; arg: ActionArg | null }[];
   /** Words for the page: 'view.map', 'time.faster', 'auto', 'mode.next', 'card:...', 'sheet'. */
@@ -105,6 +115,8 @@ const HOLD = { seconds: 0.6, twice: 4 };
 /** After this long a lever nobody moves follows whoever moves it. */
 const LEVER_FREE = 0.5;
 const LEVER_RATE = 0.5;
+/** A thumb or a trigger must move a lever this far to take it from an assist or a plan: less is no hand to the simulation either. */
+const LEVER_EDGE = 0.05;
 /** Share of its way a thumb pushes a lever against a stop before it goes through. */
 const THROUGH = 0.09;
 const LOOK = { captured: 0.0025, dragged: 0.005, stick: 2.8, keys: 1.4, wheel: 1.18, zoomKeys: 3, steepest: (85 * Math.PI) / 180, settled: 0.3 };
@@ -122,6 +134,8 @@ const CAMERA_KEYS: Readonly<Record<string, readonly ['yaw' | 'pitch' | 'zoom', n
   NumpadAdd: ['zoom', -1],
   NumpadSubtract: ['zoom', 1],
 };
+/** Parts of the pad that count again when they rest, not at an edge. */
+const ANALOG: ReadonlySet<string> = new Set(['leftX', 'leftY', 'leftTrigger', 'rightTrigger']);
 const NO_POINTER: PointerState = { x: 0, y: 0, dx: 0, dy: 0, buttons: 0, pressed: false, released: false, doubleClick: false, wheel: 0, shift: false, ctrl: false, alt: false, overUi: false };
 const NO_MOUSE: MouseTake = { pointer: NO_POINTER, captured: false, used: false };
 const NO_TOUCH: TouchTake = { edges: [], travel: new Map(), picks: [], look: { x: 0, y: 0 }, pinch: 1, twoTap: false, pointer: null };
@@ -144,6 +158,14 @@ interface Channel {
   pressed: number;
   /** Where a lever with marks would stand without them. */
   free: number;
+  /** Some mode of the scheme moves it. */
+  bound: boolean;
+  /** What stays when it is let go: the hand's last word, wire steps. */
+  sent: number;
+  /** Who had its group in the last frame; when not the hand, how far it was pushed since then and whether that takes it. */
+  driver: Driver;
+  way: number;
+  taken: boolean;
 }
 
 interface Waiting {
@@ -157,7 +179,7 @@ interface Waiting {
   shared: boolean;
 }
 
-const newChannel = (def: ChannelDef, group: number, value: number): Channel => ({
+const newChannel = (def: ChannelDef, group: number, value: number, over: Partial<Channel> = {}): Channel => ({
   def,
   group,
   value,
@@ -168,6 +190,12 @@ const newChannel = (def: ChannelDef, group: number, value: number): Channel => (
   halt: null,
   pressed: 0,
   free: value,
+  bound: true,
+  sent: 0,
+  driver: 'hand',
+  way: 0,
+  taken: false,
+  ...over,
 });
 
 /** 0 near the other axis, whole a little beyond it, without a leap between. */
@@ -177,6 +205,9 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   const { keyboard, mouse, pad, touch } = devices;
   let place: HandPlace | null = null;
   let mode: SchemeMode | null = null;
+  /** The menu has the page. The place is remembered: who comes back sits where they sat. */
+  let away = true;
+  let pointerTaken = false;
   let turned = 0;
   let device = first;
   let now = 0;
@@ -192,6 +223,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   let queue: { act: string; value: number | undefined }[] = [];
   let acts: HandsFrame['acts'] = [];
   let page: string[] = [];
+  let takes: string[] = [];
   let tick = false;
   let dragging = false;
   let blocked = false;
@@ -201,7 +233,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
 
   const has = (c: string): boolean => place !== null && (place.has as ReadonlySet<string>).has(c);
   const channel = (id: string): Channel | undefined => (id.startsWith('view.') ? views.get(id) : channels.find((c) => c.def.id === id));
-  const steps = (c: Channel): number => (c.def.range === 'angle' || c.def.range === 'flags' ? Math.round(c.value) : Math.round(c.value * fullOf(c.def))) + 0;
+  const steps = (c: Channel): number => (c.def.range === 'angle' ? Math.round(c.value) % 65536 : c.def.range === 'flags' ? c.value : Math.round(c.value * fullOf(c.def))) + 0;
   const valueOf = (def: ChannelDef, n: number): number => (def.range === 'signed' || def.range === 'unsigned' ? n / fullOf(def) : n);
 
   // ------------------------------------------------------------------------------------ what is held
@@ -221,9 +253,10 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   };
   const glassValue = (c: GlassCode, cone: number): number | null => {
     if (!touch) return null;
+    const down = (slot: string): boolean => touch.held(slot) || pressedFor('touch', slot);
     if (c.against !== null) {
-      const plus = touch.held(c.slot);
-      const minus = touch.held(c.against);
+      const plus = down(c.slot);
+      const minus = down(c.against);
       return plus || minus ? Number(plus) - Number(minus) : null;
     }
     switch (c.part) {
@@ -241,7 +274,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       case 'twist':
         return touch.twist(c.slot);
       default:
-        return touch.pull(c.slot) ?? (touch.held(c.slot) || pressedFor('touch', c.slot) ? 1 : null);
+        return touch.pull(c.slot) ?? (down(c.slot) ? 1 : null);
     }
   };
   const glass = (b: BoundChannel): number => {
@@ -260,6 +293,8 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
 
   // ------------------------------------------------------------------------------------ changing place and mode
   const forget = (which: (code: string) => boolean, slots?: ReadonlySet<string>): void => {
+    // (Let go while nobody listened. The pad's stick and triggers are looked at in every frame.)
+    for (const code of stale) if (!keyboard?.held.has(code) && !(pad?.held as ReadonlySet<string> | undefined)?.has(code) && !ANALOG.has(code)) stale.delete(code);
     for (const code of keyboard?.held ?? []) if (which(code)) stale.add(code);
     for (const code of pad?.held ?? []) if (which(code)) stale.add(code);
     if (pad) {
@@ -269,7 +304,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     }
     touch?.startOver(slots);
     for (const key of until.keys()) if (slots === undefined || which(key.slice(key.indexOf(':') + 1))) until.delete(key);
-    waiting = waiting.filter((w) => !stale.has(w.code) && w.device !== 'touch');
+    waiting = waiting.filter((w) => (w.device === 'touch' ? slots !== undefined && !slots.has(w.code) : !stale.has(w.code)));
     for (const c of [...channels, ...views.values()]) c.ramp = 0;
   };
 
@@ -289,7 +324,10 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     const names: string[] = [];
     channels = (next.profile?.channels ?? []).map((def, i) => {
       if (!names.includes(def.group)) names.push(def.group);
-      return newChannel(def, names.indexOf(def.group), def.rest === 'latched' ? valueOf(def, next.values[i] ?? 0) : 0);
+      const group = names.indexOf(def.group);
+      const asked = def.rest === 'latched' ? (next.values[i] ?? 0) : 0;
+      const bound = next.scheme.modes.some((m) => m.binds.some((b) => b.channel === def.id));
+      return newChannel(def, group, valueOf(def, asked), { bound, sent: asked, driver: next.drivers[group] ?? 'hand' });
     });
     groups = names.map(() => ({ over: 0, taken: false }));
     views.clear();
@@ -298,6 +336,18 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         if (b.channel.startsWith('view.')) views.set(b.channel, newChannel({ id: b.channel, range: b.rate === null ? 'signed' : 'unsigned', bits: 16, rest: b.rate === null ? 'spring' : 'latched', unmanned: 'hold', group: '' }, -1, 0));
     pitch = person?.pitch ?? 0;
     forget((code) => !(next.atRest && (GO.has(code) || code === 'leftX' || code === 'leftY')));
+  };
+
+  /** Back from the menu to the same place: only what is held begins anew. */
+  const comeBack = (next: HandPlace, person: HandPerson | null): void => {
+    const was = place!;
+    place = next;
+    mode = modeFor(next.scheme, person);
+    channels.forEach((c, i) => {
+      // Somebody else moved it meanwhile.
+      if (c.def.rest === 'latched' && next.values[i] !== was.values[i]) c.value = c.free = valueOf(c.def, next.values[i] ?? 0);
+    });
+    forget(() => true);
   };
 
   const changeMode = (next: SchemeMode): void => {
@@ -394,8 +444,18 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     tick = true;
   };
 
+  const take = (c: Channel): void => {
+    c.movedAt = now;
+    if (c.driver === 'hand' || c.taken) return;
+    c.taken = true;
+    if (!takes.includes(c.def.group)) takes.push(c.def.group);
+  };
+
   const push = (c: Channel, b: BoundChannel, d: Device, by: number): void => {
     if (by === 0) return;
+    c.way += by;
+    // (Under an assist it often still stands where the hand left it: then a push only goes on.)
+    if (d === 'keys' || Math.abs(c.way) >= LEVER_EDGE || (c.driver === 'assist' && steps(c) === c.sent)) take(c);
     const least = c.def.range === 'signed' ? -1 : 0;
     const way = Math.sign(by);
     c.movedAt = now;
@@ -427,14 +487,14 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   const lever = (c: Channel, b: BoundChannel, dt: number, travel: TouchTake['travel'], keysTaken: boolean): void => {
     const rate = b.rate ?? LEVER_RATE;
     const span = c.def.range === 'signed' ? 2 : 1;
-    const away = (d: Device): void => {
+    const leave = (d: Device): void => {
       if (c.halt?.device === d) c.halt = null;
     };
     if (!b.detents) {
       const keys = keysTaken ? 0 : keysOf(b);
       const stick = padOf(b);
-      if (keys === 0) away('keys');
-      if (stick === 0) away('pad');
+      if (keys === 0) leave('keys');
+      if (stick === 0) leave('pad');
       else device = 'pad';
       push(c, b, 'keys', keys * rate * dt);
       push(c, b, 'pad', stick * (b.padRate ?? rate) * dt);
@@ -447,12 +507,36 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         push(c, b, 'touch', (travel.get(code.slot) ?? 0) * span);
       }
     }
-    if (held) c.movedAt = now;
-    else {
-      away('touch');
+    if (!held) {
+      leave('touch');
       c.free = c.value;
-    }
-    if (c.group >= 0 && (place!.drivers[c.group] ?? 'hand') !== 'hand' && now - c.movedAt > LEVER_FREE) c.value = c.free = valueOf(c.def, place!.values[channels.indexOf(c)] ?? 0);
+    } else if (c.driver === 'hand' || c.way !== 0) c.movedAt = now;
+  };
+
+  /** Whose the levers are. One that is not the hand's stands, for the next push, where its driver has put it; what is sent does not follow. */
+  const settle = (): void => {
+    channels.forEach((c, i) => {
+      if (c.def.rest !== 'latched' || c.def.by) return;
+      const driver = place!.drivers[c.group] ?? 'hand';
+      const asked = place!.values[i] ?? 0;
+      if (!c.bound) {
+        // What no hand can move (a direction the page works out) stays as it is asked.
+        if (driver !== 'plan') c.sent = asked;
+        return;
+      }
+      const was = c.driver;
+      c.driver = driver;
+      // (Moved in this frame, while it was still the hand's.)
+      if (was === 'hand') c.sent = steps(c);
+      const free = now - c.movedAt > LEVER_FREE;
+      if (free && (driver !== 'hand' || was !== 'hand')) c.value = c.free = valueOf(c.def, asked);
+      if (free || driver === 'hand') {
+        c.way = 0;
+        c.taken = false;
+      }
+      // A plan that is over leaves the lever where it has put it.
+      if (driver === 'hand' || c.taken || (was === 'plan' && driver !== 'plan')) c.sent = steps(c);
+    });
   };
 
   // ------------------------------------------------------------------------------------ what springs back
@@ -505,7 +589,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     let yaw = 0;
     let up = 0;
     let zoom = 1;
-    const perCount = m.captured ? LOOK.captured : dragging ? LOOK.dragged : 0;
+    const perCount = taken ? 0 : m.captured ? LOOK.captured : dragging ? LOOK.dragged : 0;
     yaw += p.dx * perCount;
     up -= p.dy * perCount;
     if (!taken) {
@@ -534,6 +618,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     const counted = (b: BoundChannel | undefined, by: number): boolean => {
       const c = b && channel(b.channel);
       if (!c) return false;
+      if (by !== 0) take(c);
       c.value = (((c.value + by * STEPS_PER_RADIAN) % 65536) + 65536) % 65536;
       return true;
     };
@@ -547,19 +632,13 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   };
 
   // ------------------------------------------------------------------------------------ the frame
-  const valuesNow = (): number[] =>
-    channels.map((c, i) => {
-      if (c.def.by) return 0;
-      // What no hand can move (a direction the page works out) stays as it is asked.
-      if (c.def.rest === 'latched' && !place!.scheme.modes.some((m) => m.binds.some((b) => b.channel === c.def.id))) return place!.values[i] ?? 0;
-      const n = steps(c);
-      return c.def.range === 'angle' ? n % 65536 : n;
-    });
+  const valuesNow = (): number[] => channels.map((c) => (c.def.by ? 0 : c.def.rest === 'latched' && !(c.bound && c.def.range === 'flags') ? c.sent : steps(c)));
 
   const hands: Hands = {
-    update(at, next, person, pointerTaken = false) {
+    update(at, next, person, taken = false) {
       const dt = clamp(at - now, 0, 0.25);
       now = at;
+      pointerTaken = taken;
       const m = mouse?.take() ?? NO_MOUSE;
       let t = touch?.take() ?? NO_TOUCH;
       let keys = keyboard?.take() ?? [];
@@ -568,19 +647,28 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       if (t.pointer) device = 'touch';
       acts = [];
       page = [];
+      takes = [];
       tick = false;
       const pointer: PointerState = t.pointer ? { ...t.pointer, shift: false, ctrl: false, alt: false } : m.pointer;
       if (!next) {
-        place = mode = null;
-        waiting = [];
-        return { values: [], acts, page, look: { yaw: 0, pitch: 0, zoom: 1 }, view: {}, pointer, device, mode: '', tick, holding: null };
+        if (!away) hands.letGo();
+        away = true;
+        armed.clear();
+        queue = [];
+        // A button that is held when the menu shuts was pressed for the menu.
+        dragging = false;
+        blocked = true;
+        return { values: valuesNow(), takes, acts, page, look: { yaw: 0, pitch: 0, zoom: 1 }, view: {}, pointer, device, mode: '', tick, holding: null };
       }
-      if (!place || place.number !== next.number || place.scheme !== next.scheme) {
+      const same = place !== null && place.number === next.number && place.scheme === next.scheme;
+      if (away || !same) {
         // Pressed for the last place, or on the way.
         keys = [];
         buttons = [];
         t = { ...t, edges: [], travel: new Map(), picks: [], twoTap: false };
-        arrive(next, person);
+        if (same) comeBack(next, person);
+        else arrive(next, person);
+        away = false;
       } else {
         place = next;
         const wanted = modeFor(next.scheme, person);
@@ -614,7 +702,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         } else if (w.need < Infinity) holding = { act: w.act.act, share: (now - w.since) / w.need };
       }
 
-      const look = looks(m, t, dt, pointerTaken, person);
+      const look = looks(m, t, dt, taken, person);
       for (const c of channels) if (c.def.range === 'flags') c.value = 0;
       for (const b of mode!.binds) {
         const c = channel(b.channel);
@@ -623,21 +711,22 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
           const bit = c.def.flags?.indexOf(b.flag) ?? -1;
           const on: [Device, boolean][] = [['keys', b.keys.some(([code]) => keyDown(code))], ['pad', b.pad !== null && padValue(b.pad) > 0.5], ['touch', glass(b) > 0.5]];
           for (const [, is] of on) if (is && bit >= 0) c.value |= 1 << bit;
-        } else if (isLever(c.def)) lever(c, b, dt, t.travel, pointerTaken);
+        } else if (isLever(c.def)) lever(c, b, dt, t.travel, taken);
         else spring(c, b, dt);
       }
       // What this mode does not bind is let go.
       for (const c of [...channels, ...views.values()]) if (c.def.rest === 'spring' && c.def.range !== 'flags' && !mode!.binds.some((b) => b.channel === c.def.id)) c.value = 0;
       respect(dt);
+      settle();
       for (const [key, end] of until) if (end <= now) until.delete(key);
       const view: Record<string, number> = {};
       for (const [id, c] of views) view[id.slice(5)] = c.value;
-      return { values: valuesNow(), acts, page, look, view, pointer, device, mode: mode!.id, tick, holding };
+      return { values: valuesNow(), takes, acts, page, look, view, pointer, device, mode: mode!.id, tick, holding };
     },
     letGo() {
       forget(() => true);
       for (const c of [...channels, ...views.values()]) if (c.def.rest === 'spring') c.value = 0;
-      return place ? valuesNow() : [];
+      return valuesNow();
     },
     press(act, value) {
       queue.push({ act, value });
@@ -645,20 +734,20 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     set(id, value) {
       const c = channel(id);
       if (!c) return;
+      take(c);
       c.value = c.free = clamp(value, c.def.range === 'signed' ? -1 : 0, 1);
-      c.movedAt = now;
       c.halt = null;
     },
     setMode(id) {
       const i = place?.scheme.modes.findIndex((m) => m.id === id) ?? -1;
       if (i >= 0) turned = i;
     },
-    wants: (code) => mode !== null && (mode.meaning.has(code) || code in CAMERA_KEYS),
+    wants: (code) => !away && mode !== null && (mode.meaning.has(code) || code in CAMERA_KEYS),
     get wantsCapture() {
-      return place?.scheme.capture ?? false;
+      return !away && !pointerTaken && place!.scheme.capture;
     },
     get now() {
-      return { scheme: place?.scheme ?? null, mode, device, has };
+      return away ? { scheme: null, mode: null, device, has } : { scheme: place!.scheme, mode, device, has };
     },
   };
   return hands;

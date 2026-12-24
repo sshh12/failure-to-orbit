@@ -71,6 +71,44 @@ describe('two thumbs on a phone', () => {
     expect(samples / 60).toBeLessThan(2);
   });
 
+  /** A phone held upright: the ground of the stick begins at the very edge of the glass. */
+  const upright = (p: Player): void =>
+    p.touch.layout(393, 852, [
+      { slot: 'stick', kind: 'stick', x: 76, y: 748, w: 112, h: 112, zone: { x: 0, y: 56, w: 177, h: 796 } },
+      { slot: 'lever', kind: 'springLever', x: 361, y: 702, w: 56, h: 212 },
+    ]);
+
+  it.each([[10, 0], [15, 0], [40, 0], [70, 0], [120, 0], [76, 837]] as const)('a thumb that lands near the edge (%s, %s) steers nothing yet, and reaches full to every side', (x, y) => {
+    for (const [right, up, channel, full] of [[-1, 0, 'steer', -1], [1, 0, 'steer', 1], [0, 1, 'drive', 1], [0, -1, 'drive', -1]] as const) {
+      const p = new Player('touch').go('jeep');
+      upright(p);
+      const at = { x, y: y || 700 };
+      p.finger(1, at).wait(0.1);
+      expect(p.frame.values).toEqual([0, 0, 0]);
+      // Its picture is where it is measured from.
+      expect(p.touch.grips[0]).toMatchObject({ x: at.x, y: at.y, fingerX: at.x, fingerY: at.y });
+      for (let i = 0; i < 70; i++) if (at.x + right * i >= 0 && at.y - up * i <= 852) p.touch.move(1, at.x + right * i, at.y - up * i);
+      p.wait(0.1);
+      expect(p.value(channel)).toBe(full);
+    }
+  });
+
+  it('a pedal taken low on the glass still brakes fully, and comes back at once', () => {
+    const p = new Player('touch').go('jeep');
+    upright(p);
+    p.finger(1, { x: 361, y: 800 }).drag(1, 0, -52).wait(0.1);
+    expect(p.value('drive')).toBe(-1);
+    p.drag(1, 0, 26).wait(0.1);
+    expect(p.value('drive')).toBeCloseTo(-0.45, 1);
+  });
+
+  it('a thumb that trembles near the edge of the glass sends under two samples a second', () => {
+    const p = new Player('touch').go('jeep');
+    upright(p);
+    p.finger(1, { x: 15, y: 700 }).drag(1, -6, 0).wait(0.5);
+    expect(samplesOf(p, 1, { x: 9, y: 700 }, 60) / 60).toBeLessThan(2);
+  });
+
   it('a lever is dragged from where the ship has it and never jumps to the thumb', () => {
     const p = new Player('touch').go('rocket', { values: [0.7 * 65535, 0, 0, 0, 0, 0, 0, 0] });
     expect(p.value('throttle')).toBeCloseTo(0.7, 3);
@@ -196,6 +234,12 @@ describe('keys, pad and thumb on one axis', () => {
     expect(p.value('buttons')).toBe(1);
     p.wait(0.1);
     expect(p.value('buttons')).toBe(0);
+    p.person = { mode: 'float', pitch: 0 };
+    p.wait(0.1).lay();
+    p.finger(1, 'edge2').lift(1).wait(1 / 60);
+    expect(p.value('moveZ')).toBe(-1);
+    p.wait(0.1);
+    expect(p.value('moveZ')).toBe(0);
   });
 
   it('a pad that is unplugged lets go of the stick and leaves the throttle', () => {
@@ -232,6 +276,204 @@ describe('an assist holds the ship', () => {
     p.place = { ...p.place!, values: [0.8 * 65535, 0, 0, 0, 0, 0, 0, 0] };
     p.wait(0.1).finger(1, 'lever').drag(1, 0, -36).wait(0.1);
     expect(p.value('throttle')).toBeCloseTo(0.6, 1);
+  });
+});
+
+describe('a plan moves the throttle', () => {
+  const FULL = 65535;
+  const asked = (p: Player, share: number, drivers = p.place!.drivers): void => void (p.place = { ...p.place!, drivers, values: [Math.round(share * FULL), 0, 0, 0, 0, 0, 0, 0] });
+  const flown = (first: 'keys' | 'pad' | 'touch' = 'keys'): Player => new Player(first).go('rocket', { drivers: ['plan', 'plan', 'plan', 'hand'] }).wait(1.1);
+
+  it('and a player who touches nothing says nothing, however long', () => {
+    const p = flown();
+    const before = p.frame.values;
+    let t = 0;
+    p.wait(10, () => {
+      asked(p, 0.6 + 0.3 * Math.sin((t += 1 / 60)));
+      expect(p.frame.values).toEqual(before);
+    });
+    expect(p.frame.takes).toEqual([]);
+  });
+
+  it('a brush of the lever leaves it alone, a clear push takes it from where it stands', () => {
+    const p = flown('touch');
+    p.finger(1, 'lever').wait(1, () => asked(p, 0.8));
+    p.drag(1, 0, -6).wait(0.3);
+    expect(p.value('throttle')).toBe(0);
+    p.drag(1, 0, -30);
+    const takes: string[] = [];
+    p.wait(0.2, () => takes.push(...p.frame.takes));
+    expect(takes).toEqual(['power']);
+    expect(p.value('throttle')).toBeCloseTo(0.6, 1);
+  });
+
+  it('a trigger takes it with a clear pull, a key at once', () => {
+    const pad = flown('pad');
+    asked(pad, 0.8);
+    pad.wait(0.1).hold([], 6).wait(0.05);
+    expect(pad.value('throttle')).toBe(0);
+    pad.wait(0.2);
+    expect(pad.value('throttle')).toBeCloseTo(0.68, 1);
+    const keys = flown();
+    asked(keys, 0.8);
+    keys.wait(0.1).keyDown('KeyZ').wait(0.05);
+    expect(keys.value('throttle')).toBeCloseTo(0.78, 1);
+  });
+
+  it('when it lets go the throttle stays where it left it, and what the hand has taken stays the hand\'s', () => {
+    const p = flown();
+    asked(p, 0.7);
+    p.wait(1);
+    for (const next of ['assist', 'hand'] as const) {
+      asked(p, 0.7, [next, 'hand', 'hand', 'hand']);
+      p.wait(0.1);
+      expect(p.value('throttle')).toBeCloseTo(0.7, 3);
+    }
+    const q = flown();
+    asked(q, 0.7);
+    q.wait(1).keyDown('KeyZ').wait(0.4).keyUp('KeyZ');
+    const mine = q.value('throttle');
+    expect(mine).toBeCloseTo(0.5, 1);
+    // The answer of the server is still that of a moment ago.
+    asked(q, 0.7, ['hand', 'plan', 'plan', 'hand']);
+    q.wait(1);
+    expect(q.value('throttle')).toBe(mine);
+  });
+
+  it('an autopilot that is switched on takes the lever as it was, though it moves it at once', () => {
+    const p = new Player().go('rocket').wait(0.1).keyDown('ShiftLeft').wait(0.6).keyUp('ShiftLeft').wait(1);
+    const mine = p.value('throttle');
+    expect(mine).toBeGreaterThan(0.25);
+    asked(p, 0.9, ['plan', 'plan', 'plan', 'hand']);
+    p.wait(1);
+    expect(p.value('throttle')).toBe(mine);
+  });
+
+  it('an assist that comes and goes between two pushes does not make the lever stick', () => {
+    const p = new Player('touch').go('rocket').finger(1, 'lever').wait(0.1);
+    let i = 0;
+    let last = p.value('throttle');
+    p.wait(1.5, () => {
+      const now = p.value('throttle');
+      if (i > 3) expect(now - last).toBeGreaterThan(0.004);
+      last = now;
+      asked(p, now, [Math.floor(i++ / 10) % 2 ? 'assist' : 'hand', 'assist', 'assist', 'hand']);
+      p.drag(1, 0, 1);
+    });
+    expect(last).toBeCloseTo(0.49, 1);
+  });
+
+  it('a lever an assist moves is left to it as well, until it is pushed', () => {
+    const p = new Player('touch').go('rocket', { drivers: ['assist', 'assist', 'assist', 'hand'] }).wait(0.1);
+    let t = 0;
+    p.wait(5, () => {
+      asked(p, 0.6 + 0.3 * Math.sin((t += 1 / 60)));
+      expect(p.value('throttle')).toBe(0);
+    });
+    asked(p, 0.8);
+    p.wait(0.1).finger(1, 'lever').drag(1, 0, -5).wait(0.1);
+    expect(p.value('throttle')).toBe(0);
+    p.drag(1, 0, -13).wait(0.1);
+    expect(p.value('throttle')).toBeCloseTo(0.7, 1);
+  });
+
+  it('cutting the engine is heard even where the hand had left the throttle at 0', () => {
+    const p = flown();
+    asked(p, 0.7);
+    p.wait(1).keyDown('KeyX').wait(1 / 60);
+    expect(p.frame.takes).toEqual(['power']);
+    p.keyUp('KeyX').wait(1 / 60);
+    expect(p.frame.takes).toEqual([]);
+  });
+});
+
+describe('the menu takes the page', () => {
+  const menu = (p: Player, seconds: number, meanwhile?: () => void): Player => {
+    const place = p.place;
+    p.place = null;
+    p.wait(seconds / 2);
+    meanwhile?.();
+    p.wait(seconds / 2);
+    p.place = place;
+    return p;
+  };
+
+  it('and the ship is let go: no turn goes on under it, the throttle stays', () => {
+    const p = new Player().go('rocket').wait(1.1).keyDown('KeyS', 'ShiftLeft').wait(1);
+    const throttle = p.frame.values[0];
+    expect(throttle).toBeGreaterThan(30000);
+    expect(p.value('pitch')).toBe(1);
+    menu(p, 0.5, () => {
+      expect(p.frame.values).toEqual([throttle, 0, 0, 0, 0, 0, 0, 0]);
+      expect(p.hands.letGo()).toEqual(p.frame.values);
+      expect(p.hands.wants('KeyS')).toBe(false);
+    }).wait(0.5);
+    // Held all the time: they count when they are pressed anew.
+    expect(p.frame.values).toEqual([throttle, 0, 0, 0, 0, 0, 0, 0]);
+    p.keyUp('KeyS').wait(0.05).keyDown('KeyS').wait(0.05);
+    expect(p.value('pitch')).toBe(1);
+  });
+
+  it('a thumb and a stick that were pushed begin anew after it', () => {
+    const p = new Player('touch').go('jeep').finger(1, 'stick').drag(1, 54, 0).wait(0.1);
+    expect(p.value('steer')).toBeGreaterThan(0.8);
+    menu(p, 0.2, () => expect(p.frame.values).toEqual([0, 0, 0])).wait(0.2);
+    expect(p.value('steer')).toBe(0);
+    p.drag(1, -40, 0).wait(0.1);
+    expect(p.value('steer')).toBeLessThan(-0.5);
+    const q = new Player('pad').go('jeep').hold([0.9]).wait(0.1);
+    menu(q, 0.2, () => expect(q.frame.values).toEqual([0, 0, 0])).wait(0.2);
+    expect(q.value('steer')).toBe(0);
+    q.hold([]).wait(0.05).hold([0.9]).wait(0.05);
+    expect(q.value('steer')).toBeGreaterThan(0.7);
+  });
+
+  it('who slides in to dock slides on after it, and can abort at once', () => {
+    const p = new Player().go('rocket', { has: new Set(['abortable']) }).wait(5).tapKey('Insert');
+    expect(p.frame.mode).toBe('slide');
+    menu(p, 0.5).wait(0.1);
+    expect(p.frame.mode).toBe('slide');
+    p.keyDown('Backspace').wait(0.7);
+    expect(p.fired()).toEqual(['abort']);
+    p.tapKey('Space');
+    expect(p.fired()).toEqual(['stage']);
+  });
+
+  it('one press before it and one after it are not the two presses of an abort', () => {
+    const p = new Player().go('rocket', { has: new Set(['abortable']) }).wait(1.1).tapKey('Backspace');
+    menu(p, 0.5).wait(0.1).tapKey('Backspace').wait(0.1);
+    expect(p.fired()).toEqual([]);
+  });
+
+  it('a throttle that somebody else moved meanwhile is taken from there', () => {
+    const p = new Player().go('rocket').hold([], 7).wait(1).hold([]).wait(0.1);
+    expect(p.value('throttle')).toBeGreaterThan(0.4);
+    menu(p, 0.5);
+    p.place = { ...p.place!, values: [6554, 0, 0, 0, 0, 0, 0, 0] };
+    p.wait(0.1);
+    expect(p.value('throttle')).toBeCloseTo(0.1, 2);
+  });
+
+  it('a key of the last place that was let go in it counts at its next press', () => {
+    const p = new Player().go('body').keyDown('KeyD').wait(0.2).go('rocket').wait(0.2);
+    menu(p, 0.2, () => p.keyUp('KeyD')).wait(0.1);
+    p.keyDown('KeyD').wait(0.1);
+    expect(p.value('yaw')).toBe(1);
+  });
+
+  it('a button of the mouse still down from the menu does not turn the view', () => {
+    const p = new Player().go('rocket').wait(0.1);
+    p.mouse.buttons(1, false);
+    p.wait(0.1);
+    menu(p, 0.2);
+    p.mouse.move(50, 0, 50, 0, false);
+    p.wait(1 / 60);
+    expect(p.frame.look.yaw).toBe(0);
+    p.mouse.buttons(0, false);
+    p.wait(0.05).mouse.buttons(1, false);
+    p.mouse.move(90, 0, 40, 0, false);
+    p.wait(1 / 60);
+    expect(p.frame.look.yaw).toBeGreaterThan(0);
   });
 });
 
@@ -415,6 +657,19 @@ describe('looking', () => {
     expect(p.frame.pointer.buttons).toBe(1);
   });
 
+  it('on foot the map gets the mouse back, and moving it there turns nobody', () => {
+    const p = new Player().go('body').wait(0.1);
+    p.mouse.capture(true);
+    p.pointerTaken = true;
+    p.mouse.move(0, 0, 200, 50, false);
+    p.wait(1 / 60);
+    expect(p.hands.wantsCapture).toBe(false);
+    expect([p.value('turn'), p.value('tilt')]).toEqual([0, 0]);
+    p.pointerTaken = false;
+    p.wait(1 / 60);
+    expect(p.hands.wantsCapture).toBe(true);
+  });
+
   it('a watcher flies the camera with the same hands', () => {
     const p = new Player().go('watcher').keyDown('KeyD', 'ShiftLeft').wait(1);
     expect(p.frame.view['x']).toBe(1);
@@ -456,6 +711,17 @@ describe('acts', () => {
     expect(p.fired()).toEqual(['use']);
     p.place = { ...p.place!, holds: {} };
     p.keyUp('KeyF').wait(0.1).tapKey('KeyF');
+    expect(p.fired()).toEqual(['use']);
+  });
+
+  it.each(['touch', 'keys'] as const)('Use held (%s) goes on while they lose the ground under their feet', (device) => {
+    const p = new Player(device).go('body', { holds: { use: 0.6 } }).wait(1.1);
+    if (device === 'touch') p.finger(1, 'use');
+    else p.keyDown('KeyF');
+    p.wait(0.3);
+    p.person = { mode: 'float', pitch: 0 };
+    p.wait(0.1).lay();
+    p.wait(0.3);
     expect(p.fired()).toEqual(['use']);
   });
 
