@@ -95,7 +95,7 @@ export function reckon(stretches: readonly Stretch[], w: PlanWorld, vehicle: str
   const margins = asked.map(({ mean, variance }, part) => {
     const have = dvLeft(stretches[part]!.from);
     const sigma = Math.sqrt(variance);
-    const enough = mean === 0 ? 1 : sigma > 0 ? below((have - mean) / sigma) : have >= mean ? 1 : 0;
+    const enough = mean === 0 ? 1 : have === 0 ? 0 : sigma > 0 ? below((have - mean) / sigma) : have >= mean ? 1 : 0;
     return { enough, inHand: have - mean - NINETEEN_OF_TWENTY * sigma };
   });
   const mean = asked.reduce((sum, x) => sum + x.mean, 0);
