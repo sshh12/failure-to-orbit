@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, Leg, LegOutput, PlanState, PlanWorld } from '@/core/contracts/plan';
+import type { Capabilities, Goal, Leg, LegOutput, PlanAnswer, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { fakePlanWorld } from '@/core/fakes/planWorld';
 import { conicPosition, conicVelocity, type ConicElements } from '@/core/math/conic';
 import { quat } from '@/core/math/quat';
@@ -13,9 +13,11 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { apsidesOf, bodyOf, floorOf, lowOf } from '@/plan/body';
 import { inTime, missingTo, ontoOrbit, type BurnPlan } from '@/plan/laws/burn';
-import { apsesOf, idealTo, toShip, trailing, type Shape } from '@/plan/laws/meet';
+import { apsesOf, idealTo, toShip, trailing, type Bounds, type Shape } from '@/plan/laws/meet';
 import { LADDERS, nextLeg } from '@/plan/ladder';
 import { LEGS } from '@/plan/legs';
+import { toBurn } from '@/plan/legs/burn';
+import { coastTo } from '@/plan/legs/coast';
 import { plan } from '@/plan/plan';
 import { capabilitiesOf, dvLeft, planStateOf } from '@/plan/state';
 import { createBodySystem, type BodySystem } from '@/sim/bodies';
@@ -163,16 +165,23 @@ function flyTo(x: Ship, goal: Goal, w: PlanWorld, upset?: (l: Leg, burns: number
 
 const percentile = (values: number[], q: number): number => [...values].sort((a, b) => a - b)[Math.ceil(q * values.length) - 1]!;
 
-/** Goals a player might set from an orbit: near it, some oval, some tilted. */
-function anyGoal(body: string, own: Orbit, d: Dice): { goal: Goal; to: Shape } {
+interface Range {
+  /** m the low side of the wanted orbit may lie over the lowest there is, and the high side over the low one. */
+  up: number;
+  oval: number;
+  /** rad between the planes. */
+  turn: number;
+}
+/** Goals a player might set from an orbit: near it unless told otherwise, some oval, some tilted. */
+function anyGoal(body: string, own: Orbit, d: Dice, { up, oval, turn }: Range = { up: 400e3, oval: 500e3, turn: 2 * DEG }): { goal: Goal; to: Shape } {
   const { def, radius } = bodyOf(world, body)!;
   const pole = quat.rotate(system.orientation(body, 0), v3.unitZ());
   const normal = v3.normalize(v3.cross(own.r0, own.v0));
-  const pe = lowOf(def) + d(0, 400e3);
-  const ap = pe + (d(0, 1) < 0.6 ? 0 : d(0, 500e3));
+  const pe = lowOf(def) + d(0, up);
+  const ap = pe + (d(0, 1) < 0.6 ? 0 : d(0, oval));
   const at = { rp: radius + pe, ra: radius + ap };
   if (d(0, 1) < 0.25) return { goal: { kind: 'orbit', body, pe, ap, plane: 'any' }, to: { ...at, normal } };
-  const incl = Math.min(Math.PI, Math.max(0, v3.angle(normal, pole) + d(-2, 2) * DEG));
+  const incl = Math.min(Math.PI, Math.max(0, v3.angle(normal, pole) + d(-turn, turn)));
   const lean = v3.normalize(v3.reject(normal, pole));
   return { goal: { kind: 'orbit', body, pe, ap, plane: { incl } }, to: { ...at, normal: v3.addScaled(v3.scale(pole, Math.cos(incl)), lean, Math.sin(incl)) } };
 }
@@ -183,6 +192,14 @@ const isThere = (s: PlanState, body: string, to: Shape): void => {
   for (const [h, want] of [[pe, to.rp - radius], [ap, to.ra - radius]] as const) expect(Math.abs(h - want)).toBeLessThanOrEqual(Math.max(2e3, 0.01 * want));
   expect(v3.angle(v3.cross(s.r, s.v), to.normal)).toBeLessThan(0.11 * DEG);
 };
+
+/** Propellant is no matter: every way there is can be paid for. */
+const plenty = (s: PlanState): PlanState => ({ ...s, stages: s.stages.map((x) => ({ ...x, exhaust: 20 * x.exhaust })) });
+/** The state a plan is expected to end in, and m/s it costs. */
+function ending(s: PlanState, a: Extract<PlanAnswer, { ok: true }>): { end: PlanState; dv: number } {
+  const { legs } = a.plan;
+  return { end: legs.reduce((at, l) => LEGS.get(l.kind)!.predict(at, l, world).after, s), dv: legs.reduce((sum, l) => sum + l.need.dv.mean, 0) };
+}
 
 describe('from one orbit to another', () => {
   it('finds a way from any of 200 orbits, and it costs little more than it must', () => {
@@ -199,12 +216,93 @@ describe('from one orbit to another', () => {
       const a = plan(stateOf(x), x.caps, world, goal, 0);
       expect(a.ok, a.ok ? '' : `${i}: ${a.reason} ${JSON.stringify(goal)}`).toBe(true);
       if (!a.ok) continue;
-      isThere(a.plan.legs.length > 0 ? a.plan.legs.reduce((s, l) => LEGS.get(l.kind)!.predict(s, l, world).after, stateOf(x)) : stateOf(x), body, to);
-      over.push(a.plan.legs.reduce((sum, l) => sum + l.need.dv.mean, 0) - idealTo(own, to));
+      const { end, dv } = ending(stateOf(x), a);
+      isThere(end, body, to);
+      over.push(dv - idealTo(own, to));
     }
     console.log('orbits, m/s over ideal, p50 p95 max', [0.5, 0.95, 1].map((q) => percentile(over, q).toFixed(0)).join(' '));
     expect(percentile(over, 0.95)).toBeLessThan(150);
   }, 300_000);
+
+  it('finds a way between far and oval orbits and through large turns too', () => {
+    const d = dice(29);
+    const over: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      const body = ['earth', 'moon', 'mars'][i % 3]!;
+      const { def, radius } = bodyOf(world, body)!;
+      const x = ship('meridian-egret', 5, body);
+      // (Out to a fifth of the way to where the body lets go, or for a large one to beyond where a satellite stands still.)
+      const reach = Math.min(0.2 * (system.body(body).soiRadius ?? Infinity), 9 * radius) - radius;
+      const rp = radius + floorOf(def) + d(10e3, 500e3);
+      const own = orbitOf(body, rp, rp + (i % 4 === 0 ? 0 : d(0, 1) ** 2 * reach), anyNormal(d), d);
+      put(x, own, 0);
+      const { goal, to } = anyGoal(body, own, d, { up: i % 2 === 0 ? 400e3 : 0.5 * reach, oval: 0.5 * reach, turn: 30 * DEG });
+      const s = plenty(stateOf(x));
+      const a = plan(s, x.caps, world, goal, 0);
+      expect(a.ok, a.ok ? '' : `${i}: ${a.reason} ${JSON.stringify(goal)}`).toBe(true);
+      if (!a.ok) continue;
+      const { end, dv } = ending(s, a);
+      // (Of all planes with the wanted tilt it takes the nearest, from wherever its pushes have brought it.)
+      const normal = v3.normalize(v3.cross(end.r, end.v));
+      const pole = quat.rotate(system.orientation(body, 0), v3.unitZ());
+      expect(Math.abs(v3.angle(normal, pole) - v3.angle(to.normal, pole)), `${i}`).toBeLessThan(0.11 * DEG);
+      isThere(end, body, { ...to, normal });
+      // (The ideal turns the plane at the highest place, wherever the two planes really cross.)
+      over.push(dv / idealTo(own, to));
+    }
+    console.log('far orbits, times the ideal, p50 p95 max', [0.5, 0.95, 1].map((q) => percentile(over, q).toFixed(2)).join(' '));
+    expect(percentile(over, 0.5)).toBeLessThan(1.1);
+    expect(percentile(over, 0.95)).toBeLessThan(1.7);
+  }, 300_000);
+
+  it('says how much propellant is missing for a way it cannot pay', () => {
+    const { radius } = system.body('earth');
+    for (const [id, fired] of movers(1000)) {
+      for (const share of [0.05, 0.2]) {
+        const x = ship(id, fired);
+        put(x, orbitOf('earth', radius + 400e3, radius + 420e3, v3.unitZ(), dice(2)), 0);
+        const full = stateOf(x);
+        const stages = full.stages.map((stage) => ({ ...stage, left: share * stage.left }));
+        const s = { ...full, stages, kg: full.kg - full.stages.reduce((sum, stage, i) => sum + stage.left - stages[i]!.left, 0) };
+        for (const h of [2000e3, 12000e3, 35786e3]) {
+          const a = plan(s, x.caps, world, { kind: 'orbit', body: 'earth', pe: h, ap: h, plane: 'any' }, 0);
+          const must = idealTo(makeOrbit('earth', system.body('earth').mu, s.r, s.v, 0), { rp: radius + h, ra: radius + h, normal: v3.unitZ() });
+          const what = `${id} ${fired} with ${dvLeft(s).toFixed(0)} m/s of ${must.toFixed(0)}`;
+          if (a.ok) expect(dvLeft(s), what).toBeGreaterThan(0.95 * must);
+          else {
+            expect(a.reason, what).toMatch(/^Needs [\d,]+ kg more propellant\.$|^Even with full tanks it is [\d,.]+ (m|km)\/s short\.$/);
+            expect(dvLeft(s), what).toBeLessThan(1.1 * must + 50);
+          }
+        }
+      }
+    }
+  });
+
+  it('knows where a coast ends that crosses into the reach of another body', () => {
+    const earth = system.body('earth');
+    const moon = system.body('moon');
+    const days = 86400;
+    // Past the Moon an hour from its low point, and back along that path to well outside of its reach.
+    const rp = moon.radius + 300e3;
+    const e = 1 + (rp * 900 ** 2) / moon.mu;
+    const W = v3.normalize(v3.cross(system.stateRelParent('moon', 3 * days).r, system.stateRelParent('moon', 3 * days).v));
+    const P = v3.normalize(v3.anyOrthogonal(W));
+    const c = { mu: moon.mu, p: rp * (1 + e), e, P, Q: v3.cross(W, P), W } as ConicElements;
+    const there = makeOrbit('moon', moon.mu, conicPosition(c, 0), conicVelocity(c, 0), 3 * days);
+    let enters = 3 * days;
+    while (v3.len(propagate(there, enters).r) < moon.soiRadius!) enters -= 10;
+    const [inside, at] = [propagate(there, enters), system.stateRelParent('moon', enters)];
+    const before = makeOrbit('earth', earth.mu, v3.add(inside.r, at.r), v3.add(inside.v, at.v), enters);
+    const begin = enters - 0.5 * days;
+    const x = ship('meridian-egret', 5);
+    put(x, before, begin);
+    const s = stateOf(x);
+    const until = (3 * days - 3600) * TICKS_PER_SECOND;
+    const draft = coastTo(s, world, until);
+    const { after } = LEGS.get('coast')!.predict(s, { ...draft, odds: 1, need: { dv: { mean: 0, sigma: 0 }, time: 0, ignitions: 0, kg: {} } }, world);
+    expect(after.body).toBe('moon');
+    expect(v3.dist(after.r, propagate(there, 3 * days - 3600).r)).toBeLessThan(20e3);
+  });
 
   it('finds a way to a craft in any of 200 orbits, and is beside it when it says', () => {
     const d = dice(5);
@@ -218,7 +316,7 @@ describe('from one orbit to another', () => {
       const rt = radius + d(300e3, 600e3);
       const target = orbitOf('earth', rt, rt + d(0, 60e3), leaned(W, d(0, 1.5) * DEG, d), d);
       put(x, own, 0);
-      const bounds = { from: 0, floor: radius + floorOf(def), ceiling: radius + 3e6, slack: 1e3, patience: 0.5, can: inTime(stateOf(x), x.caps) };
+      const bounds: Bounds = { from: 0, floor: radius + floorOf(def), ceiling: radius + 3e6, slack: [500, 500], patience: 0.5, can: inTime(stateOf(x), x.caps, world) };
       let path = own;
       let spent = 0;
       let end = 0;
@@ -234,7 +332,8 @@ describe('from one orbit to another', () => {
         end = ut + 1;
         latest = way!.end;
         const goal = propagate(target, way!.end);
-        if (v3.dist(propagate(path, way!.end).r, goal.r) < 2e3) {
+        if (way!.first === way!.match || v3.dist(propagate(path, way!.end).r, goal.r) < 2e3) {
+          expect(v3.dist(propagate(path, way!.end).r, goal.r), `${i} at the end`).toBeLessThan(2e3);
           spent += v3.dist(propagate(path, way!.end).v, goal.v);
           end = -1;
           break;
@@ -280,6 +379,50 @@ describe('from the ground', () => {
     }
     expect(waited).toBeGreaterThan(20);
   });
+
+  it('climbs in the end where the ground never comes under the wanted plane', () => {
+    const { radius, spin } = system.body('earth');
+    const pole = v3.normalize(spin);
+    const x = ship('meridian-lunar', 5);
+    put(x, orbitOf('earth', 6.8e6, 6.8e6, v3.unitZ(), dice(1)), 0);
+    for (const [lat, incl] of [[28.5, 20], [28.5, 5], [28.5, 28], [19, 0.5], [60, 45], [90, 45]] as const) {
+      for (const node of [0.3, 1.3, 4]) {
+        const side = v3.normalize(v3.anyOrthogonal(pole));
+        let up = v3.addScaled(v3.scale(side, Math.cos(lat * DEG)), pole, Math.sin(lat * DEG));
+        let tick = 0;
+        const kinds: string[] = [];
+        while (kinds.length < 5 && kinds.at(-1) !== 'ascend') {
+          const s: PlanState = { ...stateOf(x), tick, r: v3.scale(up, radius), v: v3.cross(spin, v3.scale(up, radius)), alt: 0, landed: true, frame: { kind: 'body', body: 'earth' } };
+          const next = nextLeg(LADDERS)(s, x.caps, world, { kind: 'orbit', body: 'earth', pe: 250e3, ap: 250e3, plane: { incl: incl * DEG, node } }, 0);
+          if (next === 'done' || next === null || 'no' in next) throw new Error(JSON.stringify(next));
+          kinds.push(next.kind);
+          const until = next.clock.until ?? tick;
+          up = quat.rotate(quat.fromAxisAngle(pole, (v3.len(spin) * (until - tick)) / TICKS_PER_SECOND), up);
+          tick = until;
+        }
+        expect(kinds.at(-1), `from ${lat} deg to ${incl} deg: ${kinds.join(', ')}`).toBe('ascend');
+        expect(kinds.length).toBeLessThanOrEqual(2);
+      }
+    }
+  });
+
+  it('climbs on past a neighbour, and backs away from one only in an orbit that lasts', () => {
+    const { radius } = system.body('moon');
+    const up = v3.unitX();
+    const goal: Goal = { kind: 'orbit', body: 'moon', pe: 60e3, ap: 60e3, plane: 'any' };
+    const first = (height: number, v: Vec3, dockedTo: string | null = null): string => {
+      const r = v3.scale(up, radius + height);
+      const x = ship('meridian-egret', 5, 'moon');
+      const beside = { r: v3.add(r, { x: 0, y: 40, z: 0 }), v, q: quat.identity(), body: 'moon', radius: 5, ports: [] };
+      put(x, makeOrbit('moon', system.body('moon').mu, r, v, 0), 0);
+      const next = nextLeg(LADDERS)({ ...stateOf(x), dockedTo }, x.caps, { ...world, near: () => 'other', craft: () => beside }, goal, 0);
+      return next !== null && typeof next === 'object' && 'kind' in next ? next.kind : JSON.stringify(next);
+    };
+    const round = { x: 0, y: Math.sqrt(system.body('moon').mu / (radius + 100e3)), z: 0 };
+    expect(first(60, { x: 5, y: 0, z: 0 })).toBe('ascend');
+    expect(first(100e3, round)).toBe('clear-off');
+    expect(first(100e3, round, 'other')).toBe('configure');
+  });
 });
 
 describe('the engines there are', () => {
@@ -302,6 +445,88 @@ describe('the engines there are', () => {
       expect(Math.abs(dvLeft(before) - dvLeft(s) - planned), `${id} ${fired}`).toBeLessThan(15 + 0.1 * planned);
     }
   }, 300_000);
+
+  it('take every ship that can pay for it to where a satellite stands still, dropping stages on the way', () => {
+    const { radius } = system.body('earth');
+    const h = 35786e3;
+    let dropped = 0;
+    for (const [id, fired] of movers(4300)) {
+      const x = ship(id, fired);
+      put(x, orbitOf('earth', radius + 300e3, radius + 330e3, v3.unitZ(), dice(fired)), 0);
+      const before = stateOf(x);
+      const goal: Goal = { kind: 'orbit', body: 'earth', pe: h, ap: h, plane: 'any' };
+      const a = plan(before, x.caps, world, goal, 0);
+      const flight = flyTo(x, goal, world);
+      const s = stateOf(x);
+      const what = `${id} ${fired}: ${flight.legs.join(', ')}`;
+      expect(flight.why, what).toBeNull();
+      isThere(s, 'earth', { rp: radius + h, ra: radius + h, normal: v3.unitZ() });
+      if (s.stages.length < before.stages.length) dropped++;
+      const planned = a.ok ? ending(before, a).dv : NaN;
+      expect(Math.abs(dvLeft(before) - dvLeft(s) - planned), what).toBeLessThan(0.03 * planned);
+    }
+    expect(dropped).toBeGreaterThan(1);
+  }, 300_000);
+
+  it('bring an oval orbit into the plane of another craft', () => {
+    const { radius } = system.body('earth');
+    const other = orbitOf('earth', radius + 500e3, radius + 520e3, v3.normalize({ x: 0.4, y: 0.45, z: 0.8 }), dice(4));
+    const seen: PlanWorld = { ...world, craft: (id, tick) => (id === 'station' ? { ...propagate(other, tick / TICKS_PER_SECOND), q: quat.identity(), body: 'earth', radius: 10, ports: [] } : null) };
+    for (const [id, fired] of movers(2500)) {
+      const x = ship(id, fired);
+      put(x, orbitOf('earth', radius + 400e3, radius + 3000e3, v3.normalize({ x: 0.3, y: 0.5, z: 0.8 }), dice(fired)), 0);
+      const flight = flyTo(x, { kind: 'orbit', body: 'earth', pe: 500e3, ap: 3000e3, plane: { of: 'station' } }, seen);
+      expect(flight.why, `${id} ${fired}: ${flight.legs.join(', ')}`).toBeNull();
+      isThere(stateOf(x), 'earth', { rp: radius + 500e3, ra: radius + 3000e3, normal: other.conic.W });
+    }
+  }, 300_000);
+
+  it('bring a ship beside another one', () => {
+    const { radius, mu, def } = bodyOf(world, 'earth')!;
+    const d = dice(19);
+    for (const [id, fired] of movers(900)) {
+      const x = ship(id, fired);
+      const W = anyNormal(d);
+      put(x, orbitOf('earth', radius + 220e3, radius + 240e3, W, d), 0);
+      const target = trailing(orbitOf('earth', radius + 400e3, radius + 410e3, leaned(W, d(0, 1) * DEG, d), d), 5e3, 0);
+      const done: string[] = [];
+      let latest: number | undefined;
+      let there = false;
+      while (!there && done.length < 16) {
+        const s = stateOf(x);
+        const now = x.env.ut;
+        const bounds: Bounds = { from: now, floor: radius + floorOf(def), ceiling: radius + 3e6, slack: [1500, 1500], patience: 0.5, can: inTime(s, x.caps, world) };
+        const way = toShip(makeOrbit('earth', mu, s.r, s.v, now), target, bounds, latest);
+        expect(way, `${id} ${fired}: ${done.join(', ')}`).not.toBeNull();
+        const { first, match, end } = way!;
+        latest = Math.max(end + 600, now + 7200);
+        const l = toBurn(s, x.caps, world, { why: first === match ? 'match' : 'transfer', ...first });
+        done.push(l.kind === 'burn' ? `${String(l.params['why'])} ${v3.len(first.dv).toFixed(1)}` : l.kind);
+        expect(flyLeg(x, { ...l, odds: 1, need: { dv: { mean: 0, sigma: 0 }, time: 0, ignitions: 0, kg: {} } }).done, `${id} ${fired}: ${done.join(', ')}`).toBe(true);
+        there = l.kind === 'burn' && first === match;
+      }
+      const s = stateOf(x);
+      const at = propagate(target, x.env.ut);
+      const what = `${id} ${fired}: ${done.join(', ')}`;
+      expect(there, what).toBe(true);
+      expect(v3.dist(at.r, s.r), what).toBeLessThan(3e3);
+      expect(v3.dist(at.v, s.v), what).toBeLessThan(2);
+    }
+  }, 300_000);
+
+  it('give a burn up when the tanks run dry in it, and say so', () => {
+    const { radius } = system.body('earth');
+    const goal: Goal = { kind: 'orbit', body: 'earth', pe: 2000e3, ap: 2000e3, plane: 'any' };
+    const x = ship('meridian-lunar', 7);
+    put(x, orbitOf('earth', radius + 400e3, radius + 420e3, v3.unitZ(), dice(1)), 0);
+    const flight = flyTo(x, goal, world, (_l, burns) => {
+      // The tanks hold far less than the gauge said.
+      if (burns === 0) for (const p of x.vessel.parts) p.def.resources?.forEach((r, i) => (p.resources[i]! *= r.resource === 'RCSProp' ? 1 : 0.02));
+      return false;
+    });
+    expect(flight.why, flight.legs.join(', ')).toMatch(/nothing to burn|more propellant|short/);
+    expect(x.env.ut).toBeLessThan(6 * 3600);
+  });
 
   it('catch a ship that would fly past, or into the ground, and bring it to its orbit', () => {
     const d = dice(13);

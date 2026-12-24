@@ -10,7 +10,7 @@ import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit, nextRadiusCrossing, propagate, type Orbit } from '@/sim/orbit';
 import { apsidesOf, bodyOf, floorOf, lowOf } from '../body';
-import { bestThrust, burning, burnTime, inTime, type Why } from '../laws/burn';
+import { burning, burnTime, flown, inTime, planBurn, turnTime, type Why } from '../laws/burn';
 import { apsesOf, toOrbit, toStay, type Bounds, type Push, type Shape } from '../laws/meet';
 import { toBurn } from '../legs/burn';
 import { coastTo } from '../legs/coast';
@@ -38,6 +38,9 @@ const PATIENCE = 0.5;
 /** A burn over more of the orbit than this loses too much and is made in several rounds, rad; in so many at most. */
 const WIDEST = 0.7;
 const ROUNDS = 4;
+/** A burn over less of the orbit than this ends where it is meant to, rad; a longer one is halved so often at most. */
+const SHORT = 0.2;
+const HALVINGS = 5;
 /** An orbit a craft is caught in leads this share of the way to the edge of the body's reach, where a turn costs little. */
 const CAUGHT = 0.1;
 /** From lift-off to where half of the climb is flown, s; and how far beside the plane it may begin, rad. */
@@ -84,10 +87,11 @@ const ownOrbit = (s: PlanState, body: BodyInfo): Orbit => makeOrbit(body.id, bod
 const room = (wanted: number): number => Math.max(HEIGHT, HEIGHT_SHARE * wanted);
 const near = (h: number, wanted: number): boolean => Math.abs(h - wanted) <= room(wanted);
 
-/** Seconds until ground that turns with its body is in the plane, or as near to it as it comes; and how far beside it is now, rad. */
-function plane(up: Vec3, body: BodyInfo, normal: Vec3, after: number): { wait: number; beside: number } {
+/** Seconds until ground that turns with its body is in the plane, or as near to it as it comes; how far beside it is now and will be then, rad. */
+function plane(up: Vec3, body: BodyInfo, normal: Vec3, after: number): { wait: number; beside: number; nearest: number } {
   const rate = v3.len(body.spin);
-  if (!(rate > 0)) return { wait: 0, beside: Math.abs(Math.asin(v3.dot(up, normal))) };
+  const angle = (sin: number): number => Math.abs(Math.asin(Math.max(-1, Math.min(1, sin))));
+  if (!(rate > 0)) return { wait: 0, beside: angle(v3.dot(up, normal)), nearest: angle(v3.dot(up, normal)) };
   const pole = v3.scale(body.spin, 1 / rate);
   const high = v3.scale(pole, v3.dot(up, pole));
   const flat = v3.sub(up, high);
@@ -98,7 +102,7 @@ function plane(up: Vec3, body: BodyInfo, normal: Vec3, after: number): { wait: n
   const half = reach > Math.abs(level) ? Math.acos(-level / reach) : level > 0 ? Math.PI : 0;
   const round = 2 * Math.PI;
   const waits = [top + half, top - half].map((a) => ((((a - after * rate) % round) + round) % round) / rate);
-  return { wait: Math.min(...waits), beside: Math.abs(Math.asin(Math.max(-1, Math.min(1, level + reach * Math.cos(after * rate - top))))) };
+  return { wait: Math.min(...waits), beside: angle(level + reach * Math.cos(after * rate - top)), nearest: angle(Math.max(0, Math.abs(level) - reach)) };
 }
 
 function lift(s: PlanState, w: PlanWorld, goal: OrbitGoal, body: BodyInfo): LegDraft {
@@ -107,9 +111,10 @@ function lift(s: PlanState, w: PlanWorld, goal: OrbitGoal, body: BodyInfo): LegD
   const height = Math.min(goal.pe, low);
   const ground = { kind: 'body', body: body.id } as const;
   if (normal !== null && s.landed) {
-    const { wait, beside } = plane(v3.normalize(s.r), body, normal, HALF_CLIMB);
-    const turn = 2 * Math.sqrt(body.mu / (body.radius + low)) * Math.sin(beside / 2);
-    if (beside > BESIDE && turn > (PATIENCE * wait) / 3600) {
+    const { wait, beside, nearest } = plane(v3.normalize(s.r), body, normal, HALF_CLIMB);
+    const turn = (angle: number): number => 2 * Math.sqrt(body.mu / (body.radius + low)) * Math.sin(angle / 2);
+    // (Ground further from the equator than the plane leans never comes under it: the rest is turned in orbit.)
+    if (beside - nearest > BESIDE && turn(beside) - turn(nearest) > (PATIENCE * wait) / 3600) {
       const text = span(wait);
       return leg('wait-for', `Waiting ${text} for the ground to turn under the orbit`, `Wait ${text} until the ground has turned under the orbit`, {
         entry: { frame: ground, landed: true },
@@ -133,6 +138,16 @@ function whyOf(own: Orbit, push: Push): Why {
   return v3.len(after) > v3.len(at.v) ? 'raise' : 'lower';
 }
 
+/** So much of the push `dv` at a speed `v`: the speed turns as it changes. (Half of the way straight across is slower than either end, and falls.) */
+function shareOf(v: Vec3, dv: Vec3, share: number): Vec3 {
+  const then = v3.add(v, dv);
+  const [from, to] = [v3.len(v), v3.len(then)];
+  const angle = v3.angle(v, then);
+  const side = v3.reject(then, v3.scale(v, 1 / from));
+  const way = angle > 1e-9 ? v3.addScaled(v3.scale(v, Math.cos(share * angle) / from), v3.normalize(side), Math.sin(share * angle)) : v3.scale(v, 1 / from);
+  return v3.sub(v3.scale(way, from + share * (to - from)), v);
+}
+
 /** The push, or as much of it as one round should take: what is left is asked for again from the orbit that makes. */
 function inRounds(s: PlanState, own: Orbit, push: Push, floor: number): Push {
   const at = propagate(own, push.ut);
@@ -148,9 +163,25 @@ function inRounds(s: PlanState, own: Orbit, push: Push, floor: number): Push {
     if (burnTime(s, half * dv) < most) low = half;
     else high = half;
   }
-  const part = v3.scale(push.dv, low);
+  const part = shareOf(at.v, push.dv, low);
   const after = makeOrbit(own.bodyId, own.mu, at.r, v3.add(at.v, part), push.ut);
   return after.period !== null && apsesOf(after).rp >= floor ? { ut: push.ut, dv: part } : push;
+}
+
+/** So much of a long burn that the craft does not sink under the floor while it makes it. */
+function aloft(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbit, push: Push, floor: number): Push {
+  const at = propagate(own, push.ut);
+  const around = v3.len(v3.cross(at.r, at.v)) / v3.lenSq(at.r);
+  let { dv } = push;
+  for (let i = 0; i < HALVINGS; i++) {
+    const seconds = burnTime(s, v3.len(dv));
+    if (around * seconds <= SHORT) break;
+    // (Looked at as begun in good time, whenever it is asked: when it is due the answer must be the same.)
+    const { after } = flown({ ...s, ...propagate(own, push.ut - seconds), tick: Math.round((push.ut - seconds) * TICKS_PER_SECOND) }, planBurn(s, caps, w, { why: 'raise', ut: push.ut, mu: own.mu, r: at.r, v: at.v, dv }));
+    if (apsesOf(makeOrbit(own.bodyId, own.mu, after.r, after.v, 0)).rp >= floor) break;
+    dv = shareOf(at.v, dv, 0.5);
+  }
+  return { ut: push.ut, dv };
 }
 
 /** How far out an arc may lead before the body no longer holds it, or something that goes round it takes it. */
@@ -159,7 +190,7 @@ function reachOf(w: PlanWorld, body: BodyInfo, ut: number): number {
   return Math.min((body.soiRadius ?? Infinity) / 2, ...children);
 }
 
-const cannotPush = (s: PlanState, caps: Capabilities): No => ({ no: burning(s) === null && bestThrust(caps).force === 0 ? 'Its engines have nothing to burn.' : 'It has nothing to turn itself with.' });
+const cannotPush = (caps: Capabilities, why: string): No => ({ no: Number.isFinite(turnTime(caps, Math.PI)) ? why : 'It has nothing to turn itself with.' });
 
 export const ORBIT: Ladder<OrbitGoal> = [
   (s, _caps, w, goal) => {
@@ -175,6 +206,9 @@ export const ORBIT: Ladder<OrbitGoal> = [
   (s, caps, w, _goal, began) => {
     const frame = s.frame;
     if (s.dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: s.dockedTo }, entry: { frame, engines: 'off' }, exit: { frame } });
+    // (One that comes down again has no time to back away, and engines that must stay on: it climbs first.)
+    const body = bodyOf(w, s.body);
+    if (body === null || apsidesOf(s, body).pe < floorOf(body.def)) return null;
     const clear = climb(UNDOCK, s, caps, w, { kind: 'undock', own: { craft: s.craft, part: '' } }, began);
     return clear === 'done' ? null : clear;
   },
@@ -192,18 +226,21 @@ export const ORBIT: Ladder<OrbitGoal> = [
     const { rp, ra } = apsesOf(own);
     const floor = body.radius + floorOf(body.def);
     const soi = body.soiRadius ?? Infinity;
-    const bounds: Bounds = { from: now, floor, ceiling: 1.001 * Math.max(to.ra, Math.min(ra, soi), reachOf(w, body, now)), slack: room(goal.pe) / 4, patience: PATIENCE, can: inTime(s, caps) };
+    const bounds: Bounds = { from: now, floor, ceiling: 1.001 * Math.max(to.ra, Math.min(ra, soi), reachOf(w, body, now)), slack: [room(goal.pe) / 4, room(goal.ap) / 4], patience: PATIENCE, can: inTime(s, caps, w) };
     if (own.period === null || ra >= soi) {
       const far = Number.isFinite(soi) ? CAUGHT * soi : 4 * Math.max(rp, to.ra);
       const way = toStay(own, to, bounds, far);
-      if (way === null) return cannotPush(s, caps);
+      if (way === null) return cannotPush(caps, 'It is too late to catch it in an orbit.');
       const caught = rp >= floor || own.conic.tPeriapsis < now;
       return toBurn(s, caps, w, { why: caught ? 'capture' : 'correct', ...way.first });
     }
     if (rp >= floor) {
-      const way = toOrbit(own, to, bounds);
-      if (way === null) return cannotPush(s, caps);
-      const push = inRounds(s, own, way.first, floor);
+      // (Only the first round of a long burn has to be begun in time.)
+      const round = (push: Push): Push => aloft(s, caps, w, own, inRounds(s, own, push, floor), floor);
+      const can: Bounds['can'] = (ut, dv) => bounds.can(ut, round({ ut, dv }).dv);
+      const way = toOrbit(own, to, { ...bounds, can });
+      if (way === null) return cannotPush(caps, 'I find no way from here.');
+      const push = round(way.first);
       return toBurn(s, caps, w, { why: whyOf(own, push), ...push });
     }
     // It comes down again: pushed up in time while it is high, else flown up like a climb.

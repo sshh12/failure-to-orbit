@@ -65,6 +65,8 @@ const TINY = 0.4;
 const DONE = 0.05;
 /** Times the engine is lit again at most for more than the thrusters are meant for. */
 const RELIGHTS = 3;
+/** More than this the thrusters leave alone when it was meant for the engine, m/s. */
+const TOO_MUCH = 5;
 /** The thrusters may take this many times what they should need, and s on top. */
 const PATIENT = 2;
 const SPARE = 15;
@@ -78,15 +80,14 @@ export const burn: LegModel = {
   kind: 'burn',
   applies: (s, caps) => {
     if (!caps.space) return 'It has no engine.';
-    if (s.landed) return 'It stands on the ground.';
-    return burning(s) !== null || bestThrust(caps).force > 0 ? null : 'Its engines have nothing to burn.';
+    return s.landed ? 'It stands on the ground.' : null;
   },
   predict: (s, l) => {
     const b = l.params as unknown as BurnPlan;
     const { after, seconds, dv } = flown(s, b);
     const dropped = (burning(s)?.after ?? 0) - (burning(after)?.after ?? 0);
     const lit = s.stages[0]?.lit === true;
-    const ignitions = b.by === 'rcs' ? 0 : Math.max(0, dropped) + (lit ? 0 : 1);
+    const ignitions = b.by === 'rcs' || burning(s) === null ? 0 : Math.max(0, dropped) + (lit ? 0 : 1);
     return { after: { ...after, stages: after.stages.map((x) => ({ ...x, lit: false })) }, need: { dv: { mean: b.by === 'rcs' ? 0 : dv, sigma: 0 }, time: seconds, ignitions, kg: b.kg } };
   },
   fly: (l) => new Burner(l),
@@ -95,7 +96,11 @@ export const burn: LegModel = {
 /** Flies a burn by what is missing to the orbit it ends in. It keeps only what it saw of the engine: a new one goes on from any moment. */
 class Burner {
   private readonly b: BurnPlan;
-  private readonly onto: ReturnType<typeof ontoOrbit>;
+  /**
+   * The orbit it is to end in. Once the engine is closed it is the one through where the craft then is: a long burn ends some way beside
+   * the orbit it was planned for, and what is missing to that one grows as fast as thrusters make it up.
+   */
+  private onto: ReturnType<typeof ontoOrbit>;
   private last: { tick: number; kg: number; stages: number } | null = null;
   /** The way of the last seconds. */
   private held: Vec3 | null = null;
@@ -158,7 +163,8 @@ class Burner {
 
     if (b.by === 'rcs' || this.shut) return lit ? 'going' : this.trim(tick, s, caps, missing, error, out);
 
-    if (engine === null) return 'going';
+    // (Dry tanks: a little is left to the thrusters, more is for a new plan.)
+    if (engine === null) return this.close(tick, s, missing);
     // An empty stage in the way goes first.
     if (engine !== s.stages[0] && tick >= this.waits && this.acts < ACTS) this.stage(tick, out);
     const due = tick >= b.tick - leadOf(s, b) * TICKS_PER_SECOND;
@@ -167,19 +173,15 @@ class Burner {
       // A craft that cannot be brought to point there is not kept waiting: what is left is for the thrusters, or for a new plan.
       this.pointing ??= tick;
       if ((tick - this.pointing) / TICKS_PER_SECOND > 2 * turnTime(caps, Math.PI) + SETTLE) {
-        this.shut = true;
         this.relights = RELIGHTS;
-        return 'going';
+        return this.close(tick, s, missing);
       }
     }
     if (lit ? error > CUT_BEYOND : !due || error > LIT_WITHIN || v3.len(s.w) > LIT_RATE) return 'going';
     if (tick < this.waits) return 'going';
     // Cut now, or a step later: whichever ends nearer. (The first look does not know yet what burns.)
     if (dt === 0 && along < full * (LAST + engine.fade)) return 'going';
-    if (lit ? along - fading < (now * dt) / 2 : along < TINY) {
-      this.shut = true;
-      return 'going';
-    }
+    if (lit ? along - fading < (now * dt) / 2 : along < TINY) return this.close(tick, s, missing);
     const wanted = along / (LAST + engine.fade) / full;
     c['throttle'] = wanted >= 1 ? 1 : Math.max(0.002, (wanted - engine.minThrottle) / Math.max(1e-6, 1 - engine.minThrottle));
     // (Should the word to stop come late, the engine stops by itself at the mass it then has.)
@@ -187,6 +189,12 @@ class Burner {
     if (engine === s.stages[0] && s.kg * (1 - Math.exp(-along / engine.exhaust)) < engine.left) out.setPoints.push({ kind: 'value', id: 'cutAtKg', value: s.kg * Math.exp(-Math.max(0, along - tail) / engine.exhaust) });
     this.deaf = lit ? 0 : this.deaf + dt;
     if (this.deaf > PATIENCE + engine.spool && this.acts === 0) this.stage(tick, out);
+    return 'going';
+  }
+
+  private close(tick: number, s: PlanState, missing: Vec3): 'going' {
+    this.shut = true;
+    this.onto = makeOrbit(s.body, this.b.onto.mu, s.r, v3.add(s.v, missing), tick / TICKS_PER_SECOND);
     return 'going';
   }
 
@@ -231,7 +239,7 @@ class Burner {
     const needs = force > 0 ? Math.max(...sides.map(({ v, f }) => (Math.abs(v) * s.kg) / (f || force))) : Infinity;
     if (this.until === null) {
       if (size > SMALL && this.relight(s)) return 'going';
-      this.until = now + (force > 0 ? PATIENT * needs + SPARE : 0);
+      this.until = now + (force > 0 && (small || size < TOO_MUCH) ? PATIENT * needs + SPARE : 0);
     }
     const bare = sides.some(({ v, f }) => !(f > 0) && Math.abs(v) > DONE);
     const pushes = sides.map(({ v, f }) => (Math.abs(v) < DONE / 2 || !(f > 0) ? 0 : Math.max(-1, Math.min(1, (v * s.kg) / f / ANSWER))));

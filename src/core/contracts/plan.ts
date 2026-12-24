@@ -79,7 +79,10 @@ export interface Envelope {
 /** Checked at 30 Hz while the leg flies. True = the leg may not go on. */
 export interface Guard {
   id: string;
-  /** Quantity by name from `PlanView`, and the limit it may not pass. */
+  /**
+   * Quantity by name from `PlanView`, and the limit it may not pass. 'thrust': what the lit engines give, as a share of what they would
+   * give at the lever they are asked for; 1 while nothing is asked. 'periapsis': m over the reference radius.
+   */
   of: string;
   over?: number;
   under?: number;

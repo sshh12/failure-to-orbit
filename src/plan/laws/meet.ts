@@ -4,7 +4,7 @@
  * answer with the first push worth making: from the state after it the same question is asked again, so an interruption costs nothing.
  */
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { conicTrueAnomaly } from '@/core/math/conic';
+import { conicRadiusCrossing, conicTrueAnomaly, timeFromPeriapsis } from '@/core/math/conic';
 import { makeOrbit, propagate, timeOfTrueAnomaly, type Orbit } from '@/sim/orbit';
 import { solveLambert } from '@/sim/orbit/lambert';
 
@@ -27,8 +27,8 @@ export interface Bounds {
   /** Least distance from the centre of the body on any arc of it, m, and the furthest it may lead. */
   floor: number;
   ceiling: number;
-  /** A place this little beyond the ends of the wanted orbit is still on it, m. */
-  slack: number;
+  /** A place this little beyond the low and the high end of the wanted orbit is still on it, m. */
+  slack: readonly [low: number, high: number];
   /** m/s an hour of waiting is worth. */
   patience: number;
   /** Whether the craft can be turned and lit in time for this push. */
@@ -44,6 +44,8 @@ export interface Shape {
 
 /** What one push more is worth avoiding: a start of the engine, and the error it brings, m/s. */
 const PER_PUSH = 1;
+/** A push smaller than this is none, m/s: an engine ends no nearer to what it was asked for. */
+const LEAST = 0.05;
 /** Planes nearer to each other than this are one, rad. */
 const SAME_PLANE = (0.05 * Math.PI) / 180;
 const HOUR = 3600;
@@ -93,15 +95,15 @@ export function onto(mu: number, at: Place, to: Shape): Vec3 {
   return v3.sub(velocity(at, planeOver(at, to.normal), at.climb < 0 ? -climb : climb, level), at.v);
 }
 
-const byOnePush = (mu: number, at: Place, to: Shape, slack: number): Way | null => {
-  if (at.r < to.rp - slack || at.r > to.ra + slack) return null;
+const byOnePush = (mu: number, at: Place, to: Shape, [low, high]: Bounds['slack']): Way | null => {
+  if (at.r < to.rp - low || at.r > to.ra + high) return null;
   const dv = onto(mu, at, to);
   return { first: { ut: at.ut, dv }, dv: v3.len(dv), end: at.ut };
 };
 
 /**
- * Two pushes half a turn apart, the second at the low or the high point `r2` of the wanted orbit, the turn of the plane shared between
- * them. Of all arcs between two opposite places the level speed is given, and the climb that costs least at both ends has a formula.
+ * Two pushes half a turn apart, the second where the wanted orbit is at `r2`, the turn of the plane shared between them. Of all arcs
+ * between two opposite places the level speed is given, and the climb that costs least at both ends has a formula.
  */
 function byTwoPushes(mu: number, at: Place, to: Shape, r2: number, bounds: Bounds): Way {
   const normal = planeOver(at, to.normal);
@@ -125,7 +127,10 @@ function byTwoPushes(mu: number, at: Place, to: Shape, r2: number, bounds: Bound
     share = (low + high) / 2;
   }
   const [a, b] = ends(share);
-  let climb = a + b > 0 ? (at.climb * b) / (a + b) : 0;
+  // (It arrives with the climb it left with turned round; the wanted orbit may rise there or fall.)
+  const steep = Math.sqrt(Math.max(0, mu * (2 / r2 - 2 / (to.rp + to.ra)) - wanted * wanted));
+  const last = at.climb < 0 ? -steep : steep;
+  let climb = a + b > 0 ? (at.climb * b + last * a) / (a + b) : at.climb;
   const p = (2 * at.r * r2) / (at.r + r2);
   const e = Math.hypot(p / at.r - 1, (climb * away * at.r) / mu);
   // (An arc that dips under the floor or leaves the body is laid level instead.)
@@ -134,7 +139,22 @@ function byTwoPushes(mu: number, at: Place, to: Shape, r2: number, bounds: Bound
   const angle = share * turn;
   const plane = turn > 1e-6 ? unit(v3.addScaled(v3.scale(at.normal, Math.cos(angle)), unit(side), Math.sin(angle))) : at.normal;
   const dv = v3.sub(velocity(at, plane, climb, away), at.v);
-  return { first: { ut: at.ut, dv }, dv: v3.len(dv) + Math.hypot(climb, b), end: at.ut + Math.PI * Math.sqrt(((at.r + r2) / 2) ** 3 / mu) };
+  return { first: { ut: at.ut, dv }, dv: v3.len(dv) + Math.hypot(climb - last, b), end: at.ut + halfTurn(mu, at.r, p, climb) };
+}
+
+/** Seconds from `r` to the opposite side of an orbit of this parameter that is left with this speed upward. */
+function halfTurn(mu: number, r: number, p: number, climb: number): number {
+  const [x, y] = [p / r - 1, climb * Math.sqrt(p / mu)];
+  const e = Math.hypot(x, y);
+  const nu = Math.atan2(y, x);
+  const [from, to] = [nu, nu + (nu > 0 ? -Math.PI : Math.PI)].map((at) => timeFromPeriapsis(e, p, mu, at));
+  return to! - from! + (nu > 0 ? 2 * Math.PI * Math.sqrt((p / (1 - e * e)) ** 3 / mu) : 0);
+}
+
+/** The way from the centre to the low point of the orbit that goes through a place at `v`; any on a circle. */
+function lowWay(mu: number, at: Place, v: Vec3): Vec3 {
+  const out = v3.addScaled(v3.cross(v, v3.cross(v3.scale(at.up, at.r), v)), at.up, -mu);
+  return v3.len(out) > 1e-6 * mu ? unit(out) : at.up;
 }
 
 /** Three pushes: out to `far`, where a turn costs little, the turn, and down to the wanted orbit half a turn on. */
@@ -147,12 +167,18 @@ function byWayOf(mu: number, at: Place, to: Shape, far: number, r2: number): Way
   return { first: { ut: at.ut, dv: first }, dv: v3.len(first) + second + third, end: at.ut + half((at.r + far) / 2) + half((r2 + far) / 2) };
 }
 
+/** Where an oval orbit is met beside its two ends, by the share of the way out. */
+const BETWEEN = [0.2, 0.4, 0.6, 0.8];
 /** Ways out for a large turn, in units of where the turn begins. */
 const FAR = [1.5, 2, 3, 5, 8, 12, 20];
 /** A turn smaller than this is never worth the way out, rad. */
 const LARGE_TURN = (20 * Math.PI) / 180;
 /** Places looked at in one round of the orbit, and how finely the best are placed, s. */
 const PLACES = 120;
+/** Rounds it looks ahead. */
+const AHEAD = 1.2;
+/** Places looked at from a crossing of two planes to where the craft has left the other one. */
+const ACROSS = 4;
 const FINE = 0.5;
 
 /**
@@ -167,72 +193,112 @@ export function toOrbit(own: Orbit, to: Shape, bounds: Bounds, until = Infinity)
   const last = Math.min(until, bounds.from + 2.2 * period);
   const node = turn > SAME_PLANE ? unit(v3.cross(own.conic.W, to.normal)) : null;
   const nodes = node === null ? [] : [node, v3.neg(node)];
-  const ends = to.ra > to.rp + bounds.slack ? [to.rp, to.ra] : [to.ra];
+  const ends = to.ra > to.rp + bounds.slack[0] ? [to.rp, to.ra] : [to.ra];
+  const between = ends.length > 1 ? BETWEEN.map((share) => to.rp ** (1 - share) * to.ra ** share) : [];
   const worth = (way: Way, pushes: number): number => way.dv + PER_PUSH * pushes + (bounds.patience * (way.end - bounds.from)) / HOUR;
   let best: Way | null = null;
   let least = Infinity;
 
+  /** A place to look at, and how far from it, s, nothing else is looked at. */
+  type Spot = { at: Place; reach: number };
   type Kind = (at: Place) => { way: Way; pushes: number } | null;
-  const take = (kind: Kind, ut: number): number => {
-    if (ut < bounds.from || ut > last) return Infinity;
-    const at = placeAt(own, ut);
-    if (at.r < bounds.floor && ut > bounds.from) return Infinity;
+  /** What a push there would cost; Infinity where there is none. The best that can be begun in time is kept; `ideally`: whether it can does not matter, and none is kept. */
+  const take = (kind: Kind, at: Place, ideally = false): number => {
+    const { ut, r } = at;
+    if (ut > last || (ut < bounds.from && !ideally) || (r < bounds.floor && ut !== bounds.from)) return Infinity;
     const found = kind(at);
-    if (found === null) return Infinity;
+    if (found === null || v3.len(found.way.first.dv) < LEAST) return Infinity;
     const cost = worth(found.way, found.pushes);
-    if (cost >= least) return cost;
+    if (ideally || cost >= least) return cost;
     if (!bounds.can(ut, found.way.first.dv)) return Infinity;
     best = found.way;
     least = cost;
     return cost;
   };
-  /** Looks at all places and goes on from the best of them to the best there is. */
-  const search = (kind: Kind, places: readonly number[], step: number): void => {
-    const costs = places.map((ut) => take(kind, ut));
-    const starts = costs.map((_, i) => i).filter((i) => costs[i]! < Infinity && costs[i]! <= (costs[i - 1] ?? Infinity) && costs[i]! <= (costs[i + 1] ?? Infinity));
-    for (const i of starts.sort((a, b) => costs[a]! - costs[b]!).slice(0, 3)) {
-      let [ut, cost] = [places[i]!, costs[i]!];
-      for (let h = step / 2; h > FINE; h /= 2) {
-        for (const t of [ut - h, ut + h]) {
-          const c = take(kind, t);
-          if (c < cost) [ut, cost] = [t, c];
+  /** Looks at all places and goes on from each that is better than its neighbours, as far as it reaches, to the best there is. */
+  const refine = (kind: Kind, spots: readonly Spot[], ideally: boolean): void => {
+    const costs = spots.map(({ at }) => take(kind, at, ideally));
+    for (const [i, { at: start, reach }] of spots.entries()) {
+      let cost = costs[i]!;
+      if (cost === Infinity || cost > (costs[i - 1] ?? Infinity) || cost > (costs[i + 1] ?? Infinity)) continue;
+      let at = start;
+      for (let h = reach / 2; h > FINE; h /= 2) {
+        for (const t of [at.ut - h, at.ut + h]) {
+          const near = placeAt(own, t);
+          const c = take(kind, near, ideally);
+          if (c < cost) [at, cost] = [near, c];
         }
       }
+      if (ideally) take(kind, at);
     }
   };
+  // (Beside the best place a small push may point quite another way: a craft that is turned to the best one finds it only when it is
+  // looked for as if every push could be made. One that comes too late for it finds the next best.)
+  const search = (kind: Kind, spots: readonly Spot[]): void => {
+    refine(kind, spots, true);
+    const ahead = spots.filter(({ at }) => at.ut > bounds.from);
+    refine(kind, [{ at: placeAt(own, bounds.from), reach: (ahead[0]?.at.ut ?? last) - bounds.from }, ...ahead], false);
+  };
 
-  // Evenly in the eccentric anomaly: many places where the craft is fast, few where it hangs.
-  const { e } = own.conic;
-  const rate = (2 * Math.PI) / period;
-  const mean = rate * (bounds.from - own.conic.tPeriapsis);
-  let from = mean;
-  for (let i = 0; i < 30; i++) from -= (from - e * Math.sin(from) - mean) / (1 - e * Math.cos(from));
-  const everywhere: number[] = [];
-  for (let i = 0; i <= 1.2 * PLACES; i++) {
-    const x = from + (2 * Math.PI * i) / PLACES;
-    everywhere.push(own.conic.tPeriapsis + (x - e * Math.sin(x)) / rate);
+  // The places belong to the orbit and not to the moment: a craft that has coasted to a push must find that push again, and no other.
+  // Evenly in the eccentric anomaly, for where it hangs; evenly round the body, for where it is fast; and where it is as far out as an
+  // end of the wanted orbit, or of its own.
+  const { conic } = own;
+  const { e } = conic;
+  const anomalies = [0, Math.PI, ...[to.rp, to.ra].flatMap((r) => conicRadiusCrossing(conic, r) ?? []).flatMap((nu) => [nu, -nu])];
+  for (let i = 0; i < PLACES; i++) {
+    const x = (2 * Math.PI * i) / PLACES - Math.PI;
+    anomalies.push(x, 2 * Math.atan(Math.tan(x / 2) * Math.sqrt((1 + e) / (1 - e))));
   }
-  const step = period / PLACES;
-  const crossings = nodes.map((n) => timeOfTrueAnomaly(own, conicTrueAnomaly(own.conic, n), bounds.from)).flatMap((t) => (t === null ? [] : [t, t + period]));
-  const [soon, wide] = node === null ? [everywhere, step] : [crossings, (step * SAME_PLANE) / Math.max(SAME_PLANE, Math.sin(turn))];
+  const round = conic.tPeriapsis + period * Math.floor((bounds.from - conic.tPeriapsis) / period);
+  const moments = anomalies
+    .map((nu) => timeFromPeriapsis(e, conic.p, mu, nu))
+    .flatMap((t) => [0, 1, 2].map((k) => round + t + k * period))
+    .filter((ut) => ut < bounds.from + AHEAD * period);
+  // (A crossing is as wide as the craft takes to leave the other plane: one just past may still do, and one that lies badly be good further on.)
+  const crossings = nodes.flatMap((n) => {
+    const ut = timeOfTrueAnomaly(own, conicTrueAnomaly(conic, n), bounds.from);
+    if (ut === null) return [];
+    const at = placeAt(own, ut);
+    const step = Math.min(period / 8, (SAME_PLANE / Math.max(SAME_PLANE, Math.sin(turn))) * (at.r / at.level)) / ACROSS;
+    return [ut - period, ut, ut + period].flatMap((t) => Array.from({ length: 2 * ACROSS + 1 }, (_, i) => t + (i - ACROSS) * step));
+  });
+  const spotsAt = (times: number[]): Spot[] =>
+    times
+      .sort((a, b) => a - b)
+      .map((ut, i) => ({ ut, reach: Math.max(ut - (times[i - 1] ?? ut), (times[i + 1] ?? ut) - ut) }))
+      .filter(({ ut, reach }) => ut > bounds.from - 2 * reach && ut <= last)
+      .map(({ ut, reach }) => ({ at: placeAt(own, ut), reach }));
+  const everywhere = spotsAt(moments);
+  const soon = node === null ? everywhere : spotsAt([...moments, ...crossings]);
   const inPlane = (at: Place): boolean => Math.abs(beside(at.up, to.normal)) <= SAME_PLANE;
 
   const one: Kind = (at) => {
     const way = inPlane(at) ? byOnePush(mu, at, to, bounds.slack) : null;
     return way && { way, pushes: 1 };
   };
-  search(one, soon, wide);
-  for (const r2 of ends) search((at) => (inPlane(at) ? { way: byTwoPushes(mu, at, to, r2, bounds), pushes: 2 } : null), soon, wide);
+  search(one, soon);
+  for (const r2 of [...ends, ...between]) search((at) => (inPlane(at) ? { way: byTwoPushes(mu, at, to, r2, bounds), pushes: 2 } : null), soon);
   if (node === null) return best;
 
   if (turn > LARGE_TURN) {
     for (const far of FAR.map((x) => x * Math.max(ra, to.ra)).filter((x) => x < bounds.ceiling)) {
-      for (const r2 of ends) search((at) => ({ way: byWayOf(mu, at, to, far, r2), pushes: 3 }), soon, wide);
+      for (const r2 of ends) search((at) => (inPlane(at) ? { way: byWayOf(mu, at, to, far, r2), pushes: 3 } : null), soon);
     }
   }
-  // The shape at the best place for it and the turn at a crossing of the planes, the one or the other first.
+  // The turn alone at a crossing of the planes, where the shape is right already.
+  const turned: Kind = (at) => {
+    if (!inPlane(at)) return null;
+    const dv = v3.sub(velocity(at, planeOver(at, to.normal), at.climb, at.level), at.v);
+    return { way: { first: { ut: at.ut, dv }, dv: v3.len(dv), end: at.ut }, pushes: 1 };
+  };
+  if (Math.abs(rp - to.rp) <= 2 * bounds.slack[0] && Math.abs(ra - to.ra) <= 2 * bounds.slack[1]) {
+    search(turned, soon);
+    return best;
+  }
+  // The shape at the best place for it and the turn at a crossing, the one or the other first.
   const flat = { ...to, normal: own.conic.W };
-  const turned = (shape: { rp: number; ra: number }, low: Vec3): { dv: number; wait: number } => {
+  const turnOf = (shape: { rp: number; ra: number }, low: Vec3): { dv: number; wait: number } => {
     const p = (2 * shape.rp * shape.ra) / (shape.rp + shape.ra);
     const ecc = (shape.ra - shape.rp) / (shape.ra + shape.rp);
     // (On the side where it is further out: there it is slower.)
@@ -240,25 +306,23 @@ export function toOrbit(own: Orbit, to: Shape, bounds: Bounds, until = Infinity)
     return { dv: 2 * levelSpeed(mu, shape.rp, shape.ra, r) * Math.sin(turn / 2), wait: Math.PI * Math.sqrt(((shape.rp + shape.ra) / 2) ** 3 / mu) };
   };
   const later = (way: Way, low: Vec3): Way => {
-    const { dv, wait } = turned(to, low);
+    const { dv, wait } = turnOf(to, low);
     return { first: way.first, dv: way.dv + dv, end: way.end + wait };
   };
   search((at) => {
     const way = byOnePush(mu, at, flat, bounds.slack);
-    return way && { way: later(way, 2 * at.r > to.rp + to.ra ? v3.neg(at.up) : at.up), pushes: 2 };
-  }, everywhere, step);
+    return way && { way: later(way, lowWay(mu, at, v3.add(at.v, way.first.dv))), pushes: 2 };
+  }, everywhere);
   for (const r2 of ends) {
     const low = (at: Place): Vec3 => (r2 === to.ra ? at.up : v3.neg(at.up));
-    search((at) => ({ way: later(byTwoPushes(mu, at, flat, r2, bounds), low(at)), pushes: 3 }), everywhere, step);
+    search((at) => ({ way: later(byTwoPushes(mu, at, flat, r2, bounds), low(at)), pushes: 3 }), everywhere);
   }
   const shaping = toOrbit(own, flat, { ...bounds, can: () => true }, until);
   if (shaping !== null && rp >= bounds.floor) {
-    const turnOnly: Kind = (at) => {
-      if (!inPlane(at)) return null;
-      const dv = v3.sub(velocity(at, planeOver(at, to.normal), at.climb, at.level), at.v);
-      return { way: { first: { ut: at.ut, dv }, dv: v3.len(dv) + shaping.dv, end: at.ut + shaping.end - bounds.from }, pushes: 3 };
-    };
-    search(turnOnly, crossings, wide);
+    search((at) => {
+      const found = turned(at);
+      return found && { way: { first: found.way.first, dv: found.way.dv + shaping.dv, end: at.ut + shaping.end - bounds.from }, pushes: 3 };
+    }, soon);
   }
   return best;
 }
@@ -350,7 +414,7 @@ function trip(own: Orbit, target: Orbit, bounds: Bounds, latest: number, from: n
     const dv2 = v3.sub(g.v, arc.v2);
     const dv = v3.len(dv1) + v3.len(dv2);
     const cost = worth(dv, t2);
-    if (cost >= least) return;
+    if (cost >= least || v3.len(dv1) < LEAST) return;
     // (An arc that never comes near its low point may have it anywhere.)
     if (v3.dot(s.r, arc.v1) < 0 || v3.dot(g.r, arc.v2) > 0) {
       const h2 = v3.lenSq(v3.cross(s.r, arc.v1));
@@ -400,13 +464,29 @@ export function idealTo(own: Orbit, to: Shape): number {
 }
 
 export interface Meeting extends Way {
-  /** The push that ends it: the craft then moves as the target does. */
+  /** The push that ends it: the craft then moves as the target does. The same as `first` when it comes by the target without another. */
   match: Push;
+}
+
+/** The round of the target ahead is looked at in so many parts. */
+const GLIMPSES = 150;
+
+/** The pushes that would end it beside the target where the path it is on leads within `slack` of it. */
+function passes(own: Orbit, target: Orbit, { from, slack: [near] }: Bounds, latest: number): Push[] {
+  const step = (AHEAD * (target.period ?? own.period ?? LONG)) / GLIMPSES;
+  const apart = (ut: number): number => (ut < from || ut > latest ? Infinity : v3.dist(propagate(own, ut).r, propagate(target, ut).r));
+  const all = Array.from({ length: GLIMPSES + 1 }, (_, i) => apart(from + i * step));
+  return all.flatMap((far, i): Push[] => {
+    if (far === Infinity || far > (all[i - 1] ?? Infinity) || far >= (all[i + 1] ?? Infinity)) return [];
+    let [ut, least] = [from + i * step, far];
+    for (let h = step / 2; h > FINE; h /= 2) for (const t of [ut - h, ut + h]) if (apart(t) < least) [ut, least] = [t, apart(t)];
+    return least > near ? [] : [{ ut, dv: v3.sub(propagate(target, ut).v, propagate(own, ut).v) }];
+  });
 }
 
 /**
  * The cheapest way to be where the target is, moving as it does, by `latest`. Where the two would not come to stand right in that time a
- * push along the way sets that right first. Whoever wants to arrive beside a ship aims at a point beside it on its orbit (`trailing`).
+ * push along the way sets that right first. One that comes within `slack` of it as it flies needs only the last push. Whoever wants to arrive beside a ship aims at a point beside it on its orbit (`trailing`).
  */
 export function toShip(own: Orbit, target: Orbit, bounds: Bounds, latest = bounds.from + Math.max(LONG, ROUNDS * (target.period ?? 0))): Meeting | null {
   const { from, patience } = bounds;
@@ -417,7 +497,7 @@ export function toShip(own: Orbit, target: Orbit, bounds: Bounds, latest = bound
   const consider = (nudge: Push | null, parts = PARTS): number => {
     const s = nudge && propagate(own, nudge.ut);
     const path = s && nudge ? after(own, s, nudge) : own;
-    const before = nudge ? v3.len(nudge.dv) + PER_PUSH : 0;
+    const before = 2 * PER_PUSH + (nudge ? v3.len(nudge.dv) + PER_PUSH : 0);
     if (nudge && apsesOf(path).rp < bounds.floor) return Infinity;
     const later = nudge ? { ...bounds, can: () => true } : bounds;
     const t = trip(path, target, later, latest, nudge?.ut ?? from, parts, worth);
@@ -429,6 +509,13 @@ export function toShip(own: Orbit, target: Orbit, bounds: Bounds, latest = bound
     }
     return cost;
   };
+  for (const match of passes(own, target, bounds, latest)) {
+    const dv = v3.len(match.dv);
+    const cost = PER_PUSH + worth(dv, match.ut);
+    if (cost >= least || !bounds.can(match.ut, match.dv)) continue;
+    least = cost;
+    best = { first: match, dv, end: match.ut, match };
+  }
   consider(null);
   const { rp, ra } = apsesOf(target);
   if (own.period === null || !Number.isFinite(ra)) return best;
@@ -454,9 +541,12 @@ export function toShip(own: Orbit, target: Orbit, bounds: Bounds, latest = bound
     consider({ ut, dv }, GLANCE);
     if (least < was) push = { ut, size };
   };
-  let soon = from;
-  while (!bounds.can(soon, v3.scale(unit(propagate(own, soon).v), NUDGES[0]!)) && soon < from + own.period) soon += own.period / PARTS;
-  for (const ut of [0, 1, 2, 3].map((k) => soon + (k * own.period!) / 4)) for (const size of NUDGES) nudge(ut, size);
+  for (const size of NUDGES) {
+    // (Each as soon as the craft can: one that has turned to a push finds it due, not a little later again.)
+    let soon = from;
+    while (!bounds.can(soon, v3.scale(unit(propagate(own, soon).v), size)) && soon < from + own.period) soon += SOONEST_STEP;
+    for (let k = 0; k < 4; k++) nudge(soon + (k * own.period) / 4, size);
+  }
   for (let width = 0.5; push !== null && width > 0.05; width /= 2) {
     const { ut, size }: { ut: number; size: number } = push;
     nudge(ut, size * (1 - width / 2));

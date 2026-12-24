@@ -61,7 +61,7 @@ export function burning(s: Tanks): { stage: Stage; after: number; kg: number } |
   return null;
 }
 
-/** Seconds the engines need for `dv`, with what it takes to drop stages. Beyond the last drop the last engine is reckoned to go on. */
+/** Seconds the engines need for `dv`, with what it takes to drop stages. Beyond the last drop the last engine is reckoned to go on; with none, the push comes at once. */
 export function burnTime(s: Tanks, dv: number): number {
   let { kg } = s;
   let want = dv;
@@ -79,7 +79,7 @@ export function burnTime(s: Tanks, dv: number): number {
     }
     kg -= stage.left + stage.dry;
   }
-  return last ? time + (want * last.kg) / last.stage.thrust : Infinity;
+  return last ? time + (want * last.kg) / last.stage.thrust : 0;
 }
 
 /** The body axis the thrusters push along hardest, the nose if it is nearly as good, and N along it. */
@@ -101,25 +101,46 @@ function thrusterResource(caps: Capabilities, w: PlanWorld): string | null {
   return null;
 }
 
+interface Means {
+  /** Small pushes are made with the thrusters, and those of a craft that has no engine. */
+  by: 'main' | 'rcs';
+  /** What the thrusters burn for it, and how much, kg. */
+  resource: string | null;
+  kg: number;
+  seconds: number;
+}
+
+/**
+ * What a push of `dv` m/s is made with. One that the tanks do not hold is reckoned as if it came at once, from the engines if the craft
+ * has any: the plan then goes on to its end and can say what is missing for all of it.
+ */
+function meansOf(s: PlanState, caps: Capabilities, w: PlanWorld): (dv: number) => Means {
+  const { force } = bestThrust(caps);
+  const exhaust = caps.space?.rcsExhaust ?? 0;
+  const resource = force > 0 && exhaust > 0 ? thrusterResource(caps, w) : null;
+  const aboard = resource === null ? 0 : (s.resources[resource] ?? 0);
+  const engine = burning(s) !== null;
+  return (dv) => {
+    const kg = resource === null ? Infinity : s.kg * (1 - Math.exp(-dv / exhaust));
+    const thrusters = resource !== null && (s.stages.length === 0 || ((!engine || dv < SMALL) && kg <= aboard));
+    return thrusters ? { by: 'rcs', resource, kg, seconds: kg <= aboard ? (dv * s.kg) / force : 0 } : { by: 'main', resource: null, kg: 0, seconds: burnTime(s, dv) };
+  };
+}
+
 /** The push `dv` at `ut`, where the craft will then be at `r` with `v`, as a burn. */
 export function planBurn(s: PlanState, caps: Capabilities, w: PlanWorld, at: { why: Why; ut: number; mu: number; r: Vec3; v: Vec3; dv: Vec3 }): BurnPlan {
   const dv = v3.len(at.dv);
-  const { axis, force } = bestThrust(caps);
-  const exhaust = caps.space?.rcsExhaust ?? 0;
-  const resource = force > 0 && exhaust > 0 ? thrusterResource(caps, w) : null;
-  const engine = burning(s) !== null;
-  const kg = resource === null ? Infinity : s.kg * (1 - Math.exp(-dv / exhaust));
-  const by = resource !== null && (!engine || (dv < SMALL && kg <= (s.resources[resource] ?? 0))) ? 'rcs' : 'main';
+  const { by, resource, kg, seconds } = meansOf(s, caps, w)(dv);
   return {
     why: at.why,
     tick: Math.round(at.ut * TICKS_PER_SECOND),
     dir: v3.toTuple(dv > 0 ? v3.scale(at.dv, 1 / dv) : v3.normalize(at.v)),
     dv,
-    axis: by === 'rcs' ? v3.toTuple(axis) : [0, 1, 0],
+    axis: by === 'rcs' ? v3.toTuple(bestThrust(caps).axis) : [0, 1, 0],
     massEnd: by === 'rcs' ? s.kg - kg : afterBurn(s, dv).after.kg,
-    seconds: by === 'rcs' ? (dv * s.kg) / force : burnTime(s, dv),
+    seconds,
     by,
-    kg: by === 'rcs' ? { [resource!]: kg } : {},
+    kg: resource === null ? {} : { [resource]: kg },
     onto: { mu: at.mu, r: v3.toTuple(at.r), v: v3.toTuple(v3.add(at.v, at.dv)) },
   };
 }
@@ -128,16 +149,16 @@ export function planBurn(s: PlanState, caps: Capabilities, w: PlanWorld, at: { w
 export const leadOf = (s: Tanks, b: BurnPlan): number => (b.by === 'rcs' ? b.seconds / 2 : Math.min(b.seconds, burnTime(s, b.dv / 2)));
 
 /** Whether a push could be begun in time for its middle to come at `ut`: the craft has to be turned to it first. */
-export function inTime(s: PlanState, caps: Capabilities): (ut: number, dv: Vec3) => boolean {
+export function inTime(s: PlanState, caps: Capabilities, w: PlanWorld): (ut: number, dv: Vec3) => boolean {
   const now = s.tick / TICKS_PER_SECOND;
-  const { axis, force } = bestThrust(caps);
-  const engine = burning(s) !== null;
+  const { axis } = bestThrust(caps);
+  const means = meansOf(s, caps, w);
   return (ut, dv) => {
     const size = v3.len(dv);
-    const small = force > 0 && (!engine || size < SMALL);
-    const lead = small ? (size * s.kg) / force / 2 : burnTime(s, size / 2);
+    const { by, seconds } = means(size);
+    const lead = by === 'rcs' ? seconds / 2 : burnTime(s, size / 2);
     const room = ut - lead - now;
-    return room >= 0 && room >= turnTime(caps, v3.angle(quat.rotate(s.q, small ? axis : v3.unitY()), dv));
+    return room >= 0 && room >= turnTime(caps, v3.angle(quat.rotate(s.q, by === 'rcs' ? axis : v3.unitY()), dv));
   };
 }
 
@@ -176,7 +197,7 @@ export function flown(s: PlanState, b: BurnPlan): { after: PlanState; seconds: n
   let state = s;
   const longest = Math.max(STEP, b.seconds / STEPS);
   const rcs = b.by === 'rcs';
-  const thrusters = rcs ? { force: (b.dv * s.kg) / b.seconds, exhaust: b.dv / Math.log(s.kg / b.massEnd) } : null;
+  const thrusters = rcs && b.seconds > 0 ? { force: (b.dv * s.kg) / b.seconds, exhaust: b.dv / Math.log(s.kg / b.massEnd) } : null;
   const drift = (seconds: number): void => {
     t += seconds;
     ({ r, v } = propagate(makeOrbit('', mu, r, v, 0), seconds));
@@ -198,6 +219,7 @@ export function flown(s: PlanState, b: BurnPlan): { after: PlanState; seconds: n
     if (!(force > 0)) {
       v = v3.add(v, missing);
       dv += want;
+      if (rcs) state = spendKg(state, b.kg, 1);
       break;
     }
     const m = engine?.kg ?? state.kg;

@@ -77,7 +77,8 @@ function lacking({ from: s, legs }: Stretch, lacks: number, w: PlanWorld): strin
   for (const [resource, n] of Object.entries(kg)) {
     const have = s.resources[resource] ?? 0;
     const name = (w.system as { defs: { resources: Record<string, { name: string }> } } | null)?.defs.resources[resource]?.name ?? resource;
-    if (n > have) out.push(`Needs ${kilograms(n - have)} more ${name}.`);
+    // (What it is mixed of stands behind its name in brackets and is no part of the sentence.)
+    if (n > have) out.push(`Needs ${kilograms(n - have)} more ${name.replace(/ \(.*\)$/, '')}.`);
   }
   const starts = s.stages.reduce((sum, stage) => sum + (stage.left > 0 ? (stage.ignitions ?? Infinity) : 0), 0);
   const asked = legs.reduce((sum, leg) => sum + leg.need.ignitions, 0);
