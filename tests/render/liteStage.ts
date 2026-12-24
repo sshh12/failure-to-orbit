@@ -48,14 +48,8 @@ export const packs: LookSource = packLooks((of) => {
 /** Ground as it lies round a pad: a few metres up and down about the height the scenes stand on. */
 export const GROUND = 60;
 class GentleGround extends TileWorkerStub {
-  override postMessage(m: Parameters<TileWorkerStub['postMessage']>[0]): void {
-    const tell = this.onmessage;
-    this.onmessage = (ev) => {
-      if (ev.data.type === 'tile') Object.assign(ev.data, { heights: ev.data.heights!.map((h) => GROUND + (h - 50) / 100), hMin: GROUND - 2.5, hMax: GROUND + 2.5 });
-      tell?.(ev);
-    };
-    super.postMessage(m);
-    queueMicrotask(() => (this.onmessage = tell));
+  protected override height(h: number): number {
+    return GROUND + (h - 50) / 100;
   }
 }
 

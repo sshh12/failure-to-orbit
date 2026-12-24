@@ -18,6 +18,7 @@ import { AIR_HEIGHT, AIR_WIDTH, NOISE_SIZE, noiseLevels, type Air } from './air'
 import { Backdrop, TILED_PIXELS } from './backdrop';
 import { FRAME_FLOATS, LiteFrames, SHADOW_SIZE } from './frame';
 import { LiteGround, type GroundStats } from './ground';
+import { GroundRocks } from './ground/rocks';
 import { LITE_MEMORY_BUDGET, LiteMemory } from './memory';
 import { LiteMeshes } from './meshes';
 import { createLayouts, DEPTH, FIRST_PIPELINES, FLAME_BYTES, LITE_PIPELINES, LitePipelines, SAMPLES, sceneFormat, SPRITE_BYTES, type LiteLayouts } from './pipelines';
@@ -94,6 +95,8 @@ export interface LiteRenderer extends Renderer {
   readonly pipelines: LitePipelines;
   readonly frameContext: FrameContext | null;
   readonly groundStats: GroundStats;
+  /** How far to lift a foot or a wheel on natural ground, so that it stands on what is drawn (LiteGround). */
+  liftAt(bodyId: string, dir: Vec3, height: number): number;
   /** Every pipeline exists and has been drawn once; with a `first` picture named: those of one (this renderer knows its own). */
   warm(options?: { first?: unknown }): Promise<void>;
   exposureInfo(): LiteExposure;
@@ -180,6 +183,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     entries: [{ binding: 0, resource: { buffer: meshes.materials } }, { binding: 1, resource: maps.colour.createView({ dimension: '2d-array' }) }, { binding: 2, resource: maps.relief.createView({ dimension: '2d-array' }) }],
   });
   const ground = new LiteGround(memory, mips, defs, options.tileSource, options.makeSource, options.readerReady ?? Promise.resolve(), options.tileWorkers ?? 2, report);
+  const rocks = new GroundRocks(meshes);
   const array = (t: GPUTexture): GPUTextureView => t.createView({ dimension: '2d-array' });
   const groundGroup = device.createBindGroup({ label: 'lite.ground', layout: layouts.ground, entries: [...[ground.albedo, ground.relief, ground.water, ground.night].map((t, binding) => ({ binding, resource: array(t) })), { binding: 4, resource: ground.paint.createView() }, { binding: 5, resource: ground.vertices.createView() }] });
   const backdrop = new Backdrop(memory, defs, () => ground.files(), '/sky', layouts.pair, white, report);
@@ -397,8 +401,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       .sort((a, b) => v3.len(a.centerRelCam) / defs.bodies[a.id]!.radius - v3.len(b.centerRelCam) / defs.bodies[b.id]!.radius)
       .slice(0, 2);
     ground.prepare(f, near, light.air?.def.id ?? null);
-    // (For the next frame: things are chosen before the ground is.)
-    meshes.room = FRAME_TRIANGLES - ground.triangles;
+    rocks.prepare(f, ground.rocky);
     backdrop.prepare(f, scale, light.air?.def ?? null, (id) => ground.covers(id));
     if (light.air && light.air.air !== airShown) {
       airShown = light.air.air;
@@ -438,6 +441,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
         pass.setBindGroup(0, before);
         pass.setVertexBuffer(1, meshes.instances);
         each('drawShadow', (x) => x.drawShadow?.(f, pass, cascade));
+        rocks.batch.drawShadow(pass);
       }
       pass.end();
     }
@@ -455,6 +459,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
         pass.setBindGroup(1, meshGroup);
         pass.setVertexBuffer(1, meshes.instances);
         each('drawGBuffer', (x) => x.drawGBuffer?.(f, pass));
+        rocks.batch.drawGBuffer(pass);
       }
       const face = use('screen');
       if (face && screens.length > 0) {
@@ -521,6 +526,8 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       }
       pass.end();
     }
+    // (For the next frame: things are chosen before the ground is, and what the rocks took is known when they are drawn.)
+    meshes.room = FRAME_TRIANGLES - ground.triangles - rocks.triangles;
     const glow = use('bloom');
     if (glow) {
       const step = (view: GPUTextureView, group: GPUBindGroup, back: number): void => {
@@ -581,6 +588,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     get groundStats() {
       return ground.stats;
     },
+    liftAt: (bodyId, dir, height) => ground.liftAt(bodyId, dir, height),
     async addFeature(feature) {
       const order = feature.order ?? 0;
       await feature.init(ctx);

@@ -2,7 +2,10 @@
  * A phone in Node: Chrome's own WebGPU implementation (Dawn) with its validation and no graphics driver behind it, holding a
  * device to the features and limits a phone's adapter reports; and the parts of a page the lite renderer touches.
  */
-import type { TileResult, WorkerRequest, WorkerResponse } from '@/render/terrain/workerProtocol';
+import type { Vec3 } from '@/core/math';
+import type { GroundAnswer, GroundRequest } from '@/render/lite/ground/protocol';
+import { TileMaker, waterMips } from '@/render/lite/ground/tile';
+import type { TerrainAuthority } from '@/terrain';
 
 interface Profile {
   featureLevel: 'core' | 'compatibility';
@@ -74,21 +77,31 @@ export function canvasOf(device: GPUDevice, width: number, height: number): HTML
   return canvas as unknown as HTMLCanvasElement;
 }
 
-/** A tile worker that answers every job at once: rolling ground from -200 to 300 m, imagery, water and lights. */
+/** A tile worker that answers every job at once: rolling ground from -200 to 300 m, a rock on every narrow tile, imagery, water and lights. */
 export class TileWorkerStub {
-  onmessage: ((ev: { data: WorkerResponse }) => void) | null = null;
+  onmessage: ((ev: { data: GroundAnswer }) => void) | null = null;
   onerror: unknown = null;
-  postMessage(m: WorkerRequest): void {
-    queueMicrotask(() => {
-      if (m.type === 'init') {
-        this.onmessage?.({ data: { type: 'ready' } as WorkerResponse });
-        return;
-      }
-      const heights = new Float32Array(65 * 65);
-      for (let i = 0; i < heights.length; i++) heights[i] = 50 + 250 * Math.sin(i * 0.1);
-      const picture = { close: () => undefined, width: 256, height: 256 } as unknown as ImageBitmap;
-      const tile: TileResult = { type: 'tile', id: m.id, heights, hMin: -200, hMax: 300, normal: new Uint8Array(256 * 256 * 4), slopeScale: 1, complete: true, albedo: m.image ? picture : null, aux: m.image ? new Uint8Array(256 * 256 * 2) : null, night: m.night ? new Uint8Array(258 * 258) : null, nightDark: false, bakeMs: 0, imageMs: 0 };
-      this.onmessage?.({ data: tile });
+  private maker: TileMaker | null = null;
+  /** Height of the ground, from one that goes up and down between -200 and 300. */
+  protected height(h: number): number {
+    return h;
+  }
+  /** Where rocks stand of the ground within `reach` metres of a direction. */
+  protected rocks(dir: Vec3, _reach: number, _radius: number): Vec3[] {
+    return [dir];
+  }
+  postMessage(m: GroundRequest): void {
+    if (m.type === 'init') {
+      const heights = Float32Array.from({ length: 65 * 65 }, (_, i) => this.height(50 + 250 * Math.sin(i * 0.1)));
+      const bake = { geometry: { heights, complete: true }, normalMaterial: { rgba: new Uint8Array(256 * 256 * 4), slopeScale: 1, complete: true } };
+      const land = { prepareTile: () => Promise.resolve(), bakeTile: () => bake, bakeGeometry: () => bake.geometry, heightAt: () => this.height(50) + 0.6, rocksNear: (id: string, at: Vec3, reach: number) => this.rocks(at, reach, m.defs.bodies[id]!.radius).map((dir) => ({ dir, baseHeight: this.height(50), radius: 0.8, variant: 1, seed: 7 })) };
+      this.maker = new TileMaker(land as unknown as TerrainAuthority, m.defs.bodies);
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+      return;
+    }
+    void this.maker!.make(m.bodyId, m.key, () => Promise.resolve(() => [0.2, 0.2, 0.2])).then((shape) => {
+      const albedo = m.image ? ({ close: () => undefined, width: 256, height: 256 } as unknown as ImageBitmap) : null;
+      this.onmessage?.({ data: { ...shape, type: 'tile', id: m.id, albedo, water: m.image ? waterMips(new Uint8Array(256 * 256)) : null, night: m.night ? new Uint8Array(258 * 258) : null, dark: false } });
     });
   }
   terminate(): void {
