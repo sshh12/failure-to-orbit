@@ -1,0 +1,124 @@
+{
+  "fleet-carrier": {
+    "waterline": {"length":317,"beam":40.84,"draught":11.3,"depth":30,"cwp":0.77},
+    "mass": 98500000,
+    "gm": 3.4,
+    "kg": 14.3,
+    "period": {"heave":9,"pitch":9.3,"roll":21},
+    "damping": {"heave":0.26,"pitch":0.2,"roll":0.032,"rollWithSpeed":6,"rollQuadratic":8},
+    "addedMass": {"surge":0.05,"sway":0.857,"yaw":0.859},
+    "yawRadius": 0.25,
+    "hullForce": {"Yb":0.201,"Yr":0.0508,"Nb":0.0713,"Nr":-0.0334,"crossFlowCd":0.8},
+    "wetted": 14590,
+    "residuary": [[0,0.0004],[0.15,0.0006],[0.2,0.0009],[0.25,0.0016],[0.29,0.0024],[0.33,0.0038]],
+    "screws": [
+      {"pos":[14,-142.7,-8.3],"diameter":6.4,"kt0":0.5,"kt1":0.4,"revsAhead":2.78,"revsAstern":1.8,"spool":25,"wake":0.1,"deduction":0.12,"astern":0.75,"powerMW":48.5},
+      {"pos":[6,-142.7,-8.3],"diameter":6.4,"kt0":0.5,"kt1":0.4,"revsAhead":2.78,"revsAstern":1.8,"spool":25,"wake":0.1,"deduction":0.12,"astern":0.75,"powerMW":48.5},
+      {"pos":[-6,-142.7,-8.3],"diameter":6.4,"kt0":0.5,"kt1":0.4,"revsAhead":2.78,"revsAstern":1.8,"spool":25,"wake":0.1,"deduction":0.12,"astern":0.75,"powerMW":48.5},
+      {"pos":[-14,-142.7,-8.3],"diameter":6.4,"kt0":0.5,"kt1":0.4,"revsAhead":2.78,"revsAstern":1.8,"spool":25,"wake":0.1,"deduction":0.12,"astern":0.75,"powerMW":48.5}
+    ],
+    "rudders": [
+      {"pos":[6,-153.7,-7],"area":59.3,"aspect":1.32,"inSlipstream":0.72,"screw":1},
+      {"pos":[-6,-153.7,-7],"area":59.3,"aspect":1.32,"inSlipstream":0.72,"screw":2}
+    ],
+    "rudderMaxDeg": 35,
+    "rudderRateDeg": 2.5,
+    "windArea": {"front":1370,"side":7380},
+    "columns": [20,4]
+  },
+  "ramp-carrier": {
+    "waterline": {"length":263,"beam":39,"draught":11,"depth":29,"cwp":0.76},
+    "mass": 68000000,
+    "gm": 3.5,
+    "kg": 14.2,
+    "period": {"heave":8.6,"pitch":8.7,"roll":19.5},
+    "damping": {"heave":0.27,"pitch":0.21,"roll":0.035,"rollWithSpeed":6,"rollQuadratic":8},
+    "addedMass": {"surge":0.05,"sway":0.92,"yaw":0.842},
+    "yawRadius": 0.25,
+    "hullForce": {"Yb":0.223,"Yr":0.0523,"Nb":0.0837,"Nr":-0.0382,"crossFlowCd":0.8},
+    "wetted": 10950,
+    "residuary": [[0,0.0005],[0.15,0.0007],[0.2,0.0011],[0.25,0.0021],[0.29,0.0034],[0.33,0.005]],
+    "screws": [
+      {"pos":[9,-118.4,-7.5],"diameter":6.7,"kt0":0.55,"kt1":0.42,"revsAhead":2.55,"revsAstern":1.9,"spool":10,"wake":0.1,"deduction":0.12,"astern":0.75,"powerMW":40},
+      {"pos":[-9,-118.4,-7.5],"diameter":6.7,"kt0":0.55,"kt1":0.42,"revsAhead":2.55,"revsAstern":1.9,"spool":10,"wake":0.1,"deduction":0.12,"astern":0.75,"powerMW":40}
+    ],
+    "rudders": [
+      {"pos":[9,-127.6,-7],"area":39,"aspect":1.4,"inSlipstream":0.75,"screw":0},
+      {"pos":[-9,-127.6,-7],"area":39,"aspect":1.4,"inSlipstream":0.75,"screw":1}
+    ],
+    "rudderMaxDeg": 35,
+    "rudderRateDeg": 2.5,
+    "windArea": {"front":1500,"side":6500},
+    "columns": [20,4]
+  },
+  "light-carrier": {
+    "waterline": {"length":187.5,"beam":24.3,"draught":6.7,"depth":18,"cwp":0.75},
+    "mass": 16700000,
+    "gm": 2.2,
+    "kg": 9.3,
+    "period": {"heave":6.7,"pitch":6.7,"roll":15.5},
+    "damping": {"heave":0.28,"pitch":0.22,"roll":0.045,"rollWithSpeed":6,"rollQuadratic":8},
+    "addedMass": {"surge":0.05,"sway":0.993,"yaw":0.954},
+    "yawRadius": 0.25,
+    "hullForce": {"Yb":0.185,"Yr":0.0415,"Nb":0.0715,"Nr":-0.0335,"crossFlowCd":0.8},
+    "wetted": 4567,
+    "residuary": [[0,0.0005],[0.15,0.0007],[0.2,0.001],[0.25,0.0013],[0.3,0.0022],[0.35,0.004]],
+    "screws": [
+      {"pos":[0,-84.38,-4.5],"diameter":5.5,"kt0":0.6,"kt1":0.43,"revsAhead":2.75,"revsAstern":2.2,"spool":8,"wake":0.15,"deduction":0.15,"astern":0.75,"powerMW":34.6}
+    ],
+    "rudders": [
+      {"pos":[0,-90,-4],"area":24,"aspect":1.4,"inSlipstream":0.85,"screw":0}
+    ],
+    "rudderMaxDeg": 35,
+    "rudderRateDeg": 2.5,
+    "windArea": {"front":700,"side":3300},
+    "columns": [20,4]
+  },
+  "harbour-tug": {
+    "waterline": {"length":27,"beam":11.2,"draught":3.8,"depth":5.2,"cwp":0.86},
+    "mass": 550000,
+    "gm": 2.3,
+    "kg": 4.1,
+    "period": {"heave":4.2,"pitch":3.6,"roll":6},
+    "damping": {"heave":0.35,"pitch":0.32,"roll":0.1,"rollWithSpeed":6,"rollQuadratic":8},
+    "addedMass": {"surge":0.05,"sway":0.391,"yaw":0.4},
+    "yawRadius": 0.25,
+    "hullForce": {"Yb":0.646,"Yr":0.116,"Nb":0.06,"Nr":-0.09,"crossFlowCd":0.9},
+    "wetted": 315.6,
+    "residuary": [[0,0.004],[0.2,0.005],[0.3,0.009],[0.35,0.018],[0.42,0.045],[0.5,0.09]],
+    "screws": [
+      {"pos":[2.6,-10.5,-3.2],"diameter":2.4,"kt0":0.51,"kt1":0.62,"revsAhead":4.3,"revsAstern":4.3,"spool":4,"wake":0.1,"deduction":0.05,"astern":0.92,"powerMW":2.4,"azimuth":true},
+      {"pos":[-2.6,-10.5,-3.2],"diameter":2.4,"kt0":0.51,"kt1":0.62,"revsAhead":4.3,"revsAstern":4.3,"spool":4,"wake":0.1,"deduction":0.05,"astern":0.92,"powerMW":2.4,"azimuth":true}
+    ],
+    "rudders": [],
+    "rudderMaxDeg": 35,
+    "rudderRateDeg": 2.5,
+    "windArea": {"front":70,"side":160},
+    "columns": [8,4]
+  },
+  "patrol-boat": {
+    "waterline": {"length":31.5,"beam":6.1,"draught":1.9,"depth":4.2,"cwp":0.78},
+    "mass": 160000,
+    "gm": 1.1,
+    "kg": 2.6,
+    "period": {"heave":2.9,"pitch":3,"roll":5},
+    "damping": {"heave":0.4,"pitch":0.35,"roll":0.09,"rollWithSpeed":6,"rollQuadratic":8},
+    "addedMass": {"surge":0.05,"sway":1.18,"yaw":0.783},
+    "yawRadius": 0.25,
+    "hullForce": {"Yb":0.276,"Yr":0.0497,"Nb":0.121,"Nr":-0.0506,"crossFlowCd":0.8},
+    "wetted": 183.9,
+    "residuary": [[0,0.002],[0.2,0.003],[0.3,0.0055],[0.4,0.01],[0.5,0.0125],[0.6,0.0105],[0.8,0.0072],[1,0.0055]],
+    "screws": [
+      {"pos":[1.5,-13.5,-1.7],"diameter":1.26,"kt0":0.62,"kt1":0.42,"revsAhead":13.2,"revsAstern":8,"spool":3,"wake":0.03,"deduction":0.06,"astern":0.75,"powerMW":2.03},
+      {"pos":[-1.5,-13.5,-1.7],"diameter":1.26,"kt0":0.62,"kt1":0.42,"revsAhead":13.2,"revsAstern":8,"spool":3,"wake":0.03,"deduction":0.06,"astern":0.75,"powerMW":2.03}
+    ],
+    "rudders": [
+      {"pos":[1.5,-15.2,-1.4],"area":0.5,"aspect":1.4,"inSlipstream":0.9,"screw":0},
+      {"pos":[-1.5,-15.2,-1.4],"area":0.5,"aspect":1.4,"inSlipstream":0.9,"screw":1}
+    ],
+    "rudderMaxDeg": 35,
+    "rudderRateDeg": 2.5,
+    "windArea": {"front":35,"side":110},
+    "columns": [10,4]
+  }
+}
