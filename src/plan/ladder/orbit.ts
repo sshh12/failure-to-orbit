@@ -16,7 +16,7 @@ import { toBurn } from '../legs/burn';
 import { coastTo } from '../legs/coast';
 import { craftOf } from '../requirements';
 import { span } from '../say';
-import { ROUTE } from './route';
+import { INBOUND, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No } from './rung';
 import { UNDOCK } from './stay';
 
@@ -50,7 +50,7 @@ const BESIDE = 0.5 * DEG;
 const CORRECTION = 5;
 
 const systemOf = (w: PlanWorld): BodySystem => w.system as BodySystem;
-const poleOf = (w: PlanWorld, body: BodyInfo, tick: number): Vec3 => quat.rotate(systemOf(w).orientation(body.id, tick / TICKS_PER_SECOND), v3.unitZ());
+export const poleOf = (w: PlanWorld, body: BodyInfo, tick: number): Vec3 => quat.rotate(systemOf(w).orientation(body.id, tick / TICKS_PER_SECOND), v3.unitZ());
 
 /** The normal of an orbit tilted by `incl` against the equator that has its ascending node at `node`, rad from the sky's x axis along the equator. */
 function tilted(pole: Vec3, incl: number, node: number): Vec3 {
@@ -60,7 +60,7 @@ function tilted(pole: Vec3, incl: number, node: number): Vec3 {
 }
 
 /** The plane that is asked for; of those of one tilt null, until a craft is in one it can be turned from. */
-function planeOf(goal: OrbitGoal, s: PlanState, w: PlanWorld, body: BodyInfo): Vec3 | null {
+export function planeOf(goal: OrbitGoal, s: PlanState, w: PlanWorld, body: BodyInfo): Vec3 | null {
   const { plane } = goal;
   if (plane === 'any') return null;
   if ('incl' in plane) return plane.node === undefined ? null : tilted(poleOf(w, body, s.tick), plane.incl, plane.node);
@@ -149,7 +149,7 @@ function shareOf(v: Vec3, dv: Vec3, share: number): Vec3 {
 }
 
 /** The push, or as much of it as one round should take: what is left is asked for again from the orbit that makes. */
-function inRounds(s: PlanState, own: Orbit, push: Push, floor: number): Push {
+export function inRounds(s: PlanState, own: Orbit, push: Push, floor: number): Push {
   const at = propagate(own, push.ut);
   const dv = v3.len(push.dv);
   const around = v3.len(v3.cross(at.r, at.v)) / v3.lenSq(at.r);
@@ -190,7 +190,7 @@ function reachOf(w: PlanWorld, body: BodyInfo, ut: number): number {
   return Math.min((body.soiRadius ?? Infinity) / 2, ...children);
 }
 
-const cannotPush = (caps: Capabilities, why: string): No => ({ no: Number.isFinite(turnTime(caps, Math.PI)) ? why : 'It has nothing to turn itself with.' });
+export const cannotPush = (caps: Capabilities, why: string): No => ({ no: Number.isFinite(turnTime(caps, Math.PI)) ? why : 'It has nothing to turn itself with.' });
 
 export const ORBIT: Ladder<OrbitGoal> = [
   (s, _caps, w, goal) => {
@@ -216,7 +216,7 @@ export const ORBIT: Ladder<OrbitGoal> = [
     const other = typeof of === 'object' && 'of' in of ? craftOf(of.of, s) : null;
     return other && 'id' in other && w.craft(other.id, s.tick)?.body !== body ? { no: 'That craft is not in orbit there.' } : null;
   },
-  (s, caps, w, goal, began) => (s.body === goal.body ? null : climb(ROUTE, s, caps, w, goal, began)),
+  (s, caps, w, goal, began) => (s.body === goal.body ? INBOUND(s, caps, w, goal, began) : climb(ROUTE, s, caps, w, goal, began)),
   (s, caps, w, goal) => {
     const body = bodyOf(w, goal.body)!;
     if (s.landed) return lift(s, w, goal, body);
