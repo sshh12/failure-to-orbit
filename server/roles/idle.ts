@@ -66,6 +66,8 @@ const START_LOOK_MS = 5000;
 /** Longer than this and a pilot has waited, ms; more memory than this and the server is not asleep, bytes; nobody there for longer than this and somebody should look, ms. */
 const SLOW_WAKE_MS = 6000;
 const ASLEEP_BYTES = 200e6;
+/** The system takes some seconds to have back what an ended isolate held: before this the reading says nothing of the sleep, ms. */
+const SETTLE_MS = 15_000;
 const ALONE_MS = 3_600_000;
 /** A timer of the platform holds no more than 24 days: a longer wait is made in days. */
 const DAY_MS = 86_400_000;
@@ -242,6 +244,7 @@ export class IdleServer {
   /** A sample of the process's memory. */
   sample(): void {
     if (this.at !== 'awake' && this.at !== 'asleep') return;
+    if (this.at === 'asleep' && this.deps.now() - this.sinceMs < SETTLE_MS) return;
     const bytes = this.deps.memoryBytes();
     this.memory[this.at] = bytes;
     if (this.at === 'asleep' && bytes > ASLEEP_BYTES && !this.saidBig) {

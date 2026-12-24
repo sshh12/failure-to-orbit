@@ -30,6 +30,8 @@ class Server {
   rig: Rig | null = null;
   idle: IdleServer;
   sockets = 0;
+  /** What the process holds, when the test says so, bytes. */
+  memory: number | null = null;
   storeAway = false;
   private clock = 0;
   private up = { ms: 0, at: 0 };
@@ -63,7 +65,7 @@ class Server {
       fault: (why) => {
         throw new Error(why);
       },
-      memoryBytes: () => (this.rig ? 900 : 120) * MB,
+      memoryBytes: () => this.memory ?? (this.rig ? 900 : 120) * MB,
       log: { info: say, warn: say },
     });
   }
@@ -358,6 +360,23 @@ describe('a server with nobody on it', () => {
     now += 4000;
     expect(time.instantMs()).toBe(90_000);
   });
+
+  it('tells the operator of a sleep that keeps too much memory, and not of one whose memory is only just coming back', async () => {
+    const s = await new Server().start();
+    s.memory = 300 * MB;
+    await s.run(1200, s.asleep);
+    expect(s.asleep()).toBe(true);
+    s.idle.sample();
+    expect(s.events('asleep-memory')).toEqual([]);
+    s.memory = 110 * MB;
+    await s.run(20);
+    s.idle.sample();
+    expect(s.events('asleep-memory')).toEqual([]);
+    expect(s.idle.view().memoryBytes).toMatchObject({ asleep: 110 * MB });
+    s.memory = 300 * MB;
+    s.idle.sample();
+    expect(s.events('asleep-memory')).toMatchObject([{ MB: 300, boundMB: 200 }]);
+  }, 60_000);
 
   it('waits for a database that is away while it wakes, and gives up only on a universe that does not come', () => {
     let now = 0;
