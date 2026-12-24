@@ -1,17 +1,17 @@
 /**
- * Reads a single key from the repository's .env for the audio build tools. The value is returned to the
- * caller only; it is never printed, logged or written anywhere. Build-time use only (never import this
- * from src/ or public/).
+ * Reads a single key from the main checkout's .env (all worktrees share it) for the audio build tools. The
+ * value is returned to the caller only; it is never printed, logged or written anywhere. Build-time use only
+ * (never import this from src/ or public/).
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mainCheckout, repoRoot } from '../dev/mainCheckout.mjs';
 
-export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export { repoRoot };
 
 export function readEnvKey(name) {
-  const envPath = path.join(repoRoot, '.env');
-  if (!fs.existsSync(envPath)) throw new Error(`.env not found at the repository root (needed for ${name})`);
+  const envPath = path.join(mainCheckout(), '.env');
+  if (!fs.existsSync(envPath)) throw new Error(`.env not found at the main checkout's root (needed for ${name})`);
   for (const raw of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) continue;
