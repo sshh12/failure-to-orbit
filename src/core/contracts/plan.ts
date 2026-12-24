@@ -160,9 +160,10 @@ export interface PlanState {
   /**
    * One entry per burn, [0] burns now or would burn next. propellant: kg of its full tanks; left: kg in them now; dry: kg thrown away
    * once they are empty; waste: kg thrown away if it were staged now; exhaust: m/s in vacuum. What must be dropped before anything can
-   * burn is an entry with nothing left. From `kg` on: burn `left`, drop `dry`, next entry.
+   * burn is an entry with nothing left. spool, fade: s its thrust takes to come and to die away. From `kg` on: burn `left`, drop
+   * `dry`, next entry.
    */
-  stages: { dry: number; propellant: number; left: number; waste: number; lit: boolean; spool: number; thrust: number; exhaust: number; ignitions: number | null; minThrottle: number }[];
+  stages: { dry: number; propellant: number; left: number; waste: number; lit: boolean; spool: number; fade: number; thrust: number; exhaust: number; ignitions: number | null; minThrottle: number }[];
   resources: Record<string, number>;
   configuration: Record<string, boolean>;
   /**

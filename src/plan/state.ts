@@ -72,11 +72,12 @@ function dropsOf(vessel: Vessel, env: VesselEnvironment, craft: number, kg: numb
 }
 
 function entryOf(vessel: Vessel, { burn, dry, goes }: Drop): StageEntry {
-  if (burn === null) return { dry, propellant: 0, left: 0, waste: dry, lit: false, spool: 0, thrust: 0, exhaust: 0, ignitions: 0, minThrottle: 1 };
+  if (burn === null) return { dry, propellant: 0, left: 0, waste: dry, lit: false, spool: 0, fade: 0, thrust: 0, exhaust: 0, ignitions: 0, minThrottle: 1 };
   const left = burn.mass0 - burn.mass1;
   let ignitions: number | null = null;
   let minThrottle = 0;
   let spool = 0;
+  let fade = 0;
   let lit = false;
   for (const i of burn.engines) {
     const p = vessel.parts[i]!;
@@ -86,6 +87,7 @@ function entryOf(vessel: Vessel, { burn, dry, goes }: Drop): StageEntry {
       if (m.type !== 'engine' || s.type !== 'engine' || m.fixedBurn) return;
       minThrottle = Math.max(minThrottle, m.throttleable ? m.minThrottle : 1);
       spool = Math.max(spool, m.spoolUp);
+      fade = Math.max(fade, m.spoolDown);
       if (s.ignitionsLeft !== null) ignitions = Math.min(ignitions ?? Infinity, s.ignitionsLeft);
     });
   }
@@ -96,6 +98,7 @@ function entryOf(vessel: Vessel, { burn, dry, goes }: Drop): StageEntry {
     waste: goes ? dry + left : dry,
     lit,
     spool,
+    fade,
     thrust: burn.thrustVac,
     exhaust: burn.dvVac / Math.log(burn.mass0 / burn.mass1),
     ignitions,
