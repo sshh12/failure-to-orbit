@@ -186,8 +186,8 @@ async function strangerClaims(): Promise<Claims> {
   expect(viewOf(rg.u, parked.p1.rec, clockOf(rg, 'mal'), 'mal', hosted.island.tick)).toMatchObject({ presence: 'projectedEcho', label: 'notAvailable' });
   expect(parked.p1.rec.headTick).toBe(home);
   limitsStand();
-  // The vessel that was only ever reserved is THE vessel it was, where the directory keeps it: it never left.
-  expect(rg.host.farObject('p2')?.object.vessel).toBe(parked.p2.vessel);
+  // The vessel that was only ever reserved is where the directory keeps it, with all it had.
+  expect(rg.host.farObject('p2')?.object.vessel.crafts).toEqual(parked.p2.vessel.crafts);
 
   // ---- PER-ACCOUNT LIMITS (26): time requests are counted per account and window. The stranger's jumps beyond
   // the count are refused and move nothing.

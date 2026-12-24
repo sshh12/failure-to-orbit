@@ -61,7 +61,7 @@ workspace spending limit: it would stop that project too.
 **Why the platform checks `/healthz` and not `/readyz`.** Only one game process may hold the universe. In a deploy the new one
 loads its ground, reports healthy and waits; Railway then stops the old one, and the new one takes over. It is *ready* only
 after that, so a check of `/readyz` would wait for ever. A process that cannot read its definitions, its ground or the stored
-universe (written by another version of the tables or codecs) never becomes healthy, so a bad deploy leaves the old one running.
+universe (whose tables no migration leads on from) never becomes healthy, so a bad deploy leaves the old one running.
 People and `smoke.ts` look at `/readyz`.
 
 ## 3. First deploy
@@ -119,8 +119,8 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 | Task | How |
 |---|---|
 | Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
-| Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of stored format, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
+| Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of the tables or of a document, wipe too |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit`, `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
 | State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
 | Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
@@ -142,7 +142,10 @@ Leave Railway's own app sleeping off: it would stop the clock.
 old one still does. The page goes first: a page asks the game which version it runs and reloads once into whatever `shell`
 serves, so the new page has to be there when the new game answers. In between, open pages play on, and a new visitor reads
 "another version" and joins by itself within a minute of the game's change. If `game` then fails, put the page back:
-`deploy shell <older commit>`. A `game` that fails with `is of schema version ... wipe it` in its log needs the row *Wipe*.
+`deploy shell <older commit>`. A `game` that fails with `has tables ... wipe it` in its log needs the row *Wipe*.
+A game whose way to store a flight has changed needs no wipe: everything that rests or coasts is there, and what was in flight is
+back where it last rested, or on its last closed orbit (`row-set-aside` below, with `back`); one that never had either goes on
+from where it last was.
 
 **The database is away or full.** The game holds every flight where it is, keeps what is not written yet and tries until it can;
 `/readyz` answers 503 and `/ops` says what the database says. Do not restart the game: that loses what it keeps. Give the volume
@@ -156,8 +159,10 @@ log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds th
 needs the commit that wrote it. Tried on the live universe: every ship and callsign was back, 8 minutes after the game was stopped.
 
 **`row-set-aside` in the log.** The starting game could not read a stored row, moved it with all that was stored of its ships to
-the table `set_aside`, and opened without them; My Ships tells the owner. The line and `/ops` (`setAside`) name the row, the error
-and the ships. No tool puts a row back, nor does an older program alone. After a bad deploy, restore the last dump from before it
+the table `set_aside`, and opened. The line and `/ops` (`setAside`) name the row, the error and two lists of ships: `back` are those
+of a flight nobody can read, which stand where they last rested; `vessels` are gone, and My Ships tells the owner. `document-unread`
+names a ship in flight whose document could not be read: it flies on and gets a new one, or its text is kept in the same row when its
+flight cannot be read either. No tool puts a row back, nor does an older program alone. After a bad deploy, restore the last dump from before it
 (`ops restore <key>`) and deploy the older commit: everybody loses what they flew since. For a ship or two, fix the cause and
 tell the player instead.
 

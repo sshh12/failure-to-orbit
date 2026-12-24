@@ -26,6 +26,7 @@ import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } 
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import type { Footing } from './footprint';
+import { goBack, type LastPlace } from './grounded';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
@@ -241,6 +242,13 @@ export class Universe extends UniverseCore {
     // removal waits for a reservation's end, U4, is still there.)
     if (rec && (now || rec.reservation === null || rec.reservation.committed)) padVehicleGone(this, rec);
     return this.done(rec ? removeVessel(this, rec, reason, now) : 'none');
+  }
+
+  /** A vessel whose island no build here reads goes back to where it last could be put away (./grounded.ts). */
+  goBack(vesselId: string, place: LastPlace): void {
+    const rec = this.vessels.get(vesselId);
+    if (rec && rec.status !== 'tombstone') goBack(this, rec, place);
+    this.settled();
   }
 
   // ------------------------------------------------------------------------------------------ sessions

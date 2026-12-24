@@ -336,6 +336,7 @@ export function refusedBirth(host: HostImpl, h: HostedIsland, vesselId: string, 
 /** A row that a dock or an undock made a tombstone while its vessel lives on under another id: what the host kept by the id goes with it. Nothing is gone: no fate is told. */
 export function renamed(host: HostImpl, h: HostedIsland, vesselId: string): void {
   host.home.delete(vesselId);
+  host.documents.gone(vesselId);
   if (host.carried.delete(vesselId)) putCarried(host, vesselId);
   if (host.cadence !== null && host.orders.delete(vesselId)) putDoc(host, 'host', `order/${vesselId}`, null);
   unbookLanding(host, vesselId);

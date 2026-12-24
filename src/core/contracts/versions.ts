@@ -6,6 +6,8 @@
  * reads it: every kind has a format number and one function a step, and that is the only place where an old form is read.
  */
 import type { StationState } from './control';
+import type { SasMode } from './controls';
+import type { PartKey } from './ids';
 import type { CraftDoc, LinkDoc } from './settlement';
 import type { Hold } from './support';
 import type { QuatTuple } from '../math/quat';
@@ -29,7 +31,20 @@ export interface VesselDoc {
   links: LinkDoc[];
   /** At rest in a frame, or on a conic about a body at `tick`. */
   at: { hold: Hold } | { body: string; r: Vec3Tuple; v: Vec3Tuple; q: QuatTuple; w: Vec3Tuple };
+  /** Where the first part of each further craft is, in the axes of the first part of the first. */
+  place: { p: Vec3Tuple; q: QuatTuple }[];
+  name: string;
   tick: number;
+  /** `at` is a coast that is open or meets something: where the vessel last could be put away, and when. Null when no such place is known. */
+  last?: { at: VesselDoc['at']; tick: number } | null;
+  /** Tick it came into being at. */
+  born: number;
+  /** It floats. */
+  afloat?: true;
+  /** Everyone who was aboard is dead, and no part that is left says so. */
+  crewLost?: true;
+  /** What its pilot left switched, where it is not neutral. */
+  switches?: { from?: PartKey; sas?: SasMode; toward?: Vec3Tuple; rcs?: true; fine?: true; lights?: true; throttle?: number };
   /** Number of the write batch it was part of: when two documents hold one craft, the later one has it. */
   batch: number;
   /** Levels, switches and set-points of its stations: what a hand left. Neutral ones are not written. */

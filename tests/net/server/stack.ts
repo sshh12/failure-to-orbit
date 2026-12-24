@@ -10,9 +10,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import pg from 'pg';
+import type { VesselRow } from '@/core/contracts/universe';
 import { Db } from '../../../server/db/pool';
 import { Lease } from '../../../server/db/lease';
 import { openSchema, startCheck } from '../../../server/db/schema';
+import { docFromText } from '../../../server/doc';
 import { repoRoot } from '../../../tools/sim/realWorld';
 
 export interface StackState {
@@ -161,6 +163,20 @@ export async function gameProcess(schema: string, env: Record<string, string> = 
       child.kill();
       await ended;
     },
+  };
+}
+
+export interface StoredRows {
+  vessels: { id: string; pad: string | null; island_id: string | null }[];
+  crafts: { id: string; vessel_id: string; owner_account: string | null }[];
+}
+
+/** The vessels a lobby holds and their craft, as their rows say. */
+export async function storedRows(c: pg.Client, schema = 'lobby'): Promise<StoredRows> {
+  const rows = (await c.query<{ doc: string }>(`select doc from ${schema}.vessel`)).rows.map((r) => docFromText(r.doc) as unknown as VesselRow);
+  return {
+    vessels: rows.map((r) => ({ id: r.vesselId, pad: r.pad ?? null, island_id: r.holder.kind === 'island' ? r.holder.islandId : null })),
+    crafts: rows.flatMap((r) => r.crafts.map((x) => ({ id: x.craftId, vessel_id: r.vesselId, owner_account: x.ownerId }))),
   };
 }
 

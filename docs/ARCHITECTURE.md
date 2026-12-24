@@ -157,6 +157,11 @@ by now, with whatever fell due done at its own instant. A timer that somebody ha
 declared (`wakes`, `src/universe/timers.ts`); all others wait for the next wake. A ship that has been in the air for hours with
 nobody there is a row that no clock paces: its flight goes on when somebody connects (`fatesGoOn`, `src/universe/fates.ts`).
 
+What rests or coasts is stored as a **document** (`src/universe/documents.ts`): JSON that names a ship's vehicle and says only
+what differs from it, so any later build makes the ship by its own definitions. Bytes of a codec are stored only of flights
+under way, and every flying ship has a document too, of where it last could be put away. A build that cannot read the flights
+of the one before puts those ships back there. A ship whose vehicle no build knows is a solid box until one does.
+
 Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, so
 other sign-in methods can be attached later.
 

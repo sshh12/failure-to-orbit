@@ -31,7 +31,7 @@ export function farSetOf(host: HostImpl, clockId: string): FarSet {
       event: (e) => void (host.restoring || host.deferredCalls.push(() => farEvent(host, clockId, e))),
       removed: (o, reason, ut) => void (host.restoring || farGone(host, o, reason, ut)),
       needsRun: (o, tick) => void (host.restoring || host.deferredCalls.push(() => void host.u.fateBegan(o.vessel.id, tick))),
-    }, { policy: host.policy, id: clockId, changed: (id) => void host.farTouched.add(id) });
+    }, { policy: host.policy, id: clockId, changed: (id) => void host.farTouched.add(id), ...(host.cadence === null ? {} : { settle: (v, bodyId, tick, bornTick) => host.documents.settle(v, bodyId, tick, bornTick) }) });
     far.protect = (vessel) => protects(host, vessel);
     host.fars.set(clockId, far);
   }
@@ -201,6 +201,7 @@ export function copiesOf(host: HostImpl, islandId: string): string[] {
 
 export function forget(host: HostImpl, vesselId: string, fate: HostFate): void {
   host.fates.delete(vesselId);
+  host.documents.gone(vesselId);
   host.home.delete(vesselId);
   host.carried.delete(vesselId);
   putCarried(host, vesselId);

@@ -36,7 +36,7 @@ import { hashLibrary } from '@/core/defs/hash';
 import { loadLibrary, repoRoot } from '../../../tools/sim/realWorld';
 import { WireClient } from './client';
 import { LEAD_TICKS, ops, recordScript, SCENARIO, ScriptPlayer, type Ops } from './script';
-import { endpoints, pgRestart, servedCommit, sleep, stackState, until } from './stack';
+import { endpoints, pgRestart, servedCommit, sleep, stackState, storedRows, until, type StoredRows } from './stack';
 
 const SCRIPT_S = 80;
 /** A claim is of a craft that has left its pad's record (31 s after its seat at full throttle). */
@@ -60,14 +60,14 @@ const POINTS: Point[] = [
 ];
 
 /** What the store holds twice, if anything: journal chunks of one island that overlap; and its head. */
-async function storeTwice(): Promise<{ journalOverlaps: number; head: number; crafts: { id: string; vessel_id: string; owner_account: string | null }[] }> {
+async function storeTwice(): Promise<{ journalOverlaps: number; head: number; crafts: StoredRows['crafts'] }> {
   const c = new pg.Client({ connectionString: stackState().postgres.url });
   await c.connect();
   try {
     const n = async (text: string): Promise<number> => Number((await c.query<{ n: string }>(text)).rows[0]!.n);
     const journalOverlaps = await n('select count(*) as n from lobby.island_jrnl a join lobby.island_jrnl b on a.island_id = b.island_id and a.seq <= b.seq_to and b.seq <= a.seq_to and a.ctid <> b.ctid');
     const head = await n('select seq as n from lobby.store_head where id = 1');
-    const crafts = (await c.query<{ id: string; vessel_id: string; owner_account: string | null }>('select id, vessel_id, owner_account from lobby.craft')).rows;
+    const { crafts } = await storedRows(c);
     return { journalOverlaps, head, crafts };
   } finally {
     await c.end();
@@ -137,7 +137,7 @@ describe('Postgres restarted under a live directory: combined shape, host stack,
           const c = new pg.Client({ connectionString: stackState().postgres.url });
           await c.connect();
           try {
-            await until('the craft off its pad\'s record', async () => (await c.query<{ pad: string | null }>('select pad from lobby.vessel where id = $1', [vesselId])).rows[0]?.pad === null, 40_000, 500);
+            await until('the craft off its pad\'s record', async () => (await storedRows(c)).vessels.find((v) => v.id === vesselId)?.pad === null, 40_000, 500);
           } finally {
             await c.end();
           }

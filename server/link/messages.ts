@@ -217,7 +217,7 @@ export interface ShardMetrics {
 export type FromShard =
   /** The universe stands (made new, or restored): what it runs on and how long the restore took. */
   /** `sweep`: the decode sweep that ran before a stored universe was restored (null: a new universe, nothing was stored). */
-  | { t: 'ready'; restored: boolean; restoreMs: number; outageMs: number; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number }; liveClock: ClockState; upMs: number; islands: IslandLine[]; restoredInexact: string[]; sweep: DecodeSweepReport | null }
+  | { t: 'ready'; restored: boolean; restoreMs: number; outageMs: number; rules: UniverseRules; defsHash: string; liveClock: ClockState; upMs: number; islands: IslandLine[]; restoredInexact: string[]; sweep: DecodeSweepReport | null }
   /** A stored row this build cannot read was taken out of the universe before it opened: the store keeps it with the batch that removes its ships. */
   | { t: 'setAside'; row: SetAsideRow }
   /** The answer to `open`. */

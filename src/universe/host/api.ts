@@ -155,8 +155,8 @@ export interface HostOptions {
    */
   shared?: boolean;
   /**
-   * The vessel of a row the host holds nothing of (its stored bytes, decoded): asked for when an island must take the row's vessel
-   * in. Its pose is set from the row. Absent, or null: nothing is stored, and no island takes it.
+   * The vessel of a row the host holds nothing of (a craft that stands ready on its pad): asked for when an island must take the
+   * row's vessel in. Its pose is set from the row. Absent, or null: nothing is stored, and no island takes it.
    */
   materialise?(rec: PortVessel): Vessel | null;
   /**

@@ -69,6 +69,8 @@ export interface FarOptions {
   id?: string;
   /** Told of every object that entered the set, left it, is gone, or was moved in time: what a host that writes its objects ahead has to look at again beside those that move by themselves. */
   changed?: (vesselId: string) => void;
+  /** What a vessel becomes when it comes to rest here or goes on its conic, about `bodyId` at `tick`: the vessel its document makes. Default: it stays as it is. */
+  settle?: (vessel: Vessel, bodyId: string, tick: number, bornTick: number) => Vessel;
 }
 
 /**
@@ -114,6 +116,7 @@ export class FarSet {
   readonly policy: TerrainPolicy;
   private readonly slotId: string;
   private readonly changed: (vesselId: string) => void;
+  private readonly settle: NonNullable<FarOptions['settle']>;
   /** Per away body: how many objects need its ground (the set holds the body while any does). */
   private readonly holds = new Map<string, number>();
 
@@ -125,6 +128,7 @@ export class FarSet {
     this.policy = options.policy ?? new TerrainPolicy(frames.terrain);
     this.slotId = options.id ?? 'far';
     this.changed = options.changed ?? ((): void => undefined);
+    this.settle = options.settle ?? ((vessel) => vessel);
   }
 
   /** The Reduced tier may fly this vessel. */
@@ -351,6 +355,7 @@ export class FarSet {
         o.railsEvent = from.railsEvent;
       } else this.toRails(o, utOfTick(tick));
     }
+    if (o.tier === 'rails' && !o.waiting) this.settled(o, tick);
     this.insert(o);
     this.regard(o);
     if (o.waiting) this.sink.needsRun?.(o, tick);
@@ -400,6 +405,14 @@ export class FarSet {
     else if (!o.controllable) place(this.litter, (x) => x.vessel.mp.mass > o.vessel.mp.mass);
     this.byId.set(o.vessel.id, o);
     this.changed(o.vessel.id);
+  }
+
+  /** The object is at rest or on its conic from `tick` on. */
+  private settled(o: FarObject, tick: number): void {
+    o.vessel = this.settle(o.vessel, o.bodyId, tick, o.bornTick);
+    o.controllable = isControllable(o.vessel);
+    o.env.sunDir = o.vessel.sun.dir;
+    o.env.sunVisibility = o.vessel.sun.visibility;
   }
 
   /** Out of every list of the set. */
@@ -665,6 +678,7 @@ export class FarSet {
         o.orbit = orbitOf(f, o.bodyId, comStateOf(v), utOfTick(o.reducedTick));
         o.tier = 'rails';
         o.railsEvent = railsEventOf(f, o.bodyId, o.orbit, utOfTick(o.reducedTick), false);
+        this.settled(o, o.reducedTick);
         this.regard(o);
         return this.advanceOnRails(o, utNew);
       }

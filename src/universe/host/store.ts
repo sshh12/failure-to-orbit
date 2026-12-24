@@ -7,6 +7,7 @@ import { decodeVessel, encodeVessel, libraryResolver, structureOf, type Vessel }
 import type { HostImpl } from '../host';
 import { TPS } from '../records';
 import { byId, type HostedIsland } from './api';
+import { bytesOfText, type FarKind, type FarRow, textOfBytes } from './documents';
 import { addDoc, addOptionsOf, epochOf, eventDoc, eventOfDoc, flushRun, orbitDoc, orbitOfDoc, rowBytes } from './journal';
 import { fillByRule, ReplayLanding, replayRow } from './replay';
 import { seatDoc, seatOfDoc } from './seats';
@@ -14,7 +15,7 @@ import { waitsForTerrain } from './terrain';
 import type { Arriving } from './transfers';
 import { farSetOf, inOrder, orderOf } from './world';
 
-/** What the store holds of a vessel the host keeps outside every island (the `far` document and its `dyn`): compared at every batch, member by member, with the object as it stands. */
+/** What the store holds of a vessel the host keeps outside every island (the `far` document and the vessel's own): compared at every batch, member by member, with the object as it stands. */
 export interface FarWritten {
   /** The object itself, or the entry of `arriving`: another one under the same id is another stay. */
   object: FarObject | Arriving;
@@ -27,9 +28,9 @@ export interface FarWritten {
   revision: number;
   orbit: Orbit | null;
   event: FarObject['railsEvent'];
+  /** The vessel as it flies, when it is not one that rests or coasts: the codec's bytes as text. */
+  flight: string | null;
 }
-
-export type FarKind = 'rails' | 'reduced' | 'waiting' | 'arriving';
 
 /** The document `hosted/<islandId>` (`UniverseHost.hostedDoc`). */
 export type HostedBase = [clockId: string, opSeq: number, lookLag: number, behind: boolean, terrainWait: boolean, terrainHold: boolean, terrainText: string | null, replan: string[], clones: string[], order: number];
@@ -47,7 +48,7 @@ export type QueuedDoc = [accountId: string, seq: number, vesselId: string, stamp
 /** The store holds something of ONE island or vessel that no restore can be made of; the rest of the store is sound. A restore without that row may succeed. */
 export class UnreadableRow extends Error {
   constructor(
-    readonly table: 'vessel_dyn' | 'island_ckpt',
+    readonly table: 'parked' | 'island_ckpt',
     readonly key: string,
     why: string,
   ) {
@@ -64,10 +65,11 @@ export class UnreadableRow extends Error {
 // closed island's checkpoint and journal are dropped (`bytes: null`).
 //   BESIDE IT: what the host keeps of an island that neither its bytes nor its journal hold (`hosted/<id>`), written with every
 // batch in which it changed.
-//   A FAR MEMBER, a vessel the host holds by value outside every island: `dyn` (the vessel, in the vessel codec) and `far/<id>`
-// (the clock that paces it, its body, tier, conic, event, the tick its state is of), written in the batch in which the vessel came
-// to be held so and again when what they hold changed. A far set is REBUILT from them (`restoreFar`), never read from an image of
-// itself.
+//   A FAR MEMBER, a vessel the host holds by value outside every island: `parked` (its document; of one that is under way the vessel
+// codec's bytes, in its row of `far`) and `far/<id>` (the clock that paces it, its body, tier, conic, event, the tick its state is
+// of), written in the batch in which the vessel came to be held so and again when what they hold changed. A far set is REBUILT from
+// them (`restoreFar`), never read from an image of itself.
+//   THE DOCUMENT OF EVERY VESSEL, a member of an island too (./documents.ts): where a later build that cannot read the island puts it.
 //   THE HOST'S OWN: the order vessels came into being in, the number of each account's last input, the seats that wait with a
 // vessel the directory holds, the neighbour lists (`host/...`).
 // A BATCH IS THE DIRECTORY AND ITS ISLANDS AT ONE MOMENT: `writeAhead` runs at the head of every `Universe.flush`, whoever calls
@@ -154,6 +156,13 @@ export function writeCheckpoint(host: HostImpl, h: HostedIsland, bytes: Uint8Arr
   h.checkpointTick = h.island.tick;
   h.journalBytes = 0;
   h.stepped = 0;
+  writeDocuments(host, h, true);
+}
+
+/** The documents of the members of an island, for the next batch: of those something was done to, and with `again` of every one that is at a place to go back to. */
+function writeDocuments(host: HostImpl, h: HostedIsland, again: boolean): void {
+  if (host.cadence === null) return;
+  for (const { vessel, bornTick } of h.island.members) if (!host.clones.has(vessel) && host.u.vessels.get(vessel.id)?.islandId === h.id) host.documents.flies(vessel, h.island.stateOf(vessel.id), h.island.bodyId, h.island.tick, bornTick, again);
 }
 
 /**
@@ -226,6 +235,7 @@ export function writeAhead(host: HostImpl): void {
       h.unwritten = 0;
       if (host.islands.get(h.id) !== h) continue;
       flushRun(host, h);
+      writeDocuments(host, h, false);
       putDoc(host, 'hosted', h.id, hostedDoc(host, h));
     }
     host.unwrittenIslands.clear();
@@ -237,6 +247,7 @@ export function writeAhead(host: HostImpl): void {
   }
   // (Nothing to look at while no far set was touched and no vessel is, or was written as, on its way to an island.)
   if (host.unwrittenFars.size > 0 || host.arriving.size > 0 || host.arrivingWritten.size > 0) writeFars(host);
+  host.documents.close();
 }
 
 /** What a far object is to the store: its kind (tier, or waiting for its run). */
@@ -246,7 +257,7 @@ export function farKindOf(o: FarObject): FarKind {
 
 /**
  * The far members as the store must hold them (`restoreFar` is the other half). An object that is new, or whose tier changed, is
- * written whole (`dyn` and `far/<id>`); one whose conic, event, body or clock changed, its document; a Reduced piece that was
+ * written whole (its document and `far/<id>`); one whose conic, event, body or clock changed, its document; a Reduced piece that was
  * stepped, the tick it stands at (`host/tick/<id>`: its state is its stored state stepped to there by its own model). A vessel the
  * host no longer holds outside an island has all three deleted. AN OBJECT AT REST IS LOOKED AT WHEN IT WAS TOUCHED and at no other
  * batch: nothing of it changes by itself.
@@ -257,6 +268,7 @@ export function writeFars(host: HostImpl): void {
     seen.add(id);
     const w = host.farWritten.get(id);
     const same = w !== undefined && w.object === object && w.kind === kind;
+    let flight: string | null = same ? w.flight : null;
     if (same && w.clockId === clockId && w.bodyId === bodyId && w.revision === revision && w.orbit === orbit && w.event === event && (kind !== 'reduced' ? w.tick === tick : w.steppedTick === tick)) return;
     if (same && kind === 'reduced' && w.clockId === clockId && w.bodyId === bodyId && w.revision === revision) {
       // Stepped, and nothing else: the tick alone.
@@ -274,15 +286,21 @@ export function writeFars(host: HostImpl): void {
         const s = railsStateAt(orbit, tick / TPS);
         setFromCom(vessel, s.r, s.v);
       } else if (kind === 'rails' && vessel.hold !== null) host.fars.get(clockId)?.sync(object as FarObject, tick);
-      host.u.write({ kind: 'dyn', vesselId: id, bytes: bytesOf(host, vessel) });
+      // (What is under way is stored as it flies, beside the document it goes back to when a later build cannot read it.)
+      if (kind !== 'rails') host.documents.flies(vessel, null, bodyId, tick, bornTick, false);
+      if (kind === 'rails' && host.documents.rests(vessel, bodyId, tick, bornTick)) {
+        const { env } = object as FarObject;
+        env.sunDir = vessel.sun.dir;
+        env.sunVisibility = vessel.sun.visibility;
+      } else flight = textOfBytes(bytesOf(host, vessel));
     }
     // (A document that is written with its vessel holds the tick of that state; one written alone, of a Reduced piece, the tick its stored vessel is of.)
     const stateTick = same && kind === 'reduced' ? w.tick : tick;
-    putDoc(host, 'far', id, [clockId, bodyId, kind, stateTick, bornTick, revision, order, orbit ? orbitDoc(orbit) : null, eventDoc(event), extra]);
+    putDoc(host, 'far', id, [clockId, bodyId, kind, stateTick, bornTick, revision, order, orbit ? orbitDoc(orbit) : null, eventDoc(event), extra, flight]);
     putDoc(host, 'host', `tick/${id}`, stateTick === tick ? null : tick);
     if (kind === 'arriving') host.arrivingWritten.add(id);
     else host.arrivingWritten.delete(id);
-    host.farWritten.set(id, { object, clockId, bodyId, kind, tick: stateTick, steppedTick: tick, revision, orbit, event });
+    host.farWritten.set(id, { object, clockId, bodyId, kind, tick: stateTick, steppedTick: tick, revision, orbit, event, flight });
   };
   const touched = new Map<string, FarObject[]>();
   for (const id of host.farTouched) {
@@ -322,7 +340,6 @@ export function writeFars(host: HostImpl): void {
   for (const id of gone.sort(byId)) {
     host.arrivingWritten.delete(id);
     host.farWritten.delete(id);
-    host.u.write({ kind: 'dyn', vesselId: id, bytes: null });
     putDoc(host, 'far', id, null);
     putDoc(host, 'host', `tick/${id}`, null);
   }
@@ -452,12 +469,18 @@ export async function restoreFrom(host: HostImpl, stored: StoredUniverse): Promi
       }
     }
 
-    // The far sets, rebuilt from the vessels the store holds by value.
+    // (What the store holds of the members of an island beside it is written: nothing of it is a deed.)
+    for (const h of host.islands.values()) {
+      for (const { vessel } of h.island.members) {
+        const text = stored.parked.get(vessel.id);
+        if (text !== undefined && !host.clones.has(vessel)) host.documents.remember(vessel, text);
+      }
+    }
+
+    // The far sets, rebuilt from the vessels the store holds.
     const reduced: { far: FarSet; object: FarObject; tick: number }[] = [];
     for (const [id, doc] of table('far')) {
-      const bytes = stored.dyn.get(id);
-      if (!bytes) throw new UnreadableRow('vessel_dyn', id, 'the store says it is flown outside an island and does not hold the vessel');
-      const made = restoreFar(host, id, doc, bytes);
+      const made = restoreFar(host, id, doc, stored.parked.get(id));
       const to = stepped.get(id);
       if (made && to !== undefined && to > made.object.reducedTick) reduced.push({ ...made, tick: to });
     }
@@ -480,6 +503,11 @@ export async function restoreFrom(host: HostImpl, stored: StoredUniverse): Promi
     host.unwrittenIslands.clear();
     host.unwrittenFars.clear();
     host.farTouched.clear();
+    for (const id of host.placed) {
+      host.farTouched.add(id);
+      host.unwrittenFars.add(host.home.get(id)!);
+    }
+    host.placed.clear();
   } finally {
     host.restoring = false;
   }
@@ -547,9 +575,10 @@ export function settleRestored(host: HostImpl, h: HostedIsland): void {
 
 /**
  * A FAR MEMBER, MADE AGAIN FROM WHAT IS WRITTEN:
- *   the vessel: `dyn`, by value, as it was when it came to be held (and again when its tier changed). On a conic or at rest nothing
- *     of it moves but what is derived: its position and velocity, at whatever tick it was last brought to (nothing decides by them,
- *     `farStateAt`), and its age (the tick less `bornTick`).
+ *   the vessel: `parked`, its document, or in its row of `far` the vessel codec's bytes when it is on no conic and not at rest; as it
+ *     was when it came to be held (and again when its tier changed). On a conic or at rest nothing of it moves but what is derived:
+ *     its position and velocity, at whatever tick it was last brought to (nothing decides by them, `farStateAt`), and its age (the
+ *     tick less `bornTick`).
  *   its clock, body, conic and epoch, next event, `bornTick`, revision and order: `far/<id>`, written with the vessel and again
  *     when any of them changed. The conic as the values that make it, the event as it was computed.
  *   its tier: `far/<id>`: on rails, in the Reduced tier, or waiting at its entry for its run. `FarSet.add` decides the tier by
@@ -559,29 +588,53 @@ export function settleRestored(host: HostImpl, h: HostedIsland): void {
  *   a pending fate is the directory's: the far set holds its own event.
  * `arriving`: a vessel entered for a seat, or between two islands, that no island had taken in.
  */
-export function restoreFar(host: HostImpl, id: string, doc: StoredValue, bytes: Uint8Array): { far: FarSet; object: FarObject } | null {
-  const d = doc as [clockId: string, bodyId: string, kind: FarKind, tick: number, bornTick: number, revision: number, order: number, orbit: StoredValue, event: StoredValue, extra: StoredValue];
+export function restoreFar(host: HostImpl, id: string, doc: StoredValue, parked: string | undefined): { far: FarSet; object: FarObject } | null {
+  const d = doc as FarRow;
   const [clockId, bodyId, kind, tick, bornTick, revision, order] = d;
-  const vessel = vesselOfBytes(host, bytes);
-  if (!(vessel.mp.mass > 0)) structureOf(vessel);
+  const flight = d[10];
+  const vessel = restoredVessel(host, id, bodyId, parked, flight);
   const orbit = d[7] === null ? null : orbitOfDoc(d[7]);
   const event = eventOfDoc(d[8]);
   if (kind === 'arriving') {
     const x = d[9] as { member: StoredValue; seats: StoredValue[] | null };
     const a: Arriving = { vessel, bodyId, tick, ...(x.member !== null ? { member: addOptionsOf(x.member) } : {}), ...(x.seats !== null ? { seats: x.seats.map(seatOfDoc) } : {}) };
     host.arriving.set(id, a);
-    host.farWritten.set(id, { object: a, clockId: '', bodyId, kind, tick, steppedTick: tick, revision: 0, orbit: null, event: null });
+    host.farWritten.set(id, { object: a, clockId: '', bodyId, kind, tick, steppedTick: tick, revision: 0, orbit: null, event: null, flight });
     host.arrivingWritten.add(id);
     return null;
   }
   const far = farSetOf(host, clockId);
   const free = vessel.hold === null;
-  if (free && kind === 'rails' && orbit === null) throw new Error(`universe host: the far member "${id}" is on rails and the store holds no conic of it`);
+  if (free && kind === 'rails' && orbit === null) {
+    // (Put on its orbit by a start that could not read its flight: the conic is that of its document, made here.)
+    const object = far.add(vessel, bodyId, tick, { bornTick, revision, orbit: null, railsEvent: null, order });
+    host.home.set(id, clockId);
+    host.placed.add(id);
+    return { far, object };
+  }
   // THE MEMBER AS IT WAS HELD (`FarSet.adopt`): every field as the store gives it, nothing decided by where the vessel is or by
   // what the host protects, the sink told nothing.
   const object = far.adopt(vessel, bodyId, { tier: kind === 'reduced' ? 'reduced' : 'rails', waiting: kind === 'waiting', orbit: free && kind === 'rails' ? orbit : null, railsEvent: free && kind === 'rails' ? event : null, reducedTick: tick, bornTick, revision, order });
   if (farKindOf(object) !== kind) throw new Error(`universe host: the far member "${id}" was written as ${kind} and is ${farKindOf(object)} when it is made again`);
   host.home.set(id, clockId);
-  host.farWritten.set(id, { object, clockId, bodyId, kind, tick, steppedTick: object.reducedTick, revision: object.revision, orbit: object.orbit, event: object.railsEvent });
+  host.farWritten.set(id, { object, clockId, bodyId, kind, tick, steppedTick: object.reducedTick, revision: object.revision, orbit: object.orbit, event: object.railsEvent, flight });
   return { far, object };
+}
+
+/** A vessel outside every island as the store holds it: as it flies, or as its document. */
+function restoredVessel(host: HostImpl, id: string, bodyId: string, parked: string | undefined, flight: string | null): Vessel {
+  try {
+    if (flight !== null) {
+      const vessel = vesselOfBytes(host, bytesOfText(flight));
+      if (!(vessel.mp.mass > 0)) structureOf(vessel);
+      if (parked !== undefined) host.documents.remember(vessel, parked);
+      return vessel;
+    }
+    if (parked === undefined) throw new Error('the store says it is outside every island and does not hold it');
+    const { vessel, doc } = host.documents.read(parked, bodyId);
+    host.documents.remember(vessel, parked, doc);
+    return vessel;
+  } catch (error) {
+    throw new UnreadableRow('parked', id, error instanceof Error ? error.message : String(error));
+  }
 }

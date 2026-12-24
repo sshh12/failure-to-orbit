@@ -70,7 +70,7 @@ import { docFromText } from '../../../server/doc';
 import { WireClient } from './client';
 import { replayStore } from './replay';
 import { ops, recordScript, SCENARIO, ScriptPlayer, type Ops } from './script';
-import { control, endpoints, servedCommit, sleep, stackState, until } from './stack';
+import { control, endpoints, servedCommit, sleep, stackState, storedRows, until, type StoredRows } from './stack';
 
 const FROM = Number(process.env.KILL_FROM ?? 0);
 const TO = Number(process.env.KILL_TO ?? FROM + 3);
@@ -157,9 +157,7 @@ function startTwin(vesselId: string): Twin {
   return t;
 }
 
-interface StoreView {
-  vessels: { id: string; state: number; pad: string | null; island_id: string | null }[];
-  crafts: { id: string; vessel_id: string; owner_account: string | null }[];
+interface StoreView extends StoredRows {
   pads: { site_id: string; pad_id: string; vessel_id: string; account_id: string | null; state: number; tick_to: number | null }[];
   removed: string[];
   openIslands: string[];
@@ -171,14 +169,13 @@ interface StoreView {
   bookings: { key: string; accountId: string | null }[];
 }
 
-/** What the store holds, read beside the game process (the tables of 15.2 that are derived copies for SQL, and the checkpoints). */
+/** What the store holds, read beside the game process (its rows, its pads and its checkpoints). */
 async function storeView(): Promise<StoreView> {
   const c = new pg.Client({ connectionString: stackState().postgres.url });
   await c.connect();
   try {
     const q = async <T>(text: string): Promise<T[]> => (await c.query(text)).rows as T[];
-    const vessels = await q<StoreView['vessels'][number]>('select id, state, pad, island_id from lobby.vessel');
-    const crafts = await q<StoreView['crafts'][number]>('select id, vessel_id, owner_account from lobby.craft');
+    const { vessels, crafts } = await storedRows(c);
     const pads = await q<StoreView['pads'][number]>('select site_id, pad_id, vessel_id, account_id, state, tick_to from lobby.pad_slot');
     const removed = (await q<{ vessel_id: string }>('select vessel_id from lobby.vessel_removed')).map((r) => r.vessel_id);
     const open = await q<{ island_id: string }>('select island_id from lobby.island_ckpt');
@@ -364,7 +361,7 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
             point.replay = { ms: Math.round(replayed.ms), seq: replayed.seq, islands: replayed.islands.length };
             if (replayed.restoredInexact.length > 0) fail(`the replay outside the process restored inexactly: ${replayed.restoredInexact.join(', ')}`);
             if (replayed.inTwoIslands.length > 0) fail(`a vessel is a member of two islands in the store's checkpoints: ${replayed.inTwoIslands.join(', ')}`);
-            if (replayed.inAnIslandAndByValue.length > 0) fail(`a vessel is in an island's checkpoint AND stored by value outside every island (vessel_dyn): ${replayed.inAnIslandAndByValue.join(', ')}`);
+            if (replayed.inAnIslandAndByValue.length > 0) fail(`a vessel is in an island's checkpoint AND stored by value outside every island (far): ${replayed.inAnIslandAndByValue.join(', ')}`);
           }
 
           // THE STORE THE NEW PROCESS WILL RESTORE FROM, read here while nothing writes (as the replay is): the open

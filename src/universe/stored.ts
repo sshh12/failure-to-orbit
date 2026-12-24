@@ -22,7 +22,7 @@ export interface Batch {
 export function emptyStored(): StoredUniverse {
   const rows = new Map<DirectoryTable, Map<string, StoredValue>>();
   for (const table of DIRECTORY_TABLES) rows.set(table, new Map());
-  return { seq: 0, upMs: 0, wallMs: 0, vessels: new Map(), removed: new Map(), worldlines: new Map(), rows, islands: new Map(), dyn: new Map(), outages: [] };
+  return { seq: 0, upMs: 0, wallMs: 0, vessels: new Map(), removed: new Map(), rows, islands: new Map(), parked: new Map(), outages: [] };
 }
 
 /** Apply one batch, whole (the rules of `DirectoryWrite`). Batches are applied in `seq` order; one that is not after `stored.seq` was applied before (facts are idempotent, 15.4) and is passed over. */
@@ -36,19 +36,10 @@ export function applyBatch(stored: StoredUniverse, batch: Batch): void {
         break;
       case 'removed':
         stored.vessels.delete(w.vesselId);
-        stored.worldlines.delete(w.vesselId);
+        stored.parked.delete(w.vesselId);
         stored.rows.get('mirror')!.delete(w.vesselId);
         stored.rows.get('chain')!.delete(w.vesselId);
         stored.removed.set(w.vesselId, { reason: w.reason, wallMs: w.wallMs });
-        break;
-      case 'worldline': {
-        const list = stored.worldlines.get(w.row.vesselId);
-        if (list) list.push(w.row);
-        else stored.worldlines.set(w.row.vesselId, [w.row]);
-        break;
-      }
-      case 'forecastDiscarded':
-        stored.worldlines.delete(w.vesselId);
         break;
       case 'row': {
         const table = stored.rows.get(w.table)!;
@@ -77,9 +68,9 @@ export function applyBatch(stored: StoredUniverse, batch: Batch): void {
         if (n > 0) island.journal.splice(0, n);
         break;
       }
-      case 'dyn':
-        if (w.bytes === null) stored.dyn.delete(w.vesselId);
-        else stored.dyn.set(w.vesselId, w.bytes);
+      case 'parked':
+        if (w.doc === null) stored.parked.delete(w.vesselId);
+        else stored.parked.set(w.vesselId, w.doc);
         break;
       case 'outage':
         stored.outages.push({ fromWallMs: w.fromWallMs, toWallMs: w.toWallMs });
@@ -89,10 +80,14 @@ export function applyBatch(stored: StoredUniverse, batch: Batch): void {
       case 'account':
       case 'clock':
       case 'padInterval':
+      case 'worldline':
+      case 'forecastDiscarded':
         // Events: the state they tell of is a `vessel` write or a `row` of the same batch.
         break;
     }
   }
+  // (A document may come before its row in a batch, and never outlives it.)
+  for (const w of batch.writes) if (w.kind === 'parked' && !stored.vessels.has(w.vesselId)) stored.parked.delete(w.vesselId);
   stored.seq = batch.seq;
   stored.upMs = batch.upMs;
   stored.wallMs = batch.wallMs;
@@ -104,9 +99,7 @@ export function copyStored(s: StoredUniverse): StoredUniverse {
   for (const [table, docs] of s.rows) rows.set(table, new Map(docs));
   const islands: StoredUniverse['islands'] = new Map();
   for (const [id, island] of s.islands) islands.set(id, { checkpoint: island.checkpoint, journal: [...island.journal] });
-  const worldlines: StoredUniverse['worldlines'] = new Map();
-  for (const [id, list] of s.worldlines) worldlines.set(id, [...list]);
-  return { seq: s.seq, upMs: s.upMs, wallMs: s.wallMs, vessels: new Map(s.vessels), removed: new Map(s.removed), worldlines, rows, islands, dyn: new Map(s.dyn), outages: [...s.outages] };
+  return { seq: s.seq, upMs: s.upMs, wallMs: s.wallMs, vessels: new Map(s.vessels), removed: new Map(s.removed), rows, islands, parked: new Map(s.parked), outages: [...s.outages] };
 }
 
 // ------------------------------------------------------------------------------------------- documents
@@ -184,8 +177,6 @@ export function copyBatch(batch: Batch): Batch {
         return { kind: 'journal', row: { ...w.row, input: copyDoc(w.row.input, `the ${w.row.kind} row ${w.row.seq} of ${w.row.islandId}`), ...(w.row.bytes ? { bytes: w.row.bytes.slice() } : {}) } };
       case 'checkpoint':
         return { kind: 'checkpoint', checkpoint: { ...w.checkpoint, bytes: w.checkpoint.bytes ? w.checkpoint.bytes.slice() : null, host: copyDoc(w.checkpoint.host, `the checkpoint of ${w.checkpoint.islandId}`) } };
-      case 'dyn':
-        return { ...w, bytes: w.bytes ? w.bytes.slice() : null };
       default:
         return w;
     }

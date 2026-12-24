@@ -46,7 +46,7 @@ it('flights that are over leave no row and no object behind', { timeout: 120_000
   for (let round = 0; round < 5; round++) {
     for (let k = 0; k < 4; k++) await flight();
     const s = a.stored;
-    kept.push({ memory: sizes(a.core), rows: { vessels: s.vessels.size, dyn: s.dyn.size, worldlines: s.worldlines.size, islands: s.islands.size, ...Object.fromEntries([...s.rows].map(([table, rows]) => [table, rows.size])) }, removed: s.removed.size });
+    kept.push({ memory: sizes(a.core), rows: { vessels: s.vessels.size, parked: s.parked.size, islands: s.islands.size, ...Object.fromEntries([...s.rows].map(([table, rows]) => [table, rows.size])) }, removed: s.removed.size });
   }
   const [first, last] = [kept[0]!, kept.at(-1)!];
   expect(last.removed, 'flights were flown').toBeGreaterThan(first.removed + 16);

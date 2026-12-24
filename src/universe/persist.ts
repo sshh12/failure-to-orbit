@@ -15,7 +15,7 @@
  * store member by member, after every batch of every suite that asks for it: a member that is neither stored
  * nor derived shows there.
  */
-import { DIRECTORY_TABLES, HOST_TABLES, type DirectoryTable, type DirectoryWrite, type StoredUniverse, type StoredValue, type VesselLive, type VesselRow } from '@/core/contracts/universe';
+import { DIRECTORY_TABLES, DOCUMENT_TABLES, HOST_TABLES, type DirectoryTable, type DirectoryWrite, type StoredUniverse, type StoredValue, type VesselLive, type VesselRow } from '@/core/contracts/universe';
 import type { UniverseRules } from '@/core/contracts/net';
 import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjunction';
 import type { Timer, UniverseCore } from './core';
@@ -150,10 +150,8 @@ export function docOf(u: UniverseCore, table: DirectoryTable, key: string): Stor
         default:
           return null;
       }
-    // (The host's tables are written by the host itself, ./host.ts: the directory holds no record of them.)
-    case 'hosted':
-    case 'far':
-    case 'host':
+    // (The host's tables and the documents are written by who keeps them: the directory holds no record of them.)
+    default:
       return null;
   }
 }
@@ -502,7 +500,7 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   c.mirrors.clear();
   for (const name of DIRECTORY_TABLES) {
     // (The host's tables are the host's to remember: ./host.ts.)
-    if (HOST_TABLES.includes(name)) continue;
+    if (HOST_TABLES.includes(name) || (DOCUMENT_TABLES as readonly DirectoryTable[]).includes(name)) continue;
     const compared = !UNCOMPARED.includes(name);
     const written = new Map<string, string>();
     for (const [key, doc] of stored.rows.get(name) ?? []) written.set(key, compared ? docText(doc) : '');

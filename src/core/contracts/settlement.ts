@@ -1,5 +1,6 @@
 import type { Access, LinkJoin, Linear, Owned } from './assembly';
 import type { BodyId, ResourceId, VehicleId } from './defs';
+import type { LendPolicy } from './net';
 import type { AccountId, CraftId, OwnerId, PartKey, PrincipalId, SettlementId } from './ids';
 import type { QuatTuple } from '../math/quat';
 import type { Vec3Tuple } from '../math/vec3';
@@ -21,6 +22,16 @@ export interface PartDoc {
   temp?: number[];
   /** By module id. */
   state?: Record<string, StateBlock>;
+  /** The joint to its parent is cut; something else holds it. */
+  loose?: true;
+  /** Who sits in it, when not as the vehicle's file says, and what acceleration has done to them, g s. */
+  crew?: { seat: string; name: string }[];
+  dose?: number;
+  /** The craft it was launched in and its name there, and how many pieces it was the root of; absent = what its place says. */
+  origin?: [craft: CraftId, name: string];
+  rooted?: number;
+  /** It is no part the vehicle's file hangs under this root (a petal, a clamp left behind, wreckage that grew together): what it is, what it hangs on, and where, in the axes of the root part. */
+  made?: { def: string; group: string; on: string | null; p: Vec3Tuple; q: QuatTuple; panel?: [index: number, count: number] };
 }
 
 /** At most 12 a vessel; nearer than 0.3 m to another they become one. 9 bytes in an island. */
@@ -47,6 +58,14 @@ export interface CraftDoc extends Owned {
   nextStage: number;
   /** Paint and options by slot. */
   paint?: Record<string, string>;
+  /** Tick at which it joined the vessel; absent = 0. */
+  joined?: number;
+  /** What its owner lends the helm while it is docked; absent = as the rules say. */
+  lends?: LendPolicy;
+  /** The part its others are placed by where the vessel or module it is in gives its place, when that is not the first the vehicle's file has. */
+  first?: string;
+  /** Its mass, kg, and the box around it in the axes of its first part: what is left to see and to touch when no build knows its vehicle any more. */
+  last?: { kg: number; min: Vec3Tuple; max: Vec3Tuple };
   /** Only parts that differ from new. */
   parts: Record<string, PartDoc>;
 }

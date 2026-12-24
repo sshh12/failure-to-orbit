@@ -1,9 +1,9 @@
 /** A new game process beside the one that plays: healthy only when it could take the universe over (the platform stops the old one then). */
 import { expect, it } from 'vitest';
-import { SCHEMA_VERSION } from '../../../server/db/schema';
+import { TABLES_VERSION } from '../../../server/db/schema';
 import { gameProcess, scratchLobby, until } from './stack';
 
-it('a release that reads another schema version never becomes healthy, so the running game stays; one of the same version waits for it', async () => {
+it('a release that cannot take the tables of the lobby over never becomes healthy, so the running game stays; one of the same version waits for it', async () => {
   // (The lobby's lock is held here, as by the process that plays.)
   const lobby = await scratchLobby('rollout');
   const rollOut = async (): Promise<{ healthy: boolean; exit: number | null; log: string }> => {
@@ -16,10 +16,10 @@ it('a release that reads another schema version never becomes healthy, so the ru
   };
   try {
     expect(await rollOut()).toMatchObject({ healthy: true });
-    await lobby.db.use('spare', (c) => c.query('update schema_version set version = $1', ['7']));
+    await lobby.db.use('spare', (c) => c.query(`update meta set value = '7' where key = 'tables'`));
     const other = await rollOut();
     expect(other).toMatchObject({ healthy: false, exit: 1 });
-    expect(other.log).toContain(`is of schema version 7 and this build reads version ${SCHEMA_VERSION} only: wipe it`);
+    expect(other.log).toContain(`has tables of version 7 and this build reads version ${TABLES_VERSION}: wipe it`);
   } finally {
     await lobby.dispose();
   }

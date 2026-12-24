@@ -24,6 +24,7 @@
  *   home.ts         a parked vessel back on the live clock           forcedRest.ts   what will not come to rest with nobody there
  *   journal.ts      the calls on an island, written down             replay.ts       and made again
  *   store.ts        what the store holds of a host, and a host restored from it
+ *   documents.ts    what every vessel is stored as while it rests, and goes back to when a later build cannot read its flight
  *
  * Nothing here reads a clock or starts a timer: the caller says how much up-time it has (`run`), or steps an island itself
  * (`step`, `advanceTo`) and moves up-time through `clockDriver`.
@@ -38,6 +39,7 @@ import { RecordMap } from './core';
 import { advanceIsland, factsOf, stepIsland } from './host/advance';
 import type { HostedIsland, HostFate, HostListener, HostOptions, PoseOp, RunOptions, SeatInput, TerrainWait, TerrainWaitCounts } from './host/api';
 import type { IslandGrid } from './host/approach';
+import { holdingOf, VesselDocuments } from './host/documents';
 import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
 import { pilotInput, type QueuedInput } from './host/inputs';
@@ -172,6 +174,8 @@ export class HostImpl {
   passUpTick: number | null = null;
   /** The text of every document of the host's tables the store holds, by `table|key`: a document that did not change is not written again. */
   readonly docs = new Map<string, string>();
+  /** What every vessel is stored as while it rests, and goes back to when an island cannot be read (./host/documents.ts). */
+  readonly documents: VesselDocuments;
   /** The accounts whose last input number the store does not hold yet: written once, with the newest, at the next batch. */
   readonly seqUnwritten = new Set<string>();
   /** Islands with something to write at the next batch (pending steps, a checkpoint that may be due, a changed `hosted` document). */
@@ -180,6 +184,8 @@ export class HostImpl {
   readonly unwrittenFars = new Set<string>();
   /** What the store holds of every vessel the host keeps outside its islands, by vessel id; and how many of them as on their way to an island (`arriving`). */
   readonly farWritten = new Map<string, FarWritten>();
+  /** Vessels a restore put on their orbits: written with the next batch as they are. */
+  readonly placed = new Set<string>();
   readonly arrivingWritten = new Set<string>();
   /** The vessels that came under a far set, left one or changed theirs since they were last looked at for a batch (`writeFars`). */
   readonly farTouched = new Set<string>();
@@ -207,6 +213,7 @@ export class HostImpl {
     // The host's part of every batch is handed over at the head of the directory's `flush` (`UniverseCore.hostWrites`).
     // (`stateless`: a host that writes nothing ahead is never restored, so its directory encodes no state for its batches.)
     this.u.hostWrites = { write: () => writeAhead(this), unwritten: () => this.unwrittenIslands.size > 0 || this.unwrittenFars.size > 0 || (this.cadence !== null && this.seqUnwritten.size > 0), stateless: this.cadence === null };
+    this.documents = new VesselDocuments({ defs: this.u.defs, frames: this.frames, batch: () => this.u.writeSeq, held: (vesselId, craftId) => this.u.vessels.get(vesselId)?.crafts.filter((c) => c.craftId === craftId).map(holdingOf)[0], write: (vesselId, doc) => void (this.cadence !== null && this.u.write({ kind: 'parked', vesselId, doc })) });
     // (The vessel codec holds the hash of the whole definition library, 13 to 15 ms: made here, where no frame waits for it.)
     void codecOf(this);
   }

@@ -49,6 +49,7 @@ import { launchedCraftId, singleCraftVesselId } from './ids';
 import { commandRuntime } from '../modules/command';
 import { layoutsOf } from '../modules';
 import { Flags, readFields, readFlagFields, readFlags, writeFields } from '../modules/fields';
+import { ruinPart } from './ruin';
 import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
 
 /**
@@ -206,7 +207,7 @@ export const REFS_BY_CONTENT: VehicleRefSource = { refOf: (vehicle) => ({ kind: 
 export function libraryResolver(defs: DefLibrary): DefResolver & VehicleRefSource {
   return {
     vehicle: (ref) => defs.vehicles[ref.id] ?? null,
-    part: (defId) => defs.parts[defId] ?? null,
+    part: (defId) => defs.parts[defId] ?? ruinPart(defId),
     refOf: (vehicle) => (defs.vehicles[vehicle.id] === vehicle ? { kind: 'library', id: vehicle.id, hash: vehicleHash(vehicle) } : { kind: 'embedded', design: vehicle }),
   };
 }

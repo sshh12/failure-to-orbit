@@ -273,7 +273,7 @@ describe('the vertical slice: combined shape, host stack', () => {
     const leverRowsAtRest = async (frozenTick: number): Promise<typeof journalAtRest> => {
       const db = new Db({ url: stackState().postgres.url, schema: 'lobby', appName: 'suite-slice-journal' });
       try {
-        const store = new PgStore({ db, leaseName: 'directory', token: () => null, intervalMs: 250, codec: () => ({ vessel: 0, island: 0, defsHash: '' }), wallMs: () => Date.now() });
+        const store = new PgStore({ db, leaseName: 'directory', token: () => null, intervalMs: 250, wallMs: () => Date.now() });
         const stored = await store.read();
         const out: typeof journalAtRest = [];
         const byStamp = new Map(reference.script.filter((e) => e.input.kind === 'controls').map((e) => [startTick + e.offset, e]));
