@@ -70,7 +70,10 @@
     { "kind": "box", "at": [1.45, -1.85, 2.475], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "cabin" },
     { "kind": "box", "at": [-1.45, -2.7, 2.475], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "cabin" },
     { "kind": "box", "at": [1.45, -2.7, 2.475], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "cabin" },
-    { "kind": "box", "at": [0.9, 2.15, 2.475], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "cabin" }
+    { "kind": "box", "at": [0.9, 2.15, 2.475], "size": [0.24, 0.24, 0.35], "surface": "steel", "zone": "cabin" },
+      { "kind": "box", "at": [0, 4.36, 3.75], "size": [4.05, 0.04, 0.95], "surface": "panel", "zone": "cabin" },
+      { "kind": "box", "at": [-2.16, -1, 3.75], "size": [0.04, 9.1, 0.95], "surface": "panel", "zone": "cabin" },
+      { "kind": "box", "at": [2.16, -1, 3.75], "size": [0.04, 9.1, 0.95], "surface": "panel", "zone": "cabin" }
   ],
   "sockets": [
     { "id": "tow-stern", "at": [0, -14.3, 2.5], "out": [0, -1, 0], "cls": "tow-ship", "size": 0.2 }

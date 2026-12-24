@@ -62,6 +62,10 @@ const TOUCH = 0.01;
 const CLIMB = 0.8;
 /** Bodywork is rounded where the solid of it is flat: this much of a shoe may be in it or over it, m. */
 const BODYWORK = 0.05;
+/** A floor steeper than this, the cosine of about 25 degrees, is a flight of stairs: one walks the slope through the edges of its treads. */
+const FLIGHT = 0.905;
+/** The rise of a step, m: a tread may be drawn this far under that slope. */
+const RISER = 0.2;
 /** A side narrower than this is an edge or a rail, and nobody's floor, m. */
 const LEDGE = 0.2;
 /** A door lower than this is a hatch: nobody goes through it upright. */
@@ -662,11 +666,14 @@ class Check {
 
   /** The sides of solids one stands on. */
   private readonly standing: { face: Face; up: V }[] = [];
+  /** Those of them that are flights of stairs. */
+  private readonly flights = new Set<Face>();
 
   private floors(): void {
     const skin = this.restSkin();
     for (const { solid, face, up, spots, most } of this.stoodOn()) {
-      this.standing.push({ face, up });
+      if (most < RISER) this.standing.push({ face, up });
+      else this.flights.add(face);
       this.meets(skin, spots, up, this.name(solid), 'floor', most);
     }
     for (const d of this.form.drive) {
@@ -692,7 +699,7 @@ class Check {
           .map((p) => add(p, unit(sub(mid, p)), Math.min(0.03, long(sub(mid, p)))))
           .filter((p) => !form.stations.some((s) => long(sub(p, s.at)) < (s.pose === 'lie' ? 1.2 : 0.6)) && !this.blocks(this.rest, p, up, { r: 0.1, h: 1.5, step: 0.03 }));
         const inside = spots.some((p) => form.zones.some((z) => within(z, add(p, up, 0.3), 0.05)));
-        return spots.length > 0 ? [{ solid, face, up, spots, most: inside || about ? TOUCH : BODYWORK, reached: inside || about }] : [];
+        return spots.length > 0 ? [{ solid, face, up, spots, most: dot(face.n, up) < FLIGHT ? RISER : inside || about ? TOUCH : BODYWORK, reached: inside || about }] : [];
       }),
     );
     const from = [...form.ladders.flatMap((l) => [l.foot, l.head].flatMap((p) => (p ? [xf.apply(placeAt(form, l.on, form.rest), p)] : []))), ...form.doors.map((d) => d.at), ...form.stations.flatMap((s) => s.paths.map((p) => p.points[0]!))];
@@ -735,6 +742,7 @@ class Check {
     for (const s of this.rest) {
       let worst: { by: number; p: V } | null = null;
       for (const f of s.body.faces) {
+        if (this.flights.has(f)) continue;
         for (const p of spread(f, 0.3, 30)) {
           const allowed = !s.def.hullOnly && overFloor(add(p, f.n, 0.02)) ? 0.05 : 0.2;
           if (worst && worst.by >= 1) break;
