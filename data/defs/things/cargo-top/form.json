@@ -1,0 +1,16 @@
+{
+  "$comment": "Seated on the crown of a module at y = 0, +Y out of it. An eye for a hoist between two cheeks, low enough to stay under the face of a ring round it.",
+  "id": "cargo-top",
+  "envelope": { "min": [-0.3, -0.06, -0.3], "max": [0.3, 0.09, 0.3] },
+  "solids": [
+    { "kind": "cylinder", "at": [0, -0.01, 0], "axis": [0, 1, 0], "radius": 0.3, "height": 0.1, "surface": "steel" },
+    { "kind": "box", "at": [-0.09, 0.06, 0], "size": [0.05, 0.06, 0.22], "surface": "steel" },
+    { "kind": "box", "at": [0.09, 0.06, 0], "size": [0.05, 0.06, 0.22], "surface": "steel" },
+    { "kind": "cylinder", "at": [0, 0.065, 0], "axis": [1, 0, 0], "radius": 0.02, "height": 0.18, "surface": "steel" }
+  ],
+  "sockets": [
+    { "id": "hull", "at": [0, 0, 0], "out": [0, -1, 0], "up": [0, 0, 1], "cls": "cargo-seat", "size": 0.6 },
+    { "id": "hoist", "at": [0, 0.09, 0], "out": [0, 1, 0], "up": [0, 0, 1], "cls": "lift-14", "size": 0.6 }
+  ],
+  "marks": [{ "id": "eye", "at": [0, 0.065, 0], "out": [0, 1, 0] }]
+}

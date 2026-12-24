@@ -26,7 +26,7 @@ const guideFor = (vehicle: string): LaunchGuide => new LaunchGuide({ airLoadLimi
 describe('following the card', () => {
   beforeAll(() => expect(offeredFirst.length).toBeGreaterThan(0));
 
-  const launched = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind));
+  const launched = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]));
   const flights = launched.flatMap((vehicle) =>
     (offeredFirst.includes(vehicle)
       ? ([['tidy', 1], ['slow', 1], ['slow', 2], ['rough', 1], ['rough', 2], ['late', 1]] as const)

@@ -77,7 +77,7 @@ describe('universe.spawn in Practice', () => {
   it('every vehicle of the fleet, the presentable ones among them, at either site: assembled on a pad that takes it, the pilot seated in it at once, nothing ever waits; a craft never flown to is rolled back by the next launch', async () => {
     const sim = await session('t-orbit');
     const u = sim.directory;
-    const vehicles = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id]!.kind)).sort();
+    const vehicles = Object.keys(defs.vehicles).filter((id) => fliesFromPad(defs.vehicles[id])).sort();
     expect(vehicles.length).toBeGreaterThanOrEqual(8);
     expect(presentableVehicleIds(defs).length).toBeGreaterThan(0);
     for (const id of presentableVehicleIds(defs)) expect(vehicles).toContain(id);

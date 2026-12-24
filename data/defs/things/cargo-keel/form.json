@@ -1,0 +1,16 @@
+{
+  "$comment": "Seated under a module at y = 0, +Y out of it, that is down; +Z along the module. Two runners 2.0 m apart and 3.0 m long with three ties, let into the round of the hull: their faces lie in the plane of its keel, so that it stands on them.",
+  "id": "cargo-keel",
+  "envelope": { "min": [-1, -0.3, -1.5], "max": [1, 0, 1.5] },
+  "solids": [
+    { "kind": "box", "at": [-0.92, -0.15, 0], "size": [0.16, 0.3, 3], "surface": "steel" },
+    { "kind": "box", "at": [0.92, -0.15, 0], "size": [0.16, 0.3, 3], "surface": "steel" },
+    { "kind": "box", "at": [0, -0.05, -1.4], "size": [1.7, 0.1, 0.16], "surface": "steel" },
+    { "kind": "box", "at": [0, -0.05, 0], "size": [1.7, 0.1, 0.16], "surface": "steel" },
+    { "kind": "box", "at": [0, -0.05, 1.4], "size": [1.7, 0.1, 0.16], "surface": "steel" }
+  ],
+  "sockets": [
+    { "id": "hull", "at": [0, 0, 0], "out": [0, -1, 0], "up": [0, 0, 1], "cls": "cargo-seat", "size": 0.6 },
+    { "id": "deck", "at": [0, 0, 0], "out": [0, 1, 0], "up": [0, 0, 1], "cls": "keel-14", "size": 3 }
+  ]
+}

@@ -529,7 +529,7 @@ class Check {
             if (wall.deep >= best.deep) best = wall;
           }
           if (!best.outer) open.push(d);
-          else if (best.deep < WALL - ROUNDED) {
+          else if (best.deep < WALL - ROUNDED && !this.covered(at, d)) {
             const name = this.name(best.outer.solid);
             thin.set(name, Math.min(best.deep, thin.get(name) ?? Infinity));
           }
@@ -553,6 +553,13 @@ class Check {
     const { panes, sockets } = this.form;
     if (panes.some((p) => crosses(p.at, unit(p.normal), unit(p.up), p.width, p.height))) return true;
     return this.ways.some((w) => this.shuts(w) && crosses(add(w.sill, w.up, w.height / 2), w.through, w.up, w.width, w.height));
+  }
+  /** Whether a line out of a room leaves through the face of what is fastened round one of its openings: however near the edge, there is a wall. */
+  private covered(from: V, dir: V): boolean {
+    return this.form.sockets.some((s) => {
+      const t = dot(sub(s.at, from), s.out) / dot(dir, s.out);
+      return t > 0 && t < Infinity && long(sub(add(from, dir, t), s.at)) < s.size / 2 && this.ways.some((w) => long(sub(add(w.sill, w.up, w.height / 2), s.at)) < 1);
+    });
   }
   /** Whether something shuts an opening: a door, or what is fastened there. */
   private shuts(w: Doorway): boolean {

@@ -92,7 +92,7 @@ function resourcesBefore(v: VesselSnapshot, vehicle: VehicleDef): ResourceGroupV
 }
 
 /** Every vehicle of the library that has stages to drain. */
-const libraryVehicles = (): VehicleDef[] => Object.values(defs.vehicles).filter((v) => fliesFromPad(v.kind));
+const libraryVehicles = (): VehicleDef[] => Object.values(defs.vehicles).filter((v) => fliesFromPad(v));
 
 describe('resource groups of a single-craft vessel: the computation of before the sweep and the one of today', () => {
   it('every vehicle of the library, in the real session, with 0 to all of its stages fired: the same groups in the same order, with the same labels and bars', async () => {

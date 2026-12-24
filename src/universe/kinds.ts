@@ -3,7 +3,7 @@
  * thing somebody owns and keeps; wreckage is what no longer is one: spent stages, broken-off pieces, a craft whose
  * command part or crew is lost.
  */
-import type { VehicleKind } from '@/core/contracts/defs';
+import type { VehicleDef, VehicleKind } from '@/core/contracts/defs';
 import { launchedCraftId } from '@/sim/vessel';
 import type { UniverseCore } from './core';
 import type { Craft, VesselRec } from './records';
@@ -29,5 +29,5 @@ export const kindOf = (u: Defs, vehicleId: string): VehicleKind | null => u.defs
 /** A craft that is built to stay: it has its own retention and quota. */
 export const isStructure = (u: Defs, c: Craft): boolean => kindOf(u, c.vehicleId) === 'structure' && isCraft(u, c);
 
-/** The kinds that stand on a launch pad and fly from it. The others start where they are kept. */
-export const fliesFromPad = (kind: VehicleKind | null): boolean => kind === null || kind === 'launcher' || kind === 'spacecraft' || kind === 'structure';
+/** Whether a vehicle stands on a launch pad and flies from it. The others start where they are kept; what fills a slot of a plan goes up as the load of a rocket. */
+export const fliesFromPad = (v: Pick<VehicleDef, 'kind' | 'slotClass'> | undefined): boolean => v === undefined || v.kind === 'launcher' || v.kind === 'spacecraft' || (v.kind === 'structure' && v.slotClass === undefined);

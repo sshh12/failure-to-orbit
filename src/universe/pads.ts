@@ -41,7 +41,7 @@ import { cohortClock, planClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { capAllowsLaunch, slotRefusal, sweep, sweepDue } from './keep';
 import { uprightFoot } from './footprint';
-import { fliesFromPad, kindOf } from './kinds';
+import { fliesFromPad } from './kinds';
 import { armPrepared, preparedDue, pressPrepared, readyUntil, standingLater, staysPrepared } from './prepared';
 import { sessionId } from './principal';
 import { clearForLaunch, clearWreckage, inKeepOut, mountBlocked, mountWait, recoverResting, restingRows } from './range';
@@ -641,7 +641,7 @@ export function admitLaunch(u: UniverseCore): { ok: true } | { ok: false; reason
 
 /** Why an account may not have this vehicle stood on any pad, or null: its kind, its class, the slots of the account. */
 export function padRefusal(u: UniverseCore, accountId: AccountId, facts: VehicleFacts): string | null {
-  if (!fliesFromPad(kindOf(u, facts.vehicleId))) return 'This vehicle does not fly from a launch pad';
+  if (!fliesFromPad(u.defs.vehicles[facts.vehicleId])) return 'This vehicle does not fly from a launch pad';
   if (classOf(u, facts) === null) return 'No pad class takes this vehicle';
   return slotRefusal(u, accountId, facts.vehicleId);
 }

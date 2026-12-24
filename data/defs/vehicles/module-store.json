@@ -1,0 +1,20 @@
+{
+  "id": "module-store",
+  "name": "Store",
+  "kind": "structure",
+  "slotClass": "room",
+  "parts": [
+    { "id": "hull", "def": "module-store", "parent": null, "stageGroup": "module" },
+    { "id": "a", "def": "port-h-door", "parent": "hull", "parentNode": "hull.a", "node": "hull", "stageGroup": "module" },
+    { "id": "b", "def": "port-h-door", "parent": "hull", "parentNode": "hull.b", "node": "hull", "stageGroup": "module" },
+    { "id": "cargo-top", "def": "cargo-top", "parent": "hull", "parentNode": "hull.top", "node": "hull", "rotationDeg": [0, 0, 180], "stageGroup": "module" },
+    { "id": "cargo-keel", "def": "cargo-keel", "parent": "hull", "parentNode": "hull.keel", "node": "hull", "stageGroup": "module" }
+  ],
+  "stageGroups": [{ "id": "module", "label": "Store" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 18, "minDistance": 5, "maxDistance": 400 } },
+  "cockpit": null
+}
