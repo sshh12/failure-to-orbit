@@ -22,7 +22,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { Prng } from '@/core/math/hash';
 import { v3 } from '@/core/math/vec3';
-import { encodeMessage } from '@/net/codec/framing';
+import { encodeMessage } from '@/net/codec/v21/framing';
 import { replayJournal, workOf } from '@/universe/host';
 import { clockMessageOf } from '@/universe/messages';
 import { TPS } from '@/universe/records';

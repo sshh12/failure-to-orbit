@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ClientMessage, ServerMessage, UniverseRules } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame } from '@/net/codec/framing';
+import { decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
 import { ServerDriver } from '@/net/session/driver';
 import { RealScheduler } from '@/net/time/scheduler';
 import { Sender } from '@/net/transport/sender';

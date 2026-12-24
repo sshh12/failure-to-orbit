@@ -16,12 +16,14 @@
  * runtime's sin/cos; a decoded conic re-encodes to the same bytes. `canonicalConic` gives the sender the
  * conic its receivers will hold.
  */
-import type { CensusEntry, CensusKind, CensusPatch, OsculatingElements, WorldlineSegment } from '@/core/contracts/net';
+import type { Access, AccessLevel } from '@/core/contracts/assembly';
+import type { CensusPatch, OsculatingElements } from '@/core/contracts/net';
+import type { CensusEntry } from '@/core/contracts/wire';
 import type { ConicElements } from '@/core/math/conic';
 import type { Vec3 } from '@/core/math/vec3';
 import { MAX_VARINT_SIGNED, WireEncodeError, type ByteReader, type ByteWriter } from './bytes';
-import { exhaustive, handle, handleOrNull, vec3 } from './common';
-import { array, id, type Codec, type Gen } from './schema';
+import { exhaustive, handle, handleOrNull, quat32 } from './common';
+import type { Codec, Gen } from './schema';
 
 const PARABOLIC_EPS = 1e-9;
 
@@ -39,20 +41,19 @@ export class FrameTable {
     return this.bodies.length - 1;
   }
 
-  /** Write the table (count, then body id and mu per frame); body ids as handles unless `inline`. */
-  write(w: ByteWriter, inline = false): void {
+  write(w: ByteWriter): void {
     w.varUint(this.bodies.length);
     for (let i = 0; i < this.bodies.length; i++) {
-      (inline ? id : handle).write(w, this.bodies[i]!);
+      handle.write(w, this.bodies[i]!);
       w.f64(this.mus[i]!);
     }
   }
 
   /** Read a table into this (empty) one. */
-  read(r: ByteReader, inline = false): void {
+  read(r: ByteReader): void {
     const n = r.count(9, 4096);
     for (let i = 0; i < n; i++) {
-      const b = (inline ? id : handle).read(r);
+      const b = handle.read(r);
       const mu = r.finiteF64();
       if (r.failed) return;
       if (!(mu > 0)) {
@@ -187,19 +188,49 @@ export function randomConic(g: Gen, mu: number): ConicElements {
   return canonicalConic(expandConic(mu, p, e, g.next() * Math.PI, (g.next() - 0.5) * 2 * Math.PI, (g.next() - 0.5) * 2 * Math.PI, (g.next() - 0.5) * 1e10, safeA, closed));
 }
 
+// ----------------------------------------------------------------------------------------------- access
+
+const LEVELS = exhaustive<AccessLevel>()(['owner', 'crew', 'anyone'] as const);
+
+/** Who may use, take and edit a thing, in two bits each, `use` lowest. */
+export const accessBits = (a: Access): number => LEVELS.indexOf(a.use) + 4 * LEVELS.indexOf(a.take) + 16 * LEVELS.indexOf(a.edit);
+
+/** Null: bits that say nothing. */
+export function accessOf(bits: number): Access | null {
+  const use = LEVELS[bits & 3];
+  const take = LEVELS[(bits >> 2) & 3];
+  const edit = LEVELS[bits >> 4];
+  return use && take && edit ? { use, take, edit } : null;
+}
+
+export const accessCode: Codec<number> = {
+  min: 1,
+  write(w, v) {
+    if (!Number.isInteger(v) || accessOf(v) === null) throw new WireEncodeError(`access: ${v} are not the bits of an access`);
+    w.u8(v);
+  },
+  read(r) {
+    const v = r.u8();
+    if (accessOf(v) === null) r.fail('badEnum');
+    return v;
+  },
+  random: (g) => g.int(0, 2) + 4 * g.int(0, 2) + 16 * g.int(0, 2),
+};
+
 // ---------------------------------------------------------------------------------------------- entries
 
-const KINDS = exhaustive<CensusKind>()(['ship', 'assembly', 'debris', 'wreck'] as const);
+const KINDS = exhaustive<CensusEntry['kind']>()(['ship', 'assembly', 'debris', 'wreck', 'settlement'] as const);
 
 // Flag bits of an entry.
-const E_THRUST = 4;
-const E_LANDED = 8;
-const E_HORIZON = 16;
-const E_LIMIT = 32;
-const E_EXPIRES = 64;
-const E_TRIVIAL_CRAFT = 128;
+const E_KIND = 7;
+const E_THRUST = 8;
+const E_LANDED = 16;
+const E_HORIZON = 32;
+const E_LIMIT = 64;
+const E_EXPIRES = 128;
 const E2_CLOCK = 1;
 const E2_RESERVED = 2;
+const E2_TRIVIAL_CRAFT = 4;
 // Flag bits of a patch.
 const P_FORECAST = 1;
 const P_FROM_CHAIN = 2;
@@ -239,7 +270,7 @@ export function canonicalRadius(r: number): number {
 
 export function writeEntry(w: ByteWriter, e: CensusEntry, ctx: EntryContext): void {
   const n = e.craftIds.length;
-  if (e.ownerIds.length !== n || e.ownerCallsigns.length !== n) throw new WireEncodeError(`census entry ${e.vesselId}: ownerIds and ownerCallsigns must be parallel to craftIds`);
+  if (e.ownerIds.length !== n || e.ownerCallsigns.length !== n || e.access.length !== n) throw new WireEncodeError(`census entry ${e.vesselId}: ownerIds, ownerCallsigns and access must be parallel to craftIds`);
   const kind = KINDS.indexOf(e.kind);
   if (kind < 0) throw new WireEncodeError(`census entry: unknown kind ${String(e.kind)}`);
   const trivial = n === 1 && e.craftIds[0] === e.vesselId;
@@ -250,10 +281,9 @@ export function writeEntry(w: ByteWriter, e: CensusEntry, ctx: EntryContext): vo
       (e.landed ? E_LANDED : 0) |
       (e.horizonTick !== null ? E_HORIZON : 0) |
       (e.limitTick !== null ? E_LIMIT : 0) |
-      (e.expiresWallMs !== null ? E_EXPIRES : 0) |
-      (trivial ? E_TRIVIAL_CRAFT : 0),
+      (e.expiresWallMs !== null ? E_EXPIRES : 0),
   );
-  w.u8((e.clockId !== null ? E2_CLOCK : 0) | (e.reservedBy !== null ? E2_RESERVED : 0));
+  w.u8((e.clockId !== null ? E2_CLOCK : 0) | (e.reservedBy !== null ? E2_RESERVED : 0) | (trivial ? E2_TRIVIAL_CRAFT : 0));
   handle.write(w, e.vesselId);
   if (ctx.names) handle.write(w, e.name);
   handle.write(w, e.vehicleId);
@@ -265,6 +295,7 @@ export function writeEntry(w: ByteWriter, e: CensusEntry, ctx: EntryContext): vo
   for (let i = 0; i < n; i++) {
     handleOrNull.write(w, e.ownerIds[i]!);
     if (ctx.names) handleOrNull.write(w, e.ownerCallsigns[i]!);
+    accessCode.write(w, e.access[i]!);
   }
   handle.write(w, e.bodyId);
   w.varInt(signedDelta('headTick', head, ctx.baseTick));
@@ -280,12 +311,15 @@ export function writeEntry(w: ByteWriter, e: CensusEntry, ctx: EntryContext): vo
   }
   if (!Number.isSafeInteger(e.revision) || e.revision < 0) throw new WireEncodeError(`revision: ${e.revision}`);
   w.varUint(e.revision);
+  if (!Number.isSafeInteger(e.structureRevision) || e.structureRevision < 0) throw new WireEncodeError(`structureRevision: ${e.structureRevision}`);
+  w.varUint(e.structureRevision);
   if (e.landed) {
     handle.write(w, e.landed.bodyId);
     for (const v of [e.landed.latitude, e.landed.longitude, e.landed.altitude]) {
       if (!Number.isFinite(v)) throw new WireEncodeError('landed: not finite');
       w.f64(v);
     }
+    quat32.write(w, e.landed.q);
   }
   if (e.patches.length > 1024) throw new WireEncodeError('census entry: more than 1024 patches');
   w.varUint(e.patches.length);
@@ -311,17 +345,18 @@ function frameAt(r: ByteReader, frames: FrameTable): number {
   return i;
 }
 
-const MIN_ENTRY_BYTES = 11;
+const MIN_ENTRY_BYTES = 12;
 
 export function readEntry(r: ByteReader, ctx: EntryContext): CensusEntry {
   const f1 = r.u8();
   const f2 = r.u8();
-  if (f2 > 3) r.fail('badEnum');
+  const kind = KINDS[f1 & E_KIND];
+  if (f2 > 7 || kind === undefined) r.fail('badEnum');
   const vesselId = handle.read(r);
   const name = ctx.names ? handle.read(r) : '';
   const vehicleId = handle.read(r);
   let craftIds: string[];
-  if (f1 & E_TRIVIAL_CRAFT) craftIds = [vesselId];
+  if (f2 & E2_TRIVIAL_CRAFT) craftIds = [vesselId];
   else {
     const n = r.count(1, 4096);
     craftIds = new Array<string>(n);
@@ -329,9 +364,11 @@ export function readEntry(r: ByteReader, ctx: EntryContext): CensusEntry {
   }
   const ownerIds: (string | null)[] = [];
   const ownerCallsigns: (string | null)[] = [];
+  const access: number[] = [];
   for (let i = 0; i < craftIds.length && !r.failed; i++) {
     ownerIds.push(handleOrNull.read(r));
     ownerCallsigns.push(ctx.names ? handleOrNull.read(r) : null);
+    access.push(accessCode.read(r));
   }
   const bodyId = handle.read(r);
   const headTick = ctx.baseTick + r.varInt();
@@ -343,8 +380,9 @@ export function readEntry(r: ByteReader, ctx: EntryContext): CensusEntry {
   const radius = r.varUint() / 100;
   const expiresWallMs = f1 & E_EXPIRES ? r.varUint() : null;
   const revision = r.varUint();
+  const structureRevision = r.varUint();
   let landed: CensusEntry['landed'] = null;
-  if (f1 & E_LANDED) landed = { bodyId: handle.read(r), latitude: r.finiteF64(), longitude: r.finiteF64(), altitude: r.finiteF64() };
+  if (f1 & E_LANDED) landed = { bodyId: handle.read(r), latitude: r.finiteF64(), longitude: r.finiteF64(), altitude: r.finiteF64(), q: quat32.read(r) };
   const np = r.count(41, 1024);
   const patches: CensusPatch[] = [];
   let prevTo = headTick;
@@ -363,7 +401,7 @@ export function readEntry(r: ByteReader, ctx: EntryContext): CensusEntry {
   return {
     vesselId,
     craftIds,
-    kind: KINDS[f1 & 3]!,
+    kind: kind ?? 'ship',
     name,
     vehicleId,
     ownerIds,
@@ -381,6 +419,8 @@ export function readEntry(r: ByteReader, ctx: EntryContext): CensusEntry {
     expiresWallMs,
     thrusting: (f1 & E_THRUST) !== 0,
     revision,
+    structureRevision,
+    access,
   };
 }
 
@@ -410,7 +450,7 @@ export function randomEntry(g: Gen, baseTick: number): CensusEntry {
     ownerCallsigns: craftIds.map(() => (g.chance(0.2) ? null : g.id(8))),
     bodyId: g.pick(['earth', 'moon', 'mars']),
     patches,
-    landed: g.chance(0.15) ? { bodyId: 'moon', latitude: g.f64(), longitude: g.f64(), altitude: g.f64() } : null,
+    landed: g.chance(0.15) ? { bodyId: 'moon', latitude: g.f64(), longitude: g.f64(), altitude: g.f64(), q: quat32.random(g) } : null,
     headTick: head,
     horizonTick: g.chance(0.5) ? null : head + g.int(0, 1e8),
     chainEndTick: chainEnd,
@@ -421,6 +461,8 @@ export function randomEntry(g: Gen, baseTick: number): CensusEntry {
     expiresWallMs: g.chance(0.3) ? null : g.safeInt(4e12),
     thrusting: g.chance(0.2),
     revision: g.safeInt(1e9),
+    structureRevision: g.chance(0.6) ? 0 : g.int(1, 9999),
+    access: craftIds.map(() => accessCode.random(g)),
   };
 }
 
@@ -428,18 +470,18 @@ export function randomEntry(g: Gen, baseTick: number): CensusEntry {
  * Write what `body` writes, preceded by the frame table its conics used: `body` writes into `scratch` (which
  * shares `w`'s string table) while the table is collected, then the table and the scratch bytes go to `w`.
  */
-export function writeWithFrames(w: ByteWriter, scratch: ByteWriter, inline: boolean, body: (sw: ByteWriter, frames: FrameTable) => void): void {
+export function writeWithFrames(w: ByteWriter, scratch: ByteWriter, body: (sw: ByteWriter, frames: FrameTable) => void): void {
   const frames = new FrameTable();
   scratch.reset();
   scratch.table = w.table;
   body(scratch, frames);
-  frames.write(w, inline);
+  frames.write(w);
   w.raw(scratch.bytes());
 }
 
-export function readFrames(r: ByteReader, inline: boolean): FrameTable {
+export function readFrames(r: ByteReader): FrameTable {
   const frames = new FrameTable();
-  frames.read(r, inline);
+  frames.read(r);
   return frames;
 }
 
@@ -456,7 +498,7 @@ export function readEntryList(r: ByteReader, ctx: EntryContext): CensusEntry[] {
   return r.failed ? [] : entries;
 }
 
-// --------------------------------------------------------------------------- elements and worldlines
+// ------------------------------------------------------------------------------------------- elements
 
 export function writeElements(w: ByteWriter, list: readonly OsculatingElements[], frames: FrameTable): void {
   w.varUint(list.length);
@@ -484,74 +526,4 @@ export function readElements(r: ByteReader, frames: FrameTable): OsculatingEleme
 export function randomElements(g: Gen): OsculatingElements {
   const mu = g.pick([3.986004418e14, 4.9048695e12]);
   return { vesselId: g.id(10), tick: g.safeInt(2 ** 50), bodyId: g.pick(['earth', 'moon']), conic: randomConic(g, mu) };
-}
-
-const SEG_CONIC = 0;
-const SEG_ARC = 1;
-const SEG_REST = 2;
-
-export function writeSegments(w: ByteWriter, segs: readonly WorldlineSegment[], frames: FrameTable): void {
-  if (segs.length > 100_000) throw new WireEncodeError('worldline: more than 100,000 segments');
-  w.varUint(segs.length);
-  for (const s of segs) {
-    if (s.kind !== 'arc' && (!Number.isSafeInteger(s.fromTick) || !Number.isSafeInteger(s.toTick))) throw new WireEncodeError('worldline: a tick is not an integer');
-    if (s.kind === 'conic') {
-      w.u8(SEG_CONIC);
-      w.varUint(frames.indexOf(s.bodyId, s.conic.mu));
-      writeConic(w, s.conic);
-      w.f64(s.fromTick);
-      w.f64(s.toTick);
-    } else if (s.kind === 'arc') {
-      w.u8(SEG_ARC);
-      id.write(w, s.bodyId);
-      array(arcSample, 1_000_000).write(w, s.samples);
-    } else {
-      w.u8(SEG_REST);
-      id.write(w, s.bodyId);
-      for (const v of [s.latitude, s.longitude, s.altitude]) {
-        if (!Number.isFinite(v)) throw new WireEncodeError('worldline rest: not finite');
-        w.f64(v);
-      }
-      w.f64(s.fromTick);
-      w.f64(s.toTick);
-    }
-  }
-}
-
-type ArcSample = Extract<WorldlineSegment, { kind: 'arc' }>['samples'][number];
-const arcSample: Codec<ArcSample> = {
-  min: 56,
-  write(w, v) {
-    if (!Number.isSafeInteger(v.tick)) throw new WireEncodeError(`arc sample tick: ${v.tick}`);
-    w.f64(v.tick);
-    vec3.write(w, v.r);
-    vec3.write(w, v.v);
-  },
-  read: (r) => ({ tick: r.tick(), r: vec3.read(r), v: vec3.read(r) }),
-  random: (g) => ({ tick: g.safeInt(2 ** 50), r: vec3.random(g), v: vec3.random(g) }),
-};
-
-export function readSegments(r: ByteReader, frames: FrameTable): WorldlineSegment[] {
-  const n = r.count(2, 100_000);
-  const out: WorldlineSegment[] = [];
-  for (let i = 0; i < n && !r.failed; i++) {
-    const k = r.u8();
-    if (k === SEG_CONIC) {
-      const fi = frameAt(r, frames);
-      const conic = readConic(r, frames.mus[fi] ?? 1);
-      out.push({ kind: 'conic', bodyId: frames.bodies[fi] ?? '', conic, fromTick: r.tick(), toTick: r.tick() });
-    } else if (k === SEG_ARC) {
-      out.push({ kind: 'arc', bodyId: id.read(r), samples: array(arcSample, 1_000_000).read(r) });
-    } else if (k === SEG_REST) {
-      out.push({ kind: 'rest', bodyId: id.read(r), latitude: r.finiteF64(), longitude: r.finiteF64(), altitude: r.finiteF64(), fromTick: r.tick(), toTick: r.tick() });
-    } else r.fail('badEnum');
-  }
-  return out;
-}
-
-export function randomSegment(g: Gen): WorldlineSegment {
-  const k = g.int(0, 2);
-  if (k === 0) return { kind: 'conic', bodyId: g.pick(['earth', 'moon']), conic: randomConic(g, 3.986004418e14), fromTick: g.safeInt(2 ** 50), toTick: g.safeInt(2 ** 50) };
-  if (k === 1) return { kind: 'arc', bodyId: g.id(6), samples: array(arcSample, 4).random(g) };
-  return { kind: 'rest', bodyId: g.id(6), latitude: g.f64(), longitude: g.f64(), altitude: g.f64(), fromTick: g.safeInt(2 ** 50), toTick: g.safeInt(2 ** 50) };
 }

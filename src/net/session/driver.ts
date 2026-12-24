@@ -12,7 +12,7 @@
  */
 import type { ClientMessage, LinkState, ServerMessage } from '@/core/contracts/net';
 import { wireLimits } from '@/core/contracts/net';
-import { decodeFrame } from '../codec/framing';
+import { decodeFrame } from '../codec/v21/framing';
 import { HandleTableIn } from '../codec/handles';
 import type { Scheduler, TimerHandle } from '../time/scheduler';
 import { Sender, type SenderOptions } from '../transport/sender';

@@ -33,8 +33,8 @@ import { DEFAULT_UNIVERSE_RULES, type IslandOpMessage, type UniverseRules } from
 import type { SimEvent } from '@/core/contracts/sim';
 import type { Quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
-import { assembleFrame, decodeFrame } from '@/net/codec/framing';
-import { specByCode } from '@/net/codec/messages';
+import { assembleFrame, decodeFrame } from '@/net/codec/v21/framing';
+import { specByCode } from '@/net/codec/v21/messages';
 import type { BudgetStats } from '@/net/session/budget';
 import type { ServerSession } from '@/net/session/server';
 import { decodeIsland, isStateOutcome, islandHash, type Island, type IslandDeps } from '@/sim/island';

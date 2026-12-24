@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IslandOpBody, ServerMessage, WireThresholdOutcome } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame } from '@/net/codec/framing';
+import { assembleFrame, decodeFrame } from '@/net/codec/v21/framing';
 import { TestGateway, type Sent } from './helpers/gateway';
 import { NARROW } from './helpers/narrow';
 

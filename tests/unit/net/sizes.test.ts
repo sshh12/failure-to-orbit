@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { WireMessage } from '@/core/contracts/net';
-import { assembleFrame, encodeDocument, encodeFrame, encodeMessage } from '@/net/codec/framing';
+import { assembleFrame, encodeDocument, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { HandleTableOut } from '@/net/codec/handles';
 import { advance, coastingEntry, deltaOf, keyOf, scenePoses, stagingOp } from '@/net/testing/scenes';
 

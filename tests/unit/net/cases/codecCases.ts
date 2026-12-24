@@ -6,10 +6,10 @@
 import { CENSUS_FOR_EVER_TICKS, type DeltaPose, type IslandOpBody, type KeyVessel, type WireMessage } from '@/core/contracts/net';
 import { conicFromState } from '@/core/math/conic';
 import { ByteReader, ByteWriter, MAX_VARINT_SIGNED, WireEncodeError } from '@/net/codec/bytes';
-import { canonicalConic, expandConic, randomEntry, readConic, writeConic } from '@/net/codec/census';
-import { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, type FrameSource } from '@/net/codec/framing';
+import { canonicalConic, expandConic, randomEntry, readConic, writeConic } from '@/net/codec/v21/census';
+import { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, type FrameSource } from '@/net/codec/v21/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { canonicalPoseOp, isCanonicalPoseOp, MESSAGE_SPECS, randomMessage, type MessageSpec } from '@/net/codec/messages';
+import { canonicalPoseOp, isCanonicalPoseOp, MESSAGE_SPECS, randomMessage, type MessageSpec } from '@/net/codec/v21/messages';
 import { dequantizePose, makePose, quantizePose, quatAngle, type IslandPose } from '@/net/codec/quant';
 import { Gen } from '@/net/codec/schema';
 import { diff, equal, ok, type NetCase } from './assert';

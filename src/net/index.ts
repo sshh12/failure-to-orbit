@@ -5,12 +5,13 @@
  * The message TYPES are in src/core/contracts/net.ts (the wire-message section).
  */
 
-// Codec and framing.
+// Codec and framing. `v21` is what both ends speak; the messages of src/core/contracts/wire.ts stand beside it in ./codec, and the
+// folder goes with the last end that needs it. Nothing outside it but this list and the session layer names it.
 export { ByteReader, ByteWriter, WireEncodeError, type DecodeError, type DecodeErrorCode, type StringTableIn, type StringTableOut } from './codec/bytes';
-export { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, FrameWriter, MAX_CLIENT_FRAME_MESSAGES, writeMessage, type DecodeOptions, type FrameResult, type FrameSource } from './codec/framing';
+export { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, FrameWriter, MAX_CLIENT_FRAME_MESSAGES, writeMessage, type DecodeOptions, type FrameResult, type FrameSource } from './codec/v21/framing';
 export { DocumentStrings, HandleTableIn, HandleTableOut, MAX_HANDLES } from './codec/handles';
-export { canonicalPoseOp, deltaMatchesKey, farDeltaKey, isCanonicalPoseOp, isControlFrame, isStateOutcome, MAX_DROP_RANGES, MESSAGE_SPECS, obsoletedKeys, operationRole, randomMessage, specByCode, specOf, supersedeKey, type Delivery, type MessageSpec, type OperationRole, type Sender as MessageSender } from './codec/messages';
-export { canonicalConic, canonicalRadius, expandConic } from './codec/census';
+export { canonicalPoseOp, deltaMatchesKey, farDeltaKey, isCanonicalPoseOp, isControlFrame, isStateOutcome, MAX_DROP_RANGES, MESSAGE_SPECS, obsoletedKeys, operationRole, randomMessage, specByCode, specOf, supersedeKey, type Delivery, type MessageSpec, type OperationRole, type Sender as MessageSender } from './codec/v21/messages';
+export { canonicalConic, canonicalRadius, expandConic } from './codec/v21/census';
 export {
   ATT_SCALE,
   dequantizePose,
@@ -29,7 +30,7 @@ export {
   VEL_FINE,
   type IslandPose,
 } from './codec/quant';
-export { FRACTION_SCALE, GIMBAL_SCALE, InputAckFrame, InputFrame, IslandDeltaFrame, IslandKeyFrame, KELVIN_SCALE, NearFrame, type HotCodec } from './codec/island';
+export { FRACTION_SCALE, GIMBAL_SCALE, InputAckFrame, InputFrame, IslandDeltaFrame, IslandKeyFrame, KELVIN_SCALE, NearFrame, type HotCodec } from './codec/v21/island';
 export { Gen } from './codec/schema';
 
 // Transports.

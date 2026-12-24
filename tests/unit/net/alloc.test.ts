@@ -10,7 +10,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { WireMessage } from '@/core/contracts/net';
-import { FrameReader, FrameWriter, type FrameSource } from '@/net/codec/framing';
+import { FrameReader, FrameWriter, type FrameSource } from '@/net/codec/v21/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { advance, coastingEntry, deltaOf, keyOf, scenePoses } from '@/net/testing/scenes';
 

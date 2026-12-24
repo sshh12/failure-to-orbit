@@ -8,9 +8,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ServerMessage } from '@/core/contracts/net';
-import { randomMessage } from '@/net/codec/messages';
+import { randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
-import { encodeMessage } from '@/net/codec/framing';
+import { encodeMessage } from '@/net/codec/v21/framing';
 import { TestGateway } from './helpers/gateway';
 import { NARROW } from './helpers/narrow';
 

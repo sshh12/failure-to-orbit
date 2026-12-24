@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ClientMessage, ClockState, RemovedShip, ServerMessage } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
 import { WireEncodeError } from '@/net/codec/bytes';
-import { decodeFrame, encodeMessage } from '@/net/codec/framing';
+import { decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { DownstreamBudget } from '@/net/session/budget';
 import { NO_LOAN } from './helpers/gateway';
 import { ClientSession } from '@/net/session/client';
