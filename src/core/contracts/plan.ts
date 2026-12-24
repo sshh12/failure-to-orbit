@@ -199,8 +199,10 @@ export interface Capabilities {
 export interface Strip {
   id: string;
   role: NonNullable<DriveDef['role']>;
+  /** From its beginning to its end, m, in the axes of its part or in those that turn with the body. */
   axis: Vec3[];
   width: number;
+  /** m from its beginning, and the slope of the way down to it, radians. */
   aim: number;
   glide: number;
 }

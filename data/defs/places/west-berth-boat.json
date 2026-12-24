@@ -1,0 +1,11 @@
+{
+  "id": "west-berth-boat",
+  "name": "West berth, rescue boat",
+  "frame": { "site": "ka-lae", "east": -14640, "north": -2050 },
+  "spots": { "origin": [0, 0, 0], "count": 1, "spacing": 4 },
+  "headingDeg": 90,
+  "for": "anyone",
+  "fallback": "west-dock",
+  "camera": null,
+  "picture": false
+}

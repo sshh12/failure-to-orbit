@@ -1,0 +1,11 @@
+{
+  "id": "west-dock",
+  "name": "West dock",
+  "frame": { "site": "ka-lae", "east": -14508, "north": -1838 },
+  "spots": { "origin": [-6.75, -10, 0], "count": 10, "spacing": 1.5 },
+  "headingDeg": 180,
+  "for": "anyone",
+  "fallback": "west-field",
+  "camera": null,
+  "picture": false
+}

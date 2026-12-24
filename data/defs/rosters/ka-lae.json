@@ -1,0 +1,37 @@
+{
+  "id": "ka-lae",
+  "entries": [
+    {
+      "id": "carrier-a",
+      "name": "Carrier A",
+      "vehicle": "fleet-carrier",
+      "home": { "route": "ka-lae-south", "speed": 5 },
+      "idle": 1800,
+      "sight": 12000,
+      "out": 1
+    },
+    {
+      "id": "carrier-b",
+      "name": "Carrier B",
+      "vehicle": "fleet-carrier",
+      "home": { "route": "ka-lae-east", "speed": 5 },
+      "idle": 1800,
+      "sight": 12000,
+      "out": 1
+    },
+    {
+      "id": "jets-a",
+      "vehicle": "carrier-jet",
+      "home": { "on": "carrier-a", "spots": ["cat-1", "cat-2", "deck-3", "deck-4"] },
+      "idle": 600,
+      "sight": 3000,
+      "out": 8
+    },
+    { "id": "jets-b", "vehicle": "carrier-jet", "home": { "on": "carrier-b", "spots": ["fwd-1", "fwd-2"] }, "idle": 600, "sight": 3000, "out": 8 },
+    { "id": "jeeps-east", "vehicle": "jeep", "home": { "at": "east-dock-stands", "count": 3 }, "idle": 600, "sight": 300, "out": 12 },
+    { "id": "jeeps-west", "vehicle": "jeep", "home": { "at": "west-field-stands", "count": 3 }, "idle": 600, "sight": 300, "out": 12 },
+    { "id": "planes-east", "vehicle": "utility-plane", "home": { "at": "east-field-stands", "count": 3 }, "idle": 600, "sight": 1000, "out": 6 },
+    { "id": "boat-east", "vehicle": "rescue-boat", "home": { "at": "east-berth-boat", "count": 1 }, "idle": 600, "sight": 1000, "out": 4 },
+    { "id": "boat-west", "vehicle": "rescue-boat", "home": { "at": "west-berth-boat", "count": 1 }, "idle": 600, "sight": 1000, "out": 4 }
+  ]
+}

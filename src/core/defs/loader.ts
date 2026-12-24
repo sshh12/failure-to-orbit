@@ -13,6 +13,8 @@
  *                                                                                   overrides of the default document (completeRules)
  * A key that starts with '$' other than "$ref" annotates a file ("$comment": JSON has no comments) and is
  * dropped: it is not part of the definition.
+ *   routes/*.json  rosters/*.json  places/*.json                                    lines at sea, things that are always somewhere, places to
+ *                                                                                   begin (world.ts)
  *   resources.json                                                                  array of ResourceDef
  *   surfaces.json                                                                   SurfaceLibrary (its classes an array)
  *   audio/**.json  visuals/**.json                                                  sections (DefLibrary.sections)
@@ -49,6 +51,7 @@ import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
 import { moduleProblem } from './moduleKinds';
 import { padsOf } from './sites';
 import { structuralIssues } from './vehicleStructure';
+import { worldDefs, type PlaceSource, type RosterSource, type RouteSource } from './world';
 
 export interface DefSource {
   /** All JSON file paths under the defs root, relative, forward slashes (e.g. "bodies/earth.json"). */
@@ -672,5 +675,11 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   const rootBodyId = Object.values(bodies).find((b) => b.parent === null)?.id ?? '';
   const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, scenarios, sections };
   validateLibrary(lib);
+  const routes = await loadDir<RouteSource>(source, files, 'routes');
+  const rosters = await loadDir<RosterSource>(source, files, 'rosters');
+  const places = await loadDir<PlaceSource>(source, files, 'places');
+  lib.world = worldDefs({ routes, rosters, places }, lib, (file, what) => {
+    throw new DefError(file, what);
+  });
   return lib;
 }

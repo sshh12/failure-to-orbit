@@ -1,0 +1,11 @@
+{
+  "id": "east-field-stands",
+  "name": "East field, stands",
+  "frame": { "site": "ka-lae", "east": 472.4, "north": -947 },
+  "spots": { "origin": [-18, -5, 0], "count": 3, "spacing": 18 },
+  "headingDeg": 140,
+  "for": "anyone",
+  "fallback": "east-field",
+  "camera": null,
+  "picture": false
+}
