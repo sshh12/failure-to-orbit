@@ -56,6 +56,15 @@ const LOADED: TerrainLoadResult = { ok: true };
 const SPOT_RADIUS = 40;
 const SPOTS_HELD = 24;
 
+interface Spot {
+  slot: string;
+  bodyId: string;
+  dir: Vec3;
+  /** Its radius as a distance between two directions. */
+  near: number;
+}
+const covers = (s: Spot, bodyId: string, dir: Vec3): boolean => s.bodyId === bodyId && v3.dist(s.dir, dir) <= s.near;
+
 /**
  * The home bodies that have ground, and those of them that carry a launch site, sorted. WHICH BODIES ARE HOME IS
  * `BodyFrames`' STATEMENT OF THE LIBRARY (src/sim/island/frames.ts), read here and decided nowhere in server/.
@@ -92,7 +101,8 @@ export class ShardGround {
   private readonly sites = new Map<string, Promise<TerrainLoadResult>>();
   private readonly sitesIn = new Set<string>();
   /** The one that was asked about last stands last. */
-  private readonly spots: { slot: string; bodyId: string; dir: Vec3; near: number }[] = [];
+  private readonly spots: Spot[] = [];
+  private readonly spotsDue: (Spot & { load: Promise<TerrainLoadResult> })[] = [];
   private spotNo = 0;
   /** Wakes and rests follow one another: each begins when the one before it has ended. */
   private chain: Promise<void> = Promise.resolve();
@@ -192,23 +202,32 @@ export class ShardGround {
 
   /**
    * The ground where somebody comes in on foot: held around `dir` from here on, for the next ones too. `radius`: of the body, m.
-   * Resolves like `site`.
+   * Resolves like `site`. Whoever comes in there meanwhile waits for the same ground: a crowd at one place takes the room of one.
    */
-  async spot(bodyId: string, dir: Vec3, radius: number): Promise<TerrainLoadResult> {
-    const slot = `shard/spot:${++this.spotNo}`;
-    const r = await this.deps.terrain.loadDisc(bodyId, dir, SPOT_RADIUS, slot);
+  spot(bodyId: string, dir: Vec3, radius: number): Promise<TerrainLoadResult> {
+    if (this.spots.some((s) => covers(s, bodyId, dir))) return Promise.resolve(LOADED);
+    const due = this.spotsDue.find((s) => covers(s, bodyId, dir));
+    if (due) return due.load;
+    const spot: Spot = { slot: `shard/spot:${++this.spotNo}`, bodyId, dir, near: SPOT_RADIUS / radius };
+    const load = this.loadSpot(spot).finally(() => void this.spotsDue.splice(this.spotsDue.findIndex((s) => s.slot === spot.slot), 1));
+    this.spotsDue.push({ ...spot, load });
+    return load;
+  }
+
+  private async loadSpot(spot: Spot): Promise<TerrainLoadResult> {
+    const r = await this.deps.terrain.loadDisc(spot.bodyId, spot.dir, SPOT_RADIUS, spot.slot);
     if (!r.ok || !this.up) {
-      this.deps.terrain.release(slot);
+      this.deps.terrain.release(spot.slot);
       return r;
     }
-    this.spots.push({ slot, bodyId, dir, near: SPOT_RADIUS / radius });
+    this.spots.push(spot);
     if (this.spots.length > SPOTS_HELD) this.deps.terrain.release(this.spots.shift()!.slot);
     return r;
   }
 
   /** The surface feet meet, m over the body's reference radius, where a `spot` is held; null elsewhere: what is said here is final. */
   heightAt(bodyId: string, dir: Vec3): number | null {
-    const i = this.spots.findIndex((s) => s.bodyId === bodyId && v3.dist(s.dir, dir) <= s.near);
+    const i = this.spots.findIndex((s) => covers(s, bodyId, dir));
     if (i < 0) return null;
     this.spots.push(...this.spots.splice(i, 1));
     return this.deps.terrain.heightAt(bodyId, dir);
