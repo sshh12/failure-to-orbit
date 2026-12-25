@@ -16,8 +16,9 @@ import { stepsOf } from '@/core/controls/bind';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { hasGround } from '@/plan/body';
-import { difference, Flyer, type FlyerWish, linkedPort, seen, stateOf } from '@/plan/flyer';
+import { difference, Flyer, type FlyerView, type FlyerWish, linkedPort, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
+import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { plan as planned } from '@/plan/plan';
 import { type Crafts, settleEntered, settleTask } from '@/plan/refs';
 import { capabilitiesOf } from '@/plan/state';
@@ -54,6 +55,13 @@ const SPARE = 3600;
 const SAME_WAIT = 30;
 /** m to each side at which the lie of the ground is felt. */
 const FEET = 20;
+
+interface Seat {
+  vessel: Vessel;
+  craft: CraftId;
+  station: StationRuntime;
+  profile: Profile;
+}
 
 /** The goal that is under way or was last. */
 interface Run {
@@ -135,6 +143,25 @@ export class PracticeGoals {
     return OK;
   }
 
+  /** What the ship can do with a thing the player points at; nothing without a seat at its controls. */
+  offers(target: Target): Offer[] {
+    const at = this.seat();
+    if (at === null) return [];
+    const { craft, vessel } = at;
+    const state = this.state(vessel);
+    const { body, landed, dockedTo } = state;
+    const heldBy = dockedTo === null ? null : linkedPort(vessel, craft, { craft: dockedTo, part: '' });
+    return offersFor(target, { craft, body, landed, dockedTo, heldBy, carries: null }, this.capabilities(vessel, state), this.session.defs.bodies);
+  }
+
+  /** What a pilot who had every lever of the ship would see now: for whoever shows the player what to do with them. */
+  look(): FlyerView | null {
+    const at = this.seat();
+    if (at === null) return null;
+    const state = this.state(at.vessel);
+    return this.view(at, state, { ...at.station, drivers: at.station.drivers.map(() => 'plan' as const), warned: 0 });
+  }
+
   /** Called at every control tick, before the steps it is for (`FlightSession.advance`). */
   tick(): void {
     const { run, session } = this;
@@ -155,9 +182,7 @@ export class PracticeGoals {
     this.watchWarp(run);
     const state = this.state(at.vessel);
     const { leg } = record;
-    const body = session.system.body(state.body);
-    const view = seen({ vessel: at.vessel, state, caps: this.capabilities(at.vessel, state), body, station: at.station, profile: at.profile, ahead: 0 });
-    for (const wish of flyer.step(view)) this.grant(run, flyer, wish, state);
+    for (const wish of flyer.step(this.view(at, state, at.station))) this.grant(run, flyer, wish, state);
     if (run.flyer !== flyer) return;
     if (at.station.confirm !== flyer.confirm) this.engage(record.id, at, flyer.confirm, at.station.drivers.map((d) => d === 'plan'));
     if (record.leg !== leg) {
@@ -291,7 +316,7 @@ export class PracticeGoals {
   // ------------------------------------------------------------------------------------------------ the ship
 
   /** Where the player sits, if one can fly from there. */
-  private seat(): { vessel: Vessel; craft: CraftId; station: StationRuntime; profile: Profile } | null {
+  private seat(): Seat | null {
     const { session } = this;
     const vessel = session.active;
     if (vessel === null || !session.seated || !session.hasIsland || !session.view.present) return null;
@@ -304,6 +329,10 @@ export class PracticeGoals {
   private state(vessel: Vessel): PlanState {
     const { island } = this.session;
     return stateOf(vessel, island.environmentOf(vessel.id)!, island.tick);
+  }
+
+  private view({ vessel, profile }: Seat, state: PlanState, station: Parameters<typeof seen>[0]['station']): FlyerView {
+    return seen({ vessel, state, caps: this.capabilities(vessel, state), body: this.session.system.body(state.body), station, profile, ahead: 0 });
   }
 
   private capabilities(vessel: Vessel, s: PlanState): Capabilities {

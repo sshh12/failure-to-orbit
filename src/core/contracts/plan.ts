@@ -282,6 +282,8 @@ export interface LegOutput {
   setPoints: SetPoint[];
   acts: { action: string; arg: ActionArg }[];
   time: TimeWish | null;
+  /** What it turns to: an axis of the craft, and where that is to point. For whoever shows the way; the sticks are in `channels`. */
+  aims?: { axis: Vec3Tuple; dir: Vec3Tuple };
 }
 export type TimeWish = { kind: 'jump'; tick: number } | { kind: 'rate'; rate: number } | { kind: 'home' } | { kind: 'park'; untilUpMs: number | null };
 

@@ -22,6 +22,8 @@ export interface HudPart extends GamePart {
   readonly hud: HudImpl;
   /** The boxes of the HUD's panels on the picture, CSS px. */
   obstacles(): Rect[];
+  /** A card of another part, over the guide's. */
+  card(root: HTMLElement): void;
   /** The frame's keys of the HUD's own: its help, and whether it is shown. */
   input(f: GameFrame): void;
   /** The flight begins: the HUD comes with it. */
@@ -108,6 +110,7 @@ export function createHudPart(g: GameScene): HudPart {
   return {
     hud,
     obstacles,
+    card: (root) => guideCard.root.prepend(root),
     input({ input: f }) {
       if (f.ui.has('ui:keyHelp')) hud.toggleKeyHelp();
       if (f.pressed.has('toggleHud')) hud.setVisible(!hud.visible);

@@ -75,7 +75,7 @@ const SAME_POINT = 0.2;
 const SAME_WAY = (0.1 * Math.PI) / 180;
 
 /** Legs with no way back for a moment, near the ground or a ship: a hand has to mean it, and presses twice. */
-const NO_RETURN: ReadonlySet<string> = new Set(['brake', 'touchdown', 'dock', 'touch']);
+export const NO_RETURN: ReadonlySet<string> = new Set(['brake', 'touchdown', 'dock', 'touch']);
 /** The group whose lever a craft climbs and burns by: to touch it then is to take the ship. */
 const THRUST = 'power';
 /** The switch for the direction an assist keeps to; at 0 it keeps the attitude there is. */
@@ -147,6 +147,7 @@ export class Flyer {
   /** m/s in its tanks when the plan was taken. */
   private had: number | null = null;
   private note: string | null = null;
+  private turnsTo: LegOutput['aims'] | null = null;
 
   constructor(
     private readonly legs: LegTable,
@@ -170,6 +171,11 @@ export class Flyer {
   /** Why it has given up, while it still brings the craft to where it can be left. */
   get stopping(): string | null {
     return this.giving;
+  }
+
+  /** Where the craft is to be turned to, by the last look; null: it may point where it does. */
+  get aims(): LegOutput['aims'] | null {
+    return this.turnsTo;
   }
 
   /** What is still to come of the plan it flies, for whoever compares the next one with it. */
@@ -240,6 +246,7 @@ export class Flyer {
     if (this.flight === null) for (const id of Object.keys(this.sent.channels)) out.channels[id] = 0;
     else this.settle(view, out);
     if (this.end === null && (this.flight === null || this.due) && view.tick >= this.retry) this.want(false, wishes);
+    this.turnsTo = out.aims ?? null;
     // What a hand takes over stands as the plan left it.
     if (this.end?.kind !== 'held') this.send(out, wishes);
     this.tell(view);

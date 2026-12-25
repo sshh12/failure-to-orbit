@@ -33,8 +33,20 @@ export interface AssistOptions {
   damage?(): { cause: string } | null;
   /** The throttle lever of the keyboard's controller: it starts where the autopilot left it. */
   setThrottle(value: number): void;
+  /** The goals' desk, where the game has goals for this flight: its button and its card stand before the assist's own. */
+  goals?: GoalAssist;
   /** What the universe says of the pilot's ships, and its rules. */
   stores(): { ships: Pick<ClientStores['ships'], 'get'>; rules: Pick<ClientStores['rules'], 'get'> };
+}
+
+export interface GoalAssist {
+  /** The button; undefined: there are no goals here. */
+  readonly button: GuideAutopilotView | null | undefined;
+  /** The card while a goal is flown (null: it needs none); undefined: none is. */
+  readonly card: GuideCardView | null | undefined;
+  press(): void;
+  /** The card is put away. */
+  putAway(): void;
 }
 
 export interface FlightAssist {
@@ -365,6 +377,10 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   };
 
   const toggleGuide = (to = !open): void => {
+    if (o.goals?.card && !pilot.engaged) {
+      o.goals.putAway();
+      if (!to) return;
+    }
     open = to;
     cardDue = 0;
     try {
@@ -395,6 +411,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
 
   const toggleAutopilot = (): void => {
     if (pilot.engaged) pilot.release();
+    else if (o.goals?.button) o.goals.press();
     else flyToOrbit(false);
   };
 
@@ -548,7 +565,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       }
       if (autopilotAsked) {
         autopilotAsked = false;
-        toggleAutopilot();
+        if (!pilot.engaged) flyToOrbit(false);
       }
       makeReady(s, realDt);
       if (s.events.some((e) => e.type === 'nodeCompleted' && e.vesselId === shipId)) {
@@ -568,10 +585,13 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       }
     },
     get card() {
-      return card;
+      const flown = pilot.engaged ? undefined : o.goals?.card;
+      return flown === undefined ? card : flown;
     },
     get autopilot() {
       if (pilot.engaged) return { on: true, label: 'Take the controls', title: 'The autopilot flies: take the ship back (any stick key does it too)' };
+      const button = snapshot ? o.goals?.button : undefined;
+      if (button !== undefined) return button;
       if (!snapshot || inOrbit || !advice || isReturn(advice.step) || o.damage?.() || OrbitAutopilot.refusal(snapshot) !== null) return null;
       return { on: false, label: 'Autopilot to orbit', title: 'Let the autopilot fly this ship into orbit; the stick takes it back at any time' };
     },

@@ -1,0 +1,237 @@
+/**
+ * Goals as a player meets them, on the whole page without a browser: they say where to go, see how likely it is or why it cannot be, let
+ * Auto fly it, take the ship and give it back, or are shown the way with their own keys.
+ */
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createGame } from '@/app/game';
+import type { DefLibrary } from '@/core/contracts/defs';
+import type { Plan } from '@/core/contracts/plan';
+import { plan } from '@/plan/plan';
+import { flatTerrain, loadLibrary } from '../session/fixtures';
+import { gameDeps } from '../../support/headlessGame';
+import { AUTO, find, fly, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
+
+vi.mock('@/terrain', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  createTerrainProvider: async (d: DefLibrary) => ({ ...flatTerrain(d, { earth: 21.62, moon: -1900 }), diagnostics: () => ({ intake: null }) }),
+}));
+
+const PAD = 'fleet-azimuth-pathfinder';
+/** A ship that comes no farther than its own world. */
+const FERRY = 'fleet-solstice-kestrel';
+const LANDER = 'fleet-egret-lunar';
+const PHONE = { width: 390, height: 844 };
+
+let defs: DefLibrary;
+beforeAll(async () => {
+  defs = await loadLibrary();
+});
+afterEach(() => page.close());
+
+const panel = (): string => sees('.goal-panel');
+const step = (): string => sees('.gstep');
+/** Knows a way to everything, as likely as it is told: down to the ground it only waits. */
+const waysEverywhere = (p: number): Plan => (state, caps, world, goal, now) => {
+  const answer = plan(state, caps, world, { kind: 'hold', seconds: 600 }, now);
+  if (!answer.ok) return answer;
+  return { ok: true, plan: { ...answer.plan, goal, odds: { p, flown: 0, succeeded: 0, weakest: null } } };
+};
+
+describe('where to', () => {
+  it('is three taps from a flight to Auto that lands there', async () => {
+    const { errors } = await fly(defs, LANDER, { planner: waysEverywhere(0.9), size: PHONE });
+    expect(panel()).toBe('');
+    await tap(AUTO);
+    expect(panel()).toContain('Moon, below you');
+    await tap(row('below reach'));
+    expect(panel()).toContain('About 9 in 10');
+    await tap(on('auto'));
+    expect(panel()).toBe('');
+    expect(step()).toContain('AUTO');
+    expect(sees(AUTO)).toContain('Take over');
+    expect(errors).toEqual([]);
+  });
+
+  it('says what is missing beside what cannot be done, and in the plan for what turns out not to be', async () => {
+    await fly(defs, FERRY);
+    await tap(AUTO);
+    expect(sees('[data-row="body moon reach"]')).toContain('No landing legs.');
+    expect(find('[data-row="body moon reach"] button')).toBeNull();
+    await tap(orbit('moon'));
+    await page.frames(5);
+    expect(panel()).toMatch(/Not possible\. .*m\/s short/);
+    expect(find(on('auto'))).toBeNull();
+  });
+
+  it('says that it is working the way out before it does', async () => {
+    let made = 0;
+    await fly(defs, PAD, { planner: (...ask) => (made++, plan(...ask)) });
+    await tap(AUTO);
+    find(orbit('earth'))!.click();
+    expect(panel()).toContain('Working out the way');
+    await page.frames(1);
+    expect(made).toBe(0);
+    await page.frames(5);
+    expect(made).toBe(1);
+    expect(panel()).toContain('Climb to orbit');
+  });
+
+  it('asks a second time for what will hardly go well', async () => {
+    const { game } = await fly(defs, LANDER, { planner: waysEverywhere(0.02) });
+    await tap(AUTO);
+    await tap(row('below reach'));
+    expect(panel()).toContain('Almost certain to fail');
+    await tap(on('auto'));
+    expect(step()).toBe('');
+    expect(panel()).toContain('Press again if you mean it');
+    await tap(on('auto'));
+    expect(step()).toContain('AUTO');
+    game.stop();
+  });
+
+  it('goes to the height that was set', async () => {
+    await fly(defs, PAD);
+    await tap(AUTO);
+    const [lowest, highest] = page.uiRoot.querySelectorAll('[data-row="body earth orbit"] input');
+    expect(lowest!.value).toBe(highest!.value);
+    lowest!.value = '400';
+    page.send(lowest!, 'change');
+    await page.frames(2);
+    expect(highest!.value).toBe('400');
+    await tap(orbit('earth'));
+    expect(panel()).toContain('Orbit Earth, 400 km');
+  });
+
+  it('takes the place on the ground under a finger', async () => {
+    const { game } = await fly(defs, LANDER, { planner: waysEverywhere(0.9), size: PHONE });
+    await page.key('KeyM');
+    await page.frames(240);
+    const middle = { offsetX: 195, offsetY: 300, clientX: 195, clientY: 300, button: 0, buttons: 1, pointerId: 1, pointerType: 'touch', movementX: 0, movementY: 0 };
+    page.send(page.canvas, 'pointermove', { ...middle, buttons: 0 });
+    page.send(page.canvas, 'pointerdown', middle);
+    await page.frames(2);
+    page.send(page.canvas, 'pointerup', { ...middle, buttons: 0 });
+    await page.frames(60);
+    expect(panel()).toContain('Moon, where you pointed');
+    expect(sees(row('spot reach'))).toContain('Land here');
+    game.stop();
+  });
+
+  it('is there in a practice flight from the menu, and Esc closes it before it opens the flight menu', async () => {
+    opens('');
+    const h = await gameDeps(page, defs, '');
+    const [game] = await Promise.all([createGame(h.deps), page.frames(3)]);
+    const screen = (): string => (h.menu!.shell.machine.state() as { main: string }).main;
+    await page.until(() => !game.loading, 600);
+    for (let i = 0; i < 8 && screen() !== 'transit'; i++) {
+      await page.key('Enter');
+      await page.frames(20);
+    }
+    expect(await page.until(() => screen() === 'flight', 2000)).toBe(true);
+    expect(await page.until(() => sees(AUTO).startsWith('Auto ') && find('.goal-panel') !== null, 4000)).toBe(true);
+
+    await tap(AUTO);
+    await tap(orbit('earth'));
+    for (const there of ['Where to?', '']) {
+      await page.key('Escape');
+      await page.frames(2);
+      expect(panel()).toContain(there);
+      expect(screen()).toBe('flight');
+    }
+    expect(panel()).toBe('');
+    await page.key('Escape');
+    await page.frames(2);
+    expect(screen()).toBe('flightMenu');
+    game.stop();
+  });
+});
+
+describe('Auto', () => {
+  /** Into the air, flown by Auto. */
+  async function climbing(): Promise<Flight> {
+    const flight = await fly(defs, PAD);
+    await tap(AUTO);
+    await tap(orbit('earth'));
+    await tap(on('auto'));
+    expect(await page.until(() => flight.game.snapshot().readouts.altitudeAsl > 250, 4000)).toBe(true);
+    return flight;
+  }
+
+  it('climbs from the pad, and says what it does and what comes then', async () => {
+    const { game, errors } = await climbing();
+    expect(step()).toMatch(/AUTO .*Climbing to orbit.*Then/);
+    expect(game.snapshot().readouts.throttle).toBeGreaterThan(0.5);
+    expect(errors).toEqual([]);
+  });
+
+  it('gives the ship to a hand at the throttle, with the lever where it was, and takes it back', async () => {
+    const { game } = await climbing();
+    const before = game.snapshot().readouts.throttle;
+    await page.key('KeyF', 2);
+    await page.frames(3);
+    expect(step()).toContain('You have the ship. Auto takes it back from here.');
+    const { throttle } = game.snapshot().readouts;
+    expect(throttle).toBeGreaterThan(before - 0.15);
+    expect(throttle).toBeLessThan(before);
+    await page.frames(30);
+    expect(game.snapshot().readouts.throttle).toBeCloseTo(throttle, 2);
+    await tap(AUTO);
+    await page.frames(30);
+    expect(step()).toContain('Climbing to orbit');
+    expect(game.snapshot().readouts.throttle).toBeCloseTo(before, 1);
+  });
+
+  it('lets go when it is told to, and leaves the engines as they burn', async () => {
+    const { game } = await climbing();
+    const { throttle } = game.snapshot().readouts;
+    await tap(AUTO);
+    await page.frames(30);
+    expect(step()).toContain('YOU');
+    expect(sees(AUTO)).toContain('Auto');
+    expect(game.snapshot().readouts.throttle).toBeCloseTo(throttle, 1);
+  });
+});
+
+describe('Guide me', () => {
+  const says = (): string => sees(`${GUIDE} .gtitle`);
+  async function led(): Promise<Flight> {
+    const flight = await fly(defs, PAD);
+    await tap(AUTO);
+    await tap(orbit('earth'));
+    await tap(on('guide'));
+    return flight;
+  }
+
+  it('shows the next key and where the lever belongs, and moves nothing itself', async () => {
+    const { game } = await led();
+    expect(says()).toBe('Open the throttle');
+    expect(sees(`${GUIDE} .gkeys`)).toContain('Press');
+    expect(find('[data-testid="guide-lever"]')!.hidden).toBe(false);
+    await page.frames(120);
+    expect(game.snapshot().readouts.throttle).toBe(0);
+    expect(game.snapshot().readouts.thrust).toBe(0);
+
+    await page.key('ShiftLeft', 130);
+    await page.frames(10);
+    expect(says()).toBe('Stage now');
+    await page.key('Space');
+    await page.frames(300);
+    expect(game.snapshot().readouts.thrust).toBeGreaterThan(0);
+    expect(says()).not.toBe('Stage now');
+  });
+
+  it('hands over to Auto at any step', async () => {
+    const { game } = await led();
+    await page.key('ShiftLeft', 90);
+    await tap(AUTO);
+    expect(step()).toContain('AUTO');
+    expect(await page.until(() => game.snapshot().readouts.altitudeAsl > 250, 4000)).toBe(true);
+  });
+
+  it('is put away like any card', async () => {
+    await led();
+    await tap(`${GUIDE} .gclose`);
+    expect(step()).toBe('');
+    expect(find('[data-testid="guide-lever"]')!.hidden).toBe(true);
+  });
+});

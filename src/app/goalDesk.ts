@@ -1,20 +1,38 @@
 /**
- * WHO FLIES THE MISSION BUT THE PLAYER: the scripted pilot (pilot.ts) that the page's address asks for. It acts in the
- * session's control ticks and its look after the frame; while it is engaged the keyboard's controls rest.
+ * WHO FLIES BUT THE PLAYER. Auto, where the flight has goals: what to pick, the plan and the pilot of it (goalPicker.ts, loaded when a
+ * flight that has them begins). And the scripted pilot (pilot.ts) that the page's address asks for: it acts in the session's control ticks
+ * and its look after the frame; while it is engaged the keyboard's controls rest.
  */
+import type { ControlInputs } from '@/core/contracts/controls';
 import type { ScenarioDef } from '@/core/contracts/defs';
+import type { Plan } from '@/core/contracts/plan';
+import type { GoalAssist } from './assist';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
+import type { GoalPicker } from './goalPicker';
 import { createPilotDriver, type PilotDriver } from './pilot';
 
 export interface GoalDesk extends GamePart {
   readonly pilot: PilotDriver;
+  /** The goals of the flight on the page; null: it has none, or they are not here yet. */
+  readonly goals: GoalPicker | null;
+  /** What is done before each control tick of the session, while somebody other than the player flies or leads. */
+  readonly onControlTick: (() => void) | undefined;
   /** The ship is the pilot's now, where the page asked for one. `mission`: what the launch carried; absent, the page's own scenario. */
   takeOver(mission?: ScenarioDef): void;
+  /** The frame's keys and pointer, for what is open. */
+  input(f: GameFrame): void;
+  /** What the player's hands say to the ship while a goal flies it. */
+  hands(controls: ControlInputs): ControlInputs;
   /** After the simulation has moved. */
   frame(f: GameFrame): void;
 }
 
-export function createGoalDesk(g: GameScene): GoalDesk {
+export interface GoalDeskOptions {
+  /** Who plans; absent: the game's own planner. */
+  planner?: Plan;
+}
+
+export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}): GoalDesk {
   const { defs, settings, reportError } = g.deps;
   // `&pilotwarp=0` (footage): the pilot flies its integrated phases at 1x.
   const pilot = createPilotDriver(defs, g.sim, g.scenario, settings.pilotWarp ? undefined : { physicsWarp: false });
@@ -23,17 +41,60 @@ export function createGoalDesk(g: GameScene): GoalDesk {
     reportError(message);
     g.notify('Test pilot cannot fly this mission');
   };
+
+  let made: GoalPicker | null = null;
+  let asked = false;
+  let stopped = false;
+  // (Only the page's own universe flies goals: on a server they are the server's to fly.)
+  const here = (): boolean => g.sim.active === g.home;
+  const load = (): void => {
+    asked = true;
+    import('./goalPicker')
+      .then(({ createGoalPicker }) => {
+        if (!stopped) made = createGoalPicker(g, planner);
+      })
+      .catch((e: unknown) => reportError(`goals: ${e instanceof Error ? e.message : String(e)}`));
+  };
+
   return {
     pilot,
+    get goals() {
+      return here() ? made : null;
+    },
+    get onControlTick() {
+      return pilot.onControlTick ?? (here() ? made?.onControlTick : undefined);
+    },
     takeOver(mission) {
       if (settings.pilot) pilot.startOrReport(mission, refuse);
     },
-    frame() {
+    input(f) {
+      if (here()) made?.input(f);
+    },
+    hands: (controls) => (here() ? made?.hands(controls) : undefined) ?? controls,
+    frame(f) {
+      if (!asked && here() && !f.menuCamera && g.snapshot().activeVesselId !== null) load();
+      made?.frame(f, here());
       if (!pilot.afterFrame().finished) return;
       // Back to the keyboard: the lever starts where the pilot left the throttle.
       g.embodiment?.controller.setThrottle(g.snapshot().appliedControls.throttle);
       const p = pilot.pilot;
       g.notify(p?.failure ? `Test pilot gave up: ${p.failure}` : 'Test pilot finished');
     },
+    stop() {
+      stopped = true;
+      made?.stop();
+    },
   };
 }
+
+/** The goals as the assist asks for them: its button and its card. */
+export const goalAssist = (g: GameScene): GoalAssist => ({
+  get button() {
+    return g.goalDesk?.goals?.button;
+  },
+  get card() {
+    return g.goalDesk?.goals?.card;
+  },
+  press: () => g.goalDesk?.goals?.press(),
+  putAway: () => g.goalDesk?.goals?.putAway(),
+});
