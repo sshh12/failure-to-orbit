@@ -3,27 +3,34 @@
  * seeded random instances, keys are bit-exact, deltas reconstruct within the quantisation bounds of
  * ARCHITECTURE 13.4, conics travel in their canonical form, framing and its errors.
  */
-import { CENSUS_FOR_EVER_TICKS, type DeltaPose, type IslandOpBody, type KeyVessel, type WireMessage } from '@/core/contracts/net';
+import { CENSUS_FOR_EVER_TICKS, type DeltaPose } from '@/core/contracts/net';
+import type { IslandOpBody, KeyVessel, WireMessage } from '@/core/contracts/wire';
 import { conicFromState } from '@/core/math/conic';
 import { ByteReader, ByteWriter, MAX_VARINT_SIGNED, WireEncodeError } from '@/net/codec/bytes';
-import { canonicalConic, expandConic, randomEntry, readConic, writeConic } from '@/net/codec/v21/census';
-import { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, type FrameSource } from '@/net/codec/v21/framing';
+import { canonicalConic, expandConic, randomEntry, readConic, writeConic } from '@/net/codec/census';
+import { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, type FrameSource } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { canonicalPoseOp, isCanonicalPoseOp, MESSAGE_SPECS, randomMessage, type MessageSpec } from '@/net/codec/v21/messages';
+import { MESSAGE_SPECS, randomMessage, type MessageSpec } from '@/net/codec/messages';
+import { canonicalPoseOp, isCanonicalPoseOp } from '@/net/codec/operations';
 import { dequantizePose, makePose, quantizePose, quatAngle, type IslandPose } from '@/net/codec/quant';
 import { Gen } from '@/net/codec/schema';
 import { diff, equal, ok, type NetCase } from './assert';
 
-const sourceOf = (spec: MessageSpec): FrameSource => (spec.sender === 'client' ? 'client' : spec.sender === 'role' ? 'role' : spec.sender === 'document' ? 'document' : 'server');
+const sourceOf = (spec: MessageSpec): FrameSource => (spec.sender === 'both' ? 'server' : spec.sender);
 
-/** Encode one message (with the handles it needs) as a frame, decode it, and return the message and the frame. */
+/** Encode one message (with the names it needs) as a frame, decode it, and return the message and the frame. */
 export function roundTrip(m: WireMessage, source: FrameSource): { back: WireMessage; frame: Uint8Array } {
   const out = new HandleTableOut();
-  const rec = encodeMessage(m, out);
-  const handles = out.takePending();
-  const frame = assembleFrame(handles ? [encodeMessage(handles), rec] : [rec]);
+  let frame: Uint8Array;
+  if (source === 'client') frame = encodeFrame([m], new HandleTableIn());
+  else {
+    const rec = encodeMessage(m, out);
+    const handles = out.takePending();
+    frame = assembleFrame(handles ? [encodeMessage(handles), rec] : [rec]);
+  }
   // A random `handles` message is not a continuation of an empty table: decode it without applying it.
-  const res = decodeFrame(frame, { source, handles: m.type === 'handles' ? null : new HandleTableIn(), maxBytes: 64 * 1024 * 1024 });
+  const names = source === 'client' ? { names: out } : { handles: m.type === 'handles' ? null : new HandleTableIn() };
+  const res = decodeFrame(frame, { source, ...names, maxBytes: 64 * 1024 * 1024 });
   if (!res.ok) throw new Error(`${m.type}: decode failed: ${JSON.stringify(res.error)}`);
   const back = res.messages[res.messages.length - 1]!;
   return { back, frame };
@@ -36,13 +43,14 @@ function makeKey(g: Gen): KeyVessel {
   const n = Math.hypot(q.x, q.y, q.z, q.w);
   return {
     slot: 0,
+    frame: null,
     pos: { x: (g.next() - 0.5) * 6e4, y: (g.next() - 0.5) * 6e4, z: (g.next() - 0.5) * 6e4 },
     vel: { x: (g.next() - 0.5) * 200, y: (g.next() - 0.5) * 200, z: (g.next() - 0.5) * 200 },
     att: { x: Math.fround(q.x / n), y: Math.fround(q.y / n), z: Math.fround(q.z / n), w: Math.fround(q.w / n) },
     rate: { x: Math.fround((g.next() - 0.5) * 0.2), y: Math.fround((g.next() - 0.5) * 0.2), z: Math.fround((g.next() - 0.5) * 0.2) },
     // Half the keys are under thrust (up to 3 g per axis).
     acc: g.chance(0.5) ? { x: Math.fround((g.next() - 0.5) * 60), y: Math.fround((g.next() - 0.5) * 60), z: Math.fround((g.next() - 0.5) * 60) } : null,
-    controls: { throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0, velocityReference: 'orbit', sasEnabled: false, rcsEnabled: false, fineControl: false, sasMode: 'stability', sasHold: null },
+    stations: [],
   };
 }
 
@@ -198,7 +206,7 @@ export const codecCases: NetCase[] = [
         const cur = moved(key, g, dt);
         quantizePose(key, dt, cur, d);
         // Through the wire: a delta message with this pose.
-        const msg = { type: 'islandDelta' as const, island: 1, tick: 1000 + dt, keyTick: 1000, vessels: [{ slot: 0, pose: { ...d }, controls: null, partFast: null, contact: null }] };
+        const msg = { type: 'islandDelta' as const, island: 1, tick: 1000 + dt, keyTick: 1000, vessels: [{ slot: 0, pose: { ...d }, supported: null, stations: null, fast: null }] };
         const got = roundTrip(msg, 'server').back;
         ok(got.type === 'islandDelta' && got.vessels[0]!.pose, 'delta decoded');
         ok(dequantizePose(key, got.tick - got.keyTick, got.vessels[0]!.pose!, back), `pose ${i} rejected`);
@@ -308,11 +316,12 @@ export const codecCases: NetCase[] = [
       const big = encodeFrame(pings);
       const back = decodeFrame(big, { source: 'server' });
       ok(back.ok && back.messages.length === 300, 'a frame of 300 messages');
-      const plan: WireMessage = { type: 'plan', craftId: 'c', data: new Uint8Array(5000).fill(7) };
-      const pf = encodeFrame([plan]);
+      const long: WireMessage = { type: 'input', presence: false, samples: Array.from({ length: 64 }, (_, i) => ({ seq: 1 + i, applyTick: 4000 + 4 * i, station: 1, controls: new Uint8Array(6).fill(7) })) };
+      const pf = encodeFrame([long]);
+      ok(pf.length > 300, `${pf.length} bytes`);
       const pb = decodeFrame(pf, { source: 'client' });
       ok(pb.ok, 'a message longer than 127 bytes');
-      equal(pb.ok && pb.messages[0], plan, 'plan');
+      equal(pb.ok && pb.messages[0], long, 'input');
       // Truncation at every length.
       for (let n = 0; n < pf.length; n++) {
         const r = decodeFrame(pf.subarray(0, n), { source: 'client' });
@@ -326,7 +335,7 @@ export const codecCases: NetCase[] = [
       ok(!unknown.ok && unknown.error.code === 'badType', 'unknown code');
       const wrong = decodeFrame(encodeFrame([{ type: 'durable', tick: 5 }]), { source: 'client' });
       ok(!wrong.ok && wrong.error.code === 'wrongDirection', 'a server message from a client');
-      const wrong2 = decodeFrame(encodeFrame([{ type: 'auth', accountId: 'a', signature: new Uint8Array(3) }]), { source: 'server' });
+      const wrong2 = decodeFrame(encodeFrame([{ type: 'exit', reqId: 1 }]), { source: 'server' });
       ok(!wrong2.ok && wrong2.error.code === 'wrongDirection', 'a client message from a server');
       const tooBig = decodeFrame(new Uint8Array(70 * 1024), { source: 'client' });
       ok(!tooBig.ok && tooBig.error.code === 'tooLarge', 'a client frame above 64 KiB');

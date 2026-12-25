@@ -15,16 +15,16 @@ import { v3 } from '@/core/math/vec3';
 import { v1LibrarySource } from '../../../tools/bodies/lib/v1Library';
 import { loadLibraryOver } from '../../../tools/sim/realWorld';
 import { loadLibrary } from './fixtures';
-import { driveAll, firstDifference, VIEW_BLOCKS, type ViewBlock, type ViewReference, type ViewSample, type ViewValues } from './viewReference';
+import { driveAll, firstDifference, VIEW_BLOCKS, VIEW_SCENARIOS, type ViewBlock, type ViewReference, type ViewSample, type ViewValues } from './viewReference';
 
 const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'viewReference.json');
 const reference = JSON.parse(fs.readFileSync(file, 'utf8')) as ViewReference;
 
 /**
- * Four starts are frozen beside the recording (viewReference.starts/): the library's own are captures of the mission's
+ * The starts in flight are frozen beside the recording (viewReference.starts/): the library's own are captures of the mission's
  * flight and are captured again when that changes, and this test holds what the code makes of a GIVEN start.
  */
-const RECORDED_STARTS = ['qa-lunar-surface', 'qa-trans-earth', 'qa-entry', 'qa-drogues'] as const;
+const RECORDED_STARTS = VIEW_SCENARIOS.filter((id) => id.startsWith('qa-'));
 
 function withRecordedStarts(defs: DefLibrary): DefLibrary {
   const scenarios: Record<string, ScenarioDef> = { ...defs.scenarios };

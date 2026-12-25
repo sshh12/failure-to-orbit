@@ -15,9 +15,8 @@
  * `islandOp`, key and delta is encoded from that island's state.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type * as Net from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
-import type { CensusEntry, IslandDeltaMessage, IslandKeyMessage, IslandOpMessage, NearSample, ServerMessage } from '@/core/contracts/wire';
+import type { IslandDeltaMessage, IslandKeyMessage, IslandOpMessage, NearSample, ServerMessage } from '@/core/contracts/wire';
 import { assembleFrame, decodeFrame, encodeDocument, encodeMessage } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
 import { farDeltaKey, randomMessage } from '@/net/codec/messages';
@@ -26,13 +25,12 @@ import { Gen } from '@/net/codec/schema';
 import { budgetClassOf, type BudgetOptions, type DownstreamBudget } from '@/net/session/budget';
 import { budgetOptionsOf } from '@/net/session/server';
 import * as scenes from '@/net/testing/scenes';
-import { advance, SCENE_CRAFT, scenePoses, type Motion } from '@/net/testing/scenes';
-import { controlsOfWire } from '@/sim/island';
+import { advance, coastingEntry, helm, keyOf, SCENE_CRAFT, scenePoses, type Motion } from '@/net/testing/scenes';
 import { hand } from '../../support/words';
 import { loadLibrary, setup } from '../sim-island/helpers';
 import { flyBreakup, type FlownStep } from './helpers/breakup';
 import { TestGateway } from './helpers/gateway';
-import { blobOf, deltaOnWire, helm, keyOnWire, opOnWire } from './helpers/onWire';
+import { blobOf } from './helpers/onWire';
 
 /** A narrow line, a burst of four times as much: wide enough for the floors of ten ships at 3 g whose pilots all steer (6.2 kB/s) and little more, so that every scenario makes the budget choose. */
 const LINE = { downstreamBytesPerSecond: 7000, downstreamBurstBytesPerSecond: 28_000 };
@@ -45,18 +43,9 @@ const FAR_KEY = farDeltaKey(ISLAND);
 /** How far the FAR members of a scene stand from the pilot's own vessel, m (the rule is `limits.deltaNearDistance`, 1 km). */
 const FAR_AWAY = 5000;
 
-/** The key of a scene as the poses are quantised against it. */
-const keyOf = scenes.keyOf;
-/** A delta of a scene; whoever steers has the whole hand of a helm in it. */
-function deltaOf(key: Net.IslandKeyMessage, tick: number, now: readonly IslandPose[], steering: readonly number[] = []): IslandDeltaMessage {
-  const d = scenes.deltaOf(key, tick, now, steering);
-  return { ...deltaOnWire(d), vessels: deltaOnWire(d).vessels.map((v, i) => (v.stations ? { ...v, stations: [{ ...helm(0), controls: hand(controlsOfWire(d.vessels[i]!.controls!), null) }] } : v)) };
-}
-const coastingEntry = (i: number, tick: number): CensusEntry => ({ ...scenes.coastingEntry(i, tick), landed: null, structureRevision: 0, access: [0] });
-
-/** One 60 Hz step of a flown break-up as the wire carries it. */
-type Step = Omit<FlownStep, 'ops' | 'key' | 'delta'> & { ops: IslandOpMessage[]; key: IslandKeyMessage | null; delta: IslandDeltaMessage | null };
-const stepsOnWire = (steps: readonly FlownStep[]): Step[] => steps.map((s) => ({ ...s, ops: s.ops.map(opOnWire), key: s.key && keyOnWire(s.key), delta: s.delta && deltaOnWire(s.delta) }));
+/** The whole hand of somebody who steers. */
+const STEERING = { ...helm(0), controls: hand({ throttle: 0, pitch: 0, yaw: 0, roll: 0, translate: { x: 40 / 127, y: 0, z: -12 / 127 } }, null) };
+const deltaOf = (key: IslandKeyMessage, tick: number, now: readonly IslandPose[], steering: readonly number[] = []): IslandDeltaMessage => scenes.deltaOf(key, tick, now, steering, STEERING);
 
 /** What an island offers at step `k` (60 Hz steps): a key every second, a delta at every step. The pilot's own vessel is slot 0. */
 interface Scenario {
@@ -91,7 +80,7 @@ function freeFlight(name: string, near: number, far: number, motion: Motion, ste
       if (k % 60 === 0) {
         poses.forEach((p, i) => (p.pos = { ...home[i]!.pos }));
         key = keyOf(ISLAND, tick, poses, motion);
-        return { key: keyOnWire(key), delta: deltaOf(key, tick, poses, steering) };
+        return { key, delta: deltaOf(key, tick, poses, steering) };
       }
       return { key: null, delta: deltaOf(key, tick, poses, steering) };
     },
@@ -237,7 +226,7 @@ const SPENT: BudgetOptions = { ...budgetOptionsOf(limits), burstSeconds: 0 };
 // ------------------------------------------------------------------------------------- a real break-up
 
 /** What a flown break-up offers, measured on its encodings. */
-function describeFlight(steps: readonly Step[]) {
+function describeFlight(steps: readonly FlownStep[]) {
   const kinds = new Map<string, { n: number; bytes: number }>();
   const outcomesPerSecond = new Array<number>(Math.ceil(steps.length / 60)).fill(0);
   const opBytesPerSecond = new Array<number>(Math.ceil(steps.length / 60)).fill(0);
@@ -417,13 +406,13 @@ describe('the budget against real frames, per scenario', () => {
   }, 600_000);
 
   describe('a break-up: the operations of a real one, and the most the island may journal', () => {
-    let stack: Step[];
-    let capsule: Step[];
+    let stack: FlownStep[];
+    let capsule: FlownStep[];
     const FLOWN = 40;
     beforeAll(async () => {
       const s = setup(await loadLibrary());
-      stack = stepsOnWire(flyBreakup(s, 4, 3, FLOWN, ISLAND).steps);
-      capsule = stepsOnWire(flyBreakup(s, 7, 3, FLOWN, ISLAND).steps);
+      stack = flyBreakup(s, 4, 3, FLOWN, ISLAND).steps;
+      capsule = flyBreakup(s, 7, 3, FLOWN, ISLAND).steps;
     }, 600_000);
 
     /**
@@ -431,7 +420,7 @@ describe('the budget against real frames, per scenario', () => {
      * the craft that breaks. `warm`: seconds of ten docking vessels before it, which spend the ORDINARY burst
      * allowance (the structure reserve stays), so the break-up comes to a client whose burst minute is behind it.
      */
-    const replay = (steps: readonly Step[], opts: BudgetOptions, offered: Map<number, number>, warm = 0): Tally => {
+    const replay = (steps: readonly FlownStep[], opts: BudgetOptions, offered: Map<number, number>, warm = 0): Tally => {
       const before = freeFlight('', 10, 0, 'docking', [2, 7]);
       let ordinaryLeft = 0;
       const t = run(warm + steps.length / 60 + 60, opts, (k, gw) => {
@@ -556,7 +545,7 @@ describe('the budget against real frames, per scenario', () => {
     it('the most the island may journal, one outcome per member per control tick for a minute - EACH A POSITION, latest-wins (request server-persistence-25: a record, what ends or changes what a member is, comes a handful of times a member and is never replaced): the near members keep 10 Hz, every member has its turn, and the final outcome arrives within the stated time (lead decision 1 (b), (c))', () => {
       // (The flights' largest outcome as a POSITION: its kinds dropped. Until the lead's decision of 2026-12-15 every whole
       // outcome was latest-wins, and these samples kept the kinds they were journaled with.)
-      const largestOf = (steps: readonly Step[]): IslandOpMessage => {
+      const largestOf = (steps: readonly FlownStep[]): IslandOpMessage => {
         const op = steps.flatMap((st) => st.ops).filter((o) => o.body.op === 'outcome').reduce((a, b) => (encodeMessage(b).length > encodeMessage(a).length ? b : a));
         return op.body.op === 'outcome' ? { ...op, body: { ...op.body, outcomes: [] } } : op;
       };
@@ -749,7 +738,7 @@ describe('the budget against real frames, per scenario', () => {
         const p0 = scenePoses(10, seed, 1000, 'ascent');
         const k0 = keyOf(ISLAND, 1_000_000, p0, 'ascent');
         const key = withAcc ? k0 : { ...k0, vessels: k0.vessels.map((v) => ({ ...v, acc: null })) };
-        keyBytes = encodeMessage(keyOnWire(key)).length;
+        keyBytes = encodeMessage(key).length;
         for (let dt = 4; dt <= 120; dt += 4) {
           const b = encodeMessage(deltaOf(key, key.tick + dt, advance(p0, dt, 9 + seed, 'ascent'), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])).length;
           sum += b;

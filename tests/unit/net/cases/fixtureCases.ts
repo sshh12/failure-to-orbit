@@ -4,8 +4,8 @@
  * encode back to the very same frames, handles and all, and every message of them round-trips to an equal
  * value. Shared by Node (bytes from the file system) and Chrome (bytes fetched from the page's server).
  */
-import type { ServerMessage, WireMessage } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import type { ServerMessage, WireMessage } from '@/core/contracts/wire';
+import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { decodeRecording } from '@/net/record/recorder';
 import { diff, equal, ok } from './assert';

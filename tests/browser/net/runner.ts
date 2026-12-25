@@ -6,7 +6,7 @@
  */
 import { ALL_CASES } from '../../unit/net/cases';
 import { checkFixture, FIXTURE_FILES } from '../../unit/net/cases/fixtureCases';
-import { decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
+import { decodeFrame, encodeFrame } from '@/net/codec/framing';
 import { connectWebSocket } from '@/net/transport/websocket';
 
 interface CaseResult {

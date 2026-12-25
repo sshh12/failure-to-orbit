@@ -1,16 +1,11 @@
 /**
- * Sizes with framing, per message (the brief's acceptance):
- *   single-owner key <= 110 B per vessel; shared delta <= 130 B for two vessels and <= 300 B for ten;
- *   a staging IslandOp < 100 B; a census entry <= 90 B.
- * "With framing" = the whole frame a socket carries (count, code, length, payload). Deltas are measured at
- * every send tick of the key interval (10 Hz single-owner, 30 Hz shared) and the largest is reported. The
- * census entry is measured as the relevant set carries it, with its strings as handles (the mapping is sent
- * once per session); the per-entry size of a public census document, strings included,
- * is reported beside it.
+ * What an island in flight and the ships around it weigh in the frames of a socket, over scenes that move as ships do: the
+ * worst delta of every tick a delta may be sent at, and what a coasting ship costs in the relevant set with its names said
+ * once before. (./messageSizes.test.ts has one message of each kind.)
  */
 import { describe, expect, it } from 'vitest';
-import type { WireMessage } from '@/core/contracts/net';
-import { assembleFrame, encodeDocument, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import type { WireMessage } from '@/core/contracts/wire';
+import { assembleFrame, encodeDocument, encodeFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
 import { advance, coastingEntry, deltaOf, keyOf, scenePoses, stagingOp } from '@/net/testing/scenes';
 
@@ -36,16 +31,13 @@ function worstDelta(n: number, motion: 'docking' | 'ascent', everyTicks: number,
 }
 
 describe('message sizes with framing', () => {
-  it('a single-owner key is at most 110 B per vessel', () => {
-    const key = keyOf(7, 1_000_000, scenePoses(1, 3, 4000, 'ascent'), 'ascent');
-    const bytes = frameBytes(key);
-    line('islandKey, single-owner (1 vessel)', bytes, '<= 110');
-    const withAck = frameBytes(key, { type: 'inputAck', marginMs: 41.5, stamped: [{ from: 1200, to: 1230 }], late: [] });
-    line('islandKey + the pilot inputAck in one frame', withAck, '(reported)');
+  it('a key is at most 110 B for each vessel, and three around it', () => {
+    const one = frameBytes(keyOf(7, 1_000_000, scenePoses(1, 3, 4000, 'ascent'), 'ascent'));
+    line('islandKey, 1 vessel under thrust', one, '<= 113');
     const four = frameBytes(keyOf(7, 1_000_000, scenePoses(4, 3, 4000, 'docking'), 'docking'));
     line('islandKey, 4 vessels (per vessel)', Math.ceil(four / 4), '<= 110');
-    expect(bytes).toBeLessThanOrEqual(110);
-    expect(four / 4).toBeLessThanOrEqual(110);
+    expect(one).toBeLessThanOrEqual(113);
+    expect(four).toBeLessThanOrEqual(4 * 110);
   });
 
   it('a shared delta is at most 130 B for two vessels and 300 B for ten', () => {

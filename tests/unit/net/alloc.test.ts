@@ -9,10 +9,10 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import type { WireMessage } from '@/core/contracts/net';
-import { FrameReader, FrameWriter, type FrameSource } from '@/net/codec/v21/framing';
+import type { WireMessage } from '@/core/contracts/wire';
+import { FrameReader, FrameWriter, type FrameSource } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { advance, coastingEntry, deltaOf, keyOf, scenePoses } from '@/net/testing/scenes';
+import { advance, coastingEntry, deltaOf, helm, keyOf, scenePoses } from '@/net/testing/scenes';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
@@ -69,32 +69,23 @@ function steadyGrowth(msg: WireMessage, source: FrameSource, table: HandleTableO
 describe('the high-rate messages allocate nothing in steady state', () => {
   const key = keyOf(7, 1_000_000, scenePoses(10, 5, 1000, 'docking'), 'docking');
   const delta = deltaOf(key, key.tick + 60, advance(scenePoses(10, 5, 1000, 'docking'), 60, 9, 'docking'), [2, 7]);
-  const contact = (i: number) => ({
-    pos: { x: 12.5 + i, y: -3.25, z: 0.125 },
-    vel: { x: 0.031, y: -0.002, z: 0.0001 },
-    att: { x: 0.1, y: 0.2, z: 0.3, w: 0.927 },
-    rate: { x: 0.0011, y: -0.0021, z: 0.0003 },
-    probes: [{ probe: 2, touching: true, wet: false, anchor: { x: 1.5, y: 2.25, z: -0.75 } }],
-    ports: [{ part: 14, state: 'soft' as const, armed: true, progress: 0.42 }],
-  });
-  const pair: WireMessage = {
+  const supported = { frame: 3, px: 240_000, py: -480_000, pz: 84_000, vx: 0, vy: 8000, vz: 0, attLargest: 3 as const, qa: 120, qb: -800, qc: 3, wx: 1, wy: -2, wz: 0 };
+  const flying = { ...helm(90), controls: new Uint8Array([31, 96, 234, 20, 225, 1]), drivers: 1, level: 2, setPoints: [] };
+  const deck: WireMessage = {
     type: 'islandDelta',
     island: 7,
     tick: 1_000_090,
     keyTick: 1_000_000,
-    vessels: [0, 1].map((slot) => ({ slot, pose: null, controls: null, partFast: [{ kind: 'engine' as const, part: 3, ignited: false, flameout: false, gimbalX: 0.0123, gimbalZ: -0.004 }], contact: contact(slot) })),
+    vessels: [0, 1].map((slot) => ({ slot, pose: null, supported, stations: [flying], fast: new Uint8Array([3, 0, 5, 12, 40]) })),
   };
   const cases: [string, WireMessage, FrameSource][] = [
-    ['islandDelta (10 vessels, two control groups)', delta, 'server'],
-    ['islandDelta (a pair in contact, exact form, part-fast)', pair, 'server'],
+    ['islandDelta (10 vessels, two who steer)', delta, 'server'],
+    ['islandDelta (two on a deck, with their stations and modules)', deck, 'server'],
     ['islandKey (10 vessels)', key, 'server'],
     ['inputAck', { type: 'inputAck', marginMs: 41.5, stamped: [{ from: 10, to: 40 }, { from: 42, to: 50 }], late: [{ seq: 41, appliedTick: 123456 }] }, 'server'],
     [
-      'input (4 samples, one with a hold vector)',
-      {
-        type: 'input',
-        samples: Array.from({ length: 4 }, (_, i) => ({ seq: 100 + i, applyTick: 5000 + 4 * i, throttle: 200, pitch: -3, yaw: 0, roll: 12, tx: 0, ty: 0, tz: 0, sasHold: i === 2 ? { x: 0.6, y: 0.8, z: 0 } : null })),
-      },
+      'input (4 samples)',
+      { type: 'input', presence: false, samples: Array.from({ length: 4 }, (_, i) => ({ seq: 100 + i, applyTick: 5000 + 4 * i, station: 1, controls: new Uint8Array([1, 200, 3, 12, i]) })) },
       'client',
     ],
   ];
@@ -115,25 +106,12 @@ describe('the high-rate messages allocate nothing in steady state', () => {
       band: 'near',
       tick: 1_000_060,
       vessels: Array.from({ length: 8 }, (_, i) => ({
-        vesselId: coastingEntry(i, 0).vesselId,
-        island: 40 + i,
-        coarse: false,
-        px: 1200 * i,
-        py: -300,
-        pz: 77,
-        vx: 15,
-        vy: -2,
-        vz: 0,
-        attLargest: 3 as const,
-        qa: 120,
-        qb: -800,
-        qc: 3,
-        throttle: i * 30,
-        thrust: i % 2 ? { x: 0, y: 127, z: 0 } : null,
-        stage: 2,
-        burning: i % 2 === 1,
+        id: coastingEntry(i, 0).vesselId,
+        arc: { island: 40 + i, px: 1200 * i, py: -300, pz: 77, vx: 15, vy: -2, vz: 0, attLargest: 3 as const, qa: 120, qb: -800, qc: 3, ax: 0, ay: i % 2 ? 127 : 0, az: 0, thrust: i % 2 ? [40_000] : [] },
+        supported: null,
         flameout: false,
-        controls: null,
+        piloted: true,
+        channels: i % 2 ? new Uint8Array([3, 40, 9]) : null,
       })),
     };
     // The handles are assigned once, as a session would.

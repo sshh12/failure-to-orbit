@@ -4,15 +4,17 @@
  * island that journals its operations. Every operation the island reports becomes an `islandOp` message as it
  * is (its stamp, its vessel id, its body, its checksum); the island's members become a key every second and
  * after every step that changed the member set (a delta names a vessel by its slot in the last key), else a
- * delta. The budget's break-up rows (bandwidth.test.ts) and the `entry-breakup` fixture are made from it.
+ * delta. The budget's break-up rows (bandwidth.slow.test.ts) and the `entry-breakup` fixture are made from it.
  */
-import type { IslandDeltaMessage, IslandEnterMessage, IslandKeyMessage, IslandOpMessage } from '@/core/contracts/net';
+import type { DeltaPose, IslandEnterMessage } from '@/core/contracts/net';
+import type { IslandDeltaMessage, IslandKeyMessage, IslandOpMessage } from '@/core/contracts/wire';
 import { Prng } from '@/core/math/hash';
 import { v3 } from '@/core/math/vec3';
 import { quantizePose } from '@/net/codec/quant';
-import { heldControls, SCENE_CRAFT } from '@/net/testing/scenes';
+import { helm, SCENE_CRAFT } from '@/net/testing/scenes';
 import type { Island, IslandInput } from '@/sim/island';
 import { controls, input, islandAt, orbiter, PILOT, type Setup } from '../../sim-island/helpers';
+import { opOnWire } from './onWire';
 
 const EARTH_MU = 3.986004418e14;
 
@@ -86,7 +88,7 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
         // A pilot's command makes its separations in the command itself and reports no operation (island-core 1.8).
         if ((island.applyInput(given.input).report?.ops.length ?? 0) > 0) throw new Error('an input reported operations: they would have to travel before the step of their tick');
       }
-      for (const op of island.step().ops) ops.push({ type: 'islandOp', island: islandNumber, epoch: 1, tick: op.tick, seq: ++seq, vesselId: op.vesselId, body: op.body, checksum: op.checksum });
+      for (const op of island.step().ops) ops.push(opOnWire({ type: 'islandOp', island: islandNumber, epoch: 1, tick: op.tick, seq: ++seq, vesselId: op.vesselId, body: op.body, checksum: op.checksum }));
       if (options.hashes && island.tick % 4 === 0) taken.push({ tick: island.tick, hash: island.hash() });
     }
     const members = island.members;
@@ -100,7 +102,7 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
           tick: island.tick,
           vessels: members.map((m, slot) => {
             const v = m.vessel;
-            return { slot, pos: { ...v.r }, vel: { ...v.v }, att: { x: Math.fround(v.q.x), y: Math.fround(v.q.y), z: Math.fround(v.q.z), w: Math.fround(v.q.w) }, rate: { x: Math.fround(v.w.x), y: Math.fround(v.w.y), z: Math.fround(v.w.z) }, acc: null, controls: heldControls(0) };
+            return { slot, frame: null, pos: { ...v.r }, vel: { ...v.v }, att: { x: Math.fround(v.q.x), y: Math.fround(v.q.y), z: Math.fround(v.q.z), w: Math.fround(v.q.w) }, rate: { x: Math.fround(v.w.x), y: Math.fround(v.w.y), z: Math.fround(v.w.z) }, acc: null, stations: [helm(0, [])] };
           }),
         };
         keyIds = ids.join('\n');
@@ -114,9 +116,9 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
           keyTick: against.tick,
           vessels: members.map((m, slot) => {
             const v = m.vessel;
-            const pose = {} as NonNullable<IslandDeltaMessage['vessels'][number]['pose']>;
+            const pose = {} as DeltaPose;
             quantizePose(against.vessels[slot]!, island.tick - against.tick, { pos: v.r, vel: v.v, att: v.q, rate: v.w }, pose);
-            return { slot, pose, controls: null, partFast: null, contact: null };
+            return { slot, pose, supported: null, stations: null, fast: null };
           }),
         };
       }

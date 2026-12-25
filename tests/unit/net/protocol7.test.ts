@@ -5,7 +5,7 @@
  * state them; the downstream budget of the ACCOUNT across reconnects (the reconnect storm).
  */
 import { describe, expect, it } from 'vitest';
-import type { ClockState, ShipRecord, TimeOffer, WireControls } from '@/core/contracts/net';
+import type { ClockState, ShipRecord, TimeOffer } from '@/core/contracts/net';
 import type { IslandOpBody, ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
 import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
@@ -20,7 +20,8 @@ import { Sender } from '@/net/transport/sender';
 import type { Transport } from '@/net/transport/types';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
 import { NARROW, NARROW_RULES } from './helpers/narrow';
-import { blobOf, helm } from './helpers/onWire';
+import { blobOf } from './helpers/onWire';
+import { helm } from '@/net/testing/scenes';
 
 const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
 

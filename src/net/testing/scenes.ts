@@ -1,13 +1,14 @@
 /**
- * Realistic messages for the size report, the benchmark (src/net/bench.ts) and the fixtures: vessels of an
+ * Realistic messages for the measurements of the wire and its fixtures: vessels of an
  * island near their reference orbit with the motion of a docking approach or of an ascent, a staging
  * operation with directory-issued ids, coasting ships of the census. Deterministic (seeded).
  */
-import type { CensusEntry, DeltaPose, DeltaVessel, IslandDeltaMessage, IslandKeyMessage, IslandOpMessage, KeyVessel, WireControlState } from '@/core/contracts/net';
+import type { DeltaPose } from '@/core/contracts/net';
+import type { CensusEntry, DeltaVessel, IslandDeltaMessage, IslandKeyMessage, IslandOpMessage, KeyVessel, WireStation } from '@/core/contracts/wire';
 import { conicFromState } from '@/core/math/conic';
 import { Prng } from '@/core/math/hash';
 import type { Quat } from '@/core/math/quat';
-import { canonicalRadius } from '../codec/v21/census';
+import { canonicalRadius } from '../codec/census';
 import { quantizePose, makePose, type IslandPose } from '../codec/quant';
 
 /** Motion of the vessels of a scene between the key and the delta. */
@@ -21,10 +22,8 @@ function unitQuat(p: Prng): Quat {
   return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
 }
 
-/** The controls a pilot holds: SAS on in a hold mode, throttle as given. */
-export function heldControls(throttle: number, rcs: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 }): WireControlState {
-  return { throttle, pitch: 0, yaw: 0, roll: 0, tx: rcs.x, ty: rcs.y, tz: rcs.z, velocityReference: 'orbit', sasEnabled: true, rcsEnabled: true, fineControl: false, sasMode: 'prograde', sasHold: null };
-}
+/** A helm with everything at rest but the throttle (0..127); `memory`: a list in a key and nowhere else. */
+export const helm = (throttle: number, memory: number[] | null = null): WireStation => ({ index: 0, controls: new Uint8Array([1, throttle]), drivers: 0, level: 0, setPoints: [], memory });
 
 /** The exact poses of `n` vessels at the key tick, within `spread` metres of the reference orbit. */
 export function scenePoses(n: number, seed: number, spread: number, motion: Motion): IslandPose[] {
@@ -47,13 +46,14 @@ export function scenePoses(n: number, seed: number, spread: number, motion: Moti
 export function keyOf(island: number, tick: number, poses: readonly IslandPose[], motion: Motion): IslandKeyMessage {
   const vessels: KeyVessel[] = poses.map((s, slot) => ({
     slot,
+    frame: null,
     pos: { ...s.pos },
     vel: { ...s.vel },
     att: { x: Math.fround(s.att.x), y: Math.fround(s.att.y), z: Math.fround(s.att.z), w: Math.fround(s.att.w) },
     rate: { x: Math.fround(s.rate.x), y: Math.fround(s.rate.y), z: Math.fround(s.rate.z) },
     // Under thrust the shard states the acceleration at the key (float32), as the codec carries it.
     acc: motion === 'ascent' ? f32vec(thrustOf(s.att)) : null,
-    controls: heldControls(motion === 'ascent' ? 255 : 0),
+    stations: [helm(motion === 'ascent' ? 127 : 0, [])],
   }));
   return { type: 'islandKey', island, tick, vessels };
 }
@@ -104,12 +104,12 @@ export function advance(poses: readonly IslandPose[], dtTicks: number, seed: num
   });
 }
 
-/** The delta of `now` against `key`, with a CONTROL group for the vessels whose controls changed. */
-export function deltaOf(key: IslandKeyMessage, tick: number, now: readonly IslandPose[], changedControls: readonly number[] = []): IslandDeltaMessage {
+/** The delta of `now` against `key`; the vessels of `steering` carry their `station` as well. */
+export function deltaOf(key: IslandKeyMessage, tick: number, now: readonly IslandPose[], steering: readonly number[] = [], station: WireStation = helm(0)): IslandDeltaMessage {
   const vessels: DeltaVessel[] = key.vessels.map((kv, i) => {
     const pose: DeltaPose = { coarsePos: false, coarseVel: false, px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, attLargest: 0, attAbsolute: false, qa: 0, qb: 0, qc: 0, wx: 0, wy: 0, wz: 0 };
     quantizePose(kv, tick - key.tick, now[i]!, pose);
-    return { slot: kv.slot, pose, controls: changedControls.includes(i) ? heldControls(0, { x: 40, y: 0, z: -12 }) : null, partFast: null, contact: null };
+    return { slot: kv.slot, pose, supported: null, stations: steering.includes(i) ? [station] : null, fast: null };
   });
   return { type: 'islandDelta', island: key.island, tick, keyTick: key.tick, vessels };
 }
@@ -165,5 +165,7 @@ export function coastingEntry(i: number, baseTick: number): CensusEntry {
     expiresWallMs: 1_900_000_000_000 + Math.floor(p.next() * 1e9),
     thrusting: false,
     revision: 1 + Math.floor(p.next() * 50),
+    structureRevision: 0,
+    access: [0],
   };
 }

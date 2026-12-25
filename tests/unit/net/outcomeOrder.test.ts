@@ -29,7 +29,8 @@ import { encodeIslandInput, type IslandInput } from '@/sim/island';
 import { Sender } from '@/net/transport/sender';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
 import { NARROW, NARROW_RULES } from './helpers/narrow';
-import { blobOf, helm } from './helpers/onWire';
+import { blobOf } from './helpers/onWire';
+import { helm } from '@/net/testing/scenes';
 
 type Key = Extract<ServerMessage, { type: 'islandKey' }>;
 type Delta = Extract<ServerMessage, { type: 'islandDelta' }>;

@@ -110,6 +110,8 @@ export abstract class PilotCore {
       this.fail(`phase "${this.phase}" timed out after ${this.phaseTimeout.toFixed(0)} s`);
       return this.out;
     }
+    // (Its gains are those of the whole stick: with a fraction of it a stage whose engine pushes past its middle is not held.)
+    if (this.rd.fineControl) this.cmd.setFineControl(false);
     if (this.maneuver) this.flyManeuver();
     else this.tick();
     if (this.failure !== null) return NEUTRAL();

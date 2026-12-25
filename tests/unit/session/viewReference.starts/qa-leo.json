@@ -1,0 +1,58 @@
+{
+  "id": "qa-leo",
+  "name": "QA: parking orbit (third stage and lander stack)",
+  "vehicle": "meridian-lunar",
+  "site": "ka-lae",
+  "pad": "lc-1",
+  "startUt": 938242599.1666666,
+  "start": {
+    "kind": "state",
+    "bodyId": "earth",
+    "r": [
+      -6541347.029195999,
+      -566350.0979357681,
+      302244.0150823959
+    ],
+    "v": [
+      462.5804032926185,
+      -7279.83210919309,
+      -2755.6240720834594
+    ],
+    "attitude": "prograde"
+  },
+  "stagesAlreadyFired": 4,
+  "resources": {
+    "capsule": {
+      "RCSProp": 150,
+      "Ablator": 150
+    },
+    "ascent-stage": {
+      "LOX": 8452.174,
+      "CH4": 2347.826,
+      "RCSProp": 250
+    },
+    "descent-stage": {
+      "LOX": 28173.913,
+      "CH4": 7826.087,
+      "RCSProp": 200
+    },
+    "m3": {
+      "LOX": 72857.143,
+      "LH2": 12142.857
+    },
+    "m3-rcs-pod-a": {
+      "RCSProp": 116.957
+    },
+    "m3-rcs-pod-b": {
+      "RCSProp": 116.957
+    }
+  },
+  "target": "moon",
+  "suggestedLanding": {
+    "bodyId": "moon",
+    "latDeg": 0.661471,
+    "lonDeg": 23.435999,
+    "name": "Mare Tranquillitatis"
+  },
+  "milestones": []
+}

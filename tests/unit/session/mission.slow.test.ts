@@ -1,7 +1,7 @@
 /**
  * THE MISSION ON `createLocalSession` (the acceptance of universe-directory): the
  * scripted pilot flies `lunar-direct` on the in-process universe, on the real tiles, and the flight is
- * judged against the trajectory guard recorded on the single-clock host (tests/mission/trajectory-guard.json):
+ * judged against the recorded trajectory guard (tests/mission/trajectory-guard.json):
  * the attended craft and the first vessel it shed bit for bit at 400 control ticks, the debris by fate
  * (2 s, 500 m), the counts of control ticks, steps and rails advances, the end tick, and the golden hash of
  * the session (tests/mission/golden.json). One flight, about a minute and a half.
@@ -39,7 +39,7 @@ describe.skipIf(!hasAllTiles())('the lunar-direct mission on createLocalSession 
     expect(wallSeconds).toBeLessThan(300);
   });
 
-  it('the same flight as on the single-clock host: control ticks, steps, rails advances and the end tick of the guard', () => {
+  it('the same flight as recorded: control ticks, steps, rails advances and the end tick of the guard', () => {
     const guard = readGuard();
     expect(flight.run.stats.ticks).toBe(guard.flight.controlTicks);
     expect(flight.run.stats.steps).toBe(guard.flight.steps);
@@ -65,13 +65,13 @@ describe.skipIf(!hasAllTiles())('the lunar-direct mission on createLocalSession 
     expect(rows).toHaveLength(guard.debris.length + guard.survivors.length);
   });
 
-  it('the session hash is the golden one of the single-clock host', () => {
+  it('the session hash is the golden one', () => {
     const golden = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests', 'mission', 'golden.json'), 'utf8')) as { hash: string; steps: number };
     expect(flight.run.stats.steps).toBe(golden.steps);
     expect(flight.hash).toBe(golden.hash);
   });
 
-  it('the objectives observer of the universe: the 17 milestones are those the single-clock host observed, in every field (the id, the time and every number of the data, to the bit)', () => {
+  it('the objectives observer of the universe: the 17 milestones are the recorded ones in every field (the id, the time and every number of the data, to the bit)', () => {
     const golden = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests', 'mission', 'golden.json'), 'utf8')) as { hash: string; steps: number };
     const file = JSON.parse(fs.readFileSync(MILESTONE_FILE, 'utf8')) as MilestoneFile;
     // (The recording is of the flight the golden hash is of.)

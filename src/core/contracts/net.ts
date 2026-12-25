@@ -2,10 +2,8 @@
  * Types shared by the universe (src/universe), the servers, the network client and the menu: the rules
  * document, the clock and time view, census entries, targets and the view models of the shell.
  *
- * This file has two sections with different owners:
- *  1. Everything below up to the marker "WIRE MESSAGES": written by the lead (step 3.0 of MIGRATION_V2).
- *  2. The wire-message section (every message of ARCHITECTURE 13.3, `InputAck` included): written and owned
- *     by the `wire-protocol` package from wave 4. It does not exist yet, on purpose.
+ * From the marker "WIRE MESSAGES" on: the messages of the wire that carry nothing of an island's vessels or a pilot's hands. Those
+ * that do, and the unions of all of them, are in ./wire.ts.
  *
  * Time. The canonical universe time is the TICK: an integer count of 1/120 s since J2000.0, carried in a
  * float64. `ut = tick / TICKS_PER_SECOND` is derived. Every timer in the game runs
@@ -1533,37 +1531,6 @@ export interface CapabilityReport {
 // added here by request.
 
 /**
- * Version of the wire protocol. `HelloMessage.protocol` must equal the server's or the session is refused.
- * 7 (2026-12-03, server-persistence):
- * `resync` (client), `inputDropped` (server), the control frame's meaning and delivery, `TimeOffer` 'rejoin'
- * `toClockId`, `ShipRecord.liftoffTick`.
- * 8 (2026-12-03, server-persistence; the lead's decision on request lead-15, item 3): the `limits` of the
- * rules document, and so of the `rules` message, end with six numbers of interest management (the near
- * tier's reach, band, two rates and warm reach time, and the relevant set's default distance). Nothing else moved.
- * 9 (2026-12-07, netcode-client; the lead's decision on request contact-docking-6): `IslandOpBody` gains `stepped`,
- * a run of ticks at which the authoritative island integrated (a body of a kind a decoder of 8 cannot read, so the two
- * ends refuse each other at the hello). Nothing else moved.
- * 10 (2026-12-08, netcode-client; the lead's decision on requests universe-directory-6 and netcode-client-8): `IslandOpBody`
- * gains `input`, ONE island input in the island's own input encoding (a body of a kind a decoder of 9 cannot read: the two
- * ends refuse each other at the hello, as at every step: a build speaks one version). Nothing else moved.
- * 11 (2026-12-08, netcode-client; the lead's answers to requests lead-25, lead-20 and lead-22): THREE THINGS IN ONE VERSION -
- * the `input` body states `ahead` (how far ahead of the island it was taken: its route); the rules document carries
- * `time.rateChangeLead` and the work bound of `contact` (`islandWorkPerTick` and its six weights); `ClockState` states its
- * `pending` change of rate (the `clock` message and every message that holds a clock). Every new field at a value that
- * changes no behaviour until the universe's half reads it. Nothing else moved.
- * 12: the pilot list states ship, place, site and clock; `invite`; the helm request is gone. `RemovedShip.reason` says how
- * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
- * its owner's.
- * 18: a census document names a bounded number of objects and counts the rest (`CensusUnlisted`).
- * 19: a vessel's state holds the wear of its parts.
- * 20: a vessel's state holds the modules of each part in one block, by the tables of their fields.
- * 21: an owner who gives a craft up says whether it is scrapped; a ship on its pad states the end of its stay.
- * 22: the rules state how many vehicles may stand in one place, and no shorter terms for those who visited once.
- * 23: a vessel's state holds its stations, and the island's inputs are samples and acts of a station.
- */
-export const WIRE_PROTOCOL_VERSION = 23;
-
-/**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
  * statement of each number). Every rules document carries these fields since the tighten step after
  * sub-wave 3.2, so nothing is completed from this table any more; it is what a test or a tool that builds
@@ -1667,37 +1634,6 @@ export const WIRE_CONSTANTS = {
 
 // --------------------------------------------------------------------------------------- shared parts
 
-/** A craft's or the pilot's continuous controls in wire units: what the server latches and both sides step with. */
-export interface WireControls {
-  /** Throttle, 0..255 (u8): throttle = throttle / 255. */
-  throttle: number;
-  /** Pitch, yaw, roll and RCS translation per VES axis, -127..127 (i8): axis = value / 127. */
-  pitch: number;
-  yaw: number;
-  roll: number;
-  tx: number;
-  ty: number;
-  tz: number;
-}
-
-/**
- * The applied control state of a vessel as island frames carry it: the latched pilot controls plus the SAS
- * and RCS state, which is everything the replica needs to predict another pilot's vessel.
- */
-export interface WireControlState extends WireControls {
-  sasEnabled: boolean;
-  rcsEnabled: boolean;
-  fineControl: boolean;
-  sasMode: import('./controls').SasMode | import('./controls').SasTargetMode;
-  /** Hold direction of a maneuver or target mode, unit vector in inertial (ICRF-parallel) axes, float32 values; null when the mode needs none. */
-  sasHold: import('../math/vec3').Vec3 | null;
-  /**
-   * The velocity the prograde / normal / radial holds refer to (the seat's state in the island, its input
-   * `kind: 'reference'`): the surface or the orbit. The target modes refer to the target (`sasMode`).
-   */
-  velocityReference: 'surface' | 'orbit';
-}
-
 /** A blob in another codec (the island codec, the vessel codec), deflated by the application or not. */
 export interface WireBlob {
   encoding: 'raw' | 'deflate-raw';
@@ -1705,9 +1641,6 @@ export interface WireBlob {
   rawLength: number;
   bytes: Uint8Array;
 }
-
-/** An answer offered with a refused time request or seat (the lead's `TimeOffer`). */
-export type WireOffer = TimeOffer;
 
 // ------------------------------------------------------------------------------------- session (13.2)
 
@@ -1736,40 +1669,6 @@ export interface AuthMessage {
   type: 'auth';
   accountId: string;
   signature: Uint8Array;
-}
-
-/**
- * Where a resumed session was seated again (U8b); the server follows with `clock`, `islandEnter` and the
- * relevant set. A session resumed without a seat has `vesselId: null`; one that was waiting in the launch queue
- * carries the waiting request in `queued`, and the universe re-sends `spawnQueued` after the resume (a queued
- * request of a session lost past the reconnect grace is dropped with the session).
- */
-export interface ResumedSeat {
-  vesselId: string | null;
-  queued: Omit<SpawnQueuedMessage, 'type'> | null;
-  clockId: string | null;
-  /** The relevant-set sequence number the server continues from (the client's, when it still had it; null = a full set follows). */
-  relevantSeq: number | null;
-  /** The last input the universe applied for this pilot: the client retires every input up to it and sends the rest again. */
-  lastInputSeq: number;
-}
-
-/** Server -> client: the session is open. */
-export interface WelcomeMessage {
-  type: 'welcome';
-  /** Short-lived session token for this socket and for `Hello.resume` inside the grace. */
-  session: string;
-  accountId: string;
-  callsign: string;
-  /** The rules document in force (the full document follows as `rules` when the client's is older). */
-  rulesId: string;
-  rulesVersion: number;
-  liveClock: ClockState;
-  /** Server wall time and directory up-time when this message was sent, ms (the first time-sync sample). */
-  serverMs: number;
-  upMs: number;
-  /** Non-null when `Hello.resume` was honoured. */
-  resumed: ResumedSeat | null;
 }
 
 /** Why the server refused or ended a session. */
@@ -1820,64 +1719,6 @@ export interface ByeMessage {
   text: string;
 }
 
-/** Client -> server: launch from a pad at a slot. Answered by `seatResult`, after `spawnQueued` updates when the pads of the class are full. */
-export interface SpawnMessage {
-  type: 'spawn';
-  reqId: number;
-  request: import('./session').SpawnRequest;
-}
-
-/** Client -> server: take the seat of one of the account's craft; the clock is honoured only as U8b allows. */
-export interface AttachMessage {
-  type: 'attach';
-  reqId: number;
-  vesselId: string;
-  clockId: string | null;
-}
-
-/** Client -> server: leave the seat (U16). Answered by `commandResult` with `cmdId = reqId`. */
-export interface DetachMessage {
-  type: 'detach';
-  reqId: number;
-}
-
-/** Client -> server: leave the launch queue of a spawn request (user decision of 2026-11-13). */
-export interface SpawnCancelMessage {
-  type: 'spawnCancel';
-  reqId: number;
-}
-
-/** Server -> client: the answer to a spawn or an attach. */
-export interface SeatResultMessage {
-  type: 'seatResult';
-  reqId: number;
-  result: import('./session').SeatResult;
-}
-
-/**
- * Server -> client: every pad slot the vehicle's class can use is taken at the requested time, so the
- * request waits in a VISIBLE QUEUE (user decision of 2026-11-13): the player's place and an honest wait.
- * Sent when the request is queued and whenever the place or the estimate changes; the request ends with
- * `seatResult` (seated, or refused) or with the client's `spawnCancel`.
- */
-export interface SpawnQueuedMessage {
-  type: 'spawnQueued';
-  reqId: number;
-  /** 1 = next. */
-  position: number;
-  /** Estimated wait until a pad of the class is free: seconds of wall time from `serverMs`, from the pad timetable (an estimate). */
-  etaSeconds: number;
-  /** The server's wall clock when this was sent, ms since the Unix epoch. */
-  serverMs: number;
-  padClass: PadClass;
-  /**
-   * Why the estimate is longer than the plain plan of the timetable (`LaunchDelay`); null or absent while it
-   * is the planned one. An estimate may shrink without a reason; whenever it GROWS the message carries one
-   * (lead decision F12 of 2026-12-01). A decoded message states what the sender stated.
-   */
-  reason?: LaunchDelay | null;
-}
-
 /**
  * Why a launch-queue estimate grew (lead decision F12): a kind the menu puts
  * into words and the seconds it adds. The server sends no sentence.
@@ -1894,56 +1735,6 @@ export interface LaunchDelay {
 }
 
 // ------------------------------------------------------------------------------- client -> server (13.3)
-
-/** One control sample: the controls the pilot set at `applyTick`. */
-export interface InputSample extends WireControls {
-  /** Increases by one per sample within a session (a resumed session continues the sequence). */
-  seq: number;
-  applyTick: number;
-  /** Hold direction for a maneuver or target SAS mode, unit vector in inertial axes, float32 values; null otherwise. */
-  sasHold: import('../math/vec3').Vec3 | null;
-}
-
-/** Client -> server, while flying: the newest samples, repeating the changes of the last `inputRepeatMs` that are not yet acknowledged; oldest first. */
-export interface InputMessage {
-  type: 'input';
-  samples: InputSample[];
-}
-
-/** A command of the seat (ARCHITECTURE 13.3 `Command`; `PlayerCommands` minus planning and time). Port and part arguments are part keys. */
-export type WireCommand =
-  | { kind: 'stage' }
-  | { kind: 'abort' }
-  | { kind: 'sas'; on: boolean }
-  | { kind: 'sasMode'; mode: import('./controls').SasMode | import('./controls').SasTargetMode }
-  | { kind: 'rcs'; on: boolean }
-  | { kind: 'legs' }
-  | { kind: 'lights' }
-  | { kind: 'fineControl'; on: boolean }
-  | { kind: 'armPort'; portId: string; armed: boolean }
-  | { kind: 'undock'; portId: string }
-  | { kind: 'controlPoint'; partKey: string | null }
-  | { kind: 'lendPolicy'; craftId: string; policy: Partial<LendPolicy> }
-  | { kind: 'advanceLimit'; craftId: string; seconds: number }
-  | { kind: 'transfer'; from: string; to: string; resource: import('./defs').ResourceId; rate: number }
-  | { kind: 'crossfeed'; portId: string; on: boolean }
-  | { kind: 'rename'; craftId: string; name: string }
-  /** `scrap`: and out of the universe with it, unless it is docked to somebody's craft or somebody else sits in it. */
-  | { kind: 'abandon'; craftId: string; scrap: boolean }
-  /** Have a vehicle stood ready on a pad (null: whichever is free) with nobody aboard. Needs no seat; `abandon` takes it back to the hangar. */
-  | { kind: 'prepare'; vehicleId: VehicleId; site: SiteId; pad: string | null; name: string; access: BoardAccess }
-  /** The velocity reference of the SAS holds: applied at the stamped tick as the island's `reference` input. */
-  | { kind: 'velocityReference'; reference: 'surface' | 'orbit' }
-  | { kind: 'cycleVessel'; direction: 1 | -1 };
-
-/** Client -> server: a command stamped with the tick the pilot pressed it at; answered by `commandResult`. */
-export interface CommandMessage {
-  type: 'command';
-  /** Unique within the session; shared with `time` and `detach` (`reqId`). */
-  cmdId: number;
-  tick: number;
-  command: WireCommand;
-}
 
 /** A time request (13.3 `Time`). */
 export type TimeRequest =
@@ -1976,19 +1767,6 @@ export interface TimeMessage {
 export interface TargetMessage {
   type: 'target';
   ref: TargetRef | null;
-}
-
-/** Client -> server: replace the given parts of the session's subscriptions (absent keys keep their value). */
-export interface SubscribeMessage {
-  type: 'subscribe';
-  change: import('./session').Subscriptions;
-}
-
-/** Client -> server: the pilot's maneuver nodes and target for one craft, opaque to the simulation (at most 1 Hz). */
-export interface PlanMessage {
-  type: 'plan';
-  craftId: string;
-  data: Uint8Array;
 }
 
 /**
@@ -2175,9 +1953,6 @@ export const MAX_ISLAND_INPUT_BYTES = 6 * 1024 * 1024 + 512;
 /** A threshold outcome of a member, as the island names them (island-core `ThresholdOutcome`; a type test keeps the two equal). */
 export type WireThresholdOutcome = 'partDestroyed' | 'jointBroken' | 'crewLost' | 'chuteFailed' | 'touchdown' | 'splash' | 'splashed' | 'asleep' | 'awake';
 
-/** Largest member blob an `outcome` operation carries, bytes (a 42-part stack is about 7.7 kB). */
-export const MAX_OUTCOME_MEMBER_BYTES = 64 * 1024;
-
 /** The check both sides compute after an operation: parts, a hash of the craft ids in order, and the summed mass (compared to 1e-9 relative). */
 export interface IslandOpChecksum {
   partCount: number;
@@ -2217,33 +1992,6 @@ export interface IslandOpMessage {
   checksum: IslandOpChecksum | null;
 }
 
-/** One stepped vessel of a key: the exact pose, ISL frame (offsets from the island's reference orbit at the tick). */
-export interface KeyVessel {
-  slot: number;
-  /** Position and velocity offsets, m and m/s, float64 (exact). */
-  pos: import('../math/vec3').Vec3;
-  vel: import('../math/vec3').Vec3;
-  /** Attitude (VES -> inertial axes) and angular velocity (VES axes, rad/s), float32 values. */
-  att: import('../math/quat').Quat;
-  rate: import('../math/vec3').Vec3;
-  /**
-   * The vessel's non-gravitational acceleration at the key (thrust over mass, island axes, m/s^2), float32
-   * values; null when it is not thrusting. Deltas of a thrusting vessel are predicted from it (position
-   * key + v dt + a dt^2 / 2, velocity key + a dt), which keeps their residuals small under thrust; the residuals'
-   * quantisation and its bounds are those of every delta. A coasting vessel's key costs nothing for it.
-   */
-  acc: import('../math/vec3').Vec3 | null;
-  controls: WireControlState;
-}
-
-/** Server -> client, 1 Hz: the exact state of every stepped vessel of the island at `tick`. */
-export interface IslandKeyMessage {
-  type: 'islandKey';
-  island: number;
-  tick: number;
-  vessels: KeyVessel[];
-}
-
 /**
  * The POSE group of a delta: residuals against the last key, in fixed units.
  *  - position: 1/64 mm (a 1 mm grid when `coarsePos`), against keyPos + keyVel x (tick - keyTick) / 120;
@@ -2274,64 +2022,6 @@ export interface DeltaPose {
   wz: number;
 }
 
-/** Fast part state of a delta (PART-FAST): what changed against the key. */
-export type PartFastEntry =
-  /** Gimbal about the part's X and Z axes on a 1e-4 rad grid (-3.2767 .. 3.2767 rad). */
-  | { kind: 'engine'; part: number; ignited: boolean; flameout: boolean; gimbalX: number; gimbalZ: number }
-  /** Deployment 0..255 (stowed .. deployed). */
-  | { kind: 'legs'; part: number; deploy: number; broken: boolean }
-  /** Inflation 0..255 (none .. full canopy). */
-  | { kind: 'chute'; part: number; state: import('./sim').ChuteState; inflation: number };
-
-/** A vessel in contact or soft capture, sent exact (float64) with its probe anchors and port states. */
-export interface ContactState {
-  pos: import('../math/vec3').Vec3;
-  vel: import('../math/vec3').Vec3;
-  att: import('../math/quat').Quat;
-  rate: import('../math/vec3').Vec3;
-  /** Contact probes by index: touching and wet flags and the friction anchor (body-fixed frame of the body touched, m; vessel frame of the other vessel for a vessel contact). */
-  probes: { probe: number; touching: boolean; wet: boolean; anchor: import('../math/vec3').Vec3 }[];
-  /** Docking ports by part index. */
-  ports: { part: number; state: DockingPortStateName; armed: boolean; progress: number }[];
-}
-
-/** The states of a docking port (the lead's `DockingPortState.state`). */
-export type DockingPortStateName = 'disabled' | 'ready' | 'occupied' | 'soft' | 'hard' | 'cooldown';
-
-/** One vessel of a delta: only the groups that changed against the key. */
-export interface DeltaVessel {
-  slot: number;
-  /** Null when the vessel is sent in the exact contact form instead, and when the entry carries no pose at all (a control frame: `IslandDeltaMessage`). */
-  pose: DeltaPose | null;
-  controls: WireControlState | null;
-  partFast: PartFastEntry[] | null;
-  contact: ContactState | null;
-}
-
-/**
- * Server -> client, 10 / 30 / 60 Hz: the island at `tick` against the key at `keyTick` (never against another delta).
- *
- * A CONTROL FRAME (protocol 7) is a delta whose ONE vessel carries the `controls`
- * group ALONE (no pose, no part state, no contact form): the control state an input of that member's helm
- * leaves on it. Its `tick` is THE TICK THE INPUT IS APPLIED AT, which may lie ahead of the island and of every
- * key and delta sent so far; a client holds the state until its replica stands at `tick` and applies it there,
- * after the operations of that stamp, the states of one tick in the order they arrived. `keyTick` is the tick
- * of the key the session holds (`tick` when it holds none). Unlike every other delta a control frame is
- * RELIABLE: it is never replaced by a newer delta or made useless by a key, never shed, and it travels in the
- * order of the island's operations (src/net `isControlFrame`).
- *
- * THE ORDER OF THE STREAM (protocol 7): a key or a delta never crosses an operation of its island on the way.
- * What a client receives before an `islandOp` was made before it, what it receives after it was made after
- * it: the slots of a frame are read in the member list as it stands where the frame arrives in the stream.
- */
-export interface IslandDeltaMessage {
-  type: 'islandDelta';
-  island: number;
-  tick: number;
-  keyTick: number;
-  vessels: DeltaVessel[];
-}
-
 /**
  * Server -> client, with every key and delta (the per-client header of ARCHITECTURE 13.4): the pilot's
  * inputs, as applied.
@@ -2358,22 +2048,6 @@ export type InputDropReason =
   | 'noClock'
   /** The gateway placed it and the universe did not take it (the directory or the island's holder refused it). */
   | 'refused';
-
-/**
- * Server -> client, AT ONCE (protocol 7): input samples that were not applied
- * and never will be. Before this message a sample the gateway dropped for its stamp was dropped without a
- * word, and a client flew on levers the server did not hold until its own rule took the sample for lost.
- * A sample named here steers nothing, is never acknowledged, and its number is spent (the same number sent
- * again is a repeat): the client takes it out of its replica and states its levers again under a new number.
- * Reliable, in the island's class; it leaves in the flush of the frame that carried the sample.
- */
-export interface InputDroppedMessage {
-  type: 'inputDropped';
-  /** The tick of the pilot's clock at the gateway when it looked at the samples; null when the session had no pilot clock ('noClock') and for `refused` samples (the universe looked, later). */
-  clockTick: number | null;
-  /** Inclusive ranges of the client's own sample numbers, ascending, each with its reason. */
-  ranges: { from: number; to: number; reason: InputDropReason }[];
-}
 
 /**
  * Client -> server (protocol 7): the replica of the pilot's island cannot be
@@ -2437,61 +2111,6 @@ export interface NearOriginMessage {
   v: import('../math/vec3').Vec3;
 }
 
-/** One near-tier vessel: a quantised pose relative to its own island's reference orbit (`NearOriginMessage`). */
-export interface NearVessel {
-  vesselId: string;
-  island: number;
-  /** Position and velocity offsets on a 1 mm / 1 mm/s grid, or a 1 m / 1 m/s grid when `coarse`. Integers in those units. */
-  coarse: boolean;
-  px: number;
-  py: number;
-  pz: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  /** Attitude: smallest three on a 2^-15 grid (integers -23170 .. 23170), the largest component's index. */
-  attLargest: 0 | 1 | 2 | 3;
-  qa: number;
-  qb: number;
-  qc: number;
-  /** 0..255. */
-  throttle: number;
-  /** Thrust direction in VES axes, -127..127 per axis (unit vector / 127); null when no engine burns. */
-  thrust: { x: number; y: number; z: number } | null;
-  /** Next stage index of the base craft; any engine burning; a flameout. */
-  stage: number;
-  burning: boolean;
-  flameout: boolean;
-  /** The pilot's controls when the island is warm (tau <= 60 s); null otherwise. */
-  controls: WireControlState | null;
-}
-
-/**
- * Server -> client, 10 Hz within 20 km (`band: 'near'`) and 2 Hz beyond (`'far'`): the near tier (14, tier B). What stands
- * at rest outside every island is in the `far` band's message at any distance (each vessel says its own grid, `coarse`).
- * The two bands are separate messages, each superseding only its own band. (`band` is an addition to 13.3.)
- */
-export interface NearMessage {
-  type: 'near';
-  band: 'near' | 'far';
-  tick: number;
-  vessels: NearVessel[];
-}
-
-/**
- * Server -> client (an addition to 13.3): requests of one kind were dropped by a rate limit.
- * One message per kind per window, whatever the number dropped: `ids` lists the request ids dropped (at most
- * 64; the client answers those still pending as refused), `dropped` counts every message dropped.
- */
-export interface RateLimitedMessage {
-  type: 'rateLimited';
-  what: 'command' | 'time' | 'seat' | 'subscribe' | 'plan' | 'quick' | 'target' | 'input' | 'names';
-  dropped: number;
-  ids: number[];
-  /** When the client may send this kind again, ms from now. */
-  retryAfterMs: number;
-}
-
 /** Osculating elements of a thrusting craft of the relevant set (1 Hz while it thrusts). */
 export interface OsculatingElements {
   vesselId: string;
@@ -2535,22 +2154,6 @@ export interface RelevantDeltaMessage {
   changed: CensusEntry[];
   removed: string[];
   elements: OsculatingElements[];
-}
-
-/** A piece of a committed worldline. */
-export type WorldlineSegment =
-  | { kind: 'conic'; bodyId: BodyId; conic: ConicElements; fromTick: number; toTick: number }
-  /** Sampled integrated arc: BCI state at each sample tick (1 Hz). */
-  | { kind: 'arc'; bodyId: BodyId; samples: { tick: number; r: import('../math/vec3').Vec3; v: import('../math/vec3').Vec3 }[] }
-  | { kind: 'rest'; bodyId: BodyId; latitude: number; longitude: number; altitude: number; fromTick: number; toTick: number };
-
-/** Server -> client, on request (`Subscriptions.worldlineOf`): committed segments of one vessel between two ticks. */
-export interface WorldlineMessage {
-  type: 'worldline';
-  vesselId: string;
-  fromTick: number;
-  toTick: number;
-  segments: WorldlineSegment[];
 }
 
 /** Server -> client: the pilot's screened encounters and proximity warnings (replaces the previous list). */
@@ -2766,8 +2369,6 @@ export interface CensusDeltaDocument {
   unlisted: CensusUnlisted | null;
 }
 
-export type CensusDocument = CensusSnapshotDocument | CensusDeltaDocument;
-
 /**
  * `GET <pub>/live.json`: the menu's picture, the same for every viewer, JSON. Built by the
  * directory at most once a second and only while somebody asks, served by the publisher.
@@ -2801,72 +2402,3 @@ export interface StatusDocument {
   online: number;
   softCap: number;
 }
-
-// ------------------------------------------------------------------------------------------- unions
-
-/** Everything a client sends on its socket. */
-export type ClientMessage =
-  | NamesMessage
-  | HelloMessage
-  | AuthMessage
-  | SpawnMessage
-  | AttachMessage
-  | DetachMessage
-  | SpawnCancelMessage
-  | InputMessage
-  | CommandMessage
-  | TimeMessage
-  | TargetMessage
-  | SubscribeMessage
-  | PlanMessage
-  | QuickMessage
-  | PingMessage
-  | PongMessage
-  | TimeSyncMessage
-  | ResyncMessage
-  | ByeMessage;
-
-/** Everything a server sends on a client socket. */
-export type ServerMessage =
-  | ChallengeMessage
-  | WelcomeMessage
-  | RefusedMessage
-  | TakenOverMessage
-  | ByeMessage
-  | SeatResultMessage
-  | SpawnQueuedMessage
-  | HandlesMessage
-  | ClockMessage
-  | IslandEnterMessage
-  | IslandOpMessage
-  | IslandKeyMessage
-  | IslandDeltaMessage
-  | InputAckMessage
-  | InputDroppedMessage
-  | IslandSlowMessage
-  | EventMessage
-  | CommandResultMessage
-  | NearOriginMessage
-  | NearMessage
-  | RelevantFullMessage
-  | RelevantDeltaMessage
-  | WorldlineMessage
-  | ConjunctionsMessage
-  | DurableMessage
-  | PadsMessage
-  | ShipsMessage
-  | AssemblyMessage
-  | RosterMessage
-  | PromptsMessage
-  | FeedMessage
-  | RulesMessage
-  | NoticeMessage
-  | RateLimitedMessage
-  | NameInfoMessage
-  | PingMessage
-  | PongMessage
-  | TimeSyncReplyMessage;
-
-/** Every message of the wire: socket messages, role links and the census documents. */
-export type WireMessage = ClientMessage | ServerMessage | RouteMessage | CensusDocument;
-export type WireMessageType = WireMessage['type'];

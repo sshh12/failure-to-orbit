@@ -23,7 +23,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ScenarioDef } from '@/core/contracts/defs';
-import type { IslandEnterMessage, ServerMessage } from '@/core/contracts/net';
+import type { IslandEnterMessage } from '@/core/contracts/net';
+import type { ServerMessage } from '@/core/contracts/wire';
 import type { SimEvent } from '@/core/contracts/sim';
 import { stateBodyOf } from '../../net/client/harness/reversalRuns';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';

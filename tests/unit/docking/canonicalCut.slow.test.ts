@@ -23,9 +23,12 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import type { Quat } from '@/core/math/quat';
+import type { Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS } from '@/sim/clock';
 import { cutStride, decodeIsland, followSchedule, joinRuns, landingsBetween, type AppliedOp, type Island, type IslandDeps, type IslandInput, type ScheduleLog, type SteppedRun } from '@/sim/island';
 import { encodeVessel, hashBytes, type Vessel } from '@/sim/vessel';
+import type { Say } from '../../support/said';
 import { HOST, input, loadLibrary, orbiter, PILOT, setup, TICK0, type Setup } from '../sim-island/helpers';
 import { debrisOf, EARTH_MU, islandOf, LEO, shedPieces, type SharedScene } from './wreckScenes';
 
@@ -101,6 +104,8 @@ interface Flown {
   /** The real time flown, s, and the inputs the host gave (each may be a landing of its own). */
   realSeconds: number;
   inputs: number;
+  /** How the first member stands at the end. */
+  end: { r: Vec3; v: Vec3; q: Quat; w: Vec3 };
 }
 
 /**
@@ -193,7 +198,8 @@ function fly(scene: SharedScene, stretches: readonly Stretch[], pass: number, ev
   }
   // It stands within one stride of the end (the control interval times the last rate: the grid as the lead set it).
   expect(end - server.tick).toBeLessThan(CONTROL_TICKS * Math.max(1, Math.floor(stretches[stretches.length - 1]!.rate)));
-  return { server: serverAt, members, replica: replicaAt, steps, landings, rails, realSeconds: realSoFar, inputs: given };
+  const stood = server.members[0]!.vessel;
+  return { server: serverAt, members, replica: replicaAt, steps, landings, rails, realSeconds: realSoFar, inputs: given, end: { r: { ...stood.r }, v: { ...stood.v }, q: { ...stood.q }, w: { ...stood.w } } };
 }
 
 const capsule = (spin: number): SharedScene => {
@@ -265,25 +271,40 @@ describe('THE CANONICAL CUT: the server and its replica are one hash at every la
     }
   });
 
-  it('A REFUSED INPUT IS NO LANDING: the levers of an account not at the helm, queued for ticks on rails, change no landing and no hash', () => {
-    const plain = fly(capsule(0.03), [{ rate: 1, seconds: 4 }], 5, 1);
-    const sent = new Set<number>();
-    const refused = fly(capsule(0.03), [{ rate: 1, seconds: 4 }], 5, 1, (server) => {
-      const at = server.tick + 3;
-      if (at % CONTROL_TICKS === 0 || sent.has(at) || sent.size >= 20) return [];
-      sent.add(at);
-      return [input(at, { kind: 'controls', vesselId: 'alpha', controls: { pitch: 1, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 }, sasHold: null }, 'pilot-b')];
-    });
-    expect(sent.size).toBe(20);
-    expect(refused.steps).toBe(plain.steps);
-    expect(refused.landings).toBe(plain.landings);
+  it('WHAT A PASSENGER DOES IS NO LANDING: a button of the helm, refused, changes no hash; their own levers, kept at their seat, move nothing; both queued for ticks on rails', () => {
+    const passenger = 'pilot-b';
+    /** The flight with a passenger who does `word` twenty times, each for a tick on rails; null: they only sit there. */
+    const flown = (word: Say | null): { f: Flown; last: number } => {
+      const sent = new Set<number>();
+      let aboard = false;
+      const f = fly(capsule(0.03), [{ rate: 1, seconds: 4 }], 5, 1, (server) => {
+        if (!aboard) {
+          aboard = true;
+          return [input(server.tick, { kind: 'seat', vesselId: 'alpha', aboard: true, craftId: 'alpha' }, passenger)];
+        }
+        const at = server.tick + 3;
+        if (word === null || at % CONTROL_TICKS === 0 || sent.has(at) || sent.size >= 20) return [];
+        sent.add(at);
+        return [input(at, word, passenger)];
+      });
+      expect(sent.size).toBe(word === null ? 0 : 20);
+      return { f, last: Math.max(...sent) };
+    };
+    const plain = flown(null).f;
+    const refused = flown({ kind: 'command', vesselId: 'alpha', command: { kind: 'sasMode', mode: 'retrograde' } });
+    expect(refused.f.steps).toBe(plain.steps);
+    expect(refused.f.landings).toBe(plain.landings);
     // Every member to the bit at every landing (the queues differ while the refused inputs wait: they are in the island's
     // bytes until the landing that refuses them); once the last is refused, the whole island is one.
-    const last = Math.max(...sent);
-    for (const [tick, m] of plain.members) expect(refused.members.get(tick), `landing ${tick}`).toBe(m);
-    for (const [tick, h] of plain.server) if (tick >= last + CONTROL_TICKS) expect(refused.server.get(tick), `landing ${tick}`).toBe(h);
-    // And the replica of the flight with them is its server at every landing.
-    oneHash(refused, 'refused levers', 100);
+    for (const [tick, m] of plain.members) expect(refused.f.members.get(tick), `landing ${tick}`).toBe(m);
+    for (const [tick, h] of plain.server) if (tick >= refused.last + CONTROL_TICKS) expect(refused.f.server.get(tick), `landing ${tick}`).toBe(h);
+    oneHash(refused.f, 'a refused button', 100);
+
+    const levers = flown({ kind: 'controls', vesselId: 'alpha', controls: { pitch: 1, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 }, sasHold: null }).f;
+    expect(levers.steps).toBe(plain.steps);
+    expect([...levers.server.keys()]).toEqual([...plain.server.keys()]);
+    expect(levers.end).toEqual(plain.end);
+    oneHash(levers, "a passenger's levers", 100);
   });
 });
 

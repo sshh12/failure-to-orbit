@@ -2,7 +2,7 @@
  * Rails equivalence of the tick-grid step (lead decision in
  * docs/requests/sim-core-v2-1.md, item 2): the Kepler propagator (src/sim/orbit) is untouched by the step,
  * only the instants a rails advance lands on moved to whole ticks. From the state of every coast milestone
- * of the v1 baseline (tests/mission/baseline-v1.json), rails advances to a handful of later instants land on
+ * of the recorded mission (tests/mission/baseline.json), rails advances to a handful of later instants land on
  * ticks and give the state of the conic evaluated at that tick by the propagator itself.
  */
 import fs from 'node:fs';
@@ -38,7 +38,7 @@ let milestones: BaselineMilestone[];
 beforeAll(async () => {
   defs = await loadLibrary();
   terrain = flatTerrain(defs, { earth: -100, moon: 0 });
-  milestones = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests', 'mission', 'baseline-v1.json'), 'utf8')) as { milestones: BaselineMilestone[] }).milestones;
+  milestones = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests', 'mission', 'baseline.json'), 'utf8')) as { milestones: BaselineMilestone[] }).milestones;
 });
 
 describe('rails advances from the coast states of the v1 baseline', () => {

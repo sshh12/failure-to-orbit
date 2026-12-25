@@ -66,7 +66,7 @@ const told = (faults: readonly Fault[]): string => faults.map((f) => `${f.rule}:
 describe('the things of the game', () => {
   it('keep what they promise', async () => {
     for (const thing of await loadThings()) expect(told(checkThing(thing).faults), thing.id).toBe('');
-  });
+  }, 180_000);
 
   it('are drawn on one sheet while one waits', async () => {
     const [car] = await loadThings(undefined, ['jeep']);

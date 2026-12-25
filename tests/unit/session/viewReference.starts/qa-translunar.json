@@ -1,0 +1,48 @@
+{
+  "id": "qa-translunar",
+  "name": "QA: translunar coast (lander stack)",
+  "vehicle": "meridian-lunar",
+  "site": "ka-lae",
+  "pad": "lc-1",
+  "startUt": 938274710.8666667,
+  "start": {
+    "kind": "state",
+    "bodyId": "earth",
+    "r": [
+      -40833569.17093006,
+      -74170425.96003316,
+      -24530966.193109874
+    ],
+    "v": [
+      -502.84298364857614,
+      -2557.757958013859,
+      -916.991721509432
+    ],
+    "attitude": "prograde"
+  },
+  "stagesAlreadyFired": 5,
+  "resources": {
+    "capsule": {
+      "RCSProp": 150,
+      "Ablator": 150
+    },
+    "ascent-stage": {
+      "LOX": 8452.174,
+      "CH4": 2347.826,
+      "RCSProp": 244.237
+    },
+    "descent-stage": {
+      "LOX": 28144.85,
+      "CH4": 7818.014,
+      "RCSProp": 181.549
+    }
+  },
+  "target": "moon",
+  "suggestedLanding": {
+    "bodyId": "moon",
+    "latDeg": 0.661471,
+    "lonDeg": 23.435999,
+    "name": "Mare Tranquillitatis"
+  },
+  "milestones": []
+}

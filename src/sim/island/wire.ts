@@ -1,19 +1,10 @@
 /**
- * THE CONTROL STATE OF A HELM ON THE WIRE, AND BACK: the one rule a server and a
- * client must make alike. A server states the control state of a member in the wire's units (`wireControlsOf`:
- * in keys, deltas and control frames); a replica turns the state of another pilot's vessel back into the inputs
- * of that vessel's helm (`inputsOfControlState`) and an island's stage or legs event back into the helm's
- * command (`inputOfCommandEvent`); both take a pilot's levers from wire units with `controlsOfWire`.
- *
- * They read the island, its members and the wire's types, and nothing of a universe's directory: they stand
- * here so that src/client (which may import src/core, src/sim and src/net, and never src/universe) and
- * src/universe import ONE set (they were stated in src/universe/messages.ts and
- * again in src/client/net/wire.ts, with a test that held the two equal). src/universe/messages.ts re-exports
- * them under the same names.
+ * WHAT A PILOT SAYS, AS INPUTS OF THE STATION THEY SIT AT, AND BACK: the one rule a server and a client must make alike (`inputOfWord`,
+ * `wordOf`), and an island's stage or legs event as the helm's command, for a replica (`inputOfCommandEvent`).
  */
 import type { ActionArg } from '@/core/contracts/control';
 import type { ControlInputs } from '@/core/contracts/controls';
-import { TICKS_PER_SECOND, type WireControls, type WireControlState } from '@/core/contracts/net';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import { readControls } from '@/core/controls/pack';
 import type { Vec3 } from '@/core/math/vec3';
@@ -21,52 +12,17 @@ import { placesOf, type Profile, profileAt } from '../control/stations';
 import { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '../control/words';
 import { legsDeployed } from '../vessel';
 import { nameOfPart, samePart } from '../vessel/ids';
-import type { Island, IslandInput, IslandMember } from './api';
+import type { Island, IslandInput } from './api';
 import type { IslandImpl } from './island';
 import { profilesOf, type Seat, seatFor, seatOfPrincipal } from './seats';
 
 const TPS = TICKS_PER_SECOND;
-const f32 = Math.fround;
-const axis = (x: number): number => Math.max(-127, Math.min(127, Math.round(x * 127)));
-
-/**
- * The applied control state of a member as island frames carry it: the helm's latched controls, SAS and RCS.
- * The hold direction of a vessel with a helm is the SEAT's (what its pilot gave; null when it gave none: the
- * island computes the direction of a prograde, normal or radial hold from the state on both sides), so a
- * replica that gives the helm this state as inputs has the server's seat to the bit.
- */
-export function wireControlsOf(island: Island, m: IslandMember): WireControlState {
-  const v = m.vessel;
-  const seat = steererOf(island, v.id);
-  const c = seat?.controls ?? v.appliedControls;
-  const hold = seat ? seat.sasHold : v.sas.holdDir;
-  return {
-    throttle: Math.max(0, Math.min(255, Math.round(c.throttle * 255))),
-    pitch: axis(c.pitch),
-    yaw: axis(c.yaw),
-    roll: axis(c.roll),
-    tx: axis(c.translate.x),
-    ty: axis(c.translate.y),
-    tz: axis(c.translate.z),
-    sasEnabled: v.sas.enabled,
-    rcsEnabled: v.rcsEnabled,
-    fineControl: v.fineControl,
-    sasMode: v.sas.mode,
-    sasHold: hold ? { x: f32(hold.x), y: f32(hold.y), z: f32(hold.z) } : null,
-    velocityReference: seat?.reference ?? 'orbit',
-  };
-}
 
 /** Who steers a member, a person or a plan. */
 function steererOf(island: Island, vesselId: string): Seat | null {
   const own = island as IslandImpl;
   const rec = own.rec(vesselId);
   return rec === null ? null : seatFor(own, rec);
-}
-
-/** A pilot's levers as the island latches them, from wire units: the one conversion a gateway and a replica both make. */
-export function controlsOfWire(c: WireControls): ControlInputs {
-  return { pitch: c.pitch / 127, yaw: c.yaw / 127, roll: c.roll / 127, translate: { x: c.tx / 127, y: c.ty / 127, z: c.tz / 127 }, throttle: c.throttle / 255 };
 }
 
 /** What a socket brings of a pilot: a sample, or a button, of the station whose number it names. */
@@ -127,34 +83,6 @@ export function wordOf(island: IslandImpl, input: IslandInput): SeatWord | null 
   const { profile } = handOfAccount(island, input.accountId);
   const command = profile === null ? null : commandOf(profile.def, input);
   return command === null ? null : command.kind === 'reference' ? command : { kind: 'command', command };
-}
-
-/**
- * For a replica: the inputs of the helm of `vesselId` that make the control state a key or a delta reports for that member at `tick`
- * (the levers and the hold direction always, the switches where the replica's member differs). It applies them, in this order, when it
- * stands at `tick`, after the operations of that stamp; a state it holds already changes nothing. Empty for a member nobody steers.
- * What a plan has is said as the plan's, so that no hand of the replica takes it over.
- */
-export function inputsOfControlState(island: Island, vesselId: string, state: WireControlState, tick: number): IslandInput[] {
-  const m = island.member(vesselId);
-  const seat = steererOf(island, vesselId);
-  const station = seat?.station ?? null;
-  const profile = seat?.flown ?? null;
-  if (!m || seat === null || station === null || profile === null) return [];
-  const v = m.vessel;
-  const words: SeatWord[] = [];
-  const say = (command: SeatCommand): void => void words.push({ kind: 'command', command });
-  if (v.sas.enabled !== state.sasEnabled) say({ kind: 'sas', on: state.sasEnabled });
-  if (v.sas.mode !== state.sasMode) say({ kind: 'sasMode', mode: state.sasMode });
-  if (v.rcsEnabled !== state.rcsEnabled) say({ kind: 'rcs', on: state.rcsEnabled });
-  if (v.fineControl !== state.fineControl) say({ kind: 'fineControl', on: state.fineControl });
-  if (seat.reference !== state.velocityReference) words.push({ kind: 'reference', reference: state.velocityReference });
-  const out = words.map((word) => island.inputOf(seat.accountId, word, { tick, seq: 0 }));
-  const asked = handOf(profile.def, controlsOfWire(state), state.sasHold);
-  const sample = (accountId: string, number: number, values: number[]): void => void out.push({ kind: 'controls', tick, accountId, seq: 0, station: number, controls: { profile: profile.number, values } });
-  if (station.goal !== null) sample(station.goal, 0, asked);
-  if (station.goal !== seat.accountId) sample(seat.accountId, seat.number, asked.map((x, i) => (station.drivers[profile.groupOf[i]!] === 'plan' ? station.hand[i]! : x)));
-  return out;
 }
 
 /**

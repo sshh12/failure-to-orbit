@@ -22,7 +22,8 @@ import { describe, expect, it } from 'vitest';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { Prng } from '@/core/math/hash';
 import { v3 } from '@/core/math/vec3';
-import { encodeMessage } from '@/net/codec/v21/framing';
+import { encodeMessage } from '@/net/codec/framing';
+import { HandleTableOut } from '@/net/codec/handles';
 import { replayJournal, workOf } from '@/universe/host';
 import { clockMessageOf } from '@/universe/messages';
 import { TPS } from '@/universe/records';
@@ -117,7 +118,7 @@ async function flight(scene: 'pieces' | 'craft', passes: number, rules?: Univers
       out.clock.limitedBy = own?.clock.limitedBy?.kind ?? null;
       out.clock.vessels = own?.clock.limitedBy?.vesselIds.length ?? 0;
       try {
-        if (own) encodeMessage(own);
+        if (own) encodeMessage(own, new HandleTableOut());
         out.clock.encodes = 'encodes';
       } catch (e) {
         out.clock.encodes = String(e);

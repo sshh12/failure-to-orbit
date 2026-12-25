@@ -1,31 +1,24 @@
 /**
- * Mission records and their comparison with tests/mission/baseline-v1.json (lead-owned). The two
- * comparisons, EXACT and ENVELOPE, and why there are two, are in tools/dev/mission-baseline.ts.
+ * Mission records and their comparison with tests/mission/baseline.json. The two comparisons, EXACT and ENVELOPE, and why
+ * there are two, are in tools/dev/mission-baseline.ts.
  *
  * Comparisons (nothing flies):
- *   npx tsx tools/dev/record-mission-baseline.ts --exact <record.json>
- *       EXACT against the baseline: every milestone equal; prints where a difference starts. Exit 1 on one.
- *   npx tsx tools/dev/record-mission-baseline.ts --envelope <record.json> --controls <controls.json>
- *       ENVELOPE against the baseline: per milestone the same body and situation, and the event mission
- *       time, da/a, e and i within twice the largest difference among the control flights of the controls
- *       file; prints the table. Exit 1 when a milestone is outside. `--reference <record.json>` compares
- *       against another record than the baseline. What this does and does not catch: mission-baseline.ts.
+ *   npx tsx tools/dev/record-mission-baseline.ts --exact <record.json> [--reference <record.json>]
+ *       every milestone equal; prints where a difference begins. Exit 1 on one.
+ *   npx tsx tools/dev/record-mission-baseline.ts --envelope <record.json> [--reference <record.json>] [--controls <controls.json>]
+ *       within twice the spread of the control flights; prints the table. Exit 1 when a milestone is outside.
  *
- * Flights (each flies the tree's `lunar-direct` once, about a minute; through the gate):
+ * Flights (about a minute each; through the gate):
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/dev/record-mission-baseline.ts --check
- *       fly and compare EXACT against the baseline
+ *       fly and compare EXACT with the baseline
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/dev/record-mission-baseline.ts --out <file> [--label <text>]
- *       fly and write the record to <file> (a candidate for --envelope, or one control flight)
- *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/dev/record-mission-baseline.ts --record-baseline
- *       fly and REWRITE tests/mission/baseline-v1.json: the lead's act only.
+ *       fly and write the record to <file>: what `--exact` holds a changed tree against
+ *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/dev/record-mission-baseline.ts --record
+ *       fly the nominal flight and its control flights and write baseline.json and controls.json anew: only after a
+ *       change of the rules that was meant to move the flight
  *
- * A step's owner who needs flights this script cannot make (control flights with shifted starts) uses
- * `captureMilestones()` below with its own `fly()` set-up and writes the records with `writeRecord()`; a
- * controls file is `{ "controls": [ <record>, ... ] }`.
- *
- * The flight is the one `npm run test:mission` flies (tests/mission/harness.ts `fly()`: the real session on
- * the real baked tiles, the scripted pilot, the terrain await protocol). At the first control tick at which a
- * milestone is on record, the capture notes the active vessel's state from `peek()`.
+ * The flight is the one `npm run test:mission` flies (tests/mission/harness.ts `fly()`). At the first control tick at
+ * which a milestone is on record, the capture notes the active vessel's state from `peek()`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,8 +28,11 @@ import type { MilestoneRecord, SimSnapshot } from '../../src/core/contracts/sim'
 import { COMPARE_DOC, compareEnvelope, compareExact, describeEnvelope, describeExact, elementsOf, normaliseRecord, parseControls, type MilestoneState, type MissionRecord } from './mission-baseline';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const BASELINE_FILE = path.join(repoRoot, 'tests', 'mission', 'baseline-v1.json');
+export const BASELINE_FILE = path.join(repoRoot, 'tests', 'mission', 'baseline.json');
+export const CONTROLS_FILE = path.join(repoRoot, 'tests', 'mission', 'controls.json');
 const SCENARIO = 'lunar-direct';
+/** How far the control flights start from the nominal one, ticks: inside one control tick, and over it. */
+const CONTROL_SHIFTS = [-1, 1, 2, 4] as const;
 
 type PendingState = Omit<MilestoneState, 'elements'>;
 
@@ -130,10 +126,10 @@ export function readRecord(file: string, label = path.basename(file)): MissionRe
 }
 
 /** Fly the tree's mission once and return its record. The simulation is imported only here. */
-async function flyRecord(label: string): Promise<MissionRecord> {
+async function flyRecord(label: string, startShiftTicks = 0): Promise<MissionRecord> {
   const { fly, tileContentHashes } = await import('../../tests/mission/harness');
   const capture = captureMilestones(label);
-  const flight = await fly({ scenario: SCENARIO, onPilotTick: capture.onPilotTick });
+  const flight = await fly({ scenario: SCENARIO, startShiftTicks, onPilotTick: capture.onPilotTick });
   return capture.finish(flight, tileContentHashes(flight.defs));
 }
 
@@ -152,8 +148,7 @@ async function main(argv: string[]): Promise<number> {
     return diffs.length === 0 ? 0 : 1;
   }
   if (argv.includes('--envelope')) {
-    const controlsFile = value('--controls');
-    if (!controlsFile) throw new Error('--envelope needs --controls <controls.json> (the control flights of the reference code with shifted starts)');
+    const controlsFile = value('--controls') ?? CONTROLS_FILE;
     const reference = readRecord(referenceFile);
     const candidate = readRecord(path.resolve(value('--envelope') ?? ''));
     const controls = parseControls(JSON.parse(fs.readFileSync(path.resolve(controlsFile), 'utf8')));
@@ -176,13 +171,16 @@ async function main(argv: string[]): Promise<number> {
     console.log(`mission record: wrote ${path.relative(repoRoot, file)}: state hash ${record.stateHash}, ${record.steps} steps, ${record.milestones.length} milestones`);
     return 0;
   }
-  if (argv.includes('--record-baseline')) {
-    const record = await flyRecord('v1');
-    writeRecord(BASELINE_FILE, record);
-    console.log(`mission baseline: wrote ${path.relative(repoRoot, BASELINE_FILE)}: state hash ${record.stateHash}, ${record.steps} steps, ${record.milestones.length} milestones; splashdown in "${record.final.recoveryZone}"`);
+  if (argv.includes('--record')) {
+    const baseline = await flyRecord('nominal');
+    const controls: MissionRecord[] = [];
+    for (const ticks of CONTROL_SHIFTS) controls.push(await flyRecord(`start ${ticks > 0 ? '+' : ''}${ticks} ticks`, ticks));
+    writeRecord(BASELINE_FILE, baseline);
+    fs.writeFileSync(CONTROLS_FILE, `${JSON.stringify({ controls }, null, 1)}\n`);
+    console.log(`mission baseline: state hash ${baseline.stateHash}, ${baseline.steps} steps, ${baseline.milestones.length} milestones, splashdown in "${baseline.final.recoveryZone}"; ${controls.length} control flights`);
     return 0;
   }
-  console.error('usage: record-mission-baseline.ts --exact <record> | --envelope <record> --controls <file> [--reference <record>] | --check | --out <file> [--label <text>] | --record-baseline');
+  console.error('usage: record-mission-baseline.ts --exact <record> | --envelope <record> [--controls <file>] [--reference <record>] | --check | --out <file> [--label <text>] | --record');
   return 2;
 }
 

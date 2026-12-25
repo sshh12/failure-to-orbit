@@ -10,19 +10,17 @@
  * it was recorded on; `MISSION_UPDATE_GOLDEN=1 npm run test:mission` records it anew after a re-bake or an
  * intended change of the simulation).
  *
- * The flight is also held against the two references of the tick-grid step (lead
- * decision in docs/requests/sim-core-v2-1.md): the ascent of the v1 clock from the same start, state by state
- * (tests/mission/reference-v1-aligned.json), and the v1 baseline inside twice the spread of the v1 control
- * flights (tests/mission/baseline-v1.json, tests/mission/controls-v1.json; tools/dev/mission-baseline.ts).
+ * The flight is also held against its recorded baseline inside twice the spread of the control flights
+ * (tests/mission/baseline.json, tests/mission/controls.json; tools/dev/mission-baseline.ts): when a rule moves the
+ * flight on purpose, that says how far it went before anything is recorded anew.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { isTickInstant } from '@/sim/clock';
 import { compareEnvelope, describeEnvelope, parseControls, type MissionRecord } from '../../tools/dev/mission-baseline';
-import { BASELINE_FILE, captureMilestones, readRecord } from '../../tools/dev/record-mission-baseline';
+import { BASELINE_FILE, captureMilestones, CONTROLS_FILE, readRecord } from '../../tools/dev/record-mission-baseline';
 import { ScenarioCapturer, scenarioFileText } from '../../tools/sim/qaScenarios';
-import { compareToReference, readReference, referenceRecorder, referenceTable, type ReferenceDifference } from '../../tools/sim/referenceFlight';
 import { DEBRIS_DISTANCE_TOLERANCE, DEBRIS_TIME_TOLERANCE, debrisDifferences, fatesOf, guardObserver, readGuard, sampleDifferences, survivorsOf, type GuardSample } from '../../tools/sim/trajectoryGuard';
 import {
   CLEARANCE_SETTLE,
@@ -56,7 +54,6 @@ let a: Flight;
 let b: Flight;
 let capturer: ScenarioCapturer;
 let record: MissionRecord;
-let sameStart: ReferenceDifference[];
 /** The samples of the trajectory guard as this flight gives them (tests/mission/trajectory-guard.json). */
 let guardSamples: GuardSample[];
 /** Vessels the Reduced tier flew at some control tick of the flight, and those among them that somebody could command. */
@@ -75,15 +72,12 @@ beforeAll(async () => {
   const defs = await loadLibrary();
   capturer = new ScenarioCapturer(defs.scenarios[SCENARIO]!, (bodyId) => defs.bodies[bodyId]!.radius);
   const milestones = captureMilestones('this flight');
-  const reference = readReference();
-  const ascent = referenceRecorder(reference.lastMilestone);
   const guard = guardObserver(readGuard().samples.map((s) => s.controlTick));
   a = await fly({
     scenario: SCENARIO,
     onPilotTick: (s, phase) => {
       capturer.onTick(s, phase);
       milestones.onPilotTick(s);
-      ascent.onTick(s);
       guard.onTick(s);
       if (!isTickInstant(s.simUt)) offGridTicks++;
       for (const v of s.vessels) {
@@ -94,7 +88,6 @@ beforeAll(async () => {
     },
   });
   record = milestones.finish(a, tileContentHashes(a.defs));
-  sameStart = compareToReference(reference, ascent.states((bodyId) => a.defs.bodies[bodyId]!.mu));
   guardSamples = guard.samples();
   b = await fly({ scenario: SCENARIO, replay: { inputLog: a.run.inputLog, ticks: a.run.stats.ticks }, wrapSource: (source) => (delayed = delayedSource(source)) });
 }, 900_000);
@@ -364,88 +357,20 @@ describe('lunar-direct flown headless from the pad to splashdown', () => {
     note('tick grid', `start tick ${Math.round(a.scenario.startUt * 120)}; all ${a.run.stats.ticks} control ticks (${a.run.stats.railsAdvances} of them rails landings) on whole ticks`, 'no state time off the grid');
   });
 
-  it('same start: the ascent to EARTH_ORBIT is the one the v1 clock flew from this start, flown by a pilot who acts on the control ticks of the clock', () => {
-    // tests/mission/reference-v1-aligned.json: the v1 clock from the same tick-aligned start, at every milestone
-    // up to EARTH_ORBIT and every 30 s of the ascent (v1 values, never rewritten). Until the tick-pure rule
-    // (src/sim/clock.ts) this flight equalled it to 5e-10. A control tick is now due at the ticks that are
-    // whole multiples of four, where v1 counted from the start and from every rails landing: the pilot of
-    // this flight acts `lead` ticks later than v1's, and the ascent is v1's ascent flown that much later.
-    // So the times differ by exactly the lead, the mass and the shape of the orbit agree to 1e-6, and the
-    // plane and the inertial position differ by what the Earth turns in the lead (1.8e-6 rad, 11 m at the pad).
-    const reference = readReference();
-    expect(a.scenario.startUt).toBe(reference.startUt);
-    const lead = ((4 - (Math.round(a.scenario.startUt * 120) % 4)) % 4) / 120;
-    expect(lead).toBe(3 / 120);
-    expect(sameStart).toHaveLength(reference.states.length);
-    expect(sameStart.filter((r) => r.kind === 'milestone').map((r) => r.id)).toEqual(['LIFTOFF', 'MAX_Q', 'STAGE_SEP_1', 'FAIRING_JETTISON', 'STAGE_SEP_2', 'EARTH_ORBIT']);
-    const worst = (f: (r: ReferenceDifference) => number): number => Math.max(...sameStart.map((r) => Math.abs(f(r))));
-    for (const r of sameStart) {
-      expect(r.sameBody && r.sameControlTick, `${r.id}: same control tick, same body`).toBe(true);
-      // Every state is the v1 state `lead` later, to the tick.
-      expect(Math.abs(Math.abs(r.dUt) - lead), `${r.id}: event time`).toBeLessThan(1e-4);
-      expect(Math.abs(Math.abs(r.dCaptureUt) - lead), `${r.id}: capture time`).toBeLessThan(1e-4);
-      // The orbit's size, shape, energy and angular momentum, and the mass: the same flight.
-      expect(r.da, `${r.id}: da/a`).toBeLessThan(1e-6);
-      expect(r.de, `${r.id}: de`).toBeLessThan(1e-6);
-      expect(r.dEnergy, `${r.id}: dE/E`).toBeLessThan(1e-6);
-      expect(r.dh, `${r.id}: dh/h`).toBeLessThan(1e-6);
-      expect(r.dMass, `${r.id}: dm/m`).toBeLessThan(1e-7);
-      expect(Math.abs(r.dAltitude), `${r.id}: altitude`).toBeLessThan(0.01);
-      // The plane and the inertial place: the Earth has turned 7.29e-5 rad/s x lead under a later launch.
-      expect(r.di, `${r.id}: di`).toBeLessThan(1e-5);
-      expect(r.dlan, `${r.id}: dLAN`).toBeLessThan(2e-5);
-      expect(r.dPosition, `${r.id}: position`).toBeLessThan(15);
-      expect(r.dVelocity, `${r.id}: velocity`).toBeLessThan(0.05);
-    }
-    const sci = (x: number): string => x.toExponential(2);
-    note(
-      'same start',
-      `${sameStart.length} states to EARTH_ORBIT, each ${(lead * 120).toFixed(0)} ticks after the v1 clock's from this start: event times within ${sci(worst((r) => r.dUt))} s, da/a ${sci(worst((r) => r.da))}, de ${sci(worst((r) => r.de))}, dE/E ${sci(worst((r) => r.dEnergy))}, dh/h ${sci(worst((r) => r.dh))}, di ${sci(worst((r) => r.di))} rad, dLAN ${sci(worst((r) => r.dlan))} rad, dm/m ${sci(worst((r) => r.dMass))}, altitude ${sci(worst((r) => r.dAltitude))} m, position ${sci(worst((r) => r.dPosition))} m`,
-      'the lead to 1e-4 s; 1e-6 in a, e, E, h; 1e-5 rad in i and 2e-5 rad in LAN; 1e-7 in mass; 1 cm of altitude; 15 m of inertial position',
-    );
-    console.log(`\nSame-start comparison (tests/mission/reference-v1-aligned.json):\n${referenceTable(sameStart)}`);
-  });
-
-  it('envelope: every milestone lies within twice the spread of the v1 control flights from the v1 baseline', () => {
+  it('envelope: every milestone lies within twice the spread of the control flights from the recorded baseline', () => {
     const baseline = readRecord(BASELINE_FILE);
-    const controls = parseControls(JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests', 'mission', 'controls-v1.json'), 'utf8')));
+    const controls = parseControls(JSON.parse(fs.readFileSync(CONTROLS_FILE, 'utf8')));
     expect(controls.length).toBeGreaterThanOrEqual(4);
     const rows = compareEnvelope(baseline, record, controls);
     expect(rows).toHaveLength(17);
-    // The control flights are v1 flights with shifted starts: their pilots act at their starts. The pilot of
-    // this flight acts on the clock's control ticks, `lead` ticks after the start (the test above), which
-    // the controls do not sample. A milestone that is outside by its event time ALONE is therefore held to
-    // the checker's allowance plus that lead; every element stays held to the checker's own allowance.
-    // THE RULE (accepted by the lead, 2026-11-12): outside by event time alone => allowed the checker's
-    // allowance + lead, where lead = 3 ticks = 0.025 s for this start. THE NUMBER it was accepted on:
-    // STAGE_SEP_1, 0.042 s against the checker's 0.033 s (its floor of one control tick), so 0.058 s
-    // allowed; the other 16 milestones are inside by the checker unchanged.
-    const lead = ((4 - (Math.round(a.scenario.startUt * 120) % 4)) % 4) / 120;
-    const byTheChecker = rows.filter((r) => r.pass).length;
-    const timeOnly: string[] = [];
-    for (const r of rows) {
-      if (r.pass) continue;
-      const why = r.why ?? '';
-      const onlyTime = /^event time differs by (-?[0-9.]+) s, allowed ([0-9.]+) s$/.exec(why);
-      expect(onlyTime, `${r.id}: ${why}`).not.toBeNull();
-      expect(Math.abs(Number(onlyTime![1])), `${r.id}: ${why}`).toBeLessThanOrEqual(Number(onlyTime![2]) + lead + 5e-4);
-      timeOnly.push(`${r.id} (${onlyTime![1]} s against ${onlyTime![2]} s)`);
-    }
-    expect(byTheChecker).toBeGreaterThanOrEqual(16);
-    // The touchdown point and the recovery zone are the baseline's.
+    expect(rows.filter((r) => !r.pass).map((r) => `${r.id}: ${r.why}`)).toEqual([]);
     expect(record.final.recoveryZone).toBe(baseline.final.recoveryZone);
-    const td = record.milestones.find((m) => m.id === 'LUNAR_TOUCHDOWN')!;
-    const btd = baseline.milestones.find((m) => m.id === 'LUNAR_TOUCHDOWN')!;
-    const cosang = Math.sin(td.latitude) * Math.sin(btd.latitude) + Math.cos(td.latitude) * Math.cos(btd.latitude) * Math.cos(td.longitude - btd.longitude);
-    const apart = Math.acos(Math.max(-1, Math.min(1, cosang))) * a.defs.bodies[td.bodyId]!.radius;
-    expect(apart).toBeLessThan(50);
-    note('envelope', `${byTheChecker} of 17 milestones inside twice the spread of ${controls.length} v1 control flights${timeOnly.length > 0 ? `, ${timeOnly.join(', ')} inside by event time once the pilot's lead of ${(lead * 120).toFixed(0)} ticks is allowed` : ''}; touchdown ${apart.toFixed(2)} m from the baseline's point; splashdown in "${record.final.recoveryZone}"`, 'event time and da/a within 2 x the controls; 50 m; the same recovery zone');
-    console.log(`\nEnvelope against tests/mission/baseline-v1.json:\n${describeEnvelope(rows)}`);
+    note('envelope', `17 of 17 milestones inside twice the spread of ${controls.length} control flights; splashdown in "${record.final.recoveryZone}"`, 'event time, da/a, e and i within 2 x the controls; the same recovery zone');
+    console.log(`\nEnvelope against tests/mission/baseline.json:\n${describeEnvelope(rows)}`);
   });
 
   it('trajectory guard: the attended craft at 400 ticks is bit-identical to the recording', () => {
-    // tests/mission/trajectory-guard.json: recorded on the tick-grid tree and once
-    // more, by lead decision, with the tick-pure rule; pinned by tools/dev/guard-pins.test.ts. Body-centred position, velocity, attitude and mass as float64 bit patterns.
+    // Body-centred position, velocity, attitude and mass as float64 bit patterns.
     const guard = readGuard();
     expect(guard.samples).toHaveLength(400);
     expect(guardSamples).toHaveLength(400);

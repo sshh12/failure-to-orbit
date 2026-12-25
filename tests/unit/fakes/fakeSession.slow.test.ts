@@ -1047,7 +1047,7 @@ describe('conformance: the comparison finds a wrong value', () => {
     ['a control part that is another part', 'lowOrbit', (s) => (vesselOf(s).helm!.controlPart = partKeyOf(vesselOf(s), vesselOf(s).parts[1]!)), /^vessels\[active\]\.helm\.controlPart: .* is the part active:1 and .* the part active:0$/],
     ['a control part that is no part', 'lowOrbit', (s) => (vesselOf(s).helm!.controlPart = `${FAKE_VESSEL_ID}/port`), /is the part of no part list/],
     ['a part of another craft than the vessel\'s', 'lowOrbit', (s) => (vesselOf(s).parts[0]!.craftId = 'someone-else'), /the ids do not correspond one to one/],
-    ['ten times the altitude', 'lowOrbit', (s) => (s.readouts.altitudeAsl *= 10), /^readouts\.altitudeAsl: 2000000 against 201771\.\d+: not within a factor of 1\.1$/],
+    ['ten times the altitude', 'lowOrbit', (s) => (s.readouts.altitudeAsl *= 10), /^readouts\.altitudeAsl: 2000000 against 20\d{4}\.\d+: not within a factor of 1\.1$/],
     ['the vessel at ten times the distance', 'lowOrbit', (s) => (vesselOf(s).r = v3.scale(vesselOf(s).r, 10)), /^vessels\[active\]\.r: the lengths: /],
     ['an attitude that is no rotation', 'lowOrbit', (s) => (vesselOf(s).q.w += 0.5), /^vessels\[active\]\.q: not unit quaternions$/],
     ['a navball marker that is no direction', 'lowOrbit', (s) => (s.navball.markers.prograde = v3.scale(s.navball.markers.prograde, 2)), /^navball\.markers\.prograde: lengths \S+ and \S+: not unit vectors$/],
