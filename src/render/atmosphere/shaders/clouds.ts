@@ -1179,8 +1179,6 @@ ${ATMO_UNIFORM_WGSL}
 @group(1) @binding(5) var depthHalfTex: texture_2d<f32>;
 
 const CLOUD_NO_MOTION = 1000.0;
-/// How much a pixel of parallax a frame shortens the history.
-const CLOUD_PASSING = 4.0;
 
 struct ResolveOut {
   @location(0) color: vec4f,
@@ -1261,7 +1259,8 @@ fn cloudHistory(uv: vec2f) -> vec4f {
   var geom = vec3f(0.0);   // of the cloud in them: the mean, weighted by opacity
   var geomW = 0.0;
   var most = 0.0;          // largest opacity
-  var tMove = 2.0e7;       // the nearest of it, whose motion the pixel follows (none: the direction alone)
+  var seen: array<vec3f, 9>;   // of each: 1 / distance, by which a cloud moves over the screen; opacity; weight
+  var seenN = 0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let ip = qp + vec2i(x, y);
@@ -1287,8 +1286,9 @@ fn cloudHistory(uv: vec2f) -> vec4f {
         let wc = (w + 1e-3) * (1.0 - c.a);
         geom += g * wc;
         geomW += wc;
-        if (c.a < 0.9) { tMove = min(tMove, g.b); }
         most = max(most, 1.0 - c.a);
+        seen[seenN] = vec3f(1.0 / g.b, 1.0 - c.a, wc);
+        seenN++;
       }
     }
   }
@@ -1298,7 +1298,17 @@ fn cloudHistory(uv: vec2f) -> vec4f {
     color = wide;
   }
   let weight = clamp(nearW, 1e-3, 1.0);
-  if (geomW > 0.0) { geom /= geomW; }
+  // How far away the cloud is whose motion the pixel follows (without one: the direction alone counts): the nearest
+  // that is not just a wisp in front of another. A mean over that one and a farther one moves like neither.
+  var tMove = 2.0e7;
+  if (geomW > 0.0) {
+    geom /= geomW;
+    var lead = 0.0;
+    for (var i = 0; i < seenN; i++) { if (seen[i].y >= 0.5 * most) { lead = max(lead, seen[i].x); } }
+    var sum = vec2f(0.0);
+    for (var i = 0; i < seenN; i++) { if (seen[i].x >= 0.8 * lead && seen[i].x <= 1.25 * lead) { sum += vec2f(seen[i].x, 1.0) * seen[i].z; } }
+    tMove = sum.y / sum.x;
+  }
   var count = weight;
   var o: ResolveOut;
   o.motion = vec4f(0.0, 0.0, CLOUD_NO_MOTION, 0.0);
@@ -1316,13 +1326,14 @@ fn cloudHistory(uv: vec2f) -> vec4f {
       // How far apart (pixels) the cloud of the history and the one here have moved since.
       kept *= 1.0 - smoothstep(0.5, 2.0, length((cloudPreviousUv(cloudPrevious(d * hg.b)) - uvPrev) * atmo.halfSize.xy));
       if (hg.r > tScene) { kept = 0.0; }
-      // A cloud that the eye passes shows another side of itself soon.
-      kept = min(kept, max(atmo.misc.z / (1.0 + CLOUD_PASSING * shift), 2.0));
+      // A cloud that the eye passes shows another side of itself soon. (Two marches at least: a lone one is noise.)
+      kept = min(kept, max(atmo.misc.z / (1.0 + shift), 2.0));
     } else if (hg.r < 0.5 * tScene) {
       kept = 0.0;
     }
-    // (The pixels beside a cloud too: its outline moves with it. Not a veil: what is seen through that weighs more.)
-    if (most > 0.3) { o.motion = vec4f(uv - uvPrev, log2(tMove), 0.0); }
+    // (The pixels beside a cloud too: its outline moves with it. Not a veil: what is seen through that weighs more. The
+    // sky has little to weigh, but its stars: there a thin edge counts, the faintest does not.)
+    if (most > select(0.3, 0.1, tScene > 1.0e8)) { o.motion = vec4f(uv - uvPrev, log2(tMove), 0.0); }
     if (all(uvPrev > vec2f(0.0)) && all(uvPrev < vec2f(1.0))) {
       var hist = cloudHistory(uvPrev);
       if (n > 1.0) {
