@@ -138,3 +138,17 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
   }
   return { enter, steps: out, inputs };
 }
+
+/**
+ * When the pilot has to stage for the timed separation to fall in the very step in which a piece of the craft beside it is gone. That
+ * craft burns the same whatever the pilot does.
+ */
+export function stagingOnALoss(s: Setup, stages: number, seed: number, beside: number): number {
+  const flight = flyBreakup(s, stages, seed, 4, 1, { pilot: true, beside });
+  const ops = flight.steps.flatMap((st) => st.ops.map((op) => ({ op, members: st.members })));
+  const staged = flight.inputs[1]!.atTick;
+  const own = ops.find((x) => x.op.body.op === 'split' && x.op.vesselId === flight.enter.members.at(-1))!;
+  const delay = own.op.tick - staged;
+  const loss = ops.find((x) => x.op.body.op === 'destroy' && !x.members.includes(x.op.vesselId) && x.op.tick - delay > flight.enter.tick)!;
+  return loss.op.tick - delay - flight.enter.tick;
+}

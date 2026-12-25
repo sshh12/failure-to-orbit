@@ -16,7 +16,7 @@ import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/co
 import { budgetOptionsOf } from '@/net/session/server';
 import { decodeIsland, opOfWire, sameOperation, type AppliedOp, type Island, type IslandDeps } from '@/sim/island';
 import { loadLibrary, replicaAgrees, setup, TOLERANCE, type Setup } from '../sim-island/helpers';
-import { flyBreakup, startBreakup } from './helpers/breakup';
+import { flyBreakup, stagingOnALoss, startBreakup } from './helpers/breakup';
 import { TestGateway } from './helpers/gateway';
 import { bodyOf, opOnWire } from './helpers/onWire';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
@@ -35,20 +35,6 @@ function overTheWire<T extends IslandEnterMessage | IslandOpMessage>(messages: r
 
 /** Whether the server follows a piece of debris through a contact: it holds a replica's copy of it to the debris tolerances, not to the bit. */
 const followsDebris = (server: Island): boolean => server.members.some((m) => (server.contactTolerance(m.vessel.id)?.position ?? 0) > TOLERANCE.position);
-
-/**
- * When the pilot has to stage for the timed separation to fall in the very step in which a piece of the craft beside it is gone. That
- * craft burns the same whatever the pilot does.
- */
-function stagingOnALoss(s: Setup, stages: number, seed: number, beside: number): number {
-  const flight = flyBreakup(s, stages, seed, 4, 1, { pilot: true, beside });
-  const ops = flight.steps.flatMap((st) => st.ops.map((op) => ({ op, members: st.members })));
-  const staged = flight.inputs[1]!.atTick;
-  const own = ops.find((x) => x.op.body.op === 'split' && x.op.vesselId === flight.enter.members.at(-1))!;
-  const delay = own.op.tick - staged;
-  const loss = ops.find((x) => x.op.body.op === 'destroy' && !x.members.includes(x.op.vesselId) && x.op.tick - delay > flight.enter.tick)!;
-  return loss.op.tick - delay - flight.enter.tick;
-}
 
 /** What is wrong with a replica at a control tick: by the island's law at every one, and in the hash of all that both sides keep wherever no debris is followed. */
 function wrongWith(server: Island, replica: Island): string | null {
