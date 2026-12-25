@@ -36,6 +36,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { comStateOf, createIsland, orbitOf, railsEventOf, type AddOptions, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { propagate } from '@/sim/orbit';
+import { holdHere } from '@/sim/support/hold';
 import { isControllable, rideBody, type Vessel } from '@/sim/vessel';
 import type { HostedIsland, UniverseHost } from './host';
 import { appeared, dissolveIsland, handOver, stamp } from './islands';
@@ -257,11 +258,12 @@ export function settleOutside(host: UniverseHost, vesselId: string, tick: number
 function place(vessel: Vessel, r: Vec3, v: Vec3): void {
   vessel.r = v3.clone(r);
   vessel.v = v3.clone(v);
-  if (vessel.hold !== 'clamps' && vessel.hold !== 'ground') {
+  const { hold } = vessel;
+  if (hold?.kind === 'clamps' || hold?.kind === 'fixed') vessel.hold = holdHere(hold.kind);
+  else {
     vessel.hold = null;
     vessel.surface = 'none';
   }
-  vessel.anchor = null;
 }
 
 /**

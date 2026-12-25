@@ -76,7 +76,6 @@ describe('review 3, finding 4: a seat queued in an island its vessel leaves by v
     pair.w = v3.zero();
     pair.hold = null;
     pair.surface = 'none';
-    pair.anchor = null;
     for (const id of [FERRY_PORT, STATION_PORT]) armPort(pair, pair.parts.findIndex((p) => p.instanceId === id), true);
     rg.u.account('ann');
     rg.u.account('bob');

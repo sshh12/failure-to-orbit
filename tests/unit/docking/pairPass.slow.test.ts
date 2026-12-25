@@ -3,6 +3,7 @@
  * contact without tunnelling, the three damage regimes as operations and events, explosions that reach a
  * neighbour, a checkpoint in the middle of a contact, and a replica that follows the server through one.
  */
+import { holdHere } from '@/sim/support/hold';
 import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -356,13 +357,11 @@ describe('state', () => {
     };
     // The station's body stands on the ground and is held there; a capsule is let go 20 cm above its forward port.
     const base = stand(STATION, 'base', 4, 0);
-    base.hold = 'ground';
+    base.hold = holdHere('fixed');
     base.surface = 'landed';
-    base.anchor = null;
     const piece = stand(FERRY, 'piece', 6, 12.1 + 0.2);
     piece.hold = null;
     piece.surface = 'none';
-    piece.anchor = null;
     const server = islandAt(s, 'earth');
     server.recordOps = true;
     server.add(base);
@@ -389,7 +388,7 @@ describe('state', () => {
       if (asleepAt < 0) {
         before += written.length;
         for (const o of written) if (o.body.op === 'outcome') bytesBefore += o.body.member.length;
-        if (server.member('piece')!.vessel.hold === 'asleep') asleepAt = i;
+        if (server.member('piece')!.vessel.hold?.kind === 'asleep') asleepAt = i;
         // Resting but still awake (2 s in): a replica 150 ms ahead has let it fall through its support.
         if (i === 240) sunk = drawn(18);
       } else if (i > asleepAt + 4) after += written.length;

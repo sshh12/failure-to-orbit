@@ -44,7 +44,6 @@ function lander(id: string, lonDeg: number, speed: number, tick: number): Vessel
   computeMassProps(v);
   v.hold = null;
   v.surface = 'none';
-  v.anchor = null;
   applyPose(v, landedPose(s.system, 'moon', 0.67, lonDeg, v, utOfTick(tick), 0, 0.05));
   const g = s.defs.bodies['moon']!.mu / s.defs.bodies['moon']!.radius ** 2;
   v.v = v3.sub(v.v, v3.scale(v3.normalize(v.r), Math.sqrt(Math.max(0, speed * speed - 2 * g * 0.05))));
@@ -79,7 +78,7 @@ function fly(apart: number, seconds: number): Flown {
   const radius = s.defs.bodies['moon']!.radius;
   const dLon = ((apart / (radius * Math.cos((0.67 * Math.PI) / 180))) * 180) / Math.PI;
   const out: Flown = { wakes: [], told: [], contactAt: null, holdsDiffer: 0, partsBefore: server.member('first')!.vessel.parts.length, partsAfter: null, events: {}, sleeps: [], leaningOnSleeper: 0 };
-  let was = server.member('first')!.vessel.hold;
+  let was = server.member('first')!.vessel.hold?.kind ?? null;
   const holds = new Map<string, string | null>();
   let seq = 1;
   for (let k = 0; k < seconds * TPS; k++) {
@@ -94,21 +93,21 @@ function fly(apart: number, seconds: number): Flown {
     for (const op of both.server.ops) if (op.body.op === 'outcome' && op.body.outcomes.includes('awake')) out.told.push(`${op.vesselId}@${op.tick}`);
     const first = server.member('first');
     if (out.contactAt === null && first && server.inContact('first')) out.contactAt = server.tick;
-    const now = first ? first.vessel.hold : null;
+    const now = first ? (first.vessel.hold?.kind ?? null) : null;
     if (was === 'asleep' && now !== 'asleep') {
       out.wakes.push(server.tick);
       out.partsAfter = first ? first.vessel.parts.length : 0;
     }
     was = now;
     const second = server.member('second');
-    if (first && second && first.vessel.hold === 'asleep' && second.vessel.hold === null && server.inContact('second')) out.leaningOnSleeper++;
+    if (first && second && first.vessel.hold?.kind === 'asleep' && second.vessel.hold === null && server.inContact('second')) out.leaningOnSleeper++;
     for (const m of server.members) {
-      if (m.vessel.hold === 'asleep' && holds.get(m.vessel.id) !== 'asleep') out.sleeps.push(`${m.vessel.id}@${server.tick}`);
-      holds.set(m.vessel.id, m.vessel.hold);
+      if (m.vessel.hold?.kind === 'asleep' && holds.get(m.vessel.id) !== 'asleep') out.sleeps.push(`${m.vessel.id}@${server.tick}`);
+      holds.set(m.vessel.id, m.vessel.hold?.kind ?? null);
     }
     for (const m of server.members) {
       const r = replica.member(m.vessel.id);
-      if (!r || r.vessel.hold !== m.vessel.hold || r.mode !== m.mode) out.holdsDiffer++;
+      if (!r || r.vessel.hold?.kind !== m.vessel.hold?.kind || r.mode !== m.mode) out.holdsDiffer++;
     }
   }
   return out;

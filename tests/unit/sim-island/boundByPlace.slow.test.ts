@@ -44,7 +44,6 @@ function capsule(defs: DefLibrary, craftId: string, r: Vec3, v: Vec3): Vessel {
   vessel.v = v3.clone(v);
   vessel.hold = null;
   vessel.surface = 'none';
-  vessel.anchor = null;
   return vessel;
 }
 

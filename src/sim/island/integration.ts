@@ -29,7 +29,7 @@ export function memberMustIntegrate(island: IslandImpl, rec: Rec, env: IslandEnv
   if (rec.forceIntegrate || rec.nearOther) return true;
   if (inBci(island, rec, ut, () => vesselNeedsIntegration(v, env))) return true;
   const seat = seatFor(island, rec);
-  return seat !== null && v.hold !== 'clamps' && v.hold !== 'ground' && leversAnswered(v, seat.controls) !== null;
+  return seat !== null && v.hold?.kind !== 'clamps' && v.hold?.kind !== 'fixed' && leversAnswered(v, seat.controls) !== null;
 }
 
 export function integrationCause(island: IslandImpl, vesselId: string): IntegrationCause | null {
@@ -44,7 +44,7 @@ export function integrationCause(island: IslandImpl, vesselId: string): Integrat
   if (rec.nearOther) return 'margin';
   if (rec.forceIntegrate) return 'entry';
   const seat = seatFor(island, rec);
-  return seat !== null && v.hold !== 'clamps' && v.hold !== 'ground' ? leversAnswered(v, seat.controls) : null;
+  return seat !== null && v.hold?.kind !== 'clamps' && v.hold?.kind !== 'fixed' ? leversAnswered(v, seat.controls) : null;
 }
 
 export function mustIntegrate(island: IslandImpl): boolean {

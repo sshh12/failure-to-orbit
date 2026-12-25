@@ -3,6 +3,7 @@
  * ground: a deck held on a fast-turning body and what is put at its edges; bases of docked modules at rest; the same links
  * in flight. And what slides on it is worn, not broken by its speed along it.
  */
+import { holdHere } from '@/sim/support/hold';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -76,7 +77,6 @@ function boxAt(island: Island, bodyId: string, vehicle: string, id: string, east
   v.v = v3.cross(body.spin, v.r);
   v.w = quat.rotateInv(v.q, body.spin);
   v.hold = null;
-  v.anchor = null;
   v.surface = 'none';
   computeMassProps(v);
   island.add(v);
@@ -108,7 +108,7 @@ describe('a deck held on the Earth at its equator, where the ground goes 3.9 m i
     it(`a crate let go ${stays ? 'over' : 'just past'} its ${side} edge ${stays ? 'lies on the deck' : 'falls to the ground beside it'}`, () => {
       const island = islandAt(s, 'earth');
       const deck = boxAt(island, 'earth', 'test-deck', 'deck', 0, DECK.thick / 2);
-      deck.hold = 'ground';
+      deck.hold = holdHere('fixed');
       // `clear`: from the deck's edge to the crate's near side.
       const east = (side === 'east' ? 1 : -1) * (DECK.size / 2 + CRATE / 2 + clear);
       boxAt(island, 'earth', 'test-crate', 'crate', east, DECK.thick + CRATE / 2 + 0.2);
@@ -126,9 +126,8 @@ describe('the links of docked vessels', () => {
     computeMassProps(v);
     v.r = { x: s.defs.bodies[bodyId]!.radius + 5, y: 0, z: 0 };
     v.v = v3.zero();
-    v.hold = 'asleep';
+    v.hold = holdHere('asleep');
     v.surface = 'landed';
-    v.anchor = null;
     island.add(v);
     return island;
   };
@@ -188,7 +187,7 @@ describe('a craft at rest', () => {
     const v = craft(s.defs, STATION, 'station', lowOrbit(s.defs, 'moon', 100e3), v3.zero());
     v.r = { x: s.defs.bodies['moon']!.radius + 5, y: 0, z: 0 };
     v.v = v3.zero();
-    v.hold = 'asleep';
+    v.hold = holdHere('asleep');
     v.surface = 'landed';
     island.add(v);
     for (let i = 0; i < 600; i++) island.step();
@@ -248,7 +247,7 @@ describe('a crate that comes down onto a deck at speed along it', () => {
   const land = (sink: number, across: number): { lost: string[]; slides: number } => {
     const island = islandAt(s, 'moon');
     const deck = boxAt(island, 'moon', 'test-deck', 'deck', 0, DECK.thick / 2);
-    deck.hold = 'ground';
+    deck.hold = holdHere('fixed');
     deck.surface = 'landed';
     const crate = boxAt(island, 'moon', 'test-crate', 'crate', -DECK.size / 2 + CRATE, DECK.thick + CRATE / 2 + 0.02);
     const up = v3.normalize(crate.r);
@@ -276,7 +275,7 @@ describe('a craft that comes down on a long flight deck of many plates', () => {
     const top = on === 'deck' ? RUNWAY.size[2] : 0;
     if (on === 'deck') {
       const deck = boxAt(island, 'moon', 'test-runway', 'runway', 0, top / 2);
-      deck.hold = 'ground';
+      deck.hold = holdHere('fixed');
       deck.surface = 'landed';
     }
     const lean = (pitch * Math.PI) / 180;

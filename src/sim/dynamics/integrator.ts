@@ -28,6 +28,7 @@ import { keepMassProps } from '../vessel/massProps';
 import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
 import type { ModuleStep } from '../modules/kind';
 import { dampRate, moveWithWater, reaction } from '../modules/reaction';
+import { fallAsleep, holdHere, letGo, placeHold, rideBody } from '../support/hold';
 import type { SupportWorld } from '../support/types';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
@@ -538,48 +539,18 @@ function integrateRate(vessel: Vessel, tx: number, ty: number, tz: number, dt: n
   out.wz = wz;
 }
 
-function captureAnchor(vessel: Vessel, env: VesselEnvironment): void {
-  vessel.anchor = {
-    rFixed: quat.rotateInv(env.qFixedToInertial, vessel.r),
-    qFixed: quat.normalize(quat.mul(quat.conj(env.qFixedToInertial), vessel.q)),
-  };
-}
-
-/** Place a held vessel rigidly on the rotating body at time env.ut + dt. */
-export function rideBody(vessel: Vessel, env: VesselEnvironment, dt: number): void {
-  if (!vessel.anchor) captureAnchor(vessel, env);
-  const a = vessel.anchor!;
-  const sp = env.spin;
-  const qf = dt === 0 ? env.qFixedToInertial : quat.mul(quat.fromRotVec({ x: sp.x * dt, y: sp.y * dt, z: sp.z * dt }), env.qFixedToInertial);
-  const r = quat.rotate(qf, a.rFixed);
-  vessel.r.x = r.x;
-  vessel.r.y = r.y;
-  vessel.r.z = r.z;
-  vessel.v.x = sp.y * r.z - sp.z * r.y;
-  vessel.v.y = sp.z * r.x - sp.x * r.z;
-  vessel.v.z = sp.x * r.y - sp.y * r.x;
-  vessel.q = quat.normalize(quat.mul(qf, a.qFixed));
-  const w = quat.rotateInv(vessel.q, sp);
-  vessel.w.x = w.x;
-  vessel.w.y = w.y;
-  vessel.w.z = w.z;
-}
-
 /**
  * Fix a vessel to the ground where it stands (used by the orchestrator after placing a landed vessel).
  * `kind` 'asleep' wakes on thrust or staging; a vessel assembled with launch clamps is held as 'clamps'.
  */
-export function holdOnGround(vessel: Vessel, env: VesselEnvironment, kind: 'asleep' | 'ground' = 'asleep'): void {
-  if (vessel.hold === null) {
-    vessel.hold = kind;
-    vessel.surface = 'landed';
-  }
-  captureAnchor(vessel, env);
+export function holdOnGround(vessel: Vessel, env: VesselEnvironment, kind: 'asleep' | 'fixed' = 'asleep'): void {
+  if (vessel.hold === null) vessel.surface = 'landed';
+  vessel.hold = holdHere(vessel.hold?.kind ?? kind);
   putHeld(vessel, env);
 }
 
 /**
- * Put a vessel that is held on the body where its anchor has it, with what it feels there: the air it stands in and its weight.
+ * Put a vessel that is held on the body where its hold has it, with what it feels there: the air it stands in and its weight.
  * What is held may not be stepped for years, and says of itself until then what is stated here.
  */
 export function putHeld(vessel: Vessel, env: VesselEnvironment): void {
@@ -591,8 +562,8 @@ export function putHeld(vessel: Vessel, env: VesselEnvironment): void {
 
 /** The air about a held vessel, which is at rest in it. Returns the altitude of its centre of mass, m. */
 function standInAir(vessel: Vessel, env: VesselEnvironment): number {
-  const a = vessel.anchor!;
-  const altitude = v3.len(v3.add(a.rFixed, quat.rotate(a.qFixed, vessel.mp.com))) - env.radius;
+  const h = vessel.hold!;
+  const altitude = v3.len(v3.add(h.p, quat.rotate(h.q, vessel.mp.com))) - env.radius;
   const atm = env.atmosphereAt(altitude);
   const aero = vessel.aero;
   aero.q = aero.mach = aero.aoa = 0;
@@ -610,11 +581,11 @@ function standInAir(vessel: Vessel, env: VesselEnvironment): number {
 
 /** What holds a vessel carries its weight: proper acceleration = -gravity. Returns the local gravity, m/s^2. */
 function bearWeight(vessel: Vessel, env: VesselEnvironment): number {
-  const a = vessel.anchor!;
-  const c = v3.add(a.rFixed, quat.rotate(a.qFixed, vessel.mp.com));
+  const h = vessel.hold!;
+  const c = v3.add(h.p, quat.rotate(h.q, vessel.mp.com));
   const rLen = v3.len(c);
   const gLocal = env.mu / (rLen * rLen);
-  const up = quat.rotateInv(a.qFixed, c);
+  const up = quat.rotateInv(h.q, c);
   vessel.properAccel.x = (up.x / rLen) * gLocal;
   vessel.properAccel.y = (up.y / rLen) * gLocal;
   vessel.properAccel.z = (up.z / rLen) * gLocal;
@@ -626,22 +597,13 @@ function bearWeight(vessel: Vessel, env: VesselEnvironment): number {
   return gLocal;
 }
 
-/** Put a vessel to sleep at the pose it reached at the end of the step from `env.ut` to `env.ut + dt`: it rides the body from there. */
-export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): void {
-  vessel.hold = 'asleep';
-  vessel.surface = 'landed';
-  const sp = env.spin;
-  const qfEnd = quat.mul(quat.fromRotVec({ x: sp.x * dt, y: sp.y * dt, z: sp.z * dt }), env.qFixedToInertial);
-  vessel.anchor = { rFixed: quat.rotateInv(qfEnd, vessel.r), qFixed: quat.normalize(quat.mul(quat.conj(qfEnd), vessel.q)) };
-}
-
 /**
  * A step of a vessel held on the body: it rides, and its modules run on. Its air and its weight are taken from the pose it
  * is held in, not from the one the body has turned it to: they are the same to the bit at every step, and what rests costs
  * the ride alone.
  */
 function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, controls: ControlInputs, lever: number, dt: number, ctx: StepContext, predict: boolean, channel: ChannelSource | null): void {
-  if (!vessel.anchor) captureAnchor(vessel, env);
+  placeHold(vessel, env);
   const altitude = standInAir(vessel, env);
   const { pressure, density } = vessel.aero;
 
@@ -672,7 +634,7 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
 
   rideBody(vessel, env, dt);
   vessel.gLoad += (bearWeight(vessel, env) / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
-  vessel.surface = vessel.hold === 'clamps' ? 'prelaunch' : 'landed';
+  vessel.surface = vessel.hold!.kind === 'clamps' ? 'prelaunch' : 'landed';
   ctx.path = 'held';
 }
 
@@ -698,11 +660,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   // THE WAKE, ON BOTH SIDES: what it reads - the levers (inputs both apply at one tick) and the
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
   // tick on - is the server's to the bit on every replica; the server's island tells it at its tick all the same (`awake`).
-  if (vessel.hold === 'asleep' && leversWake(vessel, st, controls)) {
-    vessel.hold = null;
-    vessel.anchor = null;
-    vessel.restTimer = 0;
-  }
+  if (vessel.hold?.kind === 'asleep' && leversWake(vessel, st, controls)) letGo(vessel);
   const channels = opts?.channel ?? null;
   if (vessel.hold !== null) {
     stepHeld(vessel, st, env, controls, lever, dt, ctx, predict, channels);

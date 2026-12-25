@@ -4,6 +4,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { FarSet, isDebris, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
+import { holdOn, landed } from '@/sim/support/hold';
 import { anyPending, structureOf, type Vessel } from '@/sim/vessel';
 import type { HostImpl } from '../host';
 import type { VesselReport } from '../islands';
@@ -315,10 +316,9 @@ export function holdStill(host: HostImpl, h: HostedIsland, vesselIds: readonly s
   const turned = host.frames.orientAt(island.bodyId, island.ut);
   for (const id of vesselIds) {
     const v = island.member(id)!.vessel;
-    if (v.hold !== null) continue;
-    v.hold = 'asleep';
+    if (landed(v)) continue;
+    v.hold = holdOn('asleep', { kind: 'body', body: island.bodyId }, quat.rotateInv(turned, island.stateOf(id)!.r), quat.normalize(quat.mul(quat.conj(turned), v.q)));
     v.surface = 'landed';
-    v.anchor = { rFixed: quat.rotateInv(turned, island.stateOf(id)!.r), qFixed: quat.normalize(quat.mul(quat.conj(turned), v.q)) };
   }
   island.refreshSupports();
   reportStill(host, h, vesselIds);

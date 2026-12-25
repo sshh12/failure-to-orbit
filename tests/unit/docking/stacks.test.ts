@@ -20,7 +20,7 @@ const FOUR = ['container', 'container', 'container', 'container'];
 const run = (island: Island, seconds: number): void => {
   for (let i = 0; i < seconds * 120; i++) island.step();
 };
-const asleep = (island: Island, ids: readonly string[]): boolean => ids.every((id) => island.member(id)!.vessel.hold === 'asleep');
+const asleep = (island: Island, ids: readonly string[]): boolean => ids.every((id) => island.member(id)!.vessel.hold?.kind === 'asleep');
 /** The stack stands: every box at its height over the deck and over the point it was put at, upright, within 5 mm. */
 function stands(island: Island, ids: readonly string[], base = 'hull', top = DECK_TOP, height = 2.5): void {
   ids.forEach((id, k) => {
@@ -39,7 +39,7 @@ describe('four containers one on another', () => {
       for (let i = 0; i < 5 * 120; i++) {
         island.step();
         // (Nothing sleeps on what is awake.)
-        const holds = ids.map((id) => island.member(id)!.vessel.hold);
+        const holds = ids.map((id) => island.member(id)!.vessel.hold?.kind ?? null);
         expect(holds.indexOf(null) >= 0 && holds.lastIndexOf('asleep') > holds.indexOf(null), `+${i}: ${holds.join()}`).toBe(false);
       }
       expect(asleep(island, ids)).toBe(true);
@@ -131,14 +131,14 @@ describe('cargo asleep on a truck that drives off', () => {
           copy.step();
           island.step();
           expect(copy.hash()).toBe(island.hash());
-          expect([cart, cargo].map((id) => island.member(id)!.vessel.hold)).toEqual([null, null]);
+          expect([cart, cargo].map((id) => island.member(id)!.vessel.hold?.kind ?? null)).toEqual([null, null]);
           run(island, 2);
           say(0);
           run(island, 20);
           island = decodeIsland(land.deps, island.encode());
           expect(v3.dist(island.member(cart)!.vessel.r, island.member(cargo)!.vessel.r)).toBeGreaterThan(5);
           const lies = island.member(cargo)!.vessel;
-          expect(lies.hold).toBe('asleep');
+          expect(lies.hold?.kind).toBe('asleep');
           expect(v3.len(lies.r) - s.system.body(body).radius, 'its height over the ground').toBeLessThan(0.8);
         });
       }
@@ -157,7 +157,7 @@ describe('a pile handed to another holder', () => {
       run(to, 1);
       expect(asleep(to, ids)).toBe(true);
       to.remove('s1', 'removed');
-      expect(ids.filter((id) => id !== 's1').map((id) => to.member(id)!.vessel.hold)).toEqual(['asleep', null, null]);
+      expect(ids.filter((id) => id !== 's1').map((id) => to.member(id)!.vessel.hold?.kind ?? null)).toEqual(['asleep', null, null]);
     }
   });
 });

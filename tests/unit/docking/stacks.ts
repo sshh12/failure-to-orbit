@@ -6,6 +6,7 @@ import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
+import { holdHere } from '@/sim/support/hold';
 import { assembleVessel, computeMassProps, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { flatTerrain } from '../session/fixtures';
 import { islandAt, setup, TICK0, type Setup } from '../sim-island/helpers';
@@ -97,7 +98,6 @@ export function box(s: Setup, bodyId: string, vehicle: string, id: string, heigh
   const v = assembleVessel(s.defs, vehicle, { stagesAlreadyFired: 0, craft: { craftId: id, ownerId: `o-${id}`, joinedTick: TICK0, ids: seededCraftIds() } });
   computeMassProps(v);
   v.surface = 'none';
-  v.anchor = null;
   v.hold = null;
   const body = s.system.body(bodyId);
   if (over === undefined) {
@@ -119,7 +119,7 @@ export function box(s: Setup, bodyId: string, vehicle: string, id: string, heigh
 export function heldHull(s: Setup, bodyId: string): Island {
   const island = islandAt(s, bodyId);
   const hull = box(s, bodyId, 'hull', 'hull', 5.5);
-  hull.hold = 'ground';
+  hull.hold = holdHere('fixed');
   hull.surface = 'landed';
   island.add(hull);
   return island;

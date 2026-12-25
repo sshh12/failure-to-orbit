@@ -23,6 +23,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import { dirFromLatLon } from '../frames/bodyFrames';
 import { padState } from '../frames/padState';
+import { holdHere } from '../support/hold';
 import { computeMassProps } from '../vessel/massProps';
 import { vesselBaseY } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
@@ -139,5 +140,5 @@ export function applyPose(vessel: Vessel, pose: StartPose): void {
   vessel.v = v3.clone(pose.v);
   vessel.q = quat.clone(pose.q);
   vessel.w = v3.clone(pose.w);
-  vessel.anchor = null;
+  if (vessel.hold !== null) vessel.hold = holdHere(vessel.hold.kind);
 }

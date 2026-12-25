@@ -156,7 +156,7 @@ describe('a module that stands on the ground', () => {
     const { events } = run(v, env, 20, controls({}));
     expect(events.filter((e) => e.type === 'partDestroyed')).toEqual([]);
     expect(v.surface).toBe('landed');
-    expect(v.hold).toBe('asleep');
+    expect(v.hold?.kind).toBe('asleep');
     // Its weight on four springs: 55 mm each.
     expect(v3.len(v.r) - env.radius).toBeCloseTo(1 - (900 * 9.82) / 16e4, 2);
   });

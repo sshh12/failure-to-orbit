@@ -73,7 +73,6 @@ export function lander(s: Setup, site: Site, x: number, y: number, height: numbe
   computeMassProps(vessel);
   vessel.hold = null;
   vessel.surface = 'none';
-  vessel.anchor = null;
   const ut = utOfTick(TICK0);
   applyPose(vessel, landedPose(s.system, site.body, LAT, LON, vessel, ut, 0, height));
   const fixed = quat.mul(s.system.orientation(site.body, ut), site.q);

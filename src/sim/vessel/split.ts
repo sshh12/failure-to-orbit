@@ -329,7 +329,6 @@ export function separateVessel(vessel: Vessel, cut: readonly number[], removed: 
       target.age = 0;
       target.stepCount = 0;
       target.hold = null;
-      target.anchor = null;
       target.surface = 'none';
       target.sas.hasTarget = false;
       created.push(target);

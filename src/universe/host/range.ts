@@ -4,6 +4,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { computeRailsEvent, finalHeight, orbitOf, railsStateAt } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
+import { standsAt } from '@/sim/support/hold';
 import type { HostImpl } from '../host';
 import { clearOfPad, threatensPad } from '../pads';
 import { type Effect, TPS } from '../records';
@@ -92,14 +93,15 @@ export function tow(host: HostImpl, e: Extract<Effect, { kind: 'towed' }>): void
   // (A vessel the host has not built is built where its row says it stands.)
   const at = farObject(host, e.vesselId);
   const v = at?.object.vessel;
-  if (at && v && v.hold !== null) {
+  const h = v ? standsAt(v) : null;
+  if (at && v && h !== null) {
     at.far.sync(at.object, e.tick);
     const from = dirFromLatLon(e.from.latitude, e.from.longitude);
     const to = dirFromLatLon(e.to.latitude, e.to.longitude);
     // The pile keeps its height over the ground, its lean and its compass heading, and everything in it its place.
     const turn = quat.mul(localFrame(to), quat.conj(localFrame(from)));
-    const about = v3.addScaled(v.anchor!.rFixed, from, -groundRadius(host, at.object.bodyId, from));
-    v.anchor = { rFixed: v3.addScaled(quat.rotate(turn, about), to, groundRadius(host, at.object.bodyId, to)), qFixed: quat.normalize(quat.mul(turn, v.anchor!.qFixed)) };
+    const about = v3.addScaled(h.p, from, -groundRadius(host, at.object.bodyId, from));
+    v.hold = { ...h, p: v3.addScaled(quat.rotate(turn, about), to, groundRadius(host, at.object.bodyId, to)), q: quat.normalize(quat.mul(turn, h.q)) };
     at.far.sync(at.object, e.tick);
     const s = rowState(host, v, at.object.bodyId, v.r, v.v, e.tick, host.u.vessels.get(e.vesselId)?.foot ?? NOTHING);
     host.u.towSettled(e.vesselId, e.tick, s.r, s.foot);

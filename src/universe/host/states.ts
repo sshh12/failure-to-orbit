@@ -5,6 +5,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { bears, comStateOf, type FarObject, FarSet, type Island, type IslandMember, orbitOf, railsStateAt, ROTATION_WARP_LIMIT } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
 import { makeOrbit, propagate } from '@/sim/orbit';
+import { standsAt } from '@/sim/support/hold';
 import { isControllable, stagingInfo, structureOf, type Vessel } from '@/sim/vessel';
 import type { NewVessel } from '../core';
 import { type Footing, footprintOf, standing } from '../footprint';
@@ -103,7 +104,7 @@ export function rowState(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3
     const radius = v3.len(fixed);
     const lat = Math.asin(fixed.z / radius);
     const lon = Math.atan2(fixed.y, fixed.x);
-    const q = vessel.anchor?.qFixed ?? quat.mul(quat.conj(turned), vessel.q);
+    const q = standsAt(vessel)?.q ?? quat.mul(quat.conj(turned), vessel.q);
     const foot = { reach: footprintOf(vessel, q, lat, lon), on: carriers.on, by: carriers.by, q: standing(q) };
     return { landed: true, r: { x: lat, y: lon, z: radius - host.frames.info(bodyId).radius }, v: { x: 0, y: 0, z: 0 }, foot };
   }
@@ -126,8 +127,9 @@ export function carriersOf(host: HostImpl, island: Island, vessel: Vessel): Carr
 
 /** What carries a vessel at rest that enters by value, among what rests near it. */
 export function carriersNear(host: HostImpl, vessel: Vessel, bodyId: string): Carriers {
-  if (vessel.hold === null || vessel.anchor === null) return NOTHING;
-  const near = host.u.resting.nearFixed(bodyId, vessel.anchor.rFixed, rowRadius(vessel) + host.u.resting.widestOn(bodyId) + 1);
+  const h = standsAt(vessel);
+  if (h === null) return NOTHING;
+  const near = host.u.resting.nearFixed(bodyId, h.p, rowRadius(vessel) + host.u.resting.widestOn(bodyId) + 1);
   const out: { on: string[]; by: string[] } = { on: [], by: [] };
   for (const id of near.sort()) {
     const other = farObject(host, id)?.object.vessel ?? islandOfMember(host, id)?.island.member(id)?.vessel;

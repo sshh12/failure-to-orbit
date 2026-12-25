@@ -63,7 +63,7 @@ const measured = new WeakMap<object, { structure: object; foot: readonly number[
 /** The footprint of a vessel that stands at latitude `lat`, longitude `lon`, `qFixed` its attitude against the body, m to a decimetre. */
 export function footprintOf(vessel: Vessel, qFixed: Quat, lat: number, lon: number): readonly number[] {
   const structure = structureOf(vessel);
-  const known = vessel.anchor !== null ? measured.get(vessel.anchor) : undefined;
+  const known = vessel.hold !== null ? measured.get(vessel.hold) : undefined;
   if (known !== undefined && known.structure === structure) return known.foot;
   const e = quat.rotateInv(qFixed, eastAt(lon));
   const n = quat.rotateInv(qFixed, northAt(lat, lon));
@@ -80,7 +80,7 @@ export function footprintOf(vessel: Vessel, qFixed: Quat, lat: number, lon: numb
     }
     foot[k] = Math.ceil(reach * 10) / 10;
   }
-  if (vessel.anchor !== null) measured.set(vessel.anchor, { structure, foot });
+  if (vessel.hold !== null) measured.set(vessel.hold, { structure, foot });
   return foot;
 }
 

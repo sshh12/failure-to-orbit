@@ -170,8 +170,8 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
  * the step's end), and the step that follows the decision integrates it with the pair.
  */
 function wakeByContact(island: IslandImpl, a: Rec, b: Rec): void {
-  const asleepA = a.vessel.hold === 'asleep';
-  if (asleepA === (b.vessel.hold === 'asleep')) return;
+  const asleepA = a.vessel.hold?.kind === 'asleep';
+  if (asleepA === (b.vessel.hold?.kind === 'asleep')) return;
   const sleeper = asleepA ? a : b;
   const other = asleepA ? b : a;
   if (other.vessel.hold !== null) return;

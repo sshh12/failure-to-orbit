@@ -780,7 +780,7 @@ export function shownRadarAltitude(vessel: Vessel, env: VesselEnvironment): numb
 
 function probeClearance(vessel: Vessel, env: VesselEnvironment): number {
   const st = structureOf(vessel);
-  const clamped = vessel.hold === 'clamps';
+  const clamped = vessel.hold?.kind === 'clamps';
   const rl = v3.len(vessel.r);
   if (!(rl > 0)) return 0;
   const alt = rl - env.radius;

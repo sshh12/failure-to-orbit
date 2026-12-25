@@ -112,12 +112,12 @@ describe('launch escape aborts', () => {
       setSasEnabled(v, sas);
       const vessels = [v];
       runAll(vessels, env, 1, controls());
-      expect(v.hold).toBe('clamps');
+      expect(v.hold?.kind).toBe('clamps');
       const pad = v3.clone(v.r);
       const l = flyAbort(v, env, vessels, 2.5, 400, (x) => x.contact.anyContact && x.surface === 'landed');
       console.log(describeLog(`pad abort, SAS ${sas ? 'on' : 'off'}`, l));
       // The stack stays on the pad, shut down and still clamped.
-      expect(vessels[1]!.hold).toBe('clamps');
+      expect(vessels[1]!.hold?.kind).toBe('clamps');
       // The burn: no pitch-over into the ground. A few degrees of deliberate lean carry the capsule off the pad.
       expect(l.tiltAtBurnout).toBeGreaterThan(5);
       expect(l.tiltAtBurnout).toBeLessThan(30);

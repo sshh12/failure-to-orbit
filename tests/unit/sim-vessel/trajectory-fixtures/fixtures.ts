@@ -73,7 +73,7 @@ const sampleOf = (v: Vessel): VesselSample => ({
   w: [bits(v.w.x), bits(v.w.y), bits(v.w.z)],
   mass: bits(v.mp.mass),
   parts: v.parts.length,
-  hold: v.hold,
+  hold: v.hold?.kind ?? null,
   destroyed: v.destroyed,
 });
 

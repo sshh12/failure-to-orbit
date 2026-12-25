@@ -3,7 +3,8 @@
  * the pairs of the step: `wakeByContact` of ./pairs.ts.)
  */
 import { v3 } from '@/core/math/vec3';
-import { fallAsleep, SLEEP_TIME } from '../dynamics/integrator';
+import { SLEEP_TIME } from '../dynamics/integrator';
+import { fallAsleep, letGo } from '../support/hold';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { OUTCOME_ORDER } from './outcomes';
@@ -12,10 +13,7 @@ import { SUPPORT_LEAN } from './supports';
 
 /** Wake a member asleep; told at the end of the step (`toldAtTick`). */
 export function wakeNow(island: IslandImpl, rec: Rec): void {
-  const v = rec.vessel;
-  v.hold = null;
-  v.anchor = null;
-  v.restTimer = 0;
+  letGo(rec.vessel);
   if (island.recordOps && island.mode === 'authoritative') {
     const had = island.outcomes.get(rec);
     island.outcomes.set(rec, had ? OUTCOME_ORDER.filter((o) => had.includes(o) || o === 'awake') : ['awake']);

@@ -7,6 +7,7 @@
  * control tick; the same piece asleep; and that held vessel: false). `Island.inContact` says which members are
  * followed through a contact meanwhile.
  */
+import { holdHere } from '@/sim/support/hold';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { utOfTick } from '@/sim/clock';
@@ -89,13 +90,11 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
       return v;
     };
     const base = stand(STATION, 'base', 4, 0);
-    base.hold = 'ground';
+    base.hold = holdHere('fixed');
     base.surface = 'landed';
-    base.anchor = null;
     const piece = stand(FERRY, 'piece', 6, 12.1 + 0.2);
     piece.hold = null;
     piece.surface = 'none';
-    piece.anchor = null;
     const island = islandAt(s, 'earth');
     island.recordOps = true;
     island.add(base);
@@ -115,7 +114,7 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
       // THE HELD VESSEL: the pass does not move it, no outcome is ever written of it for contact, and none is due.
       expect(island.outcomePending('base'), `tick +${i}`).toBe(false);
       expect(outcomesOf(report.ops)).not.toContain('base');
-      const sleeping = island.member('piece')!.vessel.hold === 'asleep';
+      const sleeping = island.member('piece')!.vessel.hold?.kind === 'asleep';
       if (touchedAt < 0 && island.counters.pairSubsteps > before) touchedAt = i;
       if (!sleeping && touchedAt >= 0) {
         if (island.outcomePending('piece')) pendingWhileSettling++;

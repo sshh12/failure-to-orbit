@@ -203,7 +203,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
       legs: legsDeployed(vessel, craft) === true,
       rcs: vessel.rcsEnabled,
       chutes,
-      clamped: vessel.hold === 'clamps',
+      clamped: vessel.hold?.kind === 'clamps',
       carried: joined?.carries ?? false,
     },
   };

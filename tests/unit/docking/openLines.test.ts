@@ -86,7 +86,6 @@ describe('the stage action undock in an island', () => {
     tandem.v = v3.clone(orbit.v);
     tandem.hold = null;
     tandem.surface = 'none';
-    tandem.anchor = null;
     computeMassProps(tandem);
     expect(tandem.crafts.length).toBe(2);
     expect(tandem.links).toHaveLength(1);

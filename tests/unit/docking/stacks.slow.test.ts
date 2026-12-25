@@ -40,7 +40,7 @@ describe('20 t containers on light pallets for five minutes', () => {
       const r = watch(island, 'hull', ids);
       expect(r.shift).toBeLessThan(0.005);
       expect(r.lean).toBeLessThan(0.002);
-      if (deck === 'held') for (const id of ids) expect(island.member(id)!.vessel.hold, id).toBe('asleep');
+      if (deck === 'held') for (const id of ids) expect(island.member(id)!.vessel.hold?.kind, id).toBe('asleep');
     }, 120_000);
   }
 });
@@ -53,7 +53,7 @@ describe('a stack of four 20 t containers for five minutes', () => {
       const r = watch(island, 'hull', ids);
       expect(r.shift, body).toBeLessThan(0.005);
       expect(r.lean, body).toBeLessThan(0.001);
-      for (const id of ids) expect(island.member(id)!.vessel.hold).toBe('asleep');
+      for (const id of ids) expect(island.member(id)!.vessel.hold?.kind).toBe('asleep');
     }
   });
 
@@ -64,7 +64,7 @@ describe('a stack of four 20 t containers for five minutes', () => {
     ids.forEach((id, k) => void island.add(box(land, 'earth', 'container', id, 1.25 + 0.17 + k * 2.52)));
     const r = watch(island, 's0', ids);
     expect(r.shift).toBeLessThan(0.005);
-    for (const id of ids) expect(island.member(id)!.vessel.hold).toBe('asleep');
+    for (const id of ids) expect(island.member(id)!.vessel.hold?.kind).toBe('asleep');
   });
 
   it('on a 100,000 t hull that rolls in the swell: put, though it never rests', () => {

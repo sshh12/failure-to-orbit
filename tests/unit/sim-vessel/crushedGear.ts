@@ -124,8 +124,8 @@ export function fly(env: FakeEnv, v: Vessel, seconds: number, digest: boolean): 
     for (let k = 0; k < set.length; k++) {
       const w = set[k]!;
       if (w.destroyed || w.parts.length === 0) continue;
-      if (asleepAt[k]! < 0 && w.hold === 'asleep') asleepAt[k] = tick;
-      if (asleepAt[k]! >= 0 && w.hold !== 'asleep') asleepAt[k] = -1;
+      if (asleepAt[k]! < 0 && w.hold?.kind === 'asleep') asleepAt[k] = tick;
+      if (asleepAt[k]! >= 0 && w.hold?.kind !== 'asleep') asleepAt[k] = -1;
       const low = lowestOfParts(env, w);
       for (let p = 0; p < low.length; p++) {
         if (low[p]! < deepest) {

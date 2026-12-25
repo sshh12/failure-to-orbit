@@ -1,4 +1,5 @@
 /** How crafts are joined: upright or not at all, in rings, by a latch; and what is pumped between them. */
+import { holdOn } from '@/sim/support/hold';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
 import { quat, type Quat } from '@/core/math/quat';
@@ -174,16 +175,15 @@ describe('a latch', () => {
     const [a, b] = [module('store'), module('load', 'module-hab')];
     b.r = v3.add(a.r, { x: 0, y: 0, z: 4.6 });
     for (const v of [a, b]) {
-      v.hold = 'asleep';
-      v.anchor = { rFixed: { ...v.r }, qFixed: { ...v.q } };
+      v.hold = holdOn('asleep', { kind: 'body', body: 'moon' }, { ...v.r }, { ...v.q });
       v.surface = 'landed';
     }
     const where = { ...b.r };
     dockMerge(a, b, a.parts.findIndex((p) => p.instanceId === 'cargo-top'), b.parts.findIndex((p) => p.instanceId === 'cargo-top'), TICK0, undefined, 'latch');
-    expect(a.hold).toBe('asleep');
+    expect(a.hold?.kind).toBe('asleep');
     const [free] = undock(a, 0, 800, { ut: 0, env: null as never, instant: false, events: [], spawned: [] });
-    expect([a.hold, free!.hold]).toEqual(['asleep', 'asleep']);
-    expect(v3.dist(free!.anchor!.rFixed, where)).toBeLessThan(1e-6);
+    expect([a.hold?.kind, free!.hold?.kind]).toEqual(['asleep', 'asleep']);
+    expect(v3.dist(free!.hold!.p, where)).toBeLessThan(1e-6);
   });
 
   it('is no port to a second latch or to a hose: each link says how it joins, in every copy', () => {

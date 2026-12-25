@@ -9,6 +9,7 @@ import { TICKS_PER_SECOND, utOfTick } from '../clock';
 import { type CollisionPlan, planCollision } from '../contact/damage';
 import type { PairImpacts } from '../contact/pass';
 import { blastTime, destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
+import { holdHere } from '../support/hold';
 import { isControllable, settleStored, type StepResult, type Vessel } from '../vessel';
 import { eventPartId, findPartOfLineage, partKeyOf } from '../vessel/ids';
 import { computeMassProps } from '../vessel/massProps';
@@ -49,14 +50,11 @@ function atStepEnd(ctx: StepContext, ut: number): StepContext {
 
 /** A piece of a vessel that was held when a joint broke: asleep pieces wake, a piece without a closed clamp is no longer held by the clamps. */
 function releaseHold(v: Vessel, held: Vessel['hold']): void {
-  if (held === 'asleep') {
-    v.hold = null;
-    v.anchor = null;
-  } else if (held === 'clamps') {
+  if (held?.kind === 'asleep') v.hold = null;
+  else if (held?.kind === 'clamps') {
     const clamped = v.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp' && !m.released));
-    v.hold = clamped ? 'clamps' : null;
+    v.hold = clamped ? holdHere('clamps') : null;
     if (!clamped) v.surface = 'none';
-    v.anchor = null;
     // (Off the clamps an antenna is out on its own: `settleStored`.)
     settleStored(v);
   }

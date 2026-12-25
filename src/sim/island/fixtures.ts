@@ -124,7 +124,7 @@ export function fixturesNear(island: IslandImpl): void {
   if (island.mode !== 'authoritative') return;
   const [from, to] = [island.tick, island.tick + CONTROL_TICKS];
   besideRuns(island, from, to, (rec, block, at, q) => {
-    if (rec.vessel.hold === 'asleep' && mayBeMet(block, collidersOf(rec.vessel), at, quat.mul(quat.conj(q), rec.vessel.q), from, to, STIR)) wakeNow(island, rec);
+    if (rec.vessel.hold?.kind === 'asleep' && mayBeMet(block, collidersOf(rec.vessel), at, quat.mul(quat.conj(q), rec.vessel.q), from, to, STIR)) wakeNow(island, rec);
   });
 }
 
@@ -152,7 +152,7 @@ function besideRuns(island: IslandImpl, from: number, to: number, each: (rec: Re
     if (blocks.length === 0) continue;
     const q = island.frames.orientAt(island.bodyId, island.ut);
     for (const rec of island.active) {
-      if (rec.vessel.hold !== 'asleep') continue;
+      if (rec.vessel.hold?.kind !== 'asleep') continue;
       const at = quat.rotateInv(q, posOf(island, rec, island.ut));
       const reach = radiusOf(rec.vessel) + STIR;
       for (const b of blocks) if (distanceTo(b, at) <= reach) each(rec, b, at, q);
@@ -184,7 +184,7 @@ function wakeBeside(island: IslandImpl, blocks: readonly Block[]): void {
   if (blocks.length === 0 || island.mode !== 'authoritative') return;
   const q = island.frames.orientAt(island.bodyId, island.ut);
   for (const rec of island.active) {
-    if (rec.vessel.hold !== 'asleep') continue;
+    if (rec.vessel.hold?.kind !== 'asleep') continue;
     const at = quat.rotateInv(q, posOf(island, rec, island.ut));
     const reach = radiusOf(rec.vessel) + WAKE_WITHIN;
     if (blocks.some((b) => distanceTo(b, at) <= reach)) wakeNow(island, rec);

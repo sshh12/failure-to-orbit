@@ -53,8 +53,8 @@ function lawHolds(f: Flight, label: string): void {
   expect(f.deepest, `${label}: ${f.deepestAt}`).toBeGreaterThan(-BOUND);
   for (let k = 0; k < f.set.length; k++) {
     const w = f.set[k]!;
-    const done = w.destroyed || w.parts.length === 0 || (w.hold === 'asleep' && f.asleepAt[k]! >= 0);
-    expect(done, `${label}: ${k === 0 ? 'the lander' : `piece ${k}`} neither asleep on the ground nor destroyed (${w.parts.length} parts, hold ${w.hold})`).toBe(true);
+    const done = w.destroyed || w.parts.length === 0 || (w.hold?.kind === 'asleep' && f.asleepAt[k]! >= 0);
+    expect(done, `${label}: ${k === 0 ? 'the lander' : `piece ${k}`} neither asleep on the ground nor destroyed (${w.parts.length} parts, hold ${w.hold?.kind})`).toBe(true);
   }
 }
 
@@ -71,7 +71,7 @@ describe('a craft whose legs give way meets the ground', () => {
         expect(gearEvents(f, 'jointBroken')).toEqual([]);
         expect(f.set).toHaveLength(1);
         expect(f.set[0]!.parts).toHaveLength(9);
-        expect(f.set[0]!.hold).toBe('asleep');
+        expect(f.set[0]!.hold?.kind).toBe('asleep');
         expect(f.digest, label).toBe(SOFT_DIGESTS[label]);
       });
     }
@@ -104,7 +104,7 @@ describe('a craft whose legs give way meets the ground', () => {
     expect(collapsed[0]!).toBeGreaterThan(f.touchdown);
     expect(gearEvents(f, 'partDestroyed', v)).toEqual([]);
     expect(v.parts).toHaveLength(9);
-    expect(v.hold).toBe('asleep');
+    expect(v.hold?.kind).toBe('asleep');
     const legs = v.parts.find((p) => p.instanceId === 'landing-legs')!.modules[0]!;
     if (legs.type !== 'legs') throw new Error('no legs');
     // Each kept at the length it gave way at: past the stroke (0.6 m) by the over-stroke (0.08 m), within one sub-step.
