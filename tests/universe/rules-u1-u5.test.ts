@@ -80,21 +80,18 @@ describe('U2: the solid window', () => {
     expect(viewOf(rg.u, parked, rg.u.live, 'ann', limit + 1)).toMatchObject({ presence: 'projectedEcho', label: 'notAvailable' });
   });
 
-  it('the limit is infinite for the owner, for a linked pilot and for a vessel with no owned craft', async () => {
+  it('ahead of the live clock what rests is solid to its owner only: a friend finds an echo, and so it is with what belongs to nobody', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     const parked = ship(rg, 'parked', 'sam', circular(rg.mu, 7_000_000));
     const junk = debris(rg, 'junk', circular(rg.mu, 7_100_000, 0.3));
     const far = live + 5 * YEAR;
     expect(solidWindow(rg.u, parked, 'sam', far).toTick).toBe(TICK_FOR_EVER);
-    expect(solidWindow(rg.u, junk, 'ann', far).toTick).toBe(TICK_FOR_EVER);
+    expect(solidWindow(rg.u, junk, 'ann', far)).toMatchObject({ toTick: live, endsBy: 'limit' });
     expect(solidWindow(rg.u, parked, 'ann', far).endsBy).toBe('limit');
     rg.u.account('sam').links.add('ann');
     rg.u.account('ann').links.add('sam');
-    expect(solidWindow(rg.u, parked, 'ann', far).toTick).toBe(TICK_FOR_EVER);
-    // A link must be mutual.
-    rg.u.account('sam').links.delete('ann');
-    expect(solidWindow(rg.u, parked, 'ann', far).endsBy).toBe('limit');
+    expect(solidWindow(rg.u, parked, 'ann', far)).toMatchObject({ toTick: live, endsBy: 'limit' });
   });
 
   it('the limit is the minimum over the owned craft: a 30-day ferry docked to a 6-year station makes a 30-day assembly', async () => {
@@ -105,7 +102,7 @@ describe('U2: the solid window', () => {
     expect(solidWindow(rg.u, station, 'ann', live).toTick).toBe(live + t.advanceLimitStation * TPS);
     station.crafts.push(craft('ferry', 'bob'));
     expect(solidWindow(rg.u, station, 'ann', live).toTick).toBe(live + t.advanceLimitDefault * TPS);
-    // Until the ferry's owner raises theirs; an unowned craft aboard imposes nothing.
+    // Until the ferry's owner raises theirs; an unowned craft aboard stays in the present as every other.
     station.crafts[1]!.advanceLimit = 10 * 365.25 * 86400;
     expect(solidWindow(rg.u, station, 'ann', live).toTick).toBe(live + t.advanceLimitStation * TPS);
     station.crafts[1]!.ownerId = null;
@@ -133,7 +130,7 @@ describe('U2: the solid window', () => {
     const rg = await rig(undefined);
     const live = rg.u.liveTick();
     const s = circular(rg.mu, 6_771_000);
-    const falling = debris(rg, 'falling', { r: s.r, v: v3.scale(s.v, 0.97) });
+    const falling = debris(rg, 'falling', { r: s.r, v: v3.scale(s.v, 0.97) }, live, 'ann');
     const w = solidWindow(rg.u, falling, 'ann', live + DAY);
     expect(w.endsBy).toBe('horizon');
     expect(w.toTick).toBeLessThan(live + 3600 * TPS);
@@ -143,7 +140,7 @@ describe('U2: the solid window', () => {
     // ends where the computed chain ends, and past it the vessel is "not computed this far ahead".
     const capped = await rig(rulesWith({ time: { forecastMaxPatches: 1 } }));
     const now = capped.u.liveTick();
-    const probe = debris(capped, 'probe', towardMoon(capped));
+    const probe = debris(capped, 'probe', towardMoon(capped), now, 'ann');
     const far = solidWindow(capped.u, probe, 'ann', now + 12 * DAY);
     const chain = capped.u.chains.get('probe')!;
     expect(chain.patches).toHaveLength(1);
@@ -424,7 +421,7 @@ describe('U4: the claim in three steps', () => {
     expect(rg.storage.writes('reservation').map((w) => [w.result, w.tick])).toEqual([['granted', left], ['released', left]]);
     // Where it landed there is nothing to commit, and nothing to admit: the ship is not available this far ahead.
     expect(rg.u.commit(island.id, island.epoch, 'parked')).toMatchObject({ ok: false, reason: 'No reservation' });
-    expect(rg.u.admit(island.id, 'parked')).toMatchObject({ ok: false, reason: 'Not available this far ahead' });
+    expect(rg.u.admit(island.id, 'parked')).toMatchObject({ ok: false, reason: 'Come home to use it' });
     expect(parked.headTick).toBe(head);
     expect(parked.headTick).toBeLessThanOrEqual(rg.u.liveTick() + rg.u.rules.time.advanceLimitDefault * TPS);
     // Nothing the stranger did moved the owner's limit for anybody else.

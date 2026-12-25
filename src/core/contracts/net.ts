@@ -1219,7 +1219,7 @@ export interface CensusEntry {
   clockId: string | null;
   /** Clock whose island holds the reservation (U4), null when unreserved. */
   reservedBy: string | null;
-  /** Latest tick a visitor may take it to (`liveTick + advanceLimit`); null = no limit (unowned objects: unowned ships, debris). */
+  /** Latest tick the viewer may take it to (`liveTick + advanceLimit`); null = no limit: theirs, or they took it there. */
   limitTick: number | null;
   /** Bounding radius about the centre of mass, m. */
   radius: number;

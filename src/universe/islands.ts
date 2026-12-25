@@ -18,6 +18,7 @@ import { hasCraft } from './kinds';
 import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
 import { isLost, removeVessel } from './removal';
 import { rescreenAgainst } from './screening';
+import { broughtAhead } from './solid';
 
 /** Nothing is faster, m/s. */
 const LIGHT_SPEED = 299_792_458;
@@ -292,6 +293,7 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   leftEveryIsland(u, rec);
   handOver(u, rec, null, island.tick);
   u.write({ kind: 'worldline', row: { vesselId: rec.id, kind: rec.landed ? 'landed' : 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: rec.headTick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
+  broughtAhead(u, rec, pacing !== null ? u.clocks.get(pacing) : null, rec.headTick);
   u.indexPassive(rec);
   u.writeRow(rec);
   // GOING PASSIVE COMMITS NOTHING ANEW (U5's order, the second review's finding N2): the vessel coasts on from
@@ -378,6 +380,7 @@ export function reportReduced(u: UniverseCore, vesselId: string, tick: number, s
   u.passiveCount++;
   leftEveryIsland(u, rec);
   u.write({ kind: 'worldline', row: { vesselId: rec.id, kind: rec.landed ? 'landed' : 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: rec.headTick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
+  broughtAhead(u, rec, pacing !== null ? u.clocks.get(pacing) : null, rec.headTick);
   u.indexPassive(rec);
   u.writeRow(rec);
   appeared(u, rec, pacing);

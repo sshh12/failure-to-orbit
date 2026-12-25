@@ -137,6 +137,8 @@ export interface CraftRow {
   access?: Access;
   /** The account whose quota it counts for, where that is not its owner: what is given to a crew. */
   placedBy?: string;
+  /** Who has been with it ahead of the live clock, aboard or on the clock it was put down on: there it is solid to them. Absent: it is in the present, or was when it was last touched. */
+  broughtBy?: readonly string[];
 }
 
 /** The state of a row at its head: on a conic about a body, or at rest on one. */

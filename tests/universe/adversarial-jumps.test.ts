@@ -63,7 +63,7 @@ describe('the chained in-phase jump through a crowded orbit (28.2; U8, U10)', ()
       ship(rg, 'a', 'ann', sa);
       ship(rg, 'target', 'tom', circular(rg.mu, 30_200_000, 0.5, 0, 0.6));
       // THE CROWD: 300 passive objects in the shell between the two orbits and below, on 300 planes.
-      for (let i = 0; i < 300; i++) debris(rg, `d${String(i).padStart(3, '0')}`, circular(rg.mu, 29_900_000 + ((i * 37) % 290) * 1000, 0.1 + (i % 17) * 0.17, i * 0.7, i * 1.3));
+      for (let i = 0; i < 300; i++) debris(rg, `d${String(i).padStart(3, '0')}`, circular(rg.mu, 29_900_000 + ((i * 37) % 290) * 1000, 0.1 + (i % 17) * 0.17, i * 0.7, i * 1.3), rg.u.liveTick(), 'ann');
       fly(rg, 'ann', 'a');
       rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 });
       const clock = clockOf(rg, 'ann');
@@ -81,15 +81,15 @@ describe('the chained in-phase jump through a crowded orbit (28.2; U8, U10)', ()
       // On her way: three objects that cross her path within the encounter margin (6 m between centres), and one
       // that passes 40 m from her twelve seconds after the in-phase tick itself.
       const encounters = [now + DAY / 2, now + Math.round(1.3 * DAY), now + Math.round(2.2 * DAY)];
-      encounters.forEach((tick, i) => debris(rg, `x${i + 1}`, crossing(rg, here, now, tick, 6, 0.9 + 0.2 * i), now));
-      debris(rg, 'near', crossing(rg, here, now, inPhase + 12 * TPS, 40), now);
+      encounters.forEach((tick, i) => debris(rg, `x${i + 1}`, crossing(rg, here, now, tick, 6, 0.9 + 0.2 * i), now, 'ann'));
+      debris(rg, 'near', crossing(rg, here, now, inPhase + 12 * TPS, 40), now, 'ann');
       expect(Math.abs(rg.u.separation(rec, rg.u.vessel('near')!, inPhase + 12 * TPS)!.distance - 40)).toBeLessThan(0.5);
       const clean = (tick: number): number => tick - (t.jumpArrivalLookahead + t.jumpAlternativeLead) * TPS;
 
       // ---- THE JUMP IS REFUSED, with its reason and its alternative: the latest clean tick before the first crosser.
       const refused = rg.u.timeRequest('ann', now, { kind: 'jumpToTick', tick: inPhase });
       expect(refused.ok).toBe(false);
-      expect(refused.reason).toMatch(/encounter with x1/);
+      expect(refused.reason).toMatch(/encounter with .*x1/);
       expect(Math.abs(refused.alternativeTick! - clean(encounters[0]!))).toBeLessThanOrEqual(2);
       expect(rg.u.tickOf(clock)).toBe(now);
       // THE CHAIN: jump, pass, jump, pass, jump, pass, jump, and the last stretch at 1x (the arrival itself is too close to the fourth).
@@ -170,7 +170,7 @@ describe('the chained in-phase jump through a crowded orbit (28.2; U8, U10)', ()
       // Somebody goes passive on a crossing path inside the cleared interval, beyond what she has been shown: the clearance is shortened to 10 s before it...
       const s = coast(rg, here, now, from);
       const late = from + (shown + 4500) * TPS;
-      debris(rg, 'late', crossing(rg, s, from, late, 4), from);
+      debris(rg, 'late', crossing(rg, s, from, late, 4), from, 'ann');
       expect(Math.abs(clock.untilTick! - (late - t.encounterLeadTime * TPS))).toBeLessThanOrEqual(2);
       expect(clock.limitedBy).toMatchObject({ kind: 'encounter' });
       expect(pick(rg.effects(), 'clock').some((e) => e.clockId === clock.id)).toBe(true);
@@ -182,7 +182,7 @@ describe('the chained in-phase jump through a crowded orbit (28.2; U8, U10)', ()
       const displayed = scheduleTick(clock, rg.time.upMs() + (t.stopWindow + t.roundTripAllowance) * 1000);
       expect(displayed).toBe(from + shown * TPS);
       expect(displayed).toBeGreaterThan(sudden);
-      debris(rg, 'sudden', crossing(rg, s, from, sudden, 4, 1.3), from);
+      debris(rg, 'sudden', crossing(rg, s, from, sudden, 4, 1.3), from, 'ann');
       expect(clock.untilTick).toBe(displayed);
       expect(clock.untilTick!).toBeGreaterThan(sudden - t.encounterLeadTime * TPS);
       expect(pick(rg.effects(), 'log').some((l) => l.what === 'inconsistency-a')).toBe(true);

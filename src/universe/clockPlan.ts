@@ -21,7 +21,7 @@ import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { quat } from '@/core/math/quat';
 import { maxWarpIndexForAltitude, nextRadiusCrossing, warpAltitudeLimit, warpFactor } from '@/sim/orbit';
 import { chainPatchAt, chainStateAt, orbitApproaches, type Approach } from '@/sim/orbit/conjunction';
-import { linked, partyOf } from './access';
+import { linked } from './access';
 import { limit, newClock, reanchor, scheduleTick, upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './removal';
@@ -158,8 +158,7 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
   // the clock paces outside its islands, and the passive vessels that are solid for it and not admitted yet.
   const clock = rec.clockId !== null ? u.clocks.get(rec.clockId) : null;
   if (clock && !rec.landed) {
-    const exempt = new Set<string>();
-    for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
+    const exempt = new Set(u.pilotsAboard(rec.id).map((p) => p.accountId));
     const from = Math.max(tick, rec.headTick);
     const hit = screenAgainstClock(u, rec, clock, exempt, from, from + ticksOf(seconds), u.rules.time.encounterMargin).hits.find((h) => comesCloser(u.vessels.get(h.id)!));
     if (hit) return refused(hit.id);
@@ -244,8 +243,7 @@ function cannotFollow(u: UniverseCore, clock: ClockRec, rec: VesselRec, now: num
     const down = nextRadiusCrossing(patch.orbit, body.radius + floor, -1, now / TPS);
     if (down !== null && down * TPS < until) return true;
   }
-  const exempt = new Set<string>();
-  for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
+  const exempt = new Set(u.pilotsAboard(rec.id).map((p) => p.accountId));
   const s = screenVessel(u, rec, clock, exempt, now, until, u.rules.time.encounterMargin);
   return s.hits.length > 0 || s.computedTo < until;
 }
