@@ -8,8 +8,8 @@ import { bodyOf, type Makers } from '@/sim/settlement/build';
 import { applyChange, follows } from '@/sim/settlement/change';
 import type { StructureDoc } from '@/sim/settlement/structure';
 import type { SettlementBody } from '@/sim/settlement/types';
-import type { Handlers } from './handlers';
-import { inflate } from './inflate';
+import type { Handlers } from '../link/handlers';
+import { inflate } from '../link/inflate';
 
 export type DocumentKind = DocumentMessage['kind'];
 type Wanted = WantMessage['docs'][number];

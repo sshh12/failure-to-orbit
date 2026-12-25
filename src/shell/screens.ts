@@ -8,16 +8,16 @@
  * its own nodes. The shell rebuilds a screen only when its key changes, and never under a pressed pointer or a
  * text field in use. No screen holds a number that is a rule, a pad count or a rate: they are read here.
  */
-import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
+import type { LaunchSiteDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type BoardAccess, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
-import { presentableVehicleIds } from '@/core/access/presentable';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { spanText } from '@/core/spans';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl, withUnit } from './dom/kit';
 import { leaveOutcome, standingReady, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
+import type { MenuLibrary, MenuVehicle } from './library';
 import { delayWords } from './notices';
 import { findFriend, friendPad, friendSlot, friendWhen, friendWords, sitesIn } from './friend';
 import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, readyToBoard, recommendedPad, type PadRow, type VehicleFit } from './pads';
@@ -258,8 +258,8 @@ function card(ctx: ScreenCtx, id: string, picture: string | null, kicker: string
 }
 
 const sitesOf = (ctx: ScreenCtx): LaunchSiteDef[] => sitesIn(ctx.deps.defs);
-const vehiclesIn = (defs: DefLibrary): VehicleDef[] => Object.values(defs.vehicles).sort((a, b) => a.name.localeCompare(b.name));
-const vehiclesOf = (ctx: ScreenCtx): VehicleDef[] => vehiclesIn(ctx.deps.defs);
+const vehiclesIn = (defs: MenuLibrary): MenuVehicle[] => Object.values(defs.vehicles).sort((a, b) => a.name.localeCompare(b.name));
+const vehiclesOf = (ctx: ScreenCtx): MenuVehicle[] => vehiclesIn(ctx.deps.defs);
 
 /**
  * THE CRAFT LIST AS "CHOOSE A CRAFT" OFFERS IT, in its order: the presentable first-offer vehicles (the light and
@@ -267,10 +267,10 @@ const vehiclesOf = (ctx: ScreenCtx): VehicleDef[] => vehiclesIn(ctx.deps.defs);
  * The list opens on the first. (Exported for the host, which asks ahead
  * for the data of what the menu will open on.)
  */
-export function offeredVehicles(defs: DefLibrary): VehicleDef[] {
-  const offered = new Set(presentableVehicleIds(defs));
+export function offeredVehicles(defs: MenuLibrary): MenuVehicle[] {
+  const offered = new Set(defs.shown);
   const all = vehiclesIn(defs);
-  const rank = (v: VehicleDef): number => ['beginner', 'intermediate', 'advanced'].indexOf(menuTextIn(defs, v.id)?.difficulty ?? 'advanced');
+  const rank = (v: MenuVehicle): number => ['beginner', 'intermediate', 'advanced'].indexOf(menuTextIn(defs, v.id)?.difficulty ?? 'advanced');
   const firstOffer = all.filter((v) => offered.has(v.id) && menuTextIn(defs, v.id)?.firstOffer === true).sort((a, b) => rank(a) - rank(b));
   return [...firstOffer, ...all.filter((v) => offered.has(v.id) && !firstOffer.includes(v))];
 }
@@ -279,7 +279,7 @@ export function offeredVehicles(defs: DefLibrary): VehicleDef[] {
  * The launch that flies a lost ship again: the same vehicle and name, from the pad it left when that is free, else from
  * another free one. Null when no pad takes it.
  */
-export function launchAgain(defs: DefLibrary, lost: { vehicleId: string; name: string; site?: string; pad?: string }, session: ShellSession, cls: PadClass, fit: VehicleFit): SpawnRequest | null {
+export function launchAgain(defs: Pick<MenuLibrary, 'sites'>, lost: { vehicleId: string; name: string; site?: string; pad?: string }, session: ShellSession, cls: PadClass, fit: VehicleFit): SpawnRequest | null {
   const { pads, presence, link } = session.stores;
   const liveTick = presence.get().lobbies[0]?.liveTick ?? 0;
   const from = lost.site !== undefined ? defs.sites[lost.site] : undefined;
@@ -294,7 +294,7 @@ const num = (ctx: ScreenCtx, x: number): string => ctx.deps.format.number(x);
 const spanOf = (ctx: ScreenCtx, s: number): string => formatSpan(s, (x, d = 0) => ctx.deps.format.number(x, d));
 
 /** The analysis of a vehicle under the rules in force, its pad class (derived there) and what a pad must take. */
-function classOfVehicle(ctx: ScreenCtx, v: VehicleDef): { cls: PadClass; caps: VehicleCapabilities; fit: VehicleFit } {
+function classOfVehicle(ctx: ScreenCtx, v: MenuVehicle): { cls: PadClass; caps: VehicleCapabilities; fit: VehicleFit } {
   const rules = rulesOf(ctx);
   const caps = ctx.deps.capabilities(v, rules);
   return { cls: caps.padClass, caps, fit: { massWet: caps.massWet, diameter: caps.diameter, rules, tolerance: ctx.deps.padLimitTolerance } };
@@ -312,9 +312,9 @@ interface VehicleMenuText {
   /** What the craft is for a new player, said on its row of the list. */
   badge?: string;
 }
-const menuTextIn = (defs: DefLibrary, vehicleId: string): VehicleMenuText | null => (defs.sections[`visuals/vehicles/${vehicleId}`] as VehicleMenuText | undefined) ?? null;
+const menuTextIn = (defs: MenuLibrary, vehicleId: string): VehicleMenuText | null => (defs.sections[`visuals/vehicles/${vehicleId}`] as VehicleMenuText | undefined) ?? null;
 const menuTextOf = (ctx: ScreenCtx, vehicleId: string): VehicleMenuText | null => menuTextIn(ctx.deps.defs, vehicleId);
-export const vehicleTitle = (ctx: ScreenCtx, v: VehicleDef): string => menuTextOf(ctx, v.id)?.title ?? v.name;
+export const vehicleTitle = (ctx: ScreenCtx, v: MenuVehicle): string => menuTextOf(ctx, v.id)?.title ?? v.name;
 
 /** What the stage's arrival line calls a hero (heroArrival.ts): the craft's title, the site's name, the site and the pad. */
 export function heroName(ctx: ScreenCtx, h: Hero): string {
@@ -330,9 +330,9 @@ export function heroName(ctx: ScreenCtx, h: Hero): string {
 
 /**
  * The view a launched craft's flight begins in (the transit intent's `startView`): the
- * player's choice for a craft with a cabin (`VehicleDef.cockpit`), outside for every other.
+ * player's choice for a craft with a cabin (`MenuVehicle.cockpit`), outside for every other.
  */
-export function startViewFor(defs: DefLibrary, vehicleId: string, chosen: 'chase' | 'cockpit'): 'chase' | 'cockpit' {
+export function startViewFor(defs: Pick<MenuLibrary, 'vehicles'>, vehicleId: string, chosen: 'chase' | 'cockpit'): 'chase' | 'cockpit' {
   return defs.vehicles[vehicleId]?.cockpit ? chosen : 'chase';
 }
 
@@ -358,7 +358,8 @@ export function titleScreen(ctx: ScreenCtx): ScreenView {
   const stage = el('div', '');
   const loadLabel = el('span', 'sh-label', '');
   const loadFill = el('i', '');
-  const load = el('div', 'sh-title-load', loadLabel, el('div', 'sh-bar', loadFill));
+  const bar = el('div', 'sh-bar', loadFill);
+  const load = el('div', 'sh-title-load', loadLabel, bar);
   load.dataset['testid'] = 'boot-progress';
   stage.append(el('div', 'sh-title-mark', el('div', 'sh-wordmark', el('span', '', 'Failure'), el('span', 'sh-wm-2', 'to Orbit')), load));
   const online = el('span', 'sh-num', '');
@@ -377,9 +378,12 @@ export function titleScreen(ctx: ScreenCtx): ScreenView {
     const total = boot.steps.length;
     const done = boot.steps.reduce((a, s) => a + (s.finished ? 1 : s.total > 0 ? Math.min(0.99, s.done / s.total) : 0), 0);
     const current = boot.steps.find((s) => !s.finished);
-    load.hidden = boot.pictureFinal;
+    load.hidden = boot.pictureFinal && boot.trouble === null;
+    bar.hidden = boot.trouble !== null;
+    loadLabel.className = boot.trouble !== null ? 'sh-note' : 'sh-label';
     begin.hidden = !boot.mayClick;
-    if (current) setText(loadLabel, `${current.label} · ${Math.floor((100 * done) / Math.max(1, total))} %`);
+    if (boot.trouble !== null) setText(loadLabel, boot.trouble);
+    else if (current) setText(loadLabel, `${current.label} · ${Math.floor((100 * done) / Math.max(1, total))} %`);
     loadFill.style.transform = `scaleX(${total > 0 ? done / total : 0})`;
     const link = deps.lobby.stores.link.get().state;
     const up = link === 'online';
@@ -475,7 +479,7 @@ function inviteFriends(ctx: ScreenCtx): void {
 
 export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
-  const offered = new Set(presentableVehicleIds(deps.defs));
+  const offered = new Set(deps.defs.shown);
   const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
   /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
   const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
@@ -575,7 +579,7 @@ export function lobbyScreen(ctx: ScreenCtx): ScreenView {
 
 // ---------------------------------------------------------------------------------------------- vehicles
 
-function vehicleDetail(ctx: ScreenCtx, v: VehicleDef): HTMLElement {
+function vehicleDetail(ctx: ScreenCtx, v: MenuVehicle): HTMLElement {
   const { deps } = ctx;
   const fmt = deps.format;
   const { cls, caps } = classOfVehicle(ctx, v);
@@ -615,7 +619,7 @@ function vehicleDetail(ctx: ScreenCtx, v: VehicleDef): HTMLElement {
  * nothing apart (inert: the definition's figures, read, not a control); the shell's arrival line takes the card's
  * place.
  */
-function stageStrip(ctx: ScreenCtx, v: VehicleDef, toggle: () => void): { root: HTMLElement; toggleText: HTMLElement; offer(drawn: boolean): void } {
+function stageStrip(ctx: ScreenCtx, v: MenuVehicle, toggle: () => void): { root: HTMLElement; toggleText: HTMLElement; offer(drawn: boolean): void } {
   const fmt = ctx.deps.format;
   const { caps } = classOfVehicle(ctx, v);
   const strip = el('div', 'sh-strip');
@@ -642,12 +646,12 @@ function stageStrip(ctx: ScreenCtx, v: VehicleDef, toggle: () => void): { root: 
 
 /**
  * The fleet, the Hangar's and the deploy flow's: the vehicles that can be SHOWN (every part has a visual:
- * `presentableVehicleIds`, the lead's decision of 2026-11-24) are listed and can be chosen; the others are ONE
+ * `MenuLibrary.shown`) are listed and can be chosen; the others are ONE
  * line ("7 more craft are being built"). A click or a move by key chooses a craft; Enter or a click on the chosen one goes on with it.
  */
 export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   const { deps } = ctx;
-  const offered = new Set(presentableVehicleIds(deps.defs));
+  const offered = new Set(deps.defs.shown);
   const all = vehiclesOf(ctx);
   // Presentable first-offer vehicles, then the other presentable ones (`offeredVehicles`).
   const vehicles = offeredVehicles(deps.defs);
@@ -661,7 +665,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   };
   const friend = inDeploy && !ctx.practice ? ctx.sel.friend : null;
   /** A launch to a friend: the pad is chosen for the player, next to them; false when no pad takes the craft. */
-  const withFriend = (v: VehicleDef): boolean => {
+  const withFriend = (v: MenuVehicle): boolean => {
     if (friend === null) return false;
     const { cls, fit } = classOfVehicle(ctx, v);
     const { stores } = ctx.session;
@@ -672,7 +676,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     ctx.spawn.acknowledge();
     return true;
   };
-  const goOn = (v: VehicleDef): void => {
+  const goOn = (v: MenuVehicle): void => {
     ctx.sel.vehicleId = v.id;
     if (!inDeploy) ctx.sel.friend = null;
     if (inDeploy) ctx.send({ type: 'step', step: withFriend(v) ? 'briefing' : 'pad' });
@@ -705,7 +709,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     detail,
   );
   const main = el('div', 'sh-rail-body', titles(inDeploy ? 'Choose a craft' : 'Hangar', inDeploy && ctx.practice ? 'Practice · offline' : friend !== null ? `To fly with ${friend}` : null), body);
-  const chosen = (): VehicleDef | undefined => vehicles.find((x) => x.id === ctx.sel.vehicleId);
+  const chosen = (): MenuVehicle | undefined => vehicles.find((x) => x.id === ctx.sel.vehicleId);
   const toggle = (): void => {
     ctx.sel.exploded = !ctx.sel.exploded;
     paintToggle();
@@ -1173,7 +1177,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   name.setAttribute('aria-label', 'Name of your craft');
   name.addEventListener('input', () => (sel.craftName = name.value));
   // Where the flight begins: OUTSIDE or the CABIN, offered only for a craft with a cabin
-  // (`VehicleDef.cockpit`); a craft without one begins outside and is offered no choice (`startViewFor`).
+  // (`MenuVehicle.cockpit`); a craft without one begins outside and is offered no choice (`startViewFor`).
   const views = el('div', 'sh-seg');
   const viewButtons = (vehicle.cockpit ? (['chase', 'cockpit'] as const) : []).map((view) => {
     const b = focusable(el('button', 'sh-seg-b'), `view-${view}`, () => {
@@ -1345,7 +1349,7 @@ export function transitScreen(ctx: ScreenCtx, resumeName: string | null, request
   }
   const live = (): void => {
     const words = ctx.transitStatus() ?? (ctx.spawn.phase().kind === 'requesting' ? 'Waiting for the launch to be confirmed' : '');
-    setText(status, ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? `${words}${words ? ' · ' : ''}Still waiting for the server.` : words);
+    setText(status, ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? `${words}${words ? ' · ' : ''}Still waiting.` : words);
     status.hidden = status.textContent === '';
     if (map && site && pad) {
       const body = deps.snapshot()?.bodies.find((b) => b.id === site.bodyId);

@@ -56,7 +56,7 @@ export function followingStore<T>(initial: T): FollowingStore<T> {
 }
 
 /** The rules document a `LocalSession` runs under (src/session/local.ts takes the same one). */
-export function localRules(defs: DefLibrary): UniverseRules {
+export function localRules(defs: Pick<DefLibrary, 'rules'>): UniverseRules {
   return defs.rules?.['local'] ?? DEFAULT_UNIVERSE_RULES;
 }
 
@@ -69,7 +69,7 @@ export interface PendingSession {
   follow(session: { stores: ClientStores; universe: UniverseCommands }, beforeLaunch?: () => Promise<void>): void;
 }
 
-export function createPendingSession(defs: DefLibrary): PendingSession {
+export function createPendingSession(defs: Pick<DefLibrary, 'rules'>): PendingSession {
   const stores = {
     census: followingStore<ReturnType<ClientStores['census']['get']>>(new Map()),
     pads: followingStore<ReturnType<ClientStores['pads']['get']>>([]),

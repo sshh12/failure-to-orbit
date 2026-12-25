@@ -54,7 +54,7 @@ import { createInputSystem, DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BIN
 import { createLabApp, createLabPlanetFeature } from '@/render/core/lab';
 import { createSoundSettings } from '@/app/sound';
 import { pageStorage, readPrefs, writePrefs } from '@/shell/prefs';
-import { createShell, loadShellFonts, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
+import { createShell, loadShellFonts, menuLibraryOf, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
 import { createTerrainProvider, createFetchTileSource } from '@/terrain';
 import { createMfdPainter, createNavballRenderer } from '@/ui';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
@@ -626,7 +626,7 @@ async function boot(): Promise<void> {
   const shell = createShell({
     root: uiRoot,
     canvas,
-    defs,
+    defs: menuLibraryOf(defs),
     format: { number: formatNumber, apsis: formatApsis, duration: formatDuration, deltaV: formatDeltaV, mass: formatMass },
     keys: {
       menu: MENU_BINDINGS,
@@ -639,7 +639,7 @@ async function boot(): Promise<void> {
     lobby: fixture,
     practice,
     publishScrim: (rects) => app.setScrim(rects.length > 0 ? rects : null),
-    boot: () => ({ steps: bootSteps, mayClick: bootSteps.every((s) => s.finished), pictureFinal: bootSteps.every((s) => s.finished) }),
+    boot: () => ({ steps: bootSteps, mayClick: bootSteps.every((s) => s.finished), pictureFinal: bootSteps.every((s) => s.finished), trouble: null }),
     snapshot: () => app.snapshot(),
     // &warm=0: the next screens are not rastered ahead while the title stands (the A/B of shell-menu-12).
     warmAhead: query.get('warm') !== '0',
@@ -650,7 +650,7 @@ async function boot(): Promise<void> {
       let byVehicle = analyses.get(rules);
       if (!byVehicle) analyses.set(rules, (byVehicle = new Map()));
       let caps = byVehicle.get(vehicle.id);
-      if (!caps) byVehicle.set(vehicle.id, (caps = analyzeVehicle(defs, vehicle, { rules, reachCost })));
+      if (!caps) byVehicle.set(vehicle.id, (caps = analyzeVehicle(defs, defs.vehicles[vehicle.id]!, { rules, reachCost })));
       return caps;
     },
     settings: settingsHost,

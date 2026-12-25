@@ -1,40 +1,14 @@
-/** THE FRAME TABLE OF THE SESSION: the small numbers that poses are stated in, and what each stands for; and where each frame is drawn. */
+/** WHERE EACH FRAME IS DRAWN: what poses are stated in, put where the viewer sees it. The numbers of the frames are the link's (../link/frames.ts). */
 import type { FrameRef, FrameSource, FrameState, Motion } from '@/core/contracts/frames';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { FramesMessage } from '@/core/contracts/wire';
 import { jointPose } from '@/core/form/pose';
 import { quat } from '@/core/math/quat';
-import { v3, type Vec3 } from '@/core/math/vec3';
+import { v3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import type { BodyFrames } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
 import type { PartRuntime, Vessel } from '@/sim/vessel';
-import type { Handlers } from './handlers';
 import { carried, placed } from './tracks';
-
-export class FrameTable {
-  private readonly held = new Map<number, FramesMessage['entries'][number]>();
-
-  /** Null: a number that was not told. 0 is the orbit frame of whatever body the thing is about, and is no entry. */
-  ref(index: number): FrameRef | null {
-    return this.held.get(index)?.ref ?? null;
-  }
-
-  /** The place in the frame that small coordinates count from. */
-  anchor(index: number): Vec3 | null {
-    return this.held.get(index)?.anchor ?? null;
-  }
-
-  /** Another session has numbers of its own. */
-  clear(): void {
-    this.held.clear();
-  }
-
-  readonly handlers: Handlers = {
-    // (A number that is told again stands for something else from here on: whatever used it comes after.)
-    frames: (m) => m.entries.forEach((e) => this.held.set(e.index, e)),
-  };
-}
 
 type PartRef = Extract<FrameRef, { kind: 'part' }>;
 

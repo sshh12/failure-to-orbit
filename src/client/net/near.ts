@@ -30,10 +30,11 @@ import { FarSet, IslandEnv, type BodyFrames, type FarObject, type TerrainPolicy 
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit/kepler';
 import { builtOf, revisionOf, seenOf } from '@/sim/settlement/structure';
 import { assembleVessel, eventPartId, structureOf, type CraftRuntime, type Vessel } from '@/sim/vessel';
-import type { ClientCensus } from './census';
+import type { ClientCensus } from '../link/census';
+import type { FrameTable } from '../link/frames';
+import type { Handlers } from '../link/handlers';
 import type { Documents } from './documents';
-import { DrawnFrames, partFrame, partOf, type Drawn, type FrameTable, type PartDrawn } from './frames';
-import type { Handlers } from './handlers';
+import { DrawnFrames, partFrame, partOf, type Drawn, type PartDrawn } from './frames';
 import { Delay, Eased, placed, slide, Track, within, type Sample } from './tracks';
 
 /** The numbers of `UniverseRules.limits` that say how often a sample comes. */

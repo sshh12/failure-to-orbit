@@ -1,7 +1,7 @@
 /**
  * AN ISLAND THE CLIENT CANNOT READ ENDS IN A STATED STATE (review 1 of netcode-client, finding 7).
  *
- * `NetSession.receive` holds the stream behind an `islandEnter` whose blob is being inflated. A blob that did
+ * `ClientLink.receive` holds the stream behind an `islandEnter` whose blob is being inflated. A blob that did
  * not inflate left that gate shut for good: every later message was held in it, nothing was applied, the link
  * read 'online' and the picture ran on prediction for ever; and nobody had a rejection handler. A blob that
  * inflated to bytes that are no island threw inside the continuation: the messages behind it were never taken.
@@ -56,7 +56,7 @@ async function flying(): Promise<{ world: World; bot: Bot; receive: (m: ServerMe
   await world.seat(bot, craft.vesselId);
   bot.pilot = () => ({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 1 });
   await world.run(2);
-  const s = bot.session as unknown as { receive(m: ServerMessage): void; gate: unknown[] | null };
+  const s = bot.line as unknown as { receive(m: ServerMessage): void; gate: unknown[] | null };
   return { world, bot, receive: (m) => s.receive(m), held: () => (s.gate === null ? null : s.gate.length) };
 }
 

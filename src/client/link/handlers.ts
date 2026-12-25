@@ -1,8 +1,8 @@
 import type { ServerMessage } from '@/core/contracts/wire';
 
 /**
- * What one part of the session does with the messages it is about: one object a file (./near.ts, ./people.ts, ./documents.ts,
- * ./frames.ts, ./view.ts). No two files take the same message.
+ * What one part of the session does with the messages it is about: one object a file (./people.ts, ./frames.ts,
+ * ./view.ts, ../net/near.ts, ../net/documents.ts). No two files take the same message.
  */
 export type Handlers = { readonly [T in ServerMessage['type']]?: (m: Extract<ServerMessage, { type: T }>) => void };
 

@@ -30,6 +30,9 @@
  * images, sound: compressed already), nor the data of public/assets (the build's assets/<directory>/**: the
  * build's file set is packed from it byte for byte, tools/pack/buildSet.ts).
  *
+ * THE BUILD FAILS when what stands before the first screen of every player, or before their socket, outgrows its limit
+ * (`LIMITS`).
+ *
  * Prints one line of JSON on success: { target, dir, hash, built, seconds, files, bytes, text } - `files` and
  * `bytes` count everything in the directory; `text` is { files, bytes, brBytes, gzBytes } of the text files
  * that have compressed forms.
@@ -169,6 +172,32 @@ function writeCompressedForms(dir) {
   return text;
 }
 
+/** What the page loads for an entry beside its first chunk and that chunk's own imports, gzip bytes. */
+const LIMITS = { 'src/app/start/menuEntry.ts': 140_000, 'src/app/start/linkEntry.ts': 100_000 };
+
+/** What is over its limit in the build `output` written to `dir`, as sentences. */
+function overLimits(output, dir) {
+  const chunks = new Map(output.filter((o) => o.type === 'chunk').map((c) => [c.fileName, c]));
+  /** The files that must be there before the chunk of a source file runs. */
+  const closure = (source) => {
+    const files = new Set();
+    const add = (c) => {
+      if (files.has(c.fileName)) return;
+      files.add(c.fileName);
+      for (const f of c.imports) if (chunks.has(f)) add(chunks.get(f));
+    };
+    const entry = [...chunks.values()].find((c) => c.facadeModuleId && path.relative(repoRoot, c.facadeModuleId).replace(/\\/g, '/') === source);
+    if (!entry) throw new Error(`build-client: the build has no chunk of ${source}`);
+    add(entry);
+    return files;
+  };
+  const first = closure('src/app/main.ts');
+  return Object.entries(LIMITS).flatMap(([source, limit]) => {
+    const bytes = [...closure(source)].filter((f) => !first.has(f)).reduce((sum, f) => sum + zlib.gzipSync(fs.readFileSync(path.join(dir, f)), { level: 9 }).length, 0);
+    return bytes > limit ? [`${source} with what it imports is ${bytes} bytes (gzip); the limit is ${limit}`] : [];
+  });
+}
+
 const { hash, fileCount } = clientSourceHash();
 if (opts['print-hash']) {
   console.log(hash);
@@ -235,7 +264,7 @@ fs.mkdirSync(tmpDir, { recursive: true });
 
 const t0 = Date.now();
 const { build } = await import('vite');
-await build({
+const { output } = await build({
   root: repoRoot,
   configFile: path.join(repoRoot, 'vite.config.ts'),
   logLevel: 'warn',
@@ -244,6 +273,11 @@ await build({
   build: { outDir: tmpDir, emptyOutDir: true, sourcemap: target === 'stack' },
 });
 await build({ root: repoRoot, configFile: path.join(repoRoot, 'tools/server/probeConfig.ts'), logLevel: 'warn', build: { outDir: tmpDir, emptyOutDir: false, sourcemap: target === 'stack' } });
+const over = overLimits(output, tmpDir);
+if (over.length > 0) {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fail(over.join('; '));
+}
 const text = writeCompressedForms(tmpDir);
 const stats = dirStats(tmpDir);
 const seconds = (Date.now() - t0) / 1000;

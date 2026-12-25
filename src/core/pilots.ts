@@ -1,9 +1,8 @@
 /** Where another pilot is, in words: the pilot list in flight and the menu's card of a friend say it alike. */
-import type { DefLibrary } from './contracts/defs';
 import type { RosterEntry } from './contracts/net';
 
 /** "in orbit around Earth", "on the pad at Cape Meridian". */
-export function placeText(e: Pick<RosterEntry, 'place' | 'bodyId' | 'siteId'>, defs: DefLibrary): string {
+export function placeText(e: Pick<RosterEntry, 'place' | 'bodyId' | 'siteId'>, defs: { readonly bodies: Readonly<Record<string, { readonly name: string }>>; readonly sites: Readonly<Record<string, { readonly name: string }>> }): string {
   const body = e.bodyId === null ? 'space' : (defs.bodies[e.bodyId]?.name ?? e.bodyId);
   const site = e.siteId === null ? null : (defs.sites[e.siteId]?.name ?? null);
   switch (e.place) {

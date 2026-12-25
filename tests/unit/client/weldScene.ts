@@ -112,6 +112,6 @@ export async function weldFlight(defs: DefLibrary, options: WeldFlightOptions = 
     resyncReasons: stats.resyncReasons,
     enters: Object.fromEntries(server.feed.stream.entersOf('ann')),
   };
-  bot.session.stop();
+  bot.session.dispose();
   return out;
 }

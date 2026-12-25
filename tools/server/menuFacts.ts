@@ -1,16 +1,15 @@
-/** The table of ships and places for the menu (src/shell/facts.ts), written into a build as assets/menu-facts-<hash>.json. */
-import fs from 'node:fs';
-import path from 'node:path';
+/** The table of ships and places for the menu (src/shell/facts.ts). A build carries it as assets/menu-facts-<hash>.json (menuPlugin.ts). */
 import type { DefLibrary, VehicleDef } from '../../src/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '../../src/core/contracts/net';
 import type { VehicleCapabilities } from '../../src/core/contracts/vehicle';
 import { hashLibrary } from '../../src/core/defs/hash';
 import { padsOf } from '../../src/core/defs/sites';
 import type { MenuFacts, PictureRef, VehicleFacts } from '../../src/shell/facts';
+import { menuLibraryOf } from '../../src/shell/library';
 import { offeredVehicles } from '../../src/shell/screens';
 import { deltaVToOrbit } from '../../src/sim/nav/reach';
 import { analyzeVehicle, idealDeltaV } from '../../src/sim/vessel/analyze';
-import { contentHashOf } from './packer';
+import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '../../src/sim/vessel/validate';
 
 /** What data/defs/visuals/vehicles says of a vehicle. */
 interface Words {
@@ -59,8 +58,13 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
     return cost;
   };
   const rules = defs.rules?.['local'] ?? DEFAULT_UNIVERSE_RULES;
+  // (One table for every universe a page may meet: it holds while they classify a craft alike.)
+  const limits = JSON.stringify(rules.pads.classLimits);
+  for (const other of Object.values(defs.rules ?? {})) if (JSON.stringify(other.pads.classLimits) !== limits) throw new Error(`menu facts: the rules ${other.id} have other pad classes than ${rules.id}`);
+  const library = menuLibraryOf(defs);
+  const capabilities = Object.fromEntries(library.shown.map((id) => [id, analyzeVehicle(defs, defs.vehicles[id]!, { rules, reachCost })]));
   const factsOf = (vehicle: VehicleDef): VehicleFacts => {
-    const can = analyzeVehicle(defs, vehicle, { rules, reachCost });
+    const can = capabilities[vehicle.id]!;
     const words = (defs.sections[`visuals/vehicles/${vehicle.id}`] ?? {}) as Words;
     const flies = can.stages.length > 0;
     const payload = flies ? payloadOf(can) : null;
@@ -87,18 +91,12 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
   return {
     v: 1,
     defsHash: hashLibrary(defs),
-    vehicles: offeredVehicles(defs).map(factsOf),
+    vehicles: offeredVehicles(library).map((v) => factsOf(defs.vehicles[v.id]!)),
     places: Object.values(defs.sites)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((site) => ({ id: site.id, name: site.name, bodyName: defs.bodies[site.bodyId]!.name, pads: padsOf(site).map((p) => ({ id: p.id, name: p.name, padClass: p.class })), pictures: [...(pictures[`place:${site.id}`] ?? [])] })),
+    library,
+    capabilities,
+    padLimitTolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE },
   };
-}
-
-/** Write it into the assets of a build; returns the file's name. */
-export function writeMenuFacts(facts: MenuFacts, assets: string): string {
-  const text = JSON.stringify(facts);
-  const name = `menu-facts-${contentHashOf(Buffer.from(text)).slice(0, 16)}.json`;
-  fs.mkdirSync(assets, { recursive: true });
-  fs.writeFileSync(path.join(assets, name), text);
-  return name;
 }

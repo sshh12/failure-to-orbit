@@ -1,9 +1,8 @@
 /**
- * The menu's host in the app: the shell's state machine and DOM
- * over the live scene, and everything the shell asks of its host outside the DOM: the camera of every screen
- * (the planet from the menu orbit, a craft on the turntable, a site from above, one pad from its hold), the
- * glides between them, the transit to a pad with its gates and its exposure, the rise back, a resume, the input
- * context and the keyboard capture.
+ * The menu's scene: what the shell (start/menuEntry.ts, on the page long before) asks of a picture. The camera of every
+ * screen (the planet from the menu orbit, a craft on the turntable, a site from above, one pad from its hold), the
+ * glides between them, the transit to a pad with its gates and its exposure, the rise back, a resume. It takes over
+ * with its first frame, and with it what the player has chosen by then.
  *
  * TWO UNIVERSES. The shell's `lobby` is the shared universe (universeLink.ts), its `practice` the page's own
  * session, which also is the menu's scene. The shell owns the launch request (its `SpawnFlow` calls
@@ -22,7 +21,7 @@ import { presentableVehicles } from '@/core/access/presentable';
 import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
 import type { PadClass, UniverseRules } from '@/core/contracts/net';
 import type { CameraState } from '@/core/contracts/render';
-import type { SpawnRequest } from '@/core/contracts/session';
+import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { BodySnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
@@ -58,21 +57,20 @@ import {
   type EyePose,
   type TransitPlan,
 } from '@/camera';
-import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS, type InputSystem } from '@/input';
+import type { InputSystem } from '@/input';
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects } from '@/render/core/post/scrim';
 import type { PictureRenderer } from './picture';
 import { presentationVessel } from '@/session';
-import { createShell, grantedRequest, offeredVehicles, recommendedPad, sitesIn, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type ShellDeps, type Shell, type ShellSession } from '@/shell';
+import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
-import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
-import type { ComeBack, FlightBefore } from './comeBack';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
 import { leaveSeat, seatToLeave } from './seatLeaving';
 import { isMissionScenario } from './settings';
+import type { MenuEntry } from './start/menuEntry';
 
 const DEG = Math.PI / 180;
 /** Seconds the stage pieces of the turntable's craft take to draw apart or to close (the Hangar's stage view). */
@@ -99,8 +97,6 @@ const SITE_SPAN = 0.2;
 const BRIEFING_STACK_HEIGHT = 40;
 /** Seconds the view takes from the menu to a ship that is resumed (a log-distance arc to wherever it is). */
 export const RESUME_BLEND_S = 3;
-/** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
-const SHIP_SOUGHT_S = 20;
 /** How far around a pad its ground must be in before the camera comes down to it, m. */
 const GROUND_AROUND = 1000;
 /** Seconds the view takes from the transit's last pose into the chase rig's. */
@@ -149,21 +145,9 @@ interface TransitRun {
 }
 
 export interface MenuDeps {
-  canvas: HTMLCanvasElement;
-  uiRoot: HTMLElement;
   defs: DefLibrary;
-  /** The shared universe: its stores and its commands, whether or not a server answers. */
-  lobby: ShellSession;
-  /** The page's own universe, or what stands for it until its session is made (pendingSession.ts: the title is on the page before the height authority). */
-  practice: ShellSession;
-  /** Who the player is in the shared universe; null on a page without one. */
-  identity: IdentityHost | null;
-  /** The friend's link the page was opened with, and the player's own to send. Absent on a page without a shared universe. */
-  friends?: ShellDeps['friends'];
-  /** Take the account back from the tab or device that flies it. */
-  takeBack(): void;
-  /** The flight this page was loaded anew under: taken up again as soon as the server lists the ship. */
-  comeBack: ComeBack;
+  /** The menu as it stands: its shell, and the universes the player chooses in. */
+  entry: MenuEntry;
   /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
   takeSeat(vesselId: string, name: string): void;
   /** True once the picture is that session's, with the pilot in this craft. */
@@ -172,19 +156,9 @@ export interface MenuDeps {
   leaveSeat(): void;
   /** The height authority, once it exists (null before: a pad's height is then the site file's, or 0). */
   terrain(): TerrainProvider | null;
-  /**
-   * The renderer, once it exists: the shell is made BEFORE it, so that the title's wordmark and status line stand
-   * while the scene is built and the player may already choose. UNTIL THE FIRST `frame` this host asks nothing of the
-   * scene: only the stores, `takeSeat`, `leaveSeat` and `focusMoved` are used before it, and a launch chosen by then
-   * begins its flight down with that frame.
-   */
+  /** The renderer, once it exists. Until the first `frame` nothing is asked of the scene. */
   renderer(): PictureRenderer | null;
   input: InputSystem;
-  /** The boot's progress as the title's status line reports it. */
-  boot(): BootProgress;
-  settings: SettingsHost;
-  /** The cards' pictures, `id -> URL` (public/assets/ui/cards). */
-  cards: Readonly<Record<string, string>>;
   reportError(message: string): void;
   /** The gates of the transit that are the scene's: the simulation has the ground under the craft; the craft's models can be drawn; the near sea can (else the far one stands in). */
   gates(): { ground: boolean; models: boolean; sea: boolean };
@@ -229,13 +203,15 @@ export interface MenuDeps {
   autopilotFromPad(): void;
   /** The flight is left: the menu has the view again. */
   leaveFlight(): void;
-  /** What the page states wins over what the menu has stored (`&reduced=1`, `&uiscale=`). */
-  reducedMotion?: boolean;
-  uiScale?: number;
 }
 
 export interface MenuHost {
   readonly shell: Shell;
+  /**
+   * A universe's commands with the mission of every launch: a launch through the menu carries the objectives of the
+   * definitions' mission for that vehicle from that site, when there is one (`SpawnRequest.mission`).
+   */
+  withMissions(universe: UniverseCommands): UniverseCommands;
   /** True while the menu or the transit has the camera (false in flight). */
   readonly owns: boolean;
   /** True once the opening move is over: the view has looked along the home pad's bearing and come round to the menu's framing. */
@@ -312,7 +288,8 @@ export interface MenuHost {
 }
 
 export function createMenuHost(deps: MenuDeps): MenuHost {
-  const { defs, canvas, input } = deps;
+  const { defs, input, entry } = deps;
+  const { shell, facts, lobby } = entry;
   const sites = Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
   if (sites.length === 0) throw new Error('The menu needs a launch site: none is defined under data/defs/sites.');
   // The home site: the first site of the home body by name; its first pad is the pad a first dive goes to.
@@ -321,12 +298,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const homePad = padOf(site);
   const radius = defs.bodies[site.bodyId]!.radius;
   const siteOf = (id: string | null): LaunchSiteDef => sites.find((s) => s.id === id) ?? site;
-  /** The shell, once it is made (it asks for a hero while it is being made). */
-  let shellMade: Shell | null = null;
   /** The universe the player is choosing in: its rules, its pads. */
-  const chosen = (): ShellSession => (shellMade?.machine.state().side.includes('practice') ? deps.practice : deps.lobby);
+  const chosen = (): ShellSession => (shell.machine.state().side.includes('practice') ? entry.practice : lobby);
   /** The universe of the seat the transit goes to or the flight is in. */
-  let seatIn: ShellSession = deps.lobby;
+  let seatIn: ShellSession = lobby;
   /** A ship whose seat is taken and whose session is not in the picture yet. */
   let resuming: string | null = null;
 
@@ -349,7 +324,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const viewport = (): { width: number; height: number } => ({ width: window.innerWidth, height: window.innerHeight });
   const whole = (): Hero['free'] => ({ x0: 0, y0: 0, x1: window.innerWidth, y1: window.innerHeight });
 
-  let reduced = deps.reducedMotion ?? false;
+  let reduced = false;
   let orbitT = 0;
   let hero: Hero = { subject: 'earth', siteId: null, padId: null, vehicleId: null, quiet: false, free: whole() };
   let lens: [number, number] = [0, 0];
@@ -375,8 +350,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const opening: { phase: 'warm' | 'settle' | 'done'; k: number } = { phase: 'warm', k: 1 };
   const turntable = { yaw: 2.2, zoom: 1, drift: 0 };
   let transit: TransitRun | null = null;
-  /** A launch asked for before the scene's first frame: its flight down begins with that frame. */
-  let asked: { request: SpawnRequest; startView: StartView; vesselId: string | null; autopilot: boolean } | null = null;
   let lastTransit: (TransitRun & { handOverEv: number; handOverTarget: number; handOverAt: number }) | null = null;
 
   const ev = (): number => core().exposureInfo().ev100;
@@ -423,12 +396,12 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   };
   /** The height of every vehicle the menu has analysed, by id (the transit ends at the chase pose of a stack of this height). */
   const stackHeights = new Map<string, number>();
-  const capabilities = (vehicle: VehicleDef, rules: UniverseRules): VehicleCapabilities => {
+  const capabilities = ({ id }: Pick<VehicleDef, 'id'>, rules: UniverseRules): VehicleCapabilities => {
     let byVehicle = analyses.get(rules);
     if (!byVehicle) analyses.set(rules, (byVehicle = new Map()));
-    let caps = byVehicle.get(vehicle.id);
-    if (!caps) byVehicle.set(vehicle.id, (caps = analyzeVehicle(defs, vehicle, { rules, reachCost })));
-    stackHeights.set(vehicle.id, caps.height);
+    let caps = byVehicle.get(id);
+    if (!caps) byVehicle.set(id, (caps = analyzeVehicle(defs, defs.vehicles[id]!, { rules, reachCost })));
+    stackHeights.set(id, caps.height);
     return caps;
   };
   /** The vehicles the menu can show (src/core/access/presentable.ts), by id. */
@@ -453,7 +426,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           // A body the ladder has no route to (the analysis does not ask for it, or says so itself when it does).
         }
       }),
-    ...warmUnder(deps.lobby),
+    ...warmUnder(lobby),
   ];
   /**
    * The mission a launch carries: the first mission scenario of the definitions in id order (a pad start with
@@ -550,7 +523,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /** The pads the turntable stands the offered crafts on now, one of each class at most, in the list's order (the craft it opens on first). */
   const turntablePads = (): { site: string; pad: string }[] => {
     const out: { site: string; pad: string }[] = [];
-    for (const v of offeredVehicles(defs)) {
+    for (const v of offeredVehicles(facts.library)) {
       const pad = presentable.has(v.id) ? displayPad(v.id) : null;
       if (pad !== null && !out.some((x) => x.pad === pad)) out.push({ site: site.id, pad });
     }
@@ -654,7 +627,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
 
   const drawnStage = (): HeroShown => {
     const none = { vehicleId: null, siteId: null, padId: null };
-    if (!owns || transit || asked) return { subject: 'flight', ...none, arriving: null };
+    if (!owns || transit) return { subject: 'flight', ...none, arriving: null };
     if (!snap) return { subject: 'earth', ...none, arriving: { unit: 'pieces', done: 0, total: null } };
     const a = deps.stageArrival();
     const ground: HeroShown['arriving'] = { unit: 'pieces', done: a.heightsAnswered, total: a.heightsAsked > 0 ? a.heightsAsked : null };
@@ -808,24 +781,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return toScreen(p, margin);
   };
 
-  let soughtFor = 0;
-  /** (Once: what the player does herself comes first, and a ship the server does not list any more is not waited for.) */
-  const takeUpAgain = (flight: NonNullable<FlightBefore>, realDt: number): void => {
-    const main = shell.machine.state().main;
-    if (flight === 'practice') {
-      deps.comeBack.taken();
-      shell.flightEnded({ cause: 'practiceLost', craftName: null, reason: null });
-    } else if (main === 'deploy' || main === 'transit' || main === 'flight' || soughtFor > SHIP_SOUGHT_S) deps.comeBack.taken();
-    else if (deps.lobby.stores.link.get().state === 'online') {
-      soughtFor += realDt;
-      if (deps.lobby.stores.ships.get().some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) deps.comeBack.taken();
-    }
-  };
-
   const startGlide = (then: (() => void) | null = null): void => {
     arriving = true;
     if (then) afterGlide = then;
-    // (Before the first frame there is no pose to glide from: the first frame stands where the screen wants it.)
+    // (With the first frame there is no pose to glide from: it stands where the screen wants it.)
     if (snap) glide = { from: current(), fromLens: lens, t: 0 };
     else settleGlide();
   };
@@ -888,18 +847,18 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // rule a transit turned round follows too).
     if (seatToLeave({ kind: 'leave' }, snap?.activeVesselId ?? null, null) !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
   };
-  /** A resume: the seat is taken, then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
-  const resume = (vesselId: string): void => {
+  /** A resume: the seat is taken (`asked`: it has been asked for already), then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
+  const resume = (vesselId: string, asked: Promise<SeatResult> | null = null): void => {
     // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
     settleGlide();
-    seatIn = deps.lobby;
+    seatIn = lobby;
     const name = [...seatIn.stores.ships.get(), ...(seatIn.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
       resuming = null;
       shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
     };
     resuming = vesselId;
-    seatIn.universe.attach(vesselId).then(
+    (asked ?? seatIn.universe.attach(vesselId)).then(
       (r) => {
         if (resuming !== vesselId) return;
         if (!r.ok) refused(r.reason);
@@ -920,15 +879,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
 
   // The scrim rectangles of the menu's panels: one buffer, published once, written through the core's writer.
   let scrimBuffer: GPUBuffer | null = null;
-  /** The rectangles the shell published while no renderer existed: handed over with the first frame. */
-  let scrimWaiting: readonly ScrimRect[] | null = null;
   const publishScrim = (rects: readonly ScrimRect[]): void => {
-    const renderer = snap ? deps.renderer() : null;
-    if (!renderer) {
-      scrimWaiting = rects;
-      return;
-    }
-    scrimWaiting = null;
+    const renderer = core();
     if (rects.length === 0) {
       renderer.resources.reset('ui.scrimRects');
       return;
@@ -939,181 +891,134 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     renderer.resources.publish('ui.scrimRects', scrimBuffer);
   };
 
-  // THE MISSION RIDES ON THE SPAWN (`SpawnRequest.mission`, the session's round 3): a launch through the menu
-  // carries the objectives of the definitions' mission for that vehicle from that site, when there is one, so
-  // that every launch of it is a mission with its milestones. The shell builds the request; the mission is
-  // added where the request leaves for the universe.
-  const practice: ShellSession = {
-    stores: deps.practice.stores,
-    universe: {
-      ...deps.practice.universe,
-      spawn: (request) => {
-        const mission = missionOf(request);
-        return deps.practice.universe.spawn(mission !== null ? { ...request, mission } : request).then((seat) => {
-          // What the shell does with the answer in the answer's own task (hooks: `spawnAnswerMs`): from here to the
-          // microtask after the one its continuation runs in. (The session's own part is before this line.)
-          const t = performance.now();
-          queueMicrotask(() => queueMicrotask(() => (spawnAnswerMs = performance.now() - t)));
-          return seat;
-        });
-      },
-    },
-  };
-  const shell: Shell = createShell({
-    root: deps.uiRoot,
-    canvas,
-    defs,
-    format: { number: formatNumber, apsis: formatApsis, duration: formatDuration, deltaV: formatDeltaV, mass: formatMass },
-    keys: {
-      menu: MENU_BINDINGS,
-      transit: TRANSIT_BINDINGS,
-      flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
-      pilotList: DEFAULT_BINDINGS.find((b) => b.action === 'toggleRoster')?.code ?? null,
-      label: keyLabel,
-      flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
-    },
-    lobby: deps.lobby,
-    ...(deps.friends ? { friends: deps.friends } : {}),
-    practice,
-    publishScrim: (rects) => publishScrim(rects),
-    boot: deps.boot,
-    snapshot: () => snap,
-    padLimitTolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE },
-    capabilities,
-    settings: deps.settings,
-    identity: deps.identity,
-    takeBack: () => deps.takeBack(),
-    capacityReport: () => null,
-    wallNow: () => Date.now(),
-    captured: () => input.fullscreen,
-    // What the stage draws now: the shell offers a hero's keys and cards only while it
-    // is drawn, and says what is arriving meanwhile.
-    heroShown: () => drawnStage(),
-    reportError: deps.reportError,
-    ...(deps.reducedMotion !== undefined ? { reducedMotion: deps.reducedMotion } : {}),
-    ...(deps.uiScale !== undefined ? { uiScale: deps.uiScale } : {}),
-    cards: deps.cards,
-    project: (siteId, padId) => {
-      const s = sites.find((x) => x.id === siteId);
-      return s ? projectFixed(s, padFrame(s, padId), 1) : null;
-    },
-    projectGeo: (siteId, latDeg, lonDeg) => {
-      const s = sites.find((x) => x.id === siteId);
-      return s ? projectFixed(s, padFrameFixed(defs.bodies[s.bodyId]!.radius, latDeg, lonDeg, 0), 1.6) : null;
-    },
-    intent(i) {
-      switch (i.kind) {
-        case 'frame': {
-          if (transit || asked || !owns) return;
-          deps.focusMoved?.(i.vehicleId !== null && presentable.has(i.vehicleId) ? i.vehicleId : null, i.siteId, i.padId);
-          // The turntable shows the display craft of the vehicle on a pad of the home site that nobody has, or the
-          // craft the view follows when it is of that vehicle; a vehicle with neither is listed over the planet.
-          const wanted = i.subject === 'turntable' && i.vehicleId !== null && presentable.has(i.vehicleId) ? i.vehicleId : null;
-          const followed = wanted !== null && snap !== null && snap.vessels.some((v) => v.vehicleId === wanted && v.id === snap!.followedVesselId);
-          const padId = wanted !== null && !followed ? (display?.vehicleId === wanted ? display.padId : displayPad(wanted)) : null;
-          if (wanted !== null && padId !== null) display = { vehicleId: wanted, padId, explode: display?.vehicleId === wanted ? display.explode : 0, want: i.exploded ? 1 : 0 };
-          const subject: HeroSubject = i.subject === 'flight' || (i.subject === 'turntable' && !followed && padId === null) ? 'earth' : i.subject;
-          const next: Hero = { subject, siteId: i.siteId, padId: i.padId, vehicleId: i.vehicleId, quiet: i.quiet, free: i.free };
-          // A new subject is glided to; the same subject in another free area only moves its target. The planet is
-          // one subject with a framing per screen (the title, the hub, behind a reading panel): it is glided between them too.
-          const reframed = subject === 'earth' && (next.quiet !== hero.quiet || Math.abs(next.free.x0 - hero.free.x0) + Math.abs(next.free.y0 - hero.free.y0) + Math.abs(next.free.x1 - hero.free.x1) + Math.abs(next.free.y1 - hero.free.y1) > 8);
-          // (Another craft on the turntable is glided to as well: its distance is its own height's.)
-          const recrafted = subject === 'turntable' && next.vehicleId !== hero.vehicleId;
-          if (next.subject !== hero.subject || next.siteId !== hero.siteId || next.padId !== hero.padId || reframed || recrafted) startGlide();
-          hero = next;
-          return;
-        }
-        case 'transit':
-          // (A transit begun under the turntable's cover sets off from the pose of the frame the cover holds.)
-          leaveCover();
-          seatIn = i.practice ? deps.practice : deps.lobby;
-          if (!snap) {
-            asked = { request: i.request, startView: startViewOf(i), vesselId: null, autopilot: false };
-            deps.focusMoved?.(i.request.vehicleId, i.request.site, i.request.pad);
-            return;
-          }
-          if (i.again) {
-            leaveWreck();
-            deps.leaveSeat();
-          }
-          // (The briefing's "YOU START" choice, once the intent carries it: request shell-menu-11.)
-          startTransit(i.request, startViewOf(i));
-          if (i.again && transit) {
-            // From the hold over the pad: the dive from orbit was seen before the first launch.
-            transit.u = holdProgress(transit.plan);
-            transit.elapsed = TRANSIT_TURN_IN_S;
-            transit.speed = 2.5;
-          }
-          return;
-        case 'spawnAcknowledged':
-          acknowledged.push(i.vesselId);
-          if (asked) {
-            asked.vesselId = i.vesselId;
-            if (seatIn === deps.lobby) deps.takeSeat(i.vesselId, asked.request.name);
-          }
-          if (transit) {
-            transit.acknowledged = true;
-            transit.vesselId = i.vesselId;
-            if (seatIn === deps.lobby) deps.takeSeat(i.vesselId, transit.request.name);
-          }
-          return;
-        case 'riseBack':
-          if (transit && i.reason === 'skip') transit.speed = 4;
-          else if (asked) {
-            if (i.reason === 'skip') return;
-            const seat = asked.vesselId;
-            asked = null;
-            deps.leaveSeat();
-            if (seat !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
-          } else if (transit) {
-            // A transit turned round: the seat it was flying to, landed and never flown, is left by the Leave's own
-            // command (seatLeaving.ts; B33: the pad then stood "Taken · by a briefing" for a craft nobody flew to).
-            const seat = seatToLeave(i, snap?.activeVesselId ?? null, transit.vesselId);
-            const held = seat ?? (seatIn === deps.lobby ? transit.vesselId : null);
-            transit = null;
-            startGlide(() => deps.leaveSeat());
-            if (held !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
-          } else if (resuming !== null) {
-            resuming = null;
-            deps.leaveSeat();
-          }
-          return;
-        case 'autopilot':
-          if (transit) transit.autopilot = !transit.autopilot;
-          else if (asked) asked.autopilot = !asked.autopilot;
-          return;
-        case 'leave':
-          riseToMenu();
-          return;
-        case 'resume':
-          resume(i.vesselId);
-          return;
-        case 'turntable':
-          turntable.yaw += i.turn * (Math.PI / 6);
-          turntable.zoom = Math.min(2.5, Math.max(0.45, turntable.zoom * 0.8 ** i.zoom));
-          return;
-        case 'motion':
-          reduced = i.reduced;
-          return;
-        case 'context':
-          input.setContext(i.context);
-          return;
-        case 'capture':
-          if (i.on) void input.requestKeyboardCapture();
-          else input.releaseKeyboardCapture();
-          return;
-        default:
-          // 'watchPad' and 'trackShip': this page has no spectate view (`ShellDeps.spectate` is absent, so the menu offers neither).
-          return;
+  const intent = (i: ShellIntent): void => {
+    switch (i.kind) {
+      case 'frame': {
+        if (transit || !owns) return;
+        deps.focusMoved?.(i.vehicleId !== null && presentable.has(i.vehicleId) ? i.vehicleId : null, i.siteId, i.padId);
+        // The turntable shows the display craft of the vehicle on a pad of the home site that nobody has, or the
+        // craft the view follows when it is of that vehicle; a vehicle with neither is listed over the planet.
+        const wanted = i.subject === 'turntable' && i.vehicleId !== null && presentable.has(i.vehicleId) ? i.vehicleId : null;
+        const followed = wanted !== null && snap !== null && snap.vessels.some((v) => v.vehicleId === wanted && v.id === snap!.followedVesselId);
+        const padId = wanted !== null && !followed ? (display?.vehicleId === wanted ? display.padId : displayPad(wanted)) : null;
+        if (wanted !== null && padId !== null) display = { vehicleId: wanted, padId, explode: display?.vehicleId === wanted ? display.explode : 0, want: i.exploded ? 1 : 0 };
+        const subject: HeroSubject = i.subject === 'flight' || (i.subject === 'turntable' && !followed && padId === null) ? 'earth' : i.subject;
+        const next: Hero = { subject, siteId: i.siteId, padId: i.padId, vehicleId: i.vehicleId, quiet: i.quiet, free: i.free };
+        // A new subject is glided to; the same subject in another free area only moves its target. The planet is
+        // one subject with a framing per screen (the title, the hub, behind a reading panel): it is glided between them too.
+        const reframed = subject === 'earth' && (next.quiet !== hero.quiet || Math.abs(next.free.x0 - hero.free.x0) + Math.abs(next.free.y0 - hero.free.y0) + Math.abs(next.free.x1 - hero.free.x1) + Math.abs(next.free.y1 - hero.free.y1) > 8);
+        // (Another craft on the turntable is glided to as well: its distance is its own height's.)
+        const recrafted = subject === 'turntable' && next.vehicleId !== hero.vehicleId;
+        if (next.subject !== hero.subject || next.siteId !== hero.siteId || next.padId !== hero.padId || reframed || recrafted) startGlide();
+        hero = next;
+        return;
       }
+      case 'transit':
+        // (A transit begun under the turntable's cover sets off from the pose of the frame the cover holds.)
+        leaveCover();
+        seatIn = i.practice ? entry.practice : lobby;
+        if (i.again) {
+          leaveWreck();
+          deps.leaveSeat();
+        }
+        // (The briefing's "YOU START" choice, once the intent carries it: request shell-menu-11.)
+        startTransit(i.request, startViewOf(i));
+        if (i.again && transit) {
+          // From the hold over the pad: the dive from orbit was seen before the first launch.
+          transit.u = holdProgress(transit.plan);
+          transit.elapsed = TRANSIT_TURN_IN_S;
+          transit.speed = 2.5;
+        }
+        return;
+      case 'spawnAcknowledged':
+        acknowledged.push(i.vesselId);
+        if (transit) {
+          transit.acknowledged = true;
+          transit.vesselId = i.vesselId;
+          if (seatIn === lobby) deps.takeSeat(i.vesselId, transit.request.name);
+        }
+        return;
+      case 'riseBack':
+        if (transit && i.reason === 'skip') transit.speed = 4;
+        else if (transit) {
+          // A transit turned round: the seat it was flying to, landed and never flown, is left by the Leave's own
+          // command (seatLeaving.ts; B33: the pad then stood "Taken · by a briefing" for a craft nobody flew to).
+          const seat = seatToLeave(i, snap?.activeVesselId ?? null, transit.vesselId);
+          const held = seat ?? (seatIn === lobby ? transit.vesselId : null);
+          transit = null;
+          startGlide(() => deps.leaveSeat());
+          if (held !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
+        } else if (resuming !== null) {
+          resuming = null;
+          deps.leaveSeat();
+        }
+        return;
+      case 'autopilot':
+        if (transit) transit.autopilot = !transit.autopilot;
+        return;
+      case 'leave':
+        riseToMenu();
+        return;
+      case 'resume':
+        resume(i.vesselId);
+        return;
+      case 'turntable':
+        turntable.yaw += i.turn * (Math.PI / 6);
+        turntable.zoom = Math.min(2.5, Math.max(0.45, turntable.zoom * 0.8 ** i.zoom));
+        return;
+      case 'motion':
+        reduced = i.reduced;
+        return;
+      default:
+        // 'context' and 'capture' are the entry's; 'watchPad' and 'trackShip': this page has no spectate view (`ShellDeps.spectate` is absent, so the menu offers neither).
+        return;
+    }
+  };
+  entry.join({
+    setContext: (context) => input.setContext(context),
+    capture(on) {
+      if (on) void input.requestKeyboardCapture();
+      else input.releaseKeyboardCapture();
     },
+    captured: () => input.fullscreen,
+    focusMoved: (vehicleId, siteId, padId) => deps.focusMoved?.(vehicleId, siteId, padId),
+    takeSeat: (vesselId, name) => deps.takeSeat(vesselId, name),
+    leaveSeat: () => deps.leaveSeat(),
+    capabilities,
   });
+  /** The scene's first frame: the stage is this host's, and what the player has chosen meanwhile is done. */
+  const takeOver = (snapshot: SimSnapshot): void => {
+    const due = entry.enter({
+      snapshot: () => snap,
+      heroShown: () => drawnStage(),
+      project(siteId, padId) {
+        const s = sites.find((x) => x.id === siteId);
+        return s ? projectFixed(s, padFrame(s, padId), 1) : null;
+      },
+      projectGeo(siteId, latDeg, lonDeg) {
+        const s = sites.find((x) => x.id === siteId);
+        return s ? projectFixed(s, padFrameFixed(defs.bodies[s.bodyId]!.radius, latDeg, lonDeg, 0), 1.6) : null;
+      },
+      publishScrim,
+      intent,
+    });
+    reduced = due.reduced;
+    if (due.frame) intent(due.frame);
+    snap = snapshot;
+    if (due.scrim.length > 0) publishScrim(due.scrim);
+    if (due.launch) {
+      const { request, practice, startView, vesselId, autopilot } = due.launch;
+      seatIn = practice ? entry.practice : lobby;
+      startTransit(request, startView);
+      Object.assign(transit!, { acknowledged: vesselId !== null, vesselId, autopilot });
+      if (vesselId !== null) acknowledged.push(vesselId);
+    } else if (due.ship) resume(due.ship.vesselId, due.ship.seat);
+  };
 
-  shellMade = shell;
   const leftTitle = (): boolean => !['boot', 'gate', 'title'].includes(shell.machine.state().main);
 
   // (The server's rules arrive with the session: the crafts are judged under them a piece a frame, not in a key's handler.)
-  const offRules = deps.lobby.stores.rules.subscribe(() => void warmAnalyses.push(...warmUnder(deps.lobby)));
+  const offRules = lobby.stores.rules.subscribe(() => void warmAnalyses.push(...warmUnder(lobby)));
 
   const transitFrame = (tr: TransitRun, dt: number, frameMs: number): void => {
     if (tr.vesselId !== null) {
@@ -1128,7 +1033,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const body = bodyOf(tr.site);
     const hold = holdProgress(tr.plan);
     const gates = deps.gates();
-    const arrived = tr.vesselId === null || seatIn !== deps.lobby || deps.seated(tr.vesselId);
+    const arrived = tr.vesselId === null || seatIn !== lobby || deps.seated(tr.vesselId);
     const craftWaits = !tr.acknowledged || !arrived || !gates.ground || !gates.models;
     // (Looked at from just above the hold: a flight that finds its ground in does not stop there.)
     if (tr.ground === 'awaited' && tr.u > 0.9 * hold) {
@@ -1292,6 +1197,18 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
 
   return {
     shell,
+    withMissions: (universe) => ({
+      ...universe,
+      spawn: (request) => {
+        const mission = missionOf(request);
+        return universe.spawn(mission !== null ? { ...request, mission } : request).then((seat) => {
+          // What the shell does with the answer (hooks: `spawnAnswerMs`): the main thread's time from here to the next task.
+          const t = performance.now();
+          setTimeout(() => (spawnAnswerMs = performance.now() - t));
+          return seat;
+        });
+      },
+    }),
     get owns() {
       return owns;
     },
@@ -1308,7 +1225,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (opening.phase === 'warm') opening.phase = 'settle';
     },
     vehicleFacts(vehicle) {
-      const caps = [deps.practice, deps.lobby].map((x) => analyses.get(x.stores.rules.get())?.get(vehicle.id)).find((x) => x !== undefined);
+      const caps = [entry.practice, lobby].map((x) => analyses.get(x.stores.rules.get())?.get(vehicle.id)).find((x) => x !== undefined);
       return caps ? { massWet: caps.massWet, diameter: caps.diameter, height: caps.height } : null;
     },
     get awaitedAt() {
@@ -1316,10 +1233,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       return fixedToRoot(bodyOf(transit.site), padFrame(transit.site, transit.request.pad).position);
     },
     get inTransit() {
-      return transit !== null || asked !== null;
+      return transit !== null || entry.waiting === 'launch';
     },
     get joining() {
-      return transit !== null || asked !== null || resuming !== null;
+      return transit !== null || resuming !== null || entry.waiting !== null;
     },
     stageMayChange() {
       return owns && transit === null && glide === null && lastStage !== '' && lastStage !== askedKey();
@@ -1344,7 +1261,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       return transit !== null && transit.holding;
     },
     openingChoice() {
-      const vehicle = offeredVehicles(defs)[0];
+      const vehicle = offeredVehicles(facts.library)[0];
       if (!vehicle) return null;
       const { stores } = chosen();
       const rules = stores.rules.get();
@@ -1405,15 +1322,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           if (transit) transit.q0 = quat.normalize(quat.mul(turn, transit.q0));
         }
       }
-      snap = snapshot;
-      if (scrimWaiting) publishScrim(scrimWaiting);
+      if (snap) snap = snapshot;
+      else takeOver(snapshot);
       if (!owns) return null;
-      if (asked) {
-        const { request, startView, vesselId, autopilot } = asked;
-        asked = null;
-        startTransit(request, startView);
-        Object.assign(transit!, { acknowledged: vesselId !== null, vesselId, autopilot });
-      }
       orbitT += realDt;
       if (opening.phase === 'settle') {
         // Less motion: the view is on the menu's framing at once (the warm look has done its work).
@@ -1435,14 +1346,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (flightMenuPressed && shell.hooks().main === 'flight') shell.openFlightMenu();
       // One piece of the analyses a frame, from the shell's first frame on (the boot's frames, behind the title).
       warmAnalyses.shift()?.();
-      if (!snap && (asked || resuming !== null)) {
-        const words = resuming !== null ? 'Joining your ship' : asked!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
-        shell.transitStatus(asked?.autopilot ? `${words} · The autopilot flies from the pad` : words, true);
-      }
       // (The look along the first dive's bearing is the title's: a player who has left it is shown the menu's own framing.)
       if (opening.phase === 'warm' && snap && leftTitle()) opening.phase = 'settle';
-      shell.update(realDt);
-      if (deps.comeBack.flight !== null) takeUpAgain(deps.comeBack.flight, realDt);
+      entry.update(realDt);
       const seat = !owns && snap ? snap.vessels.find((v) => v.id === snap!.activeVesselId) : undefined;
       if (seat) lastFlown = { vehicleId: seat.vehicleId, name: seat.name };
     },
@@ -1480,7 +1386,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     }),
     dispose() {
       offRules();
-      shell.dispose();
+      entry.dispose();
       scrimBuffer?.destroy();
     },
   };

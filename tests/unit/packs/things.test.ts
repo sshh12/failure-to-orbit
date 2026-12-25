@@ -4,7 +4,7 @@ import type { LookPiece } from '@/core/contracts/form';
 import type { PieceDef } from '@/render/vehicle/kit';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { levelsOf, partLook, type Look } from '../../../tools/pack/look';
-import { menuFacts } from '../../../tools/pack/menuFacts';
+import { menuFacts } from '../../../tools/server/menuFacts';
 import { turning, trianglesOf } from '../../../tools/pack/shape';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 
