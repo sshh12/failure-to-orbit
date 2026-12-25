@@ -260,7 +260,7 @@ describe('a place it has to be careful with', () => {
       if (id !== 'other') return null;
       const q = system.orientation('moon', tick / TICKS_PER_SECOND);
       const r = quat.rotate(q, v3.scale(spot, radius + 5));
-      return { r, v: v3.cross(spin, r), q, body: 'moon', radius: size, ports: [] };
+      return { r, v: v3.cross(spin, r), q, w: quat.rotateInv(q, spin), body: 'moon', radius: size, ports: [] };
     };
     const world: Start['world'] = {
       craft,

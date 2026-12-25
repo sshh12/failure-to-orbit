@@ -155,7 +155,7 @@ export class Descent {
     const body = this.system.body(env.bodyId);
     this.lent ||= this.hand !== null;
     const drivers = profile.groups.map((g) => (g !== 'attitude' || !this.lent ? 'plan' : this.hand !== null ? 'hand' : 'assist'));
-    const view = seen({ vessel, state, caps: this.capabilities, body, station: { drivers, level: 'hold', warned: 0 }, profile, ahead: 0 });
+    const view = seen({ vessel, state, caps: this.capabilities, body, station: { drivers, level: 'hold', warned: 0 }, profile, ahead: 0, others: (id) => this.world.craft(id, state.tick) });
     let jump: number | null = null;
     let out: LegOutput | null = null;
     const was = this.record.leg?.kind;
@@ -164,6 +164,7 @@ export class Descent {
         if (wish.kind === 'fly') out = wish.out;
         else if (wish.kind === 'time') jump = wish.ask.kind === 'jump' ? wish.ask.tick : null;
         else if (wish.kind === 'plan') flyer.take(this.ask(state));
+        else if (wish.kind === 'ask') flyer.told('Nobody keeps books here.');
         else this.end = { kind: wish.kind, why: 'why' in wish ? wish.why : '' };
       }
     }
