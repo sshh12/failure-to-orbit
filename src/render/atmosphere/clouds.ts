@@ -6,7 +6,7 @@
  */
 import type { BodyDef } from '@/core/contracts/defs';
 import type { BodyPose, FrameContext, RenderContext } from '@/core/contracts/render';
-import { DEG, mat3, quat, v3, type Vec3 } from '@/core/math';
+import { DEG, mat3, quat, v3, type Mat3, type Vec3 } from '@/core/math';
 import { addFullscreenPipeline, cameraBasis, coreOf, f16ToF32, readTexturePixels, taaJitter, type CoreApi, type FullscreenPipelineDesc, type ManagedTarget, type PipelineSet, type Tracked } from '@/render/core';
 import { resolveCoverageMap, urlCoverageFiles, type CoverageFiles } from './coverageSource';
 import type { NoiseAnswer, NoiseVolume, NoiseVolumeRequest } from './noiseVolume';
@@ -165,6 +165,17 @@ export function advanceCloudClock(cloudTime: number, lastUt: number | null, ut: 
 }
 
 /**
+ * Where a point that drifts with the clouds stood in the previous frame, relative to the eye of then: turn x p +
+ * shift, for p relative to the eye now. The clouds turn with the body and, by `blown` (rad) since the previous
+ * frame, about its axis with the wind.
+ */
+export function cloudMotion(pose: Pick<BodyPose, 'centerRelCam' | 'qFixedToRoot' | 'prevCenterRelCam' | 'prevQFixedToRoot'>, blown: number): { turn: Mat3; shift: Vec3 } {
+  const back = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, -blown);
+  const turn = mat3.fromQuat(quat.mul(quat.mul(pose.prevQFixedToRoot, back), quat.conj(pose.qFixedToRoot)));
+  return { turn, shift: v3.sub(pose.prevCenterRelCam, mat3.mulVec(turn, pose.centerRelCam)) };
+}
+
+/**
  * Axes of the cloud shadow map for a projection direction `dir` (unit, towards the sun) at a place whose
  * vertical is `up` (unit), on a body whose spin axis is `spin` (unit); all in the same frame.
  *
@@ -293,6 +304,7 @@ export class CloudSystem {
   private bodyId: string | null = null;
   private current: CloudParams | null = null;
   private cloudTime = 0;
+  private lastNoiseAngle = 0;
   private lonOffset = 0;
   private lastUt: number | null = null;
   private lastMarchFrame = -10;
@@ -970,13 +982,14 @@ export class CloudSystem {
     const halfH = Math.ceil(frame.renderSize[1] / 2);
     u.set('cloudMarch', params.stepFactor, params.stepMinM, params.stepMaxM, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
 
-    // Motion of a body-fixed point since the previous frame: prev = p + (Rp R^T - I) p + (cp - Rp R^T c).
-    const dm = mat3.fromQuat(quat.mul(pose.prevQFixedToRoot, quat.conj(pose.qFixedToRoot)));
-    const t = v3.sub(pose.prevCenterRelCam, mat3.mulVec(dm, pose.centerRelCam));
-    u.set('reproj0', dm[0] - 1, dm[1], dm[2], 0);
-    u.set('reproj1', dm[3], dm[4] - 1, dm[5], 0);
-    u.set('reproj2', dm[6], dm[7], dm[8] - 1, 0);
-    u.set('reprojT', t.x, t.y, t.z, 0);
+    // Motion of a point of the clouds since the previous frame, less the identity.
+    // (With the wind: without it a cloud a kilometre away is looked for up to half a pixel beside where it stood.)
+    const { turn, shift } = cloudMotion(pose, noiseAngle - this.lastNoiseAngle);
+    this.lastNoiseAngle = noiseAngle;
+    u.set('reproj0', turn[0] - 1, turn[1], turn[2], 0);
+    u.set('reproj1', turn[3], turn[4] - 1, turn[5], 0);
+    u.set('reproj2', turn[6], turn[7], turn[8] - 1, 0);
+    u.set('reprojT', shift.x, shift.y, shift.z, 0);
 
     const targetKey = `${this.screen.version}:${this.histories[0].version}:${this.histories[1].version}:${this.quarterColor.version}`;
     this.historyValid = this.lastMarchFrame === frame.frameIndex - 1 && targetKey === this.lastTargetKey;
