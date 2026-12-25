@@ -105,11 +105,11 @@ export function clockUpMsAt(clock: Pick<ClockState, 'tick0' | 'anchorUpMs' | 'ra
 /** Who has authority over a vessel: the directory itself or one island. */
 export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: string };
 
-/** Why a vessel was removed. 'burnedUp', 'impact' and 'destroyed' are the ends of a flight, 'lost' the edge of the system; the others are rules. */
-export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable';
+/** Why a vessel was removed. 'burnedUp', 'impact' and 'destroyed' are the ends of a flight, 'lost' the edge of the system; 'anchored': it stands in a town from here on, and nothing has ended; the others are rules. */
+export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable' | 'anchored';
 
 /** Why a ship ended: its vessel was removed, or nobody can command what is left of it (`RemovedShip.reason`). */
-export type ShipEnd = RemovalReason | 'collision' | 'crewLost';
+export type ShipEnd = Exclude<RemovalReason, 'anchored'> | 'collision' | 'crewLost';
 
 /** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline. */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';

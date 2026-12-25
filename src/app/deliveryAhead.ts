@@ -8,7 +8,7 @@
  * first stage took. The link meanwhile carried the definitions' last files and little else.
  *
  * Here the entry (main.ts, the small chunk) asks AT ONCE, before the definitions' files and beside the program's
- * download: the endpoint document; and when that answers, the pack list of its first API candidate and the server's
+ * download: the endpoint document, unless the page holds it (a deployed page does); and when that answers, the pack list of its first API candidate and the server's
  * status of its first publisher (what the page's link needs before its socket). THE BOOT
  * PACK IS ASKED FOR WHEN THE PROGRAM HAS ARRIVED (`programArrived()`: the entry calls it when the program's
  * chunk is in): asked for with the document (run c14) its 8 MB shared the link with the program's 4 MB - the
@@ -29,6 +29,11 @@ type FetchFn = typeof fetch;
 
 /** Where the page asks for the endpoint document (the shell role and the stack's dev server serve it there). */
 export const ENDPOINTS_URL = '/endpoints.json';
+
+/** The endpoint document as the shell wrote it into the page (deploy/roles/shell.ts); null: this page has none. */
+export function endpointsOfPage(doc: Pick<Document, 'getElementById'> = document): string | null {
+  return doc.getElementById('fto-endpoints')?.textContent ?? null;
+}
 
 /** True on the dev server's unbundled page (Vite states it at build time: a production build has `DEV` false). */
 export function servedByDevServer(): boolean {
@@ -63,7 +68,7 @@ function hrefOf(input: RequestInfo | URL, pageUrl: string): string | null {
   }
 }
 
-export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** False: the page reads plain files and asks for no document (the dev server's page). */ askEndpoints: boolean; /** False: no boot pack (`&bootpack=0`). */ bootPack: boolean }): DeliveryAhead {
+export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** False: the page reads plain files and asks for no document (the dev server's page). */ askEndpoints: boolean; /** False: no boot pack (`&bootpack=0`). */ bootPack: boolean; /** `endpointsOfPage()`. */ inPage?: string | null }): DeliveryAhead {
   if (!opts.askEndpoints) return { fetch: platform, issued: Promise.resolve(), programArrived: () => undefined };
   /** Address -> the answer asked for ahead, and how many readers it is for. */
   const ahead = new Map<string, { answer: Promise<Response>; readers: number }>();
@@ -84,7 +89,8 @@ export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** Fa
     return work;
   };
   const documentUrl = new URL(ENDPOINTS_URL, pageUrl).href;
-  const document = measured('the endpoint document (asked for by the entry)', platform(documentUrl, { cache: 'no-cache' }));
+  const inPage = opts.inPage ?? null;
+  const document = inPage !== null ? Promise.resolve(new Response(inPage, { headers: { 'Content-Type': 'application/json' } })) : measured('the endpoint document (asked for by the entry)', platform(documentUrl, { cache: 'no-cache' }));
   // (The delivery and the link each read the document's body themselves: each gets a copy that nobody has read.)
   keep(documentUrl, document.then((res) => res.clone()), 2);
   const issued = document
@@ -93,8 +99,9 @@ export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** Fa
       const doc = (await res.json()) as { api?: unknown; pub?: unknown; bootPack?: { url?: unknown } } | null;
       const api = Array.isArray(doc?.api) ? doc.api[0] : undefined;
       if (typeof api === 'string') {
-        // (A server with nobody on it sleeps, and is some seconds in waking: it does that while the page loads. Nobody waits for the answer.)
-        platform(new URL('/wake', new URL(api, pageUrl)).href).catch(() => undefined);
+        // (A server with nobody on it sleeps, and is some seconds in waking: it does that while the page loads. Nobody waits for the
+        // answer. A page that holds the document has asked already: src/gate/wake.ts.)
+        if (inPage === null) platform(new URL('/wake', new URL(api, pageUrl)).href).catch(() => undefined);
         const listUrl = new URL('/packs.json', new URL(api, pageUrl)).href;
         keep(listUrl, measured('the pack list (asked for by the entry)', platform(listUrl, { cache: 'no-cache' })));
       }

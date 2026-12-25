@@ -5,6 +5,7 @@
 import type { BodyDef, BodyId } from '@/core/contracts/defs';
 import type { CraftId, PartKey, PlaceId, SettlementId } from '@/core/contracts/ids';
 import type { Capabilities, Goal, PlaceRef, PlanState, Strip } from '@/core/contracts/plan';
+import { facesFit } from '@/core/defs/sockets';
 import { hasGround, lowOf } from './body';
 import { metres } from './say';
 import { combinations } from './state';
@@ -109,7 +110,7 @@ function ofCraft(target: Extract<Target, { kind: 'craft' }>, own: OwnCraft, medi
   const reachable = medium === null ? CANNOT_MOVE : medium !== 'space' && target.body !== own.body ? 'It is on another world.' : null;
   const beside = reachable ?? (target.moving === 'landed' && medium === 'space' ? 'It stands on the ground.' : null);
   if (medium !== 'air' && (target.ports.length > 0 || medium === 'space')) {
-    const fits = target.ports.filter((p) => ports.some((q) => q.cls === p.cls));
+    const fits = target.ports.filter((p) => ports.some((q) => facesFit(q, { cls: p.cls, mates: [] })));
     const port = fits.find((p) => p.free) ?? fits[0] ?? target.ports[0];
     const no = ports.length === 0 ? 'No docking port.' : target.ports.length === 0 ? 'It has no docking port.' : fits.length === 0 ? 'No port that fits.' : fits.some((p) => p.free) ? null : 'Its ports are taken.';
     out.push({ goal: { kind: 'dock', with: port ? { kind: 'port', key: port.key } : { kind: 'craft', craft: target.craft } }, label: 'Dock', blocked: beside ?? no });
