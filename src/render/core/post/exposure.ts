@@ -323,15 +323,14 @@ export function sunThroughAir(illuminance: number, transmittance: number, aboveT
 export const ADAPT_UP = 2.5;
 export const ADAPT_DOWN = 0.8;
 /**
- * A cut between views. When `CameraState.kind` changes (chase to cockpit, flight to map)
- * the exposure is the new shot's, not an eye's that adapts: for CUT_ADAPT_SECONDS after the change it follows
- * the metered target with the time constant CUT_ADAPT_TAU, in both directions and through the dark range (the
- * histogram of the new view arrives a few frames after the cut, and the view manager's blend carries the eye
- * through the hull for a third of a second more: the target is still moving, and the exposure stays on it).
- * Eleven stops from a sunlit exterior to the cabin took three to four seconds of black picture before.
+ * A cut between views. When `CameraState.kind` changes (chase to cockpit, flight to map) the exposure is the new
+ * shot's, not an eye's that adapts: for CUT_SECONDS it stands on the metered target, up and down and through the dark
+ * range, because the view manager's blend is still carrying the eye through the hull. The cabin and what lies outside it
+ * have no light in common, so between those two the last picture stays on the screen until the light of the new view's
+ * first one has been counted: two frames or three, and CUT_HOLD_SECONDS at most if the counts do not come.
  */
-export const CUT_ADAPT_SECONDS = 0.75;
-export const CUT_ADAPT_TAU = 0.06;
+export const CUT_SECONDS = 0.75;
+export const CUT_HOLD_SECONDS = 0.25;
 
 /** EV100 that renders luminance L (cd/m^2) at mid-grey. */
 export const ev100ForMidGrey = (luminance: number): number => Math.log2(Math.max(luminance, 1e-9) / (MID_GREY * EXPOSURE_K));
@@ -1631,9 +1630,4 @@ export function adaptEv100StoppingDownSlowly(current: number, target: number, dt
 export function lightRises(slow: number | null, evPrior: number, dt: number): { slow: number; rising: boolean } {
   const kept = slow === null ? evPrior : slow + (evPrior - slow) * (1 - Math.exp(-Math.max(0, dt) / METER2_LIGHT_TAU));
   return { slow: kept, rising: evPrior - kept > METER2_LIGHT_RISE_EV };
-}
-
-/** Exposure during the CUT_ADAPT_SECONDS after a cut between views: on the target with the time constant CUT_ADAPT_TAU. */
-export function adaptEv100Cut(current: number, target: number, dt: number): number {
-  return current + (target - current) * (1 - Math.exp(-Math.max(0, dt) / CUT_ADAPT_TAU));
 }
