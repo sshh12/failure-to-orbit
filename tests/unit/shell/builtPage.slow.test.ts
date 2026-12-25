@@ -137,6 +137,9 @@ describe.skipIf(!fs.existsSync(chromium.executablePath()))('the built page', () 
     await context.setOffline(false);
     await expect.poll(() => asked, { timeout: 15_000 }).toContain(chunkOf('first', '/src/app/boot.ts'));
     await second.close();
+    // (A visit that begins in the very moment a loading tab closes: Chromium then counts the old worker as busy when it has
+    // nothing left to do, and lets no new one take over until it stops it. A person takes longer than that.)
+    await new Promise((r) => setTimeout(r, 1500));
 
     // The next visit is the new version's, and its worker takes over in the menu.
     const third = await visit(context);
