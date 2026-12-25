@@ -264,18 +264,25 @@ const shellRole: RoleModule = {
         res.writeHead(304, headers).end();
         return true;
       }
-      headers['Content-Length'] = String(st.size);
+      // A piece of a file that is sent as it lies there (a page that shares its line with a flight asks for long ones so).
+      const asked = form.coding ? null : /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+      const whole = !asked || Number(asked[1]) >= st.size || Number(asked[2]) < Number(asked[1]) || (req.headers['if-range'] ?? etag) !== etag;
+      const start = whole ? 0 : Number(asked[1]);
+      const end = whole ? st.size : Math.min(st.size, Number(asked[2]) + 1);
+      const status = whole ? 200 : 206;
+      if (!whole) headers['Content-Range'] = `bytes ${start}-${end - 1}/${st.size}`;
+      headers['Content-Length'] = String(end - start);
       if (req.method === 'HEAD') {
-        res.writeHead(200, headers).end();
+        res.writeHead(status, headers).end();
         return true;
       }
-      // The file's length is reserved before a byte is sent: the client budget is a hard stop. (The page,
+      // The length is reserved before a byte is sent: the client budget is a hard stop. (The page,
       // route null, is admitted by the program entry.)
-      const admission = route === null ? null : ctx.egress.admit(route, st.size, clientAddress(req));
+      const admission = route === null ? null : ctx.egress.admit(route, end - start, clientAddress(req));
       if (route !== null && !admission) return limited(res, ctx.egress, ISOLATION);
-      res.writeHead(200, headers);
+      res.writeHead(status, headers);
       let sent = 0;
-      const stream = fs.createReadStream(form.file);
+      const stream = fs.createReadStream(form.file, whole ? {} : { start, end: end - 1 });
       stream.on('data', (c) => (sent += c.length));
       res.on('close', () => {
         if (!stream.destroyed) stream.destroy();

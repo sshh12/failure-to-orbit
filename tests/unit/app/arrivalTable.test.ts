@@ -4,6 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createArrivals } from '@/app/arrivals';
+import { createLoadQueue } from '@/app/load';
 import { pageRows, placeRows, type ArrivalSources } from '@/app/arrivalTable';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { padsOf } from '@/core/defs/sites';
@@ -33,7 +34,7 @@ function page() {
       throw new Error(m);
     },
     ground: Promise.resolve({ terrain: { loadDisc: () => at }, heights: { hold: () => at, whole: () => download('the whole body') } }),
-    delivery: { let: (group: string, may: boolean) => (may && group === 'ground' ? at : download(`${group} ${may}`)) },
+    delivery: { let: (group: string) => (group === 'ground' ? at : download(group)) },
     features: () => ({
       cockpit: { askCabin: () => at },
       vessels: { askTextures: (id?: string) => download(id === undefined ? 'every craft' : 'the craft') },
@@ -42,7 +43,7 @@ function page() {
     }),
     sounds: () => download('the sounds'),
   } as unknown as ArrivalSources;
-  const arrivals = createArrivals(() => now);
+  const arrivals = createArrivals(createLoadQueue({ now: () => now, requests: 6, onWay: 4e6 }), () => now);
   arrivals.add(...pageRows(sources));
   return {
     arrivals,

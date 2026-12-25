@@ -75,6 +75,7 @@ import type { FullPicture, PictureFeatures, PictureModule, PictureRenderer, Pict
 import { createStageFade } from './stageFade';
 import { handOverPresented } from './handOverView';
 import type { ArrivalReport, Arrivals } from './arrivals';
+import { createPlacesAhead, type PageMemory } from './load';
 import { groundOf, pageRows, placeRows, wholeGround, type ArrivalSources, type Place } from './arrivalTable';
 import { createHomeHeights, homeTerrainBodies, type HomeHeights } from './homeHeights';
 import { joinLink } from './joinLink';
@@ -229,6 +230,8 @@ export interface GameDeps {
   gpu: Promise<GpuHandle>;
   /** What this page asks for and when (arrivals.ts); the game adds the rows of the menu path. */
   arrivals: Arrivals;
+  /** What the page may hold, and the line it loads over (load/pageMemory.ts). */
+  memory: PageMemory;
   /** The renderer's chunk (picture.ts), asked for by the page's entry. */
   picture: Promise<PictureModule>;
   defs: DefLibrary;
@@ -467,6 +470,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   };
   const goingTo = (place: Place): void => arrivals.add(...placeRows(sources, place));
   if (deps.menu) arrivals.add(...pageRows(sources));
+  const onTheWay = createPlacesAhead(defs, arrivals, (pad) => placeRows(sources, { vehicleId: null, ...pad }, 'ahead'));
   makeMenu();
   const playFrom = performance.now();
   if (deps.menu && menu) {
@@ -514,7 +518,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const { source } = deps.delivery;
   const later = new Set(homeBodies.slice(1).map((id) => defs.bodies[id]!.terrain!.tileset));
   const flownFrom: TileSource = { ...source, tile: (set, layer, key) => source.tile(set, layer, key, !later.has(set)) };
-  const terrainMade = createTerrainProvider(defs, flownFrom, { ...(deps.menu ? { preload: [], regional: homeBodies.slice(0, 1) } : {}), yieldTurn: turn }).catch((e: unknown) => {
+  const terrainMade = createTerrainProvider(defs, flownFrom, { ...(deps.menu ? { preload: [], regional: homeBodies.slice(0, 1) } : {}), yieldTurn: turn, cacheBytes: deps.memory.limits.heights, memory: deps.memory.owner }).catch((e: unknown) => {
     // A page that reads plain files because its endpoint document names no pack list says so in the same word.
     const why = deps.delivery.kind === 'fetch' && deps.delivery.endpoints ? ` (this page reads plain tile files: ${deps.delivery.reason})` : '';
     throw new Error(`${e instanceof Error ? e.message : String(e)}${why}`);
@@ -546,7 +550,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     },
     () => undefined,
   );
-  const picture = await (await deps.picture).createPicture({ canvas, gpu, defs, settings, tileSource: deps.delivery.spec, readerReady: bootPackIn, reportError });
+  const picture = await (await deps.picture).createPicture({ canvas, gpu, defs, settings, tileSource: deps.delivery.spec, readerReady: bootPackIn, memory: deps.memory.owner, reportError });
   const { renderer } = picture;
   rendererOrNull = renderer;
   const ctx = renderer.context;
@@ -830,7 +834,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const mapper = createCameraInputMapper();
 
   // ------------------------------------------------------------------------------------- render features
-  const features = picture.features({ gpu, defs, terrain, navball, mfdPainter, uiRoot, tileSource: deps.delivery.spec, readerReady: bootPackIn, createMapView });
+  const features = picture.features({ gpu, defs, terrain, navball, mfdPainter, uiRoot, tileSource: deps.delivery.spec, readerReady: bootPackIn, memory: deps.memory.owner, createMapView });
   // THE FEATURE OBJECTS FOR MEASUREMENTS: only with `coredebug=1` in the page's address,
   // as the core's own `__core`, the objects of `features.list` by id - the ones registered below, not their timing
   // wrappers - so that a measure can switch a feature's own parts (the sky's `parts`) between two captures. The game
@@ -1254,7 +1258,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       if (opening) arrivals.add(...placeRows(sources, { vehicleId: opening.vehicleId, site: opening.site, pad: opening.pad }, moment));
       menu.turntablePads().forEach((t, i) => arrivals.add(...placeRows(sources, { vehicleId: null, ...t }, i === 0 ? moment : 'better')));
     }
-    arrivals.step({ scene, calm: !loading.active && !menu.joining && !sim.held });
+    const flown = menu.owns ? null : followedVesselOf(snapshot);
+    const { latitude, longitude } = snapshot.readouts;
+    onTheWay.step(performance.now(), deps.memory.queue.line.rate, flown ? { bodyId: flown.bodyId, latitude, longitude } : null);
+    arrivals.step({ scene, calm: !loading.active && !menu.joining && !sim.held, line: link?.stores.link.get().line ?? null });
   };
 
   /** What the nameplates keep clear of (read a few times a second: it is a layout). */
@@ -1600,8 +1607,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // (A frame over a card that is gone may throw before the browser says so.)
     void Promise.race([gpu.device.lost.then(() => true), new Promise<false>((no) => setTimeout(no, 300, false))]).then(async (lost) => {
       if (!lost) say('fault', starting ? await refusalWords() : null);
-      else if (!allowed) say('graphics');
-      else if (document.hidden) document.addEventListener('visibilitychange', comeBackAlone, { once: true });
+      else if (!allowed) {
+        deps.memory.alive.lower();
+        say('graphics');
+      } else if (document.hidden) document.addEventListener('visibilitychange', comeBackAlone, { once: true });
       else comeBackAlone();
     });
   };

@@ -29,7 +29,7 @@ import type { SessionRates, View } from '@/core/contracts/view';
 import { WIRE_PROTOCOL_VERSION, type ClientMessage, type EnterQueuedMessage, type GoalMessage, type InputMessage, type ManageMessage, type ServerMessage, type SubscribeMessage, type WantMessage } from '@/core/contracts/wire';
 import type { DecodeError } from '../codec/bytes';
 import { encodeMessage } from '../codec/framing';
-import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
+import { addSample, estimateClock, rttOf, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { InputWindow } from './inputs';
@@ -83,10 +83,17 @@ interface PendingRequest {
   sent: boolean;
 }
 
-/** Time sync: a burst of probes after the welcome (one every `SYNC_BURST_GAP_MS`), then one every 10 ping intervals. */
+/**
+ * Time sync: a burst of probes after the welcome (one every `SYNC_BURST_GAP_MS`), then one every ping interval, so that a full line
+ * is noticed; one every 10 while the page is not looked at.
+ */
 const SYNC_BURST = 4;
 const SYNC_BURST_GAP_MS = 250;
-const SYNC_EVERY_PINGS = 10;
+const SYNC_AWAY_PINGS = 10;
+/** The clock's best sample is of the last few minutes: a line that is full for a while does not move the clock. */
+const CLOCK_SAMPLES = 160;
+/** The line's floor is the shortest round trip of so long, ms. */
+const LINE_FLOOR_MS = 60_000;
 /** Longest wait a server may ask for before a retry, ms. */
 const MAX_RETRY_AFTER_MS = 10 * 60_000;
 
@@ -127,6 +134,9 @@ export class ClientSession {
   private subscriptions: SubscribeMessage['change'] = {};
   private subscriptionsDirty = false;
   private isAway = false;
+  /** The round trips of the last minute, and what the newest says of the line. */
+  private lineRtts: { at: number; ms: number }[] = [];
+  private line: { floorMs: number; excessMs: number } | null = null;
   private lastView: View | null = null;
   private viewSeq = 0;
   private subscriptionRate: RateWindow;
@@ -208,7 +218,7 @@ export class ClientSession {
     // Time-sync probes run on their own timer, whatever else is sent (a pilot at 30 Hz still syncs).
     if (this.phase === 'online' && nowMs >= this.nextSyncAt) {
       this.sendTimeSync();
-      this.nextSyncAt = nowMs + (this.syncCount < SYNC_BURST ? SYNC_BURST_GAP_MS : SYNC_EVERY_PINGS * this.pingMs());
+      this.nextSyncAt = nowMs + (this.syncCount < SYNC_BURST ? SYNC_BURST_GAP_MS : (this.isAway ? SYNC_AWAY_PINGS : 1) * this.pingMs());
     }
     if (nowMs >= this.lastSentAt + this.pingMs()) this.send({ type: 'ping', seq: ++this.pingSeq });
     if (this.phase === 'online') this.flushSubscriptions();
@@ -408,6 +418,14 @@ export class ClientSession {
 
   // ------------------------------------------------------------------------------------- internals
 
+  private measureLine(ms: number): void {
+    if (!(ms >= 0)) return;
+    this.lineRtts = this.lineRtts.filter((r) => r.at > this.now - LINE_FLOOR_MS);
+    this.lineRtts.push({ at: this.now, ms });
+    const floorMs = Math.min(...this.lineRtts.map((r) => r.ms));
+    this.line = { floorMs, excessMs: ms - floorMs };
+  }
+
   private onMessage(m: ServerMessage): void {
     switch (m.type) {
       case 'ping':
@@ -420,6 +438,7 @@ export class ClientSession {
         if (sent === undefined) return;
         this.syncSent.delete(m.seq);
         const sample = { clientSendMs: sent, serverRecvMs: m.serverRecvMs, serverSendMs: m.serverSendMs, clientRecvMs: this.now, upMs: m.upMs };
+        this.measureLine(rttOf(sample));
         if (upAnchorMoved(this.samples, sample)) {
           // The directory's up-time stood against the server's wall clock (a freeze the socket lives through,
           // 15.4): the estimate takes the new anchor from this sample, and the probes go as after a welcome until
@@ -427,7 +446,7 @@ export class ClientSession {
           this.syncCount = 0;
           this.nextSyncAt = Math.min(this.nextSyncAt, this.now + SYNC_BURST_GAP_MS);
         }
-        this.samples = addSample(this.samples, sample);
+        this.samples = addSample(this.samples, sample, CLOCK_SAMPLES);
         this.clock = estimateClock(this.samples);
         this.status();
         return;
@@ -510,6 +529,8 @@ export class ClientSession {
     // probes follow at once.
     this.samples = [];
     this.syncSent.clear();
+    this.lineRtts = [];
+    this.line = null;
     this.clock = null;
     this.syncCount = 0;
     this.nextSyncAt = this.now;
@@ -822,6 +843,7 @@ export class ClientSession {
     return {
       state,
       rttMs: this.clock ? this.clock.rttMs : null,
+      line: state === 'online' ? this.line : null,
       inputMarginMs: this.inputMarginMs,
       graceRemaining: grace,
       queuePosition: state === 'queued' ? (this.admissionQueue?.position ?? null) : null,

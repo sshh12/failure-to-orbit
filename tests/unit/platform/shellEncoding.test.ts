@@ -222,6 +222,18 @@ describe('the shell sends text compressed', () => {
     }
   });
 
+  it('sends a piece of a picture to who asks for one and counts only that; all of it when it has changed since the first piece', async () => {
+    const at = '/assets/picture-AbCdEf12.png';
+    const before = egress.snapshot().routes['client']!.used;
+    const r = await get(base, at, { Range: 'bytes=500-699' });
+    expect([r.status, r.headers['content-range'], r.headers['content-length']]).toEqual([206, `bytes 500-699/${picture.length}`, '200']);
+    expect(r.body.equals(picture.subarray(500, 700))).toBe(true);
+    await vi.waitFor(() => expect(egress.snapshot().routes['client']!.used - before).toBe(200));
+    const last = await get(base, at, { Range: `bytes=1900-9999`, 'If-Range': String(r.headers['etag']) });
+    expect([last.status, last.body.equals(picture.subarray(1900))]).toEqual([206, true]);
+    expect((await get(base, at, { Range: 'bytes=500-699', 'If-Range': '"another"' })).body.equals(picture)).toBe(true);
+  });
+
   it('a compressed form is not an address of its own', async () => {
     for (const p of ['/assets/main-AbCdEf12.js.br', '/assets/main-AbCdEf12.js.gz', '/index.html.br']) {
       const r = await get(base, p, { 'Accept-Encoding': 'br, gzip' });
