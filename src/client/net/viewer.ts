@@ -4,12 +4,17 @@
  * what flies is drawn between two of them as what stands on a deck is.
  */
 import type { FrameRef, Pose } from '@/core/contracts/frames';
+import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
-import type { SessionRates, View } from '@/core/contracts/view';
+import { craftOfView, type SessionRates, type View } from '@/core/contracts/view';
 import type { ViewerSnapshot } from '@/core/contracts/viewer';
+import { conicApsides } from '@/core/math/conic';
 import { quat } from '@/core/math/quat';
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { utOfTick } from '@/sim/clock';
+import type { BodyFrames } from '@/sim/island';
+import { makeOrbit, propagate } from '@/sim/orbit';
 import type { Vessel } from '@/sim/vessel';
 import type { NearSet } from './near';
 
@@ -19,10 +24,14 @@ export const WATCH_RATES: SessionRates = { kind: 'watch', budget: 30_000, island
 /** So often names are asked for at most, ms, and so many of either kind in one question. */
 const ASKED_EVERY_MS = 1000;
 const ASKED_AT_ONCE = 32;
+/** To a page that comes back the server says within this, ms, that a craft is there: one it does not name by then is no more. */
+const NAMED_WITHIN_MS = 10_000;
 
 export interface OnlookerHost {
   readonly near: NearSet;
+  readonly frames: BodyFrames;
   view(): View;
+  now(): number;
   /** The clock of what is looked at, where the server has it now; null: it was not told yet, or the line is down. */
   clock(): { id: string; tick: number; rate: number } | null;
 }
@@ -33,6 +42,19 @@ interface Anchor {
   eye: Pose;
 }
 
+/** Where whoever looks was when the craft they look from was last drawn: about its body, in axes that do not turn. */
+interface Last {
+  craft: CraftId;
+  /** The vessel it was part of; null: that was in another session, and this one was not told of it yet. */
+  vesselId: string | null;
+  bodyId: string;
+  r: Vec3;
+  v: Vec3;
+  ut: number;
+  /** The craft is no more. */
+  ended: boolean;
+}
+
 const atRest = (): Pose => ({ p: v3.zero(), q: quat.identity() });
 
 export class Onlooker {
@@ -40,9 +62,8 @@ export class Onlooker {
   tick = 0;
   lag = 0;
   private clockId: string | null = null;
-  /** Over the ground, where what is followed was last seen: there the view stays when it is no more. */
-  private last: Anchor | null = null;
-  private lastOf: string | null = null;
+  private last: Last | null = null;
+  private sessionMs = 0;
   /** Vessels and accounts whose names were asked for, and when that was last done. */
   private readonly asked = new Set<string>();
   private askedMs = -Infinity;
@@ -82,17 +103,43 @@ export class Onlooker {
     return { vessels, accounts };
   }
 
-  /** Another session: what the last one was asked is asked again. */
+  /** Another session: what the last one was asked is asked again, and it was told of nothing yet. */
   clear(): void {
     this.asked.clear();
     this.askedMs = -Infinity;
+    this.sessionMs = this.h.now();
+    if (this.last !== null) this.last.vesselId = null;
+  }
+
+  /**
+   * Where the server is to look from for what the page asks to see. WHEN THE CRAFT IS NO MORE, WHAT WAS ABOUT IT STILL IS: the
+   * wreck, who flew beside it, the pad. The view goes on from where it was, and back to the craft should that be drawn again.
+   */
+  from(view: View): View {
+    if (this.last?.craft !== craftOfView(view)) this.last = null;
+    const { last, clockId } = this;
+    if (last === null || clockId === null) return view;
+    last.ended ||= last.vesselId === null ? this.h.now() - this.sessionMs > NAMED_WITHIN_MS : !this.h.near.isAbout(last.vesselId);
+    if (!last.ended) return view;
+    const { frame, p, v } = this.after(last, utOfTick(this.tick));
+    return { mode: 'free', clock: clockId, frame, pos: v3.toTuple(p), vel: v3.toTuple(v) };
+  }
+
+  /** Where a craft that is no more leaves whoever looked from it: on along its way when that clears the ground, else over the ground where it was. */
+  private after({ bodyId, r, v, ut }: Last, now: number): { frame: FrameRef; p: Vec3; v: Vec3 } {
+    const { mu, radius } = this.h.frames.info(bodyId);
+    const way = makeOrbit(bodyId, mu, r, v, ut);
+    if (conicApsides(way.conic).rp <= radius) return { frame: { kind: 'body', body: bodyId }, p: quat.rotateInv(this.h.frames.orientAt(bodyId, ut), r), v: v3.zero() };
+    const at = propagate(way, now);
+    return { frame: { kind: 'orbit', body: bodyId }, p: at.r, v: at.v };
   }
 
   /** The body the view is about when it follows no vessel that is drawn; null: it says nothing of one. */
   bodyId(): string | null {
     const view = this.h.view();
-    if (view.mode === 'free') return this.h.near.places.drawn(view.frame)?.bodyId ?? (view.frame.kind === 'part' ? null : view.frame.body);
-    return view.mode === 'follow' && this.lastOf === view.craft && this.last?.frame.kind === 'body' ? this.last.frame.body : null;
+    if (view.mode === 'free' && view.frame.kind !== 'part') return view.frame.body;
+    const drawn = view.mode === 'free' ? this.h.near.places.drawn(view.frame) : null;
+    return drawn?.bodyId ?? (this.last !== null && this.last.craft === craftOfView(view) ? this.last.bodyId : null);
   }
 
   /** Who looks, and from where, in the picture `s`. */
@@ -103,17 +150,23 @@ export class Onlooker {
   }
 
   private anchor(view: View, s: SimSnapshot): Anchor {
-    if (view.mode === 'free') return { frame: view.frame, eye: { p: v3.fromTuple(view.pos), q: quat.identity() } };
-    const vessel = view.mode === 'follow' ? s.vessels.find((v) => v.crafts.some((c) => c.id === view.craft)) : undefined;
-    const part = vessel?.parts.find((p) => view.mode === 'follow' && p.craftId === view.craft);
-    if (view.mode === 'follow' && vessel && part) {
+    const free = view.mode === 'free' ? { frame: view.frame, eye: { p: v3.fromTuple(view.pos), q: quat.identity() } } : null;
+    const craft = craftOfView(view);
+    if (craft === null) return free ?? { frame: { kind: 'orbit', body: s.frame.origin.bodyId }, eye: atRest() };
+    const vessel = s.vessels.find((v) => v.crafts.some((c) => c.id === craft));
+    const part = vessel?.parts.find((p) => p.craftId === craft);
+    const at = free ?? (part ? { frame: { kind: 'part', craft, part: part.instanceId } as const, eye: atRest() } : null);
+    const inRoot = at && this.inRoot(at.frame, at.eye, s);
+    if (vessel && inRoot) {
       const body = s.bodies.find((b) => b.id === vessel.bodyId)!;
-      this.lastOf = view.craft;
-      this.last = { frame: { kind: 'body', body: body.id }, eye: { p: quat.rotateInv(body.qFixedToRoot, v3.sub(partRoot(vessel, part).p, body.rRoot)), q: quat.identity() } };
-      return { frame: { kind: 'part', craft: view.craft, part: part.instanceId }, eye: atRest() };
+      this.last = { craft, vesselId: vessel.id, bodyId: body.id, r: v3.sub(inRoot.p, body.rRoot), v: vessel.v, ut: s.ut, ended: false };
+      return at;
     }
-    if (view.mode === 'follow' && this.last !== null && this.lastOf === view.craft) return this.last;
-    return { frame: { kind: 'orbit', body: s.frame.origin.bodyId }, eye: atRest() };
+    if (this.last?.craft === craft) {
+      const { frame, p } = this.after(this.last, s.ut);
+      return { frame, eye: { p, q: quat.identity() } };
+    }
+    return at ?? { frame: { kind: 'orbit', body: s.frame.origin.bodyId }, eye: atRest() };
   }
 
   /** A place of a frame in the axes of the picture; null: what the frame is part of is not in it. */

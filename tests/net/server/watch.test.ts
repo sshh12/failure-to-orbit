@@ -1,6 +1,6 @@
 /**
  * SOMEBODY WATCHES A MISSION on the product's shard behind its gateway, in process and on one clock the test moves: two ships that meet
- * and dock, and a launch to its first staging, looked at one after the other from one page that sits in neither. What the
+ * and dock, a launch to its first staging, and one that breaks up, looked at from a page that sits in none of them. What the
  * mission does is, tick by tick, what it does with nobody watching; and a server that is watched is, when they leave, as idle as it was.
  *
  *   npm run test:net -- part=watched
@@ -12,7 +12,7 @@ import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { fliesIn, toOrbit, waits } from '../../../bots/pilots';
-import { KESTREL, PELICAN } from '../../unit/client/meetScene';
+import { KESTREL, PELICAN, STILL } from '../../unit/client/meetScene';
 import { makeShardRig, type ShardRig } from '../client/harness/shard';
 import { library, profileOf, World, type Bot } from '../client/harness/world';
 
@@ -39,6 +39,8 @@ class Seen {
   parts = 0;
   frames = 0;
   gone = 0;
+  /** Frames that drew some part of any ship in two ships. */
+  twice = 0;
   /** Frames the server's record had the tick of, and the largest distance between the two in one of them, m. */
   judged = 0;
   worst = 0;
@@ -46,6 +48,8 @@ class Seen {
   constructor(readonly craftId: string, private readonly server: ShardRig) {}
 
   note(s: SimSnapshot): void {
+    const parts = s.vessels.flatMap(partsOf);
+    if (new Set(parts).size < parts.length) this.twice++;
     const v = s.vessels.find((x) => x.crafts.some((c) => c.id === this.craftId));
     if (!v) {
       if (this.frames > 0) this.gone++;
@@ -167,7 +171,10 @@ describe('a mission that is watched', () => {
       };
     });
     const { watcher } = flown;
-    for (const seen of [met, launch]) expect(seen.judged).toBeGreaterThan(0.9 * seen.frames);
+    for (const seen of [met, launch]) {
+      expect(seen.judged).toBeGreaterThan(0.9 * seen.frames);
+      expect(seen.twice).toBe(0);
+    }
     console.log(`watched: the launch in ${launch.frames} frames, ${launch.judged} of them beside the server's record, at most ${launch.worst.toFixed(3)} m from it; the two that met in ${met.frames}, ${met.judged} of them, at most ${met.worst.toFixed(3)} m`);
     expect(launch.worst).toBeLessThan(0.5);
     expect(met.worst).toBeLessThan(0.05);
@@ -178,6 +185,43 @@ describe('a mission that is watched', () => {
     expect(alone.hashes.size).toBeGreaterThan(20_000);
     expect([...flown.hashes].filter(([key, hash]) => alone.hashes.get(key) !== hash)).toEqual([]);
     expect(flown.hashes.size).toBe(alone.hashes.size);
+  });
+});
+
+describe('a launch that goes wrong', () => {
+  it('is watched to its end: what is left of the ship stays in the picture, as its own pilot sees it', async () => {
+    const defs = await library();
+    const world = await World.on({ scenario: LAUNCH, defs }, makeShardRig);
+    await world.server.start();
+    world.server.u.account('ann');
+    const { vesselId } = await world.server.addScenarioCraft(LAUNCH, 'ann');
+    const ann = world.addBot('ann', profileOf('rtt50', 3));
+    await world.seat(ann, vesselId);
+    const watcher = watcherOf(world, 'eve');
+    watcher.session.look({ mode: 'follow', craft: vesselId });
+    await world.run(3);
+    expect(watcher.last!.followedVesselId).toBe(vesselId);
+    // Off the pad, a stage too early, and over on its side in the thick of the air.
+    let frame = 0;
+    ann.pilot = (_, commands) => {
+      frame++;
+      if (frame === 5 || frame === 400) commands.stage();
+      return { ...STILL, pitch: frame > 700 ? 1 : 0, throttle: 1 };
+    };
+    const lost = (): boolean => watcher.last!.followedVesselId === null;
+    await world.run(120, lost);
+    expect(lost()).toBe(true);
+    const least = { watcher: Infinity, pilot: Infinity };
+    let furthest = 0;
+    watcher.onFrame = (s) => {
+      least.watcher = Math.min(least.watcher, s.vessels.length);
+      for (const v of s.vessels) furthest = Math.max(furthest, v3.dist(v.rRoot, s.viewer!.eyeRoot.p));
+    };
+    ann.onFrame = (s) => (least.pilot = Math.min(least.pilot, s.vessels.length));
+    await world.run(8);
+    expect(least.pilot).toBeGreaterThan(5);
+    expect(least.watcher).toBeGreaterThanOrEqual(least.pilot - 1);
+    expect(furthest).toBeLessThan(5000);
   });
 });
 

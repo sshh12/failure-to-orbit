@@ -203,9 +203,11 @@ export class ShardCore {
   private groundWaits = 0;
   /** Up-time since when nothing flies, nobody is connected and no vessel is on a clock; null while something is. */
   private quietSinceUp: number | null = null;
-  /** Up-time since when the server could sleep for all that is here (`calm`), and since when nobody has been connected. */
+  /** Up-time since when the server could sleep for all that is here (`calm`). */
   private calmSinceUp: number | null = null;
+  /** Since when nobody has been connected; and since when nobody has played, whoever looks on. */
   private aloneSinceUp: number | null = null;
+  private unplayedSinceUp: number | null = null;
   private readonly restless = new Restless();
   private restlessLookUp = -Infinity;
   /** The process asked to end this isolate (`ToShard` `sleep`: how far ahead no timer may be due), and it was told that it may. */
@@ -1188,7 +1190,9 @@ export class ShardCore {
   /** What keeps this shard from being calm, in words. */
   private holds(): string {
     const out: string[] = [];
-    if (this.sessions.size > 0) out.push(`${this.sessions.size} connected`);
+    const watching = [...this.sessions.values()].filter((s) => s.watches !== undefined).length;
+    if (this.sessions.size > watching) out.push(`${this.sessions.size - watching} connected`);
+    if (watching > 0) out.push(`${watching} watching`);
     for (const h of this.host.islands.values()) {
       for (const m of h.island.members) {
         const by = restlessBy(h.island, m.vessel);
@@ -1207,7 +1211,7 @@ export class ShardCore {
   private restlessPutToRest(up: number): void {
     const { forcedRestS, forcedRestAllS } = this.deps.settings;
     if (forcedRestS === undefined || this.frozen) return;
-    if (this.aloneSinceUp === null) return this.restless.forget();
+    if (this.unplayedSinceUp === null) return this.restless.forget();
     if (this.calm || up - this.restlessLookUp < RESTLESS_LOOK_MS) return;
     this.restlessLookUp = up;
     const vessels = this.restless.look(this.host, { restS: forcedRestS, allS: forcedRestAllS ?? Infinity });
@@ -1405,9 +1409,9 @@ export class ShardCore {
     this.totals.tellMs += this.deps.now() - tTell;
     this.dir.tickLines(this.stream.takeNews());
     this.doing = 'the rest and the store';
+    this.aloneSinceUp = this.sessions.size > 0 ? null : (this.aloneSinceUp ?? up);
     // (Whoever only looks on is no reason for anything to go on moving.)
-    if (this.byAccount.size > 0) this.aloneSinceUp = null;
-    else this.aloneSinceUp ??= up;
+    this.unplayedSinceUp = this.byAccount.size > 0 ? null : (this.unplayedSinceUp ?? up);
     if (this.ground.awake) this.restlessPutToRest(up);
     if (this.calm) this.calmSinceUp ??= up;
     else this.calmSinceUp = null;

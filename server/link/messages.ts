@@ -208,7 +208,7 @@ export interface ShardMetrics {
   terrain: { tiles: number; bytes: number; charged: number; booked: number; budget: number; ceiling: number; memoBytes: number; bodies: Record<string, { state: string; bytes: number }> } | null;
   /**
    * WHAT KEEPS THE SERVER UP. `calmSinceUpMs`: up-time since when nothing has flown, nobody was connected and no flight was
-   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected to play (null: somebody is); `holds`:
+   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected, to play or to watch (null: somebody is); `holds`:
    * what moves with nobody there, in words (null: nothing does, or somebody is there).
    */
   rest: { calmSinceUpMs: number | null; aloneSinceUpMs: number | null; holds: string | null };

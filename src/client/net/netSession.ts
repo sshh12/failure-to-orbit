@@ -343,6 +343,8 @@ const DISPOSED = 'the session was disposed';
 
 /** What the link store says of the picture while the link is being made again (`NetSession.linkChanged`; the cause follows in brackets). */
 const LEVERS_WAIT = 'The picture is held where the ship was last seen; your controls act when the link is back';
+/** The same for one who has no controls. */
+const PICTURE_WAITS = 'The picture is held where everything was last seen; it goes on when the link is back';
 
 /** A command that was sent: its input in the replica (null: none), whether it was shown before the answer, and what it sets, in words, when it sets a state. */
 interface SentCommand {
@@ -522,7 +524,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private readonly offsets = new Offsets();
   private readonly frameTable = new FrameTable();
   private readonly people: People;
-  private readonly viewing = new Viewing((view) => this.driver.enter((s) => s.view(view)), () => this.scheduler.now());
+  private readonly viewing = new Viewing((view) => this.driver.enter((s) => s.view(view)));
   /** Null in the session of a player. */
   private readonly onlooker: Onlooker | null;
   readonly documents: Documents;
@@ -687,7 +689,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.far = this.near;
     this.people = new People({ accountId: this.accountId, ownKey: (m) => this.replica.bodyKey(m) });
     this.handlers = [this.frameTable.handlers, this.near.handlers, this.people.handlers, this.documents.handlers, this.viewing.handlers, this.censusHandlers()];
-    this.onlooker = opts.rates?.kind === 'watch' ? new Onlooker({ near: this.near, view: () => this.viewing.at, clock: () => this.watchedClock() }) : null;
+    this.onlooker = opts.rates?.kind === 'watch' ? new Onlooker({ near: this.near, frames: this.frames, view: () => this.viewing.at, now: () => this.scheduler.now(), clock: () => this.watchedClock() }) : null;
+    this.viewing.from = (asked) => this.onlooker?.from(asked) ?? asked;
     this.view = new Presenter(this, opts.renderRoot ?? 'soiBody');
     this.seat = new PilotSeat(this, this.accountId);
     this.inputs = { applyInput: (input) => this.seatInput(input) };
@@ -1514,11 +1517,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   /** A frame of a session that only looks on: the time goes by and what is near moves. */
   private lookOn(onlooker: Onlooker): void {
-    this.viewing.tellDue();
     this.showDue();
     // (While the line is down nothing is known of anything: the picture stands as it was.)
     const before = onlooker.tick;
     if (!onlooker.advance()) return;
+    this.viewing.say();
     this.stepCount = onlooker.tick;
     this.revision++;
     // (What burns leaves its conic all the time; what coasts is measured anew with every sample, and once a second is enough.)
@@ -2186,7 +2189,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // (A session that ended keeps the word it ended with: the link that was let go after it says nothing newer.)
     if (this.ended !== null) link = { ...link, state: this.ended.state, reason: this.ended.reason };
     // WHAT THE PICTURE IS WORTH WHILE IT READS 'reconnecting' (review 1, finding 9): the shell's word for the player.
-    else if (link.state === 'reconnecting') link = { ...link, reason: `${LEVERS_WAIT}${link.reason ? ` (${link.reason})` : ''}` };
+    else if (link.state === 'reconnecting') link = { ...link, reason: `${this.onlooker ? PICTURE_WAITS : LEVERS_WAIT}${link.reason ? ` (${link.reason})` : ''}` };
     // (The up-time the link was lost at: where the picture holds, `goalTick`.)
     if (link.state === 'online') {
       this.goodbye = false;

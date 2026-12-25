@@ -3,46 +3,35 @@ import type { RosterSlot } from '@/core/contracts/things';
 import type { View } from '@/core/contracts/view';
 import type { Handlers } from './handlers';
 
-/** A free view that moves is told so often, ms: the camera is the client's own, and the server carries the place on by its velocity in between. */
-const TOLD_EVERY_MS = 250;
-
 export class Viewing {
   private readonly slots = new Map<string, RosterSlot>();
   private seq = -1;
-  private view: View = { mode: 'ride' };
-  private toldMs = -Infinity;
-  /** The view has moved since it was told. */
-  private moved = false;
+  private asked: View = { mode: 'ride' };
+  /** As text: whoever calls may move one view about instead of making another. */
+  private told = JSON.stringify(this.asked);
+  /** Where the server is to look from for a view: from another place than the one asked for when that is no more. */
+  from: (asked: View) => View = (asked) => asked;
 
-  constructor(
-    private readonly tell: (view: View) => void,
-    private readonly now: () => number,
-  ) {}
+  constructor(private readonly tell: (view: View) => void) {}
 
   /** What is looked at now. */
   get at(): View {
-    return this.view;
+    return this.asked;
   }
 
-  /** What is looked at from here on; a free view may be given with every frame. A person sees what surrounds them without a word. */
+  /** What is looked at from here on; it may be said with every frame. A person sees what surrounds them without a word. */
   look(view: View): void {
-    const was = this.view;
-    this.view = view;
-    if (view.mode === 'free' && was.mode === 'free' && isBeside(view, was)) {
-      if (!same(view.pos, was.pos) || !same(view.vel, was.vel)) this.moved = true;
-      this.tellDue();
-    } else this.say();
+    this.asked = view;
+    this.say();
   }
 
-  /** Say where a view that moved has come to, when it is time to. */
-  tellDue(): void {
-    if (this.moved && this.now() - this.toldMs >= TOLD_EVERY_MS) this.say();
-  }
-
-  private say(): void {
-    this.moved = false;
-    this.toldMs = this.now();
-    this.tell(this.view);
+  /** Tell the server where to look from, if that is another place than it was told last. */
+  say(): void {
+    const view = this.from(this.asked);
+    const text = JSON.stringify(view);
+    if (text === this.told) return;
+    this.told = text;
+    this.tell(view);
   }
 
   /** What became of the `k`th thing of an entry of the roster; null: it is at home, by its formula. */
@@ -64,9 +53,3 @@ export class Viewing {
     },
   };
 }
-
-type Free = Extract<View, { mode: 'free' }>;
-
-const same = (a: readonly number[], b: readonly number[]): boolean => a.every((x, i) => x === b[i]);
-/** Whether both are on one clock and in one frame. */
-const isBeside = (a: Free, b: Free): boolean => a.clock === b.clock && JSON.stringify(a.frame) === JSON.stringify(b.frame);
