@@ -271,6 +271,42 @@ describe('others on a deck that sails and rolls', () => {
     expect(seen()).toEqual([]);
   });
 
+  it('are two that dock until the ship they are now can be drawn, and from then on that ship alone', async () => {
+    const { radius } = (await pageOf()).frames.info('earth');
+    const places = { jeep: still(v3.zero()), plane: still({ x: 0, y: 20, z: 0 }) };
+    for (const order of ['the document last', 'the document first', 'no document']) {
+      const { defs, table, clock, near, documents, came } = await pageOf();
+      table.handlers.frames!({ type: 'frames', entries: [{ index: 2, ref: { kind: 'body', body: 'earth' }, anchor: { x: radius, y: 0, z: 0 } }] });
+      const [jeep, plane] = [['jeep', 'jeep'], ['plane', 'utility-plane']].map(([craftId, vehicle]) => seenOf(assembleVessel(defs, vehicle!, { craft: { craftId: craftId! } }), defs));
+      const pair = { crafts: [...jeep!.crafts, ...plane!.crafts], links: [], place: [{ p: v3.toTuple(places.plane.p), q: quat.toTuple(quat.identity()) }] };
+      const document = { revision: revisionOf(pair), text: JSON.stringify(pair) };
+      const seen = (): string[] => {
+        near.prune(clock.now);
+        return near.drawn(() => false).map((v) => v.id).sort();
+      };
+      const comes = async (): Promise<void> => {
+        for (const m of documentParts('structure', 'pair', document, (bytes) => deflateRawSync(bytes))) documents.handlers.document!(m);
+        await documents.unpacked();
+      };
+      near.set(told(T0, came('jeep', 'jeep'), rests('jeep', 2, places.jeep), came('plane', 'utility-plane'), rests('plane', 2, places.plane)), 0);
+      expect(seen()).toEqual(['jeep', 'plane']);
+      clock.now = 500;
+      near.set(told(T0 + 60, { ...came('pair', ''), revision: document.revision }, rests('pair', 2, places.jeep)), clock.now);
+      expect(seen()).toEqual(['jeep', 'plane']);
+      if (order === 'the document first') {
+        await comes();
+        expect(seen()).toEqual(['pair']);
+      }
+      clock.now = 700;
+      near.set(told(T0 + 84, { is: 'gone', id: 'jeep' }, { is: 'gone', id: 'plane' }), clock.now);
+      expect(seen()).toEqual(order === 'the document first' ? ['pair'] : ['jeep', 'plane']);
+      clock.now = 900;
+      if (order === 'the document last') await comes();
+      else if (order === 'no document') clock.now = 5000;
+      expect(seen()).toEqual(order === 'no document' ? [] : ['pair']);
+    }
+  });
+
   it('are shown no later than otherwise when the first of them moves after a quiet while', async () => {
     const { frames, table, clock, serverTick, viewer, near, came } = await pageOf();
     const { radius } = frames.info('earth');

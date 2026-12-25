@@ -453,7 +453,7 @@ export function expiryViewOf(u: Universe, rec: VesselRec): ExpiryView {
  * none; the first patch starts at the head and the last ends at `chainEndTick`), where it rests when it is
  * landed, the head, the horizon, the end of the computed chain, its clock, its reservation, the tick a visitor
  * may take it to, when it expires. Whether it is solid for a viewer is the viewer's to decide from this (U2).
- * `viewer`: the account whose own and party craft have no limit (`limitTick`); null for a document that is
+ * `viewer`: the account whose own craft, and what came ahead with it, have no limit (`limitTick`); null for a document that is
  * the same for everybody. `name`: the vessel's own name where the caller holds the vessel (a row's craft carry
  * their launch names).
  */
@@ -847,14 +847,13 @@ export function conjunctionsOf(u: Universe, accountId: string): ConjunctionsMess
   if (!rec.landed && !rec.integrated) {
     const from = u.tickOf(clock);
     const to = from + screenWindowTicks(u, Math.max(1, clock.rate));
-    const exempt = partyOf(u, accountId);
     const t = u.rules.time;
     const seen = new Set<string>();
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.encounterMargin).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.encounterMargin).hits) {
       seen.add(hit.id);
       list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'encounter' });
     }
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.jumpArrivalClearance).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.jumpArrivalClearance).hits) {
       if (!seen.has(hit.id)) list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'warning' });
     }
     list.sort((a, b) => a.tick - b.tick || (a.otherVesselId < b.otherVesselId ? -1 : 1));

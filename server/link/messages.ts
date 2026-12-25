@@ -26,8 +26,11 @@ export type ToShard =
   | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[]; upMs?: number }
   /** The isolate is to be ended (server/roles/idle.ts): `slept` when nothing holds the universe and no timer it would be woken for is due within `aheadMs`, else `awake`. After `slept` it does nothing more. */
   | { t: 'sleep'; aheadMs: number }
-  /** A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe). */
-  | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean }
+  /**
+   * A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe).
+   * `watches`: it only looks on: it is nobody in the universe and changes nothing there.
+   */
+  | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean; watches?: true }
   /** Client messages of a session the gateway's session layer accepted, as one frame of the wire codec. */
   | { t: 'client'; session: number; frame: Uint8Array }
   /** The socket of a session is lost (declared, closed, refused): U16 applies to its pilot. `over`: another session of the account took it over. */
@@ -205,7 +208,7 @@ export interface ShardMetrics {
   terrain: { tiles: number; bytes: number; charged: number; booked: number; budget: number; ceiling: number; memoBytes: number; bodies: Record<string, { state: string; bytes: number }> } | null;
   /**
    * WHAT KEEPS THE SERVER UP. `calmSinceUpMs`: up-time since when nothing has flown, nobody was connected and no flight was
-   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected (null: somebody is); `holds`:
+   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected, to play or to watch (null: somebody is); `holds`:
    * what moves with nobody there, in words (null: nothing does, or somebody is there).
    */
   rest: { calmSinceUpMs: number | null; aloneSinceUpMs: number | null; holds: string | null };

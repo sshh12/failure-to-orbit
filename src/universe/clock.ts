@@ -73,7 +73,7 @@ export function reanchor(c: ClockRec, upMs: number, tick: number, rate: number, 
 }
 
 /** The members a proposal is put to, its author among them. */
-export const askedBy = (c: ClockRec, p: ProposalRec): MemberRec[] => [...c.members.values()].filter((m) => (p.ofVesselId !== null ? m.vesselId === p.ofVesselId : m.bound));
+export const askedBy = (c: ClockRec, p: ProposalRec): MemberRec[] => [...c.members.values()].filter((m) => (p.company ? p.company.includes(m.principal) : p.ofVesselId !== null ? m.vesselId === p.ofVesselId : m.bound));
 
 /** The clock as it travels (`ClockState` of net.ts): a member for everybody who acts, so an owner beside a goal of theirs is there twice, with a ship each. Callsigns and idleness are filled by the caller. */
 export function clockState(c: ClockRec, callsignOf: (accountId: AccountId) => string, idleOf: (who: PrincipalId) => boolean): ClockState {

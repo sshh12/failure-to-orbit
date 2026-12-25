@@ -177,7 +177,7 @@ async function strangerClaims(): Promise<Claims> {
   const epoch = rg.u.islands.get(islandId)!.epoch;
   for (let again = 0; again < 3; again++) {
     for (const id of ['p1', 'p2'] as const) {
-      expect(rg.u.admit(islandId, id)).toMatchObject({ ok: false, reason: 'Not available this far ahead' });
+      expect(rg.u.admit(islandId, id)).toMatchObject({ ok: false, reason: 'Come home to use it' });
       expect(rg.u.reserve(islandId, epoch, id)).toMatchObject({ ok: false, reason: 'Not admitted' });
       expect(rg.u.commit(islandId, epoch, id)).toMatchObject({ ok: false, reason: 'No reservation' });
     }
