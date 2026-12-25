@@ -381,7 +381,9 @@ class Check {
       const who = this.person;
       const led = w.door !== null && form.stations.some((s) => s.paths.some((p) => p.door === w.door!.id));
       if (w.height < HATCH || w.width < 2 * this.thing.world.clothed.r) {
-        if (w.door && !led && form.joints.some((j) => j.id === w.door!.joint)) this.fault('door', w.name, `is ${w.width} x ${w.height} m: nobody goes through it upright, and no path of a station leads through it`);
+        // An opening for air alone is nobody's way.
+        const valve = this.thing.part.modules.some((m) => m.type === 'valve' && m.joint === w.door?.joint);
+        if (w.door && !led && !valve && form.joints.some((j) => j.id === w.door!.joint)) this.fault('door', w.name, `is ${w.width} x ${w.height} m: nobody goes through it upright, and no path of a station leads through it`);
         continue;
       }
       // A door of a car is got through by the path of its seat.

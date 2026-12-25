@@ -53,7 +53,7 @@ import { sharedModelSource, type ModelSource } from './modelSource';
 import { engineMounts } from './mounts';
 import { nozzleEquilibrium, stepNozzleTemp } from './nozzleHeat';
 import { PartHistory } from './partHistory';
-import { posedAlike, type PartAnim, type PartVisual, type PoseInput, type PoseOpts, type PoseSink } from './parts/types';
+import { channelsAlike, posedAlike, type PartAnim, type PartVisual, type PoseInput, type PoseOpts, type PoseSink } from './parts/types';
 import { ViewCull } from './viewCull';
 
 export interface VesselVisualOptions {
@@ -231,7 +231,7 @@ interface RestItem {
 /** What a craft was posed from: while its parts are like this, what was made of the pose shows it. */
 interface PosedFrom {
   glass: boolean;
-  parts: { modules: PoseInput['modules']; pos: Vec3; rot: Quat; anim: PartAnim; tint: Tint | null }[];
+  parts: { modules: PoseInput['modules']; channels: readonly number[]; pos: Vec3; rot: Quat; anim: PartAnim; tint: Tint | null }[];
 }
 
 /** The items of a craft at rest. */
@@ -661,6 +661,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       if (!part) continue;
       pi++;
       e.input.modules = part.modules;
+      e.input.channels = part.channels ?? null;
       if (live) updateAnim(e, part, vessel, dt);
       if (options.livery) {
         const craft = craftOf(vessel, e.craftId);
@@ -787,7 +788,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** What the craft is posed from now. */
   const posedFrom = (plan: VesselPlan, glass: boolean): PosedFrom => ({
     glass,
-    parts: plan.entries.map((e) => ({ modules: e.input.modules, pos: e.part?.localPos ?? v3.zero(), rot: e.part?.localRot ?? AT_VESSEL.q, anim: { ...e.anim }, tint: e.tint })),
+    parts: plan.entries.map((e) => ({ modules: e.input.modules, channels: Array.from(e.input.channels?.values ?? []), pos: e.part?.localPos ?? v3.zero(), rot: e.part?.localRot ?? AT_VESSEL.q, anim: { ...e.anim }, tint: e.tint })),
   });
 
   /** Whether the craft still looks as it did when it was posed from `from`. */
@@ -797,7 +798,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const e = plan.entries[i]!;
       const f = from.parts[i]!;
       const p = e.part;
-      if (!p || !sameAnim(f.anim, e.anim) || !samePlace(f.pos, p.localPos, f.rot, p.localRot) || !sameTint(f.tint, e.tint) || !posedAlike(f.modules, p.modules)) return false;
+      if (!p || !sameAnim(f.anim, e.anim) || !samePlace(f.pos, p.localPos, f.rot, p.localRot) || !sameTint(f.tint, e.tint) || !posedAlike(f.modules, p.modules) || !channelsAlike(f.channels, p.channels)) return false;
     }
     return true;
   };
