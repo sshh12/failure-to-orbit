@@ -199,8 +199,7 @@ function brdfWithoutSpecular(wgsl: string, reportError: (m: string) => void): st
 /**
  * Stages of the frame a measurement page may switch off (`CoreDebugHandle.setStages`; the picture-stability
  * experiments): the bloom's share in the display (`bloom`), the temporal resolve's history (`temporal`: every frame
- * resolves from itself alone, with the jitter as it is), the bloom's own history (`bloomHistory`: the bloom of each
- * frame alone, as it was until the round picture-stability), the bloom's clip in exposed units (`bloomClip`: what
+ * resolves from itself alone, with the jitter as it is), the bloom's clip in exposed units (`bloomClip`: what
  * enters the bloom clipped at HDR_MAX only, as until round picture-stability 2; post/postProcess.ts BLOOM_CLIP), the
  * meter's sun as the picture shows it where the disc is in the frame (`meterSunFromPicture`: off, the larger of the
  * picture's share and the spheres', as until round picture-stability 2). All on in the game; nothing but the handle
@@ -209,7 +208,6 @@ function brdfWithoutSpecular(wgsl: string, reportError: (m: string) => void): st
 export interface CoreStages {
   bloom: boolean;
   temporal: boolean;
-  bloomHistory: boolean;
   bloomClip: boolean;
   meterSunFromPicture: boolean;
   /**
@@ -979,7 +977,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   // Stages a measurement page has switched off (CoreDebugHandle.setStages); all on in the game (but the two exposures,
   // request core-22: off until the lead turns them on).
   const twoAsked = pageQuery.get('coretwo') ?? VITE_ENV?.VITE_CORE_TWO;
-  const stages: CoreStages = { bloom: true, temporal: true, bloomHistory: true, bloomClip: true, meterSunFromPicture: true, meterDisc: true, meterHistogram: true, meterDrawn: true, meterReadback: true, meterEmitterAim: true, meterCabinTenth: true, meterEmitterLights: true, meterLightsAssumed: false, ringshine: true, meterTwoExposures: opts.twoExposures ?? twoAsked === '1', meterShadowOpens: true };
+  const stages: CoreStages = { bloom: true, temporal: true, bloomClip: true, meterSunFromPicture: true, meterDisc: true, meterHistogram: true, meterDrawn: true, meterReadback: true, meterEmitterAim: true, meterCabinTenth: true, meterEmitterLights: true, meterLightsAssumed: false, ringshine: true, meterTwoExposures: opts.twoExposures ?? twoAsked === '1', meterShadowOpens: true };
   let jitterEnabled = true;
   const rest = new RestTracker();
   /** The gain on what an interior view shows beyond its cabin (1 = none), following its target as the exposure does. */
@@ -1649,7 +1647,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       material: T.views.material,
       reactive: resources.get('post.reactive'),
       cloudMotion: resources.get('clouds.motion'),
-      bloomHistory: stages.bloomHistory,
       bloomClip: stages.bloomClip,
     });
     historyExposure = exposure;
@@ -2018,7 +2015,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       setStages: (s) => {
         if (s.bloom !== undefined) stages.bloom = s.bloom;
         if (s.temporal !== undefined) stages.temporal = s.temporal;
-        if (s.bloomHistory !== undefined) stages.bloomHistory = s.bloomHistory;
         if (s.bloomClip !== undefined) stages.bloomClip = s.bloomClip;
         if (s.meterSunFromPicture !== undefined) stages.meterSunFromPicture = s.meterSunFromPicture;
         if (s.meterDisc !== undefined) stages.meterDisc = s.meterDisc;
