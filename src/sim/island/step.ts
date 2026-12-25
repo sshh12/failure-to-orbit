@@ -30,6 +30,7 @@ import { applyOp } from './ops';
 import { contactOutcomes, legCollapsed, OUTCOME_ORDER, thresholdOutcomes, TOLD_AT_TICK, writeOutcome } from './outcomes';
 import { clearNascent, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
 import { stepPersons } from './persons';
+import { settleAllPumps } from './pumps';
 import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './reference';
 import { begin, end, reportRecords } from './report';
 import { wakeUnsupported } from './rest';
@@ -59,6 +60,7 @@ export function step(island: IslandImpl): AdvanceReport {
   island.policy.throwIfBroken();
   const report = begin(island);
   frameUp(island);
+  settleAllPumps(island);
   applyQueued(island);
   // The island does not move without the ground it needs (`groundReady`): the step is not made, and says so.
   if (!groundReady(island)) {

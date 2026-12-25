@@ -17,6 +17,7 @@ import type { Vec3 } from '@/core/math/vec3';
 import type { BodyState, ContactOut } from '../dynamics/contact';
 import type { SupportWorld } from '../support/types';
 import type { StateBuffer } from '../vessel/state';
+import { OFF_IN_A_LOAD, stowedCrafts } from '../vessel/stowed';
 import type { Fittings, Probe, Structure, TankRef } from '../vessel/structure';
 import type { ModuleRt, PartRuntime, StepContext, Vessel } from '../vessel/types';
 import { copyState, layoutOf, NUMBERS, readCopy, writeCopy, type Layout } from './fields';
@@ -189,7 +190,7 @@ export function settleModules(vessel: Vessel): void {
 export function shieldedBy(p: PartRuntime, target: PartRuntime): boolean {
   for (let m = 0; m < p.def.modules.length; m++) {
     const def = p.def.modules[m]!;
-    if (kindOf(def.type).shields?.(def, p.modules[m], target)) return true;
+    if (kindOf(def.type).shields?.(def, p.modules[m], p, target)) return true;
   }
   return false;
 }
@@ -225,12 +226,13 @@ export interface ModuleRuns {
 
 export const emptyRuns = (): ModuleRuns => ({ update: [], control: [], medium: [], contact: [], busy: [], effect: [], feet: [], added: null });
 
-/** Give the modules of a part their places in a new structure. */
-export function fitModules(s: Structure, p: PartRuntime, part: number, fit: PartFit): void {
+/** Give the modules of a part their places in a new structure; those that are off in a load have none in one. */
+export function fitModules(s: Structure, p: PartRuntime, part: number, fit: PartFit, stowed: boolean): void {
   const { runs } = s;
   for (let m = 0; m < p.def.modules.length; m++) {
     const def = p.def.modules[m]!;
     const kind = kindOf(def.type);
+    if (stowed && OFF_IN_A_LOAD.has(def.type)) continue;
     const derived = kind.fit?.(s, fitted(p, part, m), fit);
     const added = kind.added?.(def) ?? null;
     if (added !== null) {
@@ -597,7 +599,8 @@ export function drivingWords(kind: ModuleType): string {
 
 /** Whether the vessel can turn itself in a vacuum with the engines off. */
 export function canTurnCoasting(vessel: Vessel): boolean {
-  for (const p of vessel.parts) for (const m of p.modules) if (kindOf(m.type).turns?.(vessel, m)) return true;
+  const stowed = stowedCrafts(vessel);
+  for (const p of vessel.parts) if (!stowed.has(p.craft)) for (const m of p.modules) if (kindOf(m.type).turns?.(vessel, m)) return true;
   return false;
 }
 

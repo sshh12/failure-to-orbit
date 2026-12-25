@@ -11,6 +11,7 @@ import { freeProbe, newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } f
 import type { PartFit } from '../modules/kind';
 import type { LegsRef } from '../modules/legs';
 import { emptyFittings, emptyRuns, fitModules, moduleFeet, settleModules, shieldedBy, type ModuleRuns } from '../modules';
+import { stowedCrafts } from './stowed';
 import type { CarriedState, HeatShieldDef, HeatShieldState, PartRuntime, ProbeState, Vessel } from './types';
 
 export { partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
@@ -232,8 +233,8 @@ function contactPointsOf(def: PartDef): ContactPointDef[] {
 }
 
 function isShieldedBy(parts: PartRuntime[], target: PartRuntime): boolean {
-  // (A fairing names what it shields within its own craft; one of its panels flying alone shields nothing.)
-  for (const p of parts) if (p !== target && !p.panel && p.craft === target.craft && shieldedBy(p, target)) return true;
+  // (A fairing shields what is inside it, whatever craft it is of; one of its panels flying alone shields nothing.)
+  for (const p of parts) if (p !== target && !p.panel && shieldedBy(p, target)) return true;
   return false;
 }
 
@@ -317,7 +318,7 @@ export function adoptCarried(vessel: Vessel, s: Structure): void {
 }
 
 /**
- * WHAT A PART SET SAYS OF ITSELF, STORED IN THE VESSEL'S BYTES: each part's `shielded` (inside a closed fairing of its craft),
+ * WHAT A PART SET SAYS OF ITSELF, STORED IN THE VESSEL'S BYTES: each part's `shielded` (inside a closed fairing),
  * every docking port's state (free, occupied, docked, disabled: its tree, its links, its shielding), every antenna's
  * `deployed` (out in the open and off the pad's clamps). A function of the parts, the links and the hold, MADE TRUE WHERE ONE
  * OF THEM CHANGES - a division (`separateVessel`), a merge, a weld, a dock, the clamps' release and every hold a division
@@ -364,6 +365,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
     lumpEmissivity: 0.8,
   };
 
+  const stowed = stowedCrafts(vessel);
   for (let i = 0; i < n; i++) {
     const p = parts[i]!;
     const def = p.def;
@@ -377,7 +379,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
       if (def.joint.maxQAlpha !== undefined) s.anyQAlpha = true;
     }
     const fit: PartFit = { tanks: (resource) => tanksFor(parts, p.craft, p.stageGroup, resource), ownProbes: false, standsOnBase: false, shield: null };
-    fitModules(s, p, i, fit);
+    fitModules(s, p, i, fit, stowed.has(p.craft));
 
     if (!fit.ownProbes) {
       const pts = p.panel ? [] : contactPointsOf(def);

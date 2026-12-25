@@ -4,6 +4,7 @@
  * makes: a universe that was restarted and one that never was hold the same object, and a fault of a document shows the minute it
  * is written and not at the next deploy.
  */
+import type { AssemblyLink } from '@/core/contracts/assembly';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { PartKey } from '@/core/contracts/ids';
@@ -12,7 +13,7 @@ import type { DocumentFormat, VesselDoc } from '@/core/contracts/versions';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { buildCraft, craftDocOf, type Holding } from '@/sim/settlement/craft';
-import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, gDoseOf, settleStored, structureOf, type DockLink, type HoldKind, type PartRuntime, type Vessel } from '@/sim/vessel';
+import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, gDoseOf, settleStored, structureOf, type HoldKind, type PartRuntime, type Vessel } from '@/sim/vessel';
 import { emptyVessel } from '@/sim/vessel/assemble';
 import { ruinIn } from '@/sim/vessel/ruin';
 
@@ -187,8 +188,8 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
 const keyOf = (v: Vessel, part: number): PartKey => ({ craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
 const sameKey = (a: PartKey, b: PartKey): boolean => a.craft === b.craft && a.part === b.part;
 
-function linkDocOf(v: Vessel, l: DockLink): LinkDoc {
-  const doc: LinkDoc = { a: keyOf(v, l.a), b: keyOf(v, l.b), roll: l.roll + 0, join: 'mated', gap: 0 };
+function linkDocOf(v: Vessel, l: AssemblyLink): LinkDoc {
+  const doc: LinkDoc = { a: keyOf(v, l.a), b: keyOf(v, l.b), roll: l.roll + 0, join: l.join, gap: l.gap };
   // (Of a ruin the port is not there to be named: the link is the one its document came with.)
   for (const [own, other] of [[doc.a, doc.b], [doc.b, doc.a]] as const) {
     const ruin = ruinIn(v.crafts.find((c) => c.craftId === own.craft)!.vehicle);
@@ -289,14 +290,17 @@ function partAt(v: Vessel, key: PartKey): number {
 }
 
 /** A joint by what is there to hold it: where a port is gone with its vehicle, the craft hangs by its first part. Null when a craft is not aboard. */
-function linkOf(v: Vessel, l: LinkDoc): DockLink | null {
+function linkOf(v: Vessel, l: LinkDoc): AssemblyLink | null {
   const end = (key: PartKey): number => {
     const part = partAt(v, key);
     return part >= 0 ? part : v.parts.findIndex((p) => v.crafts[p.craft]!.craftId === key.craft);
   };
   const [a, b] = [end(l.a), end(l.b)];
   if (a < 0 || b < 0) return null;
+  const { roll, join, gap } = l;
+  // (A latch says by its order who holds and who is held.)
+  if (join === 'latch') return { a, b, roll, join, gap };
   // (A joint is opened along the axis of its first port.)
   const opens = (p: PartRuntime): boolean => dockFace(p) !== null;
-  return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -l.roll } : { a, b, roll: l.roll };
+  return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -roll, join, gap } : { a, b, roll, join, gap };
 }

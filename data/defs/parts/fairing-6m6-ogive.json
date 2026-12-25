@@ -213,21 +213,7 @@
     {
       "type": "fairing",
       "panels": 2,
-      "impulse": 9000,
-      "shields": [
-        "atoll-core",
-        "pelican-tank",
-        "egret-tank",
-        "egret-cabin",
-        "avionics-ring-4",
-        "dock-port-c",
-        "dock-port-h",
-        "rcs-quad-220",
-        "rcs-quad-440",
-        "lyra-a",
-        "lyra-d",
-        "heron-landing-legs"
-      ]
+      "impulse": 9000
     }
   ],
   "visual": {

@@ -172,8 +172,7 @@ describe('validateVehicle: twelve broken fixtures, each with its issue', () => {
     const v = vehicle('solstice-pelican');
     v.parts.push({ id: 'stray-quad', def: 'rcs-quad-440', parent: 'lv-interstage', position: [0, -6, 0], stageGroup: 'lv-s1' });
     const issues = validateVehicle(lib, v, { rules: PROPOSED });
-    // (The fairing shields quads by their definition: the stray one is also outside it.)
-    expect(issues.map((i) => i.code)).toEqual(['overlap', 'fairingContainment']);
+    expect(issues.map((i) => i.code)).toEqual(['overlap']);
     expect(issues[0]!.parts).toContain('stray-quad');
   });
 

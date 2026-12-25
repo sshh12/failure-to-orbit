@@ -840,7 +840,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     portCooldownTime: 10,
     portCooldownDistance: 1,
     defaultLendPolicy: { lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' },
-    maxCraftPerAssembly: 32,
+    maxCraftPerAssembly: 128,
     maxPartsPerAssembly: 600,
     islandVesselBudget: 64,
   },

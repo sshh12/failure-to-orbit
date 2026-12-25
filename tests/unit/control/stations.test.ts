@@ -332,10 +332,10 @@ describe("the bytes of the island's inputs", () => {
     { ...at, kind: 'fixture', id: 'town', revision: 12 },
     { ...at, kind: 'fixture', id: 'town', revision: null },
     { ...at, kind: 'fixtureState', id: 'town', seq: 300, patch: { drives: [drive] } },
-    { ...at, kind: 'flow', start: { id: 2, from: 'a', to: 'b', mix: [{ resource: 'lox', share: 0.7 }, { resource: 'rp1', share: 0.3 }], rate: 12.5, left: null, by: PILOT } },
-    { ...at, kind: 'flow', stop: 2 },
   ];
   const inputs = (): IslandInput[] => [
+    { ...at, kind: 'flow', start: { id: 2, from: 'a', to: 'b', mix: [{ resource: 'lox', share: 0.7 }, { resource: 'rp1', share: 0.3 }], kg: null, by: PILOT } },
+    { ...at, kind: 'flow', stop: 2 },
     { ...at, kind: 'controls', station: 255, controls: { profile: 4, values: [65535, -127, 0, 127, 0, 0, 0, 4_294_967_295] } },
     { ...at, kind: 'controls', station: 1, controls: { profile: 0, values: Array.from({ length: 32 }, (_, i) => (i === 31 ? -5 : 0)) } },
     act({ kind: 'none' }),

@@ -392,6 +392,7 @@ export function inputVoids(island: IslandImpl, input: IslandInput, target: Rec |
     case 'jump':
       // Nothing of another member's vessel, and of its own nothing a replica is not given the same way (an act is seen to where it is executed).
       return;
+    case 'flow':
     case 'station':
     case 'exit':
     case 'helm':

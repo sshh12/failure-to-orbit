@@ -147,7 +147,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   },
   reactionWheel: { fields: { torque: vector } },
   decoupler: { fields: { impulse: from0, separationPlaneY: number } },
-  fairing: { fields: { panels: count, impulse: from0, shields: listOf(text, 0) } },
+  fairing: { fields: { panels: count, impulse: from0, cover: optional(record({ radius: positive, yMin: number, yMax: number })) } },
   launchClamp: { fields: {} },
   les: { fields: {} },
   legs: {
