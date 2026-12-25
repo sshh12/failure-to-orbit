@@ -10,7 +10,7 @@
  * `GATE_TIMEOUT_MS`. A GPU process that does not answer (a driver that hangs, a browser that lost its GPU
  * process) ends in the `deviceFailed` page with Reload, never on the boot screen.
  */
-import { adapterKeyOf, adapterTraitsOf, browserOf, GATE_MIN_LIMITS, GATE_REQUIRED_FEATURES, gateClassify, isMobile, needsKeyboard, type GateReason, type GateReport, type MobileSignals } from './report';
+import { adapterKeyOf, adapterTraitsOf, browserOf, GATE_MIN_LIMITS, GATE_REQUIRED_FEATURES, gateClassify, isMobile, type GateReason, type GateReport, type MobileSignals } from './report';
 
 /** The slice of a GPUAdapter the gate reads. */
 export interface GateAdapter {
@@ -189,7 +189,6 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
     missing.push(...apis);
     return done('missingApi', `The browser lacks: ${apis.join(', ')}.`);
   }
-  if (needsKeyboard(env.mobile)) warnings.push('The game is flown with a keyboard and a mouse: attach them (a touch screen alone cannot fly it).');
   if (!env.apis.audio) warnings.push('This browser has no Web Audio: the game will be silent.');
   if (!report.mobile && (env.windowCss[0] < MIN_WINDOW_CSS[0] || env.windowCss[1] < MIN_WINDOW_CSS[1])) warnings.push(`The window is ${env.windowCss[0]} x ${env.windowCss[1]}; the game is laid out for at least ${MIN_WINDOW_CSS[0]} x ${MIN_WINDOW_CSS[1]}. Enlarge it or go full screen.`);
   if (report.untestedBrowser) warnings.push(`Not tested on this browser (${report.browser}). The game is built for desktop Chrome and Edge.`);

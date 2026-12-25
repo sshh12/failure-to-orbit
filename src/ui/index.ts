@@ -6,6 +6,11 @@ export { createGuideCard, type GuideAutopilotView, type GuideCard, type GuideCar
 export { createDockingCard, type DockingCard, type DockingCardView, type DockingRow } from './hud/docking';
 export { createFriendsHud, type EdgeArrowView, type FeedLineView, type FriendsHud, type FriendsHudOptions, type FriendsView, type PhrasesView, type PilotRowView, type PlatesView, type PlateView, type PromptView, type TargetView, type TimeChipView } from './hud/friends';
 export { INTERACTIVE_ATTR } from './hud/dom';
+export { type SheetAct } from './hud/layouts/phone';
+export { INSTRUMENTS, readInstruments, type Instrument, type InstrumentContext, type Reading } from './hud/registry';
+export { createGlass, type Glass, type GlassView, type GripView, type RingView } from './touch/layer';
+export { formOf, placeGlass, type GlassItem, type PlacedItem } from './touch/place';
+export { createHolding, type Holding } from './touch/holding';
 export { createNavballRenderer, markerInstances, NAVBALL_FORMAT, NAVBALL_TEXTURE_SIZE, type MarkerInstance, type NavballRendererImpl, type NavballRendererOptions } from './navball/navballRenderer';
 export {
   BALL_RADIUS_FRACTION,

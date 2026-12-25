@@ -73,7 +73,7 @@ export interface Embodiment extends GamePart {
 export function createEmbodiment(g: GameScene): Embodiment {
   const { canvas, defs, settings } = g.deps;
   const { input, link, sim, home, terrain } = g;
-  const { bindings } = input;
+  const bindings = g.hud?.bindings ?? input.bindings;
   const commands = (): GameScene['sim']['commands'] => sim.commands;
   const inShared = (): boolean => sim.active !== home;
   const pilotFlies = (): boolean => g.goalDesk?.pilot.engaged ?? false;
