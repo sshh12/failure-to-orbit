@@ -1,0 +1,25 @@
+{
+  "$comment": "With four engines, four legs and four thruster quads 7,500 kg dry. It flies without anybody aboard.",
+  "name": "Straddle lander",
+  "category": "tank",
+  "dryMass": 6400,
+  "comOffset": [0, 4, 0],
+  "inertiaShape": { "kind": "shellCylinder", "r": 3.6, "h": 7 },
+  "crashTolerance": 4,
+  "joint": { "maxAccelG": 10 },
+  "resources": [
+    { "resource": "LOX", "capacity": 26608.696, "tankBottomY": 1.4, "tankHeight": 6 },
+    { "resource": "CH4", "capacity": 7391.304, "tankBottomY": 1.4, "tankHeight": 6 },
+    { "resource": "RCSProp", "capacity": 400, "tankBottomY": 6.6, "tankHeight": 0.8 }
+  ],
+  "thermal": { "surfaces": [{ "area": 160, "normal": "axisym", "noseRadius": 3, "emissivity": 0.8, "arealHeatCapacity": 9000, "maxTemp": 900 }] },
+  "modules": [
+    { "type": "command", "profile": "rocket", "crewCapacity": 0, "sas": true, "maxRateDegPerS": 5, "seats": [], "remote": true, "sensorCamera": { "pos": [0, 5.9, 2.4], "lookDir": [0, -1, 0], "upDir": [0, 0, 1] } },
+    { "type": "reactionWheel", "torque": [600, 600, 600] },
+    { "type": "antenna", "params": { "gainDb": 18 } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 2 }, "bind": { "on": { "channel": "lights" } } },
+    { "type": "drive", "id": "hoist", "joint": "hoist", "rate": 0.3, "soft": 0.5, "load": 23000, "presets": { "up": 0, "down": 3 } },
+    { "type": "latch", "id": "hook", "at": "hook", "on": "hoist", "cls": "lift-14", "reach": { "distance": 0.05, "angleDeg": 2, "speed": 0.05 }, "load": 15000 },
+    { "type": "drive", "id": "door", "joint": "door", "rate": 1.5, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 90 } }
+  ]
+}

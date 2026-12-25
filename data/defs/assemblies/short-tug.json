@@ -1,0 +1,27 @@
+{
+  "id": "short-tug",
+  "name": "Short tug",
+  "parts": [
+    { "id": "body", "def": "plover-sm", "parent": null, "stageGroup": "tug" },
+    { "id": "ring", "def": "avionics-ring-4", "parent": "body", "parentNode": "top", "node": "bottom", "stageGroup": "tug" },
+    { "id": "port", "def": "dock-port-h", "parent": "ring", "parentNode": "top", "node": "bottom", "stageGroup": "tug" },
+    { "id": "engine", "def": "lyra-a", "parent": "body", "parentNode": "engine", "node": "top", "stageGroup": "tug" },
+    { "id": "quad-1", "def": "rcs-quad-440", "parent": "body", "position": [1.414214, 1.5, 1.414214], "rotationDeg": [-90, 225, 0], "symmetry": { "group": "quad", "index": 0, "count": 4, "mode": "radial" }, "stageGroup": "tug" },
+    { "id": "quad-2", "def": "rcs-quad-440", "parent": "body", "position": [1.414214, 1.5, -1.414214], "rotationDeg": [-90, 315, 0], "symmetry": { "group": "quad", "index": 1, "count": 4, "mode": "radial" }, "stageGroup": "tug" },
+    { "id": "quad-3", "def": "rcs-quad-440", "parent": "body", "position": [-1.414214, 1.5, -1.414214], "rotationDeg": [-90, 45, 0], "symmetry": { "group": "quad", "index": 2, "count": 4, "mode": "radial" }, "stageGroup": "tug" },
+    { "id": "quad-4", "def": "rcs-quad-440", "parent": "body", "position": [-1.414214, 1.5, 1.414214], "rotationDeg": [-90, 135, 0], "symmetry": { "group": "quad", "index": 3, "count": 4, "mode": "radial" }, "stageGroup": "tug" },
+    { "id": "adapter", "def": "adapter-4m-6m6", "parent": "body", "parentNode": "bottom", "node": "top", "stageGroup": "adapter" },
+    { "id": "fairing", "def": "fairing-6m6-ogive", "parent": "adapter", "position": [0, 0, 0], "stageGroup": "fairing" }
+  ],
+  "stageGroups": [
+    { "id": "tug", "label": "Tug" },
+    { "id": "adapter", "label": "Payload adapter" },
+    { "id": "fairing", "label": "Payload fairing" }
+  ],
+  "stages": [
+    { "label": "Fairing jettison", "icon": "fairing", "actions": [{ "kind": "jettisonFairing", "part": "fairing" }] },
+    { "label": "Tug separation", "icon": "decoupler", "actions": [{ "kind": "decouple", "part": "adapter" }, { "kind": "enableRcs", "parts": ["quad-1", "quad-2", "quad-3", "quad-4"], "delay": 0.5 }, { "kind": "igniteEngines", "parts": ["engine"], "delay": 3 }] }
+  ],
+  "abort": [],
+  "actionGroups": {}
+}
