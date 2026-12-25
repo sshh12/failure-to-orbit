@@ -2,8 +2,8 @@
  * AUTO IN PRACTICE. Without a server the session's own ship is flown by the same planner and the same pilot, asked for in the same words
  * (`GoalMessage`) and shown by the same records (`GoalsMessage`): a page that shows the goals of a universe shows these.
  *
- * There is one pilot here and one ship they sit in, so there is one goal: a new one takes the place of the last. The clock is theirs
- * too: a wait is spent at the highest warp there is, and whoever slows it down has their way until the next one.
+ * There is one pilot here and one ship they sit in, so there is one goal: a new one takes the place of the last once there is a way to
+ * it. The clock is theirs too: a wait is spent at the highest warp there is, and whoever slows it down has their way until the next one.
  */
 import type { CommandResult } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
@@ -41,7 +41,9 @@ const ONE_SHIP = 'Practice flies the ship you sit in.';
 const NO_SEAT = 'You sit at no controls.';
 const YOURS = 'You have the ship. Auto takes it back from here.';
 const LOST = 'The ship is lost.';
-const BROKEN: PlanAnswer = { ok: false, reason: 'The way there could not be worked out.', missing: [], instead: null };
+type Refusal = Extract<PlanAnswer, { ok: false }>;
+const noWay = (reason: string): Refusal => ({ ok: false, reason, missing: [], instead: null });
+const BROKEN = noWay('The way there could not be worked out.');
 
 /** Craft further away than this, m, are in nobody's way. */
 const NEAR = 1000;
@@ -68,6 +70,8 @@ interface Run {
 
 export class PracticeGoals {
   private run: Run | null = null;
+  /** Asked for while another is under way: that one flies on until this one has its plan. */
+  private next: Run | null = null;
   private news: GoalsMessage['plan'] = null;
   private caps: { of: string; are: Capabilities } | null = null;
   private count = 0;
@@ -85,7 +89,7 @@ export class PracticeGoals {
     return this.run === null ? [] : [this.run.record];
   }
 
-  /** The newest plan: of the goal that flies, or the answer to a preview. */
+  /** The newest plan: of the goal that flies, or the answer to a preview, or why a goal did not take the place of the one under way. */
   get plan(): GoalsMessage['plan'] {
     return this.news;
   }
@@ -99,20 +103,25 @@ export class PracticeGoals {
       if (waits !== null) return no(waits);
       if (tasks.length === 0 || tasks.some((t) => t.craft !== at.craft)) return no(ONE_SHIP);
       if (ask.kind === 'preview') {
-        this.make(tasks[0]!.goal, (answer) => void (this.news = { goal: null, cmdId, answer }));
+        this.make(tasks[0]!.goal, null, (answer) => void (this.news = { goal: null, cmdId, answer }));
         return OK;
       }
-      if (this.run !== null) this.letGo(this.run);
       const now = this.session.time.upMs();
       const record: GoalRecord = {
         format: 1, id: ask.id ?? `practice-${++this.count}`, owner: PILOT_ACCOUNT, enter: null, craft: at.craft, tasks, task: 0, after: [], at: now,
         state: 'waiting', heldBy: null, dueUpMs: null, reason: null, leg: null, coast: ask.coast, learned: {}, failures: 0, endsUpMs: now + SPARE * 1000, version: 1,
       };
-      this.run = { record, flyer: null, turn: 0, left: null, wait: null };
-      this.begin(this.run, cmdId);
+      const run: Run = { record, flyer: null, turn: 0, left: null, wait: null };
+      if (this.run !== null && (this.run.flyer !== null || this.run.record.state === 'held')) this.next = run;
+      else [this.run, this.next] = [run, null];
+      this.begin(run, cmdId);
       return OK;
     }
     const { run } = this;
+    if (ask.kind === 'cancel' && this.next?.record.id === ask.id) {
+      this.next = null;
+      return OK;
+    }
     if (run === null || run.record.id !== ask.id) return no('There is no such goal.');
     if (ask.kind === 'cancel') {
       this.letGo(run);
@@ -147,7 +156,7 @@ export class PracticeGoals {
     const state = this.state(at.vessel);
     const { leg } = record;
     const body = session.system.body(state.body);
-    const view = seen({ vessel: at.vessel, state, caps: this.capabilities(at.vessel, state), body, station: at.station, groups: at.profile.groups, ahead: 0 });
+    const view = seen({ vessel: at.vessel, state, caps: this.capabilities(at.vessel, state), body, station: at.station, profile: at.profile, ahead: 0 });
     for (const wish of flyer.step(view)) this.grant(run, flyer, wish, state);
     if (run.flyer !== flyer) return;
     if (at.station.confirm !== flyer.confirm) this.engage(record.id, at, flyer.confirm, at.station.drivers.map((d) => d === 'plan'));
@@ -164,7 +173,7 @@ export class PracticeGoals {
         this.fly(run, wish.out);
         return;
       case 'plan':
-        this.make(flyer.goal, (answer) => {
+        this.make(flyer.goal, run, (answer) => {
           if (run.flyer !== flyer) return;
           if (answer.ok) this.news = { goal: record.id, cmdId: null, answer };
           flyer.take(answer);
@@ -196,25 +205,36 @@ export class PracticeGoals {
   /** Auto is pressed, or the next task is due: a plan from here, and only with one is the ship taken. Until then whoever flies it flies on. */
   private begin(run: Run, cmdId: number | null): void {
     const { record } = run;
-    const refused = (reason: string): void => {
+    const refused = (answer: Refusal): void => {
+      const { reason } = answer;
+      this.news = { goal: run === this.next ? null : record.id, cmdId, answer };
+      if (run === this.next) {
+        this.next = null;
+        return;
+      }
       // (Whoever has the ship keeps it, and the goal waits for a better place to begin from.)
       if (record.state === 'held') record.reason = reason;
       else if (record.state === 'waiting' || run.flyer === null) this.end(run, 'failed', reason);
       record.version++;
     };
     const { tasks, waits } = settleTask(record.tasks, record.task, this.crafts(record.craft!));
-    if (waits !== null) return refused(waits);
+    if (waits !== null) return refused(noWay(waits));
     record.tasks = tasks;
     const turn = ++run.turn;
-    this.make(tasks[record.task]!.goal, (answer) => {
-      if (this.run !== run || run.turn !== turn) return;
-      this.news = { goal: record.id, cmdId, answer };
+    this.make(tasks[record.task]!.goal, run, (answer) => {
+      if ((this.run !== run && this.next !== run) || run.turn !== turn) return;
+      if (!answer.ok) return refused(answer);
       const at = this.seat();
-      if (!answer.ok) return refused(answer.reason);
-      if (at === null || at.craft !== record.craft) return refused(NO_SEAT);
+      if (at === null || at.craft !== record.craft) return refused(noWay(NO_SEAT));
+      this.news = { goal: record.id, cmdId, answer };
       // (The ball follows a target only for who flies by it: its holds would be the plan's then.)
       if (this.session.plan.navballMode === 'target') this.session.commands.setNavballMode('orbit');
       this.engage(record.id, at, false, at.profile.groups.map(() => true));
+      if (this.next === run) {
+        // (From plan to plan the ship passes through no hands: theirs would have the levers for a moment, and take them.)
+        if (this.run !== null) this.letGo(this.run);
+        [this.run, this.next] = [run, null];
+      }
       if (record.heldBy === null || run.left === null) record.reason = null;
       else record.reason = difference(run.left, answer.plan);
       run.left = null;
@@ -234,6 +254,9 @@ export class PracticeGoals {
       const at = this.seat();
       if (at !== null) run.left = run.flyer.left(this.state(at.vessel));
     }
+    // (Of a stay only what is left of it is still to come.)
+    const { flyer } = run;
+    if (flyer !== null && flyer.stopping === null) record.tasks = record.tasks.map((task, i) => (i === record.task ? { ...task, goal: flyer.goal } : task));
     this.letGo(run);
     record.state = 'held';
     record.heldBy = by;
@@ -293,9 +316,9 @@ export class PracticeGoals {
     return { mine, of: () => null, load: () => null, carrier: () => null };
   }
 
-  private make(goal: Goal, then: (answer: PlanAnswer) => void): void {
+  private make(goal: Goal, run: Run | null, then: (answer: PlanAnswer) => void): void {
     const at = this.seat();
-    if (at === null) return then({ ok: false, reason: NO_SEAT, missing: [], instead: null });
+    if (at === null) return then(noWay(NO_SEAT));
     const state = this.state(at.vessel);
     // (What it weighs has changed since the last look: how fast it turns goes by that.)
     this.caps = null;
@@ -304,10 +327,9 @@ export class PracticeGoals {
     try {
       answer = this.planner(state, this.capabilities(at.vessel, state), this.world, goal, state.tick);
     } catch {
-      if (this.run !== null) this.run.record.failures++;
+      if (run !== null) run.record.failures++;
     }
     if (!(answer instanceof Promise)) return then(answer);
-    const { run } = this;
     void answer
       .catch(() => {
         if (run !== null) run.record.failures++;
@@ -322,7 +344,7 @@ export class PracticeGoals {
     this.session.touch();
   }
 
-  private fly(run: Run, { channels, acts }: LegOutput): void {
+  private fly(run: Run, { channels, setPoints, acts }: LegOutput): void {
     const { session } = this;
     const at = this.seat();
     if (at === null) return;
@@ -337,7 +359,12 @@ export class PracticeGoals {
       session.inputs.applyInput({ ...principal, kind: 'controls', controls: { profile: profile.number, values }, seq: ++this.seq });
       session.touch();
     }
-    for (const act of acts) {
+    // (What the assist is to keep has a button of its own. The hard stop of a rocket engine has none: its leg closes the lever.)
+    const kept = setPoints.flatMap((p) => {
+      const button = p.kind === 'value' ? profile.def.actions.find((a) => a.does === 'setPoint' && a.params?.['set'] === p.id) : undefined;
+      return button === undefined || p.kind !== 'value' ? [] : [{ action: button.id, arg: { kind: 'number' as const, value: p.value } }];
+    });
+    for (const act of [...kept, ...acts]) {
       const action = profile.def.actions.findIndex((a) => a.id === act.action);
       if (action < 0) continue;
       const parts = profile.def.actions[action]!.authority === 'craft';

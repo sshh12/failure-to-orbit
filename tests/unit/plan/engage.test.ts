@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Goal } from '@/core/contracts/plan';
+import type { Goal, PlanAnswer } from '@/core/contracts/plan';
 import { fakePlanWorld } from '@/core/fakes/planWorld';
 import { Flyer, type FlyerWish, seen, stateOf } from '@/plan/flyer';
 import { LADDERS } from '@/plan/ladder';
@@ -11,6 +11,8 @@ import { UNDOCK } from '@/plan/ladder/stay';
 import { LEGS } from '@/plan/legs';
 import { plan, planner } from '@/plan/plan';
 import { capabilitiesOf } from '@/plan/state';
+import { controlProfiles } from '@/sim/control/stations';
+import type { Vessel } from '@/sim/vessel';
 import { arm, meet, middle } from '../docking/dockScenes';
 import { craft, FERRY } from '../docking/scenes';
 import { loadLibrary } from '../session/fixtures';
@@ -68,6 +70,51 @@ describe('auto in practice', () => {
     p.session.dispose();
   });
 
+  it('gives the ship to whoever aborts, and lights nothing behind their back', async () => {
+    // (Its abort shuts the engines down and leaves the rest as it is.)
+    const p = await Player.onPad(defs, 'azimuth-pathfinder');
+    p.auto(LOW);
+    await p.plays(20);
+    const { nextStage } = p.session.active!.crafts[0]!;
+    expect(p.session.commands.abort()).toEqual({ ok: true });
+    await p.plays(0.1);
+    expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand', reason: 'You have the ship. Auto takes it back from here.' });
+    await p.plays(8);
+    expect(p.session.active!.thrust).toBe(0);
+    expect(p.session.active!.crafts[0]!.nextStage).toBe(nextStage);
+    p.session.dispose();
+  });
+
+  it('flies on when another goal is refused, and until there is a way to one that is not', async () => {
+    let answer: (() => void) | null = null;
+    const p = await Player.onPad(defs, FERRY, (...ask) => {
+      const known = plan(...ask);
+      const { goal } = ask[3] === LOW ? { goal: null } : { goal: ask[3] };
+      return goal === null ? known : new Promise<PlanAnswer>((give) => void (answer = () => give(known)));
+    });
+    const climbs = { state: 'flying', leg: { say: 'Climbing to orbit' } };
+    p.auto(LOW);
+    await p.plays(20);
+    const { id } = p.goal;
+
+    p.auto({ kind: 'orbit', body: 'moon', pe: 10, ap: 10, plane: 'any' }, 'soon', 7);
+    answer!();
+    await p.plays(2);
+    expect(p.goals.plan).toMatchObject({ goal: null, cmdId: 7, answer: { ok: false, reason: expect.stringMatching(/^[A-Z].*\.$/) } });
+    expect(p.goal).toMatchObject({ id, ...climbs });
+
+    p.auto({ kind: 'orbit', body: 'earth', pe: 280e3, ap: 300e3, plane: 'any' }, 'soon', 8);
+    await p.plays(2);
+    expect(p.goal).toMatchObject({ id, ...climbs });
+    answer!();
+    await p.plays(2);
+    expect(p.goal).toMatchObject(climbs);
+    expect(p.goal.id).not.toBe(id);
+    expect(p.goals.goals).toHaveLength(1);
+    expect(p.session.active!.throttle).toBe(1);
+    p.session.dispose();
+  });
+
   it('is not taken for a hand itself when the player has the ball hold to a burn they marked', async () => {
     const p = await Player.onPad(defs);
     p.auto(LOW);
@@ -98,6 +145,74 @@ describe('auto in practice', () => {
     expect(p.session.ut - from).toBeGreaterThanOrEqual(7200);
     // (At that warp a frame is half a minute.)
     expect(p.session.ut - from).toBeLessThan(7260);
+    p.session.dispose();
+  });
+
+  it('says who has the thrust when a hand opens the throttle while it stays, and lets go of a ship that nobody gives back', async () => {
+    const p = await Player.inOrbit(defs);
+    p.auto({ kind: 'hold', seconds: 3600 }, 'live');
+    await p.plays(3);
+    for (const throttle of [0.1, 0.2, 0.3, 0.4, 0.5]) {
+      p.hands = { ...NEUTRAL_CONTROLS, throttle };
+      await p.plays(0.1);
+    }
+    expect(p.goal).toMatchObject({ state: 'flying', leg: { say: 'You set the thrust, I do the rest.' } });
+    await p.plays(1);
+    expect(p.goal.leg!.say).toMatch(/^Press Auto, or I let go in \d s\.$/);
+    await p.plays(6);
+    expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand' });
+    expect(p.session.active!.throttle).toBeCloseTo(0.5, 2);
+    // What is left of the hour is still to come, no more.
+    p.goals.ask({ kind: 'resume', id: p.goal.id });
+    await p.plays(0.1);
+    expect((p.goal.leg!.endsAt! - p.session.tick) / TICKS_PER_SECOND).toBeCloseTo(3600 - 10, -1);
+    expect(p.session.active!.throttle).toBe(0);
+    p.session.dispose();
+  });
+
+  it('leaves the thrusters on when the player switches them on while it stays', async () => {
+    const p = await Player.inOrbit(defs);
+    p.auto({ kind: 'hold', seconds: 3600 }, 'live');
+    await p.plays(5);
+    expect(p.session.active!.rcsEnabled).toBe(false);
+    p.session.commands.setRcsEnabled(true);
+    await p.plays(5);
+    expect(p.session.active!.rcsEnabled).toBe(true);
+    p.session.dispose();
+  });
+
+  it('lets a stick go that was held while Auto was pressed', async () => {
+    const p = await Player.onPad(defs);
+    p.hands = { ...NEUTRAL_CONTROLS, translate: { x: 0.5, y: 0, z: 0 } };
+    await p.plays(0.5);
+    p.auto(LOW);
+    await p.plays(0.07);
+    p.hands = NEUTRAL_CONTROLS;
+    await p.plays(1);
+    expect(p.session.active!.appliedControls.translate.x).toBe(0);
+    p.session.dispose();
+  });
+
+  it('turns the ship its own way though it was told to keep to a direction', async () => {
+    const p = await Player.inOrbit(defs);
+    p.session.commands.setSasEnabled(true);
+    expect(p.session.commands.setSasMode('retrograde')).toEqual({ ok: true });
+    await p.plays(3);
+    p.auto({ kind: 'orbit', body: 'earth', pe: 700e3, ap: 700e3, plane: 'any' });
+    await p.plays(5);
+    expect(p.goal).toMatchObject({ state: 'flying', leg: { say: 'Raising the orbit' } });
+    expect(p.session.active!.sas).toMatchObject({ enabled: true, mode: 'stability' });
+    p.session.dispose();
+  });
+
+  it('gives a goal up that takes far too long, but leaves the ship in orbit with its engines off', async () => {
+    const p = await Player.inOrbit(defs);
+    p.auto({ kind: 'hold', seconds: 3600 }, 'live');
+    await p.plays(3);
+    p.goal.endsUpMs = 0;
+    await p.plays(5);
+    expect(p.goal).toMatchObject({ state: 'failed', reason: 'It took far longer than planned.' });
+    expect(p.session.active!.throttle).toBe(0);
     p.session.dispose();
   });
 
@@ -160,33 +275,56 @@ describe('auto in practice', () => {
   });
 });
 
-describe('a pilot whose clock is ahead', () => {
-  it("asks for everybody's time until it has it, and is done there", async () => {
+describe('a pilot without a page', () => {
+  /** Alone with an empty ship that floats in orbit, and the clock in the hands of the test. */
+  async function alone(goal: Goal) {
     const p = await Player.inOrbit(defs);
-    const goal: Goal = { kind: 'home' };
     p.auto({ kind: 'hold', seconds: 60 });
+    await p.plays(5);
     const flyer = new Flyer(LEGS, { ...p.goal, coast: 'live', leg: null, tasks: [{ craft: p.goal.craft!, goal }] });
-    const vessel = p.session.active!;
     const { island, system } = p.session;
+    const flown = p.session.active!;
+    const vessel: Vessel = { ...flown, parts: flown.parts.map(({ stations: _, ...part }) => part) };
     const caps = capabilitiesOf(defs, vessel);
-    let tick = p.session.tick;
-    /** A look at the ship, so many seconds ahead of the others. */
-    const look = (ahead: number): string[] => {
-      const state = { ...stateOf(vessel, island.environmentOf(vessel.id)!, island.tick), tick };
+    const profile = controlProfiles(defs).get('rocket')!;
+    const drivers = profile.groups.map(() => 'plan' as const);
+    /** A look at the ship at a tick, so many seconds ahead of the others. */
+    const look = (tick: number, ahead: number): FlyerWish[] => {
+      const state = { ...stateOf(vessel, island.environmentOf(flown.id)!, island.tick), tick };
       const world = fakePlanWorld({ system, liveTick: tick - ahead * TICKS_PER_SECOND });
-      const wishes: FlyerWish[] = flyer.step(seen({ vessel, state, caps, body: system.body(state.body), station: { drivers: ['plan', 'plan'], warned: 0 }, groups: ['power', 'attitude'], ahead }));
+      const wishes = flyer.step(seen({ vessel, state, caps, body: system.body(state.body), station: { drivers, level: 'hold', warned: 0 }, profile, ahead }));
       if (wishes.some((w) => w.kind === 'plan')) flyer.take(plan(state, caps, world, flyer.goal, tick));
-      return wishes.map((w) => (w.kind === 'time' ? w.ask.kind : w.kind));
+      return wishes;
     };
-    look(600);
-    expect(look(600)).toContain('home');
+    return { p, flyer, look, tick: p.session.tick };
+  }
+  const words = (wishes: FlyerWish[]): string[] => wishes.map((w) => (w.kind === 'time' ? w.ask.kind : w.kind));
+
+  it("asks for everybody's time until it has it, and is done there", async () => {
+    const { p, flyer, look, tick } = await alone({ kind: 'home' });
+    look(tick, 600);
+    expect(words(look(tick, 600))).toContain('home');
     expect(flyer.record.leg?.say).toBe("Going back to everybody's time");
-    tick += 10 * TICKS_PER_SECOND;
-    expect(look(610)).toContain('home');
-    tick -= 610 * TICKS_PER_SECOND;
-    const last = [...look(0), ...look(0)];
+    const later = tick + 10 * TICKS_PER_SECOND;
+    expect(words(look(later, 610))).toContain('home');
+    const live = later - 610 * TICKS_PER_SECOND;
+    const last = [...words(look(live, 0)), ...words(look(live, 0))];
     expect(last).toContain('done');
     expect(last).not.toContain('home');
+    p.session.dispose();
+  });
+
+  it('has a ship parked that nobody sits in while it stays for days, and is not looked at again before the end', async () => {
+    const { p, flyer, look, tick } = await alone({ kind: 'hold', seconds: 5 * 86400 });
+    const asked: string[] = [];
+    let at = tick;
+    for (let looks = 0; looks < 100 && at < tick + 60 * TICKS_PER_SECOND; looks++) {
+      asked.push(...words(look(at, 0)));
+      at = flyer.dueTick()!;
+    }
+    expect(asked).toContain('park');
+    expect(at).toBe(tick + 5 * 86400 * TICKS_PER_SECOND);
+    expect([...words(look(at, 0)), ...words(look(at, 0))]).toContain('done');
     p.session.dispose();
   });
 });

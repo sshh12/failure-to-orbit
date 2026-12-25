@@ -29,3 +29,22 @@ it('Auto climbs from the pad, gives the turning to a hand on the stick, lets go 
   expect(active!.throttle).toBe(0);
   p.session.dispose();
 });
+
+it('keeps a stage that still burns while a hand turns the ship round, and climbs on with it afterwards', async () => {
+  const p = await Player.onPad(defs, 'meridian-lunar');
+  p.auto(LOW);
+  const stage = (): number => p.session.active!.crafts[0]!.nextStage;
+  await p.plays(300);
+  const upper = stage();
+  p.hands = { ...NEUTRAL_CONTROLS, yaw: 0.35 };
+  await p.plays(30, () => p.goal.state !== 'flying');
+  expect(stage()).toBe(upper);
+  p.hands = NEUTRAL_CONTROLS;
+  await p.plays(10, () => p.goal.state !== 'flying');
+  expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand' });
+  p.goals.ask({ kind: 'resume', id: p.goal.id });
+  await p.plays(60);
+  expect(p.goal).toMatchObject({ state: 'flying', leg: { say: 'Climbing to orbit' } });
+  expect(stage()).toBe(upper);
+  p.session.dispose();
+});

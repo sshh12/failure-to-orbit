@@ -5,13 +5,14 @@
  * Whoever steps it gives what it flies to the station, makes a plan for `goal` from the craft as it is then whenever it asks for one and
  * brings it back with `take`, once for each ask, and carries what it wants of the clock there. `seen` is what it looks at.
  */
-import type { StationState } from '@/core/contracts/control';
+import type { ActionDef, StationState } from '@/core/contracts/control';
 import type { CraftId, PartKey } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, Envelope, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
+import type { Profile } from '@/sim/control/stations';
 import type { Vessel } from '@/sim/vessel';
 import { findPart, nameOfPart } from '@/sim/vessel/ids';
 import { apsidesOf } from './body';
@@ -20,8 +21,11 @@ import { list, span, speed } from './say';
 import { dvLeft, planStateOf } from './state';
 
 export interface FlyerView extends PlanView {
-  /** The channel groups of the station, in the order of `drivers`. */
-  groups: readonly string[];
+  /** Of the station: its channels, and their groups in the order of `drivers`. */
+  profile: Profile;
+  level: string;
+  /** Somebody sits at controls of the craft: a hand may come at any moment. */
+  manned: boolean;
   /** A hand has pressed once where taking over asks for a second press. */
   warned: boolean;
 }
@@ -30,6 +34,7 @@ export type FlyerWish =
   /** Only when something of it is new. Channels that are not named stay as they are. */
   | { kind: 'fly'; out: LegOutput }
   | { kind: 'plan' }
+  /** To park has no end of its own: it is until its next step is due, or somebody comes aboard. */
   | { kind: 'time'; ask: TimeWish }
   | { kind: 'held'; why: string }
   | { kind: 'done' }
@@ -59,7 +64,10 @@ const COUNTDOWN = 6;
 /** Between two looks whether the hand still flies where a way leads on, and between two wishes to the clock, s. */
 const LOOKS = 1;
 const ASKS = 2;
-/** A press of the stage button has shown by then, s: one that nobody here made was a hand's. */
+/** Between two looks at a craft that coasts, s; and with somebody at its controls: what they press locks its stack for no longer than half a second. */
+const GLANCES = 1;
+const WATCHES = 1 / 3;
+/** A press of a button has shown by then, s: one that nobody here made was a hand's. */
 const SHOWS = 2;
 /** What nobody could see move, in the units of a channel; and by kind of set-point, m, m/s, rad. */
 const SAME = 0.002;
@@ -70,6 +78,8 @@ const SAME_WAY = (0.1 * Math.PI) / 180;
 const NO_RETURN: ReadonlySet<string> = new Set(['brake', 'touchdown', 'dock', 'touch']);
 /** The group whose lever a craft climbs and burns by: to touch it then is to take the ship. */
 const THRUST = 'power';
+/** The switch for the direction an assist keeps to; at 0 it keeps the attitude there is. */
+const WAY = 'mode';
 
 /** By channel group: what a hand that has it does, and what the plan does with one it still has. */
 const DOES: Readonly<Record<string, readonly [you: string, i: string]>> = {
@@ -122,10 +132,14 @@ export class Flyer {
 
   private tick = 0;
   private busy = true;
+  private manned = true;
+  /** The tick until which the craft is left alone, on a clock that nobody skips. */
+  private rests: number | null = null;
   private sent: LegOutput = nothing();
   private timed = -Infinity;
-  private stage: number | null = null;
-  private presses: number[] = [];
+  private settled = false;
+  private stack: { stage: number; lock: number } | null = null;
+  private presses: { action: string; tick: number }[] = [];
   /** Tick of the next look at what a hand does, while one has a group of the leg; whether a way leads on from there; when it is let go. */
   private shared: number | null = null;
   private reaches = true;
@@ -211,17 +225,20 @@ export class Flyer {
     if (this.asked !== null) this.asked.stale = true;
   }
 
-  /** One look, one word. Thirty times a second while it is busy, once a second in a coast (`dueTick`). */
+  /** One look, one word. Thirty times a second while it is busy, now and then in a coast (`dueTick`). */
   step(view: FlyerView): FlyerWish[] {
     if (this.over) return [];
     this.tick = view.tick;
+    this.manned = view.manned;
     const wishes: FlyerWish[] = [];
     const out = nothing();
     this.note = null;
     const pressed = this.pressedByHand(view);
-    if (this.end === null && this.flight !== null) this.flyOn(view, this.flight, pressed, out, wishes);
+    if (pressed === 'abort') this.end ??= { kind: 'held', why: YOURS };
+    if (this.end === null && this.flight !== null) this.flyOn(view, this.flight, pressed !== null, out, wishes);
     // (Its engines are off between two legs; before the first one the craft is left as it was found.)
     if (this.flight === null) for (const id of Object.keys(this.sent.channels)) out.channels[id] = 0;
+    else this.settle(view, out);
     if (this.end === null && (this.flight === null || this.due) && view.tick >= this.retry) this.want(false, wishes);
     // What a hand takes over stands as the plan left it.
     if (this.end?.kind !== 'held') this.send(out, wishes);
@@ -233,14 +250,28 @@ export class Flyer {
     return wishes;
   }
 
+  /** A craft is not as whoever flew it before left it: sticks the leg does not name are at rest, the assist is on, without which no hand is seen to let go, and keeps to no direction of theirs. */
+  private settle({ profile: { def }, level }: FlyerView, out: LegOutput): void {
+    const { channels, actions, assist } = def;
+    for (const c of channels) if (c.rest === 'spring' && c.by === undefined) out.channels[c.id] ??= 0;
+    if (this.settled) return;
+    this.settled = true;
+    const press = (button: ActionDef | undefined, value: number): void => {
+      if (button !== undefined && !out.acts.some((a) => a.action === button.id)) out.acts.push({ action: button.id, arg: { kind: 'number', value } });
+    };
+    if (assist !== null && level === assist.levels[0]) press(actions.find((a) => a.does === 'assist'), assist.levels.indexOf(assist.default));
+    press(actions.find((a) => a.params?.['channel'] === WAY), 0);
+  }
+
   /** The tick it wants its next step at; null: something has to come from outside first. */
   dueTick(): number | null {
     if (this.over) return null;
     if (this.flight === null) return this.asked === null ? Math.max(this.retry, this.tick) : null;
+    if (this.rests !== null && this.rests > this.tick && !this.manned) return this.rests;
     const soon = this.tick + 4;
     if (this.busy) return soon;
     const { until } = this.flight.leg.clock;
-    return Math.min(this.tick + ticks(1), Math.max(soon, until ?? Infinity));
+    return Math.min(this.tick + ticks(this.manned ? WATCHES : GLANCES), Math.max(soon, until ?? Infinity));
   }
 
   private begin(leg: Leg, tick: number): void {
@@ -248,7 +279,7 @@ export class Flyer {
     if (model === undefined) throw new Error(`no leg "${leg.kind}"`);
     this.flight = { leg, law: model.fly(leg), from: tick, past: new Map() };
     this.last = { kind: leg.kind, from: tick };
-    this.shared = this.deadline = null;
+    this.shared = this.deadline = this.rests = null;
     this.reaches = true;
     this.busy = true;
     this.due = false;
@@ -279,12 +310,22 @@ export class Flyer {
     this.watch(view, flight);
     // (A guard may have sent the craft another way.)
     if (this.flight !== flight) return;
-    const { time } = out;
-    if (time !== null && (this.record.coast === 'soon' || time.kind === 'home') && view.tick - this.timed >= ticks(ASKS)) {
-      this.timed = view.tick;
-      wishes.push({ kind: 'time', ask: time });
-    }
+    // (No clock is moved under a hand.)
+    if (out.time !== null && this.shared === null) this.ask(out.time, view.tick, wishes);
     if (word === 'done') this.ended(view, leg);
+  }
+
+  /** What would be skipped on a clock of its own is waited for on everybody's: the craft has nothing to do until then. */
+  private ask(time: TimeWish, tick: number, wishes: FlyerWish[]): void {
+    let ask = time;
+    if (this.record.coast === 'live' && time.kind !== 'home') {
+      if (time.kind !== 'jump') return;
+      this.rests = time.tick;
+      ask = { kind: 'park', untilUpMs: null };
+    }
+    if (tick - this.timed < ticks(ASKS)) return;
+    this.timed = tick;
+    wishes.push({ kind: 'time', ask });
   }
 
   /** A leg ends by what the craft is, so the next one may begin; but only by numbers that still hold. */
@@ -315,17 +356,21 @@ export class Flyer {
     }
   }
 
-  /** What hands have taken of what the leg needs: it flies with the rest as long as that leads somewhere. */
+  /** What hands have taken of what the leg needs or moves: it flies with the rest as long as that leads somewhere. */
   private share(view: FlyerView, leg: Leg, out: LegOutput, wishes: FlyerWish[]): void {
-    const driver = (group: string): string => view.drivers[view.groups.indexOf(group)] ?? 'plan';
-    const gone = leg.needs.filter((g) => driver(g) !== 'plan');
+    const { def, groups, groupOf } = view.profile;
+    const driver = (group: string): string => view.drivers[groups.indexOf(group)] ?? 'plan';
+    const uses = new Set(leg.needs);
+    def.channels.forEach((c, i) => void (out.channels[c.id] !== undefined && uses.add(groups[groupOf[i]!]!)));
+    const gone = [...uses].filter((g) => driver(g) !== 'plan');
+    const rest = leg.needs.filter((g) => !gone.includes(g));
     if (gone.length === 0) {
       this.shared = this.deadline = null;
       this.reaches = true;
       if (view.warned) this.note = 'Press again to take over.';
       return;
     }
-    if (gone.length === leg.needs.length || (gone.includes(THRUST) && takenByThrust(leg))) {
+    if (gone.length === uses.size || (leg.needs.length > 0 && rest.length === 0) || (gone.includes(THRUST) && takenByThrust(leg))) {
       this.end = { kind: 'held', why: YOURS };
       return;
     }
@@ -339,7 +384,7 @@ export class Flyer {
     if (steered && this.reaches) {
       this.deadline = null;
       const does = (groups: string[], who: 0 | 1): string => list([...new Set(groups.map((g) => DOES[g]?.[who] ?? 'fly'))]);
-      this.note = `You ${does(gone, 0)}, I ${does(leg.needs.filter((g) => !gone.includes(g)), 1)}.`;
+      this.note = `You ${does(gone, 0)}, I ${rest.length > 0 ? does(rest, 1) : 'do the rest'}.`;
       return;
     }
     this.deadline ??= view.tick + ticks(COUNTDOWN);
@@ -348,15 +393,18 @@ export class Flyer {
     else this.note = `${(steered && pushFor(gone, out)) || 'Press Auto'}, or I let go in ${left} s.`;
   }
 
-  /** The stage button was pressed, and not from here. */
-  private pressedByHand(view: FlyerView): boolean {
-    const now = view.value('stage');
-    if (!Number.isFinite(now)) return false;
-    let more = now - (this.stage ?? now);
-    this.stage = now;
-    this.presses = this.presses.filter((t) => view.tick - t <= ticks(SHOWS));
-    for (; more > 0 && this.presses.length > 0; more--) this.presses.shift();
-    return more > 0;
+  /** What was pressed, and not from here. Either button locks the stack for a moment; only a stage counts its number up, by more than one where some have nothing left to do. */
+  private pressedByHand(view: FlyerView): 'stage' | 'abort' | null {
+    const now = { stage: view.value('stage'), lock: view.value('lock') };
+    const was = this.stack ?? now;
+    this.stack = now;
+    this.presses = this.presses.filter(({ tick }) => view.tick - tick <= ticks(SHOWS));
+    const mine = (action: string): boolean => {
+      const i = this.presses.findIndex((p) => p.action === action);
+      return i >= 0 && this.presses.splice(i, 1).length > 0;
+    };
+    if (now.stage > was.stage) return mine('stage') ? null : 'stage';
+    return now.stage === was.stage && now.lock > was.lock && !mine('abort') ? 'abort' : null;
   }
 
   /** Only what is new of what a leg wants. A lever the last leg moved and this one does not name goes to rest. */
@@ -370,7 +418,8 @@ export class Flyer {
       return was === undefined || Math.abs(channels[id]! - was) > SAME || (was === 0) !== (channels[id] === 0);
     };
     const moved = Object.keys(channels).some(isNew);
-    for (const { action } of out.acts) if (action === 'stage') this.presses.push(this.tick);
+    for (const { action } of out.acts) this.presses.push({ action, tick: this.tick });
+    if (moved || out.acts.length > 0) this.rests = null;
     this.busy = moved || out.acts.length > 0 || this.shared !== null || this.flight?.leg.primitive === 'powered' || this.flight?.leg.primitive === 'path' || this.flight?.leg.primitive === 'contact';
     if (!moved && setPoints.length === 0 && out.acts.length === 0) return;
     this.sent = { channels: moved ? channels : sent.channels, setPoints: [...sent.setPoints.filter((was) => !setPoints.some((p) => p.id === was.id)), ...setPoints], acts: [], time: null };
@@ -468,26 +517,35 @@ export interface Seen {
   state: PlanState;
   caps: Capabilities;
   body: BodyInfo;
-  station: Pick<StationState, 'drivers'> & { warned: number };
-  groups: readonly string[];
+  station: Pick<StationState, 'drivers' | 'level'> & { warned: number };
+  profile: Profile;
   /** Seconds its clock is ahead of everybody's. */
   ahead: number;
   /** Which of several craft joined together. */
   craft?: number;
 }
 
+const HANDS = 'hands:';
+
 /**
  * What a flyer sees of a craft, the same from a server, a practice session and a page. Quantities by name beside those a guard may have:
- * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'height' (m over the reference
- * radius), 'speed' (m/s about the body), 'ahead'; any other is NaN.
+ * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'lock' (s for which its stack takes
+ * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
+ * plan does not have it, 0: it does); any other is NaN.
  */
-export function seen({ vessel, state, caps, body, station, groups, ahead, craft = vessel.helm.craft }: Seen): FlyerView {
+export function seen({ vessel, state, caps, body, station, profile, ahead, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
+    if (name.startsWith(HANDS)) {
+      const g = profile.groups.indexOf(name.slice(HANDS.length));
+      return g < 0 ? NaN : Number(station.drivers[g] !== 'plan');
+    }
     switch (name) {
       case 'fine':
         return Number(vessel.fineControl);
       case 'stage':
         return vessel.crafts[craft]?.nextStage ?? NaN;
+      case 'lock':
+        return vessel.crafts[craft]?.stageLockout ?? NaN;
       case 'thrust':
         return thrustShare(vessel, state);
       case 'periapsis':
@@ -502,7 +560,8 @@ export function seen({ vessel, state, caps, body, station, groups, ahead, craft 
         return NaN;
     }
   };
-  return { tick: state.tick, state, caps, drivers: station.drivers, groups, warned: station.warned > 0, value };
+  const manned = vessel.parts.some((p) => p.craft === craft && p.stations?.some((s) => s.manned) === true);
+  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, manned, warned: station.warned > 0, value };
 }
 
 /** (In air an engine gives a little less than its number: what guards this looks for less than half.) */

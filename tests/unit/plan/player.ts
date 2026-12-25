@@ -31,8 +31,8 @@ export class Player {
     return new Player(session, planner);
   }
 
-  static onPad(defs: DefLibrary): Promise<Player> {
-    return Player.in(defs, padScenario(defs, FERRY));
+  static onPad(defs: DefLibrary, vehicle: string = FERRY, planner?: Planner): Promise<Player> {
+    return Player.in(defs, padScenario(defs, vehicle), planner);
   }
 
   static inOrbit(defs: DefLibrary, planner?: Planner): Promise<Player> {
@@ -44,8 +44,8 @@ export class Player {
     return this.goals.goals[0]!;
   }
 
-  auto(goal: Goal, coast: 'soon' | 'live' = 'soon') {
-    return this.goals.ask({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast });
+  auto(goal: Goal, coast: 'soon' | 'live' = 'soon', cmdId: number | null = null) {
+    return this.goals.ask({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast }, cmdId);
   }
 
   /** Frames of the page for so many seconds, or until something is so. */
