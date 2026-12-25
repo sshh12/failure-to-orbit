@@ -171,9 +171,9 @@ describe('the meter\'s readback: its cadence and the delay of its map in the liv
     expect(h.copies.length).toBe(5);
   });
 
-  it('two exposures (request core-22): the word after the sunlit share is the cabin\'s samples; an interior view evaluated with them states it, an exterior view and one exposure do not', async () => {
-    // The buffer: three histograms, the disc's four words, the sunlit share, THE CABIN's SAMPLES, the drawn histogram.
-    const at = HISTOGRAM_BINS * 3 + 4 + 1;
+  it('two exposures: the word after the sunlit share is the cabin\'s samples; an interior view evaluated with them states it, an exterior view and one exposure do not', async () => {
+    // The buffer: three histograms, the disc's two words, the sunlit share, THE CABIN's SAMPLES, the drawn histogram.
+    const at = HISTOGRAM_BINS * 3 + 2 + 1;
     const h = harness((w) => {
       w[10] = 7; // a lit sample in the geometry histogram
       w[at] = 1234;

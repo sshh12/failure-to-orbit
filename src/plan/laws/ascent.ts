@@ -75,6 +75,8 @@ export interface Look {
   load: number;
   /** It can turn without its engines. */
   thrusters: boolean;
+  /** Somebody else turns it: where it points and how it spins is their doing. */
+  led?: boolean;
 }
 
 export type Phase = 'pad' | 'rise' | 'turn' | 'level' | 'coast' | 'circle' | 'shed' | 'over';
@@ -721,6 +723,12 @@ export class Climb {
   /** Whether orbit is out of reach for certain. A stage that stands in its way is dropped. */
   private outOfReach(s: Seen): boolean {
     if (this.isDead(s)) return true;
+    // (What a hand does to the path is no fault of the engines: nothing that burns is dropped for it, and it may be put right again.)
+    if (s.led) {
+      this.weak = this.wild = false;
+      this.look.bad = Infinity;
+      return false;
+    }
     if (s.t < this.look.due || s.alt < LOOK_HEIGHT || this.coasting) return false;
     this.look.due = s.t + this.period;
     const { top } = this.layers;
