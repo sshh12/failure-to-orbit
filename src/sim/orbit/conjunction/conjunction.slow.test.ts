@@ -213,7 +213,7 @@ describe('the minimum distance of two conics', () => {
     }
     expect(checked).toBeGreaterThan(60);
     expect(decided / PAIRS).toBeGreaterThan(0.9);
-    // What it does not decide: open conics, and planes too near each other.
+    // What it does not decide: planes too near each other.
     const flat = elliptic(7_000_000, 7_000_000, 0.4, 0.2, 0.3);
     const flat2 = elliptic(7_300_000, 7_300_000, 0.4 + 1e-6, 0.2, 0.3);
     expect(conicsApart(flat.conic, flat2.conic, 100)).toBe(false);
@@ -329,6 +329,51 @@ describe('closest approaches in time', () => {
     orbitApproaches(a, b, HEAD / TPS, HEAD / TPS + 30, 60, out);
     expect(out.length).toBeGreaterThan(0);
     expect(out[0]!.distance).toBeLessThan(41);
+  });
+
+  it('on an escape path, out or in, every object it meets is found and none that it has left behind is searched for', () => {
+    const next = rng(5);
+    const t0 = HEAD / TPS;
+    const rp = 6_671_000;
+    const away = Math.sqrt(3000 * 3000 + (2 * mu) / rp);
+    const periapsis = (t: number): Orbit => makeOrbit(earth, mu, { x: rp, y: 0, z: 0 }, { x: 0, y: 0.8 * away, z: 0.6 * away }, t);
+    for (const [name, path, first, last] of [
+      ['a minute after the burn', periapsis(t0 - 60), 5, 400],
+      ['twelve hours before the pass', periapsis(t0 + 43_200), 42_800, 43_600],
+    ] as const) {
+      for (let i = 0; i < 100; i++) {
+        const tMeet = t0 + first + (last - first) * next();
+        const at = propagate(path, tMeet).r;
+        const u = v3.normalize(at);
+        const side = v3.normalize(v3.cross(u, { x: next() - 0.5, y: next() - 0.5, z: next() - 0.5 }));
+        const object = makeOrbit(earth, mu, v3.add(at, v3.scale(side, 10)), v3.scale(side, Math.sqrt(mu / v3.len(at)) * (0.995 + 0.01 * next())), tMeet);
+        expect(conicsApart(path.conic, object.conic, 17), `${name}, object ${i}`).toBe(false);
+        const out: Approach[] = [];
+        orbitApproaches(path, object, t0, t0 + DAY / TPS, 17, out);
+        expect(out.some((h) => Math.abs(h.tick - tMeet * TPS) <= 2), `${name}, object ${i}`).toBe(true);
+      }
+    }
+    const gone = periapsis(t0 - 10_800);
+    const counters = { objects: 0, shellPassed: 0, pathPassed: 0, coincidences: 0, refinements: 0 };
+    for (let i = 0; i < 100; i++) orbitApproaches(gone, orbitOf(circular(6_671_000 + 900_000 * next(), next() * Math.PI, next() * 6, next() * 6)), t0, t0 + DAY / TPS, 17, [], counters);
+    expect(counters.pathPassed).toBe(0);
+  });
+
+  it('an object at the top of its orbit is found by a path that falls or climbs almost straight past it', () => {
+    const next = rng(11);
+    const t0 = HEAD / TPS;
+    for (let i = 0; i < 400; i++) {
+      const r = 6_700_000 * (1 + 4 * next());
+      const u = v3.normalize({ x: next() - 0.5, y: next() - 0.5, z: next() - 0.5 });
+      const side = v3.normalize(v3.cross(u, { x: next() - 0.5, y: next() - 0.5, z: next() - 0.5 }));
+      const speed = Math.sqrt((2 * mu) / r) * (1.01 + next()) * (i % 2 ? 1 : -1);
+      const tMeet = t0 + 5 + 30 * next();
+      const path = makeOrbit(earth, mu, v3.scale(u, r), v3.addScaled(v3.scale(u, speed), side, 10 ** (3 * next() - 3)), tMeet);
+      const object = makeOrbit(earth, mu, v3.addScaled(v3.scale(u, r), side, 8), v3.scale(side, Math.sqrt(mu / r) * (0.05 + 0.9 * next())), tMeet);
+      const out: Approach[] = [];
+      orbitApproaches(path, object, t0, t0 + 300, 17, out);
+      expect(out.some((h) => Math.abs(h.tick - tMeet * TPS) <= 2), `object ${i}`).toBe(true);
+    }
   });
 
   it('two vessels of nearly one period meet once per synodic period, found without walking every revolution', () => {
