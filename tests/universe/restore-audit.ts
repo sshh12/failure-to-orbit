@@ -35,6 +35,7 @@ const TRANSIENT: Record<string, string> = {
   shellLog: 'for kept screenings: a cache',
   shellSeq: 'for kept screenings: a cache',
   hostJournals: 'said by the host that is attached',
+  present: 'what the attached host sees',
   timers: 'compared as `timerByKey` (the heap holds cancelled timers too)',
   restoredAt: 'that this directory was restored, and from which batch: until `restarted` is said',
   rowWatch: 'the sets of `changed`',

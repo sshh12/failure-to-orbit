@@ -1,0 +1,366 @@
+/**
+ * A WHOLE COMPANY COMES HOME: what stands on what, who sits and who walks beside it, all of them or nobody; and what is in
+ * their way there, by shape. On boxes with seats that stand on each other, a module of a town and people on foot.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { PersonDoc, PersonRules } from '@/core/contracts/person';
+import { homeMoonId } from '@/core/defs/home';
+import { quat, type Quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { createIsland } from '@/sim/island';
+import { standing } from '@/sim/settlement/build';
+import { viewOf } from '@/universe/solid';
+import { box, truck, yardSetup } from '../unit/docking/stacks';
+import { makersOf, moduleOfClass } from '../unit/settlement/kit';
+import { loadLibrary, setup } from '../unit/sim-island/helpers';
+import { DAY, EPOCH, rulesWith, TPS } from './fixtures';
+import { hostRig, type HostRig } from './hostRig';
+import { auditRestore } from './restore-audit';
+
+const HOME = { kind: 'home' } as const;
+const PERSON = JSON.parse(readFileSync(new URL('../../data/defs/rules/persons.json', import.meta.url), 'utf8')) as PersonRules;
+const rules = rulesWith({ expiry: { craftRetention: 1e9 }, person: PERSON });
+
+/** Half the length of a truck, along the line east on which everything here stands, m; and how high its middle is over the ground. */
+const HALF = 3;
+const UP = 1.42;
+/** A truck's middle when it stands on a lander: 3 m high on its own feet. */
+const ABOARD = 1.67 + 1.5 + 1.27;
+const SETTLE = 8 * TPS;
+
+interface Yard {
+  rg: HostRig;
+  /** A pile put down `east` metres along the line and left to fall asleep up to `tick`; `speed`: thrown east instead, and awake. */
+  put(east: number, tick: number, pile: readonly { id: string; owner: string; kind: 'truck' | 'lander' | 'container'; up?: number }[], speed?: number): void;
+  /** Somebody on foot, on the live clock unless said. */
+  walks(who: string, east: number, clockId?: string): void;
+  /** The place `east` metres along the line, in the axes of the Moon, and the way up there. */
+  spot(east: number): { p: Vec3; up: Vec3; q: Quat };
+  /** How far along the line a vessel stands, m, and how high. */
+  at(id: string): { east: number; up: number };
+}
+
+async function yard(): Promise<Yard> {
+  const defs = await loadLibrary();
+  const y = yardSetup(defs, { truck: truck(defs), lander: { ...truck(defs), size: [6, 9, 3] } });
+  const deps = { ...y.deps, terrain: setup(y.defs).deps.terrain };
+  const rg = await hostRig(rules, { shared: true }, { defs: y.defs, system: y.system, epochTick: EPOCH });
+  const moon = homeMoonId(y.defs)!;
+  const { radius, spin } = y.system.body(moon);
+  const spot = (east: number): { p: Vec3; up: Vec3; q: Quat } => {
+    const a = 0.3 + east / radius;
+    const up = { x: Math.cos(a), y: Math.sin(a), z: 0 };
+    return { p: v3.scale(up, radius), up, q: quat.fromTo({ x: 0, y: 0, z: 1 }, up) };
+  };
+  return {
+    rg,
+    spot,
+    put(east, tick, pile, speed = 0) {
+      const start = speed === 0 ? tick - SETTLE : tick;
+      const turn = rg.host.frames.orientAt(moon, start / TPS);
+      const s = spot(east);
+      const vessels = pile.map(({ id, owner, kind, up = UP }) => {
+        const v = box(y, moon, kind, id, up);
+        v.q = quat.normalize(quat.mul(turn, s.q));
+        v.r = quat.rotate(turn, v3.scale(s.up, radius + up));
+        v.v = v3.add(v3.cross(spin, v.r), quat.rotate(turn, v3.scale({ x: -s.up.y, y: s.up.x, z: 0 }, speed)));
+        for (const c of v.crafts) c.ownerId = owner;
+        rg.u.account(owner);
+        return v;
+      });
+      if (speed !== 0) return vessels.forEach((v) => rg.host.enter(v, moon, tick));
+      const island = createIsland(deps, { id: `yard-${pile[0]!.id}`, tick: start, bodyId: moon, mode: 'authoritative' });
+      for (const v of vessels) island.add(v);
+      for (let i = 0; i < SETTLE; i++) island.step();
+      for (const { id } of pile) rg.host.enter(island.remove(id)!, moon, tick);
+    },
+    walks(who, east, clockId = 'live') {
+      const { p, up } = spot(east);
+      rg.u.account(who);
+      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body: moon }, mode: 'stand', p, up, v: v3.zero(), clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
+      rg.u.persons.set(doc.id, { doc, island: null, goneUpMs: null });
+    },
+    at(id) {
+      const p = rg.host.vesselOf(id)!.vessel.anchor!.rFixed;
+      return { east: (Math.atan2(p.y, p.x) - 0.3) * radius, up: v3.len(p) - radius };
+    },
+  };
+}
+
+const ahead = (rg: HostRig, id: string): number => (rg.u.headOf(rg.u.vessel(id)!) - rg.u.liveTick()) / DAY;
+const clockOf = (rg: HostRig, who: string): string | undefined => rg.u.clocks.get(rg.u.pilots.get(who)?.clockId ?? '')?.kind;
+function ask(rg: HostRig, who: string, request: Parameters<HostRig['u']['timeRequest']>[2] = HOME): ReturnType<HostRig['u']['timeRequest']> {
+  const answer = rg.u.timeRequest(who, rg.u.tickOf(rg.u.clocks.get(rg.u.pilots.get(who)!.clockId!)!), request);
+  rg.host.settle();
+  return answer;
+}
+const told = (rg: HostRig, who: string): string[] => rg.seen.flatMap((e) => (e.kind === 'notice' && e.accountIds.includes(who) ? [e.text] : []));
+const lost = (rg: HostRig): string[] => auditRestore(rg).filter((d) => !/^\.?(hostWrites|shared)\b/.test(d));
+const link = (rg: HostRig, a: string, b: string): void => {
+  rg.u.account(a).links.add(b);
+  rg.u.account(b).links.add(a);
+};
+const inIslandOf = (rg: HostRig, id: string): string[] => rg.island(id)?.members.map((m) => m.vessel.id).sort() ?? [];
+
+describe('she lands three days ahead and comes home', () => {
+  it('a friend who sits beside the place has her ship before them within a second, where she set it down', async () => {
+    const y = await yard();
+    const { rg } = y;
+    link(rg, 'ann', 'bob');
+    y.put(20, rg.u.liveTick(), [{ id: 'b', owner: 'bob', kind: 'truck' }]);
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    // (Ann first: what she left ahead comes home by itself as soon as a friend looks for her.)
+    rg.seat('ann', 'a');
+    rg.seat('bob', 'b');
+    await rg.fly(2);
+    expect(inIslandOf(rg, 'b')).toEqual(['b']);
+    const was = y.at('a');
+    expect(ask(rg, 'ann')).toMatchObject({ ok: true, clockId: 'live' });
+    await rg.fly(1);
+    expect(inIslandOf(rg, 'b')).toEqual(['a', 'b']);
+    expect(y.at('a').east).toBeCloseTo(was.east, 3);
+    expect(y.at('a').up).toBeCloseTo(was.up, 3);
+    expect(rg.fates).toEqual([]);
+    expect(lost(rg)).toEqual([]);
+  });
+});
+
+describe('what is in the way on the ground is told by its shape', () => {
+  /** A module of the town with its middle at 0; `edge`: where its wall is, along the line. */
+  async function town(): Promise<Yard & { edge: number }> {
+    const y = await yard();
+    const room = standing(moduleOfClass('room', 'room-1', 'crew'), makersOf());
+    const s = y.spot(0);
+    const module = { name: 'Room 1', p: v3.addScaled(s.p, s.up, 0.05 - room.box[2]!), q: s.q, solid: room };
+    y.rg.host.settled = { near: () => [module], frame: () => null };
+    return { ...y, edge: room.box[4]! };
+  }
+
+  it('a rover half a metre from a module comes home, though each is deep in the sphere about the other', async () => {
+    const { rg, put, edge, at } = await town();
+    put(edge + HALF + 0.5, rg.u.liveTick() + DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    expect(rg.u.vessel('a')!.radius).toBeGreaterThan(HALF);
+    rg.seat('ann', 'a');
+    expect(ask(rg, 'ann')).toMatchObject({ ok: true });
+    await rg.fly(1);
+    expect(clockOf(rg, 'ann')).toBe('live');
+    expect(at('a').east).toBeCloseTo(edge + HALF + 0.5, 1);
+  });
+
+  it('a rover that would stand in the wall of a module stays where it is, and she is told which', async () => {
+    const { rg, put, edge } = await town();
+    put(edge + HALF - 0.6, rg.u.liveTick() + DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    rg.seat('ann', 'a');
+    expect(ask(rg, 'ann')).toMatchObject({ ok: false, why: 'blocked', reason: 'Room 1 stands in this place: 1 m more between the two are needed' });
+    expect(ahead(rg, 'a')).toBeCloseTo(1, 3);
+    expect(clockOf(rg, 'ann')).not.toBe('live');
+  });
+
+  it('a truck somebody drives through the place now refuses it by name; when it is past, she comes', async () => {
+    const y = await yard();
+    const { rg } = y;
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    rg.seat('ann', 'a');
+    y.put(-5, rg.u.liveTick(), [{ id: 'b', owner: 'bob', kind: 'truck' }], 9);
+    rg.seat('bob', 'b');
+    await rg.fly(0.5);
+    expect(ask(rg, 'ann')).toMatchObject({ ok: false, why: 'blocked', reason: expect.stringMatching(/^BOB's .* is in this place: \d m more between the two are needed$/) });
+    expect(ahead(rg, 'a')).toBeCloseTo(3, 3);
+    await rg.fly(5);
+    expect(ask(rg, 'ann')).toMatchObject({ ok: true });
+    await rg.fly(2);
+    expect(inIslandOf(rg, 'a')).toEqual(['a', 'b']);
+    expect(rg.fates).toEqual([]);
+  });
+
+  it('somebody who walks there is told, once, and she comes as soon as they have walked on', async () => {
+    const y = await yard();
+    const { rg } = y;
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    rg.seat('ann', 'a');
+    y.walks('wren', 1);
+    expect(ask(rg, 'ann')).toMatchObject({ ok: false, why: 'people', reason: expect.stringContaining('WREN is walking where you would stand') });
+    await rg.fly(10);
+    expect(told(rg, 'wren')).toEqual(['ANN comes in here in a moment: step aside']);
+    expect(ahead(rg, 'a')).toBeCloseTo(3, 3);
+    y.walks('wren', HALF + 1);
+    await rg.fly(3.2);
+    expect(clockOf(rg, 'ann')).toBe('live');
+    expect(Math.abs(ahead(rg, 'a'))).toBeLessThan(1e-4);
+  });
+
+  it('who went elsewhere in time instead is not brought home when the place is free', async () => {
+    const y = await yard();
+    const { rg } = y;
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    rg.seat('ann', 'a');
+    y.walks('wren', 1);
+    expect(ask(rg, 'ann').ok).toBe(false);
+    expect(ask(rg, 'ann', { kind: 'jumpToTick', tick: rg.u.liveTick() + 4 * DAY })).toMatchObject({ ok: true });
+    y.walks('wren', 50);
+    await rg.fly(8);
+    expect(ahead(rg, 'a')).toBeCloseTo(4, 3);
+  });
+});
+
+describe('a lander with a truck aboard, its pilot and a friend in the truck', () => {
+  const IDS = ['lander', 'truck'];
+  async function company(): Promise<Yard> {
+    const y = await yard();
+    const { rg } = y;
+    link(rg, 'ann', 'bob');
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'lander', owner: 'ann', kind: 'lander', up: 1.67 }, { id: 'truck', owner: 'bob', kind: 'truck', up: ABOARD }]);
+    const { clockId } = rg.seat('ann', 'lander');
+    rg.seat('bob', 'truck', clockId);
+    await rg.fly(1);
+    expect(inIslandOf(rg, 'lander')).toEqual(IDS);
+    return y;
+  }
+  /** Ann asks, and Bob says yes. */
+  function together(rg: HostRig): void {
+    const asked = ask(rg, 'ann');
+    expect(asked).toMatchObject({ ok: true, proposalId: expect.any(String) });
+    expect(clockOf(rg, 'ann'), 'not before Bob has agreed').not.toBe('live');
+    expect(ask(rg, 'bob', { kind: 'reply', proposalId: asked.proposalId!, accept: true })).toMatchObject({ ok: true });
+  }
+
+  it('all of them come home, the truck on the lander as it stood', async () => {
+    const y = await company();
+    const { rg } = y;
+    const was = IDS.map(y.at);
+    together(rg);
+    expect([clockOf(rg, 'ann'), clockOf(rg, 'bob')]).toEqual(['live', 'live']);
+    await rg.fly(3);
+    IDS.forEach((id, i) => {
+      expect(Math.abs(ahead(rg, id)), id).toBeLessThan(1e-3);
+      expect(y.at(id).east, id).toBeCloseTo(was[i]!.east, 2);
+      expect(y.at(id).up, id).toBeCloseTo(was[i]!.up, 2);
+    });
+    expect(inIslandOf(rg, 'truck')).toEqual(IDS);
+    expect(rg.u.clocks.size, 'the clock of the later time has ended').toBe(1);
+    expect(rg.fates).toEqual([]);
+    expect(lost(rg)).toEqual([]);
+  });
+
+  it('with something in the way of one of them nobody comes, and both are told why', async () => {
+    const y = await company();
+    const { rg } = y;
+    const asked = ask(rg, 'ann');
+    y.put(6, rg.u.liveTick(), [{ id: 'c', owner: 'cat', kind: 'container' }]);
+    ask(rg, 'bob', { kind: 'reply', proposalId: asked.proposalId!, accept: true });
+    for (const who of ['ann', 'bob']) expect(told(rg, who).filter((t) => t.startsWith('Not home yet'))).toEqual([expect.stringMatching(/cat's container stands in this place/)]);
+    await rg.fly(1);
+    for (const id of IDS) expect(ahead(rg, id), id).toBeCloseTo(3, 3);
+    expect(inIslandOf(rg, 'lander')).toEqual(IDS);
+    expect([clockOf(rg, 'ann'), clockOf(rg, 'bob')]).not.toContain('live');
+    rg.u.remove('c', 'recovered', true);
+    rg.wait(rules.time.proposalInterval);
+    together(rg);
+    expect([clockOf(rg, 'ann'), clockOf(rg, 'bob')]).toEqual(['live', 'live']);
+  });
+
+  it('a server that dies has all of them ahead or all of them home', async () => {
+    for (const died of ['before', 'after'] as const) {
+      const { rg } = await company();
+      rg.u.flush(true);
+      const before = structuredClone(rg.storage.read()!);
+      together(rg);
+      await rg.restore(died === 'before' ? before : undefined);
+      await rg.fly(1);
+      for (const id of IDS) expect(ahead(rg, id), `${id}, died ${died}`).toBeCloseTo(died === 'before' ? 3 : 0, 3);
+      expect(inIslandOf(rg, 'lander')).toEqual(IDS);
+      expect(new Set(['ann', 'bob'].map((who) => clockOf(rg, who) === 'live'))).toEqual(new Set([died === 'after']));
+    }
+  });
+
+  it('the friend in the truck cannot take a stranger\'s lander home under it', async () => {
+    const { rg } = await company();
+    rg.u.leave('ann');
+    rg.u.account('bob').links.delete('ann');
+    rg.host.settle();
+    expect(ask(rg, 'bob')).toMatchObject({ ok: false, why: 'notYours', reason: expect.stringContaining('is not yours to bring home') });
+    for (const id of IDS) expect(ahead(rg, id), id).toBeCloseTo(3, 3);
+  });
+});
+
+describe('on foot', () => {
+  it('she comes home with her truck beside her and the friend who walks there; what is a stranger\'s stays', async () => {
+    const y = await yard();
+    const { rg } = y;
+    link(rg, 'ann', 'bob');
+    const H = rg.u.liveTick() + 3 * DAY;
+    y.put(0, H, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    y.put(15, H, [{ id: 's', owner: 'sam', kind: 'truck' }]);
+    y.put(-300, H, [{ id: 'b', owner: 'bob', kind: 'truck' }]);
+    const { clockId } = rg.seat('bob', 'b');
+    await rg.fly(1);
+    // (Ann has climbed out of hers.)
+    rg.u.connect('ann', 'ANN');
+    rg.u.pilots.get('ann')!.clockId = clockId;
+    y.walks('ann', HALF + 2, clockId);
+    y.walks('eve', HALF + 3, clockId);
+    y.walks('cy', HALF + 4, clockId);
+    link(rg, 'ann', 'eve');
+    expect(ask(rg, 'ann')).toMatchObject({ ok: true, clockId: 'live' });
+    expect(rg.u.pilots.get('ann')!.clockId).toBe('live');
+    expect(Object.fromEntries([...rg.u.persons.values()].map((p) => [p.doc.account, p.doc.clockId]))).toEqual({ ann: 'live', eve: 'live', cy: clockId });
+    expect(Math.abs(ahead(rg, 'a'))).toBeLessThan(1e-3);
+    for (const id of ['s', 'b']) expect(ahead(rg, id), id).toBeCloseTo(3, 3);
+    expect(clockOf(rg, 'bob')).not.toBe('live');
+  });
+});
+
+describe('what rests ahead of the live clock', () => {
+  it('a friend who is five days ahead finds her truck an echo, while she drives it at home; home again they meet it', async () => {
+    const y = await yard();
+    const { rg } = y;
+    link(rg, 'ann', 'bob');
+    y.put(0, rg.u.liveTick(), [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    y.put(12, rg.u.liveTick() + 5 * DAY, [{ id: 'b', owner: 'bob', kind: 'truck' }]);
+    rg.seat('bob', 'b');
+    await rg.fly(3);
+    expect(inIslandOf(rg, 'b')).toEqual(['b']);
+    const his = rg.u.clocks.get(rg.u.pilots.get('bob')!.clockId!)!;
+    expect(viewOf(rg.u, rg.u.vessel('a')!, his, 'bob', rg.u.tickOf(his)).presence).toBe('projectedEcho');
+    rg.seat('ann', 'a');
+    await rg.fly(1);
+    expect(clockOf(rg, 'ann')).toBe('live');
+    expect(inIslandOf(rg, 'a')).toEqual(['a']);
+    expect(ask(rg, 'bob')).toMatchObject({ ok: true });
+    await rg.fly(1);
+    expect(inIslandOf(rg, 'a')).toEqual(['a', 'b']);
+  });
+
+  it('her own things are as solid to her there as at home; a friend\'s are not', async () => {
+    const y = await yard();
+    const { rg } = y;
+    link(rg, 'ann', 'bob');
+    y.put(0, rg.u.liveTick(), [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    y.put(12, rg.u.liveTick(), [{ id: 'hers', owner: 'ann', kind: 'container' }]);
+    y.put(-12, rg.u.liveTick(), [{ id: 'his', owner: 'bob', kind: 'container' }]);
+    rg.seat('ann', 'a');
+    await rg.fly(1);
+    expect(inIslandOf(rg, 'a')).toEqual(['a', 'hers', 'his']);
+    expect(ask(rg, 'ann', { kind: 'jumpToTick', tick: rg.u.liveTick() + 2 * DAY })).toMatchObject({ ok: true });
+    await rg.fly(2);
+    expect(inIslandOf(rg, 'a')).toEqual(['a', 'hers']);
+    expect(Math.abs(ahead(rg, 'his'))).toBeLessThan(1e-3);
+  });
+
+  it('the truck a friend came there in with her is still there for her when he has left it', async () => {
+    const y = await yard();
+    const { rg } = y;
+    link(rg, 'ann', 'bob');
+    y.put(0, rg.u.liveTick() + 2 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    y.put(12, rg.u.liveTick() + 2 * DAY, [{ id: 'b', owner: 'bob', kind: 'truck' }]);
+    const { clockId } = rg.seat('ann', 'a');
+    rg.seat('bob', 'b', clockId);
+    await rg.fly(1);
+    rg.u.leave('bob');
+    await rg.fly(15);
+    expect(rg.u.vessel('b')).toMatchObject({ status: 'passive' });
+    expect(ahead(rg, 'b')).toBeCloseTo(2, 3);
+    expect(inIslandOf(rg, 'a')).toEqual(['a', 'b']);
+  });
+});

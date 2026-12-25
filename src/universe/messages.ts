@@ -851,14 +851,13 @@ export function conjunctionsOf(u: Universe, accountId: string): ConjunctionsMess
   if (!rec.landed && !rec.integrated) {
     const from = u.tickOf(clock);
     const to = from + screenWindowTicks(u, Math.max(1, clock.rate));
-    const exempt = partyOf(u, accountId);
     const t = u.rules.time;
     const seen = new Set<string>();
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.encounterMargin).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.encounterMargin).hits) {
       seen.add(hit.id);
       list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'encounter' });
     }
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.jumpArrivalClearance).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.jumpArrivalClearance).hits) {
       if (!seen.has(hit.id)) list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'warning' });
     }
     list.sort((a, b) => a.tick - b.tick || (a.otherVesselId < b.otherVesselId ? -1 : 1));

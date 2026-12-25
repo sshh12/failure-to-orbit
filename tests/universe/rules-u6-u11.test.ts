@@ -308,10 +308,10 @@ describe('U8: jump, hold, meet', () => {
     const now = rg.u.tickOf(clock);
     const s = { r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } };
     const encounter = now + 5 * 3600 * TPS;
-    debris(rg, 'crosser', crossing(rg, coast(rg, s, rec.headTick, now), now, encounter, 6), now);
+    debris(rg, 'crosser', crossing(rg, coast(rg, s, rec.headTick, now), now, encounter, 6), now, 'ann');
     const refused = rg.u.timeRequest('ann', now, { kind: 'jumpToTick', tick: now + DAY });
     expect(refused.ok).toBe(false);
-    expect(refused.reason).toMatch(/encounter with crosser/);
+    expect(refused.reason).toMatch(/encounter with .*crosser/);
     // The latest clean tick: 10 s before the first tick at which an arrival would be too close (30 s before the pass).
     expect(Math.abs(refused.alternativeTick! - (encounter - (rg.u.rules.time.jumpArrivalLookahead + rg.u.rules.time.jumpAlternativeLead) * TPS))).toBeLessThanOrEqual(2);
     // The planner chains "jump, pass at 1x, jump".
@@ -332,7 +332,7 @@ describe('U8: jump, hold, meet', () => {
     const s = { r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } };
     const pass = now + 3600 * TPS;
     // It passes 40 m away: no encounter (the margin is 10 m), but too close to arrive beside.
-    debris(rg, 'near', crossing(rg, coast(rg, s, rec.headTick, now), now, pass, 40), now);
+    debris(rg, 'near', crossing(rg, coast(rg, s, rec.headTick, now), now, pass, 40), now, 'ann');
     const arrive = pass - 12 * TPS;
     const refused = rg.u.timeRequest('ann', now, { kind: 'jumpToTick', tick: arrive });
     expect(refused.ok).toBe(false);
@@ -642,7 +642,7 @@ describe('U10: nothing tunnels through warp', () => {
     const now = rg.u.tickOf(clock);
     const s = { r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } };
     const encounter = now + 3 * 3600 * TPS;
-    debris(rg, 'crosser', crossing(rg, coast(rg, s, rec.headTick, now), now, encounter, 5), now);
+    debris(rg, 'crosser', crossing(rg, coast(rg, s, rec.headTick, now), now, encounter, 5), now, 'ann');
     rg.u.timeRequest('ann', now, { kind: 'setRate', warpIndex: level(1000) });
     expect(clock.rate).toBe(1000);
     const stop = encounter - rg.u.rules.time.encounterLeadTime * TPS;
@@ -718,7 +718,7 @@ describe('U10: nothing tunnels through warp', () => {
     const encounter = now + 3600 * TPS;
     expect(encounter).toBeLessThan(cleared);
     rg.effects();
-    debris(rg, 'late', crossing(rg, s, now, encounter, 4), now);
+    debris(rg, 'late', crossing(rg, s, now, encounter, 4), now, 'ann');
     expect(Math.abs(clock.untilTick! - (encounter - rg.u.rules.time.encounterLeadTime * TPS))).toBeLessThanOrEqual(2);
     expect(clock.limitedBy?.kind).toBe('encounter');
     expect(pick(rg.effects(), 'clock').some((e) => e.clockId === clock.id)).toBe(true);
@@ -734,7 +734,7 @@ describe('U10: nothing tunnels through warp', () => {
     rg2.u.timeRequest('ann', n2, { kind: 'setRate', warpIndex: level(100) });
     rg2.effects();
     const soon = n2 + 30 * TPS;
-    debris(rg2, 'sudden', crossing(rg2, s2, n2, soon, 4), n2);
+    debris(rg2, 'sudden', crossing(rg2, s2, n2, soon, 4), n2, 'ann');
     const displayed = scheduleTick(c2, rg2.time.upMs() + (rg2.u.rules.time.stopWindow + rg2.u.rules.time.roundTripAllowance) * 1000);
     expect(c2.untilTick).toBe(displayed);
     expect(displayed).toBeGreaterThan(soon);

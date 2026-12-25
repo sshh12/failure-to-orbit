@@ -51,6 +51,7 @@ import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
 import { checkpointAll, codecOf, type FarWritten, restoreFrom, writeAhead } from './host/store';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
+import { presentOf, type Settled } from './host/present';
 import { copiesOf, enterVessel, farObject, farSetOf, figuresHeld, holdVessel, islandOfMember, orderOf, tickFar, vesselOf } from './host/world';
 import type { DirectoryPort } from './port';
 import type { Effect, VesselRec } from './records';
@@ -198,6 +199,8 @@ export class HostImpl {
    * built, with the up-time they were last asked for, ms, the longest ago first.
    */
   readonly awake = new Map<string, number>();
+  /** The modules of the towns, for whoever has to stand clear of them; null: there are none. */
+  settled: Settled | null = null;
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
   restoring = false;
   /** Restored islands formation had looked at without ever making a neighbour list of them (`putNear`, `settleRestored`). */
@@ -219,6 +222,7 @@ export class HostImpl {
     this.ownerOf = options.ownerOf ?? null;
     this.cadence = options.checkpoints === undefined ? DEFAULT_CHECKPOINT_CADENCE : options.checkpoints;
     this.u.hostJournals = true;
+    this.u.present = presentOf(this);
     // The host's part of every batch is handed over at the head of the directory's `flush` (`UniverseCore.hostWrites`).
     // (`stateless`: a host that writes nothing ahead is never restored, so its directory encodes no state for its batches.)
     this.u.hostWrites = { write: () => writeAhead(this), unwritten: () => this.unwrittenIslands.size > 0 || this.unwrittenFars.size > 0 || (this.cadence !== null && this.seqUnwritten.size > 0), stateless: this.cadence === null };
@@ -454,7 +458,7 @@ export type UniverseHost = Pick<
   | 'listener' | 'taps' | 'clockDriver' | 'protect' | 'retainJournal'
   | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
-  | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
+  | 'settle' | 'settled' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'

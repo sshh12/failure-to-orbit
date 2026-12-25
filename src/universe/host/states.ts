@@ -124,12 +124,14 @@ export function carriersOf(host: HostImpl, island: Island, vessel: Vessel): Carr
   return { on: kept(now.on, was.on), by: kept(now.by, was.by) };
 }
 
-/** What carries a vessel at rest that enters by value, among what rests near it. */
-export function carriersNear(host: HostImpl, vessel: Vessel, bodyId: string): Carriers {
+/** What carries a vessel at rest that enters by value at `tick`, among what rests near it at that time: what stands there on another day bears nothing. */
+export function carriersNear(host: HostImpl, vessel: Vessel, bodyId: string, tick: number): Carriers {
   if (vessel.hold === null || vessel.anchor === null) return NOTHING;
   const near = host.u.resting.nearFixed(bodyId, vessel.anchor.rFixed, rowRadius(vessel) + host.u.resting.widestOn(bodyId) + 1);
   const out: { on: string[]; by: string[] } = { on: [], by: [] };
+  const live = host.u.liveTick();
   for (const id of near.sort()) {
+    if (Math.max(live, host.u.vessels.get(id)!.headTick) !== Math.max(live, tick)) continue;
     const other = farObject(host, id)?.object.vessel ?? islandOfMember(host, id)?.island.member(id)?.vessel;
     const how = other !== undefined && other !== vessel && other.hold !== null ? bears(other, vessel) : null;
     if (how !== null) (how === 'weight' ? out.on : out.by).push(id);

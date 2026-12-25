@@ -9,8 +9,9 @@
  * gets round to calling `run`, and nothing depends on how often it does.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { AccountId, OwnerId, PrincipalId } from '@/core/contracts/ids';
+import type { AccountId, OwnerId, PersonId, PrincipalId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
+import type { PersonDoc } from '@/core/contracts/person';
 import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { CoarseHeightFn } from '@/sim/orbit';
@@ -61,6 +62,26 @@ export class RecordMap<V, K extends string = string> extends Map<K, V> {
     if (this.mark) for (const key of this.keys()) this.mark(key);
     super.clear();
   }
+}
+
+/** Somebody on foot, in a seat or in a bed: where they are when nobody steps them. */
+export interface PersonRec {
+  doc: PersonDoc;
+  /** The island that has them now; null: only the document. */
+  island: string | null;
+  /** Up-time their last session went; null while connected. */
+  goneUpMs: number | null;
+}
+
+/** What a host of real islands knows of the present that no row says: shapes, and where whoever moves is now. */
+export interface Present {
+  /**
+   * What stands or moves on the live clock where these would stand, the deepest first: vessels by id, modules of towns by name, and
+   * people. The vessels stand as their rows say. None of them is in the way of another.
+   */
+  inTheWay(vesselIds: readonly string[], personIds: readonly PersonId[]): { vessels: { id: string; depth: number }[]; places: { name: string; depth: number }[]; persons: PersonId[] };
+  /** Where somebody's soles are, in the axes of a body that turns with it; null when no body carries them. */
+  whereIs(person: PersonId): { bodyId: string; p: Vec3; up: Vec3 } | null;
 }
 
 /** Changed rows kept for a reader that does not come back; past it the reader looks at every row again. */
@@ -330,6 +351,7 @@ export class UniverseCore {
     this.touch('input', id);
   });
   /** Forecast chains and coasts that somebody needed, by vessel id (U14: lazy). */
+  readonly persons = new RecordMap<PersonRec, PersonId>().watched((id) => this.touch('person', id));
   readonly chains = new RecordMap<ForecastChain>().watched((id) => this.touch('chain', id));
   /** Documents being made (`reading`), nested. */
   private reads = 0;
@@ -391,6 +413,8 @@ export class UniverseCore {
   effects: Effect[] = [];
   /** A host of real islands is attached (`UniverseHost`): it writes the islands' journals, in the order of its calls. */
   hostJournals = false;
+  /** Set by that host. Null: rows are all there is, and a landed one is its footprint. */
+  present: Present | null = null;
   /**
    * What the attached host has to write with the next batch and has not handed over yet (the steps an island
    * made since its last journal row, a checkpoint that is due, what it keeps beside its islands and of the
@@ -1012,7 +1036,7 @@ export class UniverseCore {
       rec.vy = coast.v.y;
       rec.vz = coast.v.z;
     }
-    rec.crafts = rec.crafts.map((c) => ({ ...c, joinedTick: c.joinedTick - back }));
+    rec.crafts = rec.crafts.map(({ broughtBy: _, ...c }) => ({ ...c, joinedTick: c.joinedTick - back }));
     if (rec.restSinceTick !== null) rec.restSinceTick -= back;
     if (rec.clearedTick !== null) rec.clearedTick -= back;
     if (rec.liftoffTick !== null) rec.liftoffTick -= back;

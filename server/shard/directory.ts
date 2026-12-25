@@ -335,9 +335,11 @@ export class DirectoryCore implements DirectoryDoor {
   effect(e: Effect, at: number): void {
     this.docs!.effect(e, at);
     // (The record of a ship that came home states its times: its owners are told it with their next, not at the interval.)
-    const home = e.kind === 'home' ? this.u.vessels.get(e.vesselId) : undefined;
-    if (home) {
-      const owners = this.u.ownersOf(home);
+    if (e.kind === 'home') {
+      const owners = e.vesselIds.flatMap((id) => {
+        const rec = this.u.vessels.get(id);
+        return rec ? this.u.ownersOf(rec) : [];
+      });
       for (const s of this.seats.values()) if (owners.includes(s.accountId)) s.shipsDue = true;
     }
   }

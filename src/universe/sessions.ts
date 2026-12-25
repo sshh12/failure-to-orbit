@@ -46,7 +46,7 @@ import { sendHome } from './homecoming';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, byPrincipal, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
-import { isSolidFor, joinWait } from './solid';
+import { broughtAhead, isSolidFor, joinWait } from './solid';
 import { questionsGoOn } from './timeRules';
 import { timerKind } from './timers';
 
@@ -401,6 +401,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: 
     rec.clockId = null;
     rec.status = 'passive';
     u.passiveCount++;
+    broughtAhead(u, rec, clock);
     u.indexPassive(rec);
     u.writeRow(rec);
     appeared(u, rec, null);
