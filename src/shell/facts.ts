@@ -1,6 +1,6 @@
 /**
  * What the menu says about ships and places, worked out when the game is built by the functions the game itself uses
- * (tools/pack/menuFacts.ts): the menu is there before the program and the definitions are.
+ * (tools/server/menuFacts.ts): the menu is there before the program and the definitions are.
  */
 import type { PadClass } from '../core/contracts/net';
 import type { VehicleCapabilities } from '../core/contracts/vehicle';

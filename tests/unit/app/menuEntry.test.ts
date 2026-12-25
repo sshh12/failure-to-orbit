@@ -6,7 +6,7 @@ import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import { memoryStorage } from '@/client/identity';
 import type { ShipRecord } from '@/core/contracts/net';
 import type { MenuFacts } from '@/shell/facts';
-import { menuFacts } from '../../../tools/pack/menuFacts';
+import { menuFacts } from '../../../tools/server/menuFacts';
 import { AccountService } from '../client/accountService';
 import { rigPlatform, until } from '../../net/client/harness/page';
 import { ShardRig } from '../../net/client/harness/shard';

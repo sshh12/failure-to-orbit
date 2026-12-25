@@ -1,6 +1,4 @@
-/** The table of ships and places for the menu (src/shell/facts.ts), written into a build as assets/menu-facts-<hash>.json. */
-import fs from 'node:fs';
-import path from 'node:path';
+/** The table of ships and places for the menu (src/shell/facts.ts). A build carries it as assets/menu-facts-<hash>.json (menuPlugin.ts). */
 import type { DefLibrary, VehicleDef } from '../../src/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '../../src/core/contracts/net';
 import type { VehicleCapabilities } from '../../src/core/contracts/vehicle';
@@ -12,7 +10,6 @@ import { offeredVehicles } from '../../src/shell/screens';
 import { deltaVToOrbit } from '../../src/sim/nav/reach';
 import { analyzeVehicle, idealDeltaV } from '../../src/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '../../src/sim/vessel/validate';
-import { contentHashOf } from './packer';
 
 /** What data/defs/visuals/vehicles says of a vehicle. */
 interface Words {
@@ -102,13 +99,4 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
     capabilities,
     padLimitTolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE },
   };
-}
-
-/** Write it into the assets of a build; returns the file's name. */
-export function writeMenuFacts(facts: MenuFacts, assets: string): string {
-  const text = JSON.stringify(facts);
-  const name = `menu-facts-${contentHashOf(Buffer.from(text)).slice(0, 16)}.json`;
-  fs.mkdirSync(assets, { recursive: true });
-  fs.writeFileSync(path.join(assets, name), text);
-  return name;
 }

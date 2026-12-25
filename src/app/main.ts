@@ -84,9 +84,9 @@ const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpo
 /** Why this device draws no picture; null: it can try. */
 const trouble = (navigator as { gpu?: unknown }).gpu ? null : 'This browser has no WebGPU, so it cannot show the game. Your ships and your friends are here all the same.';
 
-async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<MenuEntry> {
+async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ menu: MenuEntry; game: AskedGame | null }> {
   const [{ openMenu }, link, facts] = await Promise.all([import('./start/menuEntry'), import('./start/linkEntry'), menuFactsOfPage()]);
-  return openMenu({
+  const menu = openMenu({
     canvas: document.getElementById('viewport')!,
     uiRoot: document.getElementById('ui-root')!,
     facts,
@@ -103,10 +103,13 @@ async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<Menu
     reducedMotion: settings.reducedMotion,
     uiScale: settings.uiScale,
   });
+  // (Beside the menu's type faces, not behind them: the line is free from here on.)
+  const game = trouble === null ? askForGame() : null;
+  return { menu: await menu, game };
 }
 
-/** The program, and what it draws with. */
-async function play(menu: MenuEntry | null): Promise<void> {
+/** The program, what it draws with and the definitions, all on their way. */
+function askForGame() {
   // The definitions: the one file a built page names (src/core/defs/bundle.ts), or on a page that names none their
   // listing and files (defsAhead.ts).
   const definitions = bundledDefinitions() ?? definitionsAhead('/defs', ahead.issued);
@@ -122,16 +125,25 @@ async function play(menu: MenuEntry | null): Promise<void> {
   const picture: Promise<PictureModule> = tier === 'lite' ? import('./litePicture') : import('./fullPicture');
   // (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
   picture.catch(() => undefined);
-  const program = await import('./boot');
-  // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.
-  ahead.programArrived();
-  // (The boot's steps as user-timing measures, `app.boot.<step>`: the cold-start spec reads them into its record.)
-  performance.measure('app.boot.program (requested by the entry, loaded and run)', { start: entryAt, end: performance.now() });
-  await program.bootGame({ settings, direct, testApi, loading, menu, bootProgress, tier, picture, definitions, fetch: ahead.fetch, askEndpoints, comeBack, onFatal: showLast });
+  const program = import('./boot').then((arrived) => {
+    // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.
+    ahead.programArrived();
+    // (The boot's steps as user-timing measures, `app.boot.<step>`: the cold-start spec reads them into its record.)
+    performance.measure('app.boot.program (requested by the entry, loaded and run)', { start: entryAt, end: performance.now() });
+    return arrived;
+  });
+  program.catch(() => undefined);
+  return { definitions, tier, picture, program };
+}
+type AskedGame = ReturnType<typeof askForGame>;
+
+async function play(menu: MenuEntry | null, { program, ...game }: AskedGame): Promise<void> {
+  const { bootGame } = await program;
+  await bootGame({ ...game, settings, direct, testApi, loading, menu, bootProgress, fetch: ahead.fetch, askEndpoints, comeBack, onFatal: showLast });
 }
 
-(bootProgress ? putMenu(bootProgress) : Promise.resolve(null))
-  .then((menu) => (menu && trouble !== null ? undefined : play(menu)))
+(bootProgress ? putMenu(bootProgress) : Promise.resolve().then(() => ({ menu: null, game: askForGame() })))
+  .then(({ menu, game }) => (game ? play(menu, game) : undefined))
   .then(
     () => testApi.markReady(testApi.api.errors.length === 0),
     (err: unknown) => {

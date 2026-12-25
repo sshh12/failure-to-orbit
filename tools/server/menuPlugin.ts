@@ -1,11 +1,11 @@
 /**
- * Vite plugin: the menu's file of ships and places (tools/pack/menuFacts.ts), named to the page by `<meta
+ * Vite plugin: the menu's file of ships and places (menuFacts.ts), named to the page by `<meta
  * name="fto-menu-facts">`. A build has it as assets/menu-facts-<hash>.json; the dev server makes it when a page asks and
  * makes it anew after a definition has changed.
  */
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { MENU_FACTS_META } from '../../src/app/start/menuFacts';
@@ -16,16 +16,12 @@ const DEV_URL = '/assets/menu-facts.json';
 
 /** (In a process of its own: it runs the simulation's analysis, whose modules the configuration does not resolve.) */
 async function factsFile(repoRoot: string): Promise<{ name: string; text: string }> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-menu-facts-'));
-  try {
-    await new Promise<void>((resolve, reject) =>
-      execFile(process.execPath, ['--import', 'tsx', path.join('tools', 'pack', 'cli.ts'), 'facts', `--out=${dir}`], { cwd: repoRoot }, (e, _out, err) => (e ? reject(new Error(`menu facts: ${err || e.message}`)) : resolve())),
-    );
-    const name = fs.readdirSync(dir)[0]!;
-    return { name, text: fs.readFileSync(path.join(dir, name), 'utf8') };
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const printed = await new Promise<string>((resolve, reject) =>
+    execFile(process.execPath, ['--import', 'tsx', path.join('tools', 'server', 'printMenuFacts.ts')], { cwd: repoRoot, maxBuffer: 16e6 }, (e, out, err) => (e ? reject(new Error(`menu facts: ${err || e.message}`)) : resolve(out))),
+  );
+  // (Parsed: a line that something else printed beside it would leave every player without a menu.)
+  const text = JSON.stringify(JSON.parse(printed));
+  return { name: `menu-facts-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.json`, text };
 }
 
 export function menuPlugin(repoRoot: string): Plugin {
