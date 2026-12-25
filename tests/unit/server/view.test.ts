@@ -30,9 +30,11 @@ it('a craft on another clock is shown on that clock, and a view of no such place
   expect(seen[0]!.tick).toBeGreaterThan(live + 120);
 
   a.client(1, { type: 'view', seq: 2, view: { mode: 'free', clock: 'c-none', frame: { kind: 'body', body: bodyId }, pos: [0, 0, 0], vel: [0, 0, 0] } });
+  a.client(1, { type: 'view', seq: 3, view: { mode: 'free', clock: seat.clockId!, frame: { kind: 'orbit', body: bodyId }, pos: [1e308, 1e308, 0], vel: [0, 0, 0] } });
   const before = a.logged.length;
   await a.run(1);
-  expect(JSON.stringify(a.logged.slice(before))).toContain('No such clock');
+  const refused = JSON.stringify(a.logged.slice(before));
+  expect(refused).toContain('No such clock');
   // (What they looked at before is still in view.)
   expect(got.slice(-3).some((m) => m.type === 'near')).toBe(true);
 }, 60_000);

@@ -141,6 +141,8 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
         { name: 'goal', make: () => ({ type: 'goal', cmdId: ++id, ask: { kind: 'cancel', id: 'g' } }), fields: [['cmdId'], ['ask', 'id'], ['ask', 'kind']] },
         { name: 'want', make: () => ({ type: 'want', docs: [{ kind: 'thing', id: 'c', revision: 0 }] }), fields: [['docs', 0, 'id'], ['docs', 0, 'kind'], ['docs', 0, 'revision']] },
         { name: 'away', make: () => ({ type: 'away', on: true }), fields: [['on']] },
+        { name: 'view follow', make: () => ({ type: 'view', seq: ++id, view: { mode: 'follow', craft: 'c' } }), fields: [['seq'], ['view', 'mode'], ['view', 'craft']] },
+        { name: 'view free', make: () => ({ type: 'view', seq: ++id, view: { mode: 'free', clock: 'live', frame: { kind: 'body', body: 'earth' }, pos: [7e6, 0, 0], vel: [0, 0, 0] } }), fields: [['view', 'clock'], ['view', 'frame', 'kind'], ['view', 'frame', 'body'], ['view', 'pos', 0], ['view', 'vel', 0]] },
       );
       const time = (request: Record<string, unknown>, fields: string[]): (typeof kinds)[number] => ({ name: `time ${request['kind'] as string}`, make: () => ({ type: 'time', cmdId: ++id, tick: 112_588_900_000, request }) as ClientMessage, fields: [['cmdId'], ['tick'], ...fields.map((f) => ['request', f])] });
       kinds.push(
