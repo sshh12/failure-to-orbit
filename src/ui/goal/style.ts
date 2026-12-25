@@ -39,6 +39,8 @@ export const GOAL_CSS = /* css */ `
 .goal-km span { font-size: 0.86em; color: ${C.label}; padding-right: calc(4 * var(--g)); }
 .goal-heights { display: flex; flex-wrap: wrap; gap: calc(6 * var(--g)); }
 .goal-row:has(.goal-heights) { flex-wrap: wrap; }
+/* (What the row does is read before its numbers: they go to the next line where there is no room for both.) */
+.goal-row:has(.goal-heights) > button.pick { flex-basis: calc(110 * var(--g)); min-width: calc(110 * var(--g)); }
 .goal-hint { margin: calc(10 * var(--g)) calc(4 * var(--g)) 0; font-size: 0.9em; color: ${C.label}; }
 .goal-lead { margin: calc(8 * var(--g)) calc(4 * var(--g)) calc(6 * var(--g)); font-weight: 600; }
 .goal-panel[data-state="refused"] .goal-lead { color: ${C.caution}; }
