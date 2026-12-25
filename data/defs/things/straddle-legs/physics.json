@@ -1,0 +1,14 @@
+{
+  "$comment": "The legs of a module 2 are its contact points in their order: the pads.",
+  "name": "Straddle landing gear (4 legs)",
+  "category": "legs",
+  "dryMass": 420,
+  "comOffset": [0, 3.2, 0],
+  "inertiaShape": { "kind": "shellCylinder", "r": 4, "h": 4 },
+  "crashTolerance": 4,
+  "joint": { "maxAccelG": 10 },
+  "thermal": { "surfaces": [{ "area": 10, "normal": "axisym", "noseRadius": 0.4, "emissivity": 0.75, "arealHeatCapacity": 4000, "maxTemp": 700 }] },
+  "modules": [
+    { "type": "legs", "id": "legs", "legs": [{ "hinge": [3.85, 2.1, 1.95], "footDeployed": [4.808326, -0.7, 4.808326], "footStowed": [3.2, 6.138, 2.4], "stroke": 0.6, "k": 180000, "c": 45000, "preload": 2000 }, { "hinge": [3.85, 2.1, -1.95], "footDeployed": [4.808326, -0.7, -4.808326], "footStowed": [3.2, 6.138, -2.4], "stroke": 0.6, "k": 180000, "c": 45000, "preload": 2000 }, { "hinge": [-3.85, 2.1, -1.95], "footDeployed": [-4.808326, -0.7, -4.808326], "footStowed": [-3.2, 6.138, -2.4], "stroke": 0.6, "k": 180000, "c": 45000, "preload": 2000 }, { "hinge": [-3.85, 2.1, 1.95], "footDeployed": [-4.808326, -0.7, 4.808326], "footStowed": [-3.2, 6.138, 2.4], "stroke": 0.6, "k": 180000, "c": 45000, "preload": 2000 }], "deployTime": 4 }
+  ]
+}
