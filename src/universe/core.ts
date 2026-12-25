@@ -350,8 +350,9 @@ export class UniverseCore {
     this.touch('session', id);
     this.touch('input', id);
   });
-  /** Forecast chains and coasts that somebody needed, by vessel id (U14: lazy). */
+  /** Everybody with a body, wherever they are, by person id. */
   readonly persons = new RecordMap<PersonRec, PersonId>().watched((id) => this.touch('person', id));
+  /** Forecast chains and coasts that somebody needed, by vessel id (U14: lazy). */
   readonly chains = new RecordMap<ForecastChain>().watched((id) => this.touch('chain', id));
   /** Documents being made (`reading`), nested. */
   private reads = 0;

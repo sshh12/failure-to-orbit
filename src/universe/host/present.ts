@@ -156,10 +156,11 @@ function personsAt(host: HostImpl, bodyId: string, at: Vec3, reach: number, ever
   const size = u.rules.person?.size;
   const out: Persons[] = [];
   if (!size) return out;
-  for (const [id, { doc }] of u.persons) {
+  for (const [id, { doc, island, goneUpMs }] of u.persons) {
     const clock = doc.clockId !== null ? u.clocks.get(doc.clockId) : undefined;
-    // (Whose clock has ended is a document and stands nowhere, until they are back.)
-    if (but.has(id) || !clock || (!everywhere && clock.id !== u.live.id)) continue;
+    // (Who has gone, once their island has let go of them, and whose clock has ended is a document and stands nowhere until they
+    // are back: nobody keeps a place by logging out on it.)
+    if (but.has(id) || !clock || (goneUpMs !== null && island === null) || (!everywhere && clock.id !== u.live.id)) continue;
     const s = personAt(host, id);
     if (s?.bodyId !== bodyId || v3.dist(s.p, at) > reach + size.h) continue;
     out.push({ id, account: doc.account, name: doc.name, p: s.p, up: s.up, ahead: Math.max(0, u.tickOf(clock) - u.liveTick()) / TPS });

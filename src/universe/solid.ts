@@ -41,10 +41,20 @@ export function joinWait(u: UniverseCore, accountId: AccountId): string | null {
 const goesAlong = (u: UniverseCore, rec: VesselRec, craft: Craft, accounts: ReadonlySet<AccountId>): boolean =>
   (craft.ownerId !== null && accounts.has(craft.ownerId)) || (rec.headTick > u.liveTick() && craft.broughtBy?.some((a) => accounts.has(a)) === true);
 
-/** A vessel of `clock` comes to rest or coasts from here: ahead of the live clock it stays solid to those it came there with. */
-export function broughtAhead(u: UniverseCore, rec: VesselRec, clock: ClockRec | null | undefined): void {
-  const who = clock && rec.headTick > u.liveTick() ? [...accountsOf(u, [...clock.members.keys(), ...(clock.host !== null ? [clock.host] : [])])].sort() : [];
-  if (who.length > 0) for (const c of rec.crafts) c.broughtBy = who;
+/**
+ * A vessel of `clock` comes to rest or coasts from `tick`, or `leaving` steps out of it there: ahead of the live clock it stays
+ * solid to everybody it came there with. (Who has stepped out is no member any more when a run without a pilot ends.)
+ */
+export function broughtAhead(u: UniverseCore, rec: VesselRec, clock: ClockRec | null | undefined, tick: number, leaving: AccountId | null = null): void {
+  if (tick <= u.liveTick()) return inThePresent(rec);
+  const who = new Set(clock ? accountsOf(u, [...clock.members.keys(), ...(clock.host !== null ? [clock.host] : [])]) : []);
+  if (leaving !== null) who.add(leaving);
+  if (who.size > 0) for (const c of rec.crafts) c.broughtBy = [...new Set([...(c.broughtBy ?? []), ...who])].sort();
+}
+
+/** A vessel is on the live clock again: whoever takes it ahead from here takes it there anew. */
+export function inThePresent(rec: VesselRec): void {
+  for (const c of rec.crafts) delete c.broughtBy;
 }
 
 /** The accounts whose things stand as solid on `clock` as on the live one about `rec`: `viewer`, and the owners of its craft who are beside it there. */

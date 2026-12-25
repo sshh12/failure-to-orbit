@@ -46,7 +46,7 @@ import { sendHome } from './homecoming';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, byPrincipal, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
-import { broughtAhead, isSolidFor, joinWait } from './solid';
+import { broughtAhead, inThePresent, isSolidFor, joinWait } from './solid';
 import { questionsGoOn } from './timeRules';
 import { timerKind } from './timers';
 
@@ -390,6 +390,8 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: 
   clock.members.delete(who);
   const others = u.pilotsAboard(rec.id).filter((p) => p !== pilot);
   release();
+  broughtAhead(u, rec, null, tick, pilot.accountId);
+  u.touchRow(rec);
   if (others.length > 0) {
     companyChanged(u, others);
     return { ok: true };
@@ -401,7 +403,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: 
     rec.clockId = null;
     rec.status = 'passive';
     u.passiveCount++;
-    broughtAhead(u, rec, clock);
+    broughtAhead(u, rec, clock, tick);
     u.indexPassive(rec);
     u.writeRow(rec);
     appeared(u, rec, null);
@@ -487,6 +489,7 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
     }
     touchClock(u, clock);
   }
+  if (tick <= u.liveTick()) inThePresent(rec);
   if (rec.status === 'passive') {
     settle(u, rec, tick);
     if (rec.landed && tick > rec.headTick) rec.headTick = tick;
@@ -652,7 +655,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
       // rules-u1-u5 ORDER), and that moves her ship in time no further than her own seat would.
       const island = u.islandRec(rec.reservation.islandId);
       const own = Math.max(rec.headTick, u.liveTick());
-      if (island && island.tick > own && !islandParty(u, island).has(pilot.accountId)) {
+      if (island && island.tick > own && ![...islandParty(u, island)].some((a) => linked(u, a, pilot.accountId))) {
         releaseCopy(u, island, rec.id, 'parted');
         // (A removal the reservation deferred is applied with the release, `claims.applyDeferred`: then there is no ship.)
         const still = u.vessels.get(rec.id);

@@ -19,7 +19,7 @@ import type { SupportWorld } from '../support/types';
 import type { StateBuffer } from '../vessel/state';
 import type { Fittings, Probe, Structure, TankRef } from '../vessel/structure';
 import type { ModuleRt, PartRuntime, StepContext, Vessel } from '../vessel/types';
-import { copyState, layoutOf, NUMBERS, readCopy, writeCopy, type Layout } from './fields';
+import { copyState, homeOf, layoutOf, NUMBERS, putValue, readCopy, writeCopy, type Layout } from './fields';
 import type { ActionHook, AddedMass, Authority, Effect, Fitted, Force, ForceSink, KindSet, ModuleAir, ModuleContact, ModuleContext, ModuleKind, ModuleStep, PartFit, Phase, Wrench } from './kind';
 
 /**
@@ -142,6 +142,18 @@ export function readModules(b: StateBuffer, a: Float64Array, n: number, p: PartR
   const layouts = layoutsOf(p.def);
   for (let m = 0; m < layouts.length; m++) n = readCopy(b, a, n, layouts[m]!, p.modules[m]!, p.rt[m]!);
   return n;
+}
+
+/** The vessel stands at another date, `by` ticks later: so does every tick its modules keep (`FieldDef.dated`). */
+export function redateModules(vessel: Vessel, by: number): void {
+  for (const p of vessel.parts) {
+    layoutsOf(p.def).forEach((layout, m) => {
+      for (const slot of layout) {
+        const at = slot.field.dated === true ? homeOf(slot, p.modules[m]!, p.rt[m]!)?.[slot.key] : 0;
+        if (typeof at === 'number' && at !== 0) putValue(slot, p.modules[m]!, p.rt[m]!, at + by);
+      }
+    });
+  }
 }
 
 /** The states of a part's modules as the snapshot states them: copies. */

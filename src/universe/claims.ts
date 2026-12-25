@@ -27,7 +27,7 @@ import { applyDeferred, removeVessel } from './removal';
 import { groundBetween, hangs, roomBetween, standTogether } from './footprint';
 import { appeared, armedMargin, handOver, islandInput, islandPilots, joinDistance, refusedCall, stamp } from './islands';
 import { TPS, byId, byVessel, ticksOf, type CopyRec, type IslandRec, type VesselRec } from './records';
-import { solidWindow } from './solid';
+import { inThePresent, solidWindow } from './solid';
 
 export type ClaimAnswer = { ok: true } | { ok: false; reason: string };
 
@@ -577,6 +577,7 @@ export function commit(u: UniverseCore, islandId: string, epoch: number, vesselI
   u.fateWatch.forEach((set) => set.delete(rec.id));
   u.touchRow(rec);
   rec.status = 'unattended';
+  if (island.tick <= u.liveTick()) inThePresent(rec);
   rec.clockId = clock.id;
   clock.vessels.add(rec.id);
   island.copies.delete(vesselId);

@@ -18,13 +18,14 @@ import { askedBy, scheduleTick } from './clock';
 import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, slowTo, touchClock, withdraw } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
+import { below } from './footprint';
 import { askedToGo, comeHome, companyOf, mayComeHome, sendHome, waitsNoMore } from './homecoming';
 import { joinDistance, toPassive } from './islands';
 import { padHolds } from './pads';
 import { accountsOf, askedOf, principalsOf, sessionId, sessionOf } from './principal';
 import { TPS, byPrincipal, byVessel, msOf, ticksOf, type ClockRec, type MemberRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
 import { screenAgainstClock, screenVessel } from './screening';
-import { carryLimit, carryText, joinWait } from './solid';
+import { carryLimit, carryText, isSolidFor, joinWait, limitTickFor } from './solid';
 import { NOT_YOURS, atLevers, forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
 import { timerKind } from './timers';
 
@@ -283,11 +284,11 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
   if (rec.pad !== null && leavesPad && !(request.kind === 'jumpToClock' && padRejoin(u, rec, clock, request.clockId))) return refuse('On the pad: there is no jump, hold or join from a pad. Launch first');
   // (Whoever flies the clock is at the levers.)
   if (request.kind !== 'invite' && request.kind !== 'meet' && !hasHands(pilot)) handsOn(u, pilot);
+  const on = leftBelow(u, pilot, clock, rec, tick, request);
+  if (on) return refuse(`You stand on ${shipText(u, on.id)}, which does not come along: move off it first`);
   switch (request.kind) {
-    case 'setRate': {
-      const index = Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(request.warpIndex)));
-      return setRate(u, pilot, clock, rec, tick, WARP_LEVELS[index]!);
-    }
+    case 'setRate':
+      return setRate(u, pilot, clock, rec, tick, rateAt(request.warpIndex));
     case 'warpTo':
       return warpTo(u, pilot, clock, rec, tick, request.tick);
     case 'jumpToTick':
@@ -331,6 +332,27 @@ function unchangedBy(u: UniverseCore, clock: ClockRec, rec: VesselRec, tick: num
   for (const l of WARP_LEVELS) if (l <= Math.min(factor, own.cap)) would = l;
   if (would > clock.rate) return null;
   return { ok: true, rate: clock.rate, clockId: clock.id, ...(own.limitedBy !== null ? { reason: own.limitedBy.text } : {}) };
+}
+
+const rateAt = (warpIndex: number): number => WARP_LEVELS[Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(warpIndex)))]!;
+
+/**
+ * NOBODY IS LEFT IN THE AIR: what bears her ship and would not be under it where the request takes her, ahead of the live clock. There
+ * the parked things of others are echoes, and a pilot who does not go along keeps theirs. Null: it all comes, or she goes nowhere.
+ */
+function leftBelow(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: VesselRec, tick: number, request: TimeRequest): VesselRec | null {
+  const warps = request.kind === 'warpTo' || (request.kind === 'setRate' && rateAt(request.warpIndex) > clock.rate);
+  const to = request.kind === 'jumpToClock' ? u.clocks.get(request.clockId) : undefined;
+  const toTick = request.kind === 'warpTo' || request.kind === 'jumpToTick' ? request.tick : warps ? tick + 1 : to ? u.tickOf(to) : tick;
+  if (!rec.landed || rec.pad !== null || toTick <= Math.max(tick, u.liveTick())) return null;
+  const own = clock.kind === 'private' && clock.host === pilot.principal;
+  const party = new Set([pilot.accountId]);
+  for (const m of clock.members.values()) if ((own && goesWith(u, m, pilot)) || (warps && clock.kind === 'shared' && m.bound)) party.add(m.accountId);
+  const stays = (r: VesselRec): boolean => {
+    const aboard = u.pilotsAboard(r.id);
+    return aboard.length > 0 ? aboard.some((p) => !party.has(p.accountId)) : (limitTickFor(u, r, party) ?? Infinity) < toTick;
+  };
+  return below(u, rec).find((r) => isSolidFor(u, r, clock, party, tick) && stays(r)) ?? null;
 }
 
 // ------------------------------------------------------------------------------------------ rate (U6)

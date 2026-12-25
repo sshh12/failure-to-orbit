@@ -137,7 +137,7 @@ export interface CraftRow {
   access?: Access;
   /** The account whose quota it counts for, where that is not its owner: what is given to a crew. */
   placedBy?: string;
-  /** The accounts on the clock it was last put down on ahead of the live one: there it is solid to them. Absent: it never was, or has come home. */
+  /** Who has been with it ahead of the live clock, aboard or on the clock it was put down on: there it is solid to them. Absent: it is in the present, or was when it was last touched. */
   broughtBy?: readonly string[];
 }
 

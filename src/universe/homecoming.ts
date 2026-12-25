@@ -330,8 +330,8 @@ export function mayComeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, c
   return homeRefusal(u, company, clock, company.pilots.map((p) => p.accountId));
 }
 
-/** The company of `pilot` comes home. Who else is on their clock stays there. `agreed`: who was asked and has said yes, the asker among them. `again`: she has waited for somebody who walked there. */
-export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, agreed: readonly PrincipalId[], again = false): TimeAnswer {
+/** The company of `pilot` comes home. Who else is on their clock stays there. `agreed`: who was asked and has said yes, the asker among them. */
+export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, agreed: readonly PrincipalId[]): TimeAnswer {
   const company = companyOf(u, pilot, clock);
   if ('ok' in company) return company;
   const { pilots, persons } = company;
@@ -339,9 +339,9 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, agre
   if (unasked.length > 0) return refuse('othersAboard', `${unasked.map((p) => u.callsignOf(p.accountId)).join(' and ')} would come along and was not asked: ask again`);
   const no = mayComeHome(u, pilot, clock, company);
   if (no) {
-    // (She waits for whoever walks there. They are told once.)
+    // (She waits for whoever walks there.)
     if (no.why === 'people') {
-      if (!again) tellWalkers(u, pilot, no);
+      tellWalkers(u, pilot, no);
       u.arm(waitKey(pilot.principal), u.up + WALKED_ON, HOME_AGAIN, pilot.principal, clock.id, ...agreed);
     }
     return no;
@@ -401,10 +401,18 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, agre
 /** How long a passer-by is given before the place is looked at again, ms. */
 const WALKED_ON = 3000;
 const waitKey = (who: PrincipalId): string => `homeWait:${who}`;
+/** Whoever was told to step aside is told again only after so long out of the way, ms: asking to come home over and over pesters nobody. */
+const TOLD_FOR = 60_000;
 
+/** Whoever walks there is told as they are first seen in the way. */
 function tellWalkers(u: UniverseCore, pilot: PilotRec, no: Refusal): void {
-  const accountIds = [...new Set((no.walkers ?? []).map((id) => u.persons.get(id)!.doc.account))].sort();
-  u.effect({ kind: 'notice', accountIds, notice: 'info', text: `${u.callsignOf(pilot.accountId)} comes in here in a moment: step aside`, vesselIds: [], untilUpMs: null });
+  const { cooldowns } = u.account(pilot.accountId);
+  const accountIds: AccountId[] = [];
+  for (const who of [...new Set((no.walkers ?? []).map((id) => u.persons.get(id)!.doc.account))].sort()) {
+    if ((cooldowns.get(`aside:${who}`) ?? 0) <= u.up) accountIds.push(who);
+    cooldowns.set(`aside:${who}`, u.up + TOLD_FOR);
+  }
+  if (accountIds.length > 0) u.effect({ kind: 'notice', accountIds, notice: 'info', text: `${u.callsignOf(pilot.accountId)} comes in here in a moment: step aside`, vesselIds: [], untilUpMs: null });
 }
 
 /** Whoever does something else with their time waits no longer to come home. */
@@ -414,7 +422,7 @@ const HOME_AGAIN = timerKind('homeAgain', (u, who: string, clockId: string, ...a
   const pilot = u.pilots.get(who);
   const clock = u.clockOf(clockId);
   if (!pilot?.connected || !clock || pilot.clockId !== clockId) return;
-  const answer = comeHome(u, pilot, clock, agreed, true);
+  const answer = comeHome(u, pilot, clock, agreed);
   if (!answer.ok && answer.why !== 'people') u.effect({ kind: 'notice', accountIds: [pilot.accountId], notice: 'info', text: `Not home yet: ${answer.reason ?? ''}`, vesselIds: [], untilUpMs: null });
 }, false);
 

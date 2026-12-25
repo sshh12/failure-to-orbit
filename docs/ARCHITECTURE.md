@@ -177,8 +177,8 @@ now. Never under thrust, in the air or between two bodies. What a pilot leaves b
 takes the whole **company**, all or none: what is docked, latched or riding, whoever is aboard, and friends on foot beside it.
 
 Ships touch only when they are at the same moment. A ship left coasting is solid to anyone who arrives after its last commit. **What rests
-is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid. Towns are
-solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
+is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid, and nobody goes
+ahead from on top of one. Towns are solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
 in `src/universe/{timeRules,clockPlan,homecoming}.ts`. The engine also has meetings, ask-to-advance, hold and follow; the interface does
 not offer them.
 
