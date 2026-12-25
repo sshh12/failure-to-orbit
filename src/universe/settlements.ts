@@ -34,6 +34,7 @@ import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
 import { carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
 import type { SettlementBody } from '@/sim/settlement/types';
+import { standsAt } from '@/sim/support/hold';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { accessOf, findCraft } from './access';
 import { scheduleTick } from './clock';
@@ -494,8 +495,9 @@ export class Settlements implements Settled {
     const held = rec && rec.status !== 'tombstone' ? host.vesselOf(rec.id) : null;
     if (!rec || !held) return no('It is not there any more');
     const { vessel } = held;
-    if (vessel.anchor === null || !rec.landed) return no('It is still moving');
-    const at = vessel.anchor.rFixed;
+    const stood = standsAt(vessel);
+    if (stood === null || !rec.landed) return no('It is still moving');
+    const at = stood.p;
     // (A vessel in the way of a launch is towed off; a town cannot be.)
     if (this.byPad(rec.bodyId, at, rec.radius)) return no('Too near a launch pad: whatever stands here is in the way of every launch');
     const stands = this.standsWith(rec);
@@ -513,7 +515,7 @@ export class Settlements implements Settled {
     if (doc === undefined) {
       const mine = rec.crafts[0]!.ownerId;
       const owner = mine !== null && u.crews.role(mine, who.accountId) !== null ? mine : who.accountId;
-      const said = this.founded(who, { op: 'found', plan: null, at: { body: rec.bodyId, ...placeUnder(at, vessel.anchor.qFixed) }, name: op.name ?? rec.crafts[0]!.name, owner }, room);
+      const said = this.founded(who, { op: 'found', plan: null, at: { body: rec.bodyId, ...placeUnder(at, stood.q) }, name: op.name ?? rec.crafts[0]!.name, owner }, room);
       if (typeof said === 'string') return no(said);
       doc = said;
     }
@@ -627,10 +629,10 @@ export class Settlements implements Settled {
     // (A module is on its place of the quota either way; a jeep that comes out of a garage is one ship more.)
     const full = kindOf(u, m.vehicle) === 'structure' ? null : (placeRefusal(u, k.doc.body, v3.fromTuple(m.p)) ?? slotRefusal(u, m.owner ?? who.accountId, m.vehicle));
     if (full !== null) return no(full);
-    const vessel = vesselOf(m, this.make);
+    const vessel = vesselOf(m, k.doc.body, this.make);
     const { frames, terrain } = host;
     const tick = u.liveTick();
-    vessel.r = quat.rotate(frames.orientAt(k.doc.body, tick / TPS), vessel.anchor!.rFixed);
+    vessel.r = quat.rotate(frames.orientAt(k.doc.body, tick / TPS), vessel.hold!.p);
     putHeld(vessel, frames.aim(new IslandEnv(terrain, null), k.doc.body, vessel.r, tick / TPS));
     vessel.sun = frames.sunSample(k.doc.body, vessel.r, tick / TPS);
     const answer = this.commit(k, said);
