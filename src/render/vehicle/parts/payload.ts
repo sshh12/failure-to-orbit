@@ -182,9 +182,9 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
         phis,
         regions,
         capEnds: true,
-        ...(doorAt === null || b.lod === 2 ? {} : { closed: false }),
         capMat: 'alu-machined',
-        tag: 'petal',
+        // (The edges of the opening lie behind its frame.)
+        ...(doorAt === null || b.lod === 2 ? { tag: 'petal' } : { closed: false, tag: 'petal-cut' }),
         mask: (y: number, _phi: number, r: number, m: MaskOut) => {
           const outer = r > rOut(y) - 1e-4;
           m.ao = outer ? 1 : 0.7;
