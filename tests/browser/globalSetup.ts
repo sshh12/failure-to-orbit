@@ -39,6 +39,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null },
   });
   await server.listen();
+  // The page keeps its connections: Windows now and then refuses a new one (net::ERR_NO_BUFFER_SPACE), and by Node's
+  // five seconds of patience a long flight would open hundreds.
+  if (server.httpServer && 'keepAliveTimeout' in server.httpServer) server.httpServer.keepAliveTimeout = 600_000;
   process.env.E2E_BASE_URL = `http://127.0.0.1:${port}`;
   return () => server.close();
 }
