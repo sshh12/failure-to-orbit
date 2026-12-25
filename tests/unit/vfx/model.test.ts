@@ -93,6 +93,13 @@ describe('vfx data section', () => {
     if (m.type === 'engine') m.plume = 'plume.unknown';
     expect(() => loadVfxData(lib)).toThrow(new RegExp(`parts/${part.id}\\.json: modules\\[\\d+\\]\\.plume "plume\\.unknown"`));
   });
+
+  it('and when a jet does', () => {
+    const lib = structuredClone(defs);
+    const part = Object.values(lib.parts).find((p) => p.modules.some((m) => m.type === 'airEngine' && m.nozzle))!;
+    for (const m of part.modules) if (m.type === 'airEngine' && m.nozzle) m.nozzle.look = 'plume.unknown';
+    expect(() => loadVfxData(lib)).toThrow(new RegExp(`parts/${part.id}\\.json: modules\\[\\d+\\]\\.nozzle\\.look "plume\\.unknown"`));
+  });
 });
 
 describe('plume model', () => {
