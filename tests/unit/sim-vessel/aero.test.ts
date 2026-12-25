@@ -146,6 +146,17 @@ describe('launch stack', () => {
     expect(st.aero.some((e) => shielded.includes(v.parts[e.part]!.instanceId))).toBe(false);
   });
 
+  it('a lander that falls on its engine has the drag of its base: neither its legs nor its engine hide it', () => {
+    const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 6 });
+    computeMassProps(v);
+    const st = structureOf(v);
+    const base = defs.parts['heron-descent-stage']!.aero!.find((e) => e.kind === 'axisymBody')!;
+    if (base.kind !== 'axisymBody') throw new Error('no body');
+    refreshAeroCoefficients(st, 0.2);
+    evalAero(v, st, 1.2, 0, -50, 0, 0, 0, 0, aeroOut);
+    expect(aeroOut.fy / (0.5 * 1.2 * 50 * 50)).toBeGreaterThan(0.9 * base.refArea * machLookup(base.cdAxialAft, 0.2));
+  });
+
   it('cross-flow gives a normal force and a moment at angle of attack; flying backwards uses the blunt table', () => {
     const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });
     computeMassProps(v);

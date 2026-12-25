@@ -255,13 +255,21 @@ function tanksFor(parts: PartRuntime[], craft: number, group: string, resource: 
   return out;
 }
 
-/** Largest (rQ / rP)^2 of the unshielded parts lying ahead (sign +1) or behind (-1) of part `i` along its axis. */
+/** The face of the body a part states to the air, m^2; 0 for legs, an engine or a strut, which hide nothing behind them from the wind. */
+function faceArea(p: PartRuntime): number {
+  let area = 0;
+  for (const e of p.def.aero ?? []) if (e.kind === 'axisymBody' || e.kind === 'bluntCapsule') area = Math.max(area, e.refArea);
+  return area;
+}
+
+/** Largest share of the face of part `i` that one unshielded body ahead of it (sign +1) or behind it (-1) along its axis covers. */
 function coverFraction(parts: PartRuntime[], i: number, sign: number): number {
   const p = parts[i]!;
   const axis = quat.rotate(p.rot, Y_AXIS);
   const b = p.def.bounds;
   const centre = partPoint(p, [0, (b.yMin + b.yMax) / 2, 0]);
   const half = (b.yMax - b.yMin) / 2;
+  const own = faceArea(p);
   let best = 0;
   for (let j = 0; j < parts.length; j++) {
     if (j === i) continue;
@@ -275,8 +283,7 @@ function coverFraction(parts: PartRuntime[], i: number, sign: number): number {
     if (along + (ob.yMax - ob.yMin) / 2 <= half + 1e-6 || along <= 0) continue;
     const lateral = v3.len(v3.addScaled(d, axis, -v3.dot(d, axis)));
     if (lateral > 0.5 * b.radius) continue;
-    const f = Math.min(1, (ob.radius * ob.radius) / (b.radius * b.radius));
-    if (f > best) best = f;
+    best = Math.max(best, Math.min(1, faceArea(o) / own));
   }
   return best;
 }
