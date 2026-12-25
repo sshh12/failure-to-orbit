@@ -389,14 +389,14 @@ describe('state', () => {
         before += written.length;
         for (const o of written) if (o.body.op === 'outcome') bytesBefore += o.body.member.length;
         if (server.member('piece')!.vessel.hold?.kind === 'asleep') asleepAt = i;
-        // Resting but still awake (2 s in): a replica 150 ms ahead has let it fall through its support.
-        if (i === 240) sunk = drawn(18);
+        // Resting but still awake (1.5 s in): a replica 150 ms ahead has let it fall through its support.
+        if (i === 180) sunk = drawn(18);
       } else if (i > asleepAt + 4) after += written.length;
       // (The control tick after it fell asleep carries its last outcome, the one that says 'asleep'.)
       if (server.tick % 4 === 0) expect(replica.replicatedHash(), `control tick ${server.tick - TICK0}`).toBe(server.replicatedHash());
     }
-    // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps two seconds later.
-    expect(asleepAt).toBeGreaterThan(240);
+    // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps a second and a half later.
+    expect(asleepAt).toBeGreaterThan(180);
     expect(asleepAt).toBeLessThan(8 * 120);
     // While it settles: one outcome per control tick for the piece (the held base is never sent), 12 cm sunk at 150 ms.
     expect(before).toBeLessThanOrEqual(Math.ceil((asleepAt + 1) / 4) + 2);

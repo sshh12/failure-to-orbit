@@ -26,7 +26,7 @@ import { controls, DT, earthAir, makeEnv, MOON_MU, MOON_RADIUS, placeUpright, ST
 import { drain, stageScenario } from '../scenarios';
 
 /** When a vessel of the recordings falls asleep: a rule the flights were made under, not a law of motion. */
-const REST = { ...SUPPORT_RULES, restSpeed: 0.05, restRate: 0.2 * DEG, restTime: 2 };
+export const REST = { ...SUPPORT_RULES, restSpeed: 0.05, restRate: 0.2 * DEG, restTime: 2 };
 
 export const FIXTURE_NAMES = ['ascent', 'staging', 'entry', 'touchdown', 'splashdown', 'lunar-ascent'] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];

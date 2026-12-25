@@ -14,7 +14,7 @@ import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
 import { afterCollisions, blast, queueBlast } from './breakage';
-import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll } from './carriers';
+import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll, toldWith } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
@@ -178,6 +178,7 @@ export function step(island: IslandImpl): AdvanceReport {
   if (island.outcomes.size > 0 && island.tick % CONTROL_TICKS === 0) {
     // When the whole step is done, its upkeep included: each member that had a threshold outcome, as it is now, in
     // slot order. (Every operation of a step carries the tick the step ended at: the tick of the state it leaves.)
+    toldWith(island, island.outcomes.keys());
     for (const rec of island.recs) {
       const outcomes = island.outcomes.get(rec);
       if (outcomes) writeOutcome(island, rec, outcomes, touched, follow);
@@ -205,6 +206,7 @@ export function step(island: IslandImpl): AdvanceReport {
 
 /** The outcomes that are told at their own tick (`TOLD_AT_TICK`), written where the island stands. */
 export function tellAtTick(island: IslandImpl, touched: Set<Rec> | null, follow: boolean): void {
+  toldWith(island, island.toldAtTick);
   for (const rec of island.recs) {
     const outcomes = island.toldAtTick.has(rec) ? island.outcomes.get(rec) : undefined;
     if (!outcomes) continue;

@@ -33,6 +33,7 @@ import { collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide
 import { eachTouch } from '../vessel/collide/vessels';
 import { struckFixed, type Collided } from './breakage';
 import type { IslandEnv } from './environment';
+import { isDebris } from './far';
 import { alone, type Near, meet, onItsPad, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -73,6 +74,8 @@ export interface Carrying {
   burdens: Map<Rec, Burden[]>;
   /** The pairs that are solved together: neither is a deck to the other. */
   both: Set<string>;
+  /** Who has met each carrier since a page was last told of that: see `toldWith`. */
+  met: Map<Rec, Set<Rec>>;
 }
 
 export function newCarrying(island: IslandImpl): Carrying {
@@ -85,7 +88,7 @@ export function newCarrying(island: IslandImpl): Carrying {
     place: partPose,
     built: (ref: Extract<FrameRef, { kind: 'part' }>, sub: number) => built(island, ref, sub),
   };
-  return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), both: new Set<string>() });
+  return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), both: new Set<string>(), met: new Map<Rec, Set<Rec>>() });
 }
 
 /** Where a part of a vessel, or a joint of the part, is in the vessel's axes. */
@@ -135,13 +138,19 @@ export function tiedTo(island: IslandImpl, v: Vessel, carrier: Rec): boolean {
   return false;
 }
 
+/**
+ * A piece of wreckage carries nobody by itself: a page is told of one only when it is metres off (`contactDue`), so what meets it
+ * there would meet it in the wrong place. Contacts with it are solved as those of two pieces are, by the server.
+ */
+const carries = (v: Vessel): boolean => !(v.crafts.length === 1 && v.crafts[0]!.parent !== null && isDebris(v));
+
 /** Of two members the one that does not feel the other; null: they are solved together, or have nothing to do with each other. */
 export function unfeeling(island: IslandImpl, a: Rec, b: Rec): Rec | null {
   if (island.reference !== null || island.hook !== island.pass) return null;
   const [ma, mb] = [nominalMass(a.vessel), nominalMass(b.vessel)];
   const { heavyRatio } = island.deps.rules.support;
-  if (ma * heavyRatio < mb) return a.vessel.hold === null ? b : null;
-  return mb * heavyRatio < ma && b.vessel.hold === null ? a : null;
+  if (ma * heavyRatio < mb) return a.vessel.hold === null && carries(b.vessel) ? b : null;
+  return mb * heavyRatio < ma && b.vessel.hold === null && carries(a.vessel) ? a : null;
 }
 
 /** What is heavy lies on what is light: it bears it, so it is felt. */
@@ -243,7 +252,7 @@ function decksNear(island: IslandImpl, rec: Rec, twin: boolean): { rec: Rec; at:
   if (!(most > 0) || !(nominalMass(v) * heavyRatio < most)) return NONE;
   let out: { rec: Rec; at: FrameState; u: Vec3 }[] | null = null;
   for (const other of island.active) {
-    if (other === rec || other.tier !== 'full' || other.removed || other.vessel.id === v.id || other.vessel.parts.length === 0 || !(nominalMass(v) * heavyRatio < nominalMass(other.vessel))) continue;
+    if (other === rec || other.tier !== 'full' || other.removed || other.vessel.id === v.id || other.vessel.parts.length === 0 || !(nominalMass(v) * heavyRatio < nominalMass(other.vessel)) || !carries(other.vessel)) continue;
     const at = startOf(island, other);
     if (at === null) continue;
     const d = v3.sub(v.r, at.o);
@@ -348,6 +357,7 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     list.push(standOf(island, d.rec));
     if (gap <= most) decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '', set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });
   }
+  if (as === '' && island.recordOps && island.mode === 'authoritative') for (const { rec: on } of decks) metOn(island, on, rec);
   if (list.length === 0) return n;
   let support = floors.get(rec);
   if (support === undefined) floors.set(rec, (support = new Floors({ at: () => null }, island.deps.rules.support.heavyRatio)));
@@ -362,6 +372,38 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     id: v.id,
     parts: v.parts,
   };
+}
+
+function metOn(island: IslandImpl, on: Rec, rec: Rec): void {
+  const { met } = island.carrying;
+  const had = met.get(on);
+  if (had === undefined) met.set(on, new Set([rec]));
+  else had.add(rec);
+}
+
+/**
+ * A page makes a craft meet the carrier where the page has that, and what it has of a carrier the server decides about is right from
+ * one outcome to the next only within the tolerances, or not at all where an outcome was replaced by a later one on its way. So
+ * whoever has met a carrier since it was last told is told with it.
+ */
+export function toldWith(island: IslandImpl, told: Iterable<Rec>): void {
+  const { met } = island.carrying;
+  if (met.size === 0) return;
+  for (const [on, riders] of met) {
+    for (const r of riders) if (r.removed || r.vessel.hold !== null) riders.delete(r);
+    if (on.removed || riders.size === 0) met.delete(on);
+  }
+  const all = [...told];
+  for (const on of all) {
+    const riders = met.get(on);
+    if (riders === undefined) continue;
+    met.delete(on);
+    for (const r of riders) {
+      if (island.outcomes.has(r)) continue;
+      island.outcomes.set(r, []);
+      all.push(r);
+    }
+  }
 }
 
 /** What a craft's blows against members that do not feel it break, of either. The server's alone. */

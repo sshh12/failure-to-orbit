@@ -147,6 +147,27 @@ describe('craft at rest on a raft that turns in the swell', () => {
     for (const island of [server, replica]) expect(ids.map((id) => holdOf(island, id)?.frame.kind)).toEqual(['body', 'body']);
   });
 
+  it('a crate that slides while something heavy shakes the raft is where the server has it, on a page that heard no more than the last word of each', () => {
+    const server = floatingHull(s, 20);
+    server.recordOps = true;
+    setDown(s, server, 'engine', 'engine', 0, -40);
+    setDown(s, server, 'crate', 'crate', 5, 40);
+    const [engine, crate] = [server.member('engine')!.vessel, server.member('crate')!.vessel];
+    engine.v = v3.addScaled(engine.v, v3.normalize(engine.r), -1);
+    crate.v = v3.add(crate.v, quat.rotate(server.member(HULL)!.vessel.q, { x: 0, y: 8, z: 0 }));
+    const bytes = server.encode();
+    const ops: AppliedOp[] = [];
+    run(server, 1, (r) => ops.push(...r.ops));
+    const last = new Map(ops.map((o) => [o.vesselId, o]));
+    const replica = decodeIsland(s.deps, bytes, { mode: 'predict' });
+    run(replica, 1, () => {
+      for (const o of last.values()) if (o.tick === replica.tick) replica.applyReported(o);
+    });
+    expect(ops.filter((o) => o.vesselId === HULL).length).toBeGreaterThan(1);
+    expect(holdOf(server, 'crate')).toBeNull();
+    expect(v3.dist(crate.r, replica.member('crate')!.vessel.r)).toBeLessThan(1e-3);
+  });
+
   it('a crate dropped on it from high up breaks, and the raft does not', () => {
     const island = floatingHull(s, 20);
     setDown(s, island, 'crate', 'crate', 5, 40);
