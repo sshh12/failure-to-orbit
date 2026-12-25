@@ -48,6 +48,9 @@ const BESIDE = 1 * DEG;
 /** An hour of waiting is worth this much, m/s; so far ahead it looks for a pass, s. */
 const PATIENCE = 0.5;
 const HORIZON = 30 * 86400;
+/** The way down takes about so many times the speed of the lowest orbit; what the tanks do not hold after that counts as this much dearer, m/s. */
+const DOWN = 1.12;
+const DEAR = 1e4;
 /** The plane is turned this much of an orbit before the place is passed, or whole halves before that. */
 const TURNED = 0.75;
 /** An orbit so many times as high as the low one is still one to come down from. */
@@ -58,8 +61,8 @@ const DROPS = 0.6;
 const RAISED = 4;
 /** It begins to brake there at this share of the full thrust. */
 const BRAKES = 0.9;
-/** The place is asked for until so long after it has come over it, s; and looked at again so long after it was found taken, s. */
-const LANDS = 1800;
+/** The place is asked for until so long after it should stand there, s; and looked at again so long after it was found taken, s. */
+const LATER = 600;
 const WAITS = 60;
 
 /** The leg begins so long before it has to brake, s; a coast shorter than this is not worth a leg of its own. */
@@ -331,8 +334,8 @@ interface Leaving {
   why: 'turn' | 'deorbit';
   ut: number;
   dv: Vec3;
-  /** s at which it comes over the place. */
-  over: number;
+  /** s at which it stands at the place. */
+  lands: number;
 }
 
 /** The cheapest pass over the place, and the first push toward it. Null: there is none it can still turn to. */
@@ -352,7 +355,10 @@ function leaving(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo,
   /** rad it goes round while it brakes, and how long after it has come over the place as it was it stands there. */
   const brakes = (speed * speed) / (2 * BRAKES * accel) / site.radius;
   const late = speed / (2 * BRAKES * accel);
+  /** m/s that are left to turn with. */
+  const spare = craft === null ? 0 : dvDown(s, craft.lands) / SPARE - DOWN * speed;
 
+  /** The push half a turn before it passes over the place at `over`, and when it stands there: the way down is shorter than the orbit, and the place turns on. */
   const deorbit = (over: number): Leaving => {
     let ut = over - period / 2;
     let stands = over + late;
@@ -365,18 +371,18 @@ function leaving(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo,
       dv = v3.addScaled(v3.neg(from.v), v3.normalize(v3.cross(W, from.r)), levelSpeed(body.mu, dip, r, r));
       stands = ut + Math.PI * Math.sqrt(((r + dip) / 2) ** 3 / body.mu) + 2 * late;
     }
-    return { why: 'deorbit', ut, dv, over };
+    return { why: 'deorbit', ut, dv, lands: stands };
   };
-  const turn = (over: number, halves: number): Leaving => {
-    const place = at(over + late);
-    const ut = before(over + late, (TURNED + halves / 2) * 2 * Math.PI - 2 * Math.PI * Math.floor(TURNED + halves / 2), over - (TURNED + halves / 2) * period);
+  const turn = (over: number, lands: number, halves: number): Leaving => {
+    const place = at(lands);
+    const ut = before(lands, (TURNED + halves / 2) * 2 * Math.PI - 2 * Math.PI * Math.floor(TURNED + halves / 2), over - (TURNED + halves / 2) * period);
     const from = propagate(own, ut);
     const normal = v3.normalize(v3.cross(from.r, place));
     const side = v3.dot(normal, W) < 0 ? -1 : 1;
     const up = v3.normalize(from.r);
     const climbing = v3.dot(from.v, up);
     const level = v3.len(v3.reject(from.v, up));
-    return { why: 'turn', ut, dv: v3.sub(v3.addScaled(v3.scale(up, climbing), v3.cross(v3.scale(normal, side), up), level), from.v), over };
+    return { why: 'turn', ut, dv: v3.sub(v3.addScaled(v3.scale(up, climbing), v3.cross(v3.scale(normal, side), up), level), from.v), lands };
   };
 
   let best: Leaving | null = null;
@@ -385,11 +391,14 @@ function leaving(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo,
     const waits = (PATIENCE * (over - now)) / 3600;
     if (waits > least) break;
     const pass = before(over + late, 0, over);
-    const beside = Math.abs(Math.asin(Math.max(-1, Math.min(1, v3.dot(at(pass + late), W)))));
-    const first = beside <= BESIDE ? [deorbit(pass)] : [0, 1, 2].map((halves) => turn(pass, halves));
+    const down = deorbit(pass);
+    const beside = Math.abs(Math.asin(Math.max(-1, Math.min(1, v3.dot(at(down.lands), W)))));
+    const first = beside <= BESIDE ? [down] : [0, 1, 2].map((halves) => turn(pass, down.lands, halves));
     const push = first.find((x) => can(x.ut, x.dv));
     if (push === undefined) continue;
-    const costs = waits + (push.why === 'turn' ? v3.len(push.dv) : 0);
+    const turns = push.why === 'turn' ? v3.len(push.dv) : 0;
+    // (Whoever cannot pay for a turn now waits as long as it takes.)
+    const costs = waits + turns + (turns > spare ? DEAR : 0);
     if (costs < least) [best, least] = [push, costs];
   }
   return best;
@@ -406,7 +415,7 @@ const out: Rung<Reach> = (s, caps, w, goal, began) => {
   const push = leaving(s, caps, w, body, site);
   if (push === null) return cannotPush(caps, 'I find no way down from here.');
   if (push.why === 'turn') return toBurn(s, caps, w, push);
-  const lands = push.over + LANDS;
+  const lands = push.lands + LATER;
   const book: LegDraft['book'] = { place: goal.at, span: { ticks: [Math.round(push.ut * TICKS_PER_SECOND), Math.round(lands * TICKS_PER_SECOND)] } };
   const next = toBurn(s, caps, w, { ...push, dv: clear(s, caps, w, body, site, push) });
   if (next.kind !== 'burn' || s.tick !== began) return { ...next, at: goal.at, book };
@@ -426,7 +435,7 @@ function clear(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, s
   let { dv } = push;
   for (let i = 0; i < RAISED; i++) {
     const v = v3.add(from.v, dv);
-    const spot = spotOf(site, w, body, push.over, { r: from.r, v });
+    const spot = spotOf(site, w, body, push.lands, { r: from.r, v });
     const lowest = wayDown({ ...s, r: from.r, v, tick: Math.round(push.ut * TICKS_PER_SECOND) }, caps, w, spot)?.ahead.grazes ?? 0;
     if (!(lowest > 0)) break;
     const r = v3.len(from.r);

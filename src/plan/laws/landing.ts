@@ -537,7 +537,14 @@ function falls(d: Descent, s: Pick<PlanState, 'tick' | 'r' | 'v' | 'q'> & Tanks)
   const kg = s.kg - s.stages.slice(0, -d.craft.lands).reduce((sum, x) => sum + x.left + x.dry, 0);
   const brakes = ((FALLS * v3.lenSq(s.v) * kg) / (2 * d.from * stage.thrust) + NEARLY) / ground;
   if (ahead < brakes || ahead > 2 * Math.PI - PASSED) return here;
-  const then = timeOfTrueAnomaly(own, Math.atan2(v3.dot(spot, Q), v3.dot(spot, P)) - brakes, t);
+  // (The place turns on while it falls.)
+  let then: number | null = t;
+  for (let i = 0; i < 4 && then !== null; i++) {
+    const place = spotAt(d, then);
+    const next = timeOfTrueAnomaly(own, Math.atan2(v3.dot(place, Q), v3.dot(place, P)) - brakes, t);
+    if (i > 0 && next !== null && next - then > (own.period ?? Infinity) / 2) return here;
+    then = next;
+  }
   const lowest = own.conic.tPeriapsis + (own.period === null ? 0 : own.period * Math.ceil((t - own.conic.tPeriapsis) / own.period));
   if (then === null || (rp < ground + ALOFT && lowest > t && lowest < then)) return here;
   const at = propagate(own, then);

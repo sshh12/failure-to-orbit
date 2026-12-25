@@ -90,8 +90,11 @@ describe('from a low orbit to a place on a body without air', () => {
     expect(off.length, off.join('\n')).toBeLessThanOrEqual(2);
   });
 
-  it.each(['mercury', 'ceres'])('stands on %s as well, where the ground pulls more or hardly at all', { timeout: 120e3 }, (body) => {
-    for (const i of [0, 2]) {
+  it.each([
+    ['mercury', [0, 2]],
+    ['ceres', [0, 1, 2, 3, 4, 5, 6, 7]],
+  ])('stands on %s as well, where the ground pulls more, or hardly at all and turns on during the way down', { timeout: 120e3 }, (body, ships) => {
+    for (const i of ships) {
       const { ship, spot } = somewhere(body, i);
       ship.fly(40 * DAY);
       expect(stands(ship), flown(ship)).toBe(true);
