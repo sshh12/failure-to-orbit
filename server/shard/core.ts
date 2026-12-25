@@ -55,6 +55,7 @@ import { setAside } from './setAside';
 import { DirectoryCore, rulesOfSettings, type IslandPart, type SessionPart } from './directory';
 import { homeGround, ShardGround, type PadGround } from './ground';
 import { LaneExecutor } from './lanes';
+import { WantedOut } from './out/documents';
 import { IslandOut, SlowOut } from './out/island';
 import { NearOut } from './out/near';
 import { Beat, type Out, type ShardSession } from './out/out';
@@ -216,6 +217,7 @@ export class ShardCore {
   /** What a session is told of the island it is in and of what flies near, by part (./out), made with the host. */
   private islandOut!: IslandOut;
   private records!: RecordsOut;
+  private wantedOut!: WantedOut;
   private outs: readonly Out[] = [];
   private readonly feedBeat = new Beat(() => 1000);
   private started = false;
@@ -625,7 +627,8 @@ export class ShardCore {
     const stream = new IslandStream(host, { told: (e, at) => this.dir.effect(e, at) });
     this.islandOut = new IslandOut(host, stream);
     this.records = new RecordsOut(this.port, stream);
-    this.outs = [this.islandOut, new NearOut(this.port, stream, () => this.rules.limits), new SlowOut(stream), this.records];
+    this.wantedOut = new WantedOut({ structure: stream.structures.source });
+    this.outs = [this.wantedOut, this.islandOut, new NearOut(this.port, stream, () => this.rules.limits), new SlowOut(stream), this.records];
     return stream;
   }
 
@@ -968,6 +971,9 @@ export class ShardCore {
       case 'rates':
         s.rates = m.rates;
         return;
+      case 'want':
+        this.wantedOut.want(s, m.docs);
+        return;
       case 'resync': {
         // The client's replica cannot be reconciled (protocol 7): the island is in the session's next frame. One
         // that names an island or an epoch the session is no longer in is dropped: the enter of the new one is
@@ -982,7 +988,7 @@ export class ShardCore {
         return;
       }
       default:
-        // (What a client looks at, wants or can take changes nothing here; pings and the time sync never leave the gateway.)
+        // (What a client looks at or can take changes nothing here; pings and the time sync never leave the gateway.)
         return;
     }
   }

@@ -9,10 +9,11 @@ export { applyStoreMessage, createNetStores, MutableStore, FEED_LINES, OFFLINE_L
 export { ClientCensus, classify, patchAt, type CensusViewer, type Classified, type DocumentOutcome, type EchoReason } from './census';
 export { KEEP_ALIVE_WORKER_SOURCE, workerScheduler, type WorkerLike } from './keepAlive';
 export { REGION_RADIUS } from './groundRegions';
-export { NearSet, NEAR_BLEND_MS, nearLostMs, type NearStats } from './near';
-export { Documents, type HeldDocument } from './documents';
+export { NearSet, nearLostMs, type NearStats } from './near';
+export { Delay, Eased, Track, type Sample } from './tracks';
+export { Documents } from './documents';
 export { launchOf, seatOf, spawnOf } from './enter';
-export { FrameTable } from './frames';
+export { DrawnFrames, FrameTable, partFrame } from './frames';
 export type { Handlers } from './handlers';
 export { Offsets, type Offset } from './offsets';
 export { People, type PersonEntry, type PersonSample } from './people';

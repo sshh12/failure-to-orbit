@@ -15,7 +15,7 @@
  *     and the largest step of its drawn place between two frames that its drawn velocity does not explain.
  */
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
-import { NEAR_BLEND_MS } from '@/client/net/near';
+import { FADE_MOST } from '@/client/net/tracks';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { anyEngineBurning } from '@/sim/modules/engine';
 import type { Vessel } from '@/sim/vessel';
@@ -171,8 +171,8 @@ export class Watch {
       for (const [id, st] of near.states) {
         if (!st.drawn) continue;
         if (st.burning) this.burnt.set(id, now);
-        // (What a thrust did between two samples is still being eased away for `NEAR_BLEND_MS` after the first that says it is over.)
-        const burning = now - (this.burnt.get(id) ?? -Infinity) <= NEAR_BLEND_MS + 1000 / 60;
+        // (What a thrust did between two samples is still being eased away for up to `FADE_MOST` after the first that says it is over.)
+        const burning = now - (this.burnt.get(id) ?? -Infinity) <= FADE_MOST + 1000 / 60;
         this.pending.push({ tick: near.tick, id, r: st.r, tier: st.band, burning, rest: st.rest, sampleAge: near.tick - st.sampleTick, atMs: now });
         states.set(id, { r: st.r, v: st.v, tick: near.tick });
       }

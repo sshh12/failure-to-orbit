@@ -111,6 +111,7 @@ import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { vesselOfRows } from './core';
+import { Structures } from './documentsOut';
 import { restsAs } from './footprint';
 import { FrameTable } from './frameTable';
 import { anchorCraft, expiryOf, isClaimable, sweep, sweepDue } from './keep';
@@ -1739,12 +1740,15 @@ export class IslandStream implements HostListener {
    * range's clearing, and every effect that is handed to the directory's side (`told`).
    */
   private sequence = 0;
+  /** How each vessel is built, for whoever sees it from outside. */
+  readonly structures: Structures;
 
   constructor(
     readonly host: UniverseHost,
     options: StreamOptions,
   ) {
     this.told = options.told;
+    this.structures = new Structures(host.u.defs, (id) => host.heldAs(id));
     host.taps.push(this);
   }
 
@@ -2571,10 +2575,11 @@ export class IslandStream implements HostListener {
     const row = vesselOfRows(this.port.vessels, id);
     const crafts = row?.crafts ?? [];
     const rights = crafts.map((c) => ({ owner: c.ownerId, access: accessBits(accessOf(this.port, c)) }));
-    const said = JSON.stringify([crafts.map((c) => c.vehicleId), rights]);
+    const built = this.structures.of(id);
+    const said = JSON.stringify([built?.vehicle, built?.revision, rights]);
     if (f.nearSet.get(id) === said) return null;
     f.nearSet.set(id, said);
-    return { is: 'came', what: 'vessel', id, vehicle: crafts.length === 1 && row!.kind === 'ship' ? vehicleNumber(this.port.defs, crafts[0]!.vehicleId) : 0, revision: 0, rights };
+    return { is: 'came', what: 'vessel', id, vehicle: built?.vehicle ? vehicleNumber(this.port.defs, built.vehicle) : 0, revision: built?.revision ?? 0, rights };
   }
 
   /** The module fields told as they change, as they stand now, by vessel. */
