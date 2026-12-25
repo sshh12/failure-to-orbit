@@ -12,6 +12,7 @@ import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit, propagate, timeOfTrueAnomaly } from '@/sim/orbit';
 import { apsidesOf, bodyAt, bodyOf, floorOf, lowOf } from '../body';
 import { burning, inTime } from '../laws/burn';
+import { lookAt, restsIn, stillOff } from '../laws/landing';
 import { levelSpeed } from '../laws/meet';
 import { ascend, climbTo } from '../legs/ascend';
 import { dvDown, lander, landingPush, wayDown, type DownTo, type Spot } from '../legs/brake';
@@ -37,11 +38,9 @@ const ROUGH = 0.3;
 /** Room to what stands there, in times both sizes. */
 const ROOM = 1.5;
 
-/** The ground before the place is looked at every so many m, for so many m. */
-const LOOKS = 500;
-const LOOKED_AT = 50e3;
-/** A craft nearer to the place than this, rad, comes straight from where it is; one further away along its path. */
-const NEAR_BY = 1;
+/** The ground is looked at so far before the place, rad. A craft that is nearer comes straight from where it is, also when it has just passed the place by so much; any other along its path. */
+const LOOKED_AT = 1;
+const PASSED = 0.35;
 
 /** How far beside its path the braking brings a craft for nothing, rad. */
 const BESIDE = 1 * DEG;
@@ -68,9 +67,12 @@ const WAITS = 60;
 /** The leg begins so long before it has to brake, s; a coast shorter than this is not worth a leg of its own. */
 const EARLY = 90;
 const SHORT = 60;
-/** So low and so slow over the ground it only has to be set down, m and m/s, if it is this near the place, m. */
+/** So low and so slow over the ground, and this near to the place, it only has to be set down, m, m/s and m. */
 const OVER = 45;
 const DRIFTS = 2;
+const BESIDE_IT = 22;
+/** Lower than this over the ground no way leads to a place, m: whoever is there and beside it was brought there by a hand, and stays. */
+const BROUGHT = 80;
 /** What it may have to spare for a way down to be flown, as a share of it. */
 const SPARE = 1.03;
 /** To rise again and come down once more takes about so many times the speed of a low orbit. */
@@ -86,10 +88,19 @@ const secondsOf = (s: PlanState): number => s.tick / TICKS_PER_SECOND;
 
 // ------------------------------------------------------------------------------------------------ the place
 
+/** The ground in a direction in the axes of the body, m from the middle; `known`: a map says so. */
+type Ground = (dir: Vec3) => { radius: number; slope: number; rough: number; known: boolean };
+/** Why a craft cannot stand there; null: it can. */
+type Suits = (dir: Vec3) => string | null;
+
 interface Site {
   /** Unit vector to it, axes of the body, and the ground there, m from the middle. */
   dir: Vec3;
   radius: number;
+  ground: Ground;
+  suits: Suits;
+  /** It was given exactly, and is not to be changed for one beside it. */
+  exact: boolean;
   /** rad from north; null: any. */
   heading: number | null;
   /** Where it was asked for, and why it is not there. */
@@ -107,13 +118,31 @@ const found = new WeakMap<object, { w: PlanWorld; began: number; site: Site | No
 function siteOf(at: PlaceRef, s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, began: number): Site | No {
   const was = found.get(at);
   if (was?.w === w && was.began === began) return was.site;
-  const site = findSite(at, s, caps, w, body);
+  const site = findSite(at, s, caps, w, body, began);
   found.set(at, { w, began, site });
   return site;
 }
 
-function findSite(at: PlaceRef, s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo): Site | No {
-  if (at.kind === 'point') return choose(latLonToDir(at.lat, at.lon), at.heading ?? null, s, caps, w, body);
+/** The ground as the map has it, set right near a craft that sees how high it really is over it. */
+function groundFor(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, began: number): Ground {
+  const map = (dir: Vec3): ReturnType<PlanWorld['ground']> => {
+    const { lat, lon } = dirToLatLon(dir);
+    return w.ground(body.id, lat, lon);
+  };
+  // (What is only expected has seen nothing.)
+  const sees = s.tick === began && !s.landed;
+  const below = under(s, w, body);
+  const real = v3.len(s.r) - s.alt - caps.size.below;
+  const off = sees ? real - body.radius - (map(below)?.height ?? 0) : 0;
+  return (dir) => {
+    const at = map(dir);
+    if (at === null) return { radius: sees ? real : body.radius, slope: 0, rough: 0, known: false };
+    return { radius: body.radius + at.height + off * stillOff(v3.angle(dir, below) * body.radius), slope: at.slope, rough: at.rough, known: true };
+  };
+}
+
+function findSite(at: PlaceRef, s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, began: number): Site | No {
+  if (at.kind === 'point') return choose(latLonToDir(at.lat, at.lon), at.heading ?? null, s, caps, w, body, began);
   const place = w.resolve(at, s.tick);
   if (place === null || 'wait' in place) return { no: 'Nobody can say where that is yet.' };
   const craft = place.frame.kind === 'part' ? w.craft(place.frame.craft, s.tick) : null;
@@ -121,34 +150,33 @@ function findSite(at: PlaceRef, s: PlanState, caps: Capabilities, w: PlanWorld, 
   const p = craft?.r ?? place.p;
   const fixed = place.frame.kind === 'body' ? p : quat.rotateInv(systemOf(w).orientation(body.id, secondsOf(s)), p);
   const dir = v3.normalize(fixed);
-  if (at.kind === 'craft' || at.kind === 'port') return choose(dir, null, s, caps, w, body);
-  const { lat, lon } = dirToLatLon(dir);
-  const ground = w.ground(body.id, lat, lon);
-  return { dir, radius: ground === null ? v3.len(fixed) : body.radius + ground.height, heading: place.heading, asked: dir, moved: null, no: null, known: true };
+  if (at.kind === 'craft' || at.kind === 'port') return choose(dir, null, s, caps, w, body, began);
+  const ground = groundFor(s, caps, w, body, began);
+  const { radius, known } = ground(dir);
+  return { dir, radius: known ? radius : v3.len(fixed), ground, suits: () => null, exact: true, heading: place.heading, asked: dir, moved: null, no: null, known: true };
 }
 
 /** The nearest ground to a point that a craft can stand on. */
-function choose(asked: Vec3, heading: number | null, s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo): Site {
+function choose(asked: Vec3, heading: number | null, s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, began: number): Site {
+  const ground = groundFor(s, caps, w, body, began);
   const stands = lander(s, caps)?.caps ?? caps;
   const steepest = Math.min(SLOPE, SLOPE_SHARE * (stands.space?.legs?.slope ?? SLOPE));
   const turned = systemOf(w).orientation(body.id, secondsOf(s));
   const look = (dir: Vec3): { radius: number; known: boolean; slope: number; no: string | null } => {
-    const { lat, lon } = dirToLatLon(dir);
-    const ground = w.ground(body.id, lat, lon);
-    const radius = body.radius + (ground?.height ?? 0);
+    const { radius, slope, rough, known } = ground(dir);
     const r = quat.rotate(turned, v3.scale(dir, radius));
     const id = w.near({ ...s, r });
     const other = id === null ? null : w.craft(id, s.tick);
     const no =
       other !== null && v3.dist(other.r, r) < ROOM * (other.radius + stands.size.radius) ? 'something stands there'
-      : ground === null ? null
-      : ground.slope > steepest ? 'too steep there'
-      : ground.rough > ROUGH ? 'the ground is broken there'
+      : slope > steepest ? 'too steep there'
+      : rough > ROUGH ? 'the ground is broken there'
       : null;
-    return { radius, known: ground !== null, slope: ground?.slope ?? 0, no };
+    return { radius, known, slope, no };
   };
   const first = look(asked);
-  const site = (dir: Vec3, at: typeof first, moved: string | null): Site => ({ dir, radius: at.radius, heading, asked, moved, no: at.no, known: at.known });
+  const suits: Suits = (dir) => look(dir).no;
+  const site = (dir: Vec3, at: typeof first, moved: string | null): Site => ({ dir, radius: at.radius, ground, suits, exact: false, heading, asked, moved, no: at.no, known: at.known });
   if (first.no === null) return site(asked, first, null);
   const pole = v3.unitZ();
   const north = v3.normalize(Math.abs(asked.z) > 0.999999 ? v3.reject(v3.unitX(), asked) : v3.reject(pole, asked));
@@ -170,29 +198,34 @@ function choose(asked: Vec3, heading: number | null, s: PlanState, caps: Capabil
   return least!;
 }
 
+/** The place under the craft, axes of the body. */
+const under = (s: PlanState, w: PlanWorld, body: BodyInfo): Vec3 => quat.rotateInv(systemOf(w).orientation(body.id, secondsOf(s)), v3.normalize(s.r));
+
 /** Over the ground from the craft to a place, m. */
-function awayFrom(s: PlanState, dir: Vec3, w: PlanWorld, body: BodyInfo): number {
-  return v3.angle(quat.rotateInv(systemOf(w).orientation(body.id, secondsOf(s)), s.r), dir) * body.radius;
-}
+const awayFrom = (s: PlanState, dir: Vec3, w: PlanWorld, body: BodyInfo): number => v3.angle(under(s, w, body), dir) * body.radius;
 
 /** The place in axes of the sky at `ut`, and the ground that a craft at `r` with `v` comes over on its way there. */
 function spotOf(site: Site, w: PlanWorld, body: BodyInfo, ut: number, { r, v }: Pick<PlanState, 'r' | 'v'>): Spot {
   const turned = systemOf(w).orientation(body.id, ut);
   const up = quat.rotate(turned, site.dir);
-  const heights: number[] = [];
-  const back = v3.reject(v3.angle(r, up) < NEAR_BY ? r : v3.cross(up, v3.cross(r, v)), up);
+  const way: number[] = [];
+  const off = v3.angle(r, up);
+  const straight = off < PASSED || (off < LOOKED_AT && v3.dot(v, v3.reject(up, r)) > 0);
+  // (Over a body that turns it does not come from where its path about the middle leads.)
+  const comes = v3.sub(v3.scale(v3.cross(v3.cross(r, v), up), 1 / site.radius), v3.scale(v3.cross(body.spin, up), site.radius));
+  const back = v3.reject(straight ? r : v3.neg(comes), up);
   if (v3.len(back) > 1e-9 && site.known) {
     const from = quat.rotateInv(turned, v3.normalize(back));
-    for (let m = 0; m <= LOOKED_AT; m += LOOKS) {
-      const { lat, lon } = dirToLatLon(v3.addScaled(v3.scale(site.dir, Math.cos(m / site.radius)), from, Math.sin(m / site.radius)));
-      heights.push(body.radius + (w.ground(body.id, lat, lon)?.height ?? 0) - site.radius);
+    const far = straight ? off : LOOKED_AT;
+    for (let i = 0, at = 0; i === 0 || lookAt(i - 1) / site.radius < far; i++) {
+      at = lookAt(i) / site.radius;
+      way.push(i === 0 ? 0 : Math.round(site.ground(v3.addScaled(v3.scale(site.dir, Math.cos(at)), from, Math.sin(at))).radius - site.radius));
     }
-    heights[0] = 0;
   }
   const pole = quat.rotate(turned, v3.unitZ());
   const north = v3.reject(pole, up);
   const faces = site.heading === null || v3.len(north) < 1e-6 ? null : v3.addScaled(v3.scale(v3.normalize(north), Math.cos(site.heading)), v3.cross(v3.normalize(north), up), Math.sin(site.heading));
-  return { spot: v3.toTuple(v3.scale(up, site.radius)), at: ut, way: { step: LOOKS, heights }, faces: faces && v3.toTuple(faces) };
+  return { spot: v3.toTuple(v3.scale(up, site.radius)), at: ut, way, over: false, faces: faces && v3.toTuple(faces) };
 }
 
 // ------------------------------------------------------------------------------------------------ the legs
@@ -223,10 +256,10 @@ const descent: Rung<Reach> = (s, caps, w, goal, began) => {
   if (s.landed || apsidesOf(s, body).pe >= floorOf(body.def)) return null;
   const site = siteOf(goal.at, s, caps, w, body, began);
   if (!('dir' in site)) return site;
-  const next = down(s, caps, w, goal.at, body, site);
+  const next = down(s, caps, w, goal.at, body, site, began);
   if (next?.lacks === 0) return next.leg;
   // (Only a craft that is there now goes up again: a plan that would end like that has not enough to burn, and says so.)
-  return (s.tick === began ? again(s, caps, w, body) : null) ?? short(s, caps, next) ?? tooLate(s, caps, w, body, site);
+  return (s.tick === began ? again(s, caps, w, body) : null) ?? short(s, caps, next) ?? noWay(s, caps, w, body, site, began);
 };
 
 /** A way down that the tanks do not pay for: the planner says what is missing, unless it is in a stage above, which it would count as well. */
@@ -235,16 +268,29 @@ function short(s: PlanState, caps: Capabilities, next: ReturnType<typeof down>):
   return lander(s, caps)!.lands > 1 && next.lacks > 0 ? { no: `The stage that lands has ${speed(Math.ceil(next.lacks))} too little.` } : next.leg;
 }
 
+/** Where a craft that is low over the place, or beside it, is set down: on it, or where a hand has brought it. Null: it has to fly there yet. */
+function standsAt(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, site: Site, began: number): { site: Site; now: string; next: string } | null {
+  const here = under(s, w, body);
+  const height = v3.len(s.r) - site.ground(here).radius - (lander(s, caps)?.caps.size.below ?? 0);
+  const flat = flatSpeed(s, body);
+  if (height < OVER && flat < DRIFTS && awayFrom(s, site.dir, w, body) < BESIDE_IT) return { site, ...words(site, 'Setting down', 'Set down') };
+  if (site.exact || s.tick !== began || height > BROUGHT) return null;
+  const turned = systemOf(w).orientation(body.id, secondsOf(s));
+  const along = quat.rotateInv(turned, v3.reject(v3.sub(s.v, v3.cross(body.spin, s.r)), v3.normalize(s.r)));
+  const dir = v3.normalize(v3.addScaled(here, along, restsIn(flat, body.mu / v3.lenSq(s.r)) / Math.max(1e-9, flat) / body.radius));
+  const away = Math.min(v3.angle(dir, site.dir), v3.angle(dir, site.asked)) * body.radius;
+  if (away > THERE || site.suits(dir) !== null) return null;
+  return { site: { ...site, dir, radius: site.ground(dir).radius }, now: 'Setting down here', next: 'Set down here' };
+}
+
 /** From a path that leads to the ground on to the place, and the m/s that are missing for it. Null: it is not to be reached. */
-function down(s: PlanState, caps: Capabilities, w: PlanWorld, at: PlaceRef, body: BodyInfo, site: Site): { leg: LegDraft; lacks: number } | null {
+function down(s: PlanState, caps: Capabilities, w: PlanWorld, at: PlaceRef, body: BodyInfo, site: Site, began: number): { leg: LegDraft; lacks: number } | null {
   const now = secondsOf(s);
-  if (s.alt < OVER && flatSpeed(s, body) < DRIFTS && awayFrom(s, site.asked, w, body) < THERE) {
-    // (Whom a hand has moved a little from the spot is set down where that was.)
-    const off = awayFrom(s, site.dir, w, body);
-    const below = lander(s, caps)?.caps.size.below ?? 0;
-    const under = off > OVER / 2 ? { ...site, dir: quat.rotateInv(systemOf(w).orientation(body.id, now), v3.normalize(s.r)), radius: v3.len(s.r) - s.alt - below, moved: null } : site;
-    const way = wayDown(s, caps, w, spotOf(under, w, body, now, s));
-    if (way?.ahead.end === 'down') return { leg: draft('touchdown', s, at, way.params, words(under, 'Setting down', 'Set down')), lacks: 0 };
+  const low = standsAt(s, caps, w, body, site, began);
+  if (low !== null) {
+    const way = wayDown(s, caps, w, { ...spotOf(low.site, w, body, now, s), over: true });
+    // (Whoever is there now is set down however that ends: nothing else is better.)
+    if (way !== null && (way.ahead.end === 'down' || s.tick === began)) return { leg: draft('touchdown', s, at, way.params, low), lacks: 0 };
   }
   const way = wayDown(s, caps, w, spotOf(site, w, body, now, s));
   if (way === null || way.ahead.end !== 'down') return null;
@@ -265,9 +311,10 @@ function again(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo): 
   return up === 'done' || 'no' in up || (up.kind === 'ascend' && ascend.applies(s, caps, w) !== null) ? null : up;
 }
 
-function tooLate(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, site: Site): No {
+function noWay(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, site: Site, began: number): No {
   if (lander(s, caps) === null) return { no: 'No landing legs under an engine.' };
   if (burning(s) === null) return { no: 'Its engines have nothing to burn.' };
+  if (s.tick !== began) return { no: 'I find no way down to there from here.' };
   return { no: `It is too late to land there: it comes down before it can stop, ${metres(awayFrom(s, site.dir, w, body))} away.` };
 }
 
@@ -275,22 +322,22 @@ function tooLate(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo,
  * Whoever falls and does not get into orbit any more, by the leg `up` that would take it there, comes down where it can stop, on the best
  * ground there; so does one that is about to stand. Null: it climbs, or nothing can be done.
  */
-export function comeDown(s: PlanState, caps: Capabilities, w: PlanWorld, up: ReturnType<Rung<Reach>>): LegDraft | null {
+export function comeDown(s: PlanState, caps: Capabilities, w: PlanWorld, up: ReturnType<Rung<Reach>>, began: number): LegDraft | null {
   const body = bodyOf(w, s.body)!;
   const craft = lander(s, caps);
   if (body.def.atmosphere || craft === null) return null;
   const fast = flatSpeed(s, body);
-  const stands = s.alt < OVER && fast < DRIFTS;
+  const low = s.alt < OVER && fast < DRIFTS;
   const climbs = up !== null && up !== 'done' && !('no' in up) && (up.kind !== 'ascend' || (ascend.applies(s, caps, w) === null && affords(s, caps, ONCE * Math.sqrt(body.mu / body.radius) - fast)));
-  if (climbs && !stands) return null;
+  if (climbs && !low) return null;
   const over = v3.normalize(s.r);
   const along = v3.reject(v3.sub(s.v, v3.cross(body.spin, s.r)), over);
   const stops = (fast * fast) / (2 * BRAKES * landingPush(s, craft.lands));
   for (const share of STOPS) {
-    const way = stands ? 0 : (share * stops + fast * TURNS) / v3.len(s.r);
-    const under = v3.addScaled(v3.scale(over, Math.cos(way)), along, Math.sin(way) / Math.max(1e-9, fast));
-    const site = choose(quat.rotateInv(systemOf(w).orientation(body.id, secondsOf(s)), under), null, s, caps, w, body);
-    const next = down(s, caps, w, { kind: 'point', body: body.id, ...dirToLatLon(site.dir) }, body, site);
+    const way = low ? 0 : (share * stops + fast * TURNS) / v3.len(s.r);
+    const there = v3.addScaled(v3.scale(over, Math.cos(way)), along, Math.sin(way) / Math.max(1e-9, fast));
+    const site = choose(quat.rotateInv(systemOf(w).orientation(body.id, secondsOf(s)), there), null, s, caps, w, body, began);
+    const next = down(s, caps, w, { kind: 'point', body: body.id, ...dirToLatLon(site.dir) }, body, site, began);
     if (next?.lacks === 0) return next.leg;
   }
   return null;
@@ -416,6 +463,7 @@ const out: Rung<Reach> = (s, caps, w, goal, began) => {
   if (push === null) return cannotPush(caps, 'I find no way down from here.');
   if (push.why === 'turn') return toBurn(s, caps, w, push);
   const lands = push.lands + LATER;
+  // (On the clock of the ship, the only one a plan knows: the place is one for all clocks, and who books it does that in up-time.)
   const book: LegDraft['book'] = { place: goal.at, span: { ticks: [Math.round(push.ut * TICKS_PER_SECOND), Math.round(lands * TICKS_PER_SECOND)] } };
   const next = toBurn(s, caps, w, { ...push, dv: clear(s, caps, w, body, site, push) });
   if (next.kind !== 'burn' || s.tick !== began) return { ...next, at: goal.at, book };
@@ -449,7 +497,8 @@ export const LAND: Ladder<Reach> = [
   (s, caps, w, goal, began) => (bodyAt(w, goal.at, s.tick) === s.body ? landed(s, caps, w, goal, began) : null),
   loose,
   elsewhere,
-  INBOUND as Rung<Reach>,
+  // (The ladders import each other: what another one gives is there only once all are loaded.)
+  (...at) => INBOUND(...at),
   descent,
   lowOrbit,
   out,

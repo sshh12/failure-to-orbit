@@ -30,7 +30,7 @@ export const HOLD: Ladder<GoalOf<'hold'>> = [
     const { ap } = apsidesOf(s, body);
     const orbit: Goal = { kind: 'orbit', body: s.body, pe: low, ap: Number.isFinite(ap) && body.radius + ap < (body.soiRadius ?? Infinity) / 2 ? Math.max(low, ap) : low, plane: 'any' };
     const up = climb(ORBIT, s, caps, w, orbit, began);
-    return comeDown(s, caps, w, up) ?? up;
+    return comeDown(s, caps, w, up, began) ?? up;
   },
   (s, _caps, _w, goal, began) => {
     const until = began + Math.round((goal.seconds ?? 0) * TICKS_PER_SECOND);

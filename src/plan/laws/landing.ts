@@ -9,7 +9,7 @@ import type { PlanState } from '@/core/contracts/plan';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
-import { makeOrbit, propagate, timeOfTrueAnomaly } from '@/sim/orbit';
+import { makeOrbit, nextApsisTime, nextRadiusCrossing, propagate, timeOfTrueAnomaly, type Orbit } from '@/sim/orbit';
 import { SEPARATION } from './burn';
 
 /** What a landing is told once; axes of the sky, about the body. */
@@ -20,8 +20,10 @@ export interface Descent {
   /** The ground at the spot, m from the middle of the body, and the second it is there: it turns with the body. */
   spot: Vec3Tuple;
   at: number;
-  /** The ground before the spot, along the path: m over the ground at the spot, every `step` m, the spot first. */
-  way: { step: number; heights: number[] };
+  /** The ground before the spot, along the path: m over the ground at the spot, `lookAt(i)` m before it. */
+  way: number[];
+  /** It is over the spot and only has to be set down: nothing is left to brake for. */
+  over: boolean;
   /** Share of the full thrust that it begins to brake at. */
   from: number;
   craft: {
@@ -125,17 +127,27 @@ const IN_FRONT = 0.2;
 /** Straight down begins at this height, m, this slow over the ground, m/s. */
 const READY = 30;
 const READY_DRIFT = 1;
-/** s on the way ahead at which the ground is looked at, and the room it is to leave, m and as a share of the way. */
+/** s on the way ahead at which the ground is looked at, and the room it is to leave, m and as a share of the way to the spot, up to a most, m. */
 const AHEAD = [6, 12, 24, 40] as const;
 const ROOM = 60;
 const ROOM_SHARE = 0.02;
+const ROOM_MOST = 1000;
+/** A map leaves out what is small, and is off by that. A craft sees by how much where it is; `away` m from there so much of it still holds. */
+const FADES = 1500;
+export const stillOff = (away: number): number => Math.max(0, 1 - away / FADES);
 
-/** Where the ground is `height` m over the spot's, m before it. */
-export function groundOn({ way: { step, heights } }: Descent, before: number): number {
-  if (heights.length === 0) return 0;
-  const at = Math.min(heights.length - 1, Math.max(0, before / step));
+/** The ground is looked at every so many m, so many times, and from there on ever wider apart: far off only mountains matter. */
+const LOOK = 500;
+const EVEN = 64;
+export const lookAt = (i: number): number => (i <= EVEN ? i * LOOK : EVEN * LOOK * (1 + 1 / EVEN) ** (i - EVEN));
+const lookOf = (before: number): number => (before <= EVEN * LOOK ? before / LOOK : EVEN + Math.log(before / (EVEN * LOOK)) / Math.log1p(1 / EVEN));
+
+/** How high the ground lies `before` m before the spot, m over the ground there. */
+export function groundOn({ way }: Descent, before: number): number {
+  if (way.length === 0) return 0;
+  const at = Math.min(way.length - 1, lookOf(Math.max(0, before)));
   const i = Math.floor(at);
-  const [a, b] = [heights[i]!, heights[Math.min(heights.length - 1, i + 1)]!];
+  const [a, b] = [way[i]!, way[Math.min(way.length - 1, i + 1)]!];
   return a + (b - a) * (at - i);
 }
 
@@ -197,6 +209,10 @@ function closing(range: number, pull: number): number {
   return Math.min(CLOSING * range, speed);
 }
 const leanAt = (speed: number): number => (LEANS.find(([upTo]) => speed <= upTo) ?? LEANS.at(-1)!)[1];
+/** m over the ground in which a craft that flies level at `speed` comes to rest. */
+export const restsIn = (speed: number, pull: number): number => (speed * speed) / (2 * Math.max(1e-3, pull * Math.tan(leanAt(speed))));
+/** m/s that it takes to come down from `height` m over the ground without haste. */
+const sinks = (height: number, pull: number): number => 1.3 * Math.sqrt(2 * pull * Math.max(0, height)) + 3 * SINK_TIME * pull;
 
 interface Thrust {
   /** m/s^2 of the full engine and of the least it gives. */
@@ -205,22 +221,21 @@ interface Thrust {
 }
 
 /** How fast it sinks `h` m over the ground it is to stand on, m/s. */
-function sinkAt(d: Descent, h: number, weight: number, { full, least }: Thrust): number {
-  const { touch, once } = d.craft;
+function sinkAt({ craft: { touch } }: Descent, h: number, weight: number, { full }: Thrust): number {
   if (h <= 0) return touch;
-  // (An engine that cannot hold it up without lifting it stops it once, a little over its least.)
-  if (once && 1.2 * least > weight) return Math.sqrt(touch * touch + 2 * (1.2 * least - weight) * h);
   return Math.max(touch, Math.min(h / SINK_TIME, Math.sqrt(2 * SINK_SHARE * Math.max(0.1 * weight, full - weight) * h)));
 }
 
 export class Landing {
   private braking = false;
-  private near = false;
+  private near: boolean;
   /** The spot it stands on in the end when that is not the one it was told: with the ground, m from the middle, and when. */
   private other: { spot: Vec3Tuple; at: number } | null = null;
   private astray = false;
   private dives = false;
   private on = false;
+  /** m by which the ground under the craft is higher than the map has it. */
+  private off = 0;
   /** m/s the engine still owes. */
   private owes = 0;
   private stages: number | null = null;
@@ -228,12 +243,14 @@ export class Landing {
   private clear = -Infinity;
   private last: number | null = null;
 
-  constructor(private readonly d: Descent) {}
+  constructor(private readonly d: Descent) {
+    this.near = d.over;
+  }
 
   /** It is to stand where it comes to rest: a hand has moved it there. */
   here(look: Look): void {
     const s = seenFrom(this.d, look);
-    this.settle(look, s, s.pull * Math.tan(leanAt(SLOW)));
+    this.settle(look, s);
   }
 
   step(look: Look): Order {
@@ -245,6 +262,9 @@ export class Landing {
     const { force, least } = look.engine;
     const thrust: Thrust = { full: force / look.kg, least: (force * least) / look.kg };
     const along = v3.dot(s.flat, s.toward);
+    const off = this.other === null ? s.height - look.alt - (along > 0 ? groundOn(d, s.range) : 0) : 0;
+    // (On its side its lowest point is not its feet.)
+    this.off = Math.sign(off) * Math.max(0, Math.abs(off) - d.craft.below);
     this.near ||= this.comesNear(s, along);
     const at = this.near ? this.fly(look, s, thrust) : this.brake(look, s, thrust);
     const size = v3.len(at.accel);
@@ -261,13 +281,13 @@ export class Landing {
     const holds = at.lifts !== null && upright > UPRIGHT_ENOUGH;
     const goes = phase !== 'wait' && look.t >= this.clear && thrust.full > 0 && (holds || straight > Math.cos(OFF));
     const wanted = holds ? at.lifts! / upright / thrust.full : need * straight;
-    const speed = v3.len(s.flat);
     return {
       phase,
       nose,
       share: this.lever(goes ? wanted : 0, goes, look, thrust, dt),
       press,
-      ready: this.near && look.alt < READY && s.range < CONE_FOOT + 2 * CONE * READY && speed < READY_DRIFT,
+      // (With nearly dry tanks it goes on by itself: between two legs nothing would hold it up.)
+      ready: this.near && look.alt < READY && s.range < CONE_FOOT + 2 * CONE * READY && v3.len(s.flat) < READY_DRIFT && look.dv > sinks(look.alt, s.pull),
       astray: this.astray,
       range: s.range,
       need,
@@ -309,7 +329,9 @@ export class Landing {
     const last = 3 * left <= EASES * along;
     const evenly = last ? (2 * along * along) / (3 * left) : (6 / EASES ** 2) * (2 * left - Math.sqrt(4 * left * left - (along * along * EASES * EASES) / 3));
     let back = Math.min(most, evenly);
-    const stops = s.weight + Math.max(0, -s.climb) ** 2 / (2 * Math.max(1, STOPS_IN * look.alt));
+    // (With the ground this much higher than the map has it, the way ends under it: it goes on level, well over what else is not on the map.)
+    const buried = this.off > look.alt;
+    const stops = s.weight + Math.max(0, -s.climb) ** 2 / (2 * Math.max(1, buried ? look.alt - GATE : STOPS_IN * look.alt));
     let lift = 0;
     let time = 0;
     // Down first: what is left of the thrust is for the way over the ground, and a spot that is too near for it is flown past.
@@ -317,7 +339,7 @@ export class Landing {
       time = last ? (2 * along) / back : along / back + EASES / 2;
       lift = Math.min(most, past ? stops : this.lifts(s, Math.max(1, time), along, thrust));
       // (Too high for the time that braking takes, or begun late, it falls and is caught before the ground.)
-      this.dives = this.dives ? lift < stops : lift < s.weight && this.falls(look, s, thrust);
+      this.dives = lift < stops && (this.dives || ((lift < s.weight || buried) && this.falls(look, s, thrust)));
       if (this.dives) lift = Math.min(most, stops);
       back = Math.min(back, Math.sqrt(Math.max(0.01 * most * most, most * most - lift * lift)));
     }
@@ -329,11 +351,11 @@ export class Landing {
   /** The push up, m/s^2, that has it at the gate in `time` s, and clear of the ground on the way there. */
   private lifts(s: Seen, time: number, along: number, thrust: Thrust): number {
     const gate = sinkAt(this.d, GATE, s.pull, thrust);
-    let up = (6 * (GATE - s.height)) / (time * time) - (4 * s.climb - 2 * gate) / time;
+    let up = (6 * (GATE + this.off * stillOff(s.range) - s.height)) / (time * time) - (4 * s.climb - 2 * gate) / time;
     for (const t of AHEAD) {
       if (t > time) break;
       const before = s.range - along * t;
-      const over = groundOn(this.d, before) + ROOM + ROOM_SHARE * Math.max(0, before);
+      const over = groundOn(this.d, before) + this.off * stillOff(along * t) + ROOM + Math.min(ROOM_MOST, ROOM_SHARE * Math.max(0, before));
       if (s.height + s.climb * t - (s.weight * t * t) / 2 < over) up = Math.max(up, (2 * (over - s.height - s.climb * t)) / (t * t));
     }
     return Math.max(0, up + s.weight);
@@ -353,10 +375,10 @@ export class Landing {
     const speed = v3.len(seen.flat);
     const push = pull * Math.tan(leanAt(speed));
     let s = seen;
-    let height = s.range < AWAY ? look.alt : Math.min(look.alt, s.height);
-    if (!this.astray && s.range > AWAY && look.dv < pull * this.way(s, push) + 1.3 * Math.sqrt(2 * pull * Math.max(0, height)) + 3 * SINK_TIME * pull) {
+    let height = s.range < AWAY ? look.alt : Math.min(look.alt, s.height - this.off * stillOff(s.range));
+    if (!this.astray && s.range > AWAY && look.dv < pull * this.way(s, push) + sinks(height, pull)) {
       this.astray = true;
-      this.settle(look, s, push);
+      this.settle(look, s);
       s = seenFrom(this.d, look, spotAt({ ...this.d, ...this.other! }, look.t));
       height = look.alt;
     }
@@ -384,9 +406,9 @@ export class Landing {
   }
 
   /** The spot is from now on the ground it comes to rest over. */
-  private settle(look: Look, s: Seen, slows: number): void {
+  private settle(look: Look, s: Seen): void {
     const speed = v3.len(s.flat);
-    const on = v3.addScaled(look.r, s.flat, speed / (2 * Math.max(slows, 1e-3)));
+    const on = v3.addScaled(look.r, s.flat, restsIn(speed, s.pull) / Math.max(1e-9, speed));
     this.other = { spot: v3.toTuple(v3.scale(on, (v3.len(look.r) - look.alt - this.d.craft.below) / v3.len(on))), at: look.t };
   }
 
@@ -438,17 +460,16 @@ export interface Ahead extends Moment {
 
 type Tanks = Pick<PlanState, 'kg' | 'stages'>;
 
-/** Longest that is looked ahead, s; steps in which it falls or brakes, and in which it lands, s. */
+/** So long after the lowest point of its fall it stands, s, or never will; steps in which it falls or brakes, and in which it lands, s. */
 const LONGEST = 7200;
 const STRIDE = 1;
 const STEP = 0.2;
 /** Under this distance the short steps begin, m. */
 const NEARLY = 3000;
-/** Room over the ground that a good way down leaves: m, and as a share of the way that is left; near the spot less. */
-const CLEAR = [500, 0.05] as const;
+/** Room over the ground that a good way down leaves: m, and as a share of the way that is left, up to a most; near the spot less. */
+const CLEAR = [500, 0.05, 3000] as const;
 const CLEAR_LAST = [30, 0.1] as const;
-/** From so many m before the spot. */
-const LOOKED_AT = 50e3;
+const roomAt = (before: number): number => Math.min(CLEAR[0] + CLEAR[1] * before, CLEAR_LAST[0] + CLEAR_LAST[1] * before, CLEAR[2]);
 /** Faster than so many times what it is meant to be it does not stand, m/s on top. */
 const HARD = 2;
 
@@ -456,17 +477,16 @@ const HARD = 2;
 export function foresee(d: Descent, s: Pick<PlanState, 'tick' | 'r' | 'v' | 'q'> & Tanks, strength = 1, strays = true): Ahead {
   const law = new Landing(d);
   const stages = s.stages.map((x) => ({ ...x }));
-  const t0 = s.tick / TICKS_PER_SECOND;
   let { kg } = s;
-  let { t, r, v, nose } = falls(d, s);
+  let { t, r, v, nose, grazes } = falls(d, s);
   let on = stages[0]?.lit === true;
   let [dv, short, starts] = [0, 0, 0];
   let [ready, lit]: (Moment | null)[] = [null, null];
-  let grazes = -Infinity;
   let astray = false;
   const now = (range: number): Moment => ({ t, r, v, nose, dv, short, starts, range });
   const over = (end: Ahead['end'], range: number): Ahead => ({ ...now(range), end, ready: ready!, lit: lit!, astray, grazes });
-  while (t - t0 < LONGEST) {
+  const until = LONGEST + (meetsGround(makeOrbit('', d.mu, r, v, t), v3.len(v3.fromTuple(d.spot)), t) ?? t);
+  while (t < until) {
     const seen = seenFrom(d, { t, r, v });
     const comes = v3.dot(seen.flat, seen.toward) > 0;
     const alt = seen.height - (comes ? groundOn(d, seen.range) : 0);
@@ -478,7 +498,9 @@ export function foresee(d: Descent, s: Pick<PlanState, 'tick' | 'r' | 'v' | 'q'>
     const force = first && (!empty || last) ? first.thrust * strength : 0;
     const order = law.step({ t, r, v, nose, alt, kg, engine: { force: force / strength, least: first?.minThrottle ?? 1, fade: first?.fade ?? 0 }, stages: stages.length, dv: last && strays ? velocityLeft({ kg, stages: stages.slice(0, 1) }) : Infinity });
     astray = order.astray;
-    if (order.phase !== 'near' && comes && seen.range < LOOKED_AT) grazes = Math.max(grazes, Math.min(CLEAR[0] + CLEAR[1] * seen.range, CLEAR_LAST[0] + CLEAR_LAST[1] * seen.range) - alt);
+    // (An engine that burns to the ground and gives more than the weight at its least never lets it down there.)
+    if (d.craft.once && order.phase === 'near' && first && first.thrust * first.minThrottle > seen.pull * kg) return over('hard', seen.range);
+    if (order.phase !== 'near' && comes) grazes = Math.max(grazes, roomAt(seen.range) - alt);
     if (order.phase !== 'wait') lit ??= now(seen.range);
     if (order.ready) ready ??= now(seen.range);
     if (order.press && first) {
@@ -520,15 +542,17 @@ const PASSED = 0.35;
 /** It must stay so far over the ground at the spot on the way there, m. */
 const ALOFT = 1000;
 
+/** When a path that leads into the ground, or nearly, is at its lowest, s; null: it does not lead there, or no more. */
+const meetsGround = (own: Orbit, ground: number, t: number): number | null => (own.conic.p / (1 + own.conic.e) < ground + ALOFT ? nextApsisTime(own, 'periapsis', t) : null);
+
 /** The craft where it soon begins to brake: until then it falls along its path, however far round the body, and is turned in good time. */
-function falls(d: Descent, s: Pick<PlanState, 'tick' | 'r' | 'v' | 'q'> & Tanks): Pick<Moment, 't' | 'r' | 'v' | 'nose'> {
+function falls(d: Descent, s: Pick<PlanState, 'tick' | 'r' | 'v' | 'q'> & Tanks): Pick<Moment, 't' | 'r' | 'v' | 'nose'> & { grazes: number } {
   const t = s.tick / TICKS_PER_SECOND;
-  const here = { t, r: s.r, v: s.v, nose: quat.rotate(s.q, v3.unitY()) };
+  const here = { t, r: s.r, v: s.v, nose: quat.rotate(s.q, v3.unitY()), grazes: -Infinity };
   const stage = s.stages.at(-d.craft.lands);
   if (!stage || !(stage.thrust > 0)) return here;
   const own = makeOrbit('', d.mu, s.r, s.v, t);
   const { P, Q, W, p, e } = own.conic;
-  const rp = p / (1 + e);
   const spot = spotAt(d, t);
   const ground = v3.len(spot);
   const back = v3.cross(W, s.r);
@@ -536,20 +560,42 @@ function falls(d: Descent, s: Pick<PlanState, 'tick' | 'r' | 'v' | 'q'> & Tanks)
   const ahead = angle < 0 ? angle + 2 * Math.PI : angle;
   const kg = s.kg - s.stages.slice(0, -d.craft.lands).reduce((sum, x) => sum + x.left + x.dry, 0);
   const brakes = ((FALLS * v3.lenSq(s.v) * kg) / (2 * d.from * stage.thrust) + NEARLY) / ground;
-  if (ahead < brakes || ahead > 2 * Math.PI - PASSED) return here;
   // (The place turns on while it falls.)
-  let then: number | null = t;
+  let then: number | null = ahead < brakes || ahead > 2 * Math.PI - PASSED ? null : t;
   for (let i = 0; i < 4 && then !== null; i++) {
     const place = spotAt(d, then);
-    const next = timeOfTrueAnomaly(own, Math.atan2(v3.dot(place, Q), v3.dot(place, P)) - brakes, t);
-    if (i > 0 && next !== null && next - then > (own.period ?? Infinity) / 2) return here;
-    then = next;
+    const next: number | null = timeOfTrueAnomaly(own, Math.atan2(v3.dot(place, Q), v3.dot(place, P)) - brakes, t);
+    then = i > 0 && next !== null && next - then > (own.period ?? Infinity) / 2 ? null : next;
   }
-  const lowest = own.conic.tPeriapsis + (own.period === null ? 0 : own.period * Math.ceil((t - own.conic.tPeriapsis) / own.period));
-  if (then === null || (rp < ground + ALOFT && lowest > t && lowest < then)) return here;
-  const at = propagate(own, then);
+  const lowest = meetsGround(own, ground, t);
+  if (lowest !== null && (then === null || lowest < then)) {
+    // It meets the ground before that: it falls to where it has to begin to stop.
+    const spare = (d.from * stage.thrust) / kg - d.mu / (ground * ground);
+    const stops = (FALLS * (v3.lenSq(s.v) + 2 * d.mu * (1 / ground - 1 / v3.len(s.r)))) / (2 * spare) + NEARLY;
+    const high = spare > 0 ? nextRadiusCrossing(own, ground + stops, -1, t) : null;
+    if (high === null || high > lowest) return here;
+    const at = propagate(own, high);
+    return { t: high, r: at.r, v: at.v, nose: v3.normalize(v3.neg(at.v)), grazes: -Infinity };
+  }
+  if (then === null) return here;
+  let at = propagate(own, then);
   if (v3.len(at.r) < ground + ALOFT) return here;
-  return { t: then, r: at.r, v: at.v, nose: v3.normalize(v3.neg(v3.reject(at.v, v3.normalize(at.r)))) };
+  // What it passes over until then, seen back from there: a mountain in the way is as far as it falls.
+  const there = Math.atan2(v3.dot(at.r, Q), v3.dot(at.r, P)) + brakes;
+  let grazes = -Infinity;
+  let blocked: number | null = null;
+  for (let i = Math.ceil(lookOf(brakes * ground)); i < d.way.length && lookAt(i) < ahead * ground; i++) {
+    const height = p / (1 + e * Math.cos(there - lookAt(i) / ground)) - ground - d.craft.below - d.way[i]!;
+    if (height < CLEAR[0]) blocked = i;
+    grazes = Math.max(grazes, roomAt(lookAt(i)) - height);
+  }
+  if (blocked !== null) {
+    const before = lookAt(blocked + 2) / ground;
+    then = before < ahead ? timeOfTrueAnomaly(own, there - before, t) : null;
+    if (then === null) return { ...here, grazes };
+    at = propagate(own, then);
+  }
+  return { t: then, r: at.r, v: at.v, grazes, nose: v3.normalize(v3.neg(v3.reject(at.v, v3.normalize(at.r)))) };
 }
 
 function velocityLeft({ kg, stages }: Tanks): number {

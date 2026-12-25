@@ -93,7 +93,8 @@ describe('from a low orbit to a place on a body without air', () => {
   it.each([
     ['mercury', [0, 2]],
     ['ceres', [0, 1, 2, 3, 4, 5, 6, 7]],
-  ])('stands on %s as well, where the ground pulls more, or hardly at all and turns on during the way down', { timeout: 120e3 }, (body, ships) => {
+    ['miranda', [0, 1]],
+  ])('stands on %s as well, where the ground pulls more, or hardly at all and turns on during hours of falling', { timeout: 120e3 }, (body, ships) => {
     for (const i of ships) {
       const { ship, spot } = somewhere(body, i);
       ship.fly(40 * DAY);
@@ -117,6 +118,45 @@ describe('from a low orbit to a place on a body without air', () => {
       expect(ship.from(spot)).toBeLessThan(10);
       expect(least).toBeGreaterThan(100);
     }
+  });
+
+  it('comes over a range 8 km high that stands far before the spot, where it is still fast', { timeout: 120e3 }, () => {
+    for (const i of [2, 3, 5]) {
+      const at = somewhere('moon', i);
+      const ground = (dir: Vec3): number => 8000 * Math.exp(-(((v3.angle(dir, at.spot) * system.body('moon').radius - 100e3) / 15e3) ** 2));
+      const { ship, spot } = somewhere('moon', i, { ground });
+      let least = Infinity;
+      ship.fly(40 * DAY, (d) => {
+        if (d.from(spot) > 50e3) least = Math.min(least, d.state.alt);
+        return false;
+      });
+      expect(stands(ship), flown(ship)).toBe(true);
+      expect(ship.from(spot)).toBeLessThan(10);
+      expect(least).toBeGreaterThan(500);
+    }
+  });
+
+  it.each([-500, -100, -40, 40, 100, 500])('stands on the spot when the map has the ground %i m higher than it is', { timeout: 60e3 }, (off) => {
+    for (const i of [0, 1]) {
+      const { ship, spot } = somewhere('moon', i, { world: { ground: () => ({ height: off, slope: 0, rough: 0 }) } });
+      ship.fly(40 * DAY);
+      expect(stands(ship), flown(ship)).toBe(true);
+      expect(ship.end?.kind).toBe('done');
+      expect(ship.refused).toBeNull();
+      expect(ship.from(spot)).toBeLessThan(10);
+    }
+  });
+
+  it('lands with an engine that can be lit only twice more, but not where it cannot hover', { timeout: 60e3 }, () => {
+    const down = somewhere('moon', 3, { starts: 2 });
+    down.ship.fly(40 * DAY);
+    expect(stands(down.ship), flown(down.ship)).toBe(true);
+    expect(down.ship.from(down.spot)).toBeLessThan(10);
+    // (Hardly any weight: at its least it lifts the ship off.)
+    const { ship } = somewhere('ceres', 1, { starts: 2 });
+    ship.fly(60);
+    expect(ship.end?.kind).toBe('failed');
+    expect(ship.legs).toEqual([]);
   });
 });
 
@@ -160,29 +200,47 @@ describe('something goes wrong on the way down', () => {
     expect(ship.end?.kind).toBe('done');
   });
 
-  it('is set down where a hand at the stick has brought it', { timeout: 60e3 }, () => {
+  it('is set down where a hand at the stick has brought it, when Auto has the ship back', { timeout: 60e3 }, () => {
     const ship = before('moon', { height: 60, range: 5, flat: 0, climb: -4 }, ONE_STAGE);
     const from = ship.env.ut;
-    let beside = 0;
+    let beside: number | null = null;
     ship.fly(600, (d) => {
       const t = d.env.ut - from;
       d.hand = t > 2 && t < 5 ? { yaw: t < 3.5 ? 0.6 : -0.6 } : null;
-      beside = Math.max(beside, d.from(SPOT));
+      if (t > 9 && beside === null) {
+        beside = d.from(SPOT);
+        d.asks(landAt('moon', 0, 0));
+      }
       return false;
     });
     expect(stands(ship), flown(ship)).toBe(true);
     expect(ship.end?.kind).toBe('done');
-    expect(beside).toBeGreaterThan(8);
-    expect(ship.from(SPOT)).toBeGreaterThan(6);
+    expect(beside).toBeGreaterThan(30);
+    expect(ship.from(SPOT)).toBeGreaterThan(beside!);
+    expect(ship.from(SPOT)).toBeLessThan(100);
     expect(ship.touch!.drift).toBeLessThan(0.5);
+  });
+
+  it('is left to the hand that took the stick and never gave it back', { timeout: 60e3 }, () => {
+    const ship = before('moon', { height: 100, range: 5, flat: 0, climb: -4 }, ONE_STAGE);
+    const from = ship.env.ut;
+    ship.fly(600, (d) => {
+      d.hand = d.env.ut - from > 2 && d.env.ut - from < 3 ? { yaw: 0.1 } : null;
+      return false;
+    });
+    expect(ship.end?.kind).toBe('held');
+    expect(ship.env.ut - from).toBeLessThan(12);
   });
 });
 
 describe('a place it has to be careful with', () => {
-  it('stands beside a spot that is too steep, and says where', { timeout: 60e3 }, () => {
+  it.each([
+    [60, 100],
+    [210, 300],
+  ])('stands beside a spot that is too steep for %i m around, and says where', { timeout: 60e3 }, (steep, goes) => {
     const start = somewhere('moon', 0);
     const near = (lat: number, lon: number): number => v3.angle(latLonToDir(lat, lon), start.spot) * system.body('moon').radius;
-    const world: Start['world'] = { ground: (_body, lat, lon) => ({ height: 0, slope: near(lat, lon) < 60 ? 20 * DEG : 0, rough: 0 }) };
+    const world: Start['world'] = { ground: (_body, lat, lon) => ({ height: 0, slope: near(lat, lon) < steep ? 20 * DEG : 0, rough: 0 }) };
     const { ship, spot } = somewhere('moon', 0, { world });
     const said = new Set<string>();
     ship.fly(40 * DAY, (d) => {
@@ -190,15 +248,14 @@ describe('a place it has to be careful with', () => {
       return false;
     });
     expect(stands(ship), flown(ship)).toBe(true);
-    expect(ship.from(spot)).toBeGreaterThan(60);
-    expect(ship.from(spot)).toBeLessThan(110);
-    expect([...said].join('\n')).toMatch(/100 m (north|south|east|west)[a-z-]* of there: too steep there/);
+    expect(ship.end?.kind).toBe('done');
+    expect(Math.abs(ship.from(spot) - goes)).toBeLessThan(10);
+    expect([...said].join('\n')).toMatch(new RegExp(`${goes} m (north|south|east|west)[a-z-]* of there: too steep there`));
   });
 
-  it('stands beside a craft that it is sent to, with room between them', { timeout: 60e3 }, () => {
+  it.each([12, 60])('stands beside a craft of %i m that it is sent to, with room between them', { timeout: 60e3 }, (size) => {
     const { ship: probe, spot } = somewhere('moon', 1);
     const { radius, spin } = system.body('moon');
-    const size = 12;
     const craft: NonNullable<Start['world']>['craft'] = (id, tick) => {
       if (id !== 'other') return null;
       const q = system.orientation('moon', tick / TICKS_PER_SECOND);
@@ -219,7 +276,7 @@ describe('a place it has to be careful with', () => {
     expect(stands(ship), flown(ship)).toBe(true);
     expect(ship.end?.kind).toBe('done');
     expect(ship.from(spot)).toBeGreaterThan(size + probe.capabilities.size.radius);
-    expect(ship.from(spot)).toBeLessThan(100);
+    expect(ship.from(spot)).toBeLessThan(2 * size + 100);
   });
 
   it('says how much propellant is missing before it leaves its orbit', () => {

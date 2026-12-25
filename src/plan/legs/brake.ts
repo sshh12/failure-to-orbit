@@ -18,7 +18,7 @@ export interface DownTo extends Descent {
 }
 
 /** The place a craft is to stand at: the ground there in axes of the sky at `at` s, and the heights before it. */
-export type Spot = Pick<DownTo, 'spot' | 'at' | 'way' | 'faces'>;
+export type Spot = Pick<DownTo, 'spot' | 'at' | 'way' | 'faces' | 'over'>;
 
 /** Softest the ground is met, m/s, and the share of what the legs bear. */
 const TOUCH = 1;

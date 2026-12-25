@@ -31,6 +31,8 @@ export interface Start {
   ut?: number;
   /** Its engines give so many times what the plan is told. */
   strength?: number;
+  /** So often they can still be lit; without it as often as is wanted. */
+  starts?: number;
   /** Height of the ground, m, along a direction in the axes of the body. */
   ground?: (dir: Vec3) => number;
   world?: Partial<PlanWorld>;
@@ -53,8 +55,9 @@ export class Descent {
   dead = false;
   /** Fastest it met the ground, m/s. */
   touch: { sink: number; drift: number } | null = null;
-  /** What somebody at the stick holds: while it is not null the attitude is theirs. */
+  /** What somebody at the stick holds. The attitude is theirs until Auto is pressed again: a stick that is let go of only stands still. */
   hand: Partial<Record<'pitch' | 'yaw' | 'roll', number>> | null = null;
+  private lent = false;
   record!: GoalRecord;
   private flyer!: Flyer;
   private caps: { of: string; are: Capabilities } | null = null;
@@ -66,7 +69,7 @@ export class Descent {
     private readonly start: Start,
     goal: Goal,
   ) {
-    const { vehicle, fired, tanks = {}, body, ut = 0, ground = () => 0, strength = 1 } = start;
+    const { vehicle, fired, tanks = {}, body, ut = 0, ground = () => 0, strength = 1, starts } = start;
     this.vessel = assembleVessel(defs, vehicle, { stagesAlreadyFired: 0 });
     for (let k = 0; k < fired; k++) applyStageInstant(this.vessel, k);
     this.vessel.hold = null;
@@ -75,6 +78,7 @@ export class Descent {
       for (const [name, kg] of Object.entries(tanks[p.instanceId] ?? {})) p.resources[p.def.resources!.findIndex((x) => x.resource === name)] = kg;
       if (strength !== 1) p.def = { ...p.def, modules: p.def.modules.map((m) => (m.type === 'engine' ? { ...m, thrustVac: m.thrustVac * strength } : m)) };
     }
+    if (starts !== undefined) for (const m of this.vessel.parts.flatMap((p) => p.modules)) if (m.type === 'engine') m.ignitionsLeft = starts;
     computeMassProps(this.vessel);
     setSasEnabled(this.vessel, true);
     const info = system.body(body);
@@ -95,6 +99,7 @@ export class Descent {
     };
     this.flyer = new Flyer(LEGS, this.record);
     this.end = this.refused = this.touch = null;
+    this.lent = false;
     this.legs.length = 0;
     return this;
   }
@@ -148,7 +153,9 @@ export class Descent {
     const state = this.state;
     const profile = controlProfiles(this.defs).get('rocket')!;
     const body = this.system.body(env.bodyId);
-    const view = seen({ vessel, state, caps: this.capabilities, body, station: { drivers: profile.groups.map((g) => (g === 'attitude' && this.hand !== null ? 'hand' : 'plan')), level: 'hold', warned: 0 }, profile, ahead: 0 });
+    this.lent ||= this.hand !== null;
+    const drivers = profile.groups.map((g) => (g !== 'attitude' || !this.lent ? 'plan' : this.hand !== null ? 'hand' : 'assist'));
+    const view = seen({ vessel, state, caps: this.capabilities, body, station: { drivers, level: 'hold', warned: 0 }, profile, ahead: 0 });
     let jump: number | null = null;
     let out: LegOutput | null = null;
     const was = this.record.leg?.kind;
@@ -173,7 +180,7 @@ export class Descent {
       this.put(at.r, at.v, jump * DT);
       return;
     }
-    const held: Record<string, number> | null = this.hand && { pitch: 0, yaw: 0, roll: 0, ...this.hand };
+    const held: Record<string, number> | null = this.lent ? { pitch: 0, yaw: 0, roll: 0, ...this.hand } : null;
     const c = (name: string): number => held?.[name] ?? this.channels[name] ?? 0;
     const stick = controls({ throttle: this.dead ? 0 : c('throttle'), pitch: c('pitch'), yaw: c('yaw'), roll: c('roll'), translate: { x: c('slideX'), y: c('slideY'), z: c('slideZ') } });
     for (let i = 0; i < TICK; i++) {
