@@ -258,7 +258,8 @@ function counted(u: UniverseCore, accountId: AccountId, structures: boolean): { 
   return out;
 }
 
-export const slotsUsed = (u: UniverseCore, accountId: AccountId, structures = false): number => counted(u, accountId, structures).length;
+/** (A module that stands in a town is on the quota of whoever placed it.) */
+export const slotsUsed = (u: UniverseCore, accountId: AccountId, structures = false): number => counted(u, accountId, structures).length + (structures ? (u.towns?.placedBy(accountId) ?? 0) : 0);
 
 /** How many of what stands unused longest a refusal names. */
 const NAMED = 3;
@@ -268,7 +269,7 @@ export function slotRefusal(u: UniverseCore, accountId: AccountId, vehicleId: st
   const structure = kindOf(u, vehicleId) === 'structure';
   const most = structure ? u.rules.expiry.structureSlots : u.rules.expiry.shipSlots;
   const all = counted(u, accountId, structure);
-  if (all.length < most) return null;
+  if (slotsUsed(u, accountId, structure) < most) return null;
   const unused = all
     .filter(({ rec, craft }) => rec.status === 'passive' && rec.pad === null && craft.abandonedBy === null)
     .sort((a, b) => a.rec.expiryBaseWallMs - b.rec.expiryBaseWallMs || (a.craft.craftId < b.craft.craftId ? -1 : 1))
@@ -356,7 +357,7 @@ export function sweep(u: UniverseCore): SweepReport {
   // An account that has nothing, that nobody acts for and that was not here for `accountRetention`.
   const acting = new Set([...u.pilots.values()].map((p) => p.accountId));
   for (const a of [...u.accounts.values()].sort((x, y) => byText(x.id, y.id))) {
-    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0 || (after(a.lastSessionWallMs, e.accountRetention) ?? NEVER) > wall) continue;
+    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0 || (u.towns?.placedBy(a.id) ?? 0) > 0 || (after(a.lastSessionWallMs, e.accountRetention) ?? NEVER) > wall) continue;
     u.accounts.delete(a.id);
     report.accountsDeleted.push(a.id);
   }

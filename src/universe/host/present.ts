@@ -57,7 +57,7 @@ export interface Settled {
 }
 
 /** An upright capsule of radius `r` about a line of length `l`, its middle `up` above the origin. */
-function capsule(r: number, l: number, up = 0): Solid {
+export function capsule(r: number, l: number, up = 0): Solid {
   const piece = newPiece();
   Object.assign(piece, { kind: SEGMENT, cy: up, hh: l / 2, margin: r, bound: l / 2 + r, thin: 2 * r });
   const box = new Float64Array(6);
