@@ -38,6 +38,7 @@ import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { actOf, BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand, type SeatWord } from '@/sim/island';
 import { controlProfiles } from '@/sim/control/stations';
+import { makersFor } from '@/sim/settlement/makers';
 import type { Vessel } from '@/sim/vessel';
 import { PATCH_REFRESH_STEPS, Planning } from '@/sim/view/planning';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
@@ -54,7 +55,7 @@ import { PredictingReplica, type Correction, type IslandCopier, type OwnInput } 
 import { applyStoreMessage, createNetStores, FEED_LINES, type NetStores } from './stores';
 import { Documents } from './documents';
 import { launchOf, seatOf, spawnOf } from './enter';
-import { FrameTable } from './frames';
+import { FrameTable, partFrame, type Drawn } from './frames';
 import { handOver, type Handlers } from './handlers';
 import { inflate } from './inflate';
 import { People } from './people';
@@ -84,6 +85,8 @@ export interface NetSessionOptions {
   build: string;
   defsHash: string;
   cpuScore?: number | null;
+  /** The device has little memory: half as many documents are kept. */
+  small?: boolean;
   /** The rules the session starts with (replaced by the server's `rules` message). */
   rules?: UniverseRules;
   /** Random numbers in [0, 1) for the reconnect jitter. */
@@ -516,7 +519,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private readonly frameTable = new FrameTable();
   private readonly people: People;
   private readonly viewing = new Viewing((view) => this.driver.enter((s) => s.view(view)));
-  private readonly documents = new Documents(() => this.touch());
+  readonly documents: Documents;
   /** What every file does with the messages it is about; the island, the seat and the answers to commands are `handle`'s. */
   private readonly handlers: readonly Handlers[];
   private reversals = 0;
@@ -670,7 +673,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
     this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island }) });
     this.plan = new Planning(this.frames);
-    this.near = new NearSet(this.frames, this.policy, opts.defs, this.census, () => this.scheduler.now(), this.rules.limits, this.frameTable, (craft, part) => this.partPlace(craft, part));
+    this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), small: opts.small ?? false, want: (docs) => this.client.want(docs), arrived: (kind, id) => {
+      if (kind === 'structure') this.near.arrived(id);
+      this.touch();
+    } });
+    this.near = new NearSet({ frames: this.frames, policy: this.policy, defs: opts.defs, census: this.census, now: () => this.scheduler.now(), limits: this.rules.limits, clock: () => ({ serverTick: this.serverTick(), rate: this.clockNow()?.rate ?? 1 }), table: this.frameTable, documents: this.documents, own: (ref) => this.partPlace(ref) });
     this.far = this.near;
     this.people = new People({ accountId: this.accountId, ownKey: (m) => this.replica.bodyKey(m) });
     this.handlers = [this.frameTable.handlers, this.near.handlers, this.people.handlers, this.documents.handlers, this.viewing.handlers, this.censusHandlers()];
@@ -1247,6 +1254,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     if (this.replica.needsResync) this.askResync();
     if (this.cruiseLost === 'stated' && this.client.phase === 'online') this.standBack();
     if (this.near.prune(this.scheduler.now())) this.touch();
+    this.documents.ask();
     let goalF = this.goalTick();
     let goal = Math.ceil(goalF - 1e-9);
     let budget = MAX_TICKS_PER_ADVANCE;
@@ -1711,13 +1719,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   /** Where a part of a craft of the own island stands at the replica's tick, for what stands on it. */
-  private partPlace(craft: string, part: string): { bodyId: string; r: Vec3; v: Vec3; q: Quat } | null {
+  private partPlace(ref: Extract<FrameRef, { kind: 'part' }>): Drawn | null {
     const island = this.replica.island;
     for (const { vessel } of island?.members ?? []) {
-      const p = vessel.parts.find((x) => x.instanceId === part && vessel.crafts[x.craft]!.craftId === craft);
-      const at = p === undefined ? null : island!.stateOf(vessel.id);
-      if (p === undefined || at === null) continue;
-      return { bodyId: island!.bodyId, r: v3.add(at.r, quat.rotate(vessel.q, p.pos)), v: { ...at.v }, q: quat.mul(vessel.q, p.rot) };
+      const at = vessel.crafts.some((c) => c.craftId === ref.craft) ? island!.stateOf(vessel.id) : null;
+      const state = at === null ? null : partFrame(vessel, ref, { p: at.r, q: vessel.q, v: at.v, w: vessel.w });
+      if (state !== null) return { bodyId: island!.bodyId, state };
     }
     return null;
   }
@@ -2403,6 +2410,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         for (const sent of this.inputOwn.values()) sent.atMs = this.scheduler.now();
         // (The numbers of the frame table and the slots of the people are the socket's.)
         this.frameTable.clear();
+        this.documents.askAnew();
         this.people.clear();
         this.viewing.clear();
         if (m.resumed === null) {
@@ -2421,7 +2429,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         return;
       case 'near': {
         const island = this.replica.island;
-        const events = this.near.band(m,this.scheduler.now(), this.replica.tick, (id) => island !== null && island.member(id) !== null);
+        const events = this.near.band(m, this.scheduler.now(), this.replica.tick, (id) => island !== null && island.member(id) !== null);
         for (const e of events) this.view.push(e);
         this.touch();
         return;

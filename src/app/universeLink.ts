@@ -39,6 +39,8 @@ export interface UniversePlatform {
   endpointsUrl: string;
   openSocket(url: string): Transport;
   scheduler: Scheduler;
+  /** A phone or a tablet: a session keeps less in memory. */
+  small?: boolean;
   random(): number;
   openIdentity(api: IdentityApi): Promise<DeviceIdentity>;
   /** The planning worker of a session (the session disposes it). */
@@ -272,6 +274,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       build: doc.build,
       defsHash: ownHash ?? doc.defsHash,
       random: platform.random,
+      small: platform.small ?? false,
       // (The pads are the public document's: every pad of every site, the same for every viewer.)
       stores: { ...stores, link, feed: ownFeed, pads: new MutableStore(stores.pads.get()) },
       census,

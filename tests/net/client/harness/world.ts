@@ -325,6 +325,8 @@ export class Bot {
     if (!s.replica.island) return;
     const pending = s.terrainPending();
     if (pending && !s.terrainRefusal()) await pending;
+    // (Virtual time does not go by while a document is unpacked.)
+    await s.documents.unpacked();
     const t0 = this.cost ? performance.now() : 0;
     s.advance(1 / 60, () => {
       if (!this.pilot) return;

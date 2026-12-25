@@ -39,7 +39,7 @@ import { RecordMap } from './core';
 import { advanceIsland, factsOf, stepIsland } from './host/advance';
 import type { HostedIsland, HostFate, HostListener, HostOptions, PoseOp, RunOptions, SeatInput, TerrainWait, TerrainWaitCounts } from './host/api';
 import type { IslandGrid } from './host/approach';
-import { holdingOf, VesselDocuments } from './host/documents';
+import { holdingOf, VesselDocuments, type Away } from './host/documents';
 import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
 import { pilotInput, type QueuedInput } from './host/inputs';
@@ -352,6 +352,11 @@ export class HostImpl {
     return figuresHeld(this, vesselId);
   }
 
+  /** What there is of a vessel now: itself, or the document it rests as; null when it is gone. */
+  heldAs(vesselId: string): Vessel | Away | null {
+    return islandOfMember(this, vesselId)?.island.member(vesselId)?.vessel ?? this.documents.awayAs(vesselId) ?? this.fars.get(this.home.get(vesselId) ?? '')?.find(vesselId)?.vessel ?? null;
+  }
+
   islandOfMember(vesselId: string): HostedIsland | null {
     return islandOfMember(this, vesselId);
   }
@@ -456,7 +461,7 @@ export type UniverseHost = Pick<
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
   | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'
-  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
+  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'

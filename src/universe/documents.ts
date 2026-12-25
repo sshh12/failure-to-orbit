@@ -11,9 +11,9 @@ import type { LinkDoc } from '@/core/contracts/settlement';
 import type { DocumentFormat, VesselDoc } from '@/core/contracts/versions';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { buildCraft, craftDocOf, type Holding } from '@/sim/settlement/craft';
-import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, gDoseOf, settleStored, structureOf, type DockLink, type HoldKind, type PartRuntime, type Vessel } from '@/sim/vessel';
-import { emptyVessel } from '@/sim/vessel/assemble';
+import { craftDocOf, type Holding } from '@/sim/settlement/craft';
+import { joined, partAt } from '@/sim/settlement/structure';
+import { computeMassProps, crewAliveOf, defaultControlPart, gDoseOf, settleStored, structureOf, type DockLink, type HoldKind, type Vessel } from '@/sim/vessel';
 import { ruinIn } from '@/sim/vessel/ruin';
 
 export type Read<T> = { ok: true; doc: T; upgraded: boolean } | { ok: false; error: string };
@@ -222,31 +222,7 @@ export function vesselOf(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dr
 
 /** The same before its structure is worked out of its parts: whoever only asks whether a document can be read needs no more. */
 export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dropped: string[] } {
-  const dropped: string[] = [];
-  const built = doc.crafts.map((c) => {
-    const b = buildCraft(defs, c, doc.links.filter((l) => l.a.craft === c.craft || l.b.craft === c.craft));
-    dropped.push(...b.dropped);
-    return b;
-  });
-  const v = emptyVessel(doc.vesselId, doc.name, built[0]!.craft);
-  v.crafts = built.map((b) => b.craft);
-  built.forEach(({ parts }, craft) => {
-    const first = parts[0]!;
-    const place = craft === 0 ? null : doc.place[craft - 1]!;
-    const to = { pos: place ? v3.fromTuple(place.p) : v3.zero(), rot: place ? quat.fromTuple(place.q) : quat.identity() };
-    const offset = v.parts.length;
-    // (Everything goes with the craft's first part, which is put exactly where the document has it.)
-    const turn = isStraight(first.rot) ? to.rot : quat.normalize(quat.mul(to.rot, quat.conj(first.rot)));
-    parts.forEach((p, i) => {
-      v.parts.push({ ...p, craft, parent: p.parent < 0 ? -1 : p.parent + offset, ...(i === 0 ? to : { pos: v3.add(to.pos, quat.rotate(turn, v3.sub(p.pos, first.pos))), rot: isStraight(turn) ? p.rot : quat.normalize(quat.mul(turn, p.rot)) }) });
-    });
-  });
-  for (const l of doc.links) {
-    const link = linkOf(v, l);
-    if (link === null) dropped.push(`${l.a.craft}/${l.a.part} - ${l.b.craft}/${l.b.part}`);
-    else v.links.push(link);
-  }
-
+  const { vessel: v, dropped } = joined(doc.vesselId, doc.name, doc, defs);
   if ('hold' in doc.at) {
     const { hold } = doc.at;
     v.hold = HOLDS[hold.kind] ?? 'asleep';
@@ -279,24 +255,4 @@ export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; d
   settleStored(v);
   computeMassProps(v);
   return { vessel: v, dropped };
-}
-
-const isStraight = (q: Quat): boolean => q.x === 0 && q.y === 0 && q.z === 0;
-
-function partAt(v: Vessel, key: PartKey): number {
-  const craft = v.crafts.findIndex((c) => c.craftId === key.craft);
-  return craft < 0 ? -1 : v.parts.findIndex((p) => p.craft === craft && p.instanceId === key.part);
-}
-
-/** A joint by what is there to hold it: where a port is gone with its vehicle, the craft hangs by its first part. Null when a craft is not aboard. */
-function linkOf(v: Vessel, l: LinkDoc): DockLink | null {
-  const end = (key: PartKey): number => {
-    const part = partAt(v, key);
-    return part >= 0 ? part : v.parts.findIndex((p) => v.crafts[p.craft]!.craftId === key.craft);
-  };
-  const [a, b] = [end(l.a), end(l.b)];
-  if (a < 0 || b < 0) return null;
-  // (A joint is opened along the axis of its first port.)
-  const opens = (p: PartRuntime): boolean => dockFace(p) !== null;
-  return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -l.roll } : { a, b, roll: l.roll };
 }
