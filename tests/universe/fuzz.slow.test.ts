@@ -413,7 +413,7 @@ const PILE_OPERATIONS: typeof OPERATIONS = [...HOME_OPERATIONS, ['pile', 9, (m) 
     u.addPassive({ id, kind: 'ship', crafts: [craft(id, owner)], tick, bodyId: m.rg.moon, radius: 4, massKg: 1000, landed: true, r: { x: lat, y: 1, z: 3 * i + 1.5 }, v: v3.zero(), foot: { reach: new Array<number>(8).fill(2), on: under ? [under] : [], by: [] } });
     if (m.next() < 0.5) {
       const doc = { format: 1, id: `p-${id}`, account: pickOf(m, ACCOUNTS)!, name: id, frame: { kind: 'part', craft: id, part: 'cabin' }, clockId: null, tick, upMs: u.up } as unknown as PersonDoc;
-      u.persons.set(doc.id, { doc, island: null, goneUpMs: null });
+      u.persons.set(doc.id, { doc, island: null, goneUpMs: u.up });
     }
     m.log.push(`pile ${id} of ${owner} on ${under ?? 'the ground'} at ${tick - u.liveTick()}`);
     under = id;

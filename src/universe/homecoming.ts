@@ -96,6 +96,12 @@ function carrierOf(u: UniverseCore, { frame }: PersonDoc): VesselRec | null {
   return at?.kind === 'vessel' ? (u.vessels.get(at.vesselId) ?? null) : null;
 }
 
+/** The session of somebody who is out of every seat, on whatever clock they are; null when nobody plays them now. */
+function onFoot(u: UniverseCore, { doc }: PersonRec): PilotRec | null {
+  const who = sessionOf(u, doc.account);
+  return who?.vesselId === null && who.clockId !== null ? who : null;
+}
+
 const footingOf = (u: UniverseCore, rec: VesselRec): Vec3 => fixedPosition(rec.x, rec.y, u.system.body(rec.bodyId).radius + rec.z);
 
 /** The craft on the ground beside somebody on foot which they may take along and nobody else steers. */
@@ -142,8 +148,9 @@ export function companyOf(u: UniverseCore, pilot: PilotRec, clock: ClockRec): Co
   // (One at hold aboard is on a clock of their own and stays there.)
   for (const r of ship && !ids.has(ship.id) ? [ship, ...rows] : rows) for (const p of u.pilotsAboard(r.id)) pilots.add(p);
   for (const p of persons) {
-    const who = sessionOf(u, p.doc.account);
-    if (who?.vesselId === null && who.clockId === clock.id) pilots.add(who);
+    const who = onFoot(u, p);
+    if (who && who.clockId !== clock.id) return refuse('busy', `${p.doc.name} is aboard at another time: it cannot come home now`);
+    if (who) pilots.add(who);
   }
   return { rows, pilots: [...pilots], persons: persons.sort((a, b) => (a.doc.id < b.doc.id ? -1 : 1)) };
 }
@@ -442,7 +449,9 @@ function leftAhead(u: UniverseCore, accountId: AccountId): VesselRec[][] {
     if (seen.has(rec)) continue;
     const rows = together(u, [rec]);
     for (const r of rows) seen.add(r);
-    if (rows.length > 0 && rows.every((r) => r.status === 'passive' && !awaited(r))) out.push(rows);
+    const ids = new Set(rows.map((r) => r.id));
+    const walked = [...u.persons.values()].some((p) => onFoot(u, p) !== null && ids.has(carrierOf(u, p.doc)?.id ?? ''));
+    if (rows.length > 0 && !walked && rows.every((r) => r.status === 'passive' && !awaited(r))) out.push(rows);
   }
   return out;
 }

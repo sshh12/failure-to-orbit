@@ -10,6 +10,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createIsland } from '@/sim/island';
 import { standing } from '@/sim/settlement/build';
+import { crewsOf } from '@/universe/access';
 import { viewOf } from '@/universe/solid';
 import { box, truck, yardSetup } from '../unit/docking/stacks';
 import { makersOf, moduleOfClass } from '../unit/settlement/kit';
@@ -66,7 +67,7 @@ async function yard(): Promise<Yard> {
         v.r = quat.rotate(turn, v3.scale(s.up, radius + up));
         v.v = v3.add(v3.cross(spin, v.r), quat.rotate(turn, v3.scale({ x: -s.up.y, y: s.up.x, z: 0 }, speed)));
         for (const c of v.crafts) c.ownerId = owner;
-        rg.u.account(owner);
+        if (!rg.u.crews.has(owner)) rg.u.account(owner);
         return v;
       });
       if (speed !== 0) return vessels.forEach((v) => rg.host.enter(v, moon, tick));
@@ -311,12 +312,44 @@ describe('on foot', () => {
   });
 });
 
-describe('what rests ahead of the live clock', () => {
-  it('a friend who is five days ahead finds her truck an echo, while she drives it at home; home again they meet it', async () => {
+describe('what she leaves behind ahead of the live clock', () => {
+  /** Ann leaves her truck three days ahead, with Eve in the back of it. */
+  async function leaves(awake: boolean): Promise<Yard> {
     const y = await yard();
     const { rg } = y;
-    link(rg, 'ann', 'bob');
-    y.put(0, rg.u.liveTick(), [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    const { clockId } = rg.seat('ann', 'a');
+    y.walks('eve', 0, clockId);
+    const eve = rg.u.persons.get('p-eve')!;
+    eve.doc = { ...eve.doc, frame: { kind: 'part', craft: rg.u.vessel('a')!.crafts[0]!.craftId, part: 'box' }, p: v3.zero() };
+    if (awake) {
+      rg.u.connect('eve', 'EVE');
+      rg.u.pilots.get('eve')!.clockId = clockId;
+    } else eve.goneUpMs = rg.u.up;
+    await rg.fly(1);
+    rg.u.leave('ann');
+    await rg.fly(1);
+    return y;
+  }
+
+  it('comes home with whoever sleeps in it', async () => {
+    const { rg } = await leaves(false);
+    expect(Math.abs(ahead(rg, 'a'))).toBeLessThan(1e-3);
+    expect(rg.u.persons.get('p-eve')!.doc.clockId).toBe('live');
+  });
+
+  it('not under somebody who is up and about in it', async () => {
+    const { rg } = await leaves(true);
+    expect(ahead(rg, 'a')).toBeCloseTo(3, 3);
+  });
+});
+
+describe('what rests ahead of the live clock', () => {
+  it('a mate who is five days ahead finds the truck of their crew an echo, while she drives it at home; home again they meet it', async () => {
+    const y = await yard();
+    const { rg } = y;
+    rg.u.crews = crewsOf([{ format: 1, id: 'crew-1', name: 'Moon Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+    y.put(0, rg.u.liveTick(), [{ id: 'a', owner: 'crew-1', kind: 'truck' }]);
     y.put(12, rg.u.liveTick() + 5 * DAY, [{ id: 'b', owner: 'bob', kind: 'truck' }]);
     rg.seat('bob', 'b');
     await rg.fly(3);
