@@ -3,9 +3,9 @@
  * more, and a file of some megabytes would fill the line in front of the game's own socket. A server that sends no pieces sends
  * the whole. No browser but one puts a file together from pieces for the next visit, so it is kept here.
  */
+import { REQUEST_PART, ROOM_LEAST } from './line';
 import type { Lane, LoadQueue } from './queue';
 
-const PIECE_LEAST = 32 * 1024;
 const PIECE_MOST = 1024 * 1024;
 /** Pieces of one file on their way at once, where the line has room for them. */
 const SIDE_BY_SIDE = 3;
@@ -35,8 +35,8 @@ export async function fetchInPieces(queue: LoadQueue, o: PiecesOptions): Promise
   let next = 0;
   let total = Infinity;
   let tag: string | null = null;
-  /** As much as fits when its turn comes: half the room, so that the line does not stand while the next is asked for. */
-  const size = (): number => Math.max(1, Math.min(total - next, Math.max(PIECE_LEAST, Math.min(PIECE_MOST, Math.floor(queue.line.room / 2)))));
+  /** As much as fits when its turn comes. */
+  const size = (): number => Math.max(1, Math.min(total - next, Math.max(ROOM_LEAST, Math.min(PIECE_MOST, Math.floor(queue.line.room * REQUEST_PART)))));
   const piece = (): Promise<Piece | null> =>
     queue.ask({
       key: `${o.key}@${asked++}`,

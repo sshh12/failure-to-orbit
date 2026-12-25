@@ -3,25 +3,29 @@ import { describe, expect, it } from 'vitest';
 import { createPageMemory, type PageHost } from '@/app/load';
 import { createMemoryOwner, LEVEL_BACK_MS, MEMORY_LIMITS, type Lease, type MemoryOwner, type Pool } from '@/core/memory';
 
-const store = (): Storage => {
-  const held = new Map<string, string>();
+const store = (from: Record<string, string> = {}): Storage => {
+  const held = new Map<string, string>(Object.entries(from));
   return { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v), removeItem: (k: string) => void held.delete(k) } as unknown as Storage;
 };
 
 /** One tab of a phone: pages after one another over the same storage. */
 function phone() {
   const site = store();
-  const tab = store();
+  const first = store();
   let wall = 1e12;
+  let names = 0;
   return {
     pass: (ms: number) => (wall += ms),
-    open() {
+    /** A second window that begins with a copy of what this tab keeps. */
+    copyOfTab: () => store({ 'fto-tab': first.getItem('fto-tab')! }),
+    open(tab: Storage = first) {
+      let renew: () => void = () => undefined;
       let told: (seen: boolean) => void = () => undefined;
       const timers: { at: number; run: () => void }[] = [];
       const host: PageHost = {
         now: () => 0,
         wallClock: () => wall,
-        random: () => 0.5,
+        random: () => ++names / 1000,
         site,
         tab,
         connection: null,
@@ -32,11 +36,12 @@ function phone() {
           timers.push(timer);
           return () => void (timers.includes(timer) && timers.splice(timers.indexOf(timer), 1));
         },
-        every: () => undefined,
+        every: (_ms, run) => void (renew = run),
       };
       const memory = createPageMemory('P1', host);
       return {
         ...memory,
+        renew: () => renew(),
         leave: () => told(false),
         hide(ms: number) {
           told(false);
@@ -103,6 +108,36 @@ describe('a page that grew too large for its device', () => {
     expect(p.open().alive.level).toBe(1);
   });
 
+  it('beside which a copy of its window was opened costs the pages after it nothing', () => {
+    const p = phone();
+    const living = p.open();
+    const tab = p.copyOfTab();
+    p.pass(4000);
+    const copy = p.open(tab);
+    for (let i = 0; i < 2; i++) {
+      p.pass(10_000);
+      living.renew();
+      copy.renew();
+    }
+    living.leave();
+    copy.leave();
+    expect(p.open().alive.level).toBe(0);
+    // (And the copy is a window of its own from then on: when it dies, that counts.)
+    p.pass(1000);
+    const again = p.open(tab);
+    again.renew();
+    p.pass(1000);
+    expect(p.open(tab).alive.level).toBe(1);
+  });
+
+  it('or lost its graphics card again and again, starts the next one a step lower', () => {
+    const p = phone();
+    const page = p.open();
+    page.alive.lower();
+    page.leave();
+    expect(p.open().alive.level).toBe(1);
+  });
+
   it('says where the last one died', () => {
     const p = phone();
     p.open().alive.growing('finer maps');
@@ -149,7 +184,7 @@ describe('the owner of the memory', () => {
     expect(owner.used.page).toBe(90);
   });
 
-  it('out of sight for five seconds holds no more than two fifths, and has its reads again when it is seen', () => {
+  it('out of sight for five seconds gives back its recent reads and what is not needed at once, down to two fifths where so much can be spared, and has its reads again when it is seen', () => {
     const page = phone().open();
     const { owner, limits } = page;
     const reader: number[] = [];
@@ -163,5 +198,14 @@ describe('the owner of the memory', () => {
     expect(owner.used.page).toBeLessThanOrEqual(0.4 * limits.page);
     page.show();
     expect(reader).toEqual([0, limits.reader]);
+  });
+
+  it('out of sight keeps what must stay, however much it is', () => {
+    const page = phone().open();
+    page.owner.claim('ground', 0.6 * page.limits.page, { gpu: true, keep: 'must' });
+    const heights = things(page.owner, 'heights', 'near', 2, 1e6);
+    page.hide(5000);
+    expect(heights).toHaveLength(0);
+    expect(page.owner.used.page).toBeGreaterThanOrEqual(0.6 * page.limits.page);
   });
 });

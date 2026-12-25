@@ -10,7 +10,7 @@
  * A lower lane sends nothing while a higher one has something that waits, and the last two nothing while a higher one has anything
  * unfinished or a player waits for something. The bytes on their way are bounded by the line (./line.ts), whoever carries them.
  */
-import { createLine, type Line } from './line';
+import { createLine, type Line, type RoundTrip } from './line';
 
 export type Lane = 'now' | 'place' | 'ahead' | 'better' | 'idle';
 const LANES: readonly Lane[] = ['now', 'place', 'ahead', 'better', 'idle'];
@@ -52,7 +52,7 @@ export interface LoadQueue {
   /** No longer near: what waits is dropped, and a request that is under way is aborted when less than half of it is in. Its promise rejects. */
   forget(key: string): void;
   /** A frame of the page. `calm`: no player waits for anything. `line`: the newest round trip of the game's socket (`LinkState.line`, null without one); each object is heard once. */
-  step(s: { calm: boolean; line: { excessMs: number } | null }): void;
+  step(s: { calm: boolean; line: RoundTrip | null }): void;
   carrier(c: Carrier): void;
   /** Told of each want of the last two lanes and of `ahead` as it begins: the page is about to grow. */
   onGrowth(told: (key: string) => void): void;
@@ -100,7 +100,7 @@ export function createLoadQueue(o: LoadQueueOptions): LoadQueue {
   let calm = false;
   let metered = o.metered ?? false;
   let spent = 0;
-  let heard: { excessMs: number } | null = null;
+  let heard: RoundTrip | null = null;
   let steppedAt = o.now();
   let askedCarriersAt = -Infinity;
 
@@ -249,7 +249,7 @@ export function createLoadQueue(o: LoadQueueOptions): LoadQueue {
       steppedAt = now;
       calm = s.calm;
       line.step(dt, onOwnWay() + carriers.reduce((n, k) => n + k.onWay, 0));
-      if (s.line !== heard) line.heard((heard = s.line)?.excessMs ?? null);
+      if (s.line !== heard) line.heard((heard = s.line));
       if (now - askedCarriersAt >= ASK_CARRIERS_MS) {
         askedCarriersAt = now;
         askCarriers();

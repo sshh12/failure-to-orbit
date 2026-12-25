@@ -516,7 +516,9 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   let sending = 0;
   let bytesOnWay = 0;
   let room = Infinity;
-  const pieceBytes = (): number => Math.min(PIECE_BYTES, Math.max(ROOM_LEAST, room));
+  /** One request takes a quarter of the room at most: an answer comes at once, and all of it waits in front of the line's narrow place. */
+  const requestBytes = (): number => Math.max(ROOM_LEAST, room / 4);
+  const pieceBytes = (): number => Math.min(PIECE_BYTES, Math.floor(requestBytes()));
   const inPieces = (w: Want): boolean => w.have > 0 || w.length > pieceBytes();
   const inFlight = new Map<string, Promise<Uint8Array>>();
   const rangeKey = (hash: string, offset: number, length: number): string => `${hash}.${offset}.${length}`;
@@ -540,7 +542,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
 
   /** `next` and every other want whose range joins it, in the order of their offsets; taken out of `pending`. */
   const takeRun = (next: Want, gap: number): Want[] => {
-    const most = Math.min(maxRange, Math.max(ROOM_LEAST, room - bytesOnWay));
+    const most = Math.min(maxRange, requestBytes(), Math.max(ROOM_LEAST, room - bytesOnWay));
     const near = inPieces(next) ? [next] : pending.filter((w) => w.hash === next.hash && !inPieces(w)).sort((x, y) => x.offset - y.offset || x.length - y.length);
     let lo = near.indexOf(next);
     let hi = lo + 1;

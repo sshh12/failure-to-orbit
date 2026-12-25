@@ -1,7 +1,7 @@
 /** What the page loads and when, over a line with one narrow place (src/app/load): the pilot's ship answers, and the next place is in before one is there. */
 import { describe, expect, it } from 'vitest';
 import { createAhead, createLoadQueue, fetchInPieces, METERED_BYTES, type Candidate, type FileStore, type LoadQueue } from '@/app/load';
-import { lineModel, type LineModel } from './lineModel';
+import { lineModel, type LineModel, type LineOptions } from './lineModel';
 
 const DESK = { requests: 6, onWay: 4e6 };
 const PHONE = { requests: 4, onWay: 1.5e6 };
@@ -34,7 +34,49 @@ describe('a pilot on a busy line', () => {
     const before = line.carried;
     const answers = (await line.run(40)).sort((a, b) => a - b);
     expect(answers[Math.floor(0.95 * answers.length)]! - rttMs).toBeLessThanOrEqual(60);
-    expect(((line.carried - before) * 8) / 40).toBeGreaterThan(0.3 * mbit * 1e6);
+    expect(((line.carried - before) * 8) / 40).toBeGreaterThan(0.6 * mbit * 1e6);
+  });
+});
+
+describe('a line that is late for reasons of its own', () => {
+  /** Mbit/s in each 10 s while everything is loaded. */
+  async function rates(o: LineOptions, device: typeof DESK, tens: number): Promise<number[]> {
+    const { line, queue } = lineModel(o, (now) => createLoadQueue({ now, ...device }));
+    await line.run(3);
+    loadEverything(line, queue);
+    const all: number[] = [];
+    for (let i = 0; i < tens; i++) {
+      const before = line.carried;
+      await line.run(10);
+      all.push(((line.carried - before) * 8) / 10 / 1e6);
+    }
+    return all;
+  }
+  /** Lateness as a radio's: mostly short, now and then long; the same in each run. */
+  const unrest = (meanMs: number): (() => number) => {
+    let seed = 7;
+    return () => -meanMs * Math.log(1 - (seed = (seed * 16807) % 2147483647) / 2147483647);
+  };
+
+  it.each([
+    ['a desk', 100, 20, 0, DESK],
+    ['a desk whose files come from far away', 100, 20, 100, DESK],
+    ['a phone', 50, 60, 0, PHONE],
+    ['a phone whose files come from far away', 50, 60, 100, PHONE],
+  ])('%s: twelve seconds of it, and twenty seconds later loading is as fast as before', async (_, mbit, rttMs, serverMs, device) => {
+    const all = await rates({ mbit, rttMs, serverMs, socket: true, late: (ms) => (ms >= 63_000 && ms < 75_000 ? 200 : 0) }, device, 12);
+    const before = (all[3]! + all[4]! + all[5]!) / 3;
+    expect((all[9]! + all[10]! + all[11]!) / 3).toBeGreaterThan(0.7 * before);
+  });
+
+  it.each([20, 30])('a phone whose round trips vary by %i ms keeps a fair part of its line, for minutes', async (meanMs) => {
+    const all = await rates({ mbit: 50, rttMs: 60, socket: true, late: unrest(meanMs) }, PHONE, 18);
+    for (const from of [3, 8, 13]) expect(all.slice(from, from + 5).reduce((a, b) => a + b) / 5).toBeGreaterThan(0.6 * 50);
+  });
+
+  it('a machine that draws four pictures a second, and hears its socket as often, loads at the speed of its line', async () => {
+    const all = await rates({ mbit: 100, rttMs: 20, socket: true, frameMs: 250 }, DESK, 9);
+    expect(Math.min(...all.slice(2))).toBeGreaterThan(80);
   });
 });
 
@@ -174,7 +216,7 @@ describe('a long file in pieces', () => {
     return { state, ask };
   }
   const read = async (ask: (init: RequestInit) => Promise<Response>, kept: FileStore | null): Promise<{ body: Uint8Array; type: string | null }> => {
-    const queue = createLoadQueue({ now: () => 0, requests: 4, onWay: 200_000 });
+    const queue = createLoadQueue({ now: () => 0, requests: 4, onWay: 400_000 });
     queue.step({ calm: true, line: null });
     const r = await fetchInPieces(queue, { path: '/steel.png', key: 'steel', lane: 'better', by: 0, kept, ask });
     return { body: new Uint8Array(await r.arrayBuffer()), type: r.headers.get('content-type') };

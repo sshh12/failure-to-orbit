@@ -13,6 +13,7 @@
  * kind of place) adds its rows when the page learns that the player is going there, and a row that is known already is
  * the same row, with the earlier of its two moments. The table says what there is; the queue (load/queue.ts) says whose turn it is.
  */
+import type { RoundTrip } from './load/line';
 import type { Lane, LoadQueue } from './load/queue';
 
 export type Moment = 'clickable' | 'controllable' | 'ahead' | 'better';
@@ -46,7 +47,7 @@ export interface ArrivalReport {
 export interface Arrivals {
   add(...rows: Arrival[]): void;
   /** A frame of the page: `scene`, the features have started; `calm`, no player waits for a ship; `line`, the newest round trip of the game's socket (null: there is none). */
-  step(state: { scene: boolean; calm: boolean; line?: { excessMs: number } | null }): void;
+  step(state: { scene: boolean; calm: boolean; line?: RoundTrip | null }): void;
   /** The player no longer goes there: what is only `ahead` and has not been asked for is taken off the table. */
   forget(...what: string[]): void;
   /** Its answer is here. */

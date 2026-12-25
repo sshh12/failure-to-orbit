@@ -1607,8 +1607,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // (A frame over a card that is gone may throw before the browser says so.)
     void Promise.race([gpu.device.lost.then(() => true), new Promise<false>((no) => setTimeout(no, 300, false))]).then(async (lost) => {
       if (!lost) say('fault', starting ? await refusalWords() : null);
-      else if (!allowed) say('graphics');
-      else if (document.hidden) document.addEventListener('visibilitychange', comeBackAlone, { once: true });
+      else if (!allowed) {
+        deps.memory.alive.lower();
+        say('graphics');
+      } else if (document.hidden) document.addEventListener('visibilitychange', comeBackAlone, { once: true });
       else comeBackAlone();
     });
   };
