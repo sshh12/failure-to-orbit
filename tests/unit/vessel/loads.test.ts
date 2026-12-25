@@ -11,7 +11,9 @@ import { seededCraftIds, structureOf, type Vessel } from '@/sim/vessel';
 import { buildLaunch } from '@/sim/vessel/assemble';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { validateVehicle } from '@/sim/vessel/validate';
+import { builtOf, seenOf } from '@/sim/settlement/structure';
 import { formDef, partDef } from '../assembly/build';
+import { again, free } from '../settlement/documentsKit';
 import { loadLibrary } from '../sim-vessel/helpers';
 
 type Bay = NonNullable<VehicleDef['bays']>[number];
@@ -112,6 +114,15 @@ describe('a launch with loads', () => {
     const [free] = undock(v, on, 0, { ut: 0, env: null as never, instant: false, events: [], spawned: [] });
     expect(structureOf(free!).fitted.reactionWheel).toHaveLength(1);
     expect(craftCommandsIn(free!, car)).toBe(true);
+  });
+
+  it('whoever sees them go by, and whoever finds them put away, has every load held as it is', () => {
+    const { v } = built([LADEN]);
+    const flown = free(v, 2e6, 1600);
+    for (const other of [builtOf(v.id, seenOf(flown, defs), defs), again(flown, 'moon', defs).vessel]) {
+      expect(other.links).toEqual(v.links);
+      expect(structureOf(other).fitted.reactionWheel).toHaveLength(0);
+    }
   });
 
   it('what does not go in is refused with the reason', () => {
