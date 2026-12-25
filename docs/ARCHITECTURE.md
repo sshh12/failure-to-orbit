@@ -209,8 +209,11 @@ reconciliation special cases to avoid a resync.
 What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, up to 20 Hz, less often further off, what rests only once), what is said once (who
 is near and how it is built, names, clocks), and documents, asked for by id and revision (W1). An operation of an island carries a member's
 whole state or only what differs from what the replica holds: a whole one gives way to a later one while it waits, a difference must arrive.
-A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing;
-wire and gateway know one, the page is none yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
+A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing:
+nothing is stepped for it, it takes no pilot's place, and it is let go while its page is hidden. Its picture stands a moment behind the
+server's clock, so that all of it lies between two samples. When the craft it follows is no more the view goes on from where that was, for
+the wreck and whoever flew beside it are still there. A session is one when its link asks for `WATCH_RATES`, and `SimSnapshot.viewer`
+says from where it looks; the page has no way in yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
 session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
 
 **A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
