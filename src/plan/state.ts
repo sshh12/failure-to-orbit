@@ -3,20 +3,24 @@
  * and what it can do (`capabilitiesOf`, once per combination of parts). Burns come from the readout the player sees (`stagingInfo`): the
  * card and the staging panel cannot disagree.
  */
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, DockingPortModuleDef, PartDef } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
-import type { Capabilities, PlanState } from '@/core/contracts/plan';
+import type { Capabilities, PlanState, SeenPort } from '@/core/contracts/plan';
 import { VACUUM, type VesselEnvironment } from '@/core/contracts/simInternal';
 import { G0 } from '@/core/math/scalar';
 import { hashU32 } from '@/core/math/hash';
+import { facesOf, type PartFace } from '@/core/defs/sockets';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { portFrame } from '@/sim/contact/capture';
 import { computeAuthority } from '@/sim/control/allocation';
+import { isAboard } from '@/sim/control/stations';
 import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
 import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
 import { isGroundFixed } from '@/sim/vessel/massProps';
-import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
+import { portConditions, portModulesOf, portStateAt } from '@/sim/modules/dockingPortState';
+import { nameOfPart } from '@/sim/vessel/ids';
 import { applyStageInstant, nextLiveStage } from '@/sim/vessel/staging';
 
 type StageEntry = PlanState['stages'][number];
@@ -205,6 +209,9 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
       chutes,
       clamped: vessel.hold?.kind === 'clamps',
       carried: joined?.carries ?? false,
+      // (Whoever walks about in it is known to the host alone, and added there.)
+      manned: vessel.parts.some((p) => p.craft === craft && isAboard(p)),
+      loaded: vessel.links.some((l) => l.join === 'latch' && vessel.parts[l.a]!.craft === craft && vessel.parts[l.b]!.craft !== craft),
     },
   };
   const burn = joined === null && state.stages[0]?.lit ? drops[0]!.burn : null;
@@ -282,6 +289,42 @@ export function digestOf(state: PlanState): string {
   const text = JSON.stringify(state);
   for (let i = 0; i < text.length; i++) h = hashU32(h ^ text.charCodeAt(i));
   return h.toString(16).padStart(8, '0');
+}
+
+// ------------------------------------------------------------------------------------------------ what others see of it
+
+const faceOf = (def: PartDef, module: DockingPortModuleDef): Pick<PartFace, 'cls' | 'mates' | 'up'> =>
+  facesOf(def).find((f) => f.port && f.node === module.node) ?? { cls: module.portType, mates: [], up: null };
+const typeOf = (def: PartDef, module: DockingPortModuleDef): Pick<PartFace, 'cls' | 'mates'> => {
+  const { cls, mates } = faceOf(def, module);
+  return { cls, mates };
+};
+
+/** The ports of one craft of a vessel, for whoever comes to them and for the craft itself. */
+export function portsSeen(vessel: Vessel, craft: number): SeenPort[] {
+  return vessel.parts.flatMap((part, i) => {
+    if (part.craft !== craft) return [];
+    return portModulesOf(part).map(({ module, index }): SeenPort => {
+      const { link, occupiedBy, armed, shielded, stowed } = portConditions(vessel, i, index);
+      const { pos, n, u } = portFrame(part, module);
+      const { cls, mates, up } = faceOf(part.def, module);
+      return {
+        key: nameOfPart(vessel, i),
+        cls,
+        mates,
+        free: link === null && occupiedBy === null,
+        armed,
+        covered: shielded || stowed,
+        soft: portStateAt(part, index).state === 'soft',
+        peer: link === null ? null : nameOfPart(vessel, link.a === i ? link.b : link.a),
+        at: v3.toTuple(v3.sub(pos, vessel.mp.com)),
+        out: v3.toTuple(n),
+        side: v3.toTuple(u),
+        up: up && v3.toTuple(v3.normalize(v3.reject(quat.rotate(part.rot, up), n))),
+        capture: module.capture,
+      };
+    });
+  });
 }
 
 // ------------------------------------------------------------------------------------------------ what it can do
@@ -404,9 +447,54 @@ function thrustersOf(vessel: Vessel): { rcs: Space['rcs']; exhaust: number } {
   return { rcs, exhaust: flow > 0 ? force / flow : 0 };
 }
 
+type Thruster = ReturnType<typeof structureOf>['fitted']['rcs'][number];
+
+/** Those that answer now: a stage that is still to come has not switched its own on. With none on, all there are. */
+function switchedOn(vessel: Vessel): readonly Thruster[] {
+  const { rcs } = structureOf(vessel).fitted;
+  const on = rcs.filter((r) => r.state.enabled);
+  return on.length > 0 ? on : rcs;
+}
+
+/** kg in the tanks they draw from. */
+function feedOf(vessel: Vessel, rcs: readonly Thruster[]): number {
+  const tanks = new Map(rcs.flatMap((r) => r.tanks.map((t) => [`${t.part} ${t.res}`, t] as const)));
+  return [...tanks.values()].reduce((kg, t) => kg + vessel.parts[t.part]!.resources[t.res]!, 0);
+}
+
+/**
+ * N along each way with the lever full and the stick that then keeps the craft from turning. Asked right after the simulation has
+ * reckoned what it turns with: what each thruster does about the centre of mass stands in its `arm`.
+ */
+function heldOf(rcs: readonly Thruster[]): Space['held'] {
+  const [most, turned] = [[0, 0, 0], [0, 0, 0]];
+  const each = (act: (level: (a: Vec3Tuple) => number, arm: Vec3Tuple, thrust: number) => void): void => {
+    for (const { def, force, arm } of rcs) {
+      def.thrusters.forEach(({ thrust }, t) => {
+        const at = (list: readonly number[]): Vec3Tuple => [list[3 * t]!, list[3 * t + 1]!, list[3 * t + 2]!];
+        const f = at(force);
+        act(([x, y, z]) => f[0] * x + f[1] * y + f[2] * z, at(arm), thrust);
+      });
+    }
+  };
+  each((_, arm) => arm.forEach((a, k) => void (most[k] = Math.max(most[k]!, Math.abs(a)))));
+  const share = (arm: Vec3Tuple, stick: readonly number[]): number => arm.reduce((sum, a, k) => (most[k]! > 0 ? sum + (a * stick[k]!) / most[k]! : sum), 0);
+  each((_, arm) => arm.forEach((a, k) => void (turned[k] = turned[k]! + (a > 0 && most[k]! > 0 ? (a * a) / most[k]! : 0))));
+  return [0, 1, 2, 3, 4, 5].map((i) => {
+    const way = [0, 0, 0].map((_, k) => (k === i >> 1 ? (i % 2 === 0 ? 1 : -1) : 0)) as Vec3Tuple;
+    const torque = [0, 0, 0];
+    each((along, arm) => arm.forEach((a, k) => void (torque[k] = torque[k]! + Math.max(0, along(way)) * a)));
+    const stick = torque.map((t, k) => (Math.abs(t) > NOTHING && turned[k]! > 0 ? Math.max(-1, Math.min(1, -t / turned[k]!)) : 0));
+    let force = 0;
+    each((along, arm, thrust) => void (force += Math.max(0, Math.min(1, along(way) + share(arm, stick))) * thrust * along(way)));
+    return Math.max(0, force);
+  }) as Space['held'];
+}
+
 /** rad/s^2 about each axis by the simulation's own reckoning, with the named engines at rest or at full thrust. Changes `vessel`. */
 function turning(vessel: Vessel, burning: ReadonlySet<string>): Vec3Tuple {
   const st = structureOf(vessel);
+  vessel.rcsEnabled = true;
   for (const r of st.fitted.rcs) r.state.enabled = true;
   for (const e of st.fitted.engine) {
     e.rt.lit = burning.has(vessel.parts[e.part]!.instanceId) && !e.def.fixedBurn;
@@ -500,12 +588,14 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
       // (A port a tower or a fairing stands on is free by the time anybody docks.)
       if (portConditions(vessel, i, index).link !== null) continue;
       const face = p.def.attachNodes.find((n) => n.id === module.node)!;
-      ports.push({ key: key(p), cls: module.portType, out: v3.toTuple(partDir(p, face.dir)), keyed: module.capture.rollStepDeg > 0, fuel: [...module.transfer.resources] });
+      ports.push({ key: key(p), ...typeOf(p.def, module), out: v3.toTuple(partDir(p, face.dir)), keyed: module.capture.rollStepDeg > 0, fuel: [...module.transfer.resources] });
     }
     for (const m of p.def.modules) if (m.type === 'latch') latches.push({ key: key(p), item: m.at, accepts: [m.cls], carries: m.load });
   });
   const has = (type: 'engine' | 'rcs'): boolean => parts.some((p) => p.def.modules.some((m) => m.type === type));
+  const thrusters = switchedOn(vessel);
   const turn = turning(vessel, new Set());
+  const held = heldOf(thrusters);
   const { rcs, exhaust } = thrustersOf(vessel);
   const qAlpha = Math.min(...parts.map((p) => (p.parent < 0 ? undefined : p.def.joint.maxQAlpha) ?? Infinity));
   return {
@@ -518,7 +608,9 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
       has('engine') || has('rcs')
         ? {
             rcs,
+            held,
             rcsExhaust: exhaust,
+            rcsKg: feedOf(vessel, thrusters),
             turn,
             turnBurning: turning(vessel, burning),
             qAlpha,

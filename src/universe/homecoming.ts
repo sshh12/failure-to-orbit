@@ -36,10 +36,11 @@ import { repaceFrom } from './fates';
 import { groundBetween, pileOf, roomBetween } from './footprint';
 import { appeared, handOver, joinDistance, toPassive } from './islands';
 import { hasCraft } from './kinds';
+import { onClock } from './persons';
 import { sessionOf } from './principal';
 import { TPS, VesselRec, ticksOf, type ClockRec, type PilotRec, type TimeAnswer } from './records';
 import { screenAgainstClock } from './screening';
-import { strikeAcceptance, takeSeat } from './sessions';
+import { seatsAgain, strikeAcceptance, takeSeat } from './sessions';
 import { timerKind } from './timers';
 
 interface Refusal {
@@ -229,8 +230,10 @@ function footprintsMeet(u: UniverseCore, rows: readonly VesselRec[]): { id: stri
 /** What stands or walks now where a company would come to stand; null when the place is free. */
 function placeTaken(u: UniverseCore, { rows, persons }: Pick<Company, 'rows' | 'persons'>): Refusal | null {
   const standing = rows.filter((r) => r.landed);
-  if (standing.length === 0 && persons.length === 0) return null;
-  const there = u.present?.inTheWay(standing.map((r) => r.id), persons.map((p) => p.doc.id)) ?? { vessels: footprintsMeet(u, standing), places: [], persons: [] };
+  // (Whoever is aboard a ship on its orbit is where she is, and that was screened.)
+  const down = persons.filter((p) => carrierOf(u, p.doc)?.landed !== false);
+  if (standing.length === 0 && down.length === 0) return null;
+  const there = u.present?.inTheWay(standing.map((r) => r.id), down.map((p) => p.doc.id)) ?? { vessels: footprintsMeet(u, standing), places: [], persons: [] };
   const more = (depth: number): string => `in this place: ${Math.ceil(depth)} m more between the two are needed`;
   const [ship] = there.vessels;
   if (ship) return refuse('blocked', `${shipText(u, ship.id)} ${u.vessels.get(ship.id)!.landed ? 'stands' : 'is'} ${more(ship.depth)}`);
@@ -375,10 +378,10 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, agre
   if (rows.length + persons.length > 0) bringHome(u, rows, persons);
   const ships = [...new Set(pilots.flatMap((p) => (p.vesselId !== null ? (u.vessel(p.vesselId) ?? []) : [])))];
   const meets = new Set(ships.flatMap((rec) => arrivalConcerns(u, rec, u.live, u.liveTick())).filter((id) => !accounts.has(id)));
-  for (const p of pilots) {
+  for (const [p, asked] of seatsAgain(pilots)) {
     const rec = p.vesselId !== null ? u.vessel(p.vesselId) : null;
-    if (rec) takeSeat(u, p, rec, u.live, u.liveTick());
-    else p.clockId = u.live.id;
+    if (rec) takeSeat(u, p, rec, u.live, u.liveTick(), asked);
+    else onClock(u, p, u.live.id);
   }
   if (clock.kind !== 'cohort') {
     rebind(u, clock);

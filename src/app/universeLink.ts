@@ -46,6 +46,8 @@ export interface UniversePlatform {
   /** A phone or a tablet: a session keeps less in memory. */
   small?: boolean;
   random(): number;
+  /** False: the browser is on no network. */
+  online?(): boolean;
   openIdentity(api: IdentityApi): Promise<DeviceIdentity>;
   /** What the tab remembers across its own reload (`sessionStorage`); null where the browser refuses it. */
   tab: Pick<Storage, 'getItem' | 'setItem'> | null;
@@ -164,6 +166,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   let countdown: ReturnType<Scheduler['setTimer']> | null = null;
 
   const say = (state: LinkState['state'], reason: string | null = null): void => stores.link.set({ ...OFFLINE_LINK, state, reason });
+  const noAnswer = (): string => (platform.online?.() === false ? 'No connection. Trying again.' : 'The game server does not answer. Trying again.');
   const account = (): string | null => (forgotten ? null : (device?.accountId ?? null));
 
   const readStatus = async (): Promise<StatusDocument> => {
@@ -232,7 +235,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   /** No status came: say why, and ask again (a limit that ends at midnight is not asked every few seconds). */
   const unanswered = (e: unknown): void => {
     const limit = e instanceof TurnedAway ? e : null;
-    say('offline', limit?.message ?? 'The game server does not answer. Trying again.');
+    say('offline', limit?.message ?? noAnswer());
     again(Math.min(12 * RETRY_MS, Math.max(RETRY_MS, 1000 * (limit?.retryAfterS ?? 0))));
   };
 
@@ -293,7 +296,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     say('connecting');
     patience = scheduler.setTimer(PATIENCE_MS, () => {
       patience = null;
-      if (line === opened && stores.link.get().state === 'connecting') say('offline', 'The game server does not answer. Trying again.');
+      if (line === opened && stores.link.get().state === 'connecting') say('offline', noAnswer());
     });
     opened.start();
     if (Object.keys(wanted).length > 0) opened.universe.subscribe(wanted);

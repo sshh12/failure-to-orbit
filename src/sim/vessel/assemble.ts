@@ -296,7 +296,7 @@ export function buildLaunch(defs: DefLibrary, launch: LaunchBuild, identity: Cra
   // Where the parts of each craft of the build begin.
   const first = [0];
   for (const load of loads) {
-    const other = buildVehicle(defs, load.vehicle, { ...identity, ids, craftId: ids.next(load.vehicle), name: load.name });
+    const other = buildVehicle(defs, load.vehicle, { ...identity, ids, craftId: load.craftId ?? ids.next(load.vehicle), name: load.name });
     if (other.crafts.some((c) => vessel.crafts.some((x) => x.craftId === c.craftId))) throw new VesselAssemblyError(load.vehicle, `the id source issued "${other.crafts[0]!.craftId}" twice`);
     for (const p of other.parts) for (const [resource, kg] of Object.entries(load.resources[p.instanceId] ?? {})) p.resources[p.def.resources!.findIndex((r) => r.resource === resource)] = kg;
     first.push(takeAboard(vessel, other, load.pose));

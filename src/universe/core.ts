@@ -9,7 +9,7 @@
  * gets round to calling `run`, and nothing depends on how often it does.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { AccountId, OwnerId, PersonId, PrincipalId } from '@/core/contracts/ids';
+import type { AccountId, OwnerId, PersonId, PrincipalId, SettlementId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
 import type { PersonDoc } from '@/core/contracts/person';
 import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
@@ -17,6 +17,7 @@ import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { CoarseHeightFn } from '@/sim/orbit';
 import { makeOrbit } from '@/sim/orbit';
 import { TICK_FOR_EVER, chainStateAt, createChain, extendChain, orbitClearForEver, rootPosition, rootVelocity, type ForecastChain } from '@/sim/orbit/conjunction';
+import { WorldRoster } from '@/sim/world/roster';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { crewsOf, ownersBehind, type Crews } from './access';
@@ -205,6 +206,8 @@ export interface UniverseDeps {
    * a height that depends on which tiles happen to be resident.
    */
   terrainHeight?: CoarseHeightFn | null;
+  /** The ground feet meet, m over the body's reference radius; null where it is not loaded, never a coarser one. Absent: nobody comes in on the ground. */
+  ground?: (bodyId: string, dir: Vec3) => number | null;
   /** Issues the ids of launched craft. Default: a seeded counter per vehicle (tests and replays are reproducible). */
   craftIds?: CraftIdSource;
   /**
@@ -392,6 +395,9 @@ export class UniverseCore {
   );
   /** Who is in a crew with whom. */
   crews: Crews = crewsOf([]);
+  /** Where the world's own things are while nobody uses them, and the spots of its places. */
+  readonly roster: WorldRoster;
+  readonly ground: NonNullable<UniverseDeps['ground']>;
   /** Wall time of the last expiry sweep, and the total outage the deadlines were extended by, ms. */
   lastSweepWallMs: number | null = null;
   /** The pads of every site, by `site/pad`, and the launch requests that wait for one, in order of arrival (5.9). */
@@ -414,6 +420,8 @@ export class UniverseCore {
   effects: Effect[] = [];
   /** A host of real islands is attached (`UniverseHost`): it writes the islands' journals, in the order of its calls. */
   hostJournals = false;
+  /** Whoever keeps the towns (./settlements.ts); null: there are none. `hasRoom`: somebody can stand at `p`, in the axes of the body, with no module in their way. */
+  towns: { placedBy(accountId: AccountId): number; forget(id: SettlementId): void; hasRoom(bodyId: string, p: Vec3): boolean } | null = null;
   /** Set by that host. Null: rows are all there is, and a landed one is its footprint. */
   present: Present | null = null;
   /**
@@ -481,6 +489,8 @@ export class UniverseCore {
     this.shared = deps.shared === true;
     this.warmsPads = deps.warmsPads === true;
     this.vehicleFacts = deps.vehicleFacts ?? null;
+    this.ground = deps.ground ?? (() => null);
+    this.roster = new WorldRoster(deps.defs, { slot: () => null, ground: this.ground, settlement: () => null });
     // Without a state-only surface from the host, every ground-related decision (a horizon, a fate) uses the
     // TOP of the body's declared elevation range: conservative, and never a height query on a body that
     // may not be loaded.
@@ -1177,7 +1187,8 @@ export class UniverseCore {
     // (The store drops the live part with the row.)
     this.changed.written.get('mirror')?.delete(rec.id);
     this.write({ kind: 'removed', vesselId: rec.id, reason, wallMs: this.wall });
-    for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
+    // (What was anchored has not ended: it stands in a town.)
+    if (reason !== 'anchored') for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
     this.effect({ kind: 'removed', vesselId: rec.id, reason, tick });
   }
 

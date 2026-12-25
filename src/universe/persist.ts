@@ -20,7 +20,10 @@ import type { UniverseRules } from '@/core/contracts/net';
 import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjunction';
 import type { Timer, UniverseCore } from './core';
 import { footCopy } from './footprint';
+import { readDocument, writeDocument } from './documents';
 import { padsOf } from './pads';
+import { isGone, PERSON_DOCUMENT } from './persons';
+import { sessionOf } from './principal';
 import { VesselRec, type AccountRec, type ClockRec, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
 import { decodeDoc, docText, encodeDoc } from './stored';
 import { intervalName, type PadInterval } from './timetable';
@@ -151,7 +154,11 @@ export function docOf(u: UniverseCore, table: DirectoryTable, key: string): Stor
         default:
           return null;
       }
-    // (The host's tables and the documents are written by who keeps them: the directory holds no record of them.)
+    case 'person': {
+      const person = u.persons.get(key);
+      return person ? writeDocument(PERSON_DOCUMENT, person.doc) : null;
+    }
+    // (The host's tables and the other documents are written by who keeps them: the directory holds no record of them.)
     default:
       return null;
   }
@@ -450,6 +457,12 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
     u.pilots.set(id, { ...(decodeDoc(doc) as PilotRec), lastInputUpMs: input[0]!, lastStampedTick: input[1]! });
   }
 
+  // One that this build cannot read stays in the store as it is: its account comes in like somebody new.
+  for (const [id, text] of table('person')) {
+    const read = readDocument(PERSON_DOCUMENT, String(text));
+    if (read.ok) u.persons.set(id, { doc: read.doc, island: null, goneUpMs: isGone(sessionOf(u, read.doc.account)) ? read.doc.upMs : null });
+  }
+
   // Pads: the site files make them; the store holds what an operator set and the timetables.
   const intervals = table('interval');
   const withdrawn = table('pad');
@@ -500,7 +513,7 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   c.mirrors.clear();
   for (const name of DIRECTORY_TABLES) {
     // (The host's tables are the host's to remember: ./host.ts.)
-    if (HOST_TABLES.includes(name) || (DOCUMENT_TABLES as readonly DirectoryTable[]).includes(name)) continue;
+    if (HOST_TABLES.includes(name) || (name !== 'person' && (DOCUMENT_TABLES as readonly DirectoryTable[]).includes(name))) continue;
     const compared = !UNCOMPARED.includes(name);
     const written = new Map<string, string>();
     for (const [key, doc] of stored.rows.get(name) ?? []) written.set(key, compared ? docText(doc) : '');

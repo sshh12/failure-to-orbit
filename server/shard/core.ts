@@ -25,7 +25,7 @@ import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
+import { terrainRefusalText, type TerrainLoadResult, type TerrainProvider } from '@/core/contracts/terrain';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { CheckpointCadence, StoredUniverse, UniverseTimeSource } from '@/core/contracts/universe';
 import { WATCHER_MESSAGES, type ClientMessage, type EnteredMessage, type ServerMessage } from '@/core/contracts/wire';
@@ -42,11 +42,14 @@ import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
+import type { AwaitGround } from '@/universe/enter';
+import { ladenFacts, launchOfRows } from '@/universe/launch';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions } from '@/universe/host';
 import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, islandNumber, IslandStream, shipFiguresOf } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
+import { Settlements } from '@/universe/settlements';
 import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
@@ -220,6 +223,7 @@ export class ShardCore {
   private islandOut!: IslandOut;
   private records!: RecordsOut;
   private wantedOut!: WantedOut;
+  private towns!: Settlements;
   private outs: readonly Out[] = [];
   private readonly feedBeat = new Beat(() => 1000);
   private started = false;
@@ -296,7 +300,7 @@ export class ShardCore {
   private readonly seeded: string[] = [];
 
   constructor(private readonly deps: ShardDeps) {
-    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log, vehicleFacts: (vehicleId, siteId) => this.factsOf(vehicleId, siteId) });
+    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log, vehicleFacts: (vehicleId, siteId) => this.factsOf(vehicleId, siteId), ground: (bodyId, dir) => this.ground.heightAt(bodyId, dir) });
     this.time = this.dir.time;
   }
 
@@ -365,13 +369,25 @@ export class ShardCore {
    */
   private awaitGround(s: ShardSession, m: EnterMessage, siteId: string): boolean {
     if (own(this.deps.defs.sites, siteId) === undefined || this.ground.siteIn(siteId)) return false;
+    this.askAgainWhen(this.ground.site(siteId), s, m);
+    return true;
+  }
+
+  /** The same for the ground where somebody comes in on foot. */
+  private awaitSpot(s: ShardSession, m: EnterMessage, at: AwaitGround): void {
+    const { hasTerrain, noSurface } = this.frames.base(at.body);
+    if (!hasTerrain || noSurface) return this.refuseEnter(s, m.reqId, 'There is no ground to stand on');
+    this.askAgainWhen(this.ground.spot(at.body, at.dir, this.system.body(at.body).radius), s, m);
+  }
+
+  private askAgainWhen(ground: Promise<TerrainLoadResult>, s: ShardSession, m: EnterMessage): void {
     this.groundWaits++;
     const settle = (fn: () => void): void => {
       this.groundWaits--;
       this.ready.push(fn);
       this.wake?.();
     };
-    this.ground.site(siteId).then(
+    ground.then(
       (r) =>
         settle(() => {
           if (this.sessions.get(s.n) !== s) return;
@@ -383,7 +399,6 @@ export class ShardCore {
           throw e instanceof Error ? e : new Error(String(e));
         }),
     );
-    return true;
   }
 
   /**
@@ -504,7 +519,9 @@ export class ShardCore {
    * row's state are the directory's, by two calls of the door (a host writes into no record it read).
    */
   private materialise(rec: PortVessel): Vessel | null {
-    if (rec.pad === null || rec.pad === undefined || !rec.landed || rec.crafts.length !== 1) return null;
+    if (rec.pad === null || rec.pad === undefined || !rec.landed) return null;
+    const launch = rec.crafts.length === 1 ? undefined : launchOfRows(this.deps.defs, rec.crafts);
+    if (launch === null) return null;
     const craft = rec.crafts[0]!;
     const slash = rec.pad.indexOf('/');
     const siteId = rec.pad.slice(0, slash);
@@ -524,13 +541,15 @@ export class ShardCore {
     if (!this.ground.siteIn(siteId)) throw new Error(`shard: a craft is seated on ${rec.pad} and the ground under the pads of "${siteId}" is not in`);
     const tick = rec.headTick;
     const sc: ScenarioDef = { id: `spawn:${craft.craftId}`, name: craft.name, vehicle: craft.vehicleId, site: siteId, pad: padId, startUt: utOfTick(tick), start: { kind: 'pad' }, stagesAlreadyFired: 0, target: null, suggestedLanding: null, milestones: [] };
-    const placed = placeStart(this.deps.defs, this.host.frames, sc, padId, { craftId: craft.craftId, ids: { next: (vehicleId: string) => this.dir.craftId(vehicleId) } }, tick, true);
+    const placed = placeStart(this.deps.defs, this.host.frames, sc, padId, { craftId: craft.craftId, ids: { next: (vehicleId: string) => this.dir.craftId(vehicleId) }, ...(launch ? { launch } : {}) }, tick, true);
     const vessel = placed.vessel;
+    if (launch) vessel.id = rec.id;
     const name = craft.name.trim();
     if (name !== '') vessel.name = name;
     for (const c of vessel.crafts) {
-      c.ownerId = craft.ownerId;
-      if (c.craftId === craft.craftId && name !== '') c.name = name;
+      const row = rec.crafts.find((r) => r.craftId === c.craftId);
+      c.ownerId = (row ?? craft).ownerId;
+      if (row && row.name.trim() !== '') c.name = row.name.trim();
     }
     // The row stands where the craft does: the directory entered it at the pad's point, the craft's own origin
     // is above it by its build, and a host that takes a row's vessel in puts it where the row says.
@@ -551,7 +570,7 @@ export class ShardCore {
     this.dir.begin(stored, inputs, upMs);
     // A HOST OF A SHARED UNIVERSE (`HostOptions.shared`): it reads the rules' bound of an
     // island's work (`contact.islandWorkPerTick`, a bucket) and lands its islands on the canonical cut.
-    const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad) };
+    const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad), settlements: (id: string, revision: number) => this.towns.body(id, revision) };
     // THE GROUND THE SIMULATION IS PROMISED (`./ground.ts`): which bodies are home is `BodyFrames`' statement of the
     // library, read here and decided nowhere in server/. Every home body is in before anything of the universe is made.
     this.frames = new BodyFrames(this.system, this.deps.terrain);
@@ -562,11 +581,13 @@ export class ShardCore {
     const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
     this.dir.makeUniverse();
     this.port = this.dir.u;
+    this.towns = new Settlements(this.dir.u, stored);
     if (stored) {
       for (const { id, error } of sweep!.unread) this.deps.log('document-unread', { vesselId: id, error });
       for (const row of sweep!.refused) this.setAside(stored, row, sweep!.unread);
       this.host = await this.restoredHost(stored, options, foreignTails, sweep!.unread);
       this.stream = this.streamOf(this.host);
+      this.towns.attach(this.host);
       // (The islands as they were restored, before anything is said to them: what `ready` states, and what a
       // drain's `frozen` is compared with. The restart itself is an input: every pilot's socket is lost.)
       restoredLines = this.islandLines();
@@ -578,6 +599,7 @@ export class ShardCore {
     } else {
       this.host = new UniverseHost({ universe: this.port, ...options });
       this.stream = this.streamOf(this.host);
+      this.towns.attach(this.host);
     }
     this.lanes = new LaneExecutor(this.port, this.host, this.deps.settings.trailingBatchTicks);
     this.watch(this.host);
@@ -629,7 +651,8 @@ export class ShardCore {
     const stream = new IslandStream(host, { told: (e, at) => this.dir.effect(e, at) });
     this.islandOut = new IslandOut(host, stream);
     this.records = new RecordsOut(this.port, stream);
-    this.wantedOut = new WantedOut({ structure: stream.structures.source });
+    this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
+    this.towns.onChange = (change) => this.wantedOut.changed(change);
     this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new SlowOut(stream), this.records];
     return stream;
   }
@@ -761,28 +784,43 @@ export class ShardCore {
     return facts;
   }
 
-  /** Somebody asks to be somewhere: at the helm of a ship from a pad, or of one that is there. */
+  /** Somebody asks to be somewhere: at the helm of a ship from a pad, in a seat of one that is there, or on their feet. */
   private enter(s: ShardSession, m: EnterMessage): void {
     const r = m.request;
-    if (r.kind === 'craft') this.launch(s, m, r);
-    else if (r.kind === 'station') this.sitDown(s, m, r);
-    else this.refuseEnter(s, m.reqId, 'You can only be in a ship for now: launch one, or take the seat of one of yours');
+    if (r.kind === 'craft') return this.launch(s, m, r);
+    this.carried.add(r.kind);
+    let now = this.dir.enter(s.accountId, r);
+    if ('wait' in now && now.wait === 'pad') {
+      // (A craft that stands on a pad and no host holds is built on the pad's ground when its seat is taken.)
+      const slash = now.pad.indexOf('/');
+      const siteId = now.pad.slice(0, slash);
+      if (this.awaitGround(s, m, siteId) || this.awaitPadSurface({ s, m }, now.vehicleId, siteId, now.pad.slice(slash + 1))) return;
+      now = this.dir.enter(s.accountId, r, true);
+    }
+    if ('wait' in now) {
+      if (now.wait === 'ground') this.awaitSpot(s, m, now);
+      return;
+    }
+    this.host.settle();
+    this.entered(s, m.reqId, now);
   }
 
   private launch(s: ShardSession, m: EnterMessage, r: Extract<EnterRequest, { kind: 'craft' }>): void {
-    if (r.load?.length || r.access !== undefined || (r.owner !== undefined && r.owner !== s.accountId)) return this.refuseEnter(s, m.reqId, 'A launch carries nothing in its bays yet, and is its pilot\'s own');
+
     // (The surface under its pad is not waited for here: the directory books the pad and holds the launch first in its queue until this
     // host's `warmPad` says the ground is ready, `warmPadGround`. The site's ground is in before the directory is asked.)
     if (this.awaitGround(s, m, r.site)) return;
     // (A launch's pass holds every island of the isolate for as long as it lasts: what it took is in the metrics, `slow`.)
     this.carried.add('launch');
     const t0 = this.deps.now();
-    const facts = this.factsOf(r.vehicle, r.site)!;
+    const bare = this.factsOf(r.vehicle, r.site)!;
+    const facts = r.load?.length ? ladenFacts(this.deps.defs, this.deps.defs.vehicles[r.vehicle]!, r.load, bare) : bare;
+    if (typeof facts === 'string') return this.refuseEnter(s, m.reqId, facts);
     const t1 = this.deps.now();
     // (The vehicle a booked pad is warmed for, until the launch is answered otherwise or cancelled: `bookedDisc`.)
     this.spawnVehicles.set(s.accountId, r.vehicle);
     // (No pad named: the smallest that is free and takes it.)
-    const request: SpawnRequest = { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name };
+    const request: SpawnRequest = { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name, ...(r.owner !== undefined ? { owner: r.owner } : {}), ...(r.access ? { access: r.access } : {}), ...(r.load?.length ? { load: r.load } : {}) };
     const answer = this.dir.spawn(s.accountId, m.reqId, request, facts);
     if (answer.state !== 'queued') this.spawnVehicles.delete(s.accountId);
     this.host.settle();
@@ -792,24 +830,6 @@ export class ShardCore {
     // (A request that waits is told its place by the directory's own effects, and its seat when its turn comes.)
   }
 
-  private sitDown(s: ShardSession, m: EnterMessage, r: Extract<EnterRequest, { kind: 'station' }>): void {
-    if (r.station !== undefined) return this.refuseEnter(s, m.reqId, 'You can only take the helm for now');
-    const u = this.port;
-    let row: PortVessel | undefined;
-    for (const rec of u.vessels.values()) if (rec.status !== 'tombstone' && rec.crafts.some((c) => c.craftId === r.craft)) row = rec;
-    if (!row) return this.refuseEnter(s, m.reqId, 'No such ship');
-    // (A craft that stands on a pad and no host holds is built on the pad's ground when its seat is taken.)
-    const pad = row.pad ?? null;
-    if (pad !== null) {
-      const slash = pad.indexOf('/');
-      if (this.awaitGround(s, m, pad.slice(0, slash))) return;
-      if (row.crafts.length === 1 && this.awaitPadSurface({ s, m }, row.crafts[0]!.vehicleId, pad.slice(0, slash), pad.slice(slash + 1))) return;
-    }
-    this.carried.add('station');
-    const a = this.dir.attach(s.accountId, row.id, null);
-    this.host.settle();
-    this.entered(s, m.reqId, this.dir.entered(s.accountId, m.reqId, a));
-  }
 
   private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null): void {
     this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null });
@@ -819,10 +839,14 @@ export class ShardCore {
   private manage(s: ShardSession, m: Extract<ClientMessage, { type: 'manage' }>): void {
     const { ask } = m;
     if (ask.kind === 'scrap') {
-      const ok = this.dir.abandon(s.accountId, ask.craft, true);
-      this.host.settle();
+      const refused = this.towns.scrap(s.accountId, ask.craft);
       this.dir.shipsDue(s.n);
-      return this.answer(s, m.cmdId, ok ? null : 'That craft cannot be scrapped');
+      return this.answer(s, m.cmdId, refused);
+    }
+    if (ask.kind === 'settlement') {
+      const answer = this.towns.ask(s.accountId, ask.settlement, ask.op);
+      this.dir.shipsDue(s.n);
+      return this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
     }
     if (ask.kind !== 'prepare') return this.answer(s, m.cmdId, 'The game cannot do that yet');
     if (ask.load?.length) return this.answer(s, m.cmdId, 'A vehicle is prepared with nothing in its bays for now');
@@ -1340,6 +1364,7 @@ export class ShardCore {
       for (const h of this.host.islands.values()) h.island.compactOutcomes = true;
       // (The lanes' executor: every island to its clock while `lagCap` is 0; a freeze that was asked brings them there in any lane.)
       this.lanes.pass(up, this.freezeAsked !== null);
+      this.towns.pass();
       for (const w of this.host.takeTerrainWaits()) if (w.behind || w.ms >= WAIT_WORTH_A_LINE_MS) this.deps.log('terrain-wait', { island: w.islandId, vessels: w.vesselIds.slice(0, 8), ms: Math.round(w.ms), behind: w.behind, over: w.over });
       // THE EXPIRY SWEEP WHILE A SESSION IS OPEN (6.2: it "is skipped while no session is open and no public document
       // is requested"): the universe runs it after an island's step, at a connect, a spawn and a census; a pilot in

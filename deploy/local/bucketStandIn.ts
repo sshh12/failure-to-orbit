@@ -18,7 +18,8 @@
  *                                        presigned client requests, not the roles' S3 requests); {"clear": true}.
  *   GET  /_ctl/stats                     requests and bytes per target, faults served.
  *
- * Objects are found by hash in data/packs/<set>/<hash>.pack|.idx and in data/packs/boot/<hash>.pack. CORS:
+ * Objects are found by hash in data/packs/<set>/<hash>.pack|.idx and in data/packs/boot/<hash>.pack, and the packs of things
+ * and places where they were baked (`placeObjects`). CORS:
  * `Access-Control-Allow-Origin: *`, no exposed headers (nothing may depend on Content-Range), and
  * `Cross-Origin-Resource-Policy: cross-origin` on every answer except a 403 of the bucket, which, like Railway's
  * bucket (measured), carries no CORS headers.
@@ -27,11 +28,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import type { PackList } from '../../src/core/packs';
 import { isContentHash } from '../../src/terrain/packIndex';
 import { verifyPresigned } from '../packs/sigv4';
 
 export interface StandInOptions {
   packsDir: string;
+  /** Objects that lie elsewhere or under another name: hash -> file. */
+  objects?: ReadonlyMap<string, string>;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
@@ -97,6 +101,14 @@ export function createObjectFinder(packsDir: string): (hash: string) => string |
   };
 }
 
+/** The objects of deploy/place-packs.json as the bake leaves them in `dir`: each pack is `<hash>.pack`, and `<hash>.br` as it goes over the wire. */
+export function placeObjects(listFile: string, dir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const { packs } = JSON.parse(fs.readFileSync(listFile, 'utf8')) as PackList;
+  for (const { hash, br } of Object.values(packs)) out.set(hash, path.join(dir, `${hash}.pack`)).set(br.hash, path.join(dir, `${hash}.br`));
+  return out;
+}
+
 /** Parse one `bytes=a-b` / `bytes=a-` / `bytes=-n` range against `size`; null = no or unusable header. */
 export function parseRange(h: string | undefined, size: number): { start: number; end: number } | 'unsatisfiable' | null {
   if (!h) return null;
@@ -120,7 +132,11 @@ export function parseRange(h: string | undefined, size: number): { start: number
 export function startBucketStandIn(o: StandInOptions): Promise<StandIn> {
   const now = o.now ?? (() => Date.now());
   const log = o.log ?? (() => undefined);
-  const find = createObjectFinder(o.packsDir);
+  const inSets = createObjectFinder(o.packsDir);
+  const find = (hash: string): string | null => {
+    const at = o.objects?.get(hash);
+    return at !== undefined && fs.existsSync(at) ? at : inSets(hash);
+  };
   const faults: Fault[] = [];
   const stats: StandInStats = { requests: {}, bytes: {}, refused: {}, faultsServed: 0 };
   const count = (rec: Record<string, number>, k: string, n = 1): void => {

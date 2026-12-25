@@ -21,6 +21,8 @@ const ROOM = 1e-6;
 const AROUND = 32;
 
 export interface LaunchCraft {
+  /** The id it is on record under already; absent: whoever builds it gives it one. */
+  craftId?: string;
   vehicle: VehicleId;
   name: string;
   /** Of the parts that do not stand as their file says, by part. */

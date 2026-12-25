@@ -8,7 +8,7 @@
  */
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
-import { admitUnder, beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
+import { admitUnder, beginClearing, refreshHold, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { watchFate } from './fates';
@@ -523,6 +523,8 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
     const [first, second] = [u.vessels.get(pair.a), u.vessels.get(pair.b)];
     if (first && second) beginClearing(u, keep, first, second);
   }
+  // (A copy it stood waiting for may have come with its grant: nothing else would ask again, and it would stand for good.)
+  refreshHold(u, keep);
   return keep;
 }
 
