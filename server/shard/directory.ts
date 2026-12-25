@@ -198,7 +198,6 @@ export interface DirectoryDoor {
   /** Every way in but a launch, answered as its sender is told; `wait`: asked again when the ground there is in. */
   enter(accountId: string, request: WayIn, padReady?: boolean): EnteredMessage['result'] | AwaitGround | AwaitPad;
   leave(accountId: string): { ok: boolean; reason?: string };
-  abandon(accountId: string, craftId: string, scrap: boolean): boolean;
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer;
   /** Every site stands its own vehicles on their pads (after the host stands). */
   tendStanding(): void;
@@ -511,10 +510,6 @@ export class DirectoryCore implements DirectoryDoor {
 
   leave(accountId: string): { ok: boolean; reason?: string } {
     return this.u.leave(accountId);
-  }
-
-  abandon(accountId: string, craftId: string, scrap: boolean): boolean {
-    return this.u.abandon(accountId, craftId, scrap);
   }
 
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {

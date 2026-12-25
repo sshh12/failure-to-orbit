@@ -69,6 +69,7 @@ export function isClear(u: UniverseCore, s: Pick<Standing, 'frame' | 'p' | 'up'>
     return walls === null || !touches(walls, body(s.p, s.up));
   }
   const { body: on } = s.frame;
+  if (u.towns?.hasRoom(on, s.p) === false) return false;
   const { radius } = u.system.body(on);
   const far = v3.len(s.p);
   const me = { id: '', status: 'passive' as const, mergedInto: null, landed: true, bodyId: on, x: Math.asin(s.p.z / far), y: Math.atan2(s.p.y, s.p.x), z: far - radius, radius: r, foot: { reach: uprightFoot(2 * r), on: [], by: [] }, pad: null };

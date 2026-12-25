@@ -2,7 +2,7 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { CheckpointCadence, JournalRow, RemovalReason } from '@/core/contracts/universe';
-import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
+import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import type { DirectoryPort, PortVessel } from '../port';
 import type { Effect } from '../records';
@@ -138,6 +138,8 @@ export interface HostOptions {
   terrain: TerrainProvider;
   /** The terrain request policy every island of the host pins its discs with. Default: one of its own. */
   policy?: TerrainPolicy;
+  /** What there is to stand on of a town in one of its revisions; absent: there are no towns. */
+  settlements?: IslandDeps['settlements'];
   /** Journal the operations of steps too (`Island.recordOps`): a host that sends operations to replicas. Default false. */
   recordOps?: boolean;
   /**

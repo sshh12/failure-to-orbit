@@ -34,6 +34,7 @@ const TRANSIENT: Record<string, string> = {
   screenWork: 'a count for an operator',
   shellLog: 'for kept screenings: a cache',
   shellSeq: 'for kept screenings: a cache',
+  towns: 'said by whoever keeps the towns',
   hostJournals: 'said by the host that is attached',
   present: 'what the attached host sees',
   timers: 'compared as `timerByKey` (the heap holds cancelled timers too)',
