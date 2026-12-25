@@ -698,8 +698,9 @@ struct ProbeStep {
  * texel's ray (cancellation-free sphere test), lit by the sun (eclipses, the atmosphere's transmittance, the
  * far cloud shadow), the sky irradiance table and planetshine, with the albedo of the body's albedoLowRes map
  * (or its mean colour), cloud tops from 'clouds.coverageMap' over it, the view path's transmittance and the
- * in-scatter of the sky-view table in front; misses return the sky-view table plus the Milky Way through the
- * atmosphere. The sun disc is not in the probe (it is the directional light).
+ * in-scatter of the sky-view table in front; misses return the sky-view table, with the cloud layer where the
+ * table holds none, plus the Milky Way through clouds and air. The sun disc is not in the probe (it is the
+ * directional light).
  */
 export const PROBE_FACE_CS = (bindings: string): string => /* wgsl */ `
 #include "frame"
@@ -951,22 +952,29 @@ fn missRadiance(d: vec3f, texelAngle: f32) -> vec3f {
     if (b.prevCenter.w <= 0.0) { continue; }
     let probeR = pb.centre.w + pb.info.y;
     let up = -pb.centre.xyz / length(pb.centre.xyz);
-    T *= atmosphereSunTransmittance(transmittanceLut, bi, probeR, dot(up, d));
-    // From below a cloud layer the sky is seen through it: base lit by the transmitted sunlight.
-    if (i32(frame.cloudFar.x) == i32(bi) && probeR < frame.cloudFar.y) {
-      let tc = sphereCross(d, pb.centre.xyz, frame.cloudFar.y, true);
+    let air = atmosphereSunTransmittance(transmittanceLut, bi, probeR, dot(up, d));
+    T *= air;
+    let rLayer = frame.cloudFar.y;
+    if (i32(frame.cloudFar.x) == i32(bi) && probeR < rLayer) {
+      let tc = sphereCross(d, pb.centre.xyz, rLayer, true);
       let q = d * tc;
       let nq = normalize(q - pb.centre.xyz);
-      let tau = coverageOver(bi, nq, d, frame.cloudFar.y, tc * texelAngle, tc * texelAngle / max(dot(d, nq), 0.05)) * frame.cloudFar.z;
-      let muV = max(dot(d, nq), 0.02);
-      let direct = exp(-tau / muV);
-      let sunDir = b.sunDir.xyz;
-      let muS = dot(nq, sunDir);
-      var top = vec3f(0.0);
-      if (muS > 0.0) { top = frame.sunIlluminance.rgb * muS * sunVisibleAt(q, nq, i, sunDir) * atmosphereSunTransmittance(transmittanceLut, bi, frame.cloudFar.y, muS); }
-      let base = top * (1.0 - cloudReflectance(tau)) / PI;
-      L = L * direct + base * (1.0 - direct);
-      T *= direct;
+      let tau = coverageOver(bi, nq, d, rLayer, tc * texelAngle, tc * texelAngle / max(dot(d, nq), 0.05)) * frame.cloudFar.z;
+      let open = exp(-tau / max(dot(d, nq), 0.02));
+      T *= open;
+      // For a camera under the clouds' base the sky table holds these same clouds, and a second layer over them
+      // would be one too many. For a camera above the base it holds none, and the probe may still lie under them.
+      // (The probe is made before the frame's sky table: the one it reads is the last frame's, from the last eye.)
+      if (length(b.prevCenter.xyz) >= b.misc.z) {
+        // Their under-side, close to what the table draws: the share of the sun's light that a closed layer passes on
+        // (cloudFar.z is the optical depth of that light, not of the cloud) and half the sky's light from its sides.
+        // In front of it lies the air of the way there, whose own light is the clear sky's.
+        let muS = dot(nq, b.sunDir.xyz);
+        let sky = textureSampleLevel(skyIrradianceLut, linearClamp, skyIrradianceUvFromRMuS(rLayer, muS, b.center.w, b.prevCenter.w), i32(b.fixedX.w), 0.0).rgb;
+        let base = sunDirect(bi, i, q, nq, rLayer) * (max(muS, 0.0) * exp(-frame.cloudFar.z)) + 0.5 * sky;
+        let front = min(air / max(atmosphereSunTransmittance(transmittanceLut, bi, rLayer, dot(d, nq)), vec3f(1e-6)), vec3f(1.0));
+        L = mix(L, base / PI, (1.0 - open) * front);
+      }
     }
   }
   if (probe.misc.x > 0.0) { L += textureSampleLevel(milkyWay, linearClamp, d, probe.misc.y).rgb * probe.misc.x * T; }
