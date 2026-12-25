@@ -1240,14 +1240,12 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
     // Exposure: meter (histogram from a few frames ago), adapt, or take the override. The meter's sun is up as
     // far as the picture shows it where the disc is in the frame (the meter's own test against the depth, read
-    // back with the histogram: request core-12, B07 - a terrain lower than the body's mean sphere shows the disc
-    // before the sphere lets it up, a terrain higher than it hides the disc after), else by the spheres' exact
-    // fraction. (Round picture-stability 1 took the larger of the two: where the terrain stands higher than the
-    // sphere the sunlit ground beyond it was in the frame before the disc, and metered without a sun the frame
-    // stayed at the dark floor and white. Since METER2 rule 8 that ground pulls the exposure by its own share; the
-    // sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar sunrise from
-    // orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
-    const meterSunVisibility = stages.meterSunFromPicture ? (meter.discVisibility() ?? sunVisibility) : Math.max(sunVisibility, meter.discVisibility() ?? 0);
+    // back with the histogram: a terrain lower than the body's mean sphere shows the disc before the sphere lets
+    // it up, a terrain higher than it hides the disc after), else, and where only something near stands before
+    // it, by the spheres' exact fraction. (Not the larger of the two: where the terrain stands higher than the
+    // sphere the sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar
+    // sunrise from orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
+    const meterSunVisibility = stages.meterSunFromPicture ? meter.discVisibility(sunVisibility) : Math.max(sunVisibility, meter.discVisibility(sunVisibility));
     const sunDiscInView = meterSunVisibility > 0 && sunInView(camera, sun.dirRoot, sun.angularRadius, rw / rh);
     // A camera in space meters with the sun's illuminance AFTER the air between it and the sun
     // (just over the limb that air leaves a few per cent; what is near the camera is lit by
