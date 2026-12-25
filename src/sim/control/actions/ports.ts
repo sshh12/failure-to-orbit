@@ -1,11 +1,15 @@
 import { armPort as arm } from '../../modules/dockingPortState';
 import { dockFace } from '../../vessel/dock';
+import type { Vessel } from '../../vessel/types';
 import { type ActionHandler, partOf } from './types';
 
 const NO_PORT = 'No such docking port';
 
+/** Two crafts of one vessel that are the same owner's: what one carries it can bring onto a port. */
+const alike = ({ crafts }: Vessel, a: number, b: number): boolean => a === b || (crafts[a]!.ownerId !== null && crafts[a]!.ownerId === crafts[b]!.ownerId);
+
 /**
- * A port is its own craft's: whoever steers a ship with a station docked to it neither arms the station's ports nor lets go of
+ * A port is its own craft's: whoever steers a ship with somebody's station docked to it neither arms the station's ports nor lets go of
  * another's craft.
  */
 export const armPort: ActionHandler = {
@@ -13,7 +17,7 @@ export const armPort: ActionHandler = {
   check(ctx, _def, arg) {
     const i = partOf(ctx, arg);
     if (typeof i === 'string' || dockFace(ctx.vessel.parts[i]!) === null) return NO_PORT;
-    return ctx.vessel.parts[i]!.craft === ctx.craft ? null : 'Not a port of your craft';
+    return alike(ctx.vessel, ctx.vessel.parts[i]!.craft, ctx.craft) ? null : 'Not a port of your craft';
   },
   run: (ctx, _def, arg) => (arm(ctx.vessel, partOf(ctx, arg) as number, arg.kind === 'partNumber' && arg.value !== 0) ? null : NO_PORT),
 };

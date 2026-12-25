@@ -146,7 +146,7 @@ export class Ship {
       strain = Math.max(strain, (q * Math.abs(aoa)) / caps.space!.qAlpha);
       const out: LegOutput = { channels: {}, setPoints: [], acts: [], time: null };
       const gives = (name: string): number => (name === 'fine' ? Number(this.vessel.fineControl) : NaN);
-      const word = flight.step({ tick: s.tick, state: s, caps, drivers: [], value: gives }, out);
+      const word = flight.step({ tick: s.tick, state: s, caps, drivers: [], value: gives, craft: () => null }, out);
       this.act(out, s);
       if (word === 'done' || this.damage.length > 0) return false;
       const { throttle = 0, pitch = 0, yaw = 0, roll = 0, slideX: x = 0, slideY: y = 0, slideZ: z = 0 } = out.channels;

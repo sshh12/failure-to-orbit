@@ -8,7 +8,7 @@
 import type { ActionDef, StationState } from '@/core/contracts/control';
 import type { CraftId, PartKey } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Envelope, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Envelope, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, SeenCraft, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
@@ -33,6 +33,8 @@ export interface FlyerView extends PlanView {
 export type FlyerWish =
   /** Only when something of it is new. Channels that are not named stay as they are. */
   | { kind: 'fly'; out: LegOutput }
+  /** For the books of a place, in the name of whoever gave the goal. */
+  | { kind: 'ask'; ask: NonNullable<LegOutput['ask']> }
   | { kind: 'plan' }
   /** To park has no end of its own: it is until its next step is due, or somebody comes aboard. */
   | { kind: 'time'; ask: TimeWish }
@@ -312,6 +314,7 @@ export class Flyer {
     if (this.flight !== flight) return;
     // (No clock is moved under a hand.)
     if (out.time !== null && this.shared === null) this.ask(out.time, view.tick, wishes);
+    if (out.ask) wishes.push({ kind: 'ask', ask: out.ask });
     if (word === 'done') this.ended(view, leg);
   }
 
@@ -523,6 +526,8 @@ export interface Seen {
   ahead: number;
   /** Which of several craft joined together. */
   craft?: number;
+  /** Any craft as it is at the tick of `state`. */
+  others(id: CraftId): SeenCraft | null;
 }
 
 const HANDS = 'hands:';
@@ -533,7 +538,7 @@ const HANDS = 'hands:';
  * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
  * plan does not have it, 0: it does); any other is NaN.
  */
-export function seen({ vessel, state, caps, body, station, profile, ahead, craft = vessel.helm.craft }: Seen): FlyerView {
+export function seen({ vessel, state, caps, body, station, profile, ahead, others, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
     if (name.startsWith(HANDS)) {
       const g = profile.groups.indexOf(name.slice(HANDS.length));
@@ -561,7 +566,7 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, craft
     }
   };
   const manned = vessel.parts.some((p) => p.craft === craft && p.stations?.some((s) => s.manned) === true);
-  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, manned, warned: station.warned > 0, value };
+  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, manned, warned: station.warned > 0, value, craft: others };
 }
 
 /** (In air an engine gives a little less than its number: what guards this looks for less than half.) */

@@ -1,4 +1,4 @@
-import type { CraftId } from '@/core/contracts/ids';
+import type { CraftId, SettlementId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { LegModel, LegOutput, PartRef, PlanState } from '@/core/contracts/plan';
 import { letGo } from '../state';
@@ -10,7 +10,14 @@ export interface Configuring {
   from?: CraftId;
   /** How its switches are to stand, by their names in `PlanState.configuration`. */
   set?: Record<string, boolean>;
+  /** The stage under it goes, with what is left in its tanks. */
+  stage?: true;
+  /** Told to the books of a place in orbit: this craft is what the slot waits for. */
+  fill?: { settlement: SettlementId; slot: string; craft: CraftId };
 }
+
+/** Of the state such a craft is expected to end in: whether the books have it shows in them alone. */
+export const FILLED = 'filled';
 
 type Act = LegOutput['acts'][number];
 interface Step {
@@ -25,6 +32,8 @@ const BUTTONS: Readonly<Record<string, string>> = { legs: 'gear', rcs: 'rcs' };
 const PATIENCE = 5;
 /** What one act takes, s. */
 const TAKES = 1;
+/** A stage has gone when so much of the mass has. */
+const LIGHTER = 0.999;
 
 /** A leg may know only the craft it lets go of: a port without a name is whichever joins it to that one (`linkedPort` of ../flyer). */
 const portOf = ({ undock, from }: Configuring): Act['arg'] => ({ kind: 'part', key: { craft: (undock?.craft as CraftId | undefined) ?? from ?? '', part: undock?.part ?? '' } });
@@ -32,6 +41,7 @@ const portOf = ({ undock, from }: Configuring): Act['arg'] => ({ kind: 'part', k
 function stepsOf(p: Configuring, s: PlanState): Step[] {
   const { dockedTo } = s;
   const steps: Step[] = p.undock === undefined ? [] : [{ act: { action: 'undock', arg: portOf(p) }, done: (now) => now.dockedTo !== dockedTo }];
+  if (p.stage) steps.push({ act: { action: 'stage', arg: { kind: 'none' } }, done: (now) => now.kg < LIGHTER * s.kg });
   for (const [name, on] of Object.entries(p.set ?? {})) {
     const action = BUTTONS[name];
     if (action !== undefined) steps.push({ act: { action, arg: { kind: 'none' } }, done: (now) => now.configuration[name] === on });
@@ -39,18 +49,25 @@ function stepsOf(p: Configuring, s: PlanState): Step[] {
   return steps;
 }
 
+function withoutStage(s: PlanState): PlanState {
+  const [first, ...stages] = s.stages;
+  return first === undefined || stages.length === 0 ? s : { ...s, kg: s.kg - first.left - first.dry, stages };
+}
+
 export const configure: LegModel = {
   kind: 'configure',
   applies: () => null,
   predict: (s, l) => {
     const p = l.params as Configuring;
-    const { undock, set } = p;
+    const { undock, set, fill } = p;
     // (All of it happens where it is: the seconds count for the journey, not for the way it has come meanwhile.)
-    const free = undock === undefined ? s : letGo(s);
-    const after = { ...free, configuration: { ...free.configuration, ...set } };
-    return { after, need: { dv: { mean: 0, sigma: 0 }, time: TAKES * stepsOf(p, s).length, ignitions: 0, kg: {} } };
+    const free = p.stage ? withoutStage(s) : undock === undefined ? s : letGo(s);
+    const after = { ...free, configuration: { ...free.configuration, ...set, ...(fill && { [FILLED]: true }) } };
+    return { after, need: { dv: { mean: 0, sigma: 0 }, time: TAKES * (stepsOf(p, s).length + (fill ? 1 : 0)), ignitions: 0, kg: {} } };
   },
   fly: (l) => {
+    const { fill } = l.params as Configuring;
+    let asked: number | null = null;
     let steps: Step[] | null = null;
     let pressed: number | null = null;
     return {
@@ -62,7 +79,11 @@ export const configure: LegModel = {
           pressed = null;
         }
         const next = steps[0];
-        if (next === undefined) return 'done';
+        if (next === undefined && fill && asked === null) {
+          out.ask = { settlement: fill.settlement, op: { op: 'fill', slot: fill.slot, craft: fill.craft } };
+          asked = tick;
+        }
+        if (next === undefined) return asked !== null && tick - asked < PATIENCE * TICKS_PER_SECOND ? 'going' : 'done';
         if (pressed === null) {
           out.acts.push(next.act);
           pressed = tick;
