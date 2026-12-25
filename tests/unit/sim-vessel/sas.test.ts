@@ -175,6 +175,30 @@ describe('modes and overrides', () => {
     expect(v3.angle(nose(v), target) / DEG).toBeLessThan(0.3);
   });
 
+  it('a craft whose engine swings slowly comes to rest on a new direction in mid-burn, and does not wag about it', () => {
+    const env = makeEnv({});
+    const seconds = (id: string): number => Math.max(0, ...defs.parts[id]!.modules.map((m) => (m.type === 'engine' && m.gimbal ? m.gimbal.rangeDeg / m.gimbal.rateDegPerS : 0)));
+    const slowest = Object.keys(defs.parts).reduce((a, b) => (seconds(b) > seconds(a) ? b : a));
+    let flown = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const v = inOrbit(fired, env, vehicle);
+        run(v, env, 3, controls({ throttle: 1 }));
+        if (!v.parts.some((p) => p.def.id === slowest && p.modules.some((m) => m.type === 'engine' && m.thrust > 0))) continue;
+        flown++;
+        const target = quat.rotate(v.q, { x: 0, y: Math.cos(10 * DEG), z: Math.sin(10 * DEG) });
+        setSasMode(v, 'prograde');
+        setSasHoldDirection(v, target);
+        let worst = 0;
+        run(v, env, 45, controls({ throttle: 1 }), (t) => {
+          if (t > 30) worst = Math.max(worst, v3.angle(nose(v), target) / DEG);
+        });
+        expect(worst, `${vehicle} after stage ${fired}`).toBeLessThan(0.5);
+      }
+    }
+    expect(flown).toBeGreaterThan(0);
+  });
+
   it('control signs: pitch raises the nose toward +Z, yaw turns it toward +X, roll is about +Y', () => {
     const env = makeEnv({});
     for (const [input, check] of [
@@ -237,6 +261,32 @@ describe('modes and overrides', () => {
         run(v, env, 40, controls({ throttle: 1 }));
         expect(Math.abs(v.w.y) / DEG, `${vehicle} after stage ${fired}`).toBeLessThan(5);
         flown++;
+      }
+    }
+    expect(flown).toBeGreaterThan(5);
+  });
+
+  it('with one of two engines dead it turns to a new direction on either side, and stops there', () => {
+    let flown = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        for (const angle of [-10, 10]) {
+          const env = makeEnv({});
+          const v = inOrbit(fired, env, vehicle);
+          run(v, env, 4, controls({ throttle: 1 }));
+          const lit = v.parts.flatMap((p) => p.modules).filter((m) => m.type === 'engine' && m.thrust > 0);
+          if (lit.length !== 2 || lit[0]!.type !== 'engine') continue;
+          lit[0]!.active = false;
+          run(v, env, 15, controls({ throttle: 1 }));
+          const aim = quat.rotate(v.q, { x: -Math.sin(angle * DEG), y: Math.cos(angle * DEG), z: 0 });
+          setSasMode(v, 'prograde');
+          setSasHoldDirection(v, aim);
+          let farthest = 0;
+          run(v, env, 25, controls({ throttle: 1 }), () => (farthest = Math.max(farthest, v3.angle(nose(v), aim) / DEG)));
+          expect(farthest, `${vehicle} after stage ${fired}, ${angle} deg`).toBeLessThan(15);
+          expect(v3.angle(nose(v), aim) / DEG, `${vehicle} after stage ${fired}, ${angle} deg`).toBeLessThan(1);
+          flown++;
+        }
       }
     }
     expect(flown).toBeGreaterThan(5);

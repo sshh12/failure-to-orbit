@@ -292,11 +292,23 @@ function gimbalAuthority(vessel: Vessel, st: Structure, out: Authority): void {
   let yz = 0;
   for (let i = 0; i < engines.length; i++) {
     const e = engines[i]!;
+    if (e.rt.lit) {
+      const each = -e.state.thrust / (e.nozzlePos.length / 3);
+      for (let o = 0; o < e.nozzlePos.length; o += 3) {
+        const lx = e.nozzlePos[o]! - com.x;
+        const ly = e.nozzlePos[o + 1]! - com.y;
+        const lz = e.nozzlePos[o + 2]! - com.z;
+        out.push[0] += each * (ly * e.nozzleDir[o + 2]! - lz * e.nozzleDir[o + 1]!);
+        out.push[1] += each * (lz * e.nozzleDir[o]! - lx * e.nozzleDir[o + 2]!);
+        out.push[2] += each * (lx * e.nozzleDir[o + 1]! - ly * e.nozzleDir[o]!);
+      }
+    }
     const live = controllable && e.gimbalRange > 0 && e.rt.lit && e.state.thrust >= GIMBAL_MIN_THRUST_FRACTION * e.def.thrustVac;
     if (!live) {
       dofA.push(0, 0, 0, 0, 0, 0);
       continue;
     }
+    out.swing = Math.max(out.swing, e.gimbalRange / e.gimbalRate);
     const F = e.state.thrust * Math.sin(e.gimbalRange);
     const lx = e.nozzlePos[0]! - com.x;
     const ly = e.nozzlePos[1]! - com.y;
