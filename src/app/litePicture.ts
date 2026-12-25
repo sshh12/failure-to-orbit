@@ -35,8 +35,8 @@ function arriving<T extends RenderFeature>(id: string, order: number, load: () =
   };
 }
 
-export async function createPicture({ canvas, gpu, defs, tileSource, readerReady, reportError }: PictureDeps): Promise<Picture> {
-  const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady });
+export async function createPicture({ canvas, gpu, defs, tileSource, readerReady, memory, reportError }: PictureDeps): Promise<Picture> {
+  const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory });
   const { pipelines, meshes } = lite;
   const ctx = lite.context;
   const renderer = Object.assign(lite, {

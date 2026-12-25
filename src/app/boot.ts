@@ -32,6 +32,7 @@ import type { ComeBack, LastScreen } from './comeBack';
 import type { PackSourceStats } from '@/terrain/packSource';
 import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery';
 import { createArrivals } from './arrivals';
+import { browserHost, createPageMemory, memoryClass } from './load';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
 import type { PictureModule } from './picture';
@@ -129,7 +130,9 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // type, the cards' pictures, and the delivery made of what the entry asked for - THE BOOT PACK IS HANDED TO THE
   // READER AS SOON AS THE DELIVERY EXISTS, not when the title is up (run c10: asked for at 3.15 s, in at 4.55 s,
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
-  const arrivals = createArrivals(() => performance.now());
+  // How much the page may hold and have on its way: by the kind of device, less after a page that died of it.
+  const memory = createPageMemory(memoryClass(deps.tier, window.matchMedia('(pointer: coarse)').matches), browserHost());
+  const arrivals = createArrivals(memory.queue, () => performance.now());
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
   const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, tier: deps.tier })).then((got) => {
     testApi.setAdapter(got.report);
@@ -159,7 +162,9 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     bootPack: settings.bootPack,
     cache: settings.packCache,
     // The menu path offers its key before the sky's faces are needed: the bridge holds them back until the game releases them.
-    holdBack: !direct,
+    ...(direct ? {} : { queue: memory.queue, kept: 'caches' in window ? caches.open('fto-files').catch(() => null) : Promise.resolve(null) }),
+    cacheBytes: memory.limits.disk,
+    memoryBytes: memory.limits.reader,
     onBootPack: (received, total, done) => (done ? firstData?.done() : firstData?.progress(received, total)),
   }));
   // (Awaited below the definitions; a failure of theirs must not leave this one unhandled. The pack's own failure
@@ -186,6 +191,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   const delivery = await deliveryMade;
   // A page that reads plain files has no boot pack to wait for: its step is done.
   if (delivery.boot.done) firstData?.done();
+  memory.reader(delivery.keepInMemory);
   window.__delivery = () => delivery.report();
   window.__deliveryRead = () => delivery.readStats();
 
@@ -197,6 +203,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     uiRoot,
     gpu,
     arrivals,
+    memory,
     picture: deps.picture,
     defs,
     scenarioId,

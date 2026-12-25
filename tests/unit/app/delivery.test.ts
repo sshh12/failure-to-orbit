@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { createLoadQueue } from '@/app/load';
 import { BRIDGED, bridgeFileSets, fetchBootPack, findPackList, readEndpointDocument, resolveDelivery } from '@/app/delivery';
 
 const PAGE = 'http://page.test/';
@@ -178,15 +179,25 @@ describe('what the bridge holds back (the menu path)', () => {
     fileRange: () => Promise.resolve(new Uint8Array(0)),
     sets: () => Promise.resolve(['sky']),
     addBootPack: () => undefined,
+    limit: () => undefined,
     stats: () => ({}) as never,
   });
   const routes = { 'http://page.test/endpoints.json': () => json({ ...DOC, bootPack: { url: '/boot/x.pack', hash: '', bytes: 0 } }), 'http://api-a.test/packs.json': () => json({ v: 1 }) };
+
+  /** The page's queue, and whether no player waits for anything. */
+  const line = () => {
+    const queue = createLoadQueue({ now: () => performance.now(), requests: 6, onWay: 4e6 });
+    const calm = (on: boolean): void => queue.step({ calm: on, line: null });
+    calm(true);
+    return { queue, calm };
+  };
 
   it('answers the Milky Way\'s faces and the clouds\' full cover only when the page lets them have the link, and the rest of the sky and the reduced cover at once', async () => {
     const asked: string[] = [];
     const s = server(routes);
     const scope = { fetch: s.fetch };
-    const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope, bootPack: false, holdBack: true, reader: () => reader(asked) as never });
+    const { queue, calm } = line();
+    const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope, bootPack: false, queue, reader: () => reader(asked) as never });
     let cover: Response | null = null;
     void scope.fetch('/tiles/earth/globals/cloudCoverage.png').then((r) => (cover = r));
     expect((await scope.fetch('/tiles/earth/globals/cloudCoverage-2048.png')).status).toBe(200);
@@ -195,11 +206,11 @@ describe('what the bridge holds back (the menu path)', () => {
     expect((await scope.fetch('/sky/stars.f32')).status).toBe(200);
     await new Promise((r) => setTimeout(r, 5));
     expect([face, cover, asked]).toEqual([null, null, ['earth/globals/cloudCoverage-2048.png', 'sky/stars.f32']]);
-    await d.let('milkyWay', true);
+    await d.let('milkyWay');
     await new Promise((r) => setTimeout(r, 5));
     expect((face as Response | null)?.status).toBe(200);
     expect(cover).toBeNull();
-    await d.let('clouds', true);
+    await d.let('clouds');
     await new Promise((r) => setTimeout(r, 5));
     expect((cover as Response | null)?.status).toBe(200);
     d.dispose();
@@ -209,7 +220,8 @@ describe('what the bridge holds back (the menu path)', () => {
     const asked: string[] = [];
     const s = server({ ...routes, 'http://page.test/assets/vehicle/coarse/steel_albedo.png': () => new Response('c'), 'http://page.test/assets/vehicle/steel_albedo.png': () => new Response('f'), 'http://page.test/assets/cockpit/detail.json': () => json({}) });
     const scope = { fetch: s.fetch };
-    const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope, bootPack: false, holdBack: true, reader: () => reader(asked) as never });
+    const { queue, calm } = line();
+    const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope, bootPack: false, queue, reader: () => reader(asked) as never });
     let full: Response | null = null;
     void scope.fetch('http://page.test/assets/vehicle/steel_albedo.png').then((r) => (full = r));
     expect(await (await scope.fetch('http://page.test/assets/vehicle/coarse/steel_albedo.png')).text()).toBe('c');
@@ -218,19 +230,19 @@ describe('what the bridge holds back (the menu path)', () => {
     expect(full).toBeNull();
     expect(s.asked.some((u) => u.endsWith('/assets/vehicle/steel_albedo.png'))).toBe(false);
     // (Another group's turn is not theirs.)
-    void d.let('milkyWay', true);
+    void d.let('milkyWay');
     await new Promise((r) => setTimeout(r, 5));
     expect(full).toBeNull();
-    void d.let('maps', true);
+    void d.let('maps');
     await new Promise((r) => setTimeout(r, 5));
     expect(await (full as Response | null)?.text()).toBe('f');
     // On the way to a pad the ground has the link: a map asked for then waits.
-    void d.let('maps', false);
+    calm(false);
     const before = s.asked.length;
     const next = scope.fetch('http://page.test/assets/vehicle/steel_albedo.png');
     await new Promise((r) => setTimeout(r, 5));
     expect(s.asked.length).toBe(before);
-    void d.let('maps', true);
+    calm(true);
     expect(await (await next).text()).toBe('f');
     d.dispose();
   });

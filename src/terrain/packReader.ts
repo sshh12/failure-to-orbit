@@ -34,7 +34,7 @@
 import type { TileManifest, TileSource } from '../core/contracts/terrain';
 import type { TileKey } from '../core/geo/cubeSphere';
 import type { PackList } from './packIndex';
-import type { PackSourceStats, PackTileSource } from './packSource';
+import type { PackSourceStats, PackTileSource, SourceLimits } from './packSource';
 
 /** The part of a message port used here. */
 export interface ReaderPort {
@@ -52,7 +52,7 @@ type Ask =
   | { op: 'stats' };
 
 /** Client to reader. `taken`: the answers of one paced message were handed to their askers. */
-type ToReader = { t: 'ask'; asks: { id: number; ask: Ask }[] } | { t: 'bootPack'; bytes: Uint8Array } | { t: 'connect'; port: ReaderPort } | { t: 'taken' };
+type ToReader = { t: 'ask'; asks: { id: number; ask: Ask }[] } | { t: 'bootPack'; bytes: Uint8Array } | { t: 'connect'; port: ReaderPort } | { t: 'taken' } | { t: 'limit'; to: SourceLimits };
 type Answer = { id: number; ok: boolean; value?: unknown; error?: string };
 /** Reader to client. `paced`: the reader waits for this message's `taken`. */
 type FromReader = { t: 'answers'; answers: Answer[]; stats: PackSourceStats | null; paced?: true };
@@ -100,7 +100,7 @@ export interface PackReaderClient extends PackTileSource {
   fail(reason: string): void;
 }
 
-const EMPTY_STATS: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
+const EMPTY_STATS: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, onWay: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
 
 /** A copy with a buffer of its own, fit to be transferred. */
 const own = (b: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(b) as Uint8Array<ArrayBuffer>;
@@ -192,6 +192,10 @@ export function servePackReader(source: PackTileSource, port: ReaderPort, pacing
       source.addBootPack(msg.bytes);
       return;
     }
+    if (msg.t === 'limit') {
+      source.limit(msg.to);
+      return;
+    }
     if (msg.t === 'taken') {
       if (inFlight > 0) inFlight--;
       pump();
@@ -273,6 +277,7 @@ export function connectPackReader(port: ReaderPort, makeChannel: () => { port1: 
       const copy = own(bytes);
       port.postMessage({ t: 'bootPack', bytes: copy } satisfies ToReader, [copy.buffer]);
     },
+    limit: (to) => port.postMessage({ t: 'limit', to } satisfies ToReader),
     packList: () => ask<PackList>({ op: 'packList' }),
     sets: () => ask<string[]>({ op: 'sets' }),
     stats: () => structuredClone(lastStats),
@@ -295,6 +300,8 @@ export function connectPackReader(port: ReaderPort, makeChannel: () => { port1: 
 export interface PackSpec {
   packListUrl: string;
   cache?: { kind: 'opfs'; maxBytes: number } | null;
+  /** Bytes of recent reads the reader keeps in memory. */
+  memoryBytes?: number;
 }
 
 let factory: ((spec: PackSpec) => (PackReaderClient & { connect(): ReaderPort }) | null) | null = null;

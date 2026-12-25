@@ -1463,6 +1463,8 @@ export interface LinkState {
   state: 'local' | 'offline' | 'connecting' | 'online' | 'reconnecting' | 'queued' | 'takenOver' | 'incompatible' | 'maintenance';
   /** Round trip and the measured input margin (how early inputs arrive for their stamped tick), ms; null when unknown. */
   rttMs: number | null;
+  /** The newest round trip: the shortest of the last minute, and how much longer this one took, ms. A new object for each; none before the first. */
+  line?: { floorMs: number; excessMs: number } | null;
   inputMarginMs: number | null;
   /** Seconds left of the reconnect grace while reconnecting; queue position while queued. */
   graceRemaining: number | null;

@@ -9,6 +9,7 @@ import type { TileSourceSpec } from '@/core/contracts/terrain';
 import type { CockpitControls, MfdPainter, NavballRenderer } from '@/core/contracts/ui';
 import type { Vec3 } from '@/core/math/vec3';
 import type { GpuHandle, GraphicsTier } from '@/core/gpu/device';
+import type { MemoryOwner } from '@/core/memory';
 import type { createMapView, MapViewApi } from '@/map';
 import type { CoreRenderer, TextureUploadFrame } from '@/render/core';
 import type { GraphicsHost } from '@/shell';
@@ -101,6 +102,7 @@ export interface PictureFeatureDeps {
   terrain: TerrainAuthority;
   tileSource: TileSourceSpec;
   readerReady: Promise<void>;
+  memory: MemoryOwner;
   navball: NavballRenderer;
   mfdPainter: MfdPainter;
   uiRoot: HTMLElement;
@@ -116,6 +118,8 @@ export interface PictureDeps {
   tileSource: TileSourceSpec;
   /** The page's reader has what it is to answer from (delivery.ts `begin`). */
   readerReady: Promise<void>;
+  /** What the page may hold (src/core/memory). */
+  memory: MemoryOwner;
   reportError(message: string): void;
 }
 

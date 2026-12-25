@@ -3,10 +3,20 @@
  * the stamps the selection passes and the streamer leave on them.
  */
 import { describe, expect, it } from 'vitest';
-import { evictable, KEEP_FRAMES, neededNow, pickEviction, STALE_FRAMES } from '@/render/terrain/poolPolicy';
+import { evictable, fitPools, KEEP_FRAMES, neededNow, pickEviction, STALE_FRAMES } from '@/render/terrain/poolPolicy';
 import { BodyQuadtree, TILE_LOADING, TILE_READY, type TileNode } from '@/render/terrain/quadtree';
 
 const FRAME = 10_000;
+
+describe('the pools of a page that starts lower', () => {
+  it('are smaller by its share, and still hold what is always resident with room for a view', () => {
+    const whole = { tileLayers: 1280, imageLayers: 1024, nightLayers: 1024, workerCacheBytes: 96e6 };
+    expect(fitPools(whole, 1, 252)).toEqual(whole);
+    expect(fitPools(whole, 0.75, 252)).toEqual({ tileLayers: 960, imageLayers: 768, nightLayers: 768, workerCacheBytes: 72e6 });
+    expect(fitPools(whole, 0.1, 252)).toMatchObject({ tileLayers: 504, imageLayers: 504 });
+    expect(fitPools(whole, 0.1, 5000)).toMatchObject({ tileLayers: 1280, imageLayers: 1024 });
+  });
+});
 
 /** A READY tile of level 5 with a tile layer, an image layer and a night layer, as the stamps say. */
 function tiles(): { tree: BodyQuadtree; make: (x: number, stamps: Partial<Pick<TileNode, 'lastTouched' | 'neededFrame' | 'pinned' | 'imageLayer' | 'nightLayer'>>) => TileNode } {

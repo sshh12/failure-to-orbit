@@ -40,7 +40,7 @@ export function sharedPackReader(spec: PackSpec): SharedPackReader | null {
     // THE ANSWERS PACED (packReader.ts `READER_PACING`): at most two messages of at most
     // 1 MiB of answers a port in flight - a body's pyramid from the reader's memory reaches the page in about a
     // hundred messages, never more than two of them queued ahead of a frame, where it was 1,530 of one answer each.
-    worker.postMessage({ t: 'init', spec: { packListUrl, cache }, memoryBytes: READER_MEMORY_BYTES, pacing: READER_PACING } satisfies ReaderInit);
+    worker.postMessage({ t: 'init', spec: { packListUrl, cache }, memoryBytes: spec.memoryBytes ?? READER_MEMORY_BYTES, pacing: READER_PACING } satisfies ReaderInit);
     reader = client;
     readers.set(key, reader);
   }
