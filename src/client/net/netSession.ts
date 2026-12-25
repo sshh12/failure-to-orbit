@@ -85,6 +85,8 @@ export interface NetSessionOptions {
   build: string;
   defsHash: string;
   cpuScore?: number | null;
+  /** The device has little memory: half as many documents are kept. */
+  small?: boolean;
   /** The rules the session starts with (replaced by the server's `rules` message). */
   rules?: UniverseRules;
   /** Random numbers in [0, 1) for the reconnect jitter. */
@@ -671,7 +673,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
     this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island }) });
     this.plan = new Planning(this.frames);
-    this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), want: (docs) => this.client.want(docs), arrived: (kind, id) => {
+    this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), small: opts.small ?? false, want: (docs) => this.client.want(docs), arrived: (kind, id) => {
       if (kind === 'structure') this.near.arrived(id);
       this.touch();
     } });

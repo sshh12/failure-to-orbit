@@ -43,6 +43,12 @@ export interface FieldDef {
   quantum?: number;
   /** In the document of a parked craft. */
   save: boolean;
+  /**
+   * Of what is saved: whether it is part of how others see the vessel built. Absent: flags, words and whole numbers are; what is
+   * measured (f32, f64) is not, for it changes all the time. True of such a one: it goes from 0 to 1, and they are told that it is at
+   * one end or on its way.
+   */
+  shown?: boolean;
 }
 
 /** A value a module publishes for drawing, sound and the near tier. `near`: one byte there, the range mapped to 0..255, for what others must see. */

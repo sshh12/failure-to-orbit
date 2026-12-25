@@ -5,7 +5,8 @@
 import type { DefLibrary, VehicleId } from '@/core/contracts/defs';
 import type { VesselDoc } from '@/core/contracts/versions';
 import { MAX_DOCUMENT_PART_BYTES, type DocumentMessage, type WantMessage } from '@/core/contracts/wire';
-import { revisionOf, seenCraft, seenOf, type StructureDoc } from '@/sim/settlement/structure';
+import { shownValues } from '@/sim/modules/document';
+import { revisionOf, seenIn, seenOf, type StructureDoc } from '@/sim/settlement/structure';
 import { assembleVessel, type Vessel } from '@/sim/vessel';
 
 export type WantedKind = WantMessage['docs'][number]['kind'];
@@ -38,8 +39,8 @@ interface Looked {
 }
 
 /**
- * How the vessels of a host are built. What changes all the time (fuel, heat, a leg on its way out) makes no new revision: a part
- * more or less does, a joint, a stage, an engine armed or shut.
+ * How the vessels of a host are built. What changes all the time (fuel, heat, how far a leg is out) makes no new revision: a part
+ * more or less does, a joint, a stage, an engine armed or shut, a canopy or a leg that is out.
  */
 export class Structures {
   private readonly flying = new WeakMap<Vessel, Looked>();
@@ -58,7 +59,7 @@ export class Structures {
     let b = this.resting.get(held);
     if (b === undefined) {
       const { crafts, links, place } = JSON.parse(held.text) as VesselDoc;
-      this.resting.set(held, (b = this.built(vesselId, { crafts: crafts.map(seenCraft), links, place })));
+      this.resting.set(held, (b = this.built(vesselId, seenIn(vesselId, { crafts, links, place }, this.defs))));
     }
     return b;
   }
@@ -99,11 +100,11 @@ export class Structures {
 
 const nameless = ({ crafts, links, place }: StructureDoc): string => JSON.stringify({ crafts: crafts.map((c) => ({ ...c, craft: '', name: '' })), links, place });
 
-/** What a hand or a stage sets on a vessel whose parts stay. */
+/** What of a vessel whose parts stay is told to others and can change. */
 function settingOf(v: Vessel): string {
-  let engines = '';
-  for (const p of v.parts) for (const m of p.modules) if (m.type === 'engine') engines += m.active ? '1' : '0';
-  return `${v.crafts.map((c) => `${c.craftId}:${c.nextStage}:${c.name}`).join()} ${v.links.map((l) => `${l.a}-${l.b}`).join()} ${engines}`;
+  let set = `${v.crafts.map((c) => `${c.craftId}:${c.nextStage}:${c.name}`).join()} ${v.links.map((l) => `${l.a}-${l.b}`).join()} `;
+  for (const p of v.parts) set += `${shownValues(p)}${p.command === null ? '' : p.command.crew.map((s) => `${s.seat}:${s.name}`).join()}|`;
+  return set;
 }
 
 // ------------------------------------------------------------------------------------------------ on their way

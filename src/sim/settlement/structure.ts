@@ -9,6 +9,7 @@ import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import { hashText } from '@/core/defs/hash';
 import { quat, type Quat, type QuatTuple } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { shownBlocks } from '../modules/document';
 import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, structureOf, type DockLink, type PartRuntime, type Vessel } from '../vessel';
 import { emptyVessel } from '../vessel/assemble';
 import { settleStored } from '../vessel/structure';
@@ -74,10 +75,15 @@ function linkOf(v: Vessel, l: LinkDoc): DockLink | null {
 
 // ------------------------------------------------------------------------------------------- as others see it
 
-/** What anybody may see of a craft: its name, how it is built and set, and nothing of what it holds, whose it was, or what its owner allows. */
-export function seenCraft(c: CraftDoc): CraftDoc {
+/** What anybody may see of a craft: its name, how it is built and set, and nothing of what it holds, how worn or warm it is, whose it was, or what its owner allows. `built`: the vessel it is of. */
+function seenCraft(c: CraftDoc, built: Vessel): CraftDoc {
   const parts: Record<string, PartDoc> = {};
-  for (const [id, { res: _res, temp: _temp, dose: _dose, ...rest }] of Object.entries(c.parts)) if (Object.keys(rest).length > 0) parts[id] = rest;
+  for (const [id, { res: _res, temp: _temp, dose: _dose, damage: _damage, state, ...rest }] of Object.entries(c.parts)) {
+    const part = state === undefined ? undefined : built.parts[partAt(built, { craft: c.craft, part: id })];
+    const shown = part === undefined ? {} : shownBlocks(part.def, state!);
+    const doc: PartDoc = Object.keys(shown).length > 0 ? { ...rest, state: shown } : rest;
+    if (Object.keys(doc).length > 0) parts[id] = doc;
+  }
   const { lends: _lends, joined: _joined, last: _last, ...rest } = c;
   return { ...rest, owner: null, access: DEFAULT_ACCESS.structure, placedBy: null, parts };
 }
@@ -86,7 +92,7 @@ export function seenCraft(c: CraftDoc): CraftDoc {
 export function seenOf(v: Vessel, defs: DefLibrary): StructureDoc {
   const key = (part: number): PartKey => ({ craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
   return {
-    crafts: v.crafts.map((_, i) => seenCraft(craftDocOf(defs, v, i))),
+    crafts: v.crafts.map((_, i) => seenCraft(craftDocOf(defs, v, i), v)),
     links: v.links.map((l) => ({ a: key(l.a), b: key(l.b), roll: l.roll + 0, join: 'mated', gap: 0 })),
     place: v.crafts.slice(1).map((_, i) => {
       const first = v.parts.find((p) => p.craft === i + 1)!;
@@ -95,9 +101,16 @@ export function seenOf(v: Vessel, defs: DefLibrary): StructureDoc {
   };
 }
 
+/** What anybody may see of a vessel that is put away as `doc`: the same as of the one that flew. */
+export function seenIn(id: string, doc: StructureDoc, defs: DefLibrary): StructureDoc {
+  const { vessel } = joined(id, '', doc, defs);
+  return { crafts: doc.crafts.map((c) => seenCraft(c, vessel)), links: doc.links, place: doc.place };
+}
+
 /**
- * THE REVISION OF A VESSEL IS A HASH OF HOW IT IS BUILT, never 0: the same number after a restart, on another host and on a page that
- * held the vessel itself, and nobody has to keep a count.
+ * THE REVISION OF A VESSEL IS A HASH OF WHAT IS SEEN OF HOW IT IS BUILT, never 0. That says nothing that changes by itself all the time, so
+ * it is the same number whenever somebody looks, after a restart, on another host and on a page that held the vessel itself, and
+ * nobody has to keep a count.
  */
 export const revisionOf = (doc: StructureDoc): number => parseInt(hashText(JSON.stringify(doc)).slice(0, 8), 16) || 1;
 

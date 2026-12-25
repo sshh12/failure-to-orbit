@@ -8,7 +8,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import type { BodyFrames } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
-import type { Vessel } from '@/sim/vessel';
+import type { PartRuntime, Vessel } from '@/sim/vessel';
 import type { Handlers } from './handlers';
 import { carried, placed } from './tracks';
 
@@ -46,9 +46,11 @@ export interface Drawn {
 /** Where a part is drawn at the viewer's tick; null: it is no craft this one draws. */
 export type PartDrawn = (ref: PartRef) => Drawn | null;
 
+export const partOf = (vessel: Vessel, ref: PartRef): PartRuntime | undefined => vessel.parts.find((p) => p.instanceId === ref.part && vessel.crafts[p.craft]!.craftId === ref.craft);
+
 /** The frame of a part of a vessel that moves as `m` says, or of a piece of the part that moves by itself; null: the vessel has no such part. */
 export function partFrame(vessel: Vessel, ref: PartRef, m: Motion): FrameState | null {
-  const part = vessel.parts.find((p) => p.instanceId === ref.part && vessel.crafts[p.craft]!.craftId === ref.craft);
+  const part = partOf(vessel, ref);
   if (part === undefined) return null;
   let own = { p: part.pos, q: part.rot };
   const form = part.def.form;

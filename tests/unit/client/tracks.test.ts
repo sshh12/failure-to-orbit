@@ -1,8 +1,9 @@
 /** Somebody else's jet, crate and jeep on somebody else's carrier, seen from the pier: what a page makes of the samples it gets. */
+import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { FrameRef, FrameState, Motion } from '@/core/contracts/frames';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { NearMessage, NearSample } from '@/core/contracts/wire';
+import type { NearMessage, NearSample, NearSetMessage } from '@/core/contracts/wire';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientCensus, DrawnFrames, Documents, FrameTable, NearSet } from '@/client/net';
@@ -13,6 +14,9 @@ import { utOfTick } from '@/sim/clock';
 import { BodyFrames, TerrainPolicy } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { makersFor } from '@/sim/settlement/makers';
+import { revisionOf, seenOf } from '@/sim/settlement/structure';
+import { assembleVessel } from '@/sim/vessel';
+import { documentParts } from '@/universe/documentsOut';
 import { placed, within } from '@/client/net/tracks';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 
@@ -108,28 +112,36 @@ interface Seen {
   behind: { t: number; jet: number }[];
 }
 
-/** The page at the pier over a link: 150 ms there and back, and one message in fifty held up. */
-async function watch(body: string, seed: number, loss: number): Promise<Seen> {
+/** A page that is told things, and the clock both ends go by. */
+async function pageOf() {
   const defs = await loadLibrary();
   const terrain = flatTerrain(defs);
   const frames = new BodyFrames(createBodySystem(defs), terrain, {}, DEFAULT_UNIVERSE_RULES.expiry.lostDistance);
   const table = new FrameTable();
+  const clock = { now: 0 };
+  const serverTick = (): number => T0 + clock.now * 0.12;
+  const documents: Documents = new Documents({ arrived: (_kind, id) => near.arrived(id), want: () => undefined, now: () => clock.now, makers: makersFor(defs) });
+  const near: NearSet = new NearSet({ frames, policy: new TerrainPolicy(terrain), defs, census: new ClientCensus(), limits, table, now: () => clock.now, clock: () => ({ serverTick: serverTick(), rate: 1 }), documents, own: () => null });
+  const vehicles = Object.keys(defs.vehicles).sort();
+  const came = (id: string, vehicle: string) => ({ is: 'came' as const, what: 'vessel' as const, id, vehicle: vehicles.indexOf(vehicle) + 1, revision: 0, rights: [] });
+  return { defs, frames, table, clock, serverTick, viewer: () => Math.ceil(serverTick() + 0.1 * TICKS_PER_SECOND), documents, near, came };
+}
+const rests = (id: string, frame: number, m: Pick<Motion, 'p' | 'q'>) => ({ is: 'rest' as const, id, frame, p: m.p, q: m.q });
+const told = (tick: number, ...entries: NearSetMessage['entries']): NearSetMessage => ({ type: 'nearSet', tick, entries });
+
+/** The page at the pier over a link: 150 ms there and back, and one message in fifty held up. `documentMs`: the carrier is no longer as new, and how she is built comes so late. */
+async function watch(body: string, seed: number, loss: number, documentMs: number | null): Promise<Seen> {
+  const { defs, frames, table, clock, serverTick, viewer: viewerTick, documents, near, came } = await pageOf();
   const link = new DelayLine({ delayMs: 75, jitterMs: 4, stallChance: loss, stallMs: 220, bytesPerSecond: null }, seed);
   let now = 0;
-  const serverTick = (): number => T0 + now * 0.12;
-  const near = new NearSet({
-    frames, policy: new TerrainPolicy(terrain), defs, census: new ClientCensus(), limits, table, now: () => now,
-    clock: () => ({ serverTick: serverTick(), rate: 1 }),
-    documents: new Documents({ arrived: () => undefined, want: () => undefined, now: () => now, makers: makersFor(defs) }),
-    own: () => null,
-  });
   const seconds = 32;
   const truth = scene(frames, near.places, body, seconds);
   const anchor = within(near.places.bodyAt(body, T0), truth.deck[0]!).p;
   table.handlers.frames!({ type: 'frames', entries: [{ index: 1, ref: DECK, anchor: null }, { index: 2, ref: { kind: 'body', body }, anchor }] });
-  const vehicles = Object.keys(defs.vehicles).sort();
-  const came = (id: string, vehicle: string) => ({ is: 'came' as const, what: 'vessel' as const, id, vehicle: vehicles.indexOf(vehicle) + 1, revision: 0, rights: [] });
-  near.set({ type: 'nearSet', tick: T0, entries: [came('carrier', 'fleet-carrier'), came('jet', 'carrier-jet'), came('jeep', 'jeep'), came('crate', 'utility-plane'), came('late', 'utility-plane')] }, 0);
+  const refitted = seenOf(assembleVessel(defs, 'fleet-carrier', { craft: { craftId: 'carrier', name: 'Refitted' } }), defs);
+  const document = { revision: revisionOf(refitted), text: JSON.stringify(refitted) };
+  // (The crate has lain there since before anybody came: that is said once, before the ship under it is drawn.)
+  near.set(told(T0, documentMs === null ? came('carrier', 'fleet-carrier') : { ...came('carrier', ''), revision: document.revision }, came('jet', 'carrier-jet'), came('jeep', 'jeep'), came('crate', 'utility-plane'), rests('crate', 1, truth.crate), came('late', 'utility-plane')), 0);
 
   const { mu } = frames.info(body);
   const first = truth.jet[0]!.m;
@@ -151,7 +163,7 @@ async function watch(body: string, seed: number, loss: number): Promise<Seen> {
       },
     });
     const ground = within(near.places.bodyAt(body, tick), deck);
-    return { type: 'near', band: 'near', tick, vessels: [supported('carrier', 2, { ...ground, p: v3.sub(ground.p, anchor) }), jet.on ? supported('jet', 1, within(F, jet.m)) : arc(), supported('jeep', 1, within(F, truth.jeep[k]!)), supported('crate', 1, truth.crate)] };
+    return { type: 'near', band: 'near', tick, vessels: [supported('carrier', 2, { ...ground, p: v3.sub(ground.p, anchor) }), jet.on ? supported('jet', 1, within(F, jet.m)) : arc(), supported('jeep', 1, within(F, truth.jeep[k]!))] };
   };
 
   const coming: { atMs: number; m: NearMessage }[] = [];
@@ -159,8 +171,13 @@ async function watch(body: string, seed: number, loss: number): Promise<Seen> {
   const seen: Seen = { errors: new Map(), behind: [] };
   const truthOf = (id: string, k: number): Motion => (id === 'carrier' ? truth.deck[k]! : id === 'jet' ? truth.jet[k]!.m : id === 'jeep' ? truth.jeep[k]! : placed(asFrame(truth.deck[k]!), truth.crate));
   for (let frame = 0; frame < (seconds - 1) * 60; frame++) {
-    now = (frame * 1000) / 60;
-    const viewer = Math.ceil(serverTick() + 0.1 * TICKS_PER_SECOND);
+    now = clock.now = (frame * 1000) / 60;
+    const viewer = viewerTick();
+    if (documentMs !== null && now >= documentMs) {
+      documentMs = null;
+      for (const m of documentParts('structure', 'carrier', document, (bytes) => deflateRawSync(bytes))) documents.handlers.document!(m);
+      await documents.unpacked();
+    }
     while (coming.length > 0 && coming[0]!.atMs <= now) near.band(coming.shift()!.m, now, viewer, () => false);
     const states = near.statesAt(viewer);
     if (now < 1500) continue;
@@ -193,11 +210,11 @@ const off = (x: Drawn): Vec3 => (x.on ? x.deck : x.pier);
 const jumps = (list: readonly Drawn[]): number[] => list.slice(1).map((x, i) => (x.on ? v3.dist(x.deck, list[i]!.deck) : v3.dist(x.pier, list[i]!.pier)));
 
 describe('others on a deck that sails and rolls', () => {
-  for (const [body, loss] of [['earth', 0], ['earth', 0.02], ['mars', 0.02]] as const)
-    it(`are seen from the pier without sliding or jumping (${body}, ${loss * 100} % of the messages held up)`, async () => {
+  for (const [body, loss, documentMs] of [['earth', 0, null], ['earth', 0.02, 900], ['mars', 0.02, null]] as const)
+    it(`are seen from the pier without sliding or jumping (${body}, ${loss * 100} % of the messages held up${documentMs === null ? '' : ', the ship no longer as new'})`, async () => {
       const lines: string[] = [];
       for (const seed of [1, 2, 3, 4]) {
-        const seen = await watch(body, seed, loss);
+        const seen = await watch(body, seed, loss, documentMs);
         const furthest = (id: string): number => most(seen.errors.get(id)!.map((x) => v3.len(off(x))));
         const jump = (id: string): number => most(jumps(seen.errors.get(id)!));
         const mm = (x: number): string => (1000 * x).toFixed(1);
@@ -211,4 +228,52 @@ describe('others on a deck that sails and rolls', () => {
         expect(most(behind.map((x) => x.jet))).toBeGreaterThan(0.2);
       }
     }, 60_000);
+
+  it('are gone with the ship they lie on, and lie there again when she is back', async () => {
+    const { frames, table, clock, viewer, near, came } = await pageOf();
+    const { radius } = frames.info('earth');
+    table.handlers.frames!({ type: 'frames', entries: [{ index: 1, ref: DECK, anchor: null }, { index: 2, ref: { kind: 'body', body: 'earth' }, anchor: { x: radius, y: 0, z: 0 } }] });
+    const ship = (at: number) => [came('carrier', 'fleet-carrier'), rests('carrier', 2, still({ x: 0, y: at, z: 0 }))];
+    const lies = { p: { x: -40, y: 12, z: TOP }, q: quat.identity() };
+    const seen = (): string[] => near.drawn(() => false).map((v) => v.id).sort();
+    /** Where the crate lies over the ground, m from where the ship first was. */
+    const place = (): Vec3 => v3.sub(within(near.places.bodyAt('earth', viewer()), still(near.statesAt(viewer()).get('crate')!.r)).p, { x: radius, y: 0, z: 0 });
+    near.set(told(T0, ...ship(0), came('crate', 'utility-plane'), rests('crate', 1, lies)), 0);
+    expect(seen()).toEqual(['carrier', 'crate']);
+    expect(v3.dist(place(), lies.p)).toBeLessThan(1e-6);
+
+    clock.now = 5000;
+    near.set(told(T0 + 600, { is: 'gone', id: 'carrier' }), clock.now);
+    for (; clock.now < 60_000; clock.now += 1000) {
+      near.prune(clock.now);
+      // (The ground under them has turned by 27 km meanwhile.)
+      expect([...near.statesAt(viewer()).keys()]).toEqual([]);
+      expect(seen()).toEqual([]);
+      expect(near.find('crate')).toBeNull();
+    }
+    near.set(told(T0 + 7200, ...ship(300)), clock.now);
+    expect(seen()).toEqual(['carrier', 'crate']);
+    expect(v3.dist(place(), v3.add(lies.p, { x: 0, y: 300, z: 0 }))).toBeLessThan(1e-6);
+  });
+
+  it('are shown no later than otherwise when the first of them moves after a quiet while', async () => {
+    const { frames, table, clock, serverTick, viewer, near, came } = await pageOf();
+    const { radius } = frames.info('earth');
+    table.handlers.frames!({ type: 'frames', entries: [{ index: 2, ref: { kind: 'body', body: 'earth' }, anchor: { x: radius, y: 0, z: 0 } }] });
+    const at = (k: number): Motion => ({ ...still({ x: 0, y: (5 * k) / TICKS_PER_SECOND, z: 0 }), v: { x: 0, y: 5, z: 0 } });
+    near.set(told(T0, came('jeep', 'jeep'), rests('jeep', 2, at(0))), 0);
+    /** Ten messages a second, each 75 ms on its way, and how far behind the server the jeep is shown meanwhile, s. */
+    const drive = (fromMs: number, untilMs: number): number[] => {
+      const behind: number[] = [];
+      for (let ms = fromMs; ms < untilMs; ms += 100) {
+        clock.now = ms + 75;
+        near.band({ type: 'near', band: 'near', tick: T0 + ms * 0.12, vessels: [supported('jeep', 2, at(ms * 0.12))] }, clock.now, viewer(), () => false);
+        behind.push((serverTick() - near.statesAt(viewer()).get('jeep')!.at) * DT);
+      }
+      return behind;
+    };
+    const usual = Math.max(...drive(0, 8000).slice(20));
+    near.set(told(T0 + 960, rests('jeep', 2, at(960))), clock.now);
+    expect(Math.max(...drive(38_000, 48_000))).toBeLessThan(usual + 0.01);
+  });
 });

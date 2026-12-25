@@ -11,7 +11,8 @@
  *
  * WHAT IS DRAWN. A sample names a vessel and carries no structure. `came` does: a vehicle as new, or a revision whose document is
  * asked for (./documents.ts). Until it is here the vessel is tracked and not drawn; one that was drawn already stays as it was until its
- * new document is here. A stage is seen to fire when the structure says so, once.
+ * new document is here. A stage is seen to fire when the structure says so, once. What stands on something that is not here yet, or no
+ * longer, is not drawn either: it came to rest there, nothing more is said of it, and it is there again when its carrier is.
  *
  * The set IS the session's `FarSet` for the view (`PresentedHost.far`): `find` and `sync` are the two calls the presenter makes, and a
  * near vessel is in the snapshot as an object outside the island, solid.
@@ -31,7 +32,7 @@ import { builtOf, revisionOf, seenOf } from '@/sim/settlement/structure';
 import { assembleVessel, eventPartId, structureOf, type CraftRuntime, type Vessel } from '@/sim/vessel';
 import type { ClientCensus } from './census';
 import type { Documents } from './documents';
-import { DrawnFrames, partFrame, type Drawn, type FrameTable, type PartDrawn } from './frames';
+import { DrawnFrames, partFrame, partOf, type Drawn, type FrameTable, type PartDrawn } from './frames';
 import type { Handlers } from './handlers';
 import { Delay, Eased, placed, slide, Track, within, type Sample } from './tracks';
 
@@ -74,7 +75,8 @@ interface Came {
 
 interface Thing {
   id: string;
-  bodyId: string;
+  /** Null: it rests on something that is not here, and nobody knows where that is. */
+  bodyId: string | null;
   band: Band;
   track: Track;
   eased: Eased;
@@ -83,8 +85,6 @@ interface Thing {
   slidMs: number;
   /** It flies near something that is drawn in the past. */
   about: boolean;
-  /** Where it was drawn last: there it stays while nobody knows where its frame is. */
-  last: Motion | null;
   heardMs: number;
   engines: readonly number[];
   flameout: boolean;
@@ -188,7 +188,8 @@ export class NearSet extends FarSet {
   // ------------------------------------------------------------------------------ the view's two calls
 
   override find(vesselId: string): FarObject | null {
-    return this.things.get(vesselId)?.object ?? null;
+    const t = this.things.get(vesselId);
+    return t !== undefined && this.isPlaced(t) ? t.object : null;
   }
 
   /** The vessel as it is drawn at the viewer's tick. */
@@ -198,16 +199,15 @@ export class NearSet extends FarSet {
     this.places.tick = tick;
     this.name(t);
     const s = this.drawnMotion(t);
+    if (s === null) return;
     const v = o.vessel;
-    if (s !== null) {
-      v.r = s.p;
-      v.v = s.v;
-      v.q = s.q;
-      v.w = s.w;
-    }
+    v.r = s.p;
+    v.v = s.v;
+    v.q = s.q;
+    v.w = s.w;
     v.age = Math.max(0, (tick - o.bornTick) / TICKS_PER_SECOND);
     o.reducedTick = tick;
-    o.bodyId = t.bodyId;
+    o.bodyId = t.bodyId!;
   }
 
   // ------------------------------------------------------------------------------ where each is drawn
@@ -239,27 +239,39 @@ export class NearSet extends FarSet {
 
   /** Where its samples have it now, on the frames as they are drawn, in the axes of its body; null: nobody knows where its frame is. */
   private motion(t: Thing): Motion | null {
-    const at = this.shownAt(t);
+    // (What it stood on a moment ago may be out of sight already: then it is where it was last said to be.)
+    return this.motionAt(t, this.shownAt(t)) ?? this.motionAt(t, t.track.newest!.tick);
+  }
+
+  private motionAt(t: Thing, at: number): Motion | null {
     const s = t.track.at(at, (ref, tick) => this.frameAt(ref, tick));
     if (s === null) return null;
-    if (s.ref.kind !== 'orbit') {
-      const on = this.places.drawn(s.ref);
-      return on === null ? null : placed(on.state, s.m);
-    }
+    const on = this.places.drawn(s.ref);
+    if (on === null) return null;
+    t.bodyId = on.bodyId;
+    if (s.ref.kind !== 'orbit') return placed(on.state, s.m);
     // (Shown as it was over the ground then: beside what stands on the ground, which has turned on since.)
-    return at === this.places.tick ? s.m : placed(this.places.bodyAt(t.bodyId, this.places.tick), within(this.places.bodyAt(t.bodyId, at), s.m));
+    return at === this.places.tick ? s.m : placed(this.places.bodyAt(on.bodyId, this.places.tick), within(this.places.bodyAt(on.bodyId, at), s.m));
   }
 
   private drawnMotion(t: Thing): Motion | null {
-    if (this.deep >= DEEP) return t.last;
+    if (this.deep >= DEEP) return null;
     this.deep++;
     try {
       const m = this.motion(t);
-      if (m !== null) t.last = t.eased.onto(m, this.o.now());
-      return t.last;
+      return m === null ? null : t.eased.onto(m, this.o.now());
     } finally {
       this.deep--;
     }
+  }
+
+  /** Whether what it was last said to be on is here, and what that is on. */
+  private isPlaced(t: Thing, deep = 0): boolean {
+    const ref = t.track.newest?.ref;
+    if (ref?.kind !== 'part') return ref !== undefined;
+    if (this.o.own(ref) !== null) return true;
+    const carrier = deep < DEEP ? this.carrierOf(ref) : null;
+    return carrier !== null && partOf(carrier.object!.vessel, ref) !== undefined && this.isPlaced(carrier, deep + 1);
   }
 
   private carrierOf(ref: Extract<FrameRef, { kind: 'part' }>): Thing | null {
@@ -272,7 +284,7 @@ export class NearSet extends FarSet {
     const t = this.carrierOf(ref);
     const m = t === null ? null : this.drawnMotion(t);
     const state = m === null ? null : partFrame(t!.object!.vessel, ref, m);
-    return state === null ? null : { bodyId: t!.bodyId, state };
+    return state === null ? null : { bodyId: t!.bodyId!, state };
   }
 
   /** Where a frame truly was at a tick, as well as its samples say: two of them are compared at one instant when somebody goes from one to the other. */
@@ -301,11 +313,10 @@ export class NearSet extends FarSet {
     this.origins.set(m.island, { bodyId: m.bodyId, orbit: makeOrbit(m.bodyId, this.o.frames.info(m.bodyId).mu, m.r, m.v, utOfTick(m.tick)), tick: m.tick, r: m.r, v: m.v });
   }
 
-  /** A place in a frame of the session's table, and the body it is about; null: a frame that is not known, or whose craft is not in view. */
-  private on(frame: number, p: Vec3): { bodyId: string; ref: FrameRef; p: Vec3 } | null {
+  /** A place in a frame of the session's table, and the body it is about (null: its craft is not in view); null: a frame that was not told. */
+  private on(frame: number, p: Vec3): { bodyId: string | null; ref: FrameRef; p: Vec3 } | null {
     const ref = this.o.table.ref(frame);
-    const bodyId = ref === null ? null : ref.kind === 'part' ? (this.places.drawn(ref)?.bodyId ?? null) : ref.body;
-    return ref === null || bodyId === null ? null : { bodyId, ref, p: v3.add(this.o.table.anchor(frame) ?? v3.zero(), p) };
+    return ref === null ? null : { bodyId: ref.kind === 'part' ? (this.places.drawn(ref)?.bodyId ?? null) : ref.body, ref, p: v3.add(this.o.table.anchor(frame) ?? v3.zero(), p) };
   }
 
   /** What is said once: who is near and what it is, where it came to rest, who left. */
@@ -326,6 +337,7 @@ export class NearSet extends FarSet {
         // (Asked for before it is seen: its first sample is on its way.)
         else if (came.revision !== 0) this.o.documents.need('structure', e.id, came.revision);
       } else {
+        // (Said once: it is kept even while what it is on is still on its way.)
         const at = this.on(e.frame, e.p);
         if (at === null) continue;
         const held = this.things.get(e.id);
@@ -345,7 +357,7 @@ export class NearSet extends FarSet {
       const a = s.supported;
       ofAttitude15(a, q);
       const at = this.on(a.frame, { x: a.px / 1000, y: a.py / 1000, z: a.pz / 1000 });
-      if (at === null) return null;
+      if (at === null || at.bodyId === null) return null;
       const turn = (n: number): number => ofByte(n, NEAR_TURN_MAX);
       return { bodyId: at.bodyId, sample: { tick, ref: at.ref, p: at.p, q, v: { x: a.vx / 100, y: a.vy / 100, z: a.vz / 100 }, w: { x: turn(a.tx), y: turn(a.ty), z: turn(a.tz) } }, r: null };
     }
@@ -377,7 +389,8 @@ export class NearSet extends FarSet {
     this.places.tick = viewerTick;
     this.inIsland = inIsland;
     const { serverTick, rate } = this.o.clock();
-    if (rate > 0 && Number.isFinite(this.heardTick[m.band])) this.delays[m.band].note((serverTick - this.heardTick[m.band]) / (TICKS_PER_SECOND * rate), nowMs);
+    // (While all of a band rests nobody sends: that silence is no lateness.)
+    if (rate > 0 && Number.isFinite(this.heardTick[m.band]) && this.isMoving(m.band)) this.delays[m.band].note((serverTick - this.heardTick[m.band]) / (TICKS_PER_SECOND * rate), nowMs);
     this.heardTick[m.band] = Math.max(this.heardTick[m.band], m.tick);
     const fresh: Thing[] = [];
     for (const s of m.vessels) {
@@ -410,6 +423,11 @@ export class NearSet extends FarSet {
     return events;
   }
 
+  private isMoving(band: Band): boolean {
+    for (const t of this.things.values()) if (t.band === band && !t.resting && !t.seeded) return true;
+    return false;
+  }
+
   /**
    * A PLACE NO ENGINE CAN HAVE REACHED IS NOT TAKEN AT ITS WORD. Between two samples a vessel leaves the conic of the older one by what
    * its engines and the air did in that time, never by more than `IMPLAUSIBLE_ACCELERATION` allows. A sample further off than that
@@ -426,13 +444,13 @@ export class NearSet extends FarSet {
   }
 
   /** A sample more of a thing: it goes on from where it is drawn. */
-  private heard(id: string, bodyId: string, s: Sample, nowMs: number, band: Band): Thing {
+  private heard(id: string, bodyId: string | null, s: Sample, nowMs: number, band: Band): Thing {
     let t = this.things.get(id);
     if (t === undefined) {
       this.things.set(id, (t = newThing(id, bodyId, band, nowMs)));
       this.serial++;
     }
-    const goesOn = t.bodyId === bodyId && t.track.newest !== null;
+    const goesOn = bodyId !== null && t.bodyId === bodyId && t.track.newest !== null;
     const drawn = goesOn ? this.drawnMotion(t) : null;
     if (!goesOn) {
       t.track.clear();
@@ -496,8 +514,8 @@ export class NearSet extends FarSet {
     this.serial++;
   }
 
-  private objectOf(vessel: Vessel, bodyId: string, tick: number): FarObject {
-    return { vessel, bodyId, tier: 'reduced', orbit: null, railsEvent: null, reducedTick: tick, bornTick: tick - Math.round(vessel.age * TICKS_PER_SECOND), revision: 0, controllable: false, env: new IslandEnv(this.o.frames.terrain, null), removed: false, waiting: false, order: this.order++, resting: false, ground: false };
+  private objectOf(vessel: Vessel, bodyId: string | null, tick: number): FarObject {
+    return { vessel, bodyId: bodyId ?? '', tier: 'reduced', orbit: null, railsEvent: null, reducedTick: tick, bornTick: tick - Math.round(vessel.age * TICKS_PER_SECOND), revision: 0, controllable: false, env: new IslandEnv(this.o.frames.terrain, null), removed: false, waiting: false, order: this.order++, resting: false, ground: false };
   }
 
   // ------------------------------------------------------------------------------------- the structure
@@ -602,7 +620,7 @@ export class NearSet extends FarSet {
   /** The vessels drawn, oldest first, without those of the pilot's own island. */
   drawn(inIsland: (vesselId: string) => boolean): Vessel[] {
     const out: FarObject[] = [];
-    for (const t of this.things.values()) if (t.object && !inIsland(t.id)) out.push(t.object);
+    for (const t of this.things.values()) if (t.object && !inIsland(t.id) && this.isPlaced(t)) out.push(t.object);
     return out.sort((a, b) => a.order - b.order).map((o) => o.vessel);
   }
 
@@ -642,7 +660,7 @@ export class NearSet extends FarSet {
       const s = this.drawnMotion(t);
       if (s === null) continue;
       const newest = t.track.newest!;
-      out.set(t.id, { bodyId: t.bodyId, r: s.p, v: s.v, q: s.q, at: this.shownAt(t), burning: t.engines.length > 0, band: t.band, drawn: t.object !== null, rest: newest.ref.kind !== 'orbit', sampleTick: newest.tick });
+      out.set(t.id, { bodyId: t.bodyId!, r: s.p, v: s.v, q: s.q, at: this.shownAt(t), burning: t.engines.length > 0, band: t.band, drawn: t.object !== null, rest: newest.ref.kind !== 'orbit', sampleTick: newest.tick });
     }
     return out;
   }
@@ -679,8 +697,8 @@ const delaysOf = (limits: NearRates): Record<Band, Delay> => ({
   far: new Delay(BEHIND.least, BEHIND.most + 1 / Math.max(limits.nearFarRate, 1e-3)),
 });
 
-function newThing(id: string, bodyId: string, band: Band, nowMs: number): Thing {
-  return { id, bodyId, band, track: new Track(), eased: new Eased(), behind: 0, slidMs: nowMs, about: false, last: null, heardMs: nowMs, engines: [], flameout: false, object: null, built: null, seeded: false, doubted: false, resting: false };
+function newThing(id: string, bodyId: string | null, band: Band, nowMs: number): Thing {
+  return { id, bodyId, band, track: new Track(), eased: new Eased(), behind: 0, slidMs: nowMs, about: false, heardMs: nowMs, engines: [], flameout: false, object: null, built: null, seeded: false, doubted: false, resting: false };
 }
 
 /** The sample of something that stands on the turning body `ground`, from where it is in space. */

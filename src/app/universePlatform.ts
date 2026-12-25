@@ -30,6 +30,7 @@ export function browserPlatform(defs: DefLibrary, fetchFn: typeof fetch, endpoin
     endpointsUrl,
     openSocket: connectWebSocket,
     scheduler: workerScheduler(timers, () => performance.now()),
+    small: window.matchMedia('(pointer: coarse)').matches,
     random: Math.random,
     async openIdentity(api) {
       const open = (storage: ReturnType<typeof memoryStorage>): Promise<DeviceIdentity> => DeviceIdentity.open({ storage, api, subtle: crypto.subtle, ...(tabs ? { tabs } : {}) });
