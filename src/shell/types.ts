@@ -5,13 +5,13 @@
  * settings model, and a sink for the scrim rectangles. What the shell needs done outside the DOM (the camera's
  * framing and flights, the input context, the keyboard capture) it asks for as an intent.
  */
-import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import type { RemovedShip, UniverseRules } from '@/core/contracts/net';
 import type { ClientStores, SpawnRequest, Store, UniverseCommands } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import type { ScrimRect } from './dom/kit';
 import type { NumberFormat } from './format';
+import type { MenuLibrary, MenuVehicle } from './library';
 
 /** One key of a context table (src/input/contexts.ts, structurally). */
 export interface ShellKey {
@@ -57,6 +57,8 @@ export interface BootProgress {
   mayClick: boolean;
   /** True when nothing of the title's picture is still arriving: the progress goes. */
   pictureFinal: boolean;
+  /** Why this device is shown no picture, for as long as it has none; null: it is, or will be. */
+  trouble: string | null;
 }
 
 /** The account service's answer for a callsign: free, taken (with free ones like it), or not a callsign (the service's words why). */
@@ -285,7 +287,7 @@ export interface ShellDeps {
   root: HTMLElement;
   /** The canvas the scrim rectangles are measured against. */
   canvas: HTMLElement;
-  defs: DefLibrary;
+  defs: MenuLibrary;
   format: NumberFormat;
   keys: ShellKeys;
   /** The lobby session (the menu fixture until netcode-client; then the NetSession). */
@@ -304,11 +306,11 @@ export interface ShellDeps {
    */
   warmAhead?: boolean;
   /**
-   * The analysis of a vehicle under the rules in force (`analyzeVehicle(defs, vehicle, { rules })` of fleet-data,
-   * through the host, which may cache it): the read-outs, the reach ladder and the PAD CLASS, which is derived
+   * What a vehicle can do under the rules in force (from the host: of the menu's file until the program is here,
+   * then the simulation's own analysis): the read-outs, the reach ladder and the PAD CLASS, which is derived
    * there from the class limits of the rules and the vehicle's lift-off mass and diameter (or its pad interface).
    */
-  capabilities(vehicle: VehicleDef, rules: UniverseRules): VehicleCapabilities;
+  capabilities(vehicle: Pick<MenuVehicle, 'id'>, rules: UniverseRules): VehicleCapabilities;
   /**
    * The tolerances a pad's limits are compared with (fleet-data's `LIMIT_TOLERANCE`, a share of the mass, and
    * `DIAMETER_TOLERANCE`, m, of src/sim/vessel/validate.ts): the pad screen offers exactly the pads the spawn's

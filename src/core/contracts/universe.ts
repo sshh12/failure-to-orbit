@@ -23,6 +23,7 @@ import type { BodyId, VehicleId } from './defs';
 import type { DocumentKind } from './versions';
 import type { CensusKind, ClockKind, ClockState, PadClass, ShipDamage } from './net';
 import { TICKS_PER_SECOND } from './net';
+import type { LoadRequest } from './things';
 import type { Vec3 } from '../math/vec3';
 
 // ------------------------------------------------------------------------------------------------ time
@@ -137,6 +138,10 @@ export interface CraftRow {
   access?: Access;
   /** The account whose quota it counts for, where that is not its owner: what is given to a crew. */
   placedBy?: string;
+  /** Who has been with it ahead of the live clock, aboard or on the clock it was put down on: there it is solid to them. Absent: it is in the present, or was when it was last touched. */
+  broughtBy?: readonly string[];
+  /** The craft and the bay it is to ride in, and what is in its parts, until its host has built the vessel. */
+  stowed?: Pick<LoadRequest, 'bay' | 'resources'> & { by: string };
 }
 
 /** The state of a row at its head: on a conic about a body, or at rest on one. */

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { DEFAULT_CHECKPOINT_CADENCE, type CheckpointCadence } from '@/core/contracts/universe';
 import { trustedProxiesFor, type TrustedProxy } from './address';
 import type { ApiSettings } from './api/api';
-import type { AdmissionSettings } from './gate/admission';
+import { WATCH_SETTINGS, type AdmissionSettings } from './gate/admission';
 import type { PublisherSettings } from './pub/publisher';
 
 export type Env = Record<string, string | undefined>;
@@ -127,7 +127,7 @@ export interface ServerSettings {
    * refuses to start.
    */
   admissionCap: number | null;
-  /** THE ADMISSION QUEUE (server/gate/admission.ts): how often a refused client asks again, what a place is estimated to take before two have been seen to free, the longest queue kept, and the pilots who may be in at once from one address. */
+  /** THE ADMISSION QUEUE (server/gate/admission.ts): how often a refused client asks again, what a place is estimated to take before two have been seen to free, the longest queue kept, and the pilots who may be in and the watchers who may look on at once. */
   admissionQueue: AdmissionSettings;
   /**
    * LIVENESS (review 1, finding 14). `isolateSilenceMs`: a shard isolate that has work (it did not say idle or
@@ -269,7 +269,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
     trustedProxies: trustedProxiesFor(env.TRUSTED_PROXIES, env.ENVIRONMENT ?? env.RAILWAY_ENVIRONMENT_NAME ?? ''),
     renameDays: numberOf(env, 'RENAME_DAYS', 30),
     admissionCap: admissionCapOf(env),
-    admissionQueue: { retryMs: numberOf(env, 'ADMISSION_RETRY_MS', 5000), fallbackPlaceS: numberOf(env, 'ADMISSION_PLACE_S', 300), maxWaiting: numberOf(env, 'ADMISSION_QUEUE_MAX', 500), perAddress: numberOf(env, 'SESSIONS_PER_ADDRESS', 8), sockets: { bytesPerDay: numberOf(env, 'SOCKET_BYTES_PER_DAY', 3e9), perAccountBytesPerDay: numberOf(env, 'SOCKET_PER_ACCOUNT_BYTES_PER_DAY', 0.5e9), slowBytesPerS: numberOf(env, 'SOCKET_SLOW_BYTES_PER_S', 8000) } },
+    admissionQueue: { retryMs: numberOf(env, 'ADMISSION_RETRY_MS', 5000), fallbackPlaceS: numberOf(env, 'ADMISSION_PLACE_S', 300), maxWaiting: numberOf(env, 'ADMISSION_QUEUE_MAX', 500), perAddress: numberOf(env, 'SESSIONS_PER_ADDRESS', 8), watch: { total: numberOf(env, 'WATCHERS_MAX', WATCH_SETTINGS.total), perAccount: numberOf(env, 'WATCHERS_PER_ACCOUNT', WATCH_SETTINGS.perAccount), perAddress: numberOf(env, 'WATCHERS_PER_ADDRESS', WATCH_SETTINGS.perAddress), retryMs: WATCH_SETTINGS.retryMs }, sockets: { bytesPerDay: numberOf(env, 'SOCKET_BYTES_PER_DAY', 3e9), perAccountBytesPerDay: numberOf(env, 'SOCKET_PER_ACCOUNT_BYTES_PER_DAY', 0.5e9), slowBytesPerS: numberOf(env, 'SOCKET_SLOW_BYTES_PER_S', 8000) } },
     isolateSilenceMs: numberOf(env, 'ISOLATE_SILENCE_MS', 5000),
     drainMaxS: numberOf(env, 'DRAIN_MAX_S', 40),
     refusalLogS: numberOf(env, 'REFUSAL_LOG_S', 60),

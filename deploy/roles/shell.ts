@@ -1,13 +1,23 @@
 /**
  * The `shell` role: the static front end. No socket, no volume, CDN on.
  *
- *   /, /index.html          the client build's page, `no-cache` (the CDN would hold HTML for two hours)
+ *   /                       the client build's page with the endpoint document in it (`<script type="application/json"
+ *                           id="fto-endpoints">`), held by the edge for five minutes: an older page is a page that still
+ *                           works, because the files of the builds before are served as well
+ *   /index.html             the same page, `no-cache`: what the service worker reads, which must have the build of today
  *   /endpoints.json         the endpoint document { v, build, gate[], api[], pub[], bootPack }, `no-cache`;
  *                           from ENDPOINT_GATE, ENDPOINT_API, ENDPOINT_PUB (comma-separated, in order)
- *   /assets/<name>-<hash>.* hashed build assets, immutable; other files of the build revalidate
- *   /boot/<hash>.pack       the boot pack, loaded ONCE at start from the packs bucket (p/<hash>, the hash and
- *                           size of BOOT_MANIFEST), verified by SHA-256, held in memory, immutable
+ *   /assets/<name>-<hash>.* hashed build assets, immutable, of this build and of those kept from before it
+ *                           (deploy/build/keep-previous.mjs); other files of the build revalidate
+ *   /build.json             what the next build has to keep: those files, by hash, and the packs that pages name
+ *   /pack/<hash>.pack       the boot pack and every pack of place-packs.json (this build's and the kept ones'), whole:
+ *                           no range, because the edge holds whole answers only. Read from the packs bucket when first
+ *                           asked for, checked, and sent from this process's disk (deploy/roles/packFiles.ts)
  *   /p/<hash>/<S>/<n>       the packs mirror (deploy/roles/packs.ts), carried by shell up to stage 2
+ *   /sw.js                  the build's service worker, `no-cache`; with SW_OFF=1 one that forgets everything it kept
+ *                           and removes itself
+ *   /device, /device/*      the ticket an installed app takes over from the browser (deploy/roles/deviceTicket.ts)
+ *   /probe                  the page that measures a device (probe.html)
  *   /healthz                200 only once the boot pack is loaded and verified; 503 before
  *   /version.json           buildId, client build hash, boot pack hash, and the sets of it that are of other tiles
  *   /_whoami                the address headers the origin received (the CDN measurement)
@@ -15,28 +25,34 @@
  * Egress budgets per UTC day (settings), each a hard stop (a response's length is reserved
  * at admission, deploy/roles/egress.ts), each with a share per client address: the client build's files and the
  * mirror (then 429; the page keeps answering, and a file the browser holds is confirmed with a 304 that costs
- * nothing); the boot pack, and 16 responses of it at once, 2 per address (then a 302 to the presigned copy in the
- * bucket). The page, the endpoint document, version.json and /_whoami count
+ * nothing); the packs sent whole, and a number of them at once (then a 302 to the presigned copy in the
+ * bucket). The page and the small documents count
  * against the public budget of the program entry (deploy/main.ts). A file's ETag is its content's, so a deploy
- * sends again only what it changed. Every hashed route (/p/, /boot/, hashed assets) answers
+ * sends again only what it changed. Every hashed route (/p/, /pack/, hashed assets) answers
  * 404 with no body to a request with a query string; a source map (*.map) is 404 unless SHELL_SOURCE_MAPS=1
  * (set by the local stack only: the maps hold the private sources).
  *
  * TEXT IS SENT COMPRESSED (what any production static host does): the client build holds,
  * beside each of its text files of a kilobyte or more, the file's brotli and gzip forms (`<file>.br`,
- * `<file>.gz`, written by tools/dev/build-client.mjs). A request that accepts one (`Accept-Encoding`) is
+ * `<file>.gz`, written by tools/dev/build-client.mjs), the packs their brotli form in the bucket, and the page is
+ * compressed here at the start. A request that accepts one (`Accept-Encoding`) is
  * answered with it - brotli first - under `Content-Encoding`, with `Vary: Accept-Encoding`, an ETag of that
  * form and its own length; the budgets count the bytes that are sent. A request that accepts neither, and a
- * file without the forms (the packs, the boot pack, images, sound: binary and compressed already), get the
+ * file without the forms (images, sound: binary and compressed already), get the
  * file as it is. The forms are not addresses of their own: `/assets/x.js.br` is 404.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { getBytes, packKey, presignGet, s3For, bucketFromEnv, type BucketConfig } from '../packs/bucket';
 import { bootOfOtherTiles, packSetsFromEnv } from '../packs/packList';
-import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, limited, SHARED_BYTES, splitUrl } from './http';
+import { deviceTicket } from './deviceTicket';
+import { addressHeaders, admitAnswer, clientAddress, empty, IMMUTABLE, ISOLATION, json, limited, SHARED_BYTES, splitUrl } from './http';
+import { PackFiles, packsOf, type PackObject, type ServedPack } from './packFiles';
 import { createMirrorHandler, mirrorOptionsFromEnv } from './packs';
 import type { RoleContext, RoleHandle, RoleModule } from './types';
 
@@ -46,10 +62,12 @@ const MIME: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ktx2': 'image/ktx2',
@@ -61,10 +79,22 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.wgsl': 'text/plain; charset=utf-8',
   '.bin': 'application/octet-stream',
+  '.pack': 'application/octet-stream',
 };
 
 /** The shell's small documents: metered by the program entry against the public budget, not by the shell. */
-const PUBLIC_DOCUMENTS = new Set(['/endpoints.json', '/version.json', '/_whoami']);
+const PUBLIC_DOCUMENTS = new Set(['/endpoints.json', '/version.json', '/build.json', '/_whoami']);
+
+/** The page at the edge: five minutes there, asked for again by every browser. */
+const PAGE_AT_EDGE = 'public, s-maxage=300, max-age=0, must-revalidate';
+
+/**
+ * The service worker with SW_OFF=1, for a worker that went wrong: a browser that has one asks for it anew with each visit,
+ * and this one takes over at once, removes what was kept and itself.
+ */
+export const SW_OFF = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((names) => Promise.all(names.map((n) => caches.delete(n)))).then(() => self.registration.unregister())));
+`;
 
 /** Vite's hashed output: assets/<name>-<hash>.<ext> directly under assets/. */
 export const HASHED_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
@@ -84,6 +114,32 @@ export interface EndpointDocument {
   pub: string[];
   bootPack: { url: string; hash: string; bytes: number };
 }
+
+/** One hashed file that a page may still ask for. */
+export interface BuildFile {
+  path: string;
+  hash: string;
+  bytes: number;
+  /** When a build without it went out, ms; null: this build's own. */
+  replaced: number | null;
+}
+/** `/build.json`, and `kept.json` in the client build: what deploy/build/keep-previous.mjs reads and writes. */
+export interface BuildDocument {
+  v: 1;
+  files: BuildFile[];
+  packs: (ServedPack & { replaced: number | null })[];
+}
+export const KEPT_FILE = 'kept.json';
+
+/** The page with the endpoint document in front of everything that reads it, behind the charset (which must stand in the first kilobyte). */
+export function withEndpoints(html: string, doc: EndpointDocument): string {
+  const element = `<script type="application/json" id="fto-endpoints">${JSON.stringify(doc).replace(/</g, '\\u003c')}</script>`;
+  const m = /<meta\s+charset[^>]*>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
+  const at = m ? m.index + m[0].length : 0;
+  return html.slice(0, at) + element + html.slice(at);
+}
+
+const readJson = <T>(file: string): T | null => (fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as T) : null);
 
 const list = (v: string | undefined): string[] =>
   (v ?? '')
@@ -152,15 +208,6 @@ export function formToSend(file: string, acceptEncoding: string | string[] | und
   return chosen ? { ...chosen, varies } : { file, stats: plain, coding: null, varies };
 }
 
-/** Load the boot pack from the bucket and verify it; throws with the reason (the caller retries). */
-export async function loadBootPack(b: BucketConfig, m: BootManifestLite): Promise<Uint8Array> {
-  const bytes = await getBytes(s3For(b), b, packKey(m.hash));
-  if (bytes.length !== m.bytes) throw new Error(`boot pack ${m.hash}: ${bytes.length} bytes in the bucket, the manifest says ${m.bytes}`);
-  const h = sha32(bytes);
-  if (h !== m.hash) throw new Error(`boot pack ${m.hash}: the bucket object hashes to ${h}`);
-  return bytes;
-}
-
 const shellRole: RoleModule = {
   kind: 'service',
   async start(ctx: RoleContext): Promise<RoleHandle> {
@@ -178,16 +225,22 @@ const shellRole: RoleModule = {
     const bucket = bucketFromEnv('PACKS', env);
     if (!bucket) throw new Error('shell: the PACKS_* bucket variables are needed (the boot pack and the mirror)');
     const client = s3For(bucket);
+    const packs = new PackFiles(env.PACK_DIR ?? path.join(os.tmpdir(), 'fto-packs'), (hash) => getBytes(client, bucket, packKey(hash)));
+    const bootPack: ServedPack = { hash: boot.hash, bytes: boot.bytes, br: null };
+    const listed = packsOf(Object.values(readJson<{ packs: Record<string, unknown> }>(env.PLACE_PACKS ?? 'deploy/place-packs.json')?.packs ?? {}));
+    /** What the builds before this one left for the pages that are still open. */
+    const kept: BuildDocument = (staticDir ? readJson<BuildDocument>(path.join(staticDir, KEPT_FILE)) : null) ?? { v: 1, files: [], packs: [] };
+    const served = new Map([...packsOf(kept.packs), ...listed, bootPack].map((p) => [p.hash, p]));
     const endpoints: EndpointDocument = {
       v: 1,
       build: clientBuild,
       gate: list(env.ENDPOINT_GATE),
       api: list(env.ENDPOINT_API),
       pub: list(env.ENDPOINT_PUB),
-      bootPack: { url: `/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes },
+      bootPack: { url: `/pack/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes },
     };
     const endpointsBody = Buffer.from(JSON.stringify(endpoints));
-    let bootBytes: Uint8Array | null = null;
+    let bootLoaded = false;
     let bootError: string | null = null;
     let bootAttempts = 0;
     const t0 = performance.now();
@@ -197,10 +250,11 @@ const shellRole: RoleModule = {
     // pack never takes traffic. Retries back off to 30 s.
     void (async () => {
       let wait = 500;
-      while (!stopped && bootBytes === null) {
+      while (!stopped && !bootLoaded) {
         bootAttempts++;
         try {
-          bootBytes = await loadBootPack(bucket, boot);
+          await packs.file(bootPack);
+          bootLoaded = true;
           bootError = null;
           ctx.log.info('boot-pack-loaded', { hash: boot.hash, bytes: boot.bytes, ms: Math.round(performance.now() - t0), attempts: bootAttempts });
         } catch (e) {
@@ -212,16 +266,34 @@ const shellRole: RoleModule = {
       }
     })();
 
-    const version = (): Record<string, unknown> => ({ buildId: ctx.build.buildId, commit: ctx.build.commit, clientBuild, bootPack: boot.hash, bootLoaded: bootBytes !== null, bootStale });
+    const version = (): Record<string, unknown> => ({ buildId: ctx.build.buildId, commit: ctx.build.commit, clientBuild, bootPack: boot.hash, bootLoaded, bootStale });
+
+    // THE PAGE, as it is sent: made once, because the endpoint document in it is this process's setting.
+    const html = staticDir ? Buffer.from(withEndpoints(fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8'), endpoints)) : null;
+    const pageForms = html && [
+      { coding: 'br' as const, body: brotliCompressSync(html, { params: { [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT, [constants.BROTLI_PARAM_SIZE_HINT]: html.length } }) },
+      { coding: 'gzip' as const, body: gzipSync(html, { level: 9 }) },
+      { coding: null, body: html },
+    ];
+    const sendPage = (req: http.IncomingMessage, res: http.ServerResponse, cache: string): boolean => {
+      if (!pageForms) return false;
+      const form = pageForms.find((f) => f.coding === null || acceptsCoding(req.headers['accept-encoding'], f.coding))!;
+      const etag = `"${sha32(html)}${form.coding ? `-${form.coding}` : ''}"`;
+      const headers: Record<string, string> = { ...ISOLATION, 'Content-Type': MIME['.html']!, 'Cache-Control': cache, ETag: etag, Vary: 'Accept-Encoding' };
+      if (form.coding) headers['Content-Encoding'] = form.coding;
+      if (req.headers['if-none-match'] === etag) res.writeHead(304, headers).end();
+      else res.writeHead(200, { ...headers, 'Content-Length': String(form.body.length) }).end(req.method === 'HEAD' ? undefined : form.body);
+      return true;
+    };
 
     /**
-     * The paths whose bytes the shell meters itself: the boot pack (boot) and the build's files (client). The
+     * The paths whose bytes the shell meters itself: the packs sent whole (boot) and the build's files (client). The
      * page and the small documents count against the program entry's public budget: the page keeps answering
      * when the client budget is spent (the CDN still holds the hashed files).
      */
     const ownsBytes = (p: string): boolean => {
       if (PUBLIC_DOCUMENTS.has(p) || p === '/' || p === '/index.html') return false;
-      if (p.startsWith('/boot/') || HASHED_ASSET.test(p)) return true;
+      if (p.startsWith('/pack/') || p === '/sw.js' || p === '/probe' || HASHED_ASSET.test(p)) return true;
       if (!staticDir) return false;
       try {
         const file = path.normalize(path.join(staticDir, decodeURIComponent(p.slice(1))));
@@ -247,7 +319,67 @@ const shellRole: RoleModule = {
       return hash;
     };
 
-    const sendStatic = async (req: http.IncomingMessage, res: http.ServerResponse, rel: string, cache: string, route: 'client' | null): Promise<boolean> => {
+    let buildDocument: Promise<BuildDocument> | null = null;
+    const describeBuild = async (): Promise<BuildDocument> => {
+      const old = new Set(kept.files.map((f) => f.path));
+      const files: BuildFile[] = [];
+      const assets = staticDir && path.join(staticDir, 'assets');
+      for (const name of assets && fs.existsSync(assets) ? fs.readdirSync(assets) : []) {
+        const file = path.join(assets!, name);
+        if (HASHED_ASSET.test(`/assets/${name}`) && !old.has(`/assets/${name}`)) files.push({ path: `/assets/${name}`, hash: await hashOf(file), bytes: fs.statSync(file).size, replaced: null });
+      }
+      // (Each pack once: the one a page of today names is not on its way out.)
+      const packs = new Map([...kept.packs, ...[...listed, bootPack].map((p) => ({ ...p, replaced: null }))].map((p) => [p.hash, p]));
+      return { v: 1, files: [...files, ...kept.files], packs: [...packs.values()] };
+    };
+
+    /** The body of an answer that was admitted. Whoever leaves in the middle of it leaves no file open. */
+    const send = (res: http.ServerResponse, body: Readable, admitted: { sent: number }): void => {
+      body.on('data', (c: Buffer) => (admitted.sent += c.length));
+      body.on('error', () => res.destroy());
+      res.on('close', () => body.destroy());
+      body.pipe(res);
+    };
+
+    const sendPack = async (req: http.IncomingMessage, res: http.ServerResponse, pack: ServedPack): Promise<true> => {
+      const br = pack.br && acceptsCoding(req.headers['accept-encoding'], 'br') ? pack.br : null;
+      const object: PackObject = br ?? pack;
+      const headers: Record<string, string> = { ...SHARED_BYTES, 'Content-Type': MIME['.pack']!, 'Cache-Control': IMMUTABLE, ETag: `"${object.hash}"` };
+      if (pack.br) headers['Vary'] = 'Accept-Encoding';
+      if (br) headers['Content-Encoding'] = 'br';
+      if (req.headers['if-none-match'] === headers['ETag']) {
+        res.writeHead(304, headers).end();
+        return true;
+      }
+      headers['Content-Length'] = String(object.bytes);
+      if (req.method === 'HEAD') {
+        res.writeHead(200, headers).end();
+        return true;
+      }
+      // Reserved before it is sent (a hard stop); past the budget or the stream caps, the bucket's presigned copy.
+      const admitted = admitAnswer(ctx.egress, 'boot', object.bytes, req, res);
+      if (!admitted) {
+        // (The copy as it is read: the bucket does not say how an object is compressed.)
+        const url = await presignGet(client, bucket, packKey(pack.hash), Date.now());
+        res.writeHead(302, { ...SHARED_BYTES, Location: url, 'Cache-Control': 'no-store', 'Content-Length': '0' });
+        res.end();
+        return true;
+      }
+      const file = await packs.open(object).catch((e: unknown) => {
+        ctx.log.error('pack-not-read', { hash: object.hash, error: (e as Error).message });
+        return null;
+      });
+      if (res.destroyed) {
+        await file?.close();
+        return true;
+      }
+      if (!file) return empty(res, 503, { ...SHARED_BYTES, 'Retry-After': '5' });
+      res.writeHead(200, headers);
+      send(res, file.createReadStream(), admitted);
+      return true;
+    };
+
+    const sendStatic = async (req: http.IncomingMessage, res: http.ServerResponse, rel: string, cache: string): Promise<boolean> => {
       if (!staticDir) return false;
       const file = path.normalize(path.join(staticDir, rel));
       if (!file.startsWith(staticDir + path.sep) && file !== staticDir) return empty(res, 404, ISOLATION);
@@ -257,6 +389,7 @@ const shellRole: RoleModule = {
       if (!form) return false;
       const st = form.stats;
       const etag = `"${await hashOf(form.file)}${form.coding ? `-${form.coding}` : ''}"`;
+      if (res.destroyed) return true;
       const headers: Record<string, string> = { ...ISOLATION, 'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache, ETag: etag };
       if (form.varies) headers['Vary'] = 'Accept-Encoding';
       if (form.coding) headers['Content-Encoding'] = form.coding;
@@ -264,29 +397,29 @@ const shellRole: RoleModule = {
         res.writeHead(304, headers).end();
         return true;
       }
-      headers['Content-Length'] = String(st.size);
+      // A piece of a file that is sent as it lies there (a page that shares its line with a flight asks for long ones so).
+      const asked = form.coding ? null : /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+      const whole = !asked || Number(asked[1]) >= st.size || Number(asked[2]) < Number(asked[1]) || (req.headers['if-range'] ?? etag) !== etag;
+      const start = whole ? 0 : Number(asked[1]);
+      const end = whole ? st.size : Math.min(st.size, Number(asked[2]) + 1);
+      const status = whole ? 200 : 206;
+      if (!whole) headers['Content-Range'] = `bytes ${start}-${end - 1}/${st.size}`;
+      headers['Content-Length'] = String(end - start);
       if (req.method === 'HEAD') {
-        res.writeHead(200, headers).end();
+        res.writeHead(status, headers).end();
         return true;
       }
-      // The file's length is reserved before a byte is sent: the client budget is a hard stop. (The page,
-      // route null, is admitted by the program entry.)
-      const admission = route === null ? null : ctx.egress.admit(route, st.size, clientAddress(req));
-      if (route !== null && !admission) return limited(res, ctx.egress, ISOLATION);
-      res.writeHead(200, headers);
-      let sent = 0;
-      const stream = fs.createReadStream(form.file);
-      stream.on('data', (c) => (sent += c.length));
-      res.on('close', () => {
-        if (!stream.destroyed) stream.destroy();
-        admission?.settle(sent);
-      });
-      stream.pipe(res);
+      // The length is reserved before a byte is sent: the client budget is a hard stop.
+      const admitted = admitAnswer(ctx.egress, 'client', end - start, req, res);
+      if (!admitted) return limited(res, ctx.egress, ISOLATION);
+      res.writeHead(status, headers);
+      send(res, fs.createReadStream(form.file, whole ? {} : { start, end: end - 1 }), admitted);
       return true;
     };
 
     ctx.http.add(async (req, res) => {
       const { path: p, query } = splitUrl(req);
+      if (await deviceTicket(req, res, p)) return true;
       if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') return false;
       if (p === '/endpoints.json') {
         res.writeHead(200, { ...ISOLATION, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': String(endpointsBody.length) });
@@ -294,56 +427,38 @@ const shellRole: RoleModule = {
         return true;
       }
       if (p === '/version.json') return json(res, 200, version(), ISOLATION);
+      if (p === '/build.json') {
+        buildDocument ??= describeBuild();
+        // (A read that failed is no answer to keep.)
+        buildDocument.catch(() => (buildDocument = null));
+        return json(res, 200, await buildDocument, { ...ISOLATION, 'Cache-Control': 'no-cache' });
+      }
       if (p === '/_whoami') return json(res, 200, { remote: req.socket.remoteAddress, address: clientAddress(req), headers: addressHeaders(req) }, ISOLATION);
-      const bm = /^\/boot\/([0-9a-f]{32})\.pack$/.exec(p);
-      if (bm) {
+      if (p.startsWith('/pack/')) {
         if (req.method === 'OPTIONS') return empty(res, 204, SHARED_BYTES);
-        if (query !== null || bm[1] !== boot.hash) return empty(res, 404, SHARED_BYTES);
-        if (bootBytes === null) return empty(res, 503, { ...SHARED_BYTES, 'Retry-After': '5' });
-        const headers = { ...SHARED_BYTES, 'Content-Type': 'application/octet-stream', 'Cache-Control': IMMUTABLE, 'Accept-Ranges': 'bytes' };
-        const r = /^bytes=(\d+)-(\d*)$/.exec(typeof req.headers.range === 'string' ? req.headers.range : '');
-        let body = bootBytes;
-        let status = 200;
-        const extra: Record<string, string> = {};
-        if (r) {
-          const start = Number(r[1]);
-          const end = r[2] === '' ? bootBytes.length : Math.min(bootBytes.length, Number(r[2]) + 1);
-          if (start >= end) return empty(res, 416, { ...SHARED_BYTES, 'Content-Range': `bytes */${bootBytes.length}` });
-          body = bootBytes.subarray(start, end);
-          status = 206;
-          extra['Content-Range'] = `bytes ${start}-${end - 1}/${bootBytes.length}`;
-        }
-        if (req.method === 'HEAD') {
-          res.writeHead(status, { ...headers, ...extra, 'Content-Length': String(body.length) }).end();
-          return true;
-        }
-        // Reserved before it is sent (a hard stop); past the budget or the stream caps, the bucket's presigned copy.
-        const admission = ctx.egress.admit('boot', body.length, clientAddress(req));
-        if (!admission) {
-          const url = await presignGet(client, bucket, packKey(boot.hash), Date.now());
-          res.writeHead(302, { ...SHARED_BYTES, Location: url, 'Cache-Control': 'no-store', 'Content-Length': '0' });
-          res.end();
-          return true;
-        }
-        res.writeHead(status, { ...headers, ...extra, 'Content-Length': String(body.length) });
-        // Counted whole (a response from memory has no partial count); the close frees the stream slot.
-        res.on('close', () => admission.settle(body.length));
-        res.end(body);
-        return true;
+        const pack = query === null ? served.get(/^\/pack\/([0-9a-f]{32})\.pack$/.exec(p)?.[1] ?? '') : undefined;
+        return pack ? sendPack(req, res, pack) : empty(res, 404, SHARED_BYTES);
       }
       if (p.startsWith('/p/')) return false; // the mirror handler, added below
       // Source maps hold the private sources: never served unless the local stack asks for them.
       if (p.endsWith('.map') && env.SHELL_SOURCE_MAPS !== '1') return empty(res, 404, ISOLATION);
-      if (p === '/' || p === '/index.html') return sendStatic(req, res, 'index.html', 'no-cache', null);
+      if (p === '/') return sendPage(req, res, PAGE_AT_EDGE);
+      if (p === '/index.html') return sendPage(req, res, 'no-cache');
+      if (p === '/probe') return sendStatic(req, res, 'probe.html', 'no-cache');
+      if (p === '/sw.js' && env.SW_OFF === '1') {
+        res.writeHead(200, { ...ISOLATION, 'Content-Type': MIME['.js']!, 'Cache-Control': 'no-cache', 'Content-Length': String(SW_OFF.length) });
+        res.end(req.method === 'HEAD' ? undefined : SW_OFF);
+        return true;
+      }
       const hashed = HASHED_ASSET.test(p);
       if (hashed && query !== null) return empty(res, 404, ISOLATION);
-      return sendStatic(req, res, decodeURIComponent(p.slice(1)), hashed ? IMMUTABLE : 'no-cache', 'client');
+      return sendStatic(req, res, decodeURIComponent(p.slice(1)), hashed ? IMMUTABLE : 'no-cache');
     }, { metered: ownsBytes });
     ctx.http.add(createMirrorHandler(mirrorOptionsFromEnv(ctx)), { metered: (p) => p.startsWith('/p/') });
     ctx.log.info('shell-ready', { staticDir, clientBuild, bootPack: boot.hash, endpoints: { gate: endpoints.gate.length, api: endpoints.api.length, pub: endpoints.pub.length } });
 
     return {
-      health: () => ({ ok: bootBytes !== null, detail: { ...version(), bootError, bootAttempts } }),
+      health: () => ({ ok: bootLoaded, detail: { ...version(), bootError, bootAttempts } }),
       drain: async () => {
         stopped = true;
       },

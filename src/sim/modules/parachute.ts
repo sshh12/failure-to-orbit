@@ -161,7 +161,7 @@ export const parachute: KindOf<'parachute'> = {
   createRuntime: (def) => ({ type: 'parachute', canopies: def.count }),
   fields: () => [
     fast('state', 'text', { words: ['stowed', 'reefed', 'full', 'cut', 'failed'], save: true }),
-    fast('inflation', 'f64', { quantum: 1e-3, save: true }),
+    fast('inflation', 'f64', { quantum: 1e-3, save: true, shown: true }),
     slow('deployAge', 'f64', { quantum: 0.01, save: true }),
     slow('envelope', 'text', { words: ['safe', 'risky', 'unsafe'], none: true }),
     fast('lineDir', 'f64', { length: 3, quantum: 1e-3 }),

@@ -27,8 +27,8 @@ import type { LiveDocument } from '@/core/contracts/net';
 import type { CensusDocument } from '@/core/contracts/wire';
 import type { Scheduler } from '@/net';
 import type { Endpoints } from '../endpoints';
-import type { ClientCensus } from '../net/census';
-import type { NetStores } from '../net/stores';
+import type { ClientCensus } from '../link/census';
+import type { NetStores } from '../link/stores';
 
 export type { LiveDocument };
 

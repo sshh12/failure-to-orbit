@@ -31,6 +31,8 @@ export default defineConfig({
     headless: process.env.E2E_HEADED ? false : true,
     viewport: { width: 1280, height: 720 },
     deviceScaleFactor: 1,
+    // A page's requests are the page's own in every spec that counts or answers them. What the worker does is tested in tests/unit/shell.
+    serviceWorkers: 'block',
     launchOptions: { args: chromeArgs() },
     trace: 'off',
     video: 'off',

@@ -5,8 +5,16 @@
 import type { PartDef } from '@/core/contracts/defs';
 import type { TensorInertia } from '@/core/contracts/form';
 import { mat3, type Mat3 } from '@/core/math/mat';
+import type { Vec3 } from '@/core/math/vec3';
 import type { MassProps, PartRuntime, Vessel } from './types';
 import { panelCentroid } from './structure';
+
+/** I w for the symmetric tensor [xx, yy, zz, xy, xz, yz]. */
+export const applyTensor = (i: readonly number[], w: Vec3): Vec3 => ({
+  x: i[0]! * w.x + i[3]! * w.y + i[4]! * w.z,
+  y: i[3]! * w.x + i[1]! * w.y + i[5]! * w.z,
+  z: i[4]! * w.x + i[5]! * w.y + i[2]! * w.z,
+});
 
 /** Principal moments (about the shape's own CoM) per unit mass: [Ixx, Iyy (axial), Izz]. */
 export function unitInertia(shape: Exclude<PartDef['inertiaShape'], TensorInertia>): [number, number, number] {

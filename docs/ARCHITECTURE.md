@@ -46,11 +46,12 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync, both ends of a session |
-| `src/client` | The browser's network side: `NetSession`, tracks, documents, identity |
+| `src/client` | The browser's network side. `link`: the socket, the account's stores and the requests, without simulation; `net`: `NetSession`, the flight that comes aboard the link; tracks, documents, identity |
 | `src/session` | `LocalSession` (practice) and what both sessions share |
-| `src/app`, `src/shell` | The program, the menu and the start |
+| `src/app`, `src/shell` | The program, the menu and the start. `app/start` holds what the menu needs before the program is there |
 | `src/render` (`lite`, `shared`, the rest is full), `src/ui`, `src/map`, `src/audio`, `src/camera`, `src/input` | Presentation |
 | `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, until `src/plan` has replaced them (W7) |
+| `src/sw` | The service worker: which files of a build a browser keeps, and when it answers with them |
 | `src/gate`, `src/bench`, `src/probe` | Device check, automatic graphics settings, the page that measures any device |
 | `server` | Gateway, shard, Postgres store, public documents, sleep; the house of goals (W2) |
 | `bots` | Players without a page: missions that send only what a page can send |
@@ -114,7 +115,9 @@ in a turn (W2). There is no rider mode. What rests on something is **held** by i
 disturbed (on the ground; on what moves: W2; wheels, ships, aircraft, lifts and latches: W3).
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
-float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place.
+float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a
+document of the directory (`src/universe/persons.ts`), and whoever comes back is where it says, in a seat or on their feet
+(`src/universe/enter.ts`).
 
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are integrated.
 Bodies follow ephemerides fitted to JPL Horizons. A blow is judged by the speed along the normal.
@@ -174,11 +177,11 @@ Four rules, which are all a player needs:
 
 Coming home is the only way in which a moment stored with a craft ever goes back, and it is refused when something stands in that place
 now. Never under thrust, in the air or between two bodies. What a pilot leaves behind ahead of the live clock comes home by itself. It
-takes one vessel with what is docked to it; a whole **company**, with what is latched or riding and the people, all or none (W1).
+takes the whole **company**, all or none: what is docked, latched or riding, whoever is aboard, and friends on foot beside it.
 
 Ships touch only when they are at the same moment. A ship left coasting is solid to anyone who arrives after its last commit. **What rests
-is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid (W1). Towns are
-solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
+is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid, and nobody goes
+ahead from on top of one. Towns are solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
 in `src/universe/{timeRules,clockPlan,homecoming}.ts`. The engine also has meetings, ask-to-advance, hold and follow; the interface does
 not offer them.
 
@@ -206,11 +209,14 @@ cross a threshold (breakage, touchdown, docking, a seat) are never predicted. A 
 that disturbs nobody (W3). When a client is in any doubt it asks for the island again: a full launch stack is about 7 kB. Do not add
 reconciliation special cases to avoid a resync.
 
-What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, 10 Hz, less often further off), what is said once (who
+What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, up to 20 Hz, less often further off, what rests only once), what is said once (who
 is near and how it is built, names, clocks), and documents, asked for by id and revision (W1). An operation of an island carries a member's
 whole state or only what differs from what the replica holds: a whole one gives way to a later one while it waits, a difference must arrive.
-A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing;
-wire and gateway know one, the page is none yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
+A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing:
+nothing is stepped for it, it takes no pilot's place, and it is let go while its page is hidden. Its picture stands a moment behind the
+server's clock, so that all of it lies between two samples. When the craft it follows is no more the view goes on from where that was, for
+the wreck and whoever flew beside it are still there. A session is one when its link asks for `WATCH_RATES`, and `SimSnapshot.viewer`
+says from where it looks; the page has no way in yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
 session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
 
 **A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
@@ -284,9 +290,19 @@ waits for the whole of it. What it has read it keeps in the origin-private file 
 what is new. A read the network failed is asked again for as long as it takes. An island waits for ground late, and alone: nobody else
 stands still for it.
 
-The page becomes a baked picture with a menu that needs no GPU, no simulation and no definitions (W1). Behind it come the link, one renderer
-and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a journey is loaded in
-the same way before one gets there (W5).
+The page is small and holds the endpoint document, so its first script wakes the server before any other file is there. What it asks
+for ahead is listed in `src/app/start/early.json`; the build turns the list into the page's preloads. Names of files are hashes, so
+everything but the page may be kept for good. The **service worker** (`src/sw`) keeps the page of a build together with all its menu needs, or
+none of it, and packs by their hash up to a limit. The network's page always comes first. The kept one answers when there is no network,
+opens the menu, and asks for the game as soon as the server answers; a page that is too old for the server gives way to the newest kept one.
+A page of a build the browser had before may be an old one from the edge or a release taken back, so the worker then asks the server itself.
+
+The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
+build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,
+no simulation and no definitions: one signs in, sees ships, places and friends, and a launch holds its pad, while the rest is on its way. The
+scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
+behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
+journey is loaded in the same way before one gets there (W5).
 
 ## 14. Tests
 

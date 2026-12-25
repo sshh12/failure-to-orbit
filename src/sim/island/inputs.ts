@@ -8,13 +8,16 @@ import { commandOf } from '../control/words';
 import { setSasEnabled, setSasMode, structureOf } from '../vessel';
 import { dockFace } from '../vessel/dock';
 import { findPart, samePart } from '../vessel/ids';
+import { stowedCrafts } from '../vessel/stowed';
 import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
 import { encodeMember } from './codec';
 import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press, steers } from './commands';
+import { setFixtureState, takeFixture } from './fixtures';
 import type { IslandImpl } from './island';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
 import { clearPair } from './pairs';
+import { NO_PUMP, pumpInput } from './pumps';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
 import { tryRewind } from './rewind';
@@ -163,6 +166,11 @@ function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
     case 'engage':
     case 'joint':
       return island.recs.find((r) => findPart(r.vessel, input.key) >= 0) ?? null;
+    case 'flow': {
+      // (Between two crafts of one vessel; one that ends in a town's tank has one end here.)
+      const has = (r: Rec): boolean => ('start' in input ? r.vessel.crafts.some((c) => c.craftId === input.start.to || c.craftId === input.start.from) : r.vessel.flows.some((f) => f.id === input.stop));
+      return island.recs.find(has) ?? null;
+    }
     case 'helm':
     case 'remove':
     case 'reservation':
@@ -216,7 +224,7 @@ const NOTHING_TO_STEER = 'Nothing to steer here';
 export const LAST_STATION = 'Of another station';
 
 /** Kinds that change nothing of a member but what its step reads: what is known of the replicas' copies stays good. */
-const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState', 'flow'] as const);
+const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState'] as const);
 
 export function applyNow(island: IslandImpl, input: IslandInput): InputReceipt {
   const receipt = applyOne(island, input);
@@ -313,10 +321,16 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
     case 'enter':
     case 'person':
     case 'joint':
-    case 'fixture':
-    case 'fixtureState':
-    case 'flow':
       return refuse(NOT_YET);
+    case 'fixture':
+    case 'fixtureState': {
+      const wrong = input.kind === 'fixture' ? takeFixture(island, input) : setFixtureState(island, input);
+      return wrong === null ? ok : refuse(wrong);
+    }
+    case 'flow': {
+      const why = target === null ? NO_PUMP : pumpInput(island, target, input);
+      return why === null ? ok : refuse(why);
+    }
     case 'helm': {
       // A DELIBERATE HAND-OVER: sent BY THE PILOT AT THE HELM,
       // to a pilot seated aboard (herself: another craft or control part). Nothing else is needed for the helm to move:
@@ -334,7 +348,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       if (seat.craftId !== null && input.craftId !== null && input.craftId !== seat.craftId) return refuse('Not her craft');
       const craft = v.crafts.findIndex((c) => c.craftId === (input.craftId ?? seat.craftId));
       if (craft < 0) return refuse('No such craft');
-      if (!craftCommandsIn(v, v.crafts[craft]!.craftId)) return refuse('Her craft is gone');
+      if (!craftCommandsIn(v, v.crafts[craft]!.craftId)) return refuse(stowedCrafts(v).has(craft) ? 'That craft is a load now' : 'Her craft is gone');
       let part = controlIndex(island, rec, seat, craft);
       if (input.controlPartKey !== null) {
         part = v.parts.findIndex((p) => `${v.crafts[p.craft]!.craftId}/${p.instanceId}` === input.controlPartKey);
@@ -496,10 +510,10 @@ function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputReceipt | nu
   return null;
 }
 
-/** A passenger's place is nobody's helm; a seat without any place is the vessel's, as good as none. */
+/** A passenger's place is nobody's helm, nor is one in a load; a seat without any place is the vessel's, as good as none. */
 const flies = (rec: Rec, seat: Seat): boolean => {
   const part = seat.partIn(rec.vessel);
-  return part === null || placesOf(part.def).some((p) => p.item === seat.item && p.helm);
+  return part === null || (seat.helmPlace && !stowedCrafts(rec.vessel).has(part.craft));
 };
 
 /** An account has left a member: who attends it, and the helm it may have had passes by rule. */

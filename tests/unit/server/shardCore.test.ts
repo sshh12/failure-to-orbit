@@ -675,7 +675,7 @@ describe('the shard core', () => {
     console.log(`the documents of a resting shard: the first live.json after a spell of 410 days swept ${JSON.stringify(sweeps[0])}; rested ${waited} s after the pilot left`);
   }, 600_000);
 
-  it('THE NEAR TIER (request server-persistence-4): two pilots on two pads of one site are each sent the other\'s craft, its reference orbit before its first sample, the near band ten times a second; the relevant set reaches 2,000 km unless the session asks another distance', async () => {
+  it('THE NEAR TIER (request server-persistence-4): two pilots on two pads of one site are each told once where the other\'s craft stands and hear no more of it while it does; the relevant set reaches 2,000 km unless the session asks another distance', async () => {
     const a = await rig(null);
     for (const [n, pad] of [[1, 'lc-1'], [2, 'lc-2']] as const) {
       a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `PILOT${n}`, token: `tok-${n}`, resume: false });
@@ -692,24 +692,16 @@ describe('the shard core', () => {
     for (const [n, other] of [[1, seats[1]!], [2, seats[0]!]] as const) {
       const got = a.messages.get(n)!;
       const tier = got.filter((m) => m.type === 'near' || m.type === 'nearOrigin' || m.type === 'nearSet');
-      const samples = tier.filter((m): m is Extract<ServerMessage, { type: 'near' }> => m.type === 'near');
-      // The other pilot's craft, two pads away: in the near band, about ten times a second (over the three seconds).
-      const band = got.slice(before.get(n)!).filter((m) => m.type === 'near' && m.band === 'near' && m.vessels.some((v) => v.id === other));
-      expect(band.length).toBeGreaterThanOrEqual(25);
-      expect(band.length).toBeLessThanOrEqual(31);
-      // Never the session's own craft (its island is tier A).
-      expect(samples.some((m) => m.vessels.some((v) => v.id === (n === 1 ? seats[0] : seats[1])))).toBe(false);
-      // The reference orbit of the other craft's island is sent before the first sample that is read against it.
-      const firstSample = tier.findIndex((m) => m.type === 'near' && m.vessels.some((v) => v.id === other));
-      const island = (tier[firstSample] as Extract<ServerMessage, { type: 'near' }>).vessels.find((v) => v.id === other)!.arc!.island;
-      const firstOrigin = tier.findIndex((m) => m.type === 'nearOrigin' && m.island === island);
-      expect(firstOrigin).toBeGreaterThanOrEqual(0);
-      expect(firstOrigin).toBeLessThan(firstSample);
-      // And whose it is and what it is built from, once.
-      const came = tier.flatMap((m, i) => (m.type === 'nearSet' ? m.entries.flatMap((e) => (e.is === 'came' && e.id === other ? [{ i, e }] : [])) : []));
-      expect(came).toHaveLength(1);
-      expect(came[0]!.i).toBeLessThan(firstSample);
-      expect(came[0]!.e).toMatchObject({ what: 'vessel', rights: [{ owner: `acc-${3 - n}` }] });
+      // Never the session's own craft (its island is tier A), and nothing that stands is sampled.
+      expect(tier.filter((m) => m.type === 'near')).toEqual([]);
+      const said = got.flatMap((m) => (m.type === 'nearSet' ? m.entries.filter((e) => e.id === other) : []));
+      expect(said.map((e) => e.is)).toEqual(['came', 'rest']);
+      // The number its place is stated by comes before the place.
+      const numbered = got.findIndex((m) => m.type === 'frames' && m.entries.some((e) => said[1]!.is === 'rest' && e.index === said[1]!.frame && e.anchor !== null));
+      const placed = got.findIndex((m) => m.type === 'nearSet' && m.entries.some((e) => e.is === 'rest' && e.id === other));
+      expect(numbered).toBeGreaterThanOrEqual(0);
+      expect(numbered).toBeLessThan(placed);
+      expect(said[0]).toMatchObject({ what: 'vessel', rights: [{ owner: `acc-${3 - n}` }] });
     }
     // THE RELEVANT SET: the other pilot's craft is in it at the default distance (2,000 km), and not when the session asks for 10 m.
     const relevantOf = (n: number): string[] => a.messages.get(n)!.filter((m): m is Extract<ServerMessage, { type: 'relevantFull' }> => m.type === 'relevantFull').flatMap((m) => m.entries.map((e) => e.vesselId));

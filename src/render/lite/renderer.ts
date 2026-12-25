@@ -14,6 +14,7 @@ import { mat4, v3, type Vec3 } from '@/core/math';
 import { registerCore, type CoreApi } from '../core/coreApi';
 import { blackbodyRadiance } from '../core/mesh/blackbody';
 import { Perf } from '../core/perf';
+import { levelShare, type MemoryOwner } from '@/core/memory';
 import { AIR_HEIGHT, AIR_WIDTH, NOISE_SIZE, noiseLevels, type Air } from './air';
 import { Backdrop, TILED_PIXELS } from './backdrop';
 import { FRAME_FLOATS, LiteFrames, SHADOW_SIZE } from './frame';
@@ -27,6 +28,8 @@ import { MaterialMaps, MipMaker } from './textures';
 
 /** Pixels the scene is drawn at, and of the canvas it is scaled up to. */
 export const SCENE_PIXELS = 1.0e6;
+/** The ground's layers and the frame's targets are of one size: with less than this there is no room for a craft in its coarsest form, bytes. */
+const LEAST_MEMORY = 144 * 1024 * 1024;
 const CANVAS_PIXELS = 2.2e6;
 const BLOOM_LEVELS = 4;
 /** Triangles of a frame, shadows included, but for a few thousand of what changes between two frames: a phone draws 0.4 million. */
@@ -47,6 +50,8 @@ export interface LiteOptions {
   readerReady?: Promise<void>;
   tileWorkers?: number;
   scenePixels?: number;
+  /** What the page may hold: the renderer takes its share of it, and draws fewer pixels on a page that starts lower. */
+  memory?: MemoryOwner;
 }
 
 /** What effects hand over in `prepare` (`LiteRenderer.effects`): rows of the `plume` and `sprites` pipelines (shaders.ts). */
@@ -120,7 +125,10 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   if (!context) throw new Error('lite renderer: this canvas gives no WebGPU context');
   const configure = (): void => context.configure({ device, format: gpu.canvasFormat, alphaMode: 'opaque' });
   configure();
-  const memory = new LiteMemory(device, report, LITE_MEMORY_BUDGET);
+  const owner = options.memory;
+  const held = owner?.claim('other', 0, { gpu: true, keep: 'must' });
+  const memory = new LiteMemory(device, report, Math.min(LITE_MEMORY_BUDGET, Math.max(LEAST_MEMORY, owner?.limits.gpu ?? Infinity)), (change) => void held?.grow(change));
+  const scenePixels = (options.scenePixels ?? SCENE_PIXELS) * levelShare(owner?.level ?? 0);
   const layouts: LiteLayouts = createLayouts(device);
   const pipelines = new LitePipelines(device, layouts, gpu.canvasFormat);
   const { format } = sceneFormat(device);
@@ -277,7 +285,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   let finalGroup: { group: GPUBindGroup; targets: Targets; panels: unknown } | null = null;
   let display: [number, number] = [Math.max(canvas.width, 1), Math.max(canvas.height, 1)];
   const sceneSize = (): [number, number] => {
-    const k = Math.min(1, Math.sqrt((options.scenePixels ?? SCENE_PIXELS) / (display[0] * display[1])));
+    const k = Math.min(1, Math.sqrt(scenePixels / (display[0] * display[1])));
     return [Math.max(8, Math.round(display[0] * k)), Math.max(8, Math.round(display[1] * k))];
   };
 

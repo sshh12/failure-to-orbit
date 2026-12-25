@@ -62,7 +62,7 @@ describe('protocol 7', () => {
   it('the two messages have their codes', () => {
     expect(WIRE_PROTOCOL_VERSION).toBe(24);
     const rules = decodeOne(encodeMessage({ type: 'rules', rules: DEFAULT_UNIVERSE_RULES })) as Extract<ServerMessage, { type: 'rules' }>;
-    expect(rules.rules.limits).toMatchObject({ nearReach: 300_000, nearBand: 20_000, nearRate: 10, nearFarRate: 2, nearWarmTau: 60, relevantDistance: 2_000_000 });
+    expect(rules.rules.limits).toMatchObject({ nearReach: 300_000, nearBand: 20_000, nearRate: 20, nearFarRate: 2, nearWarmTau: 60, relevantDistance: 2_000_000 });
     expect(rules.rules).toEqual(DEFAULT_UNIVERSE_RULES);
     expect(specOf('resync')).toMatchObject({ code: 19, sender: 'client', delivery: 'reliable' });
     expect(specOf('inputDropped')).toMatchObject({ code: 66, sender: 'server', delivery: 'reliable' });

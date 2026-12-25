@@ -36,6 +36,8 @@ export function newProbe(part: number, pos: Vec3, radius: number, k: number, c: 
     legs: null,
     leg: -1,
     near: false,
+    water: -Infinity,
+    floor: false,
     s: freeProbe(),
     nx: 0,
     ny: 0,

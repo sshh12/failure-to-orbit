@@ -45,11 +45,12 @@ import type { FrameEpochOrigin, FrameRebase } from '../math/frame';
 import type { Quat } from '../math/quat';
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 import type { ControlInputs, NavballMode, SasMode } from './controls';
-import type { ParachuteEnvelope, ScenarioDef } from './defs';
+import type { ParachuteEnvelope, ResourceId, ScenarioDef } from './defs';
 import type { PartChannels } from './form';
 import type { ChuteEnvelope, ModuleState } from './modules';
 import type { LendPolicy, Presence, TargetRef, TimeOffer, TimeView } from './net';
 import type { LocalSession, SessionDebug } from './session';
+import type { ViewerSnapshot } from './viewer';
 
 // ------------------------------------------------------------------------------------------------ orbits
 
@@ -831,6 +832,8 @@ export type SimEventV2 =
   | (EventBase & { type: 'docked'; partId: string; otherPartId: string; absorbedVesselId: string })
   /** A capture did not happen or let go: outside the envelope (`limit`), the port taken first by another craft, clamped too long, or timed out. */
   | (EventBase & { type: 'captureLost'; partId: string; otherVesselId: string; reason: 'envelope' | 'occupied' | 'clamped' | 'timeout'; limit?: CaptureLimit })
+  /** A pump between two crafts of the vessel ended: all that was asked for, a tank of `resource` empty or full, an engine lit, no pipe any more, or somebody stopped it. */
+  | (EventBase & { type: 'flowEnded'; from: string; to: string; why: 'done' | 'empty' | 'full' | 'burn' | 'parted' | 'stopped'; resource: ResourceId | null })
   /** `vesselId` keeps the helm's craft; `newVesselIds` are the other pieces. */
   | (EventBase & { type: 'undocked'; partId: string; otherPartId: string; newVesselIds: string[] })
   /** Contact above crash tolerance between two vessels, with the same numbers for both: relative speed m/s, part keys destroyed on either side. */
@@ -964,6 +967,8 @@ export interface SimSnapshot {
    * read THIS; whether the pilot can fly it is `activeVesselId`.
    */
   followedVesselId: string | null;
+  /** Who looks, and from where, when it is nobody who is there. Absent from the picture of a player: they sit in `activeVesselId`. */
+  viewer?: ViewerSnapshot;
   /** Controls actually applied this step (after SAS, fine-control scaling and clamping). */
   appliedControls: ControlInputs;
   navball: NavballState;

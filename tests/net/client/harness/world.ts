@@ -21,7 +21,8 @@ import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type UniverseRules } from '@/
 import type { ServerMessage } from '@/core/contracts/wire';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import { NetSession, type NetSessionOptions, type NetStats } from '@/client/net';
+import { ClientLink, type ClientLinkOptions } from '@/client/link';
+import { createNetStores, NetSession, type NetSessionOptions, type NetStats } from '@/client/net';
 import { codecCopier } from '@/client/net/replica';
 import { createLoopbackPair, injectTransport, ManualScheduler, roundTripProfile, type InjectedTransport, type InjectorProfile, type Transport } from '@/net';
 import { tickOfInstant } from '@/sim/clock';
@@ -144,6 +145,8 @@ export interface DrawnBounds {
 
 export class Bot {
   readonly session: NetSession;
+  /** The session's link to the server; `link`: its sockets. */
+  readonly line: ClientLink;
   readonly link: InjectedTransport[] = [];
   pilot: BotPilot | null = null;
   /** Called with every presented frame (after `advance` and `snapshot`), for a test's own record of what was drawn. */
@@ -275,26 +278,38 @@ export class Bot {
       world.server.accept(b, gateway);
       return injected;
     };
-    this.session = new NetSession({
-      defs: world.defs,
-      terrain: world.clientTerrain(),
+    const { rates, ...options } = world.botOptions(accountId);
+    this.line = new ClientLink({
       scheduler: world.scheduler,
       connect: connectVia ? connectVia(open) : () => open('a'),
       identity: { accountId, sign: () => new Uint8Array([1, 2, 3, 4]) },
       build: world.server.build,
       defsHash: world.server.defsHash,
-      rules: world.rules,
+      cpuScore: options.cpuScore ?? null,
+      ...(rates ? { rates } : {}),
       random: seeded(hashOf(accountId)),
+      stores: createNetStores(world.rules),
+    });
+    this.session = new NetSession({
+      link: this.line,
+      defs: world.defs,
+      terrain: world.clientTerrain(),
       countBytes: true,
       // (The session lands where its server lands: the two switch together, `cutSetting`.)
       canonicalCut: world.server.cut,
-      ...world.botOptions(accountId),
+      ...options,
     });
-    // (Every message the session takes passes its `receive` once, and once more if its gate held it: each is noted once.)
-    const session = this.session as unknown as { receive(m: ServerMessage): void };
-    const receive = session.receive.bind(this.session);
+    // (A bot's link is for its one session: it goes with it.)
+    const dispose = this.session.dispose.bind(this.session);
+    this.session.dispose = (): void => {
+      this.line.leave('The session was disposed');
+      dispose();
+    };
+    // (Every message of the link passes its `receive` once, and once more if its gate held it: each is noted once.)
+    const line = this.line as unknown as { receive(m: ServerMessage): void };
+    const receive = line.receive.bind(this.line);
     const seen = new WeakSet<object>();
-    session.receive = (m: ServerMessage): void => {
+    line.receive = (m: ServerMessage): void => {
       if (!seen.has(m)) {
         seen.add(m);
         if (m.type === 'islandOp' && m.body.op === 'outcome') {
@@ -322,9 +337,11 @@ export class Bot {
   /** One frame of the app's loop: `advance`, then `snapshot`. */
   async frame(): Promise<void> {
     const s = this.session;
-    if (!s.replica.island) return;
+    if (s.hasIsland && !s.replica.island) return;
     const pending = s.terrainPending();
     if (pending && !s.terrainRefusal()) await pending;
+    // (Virtual time does not go by while a document is unpacked.)
+    await s.documents.unpacked();
     const t0 = this.cost ? performance.now() : 0;
     s.advance(1 / 60, () => {
       if (!this.pilot) return;
@@ -657,8 +674,8 @@ export class World<S extends WorldServer = InProcessServer> {
   readonly scheduler = new ManualScheduler(0);
   readonly server: S;
   readonly bots: Bot[] = [];
-  /** Options a test gives the session of a bot it adds (its calibration score, its planning providers, the drain), by account. */
-  botOptions: (accountId: string) => Partial<Pick<NetSessionOptions, 'cpuScore' | 'planning' | 'drainUnderWatch' | 'holdForeseen' | 'renderRoot' | 'ringStride' | 'copier'>> = () => optionsOfRun();
+  /** Options a test gives the session of a bot it adds (its calibration score, its planning providers, the drain) and its link (what it asks to be sent), by account. */
+  botOptions: (accountId: string) => Partial<Pick<NetSessionOptions, 'cpuScore' | 'planning' | 'drainUnderWatch' | 'holdForeseen' | 'renderRoot' | 'ringStride' | 'copier'> & Pick<ClientLinkOptions, 'rates'>> = () => optionsOfRun();
   private nextPumpAt = 0;
   private pumps = 0;
 
@@ -692,7 +709,7 @@ export class World<S extends WorldServer = InProcessServer> {
   addBot(accountId: string, profile: InjectorProfile, phaseMs = 5, logUnits = false, connectVia: ConstructorParameters<typeof Bot>[5] = null): Bot {
     const bot = new Bot(this, accountId, profile, phaseMs + this.bots.length * 3, logUnits, connectVia);
     this.bots.push(bot);
-    bot.session.start();
+    bot.line.start();
     return bot;
   }
 

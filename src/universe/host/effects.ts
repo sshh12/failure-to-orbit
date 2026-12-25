@@ -104,7 +104,7 @@ export function carryOut(host: HostImpl, e: Effect): void {
       if (e.clockId !== null) rehome(host, e.vesselId, e.clockId);
       return;
     case 'home':
-      return bringHome(host, e.vesselId, e.fromTick, e.tick, e.turned === true);
+      return bringHome(host, e);
     case 'islandInput':
       return giveDecided(host, e);
     case 'clearing':

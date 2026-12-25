@@ -17,6 +17,7 @@ export { LINK_DOT_CLASS, linkReachable, linkTone, linkWords, type LinkTone } fro
 export { formatSolarClock, solarViewAt, type SolarView } from './solar';
 export { creditEntries } from './screensMore';
 export { sitesIn } from './friend';
+export { menuLibraryOf, type MenuLibrary, type MenuVehicle } from './library';
 export { offeredVehicles } from './screens';
 export { pageStorage } from './prefs';
 export { identityLocked, needsIdentity, newIdentityFlow, type IdentityFlow } from './identity';

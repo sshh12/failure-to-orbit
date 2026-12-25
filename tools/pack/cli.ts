@@ -40,7 +40,6 @@
  *       a pack that is no longer the one on the list (exit 1)
  *   npx tsx tools/pack/cli.ts upload --places   ... to the packs bucket; `verify` looks for them there too and fails
  *       on what `places --check` names
- *   npx tsx tools/pack/cli.ts facts --out=<assets directory of a build>    what the menu says of ships and places
  *
  * Disk: a pack is not written when it would leave less than 25 GB free; data/packs is
  * capped at 20 GB in total and the run stops before passing it.
@@ -237,13 +236,6 @@ async function main(): Promise<void> {
         return;
       }
       await bakePlacePacks({ ...(opts.only ? { only: opts.only.split(',') } : {}), extra: opts.at ? opts.at.split(',').map(spotOf) : [], cores: Number(opts.cores ?? 6), log });
-      return;
-    }
-    case 'facts': {
-      const { menuFacts, writeMenuFacts } = await import('./menuFacts');
-      const { loadLibrary } = await import('../sim/realWorld');
-      if (!opts.out) throw new Error('facts: --out=<assets directory of a build> is needed');
-      console.log(writeMenuFacts(menuFacts(await loadLibrary()), path.resolve(repoRoot, opts.out)));
       return;
     }
     case 'pull': {

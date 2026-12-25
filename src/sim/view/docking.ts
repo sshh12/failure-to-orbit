@@ -17,7 +17,7 @@ import type { DockingReadout } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { measurePorts, pairEnvelope, portFrame, portsCompatible, withinEnvelope } from '../contact/capture';
+import { measurePorts, meeting, portsCompatible, withinEnvelope } from '../contact/capture';
 import { findPartByKey, partKeyOf, type Vessel } from '../vessel';
 import type { PartRuntime } from '../vessel/types';
 import type { ViewVessel } from './snapshot';
@@ -61,17 +61,16 @@ export function dockingReadout(a: ViewVessel, t: ViewVessel | null, craft: Targe
   const ownKey = partKeyOf(v, ownIndex);
   // DOCKED: the peer is a port of this very vessel.
   if (own.state.state === 'hard' && own.state.peer !== null) {
-    const peer = portOf(v.parts[findPartByKey(v, own.state.peer.partKey)]);
-    return docked(ownKey, own.state.peer.partKey, peer ? portsCompatible(peer.def, own.def) : true, peer ? peer.state.armed : true);
+    const peerPart = v.parts[findPartByKey(v, own.state.peer.partKey)];
+    const peer = portOf(peerPart);
+    return docked(ownKey, own.state.peer.partKey, peer && peerPart ? portsCompatible(peerPart.def, peer.def, ownPart.def, own.def) : true, peer ? peer.state.armed : true);
   }
   if (t === null || craft === null || craft.portId === null || t.bodyId !== a.bodyId) return null;
   const tv = t.vessel;
   const targetPart = tv.parts[findPartByKey(tv, craft.portId)];
   const target = portOf(targetPart);
   if (!targetPart || !target) return null;
-  const fo = portFrame(ownPart, own.def);
-  const ft = portFrame(targetPart, target.def);
-  const envelope = pairEnvelope(target.def, own.def);
+  const { fa: ft, fb: fo, envelope } = meeting(targetPart, target.def, ownPart, own.def);
   // The two vessels as states of ONE frame (the view's states about the body: a member's own may be offsets from
   // its island's reference orbit, and a target outside the island has none). A held target stands where it is.
   const stateOf = (e: ViewVessel): Pick<Vessel, 'q' | 'r' | 'v' | 'w'> => ({ q: e.vessel.q, r: e.r, v: e.heldOffset !== null ? v3.zero() : e.v, w: e.vessel.w });
@@ -98,7 +97,7 @@ export function dockingReadout(a: ViewVessel, t: ViewVessel | null, craft: Targe
   return {
     ownPort: ownKey,
     targetPort: craft.portId,
-    compatible: portsCompatible(target.def, own.def),
+    compatible: portsCompatible(targetPart.def, target.def, ownPart.def, own.def),
     targetArmed: target.state.armed,
     axial: m.axial,
     lateral: [v3.dot(m.lateralVec, uT), v3.dot(m.lateralVec, wT)],

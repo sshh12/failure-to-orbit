@@ -19,7 +19,7 @@
  * on what did not happen again in the restored flight (its `notice` of kind 'resync') is a line of the feed too.
  *
  * THE SCENE: a lander on a low orbit with its engine open, behind 150 ms. The messages of the cases are handed to
- * the session where the stream arrives (`NetSession.receive`), in the order a server says them.
+ * the session where the stream arrives (`ClientLink.receive`), in the order a server says them.
  */
 import { describe, expect, it } from 'vitest';
 import type { ScenarioDef } from '@/core/contracts/defs';
@@ -51,7 +51,7 @@ async function flying(): Promise<Flight> {
   await world.seat(bot, craft.vesselId);
   bot.pilot = () => ({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 1 });
   await world.run(3);
-  const s = bot.session as unknown as { receive(m: ServerMessage): void };
+  const s = bot.line as unknown as { receive(m: ServerMessage): void };
   const real = s.receive.bind(s);
   let open = true;
   s.receive = (m) => {
@@ -123,7 +123,7 @@ describe('what the server said provisionally', () => {
     expect(shown.length).toBe(5);
     expect(shown.filter((e) => e.provisional === true).length).toBe(4);
     expect(f.bot.stats.provisional.takenBack).toBe(0);
-    f.bot.session.stop();
+    f.bot.session.dispose();
   }, 120_000);
 
   it("A FRESH ISLAND THAT STANDS BEFORE WHAT WAS SAID PROVISIONALLY: the craft that was shown destroyed is on screen again and its pilot aboard, the view is told `resynced` with the cause 'island' once, the feed names what did not stand; an event that still waited for the picture is never shown; the server's word on the rolled-back flight is a line of the feed", async () => {
@@ -200,7 +200,7 @@ describe('what the server said provisionally', () => {
     await f.world.run(0.1);
     expect(f.bot.events.slice(again).map((e) => e.event).filter((e) => e.type === 'vesselRemoved').length).toBe(1);
     expect(s.seated).toBe(false);
-    f.bot.session.stop();
+    f.bot.session.dispose();
   }, 120_000);
 
   it('A FRESH ISLAND WITH NOTHING PROVISIONAL BEFORE IT (the island asked for again, the same flight) says nothing of the kind', async () => {
@@ -221,6 +221,6 @@ describe('what the server said provisionally', () => {
     expect(s.stores.feed.get().length).toBe(feedBefore);
     expect(f.bot.stats.provisional.takenBack).toBe(0);
     expect(s.seated).toBe(true);
-    f.bot.session.stop();
+    f.bot.session.dispose();
   }, 120_000);
 });

@@ -9,6 +9,7 @@ import { CONTROL_TICKS } from '../clock';
 import { dirFromLatLon } from '../frames/bodyFrames';
 import { structureOf } from '../vessel';
 import { GROUND_GATE_MARGIN, groundGate, HAND_OVER_FROM, regimeAltitude, stableHeight, SURFACE_KIND_CEILING } from './environment';
+import { fixturesReady } from './fixtures';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { posOf, velOf } from './reference';
@@ -118,6 +119,12 @@ function slotIn(island: IslandImpl, slot: string): boolean {
  * read (it is asked again here) holds nobody before that. It changes no state.
  */
 export function groundReady(island: IslandImpl): boolean {
+  // (What was built there is ground too. Both are asked for at every look.)
+  const built = fixturesReady(island);
+  return terrainReady(island) && built;
+}
+
+function terrainReady(island: IslandImpl): boolean {
   const base = island.frames.base(island.bodyId);
   island.groundActive = false;
   if (!base.hasTerrain || base.noSurface) {

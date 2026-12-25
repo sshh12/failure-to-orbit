@@ -15,6 +15,7 @@ import { holdOf, leversOf } from '../control/words';
 import { setSasHoldDirection, type Vessel } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
 import { findPart, findPartByKey, findPartOfLineage, nameOfPart, partKeyOf, samePart } from '../vessel/ids';
+import { stowedCrafts } from '../vessel/stowed';
 import type { PartRuntime, StationRuntime } from '../vessel/types';
 import type { Seated } from './api';
 import type { IslandImpl } from './island';
@@ -199,11 +200,18 @@ function ownPart(pieces: readonly Rec[], seat: Seat): { rec: Rec; craftId: strin
   return null;
 }
 
+/** The craft is held as a load. */
+const stowedIn = (v: Vessel, craftId: string): boolean => {
+  const loads = stowedCrafts(v);
+  return loads.size > 0 && loads.has(v.crafts.findIndex((c) => c.craftId === craftId));
+};
+
 /**
  * A seat's craft LIVES in `v`: a command part of the craft `craftId` is aboard - the part she sits in
- * (the helm follows life; a seat whose craft has none is not at the helm and is passed no helm).
+ * (the helm follows life; a seat whose craft has none is not at the helm and is passed no helm). Nobody flies from a load.
  */
 export function craftCommandsIn(v: Vessel, craftId: string): boolean {
+  if (stowedIn(v, craftId)) return false;
   for (const p of v.parts) if ((p.command !== null || placesOf(p.def).some((place) => place.helm)) && v.crafts[p.craft]!.craftId === craftId) return true;
   return false;
 }
@@ -291,7 +299,7 @@ function goalSeat(island: IslandImpl, rec: Rec, goal: string | null): Seat | nul
     if (stations === undefined) continue;
     for (const s of stations) {
       if (s.goal === null || (goal !== null && s.goal !== goal)) continue;
-      if (goal === null && placesOf(parts[i]!.def).find((p) => p.item === s.station)?.helm !== true) continue;
+      if (goal === null && (placesOf(parts[i]!.def).find((p) => p.item === s.station)?.helm !== true || stowedCrafts(rec.vessel).has(parts[i]!.craft))) continue;
       const seat = new Seat(island, s.goal);
       seat.vesselId = rec.vessel.id;
       seat.craftId = rec.vessel.crafts[parts[i]!.craft]!.craftId;

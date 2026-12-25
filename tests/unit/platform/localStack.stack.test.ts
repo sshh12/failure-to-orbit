@@ -121,7 +121,7 @@ describe.skipIf(!STATE)('inside the local stack (needs STACK_STATE: run it with 
 
   it('shell serves the boot pack it loaded from the bucket stand-in, verified, immutable, with the isolation headers', async () => {
     const { hash, bytes } = s.bootPack!;
-    const r = await fetch(`${s.urls.shell}/boot/${hash}.pack`);
+    const r = await fetch(`${s.urls.shell}/pack/${hash}.pack`);
     expect(r.status).toBe(200);
     const b = new Uint8Array(await r.arrayBuffer());
     expect(b.length).toBe(bytes);
@@ -129,7 +129,7 @@ describe.skipIf(!STATE)('inside the local stack (needs STACK_STATE: run it with 
     expect(r.headers.get('cache-control')).toContain('immutable');
     expect(r.headers.get('cross-origin-opener-policy')).toBe('same-origin');
     expect(r.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
-    const q = await fetch(`${s.urls.shell}/boot/${hash}.pack?v=2`);
+    const q = await fetch(`${s.urls.shell}/pack/${hash}.pack?v=2`);
     expect(q.status).toBe(404);
     expect((await q.arrayBuffer()).byteLength).toBe(0);
     const h = await fetch(`${s.urls.shell}/healthz`);

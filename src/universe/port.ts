@@ -10,6 +10,8 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
+import type { Carriers } from './carriers';
+import type { PersonRec, Present } from './core';
 import type { ClockRec, IslandRec, PilotRec, VesselRec } from './records';
 import type { RestingRows } from './resting';
 import { Universe, type HeldUniverse, type HolderCalls } from './universe';
@@ -87,6 +89,9 @@ interface DirectoryPortFields {
   readonly vessels: ReadonlyMap<string, PortVessel>;
   readonly clocks: ReadonlyMap<string, PortClock>;
   readonly pilots: ReadonlyMap<string, PortPilot>;
+  readonly persons: ReadonlyMap<string, Seen<PersonRec>>;
+  /** Where every craft is. */
+  readonly carriers: Pick<Carriers, 'of'>;
   /** The live clock. */
   readonly live: PortClock;
   /** The passive index a neighbour scan walks (7.3): by body the rows on an orbit that is clear for ever, the coasting rows that are not, the rows at rest, and the count of entries to the shells. */
@@ -106,6 +111,7 @@ interface DirectoryPortFields {
   readonly wall: number;
   /** Set by a host: it writes the islands' journals; and what it hands over at the head of every `flush`. */
   hostJournals: boolean;
+  present: Present | null;
   hostWrites: { write(): void; unwritten(): boolean; stateless?: boolean } | null;
   /** What a holder says of an island it holds, each call with its epoch (6.1). */
   readonly holder: HolderCalls;

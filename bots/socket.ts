@@ -9,6 +9,7 @@ import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import { DeviceIdentity } from '@/client/identity';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FlightSession } from '@/core/contracts/session';
+import { hashLibrary } from '@/core/defs/hash';
 import { connectWebSocket, RealScheduler } from '@/net';
 import { fileIdentity } from './identity';
 import { Clock, type AtTheControls, type PlayerLink } from './player';
@@ -93,8 +94,7 @@ class SocketLink implements PlayerLink {
     let refused!: (e: unknown) => void;
     const known = new Promise<void>((resolve, reject) => ([opened, refused] = [resolve, reject]));
     this.inner = createUniverseLink({
-      defs,
-      ground: { sets, bakeOf: async (set) => (await tiles.manifest(set)).contentHash },
+      defs: { hash: hashLibrary(defs), rules: defs.rules ?? {} },
       platform: {
         fetch: server.fetch,
         endpointsUrl: server.endpointsUrl,
@@ -121,7 +121,7 @@ class SocketLink implements PlayerLink {
         this.drawn = null;
       },
     });
-    this.inner.terrainReady(terrain);
+    await this.inner.flightReady({ defs, terrain, ground: { sets, bakeOf: async (set) => (await tiles.manifest(set)).contentHash } });
     if (this.vessel) this.inner.fly(this.vessel);
     await known;
   }

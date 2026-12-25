@@ -10,6 +10,7 @@ import { type StepResult, stepVessel, structureOf, type Vessel, vesselClearance 
 import { collidersOf } from '../vessel/collide/colliders';
 import { type CaptureConstraint, type ClearingPair, ISLAND_CALL_ACCOUNT, type NascentOrigin, type NascentPair, type PairRef } from './api';
 import { afterCollisions, collide } from './breakage';
+import { blows, meet, touched } from './fixtures';
 import { encodeMember } from './codec';
 import { aboveGate } from './conics';
 import { softSpecOf } from './docking';
@@ -207,7 +208,9 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   // A group in free fall takes the second-order sub-step (`StepOptions.pairFree`): no vessel of it is held on the
   // body, and none is within reach of the ground by its own probes (the lowest probe's clearance at its last step:
   // a pile of wreckage on a pad is the ground's regime as much as a piece on a landed craft).
-  const pairFree = group.every((rec) => rec.vessel.hold === null && !(rec.vessel.groundClearance < 10 + 2 * structureOf(rec.vessel).boundingRadius));
+  const near = group.map((rec, k) => meet(island, rec, pres[k]!.env));
+  const walls = near.flatMap((n, member) => (n === null ? [] : n.walls.map((wall) => ({ member, wall }))));
+  const pairFree = walls.length === 0 && group.every((rec) => rec.vessel.hold === null && !(rec.vessel.groundClearance < 10 + 2 * structureOf(rec.vessel).boundingRadius));
   const indexed: [number, number][] = [];
   for (const [a, b] of pairs) if (group.includes(a)) indexed.push([group.indexOf(a), group.indexOf(b)]);
   const lockstep = (): void => {
@@ -215,7 +218,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
     for (const run of runs) if (run) count = run.count;
     for (let i = 0; i < count; i++) {
       for (const run of runs) if (run) substepForces(run, i);
-      island.hook.solve({ members: group, runs, pairs: indexed }, island.tick, i);
+      island.hook.solve({ members: group, runs, pairs: indexed, walls }, island.tick, i);
       for (const run of runs) if (run) substepIntegrate(run, i);
     }
   };
@@ -234,6 +237,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
       controlsOf(island, rec),
       dt,
       stepOptions(island, withChannels(island, rec, {
+        ...near[k]?.options,
         pairContact: true,
         pairFree,
         groupRest: true,
@@ -241,6 +245,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
           entered = true;
           runs[k] = run;
           lists[k] = rec.vessel.parts.slice();
+          if (near[k]) touched(near[k], rec, run);
           enter(k + 1);
         },
       })),
@@ -255,9 +260,10 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   // What the tick's impacts destroy and break, decided when every vessel of the group has finished its step and
   // made on the vessels before their steps are closed: the parts, the pieces and the operations are the step's.
   const collided = island.hook === island.pass && island.mode === 'authoritative' ? collide(island, group, pairs, results, lists, utNew) : null;
+  const struck = group.map((rec, k) => blows(island, rec, near[k]!, results[k]!, utNew));
   let incomplete = false;
   for (let k = 0; k < group.length; k++) if (postStep(island, group[k]!, pres[k]!, results[k]!, ut0, utNew, dt, born)) incomplete = true;
-  if (collided !== null) afterCollisions(island, collided);
+  for (const c of [collided, ...struck]) if (c !== null) afterCollisions(island, c);
   return incomplete;
 }
 

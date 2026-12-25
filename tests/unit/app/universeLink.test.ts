@@ -92,8 +92,8 @@ class Site {
       tab: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => void tab.set(k, v) },
       reload: () => void reloads++,
     };
-    const link = createUniverseLink({ defs: this.world.defs, platform, ground: { sets: ['earth'], bakeOf: (set) => Promise.resolve(this.pageGround[set] ?? null) }, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
-    link.terrainReady(this.world.clientTerrain());
+    const link = createUniverseLink({ defs: { hash: hashLibrary(this.world.defs), rules: this.world.defs.rules ?? {} }, platform, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
+    void link.flightReady({ defs: this.world.defs, terrain: this.world.clientTerrain(), ground: { sets: ['earth'], bakeOf: (set) => Promise.resolve(this.pageGround[set] ?? null) } });
     this.links.push(link);
     return { link, ends, errors, reloads: () => reloads };
   }

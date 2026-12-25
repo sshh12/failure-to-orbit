@@ -28,12 +28,14 @@ import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import { makePairPass, type PairPass } from '../contact/pass';
 import { type ContactTuning, contactTuning, type DebrisOutcomeTolerance, debrisOutcomeTolerance } from '../contact/tuning';
 import type { Orbit } from '../orbit/kepler';
+import type { Fixture } from '../settlement/types';
 import { isControllable, type Vessel } from '../vessel';
 import { advanceTo, nextCutTick, nextEvent } from './advance';
 import type { AddOptions, AdvanceReport, AppliedOp, CaptureConstraint, ClearingPair, HeldStepCounters, InputCounters, InputReceipt, IntegrationCause, Island, IslandCounters, IslandDeps, IslandEvent, IslandInit, IslandInput, IslandMember, IslandOp, IslandShape, IslandState, MemberTier, NascentOrigin, NascentPair, PairHook, PairRef, PairWorkCounters, Reach, ReferenceOrbit, StepMode, ThresholdOutcome } from './api';
 import { ArmedTier } from './armed';
 import { encodeIsland, encodeMember, islandHash } from './codec';
 import { BodyFrames } from './frames';
+import type { Ground } from './fixtures';
 import { bodySlot, dispose, hasGround, hintImpact, terrainFinalUnder, terrainHeld, terrainPending, terrainRefusal } from './ground';
 import { applyInput, queued } from './inputs';
 import { integrationCause, mustIntegrate } from './integration';
@@ -83,6 +85,10 @@ export class IslandImpl implements Island {
   nascentPairs: NascentPair[] = [];
   clearingPairs: ClearingPair[] = [];
   captures: CaptureConstraint[] = [];
+  /** The settlements near it, by id. The list is replaced, never written into: a saved state holds it. */
+  fixtures: readonly Fixture[] = [];
+  /** Where they stand in the tick under way (./fixtures.ts). Not state. */
+  standing: Ground | null = null;
   /** A rails advance is under way since the last step: attitudes were frozen or set to track once. */
   railsWarp = false;
   /** The pair pass (src/sim/contact): the island's hook unless a test replaces it. What it keeps between ticks is the island's state (./state.ts, ./codec.ts). */

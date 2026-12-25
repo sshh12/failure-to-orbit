@@ -410,8 +410,8 @@ export const assemblyCraftView: Codec<AssemblyCraftView> = struct<AssemblyCraftV
 type HelmView = AssemblyView['helm'];
 export const assemblyView: Codec<AssemblyView> = struct<AssemblyView>({
   vesselId: id,
-  crafts: array(assemblyCraftView, 64),
-  links: array(struct<{ a: string; b: string }>({ a: id, b: id }), 128),
+  crafts: array(assemblyCraftView, 128),
+  links: array(struct<{ a: string; b: string }>({ a: id, b: id }), 256),
   anchorCraftId: id,
   helm: struct<HelmView>({
     accountId: nullable(id),
@@ -469,8 +469,8 @@ const perClassNumber: Codec<Record<PadClass, number>> = struct<Record<PadClass, 
 const padLimits: Codec<PadLimits> = struct<PadLimits>({ maxLiftoffMass: f64, maxDiameter: f64 });
 const perClassLimits: Codec<Record<PadClass, PadLimits>> = struct<Record<PadClass, PadLimits>>({ light: padLimits, medium: padLimits, heavy: padLimits });
 
-/** Field by field: one added to `UniverseRules` does not compile here until it has its place. Both ends hold the rules of supports and people in their definitions. */
-const carriedRules: Codec<Omit<R, 'support' | 'person'>> = struct<Omit<R, 'support' | 'person'>>({
+/** Field by field: one added to `UniverseRules` does not compile here until it has its place. Both ends hold the rules of supports, of people and of how they come in in their definitions. */
+const carriedRules: Codec<Omit<R, 'support' | 'person' | 'enter'>> = struct<Omit<R, 'support' | 'person' | 'enter'>>({
   id,
   version: uint,
   effectiveWallMs: f64,

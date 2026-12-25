@@ -179,17 +179,7 @@
     {
       "type": "fairing",
       "panels": 4,
-      "impulse": 9000,
-      "shields": [
-        "heron-descent-stage",
-        "heron-ascent-stage",
-        "heron-landing-legs",
-        "heron-stage-separator",
-        "heron-capsule-adapter",
-        "meridian-payload-adapter",
-        "lyra-d",
-        "lyra-a"
-      ]
+      "impulse": 9000
     }
   ],
   "visual": {

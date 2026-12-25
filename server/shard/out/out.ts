@@ -8,8 +8,11 @@ import type { ServerMessage } from '@/core/contracts/wire';
 /** A session as the parts know it: the socket's number, whose it is and the token its numbering goes by. A socket that comes back is another one. */
 export interface ShardSession {
   readonly n: number;
+  /** Whose it is in the universe. A session that only watches goes by a name that is nobody's there. */
   readonly accountId: string;
   readonly token: string;
+  /** It only watches, and this is the account behind it. */
+  readonly watches?: string;
   /** What its device is sent at, within the rules; absent until the gateway has said it: the rules'. */
   rates?: SessionRates;
 }

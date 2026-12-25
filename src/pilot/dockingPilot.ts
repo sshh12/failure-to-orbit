@@ -266,7 +266,7 @@ class Pilot extends PilotCore implements DockingPilot {
       maxLateral: Math.min(p.maxLateral, q.maxLateral),
       maxAngleDeg: Math.min(p.maxAngleDeg, q.maxAngleDeg),
       maxRollDeg: Math.min(p.maxRollDeg, q.maxRollDeg),
-      rollStepDeg: p.rollStepDeg,
+      rollStepDeg: Math.max(p.rollStepDeg, q.rollStepDeg),
       minClosing: Math.max(p.minClosing, q.minClosing),
       maxClosing: Math.min(p.maxClosing, q.maxClosing),
       maxLateralSpeed: Math.min(p.maxLateralSpeed, q.maxLateralSpeed),

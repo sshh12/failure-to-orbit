@@ -24,7 +24,7 @@ export const undock: ActionHandler = {
     const i = partOf(ctx, arg);
     if (typeof i === 'string') return NO_PORT;
     const { links, parts } = ctx.vessel;
-    const link = links.find((l) => l.a === i || l.b === i);
+    const link = links.find((l) => l.join !== 'latch' && (l.a === i || l.b === i));
     return link && parts[link.a]!.craft !== ctx.craft && parts[link.b]!.craft !== ctx.craft ? 'Neither side of this link is your craft' : null;
   },
   run: (ctx, _def, arg) => ctx.undock(partOf(ctx, arg) as number),

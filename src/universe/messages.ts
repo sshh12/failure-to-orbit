@@ -57,7 +57,6 @@ import type {
   InputAckMessage,
   IslandEnterMessage,
   NameInfoMessage,
-  NearOriginMessage,
   NoticeMessage,
   OsculatingElements,
   PadsMessage,
@@ -82,16 +81,13 @@ import type {
   IslandOpMessage,
   IslandSlowMessage,
   KeyVessel,
-  NearArc,
-  NearMessage,
-  NearSample,
-  NearSetMessage,
   RelevantDeltaMessage,
   RelevantFullMessage,
   ServerMessage,
   WelcomeMessage,
 } from '@/core/contracts/wire';
 import type { PrincipalId } from '@/core/contracts/ids';
+import type { View } from '@/core/contracts/view';
 import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { InputAcceptance, JournalRow, ShipEnd } from '@/core/contracts/universe';
@@ -111,12 +107,16 @@ import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { vesselOfRows } from './core';
+import { Structures } from './documentsOut';
 import { restsAs } from './footprint';
-import { FrameTable } from './frameTable';
+import { farSetNumber, FrameTable, islandNumber } from './frameTable';
 import { anchorCraft, expiryOf, isClaimable, sweep, sweepDue } from './keep';
+import { Interests } from './interest';
 import { isCraft } from './kinds';
-import type { HostedIsland, HostFate, HostListener, InputFate, Still, UniverseHost } from './host';
+import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
+import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
+import { personOf, seatsIn } from './persons';
 import { TPS, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, viewOf } from './solid';
@@ -171,15 +171,8 @@ const f32 = Math.fround;
 // head a tick of an entry travels. It is exported here too for those who read it off this module.)
 export { CENSUS_FOR_EVER_TICKS };
 
-/** The number of an island in every frame of it (u32, unique in the lobby while the island lives): the directory's own count of its islands. */
-export function islandNumber(islandId: string): number {
-  const n = /^i(\d+)$/.exec(islandId);
-  if (n) return Number(n[1]) >>> 0;
-  // An island that was not numbered by this directory: FNV-1a of its id.
-  let h = 0x811c9dc5;
-  for (let i = 0; i < islandId.length; i++) h = Math.imul(h ^ islandId.charCodeAt(i), 0x01000193);
-  return h >>> 0;
-}
+export { farSetNumber, islandNumber };
+export type { NearAttitude, NearOptions, NearTier };
 
 // ------------------------------------------------------------------------------------------- the island
 
@@ -422,17 +415,21 @@ export function offersOf(u: Universe, accountId: string): TimeOffer[] {
   return out;
 }
 
-/** `clock`: the pilot's own clock (`own`) or the live clock (`live`), with what the time strip needs beside it. */
-export function clockMessageOf(u: Universe, accountId: string, role: 'own' | 'live'): ClockMessage | null {
+/**
+ * `clock`: the pilot's own clock (`own`) or the live clock (`live`), with what the time strip needs beside it. `viewed`: the clock of
+ * what the session looks at while its pilot is on none; it is told in the place of the own one.
+ */
+export function clockMessageOf(u: Universe, accountId: string, role: 'own' | 'live', viewed: string | null = null): ClockMessage | null {
   const pilot = u.pilots.get(accountId);
-  const clock = role === 'live' ? u.live : pilot?.clockId ? u.clocks.get(pilot.clockId) ?? null : null;
+  const own = pilot?.clockId ?? viewed;
+  const clock = role === 'live' ? u.live : own ? u.clocks.get(own) ?? null : null;
   if (!clock) return null;
   // (A read: where the pilot's craft and its target are NOW is asked of their coasts without the answer being kept, `UniverseCore.reading`.)
   return u.reading(() => ({
     type: 'clock',
     role,
     clock: clockState(clock, (id) => u.callsignOf(id), (id) => u.isIdle(id)),
-    maxRate: role === 'own' ? maxRateOf(u, accountId) : 1,
+    maxRate: role === 'own' && pilot?.clockId ? maxRateOf(u, accountId) : 1,
     offers: role === 'own' ? offersOf(u, accountId) : [],
   }));
 }
@@ -457,7 +454,7 @@ export function expiryViewOf(u: Universe, rec: VesselRec): ExpiryView {
  * none; the first patch starts at the head and the last ends at `chainEndTick`), where it rests when it is
  * landed, the head, the horizon, the end of the computed chain, its clock, its reservation, the tick a visitor
  * may take it to, when it expires. Whether it is solid for a viewer is the viewer's to decide from this (U2).
- * `viewer`: the account whose own and party craft have no limit (`limitTick`); null for a document that is
+ * `viewer`: the account whose own craft, and what came ahead with it, have no limit (`limitTick`); null for a document that is
  * the same for everybody. `name`: the vessel's own name where the caller holds the vessel (a row's craft carry
  * their launch names).
  */
@@ -851,14 +848,13 @@ export function conjunctionsOf(u: Universe, accountId: string): ConjunctionsMess
   if (!rec.landed && !rec.integrated) {
     const from = u.tickOf(clock);
     const to = from + screenWindowTicks(u, Math.max(1, clock.rate));
-    const exempt = partyOf(u, accountId);
     const t = u.rules.time;
     const seen = new Set<string>();
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.encounterMargin).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.encounterMargin).hits) {
       seen.add(hit.id);
       list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'encounter' });
     }
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.jumpArrivalClearance).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.jumpArrivalClearance).hits) {
       if (!seen.has(hit.id)) list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'warning' });
     }
     list.sort((a, b) => a.tick - b.tick || (a.otherVesselId < b.otherVesselId ? -1 : 1));
@@ -915,8 +911,14 @@ const craftOf = (rec: VesselRec, pilot: PilotRec) => rec.crafts.find((c) => c.cr
 export function resumedOf(u: Universe, accountId: string, queued: Omit<EnterQueuedMessage, 'type'> | null, lastInputSeq: number): WelcomeMessage['resumed'] {
   const pilot = u.pilots.get(accountId);
   const rec = pilot && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (!pilot || (!rec && queued === null)) return null;
-  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+  if (!pilot || (!rec && queued === null && pilot.clockId === null)) return null;
+  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : pilot.clockId !== null ? craftUnder(u, accountId) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+}
+
+/** The craft somebody stands in; null: on the ground. */
+function craftUnder(u: Universe, accountId: string): string | null {
+  const frame = personOf(u, accountId)?.doc.frame;
+  return frame?.kind === 'part' ? frame.craft : null;
 }
 
 /** `entered` from the directory's effect: the seat that was taken, with the number its samples and buttons name it by. */
@@ -924,8 +926,17 @@ export function enteredOf(u: Universe, e: Extract<Effect, { kind: 'seatResult' }
   const pilot = u.pilots.get(e.accountId);
   const rec = e.ok && e.vesselId !== null ? u.vessel(e.vesselId) : null;
   if (!rec || !pilot || e.clockId === null) return { type: 'entered', reqId: e.reqId, result: { ok: false, reason: e.reason ?? 'Refused', instead: null } };
+  return { type: 'entered', reqId: e.reqId, result: whereNow(u, pilot, null)! };
+}
+
+/** Where a pilot is, as they are told when they have come in: in a seat, or on their feet. Null: in the menu. */
+export function whereNow(u: Universe, pilot: PilotRec, say: string | null): Extract<EnteredMessage['result'], { ok: true }> | null {
+  if (pilot.clockId === null) return null;
+  const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
+  if (!rec) return { ok: true, clockId: pilot.clockId, person: 0, station: 0, profile: u.rules.person?.profile ?? '', craft: craftUnder(u, pilot.accountId), say };
   const craft = craftOf(rec, pilot);
-  return { type: 'entered', reqId: e.reqId, result: { ok: true, clockId: e.clockId, person: 0, station: pilot.station, profile: craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say: null } };
+  const seat = pilot.seatAt && seatsIn(u, pilot.seatAt.key.craft).find((s) => s.item === pilot.seatAt!.item && s.key.part === pilot.seatAt!.key.part);
+  return { ok: true, clockId: pilot.clockId, person: 0, station: pilot.station, profile: seat ? (seat.profile ?? '') : craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say };
 }
 
 /** `notice` from the directory's effect: the keep-out of an island above its budget, else information. */
@@ -1174,94 +1185,6 @@ export function islandSlowOf(islandId: string, tick: number, values: readonly Sl
   return { type: 'islandSlow', island: islandNumber(islandId), tick, vessels: [...bySlot.values()].sort((a, b) => a.slot - b.slot) };
 }
 
-// --------------------------------------------------------------------------------- the near tier (14, B)
-
-/** The wire's near-tier attitude (`toAttitude15` of src/net: the index of the largest component and the three others on its grid). */
-export type NearAttitude = (q: Quat) => [0 | 1 | 2 | 3, number, number, number];
-/** The wire's grid of an acceleration felt, m/s^2 (`toByte` of src/net with the greatest it carries). */
-export type NearAcceleration = (a: number) => number;
-
-/**
- * What a gateway asks the near tier with: the wire's attitude grid. THE TIER'S NUMBERS ARE THE RULES'
- * (`UniverseRules.limits` since protocol 8): `near` reads `nearReach`, `nearBand` and
- * `nearWarmTau` of the rules in force. A caller that states one here asks for THAT session's tier with another
- * number (a subscription that reaches further or less far); one that states none gets the rules'.
- */
-export interface NearOptions {
-  /** Vessels within this distance of the pilot's vessel are in the tier, m (the session's subscription). Absent: `limits.nearReach`. */
-  reach?: number;
-  /** Within this distance a vessel is in the `near` band (fine grid); beyond it in the `far` band (coarse grid), m. Absent: `limits.nearBand`. */
-  nearBand?: number;
-  /** False: the far band is not due, and nothing that it states is looked at. */
-  far?: boolean;
-  attitude: NearAttitude;
-  felt: NearAcceleration;
-}
-
-/** The near tier of one session: who came into it and who left, the reference orbits that are new to it, and its two bands (null when a band is empty, or not asked for). To be sent in this order. */
-export interface NearTier {
-  set: NearSetMessage | null;
-  origins: NearOriginMessage[];
-  near: NearMessage | null;
-  far: NearMessage | null;
-}
-
-/** The reference orbit a session holds for a near-tier island: an exact Kepler orbit about a body through `r`, `v` at `tick`. */
-interface NearOrigin {
-  bodyId: BodyId;
-  tick: number;
-  r: Vec3;
-  v: Vec3;
-}
-
-/** The number of the objects of a clock that are outside every island, in near-tier frames (they have no island; their origin is the tier's own). */
-export function farSetNumber(clockId: string): number {
-  return islandNumber(`far:${clockId}`);
-}
-
-/** Units per metre of the near tier's fine and coarse grids (1 mm and 1 m; the wire's `NEAR_FINE`, `NEAR_COARSE`). */
-const NEAR_FINE_GRID = 1000;
-const NEAR_COARSE_GRID = 1;
-const THRUST_GRID = 65535;
-
-function nearArcOf(vessel: Vessel | Still, island: number, s: { r: Vec3; v: Vec3; q?: Quat }, at: { r: Vec3; v: Vec3 }, coarse: boolean, o: NearOptions): NearArc {
-  const grid = coarse ? NEAR_COARSE_GRID : NEAR_FINE_GRID;
-  // (Its attitude at the sample's tick where the host states one, `UniverseHost.memberShownAt`: a craft that turns while its island rests.)
-  const q = s.q ?? vessel.q;
-  const [attLargest, qa, qb, qc] = o.attitude(q);
-  const flies = 'parts' in vessel;
-  const thrust: number[] = [];
-  if (flies) {
-    for (const p of vessel.parts) {
-      p.modules.forEach((m, i) => {
-        const def = p.def.modules[i];
-        if (m.type === 'engine' && m.thrust > 0 && def?.type === 'engine') thrust.push(Math.max(0, Math.min(THRUST_GRID, Math.round((m.thrust / def.thrustVac) * THRUST_GRID))));
-      });
-    }
-  }
-  const a = flies && vessel.thrust > 0 ? quat.rotate(q, vessel.properAccel) : null;
-  return {
-    island,
-    // (An integer of the grid, never a negative zero: what the wire's decoder gives back is what was sent.)
-    px: Math.round((s.r.x - at.r.x) * grid) + 0,
-    py: Math.round((s.r.y - at.r.y) * grid) + 0,
-    pz: Math.round((s.r.z - at.r.z) * grid) + 0,
-    vx: Math.round((s.v.x - at.v.x) * grid) + 0,
-    vy: Math.round((s.v.y - at.v.y) * grid) + 0,
-    vz: Math.round((s.v.z - at.v.z) * grid) + 0,
-    attLargest,
-    qa: qa + 0,
-    qb: qb + 0,
-    qc: qc + 0,
-    ax: a ? o.felt(a.x) + 0 : 0,
-    ay: a ? o.felt(a.y) + 0 : 0,
-    az: a ? o.felt(a.z) + 0 : 0,
-    thrust,
-  };
-}
-
-const flamedOut = (vessel: Vessel | Still): boolean => 'parts' in vessel && vessel.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.flameout));
-
 // ------------------------------------------------------------------------------------------ the assembly
 
 const partKeyOf = (vessel: Vessel, part: number): string => `${vessel.crafts[vessel.parts[part]!.craft]!.craftId}/${vessel.parts[part]!.instanceId}`;
@@ -1321,14 +1244,6 @@ export function feedEventOf(n: number, wallMs: number, tick: number | null, kind
 
 /** How many lines of the feed the stream keeps for whoever takes them (`IslandStream.takeNews`). */
 const NEWS_KEPT = 64;
-
-/** The number of a vehicle on the wire: its place in the sorted list, from 1; 0 for one that is not in it. */
-const vehicleNumbers = new WeakMap<object, ReadonlyMap<string, number>>();
-function vehicleNumber(defs: Pick<Universe['defs'], 'vehicles'>, vehicleId: string): number {
-  let known = vehicleNumbers.get(defs.vehicles);
-  if (known === undefined) vehicleNumbers.set(defs.vehicles, (known = new Map(Object.keys(defs.vehicles).sort().map((id, i) => [id, i + 1]))));
-  return known.get(vehicleId) ?? 0;
-}
 
 /** Where the hands of an author stand at a station: a hand's own, or what a plan writes. */
 const handOf = (s: StationRuntime, author: string): number[] => (s.goal === author ? s.controls.values : s.hand).slice();
@@ -1653,10 +1568,8 @@ interface StreamFeed {
   /** The slow values the session holds (those of the island it was sent, then what `slow` sent), and where the round robin stands. */
   slowSent: Map<string, number>;
   slowCursor: number;
-  /** The reference orbits the session holds for the islands of its near tier, by island number. */
-  nearOrigins: Map<number, NearOrigin>;
-  /** What it was told is near, by vessel id, with what was said of its owners. */
-  nearSet: Map<string, string>;
+  /** What it looks at beside its island, and what it was told of that. */
+  near: NearView;
   /** Feed lines not yet taken. */
   lines: FeedLine[];
   /** The acknowledgements not yet told, in the order the inputs came, EACH WITH THE NUMBER OF THE BATCH THAT HOLDS ITS JOURNAL ROW (`take`). */
@@ -1739,12 +1652,16 @@ export class IslandStream implements HostListener {
    * range's clearing, and every effect that is handed to the directory's side (`told`).
    */
   private sequence = 0;
+  /** How each vessel is built, for whoever sees it from outside. */
+  readonly structures: Structures;
 
   constructor(
     readonly host: UniverseHost,
     options: StreamOptions,
   ) {
     this.told = options.told;
+    this.structures = new Structures(host.u.defs, (id) => host.heldAs(id));
+    this.interests = new Interests(host, this.structures);
     host.taps.push(this);
   }
 
@@ -1769,9 +1686,15 @@ export class IslandStream implements HostListener {
     return this.port.pilots.get(who)?.kind === 'session';
   }
 
+  /** What there is to see, gathered once for every session of a pass. */
+  private readonly interests: Interests;
+
   private feed(accountId: string): StreamFeed {
     let f = this.feeds.get(accountId);
-    if (!f) this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames: new FrameTable(), fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, nearOrigins: new Map(), nearSet: new Map(), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
+    if (!f) {
+      const frames = new FrameTable(() => this.port.up);
+      this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames, fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, near: new NearView(this.host, this.interests, frames, accountId), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
+    }
     return f;
   }
 
@@ -1794,9 +1717,7 @@ export class IslandStream implements HostListener {
   resync(accountId: string): void {
     const f = this.feed(accountId);
     f.resync = true;
-    f.nearOrigins.clear();
-    f.nearSet.clear();
-    f.frames.clear();
+    f.near.clear();
   }
 
   /** How often a session was sent an island, by reason (a gateway's count; the test of the rule of a replica). */
@@ -2357,7 +2278,7 @@ export class IslandStream implements HostListener {
         const enter = islandEnterOf(this.host, islandId);
         if (enter) island(enter);
         // (With an island its session is told anew what is near.)
-        f.nearSet.clear();
+        f.near.sayAnew();
         f.enters.set(why, (f.enters.get(why) ?? 0) + 1);
         const left = f.islandId;
         f.islandId = islandId;
@@ -2466,115 +2387,24 @@ export class IslandStream implements HostListener {
     return picked.length > 0 || fields.size > 0 ? islandSlowOf(islandId, h.island.tick, picked, fields) : null;
   }
 
-  /**
-   * The near tier of the session (14, tier B): the vessels of the OTHER islands of its clock about its body
-   * and the objects of that clock outside every island (debris in the Reduced tier, an unattended run on its
-   * way), within `reach` of the pilot's vessel; each as a pose against a reference orbit the session holds for
-   * its island (`nearOrigin`: the island's own where it has one, else the orbit through the first vessel seen
-   * of it; sent when it is first used and when a vessel has moved further than `reach` from it).
-   */
+  /** What is said of the surroundings of what the session looks at (./near.ts): what is about it and not in the island the session is sent. */
   near(accountId: string, o: NearOptions): NearTier {
-    const out: NearTier = { set: null, origins: [], near: null, far: null };
-    const u = this.port;
-    const f = this.feed(accountId);
-    const pilot = u.pilots.get(accountId);
-    const islandId = this.islandOf(accountId);
-    const h = islandId !== null ? this.host.islands.get(islandId) : null;
-    const mine = h && pilot && pilot.vesselId !== null ? h.island.member(pilot.vesselId) : null;
-    if (!h || !mine) return out;
-    // AT THE TICK OF THE SESSION'S CLOCK: an island that rests (`UniverseHost.rests`) stands at the tick of its last
-    // landing, and what its session draws of the others is where each is NOW (its own craft from its conic, the
-    // others from theirs, a craft that is being integrated from its island, which stands at the clock).
-    const clock = u.clocks.get(h.clockId);
-    const tick = Math.max(h.island.tick, clock ? u.tickOf(clock) : h.island.tick);
-    // (WHERE EACH IS AT THAT TICK, `memberShownAt`: a member its island integrates is carried on from the island's
-    // tick along its own conic. An island whose engine has just stopped rests, and its member has no conic yet:
-    // request universe-directory-19.)
-    const me = this.host.memberShownAt(h, mine, tick);
-    const bodyId = h.island.bodyId;
-    const mu = u.system.body(bodyId).mu;
-    const near: NearSample[] = [];
-    const far: NearSample[] = [];
-    const here = new Set<string>();
-    const entries: NearSetMessage['entries'] = [];
-    const used = new Set<number>();
-    // (The tier's numbers are the rules' unless the caller states one for this session: `NearOptions`.)
-    const limits = u.rules.limits;
-    const reach = o.reach ?? limits.nearReach;
-    const nearBand = o.nearBand ?? limits.nearBand;
-    // (A ship with a pilot and the target are followed wherever they are about the body: a rendezvous begins an orbit apart.)
-    const farDue = o.far !== false;
-    /** Where a reference orbit is at this tick: most of a crowd shares one. */
-    const origins = new Map<NearOrigin, { r: Vec3; v: Vec3 }>();
-    const originAt = (origin: NearOrigin): { r: Vec3; v: Vec3 } => {
-      let at = origins.get(origin);
-      if (!at) origins.set(origin, (at = origin.tick === tick ? { r: origin.r, v: origin.v } : propagate(makeOrbit(bodyId, mu, origin.r, origin.v, origin.tick / TPS), tick / TPS)));
-      return at;
-    };
-    const place = (island: number, own: NearOrigin | null, vessel: Vessel | Still, s: { r: Vec3; v: Vec3; q?: Quat }, piloted: boolean): void => {
-      const distance = v3.dist(s.r, me.r);
-      if (distance > reach && !piloted && vessel.id !== pilot!.target) return;
-      const coarse = distance > nearBand;
-      // (Whoever drifts out into the other band has not left.)
-      here.add(vessel.id);
-      if (coarse && !farDue) return;
-      const came = this.cameOf(f, vessel.id);
-      if (came !== null) entries.push(came);
-      let origin = own ?? f.nearOrigins.get(island) ?? null;
-      let at = origin && origin.bodyId === bodyId ? originAt(origin) : null;
-      if (!origin || !at || (own === null && v3.dist(s.r, at.r) > reach)) {
-        origin = { bodyId, tick, r: { ...s.r }, v: { ...s.v } };
-        at = { r: origin.r, v: origin.v };
-      }
-      const held = f.nearOrigins.get(island);
-      if (!held || held.bodyId !== origin.bodyId || held.tick !== origin.tick || v3.dist(held.r, origin.r) !== 0 || v3.dist(held.v, origin.v) !== 0) {
-        f.nearOrigins.set(island, origin);
-        out.origins.push({ type: 'nearOrigin', island, bodyId, tick: origin.tick, r: { ...origin.r }, v: { ...origin.v } });
-      }
-      used.add(island);
-      (coarse ? far : near).push({ id: vessel.id, arc: nearArcOf(vessel, island, s, at, coarse, o), supported: null, flameout: flamedOut(vessel), piloted, channels: null });
-    };
-    for (const other of this.host.islands.values()) {
-      if (other.id === h.id || other.clockId !== h.clockId || other.island.bodyId !== bodyId) continue;
-      const ref = other.island.reference;
-      const own: NearOrigin | null = ref ? { bodyId, tick: ref.tick, r: ref.r0, v: ref.v0 } : null;
-      // (Each member where it IS at this session's tick: an island that rests stands at the tick of its last landing.)
-      for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), m.pilot !== null);
-    }
-    const outside = this.host.far(h.clockId);
-    for (const obj of outside.moving) {
-      if (obj.removed || obj.bodyId !== bodyId) continue;
-      // (On its conic at this tick, wherever the far set last brought it to.)
-      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), u.pilotsAboard(obj.vessel.id).length > 0);
-    }
-    // WHAT RESTS IS STATED AT THE FAR BAND'S RATE HOWEVER NEAR IT STANDS, in the band of its distance (whose grid it is on): it
-    // does not move between two samples. (What stands within reach, and what is followed wherever it is.)
-    const followed = farDue ? [pilot!.target, ...(clock?.vessels ?? [])] : [];
-    for (const still of this.host.stillNear({ clockId: h.clockId, bodyId, at: me.r, tick, reach: farDue ? reach : nearBand, resting: farDue, followed })) place(farSetNumber(h.clockId), null, still, still, u.pilotsAboard(still.id).length > 0);
-    // (Which orbits are still used is known when both bands were looked at.)
-    if (farDue) for (const island of [...f.nearOrigins.keys()]) if (!used.has(island)) f.nearOrigins.delete(island);
-    if (farDue) {
-      for (const id of [...f.nearSet.keys()]) {
-        if (here.has(id)) continue;
-        f.nearSet.delete(id);
-        entries.push({ is: 'gone', id });
-      }
-    }
-    if (entries.length > 0) out.set = { type: 'nearSet', tick, entries };
-    if (near.length > 0) out.near = { type: 'near', band: 'near', tick, vessels: near };
-    if (far.length > 0) out.far = { type: 'near', band: 'far', tick, vessels: far };
-    return out;
+    return this.feed(accountId).near.take(this.islandOf(accountId), o);
   }
 
-  /** What a session is told once of a vessel that came near: what it is, whose, and who may do what with it; null when it was told just that. */
-  private cameOf(f: StreamFeed, id: string): NearSetMessage['entries'][number] | null {
-    const row = vesselOfRows(this.port.vessels, id);
-    const crafts = row?.crafts ?? [];
-    const rights = crafts.map((c) => ({ owner: c.ownerId, access: accessBits(accessOf(this.port, c)) }));
-    const said = JSON.stringify([crafts.map((c) => c.vehicleId), rights]);
-    if (f.nearSet.get(id) === said) return null;
-    f.nearSet.set(id, said);
-    return { is: 'came', what: 'vessel', id, vehicle: crafts.length === 1 && row!.kind === 'ship' ? vehicleNumber(this.port.defs, crafts[0]!.vehicleId) : 0, revision: 0, rights };
+  /** What the session looks at while nobody of its own is awake; somebody who is sees what surrounds them. */
+  look(accountId: string, view: View): void {
+    this.feed(accountId).near.look(view);
+  }
+
+  /** Whether there is a near tier to ask for. */
+  looks(accountId: string): boolean {
+    return this.feed(accountId).near.looks;
+  }
+
+  /** The clock of what the session looks at without anybody of its own there; null: it has none beside its pilot's. */
+  viewedClock(accountId: string): string | null {
+    return this.feeds.get(accountId)?.near.viewedClock ?? null;
   }
 
   /** The module fields told as they change, as they stand now, by vessel. */
@@ -2924,7 +2754,12 @@ export class HostMessages {
     return this.stream.slow(accountId, limit);
   }
 
-  /** The near tier of the session (14, tier B): `IslandStream.near`. */
+  /** What the session looks at: `IslandStream.look`. */
+  look(accountId: string, view: View): void {
+    this.stream.look(accountId, view);
+  }
+
+  /** The near tier of the session: `IslandStream.near`. */
   near(accountId: string, o: NearOptions): NearTier {
     return this.stream.near(accountId, o);
   }

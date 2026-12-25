@@ -4,9 +4,9 @@
  * Credits and the controls reference (Settings is settingsScreen.ts). See screens.ts for how a screen is built and patched.
  */
 import type { PadClass, RemovedShip, ShipRecord } from '@/core/contracts/net';
-import { presentableVehicleIds } from '@/core/access/presentable';
 import { padsOf } from '@/core/defs/sites';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, withUnit } from './dom/kit';
+import { CREDITS_SECTION } from './library';
 import { damageWords, keptWords, newestFirst, removedWords } from './notices';
 import { PAD_CLASSES, padHosts } from './pads';
 import { formatSpan, isNever, retentionSentence, rulesView, type PadsByClass } from './rulesView';
@@ -39,7 +39,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const universe = deps.lobby.universe;
   const rules = deps.lobby.stores.rules.get();
   const span = (s: number): string => formatSpan(s, (x, d = 0) => deps.format.number(x, d));
-  const offered = new Set(presentableVehicleIds(deps.defs));
+  const offered = new Set(deps.defs.shown);
   const shipsNow = (): readonly ShipRecord[] => deps.lobby.stores.ships.get();
   const ships = shipsNow();
   if (!ctx.sel.shipId || !ships.some((s) => s.vesselId === ctx.sel.shipId)) ctx.sel.shipId = ships[0]?.vesselId ?? null;
@@ -340,8 +340,8 @@ interface CreditEntry {
 }
 
 /** The entries of the credits section (`visuals/credits`), in file order. */
-export function creditEntries(sections: Record<string, unknown>): CreditEntry[] {
-  const section = sections['visuals/credits'] as { entries?: CreditEntry[] } | undefined;
+export function creditEntries(sections: Readonly<Record<string, unknown>>): CreditEntry[] {
+  const section = sections[CREDITS_SECTION] as { entries?: CreditEntry[] } | undefined;
   return section?.entries ?? [];
 }
 

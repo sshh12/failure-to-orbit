@@ -32,12 +32,15 @@
  * than the slop (their gaps are taken again at each sub-step), the record of the tick's impacts per pair (`take`), from
  * which the island applies the damage rules (./damage.ts) once the vessels of the group have finished their steps, and
  * the pairs it solved with what each carried (`solved`: the island's cost backstop and its rule of rest read it). A
- * PREDICTING ISLAND DOES NOT ASK THE PASS (the reason is at `pairGroups` of src/sim/island/pairs.ts): contact is the authoritative
+ * PREDICTING ISLAND DOES NOT ASK THE PASS ABOUT TWO VESSELS (the reason is at `pairGroups` of src/sim/island/pairs.ts): contact is the authoritative
  * island's, and reaches a replica as the state of every member that was in it.
  *
  * A vessel that does not move in the step (held on the body) is an immovable body to the pass.
+ *
+ * WALLS (`Wall`) are met beside the pairs, in the same solve, on a server and on a replica alike.
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
+import type { FrameState } from '@/core/contracts/frames';
 import type { UniverseRules } from '@/core/contracts/net';
 import { mat3 } from '@/core/math/mat';
 import type { SubstepRun } from '../dynamics/integrator';
@@ -45,7 +48,7 @@ import { beginNear, collidersOf, foundNear, newNear, newPairHit, newRelPose, rel
 import { beyondAlong, type Piece } from '../vessel/collide/convex';
 import type { Vessel } from '../vessel/types';
 import { advance, newImpact, newMotion, relPoseAt, type Motion } from './advance';
-import { addGravity, bodyOfHeld, bodyOfHeldAt, bodyOfRun, hand, newBody, push, shift, twist, type Body } from './body';
+import { addGravity, bodyOfFrame, bodyOfHeld, bodyOfHeldAt, bodyOfRun, hand, newBody, push, shift, twist, type Body } from './body';
 import { manifoldOf, newManifold } from './manifold';
 import { pairKey, roundPoint, sortedMemory, type HeldPoint, type PairMemory } from './memory';
 import { correctRows, prepareRow, relVel, solveRows, weighRows, type Row } from './solver';
@@ -107,11 +110,28 @@ export interface PassMember {
   vessel: Vessel;
 }
 
-/** The vessels of a group in a sub-step: their runs (null: held on the body, or gone) and its pairs, as indices of the two members, in the island's order. */
+/**
+ * WHAT STOPS A VESSEL AND FEELS NOTHING OF IT: a module of a settlement, a door of one that moves. The vessel takes the whole
+ * impulse, so the contact needs to know nothing of anybody else, and a replica solves it as the server does. NOTHING OF IT IS
+ * KEPT FROM TICK TO TICK: what a replica could not be told of would part the two.
+ */
+export interface Wall {
+  /** Its name in the record of the tick's impacts, never one a vessel can have. */
+  name: string;
+  /** In the axes of `at`; the pieces' `part` is the index an impact names (`ImpactRecord.partB`). */
+  set: ColliderSet;
+  /** Where it is at the start of a sub-step, and how it moves. Null: gone. */
+  at(sub: number): FrameState | null;
+  /** The point (of `part`, in the vessel's VES) that would meet it with the normal n, frame axes, out of the vessel: something else carries the vessel there. */
+  spares?(run: SubstepRun, part: number, point: readonly [number, number, number], nx: number, ny: number, nz: number): boolean;
+}
+
+/** The vessels of a group in a sub-step: their runs (null: held on the body, or gone), its pairs, as indices of the two members, in the island's order, and what stands beside each. */
 export interface PairGroup {
   members: readonly PassMember[];
   runs: readonly (SubstepRun | null)[];
   pairs: readonly (readonly [number, number])[];
+  walls?: readonly { member: number; wall: Wall }[];
 }
 
 /**
@@ -126,8 +146,8 @@ export interface PairGroup {
  *    its mated attitude (axes opposed; the roll reference at `roll` about the first port's axis, or free),
  *    `ka`, `ca` the same with the reduced inertia (of the two mean inverse inertias); clamped at `maxTorque`;
  *    equal and opposite.
- * Both are handed to the two runs with the contacts' impulses. The pieces of the two port parts do not collide
- * with each other while the capture lasts. `softClamped` says whether a clamp was reached in the tick.
+ * Both are handed to the two runs with the contacts' impulses. The pieces of the two port parts, and of other ports
+ * of the two, do not collide with each other while the capture lasts. `softClamped` says whether a clamp was reached in the tick.
  */
 export interface SoftSpec {
   /** Part indices of the two ports in their vessels. */
@@ -144,6 +164,8 @@ export interface SoftSpec {
   maxForce: number;
   maxTorque: number;
 }
+
+const isPort = (p: Vessel['parts'][number]): boolean => p.def.modules.some((m) => m.type === 'dockingPort');
 
 export interface PairPass {
   /**
@@ -200,9 +222,9 @@ export interface PairPass {
   /**
    * A collision of the two at `speed` is to be told (true), or is the same meeting going on: what grinds, bounces to rest
    * or shifts under a load strikes many times a second, and is told once an interval (the rules'
-   * `collisionEventInterval`) unless it strikes harder.
+   * `collisionEventInterval`, or `interval` ticks) unless it strikes harder.
    */
-  tells(a: string, b: string, tick: number, speed: number): boolean;
+  tells(a: string, b: string, tick: number, speed: number, interval?: number): boolean;
   /** The step of `tick` is over: what is kept of its contacts is the points that carried load at its end. */
   settle(tick: number): void;
   /** What is kept between ticks (state of the island), in a fixed order; and put back. */
@@ -353,9 +375,13 @@ interface Contact extends Row {
 
 /** One pair in one sub-step. */
 interface Work {
-  a: PassMember;
-  b: PassMember;
-  /** The two members' places in the group, their bodies and their colliders. */
+  /** The two by name; `wall`: the second is no vessel (`vb` is null). */
+  na: string;
+  nb: string;
+  va: Vessel;
+  vb: Vessel | null;
+  wall: Wall | null;
+  /** The two members' places in the group (a wall's behind them), their bodies and their colliders. */
   ia: number;
   ib: number;
   A: Body;
@@ -499,6 +525,10 @@ export function makePairPass(rules: UniverseRules): PairPass {
   const spent = new Set<string>();
   /** What is remembered of each pair that carried load, and its points in the tick under way. */
   const states = new Map<string, PairState>();
+  /** The points of each vessel and wall in the tick under way. */
+  const passing = new Map<string, PairState>();
+  /** Walls that a vessel which hardly moves was found clear of, or spared, in the tick under way: the wall's velocity, and the most its turning adds, m/s. */
+  const clear = new Map<string, readonly [number, number, number, number]>();
   const manifold = newManifold();
   /** The bodies of the group in hand, by member; the pairs and the points of its sub-step. */
   const bodies: Body[] = [];
@@ -528,6 +558,8 @@ export function makePairPass(rules: UniverseRules): PairPass {
     taken.clear();
     nascents.clear();
     nears.clear();
+    passing.clear();
+    clear.clear();
   };
 
   /** The soft capture's force and torque of a sub-step of length `h` on the two bodies (`SoftSpec`). */
@@ -704,20 +736,19 @@ export function makePairPass(rules: UniverseRules): PairPass {
     return 'contact';
   };
 
-  const record = (a: PassMember, b: PassMember, relSpeed: number): PairImpacts => {
-    const key = pairKey(a.vessel.id, b.vessel.id);
-    let rec = log.get(key);
+  const record = (w: Work): PairImpacts => {
+    let rec = log.get(w.key);
     if (!rec) {
-      rec = { a: a.vessel.id, b: b.vessel.id, relSpeed, hypervelocity: false, impacts: [], impulse: 0 };
-      log.set(key, rec);
+      rec = { a: w.na, b: w.nb, relSpeed: w.speed, hypervelocity: false, impacts: [], impulse: 0 };
+      log.set(w.key, rec);
     }
     return rec;
   };
 
-  const stateOf = (a: string, b: string): PairState => {
+  const stateOf = (a: string, b: string, of = states): PairState => {
     const key = pairKey(a, b);
-    let s = states.get(key);
-    if (s === undefined) states.set(key, (s = { a, b, points: [], toldTick: -Infinity, toldSpeed: 0, found: NaN, solvedAt: NaN }));
+    let s = of.get(key);
+    if (s === undefined) of.set(key, (s = { a, b, points: [], toldTick: -Infinity, toldSpeed: 0, found: NaN, solvedAt: NaN }));
     return s;
   };
 
@@ -1012,6 +1043,9 @@ export function makePairPass(rules: UniverseRules): PairPass {
     [p.bx, p.by, p.bz] = c.mb;
   };
 
+  /** The most that a body's turning moves a point of it, m/s. */
+  const turning = (b: Body, c: ColliderSet): number => Math.hypot(b.bx, b.by, b.bz) * (c.radius + Math.hypot(b.cx, b.cy, b.cz));
+
   /** The rows of one pair in a sub-step of length `h`. */
   const gather = (w: Work, tick: number, h: number): void => {
     const { A, B, ca, cb, born } = w;
@@ -1034,13 +1068,15 @@ export function makePairPass(rules: UniverseRules): PairPass {
     // (A nascent pair is never advanced to a time of impact: its pieces overlap by construction. `PairPass.regime`.)
     const fast = born === undefined && C * TICK > cr.speculativeTravelFraction * Math.min(ca.thin, cb.thin);
     const soft = softs.get(w.key);
-    // (The pieces of the two port parts do not collide with each other while the capture lasts.)
-    const off = (c: Contact): boolean => soft !== undefined && c.partA === soft.spec.aPort && c.partB === soft.spec.bPort;
-    const state = stateOf(w.a.vessel.id, w.b.vessel.id);
+    // (The pieces of the two port parts do not collide with each other while the capture lasts; nor do those of two other ports,
+    // which a craft that comes into a corner brings face to face at the same time.)
+    const off = (c: Contact): boolean => soft !== undefined && w.vb !== null && isPort(w.va.parts[c.partA]!) && isPort(w.vb.parts[c.partB]!);
+    const state = stateOf(w.na, w.nb, w.wall === null ? states : passing);
     const reach = fast ? CONTACT_REACH : C * h + CONTACT_REACH;
     let att: Float64Array = attitude;
     relPoseAt(motionA, motionB, 0, pose, att);
     let short = 0;
+    let still = false;
     if (fast) {
       // Looked at at the instant the first of its pieces touch, with the lever arms they have then.
       if (!advance(ca, cb, motionA, motionB, h, IMPACT_TOLERANCE, impact, nearOf(w.key))) return;
@@ -1054,16 +1090,19 @@ export function makePairPass(rules: UniverseRules): PairPass {
     } else {
       // A pair that moves less than the slop in the whole tick has its points found once in it, and each sub-step takes
       // their gaps from the poses it has then: finding them is most of what a pair costs.
-      const still = C * TICK <= CONTACT_SLOP;
+      still = C * TICK <= CONTACT_SLOP;
       if (!still || state.found !== tick) find(w, state, still ? C * TICK + CONTACT_REACH : reach, still ? 0 : LOOK_WIDE * C * TICK + CONTACT_REACH, att);
     }
     state.solvedAt = tick;
+    let spared = 0;
     for (const p of state.points) {
       const c = rowAt(w, p.pieceA, p.pieceB, p.pax, p.pay, p.paz, p.pbx, p.pby, p.pbz, p.nx, p.ny, p.nz, att);
       c.gap -= short;
       // (A nascent pair is held `born` inside: its gap is (gap + depth).)
       if (born !== undefined) c.gap += born;
-      if (c.gap > reach || off(c)) {
+      const spare = w.wall?.spares?.(A.run!, c.partA, c.pa, c.nx, c.ny, c.nz) === true;
+      if (spare) spared++;
+      if (c.gap > reach || off(c) || spare) {
         p.ln = p.fx = p.fy = p.fz = 0;
         continue;
       }
@@ -1071,6 +1110,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
       warm(c, p, att, h);
       count++;
     }
+    if (w.wall !== null && still && spared === state.points.length) clear.set(w.key, [B.vx, B.vy, B.vz, turning(B, cb)]);
     if (count === from) return;
     // (A nascent pair is among the tick's solved pairs from its first contact: one that is only looked at, because
     // one of the two is on the sub-stepped path with another vessel, is not what the cost backstop counts.)
@@ -1096,7 +1136,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     if (hyper === null) return;
     // No rigid solve at this speed: the impact is recorded and the pair is left to the damage rules.
     spent.add(w.key);
-    const rec = record(w.a, w.b, w.speed);
+    const rec = record(w);
     rec.hypervelocity = true;
     noteImpact(rec, hyper);
     count = from;
@@ -1115,7 +1155,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
 
   const solve = (group: PairGroup, tick: number, subStep: number): void => {
     atTick(tick);
-    const { members, runs, pairs } = group;
+    const { members, runs, pairs, walls } = group;
     let lead: SubstepRun | null = null;
     for (const run of runs) lead ??= run;
     if (lead === null) return;
@@ -1152,14 +1192,33 @@ export function makePairPass(rules: UniverseRules): PairPass {
       // The soft captures act first: their forces and torques are in the velocities the contacts are solved on.
       const soft = softs.get(key);
       if (soft !== undefined) capture(soft, A, B, h);
-      works.push({ a, b, ia, ib, A, B, ca, cb, key, took, born, speed: 0, sum: 0, px: 0, py: 0, pz: 0, impact: false });
+      works.push({ na: a.vessel.id, nb: b.vessel.id, va: a.vessel, vb: b.vessel, wall: null, ia, ib, A, B, ca, cb, key, took, born, speed: 0, sum: 0, px: 0, py: 0, pz: 0, impact: false });
+    }
+    let ib = members.length;
+    for (const { member: ia, wall } of walls ?? []) {
+      const v = members[ia]!.vessel;
+      const key = pairKey(v.id, wall.name);
+      const ca = collidersOf(v);
+      const A = bodies[ia]!;
+      // (What has nothing to do with it in one sub-step of a tick in which it hardly moves has nothing in the others.)
+      const off = clear.get(key);
+      if (off !== undefined && (Math.hypot(off[0] - A.vx, off[1] - A.vy, off[2] - A.vz) + turning(A, ca) + off[3]) * TICK <= CONTACT_SLOP) continue;
+      const at = runs[ia] === null || spent.has(key) ? null : wall.at(subStep);
+      if (at === null || ca.pieces.length === 0 || wall.set.pieces.length === 0) continue;
+      counters.solves++;
+      const B = (bodies[ib] ??= newBody());
+      bodyOfFrame(at, h, B);
+      grounded[ib] = true;
+      const took: SolvedPair = { a: v.id, b: wall.name, gap: Infinity, pointA: [0, 0, 0], pointB: [0, 0, 0], load: 0, press: [0, 0, 0] };
+      works.push({ na: v.id, nb: wall.name, va: v, vb: null, wall, ia, ib, A, B, ca, cb: wall.set, key, took, born: undefined, speed: 0, sum: 0, px: 0, py: 0, pz: 0, impact: false });
+      ib++;
     }
     for (const w of works) {
       w.speed = Math.hypot(w.B.vx - w.A.vx, w.B.vy - w.A.vy, w.B.vz - w.A.vz);
       gather(w, tick, h);
     }
     // (In free fall nothing lies on anything, and two alone have nothing between them.)
-    const uneven = works.length > 1 && !lead.pair && weighRows(rows, count);
+    const uneven = works.length > 1 && pairs.length > 0 && !lead.pair && weighRows(rows, count);
     counters.contacts += uneven ? UNEVEN_SWEEPS * count : count;
     for (let k = 0; k < members.length; k++) addGravity(bodies[k]!, subStep);
     solveRows(rows, count, uneven ? UNEVEN_SWEEPS * cr.solverIterations : cr.solverIterations, cr.friction);
@@ -1178,7 +1237,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
       w.pz += c.ln * c.nz;
       if (c.impact) {
         w.impact = true;
-        if (c.ln > 0) noteImpact(record(w.a, w.b, w.speed), c);
+        if (c.ln > 0) noteImpact(record(w), c);
       }
       const p = c.point;
       if (p === null) continue;
@@ -1272,9 +1331,9 @@ export function makePairPass(rules: UniverseRules): PairPass {
     nascents.set(pairKey(a, b), depth);
   };
 
-  const tells = (a: string, b: string, tick: number, speed: number): boolean => {
+  const tells = (a: string, b: string, tick: number, speed: number, interval = TOLD_TICKS): boolean => {
     const state = stateOf(a, b);
-    if (tick - state.toldTick < TOLD_TICKS && !(speed > HARDER * state.toldSpeed)) return false;
+    if (tick - state.toldTick < interval && !(speed > HARDER * state.toldSpeed)) return false;
     state.toldTick = tick;
     state.toldSpeed = Math.fround(speed);
     return true;
@@ -1298,6 +1357,8 @@ export function makePairPass(rules: UniverseRules): PairPass {
 
   const forget = (): void => {
     logTick = NaN;
+    passing.clear();
+    clear.clear();
     log.clear();
     spent.clear();
     softs.clear();
