@@ -49,7 +49,7 @@ import pg from 'pg';
 import { clusterFacts, productionLocale, type ClusterFacts } from '../roles/cluster';
 import { MEASURED_SLICE_BYTES } from '../packs/packList';
 import { BOOT_PACK_SWITCH, chooseBootPack, roleBaseEnv, type BootPackChoice } from './bootPackChoice';
-import { startBucketStandIn, type StandIn } from './bucketStandIn';
+import { placeObjects, startBucketStandIn, type StandIn } from './bucketStandIn';
 import { removeExport, serve, serveHeader, serveMode, SERVE_SWITCH } from './headSnapshot';
 import { portOpen, portsOfSlot, type StackPorts } from './ports';
 
@@ -545,8 +545,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
     say(`postgres ${pgRes.facts.serverVersionNum} ${pgRes.facts.serverEncoding}/${pgRes.facts.localeProvider} ready in ${pgRes.readyMs.toFixed(0)} ms${pgRes.initMs !== null ? ` (initialised in ${pgRes.initMs.toFixed(0)} ms)` : ''}`);
     writeState(state);
 
-    // 2. The bucket and mirror stand-in over data/packs
-    standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), ...STAND_IN, port: ports.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
+    // 2. The bucket and mirror stand-in over data/packs and the packs of things and places, where they were baked here
+    standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), objects: placeObjects(path.join(REPO, 'deploy', 'place-packs.json'), path.join(REPO, 'out', 'bake', 'packs')), ...STAND_IN, port: ports.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
 
     // 3. The server bundle and the roles, of the latest commit, not of the working tree (`./headSnapshot.ts`)
     const served = serve(REPO, name, serveMode(process.env[SERVE_SWITCH]));
@@ -717,7 +717,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     const shellVersion = (await (await fetch(`${urls.shell}/version.json`)).json()) as { clientBuild: string | null };
     fs.writeFileSync(
       endpointsFile,
-      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild ?? 'dev', gate: [gate], api: [game], pub: [game], bootPack: { url: `${urls.shell}/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
+      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild ?? 'dev', gate: [gate], api: [game], pub: [game], bootPack: { url: `${urls.shell}/pack/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
     );
     if (opts.page === 'dev') {
       const out = fs.openSync(path.join(logsDir, 'page.log'), 'a');

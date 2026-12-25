@@ -49,7 +49,7 @@ One image (`deploy/Dockerfile`), its role chosen by `ROLES`. Railway, Hobby plan
 | Service | Does | Health check |
 |---|---|---|
 | `game` | Gateway, simulation, API, public documents, pack list | `/healthz` |
-| `shell` | The page, `/endpoints.json`, boot pack, mirror of the packs | `/healthz` (200 once the boot pack is loaded) |
+| `shell` | The page, `/endpoints.json`, the packs of the start and of places (`/pack/<hash>.pack`), mirror of the tiles' packs | `/healthz` (200 once the boot pack is loaded) |
 | `postgres` | Accounts, ships, checkpoints; a 5 GB volume | |
 | `dump` | Every hour at :07, `pg_dump` into the bucket `dumps` | |
 
@@ -120,12 +120,23 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 |---|---|
 | Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
 | Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of the tables or of a document, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit` (when the universe's thread was silent, `at` and `stack` in the line say what held it), `pass-slow` (it was held for a second or more and came back), `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit` (when the universe's thread was silent, `at` and `stack` in the line say what held it), `pass-slow` (it was held for a second or more and came back), `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. `pack-not-read`: the bucket does not hold a pack of `deploy/place-packs.json`, or holds other bytes: `upload --places`. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
 | State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
 | Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
 | Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
 | New key for `dumps` | `node deploy/railway/rotate-dumps.mjs` (also renews the Modal secret) |
+
+**Pages that are open during a deploy.** The image of `shell` takes the hashed files of the builds before it along for 48 hours, at
+most 80 MB, so a page opened earlier still loads what it had not asked for yet. The build fetches them from the page that is up
+(`/build.json` lists them) and says in its log `keep-previous: <n> of <m> files`. It never stops a deploy: with `no page is named` or
+`there is no page to ask` in that log nothing was kept, and an open page that misses a file has to be loaded anew.
+Railway's edge may hand out the page itself for five minutes (`s-maxage`); it forgets it at a deploy.
+
+**The kept page.** A browser that has played keeps the menu of its build (a service worker, `/sw.js`), so a visit without a network
+opens the menu and says that there is no connection. A new build's page and files are kept together or not at all. If a worker ever
+does harm, set `SW_OFF=1` on `shell`: each browser then drops its worker and all it kept at its next visit. Take it away again with
+the build that is right.
 
 **The sleeping game.** With nobody online and nothing in flight for ten minutes the game ends the part of itself that holds the
 universe (`sleep` in the log) and keeps its sockets, its lease and its clock. It is back (`wake`) for a socket, for a page that asks
@@ -185,8 +196,10 @@ tell the player instead.
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
 | `TILE_CACHE_MB`, `TILE_STORE_MB`, `TILE_STORE_MAX_MB` | game | Pack bytes on disk (1024), decoded tiles kept in memory (256), and how far that may grow while many land at once (768); it is given back when they are done. A landing on a moon nobody else is at takes about 27 MB |
 | `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |
-| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…`, `EGRESS_BOOT_…` | shell | Daily limits of the build, the packs mirror, the page itself and the boot pack: 10, 4, 2 and 1 GB, then refusal (the boot pack comes from the bucket) |
+| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…`, `EGRESS_BOOT_…` | shell | Daily limits of the build, the packs mirror, the page itself and the packs fetched whole (boot pack, places, things): 10, 4, 2 and 1 GB, then refusal (those packs then come from the bucket) |
 | `EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…` | shell | What one address may take of them: 2, 1.5 and 0.05 GB |
+| `SW_OFF=1` | shell | Every browser forgets its service worker and what that kept (section 5) |
+| `PACK_DIR`, `PLACE_PACKS` | shell | Where it keeps the packs it has read (a temporary directory), and the list of those it may serve (`deploy/place-packs.json`) |
 | `PUB_BYTES_PER_DAY`, `API_BYTES_PER_DAY` | game | Daily limits of the public documents and the API: 2 and 0.5 GB. `PUB_SESSION_…`, `API_SESSION_…`: the same for all pilots in the game together, 1 and 0.5 GB. `…_PER_ADDRESS_BYTES_PER_DAY` and `…_PER_ACCOUNT_BYTES_PER_DAY`: one's share. Of the page, the documents and the API an address gets a fifth of its share once half of the day is spent, so it takes more than a hundred addresses to close them |
 | `SOCKET_BYTES_PER_DAY`, `SOCKET_PER_ACCOUNT_BYTES_PER_DAY`, `SOCKET_SLOW_BYTES_PER_S` | game | What all pilots together and one account are sent in flight in a day at full rate: 3 and 0.5 GB. Past either a pilot is slowed to about 8 kB/s, never turned away |
 

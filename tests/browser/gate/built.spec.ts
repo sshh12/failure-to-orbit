@@ -3,9 +3,9 @@
  * built in memory (builtPage.ts: nothing is written) and served to the browser by fulfilling its requests
  * from that build: the page and its chunks from memory, everything else (the definitions, the tiles, the
  * static assets) from the harness's page server.
- *  - a pass: the checks start with NO request (the first request after the document is the program's chunk,
- *    named only by the gate after it passed) and the program boots;
- *  - a phone: the block page, and not one request under /assets/;
+ *  - a pass: before the gate has decided the page asks for its early requests (the menu, the first type faces) and
+ *    nothing else, and the program boots;
+ *  - a phone: the block page, and not one request beside those;
  *  - a graphics process that never answers: the deviceFailed page with Reload;
  *  - the program's chunk does not arrive: "the game could not be loaded" with Reload;
  *  - the program arrives and throws as it starts: the same page, with what was thrown (review 2, finding 9d);
@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { devices, type BrowserContext } from '@playwright/test';
 import { appUrl, expect, saveScreenshot, test } from '../harness';
-import { buildClientInMemory, contentTypeOf, FORBIDDEN, type BuiltClient } from './builtPage';
+import { buildClientInMemory, contentTypeOf, earlyOf, FORBIDDEN, type BuiltClient } from './builtPage';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const ISOLATION = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' };
@@ -47,9 +47,11 @@ async function serveBuild(context: BrowserContext, fail: (file: string) => boole
   return asked;
 }
 
+/** What was asked for beside the page's own early requests. */
+const beyondEarly = (asked: string[]): string[] => asked.filter((p) => !earlyOf(built.html).includes(p));
 const mainChunk = (): string => /<meta name="fto-main" content="([^"]+)"/.exec(built.html)![1]!;
 
-test('the built page passes with no request before the checks, then loads the program', async ({ browser }) => {
+test('the built page asks for its menu by itself, passes, then loads the program', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const asked = await serveBuild(context);
   const page = await context.newPage();
@@ -58,9 +60,9 @@ test('the built page passes with no request before the checks, then loads the pr
   const handoff = await page.evaluate(() => window.__ftoGate!);
   expect(handoff.report.pass).toBe(true);
   expect(handoff.ms).toBeLessThan(2000);
-  // The document, then the program: the gate itself asked for nothing.
+  // The document, then what it lists: the gate itself asked for nothing.
   expect(asked[0]).toBe('/');
-  expect(asked[1]).toBe(mainChunk());
+  expect(new Set(asked.slice(1, 1 + earlyOf(built.html).length))).toEqual(new Set(earlyOf(built.html)));
   expect(asked.filter((p) => p.includes('/src/'))).toEqual([]);
   expect(await page.locator('#fto-gate').count()).toBe(0);
   expect(await page.locator('script[data-fto-gate]').evaluate((s) => [(s as HTMLScriptElement).src, (s as HTMLScriptElement).type, s.textContent!.length > 4000])).toEqual(['', '', true]);
@@ -78,8 +80,7 @@ test('the built page blocks a phone without WebGPU without one request for the p
   await page.goto(appUrl('/'));
   await page.waitForSelector('#fto-gate[data-reason="noWebGpu"]', { timeout: 30_000 });
   await page.waitForLoadState('networkidle');
-  expect(asked.filter((p) => FORBIDDEN.test(p))).toEqual([]);
-  expect(asked.filter((p) => p !== '/' && p !== '/status.json')).toEqual([]);
+  expect(beyondEarly(asked).filter((p) => p !== '/' && p !== '/status.json')).toEqual([]);
   await expect(page.locator('#fto-gate h1')).toHaveText(/no WebGPU/i);
   await saveScreenshot(page, 'capability-settings', 'gate-built-mobile');
   await context.close();
@@ -101,7 +102,7 @@ test('the built page ends on deviceFailed with Reload when the graphics process 
   await expect(page.locator('#fto-gate')).toContainText('did not answer the request for a graphics adapter within 8 seconds');
   await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
   await page.waitForLoadState('networkidle');
-  expect(asked.filter((p) => FORBIDDEN.test(p))).toEqual([]);
+  expect(beyondEarly(asked).filter((p) => FORBIDDEN.test(p))).toEqual([]);
   await saveScreenshot(page, 'capability-settings', 'gate-built-deviceFailed');
   await context.close();
 });
@@ -114,7 +115,7 @@ test('the built page says the game could not be loaded when the program chunk do
   await page.waitForSelector('#fto-gate[data-reason="loadFailed"]', { timeout: 30_000 });
   await expect(page.locator('#fto-gate h1')).toHaveText(/could not be loaded/i);
   await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
-  expect(asked.filter((p) => p === mainChunk())).toHaveLength(1);
+  expect(asked).toContain(mainChunk());
   expect(await page.evaluate(() => window.__test === undefined)).toBe(true);
   await saveScreenshot(page, 'capability-settings', 'gate-built-loadFailed');
   await context.close();
