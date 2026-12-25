@@ -25,7 +25,7 @@ import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
+import { terrainRefusalText, type TerrainLoadResult, type TerrainProvider } from '@/core/contracts/terrain';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { CheckpointCadence, StoredUniverse, UniverseTimeSource } from '@/core/contracts/universe';
 import type { ClientMessage, EnteredMessage, ServerMessage } from '@/core/contracts/wire';
@@ -42,6 +42,8 @@ import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
+import type { AwaitGround } from '@/universe/enter';
+import { ladenFacts, launchOfRows } from '@/universe/launch';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions } from '@/universe/host';
 import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, islandNumber, IslandStream, shipFiguresOf } from '@/universe/messages';
@@ -294,7 +296,7 @@ export class ShardCore {
   private readonly seeded: string[] = [];
 
   constructor(private readonly deps: ShardDeps) {
-    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log, vehicleFacts: (vehicleId, siteId) => this.factsOf(vehicleId, siteId) });
+    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log, vehicleFacts: (vehicleId, siteId) => this.factsOf(vehicleId, siteId), ground: (bodyId, dir) => this.ground.heightAt(bodyId, dir) });
     this.time = this.dir.time;
   }
 
@@ -363,13 +365,25 @@ export class ShardCore {
    */
   private awaitGround(s: ShardSession, m: EnterMessage, siteId: string): boolean {
     if (own(this.deps.defs.sites, siteId) === undefined || this.ground.siteIn(siteId)) return false;
+    this.askAgainWhen(this.ground.site(siteId), s, m);
+    return true;
+  }
+
+  /** The same for the ground where somebody comes in on foot. */
+  private awaitSpot(s: ShardSession, m: EnterMessage, at: AwaitGround): void {
+    const { hasTerrain, noSurface } = this.frames.base(at.body);
+    if (!hasTerrain || noSurface) return this.refuseEnter(s, m.reqId, 'There is no ground to stand on');
+    this.askAgainWhen(this.ground.spot(at.body, at.dir, this.system.body(at.body).radius), s, m);
+  }
+
+  private askAgainWhen(ground: Promise<TerrainLoadResult>, s: ShardSession, m: EnterMessage): void {
     this.groundWaits++;
     const settle = (fn: () => void): void => {
       this.groundWaits--;
       this.ready.push(fn);
       this.wake?.();
     };
-    this.ground.site(siteId).then(
+    ground.then(
       (r) =>
         settle(() => {
           if (this.sessions.get(s.n) !== s) return;
@@ -381,7 +395,6 @@ export class ShardCore {
           throw e instanceof Error ? e : new Error(String(e));
         }),
     );
-    return true;
   }
 
   /**
@@ -502,7 +515,9 @@ export class ShardCore {
    * row's state are the directory's, by two calls of the door (a host writes into no record it read).
    */
   private materialise(rec: PortVessel): Vessel | null {
-    if (rec.pad === null || rec.pad === undefined || !rec.landed || rec.crafts.length !== 1) return null;
+    if (rec.pad === null || rec.pad === undefined || !rec.landed) return null;
+    const launch = rec.crafts.length === 1 ? undefined : launchOfRows(this.deps.defs, rec.crafts);
+    if (launch === null) return null;
     const craft = rec.crafts[0]!;
     const slash = rec.pad.indexOf('/');
     const siteId = rec.pad.slice(0, slash);
@@ -522,13 +537,15 @@ export class ShardCore {
     if (!this.ground.siteIn(siteId)) throw new Error(`shard: a craft is seated on ${rec.pad} and the ground under the pads of "${siteId}" is not in`);
     const tick = rec.headTick;
     const sc: ScenarioDef = { id: `spawn:${craft.craftId}`, name: craft.name, vehicle: craft.vehicleId, site: siteId, pad: padId, startUt: utOfTick(tick), start: { kind: 'pad' }, stagesAlreadyFired: 0, target: null, suggestedLanding: null, milestones: [] };
-    const placed = placeStart(this.deps.defs, this.host.frames, sc, padId, { craftId: craft.craftId, ids: { next: (vehicleId: string) => this.dir.craftId(vehicleId) } }, tick, true);
+    const placed = placeStart(this.deps.defs, this.host.frames, sc, padId, { craftId: craft.craftId, ids: { next: (vehicleId: string) => this.dir.craftId(vehicleId) }, ...(launch ? { launch } : {}) }, tick, true);
     const vessel = placed.vessel;
+    if (launch) vessel.id = rec.id;
     const name = craft.name.trim();
     if (name !== '') vessel.name = name;
     for (const c of vessel.crafts) {
-      c.ownerId = craft.ownerId;
-      if (c.craftId === craft.craftId && name !== '') c.name = name;
+      const row = rec.crafts.find((r) => r.craftId === c.craftId);
+      c.ownerId = (row ?? craft).ownerId;
+      if (row && row.name.trim() !== '') c.name = row.name.trim();
     }
     // The row stands where the craft does: the directory entered it at the pad's point, the craft's own origin
     // is above it by its build, and a host that takes a row's vessel in puts it where the row says.
@@ -748,28 +765,43 @@ export class ShardCore {
     return facts;
   }
 
-  /** Somebody asks to be somewhere: at the helm of a ship from a pad, or of one that is there. */
+  /** Somebody asks to be somewhere: at the helm of a ship from a pad, in a seat of one that is there, or on their feet. */
   private enter(s: ShardSession, m: EnterMessage): void {
     const r = m.request;
-    if (r.kind === 'craft') this.launch(s, m, r);
-    else if (r.kind === 'station') this.sitDown(s, m, r);
-    else this.refuseEnter(s, m.reqId, 'You can only be in a ship for now: launch one, or take the seat of one of yours');
+    if (r.kind === 'craft') return this.launch(s, m, r);
+    this.carried.add(r.kind);
+    let now = this.dir.enter(s.accountId, r);
+    if ('wait' in now && now.wait === 'pad') {
+      // (A craft that stands on a pad and no host holds is built on the pad's ground when its seat is taken.)
+      const slash = now.pad.indexOf('/');
+      const siteId = now.pad.slice(0, slash);
+      if (this.awaitGround(s, m, siteId) || this.awaitPadSurface({ s, m }, now.vehicleId, siteId, now.pad.slice(slash + 1))) return;
+      now = this.dir.enter(s.accountId, r, true);
+    }
+    if ('wait' in now) {
+      if (now.wait === 'ground') this.awaitSpot(s, m, now);
+      return;
+    }
+    this.host.settle();
+    this.entered(s, m.reqId, now);
   }
 
   private launch(s: ShardSession, m: EnterMessage, r: Extract<EnterRequest, { kind: 'craft' }>): void {
-    if (r.load?.length || r.access !== undefined || (r.owner !== undefined && r.owner !== s.accountId)) return this.refuseEnter(s, m.reqId, 'A launch carries nothing in its bays yet, and is its pilot\'s own');
+
     // (The surface under its pad is not waited for here: the directory books the pad and holds the launch first in its queue until this
     // host's `warmPad` says the ground is ready, `warmPadGround`. The site's ground is in before the directory is asked.)
     if (this.awaitGround(s, m, r.site)) return;
     // (A launch's pass holds every island of the isolate for as long as it lasts: what it took is in the metrics, `slow`.)
     this.carried.add('launch');
     const t0 = this.deps.now();
-    const facts = this.factsOf(r.vehicle, r.site)!;
+    const bare = this.factsOf(r.vehicle, r.site)!;
+    const facts = r.load?.length ? ladenFacts(this.deps.defs, this.deps.defs.vehicles[r.vehicle]!, r.load, bare) : bare;
+    if (typeof facts === 'string') return this.refuseEnter(s, m.reqId, facts);
     const t1 = this.deps.now();
     // (The vehicle a booked pad is warmed for, until the launch is answered otherwise or cancelled: `bookedDisc`.)
     this.spawnVehicles.set(s.accountId, r.vehicle);
     // (No pad named: the smallest that is free and takes it.)
-    const request: SpawnRequest = { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name };
+    const request: SpawnRequest = { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name, ...(r.owner !== undefined ? { owner: r.owner } : {}), ...(r.access ? { access: r.access } : {}), ...(r.load?.length ? { load: r.load } : {}) };
     const answer = this.dir.spawn(s.accountId, m.reqId, request, facts);
     if (answer.state !== 'queued') this.spawnVehicles.delete(s.accountId);
     this.host.settle();
@@ -779,24 +811,6 @@ export class ShardCore {
     // (A request that waits is told its place by the directory's own effects, and its seat when its turn comes.)
   }
 
-  private sitDown(s: ShardSession, m: EnterMessage, r: Extract<EnterRequest, { kind: 'station' }>): void {
-    if (r.station !== undefined) return this.refuseEnter(s, m.reqId, 'You can only take the helm for now');
-    const u = this.port;
-    let row: PortVessel | undefined;
-    for (const rec of u.vessels.values()) if (rec.status !== 'tombstone' && rec.crafts.some((c) => c.craftId === r.craft)) row = rec;
-    if (!row) return this.refuseEnter(s, m.reqId, 'No such ship');
-    // (A craft that stands on a pad and no host holds is built on the pad's ground when its seat is taken.)
-    const pad = row.pad ?? null;
-    if (pad !== null) {
-      const slash = pad.indexOf('/');
-      if (this.awaitGround(s, m, pad.slice(0, slash))) return;
-      if (row.crafts.length === 1 && this.awaitPadSurface({ s, m }, row.crafts[0]!.vehicleId, pad.slice(0, slash), pad.slice(slash + 1))) return;
-    }
-    this.carried.add('station');
-    const a = this.dir.attach(s.accountId, row.id, null);
-    this.host.settle();
-    this.entered(s, m.reqId, this.dir.entered(s.accountId, m.reqId, a));
-  }
 
   private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null): void {
     this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null });

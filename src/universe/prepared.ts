@@ -11,7 +11,7 @@
  */
 import type { AccountId } from '@/core/contracts/ids';
 import type { BoardAccess, PadClass } from '@/core/contracts/net';
-import { craftToFly, linked, thingOf } from './access';
+import { craftToFly, findCraft, linked, thingOf } from './access';
 import { upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
 import { giveTo, takeOver } from './keep';
@@ -122,7 +122,8 @@ export function prepare(u: UniverseCore, accountId: AccountId, request: PrepareR
 
 /** The owner sends a prepared vehicle back to the hangar (the wire's `abandon`). False when the craft is none of those. */
 export function sendBack(u: UniverseCore, accountId: AccountId, craftId: string): boolean {
-  const rec = u.vessels.get(craftId);
+  const at = findCraft(u, craftId);
+  const rec = at && at.rec.crafts[0] === at.craft ? at.rec : null;
   const found = rec ? intervalOf(u, rec) : null;
   if (!found || found.interval.phase !== 'prepared' || found.interval.ready?.ownerId !== accountId) return false;
   rollBack(u, found.pad, found.interval, 'Back in the hangar: the pad is free');

@@ -29,6 +29,7 @@
  */
 import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { IslandInput, IslandTimer } from '@/sim/island';
+import { samePart } from '@/sim/vessel/ids';
 import { makeOrbit, nextRadiusCrossing } from '@/sim/orbit';
 import { chainHorizon } from '@/sim/orbit/conjunction';
 import { craftToFly, linked, partyOf } from './access';
@@ -38,8 +39,9 @@ import { reanchor, scheduleTick } from './clock';
 import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPrivateClock, planClock, rebind, settle, slowTo, touchClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './keep';
-import { padGivenUp, padHolds, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
+import { cancelSpawn, padGivenUp, padHolds, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { boarded, claim, isBoardable } from './prepared';
+import { backAgain, goneFrom, personId, seatGiven, sitAt, type SeatPlace } from './persons';
 import { newPilot, sessionId } from './principal';
 import { repaceFrom } from './fates';
 import { sendHome } from './homecoming';
@@ -75,7 +77,7 @@ export function connect(u: UniverseCore, accountId: AccountId, callsign: string,
     if (pilot.vesselId === null) sendHome(u, accountId);
     return pilot;
   }
-  pilot = newPilot(u, { principal: who, accountId, kind: 'session', person: null }, connection);
+  pilot = newPilot(u, { principal: who, accountId, kind: 'session', person: personId(accountId) }, connection);
   pilot.removedTold = account.removedShips.length;
   u.pilots.set(who, pilot);
   sendHome(u, accountId);
@@ -218,6 +220,7 @@ export function socketLost(u: UniverseCore, who: PrincipalId, restart = false): 
   const pilot = u.pilot(who);
   if (!pilot || !pilot.connected || pilot.kind === 'goal') return;
   const flew = hasHands(pilot);
+  goneFrom(u, pilot);
   pilot.connected = false;
   pilot.lostUpMs = u.up;
   // (What was moved while the account was away has been stated to this session up to here; what is moved from now on has not.)
@@ -292,6 +295,7 @@ export function socketBack(u: UniverseCore, who: PrincipalId): void {
   pilot.lostUpMs = null;
   pilot.lastInputUpMs = u.up;
   u.disarm(`grace:${who}`);
+  backAgain(u, pilot);
   padSocketBack(u, who);
   // (15.4: the island that was held for this pilot after a restart steps again when nobody else is awaited.)
   releasePilotHold(u, islandOf(u, pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null));
@@ -348,11 +352,13 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: 
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   const release = (): void => {
+    goneFrom(u, pilot);
     pilot.vesselId = null;
     pilot.clockId = null;
     pilot.holding = false;
     pilot.flown = false;
     delete pilot.seatCraft;
+    delete pilot.seatAt;
     u.effect({ kind: 'seat', accountId: who, vesselId: null, clockId: null });
     if (!explicit) {
       // The session is lost past its grace: its waiting launch request goes with it (5.9).
@@ -454,14 +460,37 @@ export function seatCraftOf(u: UniverseCore, rec: VesselRec, accountId: AccountI
 /** Station numbers go from 1 to this and round again; 0 is one's own body. */
 const LAST_NUMBER = 255;
 
-/** The island's `station` input that puts a pilot aboard `rec` at the stamp `at`: in `craftId`, when it is named. */
+/** A place to sit that somebody asked for by its name and may have. */
+export type NamedSeat = Pick<SeatPlace, 'key' | 'item'>;
+
+/**
+ * The island's `station` input that puts a pilot aboard `rec` at the stamp `at`: in `craftId`, when it is named. (A place is named
+ * only when it was asked for: the island gives who names none a seat in any case, and refuses a name that somebody else sits at.)
+ */
 function seatInput(at: { tick: number; accountId: string; seq: number }, pilot: PilotRec, rec: VesselRec, craftId: string | null): IslandInput {
   const who = pilot.principal;
-  return { ...at, accountId: who, kind: 'station', account: who, vesselId: rec.id, craftId, key: null, item: null, number: pilot.station };
+  const named = pilot.seatAt?.named ? pilot.seatAt : null;
+  return { ...at, accountId: who, kind: 'station', account: who, vesselId: rec.id, craftId, key: named?.key ?? null, item: named?.item ?? null, number: pilot.station };
 }
 
-/** Put a pilot in a vessel on a clock at a tick: the vessel is attended from here, in an island before a control input is accepted. */
-export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock: ClockRec, tick: number): void {
+/** The station a pilot has from here, and with it the number everything said there is told by. */
+function sitDown(u: UniverseCore, pilot: PilotRec, rec: VesselRec, craft: string | null, at: NamedSeat | null, clockId: string, tick: number): void {
+  const account = u.account(pilot.accountId);
+  pilot.station = account.station = ((account.station ?? 0) % LAST_NUMBER) + 1;
+  // THE CRAFT HER SEAT NAMES, KEPT WITH HER RECORD (`PilotRec.seatCraft`): an undock
+  // before the island applies the seat puts her where the seat will (`lineage.undock`).
+  if (craft !== null) pilot.seatCraft = craft;
+  else delete pilot.seatCraft;
+  const own = craft ?? (rec.crafts.find((c) => c.command) ?? rec.crafts[0])?.craftId;
+  const place = at ?? (own === undefined ? null : seatGiven(u, own, pilot.principal));
+  if (place) pilot.seatAt = { key: { ...place.key }, item: place.item, named: at !== null };
+  else delete pilot.seatAt;
+  sitAt(u, pilot, place, own, clockId, tick);
+  u.touch('session', pilot.principal);
+}
+
+/** Put a pilot in a vessel on a clock at a tick, at the place `at` when one was named: the vessel is attended from here, in an island before a control input is accepted. */
+export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock: ClockRec, tick: number, at: NamedSeat | null = null): void {
   // A SEAT ENDS A FATE'S UNATTENDED RUN (the lead's decision of 2026-12-03). A craft with a pilot at its levers is
   // attended, and an attended craft has no fate (U13 is the rule of unattended runs; 15.5: attended vessels never
   // expire). The clock a fate was given to run on un-paced (`fates.startFate`, `repaceFrom`: nobody aboard, the
@@ -508,8 +537,6 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   rebind(u, clock);
   // (She sees from here what broke on her ship while she was away.)
   for (const c of rec.crafts) if (c.ownerId === pilot.accountId) delete c.damaged;
-  const account = u.account(pilot.accountId);
-  pilot.station = account.station = ((account.station ?? 0) % LAST_NUMBER) + 1;
   pilot.vesselId = rec.id;
   pilot.clockId = clock.id;
   pilot.handsOf = pilot.sessionId;
@@ -518,11 +545,8 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   pilot.lastInputUpMs = u.up;
   pilot.lastStampedTick = tick;
   wake(u, clock);
-  // THE CRAFT HER SEAT NAMES, KEPT WITH HER RECORD (`PilotRec.seatCraft`): an undock
-  // before the island applies the seat puts her where the seat will (`lineage.undock`).
-  const craft = seatCraftOf(u, rec, pilot.accountId);
-  if (craft !== null) pilot.seatCraft = craft;
-  else delete pilot.seatCraft;
+  const craft = at?.key.craft ?? seatCraftOf(u, rec, pilot.accountId);
+  sitDown(u, pilot, rec, craft, at, clock.id, tick);
   // WRITTEN WITH THE DECISION THAT SETS THEM (the second review's finding N3): whoever seats a pilot may hold the
   // record without having asked for it through `UniverseCore.pilot` (`Universe.attach` does), and the row was then
   // written by the next call that happened to read the pilot: a kill between the two lost it.
@@ -568,15 +592,17 @@ function aheadText(seconds: number): string {
  * is. (The lead's ruling asks it for a seat more than a minute ahead: that number is a rules field the protocol does not
  * have yet - protocol 12's list - and the notice is given for any seat ahead.)
  */
-export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedClockId: string | null): SeatAnswer {
+export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedClockId: string | null, at: NamedSeat | null = null): SeatAnswer {
   const before = { vesselId: pilot.vesselId, clockId: pilot.clockId, holding: pilot.holding };
-  const boarding = pilot.vesselId === null ? claim(u, pilot, rec) : null;
+  const boarding = pilot.vesselId !== rec.id ? claim(u, pilot, rec) : null;
   if (boarding && !boarding.ok) return boarding;
-  const answer = seatPilotAt(u, pilot, rec, askedClockId);
+  const answer = seatPilotAt(u, pilot, rec, askedClockId, at);
   if (!answer.ok) boarding?.undo();
   else {
     boarding?.told();
     boarded(u, pilot, rec);
+    // (Whoever sits down in another ship waits for no pad.)
+    if (before.vesselId !== rec.id) cancelSpawn(u, pilot.principal);
   }
   if (!answer.ok || (before.vesselId === answer.vesselId && before.clockId === answer.clockId && !before.holding)) return answer;
   const clock = u.clocks.get(answer.clockId);
@@ -585,14 +611,20 @@ export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, aske
   return answer;
 }
 
-function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedClockId: string | null): SeatAnswer {
+/** `at`: a place that whoever names it has found to be free and theirs to take (`./enter.ts`). */
+function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedClockId: string | null, at: NamedSeat | null): SeatAnswer {
   if (rec.status === 'tombstone') return { ok: false, reason: 'The vessel is gone' };
-  if (!craftToFly(u, rec, pilot.accountId)) return { ok: false, reason: NOT_YOURS };
+  if (at === null && !craftToFly(u, rec, pilot.accountId)) return { ok: false, reason: NOT_YOURS };
   if (u.busy.has(rec.id)) return { ok: false, reason: `A ${u.busy.get(rec.id)} of the vessel is in progress` };
-  if (pilot.vesselId !== null && pilot.vesselId !== rec.id) return { ok: false, reason: 'Leave the present seat first' };
   if (pilot.vesselId === rec.id && !pilot.holding && pilot.clockId !== null && rec.status !== 'passive') {
     if (!hasHands(pilot)) handsOn(u, pilot);
+    if (at !== null && !(pilot.seatAt?.item === at.item && samePart(pilot.seatAt.key, at.key))) return changePlace(u, pilot, rec, pilot.clockId, at);
     return { ok: true, vesselId: rec.id, clockId: pilot.clockId };
+  }
+  // To sit down here is to get up there: the seat she had is left now that this one is hers.
+  if (pilot.vesselId !== null && pilot.vesselId !== rec.id) {
+    endSeat(u, pilot.principal, true);
+    if (u.vessels.get(rec.id) !== rec) return { ok: false, reason: 'The vessel is gone' };
   }
   if (pilot.clockId !== null) {
     // Seated at hold, or on a clock without a vessel: that membership ends before the new seat is taken.
@@ -633,10 +665,10 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
           }
           reclockIsland(u, island, u.live.id);
           if (!dropClockIfEmpty(u, clock)) touchClock(u, clock);
-          takeSeat(u, pilot, rec, u.live, tick);
+          takeSeat(u, pilot, rec, u.live, tick, at);
           return { ok: true, vesselId: rec.id, clockId: u.live.id };
         }
-        takeSeat(u, pilot, rec, clock, tick);
+        takeSeat(u, pilot, rec, clock, tick, at);
         return { ok: true, vesselId: rec.id, clockId: clock.id };
       }
     }
@@ -666,7 +698,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
         u.busy.delete(rec.id);
         const done = commit(u, island.id, island.epoch, rec.id);
         if (!done.ok) return { ok: false, reason: done.reason };
-        takeSeat(u, pilot, rec, clock, island.tick);
+        takeSeat(u, pilot, rec, clock, island.tick, at);
         void islandParty;
         return { ok: true, vesselId: rec.id, clockId: clock.id };
       }
@@ -681,7 +713,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
         const cooled = party || joinWait(u, pilot.accountId) === null;
         // (On a pad: only while the pad is the vehicle's at that time too.)
         if (cooled && tick >= rec.headTick && (rec.pad === null || padHolds(u, rec, tick)) && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
-          takeSeat(u, pilot, rec, asked, tick);
+          takeSeat(u, pilot, rec, asked, tick, at);
           if (!party && asked.kind !== 'live' && asked.kind !== 'cohort') account.cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
           return { ok: true, vesselId: rec.id, clockId: asked.id };
         }
@@ -690,16 +722,29 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
     // (iii) The live clock.
     const liveTick = u.liveTick();
     if (cleanToLive(u, rec, pilot.accountId, liveTick)) {
-      takeSeat(u, pilot, rec, u.live, liveTick);
+      takeSeat(u, pilot, rec, u.live, liveTick, at);
       return { ok: true, vesselId: rec.id, clockId: u.live.id };
     }
     // (iv) At the head, on a new private clock.
     const clock = newPrivateClock(u, pilot.principal, rec.headTick, 1);
-    takeSeat(u, pilot, rec, clock, rec.headTick);
+    takeSeat(u, pilot, rec, clock, rec.headTick, at);
     return { ok: true, vesselId: rec.id, clockId: clock.id };
   } finally {
     u.busy.delete(rec.id);
   }
+}
+
+/** From one seat of a vessel to another. */
+function changePlace(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clockId: string, at: NamedSeat): SeatAnswer {
+  const island = islandOf(u, rec);
+  const clock = u.clockOf(clockId);
+  // (Above the physics warp nobody steps her, and nobody walks in her.)
+  if (!island || !clock) return { ok: false, reason: 'Nobody changes seats while the ship warps' };
+  const tick = Math.max(island.tick, u.tickOf(clock), pilot.lastStampedTick + 1);
+  sitDown(u, pilot, rec, at.key.craft, at, clockId, tick);
+  islandInput(u, island, seatInput(stamp(island, tick), pilot, rec, at.key.craft));
+  u.effect({ kind: 'seat', accountId: pilot.principal, vesselId: rec.id, clockId });
+  return { ok: true, vesselId: rec.id, clockId };
 }
 
 /** A leave check for the flight menu: what leaving now does to the craft (the menu states it before the player leaves, U16). */

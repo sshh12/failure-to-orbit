@@ -75,7 +75,7 @@ export function seatsOf(host: HostImpl, island: Island, vesselId: string): Carri
       // input stays with the island the vessel leaves and is never applied there. In the craft the directory chose
       // (`PilotRec.seatCraft`).
       if (p.holding) continue;
-      out.push({ accountId: p.principal, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}), number: p.station });
+      out.push({ accountId: p.principal, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}), ...(p.seatAt?.named ? { at: { key: { ...p.seatAt.key }, item: p.seatAt.item } } : {}), number: p.station });
       continue;
     }
     if (seat.vesselId !== vesselId) continue;
@@ -153,7 +153,7 @@ export function seatHeld(host: HostImpl, e: Extract<Effect, { kind: 'seat' }>): 
       // them in the craft of the vessel's helm, whose commands they would then give.
       const pilot = host.u.pilots.get(e.accountId);
       const craftId = pilot?.seatCraft;
-      kept.seats.push({ accountId: e.accountId, helm, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(craftId !== undefined ? { craftId } : {}), number: pilot?.station ?? 1 });
+      kept.seats.push({ accountId: e.accountId, helm, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(craftId !== undefined ? { craftId } : {}), ...(pilot?.seatAt?.named ? { at: { key: { ...pilot.seatAt.key }, item: pilot.seatAt.item } } : {}), number: pilot?.station ?? 1 });
       if (helm) kept.pilot = e.accountId;
       kept.attended = true;
       host.carried.set(e.vesselId, kept);

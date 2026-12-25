@@ -6,7 +6,7 @@
  * only while somebody needs it (`Universe.chains`), it is on no clock and it has no timer.
  */
 import type { BodyId, VehicleId } from '@/core/contracts/defs';
-import type { AccountId, PrincipalId } from '@/core/contracts/ids';
+import type { AccountId, PartKey, PrincipalId } from '@/core/contracts/ids';
 import type { CensusKind, ClockKind, TimeLimit, TimeOffer, TimeProposal } from '@/core/contracts/net';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { CraftRow, HolderRef, RemovalReason, ShipEnd, VesselStatus } from '@/core/contracts/universe';
@@ -508,6 +508,8 @@ export interface PilotRec extends Principal {
    * vessel of several craft of his alone).
    */
   seatCraft?: string;
+  /** The place the seat is at: the one that was named, else the one an island gives who names none. Counts while seated; absent: nobody can tell. */
+  seatAt?: { key: PartKey; item: string; named: boolean };
   /** The number of the station the seat is at (`Seated.number`): what they say names it, so nothing said at the last one reaches this one. */
   station: number;
 }
