@@ -72,7 +72,7 @@ describe('the gateway session', () => {
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();
     const records = actions.flatMap((a) => (a.kind === 'send' ? a.records : []));
-    // One message, in the layout that never changes (review.test.ts holds its bytes), so a client of any version reads it.
+    // One message, in the layout that never changes (messages.test.ts holds its bytes), so a client of any version reads it.
     expect(records).toHaveLength(1);
     const f = decodeFrame(new Uint8Array([1, ...records[0]!]), { source: 'server' });
     expect(f.ok && f.messages).toEqual([{ type: 'refused', reason: 'protocol', text: 'A new version is ready.', retryAfterMs: null, queue: null }]);

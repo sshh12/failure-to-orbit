@@ -18,7 +18,7 @@
  * past it, half a second behind, no input of the pilot's unanswered).
  *
  * NOT FLOWN HERE: an `add` input (a vessel the directory holds no row of would enter the host's island: the host's own rows
- * would not follow it) - its bytes travel in the wire's corpus (tests/unit/net/protocol10.test.ts) and the island applies them
+ * would not follow it) - its bytes travel in the wire's own test (tests/unit/net/operations.test.ts) and the island applies them
  * to its replica as its server did in contact-docking's tests/unit/sim-island/inputCarrier.test.ts; the levers and the
  * reference are not this operation's (the control frames: the two pilots' case).
  */
