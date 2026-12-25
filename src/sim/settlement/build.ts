@@ -111,7 +111,7 @@ function ready(module: SettlementModule, make: Makers): Standing {
       for (const piece of g.pieces) pieces.push(transformPiece(piece, R, p.x, p.y, p.z, newPiece()));
       addBox(g.tree.bounds, R, p, box);
     }
-    return { part: part.instanceId, set, p: part.pos, q: part.rot };
+    return { part: part.instanceId, of: part, set, p: part.pos, q: part.rot };
   });
   return { module, parts, craft, sets, pieces, box, ports: portsOf(parts, module.craft), mass };
 }
@@ -281,7 +281,7 @@ function made(doc: SettlementDoc, make: Makers): SettlementBody {
     const port = a!.sets.find((s) => s.part === l.a.part)!;
     const own = tunnels.get(l.a.craft) ?? { said: '', sets: [] };
     own.said += JSON.stringify([l, b!.module.p, b!.module.q]);
-    own.sets.push({ part: l.a.part, set, p: port.p, q: port.q });
+    own.sets.push({ part: l.a.part, of: port.of, set, p: port.p, q: port.q });
     tunnels.set(l.a.craft, own);
   }
   const modules = doc.modules.map((m) => {

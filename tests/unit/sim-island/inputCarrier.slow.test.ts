@@ -39,6 +39,7 @@ import {
 } from '@/sim/island';
 import { encodeVessel } from '@/sim/vessel';
 import { controls, HOST, input, islandAt, loadLibrary, orbiter, PILOT, setup, TICK0, type Setup, type Unstamped } from './helpers';
+import { block, Documents, near, siteOn, TOWN, withTown } from './town';
 
 const PILOT_B = 'pilot-b';
 const PILOT_C = 'pilot-c';
@@ -48,12 +49,13 @@ let s: Setup;
 let mu: number;
 let leo: number;
 beforeAll(async () => {
-  s = setup(await loadLibrary());
+  const bare = setup(await loadLibrary());
+  s = withTown(bare, new Documents(block(siteOn(bare, 'earth'), 0, 0, 1, 1)));
   mu = s.system.body('earth').mu;
   leo = s.system.body('earth').radius + 300_000;
 });
 
-/** The scene, on rails: "alpha" flown by pilot-a (pilot-b seated in it), "beta" 5 km off with nobody aboard, "gamma" an admitted copy 5 km the other way. */
+/** The scene, on rails, a settlement near it: "alpha" flown by pilot-a (pilot-b seated in it), "beta" 5 km off with nobody aboard, "gamma" an admitted copy 5 km the other way. */
 function scene(): Island {
   const island = islandAt(s, 'earth');
   island.add(orbiter(s.defs, 'alpha', 7, mu, leo), { pilot: PILOT, attended: true });
@@ -64,6 +66,7 @@ function scene(): Island {
   expect(island.applyInput(input(island.tick, { kind: 'seat', vesselId: 'alpha', aboard: true }, PILOT_B)).accepted).toBe(true);
   expect(island.seatOf(PILOT_B)!.craftId).toBe('alpha');
   for (const id of ['alpha', 'beta', 'gamma']) island.settle(id);
+  expect(near(island, 1).accepted).toBe(true);
   island.recordOps = true;
   island.canonicalCut = true;
   return island;
@@ -83,7 +86,7 @@ interface Case {
   rate?: number;
 }
 /** Kinds no island takes yet. */
-const TO_COME: ReadonlySet<string> = new Set(['enter', 'person', 'joint', 'fixture', 'fixtureState', 'flow']);
+const TO_COME: ReadonlySet<string> = new Set(['enter', 'person', 'joint', 'flow']);
 
 const APPLIED: readonly Case[] = [
   { name: 'controls', input: () => ({ i: { kind: 'controls', vesselId: 'alpha', controls: controls({ roll: 0.25 }), sasHold: null }, account: PILOT }) },
@@ -113,6 +116,11 @@ const APPLIED: readonly Case[] = [
   { name: 'protect', input: () => ({ i: { kind: 'protect', vesselId: 'beta', on: true }, account: HOST }) },
   // ISLAND CODEC VERSION 6: the host's calls of before, as inputs (beta on rails settled again: its conic of the input's tick).
   { name: 'settle', input: () => ({ i: { kind: 'settle', vesselId: 'beta' }, account: HOST }) },
+  { name: 'fixture', input: () => ({ i: { kind: 'fixture', id: TOWN, revision: null }, account: HOST }) },
+  {
+    name: 'fixtureState',
+    input: () => ({ i: { kind: 'fixtureState', id: TOWN, stateSeq: 4, patch: { drives: [{ key: { craft: 'room-0', part: 'hull' }, joint: 'door', from: 0, to: 1, rate: 0.5, at: { tick: TICK0 } }] } }, account: HOST }),
+  },
   { name: 'clearing', input: () => ({ i: { kind: 'clearing', a: 'alpha', b: 'beta', on: true, sinceTick: TICK0 }, account: HOST }) },
 ];
 

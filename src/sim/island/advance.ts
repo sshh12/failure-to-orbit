@@ -10,6 +10,7 @@ import { rideBody } from '../vessel';
 import { pumpEnds } from '../vessel/pump';
 import type { AdvanceReport, IslandEvent } from './api';
 import { advanceOnRails, handOverAtTick, resolveWaiting, toRails } from './conics';
+import { nextStir } from './fixtures';
 import { comStateOf, setFromCom } from './frames';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued, inputOrder, jumpAccepted, nextInputTick } from './inputs';
@@ -22,7 +23,8 @@ import { anchor, envAt, frameUp, refreshSun } from './reference';
 import { begin, end } from './report';
 import { nextGridTick } from './schedule';
 import { sasHoldDirection, seatFor } from './seats';
-import { countWork, markWork, stampAges, upkeep } from './step';
+import { countWork, markWork, stampAges, tellAtTick, upkeep } from './step';
+import { following } from './twins';
 
 /** Inertial body rate above which a vessel keeps turning through a rails advance instead of being frozen, rad/s. */
 export const ROTATION_WARP_LIMIT = 0.5 * DEG;
@@ -54,6 +56,9 @@ export function nextEvent(island: IslandImpl): IslandEvent | null {
     const tick = Math.max(at, island.tick + 1);
     if (!best || tick < best.tick) best = { ut: utOfTick(tick), tick, kind: 'wake', vesselId: rec.vessel.id };
   }
+  // A door, a lift or an arm on its way to a craft that sleeps: the island looks who is woken as often as when it steps.
+  const stir = nextStir(island);
+  if (stir !== null && (best === null || stir.tick < best.tick)) best = { ut: utOfTick(stir.tick), tick: stir.tick, kind: 'wake', vesselId: stir.vesselId };
   // An Armed member that leaves the tier for the air, the ground or the terrain gate.
   const armed = island.armedTier.nextHard();
   if (armed && (!best || armed.tick < best.tick)) best = armed;
@@ -183,6 +188,11 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   markWork(island);
   upkeep(island);
   countWork(island);
+  // (Whom the upkeep woke: a replica that lands here has it here.)
+  if (island.toldAtTick.size > 0) {
+    tellAtTick(island, null, following(island));
+    island.toldAtTick.clear();
+  }
   return end(island);
 }
 

@@ -40,6 +40,10 @@ export interface Probe {
   leg: number;
   /** Within contact range in the current step. */
   near: boolean;
+  /** Height of the water over the reference radius where the probe is in the current step, m; -Infinity where there is none. */
+  water: number;
+  /** A leg's pad: something that was built is right under it in the current sub-step, and the strut takes the load. */
+  floor: boolean;
   /** The probe's state between steps (contact flag, wet flag, friction anchor): an entry of `Vessel.carried.probes`. */
   s: ProbeState;
   /** Cached terrain normal (BCI) for the current step and whether it is valid. */
@@ -156,7 +160,7 @@ export interface Structure {
   feet: Probe[];
   buoy: BuoyRef[];
   buoyVolume: number;
-  /** Open water under the vessel in the current step, and its surface height above the reference radius. */
+  /** Open water under some point of the vessel in the current step, and its height above the reference radius under the middle (-Infinity: none there). */
   waterHere: boolean;
   waterHeight: number;
   boundingRadius: number;

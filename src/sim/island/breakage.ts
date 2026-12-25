@@ -7,6 +7,7 @@ import { G0 } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND, utOfTick } from '../clock';
 import { type CollisionPlan, planCollision } from '../contact/damage';
+import type { PairImpacts } from '../contact/pass';
 import { blastTime, destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
 import { isControllable, settleStored, type StepResult, type Vessel } from '../vessel';
 import { eventPartId, findPartOfLineage, partKeyOf } from '../vessel/ids';
@@ -28,7 +29,7 @@ import { following, shadowFrom } from './twins';
 import { ownersOf } from './welds';
 
 /** What a group's collisions leave to do once its vessels' steps are closed (`collide`). */
-interface Collided {
+export interface Collided {
   /** Parts to destroy on vessels that the collisions brought into being (by index in the piece), in the order they were decided. */
   later: Map<Vessel, number[]>;
   /** The members of the destructive collisions. */
@@ -85,7 +86,6 @@ function releaseHold(v: Vessel, held: Vessel['hold']): void {
  *     says was destroyed IS destroyed, in whichever piece the same tick's cuts left it.
  */
 export function collide(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], results: StepResult[], lists: readonly Vessel['parts'][], ut: number): Collided | null {
-  const cap = island.deps.rules.contact.maxFragmentsPerCollision;
   interface Planned {
     a: Rec;
     b: Rec;
@@ -142,13 +142,7 @@ export function collide(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], r
       const crew = [...s.crew].filter((i) => !s.destroy.has(i)).sort((x, y) => x - y);
       applyPlan(island, v, atStepEnd(results[s.k] as StepContext, ut), destroy, cut, crew, out.later, made);
     }
-    for (const v of made) island.late.add(v);
-    if (made.length > cap) {
-      // At most `maxFragmentsPerCollision` new vessels: the heaviest stay (ties by id), the rest become effects.
-      for (const v of made) if (v.parts.length > 0 && !(v.mp.mass > 0)) computeMassProps(v);
-      const order = made.slice().sort((x, y) => y.mp.mass - x.mp.mass || byId(x.id, y.id));
-      for (const v of order.slice(cap)) out.later.set(v, v.parts.map((_, i) => i));
-    }
+    keepLargest(island, made, out);
     const told = island.pass.tells(p.idA, p.idB, island.tick, p.meet);
     if (told || p.plan.regime !== 'contact') {
       island.report.events.push({ type: 'collision', ut, vesselId: p.idA, otherVesselId: p.idB, relSpeed: p.relSpeed, partsDestroyed: p.destroyed });
@@ -159,6 +153,49 @@ export function collide(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], r
       // Destructive between two owners: the host commits it at once.
       if (p.twoOwners) island.report.flushNow = true;
     }
+  }
+  return out;
+}
+
+/** At most `maxFragmentsPerCollision` of the vessels a collision made: the heaviest stay (ties by id), the rest become effects. */
+function keepLargest(island: IslandImpl, made: readonly Vessel[], out: Collided): void {
+  const cap = island.deps.rules.contact.maxFragmentsPerCollision;
+  for (const v of made) island.late.add(v);
+  if (made.length <= cap) return;
+  for (const v of made) if (v.parts.length > 0 && !(v.mp.mass > 0)) computeMassProps(v);
+  const order = made.slice().sort((x, y) => y.mp.mass - x.mp.mass || byId(x.id, y.id));
+  for (const v of order.slice(cap)) out.later.set(v, v.parts.map((_, i) => i));
+}
+
+/**
+ * The same law for a craft that ran into what is fixed to the ground: `by` stands for it, heavier than anything. What it does to
+ * `by` is not made here. `was`: the parts of the craft as the impacts name them; those it has lost since are no longer its own.
+ */
+export function struckFixed(island: IslandImpl, rec: Rec, hits: readonly { id: string; by: Vessel; hit: PairImpacts }[], was: Vessel['parts'], res: StepResult, ut: number): Collided | null {
+  const v = rec.vessel;
+  if (v.destroyed || v.parts.length === 0) return null;
+  const destroy = new Set<number>();
+  const cut = new Set<number>();
+  const crew = new Set<number>();
+  const told: { id: string; plan: CollisionPlan; speed: number; meet: number; names: string[] }[] = [];
+  for (const { id, by, hit } of hits) {
+    for (const im of hit.impacts) im.partA = v.parts.indexOf(was[im.partA]!);
+    const plan = planCollision(island.deps.rules, v, by, hit);
+    told.push({ id, plan, speed: hit.relSpeed, meet: Math.max(...hit.impacts.map((i) => i.speed)), names: plan.destroyA.map((i) => partKeyOf(v, i)) });
+    for (const i of plan.destroyA) destroy.add(i);
+    for (const i of plan.cutA) cut.add(i);
+    for (const i of plan.crewA) crew.add(i);
+  }
+  const vesselId = v.id;
+  const out: Collided = { later: new Map(), whole: [] };
+  const made: Vessel[] = [];
+  const up = (s: Set<number>): number[] => [...s].sort((x, y) => x - y);
+  applyPlan(island, v, atStepEnd(res as StepContext, ut), up(destroy), up(cut).filter((i) => !destroy.has(i) && !destroy.has(v.parts[i]!.parent)), up(crew).filter((i) => !destroy.has(i)), out.later, made);
+  keepLargest(island, made, out);
+  for (const t of told) {
+    const broke = destroy.size + cut.size + crew.size > 0;
+    if (broke) out.whole[0] = rec;
+    if (island.pass.tells(vesselId, t.id, island.tick, t.meet) || broke) island.report.events.push({ type: 'collision', ut, vesselId, otherVesselId: t.id, relSpeed: t.speed, partsDestroyed: t.names });
   }
   return out;
 }

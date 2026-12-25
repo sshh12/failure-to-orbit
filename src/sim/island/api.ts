@@ -34,7 +34,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
 import type { IslandOpBody, IslandOpChecksum, UniverseRules } from '@/core/contracts/net';
 import type { PersonOp } from '@/core/contracts/person';
-import type { SettlementState } from '@/core/contracts/settlement';
+import type { SettlementReport, SettlementState } from '@/core/contracts/settlement';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { TerrainProvider } from '@/core/contracts/terrain';
@@ -43,6 +43,7 @@ import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import type { PairGroup } from '../contact/pass';
 import type { Orbit } from '../orbit/kepler';
+import type { Fixture, SettlementBody } from '../settlement/types';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
 import type { StationRuntime } from '../vessel/types';
 import type { GroundOptions } from './frames';
@@ -95,6 +96,11 @@ export interface IslandDeps {
   policy?: TerrainPolicy;
   /** What the host knows of the ground beyond the library (`GroundOptions`: the bound of a body's real ground above its stable surface). */
   ground?: GroundOptions;
+  /**
+   * A settlement as something to run into, by its id and revision; null = its document is not there yet (the island asks again).
+   * The same object for the same revision: the solids are kept with it. Absent = nothing is known of any.
+   */
+  settlements?: (id: SettlementId, revision: number) => SettlementBody | null;
 }
 
 /** The reference orbit of an island in the Sun's sphere of influence (frame ISL): an exact Kepler orbit about `bodyId`. */
@@ -284,8 +290,8 @@ export type IslandInput =
   | (InputBase & { kind: 'jump'; toTick: number })
   /** A settlement near the island stands in this revision from here on; null = it is near no more. */
   | (InputBase & { kind: 'fixture'; id: SettlementId; revision: number | null })
-  /** What moved in it, without another revision: a door, a lift. */
-  | (InputBase & { kind: 'fixtureState'; id: SettlementId; seq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
+  /** What moved in it, without another revision: a door, a lift. `stateSeq` is the settlement's (`SettlementState.seq`), `seq` the input's own as ever. */
+  | (InputBase & { kind: 'fixtureState'; id: SettlementId; stateSeq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
   /** A pump between two craft begins, or ends. */
   | (InputBase & { kind: 'flow'; start: FlowAsk } | (InputBase & { kind: 'flow'; stop: number }))
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
@@ -601,6 +607,12 @@ export interface AdvanceReport {
    * rule) at `first + count`, the tick the island stood at when the run was complete.
    */
   stepped?: SteppedRun;
+  /**
+   * WHAT THE CRAFT OF THE ISLAND DID TO SETTLEMENTS, for whoever keeps those: `damage` is what each blow adds. Nothing of it is
+   * applied here: the settlement comes back in another revision (the `fixture` input). One a craft and module in a tenth of a
+   * second, unless it strikes harder. Absent in every other report, and in predict mode.
+   */
+  strikes?: ({ settlement: SettlementId } & Extract<SettlementReport, { report: 'strike' }>)[];
 }
 
 /** A run of ticks an island integrated: a `step()` from each of `first` ... `first + count - 1` (`AdvanceReport.stepped`). */
@@ -629,7 +641,7 @@ export interface MergedFragment {
 /**
  * The next instant at which the island cannot go on coasting on rails: a member enters an atmosphere or
  * meets the ground and must be integrated from there, an Armed member comes down to the terrain gate and
- * leaves its tier ('wake'), or a queued input is due ('input': it is applied at its own tick, `vesselId` is
+ * leaves its tier ('wake'), a moving piece of a settlement is on its way about a sleeping member (also 'wake'), or a queued input is due ('input': it is applied at its own tick, `vesselId` is
  * empty). A rails advance also lands, without it being known here, on the first test tick at which an Armed
  * member is inside another member's margin, and on the tick of the hand-over of an island that has Armed members. (A sphere-of-influence change does not stop a rails advance: the island
  * hands over at the event's own instant and goes on.)
@@ -865,6 +877,8 @@ export interface Island {
    * THE CANONICAL CUT it sets the stride of the grid the island lands on (`canonicalCut`).
    */
   readonly rate: number;
+  /** The settlements near it, by id, as its inputs named them (state, in its bytes and its state copy). */
+  readonly fixtures: readonly Readonly<Fixture>[];
   /** A pending merge tick the island does not pass; null = none. */
   readonly mergeTick: number | null;
   /**

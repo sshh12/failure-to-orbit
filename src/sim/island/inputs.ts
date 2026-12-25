@@ -12,6 +12,7 @@ import { stowedCrafts } from '../vessel/stowed';
 import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
 import { encodeMember } from './codec';
 import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press, steers } from './commands';
+import { setFixtureState, takeFixture } from './fixtures';
 import type { IslandImpl } from './island';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
@@ -320,9 +321,12 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
     case 'enter':
     case 'person':
     case 'joint':
-    case 'fixture':
-    case 'fixtureState':
       return refuse(NOT_YET);
+    case 'fixture':
+    case 'fixtureState': {
+      const wrong = input.kind === 'fixture' ? takeFixture(island, input) : setFixtureState(island, input);
+      return wrong === null ? ok : refuse(wrong);
+    }
     case 'flow': {
       const why = target === null ? NO_PUMP : pumpInput(island, target, input);
       return why === null ? ok : refuse(why);
