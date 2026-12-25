@@ -59,6 +59,18 @@
   "stageLost": "EEOOEOEEOOEEEEEEEEEE",
   "engineOut": "OEEEOOOOOOEOOEOOOOOO"
  },
+ "pelican-45": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOOOOOOOOOOOOOOOO",
+  "falling": "-O-OOOOOOOOOOOOOLOOO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOOOOOLOOOOOO-OOOOOO",
+  "tumbling": "OEOOOOOOOO-OOOOOOOOO",
+  "stageLost": "EOOEEOEEOEOEEEEEOE-E",
+  "engineOut": "OEOOOOOOOOOOOOEOOOOO"
+ },
  "solstice-atoll": {
   "pad": "OOOOOOOOOOOOOOOOOOOO",
   "climb": "OOOOOOOOOOOOOOOOOOOO",
@@ -70,6 +82,18 @@
   "tumbling": "OO-OEOOOOOOOOOOOO-OO",
   "stageLost": "EEELEEEEEL--EEEEEEEE",
   "engineOut": "OOLOOOEEOOOOLOOOEEOE"
+ },
+ "solstice-egret": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOOOOOOOOO-OOOOOO",
+  "falling": "O-O--OOOOOO-OOOO--OO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOOOO---OO-O-OOOOOOO",
+  "tumbling": "-OO-OEO-OOOOOOOO-EOO",
+  "stageLost": "-OEOOOEOOEEEOOOOEOOO",
+  "engineOut": "OOOOOOOOOOOOOOOOOOOO"
  },
  "solstice-kestrel": {
   "pad": "OOOOOOOOOOOOOOOOOOOO",
