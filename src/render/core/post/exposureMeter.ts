@@ -32,7 +32,7 @@ import type { FrameContext, RenderContext } from '@/core/contracts/render';
 import type { Perf } from '../perf';
 import type { CoreShaderLibrary, Tracked } from '../shaders/library';
 import { MATERIAL_ID } from '@/core/contracts/render';
-import { adaptEv100, adaptEv100StoppingDownSlowly, CUT_HOLD_SECONDS, CUT_SECONDS, lightRises, HISTOGRAM_BINS, HISTOGRAM_MIN_LOG2, HISTOGRAM_RANGE_LOG2, INTERIOR_RANGE, LUMINANCE_FLOOR, meterExposure, outsideHints, SKY_METER_MAX, smallEmitterInFrame, type MeterInput, type MeterResult } from './exposure';
+import { adaptEv100, adaptEv100StoppingDownSlowly, CUT_HOLD_SECONDS, CUT_SECONDS, lightRises, HISTOGRAM_BINS, HISTOGRAM_MIN_LOG2, HISTOGRAM_RANGE_LOG2, INTERIOR_RANGE, LUMINANCE_FLOOR, meterExposure, outsideHints, panesHints, panesLevel, SKY_METER_MAX, smallEmitterInFrame, type MeterInput, type MeterResult } from './exposure';
 import { DEFAULT_LOOK } from './tonemap';
 
 /** Histograms in the buffer: geometry, near geometry, sky. */
@@ -60,6 +60,7 @@ const CABIN_WORDS = 1;
  * frame's region of the largest emitter told to the meter (EmissiveHint.region) are binned by their luminance as shown
  * where the transparent pass made them DRAWN_GAIN times as bright as the histogram pass found them, or more: the
  * emitter as the frame draws it - its shock layer, its glow and envelope, its flame - over whatever lies behind it.
+ * In an interior view the region is the frame, and what stands within INTERIOR_RANGE is left out: the cabin itself.
  */
 const DRAWN_OFFSET = HISTOGRAM_BINS * SECTIONS + DISC_WORDS + SUN_LIT_WORDS + CABIN_WORDS;
 export const DRAWN_GAIN = 1.25;
@@ -95,6 +96,9 @@ export const METER_READBACK_DEFAULT: Readonly<MeterReadback> = { on: true, every
 export const METER_READBACK_EXACT: Readonly<MeterReadback> = { on: true, every: 1, mapDelay: 0 };
 /** Reads copied and not yet arrived, at most, beyond the delay's: the staging buffers of the ring. */
 const READS_IN_FLIGHT = 3;
+
+/** Over how long an emitter's level in a cabin's windows is judged: a pulse, or a train of them, that leaves a quarter of it free passes unheard, and a glow that rises is followed a second late. */
+const PANES_SECONDS = 1.5;
 /**
  * How the pass sorts its samples: `twoExposures` - a sample whose G-buffer material is
  * MATERIAL_ID.interior is the cabin's (CABIN_WORDS); `cabinGain` - the cabin's exposure over the frame's, with which the
@@ -139,7 +143,7 @@ struct Histogram { bins: array<atomic<u32>, ${DRAWN_OFFSET + HISTOGRAM_BINS}> }
 @group(1) @binding(5) var<uniform> drawnRegion: vec4u;
 /// The G-buffer's material (RT2: b = id / 255), for the two exposures' cabin samples.
 @group(1) @binding(6) var materialTex: texture_2d<f32>;
-/// x = 1 with the two exposures on, y = the cabin's exposure over the frame's.
+/// x = 1 with the two exposures on, y = the cabin's exposure over the frame's, z = 1 in an interior view.
 @group(1) @binding(7) var<uniform> meterMode: vec4f;
 const DISC = ${HISTOGRAM_BINS * SECTIONS}u;
 const SUN_LIT = DISC + ${DISC_WORDS}u;
@@ -230,6 +234,9 @@ fn drawn(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(hdrTex);
   let p = s * ${STRIDE}u + vec2u(${STRIDE >> 1}u);
   if (p.x >= size.x || p.y >= size.y) { return; }
+  // From a cabin: what its windows show, not what the glass of its instruments and screens mirrors.
+  let d = textureLoad(depthTex, p, 0);
+  if (meterMode.z > 0.5 && d != 0.0 && viewZFromDepth(d) < ${INTERIOR_RANGE}.0) { return; }
   let lum = luminance(writeHdr(textureLoad(hdrTex, p, 0).rgb)) / frame.exposure.x;
   if (!(lum >= ${LUMINANCE_FLOOR}) || !(lum > before[s.y * samplePitch(size) + s.x] * ${DRAWN_GAIN})) { return; }
   atomicAdd(&histogram.bins[DRAWN + binOf(lum)], 1u);
@@ -268,7 +275,7 @@ export class ExposureMeter {
   /** Each sampled pixel's luminance from the histogram pass (the drawn pass's 'before'), and the drawn pass's region of samples. */
   private before: GPUBuffer | null = null;
   private readonly region: GPUBuffer;
-  /** MeterMode for the pass: x = two exposures, y = the cabin's gain. */
+  /** MeterMode for the pass: x = two exposures, y = the cabin's gain; z = an interior view. */
   private readonly mode: GPUBuffer;
   private material: GPUTextureView | null = null;
   /** The cabin's samples in the last read back (CABIN_WORDS; 0 with the two exposures off). */
@@ -314,6 +321,8 @@ export class ExposureMeter {
   /** Seconds left of a cut (CUT_SECONDS), and of the wait for its first counts. */
   private cutLeft = 0;
   private holdLeft = 0;
+  /** The levels of an emitter in a cabin's windows over the last PANES_SECONDS, cd/m^2, each with its age. */
+  private panes: { level: number; age: number }[] = [];
   private result: MeterResult = { targetEv100: 0, litFraction: 0, histogramWeight: 0, evHistogram: 0, evPrior: 0, outsideFraction: 0, evOutside: 0, outsideWeight: 0, sunlitFloor: 0, farLevel: 0, farWeight: 0, incident: 0, incidentEv: 0 };
   private sunVis = 1;
 
@@ -375,14 +384,17 @@ export class ExposureMeter {
       this.holdLeft = this.kind === 'interior' || input.kind === 'interior' ? CUT_HOLD_SECONDS : 0;
     }
     this.kind = input.kind;
-    const two = twoExposures && input.kind === 'interior';
+    const inside = input.kind === 'interior';
+    const two = twoExposures && inside;
+    // (An emitter in a cabin's windows is what the frame drew there.)
+    const emissive = inside ? [...(input.emissive ?? []), ...panesHints(this.histogramDrawn, this.sampleCount, this.lastingInPanes(panesLevel(this.histogramDrawn, this.sampleCount), dt))] : input.emissive;
     // How long a small emitter has stood in the frame (METER2, rule 3): it earns the exposure by lasting, and
     // loses what it earned at the same rate while it is gone (a train of pulses earns nothing). (With two exposures the
     // outside's hints: those the panes tell, over the outside's samples.)
     const outsideScale = this.sampleCount / Math.max(1, this.sampleCount - Math.min(this.sampleCount, this.cabinSamples));
-    const small = smallEmitterInFrame(two ? outsideHints(input.emissive, outsideScale) : input.emissive);
+    const small = smallEmitterInFrame(two ? outsideHints(emissive, outsideScale) : emissive);
     this.emitterHeld = small ? this.emitterHeld + Math.max(0, dt) : Math.max(0, this.emitterHeld - Math.max(0, dt));
-    this.input = { ...input, emitterHeldSeconds: this.emitterHeld, histogram: this.histogram, histogramNear: this.histogramNear, histogramSky: this.histogramSky, histogramDrawn: this.histogramDrawn, sampleCount: this.sampleCount, sunLitFraction: this.sunLitFraction, ...(two ? { cabinSamples: this.cabinSamples } : {}) };
+    this.input = { ...input, emissive, emitterHeldSeconds: this.emitterHeld, histogram: this.histogram, histogramNear: this.histogramNear, histogramSky: this.histogramSky, histogramDrawn: this.histogramDrawn, sampleCount: this.sampleCount, sunLitFraction: this.sunLitFraction, ...(two ? { cabinSamples: this.cabinSamples } : {}) };
     this.result = meterExposure(this.input);
     // Whether the light itself is rising (METER2, rule 5): then the exposure follows it as it always did.
     const light = lightRises(this.lightSlow, this.result.evPrior, dt);
@@ -416,9 +428,28 @@ export class ExposureMeter {
     this.kind = null;
     this.cutLeft = 0;
     this.holdLeft = 0;
+    this.panes = [];
     this.emitterHeld = 0;
     this.lightSlow = null;
     this.lightRising = false;
+  }
+
+  /**
+   * The level that an emitter in a cabin's windows has kept over PANES_SECONDS but for the lowest quarter of the time: the glow
+   * of an entry flickers, a thruster fires past a pane, and the whole cabin would pulse with them. The first one seen, after a
+   * change of view or a look away from the windows, is taken as it is.
+   */
+  private lastingInPanes(drawn: number, dt: number): number {
+    if (this.countedView !== this.view) {
+      this.panes = [];
+      return drawn;
+    }
+    for (const p of this.panes) p.age += dt;
+    this.panes = this.panes.filter((p) => p.age > 0 && p.age < PANES_SECONDS);
+    // (Where no window is in view, nothing drawn says nothing of an emitter.)
+    if (drawn > 0 || this.histogram.some((n, i) => n > this.histogramNear[i]!)) this.panes.push({ level: drawn, age: 0 });
+    const levels = this.panes.map((p) => p.level).sort((a, b) => a - b);
+    return levels[(levels.length - 1) >> 2] ?? 0;
   }
 
   /**
@@ -465,7 +496,7 @@ export class ExposureMeter {
       this.before = device.createBuffer({ label: 'core.histogramBefore', size: beforeBytes, usage: GPUBufferUsage.STORAGE });
       this.group = null;
     }
-    device.queue.writeBuffer(this.mode, 0, new Float32Array([mode.twoExposures ? 1 : 0, mode.cabinGain, 0, 0]));
+    device.queue.writeBuffer(this.mode, 0, new Float32Array([mode.twoExposures ? 1 : 0, mode.cabinGain, frame.camera.kind === 'interior' ? 1 : 0, 0]));
     if (!this.group || hdr !== this.hdr || depth !== this.depth || sunLit !== this.sunLitView || material !== this.material) {
       this.hdr = hdr;
       this.depth = depth;
@@ -503,8 +534,8 @@ export class ExposureMeter {
 
   /**
    * After the transparent pass (and before anything else draws into the HDR target): what the effects drew in
-   * `region` (the frame's region of the largest emitter told to the meter; null: none), then the copy of this
-   * frame's counts for the readback. Nothing when the histogram pass did not run this frame.
+   * `region` (the frame's region of the largest emitter told to the meter, the whole frame from a cabin; null: none),
+   * then the copy of this frame's counts for the readback. Nothing when the histogram pass did not run this frame.
    */
   afterTransparent(encoder: GPUCommandEncoder, frame: FrameContext, perf: Perf, frameGroup: GPUBindGroup, region: DrawnRegion | null): void {
     if (!this.ranThisFrame || !this.group) return;

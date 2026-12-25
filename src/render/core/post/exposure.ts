@@ -402,9 +402,9 @@ export interface EmissiveHint {
   coverage: number;
   /**
    * The hint is for an INTERIOR view: an emitter seen through the cabin's windows (an
-   * entry sheath, a plume passing the panes). `luminance` is what the panes show of it, `coverage` the share
-   * of the frame those panes cover. It counts as part of the outside seen through the windows (the far
-   * level, the cabin's key, the far gain), and exterior and map views ignore it. Without the flag a hint is
+   * entry sheath, a plume passing the panes), as the frame drew it there (`panesHints`): `luminance` is what the
+   * panes show of it, `coverage` its share of the frame. It counts as part of the outside seen through the windows
+   * (the far level, the cabin's key, the far gain), and exterior and map views ignore it. Without the flag a hint is
    * for exterior and map views, and an interior view ignores it: its provider does not know the windows.
    */
   inside?: boolean;
@@ -486,6 +486,35 @@ export function drawnEmitter(histogramDrawn: ArrayLike<number> | undefined, samp
   let n = 0;
   for (let i = 0; i < HISTOGRAM_BINS; i++) if (binLuminance(i) >= floor) n += histogramDrawn[i]!;
   return { share: n / sampleCount, level };
+}
+
+/**
+ * The brightest of what a cabin's panes show that says nothing of an emitter's level there, as a share of the frame, and
+ * at most as a share of the panes' own pixels: the sparks of an ablating shield and a thruster's core cover next to
+ * nothing and are a hundred times as bright as the glow they stand in.
+ */
+export const PANES_SPARKS = 0.005;
+const PANES_SPARKS_OF_PANES = 0.1;
+
+/** The level of an emitter in a cabin's panes, cd/m^2, from what the frame drew beyond the cabin (0: none). */
+export function panesLevel(histogramDrawn: ArrayLike<number> | undefined, sampleCount: number): number {
+  if (!histogramDrawn) return 0;
+  const h = Float64Array.from(histogramDrawn);
+  const most = Math.min(PANES_SPARKS * sampleCount, PANES_SPARKS_OF_PANES * h.reduce((a, b) => a + b, 0));
+  for (let i = h.length - 1, left = most; i >= 0 && left > 0; i--) {
+    const sparks = Math.min(left, h[i]!);
+    h[i]! -= sparks;
+    left -= sparks;
+  }
+  return drawnEmitter(h, sampleCount)?.level ?? 0;
+}
+
+/** The hint of an INTERIOR view, an emitter of `level` in its panes: its share of the frame is what is drawn from DRAWN_RANGE_STOPS under that level up. */
+export function panesHints(histogramDrawn: ArrayLike<number> | undefined, sampleCount: number, level = panesLevel(histogramDrawn, sampleCount)): EmissiveHint[] {
+  if (!histogramDrawn || !(level > 0)) return [];
+  let drawn = 0;
+  for (let i = 0; i < HISTOGRAM_BINS; i++) if (binLuminance(i) >= level / 2 ** DRAWN_RANGE_STOPS) drawn += histogramDrawn[i]!;
+  return [{ luminance: level, coverage: drawn / sampleCount, inside: true }];
 }
 
 /**
@@ -615,9 +644,9 @@ export interface MeterInput {
    */
   sunLitFraction?: number;
   /**
-   * What the effects drew in the region of the largest emitter told to the meter (`EmissiveHint.region`): the sampled
-   * pixels there that the transparent pass made brighter by exposureMeter.ts DRAWN_GAIN and more, binned by their
-   * luminance as shown (round picture-stability 3; `drawnEmitter`). Absent or empty: nothing measured.
+   * What the effects drew in the region of the largest emitter told to the meter (`EmissiveHint.region`), in an interior
+   * view beyond the cabin: the sampled pixels there that the transparent pass made brighter by exposureMeter.ts
+   * DRAWN_GAIN and more, binned by their luminance as shown (round picture-stability 3; `drawnEmitter`). Absent or empty: nothing measured.
    */
   histogramDrawn?: ArrayLike<number>;
   /**
@@ -756,7 +785,7 @@ export function outsideMeterInput(m: MeterInput): MeterInput {
   const scale = sampled > samples ? sampled / samples : 1;
   const histogram = new Float64Array(HISTOGRAM_BINS);
   for (let i = 0; i < HISTOGRAM_BINS; i++) histogram[i] = Math.max(0, (m.histogram[i] ?? 0) - (m.histogramNear[i] ?? 0));
-  const { cabinSamples: _cabin, cabinTenth: _tenth, lit, emissive, ...rest } = m;
+  const { cabinSamples: _cabin, cabinTenth: _tenth, histogramDrawn: _panes, lit, emissive, ...rest } = m;
   return {
     ...rest,
     kind: 'external',

@@ -217,7 +217,7 @@ export interface CoreStages {
    */
   meterDisc: boolean;
   meterHistogram: boolean;
-  /** The meter's measure of what the effects draw (round picture-stability 3, B09 by day): off = the emitters as their hints say, for the A/B on one page. */
+  /** The meter's measure of what the effects draw (round picture-stability 3, B09 by day): off = the emitters as their hints say and none in a cabin's windows, for the A/B on one page. */
   meterDrawn: boolean;
   /**
    * For the perf A/B only (round picture-stability 4, item 4): the copy and the read back of the meter's counts (off:
@@ -709,6 +709,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let cloudShadow: CloudShadowParams = { near: null, far: null };
   /** Emitters over sky pixels reported by the features in `prepare` (CoreApi.addEmissiveHint), for the next metering. */
   let emissiveHints: EmissiveHint[] = [];
+  /** An emitter may stand in this frame's windows (CoreApi.addEmissiveHint `inside`): the meter measures what they show. */
+  let emitterInPanes = false;
   /** Sunlit transparents reported by the features in `prepare` (CoreApi.addLitHint), for the next metering. */
   let litHints: LitHint[] = [];
   let targets: Targets | null = null;
@@ -761,9 +763,10 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       cloudShadow = { ...cloudShadow, ...p };
     },
     addEmissiveHint(luminance, coverage, inside = false, region, lights = false) {
-      if (Number.isFinite(luminance) && Number.isFinite(coverage) && luminance > 0 && coverage > 0) {
+      if (inside) emitterInPanes = true;
+      else if (Number.isFinite(luminance) && Number.isFinite(coverage) && luminance > 0 && coverage > 0) {
         // (Rule 11: an exterior hint may say that its emitter lights the scene.)
-        emissiveHints.push({ luminance, coverage, ...(inside ? { inside } : {}), ...(region && !inside ? { region } : {}), ...(lights && !inside ? { lights: true } : {}) });
+        emissiveHints.push({ luminance, coverage, ...(region ? { region } : {}), ...(lights ? { lights: true } : {}) });
       }
     },
     addLitHint(luminance, coverage, geometry) {
@@ -1147,6 +1150,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     prevCamera = null;
     frameEpochs.reset();
     emissiveHints = [];
+    emitterInPanes = false;
     litHints = [];
     meter.restartSequence();
     shadows.restart();
@@ -1290,6 +1294,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       ...(litHints.length > 0 ? { lit: litHints, sunUnoccluded: sun.illuminance } : {}),
     }, Math.min(realDt, 0.1), stages.meterTwoExposures);
     emissiveHints = [];
+    emitterInPanes = false;
     litHints = [];
     const stepDt = Math.min(realDt, 0.1);
     // A rig's exposure hint (CameraState.exposureHint) takes the place of the meter's target: the exposure
@@ -1594,11 +1599,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
     // 9a. what the effects drew, in the region of the largest emitter told to the meter this frame (round
     // picture-stability 3: METER2 rules 4 and 7 take an emitter's share and level from what is drawn), and the copy
-    // of the frame's counts for the meter's readback.
+    // of the frame's counts for the meter's readback. (From a cabin the whole frame: the pass finds the windows in it.)
     {
       let drawnRegion: DrawnRegion | null = null;
       let largest = 0;
-      if (camera.kind !== 'interior' && stages.meterDrawn) {
+      if (camera.kind === 'interior') {
+        if (emitterInPanes && stages.meterDrawn) drawnRegion = { x0: 0, y0: 0, x1: 1, y1: 1 };
+      } else if (stages.meterDrawn) {
         for (const h of emissiveHints) {
           if (h.region && h.coverage > largest) {
             largest = h.coverage;
