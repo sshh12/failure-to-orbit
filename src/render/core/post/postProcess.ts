@@ -23,20 +23,11 @@
  * a 60,000 tap down to about 140, and a Karis average on the first bloom level clamped whatever was left
  * of an isolated source to about 1.
  *
- * THE BLOOM HAS A HISTORY (round picture-stability; B10, B12). The resolved image of a
- * source brighter than the display range and narrower than a pixel (a thin lunar crescent at the dark floor's
- * exposure, the sun's glint on a strut's joint) does not hold its energy from frame to frame: which pixels its
- * jittered samples reach, and so how much of it the resolve keeps against its variance clip, changes with the
- * jitter's phase, and a glint at the mirror angle is in one frame only. The display shows the source clipped
- * white either way; the bloom spreads the difference over a hundred pixels and more - a glow ball for one
- * frame (the crescent Moon from orbit, 1,235 px at T 32 on two of the eight phases; the lander's joint under a
- * turning camera, 4,381 px). With the bloom off nothing of it is left; with the jitter frozen the Moon has
- * none. So the bloom that is mixed into the display is the chain's result blended with its own result of the
- * frame before (BLOOM_HISTORY_WEIGHT), REPROJECTED by the scene's motion (the velocity target; the sky by the
- * camera's rotation, as the resolve does) and brought to this frame's exposure: a steady source keeps its whole
- * glow, a glow that changes takes a few frames to follow (a sixth of a second to 90 %), and an energy that
- * comes and goes with the phase is averaged instead of flashed. A cut (the resolve's own reset) starts it
- * again from the frame's bloom.
+ * The light of the history is bounded. In the squashed space everything over some 20 x white lies within a few per cent
+ * of 1: a small step up there is tens of thousands in the light, and both the variance box (which reaches past its
+ * taps) and the sharpening history filter (past its texels) take such steps where nothing is that bright. The bloom
+ * would spread each such pixel over a hundred others. So the history is never brighter than the brightest of the taps
+ * it is read from, nor than the brightest of this frame's taps.
  */
 import { MATERIAL_ID, type FrameContext, type RenderContext } from '@/core/contracts/render';
 import type { CoreApi } from '../coreApi';
@@ -67,8 +58,6 @@ export interface PostInputs {
   reactive: GPUTextureView;
   /** 'clouds.motion'. */
   cloudMotion: GPUTextureView;
-  /** The bloom's history (BLOOM_HISTORY_WEIGHT; absent: on); false: this frame's bloom alone (a measurement page's switch). */
-  bloomHistory?: boolean;
   /** The bloom's clip in exposed units (BLOOM_CLIP; absent: on); false: what enters the bloom is clipped at HDR_MAX only, as until round picture-stability 2 (a measurement page's switch). */
   bloomClip?: boolean;
 }
@@ -143,8 +132,6 @@ export function bloomWeights(height: number): { weights: number[]; blend: number
   return { weights, blend };
 }
 export const TAA_HISTORY_WEIGHT = 0.9;
-/** Weight of the bloom's history (its result of the frame before, reprojected) in the bloom the display mixes in. */
-export const BLOOM_HISTORY_WEIGHT = 0.75;
 export const RCAS_SHARPNESS = 0.87; // exp2(-0.2): the FSR "0.2 stops" setting
 
 const TAA_FS = /* wgsl */ `
@@ -167,10 +154,15 @@ fn unsquash(c: vec3f) -> vec3f { return c / max(1.0 - luminance(c), 1e-5); }
 // The history was written with the previous frame's exposure: bring it to this frame's before anything else. Its alpha is
 // the class it was written for (1 the outside, 0 the cabin, between at the window's edge), and each
 // class is pre-exposed by its own exposure: the frame's ratio, or the cabin's (equal to it with one exposure).
+var<private> historyLight: f32 = 0.0;   // the brightest tap taken so far (squashed)
 fn historyTap(uv: vec2f) -> vec3f {
   let t = textureSampleLevel(historyTex, linearClamp, uv, 0.0);
-  return squash(writeHdr(t.rgb * (taa.v.z + (taa.v.w - taa.v.z) * (1.0 - t.a))));
+  let c = squash(writeHdr(t.rgb * (taa.v.z + (taa.v.w - taa.v.z) * (1.0 - t.a))));
+  historyLight = max(historyLight, luminance(c));
+  return c;
 }
+/// 'c' (squashed) with no more light than 'most', its colour kept.
+fn atMost(c: vec3f, most: f32) -> vec3f { return c * min(1.0, most / max(luminance(c), 1e-5)); }
 /// 5-tap Catmull-Rom (the four corner taps of the 9-tap bilinear form are dropped).
 fn historyCatmullRom(uv: vec2f) -> vec3f {
   let size = vec2f(textureDimensions(historyTex));
@@ -211,6 +203,7 @@ fn historyCatmullRom(uv: vec2f) -> vec3f {
   var m2 = vec3f(0.0);
   var tapMin = pivot;
   var tapMax = pivot;
+  var tapLight = 0.0;
   var closest = 0.0;
   var closestAt = base;
   var wCentre = 0.0;
@@ -230,6 +223,7 @@ fn historyCatmullRom(uv: vec2f) -> vec3f {
       m2 += (y - pivot) * (y - pivot);
       tapMin = min(tapMin, y);
       tapMax = max(tapMax, y);
+      tapLight = max(tapLight, luminance(c));
       let dz = textureLoad(depthTex, q, 0);
       if (dz > closest) { closest = dz; closestAt = q; }
     }
@@ -259,7 +253,9 @@ fn historyCatmullRom(uv: vec2f) -> vec3f {
   if (prevUv.x <= 0.0 || prevUv.y <= 0.0 || prevUv.x >= 1.0 || prevUv.y >= 1.0) { weight = 0.0; }
   var result = colour;
   if (weight > 0.0) {
-    var h = toYcocg(historyCatmullRom(prevUv));
+    let sharp = historyCatmullRom(prevUv);
+    // (Eased in towards white: under it the filter's overshoot is what keeps the picture sharp.)
+    var h = toYcocg(atMost(sharp, mix(1.0, historyLight, smoothstep(0.75, 0.95, historyLight))));
     // Variance clip towards the neighbourhood mean (wider box when static: less flicker on thin features).
     let gamma = mix(1.25, 1.0, saturate(speedPx * 0.5));
     var lo = mean - sigma * gamma;
@@ -274,12 +270,14 @@ fn historyCatmullRom(uv: vec2f) -> vec3f {
     lo = mix(lo, min(lo, tapMin), bright);
     hi = mix(hi, max(hi, tapMax), bright);
     let centre = 0.5 * (lo + hi);
-    let extent = 0.5 * (hi - lo) + vec3f(1e-5);
+    // (The history is stored in 11 bits a channel: the box of taps that hardly differ in colour is no narrower than that
+    // rounding, or it would take a lamp's light for the sake of a hue.)
+    let extent = 0.5 * (hi - lo) + vec3f(1e-5 + 2e-3 * bright);
     let off = h - centre;
     let unit = abs(off / extent);
     let k = max(unit.x, max(unit.y, unit.z));
     if (k > 1.0) { h = centre + off / k; }
-    let hist = fromYcocg(h);
+    let hist = atMost(fromYcocg(h), tapLight);
     // When upscaling, an output pixel far from this frame's nearest sample trusts the history more.
     let fresh = mix(0.35, 1.0, saturate(wCentre * 1.6));
     weight = clamp(1.0 - (1.0 - weight) * fresh, 0.0, 0.98) * mix(1.0, 0.85, saturate(speedPx / 24.0));
@@ -340,32 +338,6 @@ const BLOOM_UP_FS = /* wgsl */ `
 }
 `;
 
-const BLOOM_TEMPORAL_FS = /* wgsl */ `
-@group(1) @binding(0) var bloomTex: texture_2d<f32>;     // the chain's result of this frame
-@group(1) @binding(1) var prevTex: texture_2d<f32>;      // the bloom of the frame before (this pass's own output)
-@group(1) @binding(2) var velocityTex: texture_2d<f32>;
-@group(1) @binding(3) var depthTex: texture_depth_2d;
-@group(1) @binding(4) var<uniform> bt: vec4f;            // x = 1 when there is no history, y = its weight, z = exposure now / exposure of the history
-@fragment fn fs(in: FullscreenOut) -> @location(0) vec4f {
-  let cur = textureSampleLevel(bloomTex, linearClamp, in.uv, 0.0).rgb;
-  if (bt.x > 0.5) { return vec4f(cur, 1.0); }
-  // Where this texel's scene was in the frame before: the motion of the surface under it, or for the sky the
-  // camera's rotation (as the resolve reprojects).
-  let rs = vec2i(frame.renderSize.xy);
-  let q = clamp(vec2i(in.uv * frame.renderSize.xy), vec2i(0), rs - 1);
-  var velocity = textureLoad(velocityTex, q, 0).xy;
-  if (textureLoad(depthTex, q, 0) == 0.0) {
-    let ndc = vec2f(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
-    let prev = frame.prevViewProj * vec4f(ndcRay(ndc), 0.0);
-    velocity = select(vec2f(0.0), (ndc - prev.xy / prev.w) * vec2f(0.5, -0.5), prev.w > 1e-6);
-  }
-  let prevUv = in.uv - velocity;
-  if (any(prevUv <= vec2f(0.0)) || any(prevUv >= vec2f(1.0))) { return vec4f(cur, 1.0); }
-  let hist = writeHdr(textureSampleLevel(prevTex, linearClamp, prevUv, 0.0).rgb * bt.z);
-  return vec4f(mix(cur, hist, bt.y), 1.0);
-}
-`;
-
 export class PostProcess {
   /** The projection is jittered: temporal anti-aliasing is active. */
   readonly temporal = true;
@@ -379,14 +351,6 @@ export class PostProcess {
   /** The first downsample, with the clip in exposed units (BLOOM_CLIP). */
   private readonly downClipPipeline: Tracked<GPURenderPipeline>;
   private readonly upPipeline: Tracked<GPURenderPipeline>;
-  private readonly bloomTemporalLayout: GPUBindGroupLayout;
-  private readonly bloomTemporalPipeline: Tracked<GPURenderPipeline>;
-  private readonly bloomTemporalUniform: GPUBuffer;
-  /** The bloom the display mixes in, this frame's and the frame before's (they swap with the resolve's history). */
-  private bloomHistory: GPUTexture[] = [];
-  private bloomHistoryViews: GPUTextureView[] = [];
-  private bloomTemporalGroups: (GPUBindGroup | null)[] = [null, null];
-  private bloomHistoryValid = false;
   private readonly taaUniform: GPUBuffer;
   private history: GPUTexture[] = [];
   private historyViews: GPUTextureView[] = [];
@@ -422,15 +386,12 @@ export class PostProcess {
     this.downPipeline = core.fullscreenPipeline({ label: 'core.bloomDown', fragment: bloomDownFs(false), layouts: [this.downLayout], targets: [{ format: this.bloomFormat }] });
     this.downClipPipeline = core.fullscreenPipeline({ label: 'core.bloomDownClip', fragment: bloomDownFs(true), layouts: [this.downLayout], targets: [{ format: this.bloomFormat }] });
     this.upPipeline = core.fullscreenPipeline({ label: 'core.bloomUp', fragment: BLOOM_UP_FS, layouts: [this.upLayout], targets: [{ format: this.bloomFormat }] });
-    this.bloomTemporalLayout = device.createBindGroupLayout({ label: 'core.bloomTemporal', entries: [tex(0), tex(1), tex(2), tex(3, 'depth'), ubo(4)] });
-    this.bloomTemporalPipeline = core.fullscreenPipeline({ label: 'core.bloomTemporal', fragment: BLOOM_TEMPORAL_FS, layouts: [this.bloomTemporalLayout], targets: [{ format: this.bloomFormat }] });
-    this.bloomTemporalUniform = device.createBuffer({ label: 'core.bloomTemporal', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.taaUniform = device.createBuffer({ label: 'core.taa', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
   /** The stage's tracked pipelines, for `shaders.warm`. */
   pipelines(): Tracked<unknown>[] {
-    return [this.taaPipeline, this.downPipeline, this.downClipPipeline, this.upPipeline, this.bloomTemporalPipeline];
+    return [this.taaPipeline, this.downPipeline, this.downClipPipeline, this.upPipeline];
   }
 
   /** (Re)allocate the display-resolution history and the bloom chain. */
@@ -438,7 +399,7 @@ export class PostProcess {
     if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
-    for (const t of [...this.history, ...this.down, ...this.up, ...this.upUniforms, ...this.bloomHistory]) t.destroy();
+    for (const t of [...this.history, ...this.down, ...this.up, ...this.upUniforms]) t.destroy();
     const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
     const make = (label: string, format: GPUTextureFormat, tw: number, th: number): GPUTexture =>
       createTextureChecked(this.device, { label, format, size: [Math.max(1, tw), Math.max(1, th)], usage }, this.core.reportError);
@@ -462,10 +423,6 @@ export class PostProcess {
     }
     this.downViews = this.down.map((t) => t.createView());
     this.upViews = this.up.map((t) => t.createView());
-    this.bloomHistory = [0, 1].map((i) => make(`core.bloomHistory${i}`, this.bloomFormat, Math.ceil(w / 2), Math.ceil(h / 2)));
-    this.bloomHistoryViews = this.bloomHistory.map((t) => t.createView());
-    this.bloomTemporalGroups = [null, null];
-    this.bloomHistoryValid = false;
     this.scrimLevels = { views: scrimLevelIndices(this.levels).map((l) => this.downViews[l]!), width: w, height: h };
     this.downGroups = [];
     this.upGroups = [];
@@ -487,7 +444,6 @@ export class PostProcess {
     if (!t || t.hdr !== inputs.hdr || t.velocity !== inputs.velocity || t.depth !== inputs.depth || t.reactive !== inputs.reactive || t.cloudMotion !== inputs.cloudMotion || t.material !== inputs.material) {
       this.taaInputs = inputs;
       this.taaGroups = [null, null];
-      this.bloomTemporalGroups = [null, null];
     }
     // Group i reads history i (the previous frame) while rendering into the other one.
     this.taaGroups[prev] ??= device.createBindGroup({
@@ -548,29 +504,6 @@ export class PostProcess {
       pass.draw(3);
       pass.end();
     }
-    // The bloom with its history (BLOOM_HISTORY_WEIGHT): this frame's into history `cur`, reading `prev`.
-    this.bloomTemporalGroups[prev] ??= device.createBindGroup({
-      label: 'core.bloomTemporal',
-      layout: this.bloomTemporalLayout,
-      entries: [
-        { binding: 0, resource: this.upViews[0]! },
-        { binding: 1, resource: this.bloomHistoryViews[prev]! },
-        { binding: 2, resource: inputs.velocity },
-        { binding: 3, resource: inputs.depth },
-        { binding: 4, resource: { buffer: this.bloomTemporalUniform } },
-      ],
-    });
-    const fresh = inputs.reset || inputs.bloomHistory === false || !this.bloomHistoryValid;
-    device.queue.writeBuffer(this.bloomTemporalUniform, 0, new Float32Array([fresh ? 1 : 0, BLOOM_HISTORY_WEIGHT * inputs.historyScale, inputs.exposureRatio, 0]));
-    {
-      const pass = encoder.beginRenderPass({ label: 'bloomTemporal', colorAttachments: [{ view: this.bloomHistoryViews[cur]!, loadOp: 'clear', storeOp: 'store' }], timestampWrites: perf.gpuPass('core.bloom') });
-      pass.setBindGroup(0, frameGroup);
-      pass.setPipeline(this.bloomTemporalPipeline.get());
-      pass.setBindGroup(1, this.bloomTemporalGroups[prev]!);
-      pass.draw(3);
-      pass.end();
-    }
-    this.bloomHistoryValid = true;
-    return { color: resolved, bloom: this.bloomHistoryViews[cur]!, scrimLevels: this.scrimLevels, bloomMix: BLOOM_MIX, sharpness: RCAS_SHARPNESS };
+    return { color: resolved, bloom: this.upViews[0]!, scrimLevels: this.scrimLevels, bloomMix: BLOOM_MIX, sharpness: RCAS_SHARPNESS };
   }
 }
