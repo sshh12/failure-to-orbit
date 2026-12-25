@@ -315,9 +315,8 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       expect(Math.sqrt(Math.max(0, falling.distance ** 2 - falling.height ** 2))).toBeLessThan(padsOf(rg.u).get(`${SITE}/${PAD}`)!.keepOutRadius);
       await rg.fly(1);
       expect(l.rangeNotices()).toEqual([]);
-      // (THE CRASH LAW OF contact-docking's 9fbf205a, request universe-directory-46: a piece of the stack that came down
-      // before it, 'Meridian M-1', meets the ground by its whole speed and is destroyed there - an impact, not the range.)
-      expect(rg.fates.map((f) => [f.name, f.reason])).toEqual([['Launch clamps', 'recovered'], ['Meridian M-1', 'impact']]);
+      // (Whole: the air does not break a stack that falls back tail first.)
+      expect(rg.fates.map((f) => [f.name, f.reason])).toEqual([['Launch clamps', 'recovered']]);
       expect(rg.island(vesselId)?.stateOf(vesselId)).not.toBeNull();
       // ANOTHER VEHICLE IS SEATED ON IT: the pad is another's from that moment, and the range acts at its next look.
       rg.u.connect('bob', 'BOB');
