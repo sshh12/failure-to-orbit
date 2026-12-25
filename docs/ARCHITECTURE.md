@@ -292,8 +292,8 @@ The page is small and holds the endpoint document, so its first script wakes the
 for ahead is listed in `src/app/start/early.json`; the build turns the list into the page's preloads. Names of files are hashes, so
 everything but the page may be kept for good. The **service worker** (`src/sw`) keeps the page of a build together with all its menu needs, or
 none of it, and packs by their hash up to a limit. The network's page always comes first. The kept one answers when there is no network,
-opens the menu, and asks for the game as soon as the server answers; a page that is too old for the server gives way to the newest kept one,
-and a page older than that is not taken from the edge again.
+opens the menu, and asks for the game as soon as the server answers; a page that is too old for the server gives way to the newest kept one.
+A page of a build the browser had before may be an old one from the edge or a release taken back, so the worker then asks the server itself.
 
 The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
 build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,

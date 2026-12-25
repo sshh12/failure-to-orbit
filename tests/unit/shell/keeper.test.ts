@@ -1,6 +1,6 @@
 /** What a return visit gets: from the network when it is quick, from the device otherwise, and never half of a build. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createKeeper, type Keeper, type KeptBuild } from '@/sw/keeper';
+import { BUILD_META, createKeeper, type Keeper, type KeptBuild } from '@/sw/keeper';
 import { hashOf } from './pageHost';
 
 const ORIGIN = 'https://page.example';
@@ -43,8 +43,9 @@ class Caches {
 }
 
 const FONT = '/assets/ui/fonts/a.woff2';
-const buildOf = (n: number): KeptBuild => ({ hash: `h${n}`, main: `/assets/main-${n}aaaaaaa.js`, start: [`/assets/main-${n}aaaaaaa.js`, '/assets/link-shared00.js'], beside: [FONT] });
-const pageOf = (n: number, words = ''): string => `<!doctype html><html lang="en"><meta name="fto-main" content="${buildOf(n).main}">${words}</html>`;
+const mainOf = (n: number): string => `/assets/main-${n}aaaaaaa.js`;
+const buildOf = (n: number): KeptBuild => ({ hash: `h${n}`, start: [mainOf(n), '/assets/link-shared00.js'], beside: [FONT] });
+const pageOf = (n: number, words = ''): string => `<!doctype html><html lang="en"><meta name="fto-main" content="${mainOf(n)}"><meta name="${BUILD_META}" content="h${n}">${words}</html>`;
 
 let caches: Caches;
 /** The page's server: path -> body, or a status, or what never comes. */
@@ -64,8 +65,8 @@ const fetched = (input: Request | string): Promise<Response> => {
   return Promise.resolve(new Response(got, { headers: { 'Cross-Origin-Embedder-Policy': 'require-corp', 'Content-Encoding': 'br', 'Content-Length': '3' } }));
 };
 
-const worker = (n: number, packBytes = 1e6): Keeper =>
-  createKeeper({ build: buildOf(n), origin: ORIGIN, caches, fetch: fetched, wait: () => new Promise((r) => setTimeout(r, 5)), now: () => clock, hash: (b) => Promise.resolve(hashOf(new Uint8Array(b))), packBytes });
+const worker = (n: number, packBytes = 1e6, build = buildOf(n)): Keeper =>
+  createKeeper({ build, origin: ORIGIN, caches, fetch: fetched, wait: () => new Promise((r) => setTimeout(r, 5)), now: () => clock, hash: (b) => Promise.resolve(hashOf(new Uint8Array(b))), packBytes });
 
 const put = (n: number): void => {
   site.set('/', pageOf(n));
@@ -139,12 +140,12 @@ describe('a page that was here before', () => {
   it('is not left half kept: a file that does not come, or another build under the address, and nothing changes', async () => {
     await installed(1);
     put(2);
-    site.delete(buildOf(2).main);
+    site.delete(mainOf(2));
     await expect(worker(2).install()).rejects.toThrow(/404/);
     put(3);
     await expect(worker(2).install()).rejects.toThrow(/another build/);
     online = false;
-    expect(await opened(worker(1))).toContain(buildOf(1).main);
+    expect(await opened(worker(1))).toContain(mainOf(1));
   });
 });
 
@@ -157,7 +158,7 @@ describe('a new version', () => {
     await second.activate();
     online = false;
     // A page of the first build, now with the second worker.
-    expect((await get(second, buildOf(1).main))!.status).toBe(200);
+    expect((await get(second, mainOf(1)))!.status).toBe(200);
     online = true;
     const third = await installed(3);
     await third.activate();
@@ -176,6 +177,51 @@ describe('a new version', () => {
     expect(await opened(second)).toBe(pageOf(2));
     site.set('/', pageOf(3));
     expect(await opened(second)).toBe(pageOf(3));
+  });
+
+  it('THAT IS TAKEN BACK IS GONE WITH THE NEXT VISIT: the page is the one its server has now, though this device knew it before', async () => {
+    const first = await installed(1);
+    const second = await installed(2);
+    await second.activate();
+    put(1);
+    for (let visit = 0; visit < 2; visit++) expect(await opened(second)).toBe(pageOf(1));
+    // (The older page still works, and so it is what one gets when the server does not say which is up.)
+    for (const trouble of ['silence', 502] as const) {
+      site.set('/index.html', trouble);
+      expect(await opened(second)).toBe(pageOf(1));
+    }
+    put(1);
+    await first.install();
+    await first.activate();
+    online = false;
+    expect(await opened(first)).toContain(mainOf(1));
+  });
+
+  it('of the same program with other definitions is a version like any other: its page comes from the network, and is never kept with files that are not its own', async () => {
+    const facts = (n: number): string => `/assets/menu-facts-${n}bbbbbbb.json`;
+    const version = (n: number): KeptBuild => ({ hash: `defs${n}`, start: [mainOf(1), facts(n)], beside: [FONT] });
+    const release = (n: number): string => {
+      const page = `<!doctype html><html lang="en"><meta name="fto-main" content="${mainOf(1)}"><meta name="fto-menu-facts" content="${facts(n)}"><meta name="${BUILD_META}" content="defs${n}"></html>`;
+      for (const path of ['/', '/index.html']) site.set(path, page);
+      for (const file of version(n).start) site.set(file, `code ${file}`);
+      return page;
+    };
+    release(1);
+    const first = worker(1, 1e6, version(1));
+    await first.install();
+    const page = release(2);
+    expect(await opened(first)).toBe(page);
+    await settled();
+    online = false;
+    expect(await opened(first)).toContain(facts(1));
+    online = true;
+    const second = worker(1, 1e6, version(2));
+    await second.install();
+    expect(await opened(second)).toBe(page);
+    await settled();
+    online = false;
+    expect(await opened(second)).toContain(facts(2));
+    expect((await get(second, facts(2)))!.status).toBe(200);
   });
 });
 
@@ -231,6 +277,6 @@ it('everything else is left to the browser', async () => {
   const k = await installed(1);
   for (const path of ['/endpoints.json', '/version.json', '/device', '/status.json', '/defs/x.json', '/assets/vehicle/hull.png', '/assets/map-bbbbbbbb.js?v=1']) expect(await get(k, path), path).toBeNull();
   expect(await get(k, '/probe', { navigate: true })).toBeNull();
-  expect(await get(k, buildOf(1).main, { headers: { Range: 'bytes=0-9' } })).toBeNull();
+  expect(await get(k, mainOf(1), { headers: { Range: 'bytes=0-9' } })).toBeNull();
   expect(await get(k, '/', { method: 'POST' })).toBeNull();
 });

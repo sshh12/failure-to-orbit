@@ -9,7 +9,7 @@
  *                           from ENDPOINT_GATE, ENDPOINT_API, ENDPOINT_PUB (comma-separated, in order)
  *   /assets/<name>-<hash>.* hashed build assets, immutable, of this build and of those kept from before it
  *                           (deploy/build/keep-previous.mjs); other files of the build revalidate
- *   /build.json             what the next build has to keep: those files, by hash, and the packs of place-packs.json
+ *   /build.json             what the next build has to keep: those files, by hash, and the packs that pages name
  *   /pack/<hash>.pack       the boot pack and every pack of place-packs.json (this build's and the kept ones'), whole:
  *                           no range, because the edge holds whole answers only. Read from the packs bucket when first
  *                           asked for, checked, and sent from this process's disk (deploy/roles/packFiles.ts)
@@ -46,11 +46,12 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { getBytes, packKey, presignGet, s3For, bucketFromEnv, type BucketConfig } from '../packs/bucket';
 import { bootOfOtherTiles, packSetsFromEnv } from '../packs/packList';
 import { deviceTicket } from './deviceTicket';
-import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, limited, SHARED_BYTES, splitUrl } from './http';
+import { addressHeaders, admitAnswer, clientAddress, empty, IMMUTABLE, ISOLATION, json, limited, SHARED_BYTES, splitUrl } from './http';
 import { PackFiles, packsOf, type PackObject, type ServedPack } from './packFiles';
 import { createMirrorHandler, mirrorOptionsFromEnv } from './packs';
 import type { RoleContext, RoleHandle, RoleModule } from './types';
@@ -327,7 +328,17 @@ const shellRole: RoleModule = {
         const file = path.join(assets!, name);
         if (HASHED_ASSET.test(`/assets/${name}`) && !old.has(`/assets/${name}`)) files.push({ path: `/assets/${name}`, hash: await hashOf(file), bytes: fs.statSync(file).size, replaced: null });
       }
-      return { v: 1, files: [...files, ...kept.files], packs: [...listed.map((p) => ({ ...p, replaced: null })), ...kept.packs] };
+      // (Each pack once: the one a page of today names is not on its way out.)
+      const packs = new Map([...kept.packs, ...[...listed, bootPack].map((p) => ({ ...p, replaced: null }))].map((p) => [p.hash, p]));
+      return { v: 1, files: [...files, ...kept.files], packs: [...packs.values()] };
+    };
+
+    /** The body of an answer that was admitted. Whoever leaves in the middle of it leaves no file open. */
+    const send = (res: http.ServerResponse, body: Readable, admitted: { sent: number }): void => {
+      body.on('data', (c: Buffer) => (admitted.sent += c.length));
+      body.on('error', () => res.destroy());
+      res.on('close', () => body.destroy());
+      body.pipe(res);
     };
 
     const sendPack = async (req: http.IncomingMessage, res: http.ServerResponse, pack: ServedPack): Promise<true> => {
@@ -346,8 +357,8 @@ const shellRole: RoleModule = {
         return true;
       }
       // Reserved before it is sent (a hard stop); past the budget or the stream caps, the bucket's presigned copy.
-      const admission = ctx.egress.admit('boot', object.bytes, clientAddress(req));
-      if (!admission) {
+      const admitted = admitAnswer(ctx.egress, 'boot', object.bytes, req, res);
+      if (!admitted) {
         // (The copy as it is read: the bucket does not say how an object is compressed.)
         const url = await presignGet(client, bucket, packKey(pack.hash), Date.now());
         res.writeHead(302, { ...SHARED_BYTES, Location: url, 'Cache-Control': 'no-store', 'Content-Length': '0' });
@@ -358,20 +369,13 @@ const shellRole: RoleModule = {
         ctx.log.error('pack-not-read', { hash: object.hash, error: (e as Error).message });
         return null;
       });
-      if (!file) {
-        admission.settle(0);
-        return empty(res, 503, { ...SHARED_BYTES, 'Retry-After': '5' });
+      if (res.destroyed) {
+        await file?.close();
+        return true;
       }
+      if (!file) return empty(res, 503, { ...SHARED_BYTES, 'Retry-After': '5' });
       res.writeHead(200, headers);
-      let sent = 0;
-      const stream = file.createReadStream();
-      stream.on('data', (c) => (sent += c.length));
-      stream.on('error', () => res.destroy());
-      res.on('close', () => {
-        stream.destroy();
-        admission.settle(sent);
-      });
-      stream.pipe(res);
+      send(res, file.createReadStream(), admitted);
       return true;
     };
 
@@ -385,6 +389,7 @@ const shellRole: RoleModule = {
       if (!form) return false;
       const st = form.stats;
       const etag = `"${await hashOf(form.file)}${form.coding ? `-${form.coding}` : ''}"`;
+      if (res.destroyed) return true;
       const headers: Record<string, string> = { ...ISOLATION, 'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache, ETag: etag };
       if (form.varies) headers['Vary'] = 'Accept-Encoding';
       if (form.coding) headers['Content-Encoding'] = form.coding;
@@ -405,17 +410,10 @@ const shellRole: RoleModule = {
         return true;
       }
       // The length is reserved before a byte is sent: the client budget is a hard stop.
-      const admission = ctx.egress.admit('client', end - start, clientAddress(req));
-      if (!admission) return limited(res, ctx.egress, ISOLATION);
+      const admitted = admitAnswer(ctx.egress, 'client', end - start, req, res);
+      if (!admitted) return limited(res, ctx.egress, ISOLATION);
       res.writeHead(status, headers);
-      let sent = 0;
-      const stream = fs.createReadStream(form.file, whole ? {} : { start, end: end - 1 });
-      stream.on('data', (c) => (sent += c.length));
-      res.on('close', () => {
-        if (!stream.destroyed) stream.destroy();
-        admission.settle(sent);
-      });
-      stream.pipe(res);
+      send(res, fs.createReadStream(form.file, whole ? {} : { start, end: end - 1 }), admitted);
       return true;
     };
 

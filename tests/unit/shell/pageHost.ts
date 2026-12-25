@@ -15,6 +15,9 @@ export const hashOf = (b: Uint8Array | string): string => createHash('sha256').u
 
 export interface PageHost {
   url: string;
+  egress: EgressMeter;
+  /** The hashes `/build.json` tells the next build to go on serving packs for. */
+  packsToKeep(): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -41,6 +44,7 @@ export async function hostPage(o: HostOptions): Promise<PageHost> {
     return at;
   };
   const handlers: RouteHandler[] = [];
+  const egress = new EgressMeter(o.egress ?? { budgets: {} });
   const ctx: RoleContext = {
     name: 'shell',
     env: {
@@ -62,7 +66,7 @@ export async function hostPage(o: HostOptions): Promise<PageHost> {
       ...o.env,
     },
     log: createLogger({}, () => undefined),
-    egress: new EgressMeter(o.egress ?? { budgets: {} }),
+    egress,
     build: { buildId: 'test', nodeImageDigest: null, bundleHash: null, commit: null },
     http: { add: (h) => handlers.push(h), port: 0 },
     services: { packList: null },
@@ -83,10 +87,35 @@ export async function hostPage(o: HostOptions): Promise<PageHost> {
   });
   await new Promise<void>((r) => server.listen(o.port ?? 0, '127.0.0.1', r));
   for (let i = 0; i < 200 && !role.health().ok; i++) await new Promise((r) => setTimeout(r, 25));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    url,
+    egress,
+    packsToKeep: async () => (JSON.parse((await ask(`${url}/build.json`)).body.toString('utf8')) as { packs: { hash: string }[] }).packs.map((p) => p.hash),
     async close() {
       await role.drain('the test is over', 0);
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    },
+  };
+}
+
+/** The bucket as it is far away: what is asked of it while it is held gets its answer when `hold` is let go. */
+export async function farBucket(bucket: StandIn): Promise<{ url: string; hold(): () => void; close(): Promise<void> }> {
+  let held = Promise.resolve();
+  const server = http.createServer(async (req, res) => {
+    await held;
+    http.get({ host: '127.0.0.1', port: bucket.port, path: req.url, headers: req.headers }, (from) => from.pipe(res.writeHead(from.statusCode ?? 502, from.headers)));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    hold() {
+      let letGo = (): void => undefined;
+      held = new Promise((r) => (letGo = r));
+      return letGo;
+    },
+    async close() {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
     },

@@ -32,7 +32,8 @@ export async function newestWorker(): Promise<void> {
   const taken = new Promise<void>((resolve) => container.addEventListener('controllerchange', () => resolve(), { once: true }));
   const work = async (): Promise<void> => {
     await registration.update();
-    const next = registration.waiting ?? registration.installing;
+    // (One that installs is newer than one that waits.)
+    const next = registration.installing ?? registration.waiting;
     if (!next) return;
     if (next.state === 'installing') {
       await new Promise<void>((resolve) => next.addEventListener('statechange', () => resolve(), { once: true }));

@@ -4,13 +4,15 @@
  *
  * A BUILD IS KEPT WHOLE OR NOT AT ALL: its page and all that its menu needs lie in one cache, filled before the worker counts
  * as installed. So the page that opens without a network never names a file that is not here.
+ *
+ * WHICH BUILD IS UP is the server's word alone: a build that was here before may be an old page the edge still holds, or the
+ * one the operator has gone back to.
  */
 
 /** The build a worker was made with (tools/server/swPlugin.ts). */
 export interface KeptBuild {
+  /** As the build's page names it (`BUILD_META`): one that names another belongs to another build, also when it runs the same program. */
   hash: string;
-  /** The program's chunk as the page names it: a page that names another belongs to another build. */
-  main: string;
   /** Hashed files the menu needs. */
   start: string[];
   /** Files the menu needs whose names say nothing of their contents. */
@@ -41,10 +43,14 @@ export interface Keeper {
   answer(request: Request, preload: Promise<Response | undefined> | undefined, later: (work: Promise<unknown>) => void): Promise<Response> | null;
 }
 
+/** The meta element of a built page that names its build. */
+export const BUILD_META = 'fto-build';
+
 const BUILDS = 'fto-build-';
 const PACKS = 'fto-packs';
+/** (Never held by the edge: whoever asks for it hears from the server.) */
 const PAGE = '/index.html';
-/** The network has this long to bring the page, ms. */
+/** The network has this long to bring the page, and the server as long again to say which build is up, ms. */
 const PAGE_MS = 1000;
 /** From that word to the page's request, ms. */
 const OPEN_MS = 10_000;
@@ -54,6 +60,8 @@ const PACK = /^\/pack\/([0-9a-f]{32})\.pack$/;
 const REFRESHED = /^\/(icons\/|manifest\.webmanifest$)/;
 /** (What an answer varies by is how it was compressed, and that is undone here.) */
 const BY_ADDRESS: CacheQueryOptions = { ignoreVary: true };
+
+const buildOf = (page: string): string | null => new RegExp(`<meta name="${BUILD_META}" content="([^"]+)"`).exec(page)?.[1] ?? null;
 
 export function createKeeper(o: KeeperParts): Keeper {
   const own = BUILDS + o.build.hash;
@@ -89,20 +97,18 @@ export function createKeeper(o: KeeperParts): Keeper {
   };
   const keepPage = async (res: Response): Promise<void> => {
     const text = await res.text();
-    if (!text.includes(o.build.main)) return;
+    if (buildOf(text) !== o.build.hash) return;
     const headers = new Headers(res.headers);
     for (const name of ['content-encoding', 'content-length', 'etag']) headers.delete(name);
     await put(own, PAGE, new Response(text, { headers }));
   };
 
-  /** The page of a build that was here before this one: the edge hands it out for some minutes after a deploy. */
-  const outlived = async (text: string): Promise<boolean> => {
-    const main = /name="fto-main" content="([^"]+)"/.exec(text)?.[1];
-    if (main === undefined) return false;
+  const wasBefore = async (page: string): Promise<boolean> => {
     const builds = (await o.caches.keys()).filter((name) => name.startsWith(BUILDS));
-    for (const name of builds.slice(0, builds.indexOf(own))) if (await (await o.caches.open(name)).match(main, BY_ADDRESS)) return true;
-    return false;
+    return builds.slice(0, builds.indexOf(own)).includes(`${BUILDS}${buildOf(page)}`);
   };
+  /** What `work` brings in time, or null. */
+  const inTime = (work: Promise<Response>): Promise<Response | null> => Promise.race([work.catch(() => null), o.wait(PAGE_MS).then(() => null)]);
 
   const page = async (request: Request, preload: Promise<Response | undefined> | undefined, later: (work: Promise<unknown>) => void): Promise<Response> => {
     if (o.now() - openAt < OPEN_MS) {
@@ -111,16 +117,12 @@ export function createKeeper(o: KeeperParts): Keeper {
       if (mine) return mine;
     }
     const network = (async () => (await preload) ?? (await o.fetch(request)))();
-    const failed = Symbol();
-    const first = await Promise.race([network.catch(() => failed), o.wait(PAGE_MS).then(() => null)]);
-    if (first instanceof Response && first.status < 500) {
-      if (first.status !== 200) return first;
-      const again = first.clone();
-      if (await outlived(await first.clone().text())) return (await ownPage(false)) ?? first;
-      later(keepPage(again).catch(() => undefined));
-      return first;
-    }
-    return (await ownPage(true)) ?? network;
+    let up = await inTime(network);
+    if (!up || up.status >= 500) return (await ownPage(true)) ?? network;
+    if (up.status !== 200) return up;
+    if (await wasBefore(await up.clone().text())) up = (await inTime(fetched(PAGE, { cache: 'no-cache' }))) ?? up;
+    later(keepPage(up.clone()).catch(() => undefined));
+    return up;
   };
 
   const hashed = async (request: Request, address: string, later: (work: Promise<unknown>) => void): Promise<Response> => {
@@ -186,7 +188,7 @@ export function createKeeper(o: KeeperParts): Keeper {
     async install() {
       const res = await fetched(PAGE, { cache: 'no-store' });
       const again = res.clone();
-      if (!(await res.text()).includes(o.build.main)) throw new Error('another build is up by now');
+      if (buildOf(await res.text()) !== o.build.hash) throw new Error('another build is up by now');
       await Promise.all([
         ...o.build.start.map(async (address) => put(own, address, (await o.caches.match(address, BY_ADDRESS)) ?? (await fetched(address)))),
         ...o.build.beside.map(async (address) => put(own, address, await fetched(address, { cache: 'no-cache' }))),

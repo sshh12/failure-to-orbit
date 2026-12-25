@@ -1,12 +1,13 @@
 /** What a player's browser gets from the page's address, before and after a deploy. */
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startBucketStandIn, type StandIn } from '../../../deploy/local/bucketStandIn';
-import { ask, hashOf, hostPage, type HostOptions, type PageHost } from './pageHost';
+import { ask, farBucket, hashOf, hostPage, type HostOptions, type PageHost } from './pageHost';
 
 interface KeepStep {
   KEPT_MS: number;
@@ -139,6 +140,27 @@ describe('a pack of a place or a thing', () => {
   });
 });
 
+it('A DOWNLOAD THAT IS GIVEN UP WHILE THE BUCKET IS STILL ASKED TAKES NO PLACE from the next: whole packs and slices', async () => {
+  const { listed, body } = pack('a slow place');
+  const far = await farBucket(bucket);
+  const two = { total: 2, perAddress: 2 };
+  const h = await host(build('slow', {}), { packs: { a: listed }, env: { PACKS_ENDPOINT: far.url }, egress: { budgets: {}, streams: { boot: two, mirror: two } } });
+  for (const [route, at] of [['boot', `/pack/${listed.hash}.pack`], ['mirror', `/p/${listed.hash}/65536/0`]] as const) {
+    const url = h.url + at;
+    const letGo = far.hold();
+    const given = Array.from({ length: 2 }, () => http.get(url).on('error', () => undefined));
+    await expect.poll(() => h.egress.inFlight(route)).toBe(2);
+    expect((await ask(url)).status, at).toBe(route === 'boot' ? 302 : 429);
+    for (const request of given) request.destroy();
+    await new Promise((r) => setTimeout(r, 100));
+    letGo();
+    await new Promise((r) => setTimeout(r, 100));
+    const next = await ask(url);
+    expect([next.status, next.body.equals(body)], at).toEqual([200, true]);
+  }
+  await far.close();
+});
+
 describe('a deploy', () => {
   it('A PAGE THAT WAS OPEN BEFORE IT STILL LOADS ITS LATE CHUNK AND ITS PLACES, also after the next one, and no longer after two days', async () => {
     const place = pack('a place of the first build');
@@ -161,6 +183,19 @@ describe('a deploy', () => {
       expect((await ask(`${last.url}/assets/${h === second ? 'main-dddddddd' : 'main-eeeeeeee'}.js`)).status).toBe(200);
     }
     expect(said.filter((l) => !/files \(/.test(l))).toEqual([]);
+  });
+
+  it('that changes no pack makes the list of those to keep no longer, and a page from before a new boot pack still gets its own', async () => {
+    const packs = { place: pack('a place that stays').listed };
+    const old = pack('an earlier boot pack').listed;
+    let h = await host(build('list-0', {}), { packs, boot: { hash: old.hash, bytes: old.bytes } });
+    for (let n = 1; n < 4; n++) {
+      const client = build(`list-${n}`, {});
+      await keepPrevious({ from: h.url, into: client, now: n, log: () => undefined });
+      h = await host(client, { packs });
+      expect((await h.packsToKeep()).sort()).toEqual([packs.place.hash, old.hash, boot.hash].sort());
+    }
+    expect((await ask(`${h.url}/pack/${old.hash}.pack`)).status).toBe(200);
   });
 
   it('is not stopped by a page that is not there, answers nonsense or loses a file', async () => {

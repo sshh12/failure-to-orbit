@@ -112,7 +112,7 @@ describe.skipIf(!fs.existsSync(chromium.executablePath()))('the built page', () 
     await context.close();
   }, 120_000);
 
-  it('A SECOND VISIT WITHOUT A NETWORK OPENS THE MENU, and the game loads when the network is back; after a deploy the same holds for the new version', async () => {
+  it('A SECOND VISIT WITHOUT A NETWORK OPENS THE MENU, and the game loads when the network is back; after a deploy the same holds for the new version, until that is taken back', async () => {
     const context = await newContext();
     await serve('first');
     const first = await visit(context);
@@ -154,6 +154,13 @@ describe.skipIf(!fs.existsSync(chromium.executablePath()))('the built page', () 
     const fourth = await visit(context);
     await menuIsUp(fourth);
     expect(await fourth.evaluate(() => (globalThis as { version?: number }).version)).toBe(2);
+
+    // And when the operator goes back to the version before, so does the page, though the worker of the newer one is in charge.
+    await serve('first');
+    await context.setOffline(false);
+    await fourth.reload();
+    await menuIsUp(fourth);
+    expect(await fourth.evaluate(() => (globalThis as { version?: number }).version)).toBeUndefined();
     await context.close();
   }, 180_000);
 
