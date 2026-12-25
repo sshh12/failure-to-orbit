@@ -116,6 +116,7 @@ import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
+import { personOf, seatsIn } from './persons';
 import { TPS, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, viewOf } from './solid';
@@ -910,8 +911,14 @@ const craftOf = (rec: VesselRec, pilot: PilotRec) => rec.crafts.find((c) => c.cr
 export function resumedOf(u: Universe, accountId: string, queued: Omit<EnterQueuedMessage, 'type'> | null, lastInputSeq: number): WelcomeMessage['resumed'] {
   const pilot = u.pilots.get(accountId);
   const rec = pilot && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (!pilot || (!rec && queued === null)) return null;
-  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+  if (!pilot || (!rec && queued === null && pilot.clockId === null)) return null;
+  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : pilot.clockId !== null ? craftUnder(u, accountId) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+}
+
+/** The craft somebody stands in; null: on the ground. */
+function craftUnder(u: Universe, accountId: string): string | null {
+  const frame = personOf(u, accountId)?.doc.frame;
+  return frame?.kind === 'part' ? frame.craft : null;
 }
 
 /** `entered` from the directory's effect: the seat that was taken, with the number its samples and buttons name it by. */
@@ -919,8 +926,17 @@ export function enteredOf(u: Universe, e: Extract<Effect, { kind: 'seatResult' }
   const pilot = u.pilots.get(e.accountId);
   const rec = e.ok && e.vesselId !== null ? u.vessel(e.vesselId) : null;
   if (!rec || !pilot || e.clockId === null) return { type: 'entered', reqId: e.reqId, result: { ok: false, reason: e.reason ?? 'Refused', instead: null } };
+  return { type: 'entered', reqId: e.reqId, result: whereNow(u, pilot, null)! };
+}
+
+/** Where a pilot is, as they are told when they have come in: in a seat, or on their feet. Null: in the menu. */
+export function whereNow(u: Universe, pilot: PilotRec, say: string | null): Extract<EnteredMessage['result'], { ok: true }> | null {
+  if (pilot.clockId === null) return null;
+  const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
+  if (!rec) return { ok: true, clockId: pilot.clockId, person: 0, station: 0, profile: u.rules.person?.profile ?? '', craft: craftUnder(u, pilot.accountId), say };
   const craft = craftOf(rec, pilot);
-  return { type: 'entered', reqId: e.reqId, result: { ok: true, clockId: e.clockId, person: 0, station: pilot.station, profile: craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say: null } };
+  const seat = pilot.seatAt && seatsIn(u, pilot.seatAt.key.craft).find((s) => s.item === pilot.seatAt!.item && s.key.part === pilot.seatAt!.key.part);
+  return { ok: true, clockId: pilot.clockId, person: 0, station: pilot.station, profile: seat ? (seat.profile ?? '') : craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say };
 }
 
 /** `notice` from the directory's effect: the keep-out of an island above its budget, else information. */

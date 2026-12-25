@@ -13,6 +13,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { createIsland } from '@/sim/island';
 import { standing } from '@/sim/settlement/build';
 import { crewsOf } from '@/universe/access';
+import { seatsIn } from '@/universe/persons';
 import { viewOf } from '@/universe/solid';
 import { box, truck, yardSetup } from '../unit/docking/stacks';
 import { makersOf, moduleOfClass } from '../unit/settlement/kit';
@@ -247,6 +248,34 @@ describe('what is in the way on the ground is told by its shape', () => {
     expect(clockOf(rg, 'ann')).toBe('live');
   });
 
+  it('who sat down in the present and has gone ahead since is in nobody\'s way here', async () => {
+    const y = await yard();
+    const { rg } = y;
+    y.put(1, rg.u.liveTick(), [{ id: 'b', owner: 'bob', kind: 'truck' }]);
+    rg.seat('bob', 'b');
+    await rg.fly(1);
+    expect(ask(rg, 'bob', { kind: 'jumpToTick', tick: rg.u.liveTick() + 2 * DAY })).toMatchObject({ ok: true });
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    rg.seat('ann', 'a');
+    expect(ask(rg, 'ann')).toMatchObject({ ok: true, clockId: 'live' });
+  });
+
+  it('who stands there since the time they were at has ended is waited for like anybody', async () => {
+    const y = await yard();
+    const { rg } = y;
+    y.put(-300, rg.u.liveTick() + DAY, [{ id: 's', owner: 'sam', kind: 'truck' }]);
+    const { clockId } = rg.seat('sam', 's');
+    rg.u.connect('wren', 'WREN');
+    rg.u.pilots.get('wren')!.clockId = clockId;
+    y.walks('wren', 1, clockId);
+    rg.u.leave('sam');
+    await rg.fly(1);
+    expect(clockOf(rg, 'wren')).toBe('live');
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    rg.seat('ann', 'a');
+    expect(ask(rg, 'ann')).toMatchObject({ ok: false, why: 'people', reason: expect.stringContaining('WREN is walking where you would stand') });
+  });
+
   it('who went elsewhere in time instead is not brought home when the place is free', async () => {
     const y = await yard();
     const { rg } = y;
@@ -341,6 +370,32 @@ describe('a lander with a truck aboard, its pilot and a friend in the truck', ()
   });
 });
 
+describe('two in one truck come home', () => {
+  it.each(['first', 'last'] as const)('each sits where they sat, the friend in the %s seat, which they had asked for', async (which) => {
+    const y = await yard();
+    const { rg } = y;
+    rg.u.crews = crewsOf([{ format: 1, id: 'crew-1', name: 'Moon Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'crew-1', kind: 'truck' }]);
+    const { craftId } = rg.u.vessel('a')!.crafts[0]!;
+    const seats = seatsIn(rg.u, craftId).map((s) => s.item);
+    const his = which === 'first' ? seats[0]! : seats[seats.length - 1]!;
+    rg.u.connect('bob', 'BOB');
+    expect(rg.u.enter('bob', { kind: 'station', craft: craftId, station: his })).toMatchObject({ ok: true });
+    rg.host.settle();
+    rg.seat('ann', 'a');
+    await rg.fly(1);
+    const sits = (): Record<string, unknown> => Object.fromEntries(['ann', 'bob'].map((who) => [who, [rg.island('a')!.seatOf(who)?.item, rg.u.pilots.get(who)!.seatAt?.item, rg.u.persons.get(who)!.doc.hold?.item]]));
+    const hers = which === 'first' ? seats[1]! : seats[0]!;
+    const were = { ann: [hers, hers, hers], bob: [his, his, his] };
+    expect(sits()).toEqual(were);
+    const asked = ask(rg, 'ann');
+    expect(ask(rg, 'bob', { kind: 'reply', proposalId: asked.proposalId!, accept: true })).toMatchObject({ ok: true });
+    expect([clockOf(rg, 'ann'), clockOf(rg, 'bob')]).toEqual(['live', 'live']);
+    await rg.fly(1);
+    expect(sits()).toEqual(were);
+  });
+});
+
 describe('who stands on something and takes their time ahead', () => {
   async function aboard(owner: string): Promise<Yard> {
     const y = await yard();
@@ -393,7 +448,8 @@ describe('on foot', () => {
     link(rg, 'ann', 'eve');
     expect(ask(rg, 'ann')).toMatchObject({ ok: true, clockId: 'live' });
     expect(rg.u.pilots.get('ann')!.clockId).toBe('live');
-    expect(Object.fromEntries([...rg.u.persons.values()].map((p) => [p.doc.account, p.doc.clockId]))).toEqual({ ann: 'live', eve: 'live', cy: clockId });
+    expect(rg.seen, 'her page is told').toContainEqual({ kind: 'seat', accountId: 'ann', vesselId: null, clockId: 'live' });
+    expect(Object.fromEntries([...rg.u.persons.values()].map((p) => [p.doc.account, p.doc.clockId]))).toEqual({ ann: 'live', eve: 'live', cy: clockId, bob: clockId });
     expect(Math.abs(ahead(rg, 'a'))).toBeLessThan(1e-3);
     for (const id of ['s', 'b']) expect(ahead(rg, id), id).toBeCloseTo(3, 3);
     expect(clockOf(rg, 'bob')).not.toBe('live');

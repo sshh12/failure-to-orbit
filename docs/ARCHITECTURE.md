@@ -114,7 +114,9 @@ in a turn (W2). There is no rider mode. What rests on something is **held** by i
 disturbed (on the ground; on what moves: W2; wheels, ships, aircraft, lifts and latches: W3).
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
-float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place.
+float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a
+document of the directory (`src/universe/persons.ts`), and whoever comes back is where it says, in a seat or on their feet
+(`src/universe/enter.ts`).
 
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are integrated.
 Bodies follow ephemerides fitted to JPL Horizons. A blow is judged by the speed along the normal.

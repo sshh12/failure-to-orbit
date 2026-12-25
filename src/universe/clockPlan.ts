@@ -28,6 +28,7 @@ import { isLost, removeVessel } from './removal';
 import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';
+import { clockEnds } from './persons';
 import { craftText } from './pilotList';
 import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type ProposalRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
@@ -825,6 +826,7 @@ export function dropClockIfEmpty(u: UniverseCore, clock: ClockRec): boolean {
   if ((u.fateWatch.get(clock.id)?.size ?? 0) > 0) repaceFrom(u, clock, true);
   if (clock.kind === 'cohort') return false;
   u.clocks.delete(clock.id);
+  clockEnds(u, clock.id);
   u.disarm(`clock:${clock.id}`);
   u.disarm(`fate:${clock.id}`);
   u.fateWatch.delete(clock.id);

@@ -22,6 +22,7 @@ import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
 import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
+import { enter, type Entered, type WayIn } from './enter';
 import { abandon, noteOutage, sweep, sweepDue, type SweepReport } from './keep';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
@@ -273,6 +274,11 @@ export class Universe extends UniverseCore {
   /** An explicit leave (U16): the throttle is closed at that tick; the craft goes passive or flies on unattended. */
   leave(accountId: string): { ok: boolean; reason?: string } {
     return this.done(endSeat(this, accountId, true));
+  }
+
+  /** Come into the world, or go somewhere else in it. (`wait`: the same is asked again when the ground there is in.) */
+  enter(accountId: string, request: WayIn, padReady = false): Entered {
+    return this.done(enter(this, accountId, request, padReady));
   }
 
   /** Take the seat of one of the account's craft (U8b). */

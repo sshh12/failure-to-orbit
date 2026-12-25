@@ -20,6 +20,7 @@ import { restsAs } from '../footprint';
 import type { HostImpl } from '../host';
 import { craftText } from '../pilotList';
 import type { PortVessel } from '../port';
+import { sessionId } from '../principal';
 import { TPS } from '../records';
 import { islandOfMember } from './world';
 
@@ -157,7 +158,9 @@ function personsAt(host: HostImpl, bodyId: string, at: Vec3, reach: number, ever
   const out: Persons[] = [];
   if (!size) return out;
   for (const [id, { doc, island, goneUpMs }] of u.persons) {
-    const clock = doc.clockId !== null ? u.clocks.get(doc.clockId) : undefined;
+    // (Who is here is at their pilot's time: the ship they sit in, or they themselves, may have gone elsewhere in time since it was written down.)
+    const clockId = (goneUpMs === null ? u.pilots.get(sessionId(doc.account))?.clockId : null) ?? doc.clockId;
+    const clock = clockId !== null ? u.clocks.get(clockId) : undefined;
     // (Who has gone, once their island has let go of them, and whose clock has ended is a document and stands nowhere until they
     // are back: nobody keeps a place by logging out on it.)
     if (but.has(id) || !clock || (goneUpMs !== null && island === null) || (!everywhere && clock.id !== u.live.id)) continue;
@@ -200,7 +203,8 @@ export function presentOf(host: HostImpl): Present {
       const look = (bodyId: string, x: Pose & { solid: Solid }, reach: number): void => {
         for (const v of vesselsAt(host, bodyId, x.p, reach, false, own)) deeper(vessels, v.id, depthOf(x, v));
         for (const m of host.settled?.near(bodyId, x.p, reach) ?? []) deeper(places, m.name, depthOf(x, m));
-        for (const p of personsAt(host, bodyId, x.p, reach, false, ours)) if (depthOf(x, { p: p.p, q: quat.fromTo(UP, p.up), solid: body! }) > 0) persons.add(p.id);
+        // (Who sits is in what they sit in, which was looked at.)
+        for (const p of personsAt(host, bodyId, x.p, reach, false, ours)) if (u.persons.get(p.id)!.doc.mode !== 'station' && depthOf(x, { p: p.p, q: quat.fromTo(UP, p.up), solid: body! }) > 0) persons.add(p.id);
       };
       for (const id of vesselIds) {
         const rec = u.vessels.get(id);

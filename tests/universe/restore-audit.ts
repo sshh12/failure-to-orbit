@@ -39,6 +39,7 @@ const TRANSIENT: Record<string, string> = {
   timers: 'compared as `timerByKey` (the heap holds cancelled timers too)',
   restoredAt: 'that this directory was restored, and from which batch: until `restarted` is said',
   rowWatch: 'the sets of `changed`',
+  roster: 'read of the library; what it keeps is worked out again',
 };
 
 /** Members of the records that are not state, wherever they are. */
