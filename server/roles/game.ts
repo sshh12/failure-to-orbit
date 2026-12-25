@@ -911,6 +911,7 @@ const gameRole = {
             { name: 'fto_awake_without_people_s', help: 'How long the universe has been awake with nobody connected, s.', type: 'gauge', samples: one(idle.numbers.aloneS) },
             { name: 'fto_forced_rest_total', help: 'Vessels put to rest because nobody was there and they would not come to rest.', type: 'counter', samples: one(idle.numbers.forcedRests) },
             { name: 'fto_online', help: 'Sessions whose socket stands.', type: 'gauge', samples: one(gateway?.stats.online ?? 0) },
+            { name: 'fto_watching', help: 'Sessions that only look on.', type: 'gauge', samples: one(gateway?.stats.watching ?? 0) },
             { name: 'fto_admission_cap', help: 'The admission cap (absent: lifted).', type: 'gauge', samples: one(admission.cap) },
             { name: 'fto_admission_refused_total', help: 'New sessions refused full.', type: 'counter', samples: one(gateway?.stats.refusedFull ?? 0) },
             { name: 'fto_islands', help: 'Islands the shard holds.', type: 'gauge', samples: one(metrics?.islands ?? null) },
@@ -1059,7 +1060,7 @@ const gameRole = {
             triggers: view.triggers,
             cannotSee: CANNOT_SEE,
             workspace,
-            admission: { cap: admission.cap, refusedFull: gateway?.stats.refusedFull ?? 0, operatorSwitch: settings.operatorSwitch, queue: { waiting: admissionQueue.length(Date.now()), placeS: admissionQueue.placeSeconds(), retryMs: settings.admissionQueue.retryMs, ...admissionQueue.counts } },
+            admission: { cap: admission.cap, refusedFull: gateway?.stats.refusedFull ?? 0, watching: gateway?.stats.watching ?? 0, refusedWatching: gateway?.stats.refusedWatching ?? 0, operatorSwitch: settings.operatorSwitch, queue: { waiting: admissionQueue.length(Date.now()), placeS: admissionQueue.placeSeconds(), retryMs: settings.admissionQueue.retryMs, ...admissionQueue.counts } },
             // (The operator's door: wrong tokens; flush-now batches; the isolate's silence as the watch counts it.)
             operatorDoor: { refused: door.refused },
             flushNows,

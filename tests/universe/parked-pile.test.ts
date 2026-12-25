@@ -89,16 +89,20 @@ describe('a truck parked with two containers asleep on it', () => {
     }
   }
 
-  it('days ahead of the live clock: it does not go home from under its cargo, which would hang in the air', async () => {
+  it('days ahead of the live clock: it goes home with its cargo, which would hang in the air without it', async () => {
     const w = await yard('moon', ['a-truck', 'm-low', 'z-top'], 3 * DAY);
     const { u, host } = w.rg;
     w.rg.seat('ann', 'a-truck');
     await w.rg.fly(1);
-    const no = u.timeRequest('ann', u.tickOf(u.clocks.get(u.pilots.get('ann')!.clockId!)!), { kind: 'home' });
-    expect(no).toMatchObject({ ok: false, reason: expect.stringMatching(/container stands in this place/) });
+    const ids = ['a-truck', 'm-low', 'z-top'];
+    const places = (): Vec3[] => ids.map((id) => host.vesselOf(id)!.vessel.anchor!.rFixed);
+    const was = places();
+    expect(u.timeRequest('ann', u.tickOf(u.clocks.get(u.pilots.get('ann')!.clockId!)!), { kind: 'home' })).toMatchObject({ ok: true, clockId: 'live' });
     await w.rg.fly(3);
     expect(w.holds()).toEqual(HOLDS);
-    for (const id of ['a-truck', 'm-low', 'z-top']) expect(u.headOf(u.vessel(id)!), id).toBeGreaterThan(u.liveTick() + 2 * DAY);
+    for (const id of ids) expect(Math.abs(u.headOf(u.vessel(id)!) - u.liveTick()), id).toBeLessThan(5 * TPS);
+    places().forEach((p, i) => expect(v3.dist(p, was[i]!), ids[i]).toBeLessThan(1e-3));
+    expect(w.rg.fates).toEqual([]);
     host.dispose();
   });
 

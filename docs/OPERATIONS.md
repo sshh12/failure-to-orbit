@@ -188,6 +188,7 @@ tell the player instead.
 | `LOBBY_EPOCH_TICK` | game | The tick a new universe starts at. A living one keeps its own |
 | `ADMISSION_CAP` | game | Players at once (20); further ones queue |
 | `SESSIONS_PER_ADDRESS` | game | Players at once from one address (8); a further one is told so and gets in when one leaves |
+| `WATCHERS_MAX`, `WATCHERS_PER_ACCOUNT`, `WATCHERS_PER_ADDRESS` | game | Who only watches takes no player's place: 40 at once, 4 of one account, 12 from one address. The server stays awake while a page that watches is shown. How many there are: `fto_watching`, and `admission` in `/ops.json` |
 | `ACCOUNTS_PER_ADDRESS_HOUR`, `ACCOUNTS_PER_ADDRESS_BURST` | game | New accounts from one address: 30 an hour, 20 at once (two thirds of the first, if unset) |
 | `TRUSTED_PROXIES=edge` | game, shell | The client's address is Railway's `X-Real-IP`; per-address limits count on it |
 | `OPS_TOKEN` | game | The operator's door, at least 16 characters |

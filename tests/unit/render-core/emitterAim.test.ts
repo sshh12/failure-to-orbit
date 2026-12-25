@@ -58,7 +58,7 @@ describe('rule 7 aims a large emitter\'s drawn light at the shoulder\'s top by n
   });
 
   it('by day the scene\'s exposure stands: under the sun the aim has no weight', () => {
-    const day = night({ sunIlluminance: 128_000, sunVisibility: 1, litObjectInView: true, sunElevationSin: 0.6, sunLitFraction: 0.3 });
+    const day = night({ sunIlluminance: 128_000, sunVisibility: 1, sunDirectShare: 1, litObjectInView: true, sunElevationSin: 0.6, sunLitFraction: 0.3 });
     const h = drawnSheath(day.sampleCount);
     const without = meterExposure({ ...day, histogramDrawn: h }).targetEv100;
     const withAim = meterExposure({ ...day, histogramDrawn: h, emitterAim: true }).targetEv100;

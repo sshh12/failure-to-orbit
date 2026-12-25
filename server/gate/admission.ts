@@ -29,9 +29,22 @@ export interface AdmissionSettings {
   maxWaiting: number;
   /** Pilots who may be in at once from one client address (a household, a LAN party): one machine cannot fill the lobby. */
   perAddress: number;
+  /** Those who only look on (absent: `WATCH_SETTINGS`). */
+  watch?: WatchSettings;
   /** What those who are in may be sent over their sockets (absent: no daily limit, a test's gateway). */
   sockets?: SocketBytes;
 }
+
+/** HOW MANY MAY LOOK ON AT ONCE: in all, of one account and from one address. They take no place of a player's and wait in no queue. */
+export interface WatchSettings {
+  total: number;
+  perAccount: number;
+  perAddress: number;
+  /** How long a refused one waits before it asks again, ms. */
+  retryMs: number;
+}
+
+export const WATCH_SETTINGS: WatchSettings = { total: 40, perAccount: 4, perAddress: 12, retryMs: 15_000 };
 
 /**
  * THE SOCKETS' BYTES OF A UTC DAY, of one account and of all together. PAST EITHER A PILOT IS SLOWED, NOT TURNED AWAY: at
