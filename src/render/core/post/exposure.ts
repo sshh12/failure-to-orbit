@@ -499,7 +499,8 @@ export function drawnEmitter(histogramDrawn: ArrayLike<number> | undefined, samp
  * under it), by a weight in the logarithm of the DRAWN share of the frame from EMITTER_AIM_SHARE_FROM to _FULL (the
  * night entry's sheath is drawn over 2.9 % of the frame at 16 m and 0.2 % at 60 m, where its hint, the body's ellipse,
  * says 10 % and 1.1 %: rule 7's own weight, from 10 % of the frame, would not see it). BY DAY the scene's exposure
- * stands (the weight of the rules under the sun takes the aim away) and the shoulder carries the sheath. Off unless the
+ * stands (the weight of the rules under the sun takes the aim away) and the shoulder carries the sheath; at first light
+ * the one goes over into the other as the light arrives, and the aim is never under what that light asks for. Off unless the
  * meter's input asks for it (`MeterInput.emitterAim`); the renderer asks for it in the game since round picture-stability
  * 5 (the lead's acceptance of 2026-12-15). It needs the drawn histogram, which only an emitter that tells its region has
  * (today the entry's sheath: vfx/plasma.ts; a plume tells none). (First built at 8 pre-exposed by rule 7's weight: on the night
@@ -863,7 +864,8 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
  *    (the transmittance 1: the sun high over the limb, the Moon, a far camera) the share is the visible share,
  *    and nothing changes there (the rules start at SUNLIT_VISIBILITY_MIN = 0.05 of the disc, where this weight
  *    is already whole). Inside an atmosphere the sky's weight lets them go (twilightSkyWeight), and high up, where
- *    that weight is small, they go with the last of the star's light (sunArrivesWeight).
+ *    that weight is small, they go with the last of the star's light (sunArrivesWeight). Beside an emitter they come
+ *    in with the light itself: the first rim of the sun lights next to nothing, and a glow far outshines it.
  * 7. A LARGE EMITTER IS NEVER EXPOSED MORE OPENLY THAN ITS OWN LIGHT ALLOWS (round picture-stability, request
  *    core-12, B09). Whatever else the frame holds (a sun just over the limb and the bounds under it, a dark
  *    hull, the night), the target is at least the emitter's own exposure - the one that puts its luminance at
@@ -1084,10 +1086,15 @@ export function twilightSkyWeight(m: Pick<MeterInput, 'histogramSky' | 'skyInAir
  * directly (`sunDirectShare`). Above every atmosphere between SKY_SUN_FULL (none) and SKY_SUN_NONE (whole); inside one
  * the sky's weight lets the rules go over that range, and here they go where next to nothing arrives, however thin the
  * air round the camera: a bound at what the sun gives is then a bound at nothing. 1 without the share and with look 1.
+ * `emitter`: the weight, 0..1, with which an emitter counts in the frame. The rules hold the exposure at the sunlit scene,
+ * and beside an emitter there is such a scene only as far as the light has come: they hold in proportion to it, up to the
+ * light of clear air (SUN_AIR_CLEAR). In proportion, because sunny 16 falls with the logarithm of the light: so the
+ * target goes from the emitter's to the sunlit scene's with no more than half a stop under both, however far apart they are.
  */
-export function sunArrivesWeight(m: Pick<MeterInput, 'skyInAir' | 'sunDirectShare' | 'look'>): number {
+export function sunArrivesWeight(m: Pick<MeterInput, 'skyInAir' | 'sunDirectShare' | 'look'>, emitter = 0): number {
   if ((m.look ?? DEFAULT_LOOK) === 1 || m.sunDirectShare === undefined) return 1;
-  return (m.skyInAir ?? 0) > 0 ? smooth(SKY_SUN_FULL / 5, SKY_SUN_FULL, m.sunDirectShare) : smooth(SKY_SUN_FULL, SKY_SUN_NONE, m.sunDirectShare);
+  const arrives = (m.skyInAir ?? 0) > 0 ? smooth(SKY_SUN_FULL / 5, SKY_SUN_FULL, m.sunDirectShare) : smooth(SKY_SUN_FULL, SKY_SUN_NONE, m.sunDirectShare);
+  return arrives * (1 - emitter * (1 - Math.min(1, m.sunDirectShare / SUN_AIR_CLEAR)));
 }
 
 /** Scratch: the far histogram of an interior view, the same with the sky, and an exterior frame without what is brighter than sunlit white. */
@@ -1303,19 +1310,25 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
   const evSun = sunny16Ev(m.sunIlluminance * m.sunVisibility);
   // Highlight protection under the sun ends half a stop above sunny 16 (not in a cabin, not without the sun;
   // above the air not while the limb's air takes the sun's light: METER2, rule 6).
-  const sunlitOutside = somethingLit * smooth(SUNLIT_VISIBILITY_MIN, SUNLIT_VISIBILITY_FULL, m.sunVisibility) * sunArrivesWeight(m);
+  // (An emitter counts here and in the prior by its coverage.)
+  const emitterCounts = smooth(LIT_PRESENT, EMISSIVE_FULL, emitterCoverage);
+  const sunlitOutside = somethingLit * smooth(SUNLIT_VISIBILITY_MIN, SUNLIT_VISIBILITY_FULL, m.sunVisibility) * sunArrivesWeight(m, emitterCounts);
   // (Look 2, rule 4: not where one emitter fills the frame.)
   const sunlit = interior ? 0 : sunlitOutside * (1 - skyWeight) * (1 - (look2 ? smooth(METER2_EMITTER_SCENE_FROM, METER2_EMITTER_SCENE_FULL, emitterShare) : 0));
   const evSunlitMax = evSun + SUNLIT_HIGHLIGHT_MAX_EV;
   const underTheSun = (evHighlight: number, weight = sunlit): number => (weight > 0 && evHighlight > evSunlitMax ? evHighlight + (evSunlitMax - evHighlight) * weight : evHighlight);
   let evPrior = somethingLit >= 1 ? Math.max(EV_DARK_FLOOR, evSun) : EV_DARK_FLOOR + (Math.max(EV_DARK_FLOOR, evSun) - EV_DARK_FLOOR) * somethingLit;
+  // (Sunny 16 of the light that arrives, as far as anything is seen in the frame.)
+  const evScene = evPrior;
   // Under the sun, what is brighter than anything it lights raises the target by a quarter stop at most.
   const overWhite = (SUNLIT_OVER_WHITE * m.sunIlluminance * m.sunVisibility) / Math.PI;
+  // (Beside an emitter the bound comes and goes with the stop the emitter stands over that white, not at a bin of the histogram.)
+  const emitterOver = emitterLuminance > overWhite ? Math.min(1, Math.log2(emitterLuminance / overWhite)) : 0;
   const spot = (evWith: number, evWithout: number): number => (sunlit > 0 && evWith > evWithout + SUNLIT_SPOT_MAX_EV ? evWith + (evWithout + SUNLIT_SPOT_MAX_EV - evWith) * sunlit : evWith);
   if (emitterCoverage > 0) {
     let evEmitter = underTheSun(Math.log2(emitterLuminance / (HIGHLIGHT_CAP * MID_GREY * EXPOSURE_K)));
-    if (emitterLuminance > overWhite) evEmitter = spot(evEmitter, evPrior);
-    if (evEmitter > evPrior) evPrior += (evEmitter - evPrior) * smooth(LIT_PRESENT, EMISSIVE_FULL, emitterCoverage);
+    evEmitter += (spot(evEmitter, evPrior) - evEmitter) * emitterOver;
+    if (evEmitter > evPrior) evPrior += (evEmitter - evPrior) * emitterCounts;
   }
 
   let evHistogram = evPrior;
@@ -1376,21 +1389,28 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
       }
       evHistogram = underTheSun(Math.max(evMeanTerm, spot(evHighlight, Math.max(evMeanTerm, evPrior))));
       evMeanOnly = underTheSun(evMeanTerm);
-      // The same frame without what is brighter than the sun can make it: it sets the level, the rest clips.
+      // The same frame without what is brighter than the sun can make it: it sets the level, the rest clips. An emitter
+      // leaves the level over the stop it rises above that white, not at a bin of the histogram: once with, once without it.
       const first = luminanceBin(overWhite) + 1;
-      let over = 0;
-      if (sunlit > 0) for (let i = first; i < HISTOGRAM_BINS; i++) over += histogram[i]!;
-      if (over > 0) {
+      const emitters = (m.emissive ?? []).filter((e) => !e.inside && e.coverage > 0 && e.luminance > overWhite).map((e) => ({ bin: luminanceBin(e.luminance), pixels: Math.min(1, e.coverage) * m.sampleCount }));
+      const boundTo = (withEmitters: boolean): number => {
         for (let i = 0; i < HISTOGRAM_BINS; i++) SUNLIT[i] = i < first ? histogram[i]! : 0;
+        for (const { bin, pixels } of emitters) if (bin >= first === withEmitters) SUNLIT[bin]! += withEmitters ? pixels : -pixels;
         const lit = histogramStats(SUNLIT, m.sampleCount);
-        let evLit = evSun;
+        const evBase = withEmitters && emitterCoverage > 0 ? Math.max(evSun, evPrior) : evSun;
+        let evLit = evBase;
         if (lit.mean > 0) {
           const evMean = ev100ForMidGrey(lit.mean);
           const evLitMean = evMean - exposureCompensationCurve(evMean);
-          evLit = underTheSun(Math.max(evLitMean, spot(Math.log2(lit.p99 / (HIGHLIGHT_CAP * MID_GREY * EXPOSURE_K)), Math.max(evLitMean, evSun))));
+          evLit = underTheSun(Math.max(evLitMean, spot(Math.log2(lit.p99 / (HIGHLIGHT_CAP * MID_GREY * EXPOSURE_K)), Math.max(evLitMean, evBase))));
         }
-        evHistogram = spot(evHistogram, evLit);
-      }
+        return spot(evHistogram, evLit);
+      };
+      let over = 0;
+      if (sunlit > 0) for (let i = first; i < HISTOGRAM_BINS; i++) over += histogram[i]!;
+      for (const { bin, pixels } of emitters) if (bin >= first) over -= pixels;
+      const evGround = over > 0.5 ? boundTo(true) : evHistogram;
+      evHistogram = emitterOver > 0 ? evGround + (boundTo(false) - evGround) * emitterOver : evGround;
       evMeanOnly = Math.min(evMeanOnly, evHistogram);
     }
     // (Look 2: lit pixels that carry no light say "dark", not 25 stops under the dark floor.)
@@ -1533,7 +1553,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
       let largestHint: EmissiveHint | null = null;
       for (const e of m.emissive ?? []) if (!e.inside && e.region && (!largestHint || e.coverage > largestHint.coverage)) largestHint = e;
       const lightsStops = m.emitterLights === true && largestHint ? EMITTER_LIGHTS_STOPS * emitterLightsWeight(m, largestHint) : 0;
-      if (drawn && hot !== null) ev += (Math.log2(hot / (EXPOSURE_K * EMITTER_AIM_PRE_EXPOSED * 2 ** lightsStops)) - ev) * shareWeight(drawn.share, EMITTER_AIM_SHARE_FROM, EMITTER_AIM_SHARE_FULL) * night;
+      if (drawn && hot !== null) ev += (Math.max(evScene, Math.log2(hot / (EXPOSURE_K * EMITTER_AIM_PRE_EXPOSED * 2 ** lightsStops))) - ev) * shareWeight(drawn.share, EMITTER_AIM_SHARE_FROM, EMITTER_AIM_SHARE_FULL) * night;
     }
   }
 
