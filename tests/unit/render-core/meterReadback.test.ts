@@ -192,3 +192,70 @@ describe('the meter\'s readback: its cadence and the delay of its map in the liv
     expect(h.meter.inputSnapshot()!.histogram[10]).toBe(7);
   });
 });
+
+describe('a cut between views', () => {
+  const world = { sunIlluminance: 0, sunVisibility: 0, litObjectInView: false, exposureCompensation: 0, minEv100: null };
+  const DT = 1 / 60;
+
+  it('from outside into the cabin: no picture is shown before the cabin\'s own light is counted, then it stands on what was counted', async () => {
+    let bin = 220;
+    const h = harness((w) => {
+      w[bin] = 256;
+      w[HISTOGRAM_BINS + bin] = 256;
+    });
+    for (let i = 0; i < 12; i++) {
+      h.meter.evaluate({ ...world, kind: 'external' }, DT);
+      h.frame();
+      await h.arrive();
+    }
+    const outside = h.meter.evaluate({ ...world, kind: 'external' }, DT).targetEv100;
+    expect(h.meter.uncounted).toBe(false);
+    h.frame(); // The last picture outside: its counts may still be on their way at the cut.
+    h.meter.evaluate({ ...world, kind: 'interior' }, DT);
+    expect(h.meter.uncounted).toBe(true);
+    await h.arrive();
+    h.meter.evaluate({ ...world, kind: 'interior' }, DT);
+    expect(h.meter.uncounted).toBe(true);
+    expect(h.meter.adapt(outside, 3, DT)).toBe(outside);
+    expect(h.meter.adaptCabin(outside, 3, DT)).toBe(outside);
+    // The first picture inside is counted in its own frame, whatever the cadence is.
+    bin = 90;
+    const copied = h.copies.length;
+    h.frame();
+    expect(h.copies).toHaveLength(copied + 1);
+    expect(h.maps.at(-1)).toBe(h.copies.at(-1));
+    await h.arrive();
+    const cabin = h.meter.evaluate({ ...world, kind: 'interior' }, DT).targetEv100;
+    expect(h.meter.uncounted).toBe(false);
+    expect(cabin).toBeLessThan(outside - 5);
+    expect(h.meter.adapt(outside, cabin, DT)).toBe(cabin);
+    expect(h.meter.adaptCabin(outside, cabin, DT)).toBe(cabin);
+    // A target that wavers by the width of a count's bin does not take the picture with it.
+    expect(h.meter.adapt(cabin + 0.125, cabin, DT)).toBe(cabin + 0.125);
+    // An eye again when the cut is over.
+    for (let i = 0; i < 60; i++) h.meter.evaluate({ ...world, kind: 'interior' }, DT);
+    expect(h.meter.adapt(outside, cabin, DT)).toBeGreaterThan(outside - 1);
+  });
+
+  it('between the outside and the map nothing waits: the eye is on its way through one world', () => {
+    const h = harness();
+    h.meter.evaluate({ ...world, kind: 'external' }, DT);
+    h.meter.evaluate({ ...world, kind: 'map' }, DT);
+    expect(h.meter.uncounted).toBe(false);
+    expect(h.meter.adapt(15, 4, DT)).toBe(4);
+  });
+
+  it('a card whose counts never come shows the new view after a quarter of a second all the same; a new sequence is no cut', () => {
+    const h = harness();
+    h.meter.evaluate({ ...world, kind: 'interior' }, DT);
+    h.meter.evaluate({ ...world, kind: 'external' }, DT);
+    let t = 0;
+    for (; h.meter.uncounted && t < 5; t += DT) h.meter.evaluate({ ...world, kind: 'external' }, DT);
+    expect(t).toBeGreaterThan(0.1);
+    expect(t).toBeLessThan(0.3);
+    h.meter.restartSequence();
+    h.meter.evaluate({ ...world, kind: 'interior' }, DT);
+    expect(h.meter.uncounted).toBe(false);
+    expect(h.meter.cutting).toBe(false);
+  });
+});
