@@ -1,5 +1,6 @@
 /** Another pilot's ship at a distance: outside one's own island, so all there is of it is what is said of what is near. */
 import { expect, it } from 'vitest';
+import { NetSession } from '@/client/net';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { library } from '../../net/client/harness/world';
 import { EGRET, KESTREL, meet, PELICAN, STILL } from './meetScene';
@@ -47,4 +48,19 @@ it('is not left in the picture when it went while the page was being told everyt
   stands('parked');
   await world.run(20);
   expect(seen()).toEqual([...bob, 'parked'].sort());
+}, 60_000);
+
+it('is there for the next flight on the same link too, with the parts it still has', async () => {
+  const { world, ann, bob } = await meet(await library(), { ann: EGRET, bob: KESTREL }, { gap: 2000 });
+  const parts = (): string[] | undefined => ann.bot.session.snapshot().vessels.find((v) => v.id === bob.vesselId)?.parts.map((p) => p.instanceId).sort();
+  const ship = world.server.host.vesselOf(bob.vesselId)!.vessel.parts.map((p) => p.instanceId).sort();
+  await world.run(3);
+  expect(parts()).toEqual(ship);
+  // (The page goes to its menu and back: the link stays.)
+  NetSession.prototype.dispose.call(ann.bot.session);
+  await world.run(1);
+  Object.assign(ann.bot, { session: new NetSession({ link: ann.bot.line, defs: world.defs, terrain: world.clientTerrain() }) });
+  await world.run(3);
+  expect(ann.bot.session.stores.link.get().state).toBe('online');
+  expect(parts()).toEqual(ship);
 }, 60_000);
