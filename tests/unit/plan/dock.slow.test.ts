@@ -11,6 +11,8 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { apsidesOf } from '@/plan/body';
 import { outside, keepOut } from '@/plan/laws/approach';
+import { trailing } from '@/plan/laws/meet';
+import { makeOrbit } from '@/sim/orbit';
 import type { Vessel } from '@/sim/vessel';
 import { arm } from '../docking/dockScenes';
 import { craft, FERRY, lowOrbit, STATION } from '../docking/scenes';
@@ -49,23 +51,43 @@ const put = (v: Vessel, offset: Vec3, dv: Vec3 = v3.zero(), q: Quat = quat.ident
   return Object.assign(v, { r: v3.add(orbit.r, offset), v: v3.add(orbit.v, dv), q });
 };
 const ferry = (): Vessel => craft(s.defs, FERRY, 'mine', lowOrbit(s.defs, 'earth', HEIGHT), v3.zero());
+/** Heavy ones of the fleet, as they are when all below them has gone: one has little for its thrusters, both are slow to push. */
+const heavy = (kind: 'egret' | 'pelican'): Vessel => craft(s.defs, HEAVY[kind][0], 'mine', lowOrbit(s.defs, 'earth', HEIGHT), v3.zero(), v3.zero(), quat.identity(), HEAVY[kind][1]);
+const HEAVY = { egret: ['meridian-egret', 5], pelican: ['solstice-pelican', 4] } as const;
 const carrier = (load: string | null = null): Vessel => tug(s.defs, 'mine', lowOrbit(s.defs, 'earth', HEIGHT), load);
 
-type Kind = 'ferry' | 'tug' | 'laden';
-const OWN: Readonly<Record<Kind, readonly [craft: string, part: string]>> = { ferry: ['mine', 'sc-port'], tug: ['mine', 'port'], laden: ['load', 'b'] };
+type Kind = 'ferry' | 'tug' | 'laden' | 'egret' | 'pelican';
+/** The port of its own by which it is judged; null: whichever it takes. */
+const OWN: Readonly<Record<Kind, readonly [craft: string, part: string | null]>> = { ferry: ['mine', 'sc-port'], tug: ['mine', 'port'], laden: ['load', 'b'], egret: ['mine', null], pelican: ['mine', null] };
+/** By turns: one in eight brings 13 t in front of it. */
+const KINDS: readonly Kind[] = ['ferry', 'tug', 'egret', 'tug', 'ferry', 'pelican', 'ferry', 'laden'];
+/** deg/s: as fast as the ports of each may turn, and its thrusters can follow. */
+const SPINS: Readonly<Record<Kind, number>> = { ferry: 0.55, tug: 0.28, laden: 0.24, egret: 0.3, pelican: 0.35 };
+
+interface Start {
+  /** 5 km behind the station on its orbit, at rest there. */
+  behind?: true;
+  /** Of the station, deg/s about an axis across its long one. */
+  spin?: number;
+}
 
 /** One flight from a random place within 5 km. Null: it is docked, and came near by the way in alone; else what was wrong. */
-function flight(seed: number, kind: Kind): string | null {
+function flight(seed: number, kind: Kind, { behind, spin }: Start = {}): string | null {
   const d = dice(seed);
-  const ports = kind === 'ferry' ? SIDES : ENDS;
+  const ports = kind === 'tug' || kind === 'laden' ? ENDS : SIDES;
   const port = ports[Math.floor(d.next() * ports.length)]!;
   const host = station([port], d.turn());
-  if (seed % 3 === 0) host.w = v3.scale(d.way(), 0.1 * DEG * d.next());
-  const mine = put(kind === 'ferry' ? ferry() : carrier(kind === 'laden' ? 'load' : null), v3.scale(d.way(), seed % 4 === 1 ? 30 + 200 * d.next() : 60 + 4900 * d.next()), v3.scale(d.way(), 4 * d.next()), d.turn());
+  if (spin !== undefined) host.w = v3.scale(v3.normalize({ x: d.next() - 0.5, y: 0, z: d.next() - 0.5 }), spin * DEG);
+  else if (seed % 3 === 0) host.w = v3.scale(d.way(), SPINS[kind] * DEG * d.next());
+  const mine = put(kind === 'ferry' ? ferry() : kind === 'egret' || kind === 'pelican' ? heavy(kind) : carrier(kind === 'laden' ? 'load' : null), v3.scale(d.way(), seed % 4 === 1 ? 30 + 200 * d.next() : 60 + 4900 * d.next()), v3.scale(d.way(), 4 * d.next()), d.turn());
+  if (behind) {
+    const { r0, v0 } = trailing(makeOrbit('earth', s.defs.bodies['earth']!.mu, host.r, host.v, 0), 5000, 0);
+    Object.assign(mine, { r: v3.clone(r0), v: v3.clone(v0) });
+  }
   mine.w = v3.scale(d.way(), 0.5 * DEG * d.next());
   const sky = new Sky(s, [host, mine]);
   const [bearer, part] = OWN[kind];
-  const pilot = sky.auto('mine', onto(port, kind === 'laden' ? { craft: bearer, part } : null));
+  const pilot = sky.auto('mine', onto(port, kind === 'laden' ? { craft: bearer, part: part! } : null));
   let [clear, wrong]: [boolean, string | null] = [false, null];
   sky.run(4000, () => {
     if (wrong !== null || sky.vessel('mine') === sky.vessel('station')) return;
@@ -74,30 +96,39 @@ function flight(seed: number, kind: Kind): string | null {
     // (One that begins inside, or flying in, has to come out first.)
     clear ||= away >= outside(other, pilot.caps.size);
     if (!clear || away >= keepOut(other, pilot.caps.size)) return;
-    const [mouth, face] = [other.ports.find((p) => p.key.part === port)!, sky.craft(bearer)!.ports.find((p) => p.key.part === part)!];
+    const mouth = other.ports.find((p) => p.key.part === port)!;
     const out = quat.rotate(other.q, v3.fromTuple(mouth.out));
-    const off = v3.sub(v3.add(own.r, quat.rotate(own.q, v3.fromTuple(face.at))), v3.add(other.r, quat.rotate(other.q, v3.fromTuple(mouth.at))));
-    const gap = v3.dot(off, out);
-    const beside = v3.len(v3.addScaled(off, out, -gap));
+    const [{ gap, beside }] = sky.craft(bearer)!.ports.filter((p) => part === null || p.key.part === part).map((face) => {
+      const off = v3.sub(v3.add(own.r, quat.rotate(own.q, v3.fromTuple(face.at))), v3.add(other.r, quat.rotate(other.q, v3.fromTuple(mouth.at))));
+      const gap = v3.dot(off, out);
+      return { gap, beside: v3.len(v3.addScaled(off, out, -gap)) };
+    }).sort((a, b) => a.beside - b.beside) as [{ gap: number; beside: number }];
     if (gap < -0.2 || beside > Math.max(0.6, gap / 8)) wrong = `came within ${away.toFixed(0)} m, ${beside.toFixed(1)} m beside the way in, ${gap.toFixed(1)} m before the port`;
   });
   if (wrong !== null) return wrong;
   const { end } = pilot;
   if (end?.kind !== 'done') return `ended ${JSON.stringify(end)} in ${pilot.legs.join(', ')}`;
-  const peer = sky.craft(bearer)!.ports.find((p) => p.key.part === part)!.peer;
-  return peer?.craft === 'station' && peer.part === port ? null : 'said it was docked and was not';
+  const { peer } = sky.craft('station')!.ports.find((p) => p.key.part === port)!;
+  return peer?.craft === bearer && (part === null || peer.part === part) ? null : 'said it was docked and was not';
 }
 
 describe('from anywhere within 5 km onto a port', () => {
-  // One in eight brings 13 t in front of it.
   it.each([0, 25, 50, 75, 100, 125, 150, 175])('docks, and never comes near but by the way in: flights %i and 24 more', (from) => {
     const wrong: string[] = [];
     for (let seed = from; seed < from + 25; seed++) {
-      const kind: Kind = seed % 8 === 7 ? 'laden' : seed % 2 === 0 ? 'ferry' : 'tug';
+      const kind = KINDS[seed % KINDS.length]!;
       const what = flight(seed, kind);
       if (what !== null) wrong.push(`${seed} ${kind}: ${what}`);
     }
     expect(wrong).toEqual([]);
+  }, 900_000);
+
+  it.each(['ferry', 'egret', 'pelican', 'laden'] as const)('from where the engines leave it, 5 km behind, the %s docks as well', (kind) => {
+    expect(flight(1, kind, { behind: true })).toBeNull();
+  }, 900_000);
+
+  it.each([['tug', 0.2], ['tug', 0.28], ['ferry', 0.4], ['ferry', 0.5], ['pelican', 0.35]] as const)('a %s goes round with a station that turns end over end at %f deg/s', (kind, spin) => {
+    expect([1, 2].map((seed) => flight(seed, kind, { spin }))).toEqual([null, null]);
   }, 900_000);
 });
 
@@ -118,6 +149,26 @@ describe('what stands in the way is said before anything moves', () => {
     expect(refusal(new Sky(s, [taken, put(carrier(), at)]), onto('port'))).toMatch(/taken/);
   });
 });
+
+it('a port it is pushed away from again and again is given up, with the reason, while it still has something for its thrusters', () => {
+  const sky = new Sky(s, [station(SIDES), put(ferry(), { x: 200, y: 0, z: 60 })]);
+  const pilot = sky.auto('mine', onto(SIDES[0]!));
+  let shoved = -Infinity;
+  sky.run(9000, () => {
+    const mine = sky.vessel('mine')!;
+    if (pilot.record.leg?.kind !== 'dock' || sky.island.tick - shoved < 600) return;
+    const [own, other] = [sky.craft('mine')!, sky.craft('station')!];
+    const port = other.ports.find((p) => p.key.part === SIDES[0])!;
+    const face = own.ports.find((p) => p.key.part === 'sc-port')!;
+    const off = v3.sub(v3.add(own.r, quat.rotate(own.q, v3.fromTuple(face.at))), v3.add(other.r, quat.rotate(other.q, v3.fromTuple(port.at))));
+    const out = quat.rotate(other.q, v3.fromTuple(port.out));
+    if (v3.dot(off, out) > 2) return;
+    mine.v = v3.addScaled(mine.v, v3.anyOrthogonal(out), 0.2);
+    shoved = sky.island.tick;
+  });
+  expect(pilot.end).toEqual({ kind: 'failed', why: 'The two ports do not catch.' });
+  expect(sky.state('mine').resources['RCSProp']).toBeGreaterThan(100);
+}, 900_000);
 
 describe('to another ship', () => {
   it('from another orbit in another plane it comes up behind, closes in, and stays beside it at rest', () => {
@@ -208,16 +259,44 @@ describe('a slot of a plan in orbit', () => {
     const pole = quat.rotate(s.system.orientation('earth', own.tick / 120), v3.unitZ());
     const incl = v3.angle(v3.cross(own.r, own.v), pole);
     Object.assign(sky.world, { resolve: () => ({ ...place, slot: { by, dock: null, orbit: { altitude, incl } } }) });
+    sky.books = ({ op }) => {
+      by = op.craft;
+      return null;
+    };
     const pilot = sky.auto('mine', goal);
-    sky.run(20_000, () => {
-      if (pilot.asked.length > 0) by = pilot.asked[0]!.op.craft;
-    });
+    sky.run(20_000);
     expect(pilot.end, pilot.legs.join(', ')).toEqual({ kind: 'done' });
     expect(pilot.asked).toEqual([{ settlement: 'yard', op: { op: 'fill', slot: 'one', craft: 'load' } }]);
     const { pe, ap } = apsidesOf(sky.state('mine'), s.system.body('earth'));
     expect(Math.max(Math.abs(pe - altitude), Math.abs(ap - altitude))).toBeLessThan(5e3);
     expect(sky.vessel('load')).toBe(sky.vessel('mine'));
   }, 900_000);
+
+  it('what its books have against it is what the player is told', () => {
+    const sky = new Sky(s, [carrier('load')]);
+    const own = sky.state('mine');
+    const incl = v3.angle(v3.cross(own.r, own.v), quat.rotate(s.system.orientation('earth', own.tick / 120), v3.unitZ()));
+    Object.assign(sky.world, { resolve: () => ({ ...place, slot: { by: null, dock: null, orbit: { altitude: HEIGHT, incl } } }) });
+    sky.books = () => 'The load does not fit this place.';
+    const pilot = sky.auto('mine', goal);
+    sky.run(200);
+    expect(pilot.end).toEqual({ kind: 'failed', why: 'The load does not fit this place.' });
+    expect(pilot.asked).toHaveLength(1);
+  });
+
+  it('high up it is brought as near to the orbit of the plan as the books ask', () => {
+    const altitude = 1000e3;
+    for (const off of [-9e3, -4.5e3, 4.5e3, 7e3]) {
+      const mine = tug(s.defs, 'mine', lowOrbit(s.defs, 'earth', altitude + off), 'load');
+      const sky = new Sky(s, [mine]);
+      const own = sky.state('mine');
+      const incl = v3.angle(v3.cross(own.r, own.v), quat.rotate(s.system.orientation('earth', own.tick / 120), v3.unitZ()));
+      Object.assign(sky.world, { resolve: () => ({ ...place, slot: { by: null, dock: null, orbit: { altitude, incl } } }) });
+      const answer = sky.plan('mine', goal);
+      expect(answer.ok && answer.plan.legs.at(-1)!.kind, `${off} m off`).toBe('configure');
+      expect(answer.ok && answer.plan.legs.some((l) => l.kind === 'burn'), `${off} m off`).toBe(Math.abs(off) > 5e3);
+    }
+  });
 });
 
 describe('out of the way for good', () => {

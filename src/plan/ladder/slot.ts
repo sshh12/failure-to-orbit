@@ -2,6 +2,7 @@
 import type { PlanState, PlanWorld, Resolved } from '@/core/contracts/plan';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
+import { SETTLEMENT_RULES } from '@/sim/settlement/ops';
 import { apsidesOf, bodyOf } from '../body';
 import { type Configuring, FILLED } from '../legs/configure';
 import { craftOf } from '../requirements';
@@ -10,9 +11,10 @@ import { asOne, AWAITED, MEET } from './meet';
 import { ORBIT, poleOf } from './orbit';
 import { climb, leg, type GoalOf, type Ladder } from './rung';
 
-/** The books take a piece whose orbit is this near to that of the plan, m and rad. */
-const HEIGHT = 5e3;
-const TILT = 0.2 * DEG;
+/** The books take a piece whose orbit is this near to that of the plan, m and rad; it is brought a little nearer than that. */
+const { height: HEIGHT, inclinationDeg } = SETTLEMENT_RULES.orbit;
+const TILT = inclinationDeg * DEG;
+const WITHIN = 0.8 * HEIGHT;
 
 /** Whether it goes round where the plan stands. */
 function onIt(s: PlanState, w: PlanWorld, place: Resolved, orbit: { altitude: number; incl: number }): boolean {
@@ -54,7 +56,7 @@ export const SLOT: Ladder<GoalOf<'place'>> = [
       return leg('configure', 'Taking its place', 'Take its place', { params: { ...fill }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } });
     }
     // (What it carries stays on it on the way there.)
-    const way = climb(ORBIT, s.dockedTo === load.id ? asOne(s) : s, caps, w, { kind: 'orbit', body: place.frame.body, pe: altitude, ap: altitude, plane: { incl } }, began);
+    const way = climb(ORBIT, s.dockedTo === load.id ? asOne(s) : s, caps, w, { kind: 'orbit', body: place.frame.body, pe: altitude, ap: altitude, plane: { incl }, within: WITHIN }, began);
     return way === 'done' ? { no: `Its orbit is too far from the one of the plan, at ${metres(altitude)}.` } : way;
   },
 ];

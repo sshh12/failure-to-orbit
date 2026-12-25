@@ -9,7 +9,8 @@ import { quat, type Quat } from '@/core/math/quat';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import { makeOrbit, propagate } from '@/sim/orbit';
+import { makeOrbit, type Orbit, propagate, timeOfTrueAnomaly, trueAnomalyAt } from '@/sim/orbit';
+import { bodyOf } from '../body';
 import { spendKg, thrusterResource, turnRate } from './burn';
 
 type Mover = Pick<PlanState, 'r' | 'v'>;
@@ -69,6 +70,8 @@ export interface Thrusters {
   /** m/s^2 whichever way it is; m/s it goes at most on a long way. */
   a: number;
   cruise: number;
+  /** s it coasts on one path at most, from the orbit it is in. */
+  longest: number;
   /** What they burn, and m/s of their exhaust. */
   resource: string | null;
   exhaust: number;
@@ -82,7 +85,8 @@ export function thrustersOf(s: PlanState, caps: Capabilities, w: PlanWorld): Thr
   const resource = thrusterResource(caps, w);
   const exhaust = caps.space?.rcsExhaust ?? 0;
   const aboard = resource === null ? 0 : Math.min(0.9 * s.kg, s.resources[resource] ?? 0, caps.space!.rcsKg);
-  return { size: caps.size, a: weakest(s, caps), cruise: clamp(CRUISE_SHARE * exhaust * Math.log(s.kg / (s.kg - aboard)), SLOWEST, FASTEST), resource, exhaust };
+  const body = bodyOf(w, s.body);
+  return { size: caps.size, a: weakest(s, caps), longest: body === null ? ENDLESS : longestCoast(makeOrbit(s.body, body.mu, s.r, s.v, 0)), cruise: clamp(CRUISE_SHARE * exhaust * Math.log(s.kg / (s.kg - aboard)), SLOWEST, FASTEST), resource, exhaust };
 }
 
 /** m/s a second that holding a place and an attitude costs. */
@@ -95,11 +99,12 @@ export function having(after: PlanState, by: Thrusters, dv: number, time: number
 
 /** What the corridor and the port take, s, and m/s with something left to come away again. */
 const CORRIDOR = 600;
-const PUSHES = 8;
-/** kg that it takes from `away` m off to the port. */
+const PUSHES = 6.5;
+/** kg that it takes from `away` m off to the port: with nothing more to come than the way in, no more than the two last legs ask for. */
 export function kgToDock(s: Pick<PlanState, 'kg'>, by: Thrusters, away: number): number {
-  const pace = Math.min(by.cruise, away / LAST);
-  return by.exhaust > 0 ? s.kg * (1 - Math.exp(-(2 * pace + PUSHES + KEEPING * (CORRIDOR + away / pace)) / by.exhaust)) : Infinity;
+  const far = Math.max(0, away - GATE);
+  const pace = Math.min(Math.max(by.cruise, far / by.longest), far / LAST);
+  return by.exhaust > 0 ? s.kg * (1 - Math.exp(-(2 * pace + PUSHES + KEEPING * (CORRIDOR + (far > 0 ? far / pace : 0))) / by.exhaust)) : Infinity;
 }
 
 /** The levers that change the speed by `dv`. */
@@ -159,16 +164,50 @@ export const atRest = (out: LegOutput): void => void Object.assign(out.channels,
 const LAST = 150;
 /** A path is judged by where it leads in no less than this, s. */
 const LOOK = 10;
+/** And in no more than two that go round a body together take for this much of a turn, rad: half a turn on, a push across their plane changes nothing of where it leads. */
+const TURN = 2.4;
+/** s, where nothing sets an end to it. */
+const ENDLESS = 1e9;
+
+function longestCoast(o: Orbit): number {
+  const at = trueAnomalyAt(o, 0) + TURN;
+  return timeOfTrueAnomaly(o, at > Math.PI ? at - 2 * Math.PI : at, 0) ?? ENDLESS;
+}
 
 /** m/s for a way of `left` m. */
 export const paceOf = (left: number, cruise: number, a: number, last = LAST): number => Math.min(cruise, Math.sqrt(a * left), left / last);
 
-/** The change of speed after which the craft coasts to `aim`, from the other as it will be then. `mu`: of the body both go round. */
-export function toPoint(own: Mover, target: Mover, mu: number, aim: Vec3, pace: number): Vec3 {
-  const away = v3.dist(v3.add(target.r, aim), own.r);
-  const time = Math.max(LOOK, away / Math.max(1e-3, pace));
-  const [mine, theirs] = [own, target].map(({ r, v }) => propagate(makeOrbit('', mu, r, v, 0), time).r) as [Vec3, Vec3];
-  return v3.scale(v3.sub(v3.add(theirs, aim), mine), 1 / time);
+/** A push of so much shows where any other leads, m/s: small enough that twice the push leads twice as far. */
+const TRIED = 1;
+
+/** The change of speed after which the craft coasts to `aim`, from the other as it will be `time` s from now, and how fast it then goes past it, m/s. `mu`: of the body both go round. */
+function pathTo(own: Mover, target: Mover, mu: number, aim: Vec3, time: number): { dv: Vec3; past: number } {
+  const theirs = propagate(makeOrbit('', mu, target.r, target.v, 0), time);
+  const after = (dv: Vec3): Mover => propagate(makeOrbit('', mu, own.r, v3.add(own.v, dv), 0), time);
+  const coasts = after(v3.zero()).r;
+  const miss = v3.sub(v3.add(theirs.r, aim), coasts);
+  const [x, y, z] = [v3.unitX(), v3.unitY(), v3.unitZ()].map((way) => v3.scale(v3.sub(after(v3.scale(way, TRIED)).r, coasts), 1 / TRIED)) as [Vec3, Vec3, Vec3];
+  // (`miss` as so much of each of the three.)
+  const [yz, zx, xy] = [v3.cross(y, z), v3.cross(z, x), v3.cross(x, y)];
+  const all = v3.dot(x, yz);
+  const dv = { x: v3.dot(miss, yz) / all, y: v3.dot(miss, zx) / all, z: v3.dot(miss, xy) / all };
+  return { dv, past: v3.dist(after(dv).v, theirs.v) };
+}
+
+export const toPoint = (...at: Parameters<typeof pathTo>): Vec3 => pathTo(...at).dv;
+
+/** s in which `away` m are flown on one path at that pace. */
+export const pathTime = (target: Mover, mu: number, away: number, pace: number): number => Math.max(LOOK, Math.min(away / pace, longestCoast(makeOrbit('', mu, target.r, target.v, 0))));
+
+/** Of that time so much is tried: what lies beside the orbit of the other comes to it by itself in a quarter of a turn, and what lies along it is gentler to reach the longer it takes. */
+const SHARES = [1, 0.85, 0.7, 0.55, 0.4];
+export function easiestTime(own: Mover, target: Mover, mu: number, aim: Vec3, most: number): number {
+  const cost = (time: number): number => {
+    const { dv, past } = pathTo(own, target, mu, aim, time);
+    return v3.len(dv) + past + KEEPING * time;
+  };
+  const tried = SHARES.map((share) => ({ time: share * most, cost: cost(share * most) }));
+  return tried.reduce((a, b) => (b.cost < a.cost ? b : a)).time;
 }
 
 /** The change of speed for a place near by: from `from` to `to`, both and `v` in axes that may turn with the place. */
@@ -220,6 +259,16 @@ export function gateOf(berth: Berth, clear: number): number {
   const beside = v3.lenSq(berth.base) - along * along;
   return Math.max(GATE, Math.sqrt(Math.max(0, clear * clear - beside)) - along);
 }
+
+/** Of what the thrusters give whichever way, so much may go on being carried round with a port; and with moving in axes that turn, so much. */
+const CARRIED = 0.5;
+const MOVING = 0.9;
+
+/** Whether a craft can be carried round `reach` m from the middle of one that turns at `rate`, rad/s, with thrusters that give `a`. */
+export const keepsUp = (rate: number, reach: number, a: number): boolean => rate * rate * reach <= CARRIED * a;
+
+/** m/s at most in axes that turn at `rate`, that far from their middle: a way straight in them is a bent one. */
+export const paceIn = (rate: number, reach: number, a: number): number => (rate > 0 ? Math.max(0, MOVING * a - rate * rate * reach) / (2 * rate) : Infinity);
 
 export interface Look {
   own: SeenPort;

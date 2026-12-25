@@ -1,9 +1,10 @@
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Leg, LegModel, LegOutput, PlanState, PlanView, PlanWorld } from '@/core/contracts/plan';
+import type { Leg, LegEnd, LegModel, LegOutput, PlanState, PlanView, PlanWorld } from '@/core/contracts/plan';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { type Pair, type Thrusters, atRest, before, berthOf, halfWidth, having, onLine, portNamed, slide, thrustersOn, turnTo, watchPorts, weakest } from '../laws/approach';
+import { type Pair, type Thrusters, atRest, before, berthOf, halfWidth, having, onLine, paceIn, portNamed, slide, thrustersOn, turnTo, watchPorts, weakest } from '../laws/approach';
+import { NO_NEARER } from './close-in';
 
 export interface Approaching {
   pair: Pair;
@@ -81,12 +82,13 @@ class Approach {
     this.patience = (PATIENT * need.time + SPARE) * TICKS_PER_SECOND;
   }
 
-  step(view: PlanView, out: LegOutput): 'going' | 'done' {
+  step(view: PlanView, out: LegOutput): LegEnd {
     const { state: s, caps, tick } = view;
     this.begun ??= tick;
     atRest(out);
     const look = this.ports(view);
-    if (look === null || tick - this.begun > this.patience) return 'done';
+    if (look === null) return 'done';
+    if (tick - this.begun > this.patience) return { no: NO_NEARER };
     this.on(view, out);
     this.arm(view, look.own.armed, out);
     const { gap, aside, v, tilt, spin } = look;
@@ -98,7 +100,7 @@ class Approach {
     const a = weakest(s, caps) / 2;
     let closing = 0;
     if (left < 0) closing = -Math.min(0.3, Math.max(SLOWEST, 0.15 * -left));
-    else if (this.open) closing = Math.min(FASTEST, Math.max(SLOWEST, left / LAST), Math.sqrt(a * left) + SLOWEST);
+    else if (this.open) closing = Math.min(FASTEST, Math.max(SLOWEST, paceIn(v3.len(spin), v3.len(look.at), 2 * a)), Math.max(SLOWEST, left / LAST), Math.sqrt(a * left) + SLOWEST);
     if (Math.abs(left) < THERE / 2) closing = 0;
     slide(s, caps, onLine(look, closing, ACROSS, a), out);
     turnTo(s, caps, look.berth.q, spin, out);

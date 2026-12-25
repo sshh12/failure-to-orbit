@@ -316,12 +316,15 @@ export interface PlanView {
   craft(id: CraftId): SeenCraft | null;
 }
 
+/** `no`: it leads nowhere, and why in one sentence. The first time another way is looked for, the second time the goal fails with that. */
+export type LegEnd = 'going' | 'done' | { no: string };
+
 export interface LegModel {
   readonly kind: string;
   applies(s: PlanState, caps: Capabilities, w: PlanWorld): string | null;
   predict(s: PlanState, leg: Leg, w: PlanWorld, noise?: () => number): { after: PlanState; need: Leg['need'] };
   /** The 30 Hz law. Its memory is thrown away with the leg. */
-  fly(leg: Leg): { step(view: PlanView, out: LegOutput): 'going' | 'done' };
+  fly(leg: Leg): { step(view: PlanView, out: LegOutput): LegEnd };
 }
 
 /** A leg moves the craft exactly as a hand does: channels, set-points and actions of the station. */

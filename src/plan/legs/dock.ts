@@ -1,5 +1,5 @@
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { LegModel, LegOutput, PlanState, PlanView } from '@/core/contracts/plan';
+import type { LegEnd, LegModel, LegOutput, PlanState, PlanView } from '@/core/contracts/plan';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { atRest, having, onLine, slide, thrustersOn, turnTo, watchPorts, weakest } from '../laws/approach';
@@ -61,7 +61,7 @@ class Dock {
     this.arm = armed(p.pair);
   }
 
-  step(view: PlanView, out: LegOutput): 'going' | 'done' {
+  step(view: PlanView, out: LegOutput): LegEnd {
     const { state: s, caps, tick } = view;
     const dt = this.last === null ? 0 : (tick - this.last) / TICKS_PER_SECOND;
     this.last = tick;
@@ -85,7 +85,8 @@ class Dock {
     const straight = Math.min(mine.maxAngleDeg, theirs.maxAngleDeg, mine.maxRollDeg, theirs.maxRollDeg) * DEG;
     const beside = v3.len(look.aside);
     const over = tick - this.begun > PATIENCE * TICKS_PER_SECOND;
-    if (over || !port.armed || !port.free || port.covered) {
+    const shut = !port.armed || !port.free || port.covered;
+    if (over || shut) {
       this.back = true;
       this.tries = TRIES + 1;
     }
@@ -93,7 +94,7 @@ class Dock {
     const { gap: start } = this.p;
     if (this.back) {
       if (gap > start - 0.5) {
-        if (this.tries > TRIES) return 'done';
+        if (this.tries > TRIES) return shut ? 'done' : { no: 'The two ports do not catch.' };
         this.back = false;
         this.waited = 0;
       }

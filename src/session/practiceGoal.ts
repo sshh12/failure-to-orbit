@@ -172,7 +172,7 @@ export class PracticeGoals {
         this.fly(run, wish.out);
         return;
       case 'ask':
-        // (Practice has no towns and no stations of a plan.)
+        flyer.told('Practice has no stations of a plan.');
         return;
       case 'plan':
         this.make(flyer.goal, run, (answer) => {

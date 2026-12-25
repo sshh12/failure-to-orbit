@@ -14,7 +14,7 @@ import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
 import { makeOrbit } from '@/sim/orbit';
 import { apsidesOf, bodyOf, floorOf, inOrbit, lowOf } from '../body';
-import { before, berthOf, type Berth, gateOf, halfWidth, keepOut, kgToDock, outside, type Pair, thrustersOf, wayRound, weakest } from '../laws/approach';
+import { before, berthOf, type Berth, gateOf, halfWidth, keepOut, keepsUp, kgToDock, outside, type Pair, thrustersOf, wayRound, weakest } from '../laws/approach';
 import { inTime } from '../laws/burn';
 import { apsesOf, toShip, trailing } from '../laws/meet';
 import type { Beside } from '../legs/close-in';
@@ -120,9 +120,11 @@ function wayBy(s: PlanState, size: Capabilities['size'], target: SeenCraft, port
   const off = v3.sub(at, berth.base);
   const gap = v3.dot(off, berth.n);
   const aside = v3.len(v3.addScaled(off, berth.n, -gap));
-  const gate = before(berth, gateOf(berth, outside(target, size)));
+  const from = gateOf(berth, outside(target, size));
+  const gate = before(berth, from);
   const isOutside = v3.len(at) >= keepOut(target, size);
-  const inside = gap > 0 && (aside < 3 * halfWidth(gap) || (isOutside && aside < WIDE && v3.dist(at, gate) < 2 * WIDE));
+  // (Whoever waits far behind may stand on that line as well.)
+  const inside = gap > 0 && gap < from + 2 * WIDE && (aside < 3 * halfWidth(gap) || (isOutside && aside < WIDE && v3.dist(at, gate) < 2 * WIDE));
   return { own: own.key, port: port.key, berth, gap, aside, tilt: v3.len(quat.toRotVec(quat.mul(quat.conj(s.q), berth.q))), inside, left: wayRound(at, gate, keepOut(target, size)).left };
 }
 
@@ -149,7 +151,10 @@ function choose(s: PlanState, caps: Capabilities, w: PlanWorld, target: SeenCraf
   const way = ways.reduce((a, b) => (cost(b) < cost(a) ? b : a));
   const [a, b] = [mine, open].map((ports, i) => ports.find((p) => p.key.part === (i === 0 ? way.own : way.port).part)!) as [SeenPort, SeenPort];
   const fastest = Math.min(a.capture.maxRateDegPerS, b.capture.maxRateDegPerS) * DEG;
-  return v3.len(target.w) > fastest ? { no: 'It turns too fast to dock with.' } : way;
+  const turning = v3.len(target.w);
+  // (What stands on a stage that may go first is lighter: it is looked at again then.)
+  const canFollow = caps.next !== undefined || keepsUp(turning, v3.len(before(way.berth, gateOf(way.berth, outside(target, caps.size)))), weakest(s, caps));
+  return turning > fastest || !canFollow ? { no: 'It turns too fast to dock with.' } : way;
 }
 
 interface Scene {

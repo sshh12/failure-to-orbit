@@ -30,6 +30,8 @@ interface Step {
 const BUTTONS: Readonly<Record<string, string>> = { legs: 'gear', rcs: 'rcs' };
 /** What shows no answer after this long, s, will show none: the plan is made again from what is there. */
 const PATIENCE = 5;
+/** The books answer sooner than this, s, or are asked again. */
+const ANSWER = 60;
 /** What one act takes, s. */
 const TAKES = 1;
 /** A stage has gone when so much of the mass has. */
@@ -83,7 +85,7 @@ export const configure: LegModel = {
           out.ask = { settlement: fill.settlement, op: { op: 'fill', slot: fill.slot, craft: fill.craft } };
           asked = tick;
         }
-        if (next === undefined) return asked !== null && tick - asked < PATIENCE * TICKS_PER_SECOND ? 'going' : 'done';
+        if (next === undefined) return asked !== null && tick - asked < ANSWER * TICKS_PER_SECOND ? 'going' : 'done';
         if (pressed === null) {
           out.acts.push(next.act);
           pressed = tick;

@@ -41,6 +41,8 @@ export class Sky {
   readonly island: Island;
   readonly world: PlanWorld;
   readonly pilots: Pilot[] = [];
+  /** What the books of a place say to a craft that asks to be entered: null is yes. */
+  books: (ask: NonNullable<LegOutput['ask']>) => string | null = () => null;
   /** Ticks its clock is before everybody's, until a pilot goes back to that. */
   ahead = 0;
   private seq = 0;
@@ -151,8 +153,10 @@ export class Sky {
     const wishes = flyer.step(seen({ vessel, state, caps: pilot.caps, body: this.s.system.body(this.body), station, profile, ahead: this.ahead / TICKS_PER_SECOND, craft: vessel.crafts.findIndex((c) => c.craftId === craft), others: (id) => this.craft(id) }));
     for (const wish of wishes) {
       if (wish.kind === 'fly') this.press(vessel, station, profile, record.id, craft, wish.out);
-      else if (wish.kind === 'ask') pilot.asked.push(wish.ask);
-      else if (wish.kind === 'plan') {
+      else if (wish.kind === 'ask') {
+        pilot.asked.push(wish.ask);
+        flyer.told(this.books(wish.ask));
+      } else if (wish.kind === 'plan') {
         pilot.caps = this.caps(craft);
         const answer = plan(this.state(craft), pilot.caps, this.world, flyer.goal, this.island.tick);
         pilot.plans.push(answer);
