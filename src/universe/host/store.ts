@@ -15,7 +15,7 @@ import { seatDoc, seatOfDoc } from './seats';
 import { figuresOf } from './states';
 import { waitsForTerrain } from './terrain';
 import type { Arriving } from './transfers';
-import { farSetOf, inOrder, orderOf } from './world';
+import { farSetOf, inOrder, islandOfMember, orderOf } from './world';
 
 /** What the store holds of a vessel the host keeps outside every island (the `far` document and the vessel's own): compared at every batch, member by member, with the object as it stands. */
 export interface FarWritten {
@@ -124,6 +124,17 @@ export function changedAtRest(host: HostImpl, vesselId: string, clockId: string)
   host.unwrittenFars.add(clockId);
 }
 
+/** Something was done to a vessel that nobody sees by its parts and links: what it holds goes into its document with the next batch. */
+export function deedDone(host: HostImpl, vesselId: string): void {
+  const h = islandOfMember(host, vesselId);
+  if (h) {
+    host.deeds.add(vesselId);
+    return touch(host, h);
+  }
+  const clockId = host.home.get(vesselId);
+  if (clockId !== undefined) changedAtRest(host, vesselId, clockId);
+}
+
 /** What the host keeps beside an island, as the document `hosted/<id>` (a list: it is written with every batch of a control tick). */
 export function hostedDoc(host: HostImpl, h: HostedIsland): HostedDoc {
   // (The tick formation last looked at is written as HOW FAR BEHIND THE ISLAND'S TICK it is, 0 at every landing and
@@ -165,7 +176,7 @@ export function writeCheckpoint(host: HostImpl, h: HostedIsland, bytes: Uint8Arr
 /** The documents of the members of an island, for the next batch: of those something was done to, and with `again` of every one that is at a place to go back to. */
 function writeDocuments(host: HostImpl, h: HostedIsland, again: boolean): void {
   if (host.cadence === null) return;
-  for (const { vessel, bornTick } of h.island.members) if (!host.clones.has(vessel) && host.u.vessels.get(vessel.id)?.islandId === h.id) host.documents.flies(vessel, h.island.stateOf(vessel.id), h.island.bodyId, h.island.tick, bornTick, again);
+  for (const { vessel, bornTick } of h.island.members) if (!host.clones.has(vessel) && host.u.vessels.get(vessel.id)?.islandId === h.id) host.documents.flies(vessel, h.island.stateOf(vessel.id), h.island.bodyId, h.island.tick, bornTick, again, host.deeds.delete(vessel.id));
 }
 
 /**

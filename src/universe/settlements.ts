@@ -32,7 +32,7 @@ import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
-import { carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
+import { advanceTo, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { accessOf, findCraft } from './access';
@@ -40,6 +40,7 @@ import { scheduleTick } from './clock';
 import type { PersonRec } from './core';
 import { readDocument, writeDocument } from './documents';
 import type { DocumentSource } from './documentsOut';
+import { Exchange, type Inside } from './exchange';
 import { startFate } from './fates';
 import { FixtureWatch } from './fixtures';
 import { uprightFoot } from './footprint';
@@ -160,6 +161,8 @@ export class Settlements implements Settled {
   /** Blows of this pass, by town, part and zone. */
   private readonly blows = new Map<SettlementId, Map<string, Strike>>();
   private dockedAt = -Infinity;
+  /** What ships pump out of the tanks of towns and into them. */
+  readonly exchange: Exchange;
   /** Told every change of a document, in order. */
   onChange: (change: SettlementChange) => void = () => undefined;
 
@@ -170,6 +173,7 @@ export class Settlements implements Settled {
     make?: Makers,
   ) {
     this.make = make ?? makersFor(u.defs);
+    this.exchange = new Exchange(u, { make: this.make, now: (id) => this.now(id), inside: (id) => this.inside(id), documents: () => this.documents(), keep: (state) => this.keep(state) });
     u.towns = this;
     if (stored) this.load(stored);
   }
@@ -216,6 +220,7 @@ export class Settlements implements Settled {
     const watch = new FixtureWatch(this.u, host, this);
     this.watch = watch;
     watch.begin([...this.all.keys()]);
+    this.exchange.attach(host);
     for (const k of this.all.values()) for (const p of k.past) for (const h of host.islands.values()) p.holders.set(h.id, h.checkpointTick);
     host.taps.push({
       islandOpened: (id) => {
@@ -240,6 +245,14 @@ export class Settlements implements Settled {
 
   now(id: SettlementId): { doc: SettlementDoc; state: SettlementState | null } | null {
     return this.all.get(id) ?? null;
+  }
+
+  /** A town with everything that was due in it by now, and what reads its state. Null: there is no such town, or it is a station, which is a vessel. */
+  inside(id: SettlementId): Inside | null {
+    const k = this.all.get(id);
+    if (!k || k.state === null) return null;
+    const town = this.townOf(k);
+    return { doc: k.doc, town, state: advanceTo(town, k.state, this.u.up) };
   }
 
   documents(): SettlementDoc[] {
@@ -299,6 +312,11 @@ export class Settlements implements Settled {
 
   private write({ doc, state }: Kept): void {
     this.u.write({ kind: 'row', table: 'settlement', key: doc.id, row: writeDocument(SETTLEMENT_DOCUMENT, doc) });
+    this.writeState(state);
+  }
+
+  private keep(state: SettlementState): void {
+    this.all.get(state.id)!.state = state;
     this.writeState(state);
   }
 
@@ -412,6 +430,7 @@ export class Settlements implements Settled {
     const { u, host } = this;
     if (host === null || (this.all.size === 0 && this.blows.size === 0)) return;
     this.takeBlows();
+    this.exchange.pass();
     if (u.up - this.dockedAt >= TOWN_RULES.dockedEveryMs) {
       this.dockedAt = u.up;
       for (const k of this.all.values()) if (k.doc.site === null) this.lookAtDocks(k);
@@ -522,7 +541,7 @@ export class Settlements implements Settled {
     const self = vessels.find((v) => v.id === rec.id);
     const facts: Facts = { ...this.facts(who, doc, k ?? null), room, bystanders };
     const documentOf = (v: Vessel, i: number): CraftDoc => craftDocOf(u.defs, v, i, holdingOf(rec.crafts.find((c) => c.craftId === v.crafts[i]!.craftId)!));
-    const what = { vessel, documentOf, ahead: this.aheadOf(rec), body: rec.bodyId, on: self ? this.under(rec.bodyId, self) : null, held: null, pumping: false };
+    const what = { vessel, documentOf, ahead: this.aheadOf(rec), body: rec.bodyId, on: self ? this.under(rec.bodyId, self) : null, held: null, pumping: vessel.flows.some((f) => f.rate > 0) };
     const said = decide(doc, { op: 'anchor', vesselId: rec.id, settlement: doc.id, slot: op.slot, ...(op.name !== undefined ? { name: op.name } : {}), what }, facts);
     if (typeof said === 'string') return no(said);
 
@@ -836,8 +855,11 @@ export class Settlements implements Settled {
       accountOf: this.accountOf,
       people: this.people(body),
       bystanders: [],
-      // (Nothing docks to a town yet.)
-      berths: [],
+      // (Nothing docks to a town yet: whoever pumps is at its port.)
+      berths: doc === null ? [] : this.exchange.at(doc.id).flatMap(({ key, ship }) => {
+        const at = findCraft(u, ship);
+        return at ? [{ host: key, name: this.shipName(at.rec.id, who.accountId), ahead: this.aheadOf(at.rec) }] : [];
+      }),
       open: (port) => this.isOpen(k, port),
       room: this.room(who.accountId),
     };
