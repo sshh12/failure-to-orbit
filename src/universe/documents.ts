@@ -4,6 +4,7 @@
  * makes: a universe that was restarted and one that never was hold the same object, and a fault of a document shows the minute it
  * is written and not at the next deploy.
  */
+import type { AssemblyLink } from '@/core/contracts/assembly';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { PartKey } from '@/core/contracts/ids';
@@ -13,7 +14,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { craftDocOf, type Holding } from '@/sim/settlement/craft';
 import { joined, partAt } from '@/sim/settlement/structure';
-import { computeMassProps, crewAliveOf, defaultControlPart, gDoseOf, settleStored, structureOf, type DockLink, type HoldKind, type Vessel } from '@/sim/vessel';
+import { computeMassProps, crewAliveOf, defaultControlPart, gDoseOf, settleStored, structureOf, type HoldKind, type Vessel } from '@/sim/vessel';
 import { ruinIn } from '@/sim/vessel/ruin';
 
 export type Read<T> = { ok: true; doc: T; upgraded: boolean } | { ok: false; error: string };
@@ -187,8 +188,8 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
 const keyOf = (v: Vessel, part: number): PartKey => ({ craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
 const sameKey = (a: PartKey, b: PartKey): boolean => a.craft === b.craft && a.part === b.part;
 
-function linkDocOf(v: Vessel, l: DockLink): LinkDoc {
-  const doc: LinkDoc = { a: keyOf(v, l.a), b: keyOf(v, l.b), roll: l.roll + 0, join: 'mated', gap: 0 };
+function linkDocOf(v: Vessel, l: AssemblyLink): LinkDoc {
+  const doc: LinkDoc = { a: keyOf(v, l.a), b: keyOf(v, l.b), roll: l.roll + 0, join: l.join, gap: l.gap };
   // (Of a ruin the port is not there to be named: the link is the one its document came with.)
   for (const [own, other] of [[doc.a, doc.b], [doc.b, doc.a]] as const) {
     const ruin = ruinIn(v.crafts.find((c) => c.craftId === own.craft)!.vehicle);

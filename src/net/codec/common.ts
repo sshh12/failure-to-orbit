@@ -410,8 +410,8 @@ export const assemblyCraftView: Codec<AssemblyCraftView> = struct<AssemblyCraftV
 type HelmView = AssemblyView['helm'];
 export const assemblyView: Codec<AssemblyView> = struct<AssemblyView>({
   vesselId: id,
-  crafts: array(assemblyCraftView, 64),
-  links: array(struct<{ a: string; b: string }>({ a: id, b: id }), 128),
+  crafts: array(assemblyCraftView, 128),
+  links: array(struct<{ a: string; b: string }>({ a: id, b: id }), 256),
   anchorCraftId: id,
   helm: struct<HelmView>({
     accountId: nullable(id),

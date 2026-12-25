@@ -7,6 +7,7 @@ import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { ceilTick, utOfTick } from '../clock';
 import { rideBody } from '../vessel';
+import { pumpEnds } from '../vessel/pump';
 import type { AdvanceReport, IslandEvent } from './api';
 import { advanceOnRails, handOverAtTick, resolveWaiting, toRails } from './conics';
 import { comStateOf, setFromCom } from './frames';
@@ -16,6 +17,7 @@ import { mustIntegrate } from './integration';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { refreshMargins } from './pairs';
+import { settleAllPumps } from './pumps';
 import { anchor, envAt, frameUp, refreshSun } from './reference';
 import { begin, end } from './report';
 import { nextGridTick } from './schedule';
@@ -45,6 +47,13 @@ export function nextEvent(island: IslandImpl): IslandEvent | null {
     if (ev.kind !== 'atmosphere' && ev.kind !== 'impact') continue;
     if (!best || ev.ut < best.ut) best = { ut: ev.ut, tick: ceilTick(ev.ut), kind: ev.kind, vesselId: rec.vessel.id };
   }
+  // A pump that ends by itself: its pilots are told when it does.
+  for (const rec of island.recs) {
+    const at = pumpEnds(rec.vessel);
+    if (at === null) continue;
+    const tick = Math.max(at, island.tick + 1);
+    if (!best || tick < best.tick) best = { ut: utOfTick(tick), tick, kind: 'wake', vesselId: rec.vessel.id };
+  }
   // An Armed member that leaves the tier for the air, the ground or the terrain gate.
   const armed = island.armedTier.nextHard();
   if (armed && (!best || armed.tick < best.tick)) best = armed;
@@ -64,6 +73,7 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   island.policy.throwIfBroken();
   begin(island);
   frameUp(island);
+  settleAllPumps(island);
   // The inputs of this tick first: one of them may forbid the coast.
   applyQueued(island);
   // The island does not move without the ground it needs (`groundReady`).
@@ -167,6 +177,7 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   island.tick = landing;
   passedJump(island);
   stampAges(island);
+  settleAllPumps(island);
   island.counters.railsAdvances++;
   // (The upkeep's pair rules - a nascent pair's clearance, the welds - are pair work too: `PairWorkCounters`.)
   markWork(island);

@@ -20,7 +20,7 @@
  * mode), the previous pose of presentation interpolation (the first frame after a restore is not
  * interpolated), terrain requests (they are issued again at the next control tick) and counters.
  */
-import type { Flow } from '@/core/contracts/assembly';
+import type { FlowAsk } from '../assembly/flow';
 import type { ActionArg, Controls } from '@/core/contracts/control';
 import type { PartKey } from '@/core/contracts/ids';
 import type { PersonOp } from '@/core/contracts/person';
@@ -363,7 +363,7 @@ function rInput(r: Reader): IslandInput {
     case 'fixtureState':
       return { ...base, kind, id: rStr(r), seq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
     case 'flow':
-      return r.bool() ? { ...base, kind, start: rPlain(r) as Omit<Flow, 'settled'> } : { ...base, kind, stop: r.uint() };
+      return r.bool() ? { ...base, kind, start: rPlain(r) as FlowAsk } : { ...base, kind, stop: r.uint() };
     case 'person':
       return { ...base, kind, account: rStr(r), op: rPlain(r) as PersonOp };
     case 'joint':

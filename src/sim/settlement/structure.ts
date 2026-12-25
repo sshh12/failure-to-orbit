@@ -2,6 +2,7 @@
  * A VESSEL AS ITS CRAFT AND THE JOINTS BETWEEN THEM: what a document says a vessel is built of, whoever reads it and wherever the
  * vessel is. What is put away and what is seen of somebody else's ship are built here, so they are the same ship.
  */
+import type { AssemblyLink } from '@/core/contracts/assembly';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
 import type { CraftDoc, LinkDoc, PartDoc } from '@/core/contracts/settlement';
@@ -10,7 +11,7 @@ import { hashText } from '@/core/defs/hash';
 import { quat, type Quat, type QuatTuple } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { shownBlocks } from '../modules/document';
-import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, structureOf, type DockLink, type PartRuntime, type Vessel } from '../vessel';
+import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, structureOf, type PartRuntime, type Vessel } from '../vessel';
 import { emptyVessel } from '../vessel/assemble';
 import { settleStored } from '../vessel/structure';
 import { buildCraft, craftDocOf } from './craft';
@@ -61,16 +62,19 @@ export function partAt(v: Vessel, key: PartKey): number {
 }
 
 /** A joint by what is there to hold it: where a port is gone with its vehicle, the craft hangs by its first part. Null when a craft is not aboard. */
-function linkOf(v: Vessel, l: LinkDoc): DockLink | null {
+function linkOf(v: Vessel, l: LinkDoc): AssemblyLink | null {
   const end = (key: PartKey): number => {
     const part = partAt(v, key);
     return part >= 0 ? part : v.parts.findIndex((p) => v.crafts[p.craft]!.craftId === key.craft);
   };
   const [a, b] = [end(l.a), end(l.b)];
   if (a < 0 || b < 0) return null;
+  const { roll, join, gap } = l;
+  // (A latch says by its order who holds and who is held.)
+  if (join === 'latch') return { a, b, roll, join, gap };
   // (A joint is opened along the axis of its first port.)
   const opens = (p: PartRuntime): boolean => dockFace(p) !== null;
-  return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -l.roll } : { a, b, roll: l.roll };
+  return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -roll, join, gap } : { a, b, roll, join, gap };
 }
 
 // ------------------------------------------------------------------------------------------- as others see it
@@ -93,7 +97,7 @@ export function seenOf(v: Vessel, defs: DefLibrary): StructureDoc {
   const key = (part: number): PartKey => ({ craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
   return {
     crafts: v.crafts.map((_, i) => seenCraft(craftDocOf(defs, v, i), v)),
-    links: v.links.map((l) => ({ a: key(l.a), b: key(l.b), roll: l.roll + 0, join: 'mated', gap: 0 })),
+    links: v.links.map((l) => ({ a: key(l.a), b: key(l.b), roll: l.roll + 0, join: l.join, gap: l.gap })),
     place: v.crafts.slice(1).map((_, i) => {
       const first = v.parts.find((p) => p.craft === i + 1)!;
       return { p: plain(first.pos), q: plainTurn(first.rot) };

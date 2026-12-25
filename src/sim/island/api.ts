@@ -27,7 +27,7 @@
  * that arrives when the island already stands at its tick is applied at once, so two such inputs in the order
  * of the two calls; operations in the order they are given.
  */
-import type { Flow } from '@/core/contracts/assembly';
+import type { FlowAsk } from '../assembly/flow';
 import type { ActionArg, ControlProfile, Controls } from '@/core/contracts/control';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -287,7 +287,7 @@ export type IslandInput =
   /** What moved in it, without another revision: a door, a lift. */
   | (InputBase & { kind: 'fixtureState'; id: SettlementId; seq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
   /** A pump between two craft begins, or ends. */
-  | (InputBase & { kind: 'flow'; start: Omit<Flow, 'settled'> } | (InputBase & { kind: 'flow'; stop: number }))
+  | (InputBase & { kind: 'flow'; start: FlowAsk } | (InputBase & { kind: 'flow'; stop: number }))
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
   | (InputBase & { kind: 'person'; account: string; op: PersonOp })
   /** The same of a joint of a craft: it moves to `to`. */

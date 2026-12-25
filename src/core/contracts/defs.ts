@@ -1032,6 +1032,7 @@ export interface VehicleDef {
     id: string;
     port: string;
     join: 'latch' | 'mated';
+    /** `box`: in the axes of this vehicle, from the face that holds. All three count the load with everything it carries itself. */
     takes: { slotClass: string[] | null; maxKg: number; box: { min: Vec3Tuple; max: Vec3Tuple } };
   }[];
   /** Who may use, take and change one of these. Absent = the default of its kind (DEFAULT_ACCESS, ./things.ts). */

@@ -126,8 +126,8 @@ export interface PairGroup {
  *    its mated attitude (axes opposed; the roll reference at `roll` about the first port's axis, or free),
  *    `ka`, `ca` the same with the reduced inertia (of the two mean inverse inertias); clamped at `maxTorque`;
  *    equal and opposite.
- * Both are handed to the two runs with the contacts' impulses. The pieces of the two port parts do not collide
- * with each other while the capture lasts. `softClamped` says whether a clamp was reached in the tick.
+ * Both are handed to the two runs with the contacts' impulses. The pieces of the two port parts, and of other ports
+ * of the two, do not collide with each other while the capture lasts. `softClamped` says whether a clamp was reached in the tick.
  */
 export interface SoftSpec {
   /** Part indices of the two ports in their vessels. */
@@ -144,6 +144,8 @@ export interface SoftSpec {
   maxForce: number;
   maxTorque: number;
 }
+
+const isPort = (p: Vessel['parts'][number]): boolean => p.def.modules.some((m) => m.type === 'dockingPort');
 
 export interface PairPass {
   /**
@@ -1034,8 +1036,9 @@ export function makePairPass(rules: UniverseRules): PairPass {
     // (A nascent pair is never advanced to a time of impact: its pieces overlap by construction. `PairPass.regime`.)
     const fast = born === undefined && C * TICK > cr.speculativeTravelFraction * Math.min(ca.thin, cb.thin);
     const soft = softs.get(w.key);
-    // (The pieces of the two port parts do not collide with each other while the capture lasts.)
-    const off = (c: Contact): boolean => soft !== undefined && c.partA === soft.spec.aPort && c.partB === soft.spec.bPort;
+    // (The pieces of the two port parts do not collide with each other while the capture lasts; nor do those of two other ports,
+    // which a craft that comes into a corner brings face to face at the same time.)
+    const off = (c: Contact): boolean => soft !== undefined && isPort(w.a.vessel.parts[c.partA]!) && isPort(w.b.vessel.parts[c.partB]!);
     const state = stateOf(w.a.vessel.id, w.b.vessel.id);
     const reach = fast ? CONTACT_REACH : C * h + CONTACT_REACH;
     let att: Float64Array = attitude;

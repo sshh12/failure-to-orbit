@@ -285,11 +285,11 @@
       "type": "fairing",
       "panels": 1,
       "impulse": 0,
-      "shields": [
-        "kestrel-capsule",
-        "kestrel-apex-cover",
-        "dock-port-c"
-      ]
+      "cover": {
+        "radius": 2.05,
+        "yMin": -4.12,
+        "yMax": 0
+      }
     }
   ],
   "visual": {

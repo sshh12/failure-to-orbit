@@ -14,11 +14,12 @@
  *      simulation's clearance code (clearance.ts: the bounds cylinder, the legs at their deployment), between
  *      parts that are not joined. Not compared: a part and its parent or a docked peer (they meet at the mated
  *      faces), two parts mounted on one parent (their layout is the parent's: engines in a cluster, an engine
- *      in the interstage hung from the same stage), a fairing and what it shields, and landing legs (their
+ *      in the interstage hung from the same stage), a fairing and what is inside it, and landing legs (their
  *      collider is the cylinder round folded struts, not the struts);
  *    - 'launchSequence': a stage whose actions name parts of more than one craft (a vehicle that mates trees
  *      by docking ports is several craft from its first tick; its stage list must compile into entries that
  *      each name ONE craft: ARCHITECTURE 7.2, the launch sequence);
+ *    - 'badBay': a bay that names nothing to hold a load with; 'load': a load that does not go into its bay;
  *    - 'noClamps' (pad start): nothing holds the vehicle on the pad;
  *    - 'padClassExceeded': the lift-off mass or the stack diameter over the pad's limits (padLimitsOf with the
  *      rules document in force), or the vehicle's pad class larger than the pad's.
@@ -27,15 +28,18 @@
  */
 import type { DefLibrary, PadDef, VehicleDef } from '@/core/contracts/defs';
 import { DEFAULT_PAD_CLASS_LIMITS, type PadClass, type UniverseRules } from '@/core/contracts/net';
+import type { LoadRequest } from '@/core/contracts/things';
 import type { Issue } from '@/core/contracts/vehicle';
+import { composeLaunch, type LaunchBuild } from '@/core/defs/loads';
 import { padLimitsOf } from '@/core/defs/sites';
+import { facesOf } from '@/core/defs/sockets';
 import { actionParts, LAUNCHED, nodeOf, structuralIssues } from '@/core/defs/vehicleStructure';
 import { analyzeVehicle, stageBurns } from './analyze';
-import { buildVehicle } from './assemble';
+import { buildLaunch, buildVehicle } from './assemble';
 import { vesselClearance } from './clearance';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
-import { legFootLocal } from './structure';
+import { besideFairing, CONTAINMENT_TOLERANCE, insideFairing, throughFairing } from '../modules/fairing';
 import type { PartRuntime, Vessel } from './types';
 
 /** Mated node sizes may differ by this share of the larger, or 0.1 m, whichever is more. */
@@ -45,52 +49,22 @@ export const OVERLAP_TOLERANCE = 0.05;
 /** Pad limits are compared with these tolerances: a share of the mass, and metres of diameter (the envelope is sampled). */
 export const LIMIT_TOLERANCE = 1e-6;
 export const DIAMETER_TOLERANCE = 0.01;
-/** A shielded part may stand this close (m) to its fairing's inner surface. */
-export const CONTAINMENT_TOLERANCE = 0.01;
 
-/** Whether a point of a fairing's frame is inside its volume: its authored shell (cylinders and frustums), else its bounds. */
-function insideFairing(def: PartRuntime['def'], p: { x: number; y: number; z: number }): boolean {
-  const r = Math.hypot(p.x, p.z) + CONTAINMENT_TOLERANCE;
-  const shapes = def.collision ?? [{ kind: 'cylinder' as const, radius: def.bounds.radius, yMin: def.bounds.yMin, yMax: def.bounds.yMax }];
-  return shapes.some((s) => {
-    const t = CONTAINMENT_TOLERANCE;
-    if (s.kind === 'cylinder') return p.y >= s.yMin - t && p.y <= s.yMax + t && r <= s.radius;
-    if (s.kind === 'frustum') return p.y >= s.y0 - t && p.y <= s.y1 + t && r <= s.r0 + ((s.r1 - s.r0) * (p.y - s.y0)) / (s.y1 - s.y0);
-    return false;
-  });
-}
+const isFairing = (p: PartRuntime): boolean => p.def.modules.some((m) => m.type === 'fairing');
+/** Parts of one tree that are mated to each other. */
+const joined = (v: Vessel, p: PartRuntime, q: PartRuntime): boolean => v.parts[p.parent] === q || v.parts[q.parent] === p;
 
-/** Every part a closed fairing shields lies inside it ('fairingContainment'). */
-function containmentIssues(vessel: Vessel): Issue[] {
+/** No part, of those from `from` on, goes through the wall of a closed fairing ('fairingContainment'). */
+function containmentIssues(vessel: Vessel, from = 0): Issue[] {
   const out: Issue[] = [];
   for (const f of vessel.parts) {
-    const fm = f.def.modules.find((m) => m.type === 'fairing');
-    // (An escape tower's boost cover is a fairing module on the tower, not a shell round what it covers.)
-    if (!fm || fm.type !== 'fairing' || f.def.modules.some((m) => m.type === 'les')) continue;
-    for (const q of vessel.parts) {
-      if (q === f || !fm.shields.some((s) => s === q.instanceId || s === q.def.id)) continue;
-      const b = q.def.bounds;
-      const legs = q.def.modules.find((m) => m.type === 'legs');
-      const pts: [number, number, number][] = [];
-      if (legs && legs.type === 'legs') legs.legs.forEach((l, i) => pts.push(legFootLocal(legs, i, 0), l.hinge));
-      else {
-        // The part's authored shape where it has one (a frustum's two rims), else its bounds cylinder.
-        const rims: [number, number][] = [];
-        for (const sh of q.def.collision ?? []) {
-          if (sh.kind === 'cylinder') rims.push([sh.radius, sh.yMin], [sh.radius, sh.yMax]);
-          else if (sh.kind === 'frustum') rims.push([sh.r0, sh.y0], [sh.r1, sh.y1]);
-          else if (sh.kind === 'shell') rims.push([sh.rOuter, sh.yMin], [sh.rOuter, sh.yMax]);
-        }
-        if (rims.length === 0) rims.push([b.radius, b.yMin], [b.radius, b.yMax]);
-        for (let k = 0; k < 32; k++) for (const [rr, y] of rims) pts.push([rr * Math.sin((k * Math.PI) / 16), y, rr * Math.cos((k * Math.PI) / 16)]);
-      }
-      let worst = 0;
-      for (const local of pts) {
-        const inVessel = v3.add(q.pos, quat.rotate(q.rot, v3.fromTuple(local)));
-        const inFairing = quat.rotateInv(f.rot, v3.sub(inVessel, f.pos));
-        if (!insideFairing(f.def, inFairing)) worst++;
-      }
-      if (worst > 0) out.push({ severity: 'error', code: 'fairingContainment', message: `Part "${q.instanceId}" reaches outside the fairing "${f.instanceId}" that shields it.`, parts: [q.instanceId, f.instanceId], value: worst });
+    if (!isFairing(f)) continue;
+    for (const q of vessel.parts.slice(from)) {
+      if (q === f || isFairing(q) || joined(vessel, f, q)) continue;
+      // (What stands wholly outside goes through it all the same when it is held by something inside.)
+      const holder = vessel.parts[q.parent];
+      if (!throughFairing(f, q) && !(holder !== undefined && besideFairing(f, q) && insideFairing(f, holder))) continue;
+      out.push({ severity: 'error', code: 'fairingContainment', message: `Part "${q.instanceId}" goes through the wall of the fairing "${f.instanceId}".`, parts: [q.instanceId, f.instanceId] });
     }
   }
   return out;
@@ -104,14 +78,14 @@ export const FAIRING_OVERHANG = 1.5;
 function overhangIssues(vessel: Vessel): Issue[] {
   const out: Issue[] = [];
   for (const f of vessel.parts) {
-    const fm = f.def.modules.find((m) => m.type === 'fairing');
-    if (!fm || fm.type !== 'fairing' || f.def.modules.some((m) => m.type === 'les')) continue;
+    // (An escape tower's boost cover is a fairing module on the tower, not a shell on a stage.)
+    if (!isFairing(f) || f.def.modules.some((m) => m.type === 'les')) continue;
     const base = f.def.collision?.find((s) => s.kind === 'cylinder' || s.kind === 'frustum');
     const baseRadius = base?.kind === 'frustum' ? base.r0 : base?.kind === 'cylinder' ? base.radius : f.def.bounds.radius;
     const below = v3.add(f.pos, quat.rotate(f.rot, v3.fromTuple([0, f.def.bounds.yMin - 0.05, 0])));
     let support = 0;
     for (const q of vessel.parts) {
-      if (q === f || q.panel || fm.shields.some((s) => s === q.instanceId || s === q.def.id)) continue;
+      if (q === f || q.panel || insideFairing(f, q)) continue;
       const p = quat.rotateInv(q.rot, v3.sub(below, q.pos));
       if (p.y >= q.def.bounds.yMin && p.y <= q.def.bounds.yMax && Math.hypot(p.x, p.z) <= q.def.bounds.radius) support = Math.max(support, q.def.bounds.radius);
     }
@@ -136,8 +110,30 @@ export interface ValidationContext {
   start?: 'pad' | 'orbit' | 'landed' | 'state';
   /** The pad it is spawned on: its class and limits are checked. Absent = the limits of the vehicle's own pad class. */
   pad?: PadDef;
+  /** What rides in its bays: the pad then carries, and the fairing covers, all of it together ('load': why a load does not go in). */
+  load?: readonly LoadRequest[];
   /** The rules document in force (its pad class limits); absent = the contract's defaults. */
   rules?: UniverseRules;
+}
+
+/** A bay names a part of the vehicle that can hold something, and says how large and how heavy it may be ('badBay'). */
+function bayIssues(defs: DefLibrary, vehicle: VehicleDef): Issue[] {
+  const bays = vehicle.bays ?? [];
+  return bays.flatMap((bay, i): Issue[] => {
+    const def = defs.parts[vehicle.parts.find((p) => p.id === bay.port)?.def ?? ''];
+    const { maxKg, box } = bay.takes;
+    const wrong =
+      bays.findIndex((b) => b.id === bay.id) !== i
+        ? 'there are two of that name'
+        : def === undefined
+          ? `there is no part "${bay.port}"`
+          : !facesOf(def).some((f) => f.port === (bay.join === 'mated'))
+            ? `part "${bay.port}" has no ${bay.join === 'mated' ? 'docking port' : 'socket'} to hold a load with`
+            : !(maxKg > 0) || box.min.some((x, k) => !(x < box.max[k]!))
+              ? 'it has no room, or holds nothing'
+              : null;
+    return wrong === null ? [] : [{ severity: 'error', code: 'badBay', message: `Bay "${bay.id}": ${wrong}.`, parts: def === undefined ? [] : [bay.port] }];
+  });
 }
 
 const CLASS_ORDER: readonly PadClass[] = ['light', 'medium', 'heavy'];
@@ -156,7 +152,16 @@ export function validateVehicle(defs: DefLibrary, vehicle: VehicleDef, context: 
     issues.push({ severity: 'error', code: 'assembly', message: `The vehicle cannot be assembled: ${(e as Error).message}`, parts: [] });
     return issues;
   }
-  issues.push(...nodeSizeIssues(lib, vehicle), ...overlapIssues(vessel, vehicle), ...sequenceIssues(vessel, vehicle), ...containmentIssues(vessel), ...overhangIssues(vessel), ...craftIssues(vessel));
+  issues.push(...bayIssues(lib, vehicle), ...nodeSizeIssues(lib, vehicle), ...overlapIssues(vessel, vehicle), ...sequenceIssues(vessel, vehicle), ...containmentIssues(vessel), ...overhangIssues(vessel), ...craftIssues(vessel));
+  let launch: LaunchBuild | null = null;
+  if (context.load !== undefined && context.load.length > 0) {
+    const build = composeLaunch(vehicle, context.load, lib);
+    if (typeof build === 'string') issues.push({ severity: 'error', code: 'load', message: `${build}.`, parts: [] });
+    else {
+      launch = build;
+      issues.push(...containmentIssues(buildLaunch(lib, build), vessel.parts.length));
+    }
+  }
   // An engine whose exhaust runs into the vessel when its stage lights it.
   for (const b of stageBurns(lib, vehicle).burns) {
     for (const id of b.blocked ?? []) issues.push({ severity: 'error', code: 'engineBlocked', message: `Stage ${b.stageIndex} lights "${id}", whose exhaust runs into a part of the vessel.`, parts: [id], stageIndex: b.stageIndex });
@@ -166,7 +171,7 @@ export function validateVehicle(defs: DefLibrary, vehicle: VehicleDef, context: 
     if (!vessel.parts.some((p) => p.def.modules.some((m) => m.type === 'launchClamp'))) {
       issues.push({ severity: 'error', code: 'noClamps', message: 'Nothing holds the vehicle on the pad: it has no launch clamps.', parts: [] });
     }
-    issues.push(...padIssues(lib, vehicle, context));
+    issues.push(...padIssues(lib, vehicle, context, launch));
   }
   return issues;
 }
@@ -241,20 +246,22 @@ function sequenceIssues(vessel: Vessel, vehicle: VehicleDef): Issue[] {
   return out;
 }
 
-function padIssues(defs: DefLibrary, vehicle: VehicleDef, context: ValidationContext): Issue[] {
+function padIssues(defs: DefLibrary, vehicle: VehicleDef, context: ValidationContext, launch: LaunchBuild | null): Issue[] {
   const out: Issue[] = [];
   const caps = analyzeVehicle(defs, vehicle, context.rules ? { rules: context.rules } : {});
   const cls = caps.padClass;
+  const mass = launch?.mass ?? caps.massWet;
+  const diameter = Math.max(caps.diameter, launch?.diameter ?? 0);
   const limits = context.pad ? padLimitsOf(context.pad, context.rules) : (context.rules?.pads.classLimits ?? DEFAULT_PAD_CLASS_LIMITS)[cls];
   const where = context.pad ? `pad "${context.pad.id}"` : `a ${cls} pad`;
   if (context.pad && CLASS_ORDER.indexOf(cls) > CLASS_ORDER.indexOf(context.pad.class)) {
     out.push({ severity: 'error', code: 'padClassExceeded', message: `A ${cls} vehicle cannot launch from ${where}, which is ${context.pad.class}.`, parts: [] });
   }
-  if (caps.massWet > limits.maxLiftoffMass * (1 + LIMIT_TOLERANCE)) {
-    out.push({ severity: 'error', code: 'padClassExceeded', message: `Lift-off mass ${(caps.massWet / 1000).toFixed(1)} t is over the ${(limits.maxLiftoffMass / 1000).toFixed(1)} t that ${where} takes.`, parts: [], value: caps.massWet });
+  if (mass > limits.maxLiftoffMass * (1 + LIMIT_TOLERANCE)) {
+    out.push({ severity: 'error', code: 'padClassExceeded', message: `Lift-off mass ${(mass / 1000).toFixed(1)} t is over the ${(limits.maxLiftoffMass / 1000).toFixed(1)} t that ${where} takes.`, parts: [], value: mass });
   }
-  if (caps.diameter > limits.maxDiameter + DIAMETER_TOLERANCE) {
-    out.push({ severity: 'error', code: 'padClassExceeded', message: `The stack is ${caps.diameter.toFixed(2)} m across, over the ${limits.maxDiameter} m that ${where} takes.`, parts: [], value: caps.diameter });
+  if (diameter > limits.maxDiameter + DIAMETER_TOLERANCE) {
+    out.push({ severity: 'error', code: 'padClassExceeded', message: `The stack is ${diameter.toFixed(2)} m across, over the ${limits.maxDiameter} m that ${where} takes.`, parts: [], value: diameter });
   }
   return out;
 }

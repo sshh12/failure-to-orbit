@@ -181,8 +181,8 @@ export interface FairingModuleDef extends ModuleDefBase {
   panels: number;
   /** Separation impulse per panel, N s. */
   impulse: number;
-  /** Parts the closed fairing shields from the airflow: each entry matches a part's instance id OR its def id. */
-  shields: string[];
+  /** The space it closes in, a cylinder about the part's y axis, where that is not its own shell (a cover hung under a tower). What lies inside, closed, the air does not reach. */
+  cover?: { radius: number; yMin: number; yMax: number };
 }
 
 export interface FairingModuleState {

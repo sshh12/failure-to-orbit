@@ -25,6 +25,7 @@ import type { QuatTuple, Vec3Tuple } from '@/core/math';
 import { boundingCylinder, checkMesh, verticalHits, weld } from '@/render/vehicle/geom/validate';
 import { generatePart, generatorIds, hasGenerator, type PartVisual } from '@/render/vehicle/parts';
 import { posedPart, posedTriangles, transformGeometry, type PosedGeometry } from '@/render/vehicle/parts/assemble';
+import { insideFairing } from '@/sim/modules/fairing';
 import { assembleVessel, setModuleStateForLab, vesselPartSnapshots } from '@/sim/vessel/public';
 
 const DEG = Math.PI / 180;
@@ -297,7 +298,8 @@ describe('part visuals', () => {
     const problems: string[] = [];
     for (const vehicle of shownVehicles()) {
       // The launch configuration: legs stowed, everything attached.
-      const parts = vesselPartSnapshots(assembleVessel(defs, vehicle.id));
+      const vessel = assembleVessel(defs, vehicle.id);
+      const parts = vesselPartSnapshots(vessel);
       const inVes = (p: PartSnapshot): PosedGeometry => {
         const def = defs.parts[p.def]!;
         return transformGeometry(posedPart(visualOf(p.def), { def, modules: p.modules }, 0), [p.localPos.x, p.localPos.y, p.localPos.z], [p.localRot.x, p.localRot.y, p.localRot.z, p.localRot.w]);
@@ -306,7 +308,9 @@ describe('part visuals', () => {
         const def = defs.parts[cover.def]!;
         const fairing = def.modules.find((m) => m.type === 'fairing');
         if (!fairing || fairing.type !== 'fairing') continue;
-        const shielded = parts.filter((q) => q !== cover && (fairing.shields.includes(q.instanceId) || fairing.shields.includes(q.def)));
+        // (The ring at its foot that carries what it covers is bolted to the wall and meets it.)
+        const foot = (q: PartSnapshot): boolean => defs.parts[q.def]!.modules.some((m) => m.type === 'decoupler') && Math.abs(q.localPos.y - cover.localPos.y) < 0.01;
+        const shielded = parts.filter((q) => q !== cover && !foot(q) && insideFairing(vessel.parts[parts.indexOf(cover)]!, vessel.parts[parts.indexOf(q)]!));
         if (shielded.length === 0) continue;
         covers++;
         // Inner envelope of the cover: the smallest radius of its wall, frames and fittings in every centimetre of
