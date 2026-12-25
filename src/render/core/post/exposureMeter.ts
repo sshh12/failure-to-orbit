@@ -7,14 +7,15 @@
  *
  * THE SOLAR DISC AS THE PICTURE SHOWS IT (round picture-stability, request core-12, B07). The same pass tests
  * DISC_SAMPLES points of the solar disc (a Vogel disc, as the flare's visibility test) against the frame's own
- * depth ('scene.depth', with the frame's jittered projection, as it was rasterised): a point in the frame is seen
- * where the depth is the sky's, or where what stands in front of it is nearer than DISC_NEAR_OCCLUDER (the
- * craft, a tower, the cabin: they hide the disc from the eye, not the sun from the scene); a point outside the
- * frame is seen unless a frame body's reference sphere is in its way. The counts ride with the histograms
- * (four words after them) and `discVisibility()` gives the share seen, for the meter only: where a body's
- * terrain is lower than its mean sphere the picture shows the disc before the sphere test lets it rise
- * (`sunVisibilityAt`, frame/math.ts), and the meter sat at the dark floor while the disc and its glare were
- * drawn (a white frame at a lunar sunrise from orbit, 13 EV in a second when the sphere let the sun up).
+ * depth ('scene.depth', with the frame's jittered projection, as it was rasterised). The depth settles a point where it
+ * is the sky's (seen) or a far terrain's (hidden). It settles nothing where the point is outside the frame or behind
+ * something nearer than DISC_NEAR_OCCLUDER: a craft, a tower, a cabin hide the disc from the eye and not the sun from
+ * the scene, and the ground underfoot is as near as they are, with the sun up as with the sun far under it. With no
+ * point settled the share is the one the reference spheres leave (`sunVisibilityAt`, frame/math.ts, as in the lighting).
+ * The counts ride with the histograms and `discVisibility()` gives the share seen, for the meter only: where a body's
+ * terrain is lower than its mean sphere the picture shows the disc before the sphere test lets it rise, and the meter
+ * sat at the dark floor while the disc and its glare were drawn (a white frame at a lunar sunrise from orbit, 13 EV
+ * in a second when the sphere let the sun up).
  *
  * THE SUNLIT SHARE OF THE FRAME (round picture-stability 3; METER2 rule 8 (b) weighs by it): every geometry pixel the
  * histogram counts also adds the share of its light that the sun's beam gives it, as the lighting wrote it
@@ -36,8 +37,8 @@ import { DEFAULT_LOOK } from './tonemap';
 
 /** Histograms in the buffer: geometry, near geometry, sky. */
 const SECTIONS = 3;
-/** After them, the solar disc's counts: points in the frame, of those seen; points outside it, of those seen. */
-const DISC_WORDS = 4;
+/** After them, the solar disc's counts: the points the frame's depth settled, and of those seen. */
+const DISC_WORDS = 2;
 /**
  * Then one word: the metered geometry pixels' sunlit shares summed, in 1/SUN_LIT_UNIT (round picture-stability 3).
  * Each pixel the histogram counts adds the share of its light that the sun's beam gives it, as the lighting wrote it
@@ -112,7 +113,7 @@ export interface DrawnRegion {
 }
 /** Points of the solar disc the meter tests. */
 export const DISC_SAMPLES = 64;
-/** Geometry nearer than this (m) in front of the disc does not hide the sun from the scene (the craft, a tower, the cabin). */
+/** What stands nearer than this (m) in front of the disc says nothing about the sun (the craft, a tower, the cabin, the ground underfoot). */
 export const DISC_NEAR_OCCLUDER = 4000;
 /**
  * Readbacks of the disc's counts summed for its share (round picture-stability 2): the jitter's cycle. Where the disc
@@ -153,19 +154,6 @@ fn binOf(lum: f32) -> u32 {
   return u32(clamp((log2(lum) - (${HISTOGRAM_MIN_LOG2}.0)) / ${HISTOGRAM_RANGE_LOG2}.0 * ${HISTOGRAM_BINS}.0, 0.0, ${HISTOGRAM_BINS - 1}.0));
 }
 
-/// True when the ray from the eye along unit d meets the reference sphere of a non-star frame body the eye is above.
-fn discBodyHides(d: vec3f) -> bool {
-  for (var i = 0u; i < frame.counts.x; i++) {
-    if ((bodyFlags(i) & BODY_FLAG_STAR) != 0u || frame.bodies[i].sunDir.w <= 0.0) { continue; }
-    let c = frame.bodies[i].center.xyz;
-    let R = frame.bodies[i].center.w;
-    if (dot(d, c) <= 0.0) { continue; }
-    let cr = cross(d, c);
-    if (dot(cr, cr) < R * R) { return true; }
-  }
-  return false;
-}
-
 /// The solar disc against the frame's depth: one point a thread (a Vogel disc of ${DISC_SAMPLES}).
 @compute @workgroup_size(${DISC_SAMPLES})
 fn disc(@builtin(local_invocation_index) li: u32) {
@@ -179,22 +167,15 @@ fn disc(@builtin(local_invocation_index) li: u32) {
   let phi = f32(li) * 2.39996323;
   let d = normalize(s + (e1 * cos(phi) + e2 * sin(phi)) * tan(r));
   let c = frame.viewProj * vec4f(d, 0.0);
-  if (c.w > 0.0) {
-    let ndc = c.xy / c.w;
-    let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0))) {
-      let size = vec2f(textureDimensions(depthTex));
-      let depth = textureLoad(depthTex, vec2i(uv * size), 0);
-      atomicAdd(&histogram.bins[DISC], 1u);
-      // Seen: the sky, or something near the eye (its distance along the ray from the depth's view distance).
-      if (depth == 0.0 || viewZFromDepth(depth) / max(dot(d, frame.cameraForward.xyz), 1e-4) < ${DISC_NEAR_OCCLUDER}.0) {
-        atomicAdd(&histogram.bins[DISC + 1u], 1u);
-      }
-      return;
-    }
-  }
-  atomicAdd(&histogram.bins[DISC + 2u], 1u);
-  if (!discBodyHides(d)) { atomicAdd(&histogram.bins[DISC + 3u], 1u); }
+  if (c.w <= 0.0) { return; }
+  let ndc = c.xy / c.w;
+  let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+  if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return; }
+  let depth = textureLoad(depthTex, vec2i(uv * vec2f(textureDimensions(depthTex))), 0);
+  // (The distance along the ray, from the depth's view distance.)
+  if (depth != 0.0 && viewZFromDepth(depth) / max(dot(d, frame.cameraForward.xyz), 1e-4) < ${DISC_NEAR_OCCLUDER}.0) { return; }
+  atomicAdd(&histogram.bins[DISC], 1u);
+  if (depth == 0.0) { atomicAdd(&histogram.bins[DISC + 1u], 1u); }
 }
 
 /// One sampled pixel (sample s, pixel p) into the histograms; returns its sunlit share in 1/${SUN_LIT_UNIT} (metered
@@ -255,33 +236,27 @@ fn drawn(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-/** The disc's counts as read back: points in the frame and of those seen; points outside it and of those seen. */
+/** The disc's counts of one or more readbacks: the points the frame's depth settled, and of those seen. */
 export interface DiscCounts {
-  onScreen: number;
-  onScreenSeen: number;
-  offScreen: number;
-  offScreenSeen: number;
+  settled: number;
+  seen: number;
 }
 
 /**
- * The share of the solar disc the picture shows, from the meter's counts; null where the depth has nothing to
- * say (no point of the disc in the frame: the reference spheres alone decide, `sunVisibilityAt`, exactly).
+ * The share of the solar disc the picture shows, from the meter's counts: the points the depth settled speak for those a
+ * craft or the frame's edge hides; with none, `spheres` (the share the bodies' reference spheres leave at the eye).
  */
-export function discVisibilityOf(c: DiscCounts | null): number | null {
-  if (!c || c.onScreen <= 0) return null;
-  const all = c.onScreen + c.offScreen;
-  return all > 0 ? (c.onScreenSeen + c.offScreenSeen) / all : null;
+export function discVisibilityOf(c: DiscCounts | null, spheres: number): number {
+  return c && c.settled > 0 ? c.seen / c.settled : spheres;
 }
 
 /** The disc's counts of several readbacks, summed (null for none). */
 export function sumDiscCounts(ring: readonly DiscCounts[]): DiscCounts | null {
   if (ring.length === 0) return null;
-  const s: DiscCounts = { onScreen: 0, onScreenSeen: 0, offScreen: 0, offScreenSeen: 0 };
+  const s: DiscCounts = { settled: 0, seen: 0 };
   for (const c of ring) {
-    s.onScreen += c.onScreen;
-    s.onScreenSeen += c.onScreenSeen;
-    s.offScreen += c.offScreen;
-    s.offScreenSeen += c.offScreenSeen;
+    s.settled += c.settled;
+    s.seen += c.seen;
   }
   return s;
 }
@@ -368,9 +343,9 @@ export class ExposureMeter {
     });
   }
 
-  /** The share of the solar disc the last metered picture shows (null: no point of it in the frame). */
-  discVisibility(): number | null {
-    return discVisibilityOf(this.disc);
+  /** The share of the solar disc the last metered picture shows; `spheres`: the share the bodies' reference spheres leave. */
+  discVisibility(spheres: number): number {
+    return discVisibilityOf(this.disc, spheres);
   }
 
   /** The stage's tracked pipelines, for `shaders.warm`. */
@@ -448,7 +423,7 @@ export class ExposureMeter {
 
   /**
    * `sunLit`: the lighting's sunlit share of each pixel ('scene.sunLit', lighting/deferred.ts SUN_LIT_FORMAT); `disc`
-   * false leaves the test of the solar disc out (the perf A/B's switch `meterDisc`: its counts then stay as last read).
+   * false leaves the test of the solar disc out (the perf A/B's switch `meterDisc`: nothing is settled then, and the spheres decide).
    */
   run(encoder: GPUCommandEncoder, frame: FrameContext, perf: Perf, frameGroup: GPUBindGroup, hdr: GPUTextureView, depth: GPUTextureView, sunLit: GPUTextureView, material: GPUTextureView, mode: MeterMode, disc = true): void {
     const device = this.ctx.device;
@@ -580,7 +555,7 @@ export class ExposureMeter {
         this.histogramSky = data.subarray(2 * HISTOGRAM_BINS, 3 * HISTOGRAM_BINS);
         this.sampleCount = Math.max(1, read.samples);
         const d = SECTIONS * HISTOGRAM_BINS;
-        this.discRing.push({ onScreen: data[d]!, onScreenSeen: data[d + 1]!, offScreen: data[d + 2]!, offScreenSeen: data[d + 3]! });
+        this.discRing.push({ settled: data[d]!, seen: data[d + 1]! });
         if (this.discRing.length > DISC_CYCLE) this.discRing.shift();
         this.disc = sumDiscCounts(this.discRing);
         this.sunLitFraction = data[d + DISC_WORDS]! / SUN_LIT_UNIT / this.sampleCount;

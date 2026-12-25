@@ -356,9 +356,9 @@ struct VOut {
 
 /**
  * Visible fraction of the solar disc: 64 Vogel-disc samples over the disc, each tested against 'scene.depth'
- * where it falls inside the render target and against the frame bodies' reference spheres where it does not
- * (the depth buffer does not cover it: a sun just outside the frame still lights the lens, unless a body hides
- * it), times the cloud transmittance 'clouds.screen'.a at the sun's position where a cloud lies in front
+ * where it falls inside the render target; where it does not (the depth buffer does not cover it: a sun just
+ * outside the frame still lights the lens) it takes the share the bodies leave of the disc at the eye, the
+ * frame's own (frame.misc.y), times the cloud transmittance 'clouds.screen'.a at the sun's position where a cloud lies in front
  * ('clouds.depth' < 3e38; off screen, at the nearest edge pixel), times the atmosphere's transmittance towards
  * the sun at the camera. Written to a storage buffer read by the flare shaders (no CPU readback).
  */
@@ -371,20 +371,6 @@ struct FlareState { visible: vec4f, transmittance: vec4f }  // visible.x = disc 
 @group(2) @binding(0) var<uniform> visParams: FlareVisParams;
 @group(2) @binding(1) var<storage, read_write> flareState: FlareState;
 var<workgroup> hits: array<f32, 64>;
-
-/// True when the ray from the camera along unit d meets the reference sphere of a non-star frame body that the
-/// camera is above (a camera below a body's datum sees its ground through 'scene.depth' only).
-fn bodyHides(d: vec3f) -> bool {
-  for (var i = 0u; i < frame.counts.x; i++) {
-    if ((bodyFlags(i) & BODY_FLAG_STAR) != 0u || frame.bodies[i].sunDir.w <= 0.0) { continue; }
-    let c = frame.bodies[i].center.xyz;
-    let R = frame.bodies[i].center.w;
-    if (dot(d, c) <= 0.0) { continue; }
-    let cr = cross(d, c);
-    if (dot(cr, cr) < R * R) { return true; }
-  }
-  return false;
-}
 
 @compute @workgroup_size(64) fn main(@builtin(local_invocation_index) li: u32) {
   let s = frame.sunDir.xyz;
@@ -401,19 +387,16 @@ fn bodyHides(d: vec3f) -> bool {
   // unjittered one a point near a skyline fell on the far or the near side of it by the jitter's phase, and the
   // starburst strobed at 30 Hz while the disc grazed the skyline).
   let c = frame.viewProj * vec4f(d, 0.0);
-  var onScreen = false;
-  var h = 0.0;
+  var h = frame.misc.y;
   if (c.w > 0.0) {
     let ndc = c.xy / c.w;
     let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0))) {
-      onScreen = true;
       let size = vec2f(textureDimensions(sceneDepthTex));
       let depth = textureLoad(sceneDepthTex, vec2i(uv * size), 0);
       h = select(0.0, 1.0, depth == 0.0);
     }
   }
-  if (!onScreen) { h = select(1.0, 0.0, bodyHides(d)); }
   hits[li] = h;
   workgroupBarrier();
   if (li == 0u) {

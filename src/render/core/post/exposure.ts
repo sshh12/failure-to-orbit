@@ -863,7 +863,8 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
  *    (as without a sun), and the rules come in as the light clears the air. With the air out of the way
  *    (the transmittance 1: the sun high over the limb, the Moon, a far camera) the share is the visible share,
  *    and nothing changes there (the rules start at SUNLIT_VISIBILITY_MIN = 0.05 of the disc, where this weight
- *    is already whole). Inside an atmosphere the sky's weight lets them go (twilightSkyWeight).
+ *    is already whole). Inside an atmosphere the sky's weight lets them go (twilightSkyWeight), and high up, where
+ *    that weight is small, they go with the last of the star's light (sunArrivesWeight).
  * 7. A LARGE EMITTER IS NEVER EXPOSED MORE OPENLY THAN ITS OWN LIGHT ALLOWS (round picture-stability, request
  *    core-12, B09). Whatever else the frame holds (a sun just over the limb and the bounds under it, a dark
  *    hull, the night), the target is at least the emitter's own exposure - the one that puts its luminance at
@@ -902,7 +903,7 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
  *    (c) THE METER'S SUN IS THE PICTURE'S DISC SHARE WHERE THE DISC IS IN THE FRAME (round 2's second deviation,
  *        kept and said here; renderer.ts `meterSunVisibility`, exposureMeter.ts `discVisibility`, summed over the
  *        jitter's cycle, DISC_CYCLE): not the larger of the picture's and the reference spheres' shares (round 1's).
- *        Where no point of the disc is in the frame the spheres' exact share decides. Its two cases are the two lunar
+ *        Where no point of the disc is in the frame, or only behind something near, the spheres' exact share decides. Its two cases are the two lunar
  *        sunrises from orbit of the measure (pictureStability.spec.ts): f-sunrise-moon, the terrain HIGHER than the
  *        sphere (the sphere let a sun up the picture did not show for 0.65 deg: a near-black frame, then 13 EV in a
  *        second), and f-sunrise-moon-low, the terrain LOWER (Mare Smythii's limb: the picture shows the disc 0.6 deg
@@ -1080,14 +1081,14 @@ export function twilightSkyWeight(m: Pick<MeterInput, 'histogramSky' | 'skyInAir
 }
 
 /**
- * METER2, rule 6: the weight, 0..1, with which the rules under the sun hold for a camera above every
- * atmosphere: how much of the star's light arrives (`sunDirectShare`), between SKY_SUN_FULL (none) and
- * SKY_SUN_NONE (whole). 1 inside an atmosphere (the sky's weight lets the rules go there), without the share,
- * and with look 1.
+ * METER2, rule 6: the weight, 0..1, with which the rules under the sun hold: how much of the star's light arrives
+ * directly (`sunDirectShare`). Above every atmosphere between SKY_SUN_FULL (none) and SKY_SUN_NONE (whole); inside one
+ * the sky's weight lets the rules go over that range, and here they go where next to nothing arrives, however thin the
+ * air round the camera: a bound at what the sun gives is then a bound at nothing. 1 without the share and with look 1.
  */
-export function sunAboveTheAirWeight(m: Pick<MeterInput, 'skyInAir' | 'sunDirectShare' | 'look'>): number {
-  if ((m.look ?? DEFAULT_LOOK) === 1 || (m.skyInAir ?? 0) > 0 || m.sunDirectShare === undefined) return 1;
-  return smooth(SKY_SUN_FULL, SKY_SUN_NONE, m.sunDirectShare);
+export function sunArrivesWeight(m: Pick<MeterInput, 'skyInAir' | 'sunDirectShare' | 'look'>): number {
+  if ((m.look ?? DEFAULT_LOOK) === 1 || m.sunDirectShare === undefined) return 1;
+  return (m.skyInAir ?? 0) > 0 ? smooth(SKY_SUN_FULL / 5, SKY_SUN_FULL, m.sunDirectShare) : smooth(SKY_SUN_FULL, SKY_SUN_NONE, m.sunDirectShare);
 }
 
 /** Scratch: the far histogram of an interior view, the same with the sky, and an exterior frame without what is brighter than sunlit white. */
@@ -1303,7 +1304,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
   const evSun = sunny16Ev(m.sunIlluminance * m.sunVisibility);
   // Highlight protection under the sun ends half a stop above sunny 16 (not in a cabin, not without the sun;
   // above the air not while the limb's air takes the sun's light: METER2, rule 6).
-  const sunlitOutside = somethingLit * smooth(SUNLIT_VISIBILITY_MIN, SUNLIT_VISIBILITY_FULL, m.sunVisibility) * sunAboveTheAirWeight(m);
+  const sunlitOutside = somethingLit * smooth(SUNLIT_VISIBILITY_MIN, SUNLIT_VISIBILITY_FULL, m.sunVisibility) * sunArrivesWeight(m);
   // (Look 2, rule 4: not where one emitter fills the frame.)
   const sunlit = interior ? 0 : sunlitOutside * (1 - skyWeight) * (1 - (look2 ? smooth(METER2_EMITTER_SCENE_FROM, METER2_EMITTER_SCENE_FULL, emitterShare) : 0));
   const evSunlitMax = evSun + SUNLIT_HIGHLIGHT_MAX_EV;
