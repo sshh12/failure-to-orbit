@@ -270,6 +270,22 @@ describe('modes and overrides', () => {
     expect(prop).toBeLessThan(150);
   });
 
+  it('holding a direction in space costs next to no propellant, whatever the craft', () => {
+    const env = makeEnv({});
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const v = inOrbit(fired, env, vehicle);
+        const aboard = (): number => v.parts.reduce((sum, p) => sum + p.resources.reduce((a, b) => a + b, 0), 0);
+        setSasMode(v, 'prograde');
+        setSasHoldDirection(v, quat.rotate(v.q, { x: 0, y: Math.cos(5 * DEG), z: Math.sin(5 * DEG) }));
+        run(v, env, 90, controls());
+        const turned = aboard();
+        run(v, env, 90, controls());
+        expect(turned - aboard(), `${vehicle} after stage ${fired}`).toBeLessThan(1);
+      }
+    }
+  });
+
   it('RCS translation moves the vessel along the commanded axis and stays quiet during a main-engine burn', () => {
     const env = makeEnv({});
     const v = inOrbit(7, env);

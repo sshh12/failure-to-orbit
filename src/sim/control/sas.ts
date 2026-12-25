@@ -26,7 +26,8 @@ export const SAS_TAU_INTEGRAL = 4;
 const INTEGRAL_ZONE = 3 * DEG;
 const INTEGRAL_MAX_RATE = 0.3 * DEG;
 const DEADBAND_ANGLE = 0.05 * DEG;
-const DEADBAND_RATE = 0.01 * DEG;
+/** So slow that a craft takes minutes to cross the angle's deadband: the thrusters are not to catch it at one edge after the other. */
+const DEADBAND_RATE = 0.001 * DEG;
 const RECAPTURE_RATE = 0.5 * DEG;
 const RECAPTURE_TIME = 1.0;
 /** Hysteresis band of the hold weight against rho = |external torque at target| / authority. */
@@ -228,7 +229,8 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         if (Math.abs(theta[i]!) < INTEGRAL_ZONE && sas.hold[i]! > 0.99 && Math.abs(rate[i]!) < INTEGRAL_MAX_RATE) {
           // At most the rate bias that asks for the full authority.
           const cap = alpha * SAS_TAU_RATE * SAS_TAU_ANGLE * SAS_TAU_INTEGRAL;
-          let acc = sas.integral[i]! + theta[i]! * dt;
+          // (Within the deadband nothing is left to be removed.)
+          let acc = sas.integral[i]! + (Math.abs(theta[i]!) < DEADBAND_ANGLE ? 0 : theta[i]! * dt);
           if (acc > cap) acc = cap;
           else if (acc < -cap) acc = -cap;
           sas.integral[i] = acc;
