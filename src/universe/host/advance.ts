@@ -122,7 +122,8 @@ export function landJump(host: HostImpl, h: HostedIsland): boolean {
  */
 export function rests(h: HostedIsland, limit: number): boolean {
   const island = h.island;
-  if (island.members.length !== 1 || island.mergeTick !== null || h.behind) return false;
+  // (Somebody on their feet in it does not rest.)
+  if (island.members.length !== 1 || island.mergeTick !== null || h.behind || island.persons.some((s) => s.person.mode !== 'station')) return false;
   const next = island.nextEvent();
   return next === null || next.tick > limit;
 }

@@ -67,6 +67,7 @@ function scene(o: { g?: number; frames?: FakeFrame[]; boxes?: FakeBox[]; floor?:
     surfaces: SURFACES,
     gear: () => SUIT,
     room: () => null,
+    thing: () => null,
     others: () => [],
     outside: () => 0,
     craftAt: () => null,

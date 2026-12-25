@@ -169,10 +169,17 @@ export function personMoved(u: UniverseCore, id: PersonId, tick: number, now: Pe
   const { doc } = rec;
   const turned = !sameFrame(doc.frame, now.frame);
   if (!turned && (u.up - doc.upMs < EVERY_MS || v3.dist(doc.p, now.p) <= MOVED)) return false;
-  const { values: _hands, ...seen } = now;
-  rec.doc = structuredClone({ ...doc, ...seen, tick, upMs: u.up });
-  u.touch('person', id);
+  personIs(u, id, tick, now);
   return true;
+}
+
+/** The same, kept whatever was kept last: after a deed. */
+export function personIs(u: UniverseCore, id: PersonId, tick: number, now: Person): void {
+  const rec = u.persons.get(id);
+  if (!rec) return;
+  const { values: _hands, ...seen } = now;
+  rec.doc = structuredClone({ ...rec.doc, ...seen, tick, upMs: u.up });
+  u.touch('person', id);
 }
 
 /** Whoever takes up room: those with a player, and those an island has. Who has logged out stands in nobody's way. */

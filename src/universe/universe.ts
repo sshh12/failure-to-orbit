@@ -8,6 +8,7 @@
  * batch to the store. The host never has to call anything "often": timers act at their own up-time.
  */
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
+import type { Person } from '@/core/contracts/person';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
 import { isBoardable, prepare, sendBack, tendStanding, type PrepareAnswer, type PrepareRequest } from './prepared';
@@ -28,6 +29,7 @@ import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall,
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import type { Footing } from './footprint';
 import { goBack, type LastPlace } from './grounded';
+import { personIs, personMoved } from './persons';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { removeVessel } from './removal';
 import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
@@ -108,6 +110,8 @@ export interface HolderCalls {
   welded(islandId: string, vesselId: string, intoVesselId: string, tick: number, epoch: number): VesselRec | null;
   /** The island seats `accountId` in its vessel `vesselId` now, a piece that broke off the one the pilot sat in (./lineage.ts, `seatFollows`). */
   seatFollows(islandId: string, accountId: string, vesselId: string, epoch: number): boolean;
+  /** Where the island has somebody, for their record: kept once a second while they move, or, `deed`, at once. */
+  personAt(islandId: string, person: Person, tick: number, deed: boolean, epoch: number): void;
   fallBehind(islandId: string, rate: number, why: BehindCause, epoch: number): ClockRec | null;
   holdsAgain(islandId: string, epoch: number): void;
 }
@@ -392,6 +396,11 @@ export class Universe extends UniverseCore {
     welded: (islandId, vesselId, intoVesselId, tick, epoch) => {
       if (!this.holds(islandId, epoch, 'welded') || this.vessels.get(vesselId)?.islandId !== islandId) return null;
       return this.weld(vesselId, intoVesselId, tick);
+    },
+    personAt: (islandId, person, tick, deed, epoch) => {
+      if (!this.holds(islandId, epoch, 'personAt')) return;
+      if (deed) personIs(this, person.id, tick, person);
+      else personMoved(this, person.id, tick, person);
     },
     seatFollows: (islandId, accountId, vesselId, epoch) => {
       const follows = this.holds(islandId, epoch, 'seatFollows') && seatFollows(this, islandId, accountId, vesselId);

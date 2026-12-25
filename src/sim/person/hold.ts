@@ -1,0 +1,91 @@
+/**
+ * WHAT CARRIES SOMEBODY: a rung, a seat, a timed line. The holds are made here, for whoever judges that one may begin.
+ *
+ * `PersonHold` of a timed line: `item` names the line of the form, `then` where it leads. A station's path has its own id as `item` and
+ * the station's in `then`, on the way in and, read backwards, on the way out. At a ladder both name the ladder, and `then.number` is the
+ * end: 0 its foot, 1 its head. Without an item it is somebody getting up where they are.
+ */
+import type { FormDef, LadderDef, StationDef } from '@/core/contracts/form';
+import type { FrameRef } from '@/core/contracts/frames';
+import type { PartKey } from '@/core/contracts/ids';
+import type { Person, PersonHold, PersonRules } from '@/core/contracts/person';
+import { v3, type Vec3 } from '@/core/math/vec3';
+
+/** Seconds of getting up from the ground, and of climbing off a ladder. */
+const GET_UP = 1.2;
+const CLIMB_OFF = 0.8;
+/** Between the climber's body and the rungs, m. */
+const CLEAR = 0.05;
+
+const NOWHERE: PartKey = { craft: '', part: '' };
+
+const point = v3.fromTuple;
+
+export const partFrame = (key: PartKey, joint?: string): FrameRef => ({ kind: 'part', craft: key.craft, part: key.part, ...(joint === undefined ? {} : { joint }) });
+export const ladderOf = (form: FormDef | null, id: string): LadderDef | null => form?.ladders.find((l) => l.id === id) ?? null;
+export const stationOf = (form: FormDef | null, id: string): StationDef | null => form?.stations.find((s) => s.id === id) ?? null;
+export const lengthOfLadder = (l: LadderDef): number => v3.dist(point(l.from), point(l.to));
+
+/** The soles of somebody `s` metres up. */
+export function placeOn(l: LadderDef, s: number, rules: PersonRules): Vec3 {
+  const from = point(l.from);
+  const up = v3.normalize(v3.sub(point(l.to), from));
+  return v3.addScaled(v3.addScaled(from, up, s), point(l.out), rules.size.r + CLEAR);
+}
+
+/** The points of a station's path, from outside to the seat. */
+export const pathPoints = (station: StationDef | null, id: string): Vec3[] => station?.paths.find((x) => x.id === id)?.points.map(point) ?? [];
+
+/** Nothing holds any more: falling, from here. */
+export function letGo(p: Person): void {
+  p.mode = 'air';
+  p.hold = null;
+  p.timers.coyote = 0;
+}
+
+/** Onto a timed line. The person is in the frame it is given in already. */
+export function begin(p: Person, hold: PersonHold): void {
+  p.mode = 'path';
+  p.hold = hold;
+  p.v = v3.zero();
+  p.q = null;
+  p.timers.still = p.timers.tip = 0;
+}
+
+const lengthOf = (from: Vec3, line: readonly Vec3[]): number => line.reduce((l, x, i) => l + v3.dist(i === 0 ? from : line[i - 1]!, x), 0);
+
+/** Seconds a way of `metres` takes; whoever runs is there in a part of it. */
+const timeFor = (metres: number, rules: PersonRules, hurry: boolean): number => (rules.path.start + metres / rules.path.speed) / (hurry ? rules.path.hurry : 1);
+
+/** The way into a station by the path that begins nearest, for somebody at `from` (axes of the part), and how far that is. Null: it has none. */
+export function wayIn(station: StationDef, key: PartKey, number: number, from: Vec3, rules: PersonRules, hurry = false): { hold: PersonHold; reach: number } | null {
+  let best: { id: string; reach: number } | null = null;
+  for (const { id, points } of station.paths) {
+    if (points.length === 0) continue;
+    const reach = v3.dist(from, point(points[0]!));
+    if (best === null || reach < best.reach) best = { id, reach };
+  }
+  if (best === null) return null;
+  const length = timeFor(lengthOf(from, pathPoints(station, best.id)), rules, hurry);
+  return { hold: { key, item: best.id, s: 0, then: { do: 'station', item: station.id, number }, length }, reach: best.reach };
+}
+
+/** The way out of a station by one of its paths. */
+export function wayOut(station: StationDef, key: PartKey, pathId: string, rules: PersonRules, hurry = false): PersonHold | null {
+  const points = pathPoints(station, pathId).reverse();
+  if (points.length === 0) return null;
+  return { key, item: pathId, s: 0, then: { do: 'stand', item: station.id, number: 0 }, length: timeFor(lengthOf(point(station.at), points), rules, hurry) };
+}
+
+/** Onto the end of a ladder that is nearer, for somebody at `from` (axes of what the ladder is on). */
+export function wayOnto(ladder: LadderDef, key: PartKey, from: Vec3, rules: PersonRules): PersonHold {
+  const [foot, head] = [placeOn(ladder, 0, rules), placeOn(ladder, lengthOfLadder(ladder), rules)];
+  const number = v3.dist(from, head) < v3.dist(from, foot) ? 1 : 0;
+  return { key, item: ladder.id, s: 0, then: { do: 'ladder', item: ladder.id, number }, length: timeFor(v3.dist(from, number === 1 ? head : foot), rules, false) };
+}
+
+/** Off a ladder at its foot (0) or head (1). */
+export const wayOff = (ladder: LadderDef, key: PartKey, end: number): PersonHold => ({ key, item: ladder.id, s: 0, then: { do: 'stand', item: ladder.id, number: end }, length: CLIMB_OFF });
+
+/** Up from the ground, or awake: `length` seconds of nothing else. */
+export const gettingUp = (length = GET_UP): PersonHold => ({ key: NOWHERE, item: '', s: 0, then: { do: 'stand', item: '', number: 0 }, length });
