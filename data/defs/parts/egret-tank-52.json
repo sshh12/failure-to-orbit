@@ -2,7 +2,7 @@
   "id": "egret-tank-52",
   "name": "Egret long-range propellant section",
   "category": "tank",
-  "dryMass": 5280,
+  "dryMass": 5000,
   "comOffset": [
     0,
     1.5,

@@ -94,14 +94,12 @@
     "cab": { "default": "white", "choices": ["white", "pearl-grey", "yellow", "orange", "navy"] }
   },
   "sounds": [
-    { "profile": "hoist-electric", "mark": "hook", "channels": { "rpm": "hoist.speed" } },
-    { "profile": "pumps", "mark": "work-behind", "channels": { "power": "lamps.on" } }
+    { "profile": "hoist-electric", "mark": "hook", "channels": { "rpm": "hoist.speed" } }
   ],
   "lamps": [
     { "mark": "lamp-l", "channel": "lamps.on", "kind": "work" },
     { "mark": "lamp-r", "channel": "lamps.on", "kind": "work" },
     { "mark": "work-ahead", "channel": "lamps.on", "kind": "work" },
-    { "mark": "work-behind", "channel": "lamps.on", "kind": "work" },
-    { "mark": "ready", "channel": "hook.closed", "kind": "nav-green" }
+    { "mark": "work-behind", "channel": "lamps.on", "kind": "work" }
   ]
 }

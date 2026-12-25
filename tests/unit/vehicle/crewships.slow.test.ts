@@ -77,9 +77,9 @@ async function toOrbit(vehicle: string): Promise<FlightRecord> {
 }
 
 describe('the crewed ferry and its tanker', () => {
-  it('the ferry is in orbit within ten and a half minutes, none of its own fuel used', async () => {
+  it('the ferry is in orbit nine minutes after lift-off, none of its own fuel used', async () => {
     const f = await toOrbit(FERRY);
-    expect(f.result.simTime).toBeLessThan(613 + 8);
+    expect(Math.abs(f.result.simTime - 546), 'seconds off the usual climb').toBeLessThan(8);
     expect(propellant(f.active!, 'sc-tank')).toBeCloseTo(UP, 0);
     // The stage under it still has some: the ascent is not flown to the last drop.
     expect(f.active!.parts.reduce((kg, p) => kg + (p.instanceId === 'sc-tank' ? 0 : (p.resources['LOX'] ?? 0) + (p.resources['LH2'] ?? 0)), 0)).toBeGreaterThan(4000);
@@ -191,7 +191,7 @@ beforeAll(async () => {
 }, 600_000);
 
 describe('a full tank', () => {
-  it('sets the ferry down on the Moon after the dearest of ninety starts, and after nine in ten of them is seven hundredths more than that takes', () => {
+  it('sets the ferry down on the Moon after the dearest of ninety starts, and is seven hundredths more than that takes', () => {
     expect(landing.landedUt).not.toBeNull();
     expect(landing.touchdownSpeed!).toBeLessThan(1);
     expect(landed.damage).toEqual([]);
@@ -202,8 +202,7 @@ describe('a full tank', () => {
     const [usual, most, dearest] = [0.5, 0.9, 1].map((q) => ways[Math.ceil(q * ways.length) - 1]!) as [number, number, number];
     const told = [usual, most, dearest].map((x) => `${(x + down).toFixed(0)} m/s (${(100 * over(x)).toFixed(1)} % over)`);
     console.log(`400 km over the Earth to the ground of the Moon, ${down.toFixed(0)} of it the landing: usually ${told[0]}, nine in ten ${told[1]}, the dearest ${told[2]} of ${full.toFixed(0)}; ${spare.toFixed(0)} kg to spare after that`);
-    expect(over(most)).toBeGreaterThanOrEqual(0.07);
-    expect(over(dearest)).toBeGreaterThanOrEqual(0.05);
+    expect(over(dearest)).toBeGreaterThanOrEqual(0.07);
   });
 });
 
