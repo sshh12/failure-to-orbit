@@ -83,11 +83,12 @@ import type { LoadingReport, LoadingScreen, StepProgress } from './loading';
 import { createFlightSwitch, type FlightSwitch } from './flightSwitch';
 import { stoppedScreen, type ComeBack, type FlightBefore, type LastScreen } from './comeBack';
 import { createFlightNotice, NO_LINK } from './linkNotice';
-import { createMenuHost, type MenuHost } from './menu';
-import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from './universeLink';
+import { createMenuHost, type MenuHost } from './menuScene';
+import type { MenuEntry } from './start/menuEntry';
+import type { UniverseLink } from './universeLink';
 import { ROLLED_BACK } from '@/client/net';
+import { planBodiesOf, workerProvider } from '@/client/planning';
 import { createNameplates } from './nameplates';
-import { createPendingSession } from './pendingSession';
 import { mixAbout } from './poseMath';
 import { createPictureStops, type PictureStop, type PictureStopHit } from './pictureStops';
 import { seatName } from './seat';
@@ -254,25 +255,15 @@ export interface GameDeps {
   onFatal: (said: LastScreen, leave: () => void) => void;
   /**
    * THE MENU PATH: the shell over the live scene has the page from the title on, and a flight
-   * begins where its transit hands over (menu.ts). The page's own universe is then its scene, and Practice.
+   * begins where its transit hands over (menuScene.ts). The page's own universe is then its scene, and Practice.
    * Absent: THE DIRECT PATH, as before the menu existed (`?scenario=`, `&pilot=1`): the scenario is flown at once
    * behind the loading screen.
    */
   menu?: {
-    /** The platform of the shared universe (universePlatform.ts), given how the page reloads itself; null: this page has no game server. */
-    universe: ((reload: () => void) => UniversePlatform) | null;
-    /** The boot's steps as the title's status line reports them (bootProgress.ts), and whether its key may be used. */
-    boot(): BootProgress;
-    /** The menu is on the page, long before the scene behind it. */
+    /** The menu, on the page since before this program was here. */
+    entry: MenuEntry;
+    /** The menu's scene can be asked what it shows (the test hooks). */
     made(menu: MenuHost): void;
-    /** The settings the menu hosts beside its own (graphics.ts fills `graphics` when the model is built). */
-    settings: SettingsHost;
-    /** The cards' pictures, `id -> URL`. */
-    cards: Readonly<Record<string, string>>;
-    /** The shell is about to be put on the page: the page's first paint (the boot screen of index.html) goes. */
-    mounting(): void;
-    reducedMotion?: boolean;
-    uiScale?: number;
   };
 }
 
@@ -399,12 +390,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   let rendererOrNull: PictureRenderer | null = null;
   /** The height authority, once its pinned pyramids are in (the shell is on the page before). */
   let terrainOrNull: TerrainAuthority | null = null;
-  /**
-   * What the shell holds as its session until the session exists (pendingSession.ts; menu path): the title stands
-   * on the program, the definitions and the type alone, and everything below loads behind it with its progress
-   * on the title's status line.
-   */
-  const pendingSession = deps.menu ? createPendingSession(defs) : null;
+  /** The menu as the page has it since before this program was here (start/menuEntry.ts): its shell, the link to the shared universe, and what stands for the page's own session until that exists. */
+  const entry = deps.menu?.entry ?? null;
   /**
    * THE MENU STAGE'S CROSS-FADE (stageFade.ts; request app-integration-41, the lead's word: a change of hero is a
    * cross-fade of the stage, never a cut): the frame before a change, laid over the changed one and blended away.
@@ -429,29 +416,14 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   /** A step of the boot as a user-timing measure, `app.boot.<step>`, from `from` (the page's clock) to now: the cold-start spec reads them into its record. */
   const bootStep = (name: string, from: number): void => void performance.measure(`app.boot.${name}`, { start: from, end: performance.now() });
   const gameFrom = performance.now();
-  /** The shared universe (menu path): asked for before the title is up, so that the hub states it. */
-  const link =
-    deps.menu?.universe
-      ? createUniverseLink({
-          defs,
-          platform: deps.menu.universe(() => {
-            leaving = true;
-            location.reload();
-          }),
-          ground: { sets: homeTerrainBodies(defs).map((id) => defs.bodies[id]!.terrain!.tileset), bakeOf: (set) => deps.delivery.bakeOf(set) },
-          reportError,
-          onFlightEnd: (end) => menu?.endFlight(end),
-        })
-      : null;
+  const link = entry?.link ?? null;
   if (link) onSession(link);
-  const linkHidden = (): void => link?.setHidden(document.hidden);
-  if (link) document.addEventListener('visibilitychange', linkHidden);
   /** The page reloads itself for a newer version: the browser's question before leaving is not asked. */
   let leaving = false;
   /** A craft of the shared universe the pilot has the seat of: its session is shown as soon as it holds the seat. */
   let seatOf: { vesselId: string; name: string } | null = null;
   const homeBodies = deps.menu ? homeTerrainBodies(defs) : [];
-  /** The rest of the game exists and frames are drawn: what the menu's host may use of it (menu.ts `MenuDeps.renderer`). */
+  /** The rest of the game exists and frames are drawn: what the menu's host may use of it (menuScene.ts `MenuDeps.renderer`). */
   let sceneUp = false;
   // WHAT THE PAGE ASKS FOR, AND WHEN: the one table (arrivals.ts, arrivalTable.ts).
   let haveGround: (g: { terrain: TerrainAuthority; heights: HomeHeights }) => void = () => undefined;
@@ -470,10 +442,6 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   makeMenu();
   const playFrom = performance.now();
   if (deps.menu && menu) {
-    // THE TITLE HAS ITS KEY NOW: every screen behind it is the page's own, the server is asked for beside them, and
-    // what needs the scene says that it is on its way.
-    menu.shell.booted();
-    menu.shell.gatePassed();
     deps.menu.made(menu);
     bootStep('the shell (the title is on the page, with its key)', gameFrom);
   }
@@ -527,7 +495,14 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     terrainOrNull = terrain;
     homeHeights = createHomeHeights(terrain, homeBodies, reportError);
     haveGround({ terrain, heights: homeHeights });
-    link?.terrainReady(terrain);
+    void link
+      ?.flightReady({
+        defs,
+        terrain,
+        ground: { sets: homeTerrainBodies(defs).map((id) => defs.bodies[id]!.terrain!.tileset), bakeOf: (set) => deps.delivery.bakeOf(set) },
+        planner: () => workerProvider(new Worker(new URL('../client/planning/worker.ts', import.meta.url), { type: 'module' }), planBodiesOf(defs)),
+      })
+      .catch((e: unknown) => reportError(`universe: ${e instanceof Error ? e.message : String(e)}`));
     bootStep('the height authority (it reads nothing at its creation)', gameFrom);
   }
   const gpu = await deps.gpu;
@@ -601,14 +576,13 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const home = createSession({ ...defs, scenarios: { ...defs.scenarios, [scenarioId]: scenario } }, scenarioId, { terrain, ...(deps.menu ? { launchSliceVertices: LAUNCH_SLICE_VERTICES, vehicleFacts: (vehicle) => menu?.vehicleFacts(vehicle) ?? null } : {}) });
   onSession({
     dispose() {
-      document.removeEventListener('visibilitychange', linkHidden);
       link?.dispose();
       home.dispose();
     },
   });
   // Practice's stores and commands are the session's from here. It is its own server: a launch waits for the whole of the
   // body its craft may come down on.
-  pendingSession?.follow(home, async () => {
+  entry?.practice.follow({ stores: home.stores, universe: menu?.withMissions(home.universe) ?? home.universe }, async () => {
     arrivals.add(wholeGround(sources, 'controllable'));
     await homeHeights?.whole();
   });
@@ -624,19 +598,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
   // ------------------------------------------------------------------------------------- the menu's host
   function makeMenu(): void {
-    if (!deps.menu || !pendingSession) return;
-    deps.menu.mounting();
+    if (!entry) return;
     menu = createMenuHost({
-      canvas,
-      uiRoot,
       defs,
-      // (A page without a game server has no shared universe: the card says so and offers Practice.)
-      lobby: link ?? noUniverse(),
-      practice: pendingSession,
-      identity: link?.identity ?? null,
-      ...(link ? { friends: { join: settings.join, link: (name) => joinLink(location, name), copy: (text) => navigator.clipboard.writeText(text) } } : {}),
-      takeBack: () => link?.takeBack(),
-      comeBack: deps.comeBack,
+      entry,
       takeSeat(vesselId, name) {
         seatOf = { vesselId, name };
         link?.fly(seatOf);
@@ -652,12 +617,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       terrain: () => terrainOrNull,
       renderer: () => rendererOrNull,
       input,
-      boot: deps.menu.boot,
-      settings: deps.menu.settings,
-      cards: deps.menu.cards,
       reportError,
-      ...(deps.menu.reducedMotion !== undefined ? { reducedMotion: deps.menu.reducedMotion } : {}),
-      ...(deps.menu.uiScale !== undefined ? { uiScale: deps.menu.uiScale } : {}),
       // THE TRANSIT NEVER WAITS FOR THE NETWORK'S FULL MAPS, AND NEVER SHOWS LESS THAN WHAT IS THERE. Its hold is for
       // what would be MISSING at its arrival: the craft and its pad stand whole (every part's and every structure's
       // geometry in: never half a craft) and of every map of theirs at least the reduced copy is on screen (`unseen` 0).
@@ -671,7 +631,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       }),
       // What the arrival will show, asked for when the camera sets off (in already where the shell's focus was on it).
       transitBegins: (request) => goingTo({ vehicleId: request.vehicleId, site: request.site, pad: request.pad }),
-      // What the stage's data has come to, after a frame (menu.ts `heroShown`): the
+      // What the stage's data has come to, after a frame (menuScene.ts `heroShown`): the
       // vessels not drawn yet and their parts on the way, the pads' structures being built, the height reads.
       stageArrival: () => ({ vesselsWaiting: Math.max(features.vessels.stats.waiting, drawable() ? 0 : 1), partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen, seaIn: features.ocean.isIdle?.() !== false }),
       // The ground of the camera's view, for the turntable's arrival under cover and a transit above its pad.
@@ -971,7 +931,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       leaving = true;
       location.replace(withoutTier(location.href));
     });
-  if (deps.menu && picture.settings) deps.menu.settings.graphics = tiered(picture.settings);
+  if (deps.menu && picture.settings) deps.menu.entry.settings.graphics = tiered(picture.settings);
   if (deps.menu && graphicsPrepared) {
     const applyFrom = performance.now();
     try {
@@ -986,7 +946,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         // A calibration flies its own short flights in place of the scene: not over a flight that is on.
         cannotCalibrate: () => (snapshot.activeVesselId !== null || menu?.owns === false ? 'A flight is on: leave it first, then run the calibration from the menu.' : null),
       });
-      deps.menu.settings.graphics = tiered(graphics.host);
+      deps.menu.entry.settings.graphics = tiered(graphics.host);
     } catch (e) {
       reportError(`graphics: the profile could not be started: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -1054,7 +1014,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
   // The shell's rule (src/shell/leaveOutcome.ts): no active vessel or a failed mission: no
   // guard; a stage fired: guard; otherwise only when the session's scenario starts somewhere other than a pad.
-  const inFlight = (): boolean => !leaving && shouldGuardUnload(snapshot);
+  const inFlight = (): boolean => !leaving && entry?.leaving !== true && shouldGuardUnload(snapshot);
   const removeGuard = installUnloadGuard(inFlight);
 
   // The shell's frames are the loop's from here.
@@ -1392,7 +1352,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     timings.shift('sim', 'pilot', pilot.takeMs());
 
     // What the frame is drawn from: the session's snapshot, with the turntable's display craft while the menu
-    // shows one (menu.ts `present`: a presentation vessel, which the universe does not hold and `snapshot` never lists).
+    // shows one (menuScene.ts `present`: a presentation vessel, which the universe does not hold and `snapshot` never lists).
     const shown = menu ? menu.present(snapshot, realDt) : snapshot;
     const menuCamera = menu ? menu.frame(shown, realDt, frameMs) : null;
     if (menuCamera) {
@@ -1453,7 +1413,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // drawn), the frame kept from the last one is laid over it and blended away; while a change is pending, this
     // frame is kept - copied now, while it is the canvas's current picture (a copy taken before the next frame is
     // drawn reads an empty canvas: the short flight of heroArrival.perf.spec.ts read a mean luma of 0).
-    // (The turntable's arrival under cover, menu.ts `cover`: the frame kept before the camera went is held over it.)
+    // (The turntable's arrival under cover, menuScene.ts `cover`: the frame kept before the camera went is held over it.)
     // (The step back to the live clock is blended the same way: the sun and the ground jump with it.)
     if (stageFade && menu) {
       const homing = inMenu ? null : friends.homing;

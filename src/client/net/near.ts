@@ -37,9 +37,9 @@ import { utOfTick } from '@/sim/clock';
 import { FarSet, IslandEnv, type BodyFrames, type FarObject, type TerrainPolicy } from '@/sim/island';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit/kepler';
 import { assembleVessel, computeMassProps, eventPartId, launchedCraftId, parseSoloId, splitForStage, structureOf, type Vessel } from '@/sim/vessel';
-import type { ClientCensus } from './census';
-import { FrameTable } from './frames';
-import type { Handlers } from './handlers';
+import type { ClientCensus } from '../link/census';
+import { FrameTable } from '../link/frames';
+import type { Handlers } from '../link/handlers';
 
 /** The blend from the drawn motion to a new sample's, ms of real time from the sample's arrival (13.5). */
 export const NEAR_BLEND_MS = 150;

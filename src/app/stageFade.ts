@@ -13,7 +13,7 @@
  * Nothing is copied while no change is pending (the menu says so: `MenuHost.stageMayChange`), and the overlay is
  * hidden and takes no pointer.
  *
- * THE COVER (builder 7; the turntable's arrival on a cold page, menu.ts `stageHeld`): the kept frame may also be HELD
+ * THE COVER (builder 7; the turntable's arrival on a cold page, menuScene.ts `stageHeld`): the kept frame may also be HELD
  * over the canvas at full opacity for as long as the menu says, while the frames drawn under it go to a stage that is
  * still arriving (the camera at the turntable, where alone the terrain loads the ground of its view); `begin` then
  * blends the held frame away as it does any kept frame.

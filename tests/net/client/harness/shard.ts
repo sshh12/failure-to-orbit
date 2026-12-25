@@ -118,7 +118,11 @@ export class ShardRig implements WorldServer {
   private up = { ms: 0, at: 0 };
   timeRequests = 0;
 
-  constructor(private readonly context: WorldServerContext) {
+  /** `accounts`: who checks a key (the test's own takes every one). */
+  constructor(
+    private readonly context: WorldServerContext,
+    private readonly accounts: Accounts = ACCOUNTS,
+  ) {
     this.core = this.makeCore();
     this.tell({ t: 'start', stored: null, buildChanged: false, inputs: [] });
   }
@@ -242,7 +246,7 @@ export class ShardRig implements WorldServer {
             build: this.build,
             defsHash: m.defsHash,
             serverId: 'lobby',
-            accounts: ACCOUNTS,
+            accounts: this.accounts,
             toShard: (x) => this.tell(x),
             kick: () => undefined,
             standby: () => false,

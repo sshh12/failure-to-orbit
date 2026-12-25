@@ -160,7 +160,7 @@ async function fly(c: Case, queued: boolean, word: { rate: number } | null = nul
   out.rateWords = { ...replica.stats.rateWords };
   out.reasons = [...bot.stats.resyncReasons];
   out.carried = { ...server.inputsTaken.byKind };
-  bot.session.stop();
+  bot.session.dispose();
   return out;
 }
 

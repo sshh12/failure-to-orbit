@@ -658,7 +658,7 @@ export async function reversalRun(defs: DefLibrary, seed: number, options: RunOp
     outcomesLost: world.server.outcomesLost,
     answers: { held: bot.session.replica.stats.answersHeld, givenUp: bot.session.replica.stats.answersGivenUp, waits: bot.session.replica.stats.answerWaits, heldMs: bot.session.replica.stats.answersHeldMs, longestMs: bot.session.replica.stats.answersHeldLongestMs },
   };
-  bot.session.stop();
+  bot.session.dispose();
   return result;
 }
 

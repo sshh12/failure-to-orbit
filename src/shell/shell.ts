@@ -1455,7 +1455,7 @@ export function createShell(deps: ShellDeps): Shell {
   /** The stage's arrival line (heroArrival.ts): what the screen's hero is while the host does not draw it yet, and how far it has come. */
   const liveArrival = (v: S.ScreenView): void => {
     const asked = askedOf(v.hero());
-    const line = v.chrome === 'frame' ? arrival.next(asked, deps.heroShown?.() ?? null, S.heroName(ctx(), asked)) : null;
+    const line = v.chrome === 'frame' && deps.boot().trouble === null ? arrival.next(asked, deps.heroShown?.() ?? null, S.heroName(ctx(), asked)) : null;
     if (line === null) {
       arrivalCell.remove();
       arrivalStrip.remove();

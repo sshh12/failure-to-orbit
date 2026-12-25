@@ -12,7 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homeTerrainBodies } from '@/app/homeHeights';
 import { DeviceIdentity, httpIdentityApi } from '@/client/identity';
-import { isVessel, patchAt } from '@/client/net/census';
+import { isVessel, patchAt } from '@/client/link/census';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type CensusEntry, type LiveDocument, type RosterEntry, type StatusDocument } from '@/core/contracts/net';
 import type { CensusSnapshotDocument } from '@/core/contracts/wire';

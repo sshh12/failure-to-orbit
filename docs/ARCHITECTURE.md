@@ -46,9 +46,9 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync, both ends of a session |
-| `src/client` | The browser's network side: `NetSession`, tracks, documents, identity |
+| `src/client` | The browser's network side. `link`: the socket, the account's stores and the requests, without simulation; `net`: `NetSession`, the flight that comes aboard the link; tracks, documents, identity |
 | `src/session` | `LocalSession` (practice) and what both sessions share |
-| `src/app`, `src/shell` | The program, the menu and the start |
+| `src/app`, `src/shell` | The program, the menu and the start. `app/start` holds what the menu needs before the program is there |
 | `src/render` (`lite`, `shared`, the rest is full), `src/ui`, `src/map`, `src/audio`, `src/camera`, `src/input` | Presentation |
 | `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, until `src/plan` has replaced them (W7) |
 | `src/gate`, `src/bench`, `src/probe` | Device check, automatic graphics settings, the page that measures any device |
@@ -284,9 +284,12 @@ waits for the whole of it. What it has read it keeps in the origin-private file 
 what is new. A read the network failed is asked again for as long as it takes. An island waits for ground late, and alone: nobody else
 stands still for it.
 
-The page becomes a baked picture with a menu that needs no GPU, no simulation and no definitions (W1). Behind it come the link, one renderer
-and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a journey is loaded in
-the same way before one gets there (W5).
+The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
+build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,
+no simulation and no definitions: one signs in, sees ships, places and friends, and a launch holds its pad, while the rest is on its way. The
+scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
+behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
+journey is loaded in the same way before one gets there (W5).
 
 ## 14. Tests
 

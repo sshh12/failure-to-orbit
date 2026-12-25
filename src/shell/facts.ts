@@ -3,6 +3,8 @@
  * (tools/pack/menuFacts.ts): the menu is there before the program and the definitions are.
  */
 import type { PadClass } from '../core/contracts/net';
+import type { VehicleCapabilities } from '../core/contracts/vehicle';
+import type { MenuLibrary } from './library';
 
 export interface MenuFacts {
   v: 1;
@@ -12,6 +14,12 @@ export interface MenuFacts {
   vehicles: VehicleFacts[];
   /** Launch sites by name. */
   places: PlaceFacts[];
+  /** What the menu's screens read of the definitions. */
+  library: MenuLibrary;
+  /** What each vehicle that can be shown does, by the simulation's own analysis. */
+  capabilities: Record<string, VehicleCapabilities>;
+  /** How far over a pad's limits a launch is still accepted: a share of the mass, and m of diameter. */
+  padLimitTolerance: { massShare: number; diameter: number };
 }
 
 export interface VehicleFacts {

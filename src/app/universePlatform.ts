@@ -1,8 +1,6 @@
-/** What the universe link needs of a browser: its fetch, its socket, a clock a hidden tab does not slow, its key store, a worker for the plans. */
-import { KEEP_ALIVE_WORKER_SOURCE, workerScheduler } from '@/client/net';
+/** What the universe link needs of a browser: its fetch, its socket, a clock a hidden tab does not slow, its key store. */
+import { KEEP_ALIVE_WORKER_SOURCE, workerScheduler } from '@/client/net/keepAlive';
 import { DeviceIdentity, indexedDbStorage, memoryStorage, type TabChannel } from '@/client/identity';
-import { planBodiesOf, workerProvider } from '@/client/planning';
-import type { DefLibrary } from '@/core/contracts/defs';
 import { connectWebSocket } from '@/net';
 import type { UniversePlatform } from './universeLink';
 
@@ -22,7 +20,7 @@ function tabStorage(): Storage | null {
 }
 
 /** `fetchFn`: the platform's own `fetch`, bound. `reload`: how the page leaves for its newer version. */
-export function browserPlatform(defs: DefLibrary, fetchFn: typeof fetch, endpointsUrl: string, reload: () => void): UniversePlatform {
+export function browserPlatform(fetchFn: typeof fetch, endpointsUrl: string, reload: () => void): UniversePlatform {
   const timers = new Worker(URL.createObjectURL(new Blob([KEEP_ALIVE_WORKER_SOURCE], { type: 'text/javascript' })));
   const tabs = tabChannel();
   return {
@@ -40,7 +38,6 @@ export function browserPlatform(defs: DefLibrary, fetchFn: typeof fetch, endpoin
         return open(memoryStorage());
       }
     },
-    planner: () => workerProvider(new Worker(new URL('../client/planning/worker.ts', import.meta.url), { type: 'module' }), planBodiesOf(defs)),
     tab: tabStorage(),
     reload,
   };
