@@ -127,7 +127,8 @@ export function createInputSystem(canvas: HTMLElement, opts: InputSystemOptions 
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.isComposing || isEditable(e.target)) return;
-    if (context !== 'flight') return;
+    // (A key the menu has acted on is not the flight's too: the Esc that closed the flight menu would open it again.)
+    if (context !== 'flight' || e.defaultPrevented) return;
     if (core.keyDown(e.code, e.repeat, modsOf(e))) e.preventDefault();
     else core.setModifiers(modsOf(e));
     if (e.code !== 'Escape') firstGesture(e);
