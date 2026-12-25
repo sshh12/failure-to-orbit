@@ -206,7 +206,7 @@ cross a threshold (breakage, touchdown, docking, a seat) are never predicted. A 
 that disturbs nobody (W3). When a client is in any doubt it asks for the island again: a full launch stack is about 7 kB. Do not add
 reconciliation special cases to avoid a resync.
 
-What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, 10 Hz, less often further off), what is said once (who
+What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, up to 20 Hz, less often further off, what rests only once), what is said once (who
 is near and how it is built, names, clocks), and documents, asked for by id and revision (W1). An operation of an island carries a member's
 whole state or only what differs from what the replica holds: a whole one gives way to a later one while it waits, a difference must arrive.
 A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing;

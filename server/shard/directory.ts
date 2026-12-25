@@ -147,6 +147,8 @@ export interface IslandPart {
   members: KeyMembers | null;
   /** What the parts of ./out said of the island, in order. */
   messages: ServerMessage[];
+  /** The clock of what the session looks at with nobody of its own there; null: none. */
+  viewed: string | null;
   /** The feed's lines, once a second; null between. */
   lines: FeedLine[] | null;
 }
@@ -682,7 +684,7 @@ export class DirectoryCore implements DirectoryDoor {
     const u = this.u;
     const out = s.out;
     // (A session that was told of no clock yet hears the clocks before its island: where the island's picture stands is read off them.)
-    if (s.clocksSent.live === '') this.tellClocks(s, clockMessageOf(u, s.accountId, 'own'), clockMessageOf(u, s.accountId, 'live')!);
+    if (s.clocksSent.live === '') this.tellClocks(s, clockMessageOf(u, s.accountId, 'own', part.viewed), clockMessageOf(u, s.accountId, 'live')!);
     for (const m of this.joined.join(s.accountId, part.stream, this.docs!.take(s.accountId, part.stream))) {
       // (The acknowledgements of the pilot's inputs are the shard's own, in the client's numbers.)
       if (m.type === 'inputAck') continue;
@@ -699,7 +701,7 @@ export class DirectoryCore implements DirectoryDoor {
     // the session's two clocks and for the gateway's below. Making a document writes nothing since the universe's
     // d5c6ee43, `UniverseCore.reading`: until it the own clock's message wrote a row of `chain` behind every
     // flying session's pass.)
-    const own = clockMessageOf(u, s.accountId, 'own');
+    const own = clockMessageOf(u, s.accountId, 'own', part.viewed);
     const live = clockMessageOf(u, s.accountId, 'live')!;
     this.tellClocks(s, own, live);
     // The pilot's clock as the gateway's session measures stamps on it: its own, else the live one.

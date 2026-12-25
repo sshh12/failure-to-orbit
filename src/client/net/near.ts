@@ -66,6 +66,8 @@ const STAGE_WAIT_MS = 8000;
 const IMPLAUSIBLE_ACCELERATION = 200;
 /** A vessel is drawn once the relevant set has told its size, by which its stages are known; this long it is waited for, ms. */
 const SIZE_WAIT_MS = 1500;
+/** No sample comes of what rests: what is still to be known of its structure is asked for again this often, ms. */
+const REST_LOOK_MS = 250;
 /** A later stage is taken for a size nearer by this, m: less is propellant that went. */
 const SIZE_STEP = 0.5;
 
@@ -179,6 +181,7 @@ export class NearSet extends FarSet {
   private rejected = 0;
   /** Counts the ids the server has named. */
   private names = 0;
+  private lookedMs = 0;
   /** Changes whenever the list of drawn vessels may have changed. */
   serial = 0;
 
@@ -641,17 +644,24 @@ export class NearSet extends FarSet {
     }
   }
 
-  /** Drop what no sample names any more, at `nowMs`. What came to rest is not sampled and stays until it is said to have left. True when the list changed. */
+  /**
+   * Drop what no sample names any more, at `nowMs`. What the server said is here stays until it says that it left: how often it is
+   * sampled is what the line had room for. True when the list changed.
+   */
   prune(nowMs: number): boolean {
+    const serial = this.serial;
+    const look = nowMs - this.lookedMs >= REST_LOOK_MS;
+    if (look) this.lookedMs = nowMs;
     let changed = false;
     for (const [id, t] of this.tracks) {
-      if (t.resting || nowMs - t.heardMs <= this.lostMs[t.band]) continue;
+      if (look && t.resting && (t.object === null || t.pending !== null || (t.staged?.radius ?? null) === null)) this.structure(t, 0, nowMs, false, [], t.tick);
+      if (t.resting || (this.told.has(id) && !t.seeded) || nowMs - t.heardMs <= this.lostMs[t.band]) continue;
       this.tracks.delete(id);
       this.lost++;
       changed = true;
     }
     if (changed) this.serial++;
-    return changed;
+    return this.serial !== serial;
   }
 
   /** The state every tracked vessel is drawn with at the viewer's tick (the tests compare it with the server's at that tick). */

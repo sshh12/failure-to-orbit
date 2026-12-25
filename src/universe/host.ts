@@ -44,7 +44,7 @@ import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
 import { pilotInput, type QueuedInput } from './host/inputs';
 import { adoptIsland, checkpointOf, epochOf, giveInput, journalAdd, journaledIsland, journalOf, writeRow } from './host/journal';
-import { type ShellGrid, type Still, type StillAsked, stillNear } from './host/neighbours';
+import { type ShellGrid, type Still, type StillAsked, outside, stillNear } from './host/neighbours';
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
 import type { Carried } from './host/seats';
 import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
@@ -368,6 +368,10 @@ export class HostImpl {
     return stillNear(this, asked);
   }
 
+  outside(vesselId: string): ReturnType<typeof outside> {
+    return outside(this, vesselId);
+  }
+
   farStateAt(far: FarSet, o: FarObject, tick: number): { r: Vec3; v: Vec3 } {
     return farStateAt(far, o, tick);
   }
@@ -457,7 +461,7 @@ export type UniverseHost = Pick<
   | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
-  | 'stillNear' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
+  | 'stillNear' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
 >;

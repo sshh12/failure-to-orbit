@@ -75,6 +75,13 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
     case 'input':
       for (const s of m.samples) if (!whole(s.applyTick)) return 'An input names no tick';
       return null;
+    case 'view': {
+      if (m.view.mode !== 'free') return null;
+      const { clock, frame, pos, vel } = m.view;
+      if (!clocks.has(clock)) return `No such clock: ${clock}`;
+      if (frame.kind !== 'part' && !own(defs.bodies, frame.body)) return `No such body: ${frame.body}`;
+      return [...pos, ...vel].every(Number.isFinite) ? null : 'The view is at no place';
+    }
     case 'quick':
       return own(QUICK_PHRASES, m.phrase) === undefined ? 'No such phrase' : null;
     case 'resync':
