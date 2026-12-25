@@ -10,6 +10,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
+import type { Carriers } from './carriers';
 import type { ClockRec, IslandRec, PilotRec, VesselRec } from './records';
 import type { RestingRows } from './resting';
 import { Universe, type HeldUniverse, type HolderCalls } from './universe';
@@ -93,6 +94,8 @@ interface DirectoryPortFields {
   readonly shells: ReadonlyMap<string, ReadonlySet<string>>;
   readonly wanderers: ReadonlySet<string>;
   readonly resting: RestingRows;
+  /** Where every craft is. */
+  readonly carriers: Pick<Carriers, 'of'>;
   readonly shellSeq: number;
   /** What the directory decided and has not handed out (a host asks only whether there is any). */
   readonly effects: { readonly length: number };

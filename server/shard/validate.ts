@@ -34,6 +34,9 @@ export function own<T>(table: Readonly<Record<string, T>>, id: string): T | unde
 /** The most entries a list of ids in one message may name (`names`, `subscribe`): what a screen shows, not a dump of the directory. */
 const LIST_MAX = 256;
 
+/** No place anybody looks at is further from its body than this, m: beyond it the sums of a view are no numbers. */
+const FARTHEST = 1e15;
+
 /** Whether `x` is a whole number a tick or a count can be (the codec admits any finite float64 where it carries one). */
 const whole = (x: number): boolean => Number.isSafeInteger(x);
 
@@ -75,6 +78,13 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
     case 'input':
       for (const s of m.samples) if (!whole(s.applyTick)) return 'An input names no tick';
       return null;
+    case 'view': {
+      if (m.view.mode !== 'free') return null;
+      const { clock, frame, pos, vel } = m.view;
+      if (!clocks.has(clock)) return `No such clock: ${clock}`;
+      if (frame.kind !== 'part' && !own(defs.bodies, frame.body)) return `No such body: ${frame.body}`;
+      return [...pos, ...vel].every((x) => Math.abs(x) <= FARTHEST) ? null : 'The view is at no place';
+    }
     case 'quick':
       return own(QUICK_PHRASES, m.phrase) === undefined ? 'No such phrase' : null;
     case 'resync':

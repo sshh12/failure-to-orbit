@@ -330,6 +330,13 @@ export function stillNear(host: HostImpl, { clockId, bodyId, at, tick, reach, re
   return out.sort((a, b) => (host.orders.get(a.id) ?? 0) - (host.orders.get(b.id) ?? 0));
 }
 
+/** What paces a vessel that is outside every island and which body it is about, and how it looks there at rest or on a clear conic (null: it moves). */
+export function outside(host: HostImpl, vesselId: string): { clockId: string; bodyId: string; still: Look | null } | null {
+  const clockId = host.home.get(vesselId);
+  const rec = host.u.vessels.get(vesselId);
+  return clockId === undefined || !rec ? null : { clockId, bodyId: rec.bodyId, still: stillLook(host, clockId, vesselId, rec.bodyId) };
+}
+
 /** What is seen of a vessel at rest or on a clear conic about `bodyId`: of one that is built off the vessel, of any other off its document. Null of what moves, and of what is about another body. */
 function stillLook(host: HostImpl, clockId: string, vesselId: string, bodyId: string): Look | null {
   if (host.u.vessels.get(vesselId)?.bodyId !== bodyId) return null;

@@ -638,11 +638,14 @@ export class NearSet extends FarSet {
     }
   }
 
-  /** Drop what no sample names any more, at `nowMs`. What came to rest is not sampled and stays until it is said to have left. True when the list changed. */
+  /**
+   * Drop what no sample names any more, at `nowMs`. What the server said is here stays until it says that it left: how often it is
+   * sampled is what the line had room for. True when the list changed.
+   */
   prune(nowMs: number): boolean {
     let changed = false;
     for (const [id, t] of this.things) {
-      if (t.resting || nowMs - t.heardMs <= this.lostMs[t.band]) continue;
+      if (t.resting || (this.told.has(id) && !t.seeded) || nowMs - t.heardMs <= this.lostMs[t.band]) continue;
       this.things.delete(id);
       this.o.documents.forget('structure', id);
       this.lost++;

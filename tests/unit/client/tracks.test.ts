@@ -256,6 +256,21 @@ describe('others on a deck that sails and rolls', () => {
     expect(v3.dist(place(), v3.add(lies.p, { x: 0, y: 300, z: 0 }))).toBeLessThan(1e-6);
   });
 
+  it('stay in the picture while the line has no room for a sample of them, until they are said to have left', async () => {
+    const { frames, table, clock, viewer, near, came } = await pageOf();
+    const { radius } = frames.info('earth');
+    table.handlers.frames!({ type: 'frames', entries: [{ index: 2, ref: { kind: 'body', body: 'earth' }, anchor: { x: radius, y: 0, z: 0 } }] });
+    const seen = (): string[] => near.drawn(() => false).map((v) => v.id);
+    near.set(told(T0, came('jeep', 'jeep')), 0);
+    near.band({ type: 'near', band: 'near', tick: T0, vessels: [supported('jeep', 2, still(v3.zero()))] }, 0, viewer(), () => false);
+    for (; clock.now < 10_000; clock.now += 500) {
+      near.prune(clock.now);
+      expect(seen()).toEqual(['jeep']);
+    }
+    near.set(told(T0 + 1200, { is: 'gone', id: 'jeep' }), clock.now);
+    expect(seen()).toEqual([]);
+  });
+
   it('are shown no later than otherwise when the first of them moves after a quiet while', async () => {
     const { frames, table, clock, serverTick, viewer, near, came } = await pageOf();
     const { radius } = frames.info('earth');

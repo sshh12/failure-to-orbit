@@ -628,7 +628,7 @@ export class ShardCore {
     this.islandOut = new IslandOut(host, stream);
     this.records = new RecordsOut(this.port, stream);
     this.wantedOut = new WantedOut({ structure: stream.structures.source });
-    this.outs = [this.wantedOut, this.islandOut, new NearOut(this.port, stream, () => this.rules.limits), new SlowOut(stream), this.records];
+    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new SlowOut(stream), this.records];
     return stream;
   }
 
@@ -689,6 +689,8 @@ export class ShardCore {
     this.byAccount.set(s.accountId, s);
     // Whatever replica the client holds is not the server's island any more: its next messages hold the island.
     this.stream.resync(m.accountId);
+    // (A page says itself what it looks at, also when it comes back.)
+    this.stream.look(m.accountId, { mode: 'ride' });
     // (`opened` with the seat as it stands now, the pilot's clock, the rules: said where the directory stands.)
     this.dir.opened(m.session, m.accountId, m.token, m.resume);
   }
@@ -974,6 +976,9 @@ export class ShardCore {
       case 'want':
         this.wantedOut.want(s, m.docs);
         return;
+      case 'view':
+        this.stream.look(s.accountId, m.view);
+        return;
       case 'resync': {
         // The client's replica cannot be reconciled (protocol 7): the island is in the session's next frame. One
         // that names an island or an epoch the session is no longer in is dropped: the enter of the new one is
@@ -988,7 +993,7 @@ export class ShardCore {
         return;
       }
       default:
-        // (What a client looks at or can take changes nothing here; pings and the time sync never leave the gateway.)
+        // (What a client can take changes nothing here; pings and the time sync never leave the gateway.)
         return;
     }
   }
@@ -1129,6 +1134,7 @@ export class ShardCore {
       members: this.islandOut.members(s),
       messages,
       // (Without their callsigns: accounts are the directory's.)
+      viewed: this.stream.viewedClock(s.accountId),
       lines: this.feedBeat.take(s, up) ? this.stream.feedOf(s.accountId) : null,
     };
   }

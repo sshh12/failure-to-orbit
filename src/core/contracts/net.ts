@@ -639,7 +639,7 @@ export interface UniverseRules {
      * item 3: the tier's numbers were arguments of whoever called `HostMessages.near`). What a session is sent
      * of the vessels outside its island: those within `nearReach` of the pilot's vessel are in the near tier
      * (default 300 km), and beyond it the ships with a pilot and the target; within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
-     * (20 km, 10), beyond it in the `far` band, on the coarse grid, `nearFarRate` samples a second (2); an
+     * (20 km, 20), beyond it in the `far` band, on the coarse grid, `nearFarRate` samples a second (2); an
      * island whose reach time to another owner's vessel is at most `nearWarmTau` is warm and its pilots'
      * controls travel with its samples (60 s; 7.3); `relevantDistance` is the distance of the relevant set
      * until a session subscribes to another (`Subscriptions.relevantDistance`; 2,000 km).
@@ -942,7 +942,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     downstreamOutcomeWait: 0.25,
     nearReach: 300_000,
     nearBand: 20_000,
-    nearRate: 10,
+    nearRate: 20,
     nearFarRate: 2,
     nearWarmTau: 60,
     relevantDistance: 2_000_000,
