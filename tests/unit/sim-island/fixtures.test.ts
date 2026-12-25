@@ -4,11 +4,10 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { PartDef } from '@/core/contracts/defs';
-import type { SettlementDoc } from '@/core/contracts/settlement';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
-import { decodeIsland, type AdvanceReport, type AppliedOp, type Island } from '@/sim/island';
+import { decodeIsland, followSchedule, joinRuns, nextControlTick, nextGridTick, type AdvanceReport, type AppliedOp, type Island, type ScheduleLog } from '@/sim/island';
 import { bodyOf } from '@/sim/settlement/build';
 import { StepSupport, type Stand } from '@/sim/support/world';
 import { stepVessel, structureOf, type Vessel } from '@/sim/vessel';
@@ -121,9 +120,7 @@ describe('a roof', () => {
 
   it('that rises takes up who stands on it, asleep or not, and sets them down at the same place on the page', async () => {
     const site = siteOn(s, 'moon');
-    const docs = new Documents(liftAt(site));
-    docs.make.craft = () => ({ parts: [platform()], craft: makersOf().craft(moduleOfClass('mat', 'lift', 'crew')).craft });
-    const w = withTown(s, docs);
+    const w = withTown(s, machineAt(site, 0, LIFT));
     const server = islandAt(w, 'moon');
     server.recordOps = true;
     near(server, 1);
@@ -133,8 +130,7 @@ describe('a roof', () => {
     expect(v.hold).toBe('asleep');
     const page = decodeIsland(w.deps, server.encode(), { mode: 'predict' });
     // (It sets off a while after the word of it: a craft that wakes too early lies down again.)
-    const drive = { key: { craft: 'lift', part: 'hull' }, joint: 'deck', from: 0, to: 3, rate: 0.5, at: { tick: server.tick + 600 } };
-    for (const island of [server, page]) expect(island.applyInput(input(server.tick, { kind: 'fixtureState', id: TOWN, seq: 1, patch: { drives: [drive] } } as never, 'host')).accepted).toBe(true);
+    for (const island of [server, page]) setOff(island, 3, 0.5, server.tick + 600);
     const pending: AppliedOp[] = [];
     let worst = 0;
     for (let k = 0; k < 600 + 900 + 1200; k++) {
@@ -149,20 +145,111 @@ describe('a roof', () => {
   });
 });
 
-/** A deck on a hoist, 16 m square, its top 0.8 m over the ground until it rises. */
-function platform(): PartRuntime {
+/** A machine with one piece that slides. */
+interface Slide {
+  axis: [number, number, number];
+  at: [number, number, number];
+  size: [number, number, number];
+}
+/** A deck on a hoist, its top 0.8 m over the ground until it rises. */
+const LIFT: Slide = { axis: [0, 0, 1], at: [0, 0, 0.3], size: [16, 16, 1] };
+/** A gate that slides east. */
+const GATE: Slide = { axis: [1, 0, 0], at: [0, 0, 3], size: [1, 12, 6] };
+
+function machineAt(site: Site, x: number, { axis, at, size }: Slide): Documents {
+  const mat = makersOf().craft(moduleOfClass('mat', 'machine', 'crew'));
   const def = {
-    id: 'hoist', name: 'Hoist', category: 'structure', dryMass: 9000, comOffset: [0, 0, 0], inertiaShape: { kind: 'box', size: [16, 1, 16] }, bounds: { radius: 8, yMin: 0, yMax: 1 }, attachNodes: [], thermal: { surfaces: [] }, joint: { maxAccelG: 10 }, visual: null,
-    modules: [{ type: 'drive', id: 'deck', joint: 'deck', rate: 0.5, soft: 0.5 }],
-    form: { ...makersOf().craft(moduleOfClass('mat', 'x', 'crew')).parts[0]!.def.form, joints: [{ id: 'deck', type: 'slide', parent: '', at: [0, 0, 0], axis: [0, 0, 1], range: [0, 3], channel: 'deck' }], solids: [{ kind: 'box', on: 'deck', at: [0, 0, 0.3], size: [16, 16, 1], surface: 'metal' }] },
+    id: 'machine', name: 'Machine', category: 'structure', dryMass: 9000, comOffset: [0, 0, 0], inertiaShape: { kind: 'box', size: [16, 1, 16] }, bounds: { radius: 8, yMin: 0, yMax: 1 }, attachNodes: [], thermal: { surfaces: [] }, joint: { maxAccelG: 10 }, visual: null,
+    modules: [{ type: 'drive', id: 'slide', joint: 'slide', rate: 0.5, soft: 0.5 }],
+    form: { ...mat.parts[0]!.def.form, joints: [{ id: 'slide', type: 'slide', parent: '', at: [0, 0, 0], axis, range: [0, 8], channel: 'slide' }], solids: [{ kind: 'box', on: 'slide', at, size, surface: 'metal' }] },
   } as unknown as PartDef;
-  return createPart('hull', def, '');
-}
-function liftAt(site: Site): SettlementDoc {
   const doc = block(site, 0, 0, 1, 1);
-  const p = inSite(site, 0, 0, 0);
-  return { ...doc, modules: [{ ...doc.modules[0]!, craft: 'lift', p: [p.x, p.y, p.z], parts: {} }] };
+  const p = inSite(site, x, 0, 0);
+  const docs = new Documents({ ...doc, modules: [{ ...doc.modules[0]!, craft: 'machine', p: [p.x, p.y, p.z], parts: {} }] });
+  docs.make.craft = () => ({ parts: [createPart('hull', def, '')], craft: mat.craft });
+  return docs;
 }
+function setOff(island: Island, to: number, rate: number, tick = island.tick): void {
+  const drive = { key: { craft: 'machine', part: 'hull' }, joint: 'slide', from: 0, to, rate, at: { tick } };
+  expect(island.applyInput(input(island.tick, { kind: 'fixtureState', id: TOWN, stateSeq: 1, patch: { drives: [drive] } } as never, 'host')).accepted).toBe(true);
+}
+
+describe('what moves on its way to a craft that sleeps', () => {
+  /** A server with a lander asleep at the middle of the site and a machine `x` m east of it, and a page of it. */
+  async function asleepBy(x: number, slide: Slide, height: number): Promise<{ site: Site; server: Island; page: Island }> {
+    const site = siteOn(s, 'moon');
+    const w = withTown(s, machineAt(site, x, slide));
+    const server = islandAt(w, 'moon');
+    server.recordOps = server.compactOutcomes = true;
+    near(server, 1);
+    server.add(lander(s, site, 0, 0, height, v3.zero()));
+    expect((await settled(server)).hold).toBe('asleep');
+    return { site, server, page: decodeIsland(w.deps, server.encode(), { mode: 'predict' }) };
+  }
+
+  it('pushes it along when it comes there long after it set off, and leaves it whole and at rest', async () => {
+    const { site, server, page } = await asleepBy(-10, GATE, 0.05);
+    const from = seen(s, site, server, server.members[0]!.vessel);
+    const parts = server.members[0]!.vessel.parts.length;
+    for (const island of [server, page]) setOff(island, 8, 0.5);
+    const pending: AppliedOp[] = [];
+    let slept = false;
+    for (let k = 0; k < 120 * 26; k++) {
+      stepBoth(server, page, pending);
+      slept ||= k < 960 && server.members[0]!.vessel.hold === 'asleep';
+      if (server.tick % 4 === 0) expect(replicaAgrees(server, page), `tick ${k}`).toBeNull();
+    }
+    const v = server.members[0]!.vessel;
+    // (It lay down again while the gate was far, or this would show nothing.)
+    expect(slept).toBe(true);
+    // The gate's face ends 1.5 m west of where the middle was, and the feet stand out about 5 m.
+    expect(seen(s, site, server, v).x - from.x).toBeGreaterThan(3);
+    expect(v.parts).toHaveLength(parts);
+    expect(v.hold).toBe('asleep');
+  });
+
+  it('takes it up however slowly it rises', async () => {
+    const { site, server } = await asleepBy(0, LIFT, 1);
+    const from = seen(s, site, server, server.members[0]!.vessel).z;
+    setOff(server, 0.4, 0.02);
+    for (let k = 0; k < 120 * 20; k++) {
+      server.step();
+      expect(server.members[0]!.vessel.hold, `tick ${k}`).toBeNull();
+    }
+    fly(server, 120 * 5);
+    expect(seen(s, site, server, server.members[0]!.vessel).z - from).toBeCloseTo(0.4, 1);
+    expect(server.members[0]!.vessel.hold).toBe('asleep');
+  });
+
+  /** So fast that the whole way of the deck lies between two landings of the island. */
+  const RATE = 1000;
+  it('takes it up when it sets off while time runs faster, and the page is told of it as it happens', async () => {
+    const { site, server, page } = await asleepBy(0, LIFT, 1);
+    const from = seen(s, site, server, server.members[0]!.vessel).z;
+    const start = nextControlTick(server.tick + 1200);
+    for (const island of [server, page]) {
+      island.canonicalCut = true;
+      setOff(island, 3, 0.5, start);
+      island.applyInput(input(island.tick, { kind: 'rate', rate: RATE } as never, 'host'));
+    }
+    // (Where the island may land at this rate: else it would stand short of it.)
+    const end = nextGridTick(server.tick + 3600, RATE);
+    const log: ScheduleLog = { ops: [], runs: [] };
+    let landings = 0;
+    while (server.tick < end) {
+      const report = server.mustIntegrate() ? server.step() : server.advanceTo(end);
+      if (server.tick < start && !report.stepped) landings++;
+      log.ops.push(...report.ops);
+      log.runs = joinRuns([...log.runs, ...(report.stepped ? [report.stepped] : [])]);
+      if (server.tick % 4 !== 0) continue;
+      followSchedule(page, log, server.tick, { cut: 'canonical' });
+      expect(replicaAgrees(server, page), `tick ${server.tick - start}`).toBeNull();
+    }
+    // (The word of it wakes the craft for a moment; from there the island coasts to where it sets off.)
+    expect(landings).toBeLessThan(5);
+    expect(seen(s, site, server, server.members[0]!.vessel).z - from).toBeCloseTo(3, 1);
+  });
+});
 
 describe('a floor under way', () => {
   it('is stood on by the law of the ground: a lander comes to rest on a barge and goes where it goes', () => {

@@ -290,8 +290,8 @@ export type IslandInput =
   | (InputBase & { kind: 'jump'; toTick: number })
   /** A settlement near the island stands in this revision from here on; null = it is near no more. */
   | (InputBase & { kind: 'fixture'; id: SettlementId; revision: number | null })
-  /** What moved in it, without another revision: a door, a lift. */
-  | (InputBase & { kind: 'fixtureState'; id: SettlementId; seq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
+  /** What moved in it, without another revision: a door, a lift. `stateSeq` is the settlement's (`SettlementState.seq`), `seq` the input's own as ever. */
+  | (InputBase & { kind: 'fixtureState'; id: SettlementId; stateSeq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
   /** A pump between two craft begins, or ends. */
   | (InputBase & { kind: 'flow'; start: Omit<Flow, 'settled'> } | (InputBase & { kind: 'flow'; stop: number }))
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
@@ -641,7 +641,7 @@ export interface MergedFragment {
 /**
  * The next instant at which the island cannot go on coasting on rails: a member enters an atmosphere or
  * meets the ground and must be integrated from there, an Armed member comes down to the terrain gate and
- * leaves its tier ('wake'), or a queued input is due ('input': it is applied at its own tick, `vesselId` is
+ * leaves its tier ('wake'), a moving piece of a settlement is on its way about a sleeping member (also 'wake'), or a queued input is due ('input': it is applied at its own tick, `vesselId` is
  * empty). A rails advance also lands, without it being known here, on the first test tick at which an Armed
  * member is inside another member's margin, and on the tick of the hand-over of an island that has Armed members. (A sphere-of-influence change does not stop a rails advance: the island
  * hands over at the event's own instant and goes on.)

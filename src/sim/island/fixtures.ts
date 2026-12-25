@@ -15,7 +15,7 @@ import { CONTROL_TICKS } from '../clock';
 import type { PairImpacts, Wall } from '../contact/pass';
 import { type StepOptions, substepForces, substepIntegrate, type SubstepRun } from '../dynamics/integrator';
 import { LEG_OVERSTROKE } from '../modules/legs';
-import { aim, type Block, blocksNear, distanceTo, frameOf, heightOver, heldOf, type Instant, mayTouch, type Shell, type Solid, solidOf } from '../settlement/fixture';
+import { aim, type Block, blocksNear, distanceTo, frameOf, heightOver, heldOf, type Instant, mayBeMet, mayTouch, type Shell, type Solid, solidOf, underWay } from '../settlement/fixture';
 import type { Fixture } from '../settlement/types';
 import { StepSupport } from '../support/world';
 import { structureOf, type StepResult, type Vessel } from '../vessel';
@@ -27,9 +27,13 @@ import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { posOf } from './reference';
 import { wakeNow } from './rest';
+import { nextControlTick } from './schedule';
 
 /** What sleeps this near something that changes looks again at what it stands on, m. */
 const WAKE_WITHIN = 5;
+/** A sleeper wakes when something that moves comes this near before the next look, and nobody falls asleep nearer to it than the second, m. */
+const STIR = 0.25;
+const RESTLESS = 0.5;
 /** How far beyond what a craft can touch in the step its height over a roof is still said, m and its own radii. */
 const SIGHT = 10;
 /** What is this near is looked at as if it touched, m. */
@@ -73,7 +77,7 @@ export function takeFixture(island: IslandImpl, { id, revision }: Extract<Island
 }
 
 /** The `fixtureState` input. Of what can be used or read only the joints are in anybody's way. */
-export function setFixtureState(island: IslandImpl, { id, seq, patch }: Extract<IslandInput, { kind: 'fixtureState' }>): string | null {
+export function setFixtureState(island: IslandImpl, { id, stateSeq: seq, patch }: Extract<IslandInput, { kind: 'fixtureState' }>): string | null {
   const had = island.fixtures.find((f) => f.id === id);
   if (had === undefined) return 'No such settlement is near';
   if (seq <= had.seq) return 'Older than what is known of the settlement';
@@ -113,13 +117,46 @@ export function fixturesReady(island: IslandImpl): boolean {
   return island.fixtures.length === 0 || bodiesIn(island) || island.counters.steps > 0;
 }
 
-/** At control ticks: what has come in since, and who sleeps beside a joint that sets off now. */
+/** At control ticks and landings: what has come in since, and who sleeps where something that moves will be before the next look. */
 export function fixturesNear(island: IslandImpl): void {
   if (island.fixtures.length === 0) return;
   bodiesIn(island);
+  if (island.mode !== 'authoritative') return;
+  const [from, to] = [island.tick, island.tick + CONTROL_TICKS];
+  besideRuns(island, from, to, (rec, block, at, q) => {
+    if (rec.vessel.hold === 'asleep' && mayBeMet(block, collidersOf(rec.vessel), at, quat.mul(quat.conj(q), rec.vessel.q), from, to, STIR)) wakeNow(island, rec);
+  });
+}
+
+/**
+ * The tick an island on rails must land at to look again (`fixturesNear`), and for whom: somebody sleeps where a joint goes that is
+ * under way or will be. Null: nobody does.
+ */
+export function nextStir(island: IslandImpl): { tick: number; vesselId: string } | null {
+  let next: { tick: number; vesselId: string } | null = null;
+  besideRuns(island, island.tick, Infinity, (rec, block) => {
+    for (const run of block.runs) {
+      if (run.to <= island.tick) continue;
+      const tick = Math.max(Math.ceil(run.from), nextControlTick(island.tick));
+      if (next === null || tick < next.tick) next = { tick, vesselId: rec.vessel.id };
+    }
+  });
+  return next;
+}
+
+/** Each sleeper within the reach of a module some joint of which is under way between two ticks; `at` is where it is in the axes of the body, `q` the body's attitude. */
+function besideRuns(island: IslandImpl, from: number, to: number, each: (rec: Rec, block: Block, at: Vec3, q: Quat) => void): void {
   for (const f of island.fixtures) {
-    const off = f.drives.filter((d) => 'tick' in d.at && d.at.tick <= island.tick && d.at.tick > island.tick - CONTROL_TICKS && d.from !== d.to);
-    if (off.length > 0) wakeBeside(island, solidIn(f)?.blocks.filter((b) => off.some((d) => d.key.craft === b.module.craft)) ?? []);
+    if (f.drives.length === 0) continue;
+    const blocks = solidIn(f)?.blocks.filter((b) => underWay(b, from, to)) ?? [];
+    if (blocks.length === 0) continue;
+    const q = island.frames.orientAt(island.bodyId, island.ut);
+    for (const rec of island.active) {
+      if (rec.vessel.hold !== 'asleep') continue;
+      const at = quat.rotateInv(q, posOf(island, rec, island.ut));
+      const reach = radiusOf(rec.vessel) + STIR;
+      for (const b of blocks) if (distanceTo(b, at) <= reach) each(rec, b, at, q);
+    }
   }
 }
 
@@ -236,6 +273,8 @@ export function meet(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Nea
       if (distanceTo(block, at) > reach) continue;
       about = true;
       turn ??= quat.mul(quat.conj(env.qFixedToInertial), v.q);
+      // NOBODY FALLS ASLEEP ON OR BESIDE WHAT MOVES, however slowly: rest is judged against the body, and what is held is met by nothing.
+      if (mayBeMet(block, craft, at, turn, island.tick, island.tick + CONTROL_TICKS, RESTLESS)) v.restTimer = 0;
       if (!mayTouch(block, craft, at, turn, most)) continue;
       for (const shell of block.shells) {
         shells.push(shell);

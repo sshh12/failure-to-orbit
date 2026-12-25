@@ -329,9 +329,6 @@ describe("the bytes of the island's inputs", () => {
     { ...at, kind: 'enter', person: new Uint8Array([1, 2, 250]) },
     { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', station: 4, from: 112_588_900_010 } },
     { ...at, kind: 'joint', key, joint: 'door', to: -0.5 },
-    { ...at, kind: 'fixture', id: 'town', revision: 12 },
-    { ...at, kind: 'fixture', id: 'town', revision: null },
-    { ...at, kind: 'fixtureState', id: 'town', seq: 300, patch: { drives: [drive] } },
     { ...at, kind: 'flow', start: { id: 2, from: 'a', to: 'b', mix: [{ resource: 'lox', share: 0.7 }, { resource: 'rp1', share: 0.3 }], rate: 12.5, left: null, by: PILOT } },
     { ...at, kind: 'flow', stop: 2 },
   ];
@@ -362,6 +359,9 @@ describe("the bytes of the island's inputs", () => {
     { ...at, kind: 'settle', vesselId: SHIP },
     { ...at, kind: 'clearing', a: 'a', b: 'b', on: true, sinceTick: 4 },
     { ...at, kind: 'jump', toTick: 112_588_999_999 },
+    { ...at, kind: 'fixture', id: 'town', revision: 12 },
+    { ...at, kind: 'fixture', id: 'town', revision: null },
+    { ...at, kind: 'fixtureState', id: 'town', stateSeq: 300, patch: { drives: [drive] } },
     ...NOT_BUILT,
   ];
 

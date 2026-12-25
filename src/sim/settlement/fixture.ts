@@ -10,7 +10,7 @@ import type { FormDef, PartChannels } from '@/core/contracts/form';
 import type { FrameState, Pose } from '@/core/contracts/frames';
 import type { SettlementId } from '@/core/contracts/ids';
 import type { JointDrive } from '@/core/contracts/settlement';
-import { drivePose } from '@/core/form/drive';
+import { drivePose, driveTime } from '@/core/form/drive';
 import { jointPose } from '@/core/form/pose';
 import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
@@ -41,6 +41,8 @@ interface Mould {
   set: ColliderSet;
   /** Where the joint is in the module at a tick (which may lie inside one); null: these solids stand still in it. */
   joint: ((tick: number) => Pose) | null;
+  /** Round the solids, in the axes of `set`: least x, y, z and greatest. */
+  bounds: ArrayLike<number>;
 }
 export interface Shell extends Mould {
   solid: Solid;
@@ -55,8 +57,15 @@ interface Cast {
   targets: Target[];
   /** Everything of it, on all the ways its joints go: least x, y, z and greatest, in its own axes. */
   box: Float64Array;
+  runs: Run[];
   /** Its solids for feet and wheels: in its own axes, or in those of the shell that moves. */
   floors: { frame: Placed['frame']; group: SupportGroup; at: Pose | Mould }[];
+}
+
+/** The ticks between which one of a module's joints is under way. */
+export interface Run {
+  from: number;
+  to: number;
 }
 
 /** A part of a module, or a zone of one ('' = the rest of it). */
@@ -69,7 +78,9 @@ export interface Target {
 export interface Block {
   module: SettlementSolid;
   targets: readonly Target[];
+  /** On all the ways its joints go. */
   box: Float64Array;
+  runs: readonly Run[];
   shells: readonly Shell[];
 }
 
@@ -102,11 +113,12 @@ const zoneOf = (part: PartRuntime, zone: number): string => (zone === NO_ZONE ? 
 const driveFor = (drives: readonly JointDrive[], craft: string, part: string, joint: string): JointDrive | undefined => drives.find((d) => d.joint === joint && d.key.part === part && d.key.craft === craft);
 
 /** The channels of a part's joints at a tick, or a share of the way of each: where its drive has it, or where its module left it. */
-function channelsOf(craft: string, part: PartRuntime, drives: readonly JointDrive[]): { moving: ReadonlySet<string>; at(tick: number): PartChannels; along(share: number): PartChannels } {
+function channelsOf(craft: string, part: PartRuntime, drives: readonly JointDrive[]): { moving: ReadonlySet<string>; runs: Run[]; at(tick: number): PartChannels; along(share: number): PartChannels } {
   const names: string[] = [];
   const laws: ((tick: number) => number)[] = [];
   const ways: ((share: number) => number)[] = [];
   const moving = new Set<string>();
+  const runs: Run[] = [];
   part.def.modules.forEach((m, i) => {
     const state = part.modules[i]!;
     if (m.type !== 'drive' || state.type !== 'drive') return;
@@ -121,10 +133,11 @@ function channelsOf(craft: string, part: PartRuntime, drives: readonly JointDriv
       return;
     }
     moving.add(joint.channel);
+    if ('tick' in drive.at) runs.push({ from: drive.at.tick, to: drive.at.tick + driveTime(drive, m.soft) / PHYSICS_DT });
     laws.push((tick) => drivePose(drive, m.soft, { tick }).q);
     ways.push((share) => drive.from + (drive.to - drive.from) * share);
   });
-  return { moving, at: (tick) => ({ names, values: Float64Array.from(laws, (law) => law(tick)) }), along: (share) => ({ names, values: Float64Array.from(ways, (way) => way(share)) }) };
+  return { moving, runs, at: (tick) => ({ names, values: Float64Array.from(laws, (law) => law(tick)) }), along: (share) => ({ names, values: Float64Array.from(ways, (way) => way(share)) }) };
 }
 
 const newPose = (): Pose => ({ p: v3.zero(), q: quat.identity() });
@@ -136,7 +149,7 @@ const chain = (a: Pose, b: Pose): Pose => ({ p: v3.add(a.p, quat.rotate(a.q, b.p
 const WAY_LOOKS = 8;
 
 function castOf(id: SettlementId, module: SettlementSolid, drives: readonly JointDrive[]): Cast {
-  const cast: Cast = { shells: [], targets: module.sets.map(({ of }) => ({ of, zone: '' })), box: emptyBox(), floors: [] };
+  const cast: Cast = { shells: [], targets: module.sets.map(({ of }) => ({ of, zone: '' })), box: emptyBox(), runs: [], floors: [] };
   const still: Piece[] = [];
   const target = (index: number, zone: string): number => {
     if (zone === '') return index;
@@ -148,6 +161,7 @@ function castOf(id: SettlementId, module: SettlementSolid, drives: readonly Join
   module.sets.forEach(({ part, of, set, p, q }, index) => {
     const form = of.def.form ?? undefined;
     const channels = channelsOf(module.craft, of, drives);
+    cast.runs.push(...channels.runs);
     const rest = channels.at(0);
     for (const g of set.groups) {
       const joint = g.joint === 0 ? null : form!.joints[g.joint - 1]!.id;
@@ -162,7 +176,7 @@ function castOf(id: SettlementId, module: SettlementSolid, drives: readonly Join
         cast.floors.push({ frame, group: g, at: own });
         continue;
       }
-      const mould: Mould = { name: `${id}#${module.craft}/${part}.${joint}`, set: colliderSet(g.pieces.map((x, k) => ({ ...x, part: partAt(k) }))), joint: (tick) => at(channels.at(tick)) };
+      const mould: Mould = { name: `${id}#${module.craft}/${part}.${joint}`, set: colliderSet(g.pieces.map((x, k) => ({ ...x, part: partAt(k) }))), joint: (tick) => at(channels.at(tick)), bounds: g.tree.bounds };
       cast.floors.push({ frame, group: g, at: mould });
       if (g.pieces.length === 0) continue;
       moving.push(mould);
@@ -172,7 +186,7 @@ function castOf(id: SettlementId, module: SettlementSolid, drives: readonly Join
       }
     }
   });
-  if (still.length > 0) cast.shells.push({ name: `${id}#${module.craft}`, set: colliderSet(still), joint: null });
+  if (still.length > 0) cast.shells.push({ name: `${id}#${module.craft}`, set: colliderSet(still), joint: null, bounds: cast.box });
   cast.shells.push(...moving);
   return cast;
 }
@@ -225,7 +239,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
   const placed: Placed[] = [];
   const boxes = body.modules.map((module) => {
     const cast = castFor(id, module, drives);
-    const block: Block = { module, targets: cast.targets, box: cast.box, shells: [] };
+    const block: Block = { module, targets: cast.targets, box: cast.box, runs: cast.runs, shells: [] };
     const shells = new Map(cast.shells.map((m) => [m, { ...m, solid, block, states: [] } satisfies Shell]));
     block.shells = [...shells.values()];
     solid.moved.push(...block.shells);
@@ -325,10 +339,9 @@ boxed.kind = BOX;
 const boxIn = newPiece();
 const closest = newClosest();
 
-/** Some solid of a craft may come within `reach` of the box about a module. The craft stands at `at`, turned by `turn`, in the axes of the body. */
-export function mayTouch(block: Block, craft: ColliderSet, at: Vec3, turn: Quat, reach: number): boolean {
+/** Some solid of a craft may come within `reach` of a box, by default the one about a whole module. The craft stands at `at`, turned by `turn`, in the axes of the body. */
+export function mayTouch({ box: b, module }: { box: ArrayLike<number>; module: Pose }, craft: ColliderSet, at: Vec3, turn: Quat, reach: number): boolean {
   if (craft.pieces.length === 0) return false;
-  const { box: b, module } = block;
   const t = quat.rotateInv(module.q, v3.sub(at, module.p));
   const R = mat3.fromQuat(quat.mul(quat.conj(module.q), turn));
   const { spheres: s, left, right } = craft;
@@ -368,6 +381,28 @@ export function mayTouch(block: Block, craft: ColliderSet, at: Vec3, turn: Quat,
     }
     stack[top++] = right[k]!;
     stack[top++] = left[k]!;
+  }
+  return false;
+}
+
+/** Some joint of the module is under way between two ticks. */
+export const underWay = (block: Block, from: number, to: number): boolean => block.runs.some((r) => r.from < to && r.to > from);
+
+/**
+ * What a joint of a module moves between two ticks may come within `reach` of a craft on its way. The craft stands at `at`, turned by
+ * `turn`, in the axes of the body. Few ticks: the way of a corner is taken for a straight one.
+ */
+export function mayBeMet(block: Block, craft: ColliderSet, at: Vec3, turn: Quat, from: number, to: number, reach: number): boolean {
+  if (!underWay(block, from, to)) return false;
+  for (const { joint, bounds: b } of block.shells) {
+    if (joint === null) continue;
+    const [first, last] = [joint(from), joint(to)];
+    let way = 0;
+    for (let k = 0; k < 8; k++) {
+      const c = { x: b[k & 1 ? 3 : 0]!, y: b[k & 2 ? 4 : 1]!, z: b[k & 4 ? 5 : 2]! };
+      way = Math.max(way, v3.dist(v3.add(first.p, quat.rotate(first.q, c)), v3.add(last.p, quat.rotate(last.q, c))));
+    }
+    if (way > 0 && mayTouch({ box: b, module: chain(block.module, first) }, craft, at, turn, reach + way)) return true;
   }
   return false;
 }

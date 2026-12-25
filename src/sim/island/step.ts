@@ -186,12 +186,7 @@ export function step(island: IslandImpl): AdvanceReport {
     // replica has at that tick), AND SO IS THE FAMILY (`TOLD_AT_TICK`: a splashdown confirmed, a crew lost, a canopy failed, a leg collapsed): a member whose step decided
     // one is written now, whole, with every kind it had since the last control tick - not at the next control tick, where a
     // replica would step for up to three ticks a member the server had changed.
-    for (const rec of island.recs) {
-      const outcomes = island.toldAtTick.has(rec) ? island.outcomes.get(rec) : undefined;
-      if (!outcomes) continue;
-      writeOutcome(island, rec, outcomes, touched, follow);
-      island.outcomes.delete(rec);
-    }
+    tellAtTick(island, touched, follow);
   }
   island.toldAtTick.clear();
   // UNDER THE THRESHOLD WATCH a member is followed before anything breaks (`following`): what a replica holds of it
@@ -204,6 +199,16 @@ export function step(island: IslandImpl): AdvanceReport {
   }
   countWork(island);
   return end(island);
+}
+
+/** The outcomes that are told at their own tick (`TOLD_AT_TICK`), written where the island stands. */
+export function tellAtTick(island: IslandImpl, touched: Set<Rec> | null, follow: boolean): void {
+  for (const rec of island.recs) {
+    const outcomes = island.toldAtTick.has(rec) ? island.outcomes.get(rec) : undefined;
+    if (!outcomes) continue;
+    writeOutcome(island, rec, outcomes, touched, follow);
+    island.outcomes.delete(rec);
+  }
 }
 
 export function markWork(island: IslandImpl): void {

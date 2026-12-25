@@ -309,7 +309,7 @@ function wInput(w: Writer, i: IslandInput): void {
       break;
     case 'fixtureState':
       wStr(w, i.id);
-      w.uint(i.seq);
+      w.uint(i.stateSeq);
       wPlain(w, i.patch);
       break;
     case 'flow':
@@ -374,7 +374,7 @@ function rInput(r: Reader): IslandInput {
     case 'fixture':
       return { ...base, kind, id: rStr(r), revision: rOptNum(r) };
     case 'fixtureState':
-      return { ...base, kind, id: rStr(r), seq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
+      return { ...base, kind, id: rStr(r), stateSeq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
     case 'flow':
       return r.bool() ? { ...base, kind, start: rPlain(r) as Omit<Flow, 'settled'> } : { ...base, kind, stop: r.uint() };
     case 'person':
