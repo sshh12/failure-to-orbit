@@ -59,11 +59,12 @@ describe('four containers one on another', () => {
     });
   }
 
-  it('on a hull afloat in the swell: they stay put, awake (what they stand on moves)', () => {
+  it('on a hull afloat in the swell: they stay put, asleep on the hull, which goes on moving', () => {
     const island = floatingHull(s, 20);
     const ids = stackOn(s, 'earth', island, FOUR);
     run(island, 10);
-    expect(ids.some((id) => island.member(id)!.vessel.hold !== null)).toBe(false);
+    expect(asleep(island, ids)).toBe(true);
+    expect(island.member('hull')!.vessel.hold).toBeNull();
     stands(island, ids);
   });
 

@@ -22,6 +22,7 @@ import { structureOf, type StepResult, type Vessel } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
 import type { AdvanceReport, IslandInput } from './api';
 import { struckFixed, type Collided } from './breakage';
+import type { Deck } from './carriers';
 import type { IslandEnv } from './environment';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -207,6 +208,8 @@ export interface Near {
   walls: Wall[];
   /** The shell each wall is of. */
   shells: Shell[];
+  /** The members it may touch that do not feel it; their walls follow those of the shells. */
+  decks?: readonly Deck[];
   options: Partial<StepOptions>;
   /** The craft as its walls met it: its run, its name and its parts (an impact names one by its place among them). */
   run: SubstepRun | null;
@@ -232,7 +235,7 @@ function groundAt(island: IslandImpl, env: IslandEnv): Ground {
 
 const surfaceLists = new WeakMap<object, readonly SurfaceDef[]>();
 /** The surfaces in the order of their numbers. */
-function surfacesOf(island: IslandImpl): readonly SurfaceDef[] {
+export function surfacesOf(island: IslandImpl): readonly SurfaceDef[] {
   const library = island.deps.defs.surfaces;
   let list = surfaceLists.get(library);
   if (list === undefined) surfaceLists.set(library, (list = Object.values(library.classes)));
@@ -317,7 +320,7 @@ export function touched(n: Near, rec: Rec, run: SubstepRun): void {
  * up stiffly where the strut should give: it is spared the floor the pad has found, near the pad. Against a wall it is as hard as
  * the rest of the craft.
  */
-function onItsPad(run: SubstepRun, part: number, p: readonly [number, number, number], nx: number, ny: number, nz: number): boolean {
+export function onItsPad(run: SubstepRun, part: number, p: readonly [number, number, number], nx: number, ny: number, nz: number): boolean {
   const { body, st } = run;
   const r = Math.sqrt(body.rx * body.rx + body.ry * body.ry + body.rz * body.rz);
   if (-(nx * body.rx + ny * body.ry + nz * body.rz) < FLOOR_LEAN * r) return false;

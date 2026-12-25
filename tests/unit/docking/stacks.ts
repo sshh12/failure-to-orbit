@@ -148,6 +148,16 @@ export function stackOn(s: Setup, bodyId: string, island: Island, kinds: readonl
   });
 }
 
+/** One more on the hull's deck, let down from 2 cm, `x` across and `y` along it. */
+export function setDown(s: Setup, island: Island, kind: string, id: string, x: number, y: number): void {
+  const hull = island.member('hull')!.vessel;
+  const v = box(s, 'earth', kind, id, DECK_TOP + GAP + heightOf(s, kind) / 2, hull);
+  const over = quat.rotate(hull.q, { x, y, z: 0 });
+  v.r = v3.add(v.r, over);
+  v.v = v3.add(v.v, v3.cross(quat.rotate(hull.q, hull.w), over));
+  island.add(v);
+}
+
 /** Where a member's origin is in another's axes. */
 export function seenFrom(island: Island, base: string, id: string): Vec3 {
   const b = island.member(base)!.vessel;

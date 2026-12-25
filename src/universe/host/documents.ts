@@ -13,6 +13,7 @@ import { propagate, type Orbit } from '@/sim/orbit';
 import type { Holding } from '@/sim/settlement/craft';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { comStateOf, IslandEnv, orbitOf, type BodyFrames } from '@/sim/island';
+import { landed } from '@/sim/support/hold';
 import { deedOf, mayBeParked, parkedOf, readDocument, VESSEL_DOCUMENT, vesselOf, writeDocument, type Writing } from '../documents';
 import { footprintOf, standing } from '../footprint';
 import type { LastPlace } from '../grounded';
@@ -176,7 +177,7 @@ export class VesselDocuments {
 
   /** It is held, or it is on an orbit that meets nothing. */
   private staysHere(v: Vessel, body: string, tick: number): boolean {
-    if (v.hold !== null) return true;
+    if (landed(v)) return true;
     if (!mayBeParked(v)) return false;
     return keeps(this.of.frames, orbitOf(this.of.frames, body, comStateOf(v), tick / TPS));
   }

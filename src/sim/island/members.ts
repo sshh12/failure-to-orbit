@@ -5,6 +5,7 @@
 import { type Quat, quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { SUN_SAMPLE_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
+import type { Track } from '../frames/track';
 import type { Orbit } from '../orbit/kepler';
 import { isControllable, structureOf, type Vessel } from '../vessel';
 import { type AddOptions, type Departure, ISLAND_CALL_ACCOUNT, type IslandMember, type MemberMode, type MemberTier, type NascentOrigin, type PairRef, type ReservationState } from './api';
@@ -79,6 +80,8 @@ export interface Rec {
   model: ArmedModel | null;
   serial: number;
   evSerial: number;
+  /** Where it is through the tick under way, for whoever stands on it (./carriers.ts). Not state. */
+  track: Track | null;
 }
 
 export function newRec(island: IslandImpl, vessel: Vessel, o: AddOptions): Rec {
@@ -121,6 +124,7 @@ export function newRec(island: IslandImpl, vessel: Vessel, o: AddOptions): Rec {
     model: null,
     serial: 0,
     evSerial: 0,
+    track: null,
   };
 }
 

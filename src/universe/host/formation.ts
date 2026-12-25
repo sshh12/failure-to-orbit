@@ -97,7 +97,7 @@ export function reportOf(host: HostImpl, island: Island, m: IslandMember, replan
   const v = m.vessel;
   const s = island.stateOf(v.id)!;
   const state = rowState(host, v, island.bodyId, s.r, s.v, island.tick, carriersOf(host, island, v));
-  const free = v.hold === null;
+  const free = !landed(v);
   // Not coasting: something of its own acts on it (a stage sequence, an engine), or the air does.
   const integrated = anyPending(v) || anyEngineBurning(v) || (free && inAir(host, island.bodyId, state.r, island.ut));
   // (What integrates it, by the island's own names: nothing, or only who is near, or a run that was asked for.)
@@ -286,7 +286,7 @@ export function partMember(host: HostImpl, h: HostedIsland, far: FarSet, m: Isla
   const state = rowState(host, v, island.bodyId, s.r, s.v, island.tick, carriersOf(host, island, v));
   const settleRow = (): void => u.rowSettled(id, island.tick, island.bodyId, state.landed, state.r, state.v, state.foot, canBeFlown(v));
   const epoch = epochOf(host, h.id);
-  if (v.hold !== null) {
+  if (landed(v)) {
     settleRow();
     ok = u.holder.toPassive(id, epoch);
   } else {

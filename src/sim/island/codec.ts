@@ -28,6 +28,7 @@ import type { JointDrive } from '@/core/contracts/settlement';
 import type { Vec3 } from '@/core/math/vec3';
 import { hashLibrary } from '@/core/defs/hash';
 import { TICKS_PER_SECOND } from '../clock';
+import { deckContacts } from './carriers';
 import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
 import type { Fixture } from '../settlement/types';
 import { decodeVessel, encodeVessel, hashBytes, libraryResolver, rebuildStructure, VesselDecodeError, type DefResolver, type Vessel } from '../vessel';
@@ -473,7 +474,7 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
     b.f64(c.ageTicks);
     b.f64(c.dwellTicks);
   }
-  const contacts = form === 'authoritative' ? island.pass.memory() : [];
+  const contacts = form === 'authoritative' ? island.pass.memory() : deckContacts(island);
   b.uint(contacts.length);
   for (const c of contacts) {
     wStr(b, c.a);
@@ -564,7 +565,8 @@ export type IslandForm = 'authoritative' | 'replicated';
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
  *    (`thresholdWatch()`): nothing a replica steps by (a replica's `following()` is false).
- * And of the island's own items, what the pair pass remembers of the contacts (written as none): a replica solves no contact.
+ * And of the island's own items, what the pair pass remembers of the contacts, and when a collision was last told: a replica solves
+ * those alone in which one feels nothing of the other (`deckContacts`), and tells none.
  */
 export const AUTHORITATIVE_ONLY: { readonly thresholdWatch: boolean } = { thresholdWatch: false };
 

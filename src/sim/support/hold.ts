@@ -10,9 +10,11 @@
 import type { FrameRef, FrameState, Pose } from '@/core/contracts/frames';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Hold } from '@/core/contracts/support';
+import { mat3, type Mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import type { Vessel } from '../vessel/types';
+import { turnedBy } from '../frames/carriers';
+import type { MassProps, Vessel } from '../vessel/types';
 
 export type HoldKind = Hold['kind'];
 
@@ -56,12 +58,6 @@ export function ride(vessel: Vessel, h: Pick<Hold, 'p' | 'q'>, f: FrameState): v
   vessel.w.z = own.z;
 }
 
-/** How a body is turned `dt` seconds after `env.ut`: the exact turn. */
-export function turnedBy(env: Pick<VesselEnvironment, 'qFixedToInertial' | 'spin'>, dt: number): Quat {
-  const { x, y, z } = env.spin;
-  return dt === 0 ? env.qFixedToInertial : quat.mul(quat.fromRotVec({ x: x * dt, y: y * dt, z: z * dt }), env.qFixedToInertial);
-}
-
 /** Where on its body a vessel stands that was told to be held where it stands; any other is held already. */
 export function placeHold(vessel: Vessel, env: VesselEnvironment): Hold {
   const h = vessel.hold!;
@@ -76,7 +72,7 @@ function onBody(kind: HoldKind, vessel: Vessel, env: VesselEnvironment, turned: 
 export function rideBody(vessel: Vessel, env: VesselEnvironment, dt: number): void {
   const h = placeHold(vessel, env);
   const sp = env.spin;
-  const turned = turnedBy(env, dt);
+  const turned = turnedBy(env.qFixedToInertial, env.spin, dt);
   const r = quat.rotate(turned, h.p);
   vessel.r.x = r.x;
   vessel.r.y = r.y;
@@ -93,7 +89,7 @@ export function rideBody(vessel: Vessel, env: VesselEnvironment, dt: number): vo
 
 /** Put a vessel to sleep on the body at the pose it reached at the end of the step from `env.ut` to `env.ut + dt`: it rides the body from there. */
 export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): void {
-  vessel.hold = onBody('asleep', vessel, env, turnedBy(env, dt));
+  vessel.hold = onBody('asleep', vessel, env, turnedBy(env.qFixedToInertial, env.spin, dt));
   vessel.surface = 'landed';
 }
 
@@ -101,4 +97,30 @@ export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): 
 export function letGo(vessel: Vessel): void {
   vessel.hold = null;
   vessel.restTimer = 0;
+}
+
+// ------------------------------------------------------------------------------------------- what weighs on what
+
+/** What is tied down on a vessel, as it lies in the vessel's axes. */
+export interface Burden {
+  mp: Pick<MassProps, 'mass' | 'com' | 'i'>;
+  p: Vec3;
+  q: Quat;
+}
+
+const inertiaOf = ({ i }: Pick<MassProps, 'i'>, q: Quat): Mat3 => mat3.rotateTensor(mat3.fromQuat(q), [i[0], i[3], i[4], i[3], i[1], i[5], i[4], i[5], i[2]]);
+
+/** The mass properties of a vessel with what is tied down on it: the two move as one. */
+export function laden(own: MassProps, burden: readonly Burden[]): MassProps {
+  const all = [{ mass: own.mass, c: own.com, I: inertiaOf(own, quat.identity()) }, ...burden.map(({ mp, p, q }) => ({ mass: mp.mass, c: v3.add(p, quat.rotate(q, mp.com)), I: inertiaOf(mp, q) }))];
+  const mass = all.reduce((sum, x) => sum + x.mass, 0);
+  const com = v3.scale(all.reduce((sum, x) => v3.addScaled(sum, x.c, x.mass), v3.zero()), 1 / mass);
+  const T: Mat3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (const { mass: m, c, I } of all) {
+    const { x, y, z } = v3.sub(c, com);
+    const about = [y * y + z * z, -x * y, -x * z, -x * y, x * x + z * z, -y * z, -x * z, -y * z, x * x + y * y];
+    for (let k = 0; k < 9; k++) T[k]! += I[k]! + m * about[k]!;
+  }
+  const J = mat3.invert(T);
+  return { mass, com, i: [T[0], T[4], T[8], T[1], T[2], T[5]], inv: [J[0], J[4], J[8], J[1], J[2], J[5]] };
 }

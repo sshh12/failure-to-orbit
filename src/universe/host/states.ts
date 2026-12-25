@@ -5,7 +5,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { bears, comStateOf, type FarObject, FarSet, type Island, type IslandMember, orbitOf, railsStateAt, ROTATION_WARP_LIMIT } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import { standsAt } from '@/sim/support/hold';
+import { landed, standsAt } from '@/sim/support/hold';
 import { isControllable, stagingInfo, structureOf, type Vessel } from '@/sim/vessel';
 import type { NewVessel } from '../core';
 import { type Footing, footprintOf, standing } from '../footprint';
@@ -93,12 +93,12 @@ export function craftsOf(host: HostImpl, vessel: Vessel): Craft[] {
 
 export function vesselKind(host: HostImpl, vessel: Vessel, crafts: readonly Craft[]): NewVessel['kind'] {
   if (crafts.some((c) => isCraft(host.u, c))) return crafts.length > 1 ? 'assembly' : 'ship';
-  return vessel.hold !== null ? 'wreck' : 'debris';
+  return landed(vessel) ? 'wreck' : 'debris';
 }
 
 /** The state of a vessel given in BCI of `bodyId` at `tick`, as a row holds it: at rest (latitude, longitude, altitude) or the centre of mass on its coast. */
 export function rowState(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3, v: Vec3, tick: number, carriers: Carriers = NOTHING): { landed: boolean; r: Vec3; v: Vec3; foot: Footing | null } {
-  if (vessel.hold !== null) {
+  if (landed(vessel)) {
     const turned = host.frames.orientAt(bodyId, tick / TPS);
     const fixed = quat.rotateInv(turned, r);
     const radius = v3.len(fixed);
@@ -114,7 +114,7 @@ export function rowState(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3
 
 /** What carries a member at rest: the members its island sees under it, and what carried it before and has left the island (it stands there still, or the row says that it does not: `hangs`). */
 export function carriersOf(host: HostImpl, island: Island, vessel: Vessel): Carriers {
-  if (vessel.hold === null) return NOTHING;
+  if (!landed(vessel)) return NOTHING;
   const now = island.carriersOf(vessel.id);
   const was = host.u.vessels.get(vessel.id)?.foot ?? NOTHING;
   const kept = (ids: readonly string[], had: readonly string[]): readonly string[] => {
@@ -182,7 +182,7 @@ export function memberStateAt(host: HostImpl, h: HostedIsland, m: IslandMember, 
     const com = vessel.mp.com;
     return { r: v3.sub(at.r, quat.rotate(vessel.q, com)), v: v3.sub(at.v, quat.rotate(vessel.q, v3.cross(vessel.w, com))), exact: true };
   }
-  if (vessel.hold !== null) {
+  if (landed(vessel)) {
     // (At rest on its body: the place is fixed in the body's frame, and the body turns.)
     const fixed = quat.rotateInv(host.frames.orientAt(island.bodyId, island.ut), s.r);
     const at = (ut: number): Vec3 => quat.rotate(host.frames.orientAt(island.bodyId, ut), fixed);
@@ -239,7 +239,7 @@ export function carriedTo(host: HostImpl, h: HostedIsland, m: IslandMember, tick
 export function memberShownAt(host: HostImpl, h: HostedIsland, m: IslandMember, tick: number): { r: Vec3; v: Vec3; q: Quat } {
   const island = h.island;
   const vessel = m.vessel;
-  if (island.tick === tick || vessel.hold !== null) {
+  if (island.tick === tick || landed(vessel)) {
     const s = memberStateAt(host, h, m, tick);
     return { r: s.r, v: s.v, q: vessel.q };
   }
