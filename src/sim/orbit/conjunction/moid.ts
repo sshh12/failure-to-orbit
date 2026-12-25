@@ -136,16 +136,19 @@ export function conicMinima(a: ConicElements, b: ConicElements, samples = 72): C
   return out;
 }
 
-/** The radii a conic takes over the true anomalies [nu - half, nu + half], m (a closed conic; `half` under a quarter turn). */
+/** The radii a conic takes over the true anomalies [nu - half, nu + half], m (`half` under a quarter turn). An open conic has no point beyond its asymptotes: infinitely far there. */
 function radialRange(c: ConicElements, nu: number, half: number): { lo: number; hi: number } {
-  const at = (x: number): number => c.p / (1 + c.e * Math.cos(x));
+  const at = (x: number): number => {
+    const k = 1 + c.e * Math.cos(x);
+    return k > 0 ? c.p / k : Infinity;
+  };
   let lo = Math.min(at(nu - half), at(nu), at(nu + half));
   let hi = Math.max(at(nu - half), at(nu), at(nu + half));
   // The periapsis (nu = 0) or the apoapsis (nu = pi) inside the arc is the extreme.
   const turn = 2 * Math.PI;
   const fromPeri = Math.abs(nu - turn * Math.round(nu / turn));
   if (fromPeri <= half) lo = c.p / (1 + c.e);
-  if (Math.PI - fromPeri <= half) hi = c.p / (1 - c.e);
+  if (Math.PI - fromPeri <= half) hi = c.e < 1 ? c.p / (1 - c.e) : Infinity;
   return { lo, hi };
 }
 
@@ -153,7 +156,7 @@ function radialRange(c: ConicElements, nu: number, half: number): { lo: number; 
 const APART_MAX_SINE = 0.5;
 
 /**
- * A CERTAIN "NO" for the path filter, without a search (review 1, finding 11): true when two CLOSED conics
+ * A CERTAIN "NO" for the path filter, without a search (review 1, finding 11): true when two conics
  * about one body are nowhere within `d` of each other, whatever the phases. Never true for a pair that does
  * come that close; false means "not decided here" (search the minima).
  *
@@ -164,7 +167,7 @@ const APART_MAX_SINE = 0.5;
  * radii B takes over its arc there are further apart than `d`, at both nodes, the conics are apart.
  */
 export function conicsApart(a: ConicElements, b: ConicElements, d: number): boolean {
-  if (a.period === null || b.period === null || !(a.e < 1) || !(b.e < 1) || !(d >= 0)) return false;
+  if (!(d >= 0)) return false;
   // The line of nodes: W_a x W_b, whose length is sin(I).
   const nx = a.W.y * b.W.z - a.W.z * b.W.y;
   const ny = a.W.z * b.W.x - a.W.x * b.W.z;
