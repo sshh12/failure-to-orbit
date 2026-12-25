@@ -163,17 +163,17 @@ describe('launch stack', () => {
   });
 
   it('breaks at the weakest joint when q-alpha exceeds the limit, but not in a gentle turn', () => {
-    const fly = (alphaDeg: number): { events: string[]; vessels: Vessel[]; qAlpha: number } => {
+    const fly = (alphaDeg: number, backwards = false): { events: string[]; vessels: Vessel[]; qAlpha: number } => {
       const env = makeEnv({ atmosphere: earthAir });
       const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });
       // Max-q: about 30 kPa at 11 km and 480 m/s.
       v.r = { x: 0, y: env.radius + 11000, z: 0 };
       v.q = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, -alphaDeg * DEG);
-      v.v = { x: 0, y: 480, z: 0 };
+      v.v = { x: 0, y: backwards ? -480 : 480, z: 0 };
       const vessels = [v];
       let qAlpha = 0;
-      const ev = runAll(vessels, env, 1.0, controls({ throttle: 1 }), () => {
-        qAlpha = Math.max(qAlpha, v.aero.q * v.aero.aoa);
+      const ev = runAll(vessels, env, 1.0, controls({ throttle: backwards ? 0 : 1 }), () => {
+        qAlpha = Math.max(qAlpha, v.aero.q * (backwards ? Math.PI - v.aero.aoa : v.aero.aoa));
       });
       return { events: ev.map((e) => (e.type === 'jointBroken' ? `jointBroken:${e.partId}` : e.type)), vessels, qAlpha };
     };
@@ -185,6 +185,11 @@ describe('launch stack', () => {
     expect(hard.qAlpha).toBeGreaterThan(3500);
     expect(hard.events).toContain(`jointBroken:${eventKey(hard.vessels[0]!, 'interstage-2')}`);
     expect(hard.vessels.length).toBeGreaterThan(1);
+    // Falling engines first the wind bends the stack no more than it does nose first.
+    const fall = fly(3, true);
+    expect(fall.qAlpha).toBeGreaterThan(1200);
+    expect(fall.events.some((e) => e.startsWith('jointBroken'))).toBe(false);
+    expect(fly(9, true).events.some((e) => e.startsWith('jointBroken'))).toBe(true);
     // The limit in the data: 6 degrees at 33 kPa (sim-design 8.2).
     const limit = defs.parts['meridian-interstage-2']!.joint.maxQAlpha!;
     expect(limit).toBeLessThan(33000 * 6 * DEG * 1.05);

@@ -16,6 +16,7 @@
  * `phase` names what it does now for the player and the log; nothing is decided by it.
  */
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
 import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb, type Outlook } from '../guidance';
@@ -237,7 +238,7 @@ export class AscentPilot extends GenericPilot {
     this.dry = this.rd.throttle > 0 && enginesThrust(this.v) <= 0 ? this.dry + this.dt : 0;
     const q = this.rd.dynamicPressure;
     this.maxQ = Math.max(this.maxQ, q);
-    this.maxQAlpha = Math.max(this.maxQAlpha, q * Math.abs(this.rd.angleOfAttack));
+    this.maxQAlpha = Math.max(this.maxQAlpha, q * bendingAngle(this.rd.angleOfAttack));
   }
 
   private show(phase: string): void {
@@ -357,7 +358,7 @@ export class AscentPilot extends GenericPilot {
       density *= Math.exp(speed / SCALE_HEIGHT);
       speed -= push;
     }
-    return peak * Math.PI < 0.9 * this.loadLimit;
+    return (peak * Math.PI) / 2 < 0.9 * this.loadLimit;
   }
 
   /** Above the thick air: level into the orbit, or by way of the top of the path where that is high enough already. */
@@ -552,7 +553,7 @@ export class AscentPilot extends GenericPilot {
       return true;
     }
     // (Only the escape of a crew is so quick: a ship that is let go breaks for certain.)
-    const load = dynamicPressure * Math.abs(this.rd.angleOfAttack);
+    const load = dynamicPressure * bendingAngle(this.rd.angleOfAttack);
     this.load = { value: load, risesFor: load > LOST_LOAD * this.loadLimit && load > this.load.value && dynamicPressure > PARTING_Q ? this.load.risesFor + this.dt : 0 };
     if (this.load.risesFor > (load > this.loadLimit ? BREAK_HOLD : LOST_HOLD) && hasTower(this.v)) {
       this.beyondHelp('The ship turned across the airflow, which was about to break it', 0);
