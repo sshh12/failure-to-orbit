@@ -65,6 +65,8 @@ export type Fittings = { readonly [K in keyof ModuleRefs]: ModuleRefs[K][] };
 export const AERO_AXISYM = 0;
 export const AERO_CAPSULE = 1;
 export const AERO_PLATE = 2;
+/** A turning lump of no stated shape: drag against the wind whichever way it comes. */
+export const AERO_LUMP = 3;
 
 export interface AeroElem {
   kind: number;
@@ -556,12 +558,23 @@ export function rebuildStructure(vessel: Vessel): Structure {
       }
     }
   }
+  // Wreckage none of whose parts states a shape (loose engines, struts) falls as a lump, not as in a vacuum. (A hull and an airframe have laws of their own.)
+  if (parts.every((p) => !p.def.aero?.length && !p.def.modules.some((m) => m.type === 'hull'))) {
+    for (let i = 0; i < n; i++) if (!parts[i]!.shielded) s.aero.push(lump(i, parts[i]!));
+    for (const e of s.aero) s.cdAAverage += e.area;
+  }
   if (s.cdAAverage === 0) s.cdAAverage = Math.PI * s.boundingRadius * s.boundingRadius * 0.3;
   if (!Number.isFinite(s.lumpHeatCap)) s.lumpHeatCap = 6000;
   if (!Number.isFinite(s.lumpMaxTemp)) s.lumpMaxTemp = 800;
   linkCarried(vessel, s);
   vessel.struct = s;
   return s;
+}
+
+/** A part as a tumbling cylinder of its bounds: the mean of its outline over all directions is a quarter of its surface. */
+function lump(index: number, p: PartRuntime): AeroElem {
+  const { radius, yMin, yMax } = p.def.bounds;
+  return { ...plate(index, Y_AXIS, partPoint(p, [0, (yMin + yMax) / 2, 0]), (Math.PI * radius * (radius + yMax - yMin)) / 2), kind: AERO_LUMP };
 }
 
 function plate(part: number, n: Vec3, pos: Vec3, area: number): AeroElem {

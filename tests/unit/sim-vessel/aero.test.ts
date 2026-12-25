@@ -8,7 +8,8 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { aeroOut, evalAero, machLookup, refreshAeroCoefficients } from '@/sim/dynamics/aero';
-import { assembleVessel, computeMassProps, structureOf, type Vessel } from '@/sim/vessel';
+import { assembleVessel, computeMassProps, structureOf, vesselMass, type Vessel } from '@/sim/vessel';
+import { separateVessel } from '@/sim/vessel/split';
 import { controls, earthAir, eventKey, loadLibrary, makeEnv, run, runAll, VEHICLE } from './helpers';
 
 let defs: DefLibrary;
@@ -205,6 +206,26 @@ describe('launch stack', () => {
     const limit = defs.parts['meridian-interstage-2']!.joint.maxQAlpha!;
     expect(limit).toBeLessThan(33000 * 6 * DEG * 1.05);
     expect(limit).toBeGreaterThan(31000 * 4 * DEG * 1.3);
+  });
+});
+
+describe('wreckage', () => {
+  it('an engine that has come loose falls as fast as the air lets it, not as in a vacuum', () => {
+    const env = makeEnv({ atmosphere: earthAir });
+    const stack = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });
+    const at = stack.parts.findIndex((p) => p.def.id === 'atlas-9m');
+    const engine = separateVessel(stack, [at], [], { ut: 0, env, instant: false, events: [], spawned: [] })[0]!;
+    engine.r = { x: 0, y: env.radius + 3000, z: 0 };
+    engine.v = v3.zero();
+    engine.w = { x: 0.3, y: 0.1, z: 0.2 };
+    const { radius, yMin, yMax } = engine.parts[0]!.def.bounds;
+    const terminal = Math.sqrt((2 * vesselMass(engine) * 9.81) / (1.225 * ((Math.PI * radius * (radius + yMax - yMin)) / 2)));
+    let speed = 0;
+    run(engine, env, 45, controls(), () => {
+      if (engine.r.y - env.radius > 300) speed = v3.len(engine.v);
+    });
+    expect(speed).toBeGreaterThan(0.9 * terminal);
+    expect(speed).toBeLessThan(1.15 * terminal);
   });
 });
 

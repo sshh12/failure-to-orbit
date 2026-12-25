@@ -4,10 +4,10 @@
  * Sign convention used throughout: `V` is the velocity of a point of the vessel RELATIVE TO THE AIR (the
  * atmosphere co-rotates with the body). Drag opposes V.
  */
-import type { MachTable } from '@/core/contracts/defs';
+import { PHYSICS_DT, type MachTable } from '@/core/contracts/defs';
 import type { ModuleAir } from '../modules/kind';
 import { airModules } from '../modules';
-import { AERO_AXISYM, AERO_CAPSULE, type AeroElem, type Structure } from '../vessel/structure';
+import { AERO_AXISYM, AERO_CAPSULE, AERO_LUMP, type AeroElem, type Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 
 export const FLAT_PLATE_CD = 1.28;
@@ -155,6 +155,20 @@ export function evalAero(vessel: Vessel, st: Structure, rho: number, vx: number,
       }
     } else if (e.kind === AERO_CAPSULE) {
       capsule(e, rho, ux, uy, uz, wx, wy, wz, out, lx, ly, lz);
+    } else if (e.kind === AERO_LUMP) {
+      // The air stops a part, it never throws it back: in air thick enough to do that within a step the drag is the one that
+      // is left at the step's end.
+      const c = half * e.area * Math.sqrt(ux * ux + uy * uy + uz * uz);
+      const f = -c / (1 + (c * PHYSICS_DT) / vessel.parts[e.part]!.def.dryMass);
+      const fx = f * ux;
+      const fy = f * uy;
+      const fz = f * uz;
+      out.fx += fx;
+      out.fy += fy;
+      out.fz += fz;
+      out.tx += ly * fz - lz * fy;
+      out.ty += lz * fx - lx * fz;
+      out.tz += lx * fy - ly * fx;
     } else {
       const vn = ux * e.ax + uy * e.ay + uz * e.az;
       const f = -half * e.area * FLAT_PLATE_CD * Math.abs(vn) * vn;
