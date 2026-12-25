@@ -4,7 +4,7 @@ import type { StoredValue } from '@/core/contracts/universe';
 import type { Vec3 } from '@/core/math/vec3';
 import type { PartKey } from '@/core/contracts/ids';
 import type { AdvanceReport, Island, IslandInput, SeatWord } from '@/sim/island';
-import { samePart } from '@/sim/vessel/ids';
+import { findPart, samePart } from '@/sim/vessel/ids';
 import type { HostImpl } from '../host';
 import type { Effect } from '../records';
 import { absorb } from './absorb';
@@ -80,7 +80,7 @@ export function seatsOf(host: HostImpl, island: Island, vesselId: string): Carri
     }
     if (seat.vesselId !== vesselId) continue;
     const own = seat.craftId !== null && seat.craftId !== helmCraft ? { craftId: seat.craftId } : {};
-    out.push({ accountId: p.principal, helm: p.principal === helm, ...seat.hand, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number });
+    out.push({ accountId: p.principal, helm: p.principal === helm && p.kind === 'session', ...seat.hand, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number });
   }
   return out;
 }
@@ -111,6 +111,12 @@ export function reseat(host: HostImpl, h: HostedIsland, vesselId: string, seats:
     // (In the craft they sat in where it was not the helm's. The helm's seat was
     // made by the `add` in the helm's craft; one that sat elsewhere is put back in their own.)
     const now = h.island.seatOf(s.accountId);
+    // (What a goal has of its station came with the vessel, but where it took the seat while nobody held one.)
+    if (s.at !== undefined && host.u.pilots.get(s.accountId)?.kind === 'goal') {
+      const vessel = h.island.member(vesselId)?.vessel;
+      const part = vessel === undefined ? -1 : findPart(vessel, s.at.key);
+      if (part >= 0 && !vessel!.parts[part]!.stations?.some((x) => x.goal === s.accountId)) give({ ...at(), kind: 'engage', key: s.at.key, item: s.at.item, goal: s.accountId, groups: 0, confirm: false });
+    }
     if (!s.helm || s.craftId !== undefined || now === null || now.number !== s.number || (s.at !== undefined && !(samePart(now.part, s.at.key) && now.item === s.at.item)))
       give({ ...at(), kind: 'station', account: s.accountId, vesselId, craftId: s.craftId ?? null, key: s.at?.key ?? null, item: s.at?.item ?? null, number: s.number });
     if (!s.helm) continue;

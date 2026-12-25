@@ -195,6 +195,8 @@ export class Universe extends UniverseCore {
     this.resume(scheduleTick(this.live, this.up), buildChanged);
     holdForPilots(this);
     for (const who of [...this.pilots.keys()].sort()) socketLost(this, who, true);
+    // (A goal has no link to wait for: what it flies alone flies on.)
+    for (const p of this.pilots.values()) if (p.kind === 'goal' && p.vesselId !== null) releasePilotHold(this, this.islandRec(this.vessels.get(p.vesselId)?.islandId ?? '') ?? null);
     this.awaiting = true;
     return this.done(down);
   }
@@ -276,18 +278,23 @@ export class Universe extends UniverseCore {
     return this.done(endSeat(this, accountId, true));
   }
 
+  /** A goal acts for nobody any more: its seat ends as a session's does, and an island that waited for its pilots waits for it no longer. */
+  closeGoal(goal: string): void {
+    this.done(endSeat(this, goal, false));
+  }
+
   /** Come into the world, or go somewhere else in it. (`wait`: the same is asked again when the ground there is in.) */
   enter(accountId: string, request: WayIn, padReady = false): Entered {
     return this.done(enter(this, accountId, request, padReady));
   }
 
-  /** Take the seat of one of the account's craft (U8b). */
-  attach(accountId: string, vesselId: string, clockId: string | null = null): SeatAnswer {
+  /** Take the seat of one of the account's craft (U8b); of `craft` where the caller knows which, and that they may. */
+  attach(accountId: string, vesselId: string, clockId: string | null = null, craft: string | null = null): SeatAnswer {
     const pilot = this.pilots.get(accountId);
     const rec = this.vessel(vesselId);
     if (!pilot) return { ok: false, reason: 'No session' };
     if (!rec) return { ok: false, reason: 'No such vessel' };
-    return this.done(seatPilot(this, pilot, rec, clockId));
+    return this.done(seatPilot(this, pilot, rec, clockId, craft === null ? null : { craft, place: null }));
   }
 
   /** A `Time` message of a pilot, stamped with the tick it was pressed at (U7). */

@@ -42,7 +42,7 @@ import type { IslandGrid } from './host/approach';
 import { holdingOf, VesselDocuments, type Away } from './host/documents';
 import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
-import { pilotInput, type QueuedInput } from './host/inputs';
+import { pilotInput, type QueuedInput, rouse } from './host/inputs';
 import { adoptIsland, checkpointOf, epochOf, giveInput, journalAdd, journaledIsland, journalOf, writeRow } from './host/journal';
 import { type ShellGrid, type Still, type StillAsked, outside, stillNear } from './host/neighbours';
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
@@ -330,6 +330,11 @@ export class HostImpl {
     return pilotInput(this, accountId, input, stampTick);
   }
 
+  /** An island that rests stands where its last landing left it: brought to its clock's tick, for whoever looks at it. */
+  rouse(h: HostedIsland): void {
+    rouse(this, h);
+  }
+
   // ------------------------------------------------------------------------------------ the vessels
 
   enter(vessel: Vessel, bodyId: string, tick: number, clockId?: string, options?: { seated?: boolean }): VesselRec {
@@ -468,7 +473,7 @@ export type UniverseHost = Pick<
   | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
   | 'settle' | 'settled' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
-  | 'input'
+  | 'input' | 'rouse'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'

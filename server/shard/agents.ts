@@ -1,0 +1,331 @@
+/**
+ * THE PILOT OF A GOAL, on a craft of a universe: what it sees of its craft, the plan it asks for, and what it does as inputs of the
+ * station it sits at. Whoever owns the goals (./agentHost.ts) says when it is stepped and carries out what comes back.
+ */
+import type { ActionArg } from '@/core/contracts/control';
+import type { DefLibrary } from '@/core/contracts/defs';
+import type { CraftId, PrincipalId } from '@/core/contracts/ids';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import type { Capabilities, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, TimeWish } from '@/core/contracts/plan';
+import type { VesselEnvironment } from '@/core/contracts/simInternal';
+import type { TerrainProvider } from '@/core/contracts/terrain';
+import type { Booking } from '@/core/contracts/things';
+import { stepsOf } from '@/core/controls/bind';
+import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
+import { quat, type Quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { hasGround } from '@/plan/body';
+import { Flyer, linkedPort, seen, stateOf } from '@/plan/flyer';
+import { LEGS } from '@/plan/legs';
+import { capabilitiesOf } from '@/plan/state';
+import type { BodySystem } from '@/sim/bodies/bodySystem';
+import type { Profile } from '@/sim/control/stations';
+import { dirFromLatLon } from '@/sim/frames/bodyFrames';
+import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
+import { structureOf, type Vessel } from '@/sim/vessel';
+import type { StationRuntime } from '@/sim/vessel/types';
+
+/** The planner. Whoever has a thread to spare for it answers later: the plan is taken when it comes. */
+export type Planner = (...ask: Parameters<Plan>) => PlanAnswer | Promise<PlanAnswer>;
+
+/** Who holds which pad, port, slot or stretch of ground, and when. */
+export interface Bookings {
+  free(place: Booking['place'], span: Booking['span'], by: PrincipalId): boolean;
+  /** All a plan needs, in place of what `by` had; a sentence when somebody else has any of it, and then nothing has changed. */
+  book(by: PrincipalId, books: readonly Pick<Booking, 'place' | 'span'>[]): string | null;
+  release(by: PrincipalId): void;
+}
+
+/** Whose memory the ground of a flight is held in. */
+export interface GroundLedger {
+  /** The ground where these legs lead, in place of what `by` had; false: there is no room for it now. */
+  reserve(by: PrincipalId, what: readonly NonNullable<Leg['at']>[]): boolean;
+  release(by: PrincipalId): void;
+}
+
+export interface PilotDeps {
+  defs: DefLibrary;
+  world: PlanWorld;
+  plan: Planner;
+  bookings: Bookings;
+  ground: GroundLedger;
+}
+
+/** The craft of a goal as it is at a tick, wherever it is. */
+export interface CraftLook {
+  vessel: Vessel;
+  /** Which of the craft joined together it is. */
+  craft: number;
+  env: VesselEnvironment;
+  tick: number;
+}
+
+export interface GoalLook extends CraftLook {
+  station: StationRuntime;
+  profile: Profile;
+  /** Seconds its clock is ahead of everybody's. */
+  ahead: number;
+}
+
+/** What a socket would bring of a hand, without the number of its station. */
+export type GoalWord = { kind: 'sample'; controls: Uint8Array } | { kind: 'act'; action: number; arg: ActionArg };
+
+export interface GoalStep {
+  inputs: GoalWord[];
+  /** What it does changes the course of the craft: no clock may skip over it. */
+  moves: boolean;
+  time: TimeWish | null;
+  /** The clock tick it wants its next step at; null: a plan has to come first. */
+  dueTick: number | null;
+  /** Its record says something new. */
+  write: boolean;
+  /** A plan it has just taken. */
+  plan: Extract<PlanAnswer, { ok: true }> | null;
+  /** Whether a hand is to press twice now to take over. */
+  confirm: boolean;
+  end: { kind: 'done' | 'held' | 'failed'; why: string | null } | null;
+}
+
+export interface GoalFlight {
+  /** A plan has come that no step has taken yet. */
+  readonly answered: boolean;
+  /** Why it has given up, while it still brings the craft to where it can be left. */
+  readonly stopping: string | null;
+  /** What is still to be done of its task: of a stay, what is left of it. */
+  readonly goal: Goal;
+  /** One look, one word. An exception is this goal's alone. */
+  step(look: GoalLook): GoalStep;
+  left(look: CraftLook): { time: number; dv: number } | null;
+  giveUp(why: string): void;
+}
+
+export type Refusal = Extract<PlanAnswer, { ok: false }>;
+export const noWay = (reason: string): Refusal => ({ ok: false, reason, missing: [], instead: null });
+export const BROKEN = noWay('The way there could not be worked out.');
+
+/** A plan for `goal` from the craft as it is, with all it needs booked for `by`. (`by` null: only to see it.) A planner that breaks says no; `broke` hears of it. */
+export function askPlan(deps: PilotDeps, by: PrincipalId | null, look: CraftLook, goal: Goal, broke: (e: unknown) => void, caps?: Capabilities): PlanAnswer | Promise<PlanAnswer> {
+  const take = (answer: PlanAnswer): PlanAnswer => {
+    if (!answer.ok || by === null) return answer;
+    const { books, legs } = answer.plan;
+    const taken = deps.bookings.book(by, books);
+    if (taken !== null) return noWay(taken);
+    return deps.ground.reserve(by, legs.flatMap((l) => l.at ?? [])) ? answer : noWay('There is no room to load the ground there now.');
+  };
+  const failed = (e: unknown): PlanAnswer => {
+    broke(e);
+    return BROKEN;
+  };
+  try {
+    const state = stateOf(look.vessel, look.env, look.tick, look.craft);
+    const answer = deps.plan(state, caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world, goal, look.tick);
+    return answer instanceof Promise ? answer.then(take).catch(failed) : take(answer);
+  } catch (e) {
+    return failed(e);
+  }
+}
+
+/** Takes a goal up from its record, with the plan it was engaged with or, null, none yet: it asks for one from wherever the craft is. */
+export const openGoal = (record: GoalRecord, deps: PilotDeps, first: PlanAnswer | null, broke: (e: unknown) => void): GoalFlight => new Pilot(record, deps, first, broke);
+
+class Pilot implements GoalFlight {
+  private readonly flyer: Flyer;
+  private answer: PlanAnswer | null;
+  private caps: { of: string; are: Capabilities } | null = null;
+
+  constructor(
+    private readonly record: GoalRecord,
+    private readonly deps: PilotDeps,
+    first: PlanAnswer | null,
+    private readonly broke: (e: unknown) => void,
+  ) {
+    this.flyer = new Flyer(LEGS, record);
+    this.answer = first;
+  }
+
+  get answered(): boolean {
+    return this.answer !== null;
+  }
+
+  get stopping(): string | null {
+    return this.flyer.stopping;
+  }
+
+  get goal(): Goal {
+    return this.flyer.stopping === null ? this.flyer.goal : this.record.tasks[this.record.task]!.goal;
+  }
+
+  left(look: CraftLook): { time: number; dv: number } | null {
+    return this.flyer.left(stateOf(look.vessel, look.env, look.tick, look.craft));
+  }
+
+  giveUp(why: string): void {
+    this.flyer.giveUp(why);
+  }
+
+  step(look: GoalLook): GoalStep {
+    const { flyer, record, deps } = this;
+    const out: GoalStep = { inputs: [], moves: false, time: null, dueTick: null, write: false, plan: null, confirm: false, end: null };
+    const { leg } = record;
+    const { answer } = this;
+    if (answer !== null) {
+      this.answer = null;
+      if (answer.ok) out.plan = answer;
+      flyer.take(answer);
+    }
+    const state = stateOf(look.vessel, look.env, look.tick, look.craft);
+    const caps = this.capabilities(look, state);
+    const body = (deps.world.system as BodySystem).body(state.body);
+    for (const wish of flyer.step(seen({ ...look, state, caps, body }))) {
+      switch (wish.kind) {
+        case 'fly':
+          this.fly(look, wish.out, out);
+          break;
+        case 'plan': {
+          // (What it weighs has changed since the last look: how fast it turns goes by that.)
+          this.caps = null;
+          const asked = askPlan(deps, record.id, look, flyer.goal, this.broke, this.capabilities(look, state));
+          if (asked instanceof Promise) void asked.then((a) => void (this.answer = a));
+          else this.answer = asked;
+          break;
+        }
+        case 'time':
+          out.time = wish.ask;
+          break;
+        case 'done':
+          out.end = { kind: 'done', why: null };
+          break;
+        default:
+          out.end = { kind: wish.kind, why: wish.why };
+      }
+    }
+    if (record.leg?.kind !== leg?.kind) record.reason = flyer.stopping;
+    out.write = record.leg !== leg;
+    out.confirm = flyer.confirm;
+    out.dueTick = this.answer !== null ? look.tick : flyer.dueTick();
+    return out;
+  }
+
+  private capabilities({ vessel, craft }: CraftLook, s: PlanState): Capabilities {
+    const of = `${vessel.id} ${vessel.parts.length} ${s.stages.length} ${s.dockedTo}`;
+    if (this.caps?.of !== of) this.caps = { of, are: capabilitiesOf(this.deps.defs, vessel, craft) };
+    return this.caps.are;
+  }
+
+  private fly({ vessel, craft, station, profile }: GoalLook, { channels, setPoints, acts }: LegOutput, out: GoalStep): void {
+    const { def } = profile;
+    const values = def.channels.map((c, i) => {
+      const x = channels[c.id];
+      return x === undefined || c.by !== undefined || c.range === 'dir' || station.drivers[profile.groupOf[i]!] !== 'plan' ? station.controls.values[i]! : stepsOf(c, x);
+    });
+    if (values.some((x, i) => x !== station.controls.values[i])) {
+      const packed = new Uint8Array(MAX_CONTROLS_BYTES);
+      out.inputs.push({ kind: 'sample', controls: packed.slice(0, packControls(def, values, packed)) });
+      out.moves ||= def.channels.some((c, i) => channels[c.id] !== undefined && values[i] !== 0);
+    }
+    // (What the assist is to keep has a button of its own. The hard stop of a rocket engine has none: its leg closes the lever.)
+    const kept = setPoints.flatMap((p) => {
+      const button = p.kind === 'value' ? def.actions.find((a) => a.does === 'setPoint' && a.params?.['set'] === p.id) : undefined;
+      return button === undefined || p.kind !== 'value' ? [] : [{ action: button.id, arg: { kind: 'number' as const, value: p.value } }];
+    });
+    for (const act of [...kept, ...acts]) {
+      const action = def.actions.findIndex((a) => a.id === act.action);
+      if (action < 0) continue;
+      let { arg } = act;
+      if (act.action === 'undock' && arg.kind === 'part') {
+        const key = linkedPort(vessel, vessel.crafts[craft]!.craftId, arg.key);
+        if (key === null) continue;
+        arg = { kind: 'part', key };
+      }
+      out.moves ||= def.actions[action]!.authority === 'craft';
+      out.inputs.push({ kind: 'act', action, arg });
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ what a plan may ask of the universe
+
+/** Craft further away than this, m, are in nobody's way. */
+const NEAR = 1000;
+/** m to each side at which the lie of the ground is felt. */
+const FEET = 20;
+
+/** Where a craft is and what it consists of, for a plan that is not its own. `r`, `v`, `q`: about its body, at the tick asked for. */
+export interface CraftAt {
+  vessel: Vessel;
+  craft: number;
+  body: string;
+  r: Vec3;
+  v: Vec3;
+  q: Quat;
+}
+
+export interface WorldDeps {
+  defs: DefLibrary;
+  system: BodySystem;
+  terrain: TerrainProvider;
+  liveTick(): number;
+  craftAt(id: CraftId, tick: number): CraftAt | null;
+  /** The craft that may be within `reach` metres of a point about a body at a tick, without `but` and what it is joined to. */
+  about(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<CraftId>;
+  bookings: Bookings;
+}
+
+/** The universe as an argument of the planner, as `by` sees it. */
+export function worldOf({ defs, system, terrain, liveTick, craftAt, about, bookings }: WorldDeps): PlanWorld {
+  const heightAt = (body: string, dir: Vec3): number => terrain.stableHeightAt(body, dir, 0);
+  return {
+    get liveTick() {
+      return liveTick();
+    },
+    system,
+    ground: (body, lat, lon) => {
+      const def = defs.bodies[body];
+      if (!def || !hasGround(def) || !terrain.bodyLoaded(body)) return null;
+      const angle = FEET / def.radius;
+      const height = heightAt(body, dirFromLatLon(lat, lon));
+      const [n, s, e, w] = ([[angle, 0], [-angle, 0], [0, angle], [0, -angle]] as const).map(([a, b]) => heightAt(body, dirFromLatLon(lat + a, lon + b / Math.max(0.01, Math.cos(lat))))) as [number, number, number, number];
+      return { height, slope: Math.atan(Math.hypot(n - s, e - w) / (2 * FEET)), rough: Math.max(Math.abs((n + s) / 2 - height), Math.abs((e + w) / 2 - height)) };
+    },
+    resolve: (at, tick) => {
+      const id = at.kind === 'craft' ? at.craft : at.kind === 'port' ? at.key.craft : null;
+      const there = typeof id === 'string' ? craftAt(id, tick) : null;
+      if (there !== null) return { frame: { kind: 'orbit', body: there.body }, p: there.r, v: there.v, up: v3.normalize(there.r), heading: null, strip: null, moving: true };
+      if (at.kind !== 'point') return null;
+      const def = defs.bodies[at.body];
+      if (!def || !terrain.bodyLoaded(at.body)) return null;
+      const up = dirFromLatLon(at.lat, at.lon);
+      const p = v3.scale(up, def.radius + heightAt(at.body, up));
+      return { frame: { kind: 'body', body: at.body }, p, v: { x: 0, y: 0, z: 0 }, up, heading: at.heading ?? null, strip: null, moving: false };
+    },
+    near: (s) => {
+      let [nearest, id]: [number, CraftId | null] = [NEAR, null];
+      for (const other of about(s.body, s.r, s.tick, NEAR, s.craft)) {
+        const there = craftAt(other, s.tick);
+        const away = there?.body === s.body ? v3.dist(there.r, s.r) : Infinity;
+        if (away < nearest) [nearest, id] = [away, other];
+      }
+      return id;
+    },
+    craft: (id, tick) => {
+      const at = craftAt(id, tick);
+      if (at === null) return null;
+      const { vessel, craft, body } = at;
+      const ports = vessel.parts.flatMap((part, i) =>
+        part.craft !== craft ? [] : portModulesOf(part).map(({ module, index }) => {
+          const { link, occupiedBy } = portConditions(vessel, i, index);
+          return { key: { craft: id, part: part.instanceId }, cls: module.portType, free: link === null && occupiedBy === null };
+        }),
+      );
+      // (Its centre of mass, as every distance between two craft is reckoned.)
+      const { com } = vessel.mp;
+      return { r: v3.add(at.r, quat.rotate(at.q, com)), v: v3.add(at.v, quat.rotate(at.q, v3.cross(vessel.w, com))), q: at.q, body, radius: structureOf(vessel).boundingRadius, ports };
+    },
+    free: (at, span) => bookings.free(at, span, ''),
+    record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
+    route: () => ({ why: 'Nobody knows the roads there yet.' }),
+  };
+}
+
+export const secondsOf = (ticks: number): number => ticks / TICKS_PER_SECOND;
+export const ticksOf = (s: number): number => s * TICKS_PER_SECOND;
