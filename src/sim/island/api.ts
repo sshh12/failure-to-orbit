@@ -34,7 +34,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
 import type { IslandOpBody, IslandOpChecksum, UniverseRules } from '@/core/contracts/net';
 import type { PersonOp } from '@/core/contracts/person';
-import type { SettlementState } from '@/core/contracts/settlement';
+import type { SettlementReport, SettlementState } from '@/core/contracts/settlement';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { TerrainProvider } from '@/core/contracts/terrain';
@@ -43,6 +43,7 @@ import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import type { PairGroup } from '../contact/pass';
 import type { Orbit } from '../orbit/kepler';
+import type { Fixture, SettlementBody } from '../settlement/types';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
 import type { StationRuntime } from '../vessel/types';
 import type { GroundOptions } from './frames';
@@ -95,6 +96,11 @@ export interface IslandDeps {
   policy?: TerrainPolicy;
   /** What the host knows of the ground beyond the library (`GroundOptions`: the bound of a body's real ground above its stable surface). */
   ground?: GroundOptions;
+  /**
+   * A settlement as something to run into, by its id and revision; null = its document is not there yet (the island asks again).
+   * The same object for the same revision: the solids are kept with it. Absent = nothing is known of any.
+   */
+  settlements?: (id: SettlementId, revision: number) => SettlementBody | null;
 }
 
 /** The reference orbit of an island in the Sun's sphere of influence (frame ISL): an exact Kepler orbit about `bodyId`. */
@@ -601,6 +607,12 @@ export interface AdvanceReport {
    * rule) at `first + count`, the tick the island stood at when the run was complete.
    */
   stepped?: SteppedRun;
+  /**
+   * WHAT THE CRAFT OF THE ISLAND DID TO SETTLEMENTS, for whoever keeps those: `damage` is what each blow adds. Nothing of it is
+   * applied here: the settlement comes back in another revision (the `fixture` input). One a craft and module in a tenth of a
+   * second, unless it strikes harder. Absent in every other report, and in predict mode.
+   */
+  strikes?: ({ settlement: SettlementId } & Extract<SettlementReport, { report: 'strike' }>)[];
 }
 
 /** A run of ticks an island integrated: a `step()` from each of `first` ... `first + count - 1` (`AdvanceReport.stepped`). */
@@ -865,6 +877,8 @@ export interface Island {
    * THE CANONICAL CUT it sets the stride of the grid the island lands on (`canonicalCut`).
    */
   readonly rate: number;
+  /** The settlements near it, by id, as its inputs named them (state, in its bytes and its state copy). */
+  readonly fixtures: readonly Readonly<Fixture>[];
   /** A pending merge tick the island does not pass; null = none. */
   readonly mergeTick: number | null;
   /**

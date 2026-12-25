@@ -15,6 +15,7 @@
  * stepped with this function; debris gets NEUTRAL_CONTROLS.
  */
 import type { ControlInputs } from '@/core/contracts/controls';
+import type { SurfaceDef } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { mat3 } from '@/core/math/mat';
@@ -32,7 +33,7 @@ import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
 import type { StepContext, StepResult, Vessel } from '../vessel/types';
 import { aeroOut, evalAero, hasLiftingCapsule, refreshAeroCoefficients } from './aero';
-import { contactBroadphase, contactOut, evalContact, noContactBroadphase, type BodyState, type ContactOut } from './contact';
+import { contactBroadphase, contactOut, evalContact, noContactBroadphase, type BodyState, type ContactOut, type Footing } from './contact';
 import { checkLoads, collapseLegs, destroyParts } from './failure';
 import { stepThermal } from './thermal';
 
@@ -103,8 +104,12 @@ export interface StepOptions {
   lockstep?: (run: SubstepRun) => void;
   /** Collect the structural changes of the step in `StepResult.records`. */
   records?: boolean;
-  /** What the modules that roll, lean and hook on ask for a surface. Absent = they find none. */
+  /** What pads and the modules that roll, lean and hook on ask for a surface. Absent = they find none but the ground. */
   support?: SupportWorld;
+  /** The surfaces by the number `support` gives them. */
+  surfaces?: readonly SurfaceDef[];
+  /** How far the vessel is over what was built under it, m; `Vessel.groundClearance` is no more than that. */
+  clearance?: number;
   /** Where the control channels stand that the parts' modules listen to. Absent = the levers of the vessel's helm. */
   channel?: ChannelSource;
 }
@@ -158,6 +163,7 @@ export interface SubstepRun {
   step: ModuleStep;
   channel: ChannelSource | null;
   support: SupportWorld | null;
+  footing: Footing | null;
   /** The state is an offset from the island's reference point: its state and acceleration at the step start. */
   offset: boolean;
   ox: number;
@@ -202,13 +208,14 @@ function newRun(own: boolean): SubstepRun {
     maxForce: 0,
     any: false,
     submerged: 0,
-    out: own ? { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, maxForce: 0, anyContact: false, submergedVolume: 0, crashedParts: [], collapsedLegs: [] } : contactOut,
+    out: own ? { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, maxForce: 0, anyContact: false, submergedVolume: 0, crashedParts: [], collapsedLegs: [], trodden: [] } : contactOut,
     dx: 0,
     dy: 0,
     dz: 0,
     step: moduleStep,
     channel: null,
     support: null,
+    footing: null,
     offset: false,
     pair: false,
     ox: 0,
@@ -370,7 +377,7 @@ export function substepForces(run: SubstepRun, i: number): void {
       ty += aeroOut.ty;
       tz += aeroOut.tz;
     }
-    evalContact(run.vessel, run.st, env, b, qf, env.ut, run.h, run.events, out);
+    evalContact(run.vessel, run.st, env, b, qf, env.ut, run.h, i, run.footing, run.events, out);
     const own = touchRuns(run.vessel, run.st, env, run.step, run.channel, run.support, b, qf, i, run.h);
     if (own !== null) {
       fx += own.fx;
@@ -879,7 +886,8 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   let qNew: Quat = vessel.q;
   let mNew: number[] = m;
   // A state given as an offset from the island's reference point is far from every surface: no probe is asked.
-  const probeNear = origin !== undefined ? noContactBroadphase(vessel, st) : contactBroadphase(vessel, st, env, dt);
+  const probeNear = origin !== undefined ? noContactBroadphase(vessel, st) : contactBroadphase(vessel, st, env, dt, opts?.support !== undefined);
+  if (opts?.clearance !== undefined && opts.clearance < vessel.groundClearance) vessel.groundClearance = Math.max(0, opts.clearance);
   ctx.probeNear = probeNear;
   const near = probeNear || (opts !== undefined && opts.pairContact === true);
   let cOut: ContactOut = contactOut;
@@ -985,6 +993,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     run.step = st.runs.contact.length > 0 ? { ...step, events: run.events } : step;
     run.channel = channels;
     run.support = opts?.support ?? null;
+    run.footing = opts?.support !== undefined && opts.surfaces !== undefined ? { support: opts.support, surfaces: opts.surfaces } : null;
     b.rx = rcx;
     b.ry = rcy;
     b.rz = rcz;
@@ -1020,6 +1029,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     cOut = run.out;
     cOut.crashedParts.length = 0;
     cOut.collapsedLegs.length = 0;
+    cOut.trodden.length = 0;
     unconfirmed.length = 0;
     if (lockstep !== undefined) lockstep(run);
     else {

@@ -13,14 +13,14 @@ import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
-import { blast, queueBlast } from './breakage';
+import { afterCollisions, blast, queueBlast } from './breakage';
 import { carriersFirst, handLoads, layTracks } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
 import { IslandEnv } from './environment';
-import { fixturesNear, meetFixtures } from './fixtures';
+import { alone, blows, fixturesNear, meet } from './fixtures';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued } from './inputs';
 import { memberMustIntegrate } from './integration';
@@ -276,8 +276,12 @@ export function withChannels(island: IslandImpl, rec: Rec, extra?: Partial<StepO
 /** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
 function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
   const pre = preStep(island, rec, ut0);
-  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, meetFixtures(island, rec, pre.env))));
-  return postStep(island, rec, pre, res, ut0, utNew, dt, born);
+  const near = rec.mode === 'rails' ? null : meet(island, rec, pre.env);
+  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, alone(island, rec, near))));
+  const struck = blows(island, rec, near, res, utNew);
+  const incomplete = postStep(island, rec, pre, res, ut0, utNew, dt, born);
+  if (struck !== null) afterCollisions(island, struck);
+  return incomplete;
 }
 
 /** What follows a member's step: events, new vessels, a destroyed vessel, the state machine, the terrain accounting. */

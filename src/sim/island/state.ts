@@ -220,6 +220,7 @@ function writeIslandItems(island: IslandImpl, b: StateBuffer): void {
     refs[b.r + 4 * seats + k] = s.item;
   }
   b.r += 5 * seats;
+  refs[b.r++] = island.fixtures;
   b.n = n;
 }
 
@@ -397,6 +398,7 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
       if (!inOrder) island.seats.set(accountId, seat);
     }
     r += 6 * seats;
+    island.fixtures = refs[r++] as IslandImpl['fixtures'];
     b.n = n;
     b.r = r;
     const recs = island.recs;

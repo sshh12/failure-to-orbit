@@ -22,6 +22,7 @@ export function mergeReports(into: AdvanceReport, from: AdvanceReport): void {
   for (const a of from.arrivals) into.arrivals.push(a);
   for (const id of from.replan) into.replan.push(id);
   if (from.frameChange) into.frameChange = from.frameChange;
+  if (from.strikes) (into.strikes ??= []).push(...from.strikes);
   if (from.merged) for (const m of from.merged) (into.merged ??= []).push(m);
 }
 
