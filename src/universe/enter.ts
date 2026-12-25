@@ -19,6 +19,7 @@ import { arriveAt } from './places';
 import { mayHave } from './prepared';
 import { sessionOf } from './principal';
 import type { Craft, PilotRec, VesselRec } from './records';
+import { wake, type Eye } from './rosterKeeper';
 import { endSeat, seatPilot, type SeatAsked } from './sessions';
 import { besideOf, between, groundAt, inBody, isClear } from './spots';
 
@@ -28,7 +29,8 @@ export type WayIn = Exclude<EnterRequest, { kind: 'craft' }>;
 /** Where a request puts somebody: on their feet, or in a seat. `say`: what they are told of it. */
 export type Entry =
   | { ok: true; stand: Standing; clockId: string; say: string | null }
-  | { ok: true; seat: { rec: VesselRec; asked: SeatAsked; clockId: string | null }; say: string | null }
+  /** `rec` null: a thing of the world that is at home, and becomes a vessel now. */
+  | { ok: true; seat: { rec: VesselRec | null; asked: SeatAsked; clockId: string | null }; say: string | null }
   | Refused;
 export interface Refused {
   ok: false;
@@ -71,7 +73,8 @@ const ENDS: Record<ShipEnd, string> = {
 
 // -------------------------------------------------------------------------------------------------- carrying out
 
-export function enter(u: UniverseCore, who: PrincipalId, request: WayIn, padReady = false): Entered {
+/** `cameras`: where others look from whose person is elsewhere (`rosterKeeper.wake`). */
+export function enter(u: UniverseCore, who: PrincipalId, request: WayIn, padReady = false, cameras: readonly Eye[] = []): Entered {
   const pilot = u.pilot(who);
   if (!pilot) return refuse('No session');
   // (To take the helm of a ship from afar is no way of getting about: nobody waits for it.)
@@ -81,7 +84,9 @@ export function enter(u: UniverseCore, who: PrincipalId, request: WayIn, padRead
   const to = resolve(u, pilot, request);
   if ('wait' in to || !to.ok) return to;
   if ('seat' in to) {
-    const { rec } = to.seat;
+    const taken = to.seat.rec === null ? wake(u, to.seat.asked.craft, cameras) : { ok: true as const, rec: to.seat.rec };
+    if (!taken.ok) return refuse(taken.reason);
+    const { rec } = taken;
     if (u.warmsPads && !padReady && rec.pad !== null && rec.holder.kind !== 'island') return { wait: 'pad', pad: rec.pad, vehicleId: rec.crafts[0]!.vehicleId };
     const seated = seatPilot(u, pilot, rec, to.seat.clockId, to.seat.asked);
     if (!seated.ok) return refuse(seated.reason);
@@ -202,7 +207,8 @@ function aboardAgain(u: UniverseCore, pilot: PilotRec): Entry | string {
     if (spot !== null && spot !== 'unloaded') return { ok: true, stand: spot, clockId, say: null };
   }
   const stand = boardAt(u, who, doc.hold?.key ?? frame, doc.hold?.item);
-  if (stand) return { ok: true, ...stand, say: sat ? `Your seat is taken: you are aboard ${found.name}, on your feet` : null };
+  const why = row ? `Your seat is taken: you are aboard ${found.name}, on your feet` : `${found.name} went back to its place: you are beside your seat`;
+  if (stand) return { ok: true, ...stand, say: sat ? why : null };
   return `There is no room left aboard ${found.name}`;
 }
 
@@ -283,11 +289,11 @@ function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: strin
   const found = craftNow(u, craft);
   if (!found) return refuse('No such ship');
   const { row } = found;
-  if (!row) return refuse(`Nobody has moved ${found.name} yet: it cannot be taken from here`);
   const seats = seatsIn(u, craft).filter((s) => item === undefined || s.item === item);
   if (seats.length === 0) return refuse(item === undefined ? `Nobody can sit in ${found.name}` : `${found.name} has no such station`);
-  const mine = seats.filter((s) => maySit(u, who, row, s));
-  const lent = mayHave(u, who, row.rec);
+  // (What is at home in the world is anybody's to use.)
+  const mine = row ? seats.filter((s) => maySit(u, who, row, s)) : seats;
+  const lent = row && mayHave(u, who, row.rec);
   if (mine.length === 0) return refuse(lent?.ok === false ? lent.reason : `${found.name} is not yours to ${seats[0]!.profile === null ? 'board' : 'take'}`);
   const free = mine.filter((s) => !seatTaken(u, s, pilot.principal));
   if (free.length === 0) return refuse(item === undefined ? `Every seat of ${found.name} is taken` : 'Somebody sits there');
@@ -297,7 +303,7 @@ function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: strin
   if (!near) return refuse('You are too far away: go there first');
   // (Which one is free where it is flown from the ship itself knows best.)
   const place = item === undefined && near.helm && !hasShape(u, near.key) ? null : near;
-  return { ok: true, seat: { rec: row.rec, asked: { craft, place }, clockId: null }, say: null };
+  return { ok: true, seat: { rec: row?.rec ?? null, asked: { craft, place }, clockId: null }, say: null };
 }
 
 const hasShape = (u: UniverseCore, key: PartKey): boolean => partOf(u, key)?.form !== undefined;

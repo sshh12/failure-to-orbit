@@ -1086,25 +1086,28 @@ function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer 
   const theirs = u.account(other);
   mine.links.delete(other);
   theirs.links.delete(pilot.accountId);
-  carryAgain(u, pilot.accountId, other);
+  linkEnded(u, pilot.accountId, other);
+  return { ok: true };
+}
+
+/** Two accounts are not linked any more, by their own word or because they are in no crew together now. */
+export function linkEnded(u: UniverseCore, a: AccountId, b: AccountId): void {
+  carryAgain(u, a, b);
   // Follow needs the link: it ends with it, both ways (and with it an acceptance that was given only by following).
-  if (mine.follow === other) {
-    for (const p of principalsOf(u, pilot.accountId)) unfollowed(u, p, null);
-    mine.follow = null;
-  }
-  if (theirs.follow === pilot.accountId) {
-    for (const p of principalsOf(u, other)) unfollowed(u, p, null);
-    theirs.follow = null;
+  for (const [who, other] of [[a, b], [b, a]] as const) {
+    const account = u.accountRec(who);
+    if (account?.follow !== other) continue;
+    for (const p of principalsOf(u, who)) unfollowed(u, p, null);
+    account.follow = null;
   }
   // (What the one parked ahead waited there for the other to come to: it does so no longer.)
-  sendHome(u, pilot.accountId);
-  sendHome(u, other);
-  for (const clock of clocksOf(u, pilot.accountId)) {
+  sendHome(u, a);
+  sendHome(u, b);
+  for (const clock of clocksOf(u, a)) {
     rebind(u, clock);
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }
-  return { ok: true };
 }
 
 function askMeet(u: UniverseCore, pilot: PilotRec, clock: ClockRec, tick: number, other: AccountId, atTick: number): TimeAnswer {
