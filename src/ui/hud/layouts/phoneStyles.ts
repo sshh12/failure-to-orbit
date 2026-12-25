@@ -24,7 +24,7 @@ export const PHONE_CSS = /* css */ `
 
 /* ---------------------------------------------------------------- dial */
 .hud .ph-dial .ball { width: 100%; height: 100%; }
-.hud[data-form="tall"].ph-open .ph-dial { visibility: hidden; }
+.hud[data-form="tall"].ph-open :is(.ph-dial, .ph-cards) { visibility: hidden; }
 
 /* ---------------------------------------------------------------- card of the guide, notes */
 .hud .ph-cards { display: flex; flex-direction: column; gap: calc(6 * var(--pt)); overflow: hidden; }
@@ -44,9 +44,9 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .gbar { margin-top: calc(5 * var(--pt)); }
 /* (Where the card is low the control's name stands beside the words, and news takes the card's place while it lasts.) */
 .hud[data-short] .gcard { pointer-events: auto; touch-action: pan-y; }
-.hud[data-short] .gcard:has(.gkeys:not([hidden])) { padding-right: calc(98 * var(--pt) * var(--text, 1)); }
+.hud[data-short] .gcard:has(.gkeys:not([hidden])) { padding-right: calc(98 * var(--pt) * var(--text, 1)); min-height: calc(var(--hit) + 22 * var(--pt) * var(--text, 1)); }
 .hud[data-short] .gcard .gdots { display: none; }
-.hud[data-short] .gcard .gkeys { position: absolute; right: calc(8 * var(--pt)); top: calc(var(--hit) - 2px); margin: 0; }
+.hud[data-short] .gcard .gkeys { position: absolute; right: calc(8 * var(--pt)); top: calc(var(--hit) - 7px); margin: 0; }
 .hud[data-form="tall"][data-short] .ph-cards:has(.toast, .fr-prompt:not([hidden])) .guide, .hud[data-short] .notice { display: none; }
 .hud .ph-notes { display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--pt)); }
 /* (The app's own line has its places for a desk in its style.) */

@@ -16,26 +16,36 @@ const SCREENS = [
 type Screen = Pick<(typeof SCREENS)[number], 'width' | 'height' | 'scale'>;
 const held = ({ width, height, scale }: Screen): Parameters<import('@playwright/test').Browser['newContext']>[0] => ({ userAgent: devices['iPhone 14 Pro'].userAgent, viewport: { width, height }, screen: { width, height }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });
 
-async function openFlight(context: BrowserContext, query: string): Promise<Page> {
+/** `errors`: what the page complains of by itself, not for want of what the machine did not serve. */
+async function openFlight(context: BrowserContext, query: string): Promise<{ page: Page; errors: () => Promise<string[]> }> {
   const page = await context.newPage();
   const open = new Set<string>();
   const said: string[] = [];
+  const lost: string[] = [];
   page.on('request', (r) => open.add(r.url()));
   page.on('requestfinished', (r) => void open.delete(r.url()));
   page.on('requestfailed', (r) => {
     open.delete(r.url());
-    console.log(`not fetched (${r.failure()?.errorText}): ${r.url()}`);
+    lost.push(`${r.failure()?.errorText}: ${r.url()}`);
   });
   page.on('console', (m) => void (m.type() === 'error' && said.push(m.text())));
   page.on('pageerror', (e) => void said.push(e.message));
-  await page.goto(appUrl(query));
-  await page
-    .waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 150_000 })
-    .catch((e: unknown) => {
-      throw new Error(`the flight did not open (${String(e)}); still asked for: ${[...open].slice(0, 12).join(', ') || 'nothing'}; said: ${said.join(' | ') || 'nothing'}`);
-    });
+  // (A busy machine runs out of sockets: a part of the program that was not served leaves the page at its first words.)
+  for (let tries = 1; ; tries++) {
+    lost.length = 0;
+    await page.goto(appUrl(query));
+    const opened = await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 60_000 }).catch((e: unknown) => String(e));
+    if (typeof opened !== 'string') break;
+    if (tries === 3 || lost.length === 0) throw new Error(`the flight did not open (${opened}); still asked for: ${[...open].slice(0, 12).join(', ') || 'nothing'}; not fetched: ${lost.join(', ') || 'nothing'}; said: ${said.join(' | ') || 'nothing'}`);
+  }
   await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 60_000 });
-  return page;
+  return {
+    page,
+    errors: async () => {
+      const all = await page.evaluate(() => window.__test!.errors);
+      return lost.some((l) => l.includes('ERR_NO_BUFFER_SPACE')) ? all.filter((e) => !/Failed to fetch|worker failed/.test(e)) : all;
+    },
+  };
 }
 
 interface Found {
@@ -129,7 +139,7 @@ test.describe('on the screens people hold', () => {
     test(`nothing lies over anything else at ${screen.name}, and nothing is smaller than a fingertip`, async ({ browser }) => {
       test.setTimeout(300_000);
       const context = await browser.newContext(held(screen));
-      const page = await openFlight(context, '/?scenario=fleet-azimuth-pathfinder');
+      const { page, errors } = await openFlight(context, '/?scenario=fleet-azimuth-pathfinder');
       const fingers = await Fingers.of(page);
       await page.locator('.glass [data-slot="stick"]').waitFor({ state: 'visible' });
       const check = async (what: string): Promise<void> => {
@@ -157,7 +167,7 @@ test.describe('on the screens people hold', () => {
       await page.waitForFunction(() => window.__app!.frames() > 0);
       await check('map');
       await fingers.tap(1, await fingers.at('map'));
-      expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+      expect(await errors()).toEqual([]);
       // One's own body, on foot and afloat.
       for (const mode of ['foot', 'float']) {
         await page.goto(appUrl('/probe.html'));
@@ -176,7 +186,7 @@ test.describe('on the screens people hold', () => {
 test('two fingers fly from the pad to orbit, doing nothing but what the card says', async ({ browser }) => {
   test.setTimeout(25 * 60_000);
   const context = await browser.newContext(held(SCREENS[1]));
-  const page = await openFlight(context, '/?scenario=fleet-azimuth-pathfinder');
+  const { page, errors } = await openFlight(context, '/?scenario=fleet-azimuth-pathfinder');
   const fingers = await Fingers.of(page);
   await page.locator('.glass [data-slot="stick"]').waitFor({ state: 'visible' });
   const reader = new ThumbReader({
@@ -218,7 +228,6 @@ test('two fingers fly from the pad to orbit, doing nothing but what the card say
   }
   await saveScreenshot(page, 'touch', 'orbit');
   expect(s.periapsis, `at ${Math.round(s.altitude / 1000)} km after ${Math.round(s.ut - start.ut)} s: ${reader.story.join(' | ')}`).toBeGreaterThan(120e3);
-  // (A tile of the ground that did not come over the net is asked for again.)
-  expect(await page.evaluate(() => window.__test!.errors.filter((e) => !/^lite ground: Failed to fetch$/.test(e)))).toEqual([]);
+  expect(await errors()).toEqual([]);
   await context.close();
 });

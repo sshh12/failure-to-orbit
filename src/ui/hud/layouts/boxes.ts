@@ -65,7 +65,8 @@ export function phoneBoxes(on: ThumbScreen, text = 1): PhoneBoxes {
   }
   const top = boxOf('d', on).y;
   const card: Box = { x: left, y: under, w: right - left, h: Math.min(220 * text, top - 4 * k - gap - under) };
-  // (Over the hands, and under the card where that leaves enough.)
-  const free = { width, height, x0: 0, y0: Math.max(under, Math.min(under + 110, dial.y - 160)), x1: width, y1: dial.y };
+  // Over the hands, and under the card where that leaves enough; on a small screen the craft is seen behind the controls.
+  const y0 = Math.max(under, Math.min(under + 110, dial.y - 160));
+  const free = { width, height, x0: 0, y0, x1: width, y1: dial.y - y0 < 150 ? boxOf('main', on).y : dial.y };
   return { form, k, readings, strip, dial, card, notes: card, free, short: card.h < CARD_WHOLE * k * text, sheet: { x: left, y: under, w: right - left, h: on.height - on.bottom - FLYING * k - gap - under } };
 }
