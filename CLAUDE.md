@@ -23,6 +23,8 @@ structural; `docs/ROADMAP.md` says what must stay possible; `docs/OPERATIONS.md`
 - Heavy jobs go through `node tools/dev/heavy.mjs --class=cpu|gpu|stack -- <command>`. **One WebGPU browser at a time**:
   the development machine has crashed under parallel GPU load.
 - Browser tests need installed Chrome (`channel: 'chrome'`); Playwright's own shell has no WebGPU.
+- `node tools/dev/delegate.mjs run <name> --brief=<file>`: a separate Claude session on a worktree of its own, for work that
+  runs beside yours. `status`, `say`, `resume` and `stop` go with it. You review and merge its branch.
 
 ## Data
 
