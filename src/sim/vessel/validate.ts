@@ -39,7 +39,7 @@ import { buildLaunch, buildVehicle } from './assemble';
 import { vesselClearance } from './clearance';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
-import { CONTAINMENT_TOLERANCE, insideFairing, throughFairing } from '../modules/fairing';
+import { besideFairing, CONTAINMENT_TOLERANCE, insideFairing, throughFairing } from '../modules/fairing';
 import type { PartRuntime, Vessel } from './types';
 
 /** Mated node sizes may differ by this share of the larger, or 0.1 m, whichever is more. */
@@ -60,7 +60,10 @@ function containmentIssues(vessel: Vessel, from = 0): Issue[] {
   for (const f of vessel.parts) {
     if (!isFairing(f)) continue;
     for (const q of vessel.parts.slice(from)) {
-      if (q === f || isFairing(q) || joined(vessel, f, q) || !throughFairing(f, q)) continue;
+      if (q === f || isFairing(q) || joined(vessel, f, q)) continue;
+      // (What stands wholly outside goes through it all the same when it is held by something inside.)
+      const holder = vessel.parts[q.parent];
+      if (!throughFairing(f, q) && !(holder !== undefined && besideFairing(f, q) && insideFairing(f, holder))) continue;
       out.push({ severity: 'error', code: 'fairingContainment', message: `Part "${q.instanceId}" goes through the wall of the fairing "${f.instanceId}".`, parts: [q.instanceId, f.instanceId] });
     }
   }

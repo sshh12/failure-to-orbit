@@ -105,6 +105,13 @@ export function throughFairing(f: PartRuntime, q: PartRuntime): boolean {
   return inside && out;
 }
 
+/** Whether some of `q` stands beside the fairing `f`, out through its side. */
+export function besideFairing(f: PartRuntime, q: PartRuntime): boolean {
+  const foot = Math.min(...space(f.def).map((s) => s.y0)) + CONTAINMENT_TOLERANCE;
+  for (const p of pointsIn(f, q)) if (p.y > foot && (beyond(f, p) ?? 0) > 0) return true;
+  return false;
+}
+
 export const fairing: KindOf<'fairing'> = {
   type: 'fairing',
   create: () => ({ type: 'fairing', jettisoned: false }),

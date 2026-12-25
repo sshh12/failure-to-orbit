@@ -308,7 +308,9 @@ describe('part visuals', () => {
         const def = defs.parts[cover.def]!;
         const fairing = def.modules.find((m) => m.type === 'fairing');
         if (!fairing || fairing.type !== 'fairing') continue;
-        const shielded = parts.filter((q) => q !== cover && insideFairing(vessel.parts[parts.indexOf(cover)]!, vessel.parts[parts.indexOf(q)]!));
+        // (The ring at its foot that carries what it covers is bolted to the wall and meets it.)
+        const foot = (q: PartSnapshot): boolean => defs.parts[q.def]!.modules.some((m) => m.type === 'decoupler') && Math.abs(q.localPos.y - cover.localPos.y) < 0.01;
+        const shielded = parts.filter((q) => q !== cover && !foot(q) && insideFairing(vessel.parts[parts.indexOf(cover)]!, vessel.parts[parts.indexOf(q)]!));
         if (shielded.length === 0) continue;
         covers++;
         // Inner envelope of the cover: the smallest radius of its wall, frames and fittings in every centimetre of
