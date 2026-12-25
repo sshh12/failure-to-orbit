@@ -174,10 +174,10 @@ Four rules, which are all a player needs:
 
 Coming home is the only way in which a moment stored with a craft ever goes back, and it is refused when something stands in that place
 now. Never under thrust, in the air or between two bodies. What a pilot leaves behind ahead of the live clock comes home by itself. It
-takes one vessel with what is docked to it; a whole **company**, with what is latched or riding and the people, all or none (W1).
+takes the whole **company**, all or none: what is docked, latched or riding, whoever is aboard, and friends on foot beside it.
 
 Ships touch only when they are at the same moment. A ship left coasting is solid to anyone who arrives after its last commit. **What rests
-is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid (W1). Towns are
+is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid. Towns are
 solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
 in `src/universe/{timeRules,clockPlan,homecoming}.ts`. The engine also has meetings, ask-to-advance, hold and follow; the interface does
 not offer them.

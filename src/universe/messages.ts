@@ -457,7 +457,7 @@ export function expiryViewOf(u: Universe, rec: VesselRec): ExpiryView {
  * none; the first patch starts at the head and the last ends at `chainEndTick`), where it rests when it is
  * landed, the head, the horizon, the end of the computed chain, its clock, its reservation, the tick a visitor
  * may take it to, when it expires. Whether it is solid for a viewer is the viewer's to decide from this (U2).
- * `viewer`: the account whose own and party craft have no limit (`limitTick`); null for a document that is
+ * `viewer`: the account whose own craft, and what came ahead with it, have no limit (`limitTick`); null for a document that is
  * the same for everybody. `name`: the vessel's own name where the caller holds the vessel (a row's craft carry
  * their launch names).
  */

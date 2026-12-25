@@ -493,6 +493,8 @@ function invariants(m: Model): void {
   const news = u.effects.slice(m.told.effects === u.effects ? m.told.count : 0);
   m.told = { effects: u.effects, count: u.effects.length };
   const home = new Set<string>();
+  // (And with one that docked ahead, the rows its craft had before.)
+  const cameHome = (id: string): boolean => home.has(id) || (u.vessels.get(id)!.status === 'tombstone' && [...home].some((h) => u.vessel(id)?.id === h || u.vessels.get(h)!.crafts.some((c) => c.craftId === id)));
   for (const e of news) {
     if (e.kind !== 'home') continue;
     for (const id of e.vesselIds) home.add(id);
@@ -506,7 +508,7 @@ function invariants(m: Model): void {
     if (rec.id !== id) fail(`row ${id} carries the id ${rec.id}`);
     // Heads never decrease, but from ahead of the live clock to where it stood since the last look, by a home-coming that names them.
     const before = m.heads.get(id);
-    if (before !== undefined && rec.headTick < before && (!home.has(id) || before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
+    if (before !== undefined && rec.headTick < before && (!cameHome(id) || before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
     m.heads.set(id, rec.headTick);
     m.ever.add(id);
     if (!u.issuedIds.has(id)) fail(`${id} lives without having been issued`);
