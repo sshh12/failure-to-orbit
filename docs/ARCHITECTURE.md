@@ -51,6 +51,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 | `src/app`, `src/shell` | The program, the menu and the start. `app/start` holds what the menu needs before the program is there |
 | `src/render` (`lite`, `shared`, the rest is full), `src/ui`, `src/map`, `src/audio`, `src/camera`, `src/input` | Presentation |
 | `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, until `src/plan` has replaced them (W7) |
+| `src/sw` | The service worker: which files of a build a browser keeps, and when it answers with them |
 | `src/gate`, `src/bench`, `src/probe` | Device check, automatic graphics settings, the page that measures any device |
 | `server` | Gateway, shard, Postgres store, public documents, sleep; the house of goals (W2) |
 | `bots` | Players without a page: missions that send only what a page can send |
@@ -288,6 +289,13 @@ leaves first: the ground the craft is simulated on, and on the way down to it th
 waits for the whole of it. What it has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only
 what is new. A read the network failed is asked again for as long as it takes. An island waits for ground late, and alone: nobody else
 stands still for it.
+
+The page is small and holds the endpoint document, so its first script wakes the server before any other file is there. What it asks
+for ahead is listed in `src/app/start/early.json`; the build turns the list into the page's preloads. Names of files are hashes, so
+everything but the page may be kept for good. The **service worker** (`src/sw`) keeps the page of a build together with all its menu needs, or
+none of it, and packs by their hash up to a limit. The network's page always comes first. The kept one answers when there is no network,
+opens the menu, and asks for the game as soon as the server answers; a page that is too old for the server gives way to the newest kept one.
+A page of a build the browser had before may be an old one from the edge or a release taken back, so the worker then asks the server itself.
 
 The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
 build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,

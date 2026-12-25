@@ -47,6 +47,8 @@ async function open(over: Partial<MenuOptions> = {}): Promise<MenuEntry> {
     invitedBy: null,
     progress: () => ({ steps: [], pictureFinal: false }),
     trouble: TROUBLE,
+    waiting: () => null,
+    loadAnew: () => expect.unreachable('the page is no older than the server'),
     comeBack: { flight: null, taken: () => undefined } as unknown as MenuOptions['comeBack'],
     silent: true,
     mounting: () => undefined,

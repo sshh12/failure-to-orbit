@@ -30,6 +30,7 @@ export function browserPlatform(fetchFn: typeof fetch, endpointsUrl: string, rel
     scheduler: workerScheduler(timers, () => performance.now()),
     small: window.matchMedia('(pointer: coarse)').matches,
     random: Math.random,
+    online: () => navigator.onLine,
     async openIdentity(api) {
       const open = (storage: ReturnType<typeof memoryStorage>): Promise<DeviceIdentity> => DeviceIdentity.open({ storage, api, subtle: crypto.subtle, ...(tabs ? { tabs } : {}) });
       try {
