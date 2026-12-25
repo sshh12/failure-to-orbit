@@ -7,7 +7,7 @@
  * THE MENU PATH (the game): no loading screen.
  *   1. the menu is on the page before this program is (start/menuEntry.ts), with the link to the shared universe: every
  *      screen of it works, and its status line carries the boot's steps
- *   2. ask for the high-performance WebGPU adapter and device; load the definitions
+ *   2. ask for the high-performance WebGPU adapter and device; load the definitions. No device: the menu says so and stays
  *   3. behind the menu build the game (game.ts) on the page's local universe (the scenario whose start enters no craft):
  *      renderer with every feature, the graphics profile of this adapter, input, HUD, cameras, audio
  *   4. the frame loop runs; when the view has come round to the menu orbit and is final there, the status line goes. A
@@ -24,7 +24,7 @@
  */
 import type { DefSource } from '@/core/defs/loader';
 import { loadDefs } from '@/core/defs/loader';
-import { acquireGpu, type GraphicsTier } from '@/core/gpu/device';
+import { acquireGpu } from '@/core/gpu/device';
 import type { TestApiController } from '@/core/testing/testApi';
 import { pageStorage } from '@/shell';
 import type { BootProgressTracker } from './bootProgress';
@@ -32,10 +32,12 @@ import type { ComeBack, LastScreen } from './comeBack';
 import type { PackSourceStats } from '@/terrain/packSource';
 import { resolveDelivery, type DeliveryReport } from './delivery';
 import { createArrivals } from './arrivals';
-import { browserHost, createPageMemory, memoryClass } from './load';
+import { seenHere } from './device/seen';
+import { classify } from './device/tier';
+import { browserHost, createPageMemory } from './load';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
-import type { PictureModule } from './picture';
+import type { PictureSource } from './picture';
 import { menuScenario, resolveScenario, type AppSettings } from './settings';
 import { createSoundSettings } from './sound';
 import { installGameTestHooks, installMenuTestHooks } from './testHooks';
@@ -57,9 +59,8 @@ export interface BootDeps {
   testApi: TestApiController;
   /** Where the boot's steps are reported: the loading screen (direct path) or the boot's progress without a screen (menu path). */
   loading: LoadingScreen;
-  /** The renderer this page draws with (tier.ts), and its chunk, asked for by the entry. */
-  tier: GraphicsTier;
-  picture: Promise<PictureModule>;
+  /** What the page can draw with (tier.ts); the first renderer's chunk was asked for by the entry. */
+  picture: Omit<PictureSource, 'device' | 'regain'>;
   /** The menu that stands on the page (menu path); null on the direct path. */
   menu: MenuEntry | null;
   /** The menu path's progress (the same object as `loading` there); null on the direct path. */
@@ -120,11 +121,14 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // and the delivery made of what the entry asked for - THE BOOT PACK IS HANDED TO THE
   // READER AS SOON AS THE DELIVERY EXISTS, not when the title is up (run c10: asked for at 3.15 s, in at 4.55 s,
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
-  // How much the page may hold and have on its way: by the kind of device, less after a page that died of it.
-  const memory = createPageMemory(memoryClass(deps.tier, window.matchMedia('(pointer: coarse)').matches), browserHost());
+  // What kind of device this is, and how much the page may hold and have on its way on it: less after a page that died of it.
+  const { best, visits } = deps.picture;
+  const device = classify(seenHere(best, window.__ftoGate?.report.lacks.includes('software') ?? false), visits.before);
+  const memory = createPageMemory(device.cls, browserHost());
+  if (memory.alive.died?.class === device.cls && device.cls !== 'P1' && device.cls !== 'desk-lite') visits.note({ fell: device.cls });
   const arrivals = createArrivals(memory.queue, () => performance.now());
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
-  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, tier: deps.tier })).then((got) => {
+  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, onLoss: () => undefined, want: best === 'full' ? 'best' : 'lite' })).then((got) => {
     testApi.setAdapter(got.report);
     loading.finish('gpu', { detail: got.report.description || `${got.report.vendor} ${got.report.architecture}`.trim() });
     return got;
@@ -179,6 +183,8 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   window.__delivery = () => delivery.report();
   window.__deliveryRead = () => delivery.readStats();
 
+  // (A device that draws nothing after all leaves the menu standing, which the program would take over.)
+  if (menu) await gpu;
   const sound = menu?.sound ?? createSoundSettings(pageStorage(), settings.mute);
   const game = await createGame({
     canvas,
@@ -186,7 +192,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     gpu,
     arrivals,
     memory,
-    picture: deps.picture,
+    picture: { ...deps.picture, device, regain: () => acquireGpu({ onError: testApi.reportError, onLoss: () => undefined, want: 'lite' }) },
     defs,
     scenarioId,
     settings,

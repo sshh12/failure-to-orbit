@@ -166,6 +166,18 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(menu.enter(scene()).launch).toBeNull();
   });
 
+  it('gives the pad back and lives on when the device turns out to draw nothing', async () => {
+    const menu = await open({ trouble: null });
+    await signIn(menu, 'heron-1');
+    await toThePad();
+    await until(world, () => menu.lobby.stores.ships.get().some((s) => s.sessionState === 'flownHere'), 15, { each: () => page.frame(33) });
+    expect(menu.cannotDraw(TROUBLE)).toBe(true);
+    await reads(TROUBLE);
+    await until(world, () => menu.lobby.stores.ships.get().every((s) => s.sessionState !== 'flownHere'), 10, { each: () => page.frame(33) });
+    expect(menu.waiting).toBeNull();
+    expect(await menu.lobby.universe.attach('any')).toMatchObject({ ok: false, reason: TROUBLE });
+  });
+
   it('takes the seat of a ship at once, and hands the scene the ship', async () => {
     const menu = await open({ trouble: null });
     const account = await signIn(menu, 'heron-1');

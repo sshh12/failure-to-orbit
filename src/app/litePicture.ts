@@ -6,6 +6,7 @@
 import type { RenderFeature } from '@/core/contracts/render';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { createLiteRenderer } from '@/render/lite';
+import { createLiteGovernor } from '@/render/lite/governor';
 import type { LiteCraft } from '@/render/lite/craft';
 import { createTileSource } from '@/terrain/tileSource';
 import type { Picture, PictureDeps, PictureFeatureDeps, PictureFeatures } from './picture';
@@ -35,8 +36,10 @@ function arriving<T extends RenderFeature>(id: string, order: number, load: () =
   };
 }
 
-export async function createPicture({ canvas, gpu, defs, tileSource, readerReady, memory, reportError }: PictureDeps): Promise<Picture> {
-  const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory });
+export async function createPicture({ canvas, gpu, defs, settings, tileSource, readerReady, memory, budget, reportError }: PictureDeps): Promise<Picture> {
+  const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory, scenePixels: budget.megapixels * 1e6, triangles: budget.triangles, shadowSize: budget.shadow, tileWorkers: budget.tileWorkers });
+  const governor = createLiteGovernor(budget);
+  const pinned = settings.governorOff || settings.deterministic;
   const { pipelines, meshes } = lite;
   const ctx = lite.context;
   const renderer = Object.assign(lite, {
@@ -150,7 +153,19 @@ export async function createPicture({ canvas, gpu, defs, tileSource, readerReady
     navball: { perf: ctx.perf, format: gpu.canvasFormat, asyncPipelines: true, memory: lite.memory.beside, textureScale: 0.5 },
     uploadBudget: { tiles: 0, ms: 0 },
     features,
-    settings: liteSettings(gpu, () => lite.frameContext),
+    settings: liteSettings(gpu, budget.megapixels, () => lite.frameContext),
+    pace: {
+      get hz() {
+        return pinned ? Infinity : governor.load.hz;
+      },
+      drawn(frame) {
+        if (pinned || !governor.frame({ ...frame, triangles: meshes.triangles })) return;
+        const { megapixels, lamps } = governor.load;
+        lite.setLoad({ scenePixels: megapixels * 1e6, lamps });
+      },
+      atFloor: () => !pinned && governor.atFloor,
+      steady: () => !pinned && governor.steps === 0 && !governor.saving,
+    },
     full: null,
   };
 }

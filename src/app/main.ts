@@ -1,6 +1,6 @@
 /**
  * Application entry point: THE SMALL CHUNK the capability gate (src/gate, inlined in index.html) requests when
- * its checks have passed. It installs window.__test (error capture starts before anything can fail), reads what
+ * its checks are done. It installs window.__test (error capture starts before anything can fail), reads what
  * the page was asked for (settings.ts: the menu path or the direct path), puts the boot's progress on the page
  * (the first paint's boot screen with a live status line on the menu path; the loading screen on the direct
  * path) and only then asks for the rest, in the order a player needs it:
@@ -18,17 +18,19 @@
 import { installTestApi } from '@/core/testing/testApi';
 import { bundledDefinitions } from '@/core/defs/bundle';
 import { refusalWords } from '@/gate/refusal';
+import { reasonWords } from '@/gate/report';
 import { createBootProgress } from './bootProgress';
 import { createComeBack, notStartedScreen, type LastScreen } from './comeBack';
 import { definitionsAhead } from './defsAhead';
 import { deliveryAhead, ENDPOINTS_URL, servedByDevServer } from './deliveryAhead';
+import { createVisits } from './device/seen';
 import { createLoadingScreen, type LoadingReport, type LoadingScreen } from './loading';
 import type { PictureModule } from './picture';
 import { isDirectPath, readSettings } from './settings';
 import { fitSmallScreen } from './smallScreen';
 import type { MenuEntry } from './start/menuEntry';
 import { menuFactsOfPage } from './start/menuFacts';
-import { graphicsTier } from './tier';
+import { pictureChoice } from './tier';
 
 declare global {
   interface Window {
@@ -81,8 +83,10 @@ function showLast(said: LastScreen, leave: () => void = () => location.reload())
 const entryAt = performance.now();
 const askEndpoints = settings.endpoints ?? !servedByDevServer();
 const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints, bootPack: settings.bootPack });
+const gate = window.__ftoGate?.report ?? null;
+const withoutPicture = (why: string): string => `${why} Your ships and your friends are here all the same.`;
 /** Why this device draws no picture; null: it can try. */
-const trouble = (navigator as { gpu?: unknown }).gpu ? null : 'This browser has no WebGPU, so it cannot show the game. Your ships and your friends are here all the same.';
+const trouble = gate?.result === 'none' && gate.reasonText !== null ? withoutPicture(gate.reasonText) : null;
 
 async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ menu: MenuEntry; game: AskedGame | null }> {
   const [{ openMenu }, link, facts] = await Promise.all([import('./start/menuEntry'), import('./start/linkEntry'), menuFactsOfPage()]);
@@ -119,12 +123,16 @@ function askForGame() {
   } catch {
     // This browser keeps nothing.
   }
-  // THE RENDERER beside the program: the one of the two this page draws with.
-  const tier = graphicsTier(settings.graphics, window.__ftoGate?.report.tier ?? null, kept);
-  document.documentElement.dataset['graphics'] = tier;
-  const picture: Promise<PictureModule> = tier === 'lite' ? import('./litePicture') : import('./fullPicture');
+  // THE RENDERER beside the program: the one of the two this page's first picture is drawn with.
+  const visits = createVisits(kept);
+  const fixed = direct || settings.governorOff || settings.renderScale !== null || settings.deterministic;
+  const choice = pictureChoice({ asked: settings.graphics, best: gate?.result === 'lite' ? 'lite' : 'full', fixed, fullFell: visits.before.fell === 'desk-full', store: kept });
+  document.documentElement.dataset['graphics'] = choice.first;
+  const load = (tier: typeof choice.first): Promise<PictureModule> => (tier === 'lite' ? import('./litePicture') : import('./fullPicture'));
+  const first = load(choice.first);
   // (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
-  picture.catch(() => undefined);
+  first.catch(() => undefined);
+  const picture = { first, load, best: choice.best, goesOn: choice.goesOn, changes: !fixed && settings.graphics === null, visits };
   const program = import('./boot').then((arrived) => {
     // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.
     ahead.programArrived();
@@ -133,13 +141,20 @@ function askForGame() {
     return arrived;
   });
   program.catch(() => undefined);
-  return { definitions, tier, picture, program };
+  return { definitions, picture, program };
 }
 type AskedGame = ReturnType<typeof askForGame>;
 
+/** Boots the game. A graphics card that gives no device after all leaves the menu as it stands on a device without one. */
 async function play(menu: MenuEntry | null, { program, ...game }: AskedGame): Promise<void> {
   const { bootGame } = await program;
-  await bootGame({ ...game, settings, direct, testApi, loading, menu, bootProgress, fetch: ahead.fetch, askEndpoints, comeBack, onFatal: showLast });
+  try {
+    await bootGame({ ...game, settings, direct, testApi, loading, menu, bootProgress, fetch: ahead.fetch, askEndpoints, comeBack, onFatal: showLast });
+  } catch (e) {
+    if (!(e instanceof Error) || e.name !== 'GpuUnavailableError' || !menu?.cannotDraw(withoutPicture(reasonWords('noAdapter', gate?.browser ?? '', '', gate?.mobile === true)))) throw e;
+    console.warn(`[app] no picture: ${e.message}`);
+    loading.abort();
+  }
 }
 
 (bootProgress ? putMenu(bootProgress) : Promise.resolve().then(() => ({ menu: null, game: askForGame() })))

@@ -1,7 +1,6 @@
 /**
  * Puts the capability gate (src/gate) INTO the built page, so that no request stands
- * between the first byte and the checks, and a blocked visitor's browser is never told where the program is
- * until the gate has passed.
+ * between the first byte and the checks.
  *
  * The page as written (index.html) holds no code: `<script type="module" src="/src/gate/boot.ts"
  * data-fto-gate>` and `<meta name="fto-main" content="/src/app/main.ts">`. The development server serves it
@@ -12,7 +11,7 @@
  *   2. replaces the page's gate script element by that code, inline (the page then has NO script that Vite
  *      bundles: the gate is not a chunk);
  *   3. adds the program named by the meta element as an entry chunk of the build and writes the chunk's
- *      address into the meta element (the gate loads it with a module script element after a pass);
+ *      address into the meta element (the gate loads it with a module script element);
  *   4. refuses a page that would make a request before the gate has decided (a script with a `src`, a
  *      module preload) and emits `gate-csp.json`: the hashes a Content-Security-Policy must allow for the
  *      page's inline script and styles.
