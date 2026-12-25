@@ -14,6 +14,7 @@ import { homeMoonId } from '@/core/defs/home';
 import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import type { IslandInput } from '@/sim/island';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { standing } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
@@ -61,7 +62,7 @@ interface Site {
   /** A craft put down there, asleep, `days` ahead. */
   put(id: string, vehicle: string, owner: string, east: number, north: number, days?: number): Vessel;
   /** The same in the air over it, awake. */
-  over(id: string, owner: string, east: number, north: number, up: number, clockId?: string): void;
+  over(id: string, owner: string, east: number, north: number, up: number, clockId?: string, vehicle?: string): void;
   walks(who: string, east: number, north: number, clockId: string): void;
   ask(who: string, id: string | null, op: SettlementAsk): SettlementOpResult;
   go(seconds: number): Promise<void>;
@@ -77,18 +78,21 @@ beforeAll(async () => {
 });
 
 /** `at`: beside a launch pad instead. */
-async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon: number }): Promise<Site> {
+async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon: number }, expiry: Partial<typeof rules.expiry> = {}): Promise<Site> {
   const [LAT, LON] = at ? [at.lat * DEG, at.lon * DEG] : [12 * DEG, 40 * DEG];
   const boxes = withBoxes(base, { truck: truck(base) });
   const body = at ? at.body : which === 'moon' ? homeMoonId(boxes)! : Object.keys(boxes.bodies).find((id) => boxes.bodies[id]!.atmosphere && id !== boxes.bodies[homeMoonId(boxes)!]!.parent && boxes.bodies[id]!.surface !== 'none' && boxes.bodies[id]!.radius > 3e6 && boxes.bodies[id]!.radius < 4e6)!;
   const spar: VehicleDef = { ...boxes.vehicles[NODE]!, id: 'test-spar', slotClass: 'spar' };
-  const defs: DefLibrary = { ...boxes, vehicles: { ...boxes.vehicles, 'test-spar': spar }, plans: { ...boxes.plans, row: planOn(body, LAT, LON) } };
+  // (On wheels, with somebody's seat.)
+  const seated = { ...boxes.parts['jeep']!, id: 'test-jeep', modules: [...boxes.parts['jeep']!.modules, ...boxes.parts['truck']!.modules] };
+  const jeep: VehicleDef = { ...boxes.vehicles['jeep']!, id: 'test-jeep', parts: [{ ...boxes.vehicles['jeep']!.parts[0]!, def: 'test-jeep' }] };
+  const defs: DefLibrary = { ...boxes, parts: { ...boxes.parts, 'test-jeep': seated }, vehicles: { ...boxes.vehicles, 'test-spar': spar, 'test-jeep': jeep }, plans: { ...boxes.plans, row: planOn(body, LAT, LON) } };
   const { system } = setup(defs);
   const make = makersFor(defs);
   let stored: StoredUniverse | null = null;
   let held: { of: unknown; towns: Settlements } | null = null;
   const towns = (): Settlements => (held?.of === rg.u ? held : (held = { of: rg.u, towns: new Settlements(rg.u, stored) })).towns;
-  const rg: HostRig = await hostRig(rules, { shared: true, settlements: (id, revision) => towns().body(id, revision) }, { defs, system, epochTick: EPOCH });
+  const rg: HostRig = await hostRig({ ...rules, expiry: { ...rules.expiry, ...expiry } }, { shared: true, settlements: (id, revision) => towns().body(id, revision) }, { defs, system, epochTick: EPOCH });
   towns().attach(rg.host);
   const { radius, spin } = system.body(body);
   const up = v3.new(Math.cos(LAT) * Math.cos(LON), Math.cos(LAT) * Math.sin(LON), Math.sin(LAT));
@@ -124,8 +128,8 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
       enter(id, vessel, rg.u.liveTick() + days * DAY);
       return vessel;
     },
-    over(id, owner, east, north, height, clockId = 'live') {
-      const { doc, bottom } = built(id, 'truck', owner);
+    over(id, owner, east, north, height, clockId = 'live', vehicle = 'truck') {
+      const { doc, bottom } = built(id, vehicle, owner);
       const at = spot(east, north, height - bottom);
       const tick = rg.u.tickOf(rg.u.clocks.get(clockId)!);
       const vessel = vesselOf({ ...doc, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, make);
@@ -249,6 +253,81 @@ describe.each(['moon', 'air'] as const)('a town on a world: %s', (world) => {
     expect(townOf(s)).toMatchObject({ id, modules: [{ craft: 'hab', owner: 'ann' }] });
     expect(rg.fates.every((f) => f.reason === 'anchored')).toBe(true);
   });
+});
+
+/** How high the roof of a module is over what it stands on, m. */
+const roofOf = (s: Site, craft: string): number => {
+  const { box } = standing(townOf(s).modules.find((m) => m.craft === craft)!, makersFor(s.rg.u.defs));
+  return box[5]! - box[2]!;
+};
+
+describe.each([['moon', 'truck'], ['air', 'truck'], ['moon', 'test-jeep']] as const)('what stands on a roof: %s, %s', (world, vehicle) => {
+  it('keeps the module where it is, with somebody at the wheel or nobody, days ahead or now', async () => {
+    const s = await site(world);
+    const { rg } = s;
+    s.put('hab', HAB, 'ann', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    const { id } = townOf(s);
+    s.put('mule', 'truck', 'bob', -200, 0, 3);
+    const { clockId } = rg.seat('bob', 'mule');
+    s.over('car-bob', 'bob', 0, 0, roofOf(s, 'hab') + 0.1, clockId, vehicle);
+    rg.u.leave('bob');
+    rg.seat('bob', 'car-bob', clockId);
+    await s.go(8);
+    const high = s.high('car-bob');
+    const lift = (): string => said(s.ask('ann', id, { op: 'lift', craft: 'hab' }));
+    expect(lift()).toMatch(/^BOB's .* stands on it, 3 days ahead$/);
+    rg.u.leave('bob');
+    // (Its driver gone, it comes home to the present with them.)
+    await s.go(1);
+    expect(rg.u.row('car-bob')).toMatchObject({ status: 'passive', landed: true });
+    expect(lift()).toMatch(/^BOB's .* stands on it$/);
+    expect(s.high('car-bob')).toBeCloseTo(high, 2);
+    rg.u.remove('car-bob', 'recovered', true);
+    rg.host.settle();
+    expect(lift()).toBe('done');
+  }, 60_000);
+
+  it('comes down when the module under it is lost, though nobody is near', async () => {
+    const s = await site(world);
+    const { rg } = s;
+    s.put('hab', HAB, 'ann', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    const { id } = townOf(s);
+    s.put('beside', 'truck', 'cat', 30, 0);
+    const beside = s.high('beside');
+    s.put('mule', 'truck', 'bob', -200, 0, 3);
+    const { clockId } = rg.seat('bob', 'mule');
+    const top = roofOf(s, 'hab');
+    s.over('car-bob', 'bob', 0, 0, top + 0.1, clockId, vehicle);
+    s.over('car-dan', 'dan', 0, -40, 0.1, 'live', vehicle);
+    s.over('car-cat', 'cat', 0, 0, top + 0.1, 'live', vehicle);
+    rg.u.leave('bob');
+    for (const [who, car, clock] of [['bob', 'car-bob', clockId], ['cat', 'car-cat', null], ['dan', 'car-dan', null]] as const) rg.seat(who, car, clock);
+    await s.go(8);
+    for (const who of ['bob', 'cat', 'dan']) rg.u.leave(who);
+    await s.go(1);
+    const cars = ['car-bob', 'car-cat'];
+    const ground = s.high('car-dan');
+    for (const car of cars) {
+      expect(rg.u.row(car)).toMatchObject({ status: 'passive', landed: true });
+      expect(s.high(car)).toBeGreaterThan(ground + top - 0.5);
+    }
+    s.towns().report(id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 1.2, by: 'car' });
+    s.towns().pass();
+    rg.host.settle();
+    expect(townOf(s).modules).toEqual([]);
+    await s.go(1);
+    // (On their way down the server stops: they go on from there.)
+    await s.restart();
+    await s.go(12);
+    for (const car of cars) {
+      expect(rg.u.row(car), car).toMatchObject({ status: 'passive', landed: true });
+      expect(s.high(car), car).toBeLessThan(ground + 0.6);
+    }
+    expect(s.high('beside')).toBeCloseTo(beside, 6);
+    expect(rg.seen.some((e) => e.kind === 'notice' && e.accountIds.includes('ann') && /is destroyed$/.test(e.text))).toBe(true);
+  }, 60_000);
 });
 
 describe('an evening of building, and a server that is killed', () => {
@@ -392,6 +471,15 @@ describe('whose it is', () => {
     expect(said(s.ask('eve', null, { ...FOUND, at: { ...townOf(s).site!, body: s.body, heading: 0 }, plan: null, owner: 'eve' }))).toMatch(/^First Light is too near/);
   });
 
+  it('whoever founds for a crew has no more empty places than one who founds for themselves', async () => {
+    const s = await site('moon', undefined, { structureSlots: 3 });
+    s.rg.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Moon Crew', members: { ann: 'lead', ben: 'member' }, invited: {} }]);
+    const at = (n: number): SettlementAsk => ({ op: 'found', plan: null, at: { body: s.body, lat: 0.1 * n, lon: 0.5, heading: 0 }, name: `Place ${n}`, owner: 'crew' });
+    for (const n of [1, 2, 3]) expect(said(s.ask('ann', null, at(n)))).toBe('done');
+    for (const who of ['ann', 'ben']) expect(said(s.ask(who, null, at(4)))).not.toBe('done');
+    expect(said(s.ask('eve', null, { ...at(4), owner: 'eve' } as SettlementAsk))).toBe('done');
+  });
+
   it('an empty place is forgotten after a month, and one with a module never', async () => {
     const s = await site('moon');
     const { rg } = s;
@@ -470,6 +558,62 @@ describe('blows', () => {
     expect(townOf(s)).toMatchObject({ revision: revision + 1, modules: [{ craft: 'hab' }], links: [] });
     expect(s.rg.u.carriers.of('hub')).toBeNull();
   });
+
+  it('put whoever is in a room that is lost on the ground where it was', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('hab', HAB, 'ann', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    s.walks('bob', 0, 30, 'live');
+    const bob = rg.u.persons.get('p-bob')!;
+    rg.u.persons.set('p-bob', { ...bob, doc: { ...bob.doc, frame: { kind: 'part', craft: 'hab', part: 'hull' }, p: v3.new(1, 0, 0.5) } });
+    const was = rg.u.present!.whereIs('p-bob')!.p;
+    s.towns().report(townOf(s).id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 2, by: 'car' });
+    s.towns().pass();
+    const now = rg.u.present!.whereIs('p-bob')!;
+    expect(now.bodyId).toBe(s.body);
+    expect(v3.dist(v3.normalize(now.p), v3.normalize(was)) * v3.len(was)).toBeLessThan(0.01);
+    expect(v3.len(now.p) - rg.u.system.body(s.body).radius).toBeCloseTo(0, 3);
+  });
+
+  it('are told to an island once, however often it is looked at', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('hab', HAB, 'ann', 0, 0);
+    s.put('car-ann', 'truck', 'ann', 40, 0);
+    rg.seat('ann', 'car-ann');
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    await s.go(1);
+    const told = (): number => rg.journal(rg.island('car-ann')!.id).filter((row) => row.kind === 'input' && (row.input as IslandInput).kind === 'fixture').length;
+    const before = told();
+    s.towns().report(townOf(s).id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 0.2, by: 'car' });
+    s.towns().pass();
+    s.towns().pass();
+    expect(told()).toBe(before + 1);
+    expect(rg.island('car-ann')!.fixtures).toMatchObject([{ revision: townOf(s).revision }]);
+  });
+
+  it('come from what falls out of the sky with nobody aboard, however fast its time goes', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('hab', HAB, 'ann', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    const { id } = townOf(s);
+    s.put('mule', 'truck', 'bob', -200, 0, 3);
+    const { clockId } = rg.seat('bob', 'mule');
+    // (While it falls for three minutes the ground turns away under it, by a third of w g t^3.)
+    const { mu, radius, spin } = rg.u.system.body(s.body);
+    const g = mu / radius ** 2;
+    const drift = (v3.len(spin) * g * (60_000 / g) ** 1.5) / 3;
+    s.over('car-bob', 'bob', -drift, 0, 30_000, clockId);
+    rg.u.leave('bob');
+    rg.seat('bob', 'car-bob', clockId);
+    await s.go(0.5);
+    rg.u.leave('bob');
+    await s.go(5);
+    expect(rg.events.filter((e) => e.type === 'collision' && JSON.stringify(e).includes(id))).not.toEqual([]);
+    expect(townOf(s).revision).toBeGreaterThan(2);
+  }, 60_000);
 });
 
 describe('a station', () => {

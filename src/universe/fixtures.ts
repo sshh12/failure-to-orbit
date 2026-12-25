@@ -6,6 +6,7 @@ import type { SettlementId } from '@/core/contracts/ids';
 import type { JointDrive, SettlementDoc, SettlementState } from '@/core/contracts/settlement';
 import { quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
+import type { IslandInput } from '@/sim/island';
 import type { UniverseCore } from './core';
 import type { UniverseHost } from './host';
 import type { HostedIsland } from './host/api';
@@ -61,35 +62,43 @@ export class FixtureWatch {
     return out;
   }
 
-  /** Every island is told what it has not been told yet. */
+  /** Every island is told what it has not been told yet. Whoever calls this lets the host hand it over (`settle`) before the next call: what an island has is read off the island. */
   pass(): void {
     if (this.towns.count === 0 && this.told.size === 0) return;
     for (const h of this.host.islands.values()) this.look(h);
   }
 
-  look(h: HostedIsland): void {
+  /** True when there was something to tell it. */
+  look(h: HostedIsland): boolean {
     const { u } = this;
+    if (this.towns.count === 0 && h.island.fixtures.length === 0 && !this.told.has(h.id)) return false;
     const rec = u.islands.get(h.id);
     // (One that is still replaying its journal is not where it seems to be.)
-    if (!rec || h.tail) return;
+    if (!rec || h.tail) return false;
+    let said = false;
+    const tell = (what: Pick<Extract<IslandInput, { kind: 'fixture' }>, 'kind' | 'id' | 'revision'> | Pick<Extract<IslandInput, { kind: 'fixtureState' }>, 'kind' | 'id' | 'stateSeq' | 'patch'>): void => {
+      islandInput(u, rec, { ...stamp(rec, h.island.tick), ...what });
+      said = true;
+    };
     const near = this.nearOf(h);
     let told = this.told.get(h.id);
     if (told) for (const [id, left] of told) if (left !== null && h.checkpointTick > left) told.delete(id);
     for (const f of h.island.fixtures) {
       if (near.has(f.id)) continue;
-      islandInput(u, rec, { ...stamp(rec, h.island.tick), kind: 'fixture', id: f.id, revision: null });
+      tell({ kind: 'fixture', id: f.id, revision: null });
       told?.set(f.id, h.island.tick);
     }
     for (const id of [...near].sort(byText)) {
       const { doc, state } = this.towns.now(id)!;
       const had = h.island.fixtures.find((f) => f.id === id);
-      if (had?.revision !== doc.revision) islandInput(u, rec, { ...stamp(rec, h.island.tick), kind: 'fixture', id, revision: doc.revision });
+      if (had?.revision !== doc.revision) tell({ kind: 'fixture', id, revision: doc.revision });
       if (state !== null && state.seq > (had?.seq ?? 0) && (state.drives.length > 0 || (had?.drives.length ?? 0) > 0)) {
-        islandInput(u, rec, { ...stamp(rec, h.island.tick), kind: 'fixtureState', id, stateSeq: state.seq, patch: { drives: state.drives.map((d) => this.inTicks(d, h.island.tick)) } });
+        tell({ kind: 'fixtureState', id, stateSeq: state.seq, patch: { drives: state.drives.map((d) => this.inTicks(d, h.island.tick)) } });
       }
       if (told === undefined) this.told.set(h.id, (told = new Map()));
       told.set(id, null);
     }
+    return said;
   }
 
   /** A joint is where it is now on every clock: the island counts its age in its own ticks. */

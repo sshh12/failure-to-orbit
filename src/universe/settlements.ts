@@ -13,6 +13,7 @@ import { WORLD_OWNER, type AccountId, type CraftId, type OwnerId, type PartKey, 
 import type { PersonDoc } from '@/core/contracts/person';
 import type { CraftDoc, SettlementAsk, SettlementChange, SettlementDeed, SettlementDoc, SettlementModule, SettlementOpResult, SettlementReport, SettlementState } from '@/core/contracts/settlement';
 import type { TownPlan } from '@/core/contracts/townPlan';
+import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { DocumentFormat, VesselDoc } from '@/core/contracts/versions';
 import { drivePose, driveTime } from '@/core/form/drive';
@@ -30,7 +31,7 @@ import { assemblyOf, bodyOf, overlap, standing, type Makers, type Standing } fro
 import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
-import { decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
+import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
 import { carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { putHeld, type Vessel } from '@/sim/vessel';
@@ -39,11 +40,13 @@ import { scheduleTick } from './clock';
 import type { PersonRec } from './core';
 import { readDocument, writeDocument } from './documents';
 import type { DocumentSource } from './documentsOut';
+import { startFate } from './fates';
 import { FixtureWatch } from './fixtures';
+import { uprightFoot } from './footprint';
 import type { UniverseHost } from './host';
 import { holdingOf, type Away } from './host/documents';
 import { capsule, type Settled } from './host/present';
-import { islandInput, stamp } from './islands';
+import { islandInput, isDebrisRow, stamp } from './islands';
 import { placeRefusal, slotRefusal, slotsUsed } from './keep';
 import { isStructure, kindOf } from './kinds';
 import { padsOf } from './pads';
@@ -219,8 +222,11 @@ export class Settlements implements Settled {
         if (h) watch.look(h);
       },
       islandClosed: (id) => watch.closed(id),
-      advanced: (_id, report) => {
+      advanced: (id, report, rails) => {
         for (const { settlement, ...blow } of report.strikes ?? []) this.report(settlement, blow);
+        // (A run that nobody watches falls kilometres in one pass: it is told of the town under it on the way.)
+        const h = host.islands.get(id);
+        if (h && (rails || h.island.tick % CONTROL_TICK_STEPS === 0) && watch.look(h)) host.settle();
       },
     });
   }
@@ -311,6 +317,7 @@ export class Settlements implements Settled {
       k.past.unshift({ doc: was, holders });
       u.write({ kind: 'row', table: 'settlement', key: pastKey(doc.id, was.revision), row: writeDocument(PAST_DOCUMENT, past) });
     } else this.letGo(k, 0);
+    const left = this.leftBehind(was, doc, change);
     k.doc = doc;
     const settlement = { kind: 'settlement', settlement: doc.id } as const;
     const has = new Set(doc.modules.map((m) => m.craft));
@@ -325,8 +332,51 @@ export class Settlements implements Settled {
     this.write(k);
     this.keepOrForget(doc);
     this.onChange(change);
-    this.watch?.pass();
+    for (const [id, p] of left) this.move(id, u.persons.get(id)!, this.onGround(doc.body, p, v3.len(p)), { kind: 'body', body: doc.body });
+    if (doc.site !== null && losesSolids(change)) this.letFall(was, doc);
     return this.done(k);
+  }
+
+  /** Whoever is in what goes, on whatever clock, and where: its axes go with it. */
+  private leftBehind(was: SettlementDoc, doc: SettlementDoc, change: SettlementChange): [PersonId, Vec3][] {
+    if (!losesSolids(change)) return [];
+    const there = new Set(doc.modules.map((m) => m.craft));
+    const goes = (key: PartKey): boolean => was.modules.some((m) => m.craft === key.craft) && (!there.has(key.craft) || (change.set ?? []).some((s) => s.gone === true && s.craft === key.craft && s.part === key.part));
+    return [...this.u.persons].sort(([a], [b]) => byText(a, b)).flatMap(([id, { doc: person }]): [PersonId, Vec3][] => {
+      const at = person.frame.kind === 'part' && goes(person.frame) ? this.u.present?.whereIs(id) : null;
+      return at ? [[id, at.p]] : [];
+    });
+  }
+
+  /**
+   * What is parked on something that goes comes down, on the clock it is parked on. An island wakes its own; a craft that nobody is
+   * near is in none, and would hang there until its owner comes back.
+   */
+  private letFall(was: SettlementDoc, doc: SettlementDoc): void {
+    const { u } = this;
+    const same = new Set(doc.modules);
+    for (const m of was.modules) {
+      if (same.has(m)) continue;
+      for (const v of this.standsOn(doc.body, m)) {
+        const rec = u.vessels.get(v.id)!;
+        if (rec.status !== 'passive' || !rec.landed || this.under(doc.body, v) !== null) continue;
+        const { x, y, z, vx, vy, vz } = rec;
+        const foot = rec.foot ?? { reach: uprightFoot(2 * rec.radius), on: [], by: [] };
+        // (Named among what bears it and nowhere to be found: so it hangs, and wakes in the next island that has it.)
+        u.setState(rec, rec.headTick, rec.bodyId, true, { x, y, z }, { x: vx, y: vy, z: vz }, { ...foot, on: [...foot.on, m.craft].sort() });
+        u.writeRow(rec);
+        // (Wreckage, and what somebody holds where it is, waits for that island.)
+        if (isDebrisRow(u, rec) || u.pilotsAboard(rec.id, true).length > 0) continue;
+        const live = u.liveTick();
+        startFate(u, rec, rec.headTick <= live ? u.live : null, Math.max(rec.headTick, live));
+      }
+    }
+  }
+
+  /** The vessels of any clock that a module bears. */
+  private standsOn(body: BodyId, m: SettlementModule): ReturnType<UniverseHost['everywhereIn']>['vessels'] {
+    const at: Placed = { p: v3.fromTuple(m.p), q: quat.fromTuple(m.q), solid: standing(m, this.make) };
+    return this.host!.everywhereIn(body, at.p, reachOf(at.solid.box)).vessels.filter((v) => carries(at, v));
   }
 
   private done({ doc, state }: Kept): SettlementOpResult {
@@ -341,14 +391,14 @@ export class Settlements implements Settled {
   /** An empty place on a plan is nobody's for ever. */
   private keepOrForget(doc: SettlementDoc): void {
     const key = `emptyTown/${doc.id}`;
-    if (doc.modules.length > 0 || Object.keys(doc.filled ?? {}).length > 0) return this.u.disarm(key);
+    if (!isEmpty(doc)) return this.u.disarm(key);
     this.u.arm(key, Math.max(this.u.up, ...doc.claims.map((c) => c.untilUpMs)) + TOWN_RULES.emptyMs, FORGET, doc.id);
   }
 
   /** It was founded and never built on. */
   forget(id: SettlementId): void {
     const k = this.all.get(id);
-    if (!k || k.doc.modules.length > 0) return;
+    if (!k || !isEmpty(k.doc)) return;
     this.letGo(k, 0);
     this.all.delete(id);
     this.u.resting.unfix(id);
@@ -365,6 +415,7 @@ export class Settlements implements Settled {
       this.dockedAt = u.up;
       for (const k of this.all.values()) if (k.doc.site === null) this.lookAtDocks(k);
     }
+    // (Once, when all of it is done: an island is told what there is now, not every step on the way.)
     this.watch!.pass();
     for (const k of this.all.values()) {
       // (The oldest first: one is read by way of all that came after it.)
@@ -390,6 +441,7 @@ export class Settlements implements Settled {
     const who = this.u.pilots.get(by);
     if (!who) return no('Come in first');
     const answer = this.judge(who, id, op);
+    if (answer.ok) this.watch!.pass();
     this.host!.settle();
     return answer;
   }
@@ -420,8 +472,9 @@ export class Settlements implements Settled {
     return typeof said === 'string' ? no(said) : this.commit(k, said);
   }
 
+  /** (What was founded for a crew counts for each of them, or a crew of one keeps strangers off without end.) */
   private found(who: Principal, op: Extract<SettlementAsk, { op: 'found' }>): SettlementOpResult {
-    const doc = this.founded(who, op, this.room(who.accountId) - this.documents().filter((d) => d.owner === who.accountId && d.modules.length === 0).length);
+    const doc = this.founded(who, op, this.room(who.accountId) - this.documents().filter((d) => isEmpty(d) && d.owner !== null && (d.owner === who.accountId || this.u.crews.role(d.owner, who.accountId) !== null)).length);
     return typeof doc === 'string' ? no(doc) : this.done(this.open(doc));
   }
 
@@ -464,8 +517,7 @@ export class Settlements implements Settled {
       doc = said;
     }
     const { vessels } = host.everywhereIn(rec.bodyId, at, rec.radius + TOWN_RULES.round);
-    const seat = this.u.pilots.get(who.principal)?.vesselId;
-    const bystanders = vessels.flatMap((v): Bystander[] => (v.id === rec.id ? [] : [{ name: this.shipName(v.id, who.accountId), p: v.p, q: v.q, solid: v.solid, ahead: v.ahead, own: v.id === seat }]));
+    const bystanders = this.bystanders(who, vessels.filter((v) => v.id !== rec.id));
     const self = vessels.find((v) => v.id === rec.id);
     const facts: Facts = { ...this.facts(who, doc, k ?? null), room, bystanders };
     const documentOf = (v: Vessel, i: number): CraftDoc => craftDocOf(u.defs, v, i, holdingOf(rec.crafts.find((c) => c.craftId === v.crafts[i]!.craftId)!));
@@ -478,6 +530,11 @@ export class Settlements implements Settled {
     const answer = this.commit(k, said);
     this.clear(k.doc, new Set((said.add ?? []).map((m) => m.craft)));
     return answer;
+  }
+
+  private bystanders(who: Principal, vessels: ReturnType<UniverseHost['everywhereIn']>['vessels']): Bystander[] {
+    const seat = this.u.pilots.get(who.principal)?.vesselId;
+    return vessels.map(({ id, p, q, solid, ahead }) => ({ name: this.shipName(id, who.accountId), p, q, solid, ahead, own: id === seat }));
   }
 
   private byPad(body: BodyId, at: Vec3, radius: number): boolean {
@@ -498,12 +555,7 @@ export class Settlements implements Settled {
 
   /** The town whose module bears something at rest; null: the ground does. */
   private under(body: BodyId, x: Placed): SettlementId | null {
-    const up = v3.normalize(x.p);
-    const lowered = { ...x, p: v3.addScaled(x.p, up, -2 * SETTLEMENT_RULES.overlap) };
-    for (const m of this.modulesNear(body, x.p, reachOf(x.solid.box))) {
-      const hit = meets(m, lowered);
-      if (hit !== null && hit.depth > SETTLEMENT_RULES.overlap / 2 && v3.dot(quat.rotate(m.q, hit.way), up) > 0.7) return m.town;
-    }
+    for (const m of this.modulesNear(body, x.p, reachOf(x.solid.box))) if (carries(m, x)) return m.town;
     return null;
   }
 
@@ -539,10 +591,9 @@ export class Settlements implements Settled {
     }
   }
 
-  private move(id: PersonId, rec: PersonRec, p: Vec3): void {
+  private move(id: PersonId, rec: PersonRec, p: Vec3, frame = rec.doc.frame): void {
     const { u } = this;
-    const { frame } = rec.doc;
-    const doc: PersonDoc = { ...rec.doc, mode: 'stand', p, v: v3.zero(), up: v3.normalize(p), hold: null };
+    const doc: PersonDoc = { ...rec.doc, frame, mode: 'stand', p, v: v3.zero(), up: v3.normalize(p), hold: null };
     u.persons.set(id, { ...rec, doc });
     const island = rec.island === null ? undefined : u.islands.get(rec.island);
     if (island) islandInput(u, island, { ...stamp(island, this.host!.islands.get(island.id)?.island.tick), kind: 'person', account: rec.doc.account, op: { op: 'frame', frame, p, v: v3.zero() } });
@@ -570,9 +621,10 @@ export class Settlements implements Settled {
   private lift(who: Principal, k: Kept, op: Extract<SettlementAsk, { op: 'lift' }>): SettlementOpResult {
     const { u } = this;
     const host = this.host!;
-    const said = decide(k.doc, op, this.facts(who, k.doc, k));
+    const m = k.doc.modules.find((x) => x.craft === op.craft);
+    if (m === undefined) return no(`It does not stand in ${k.doc.name}`);
+    const said = decide(k.doc, op, { ...this.facts(who, k.doc, k), bystanders: this.bystanders(who, this.standsOn(k.doc.body, m)) });
     if (typeof said === 'string') return no(said);
-    const m = k.doc.modules.find((x) => x.craft === op.craft)!;
     // (A module is on its place of the quota either way; a jeep that comes out of a garage is one ship more.)
     const full = kindOf(u, m.vehicle) === 'structure' ? null : (placeRefusal(u, k.doc.body, v3.fromTuple(m.p)) ?? slotRefusal(u, m.owner ?? who.accountId, m.vehicle));
     if (full !== null) return no(full);
@@ -583,6 +635,7 @@ export class Settlements implements Settled {
     putHeld(vessel, frames.aim(new IslandEnv(terrain, null), k.doc.body, vessel.r, tick / TPS));
     vessel.sun = frames.sunSample(k.doc.body, vessel.r, tick / TPS);
     const answer = this.commit(k, said);
+    this.watch!.pass();
     const rec = u.vessels.get(host.enter(vessel, k.doc.body, tick).id)!;
     // (What a module says of whose it is no vessel can say: its row does.)
     u.unindexOwners(rec);
@@ -701,6 +754,7 @@ export class Settlements implements Settled {
     const k = this.all.get(id);
     if (!k) return no('There is no such town or station');
     const answer = deed.op === 'drive' ? this.drive(k, deed) : this.take(k, deed, this.ownFacts(k));
+    this.watch!.pass();
     this.host!.settle();
     return answer;
   }
@@ -717,7 +771,6 @@ export class Settlements implements Settled {
     const [least, most] = j.range ?? [-Infinity, Infinity];
     k.state = setDrive(town, k.state, { key, joint, from: jointAt(town, k.state, key, joint, up), to: clamp(want, least, most), rate: def.rate, at: { upMs: up } });
     this.writeState(k.state);
-    this.watch!.pass();
     return this.done(k);
   }
 
@@ -742,7 +795,10 @@ export class Settlements implements Settled {
         doc = applyChange(doc, next);
         change = change === null ? next : together(change, next);
       }
-      if (change !== null) this.commit(k, change);
+      if (change === null) continue;
+      const { name, modules } = k.doc;
+      this.commit(k, change);
+      for (const m of modules) if (m.owner !== null && change.remove?.includes(m.craft)) this.u.effect({ kind: 'notice', accountIds: [m.owner], notice: 'info', text: `${m.name} in ${name} is destroyed`, vesselIds: [], untilUpMs: null });
     }
     this.blows.clear();
   }
@@ -939,5 +995,15 @@ function meets(a: Placed, b: Placed): ReturnType<typeof overlap> {
   const turn = quat.conj(a.q);
   return overlap(a.solid, b.solid, quat.rotate(turn, v3.sub(b.p, a.p)), quat.normalize(quat.mul(turn, b.q)));
 }
+
+/** `m` bears `x`. */
+function carries(m: Placed, x: Placed): boolean {
+  const turn = quat.conj(m.q);
+  return bears(m.solid, x.solid, { p: quat.rotate(turn, v3.sub(x.p, m.p)), q: quat.normalize(quat.mul(turn, x.q)) }, quat.rotate(turn, v3.normalize(x.p)));
+}
+
+/** Something that could be stood on is not there any more. */
+const losesSolids = (change: SettlementChange): boolean => (change.remove?.length ?? 0) > 0 || (change.set ?? []).some((s) => s.gone === true);
+const isEmpty = (doc: SettlementDoc): boolean => doc.modules.length === 0 && Object.keys(doc.filled ?? {}).length === 0;
 
 const reachOf = (box: ArrayLike<number>): number => Math.hypot(...[0, 1, 2].map((k) => Math.max(Math.abs(box[k]!), Math.abs(box[k + 3]!))));
