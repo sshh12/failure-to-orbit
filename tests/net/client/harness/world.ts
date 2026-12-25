@@ -322,7 +322,7 @@ export class Bot {
   /** One frame of the app's loop: `advance`, then `snapshot`. */
   async frame(): Promise<void> {
     const s = this.session;
-    if (!s.replica.island) return;
+    if (s.hasIsland && !s.replica.island) return;
     const pending = s.terrainPending();
     if (pending && !s.terrainRefusal()) await pending;
     // (Virtual time does not go by while a document is unpacked.)
@@ -660,7 +660,7 @@ export class World<S extends WorldServer = InProcessServer> {
   readonly server: S;
   readonly bots: Bot[] = [];
   /** Options a test gives the session of a bot it adds (its calibration score, its planning providers, the drain), by account. */
-  botOptions: (accountId: string) => Partial<Pick<NetSessionOptions, 'cpuScore' | 'planning' | 'drainUnderWatch' | 'holdForeseen' | 'renderRoot' | 'ringStride' | 'copier'>> = () => optionsOfRun();
+  botOptions: (accountId: string) => Partial<Pick<NetSessionOptions, 'cpuScore' | 'rates' | 'planning' | 'drainUnderWatch' | 'holdForeseen' | 'renderRoot' | 'ringStride' | 'copier'>> = () => optionsOfRun();
   private nextPumpAt = 0;
   private pumps = 0;
 

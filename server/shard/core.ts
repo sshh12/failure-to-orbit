@@ -28,7 +28,7 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { CheckpointCadence, StoredUniverse, UniverseTimeSource } from '@/core/contracts/universe';
-import type { ClientMessage, EnteredMessage, ServerMessage } from '@/core/contracts/wire';
+import { WATCHER_MESSAGES, type ClientMessage, type EnteredMessage, type ServerMessage } from '@/core/contracts/wire';
 import { padOf, padsOf as sitePads } from '@/core/defs/sites';
 import { hashLibrary } from '@/core/defs/hash';
 import { quat } from '@/core/math/quat';
@@ -671,6 +671,12 @@ export class ShardCore {
   // ---------------------------------------------------------------------------------------- sessions
 
   private open(m: Extract<ToShard, { t: 'open' }>): void {
+    if (m.watches) {
+      const s: ShardSession = { n: m.session, accountId: `watch#${m.session}`, token: m.token, watches: m.accountId };
+      this.sessions.set(s.n, s);
+      this.dir.watches(s);
+      return;
+    }
     const before = this.port.pilots.get(m.accountId);
     if (m.resume && (!before || before.sessionId !== m.token)) {
       this.say({ t: 'opened', session: m.session, ok: false, text: 'The session ended.' });
@@ -699,6 +705,11 @@ export class ShardCore {
     const s = this.sessions.get(m.session);
     if (!s) return;
     this.sessions.delete(m.session);
+    if (s.watches !== undefined) {
+      this.stream.drop(s.accountId);
+      this.dir.lost(m.session, false);
+      return;
+    }
     this.acksTold.delete(m.session);
     if (this.byAccount.get(s.accountId) === s) this.byAccount.delete(s.accountId);
     if (!this.byAccount.has(s.accountId)) this.accountsGone.set(s.accountId, this.time.upMs());
@@ -897,6 +908,7 @@ export class ShardCore {
 
   private client(s: ShardSession, m: ClientMessage): void {
     const u = this.port;
+    if (s.watches !== undefined && !WATCHER_MESSAGES.includes(m.type)) return;
     switch (m.type) {
       case 'input': {
         const pilot = u.pilots.get(s.accountId);
@@ -1393,7 +1405,8 @@ export class ShardCore {
     this.totals.tellMs += this.deps.now() - tTell;
     this.dir.tickLines(this.stream.takeNews());
     this.doing = 'the rest and the store';
-    if (this.sessions.size > 0) this.aloneSinceUp = null;
+    // (Whoever only looks on is no reason for anything to go on moving.)
+    if (this.byAccount.size > 0) this.aloneSinceUp = null;
     else this.aloneSinceUp ??= up;
     if (this.ground.awake) this.restlessPutToRest(up);
     if (this.calm) this.calmSinceUp ??= up;

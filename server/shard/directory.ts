@@ -189,6 +189,8 @@ export interface DirectoryDoor {
   connect(accountId: string, callsign: string, token: string): void;
   /** The session stands (after the host carried out what `connect` decided): `opened` and its clock are said. */
   opened(session: number, accountId: string, token: string, resume: boolean): void;
+  /** Somebody looks on (`ShardSession.watches`): `opened` is said, and nothing of the universe knows of them. */
+  watches(s: ShardSession): void;
   lost(session: number, over: boolean): void;
   spawn(accountId: string, reqId: number, request: SpawnRequest, facts: VehicleFacts): SpawnAnswer;
   cancelSpawn(accountId: string): void;
@@ -261,6 +263,9 @@ interface Seat extends ShardSession {
   shipsDue: boolean;
   shipsAt: number;
 }
+
+/** Whose ships a session is told: its own, or those of whoever looks on. */
+const shipsAccountOf = (s: ShardSession): string => s.watches ?? s.accountId;
 
 /** The lines `live.json` carries of the feed ticker (the newest), and how many builds of a sphere's census are kept for deltas. */
 const TICKER_LINES = 50;
@@ -340,7 +345,7 @@ export class DirectoryCore implements DirectoryDoor {
     const home = e.kind === 'home' ? this.u.vessels.get(e.vesselId) : undefined;
     if (home) {
       const owners = this.u.ownersOf(home);
-      for (const s of this.seats.values()) if (owners.includes(s.accountId)) s.shipsDue = true;
+      for (const s of this.seats.values()) if (owners.includes(shipsAccountOf(s))) s.shipsDue = true;
     }
   }
 
@@ -458,10 +463,23 @@ export class DirectoryCore implements DirectoryDoor {
     s.out.push(rulesOf(u));
   }
 
+  watches({ n, accountId, token, watches }: ShardSession): void {
+    const { u } = this;
+    const clock = this.clockOf(accountId);
+    this.seats.set(n, { n, accountId, token, watches, out: [rulesOf(u)], clock: JSON.stringify(clock), clocksSent: { own: '', live: '' }, shipsDue: true, shipsAt: 0 });
+    this.say({ t: 'opened', session: n, ok: true, liveTick: u.liveTick(), upMs: this.time.upMs(), seat: null });
+    this.say({ t: 'clock', session: n, clock });
+  }
+
   lost(session: number, over: boolean): void {
     const s = this.seats.get(session);
     if (!s) return;
     this.seats.delete(session);
+    if (s.watches !== undefined) {
+      this.docs?.drop(s.accountId);
+      this.joined.drop(s.accountId);
+      return;
+    }
     if (this.byAccount.get(s.accountId) === s) this.byAccount.delete(s.accountId);
     // (Another session of the account has the link: its `connect` finds nobody at the levers.)
     if (over) return;
@@ -727,7 +745,7 @@ export class DirectoryCore implements DirectoryDoor {
         s.shipsDue = false;
         s.shipsAt = this.time.upMs();
         // (The two figures of a ship that only the holder of its vessel has are made where the host stands.)
-        return shipIdsOf(u, s.accountId);
+        return shipIdsOf(u, shipsAccountOf(s));
       }
     }
     this.frame(s);
@@ -743,7 +761,7 @@ export class DirectoryCore implements DirectoryDoor {
   tellShips(session: number, figures: readonly ShipFigures[]): ShipsDue | null {
     const s = this.seats.get(session);
     if (!s) throw new Error(`shard: session ${session} is told its ships and the directory holds no such session`);
-    s.out.push(shipsOf(this.u, s.accountId, figures));
+    s.out.push(shipsOf(this.u, shipsAccountOf(s), figures));
     this.frame(s);
     return this.tellOn();
   }

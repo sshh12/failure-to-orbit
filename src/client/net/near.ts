@@ -423,6 +423,11 @@ export class NearSet extends FarSet {
     return events;
   }
 
+  /** How late what moves nearby is heard of, s: who draws all of it in the past stands so far behind the server. */
+  lateness(): number {
+    return this.delays.near.seconds(this.o.now());
+  }
+
   private isMoving(band: Band): boolean {
     for (const t of this.things.values()) if (t.band === band && !t.resting && !t.seeded) return true;
     return false;
@@ -578,9 +583,9 @@ export class NearSet extends FarSet {
     return made;
   }
 
-  /** Its name, which the relevant set tells, and which may come after the vessel itself. */
+  /** Its name, which may come after the vessel itself. */
   private name(t: Thing): void {
-    const name = this.o.census.relevantEntry(t.id)?.name;
+    const name = this.o.census.nameOf(t.id);
     const vessel = t.object?.vessel;
     if (!name || !vessel || vessel.name === name) return;
     vessel.name = name;

@@ -26,7 +26,7 @@ import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
 import type { LaunchQueueEntry } from '@/core/contracts/session';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { SessionRates, View } from '@/core/contracts/view';
-import { WIRE_PROTOCOL_VERSION, type ClientMessage, type EnterQueuedMessage, type GoalMessage, type InputMessage, type ManageMessage, type ServerMessage, type SubscribeMessage, type WantMessage } from '@/core/contracts/wire';
+import { WATCHER_MESSAGES, WIRE_PROTOCOL_VERSION, type ClientMessage, type EnterQueuedMessage, type GoalMessage, type InputMessage, type ManageMessage, type ServerMessage, type SubscribeMessage, type WantMessage } from '@/core/contracts/wire';
 import type { DecodeError } from '../codec/bytes';
 import { encodeMessage } from '../codec/framing';
 import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
@@ -268,10 +268,11 @@ export class ClientSession {
     for (let i = 0; i < docs.length; i += MAX_WANTED) this.send({ type: 'want', docs: docs.slice(i, i + MAX_WANTED) });
   }
 
-  /** The page is hidden or back. */
+  /** The page is hidden or back. Who only looks on leaves meanwhile, and comes again when there is somebody to look. */
   away(on: boolean): void {
     if (this.isAway === on) return;
     this.isAway = on;
+    if (this.asked.kind === 'watch') return on ? this.leave('nobody is looking') : this.connect();
     if (this.phase === 'online') this.send({ type: 'away', on });
   }
 
@@ -718,6 +719,10 @@ export class ClientSession {
       this.deliverRefusal({ id, message, sent: false }, `The request is invalid: ${(e as Error).message}`);
       return id;
     }
+    if (this.asked.kind === 'watch') {
+      this.deliverRefusal({ id, message, sent: false }, 'You are only watching.');
+      return id;
+    }
     const admitted = message.type === 'time' ? this.pace.time.admit(message.request, this.now) : this.pace[message.type === 'act' || message.type === 'manage' || message.type === 'goal' ? message.type : 'enter'].admit(this.now);
     if (!admitted) {
       this.deliverRefusal({ id, message, sent: false }, 'Too many requests: wait a moment.');
@@ -777,6 +782,8 @@ export class ClientSession {
   }
 
   private send(message: ClientMessage): void {
+    // (What only a player may say is not said: the server would end the session for it.)
+    if (this.phase === 'online' && this.asked.kind === 'watch' && !WATCHER_MESSAGES.includes(message.type)) return;
     this.lastSentAt = this.now;
     this.out({ kind: 'send', message });
   }

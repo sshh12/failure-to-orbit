@@ -19,4 +19,5 @@ export { Offsets, type Offset } from './offsets';
 export { People, type PersonEntry, type PersonSample } from './people';
 export type { OwnBody } from './personRing';
 export { Viewing } from './view';
+export { Onlooker, WATCH_RATES } from './viewer';
 export { inputOfCommandEvent } from './wire';

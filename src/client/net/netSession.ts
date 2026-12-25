@@ -29,6 +29,7 @@ import { CONTROL_TICK_STEPS, type SimEvent, type SimSnapshot, type SurfaceTarget
 import { TERRAIN_LOADING, terrainRefusalText, type TerrainProvider, type TerrainRefusal } from '@/core/contracts/terrain';
 import type { Controls } from '@/core/contracts/control';
 import type { FrameRef } from '@/core/contracts/frames';
+import type { SessionRates, View } from '@/core/contracts/view';
 import type { ClientMessage, EnteredMessage, InputDroppedMessage, IslandDeltaMessage, IslandOpMessage, ManageMessage, RateLimitedMessage, ServerMessage } from '@/core/contracts/wire';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { quat, type Quat } from '@/core/math/quat';
@@ -61,6 +62,7 @@ import { inflate } from './inflate';
 import { People } from './people';
 import { ownBodyFor } from './personRing';
 import { Viewing } from './view';
+import { Onlooker } from './viewer';
 
 /** The device identity a session authenticates with (src/client/identity). */
 export interface SessionIdentity {
@@ -85,6 +87,8 @@ export interface NetSessionOptions {
   build: string;
   defsHash: string;
   cpuScore?: number | null;
+  /** What this device asks to be sent (absent: everything). Of the kind 'watch' (`WATCH_RATES`) the session only looks on: `look` says at what. */
+  rates?: SessionRates;
   /** The device has little memory: half as many documents are kept. */
   small?: boolean;
   /** The rules the session starts with (replaced by the server's `rules` message). */
@@ -518,7 +522,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private readonly offsets = new Offsets();
   private readonly frameTable = new FrameTable();
   private readonly people: People;
-  private readonly viewing = new Viewing((view) => this.driver.enter((s) => s.view(view)));
+  private readonly viewing = new Viewing((view) => this.driver.enter((s) => s.view(view)), () => this.scheduler.now());
+  /** Null in the session of a player. */
+  private readonly onlooker: Onlooker | null;
   readonly documents: Documents;
   /** What every file does with the messages it is about; the island, the seat and the answers to commands are `handle`'s. */
   private readonly handlers: readonly Handlers[];
@@ -681,6 +687,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.far = this.near;
     this.people = new People({ accountId: this.accountId, ownKey: (m) => this.replica.bodyKey(m) });
     this.handlers = [this.frameTable.handlers, this.near.handlers, this.people.handlers, this.documents.handlers, this.viewing.handlers, this.censusHandlers()];
+    this.onlooker = opts.rates?.kind === 'watch' ? new Onlooker({ near: this.near, view: () => this.viewing.at, clock: () => this.watchedClock() }) : null;
     this.view = new Presenter(this, opts.renderRoot ?? 'soiBody');
     this.seat = new PilotSeat(this, this.accountId);
     this.inputs = { applyInput: (input) => this.seatInput(input) };
@@ -689,7 +696,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.net = opts.stores ?? createNetStores(this.rules);
     this.stores = this.net;
     this.ready = new Promise<void>((resolve) => (this.resolveReady = resolve));
-    this.client = new ClientSession({ build: opts.build, defsHash: opts.defsHash, cpuScore: opts.cpuScore ?? null, accountId: this.accountId, rules: this.rules, random: opts.random ?? Math.random });
+    this.client = new ClientSession({ build: opts.build, defsHash: opts.defsHash, cpuScore: opts.cpuScore ?? null, accountId: this.accountId, rules: this.rules, random: opts.random ?? Math.random, ...(opts.rates ? { rates: opts.rates } : {}) });
     this.driver = new ClientDriver({
       session: this.client,
       scheduler: opts.scheduler,
@@ -719,7 +726,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    */
   private planningSource(): PlanningSource {
     const inView = (vesselId: string): { vessel: Vessel; bodyId: string; r: Vec3; v: Vec3; revision: number } | null => {
-      if (!this.replica.island) return null;
+      if (!this.replica.island && !this.onlooker) return null;
       const vessel = this.roster.find((x) => x.id === vesselId);
       const e = vessel ? this.view.entry(vessel) : null;
       if (!vessel || !e || e.heldOffset !== null) return null;
@@ -727,7 +734,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       return { vessel, bodyId: e.bodyId, r: com.r, v: com.v, revision: e.revision };
     };
     return {
-      ut: () => utOfTick(this.replica.island ? this.replica.tick : 0),
+      ut: () => utOfTick(this.tick),
       rules: () => this.rules,
       linkUp: () => this.net.link.get().state === 'online',
       vessel: (vesselId) => {
@@ -829,8 +836,26 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     return island;
   }
 
+  /** False for one who only looks on: there is none to wait for, and all that is seen is near. */
+  get hasIsland(): boolean {
+    return this.onlooker === null;
+  }
+
   get tick(): number {
-    return this.replica.tick;
+    return this.onlooker ? this.onlooker.tick : this.replica.tick;
+  }
+
+  /** What to look at from here on. Whoever is aboard something sees what surrounds them, whatever is said here. */
+  look(view: View): void {
+    this.live();
+    this.viewing.look(view);
+    this.touch();
+  }
+
+  /** The page is hidden, or shown again. A session that only looks on is left meanwhile. */
+  away(on: boolean): void {
+    this.live();
+    this.driver.enter((s) => s.away(on));
   }
 
   touch(): void {
@@ -917,11 +942,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   blocks(): HostBlocks {
-    const island = this.island;
     const clock = this.clockNow();
     const rate = clock ? clock.rate : 1;
     // (The replica's tick: an island that holds no member stands where the replica stood, never lower - review 2's finding 11.)
-    const myTick = this.replica.tick;
+    const myTick = this.tick;
     const liveTick = this.liveClock ? this.tickOf(this.liveClock, this.upNow()) : myTick;
     const offset = myTick - liveTick;
     const index = Math.max(0, WARP_LEVELS.findIndex((x) => x === rate));
@@ -949,7 +973,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     };
     return {
       time,
-      warp: { index, factor: rate, maxIndex, limitedBy: limit ? limit.text : null, onRails: !island.mustIntegrate() },
+      warp: { index, factor: rate, maxIndex, limitedBy: limit ? limit.text : null, onRails: this.onlooker ? rate > PHYSICS_WARP_RATE : !this.island.mustIntegrate() },
       // (A network session flies no scenario: no objectives are on the wire, and the lobby has none.)
       scenario: null,
       surfaceTargets: this.surfaceTargets,
@@ -1226,6 +1250,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.live();
     // (A session that ended flies nothing more: the picture stands where it was the server's, `end`.)
     if (this.ended !== null) return;
+    if (this.onlooker) return this.lookOn(this.onlooker);
     if (!this.replica.island) return;
     this.expirePredictions();
     this.forgetLostInputs();
@@ -1487,8 +1512,50 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.revision++;
   }
 
+  /** A frame of a session that only looks on: the time goes by and what is near moves. */
+  private lookOn(onlooker: Onlooker): void {
+    this.viewing.tellDue();
+    this.showDue();
+    // (While the line is down nothing is known of anything: the picture stands as it was.)
+    const before = onlooker.tick;
+    if (!onlooker.advance()) return;
+    this.stepCount = onlooker.tick;
+    this.revision++;
+    // (What burns leaves its conic all the time; what coasts is measured anew with every sample, and once a second is enough.)
+    const every = (this.active?.throttle ?? 0) > 0 ? PATCH_REFRESH_STEPS : TICKS_PER_SECOND;
+    if (Math.floor(onlooker.tick / every) !== Math.floor(before / every)) this.plan.patchesDirty = true;
+    this.near.prune(this.scheduler.now());
+    this.documents.ask();
+    const unnamed = onlooker.unnamed(this.roster, this.scheduler.now());
+    if (unnamed !== null) this.driver.enter((s) => s.lookupNames(unnamed.vessels, unnamed.accounts));
+    this.lag = onlooker.lag;
+    this.touch();
+  }
+
+  /** What is drawn for one who only looks on, and the vessel followed. */
+  private syncWatched(onlooker: Onlooker): void {
+    const drawn = this.near.drawn(() => false);
+    const followed = onlooker.subject(drawn);
+    if (followed !== this.active || drawn.length !== this.roster.length || drawn.some((v, i) => v !== this.roster[i])) {
+      if (followed !== this.active) this.plan.patchesDirty = this.plan.stageInfoDirty = true;
+      this.roster = drawn;
+      this.active = followed;
+      this.activeId = followed?.id ?? null;
+      this.touch();
+    }
+    const bodyId = followed === null ? onlooker.bodyId() : null;
+    if (bodyId !== null && this.view.root.follow(bodyId)) this.touch();
+  }
+
+  /** The clock of what is looked at, as far as the line says it. */
+  private watchedClock(): { id: string; tick: number; rate: number } | null {
+    const c = this.client.phase === 'online' && this.client.clock !== null ? this.clockNow() : null;
+    return c && { id: c.id, tick: this.tickOf(c, this.upNow()), rate: c.rate };
+  }
+
   /** The roster and the pilot's vessel are the replica's members as they are NOW (a restore makes new vessel objects). */
   private syncRoster(): void {
+    if (this.onlooker) return this.syncWatched(this.onlooker);
     const island = this.replica.island;
     if (!island) return;
     const members = island.members;
@@ -1683,7 +1750,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   snapshot(): SimSnapshot {
     this.live();
     this.syncRoster();
-    const s = this.view.snapshot(this.lag);
+    const s = this.seen(this.view.snapshot(this.lag));
     this.offsets.draw(s.vessels, this.scheduler.now());
     return this.lockedWhileOnItsWay(this.follow(s));
   }
@@ -1691,7 +1758,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   peek(): SimSnapshot {
     this.live();
     this.syncRoster();
-    return this.lockedWhileOnItsWay(this.follow(this.view.peek()));
+    return this.lockedWhileOnItsWay(this.follow(this.seen(this.view.peek())));
+  }
+
+  /** With who looks, when it is nobody who is there. */
+  private seen(s: SimSnapshot): SimSnapshot {
+    if (this.onlooker) s.viewer = this.onlooker.snapshot(s);
+    return s;
   }
 
   /** The craft a player means by a vessel: the one they fly or own in it, else the one that bears its id. */
@@ -2398,6 +2471,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         this.census.delta(m);
         shown();
       },
+      nameInfo: (m) => this.census.named(m),
     };
   }
 
@@ -2425,11 +2499,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           this.census.forgetRelevant();
           this.net.census.set(this.census.get());
           this.near.clear();
+          this.onlooker?.clear();
         } else this.near.saidAnew(this.scheduler.now());
         return;
       case 'near': {
         const island = this.replica.island;
-        const events = this.near.band(m, this.scheduler.now(), this.replica.tick, (id) => island !== null && island.member(id) !== null);
+        const events = this.near.band(m, this.scheduler.now(), this.tick, (id) => island !== null && island.member(id) !== null);
         for (const e of events) this.view.push(e);
         this.touch();
         return;
@@ -2453,6 +2528,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           }
           this.settleRate();
         } else this.liveClock = m.clock;
+        // (There is no seat to wait for: with the time there is a picture, and what is near comes into it.)
+        if (this.onlooker && !this.isReady) {
+          this.isReady = true;
+          this.resolveReady();
+        }
         this.tellRate();
         this.touch();
         return;
@@ -2623,6 +2703,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   /** Send a seat request when the gateway's window has room for it: at once, or after the ones before it. */
   private seatTurn(send: () => void, fail: (reason: string) => void, spawn = false): void {
+    if (this.onlooker) return fail('You are only watching.');
     this.seatTurns.push({ send, fail, spawn });
     if (this.seatTurnTimer === null) this.sendSeatTurns();
   }
@@ -3083,7 +3164,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       resync: { ...this.resyncCounts, standing: this.resyncStanding !== null || this.resyncKept !== null },
       bytes: { ...this.bytes },
       messages: this.messageCounts,
-      predictedTick: this.replica.tick,
+      predictedTick: this.tick,
       serverTick: this.serverTick(),
       near: this.near.stats,
       relevantGaps: this.census.gaps,
@@ -3099,10 +3180,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   /** The state every vessel of the near tier is drawn with at the replica's tick (`NearSet.statesAt`): what the bots compare with the server's state at the same tick. */
   nearStates(): { tick: number; states: ReturnType<NearSet['statesAt']> } | null {
     const island = this.replica.island;
-    if (!island) return null;
-    const states = this.near.statesAt(island.tick);
-    for (const id of [...states.keys()]) if (island.member(id) !== null) states.delete(id);
-    return { tick: island.tick, states };
+    if (!island && !this.onlooker) return null;
+    const tick = this.onlooker?.tick ?? island!.tick;
+    const states = this.near.statesAt(tick);
+    if (island) for (const id of [...states.keys()]) if (island.member(id) !== null) states.delete(id);
+    return { tick, states };
   }
 
   /** Predicted events the server has not confirmed yet (a test that ends a flight waits for none to be open). */
@@ -3136,7 +3218,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    * snapshot then names no active vessel and states the neutral singleton blocks.
    */
   get seated(): boolean {
-    return this.ended === null && !this.detached && this.view.present;
+    return this.ended === null && !this.detached && this.onlooker === null && this.view.present;
   }
 
   /** The session has ended and says so (taken over by another session of the account; an island of the server it cannot read): how, and the word for the player. Null while it flies. */
