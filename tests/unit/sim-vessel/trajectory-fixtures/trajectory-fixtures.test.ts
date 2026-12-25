@@ -3,7 +3,7 @@
  * equal their recordings: every vessel's position, velocity, attitude, body rate and mass at every sample, and every
  * event at its step. Bit for bit where they were recorded, on Windows. The transcendental functions of another platform's
  * Node differ in the last bit, so elsewhere the four vectors may differ by ELSEWHERE; everything else is exact.
- * The recordings are never re-recorded; see fixtures.ts for what may be adapted when the vessel model changes.
+ * See fixtures.ts for when they are recorded again.
  */
 import fs from 'node:fs';
 import path from 'node:path';
