@@ -4,9 +4,9 @@ import type { BodyPose } from '@/core/contracts/render';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { homeBodyId } from '@/core/defs/home';
 import { loadDefs } from '@/core/defs/loader';
-import { quat } from '@/core/math';
+import { mat3, quat, v3 } from '@/core/math';
 import { airglowTop } from '@/render/atmosphere/airglow';
-import { advanceCloudClock, channelStd, cloudShadowAxes, downsampleVolume, equalise } from '@/render/atmosphere/clouds';
+import { advanceCloudClock, channelStd, cloudMotion, cloudShadowAxes, downsampleVolume, equalise } from '@/render/atmosphere/clouds';
 import { CLOUD_PARAM_KEYS, resolveCloudParams } from '@/render/atmosphere/params';
 import { distanceToTop, hitsGround, luminanceOf, mediumAt, multiScatter, opticalDepth, referenceAtmosphere, skyRadiance, transmittanceToTop } from '@/render/atmosphere/reference';
 import { atmosphereLayers, FINE_TILE_SIZE, fitsFineTile, scissorOf, selectMarchBodies, sphereScreenBounds, type ViewFrustum } from '@/render/atmosphere/select';
@@ -271,6 +271,30 @@ describe('cloud clock', () => {
     // Paused, or a jump back in time (quickload): the clouds stand still.
     expect(advanceCloudClock(77, 5000, 5000, 1 / 60, 4)).toBe(77);
     expect(advanceCloudClock(77, 5000, 100, 1 / 60, 4)).toBe(77);
+  });
+});
+
+describe('cloud motion', () => {
+  it('finds a cloud where it stood a frame ago: carried by the wind, on a body that turns, past an eye that flies', () => {
+    const R = 6.371e6;
+    const axis = { x: 0, y: 0, z: 1 };
+    const dt = 1 / 60;
+    const wind = (14 / R) * dt;   // 14 m/s at the equator
+    const tilt = quat.fromAxisAngle({ x: 1, y: 0, z: 0 }, 0.41);
+    const bodyAt = (k: number) => quat.mul(tilt, quat.fromAxisAngle(axis, 1.3 + 7.292e-5 * dt * k));
+    const centre = (k: number) => ({ x: 1200 + 250 * dt * k, y: -3000, z: -(R + 2000) });
+    // The cloud in body-fixed axes, a frame of wind further east now than then.
+    const cloudAt = (k: number) => {
+      const lon = 0.7 + wind * k;
+      return { x: (R + 1500) * 0.9 * Math.cos(lon), y: (R + 1500) * 0.9 * Math.sin(lon), z: (R + 1500) * Math.sqrt(1 - 0.81) };
+    };
+    const seen = (k: number) => v3.add(centre(k), quat.rotate(bodyAt(k), cloudAt(k)));
+    const { turn, shift } = cloudMotion({ centerRelCam: centre(1), qFixedToRoot: bodyAt(1), prevCenterRelCam: centre(0), prevQFixedToRoot: bodyAt(0) }, wind);
+    const found = v3.add(mat3.mulVec(turn, seen(1)), shift);
+    expect(v3.len(v3.sub(found, seen(0)))).toBeLessThan(1e-3);
+    // (The wind of one frame alone is 0.2 m.)
+    const still = cloudMotion({ centerRelCam: centre(1), qFixedToRoot: bodyAt(1), prevCenterRelCam: centre(0), prevQFixedToRoot: bodyAt(0) }, 0);
+    expect(v3.len(v3.sub(v3.add(mat3.mulVec(still.turn, seen(1)), still.shift), seen(0)))).toBeGreaterThan(0.1);
   });
 });
 
