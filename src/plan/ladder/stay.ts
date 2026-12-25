@@ -6,6 +6,7 @@ import { apsidesOf, bodyOf, inOrbit, lowOf, onWings } from '../body';
 import { span } from '../say';
 import { AIR } from './air';
 import { GROUND } from './ground';
+import { comeDown } from './land';
 import { ORBIT } from './orbit';
 import { climb, leg, type GoalOf, type Ladder } from './rung';
 import { SEA } from './sea';
@@ -28,7 +29,8 @@ export const HOLD: Ladder<GoalOf<'hold'>> = [
     const low = lowOf(body.def);
     const { ap } = apsidesOf(s, body);
     const orbit: Goal = { kind: 'orbit', body: s.body, pe: low, ap: Number.isFinite(ap) && body.radius + ap < (body.soiRadius ?? Infinity) / 2 ? Math.max(low, ap) : low, plane: 'any' };
-    return climb(ORBIT, s, caps, w, orbit, began);
+    const up = climb(ORBIT, s, caps, w, orbit, began);
+    return comeDown(s, caps, w, up) ?? up;
   },
   (s, _caps, _w, goal, began) => {
     const until = began + Math.round((goal.seconds ?? 0) * TICKS_PER_SECOND);
