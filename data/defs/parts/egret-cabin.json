@@ -332,6 +332,11 @@
       "type": "light",
       "params": {
         "intensity": 1
+      },
+      "bind": {
+        "on": {
+          "channel": "lights"
+        }
       }
     },
     {

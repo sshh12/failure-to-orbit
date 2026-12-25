@@ -108,15 +108,6 @@
   "stateHash": "6b1681c7480ea7bb"
  },
  {
-  "file": "fleet-pad-meridian-egret.v9.bin",
-  "scene": "fleet-pad-meridian-egret",
-  "version": 9,
-  "defsHash": "9a4665c1d1238ebd",
-  "bytes": 4627,
-  "parts": 40,
-  "stateHash": "f6061651d97afe32"
- },
- {
   "file": "fleet-pad-meridian-albatross.v9.bin",
   "scene": "fleet-pad-meridian-albatross",
   "version": 9,
@@ -151,5 +142,14 @@
   "bytes": 1564,
   "parts": 9,
   "stateHash": "7a68bfe52d12b8ac"
+ },
+ {
+  "file": "fleet-pad-meridian-egret.v9.bin",
+  "scene": "fleet-pad-meridian-egret",
+  "version": 9,
+  "defsHash": "fc3c14699f44658e",
+  "bytes": 4627,
+  "parts": 40,
+  "stateHash": "e0557531f1ecf555"
  }
 ]

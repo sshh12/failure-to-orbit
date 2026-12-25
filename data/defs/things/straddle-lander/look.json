@@ -95,7 +95,7 @@
   },
   "sounds": [
     { "profile": "hoist-electric", "mark": "hook", "channels": { "rpm": "hoist.speed" } },
-    { "profile": "pumps", "mark": "work-behind", "channels": { "on": "lamps.on" } }
+    { "profile": "pumps", "mark": "work-behind", "channels": { "power": "lamps.on" } }
   ],
   "lamps": [
     { "mark": "lamp-l", "channel": "lamps.on", "kind": "work" },
