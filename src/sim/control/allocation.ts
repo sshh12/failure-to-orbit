@@ -6,10 +6,10 @@
  * Torque commands are normalised per VES axis: u.x = pitch (+ nose toward +Z), u.y = roll (+ about +Y),
  * u.z = MINUS yaw (yaw + turns the nose toward +X, which is a rotation about -Z).
  *
- * Every actuator degree of freedom gets one weight per axis, w = a_i / max|a_i| with a = torque per unit
- * deflection (gimbal) or per unit level (thruster): the best-placed actuator saturates at |u| = 1 and
- * symmetric layouts produce no cross-coupling. The reserve (thrusters) joins an axis only when the others do not
- * already dominate it, which keeps the thrusters quiet during main-engine burns.
+ * Every actuator degree of freedom gets one weight per axis, scaled so that the best-placed actuator saturates at |u| = 1:
+ * a thruster by its torque about the axis, a gimbal so that the gimbals together turn the craft about that axis alone. The
+ * reserve (thrusters) joins an axis only when the others do not already dominate it, which keeps the thrusters quiet during
+ * main-engine burns.
  */
 import type { Vec3 } from '@/core/math/vec3';
 import type { Authority, ModuleStep, Wrench } from '../modules/kind';

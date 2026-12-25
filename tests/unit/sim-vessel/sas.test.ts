@@ -18,8 +18,9 @@ beforeAll(async () => {
 
 const nose = (v: Vessel): Vec3 => quat.rotate(v.q, { x: 0, y: 1, z: 0 });
 
-function inOrbit(fired: number, env: FakeEnv): Vessel {
-  const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: fired });
+function inOrbit(fired: number, env: FakeEnv, vehicle = VEHICLE): Vessel {
+  const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: fired });
+  v.hold = null;
   v.r = { x: 0, y: env.radius + 400000, z: 0 };
   v.v = { x: 7600, y: 0, z: 0 };
   // RCS on (the thrusters armed by the stages fired so far take part).
@@ -198,6 +199,47 @@ describe('modes and overrides', () => {
     const engine = v.parts.find((p) => p.instanceId === 'lyra-d')!.modules[0]!;
     if (engine.type !== 'engine') throw new Error('no engine');
     expect(Math.abs(engine.gimbal[0])).toBeCloseTo(6 * DEG, 3);
+  });
+
+  it('the roll key rolls: with any engines of any vehicle burning, it does not swing the nose', () => {
+    const env = makeEnv({});
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const fly = (roll: number): Vessel => {
+          const v = inOrbit(fired, env, vehicle);
+          run(v, env, 3, controls({ throttle: 1 }));
+          setSasEnabled(v, false);
+          run(v, env, 1, controls({ throttle: 1, roll }));
+          return v;
+        };
+        const rolled = fly(1);
+        if (!rolled.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.thrust > 0))) continue;
+        const left = fly(0);
+        const where = `${vehicle} after stage ${fired}`;
+        expect(v3.angle(nose(rolled), nose(left)) / DEG, where).toBeLessThan(0.2);
+        expect(rolled.w.y - left.w.y, where).toBeGreaterThan(0.1 * DEG);
+      }
+    }
+  });
+
+  it('with one of its engines dead a craft does not begin to spin when the pitch key is tapped', () => {
+    const env = makeEnv({});
+    let flown = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const v = inOrbit(fired, env, vehicle);
+        run(v, env, 4, controls({ throttle: 1 }));
+        const lit = v.parts.flatMap((p) => p.modules).filter((m) => m.type === 'engine' && m.thrust > 0);
+        if (lit.length < 2 || lit[0]!.type !== 'engine') continue;
+        lit[0]!.active = false;
+        run(v, env, 15, controls({ throttle: 1 }));
+        run(v, env, 2, controls({ throttle: 1, pitch: 1 }));
+        run(v, env, 40, controls({ throttle: 1 }));
+        expect(Math.abs(v.w.y) / DEG, `${vehicle} after stage ${fired}`).toBeLessThan(5);
+        flown++;
+      }
+    }
+    expect(flown).toBeGreaterThan(5);
   });
 
   it('fine control scales player input to 30 %', () => {
