@@ -79,6 +79,10 @@ function cells(into: HTMLElement): (list: readonly Shown[]) => void {
   };
 }
 
+/** What the cards say; the numbers of an approach change all the time and take no more room for it. */
+const SAID = '.gtitle, .gtext, .gkeys, .ggoals, .dk-scope, .toast, .fr-prompt, .fr-line';
+const FIT_STEP = 0.05;
+
 const put = (e: HTMLElement, b: { x: number; y: number; w: number; h: number }): void => void Object.assign(e.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
 
 export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: string) => void): PhoneHud {
@@ -101,6 +105,9 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   let boxes: PhoneBoxes | null = null;
   let guide: HTMLElement | null = null;
   let strip: readonly string[] = [];
+  /** The player's size of text, and what the cards said when it was last tried on them. */
+  let size = 1;
+  let fitted = '';
   let open = false;
   let actsAre = '';
   let lights: { on: Flag; lead: Flag }[] = [];
@@ -123,6 +130,25 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
     }
     homes.clear();
   };
+  /** Of an instruction all has to be seen: the card's text is as large as the player's own only as far as it then has the room. */
+  const fit = (): void => {
+    if (size === 1) return;
+    const said = [...cards.querySelectorAll(SAID)].map((e) => (e.closest('[hidden]') ? '' : e.matches('.dk-scope') ? 'scope' : e.textContent)).join('|');
+    if (said === fitted) return;
+    fitted = said;
+    const fits = (step: number): boolean => {
+      cards.style.setProperty('--text', String(1 + step * FIT_STEP));
+      return [cards, ...cards.querySelectorAll('.gcard')].every((e) => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1);
+    };
+    let most = Math.round((size - 1) / FIT_STEP);
+    if (fits(most)) return;
+    for (let least = 0; most - least > 1; ) {
+      const step = (least + most) >> 1;
+      if (fits(step)) least = step;
+      else most = step;
+    }
+    fits(most - 1);
+  };
   const setOpen = (on: boolean): void => {
     open = on && boxes !== null;
     opened.set(open);
@@ -143,6 +169,7 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
         setOpen(false);
         hud.removeAttribute('data-form');
         hud.removeAttribute('data-short');
+        hud.removeAttribute('data-tight');
         giveBack();
         return;
       }
@@ -150,6 +177,10 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
       boxes = phoneBoxes(on, text);
       hud.setAttribute('data-form', boxes.form);
       hud.toggleAttribute('data-short', boxes.short);
+      hud.toggleAttribute('data-tight', boxes.tight);
+      size = text;
+      fitted = '';
+      cards.style.setProperty('--text', String(text));
       for (const [name, value] of [['--k', String(boxes.k)], ['--text', String(text)], ['--sx', `${boxes.sheet.x}px`], ['--sy', `${boxes.sheet.y}px`], ['--sw', `${boxes.sheet.w}px`], ['--sh', `${boxes.sheet.h}px`]] as const) hud.style.setProperty(name, value);
       put(stripCells, boxes.strip);
       put(dial, boxes.dial);
@@ -193,6 +224,7 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
     },
     read(c) {
       if (!boxes) return;
+      fit();
       const all = readInstruments(strip, 99, c);
       setStrip(all.slice(0, boxes.readings));
       if (!open) return;

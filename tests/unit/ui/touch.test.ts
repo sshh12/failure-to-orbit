@@ -1,12 +1,14 @@
 /** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cardForThumbs, forThumbs, thumbWords } from '@/app/thumbWords';
+import { cardForThumbs, dockingForThumbs, forThumbs, thumbWords } from '@/app/thumbWords';
+import type { DockingOptions } from '@/app/docking';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { numberedProfiles } from '@/core/defs/controls';
 import type { ThumbScreen } from '@/core/defs/controlsSlots';
 import { CONDITIONS } from '@/input/hands';
 import { glassOf, joinScheme } from '@/input/schemes';
 import { phoneBoxes } from '@/ui/hud/layouts/boxes';
+import { createAwake } from '@/ui/touch/awake';
 import { meets, placeGlass, touchBox, type Box, type PlacedItem } from '@/ui/touch/place';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import type { HeadlessGame } from '../../support/headlessGame';
@@ -17,6 +19,13 @@ vi.mock('@/terrain', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   createTerrainProvider: async (d: DefLibrary) => ({ ...flatTerrain(d, { earth: 21.62, moon: -1900 }), diagnostics: () => ({ intake: null }) }),
 }));
+
+/** The words the docking card of the last game speaks with. */
+let dockingWords: DockingOptions['keys'] | null = null;
+vi.mock('@/app/docking', async (original) => {
+  const { createDocking } = await original<typeof import('@/app/docking')>();
+  return { createDocking: (o: DockingOptions) => ((dockingWords = o.keys), createDocking(o)) };
+});
 
 const NO_EDGE = { left: 0, right: 0, top: 0, bottom: 0 };
 const SCREENS: Record<string, ThumbScreen> = {
@@ -180,6 +189,20 @@ describe('a rocket in the hands', () => {
     t.game.stop();
   });
 
+  it('is told to leave Slide before anything that Slide has taken off the glass', async () => {
+    const { t } = await open(PAD);
+    const keys = page!.uiRoot.querySelector('[data-testid="guide"]')!.querySelector('.gkeys')!;
+    await t.tap('b');
+    expect(keys.written()).toBe('Tap Slide');
+    expect(t.has('b', 'lead')).toBe(true);
+    expect(t.has('lever', 'lead')).toBe(false);
+    await t.tap('b');
+    expect(keys.written()).toBe('Pull Thr ↑');
+    expect(t.has('b', 'lead')).toBe(false);
+    expect(t.has('lever', 'lead')).toBe(true);
+    t.game.stop();
+  });
+
   it('chooses a hold from the ring', async () => {
     const { t } = await open(PAD);
     const a = t.control('a')!;
@@ -237,6 +260,15 @@ describe('a rocket in the hands', () => {
     t.game.stop();
   });
 
+  it('changes every word with the hand on a laptop that has a touch screen', async () => {
+    const { t } = await open(PAD, { width: 1600, height: 900 }, false);
+    expect(dockingWords!.slide).toBe('J L H N');
+    page!.send(page!.canvas, 'pointerdown', { pointerType: 'touch', pointerId: 1, clientX: 5, clientY: 5, buttons: 1 });
+    await page!.frames(5);
+    expect(dockingWords).toMatchObject({ dock: 'Use', sas: 'Steady', slide: 'Slide ← Slide → Slide ↑ Slide ↓', along: 'Push ↑ Push ↓', roll: 'Ball ← Ball →' });
+    t.game.stop();
+  });
+
   it('is not there on a desk', async () => {
     const { t } = await open(PAD, { width: 1600, height: 900 }, false);
     expect(t.glass.hidden).toBe(true);
@@ -249,7 +281,7 @@ describe('a rocket in the hands', () => {
 describe('the words for thumbs', () => {
   it('have a control on the glass, or a place behind the strip, for every press the texts of a rocket name', () => {
     const p = defs.controls!['rocket']!;
-    const { bindings, placeOf } = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!));
+    const { bindings, placeOf } = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!))('turn');
     const word = (action: string, way = 0): string | undefined => bindings.find((b) => b.action === action && (b.kind === 'button' || b.value === way))?.code;
     expect(word('stage')).toBe('Stage');
     expect(word('toggleSas')).toBe('Steady');
@@ -257,9 +289,25 @@ describe('the words for thumbs', () => {
     expect(word('toggleRcs')).toBe('More › RCS');
     expect(word('pitch', 1)).toBe('Turn ↑');
     expect(word('translateX', -1)).toBe('Slide ←');
-    expect(placeOf('More › RCS')).toEqual({ slot: 'strip', act: 'rcs' });
-    expect(placeOf('Hold › Pro')).toEqual({ slot: 'a', act: null });
+    expect(placeOf('More › RCS')).toEqual({ slot: 'strip', act: 'rcs', first: null });
+    expect(placeOf('Hold › Pro')).toEqual({ slot: 'a', act: null, first: null });
     for (const b of bindings) expect(placeOf(b.code), b.code).not.toBeNull();
+  });
+
+  it('of another mode lead to the control that changes the mode', () => {
+    const p = defs.controls!['rocket']!;
+    const words = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!));
+    const change = { slot: 'b', act: null, first: 'Slide' };
+    expect(words('slide').placeOf('Stage')).toEqual(change);
+    expect(words('slide').placeOf('Steady')).toEqual({ slot: 'steady', act: null, first: null });
+    // The legs have a button in one mode and a line of the sheet in the other.
+    expect(words('slide').bindings.find((b) => b.action === 'toggleLegs')?.code).toBe('More › Legs');
+    const advice = 'Close in with Push ↑ Push ↓: 0.1 to 0.3 m/s at the touch.';
+    expect(words('turn').namedIn(advice)).toEqual(change);
+    expect(words('slide').namedIn(advice)).toEqual({ slot: 'lever', act: null, first: null });
+    expect(words('turn').namedIn('Hands off.')).toBeNull();
+    const card = { title: '', text: advice, tone: 'do', scope: null, action: null } as const;
+    expect(dockingForThumbs(card, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑ ↓: 0.1 to 0.3 m/s at the touch.');
   });
 
   it('never speak of a key', () => {
@@ -269,5 +317,50 @@ describe('the words for thumbs', () => {
     const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] });
     expect(card.text).not.toMatch(/key/);
     expect(card.key).toEqual({ verb: 'Push', caps: ['Turn ↓'] });
+  });
+});
+
+describe('the screen of a phone in flight', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('stays on while somebody flies, also after the page was away, and goes dark again when they stop', async () => {
+    let lit = 0;
+    let drop = (): void => undefined;
+    const request = (): Promise<unknown> => {
+      const lock = new EventTarget();
+      let held = true;
+      lit++;
+      drop = () => {
+        if (!held) return;
+        held = false;
+        lit--;
+        lock.dispatchEvent(new Event('release'));
+      };
+      return Promise.resolve(Object.assign(lock, { release: async () => drop() }));
+    };
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('navigator', { wakeLock: { request } });
+    const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
+    const awake = createAwake();
+    awake.set(true);
+    await settle();
+    expect(lit).toBe(1);
+    drop();
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(lit).toBe(1);
+    awake.set(false);
+    await settle();
+    expect(lit).toBe(0);
+  });
+
+  it('is left as its owner has set it where the browser refuses', async () => {
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+    vi.stubGlobal('navigator', { wakeLock: { request: () => Promise.reject(new Error('the battery is low')) } });
+    const awake = createAwake();
+    awake.set(true);
+    await new Promise((done) => setTimeout(done));
+    expect(() => awake.set(false)).not.toThrow();
   });
 });

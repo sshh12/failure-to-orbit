@@ -106,7 +106,7 @@ export class ThumbReader {
       await this.phone.press(item!);
       return this.tap(await this.phone.at('strip'));
     }
-    const slot = { Stage: 'main', Steady: 'steady', Auto: 'auto', Use: 'use' }[what];
+    const slot = { Stage: 'main', Steady: 'steady', Auto: 'auto', Use: 'use', Slide: 'b' }[what];
     if (!slot) throw new Error(`the card names "${what}", and nothing on the glass is called that`);
     return this.tap(await this.phone.at(slot));
   }

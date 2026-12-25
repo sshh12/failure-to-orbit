@@ -3,7 +3,7 @@
  * a rocket flown from its pad to orbit by two fingers that do only what the card says.
  */
 import { devices, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
-import type { mount } from './touchPage';
+import type { CardName, mount, mountCard } from './touchPage';
 import { ThumbReader } from '../support/thumbReader';
 import { appUrl, expect, saveScreenshot, test } from './harness';
 
@@ -13,7 +13,7 @@ const SCREENS = [
   { name: '1180x820', width: 1180, height: 820, scale: 2 },
 ] as const;
 
-type Screen = Pick<(typeof SCREENS)[number], 'width' | 'height' | 'scale'>;
+type Screen = Record<'width' | 'height' | 'scale', number>;
 const held = ({ width, height, scale }: Screen): Parameters<import('@playwright/test').Browser['newContext']>[0] => ({ userAgent: devices['iPhone 14 Pro'].userAgent, viewport: { width, height }, screen: { width, height }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });
 
 /** `errors`: what the page complains of by itself, not for want of what the machine did not serve. */
@@ -134,6 +134,16 @@ class Fingers {
   }
 }
 
+/** The page with nothing on it but what touchPage.ts draws, at the player's size of text. */
+async function emptyPage(page: Page, percent = 100): Promise<void> {
+  await page.goto(appUrl('/probe.html'));
+  await page.evaluate((size) => {
+    document.head.insertAdjacentHTML('beforeend', '<meta name="viewport" content="width=device-width, initial-scale=1">');
+    document.documentElement.style.fontSize = `${size}%`;
+    document.body.id = 'ui-root';
+  }, percent);
+}
+
 test.describe('on the screens people hold', () => {
   for (const screen of SCREENS)
     test(`nothing lies over anything else at ${screen.name}, and nothing is smaller than a fingertip`, async ({ browser }) => {
@@ -160,7 +170,18 @@ test.describe('on the screens people hold', () => {
       await fingers.tap(1, await fingers.at('strip'));
       await check('sheet');
       await fingers.tap(1, await fingers.at('strip'));
+      const textAt = (percent: number) => page.evaluate((size) => {
+        document.documentElement.style.fontSize = `${size}%`;
+        window.dispatchEvent(new Event('resize'));
+      }, percent);
+      await textAt(200);
+      await check('card-large');
+      await fingers.tap(1, await fingers.at('strip'));
+      await check('sheet-large');
+      await fingers.tap(1, await fingers.at('strip'));
+      await textAt(100);
       await fingers.tap(1, await fingers.at('b'));
+      await expect(named, 'the card leads out of Slide').toHaveText('TapSlide');
       await check('slide');
       await fingers.tap(1, await fingers.at('b'));
       await fingers.tap(1, await fingers.at('map'));
@@ -170,11 +191,9 @@ test.describe('on the screens people hold', () => {
       expect(await errors()).toEqual([]);
       // One's own body, on foot and afloat.
       for (const mode of ['foot', 'float']) {
-        await page.goto(appUrl('/probe.html'));
+        await emptyPage(page);
         await page.evaluate(async (m) => {
-          document.head.insertAdjacentHTML('beforeend', '<meta name="viewport" content="width=device-width, initial-scale=1">');
           const module = (await import(/* @vite-ignore */ `${location.origin}/tests/browser/touchPage.ts`)) as { mount: typeof mount };
-          document.body.id = 'ui-root';
           await module.mount('body', m);
         }, mode);
         await check(`body-${mode}`);
@@ -182,6 +201,27 @@ test.describe('on the screens people hold', () => {
       await context.close();
     });
 });
+
+// (734 x 343: a phone held across in a browser that keeps its bars.)
+for (const screen of [...SCREENS, { name: '734x343', width: 734, height: 343, scale: 2 }])
+  for (const percent of [100, 200])
+    test(`every word of what to do now can be read at ${screen.name} with text at ${percent} %`, async ({ browser }) => {
+      const context = await browser.newContext(held(screen));
+      const page = await context.newPage();
+      const cards: CardName[] = ['guide', 'guide-long', 'guide-mode', 'dock', 'dock-mode', 'dock-offer'];
+      for (const card of cards) {
+        await emptyPage(page, percent);
+        const { hidden, text } = await page.evaluate(async (name) => {
+          const module = (await import(/* @vite-ignore */ `${location.origin}/tests/browser/touchPage.ts`)) as { mountCard: typeof mountCard };
+          return module.mountCard(name);
+        }, card);
+        await saveScreenshot(page, 'touch', `${screen.name}-${card}-${percent}`);
+        const { overlaps, outside, small } = await look(page);
+        expect({ card, hidden, overlaps, outside, small }).toEqual({ card, hidden: [], overlaps: [], outside: [], small: [] });
+        if (percent > 100) expect(text, `${card}: larger than for somebody who asked for nothing`).toBeGreaterThan(1);
+      }
+      await context.close();
+    });
 
 test('two fingers fly from the pad to orbit, doing nothing but what the card says', async ({ browser }) => {
   test.setTimeout(25 * 60_000);

@@ -27,12 +27,17 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form="tall"].ph-open :is(.ph-dial, .ph-cards) { visibility: hidden; }
 
 /* ---------------------------------------------------------------- card of the guide, notes */
-.hud .ph-cards { display: flex; flex-direction: column; gap: calc(6 * var(--pt)); overflow: hidden; }
+/* (Their text has a size of its own: phone.ts.) */
+.hud .ph-cards { --u: calc(7px * var(--k, 1) * var(--text, 1)); font-size: calc(var(--u) * 1.85); display: flex; flex-direction: column; gap: calc(6 * var(--pt)); overflow: hidden; }
 .hud .ph-cards > * { flex: 0 1 auto; min-height: 0; }
 .hud[data-form] .guide { position: static; width: 100%; display: flex; flex-direction: column; min-height: 0; }
 .hud[data-form] .gcard { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: calc(6 * var(--pt)) calc(50 * var(--pt)) calc(8 * var(--pt)) calc(10 * var(--pt)); background: rgba(12, 18, 27, 0.9); }
 .hud[data-form] .gcard:has(.ggoal, .dk-scope, .gagain:not([hidden])) { pointer-events: auto; touch-action: pan-y; }
-.hud[data-form] .gcard.dock { padding-right: calc(10 * var(--pt)); }
+/* (What to do stands before the instrument: it is read first, and is there when the rest is not.) */
+.hud[data-form] .gcard.dock { display: flex; flex-direction: column; align-items: flex-start; padding-right: calc(10 * var(--pt)); }
+.hud[data-form] .gcard.dock > * { flex: none; }
+.hud[data-form] .gcard.dock .dk-scope { order: 1; width: 100%; }
+.hud[data-form] .gcard.dock .dk-do { order: 2; }
 .hud[data-form] .ghead { font-size: 0.78em; }
 .hud[data-form] .gcard .ghead .gname { display: none; }
 .hud[data-form] .gcard .gclose { position: absolute; right: 0; top: 0; padding: 0; border: 0; background: none; font-size: 1.25em; color: var(--accent); }
@@ -42,11 +47,26 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .gkeys .kbd { font-size: 1em; }
 .hud[data-form] .ggoals { margin-right: calc(-40 * var(--pt)); }
 .hud[data-form] .gbar { margin-top: calc(5 * var(--pt)); }
-/* (Where the card is low the control's name stands beside the words, and news takes the card's place while it lasts.) */
-.hud[data-short] .gcard { pointer-events: auto; touch-action: pan-y; }
-.hud[data-short] .gcard:has(.gkeys:not([hidden])) { padding-right: calc(98 * var(--pt) * var(--text, 1)); min-height: calc(var(--hit) + 22 * var(--pt) * var(--text, 1)); }
-.hud[data-short] .gcard .gdots { display: none; }
-.hud[data-short] .gcard .gkeys { position: absolute; right: calc(8 * var(--pt)); top: calc(var(--hit) - 7px); margin: 0; }
+/* (Where the card is low the control's name stands beside the title and the words have the whole width under both; the sheet hides the guide. News takes the card's place while it lasts.) */
+.hud[data-short] .gcard { pointer-events: auto; touch-action: pan-y; padding: calc(4 * var(--pt)) calc(10 * var(--pt)); }
+.hud[data-short] .gcard:not(.dock) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(8 * var(--pt)); align-content: start; }
+.hud[data-short] .gcard:not(.dock) > * { grid-column: 1 / -1; }
+.hud[data-short] .gcard :is(.ghead, .gdots) { display: none; }
+.hud[data-short] .gcard:not(.dock) > .gtitle { grid-area: 1 / 1; }
+.hud[data-short] .gcard > .gkeys { grid-area: 1 / 2; align-self: start; margin: 0; }
+.hud[data-short] .gcard > .gtext { margin-top: calc(1 * var(--pt)); line-height: 1.25; }
+.hud[data-short] .ggoals { margin-right: 0; }
+/* (Without the room for it all: what to do, the dot, and the numbers one line has. Use on the glass is the button, and stands here only while there is no dot.) */
+.hud[data-tight] .gcard.dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(8 * var(--pt)); align-content: start; align-items: start; }
+.hud[data-tight] .gcard.dock .gtitle { grid-area: 1 / 1; }
+.hud[data-tight] .gcard.dock .gtext { grid-area: 2 / 1; }
+.hud[data-tight] .gcard.dock .dk-scope { display: contents; }
+.hud[data-tight] .gcard.dock .dk-scope svg { grid-area: 1 / 2 / 3; align-self: center; width: calc(54 * var(--pt) * min(var(--text, 1), 1.4)); height: auto; }
+.hud[data-tight] .gcard.dock .dk-rows { grid-area: 3 / 1 / auto / -1; display: flex; gap: calc(9 * var(--pt)); white-space: nowrap; font-size: 0.92em; }
+.hud[data-tight] .gcard.dock .dk-row { gap: 0.35em; }
+.hud[data-tight] .gcard.dock :is(.dk-row:nth-child(3), .dk-row:nth-child(4), .dk-row:first-child > span) { display: none; }
+.hud[data-tight] .gcard.dock .dk-do { grid-area: 1 / 2 / 3; align-self: center; margin: 0; }
+.hud[data-tight] .gcard.dock .dk-scope:not([hidden]) + .gtext + .dk-do { display: none; }
 .hud[data-form="tall"][data-short] .ph-cards:has(.toast, .fr-prompt:not([hidden])) .guide, .hud[data-short] .notice { display: none; }
 .hud .ph-notes { display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--pt)); }
 /* (The app's own line has its places for a desk in its style.) */

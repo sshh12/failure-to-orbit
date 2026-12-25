@@ -105,12 +105,23 @@ export function createEmbodiment(g: GameScene): Embodiment {
       if (alongPort && views.mode !== 'docking') lookedFrom = views.mode;
       if (alongPort || views.mode === 'docking') views.setMode(alongPort ? 'docking' : lookedFrom, g.snapshot());
     },
+    // (Asked each time: the words change with what is in the pilot's hands.)
     keys: {
-      dock: keyOf(bindings, 'ui:dock'),
-      sas: keyOf(bindings, 'toggleSas'),
-      slide: axisKeys(['translateX', -1], ['translateX', 1], ['translateZ', 1], ['translateZ', -1]),
-      along: axisKeys(['translateY', 1], ['translateY', -1]),
-      roll: axisKeys(['roll', -1], ['roll', 1]),
+      get dock() {
+        return keyOf(bindings, 'ui:dock');
+      },
+      get sas() {
+        return keyOf(bindings, 'toggleSas');
+      },
+      get slide() {
+        return axisKeys(['translateX', -1], ['translateX', 1], ['translateZ', 1], ['translateZ', -1]);
+      },
+      get along() {
+        return axisKeys(['translateY', 1], ['translateY', -1]);
+      },
+      get roll() {
+        return axisKeys(['roll', -1], ['roll', 1]);
+      },
     },
   });
 

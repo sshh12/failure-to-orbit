@@ -10,10 +10,10 @@ import type { Binding } from '@/input';
 import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
+import { createAwake, createGlass, createHolding, type DockingCardView, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
 import { showTrueSize } from './smallScreen';
-import { ACTIONS, AXES, cardForThumbs, forThumbs, HOLDS, thumbWords } from './thumbWords';
+import { ACTIONS, AXES, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
 
 /** What a seat of a craft is worked by, while a craft does not say it itself. */
 const SEAT_PROFILE = 'rocket';
@@ -53,7 +53,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const seatScheme = joinScheme(defs.schemes![profile.scheme]!, common);
   /** Nobody's seat: the map, the menu and the views. */
   const noSeat: Scheme = joinScheme({ ...common, bind: [], acts: [], surfaces: [] }, common);
-  const thumb = thumbWords(profile, seatScheme);
+  const wordsIn = thumbWords(profile, seatScheme);
+  let thumb = wordsIn('');
   const lever = profile.channels.findIndex((c) => c.id === 'throttle');
   const axes = AXES.map(([channel, axis]) => ({ axis, index: profile.channels.findIndex((c) => c.id === channel) }));
   const groups = new Set(profile.channels.map((c) => c.group)).size;
@@ -62,8 +63,15 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const touch = createTouch();
   const hands = createHands({ touch }, 'touch');
   const glass = createGlass();
+  const awake = createAwake();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
+  // (Who fills the screen with a phone held across keeps it so when the hands tip it. Few browsers can.)
+  const unwatch = input.onKeyboardLockChange((_, full) => {
+    const { screen: on } = holding.now ?? {};
+    const orientation = screen.orientation as (ScreenOrientation & { lock?(to: string): Promise<void> }) | undefined;
+    if (full && on && on.width > on.height) void orientation?.lock?.('landscape').catch(() => undefined);
+  });
 
   const bindings: Binding[] = [];
   /** Whether the words are the glass's. */
@@ -91,6 +99,20 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (changed) hud?.arrange(held?.screen ?? null, held?.text);
   };
   look();
+  /** The same thumb does something else now, and is called by it. */
+  const say = (mode: string): void => {
+    const words = wordsIn(mode);
+    if (words === thumb) return;
+    thumb = words;
+    if (byHand) bindings.splice(0, bindings.length, ...thumb.bindings);
+  };
+  /** The control the card speaks of. */
+  const spokenOf = (): ThumbPlace | null => {
+    const near = g.embodiment?.docking.card;
+    if (near) return thumb.namedIn(near.text);
+    const cap = g.embodiment?.assist.card?.key?.caps[0];
+    return cap ? thumb.placeOf(cap) : null;
+  };
 
   const planned = (): boolean => (g.embodiment?.assist.autopilot?.on ?? false) || (g.goalDesk?.pilot.engaged ?? false);
 
@@ -153,6 +175,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (c.act === null) return true;
     if (c.act === 'use') return g.embodiment?.docking.card?.action != null;
     if (c.act === 'auto') return g.embodiment?.assist.autopilot != null;
+    // (`still` only lets go of the controls, and a ship drifts on after that: no button says that it stops.)
     return c.act in ACTIONS || c.act === 'mode.next' || c.act === 'view.sheet' || c.act === 'ring:holdMode';
   };
 
@@ -237,8 +260,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if (hud) hud.phone.open = false;
     },
     words: (text) => (byHand ? forThumbs(text) : text),
-    guide: (v) => (byHand && v ? cardForThumbs(v) : v),
-    docking: (v) => (byHand && v ? { ...v, text: forThumbs(v.text) } : v),
+    guide: (v) => (byHand && v ? cardForThumbs(v, (v.key && thumb.placeOf(v.key.caps[0] ?? '')?.first) ?? null) : v),
+    docking: (v) => (byHand && v ? dockingForThumbs(v, thumb.namedIn(v.text)?.first ?? null) : v),
     press(name) {
       act(name);
       // (What opens in its place or changes the view is looked at next; switches are pressed one after the other.)
@@ -248,6 +271,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       look();
       const active = byHand === true && flying && !f.inMenu && !(g.menu?.flightMenuOpen ?? false);
       showTrueSize(active);
+      awake.set(active);
       const usable = active && !f.held;
       glass.setVisible(usable);
       if (!usable) {
@@ -264,6 +288,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const place = placeNow();
       if (!plan && !tookIt && controller && controller.throttle !== left) hands.set('throttle', controller.throttle);
       const h = (now = hands.update(f.now / 1000, place, null, false));
+      say(h.mode);
       layOut();
       if (place.profile) {
         const moved: Record<AxisAction, number> = { ...f.input.axes };
@@ -290,8 +315,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if (!now || !hud) return;
       const s = g.snapshot();
       const plan = planned();
-      const cap = g.embodiment?.assist.card?.key?.caps[0];
-      const lead = cap ? thumb.placeOf(cap) : null;
+      const lead = spokenOf();
       const on = new Set(glass.placed.filter((p) => isOn(p.act)).map((p) => p.slot));
       const asked = plan ? s.appliedControls.throttle : (g.embodiment?.controller.throttle ?? 0);
       const pushes: Record<string, { x: number; y: number }> = {};
@@ -325,6 +349,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     },
     stop() {
       showTrueSize(false);
+      awake.set(false);
+      unwatch();
       unlisten();
       holding.dispose();
       glass.dispose();

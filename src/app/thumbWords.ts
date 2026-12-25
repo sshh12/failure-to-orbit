@@ -9,7 +9,7 @@ import { createHands, CONDITIONS, type HandPlace } from '@/input/hands';
 import { createTouch } from '@/input/devices/touch';
 import { createLabels, type PressLabel } from '@/input/labels';
 import type { Scheme } from '@/input/schemes';
-import type { GuideCardView } from '@/ui';
+import type { DockingCardView, GuideCardView } from '@/ui';
 
 /** The acts of a scheme by the page's own actions. */
 export const ACTIONS: Readonly<Record<string, ButtonAction | UiAction>> = {
@@ -56,32 +56,49 @@ export const AXES: readonly (readonly [channel: string, axis: AxisAction])[] = [
   ['slideZ', 'translateZ'],
 ];
 
-export interface ThumbWords {
-  bindings: readonly Binding[];
-  /** Where the control of a word is: its slot, or the act on the sheet. */
-  placeOf(word: string): { slot: string; act: string | null } | null;
+export interface ThumbPlace {
+  /** The control, or the strip for what lies behind it. */
+  slot: string;
+  /** The act on the sheet. */
+  act: string | null;
+  /** The word is another mode's: the control that changes the mode comes first, `slot` is its place and this its word. */
+  first: string | null;
 }
 
-export function thumbWords(profile: ControlProfile, scheme: Scheme): ThumbWords {
+/** What everything is called while the hands are in one of the scheme's modes. */
+export interface ThumbWords {
+  bindings: readonly Binding[];
+  placeOf(word: string): ThumbPlace | null;
+  /** The control a text tells one to work: "... with Push ↑ Push ↓". */
+  namedIn(text: string): ThumbPlace | null;
+}
+
+/** By mode; of one the scheme does not have: its first. */
+export function thumbWords(profile: ControlProfile, scheme: Scheme): (mode: string) => ThumbWords {
   const hands = createHands({ touch: createTouch() }, 'touch');
   const place: HandPlace = { number: 1, profile, scheme, values: [], drivers: [], level: '', atRest: true, has: new Set(CONDITIONS) };
   const labels = createLabels(hands);
-  const found = new Map<string, PressLabel>();
-  const asked = [...Object.keys(ACTIONS), ...HOLDS.map((_, i) => `holdMode:${i}`), ...['throttle', ...AXES.map(([c]) => c)].flatMap((c) => [`${c}+`, `${c}-`])];
-  scheme.modes.forEach((mode, i) => {
+  const asked = ['mode.next', ...Object.keys(ACTIONS), ...HOLDS.map((_, i) => `holdMode:${i}`), ...['throttle', ...AXES.map(([c]) => c)].flatMap((c) => [`${c}+`, `${c}-`])];
+  const found = scheme.modes.map((mode, i) => {
     hands.setMode(mode.id);
     hands.update(i, place, null);
-    for (const what of asked) {
-      const label = found.has(what) ? null : labels.of(what);
-      if (label) found.set(what, label);
-    }
+    return new Map(asked.flatMap((what): [string, PressLabel][] => ((label) => (label?.slot ? [[what, label]] : []))(labels.of(what))));
   });
-  const places = new Map<string, { slot: string; act: string | null }>();
+  const all = new Map(scheme.modes.map((mode, i) => [mode.id, wordsOf(found[i]!, found)]));
+  return (mode) => all.get(mode) ?? all.get(scheme.modes[0]!.id)!;
+}
+
+/** `own`: what the mode itself has; what it has not is called as in the first of `modes` that has it. */
+function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyMap<string, PressLabel>[]): ThumbWords {
+  const change = own.get('mode.next');
+  const places = new Map<string, ThumbPlace>();
   const word = (what: string): string | null => {
-    const label = found.get(what);
+    const label = own.get(what) ?? modes.find((m) => m.has(what))?.get(what);
     if (!label) return null;
-    const said = label.slot === 'sheet' ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
-    places.set(said, { slot: label.slot === 'sheet' ? 'strip' : label.slot!, act: label.slot === 'sheet' ? what : null });
+    const sheet = label.slot === 'sheet';
+    const said = sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
+    if (own.has(what)) places.set(said, { slot: sheet ? 'strip' : label.slot!, act: sheet ? what : null, first: null });
+    else if (change && !places.has(said)) places.set(said, { slot: change.slot!, act: null, first: change.text });
     return said;
   };
   const bindings: Binding[] = [];
@@ -93,7 +110,16 @@ export function thumbWords(profile: ControlProfile, scheme: Scheme): ThumbWords 
       const code = word(`${channel}${sign}`);
       if (code !== null) bindings.push({ kind: 'axis', action, value, code });
     }
-  return { bindings, placeOf: (said) => places.get(said) ?? null };
+  const names = [...places.keys()].sort((a, b) => b.length - a.length);
+  return {
+    bindings,
+    placeOf: (said) => places.get(said) ?? null,
+    namedIn(text) {
+      const from = text.indexOf(' with ') + ' with '.length;
+      const name = from < ' with '.length ? undefined : names.find((n) => text.startsWith(n, from));
+      return name === undefined ? null : places.get(name)!;
+    },
+  };
 }
 
 const ARROW = /[←→↑↓]$/;
@@ -120,7 +146,13 @@ export function forThumbs(text: string): string {
   return out.replace(/(\S+) ([←→↑↓])((?: \1 [←→↑↓])+)/g, (_, name: string, first: string, more: string) => `${name} ${first}${more.replaceAll(`${name} `, '')}`);
 }
 
-export function cardForThumbs(v: GuideCardView): GuideCardView {
+/** `first`: the control that has to be tapped before the one the text names is on the glass. */
+export function dockingForThumbs(v: DockingCardView, first: string | null = null): DockingCardView {
+  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${forThumbs(v.text)}`, action: v.action && { ...v.action, label: forThumbs(v.action.label) } };
+}
+
+/** `first`: as for docking. */
+export function cardForThumbs(v: GuideCardView, first: string | null = null): GuideCardView {
   const cap = v.key?.caps[0] ?? '';
   const way = ARROW.exec(cap)?.[0];
   const turns = way === '←' || way === '→';
@@ -128,8 +160,8 @@ export function cardForThumbs(v: GuideCardView): GuideCardView {
   return {
     ...v,
     title: forThumbs(v.title),
-    text: forThumbs(v.text),
-    key: v.key && verb ? { verb, caps: v.key.caps } : null,
+    text: first === null ? forThumbs(v.text) : `${cap} is not on the glass now. ${first} changes what the thumbs do.`,
+    key: first !== null ? { verb: 'Tap', caps: [first] } : v.key && verb ? { verb, caps: v.key.caps } : null,
     goals: v.goals.map((g) => ({ ...g, title: forThumbs(g.title), steps: g.steps.map((s) => ({ ...s, text: forThumbs(s.text) })) })),
   };
 }
