@@ -57,6 +57,15 @@ Then, on testing devices and on hosting:
 >
 > also one thing that'd be cool in settings is a debug performance button someone can run to do a detailed graphics profile on diff
 > scenes and then submit to backend for us to analyze in batch, esp for poor perf machines
+>
+> nice and in the future we can maybe even rent various devices online to run that test and collect data
+
+Then, on what a phone showed, and on graphics and physics:
+
+> nice yup it loads, just ui scale/touch controls pretty off as expected
+>
+> while this is happening in bugs or graphics roadmap items (keeping in mind well in the future swap to procedural bodies) we
+> cannot farm out to Claude -p (run with ultra code, xhigh effort, and opus). making clouds better, physics, etc.
 
 ## 2026-12-21: the pivot to an MVP
 

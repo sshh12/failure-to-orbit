@@ -11,7 +11,8 @@ structural; `docs/ROADMAP.md` says what must stay possible; `docs/OPERATIONS.md`
   made in two files only: `src/app/universeLink.ts` (`NetSession`) and `src/app/game.ts` (`createSession`, `rehearse`).
 - Engine code never names a specific body, vehicle, part or site. Content and rule values live in `data/defs`.
 - Nothing is released: one version of every format, no compatibility layers. Bump and wipe.
-- Planets, ship models and graphics are frozen until they are rebuilt by bake workflows. Fix only what breaks play.
+- Planets and ship models are frozen until they are rebuilt by bake workflows: fix only what breaks play. Graphics that every
+  body and ship shares (clouds, air, light, water, exhaust) may improve, as long as they take a body from its definition.
 - Tests assert behaviour a player or operator would notice. No tests of tooling, documents or source text.
 - Comments say why, briefly. No history, request numbers, dates or names of who did what.
 - Documentation is the few files in `docs/`. Do not add status logs, hand-offs or reviews; git has the history.

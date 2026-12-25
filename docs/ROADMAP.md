@@ -8,6 +8,7 @@ mistake that would close it.
 
 Every planet, ship and other asset will be replaced by procedural work written and judged by agent workflows: one run builds one
 planet or one ship. Today's planets and the models of today's parts are therefore frozen. Fix what breaks play; add nothing.
+What every body and ship shares (clouds, air, light, water, exhaust) goes on improving, and a baked planet gets it from its definition.
 
 - **Things.** A thing is a form, physics and a look. A baked look replaces the look alone (`LookDef.baked`); the check of things holds
   it to the same form. **Do not** let physics, people or doors read a mesh.
