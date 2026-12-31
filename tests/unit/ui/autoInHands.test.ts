@@ -53,14 +53,16 @@ async function touched(t: Thumbs): Promise<void> {
   await page.frames(3);
 }
 
-/** Two taps so close that the second finger comes down in the frame after the first. */
-async function twice(t: Thumbs, at: { x: number; y: number }): Promise<void> {
+/** Two taps, the second finger down so many frames after the first; and time enough to see what becomes of them. */
+async function twice(t: Thumbs, at: { x: number; y: number }, apart: number, ms = 1000 / 60): Promise<void> {
   t.down(1, at);
-  await page.frames(1, 80);
-  t.up(1).down(2, at);
-  await page.frames(1, 80);
+  await page.frames(1, ms);
+  t.up(1);
+  if (apart > 1) await page.frames(apart - 1, ms);
+  t.down(2, at);
+  await page.frames(1, ms);
   t.up(2);
-  await page.frames(30);
+  await page.frames(120);
 }
 
 /** On the pad, with Auto told to fly to orbit; what the glass had before. */
@@ -110,11 +112,27 @@ describe('Auto flies a phone that is held upright', () => {
     t.game.stop();
   });
 
-  it('and gives it back for good also where two taps come in frames that follow each other', async () => {
+  it.each([[1, 1000 / 60], [1, 80], [2, 1000 / 60], [12, 1000 / 60]])('a second tap undoes nothing, %i frames of %d ms after the first', async (apart, ms) => {
     const { t } = await toOrbit();
     expect(await page.until(() => t.readouts.altitudeAsl > 250, 4000)).toBe(true);
-    await twice(t, t.control('auto')!);
-    expect(flies()).toBe(false);
+    await twice(t, t.control('auto')!, apart, ms);
+    expect(flies(), 'taken').toBe(false);
+    await twice(t, t.control('auto')!, apart, ms);
+    expect(flies(), 'given back').toBe(true);
+    // Held across, where Auto shares the ship from the start.
+    turn(852, 393);
+    await page.frames(40);
+    await twice(t, t.control('auto')!, apart, ms);
+    expect(flies(), 'taken, across').toBe(false);
+    await twice(t, t.control('auto')!, apart, ms);
+    expect(flies(), 'given back, across').toBe(true);
+    t.game.stop();
+  });
+
+  it('and the question where to stays open when Auto was tapped twice', async () => {
+    const { t } = await flyInHands(defs, PAD, UPRIGHT);
+    await twice(t, t.control('auto')!, 8);
+    expect(sees('.goal-panel')).toContain('Where to?');
     t.game.stop();
   });
 
@@ -221,7 +239,7 @@ describe('Auto flies a phone that is held upright', () => {
     await tap(on('auto'));
     expect(await page.until(() => /AUTO (Braking to land|Setting down)/.test(step()), 3000), step()).toBe(true);
     await page.frames(60);
-    await twice(t, t.control('auto')!);
+    await twice(t, t.control('auto')!, 1);
     expect(flies()).toBe(false);
     t.game.stop();
   });
@@ -238,6 +256,19 @@ describe('Auto flies a phone that is held upright', () => {
     await t.tap('auto');
     await page.frames(10);
     expect(flies(), step()).toBe(true);
+    // The same key gives it back, and the first tap takes it.
+    await page.frames(60);
+    await t.tap('auto');
+    await page.frames(60);
+    expect(flies()).toBe(false);
+    page.send(window as unknown as Box, 'keydown', { code: 'F4', key: 'F4' });
+    page.send(window as unknown as Box, 'keyup', { code: 'F4', key: 'F4' });
+    await page.frames(300);
+    expect(flies(), step()).toBe(true);
+    await touched(t);
+    await t.tap('auto');
+    await page.frames(10);
+    expect(flies(), step()).toBe(false);
     t.game.stop();
   });
 
@@ -246,12 +277,15 @@ describe('Auto flies a phone that is held upright', () => {
     await t.tap('auto');
     const form = (): string | null => find('.goal')!.getAttribute('data-form');
     expect(form()).toBe('tall');
-    const field = find('.goal-km input')!;
-    field.focus();
+    Object.assign(window, { screen: { width: 800, height: 1280 } });
+    find('.goal-km input')!.focus();
     turn(800, 780);
     expect(form()).toBe('tall');
-    turn(1220, 500);
-    expect(form()).not.toBe('tall');
+    // Turned over with the keyboard open, and back.
+    turn(1280, 430);
+    expect(form()).toBe('desk');
+    turn(800, 780);
+    expect(form()).toBe('tall');
     t.game.stop();
   });
 

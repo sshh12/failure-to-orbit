@@ -104,9 +104,9 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let flew = false;
   let alone = false;
   let aloneSince = -Infinity;
-  /** Whose the ship is by a press of Auto shows two frames later: a second tap that comes before that waits for it. */
+  /** The last press of Auto that counted, and whether Auto had the ship then. What came of it shows two frames later: a second tap waits for that. */
   let frames = 0;
-  let pressedIn = -Infinity;
+  let pressed = { in: -Infinity, at: -Infinity, plan: false };
   let again = false;
   /** When Auto asked something that a second tap answers. */
   let askedAt = -Infinity;
@@ -190,9 +190,11 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       hud?.root.classList.toggle('ph-noball', !showsBall);
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
     else if (name === 'auto') {
-      if (clock - Math.max(tookAt, aloneSince) < HURRIED) return;
-      if ((again = frames - pressedIn < 2)) return;
-      pressedIn = frames;
+      if ((again = frames - pressed.in < 2)) return;
+      const plan = planned();
+      // (A second tap in a hurry is still the first one's. But where Auto has the ship before and after that one, it only asked.)
+      if (clock - Math.max(tookAt, aloneSince) < HURRIED || (clock - pressed.at < HURRIED && !(pressed.plan && plan))) return;
+      pressed = { in: frames, at: clock, plan };
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
       input.trigger(ACTIONS['auto']!);
@@ -345,9 +347,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if (!usable) {
         if (now) hands.update(f.now / 1000, null, null);
         now = null;
-        flew = again = false;
+        again = false;
         return;
       }
+      const wasAway = now === null;
       const plan = planned();
       const controller = g.embodiment?.controller;
       const place = placeNow();
@@ -355,13 +358,13 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
       clock = f.now / 1000;
-      if (flew && !plan) tookAt = clock;
+      if (flew && !plan && !wasAway) tookAt = clock;
       flew = plan;
       if (!plan) handsAt = askedAt = -Infinity;
       else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
       const had = alone;
       alone = autoHasAll();
-      if (alone && !had) aloneSince = clock;
+      if (alone && !had && !wasAway) aloneSince = clock;
       layOut();
       if (place.profile) {
         const moved: Record<AxisAction, number> = { ...f.input.axes };
@@ -381,7 +384,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const pointing = pointer.buttons !== 0 || pointer.pressed || pointer.released || pointer.doubleClick || pointer.wheel !== 0;
       f.input = { ...f.input, pointer: pointing ? pointer : { ...pointer, x: -1, y: -1, overUi: true } };
       frames++;
-      if (again) act('auto');
+      if (again) {
+        again = false;
+        act('auto');
+      }
       for (const a of h.acts) act(a.action, a.arg?.kind === 'number' ? a.arg.value : undefined);
       for (const word of h.page) act(word);
       // (Whoever only taps what has to be held is told what it waits for.)

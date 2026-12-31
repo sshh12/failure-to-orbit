@@ -66,15 +66,16 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   const state = new AttrSlot(panel, 'data-state');
   panel.hidden = flag.hidden = true;
 
-  let fitted = { width: 0, height: 0 };
   const fit = (): void => {
     const held = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    const { innerWidth: width, innerHeight: height } = window;
-    // (The glass's own keys take height from the page: the sheet stays where it is under the hand that types.)
-    if (held && width === fitted.width && height < fitted.height && document.activeElement instanceof HTMLInputElement && panel.contains(document.activeElement)) return;
-    fitted = { width, height };
+    let { innerWidth, innerHeight } = window;
+    // (The keys on the glass take height from the page: under the hand that types the sheet goes by the height of the whole screen.)
+    if (held && document.activeElement instanceof HTMLInputElement && panel.contains(document.activeElement)) {
+      const { width, height } = window.screen;
+      innerHeight = innerWidth > Math.min(width, height) ? Math.min(width, height) : Math.max(width, height);
+    }
     root.toggleAttribute('data-held', held);
-    root.setAttribute('data-form', goalForm(window, held));
+    root.setAttribute('data-form', goalForm({ innerWidth, innerHeight }, held));
   };
   fit();
   window.addEventListener('resize', fit);
