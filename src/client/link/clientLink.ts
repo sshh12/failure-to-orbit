@@ -154,6 +154,7 @@ export class ClientLink {
     this.universe = this.makeUniverse();
     this.orders = {
       goals: this.stores.goals,
+      upNow: () => (this.welcome === null ? null : this.upNow()),
       goal: (ask) => new Promise((resolve) => this.command((s) => s.goal(ask), resolve)),
       settle: (settlement, op) => new Promise((resolve) => this.command((s) => s.manage({ kind: 'settlement', settlement, op }), resolve)),
     };

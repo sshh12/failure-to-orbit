@@ -27,10 +27,16 @@ const GOES = 2;
 const LAUNCHES = 3;
 /** A tug whose way leads into the air is down within an hour or so; after this many looks it is scrapped where it is. */
 const FALLS = 24;
-/** Between two looks, s: while something flies; while all of it waits for its time. */
+/**
+ * Between two looks, s: while something flies; while all of it waits and nobody can say for how long; at the most. A look wakes a server
+ * that sleeps, and keeps it up for a while: with a time to wait for, the next one comes when the first piece has gone on.
+ */
 const FLYING_S = 300;
 const WAITING_S = 1800;
+const LONGEST_S = 6 * 3600;
+/** After a look that came to nothing, s; and so many of them in a row with a server that answers are the end of the run. */
 const AWAY_S = 60;
+const TROUBLES = 10;
 /** The server's word on a change, on goals that were given before, and on the ships that are left, s. */
 const TOLD_S = 60;
 const SETTLED_S = 5;
@@ -39,7 +45,12 @@ const SHIPS_S = 20;
 const isOver = (g: GoalRecord): boolean => g.state === 'done' || g.state === 'failed';
 /** The piece is in its place: what is left to do is the tug's own way out. */
 const isPlaced = (g: GoalRecord): boolean => g.state === 'done' || g.task > 0;
+/** The step of a run whose result is the goal that brought the piece of a slot. */
+const inPlace = (slot: string): string => `${slot} is in its place`;
 const doing = (g: GoalRecord): string => (g.state === 'flying' ? (g.leg?.say ?? 'on its way') : [g.state, ...(g.reason === null ? [] : [g.reason])].join(': '));
+
+/** What another look cannot mend. */
+class InVain extends Error {}
 
 /** The slots of a plan, each behind those it comes after. */
 function inOrder({ slots }: TownPlan): TownPlan['slots'] {
@@ -67,27 +78,41 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       return r.founded;
     });
     const said = new Map<string, string>();
+    /** The ships that were given their goal once more. */
+    const again = new Set<string>();
     let falling = 0;
     await journal.step('ordered', async () => {
       // (A run that was broken off in the middle of this is told first what it has ordered already.)
       await clock.pause(SETTLED_S);
       await looksIn();
     });
-    for (;;) {
-      const rest = await looksAgain().catch((e: Error) => {
-        if (owner.online) throw e;
-        journal.note(`the server went away: ${e.message}`);
-        return AWAY_S;
-      });
+    for (let troubles = 0, trouble = ''; ; ) {
+      const rest = await looksAgain().then(
+        (r) => {
+          if (trouble !== '') journal.note('the looks come through again');
+          [troubles, trouble] = [0, ''];
+          return r;
+        },
+        (e: Error) => {
+          // (A server that is away comes back, however long it takes. Whatever else goes wrong may be the moment's: a page that is opened anew begins afresh.)
+          const isAway = !owner.online && owner.link.stuck === null;
+          if (e instanceof InVain || (!isAway && ++troubles >= TROUBLES)) throw e;
+          if (e.message !== trouble) journal.note(`this look came to nothing: ${e.message}`);
+          trouble = e.message;
+          return AWAY_S;
+        },
+      );
       if (rest === null) return;
+      if (rest > WAITING_S) journal.note(`all of it waits: the next look is in ${(rest / 3600).toFixed(1)} h`);
       owner.page.close();
       await clock.pause(rest);
-      await owner.page.open();
-      await owner.arrived();
     }
 
     async function looksAgain(): Promise<number | null> {
-      await owner.until('told of the goals', () => owner.goals.length > 0, TOLD_S);
+      await owner.page.open();
+      await owner.arrived();
+      // (Of none at all the server says nothing: then all of it was in its place long ago.)
+      await owner.until('told of the goals', () => owner.goals.length > 0 || plan.slots.every((s) => journal.result(inPlace(s.id)) !== undefined), TOLD_S);
       return looksIn();
     }
 
@@ -104,14 +129,22 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       const all = [...by.values()];
       if (all.every((g) => isOver(g) && isPlaced(g))) return (await allDown(all)) ? null : FLYING_S;
       // (One that was just given can have failed already.)
-      return all.some((g) => g.state === 'flying' || g.state === 'failed') ? FLYING_S : WAITING_S;
+      if (all.some((g) => g.state === 'flying' || g.state === 'failed')) return FLYING_S;
+      // (One that waits for another goal goes when that one is through.)
+      const waiting = all.filter((g) => !isOver(g) && g.after.length === 0);
+      const now = owner.page.orders.upNow();
+      const due = Math.min(...waiting.map((g) => g.dueUpMs ?? -Infinity));
+      return now === null || !Number.isFinite(due) ? WAITING_S : Math.min(LONGEST_S, FLYING_S + Math.max(0, (due - now) / 1000));
     }
 
     /** The goal that brings the piece of a slot: the one there is, or a new one when that has failed or waits for one that has. */
     async function tended(slot: string, before: readonly GoalRecord[]): Promise<GoalRecord> {
       const tried = owner.goals.filter(({ tasks: [first] }) => first?.goal.kind === 'place' && first.goal.slot.kind === 'slot' && first.goal.slot.settlement === settlement && first.goal.slot.slot === slot);
-      const last = tried.at(-1);
+      // (The server's list drops what has been over for some days: what this run has seen in its place is not launched again.)
+      const seen = journal.result<GoalRecord>(inPlace(slot));
+      const last = tried.findLast(isPlaced) ?? (seen && { ...seen, state: 'done' as const }) ?? tried.at(-1);
       if (last !== undefined && isPlaced(last)) {
+        if (seen === undefined) await journal.step(inPlace(slot), () => Promise.resolve(last));
         // (Its tug is still there: nobody needs it any more.)
         if (last.state === 'failed') await scrapped(last);
         return last;
@@ -125,11 +158,18 @@ export function station({ plan: planId, site }: StationChoice): Mission {
         const mine = tried.filter((g) => g.craft === last.craft && g.state === 'failed');
         const ship = await left(last);
         journal.note(`${slot}: ${last.reason ?? 'it failed'}`, { goal: last.id, craft: last.craft });
-        if (ship !== undefined && ship.surface === null && mine.length < GOES) return given(slot, () => owner.order({ kind: 'set', id: null, enter: null, tasks: last.tasks, after, coast: 'live' }));
-        if (new Set(tried.map((g) => g.craft ?? g.id)).size >= LAUNCHES) throw new Error(`${slot}: ${LAUNCHES} launches in vain, the last one because: ${last.reason ?? 'nobody knows'}`);
+        if (ship !== undefined && ship.surface === null && mine.length < GOES && !again.has(ship.craftId)) {
+          again.add(ship.craftId);
+          const goal = await given(() => owner.order({ kind: 'set', id: null, enter: null, tasks: last.tasks, after, coast: 'live' }));
+          // (While its way is looked for the list has it.)
+          if (goal !== null) await clock.pause(SETTLED_S);
+          if (goal !== null && owner.goals.some((g) => g.id === goal.id)) return goal;
+          journal.note(`${slot}: the server sees no way on for its ship`, { craft: last.craft });
+        }
+        if (new Set(tried.map((g) => g.craft ?? g.id)).size >= LAUNCHES) throw new InVain(`${slot}: ${LAUNCHES} launches in vain, the last one because: ${last.reason ?? 'nobody knows'}`);
         await scrapped(last);
       }
-      return given(slot, () =>
+      const goal = await given(() =>
         owner.order({
           kind: 'set',
           id: null,
@@ -142,14 +182,19 @@ export function station({ plan: planId, site }: StationChoice): Mission {
           coast: 'live',
         }),
       );
+      if (goal === null) throw new Error(`${owner.callsign} is not told of the goal for ${slot}`);
+      return goal;
     }
 
-    async function given(slot: string, ask: () => Promise<void>): Promise<GoalRecord> {
+    /** The goal that comes of an order; null: none does. (One for a ship that is up is dropped at once when there is no way from where it is, and then no list ever has it.) */
+    async function given(ask: () => Promise<void>): Promise<GoalRecord | null> {
       const had = new Set(owner.goals.map((g) => g.id));
       const fresh = (): GoalRecord | undefined => owner.goals.find((g) => !had.has(g.id));
       await ask();
-      await owner.until(`told of the goal for ${slot}`, () => fresh() !== undefined, TOLD_S);
-      return fresh()!;
+      await owner.until('told of a new goal', () => fresh() !== undefined, TOLD_S).catch((e: Error) => {
+        if (!owner.online) throw e;
+      });
+      return fresh() ?? null;
     }
 
     /** Whether every tug has come down that was on its way there when its goal was done. */
@@ -175,6 +220,8 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       if (ship === undefined) return;
       const r = await owner.link.universe.abandon(ship.craftId);
       if (!r.ok) throw new Error(`${owner.callsign} cannot scrap a tug: ${r.reason}`);
+      // (A piece cannot be scrapped up there, and what holds it goes nowhere without it.)
+      if (!isPlaced(goal) && ship.isAssembly) journal.note(`${ship.name} is given up, and the piece it carries stays up there with it`, { craft: ship.craftId });
     }
   }
 
@@ -190,7 +237,8 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       const { slots } = planOf({ defs });
       const theirs = seen.filter((s) => s.ownerIds.includes(accountId));
       const one = theirs.find((s) => s.craftIds.length === slots.length && s.ownerIds.every((o) => o === accountId));
-      const tugs = theirs.filter((s) => s !== one && s.kind !== 'debris' && s.vehicleId === TUG);
+      // (One that was given up with its piece on it is nobody's, and only the piece is still theirs.)
+      const tugs = theirs.filter((s) => s !== one && s.kind !== 'debris' && s.vehicleId === TUG && s.ownerIds.every((o) => o === accountId));
       return [
         ...(one ? [] : [`no vessel of ${slots.length} crafts belongs to ${owner!.callsign}`]),
         ...(one && !(one.orbit && one.orbit.low > (defs.bodies[one.bodyId]!.atmosphere?.simTop ?? 0)) ? ['the station is in no orbit that stays up'] : []),

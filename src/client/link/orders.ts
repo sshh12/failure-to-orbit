@@ -11,6 +11,8 @@ export type SettledResult = CommandResult & { founded?: string };
 export interface Orders {
   /** The player's goals as the server last told them, those that are over among them for some days. (It says nothing to whoever never had one.) */
   readonly goals: Store<readonly GoalRecord[]>;
+  /** The server's up-time now, ms: what a goal's `dueUpMs` counts by; null before it has said it. */
+  upNow(): number | null;
   goal(ask: GoalMessage['ask']): Promise<CommandResult>;
   /** `settlement`: the one that is meant; null: the ask itself says. */
   settle(settlement: string | null, op: SettlementAsk): Promise<SettledResult>;

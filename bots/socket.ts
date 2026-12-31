@@ -63,6 +63,8 @@ class SocketLink implements PlayerLink {
   private failed = false;
   private loading = false;
   private closed = false;
+  /** Counts the links: one that is made while the page is closed, or opened anew, comes too late. */
+  private turn = 0;
 
   constructor(private readonly o: SocketPlayerOptions) {}
 
@@ -89,15 +91,18 @@ class SocketLink implements PlayerLink {
     this.timer = setInterval(() => this.frame(), FRAME_MS);
   }
 
-  private async join(): Promise<void> {
+  /** False: the page was closed meanwhile. Nothing is left of a link that did not come about. */
+  private async join(): Promise<boolean> {
     const { server } = this.o;
+    const turn = ++this.turn;
     const ground = this.o.byGoals ? null : await server.ground();
     const defs = ground?.defs ?? (await server.definitions());
+    if (turn !== this.turn) return false;
     this.library = defs;
     let opened!: () => void;
     let refused!: (e: unknown) => void;
     const known = new Promise<void>((resolve, reject) => ([opened, refused] = [resolve, reject]));
-    this.inner = createUniverseLink({
+    const inner = (this.inner = createUniverseLink({
       defs: { hash: hashLibrary(defs), rules: defs.rules ?? {} },
       platform: {
         fetch: server.fetch,
@@ -124,10 +129,18 @@ class SocketLink implements PlayerLink {
         this.vessel = null;
         this.drawn = null;
       },
-    });
-    if (ground) await this.inner.flightReady({ defs, terrain: ground.terrain, ground: { sets: ground.sets, bakeOf: async (set) => (await ground.tiles.manifest(set)).contentHash } });
-    if (this.vessel) this.inner.fly(this.vessel);
-    await known;
+    }));
+    try {
+      if (ground) await inner.flightReady({ defs, terrain: ground.terrain, ground: { sets: ground.sets, bakeOf: async (set) => (await ground.tiles.manifest(set)).contentHash } });
+      if (turn === this.turn && this.vessel) inner.fly(this.vessel);
+      await known;
+    } catch (e) {
+      inner.dispose();
+      throw e;
+    }
+    if (turn === this.turn) return true;
+    inner.dispose();
+    return false;
   }
 
   /** The server has other definitions or other ground than this process: they are read again. (Its program is not: the link says when that is too old.) */
@@ -138,12 +151,12 @@ class SocketLink implements PlayerLink {
     this.drawn = null;
     this.inner.dispose();
     try {
-      await this.join();
+      if (!(await this.join())) return;
       this.loading = false;
       // (A new link knows of no seat: it is asked for as soon as the server has the player back.)
       if (vessel) await this.resume(vessel);
     } catch (e) {
-      this.stuck = `cannot go on after the server changed: ${(e as Error).message}`;
+      if (!this.closed) this.stuck = `cannot go on after the server changed: ${(e as Error).message}`;
     } finally {
       this.loading = false;
     }
@@ -200,14 +213,17 @@ class SocketLink implements PlayerLink {
   }
 
   private closePage(): void {
+    this.turn++;
+    if (this.closed) return;
     this.closed = true;
     this.drawn = null;
     this.inner.dispose();
   }
 
   private async openPage(): Promise<void> {
-    await this.join();
-    this.closed = false;
+    if (!this.closed) return;
+    this.stuck = null;
+    if (await this.join()) this.closed = false;
   }
 
   private frame(): void {
