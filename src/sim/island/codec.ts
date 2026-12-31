@@ -70,7 +70,7 @@ const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
 /** Of a joint that was sent somewhere, and one that something is in the way of. */
-const MET: readonly Extract<IslandInput, { kind: 'joint' }>['met'][] = [undefined, 'halt', 'stop'];
+const MET = ['', 'halt', 'stop'] as const;
 const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use'];
 
 const indexIn = <T>(list: readonly T[], x: T, what: string): number => {
@@ -331,7 +331,7 @@ function wInput(w: Writer, i: IslandInput): void {
       wKey(w, i.key);
       wStr(w, i.joint);
       w.f64(i.to);
-      w.u8(indexIn(MET, i.met, 'way a joint is met'));
+      w.u8(indexIn(MET, i.met ?? '', 'way a joint is met'));
       break;
     case 'latch':
       wKey(w, i.key);
@@ -341,7 +341,7 @@ function wInput(w: Writer, i: IslandInput): void {
   }
 }
 
-const metIn = (met: (typeof MET)[number]): Pick<Of<'joint'>, 'met'> => (met === undefined ? {} : { met });
+const metIn = (met: (typeof MET)[number]): Pick<Of<'joint'>, 'met'> => (met === '' ? {} : { met });
 
 type Of<K extends IslandInput['kind']> = Extract<IslandInput, { kind: K }>;
 

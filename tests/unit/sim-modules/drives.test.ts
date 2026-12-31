@@ -14,7 +14,7 @@ import { utOfTick } from '@/sim/clock';
 import type { IslandImpl } from '@/sim/island/island';
 import { level } from '@/sim/island/jacks';
 import { driveAt, driveFor, drivesOf, driveState } from '@/sim/modules/drive';
-import { type AppliedOp, decodeIsland, type InputReceipt, type Island } from '@/sim/island';
+import { type AppliedOp, decodeIsland, decodeIslandInput, encodeIslandInput, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
 import { encodePerson } from '@/sim/person/codec';
 import { holdHere } from '@/sim/support/hold';
 import { encodeVessel, type Vessel } from '@/sim/vessel';
@@ -147,14 +147,17 @@ class Pair {
     const told = input(this.server.tick, what as never);
     const answer = this.server.applyInput(told);
     // (The page hears of what was accepted.)
-    if (answer.accepted) expect(this.page.applyInput(told)).toMatchObject({ accepted: true });
+    if (answer.accepted) this.hear(told);
     this.look();
     return answer;
+  }
+  private hear(told: IslandInput): void {
+    expect(this.page.applyInput(decodeIslandInput(encodeIslandInput(told)))).toMatchObject({ accepted: true });
   }
   step(): void {
     const { server } = stepBoth(this.server, this.page, this.pending);
     for (const o of server.ops) this.told.push(o.body.op === 'outcome' ? o.body.outcomes.join() : o.body.op);
-    for (const deed of server.deeds ?? []) expect(this.page.applyInput(deed)).toMatchObject({ accepted: true });
+    for (const deed of server.deeds ?? []) this.hear(deed);
     this.look();
     expect(replicaAgrees(this.server, this.page), `+${this.server.tick - TICK0}`).toBeNull();
   }
