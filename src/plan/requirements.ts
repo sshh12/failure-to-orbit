@@ -80,6 +80,8 @@ function landingNeeds(body: BodyId, s: PlanState, caps: Capabilities, w: PlanWor
   if (info === null) return [];
   const { atmosphere, name } = info.def;
   if (atmosphere === null) return [any(caps, (c) => c.space?.legs) ? null : 'No landing legs.'];
+  // (What has come down for good is judged by where it stands.)
+  if (s.landed && s.body === body && dvLeft(letGo(s)) <= 0) return [];
   const pastFire = s.body === body && !s.landed && v3.len(s.v) < SLOW_IN_AIR && apsidesOf(s, info).pe < floorOf(info.def);
   return [
     any(caps, (c) => c.space?.legs ?? c.space?.chutes) ? null : 'No landing legs and no parachutes.',
