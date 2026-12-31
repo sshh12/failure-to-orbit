@@ -836,6 +836,8 @@ export class ShardCore {
     this.acksTold.delete(m.session);
     if (this.byAccount.get(s.accountId) === s) this.byAccount.delete(s.accountId);
     if (!this.byAccount.has(s.accountId)) this.accountsGone.set(s.accountId, this.time.upMs());
+    // (Its page knows nobody when it is back: what befalls those it saw is kept for nobody until then.)
+    this.stream.meetsAnew(s.accountId);
     // Declared at once unless another session of the account took this one over (U16; D84, D89): the latches
     // and the grace begin, a waiting launch request is passed over.
     this.dir.lost(m.session, m.over);

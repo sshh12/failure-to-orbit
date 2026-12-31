@@ -29,6 +29,7 @@ const PARTS = {
   production: { rules: 'default', game: { OPERATOR_SWITCH: 'off', ADMISSION_CAP: 2 }, files: ['server/switch'] },
   observed: { files: ['client/observed'] },
   watched: { files: ['server/watch'] },
+  people: { files: ['client/people'] },
   ...Object.fromEntries(['ascent', 'entry', 'touchdown'].map((flight) => [flight, { env: { FLIGHTS: flight }, files: ['client/flights'] }])),
   ...Object.fromEntries([0, 250, 500, 750].map((seed) => [`reversals${seed}`, { env: { REVERSAL_FROM: seed, REVERSAL_COUNT: 250 }, files: ['client/reversals'] }])),
   client: { files: ['client/landings', 'client/cost', 'client/shardRig', 'client/join', 'client/town'] },

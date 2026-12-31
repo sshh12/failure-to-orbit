@@ -19,11 +19,13 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { inForce, tickAt } from '@/client/link/clock';
 import { FrameTable } from '@/client/link/frames';
+import { ClientLink } from '@/client/link';
+import { createNetStores, NetSession } from '@/client/net';
 import { type Drawn, DrawnFrames, partFrame } from '@/client/net/frames';
 import { PeopleSeen } from '@/client/net/people';
 import { DEG } from '@/core/math/scalar';
 import type { PersonKeyMessage, ServerMessage } from '@/core/contracts/wire';
-import { type ClientSession, decodeFrame, encodeFrame, encodeMessage, HandleTableIn, HandleTableOut, PERSON_MODES } from '@/net';
+import { type ClientSession, createLoopbackPair, decodeFrame, encodeFrame, encodeMessage, HandleTableIn, HandleTableOut, injectTransport, PERSON_MODES } from '@/net';
 import { DelayLine, roundTripProfile } from '@/net/injector/model';
 import { utOfTick } from '@/sim/clock';
 import { applyPose, landedPose } from '@/sim/island/scenarioStart';
@@ -134,6 +136,20 @@ class AtSea {
     if (r.report) absorb(host, h, r.report);
   }
 
+  /** Time goes by, and `flight` draws thirty times a second. */
+  async draws(flight: NetSession, seconds: number): Promise<SimSnapshot[]> {
+    const out: SimSnapshot[] = [];
+    for (let i = 0; i < seconds * 30; i++) {
+      await this.run(1 / 30);
+      if (flight.hasIsland && !flight.replica.island) continue;
+      await flight.terrainPending();
+      await flight.documents.unpacked();
+      flight.advance(1 / 30);
+      out.push(flight.snapshot());
+    }
+    return out;
+  }
+
   /** From here on their hands do what `how` says. */
   moves(name: string, how: (me: Person) => Hands): void {
     this.hands.set(name, how);
@@ -141,6 +157,23 @@ class AtSea {
 
   page(name: string, profile: ProfileName): Bot {
     return this.world.addBot(name, profileOf(profile, 3));
+  }
+
+  /** The link of a page that still shows its menu: it is on line, and the flight is put on it when the game is loaded. */
+  menu(accountId: string): { link: ClientLink; flight(): NetSession } {
+    const { world: w } = this;
+    const link = new ClientLink({
+      scheduler: w.scheduler,
+      connect: () => {
+        const [page, server] = createLoopbackPair(w.scheduler);
+        w.server.accept(server);
+        return injectTransport(page, profileOf('rtt150', 3), w.scheduler, [], {});
+      },
+      identity: { accountId, sign: () => new Uint8Array([1, 2, 3, 4]) },
+      build: w.server.build, defsHash: w.server.defsHash, random: () => 0.5, stores: createNetStores(w.rules),
+    });
+    link.start();
+    return { link, flight: () => new NetSession({ link, defs: w.defs, terrain: w.clientTerrain(), canonicalCut: w.server.cut }) };
   }
 
   person(name: string): Person {
@@ -326,6 +359,41 @@ describe('people on a ship at sea, over 150 ms', () => {
     expect(v3.dist(words.at(-1)!.person.p, stood)).toBeGreaterThan(1.5);
   }, 120_000);
 
+  it('a seat taken from the menu while the game still loads: the ship is never drawn without who was about all the while, on foot or in a seat, and nor in the next flight', async () => {
+    const at = await AtSea.begin();
+    await at.world.run(5);
+    at.comes('ann', 0, -20);
+    at.comes('bob', 4, -20);
+    at.moves('bob', stroller(2));
+    const { link, flight } = at.menu('helm');
+    await at.run(2);
+    let seated = false;
+    void link.universe.attach('hull').then((r) => (seated = r.ok));
+    await at.run(4);
+    expect(seated).toBe(true);
+    for (let i = 0; i < 2; i++) {
+      const page = flight();
+      const withShip = (await at.draws(page, 2)).filter((s) => s.vessels.length > 0);
+      expect(withShip.length).toBeGreaterThan(30);
+      for (const s of withShip) expect((s.people ?? []).map((p) => [p.name, p.own, p.mode]).sort()).toEqual([['ANN', false, 'stand'], ['BOB', false, 'stand'], ['HELM', true, 'station']]);
+      page.dispose();
+    }
+  }, 120_000);
+
+  it('whoever has left costs the server nothing: what befalls those they saw is kept for nobody', async () => {
+    const at = await AtSea.begin();
+    await at.world.run(5);
+    at.comes('ann', 0, -20);
+    const helm = at.page('helm', 'rtt150');
+    await at.world.seat(helm, 'hull');
+    await at.run(2);
+    expect(others(helm.last!).map((p) => p.name)).toEqual(['ANN']);
+    helm.line.leave();
+    await at.world.run(1);
+    at.give('ann', { kind: 'person', account: 'ann', op: { op: 'frame', frame: DECK_FRAME, p: { x: 1, y: -20, z: DECK_TOP }, v: v3.zero() } });
+    expect(at.world.server.feed.peopleWait('helm')).toBe(false);
+  }, 60_000);
+
   it('a line that breaks and is back: everybody is there once in every picture, and is somebody, before, meanwhile and after', async () => {
     const at = await AtSea.begin();
     await at.world.run(5);
@@ -433,8 +501,9 @@ class Yard {
     this.give('eve', { kind: 'rate', rate });
   }
 
-  look(name: string): Page {
-    const page = new Page(this, name);
+  /** `foresees`: the page has the island as well, and with it the body of whoever looks. */
+  look(name: string, foresees = false): Page {
+    const page = new Page(this, name, asItIs(this), foresees);
     this.pages.push(page);
     return page;
   }
@@ -516,13 +585,15 @@ class Page {
     private readonly yard: Yard,
     readonly name: string,
     private readonly drawing = asItIs(yard),
+    foresees = false,
   ) {
     const { h } = yard;
     this.places = new DrawnFrames(h.host.frames, [(ref) => drawing.part(ref)]);
     const clock = () => inForce(clockState(yard.clock, String, () => false), h.time.upMs());
     this.seen = new PeopleSeen({
       accountId: name, table: this.table, places: this.places, form: (id) => h.defs.parts[id]?.form ?? null, clock, upNow: () => h.time.upMs(), now: () => h.time.upMs(),
-      gravity: (id, r) => h.system.body(id).mu / (r * r), own: () => null,
+      gravity: (id, r) => h.system.body(id).mu / (r * r),
+      own: () => (foresees ? { person: yard.island.person(name)!.person as Person, aside: null } : null),
     });
   }
 
@@ -644,6 +715,39 @@ describe('people about a lander on the ground', () => {
     expect(outside.shown.map((x) => x.id)).toEqual(['ann']);
     expect(aboard.shown).toHaveLength(4);
   }, 60_000);
+
+  for (const foresees of [false, true]) {
+    it(`whoever takes a seat goes the way into it and then sits there, for the others and on their own page, which ${foresees ? 'foresees them' : 'is only told of them'}`, async () => {
+      const yard = await Yard.begin();
+      yard.comes('cat', CABIN, { x: 0.6, y: 6.06, z: 1.6 }, v3.unitY());
+      const [eve, cat] = [yard.look('eve'), yard.look('cat', foresees)];
+      await yard.run(2);
+      const key = { craft: 'lander', part: 'sc-frame' };
+      yard.give('cat', { kind: 'person', account: 'cat', op: { op: 'station', key, item: 'mate', path: 'side', station: 2, from: Math.ceil(yard.island.tick / 4) * 4 + 240 } });
+      const inShip = (page: Page): Vec3 => {
+        const v = page.last.vessels[0]!;
+        const part = v.parts.find((x) => x.instanceId === key.part)!;
+        return quat.rotateInv(part.localRot, v3.sub(quat.rotateInv(v.q, v3.sub(page.of('cat')!.poseRoot.p, v.rRoot)), part.localPos));
+      };
+      const pages = [eve, cat].map((page) => ({ page, last: inShip(page), most: 0 }));
+      await yard.run(5, {
+        each: () => {
+          for (const x of pages) {
+            const p = inShip(x.page);
+            x.most = Math.max(x.most, v3.dist(p, x.last));
+            x.last = p;
+          }
+        },
+      });
+      const seat = v3.fromTuple(yard.h.defs.parts['straddle-lander']!.form!.stations.find((x) => x.id === 'mate')!.at);
+      for (const { page, last, most } of pages) {
+        expect(page.of('cat'), page.name).toMatchObject({ own: page === cat, mode: 'station', station: { key, station: 'mate' }, helmet: true });
+        expect(v3.dist(last, seat), page.name).toBeLessThan(1e-3);
+        // No leap on the way, which is 1.6 m long. (Whoever is only told of their own body hears of it once a second while it moves.)
+        if (page === eve || foresees) expect(most, page.name).toBeLessThan(0.1);
+      }
+    }, 60_000);
+  }
 });
 
 describe('from one thing onto another', () => {

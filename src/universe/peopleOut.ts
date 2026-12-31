@@ -4,7 +4,7 @@
  *   persons     once: who came into sight and how they look, and whose number is free again (an entry with no id);
  *   personOp    what changed somebody's place at one stroke: another floor, a seat taken or left, a fall, waking up;
  *   people      again and again: where those are who move, in the frame of what carries them, the near ones most often;
- *   personKey   once a second: the session's own body whole, against which its page measures what it foresaw.
+ *   personKey   once a second: the session's own body on its feet, whole, against which its page measures what it foresaw.
  *
  * WHO STANDS STILL COSTS NEXT TO NOTHING: their place is said a few times, for the message is one that a later one may replace, and
  * then once a second. Who sets off again is said with the next message, however far away they are.
@@ -410,8 +410,8 @@ export class PeopleView {
     const due: { x: Here; t: Told }[] = [];
     for (const { x, far } of seen.values()) {
       const t = this.told.get(x.id);
-      // (One's own body is told whole, and seldom.)
-      if (t === undefined || x === own) continue;
+      // (One's own body is told whole, and seldom, while it is on its feet.)
+      if (t === undefined || (x === own && x.person.mode !== 'station')) continue;
       const since = now - t.sentMs;
       if (x.stamp !== t.stamp) {
         const every = TIERS.reduce<number>((ms, tier) => (far > tier.from ? tier.everyMs : ms), 0);

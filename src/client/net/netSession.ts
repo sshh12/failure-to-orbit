@@ -1704,11 +1704,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return s;
   }
 
-  /** One's own body on foot, on from its last step to the tick of the picture; null: it is in a seat, or in no island here. */
+  /** One's own body, on from its last step to the tick of the picture; null: it is in no island here, or has a seat it is not in yet. */
   private ownPerson(): ReturnType<PeopleHost['own']> {
     const island = this.replica.island;
-    const person = island?.seatOf(this.accountId) === null ? island.person(this.accountId)?.person : undefined;
-    if (!island || person === undefined) return null;
+    const person = island?.person(this.accountId)?.person;
+    if (!island || person === undefined || (person.mode !== 'station' && island.seatOf(this.accountId) !== null)) return null;
     const { tick } = island;
     const stride = cutStride(island.rate);
     return { person: { ...person, p: v3.addScaled(person.p, person.v, (tick % stride) / stride / STEPS_PER_SECOND) }, aside: this.ownBody.offset(tick) };

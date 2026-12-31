@@ -109,7 +109,7 @@ export interface PeopleHost {
   now(): number;
   /** m/s^2 at so far from the middle of a body. */
   gravity(bodyId: string, r: number): number;
-  /** One's own body where it is predicted, at the tick of the picture; null: it is in a seat, or nobody foresees it. */
+  /** One's own body where it is predicted, at the tick of the picture; null: nobody foresees it. */
   own(): { person: Readonly<Person>; aside: { move: Vec3; turn: number } | null } | null;
 }
 
@@ -244,7 +244,7 @@ export class PeopleSeen {
         continue;
       }
       const mine = one.entry.account === this.h.accountId;
-      const seen = mine && own !== null ? this.mine(one, own, s) : now === null || clock === null ? null : this.other(one, s, now, clock, dt, nowMs);
+      const seen = mine && own !== null ? this.mine(one, own, s, dt, nowMs) : now === null || clock === null ? null : this.other(one, s, now, clock, dt, nowMs);
       if (seen !== null) out.push({ ...seen, own: mine });
     }
     this.last = out;
@@ -264,14 +264,21 @@ export class PeopleSeen {
   }
 
   /** One's own body: on from its last step to the instant of the picture. */
-  private mine(one: One, { person, aside }: NonNullable<ReturnType<PeopleHost['own']>>, s: SimSnapshot): PersonSnapshot | null {
+  private mine(one: One, { person, aside }: NonNullable<ReturnType<PeopleHost['own']>>, s: SimSnapshot, dt: number, nowMs: number): PersonSnapshot | null {
+    one.at = null;
+    const { frame, hold } = person;
+    if (person.mode === 'station' && hold !== null && frame.kind === 'part') {
+      const sits: Stance = { ref: frame, mode: 'station', flags: flagsOf(person.body), p: person.p, v: v3.zero(), heading: 0, pitch: 0, q: null, seat: { ref: frame, item: hold.item } };
+      const seen = this.shown(one, sits, s, dt, nowMs);
+      return seen && { ...seen, tool: person.body.tool };
+    }
     const root = frameRoot(person.frame, s, this.h);
     if (root === null) return null;
     one.up = { ref: person.frame, v: person.up };
     const turn = aside === null ? 0 : (aside.turn * TURN) / (2 * Math.PI);
     const stance: Stance = { ref: person.frame, mode: person.mode, flags: 0, p: aside === null ? person.p : v3.add(person.p, aside.move), v: person.v, heading: headingOf(person as Person) + turn, pitch: person.pitch, q: person.q, seat: null };
     const pose: Pose = { p: stance.p, q: stance.q ?? standing(stance, person.up) };
-    one.at = one.drawn = null;
+    one.drawn = { ref: frame, seated: false, pose };
     return { ...this.worded(one, stance, by(root.pose, pose), root), helmet: person.body.helmet, lamp: person.body.lamp, hurt: person.body.hurt, tool: person.body.tool, hold: person.hold };
   }
 
