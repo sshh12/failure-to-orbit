@@ -130,7 +130,7 @@ describe('a worker whose file will never do', () => {
     file = what;
     const { worker, answers, errors } = start();
     worker.postMessage('say:first');
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(errors).toHaveLength(1);
     const until = asked.length;
     file = 'arrives';
@@ -148,7 +148,7 @@ describe('a worker whose file will never do', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(errors).toEqual([]);
     file = 'is gone';
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(errors).toHaveLength(1);
   });
 });

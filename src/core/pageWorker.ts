@@ -30,7 +30,7 @@ export function workerArrived(): void {
 
 /** Its file is here, and the worker did not start: the line may have failed between the two, but not so many times. */
 class NotStarted extends Error {}
-const STARTS = 4;
+const STARTS = 6;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -88,7 +88,7 @@ export function startWorker(make: (Worker: typeof globalThis.Worker) => Worker):
     };
     const res = await fetch(address).catch(cut);
     if (!res.ok) throw refusal("the worker's file", res);
-    // (To the end: then the next start finds it in the browser's cache.)
+    // (To the end, so that a browser that keeps it has it for the next start.)
     await res.arrayBuffer().catch(cut);
     throw new NotStarted("the worker's file came and does not run");
   };
