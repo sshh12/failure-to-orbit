@@ -214,7 +214,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
       loaded: vessel.links.some((l) => l.join === 'latch' && vessel.parts[l.a]!.craft === craft && vessel.parts[l.b]!.craft !== craft),
     },
   };
-  const burn = joined === null && state.stages[0]?.lit ? drops[0]!.burn : null;
+  const burn = state.stages[0]?.lit ? drops[0]!.burn : null;
   const shell = burn === null ? 0 : shellOf(vessel, craft, burn.engines);
   if (shell > 0) state.shell = shell;
   return joined === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, joined.id, drops) };

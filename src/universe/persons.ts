@@ -248,14 +248,17 @@ export function seatsIn(u: UniverseCore, craft: CraftId): SeatPlace[] {
   return [...all.filter((x) => x.first), ...all.filter((x) => !x.first)].map((x) => x.at);
 }
 
-/** Somebody else sits there. */
-export function seatTaken(u: UniverseCore, at: Pick<SeatPlace, 'key' | 'item'>, who: PrincipalId): boolean {
-  for (const p of u.pilots.values()) if (p.principal !== who && p.vesselId !== null && p.seatAt?.item === at.item && samePart(p.seatAt.key, at.key)) return true;
+/** Another person sits there, or for a goal another goal: a person and a goal share a station. */
+export function seatTaken(u: UniverseCore, at: Pick<SeatPlace, 'key' | 'item'>, who: PrincipalId, kind = u.pilots.get(who)?.kind ?? 'session'): boolean {
+  for (const p of u.pilots.values()) if (p.principal !== who && p.kind === kind && p.vesselId !== null && p.seatAt?.item === at.item && samePart(p.seatAt.key, at.key)) return true;
   return false;
 }
 
-/** Where an island puts who names no place: the first free one the craft is flown from. */
-export const seatGiven = (u: UniverseCore, craft: CraftId, who: PrincipalId): SeatPlace | null => seatsIn(u, craft).find((s) => s.helm && !seatTaken(u, s, who)) ?? null;
+/** Where an island puts who names no place: the first free one the craft is flown from; a goal goes to where somebody flies it already. */
+export function seatGiven(u: UniverseCore, craft: CraftId, who: PrincipalId): SeatPlace | null {
+  const free = seatsIn(u, craft).filter((s) => s.helm && !seatTaken(u, s, who));
+  return (u.pilots.get(who)?.kind === 'goal' ? free.find((s) => seatTaken(u, s, who, 'session')) : undefined) ?? free[0] ?? null;
+}
 
 /** Where the hips are of who sits there, and how they look; a part without a shape says nothing but that they are in it. */
 export function hipsAt(u: UniverseCore, key: PartKey, item: string | null): Omit<Standing, 'frame'> {
