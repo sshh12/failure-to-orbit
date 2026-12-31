@@ -88,21 +88,22 @@ test('the full picture takes over behind the menu without a stutter as it fades 
   await page.goto(appUrl('/?mute=1'));
   await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 90_000 });
   expect(await page.evaluate(() => document.documentElement.dataset['graphics'])).toBe('lite');
-  await saveScreenshot(page, 'gate', 'picture-lite');
+  const ready = await page.evaluate(() => performance.now());
   await page.waitForFunction(() => document.documentElement.dataset['graphics'] === 'full', undefined, { timeout: 150_000 });
   await page.waitForTimeout(3000);
   await saveScreenshot(page, 'gate', 'picture-full');
-  const told = await page.evaluate(() => {
+  const told = await page.evaluate((from) => {
     const { frames, changes } = (window as unknown as { __watched: Watched }).__watched;
     const at = changes.find((c) => c.to === 'full')!.at;
     const longest = (from: number, to: number): number => {
       const inside = frames.filter((t) => t >= from && t <= to);
       return Math.max(...inside.slice(1).map((t, i) => t - inside[i]!));
     };
-    return { fade: longest(at - 50, at + 700), behind: longest(at - 20_000, at), at };
-  });
-  console.log(`[picture] lite to full at ${(told.at / 1000).toFixed(1)} s of the page; longest frame of the fade ${told.fade.toFixed(1)} ms, of the 20 s before it ${told.behind.toFixed(1)} ms`);
+    return { fade: longest(at - 50, at + 700), behind: longest(at - 20_000, at), made: longest(from, at), at };
+  }, ready);
+  console.log(`[picture] lite to full at ${(told.at / 1000).toFixed(1)} s of the page; longest frame of the fade ${told.fade.toFixed(1)} ms, of the 20 s before it ${told.behind.toFixed(1)} ms, since the menu was there ${told.made.toFixed(1)} ms`);
   expect(told.fade).toBeLessThan(50);
+  expect(told.made, 'the display does not stand still while the full picture is made behind the menu').toBeLessThan(250);
 
   // The player's own choice, on the settings' first row: the lowest preset is the simple picture.
   await page.keyboard.press('Enter');

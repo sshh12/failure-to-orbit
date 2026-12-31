@@ -16,7 +16,7 @@ import { ask, hashOf, hostPage, type HostOptions, type PageHost } from './pageHo
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const { keepPrevious } = (await import(pathToFileURL(path.join(ROOT, 'deploy', 'build', 'keep-previous.mjs')).href)) as { keepPrevious(o: { from: string; into: string; log(line: string): void }): Promise<unknown> };
 
-/** A graphics card that passes the gate and draws nothing. Without `?card` it is gone when the gate has passed: such a device has the menu alone. */
+/** With `?card` a graphics card that passes the gate and draws nothing; without it none, and such a device has the menu alone. */
 const CARD = (): void => {
   const adapter = {
     info: { vendor: 'test', architecture: 'test' },
@@ -25,7 +25,7 @@ const CARD = (): void => {
     requestDevice: () => Promise.resolve({ destroy: () => undefined }),
   };
   const gpu = { requestAdapter: () => Promise.resolve(adapter), getPreferredCanvasFormat: () => 'bgra8unorm' };
-  Object.defineProperty(Navigator.prototype, 'gpu', { configurable: true, get: () => (document.documentElement?.dataset['gate'] === 'pass' && !location.search.includes('card') ? undefined : gpu) });
+  Object.defineProperty(Navigator.prototype, 'gpu', { configurable: true, get: () => (location.search.includes('card') ? gpu : undefined) });
 };
 
 describe.skipIf(!fs.existsSync(chromium.executablePath()))('the built page', () => {
