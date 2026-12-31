@@ -12,6 +12,7 @@ import { buildAirframe } from '@/sim/air/build';
 import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
 import { encodePerson } from '@/sim/person/codec';
+import { holdOn } from '@/sim/support/hold';
 import type { Vessel } from '@/sim/vessel';
 import { box, DECK_TOP, floatingHull, hullOf, yardSetup } from '../docking/stacks';
 import { input, loadLibrary, PILOT, stepBoth, type Setup } from '../sim-island/helpers';
@@ -426,5 +427,30 @@ describe('a catapult', () => {
     expect(press(island, 'catapult', 'dan')).toBeNull();
     expect(gear(island, 'd', 'launchBar')).toMatchObject({ phase: 'off', engaged: null });
     expect(shield(island)).toBe(0);
+  });
+
+  it('sends off a jet that fell asleep on the shuttle, which nobody else has got meanwhile', () => {
+    const { island } = under('hull');
+    onShuttle(island, 'launched', 'a');
+    flapsOut(island, 'a');
+    run(island, 1);
+    expect(press(island, 'catapult')).toBeNull();
+    run(island, 2);
+    const a = vessel(island, 'a');
+    a.hold = holdOn('asleep', { kind: 'part', craft: HULL, part: 'box' }, onDeck(island, 'a'), quat.mul(quat.conj(vessel(island, HULL).q), a.q));
+    a.surface = 'landed';
+    run(island, 30);
+    expect(a.hold).toMatchObject({ kind: 'asleep' });
+    onShuttle(island, 'launched', 'b', { pilot: 'bea' });
+    expect(press(island, 'catapult', 'bea')).toBe('This catapult is not ready yet');
+    island.remove('b', 'removed');
+    expect(press(island, 'launch')).toBeNull();
+    const { vEnd } = gear(island, 'a', 'launchBar');
+    let fastest = 0;
+    for (let i = 0; i < 400; i++) {
+      island.step();
+      fastest = Math.max(fastest, v3.dist(vessel(island, 'a').v, vessel(island, HULL).v));
+    }
+    expect(Math.abs(fastest - vEnd)).toBeLessThan(2);
   });
 });

@@ -77,7 +77,8 @@ export const launchBar: KindOf<'launchBar'> = {
     inner('resetUntil', 'f64', { dated: true }),
   ],
   grip: { on: (s) => (s.engaged === null ? null : { part: s.engaged, module: s.catapult }), lose: letGo },
-  busy: { words: 'is on a catapult', now: (_def, s) => s.phase !== 'off' },
+  // (Whoever only waits on the shuttle may fall asleep there; the shot wakes them.)
+  busy: { words: 'is on a catapult', now: (_def, s) => s.phase === 'stroke' },
   fit: (_s, { p, def }): Vec3 => partPoint(p, def.at),
   update(c, _def, s) {
     // (Until then the catapult it has left is not ready again.)
