@@ -8,6 +8,12 @@ import { crewView, mayUse } from './rights';
 /** The ships an account can take the seat of: its own, then what it shares. */
 export const flyableShips = (stores: Pick<ClientStores, 'ships' | 'sharedShips'>): ShipRecord[] => [...stores.ships.get(), ...(stores.sharedShips?.get() ?? []).map((s) => s.ship)];
 
+/** The ships that are the account's or belong to a crew of its own: what it left waiting, whoever of them flew it last. */
+export function ownShips(stores: Pick<ClientStores, 'ships' | 'sharedShips' | 'crews'>): ShipRecord[] {
+  const crews = stores.crews?.get()?.mine ?? [];
+  return [...stores.ships.get(), ...(stores.sharedShips?.get() ?? []).filter((s) => crews.some((c) => c.id === s.ownerId)).map((s) => s.ship)];
+}
+
 /** "Yours", "ANN's", or the name of a crew of the player's. */
 export function whose(owner: OwnerId, crews: CrewsState): string {
   if (owner === crews.me) return 'Yours';

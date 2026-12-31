@@ -60,7 +60,7 @@ const sample = (seq: number, applyTick: number) => ({ seq, applyTick, station: 1
 
 describe('protocol 7', () => {
   it('the two messages have their codes', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(27);
+    expect(WIRE_PROTOCOL_VERSION).toBe(28);
     const rules = decodeOne(encodeMessage({ type: 'rules', rules: DEFAULT_UNIVERSE_RULES })) as Extract<ServerMessage, { type: 'rules' }>;
     expect(rules.rules.limits).toMatchObject({ nearReach: 300_000, nearBand: 20_000, nearRate: 20, nearFarRate: 2, nearWarmTau: 60, relevantDistance: 2_000_000 });
     expect(rules.rules).toEqual(DEFAULT_UNIVERSE_RULES);
@@ -341,7 +341,7 @@ describe('protocol 7', () => {
     expect(clock({ kind: 'rejoin', toTick: 480, toClockId: 'live', label: 'REJOIN' }).length - clock({ kind: 'rejoin', toTick: 480, toClockId: '', label: 'REJOIN' }).length).toBe(4);
 
     const base: ShipRecord = { ...sampleOf((g) => randomMessage('ships', g).ships[0]) };
-    const ships = (s: ShipRecord): Uint8Array => encodeMessage({ type: 'ships', ships: [s] });
+    const ships = (s: ShipRecord): Uint8Array => encodeMessage({ type: 'ships', ships: [s], slots: 0 });
     const back = (s: ShipRecord): ShipRecord => (decodeOne(ships(s)) as Extract<ServerMessage, { type: 'ships' }>).ships[0]!;
     expect(back({ ...base, liftoffTick: 4800 }).liftoffTick).toBe(4800);
     expect(back({ ...base, liftoffTick: null }).liftoffTick).toBeNull();

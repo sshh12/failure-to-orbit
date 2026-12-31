@@ -394,13 +394,13 @@ describe('the stores from the socket, through the real server half', () => {
     const removed: RemovedShip[] = [{ craftId: 'c9', vesselId: 'c9', name: 'Old', vehicleId: 'veh', reason: 'expired', removedWallMs: wall - 5000, boardable: true }];
     const moved: MovedShip[] = [{ craftId: 'c1', vesselId: 'c1', name: 'One', vehicleId: 'veh', awayFromVesselId: 'c2', distance: 57, movedWallMs: wall - 4000 }];
     const s = bot.session.stores;
-    push({ type: 'ships', ships: [ship('c1')], removed, moved });
+    push({ type: 'ships', ships: [ship('c1')], slots: 0, removed, moved });
     await world.run(0.5);
     expect(s.ships.get().map((x) => x.name)).toEqual(['c1']);
     expect(s.removedShips!.get()).toEqual(removed);
     expect(s.movedShips!.get()).toEqual(moved);
     const kept = s.removedShips!.get();
-    push({ type: 'ships', ships: [ship('c1'), ship('c2')] });
+    push({ type: 'ships', ships: [ship('c1'), ship('c2')], slots: 0 });
     await world.run(0.5);
     expect(s.ships.get().map((x) => x.name)).toEqual(['c1', 'c2']);
     expect(s.removedShips!.get()).toBe(kept);

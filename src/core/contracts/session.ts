@@ -82,6 +82,8 @@ export interface ClientStores {
   movedShips?: Store<readonly MovedShip[]>;
   /** What the account may fly through its crews; absent: a session without crews. */
   sharedShips?: Store<readonly SharedShip[]>;
+  /** Ship slots of the account that are taken (`ShipsMessage.slots`); absent: a session that counts none. */
+  shipSlots?: Store<number>;
   /** Null until the server has said it; absent: a session without crews. */
   crews?: Store<CrewsState | null>;
   /** The assembly the pilot is aboard; null when the vessel is a single craft. */

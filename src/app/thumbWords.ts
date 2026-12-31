@@ -126,6 +126,7 @@ const ARROW = /[←→↑↓]$/;
 /** Said of keys, and what it is for thumbs. */
 const SAID: readonly (readonly [RegExp, string])[] = [
   [/\bthe stage key\b/gi, 'Stage'],
+  [/\b(the )?SAS\b/gi, 'Steady'],
   [/\bHold the key\b/g, 'Keep it pushed'],
   [/\bShort taps\b/g, 'Short pushes'],
   // (The number beside the ball is a desk's.)
