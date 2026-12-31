@@ -54,6 +54,8 @@ interface Rib {
   calm: number;
   /** Steepest slope of the waves a strip carries. */
   waves: number;
+  /** Which of the foam's streaks lies here. */
+  streak: number;
 }
 /** The wake as it is drawn: its strips, one after another. */
 function seen(s: Pick<Sailed, 'track' | 'pose'>): Rib[][] {
@@ -63,7 +65,7 @@ function seen(s: Pick<Sailed, 'track' | 'pose'>): Rib[][] {
   return ribs.strips.map(({ first, count }) =>
     Array.from({ length: count }, (_, i) => {
       const o = (first + i) * RIB_FLOATS;
-      return { x: d[o]!, y: d[o + 1]!, half: Math.hypot(d[o + 2]!, d[o + 3]!), foam: d[o + 4]! * Math.exp(-d[o + 5]!), calm: d[o + 7]!, waves: Math.hypot(d[o + 10]!, d[o + 11]!) };
+      return { x: d[o]!, y: d[o + 1]!, half: Math.hypot(d[o + 2]!, d[o + 3]!), foam: d[o + 4]! * Math.exp(-d[o + 5]!), calm: d[o + 7]!, waves: Math.hypot(d[o + 10]!, d[o + 11]!), streak: d[o + 13]! };
     }),
   );
 }
@@ -125,6 +127,20 @@ describe.each(hulls)('the wake of $id', ({ module, solids, outline }) => {
     for (const p of points) expect(Math.abs(p.at.y * Math.cos(0.3) - p.at.x * Math.sin(0.3))).toBeLessThan(0.02);
     // And its last piece still hangs at her stern.
     expect(Math.hypot(s.track.ways[0]!.points[0]!.at.x - s.x, s.track.ways[0]!.points[0]!.at.y - s.y)).toBeCloseTo(-outline.stern, 6);
+  });
+
+  it('has foam in streaks that lie still in the water while she sails on', () => {
+    const speed = 7;
+    const t = (2 * length) / speed + 20;
+    // The streak so far along her straight way, m. She has begun to slow down.
+    const at = (t1: number, way: number): number => {
+      const band = seen(sail(outline, (s) => [speed * Math.min(1, Math.max(0, 1 - (s - t) / 20)), 0], t1, 60)).find((strip) => strip.some((r) => r.calm > 0))!.map((r) => ({ way: r.x * Math.cos(0.3) + r.y * Math.sin(0.3), streak: r.streak }));
+      const i = band.findIndex((r) => r.way < way);
+      const [a, b] = [band[i - 1]!, band[i]!];
+      return a.streak + ((b.streak - a.streak) * (a.way - way)) / (a.way - b.way);
+    };
+    for (const later of [4.3, 60]) for (const way of [0.2 * length, 0.7 * length, 1.5 * length]) expect(at(t + later, way)).toBeCloseTo(at(t, way), 2);
+    expect(at(t, 0.7 * length)).toBeGreaterThan(at(t, 0.2 * length));
   });
 
   it('is the same at 60 and at 144 pictures a second', () => {

@@ -14,6 +14,7 @@ import { FOAM_LEVELS, FOAM_MAP_DISTANCE, FOAM_MAP_PIXEL, FOAM_PAST, FOAM_READ_PI
 import { LACE_SIZE } from '../foamLace';
 import { LOD_RANGE, MORPH_FRACTION, PATCH_CELLS } from '../nearField';
 import { WAKE_FINEST, WAKE_RIM, WAKE_STACKS, WAKE_TEXELS, WAKE_WINDOWS } from '../wakeMap';
+import { FOAM_LATTICE_WGSL } from './latticeWgsl';
 import { FOAM_STREAK_PERIOD } from './waves';
 
 /**
@@ -272,25 +273,7 @@ fn oceanBedNormal(px: vec2i, up: vec3f) -> vec4f {
   return vec4f(select(-n, n, dot(n, up) >= 0.0), 1.0);
 }
 
-/// A hash in [0, 1) of the lattice point 'i', the lattice wrapped every 'period' cells.
-fn oceanStreakHash(i: vec2f, period: vec2f) -> f32 {
-  let w = i - period * floor(i / period);
-  var h = u32(w.x) * 374761393u + u32(w.y) * 668265263u;
-  h = (h ^ (h >> 13u)) * 1274126177u;
-  h = h ^ (h >> 16u);
-  return f32(h) * (1.0 / 4294967296.0);
-}
-
-/// Value noise at lattice coordinate 'q' on a lattice that repeats every 'period' cells.
-fn oceanStreakLattice(q: vec2f, period: vec2f) -> f32 {
-  let i = floor(q);
-  let f = q - i;
-  let s = f * f * (3.0 - 2.0 * f);
-  let a = mix(oceanStreakHash(i, period), oceanStreakHash(i + vec2f(1.0, 0.0), period), s.x);
-  let b = mix(oceanStreakHash(i + vec2f(0.0, 1.0), period), oceanStreakHash(i + vec2f(1.0, 1.0), period), s.x);
-  return mix(a, b, s.y);
-}
-
+${FOAM_LATTICE_WGSL}
 /// THE FOAM'S WIND STREAKS: where on the water foam gathers, 0..1 with a mean of a half, at plane
 /// offset 'p' (m) for a pixel of footprint 'fp' (m). Old foam does not lie evenly: the wind and the currents it drives
 /// draw it into streaks along the wind and leave lanes of clear water between them. Two octaves of noise fixed to
@@ -1377,10 +1360,10 @@ struct FsOut {
   }
   if (foamOn && wake.x > 0.0) {
     // Churned water is fresh, thick foam only where a hull works it; what it leaves is old foam: lace with the water
-    // showing through, which gathers in the wind's streaks as it thins.
+    // showing through.
     let fresh = smoothstep(0.75, 0.98, wake.x);
     breaker = max(breaker, 0.6 * fresh);
-    density = 1.0 - (1.0 - density) * (1.0 - saturate(0.85 * wake.x * mix(0.2 + 1.6 * oceanFoamStreaks(in.planeF, fpTex), 1.0, fresh)));
+    density = 1.0 - (1.0 - density) * (1.0 - saturate(0.85 * wake.x));
   }
   // The foam of an impact, R the hull's radius at the waterline:
   //  - a DENSE PATCH OF AERATED WATER laid by the spray falling back and the rebound breaking (OCEAN_IMPACT_LAID),
@@ -1395,7 +1378,9 @@ struct FsOut {
   //  - its light the surf's (surfShare: no more than falls on it).
   var splashOld = 0.0;   // density of impact foam that is a film of bubbles
   var impactFoam = 0.0;  // density of impact foam (all of it)
-  var aerated = select(0.0, OCEAN_WAKE_AERATED * wake.x, foamOn);     // bubbles under the surface (0..1)
+  // (Bubbles under the surface, 0..1. Behind a ship the finest take some four times as long to come up as those that make her
+  // foam: where the water is churned it stays pale long after it was white.)
+  var aerated = select(0.0, OCEAN_WAKE_AERATED * min(sqrt(sqrt(wake.x)), max(wake.x, wake.y)), foamOn);
   for (var i = 0u; i < min(oceanU.counts.z, OCEAN_MAX_RIPPLES) && foamOn; i++) {
     let r = oceanU.ripples[i];
     let life = oceanU.foam.w;

@@ -14,8 +14,9 @@
  */
 import type { RenderContext } from '@/core/contracts/render';
 import type { Tracked } from '@/render/core';
-import { RIB_FLOATS, type Ribs } from '../shared/wake';
+import { RIB_FLOATS, STREAK_CELLS, type Ribs } from '../shared/wake';
 import type { OceanPipelines } from './pipelines';
+import { FOAM_LATTICE_WGSL } from './shaders/latticeWgsl';
 
 /** Levels of the stacks: the first reaches over all of a wake that lasts, the others over what of it is seen well. */
 export const WAKE_STACKS: readonly number[] = [8, 4, 4];
@@ -78,6 +79,21 @@ struct WakeVertex {
   @location(1) wave: vec4f,     // phase, 1 = foam on the crests only, slope at its steepest
   @location(2) across: vec3f,   // way from the middle, the edge there, the edge of the white water (m: these run straight over a strip that widens)
   @location(3) thin: f32,       // 1 = narrower than the texels
+  @location(4) along: f32,      // place along the track, in lengths of its streaks
+  @location(5) @interpolate(flat) texel: f32,   // m
+}
+
+${FOAM_LATTICE_WGSL}
+/// How foam that is 'faded' old gathers in lines along the track, about a mean of one: 'v' = place across the white water, -1..1,
+/// 'wide' = half its width, m. The hull's screws and the eddies behind her draw it out lengthwise, whatever the wind does.
+fn wakeLines(along: f32, v: f32, wide: f32, faded: f32, texel: f32) -> f32 {
+  let period = vec2f(${STREAK_CELLS}.0, 64.0);
+  let cell = wide / 4.0;
+  let a = oceanStreakLattice(vec2f(along, 4.0 * v), period);
+  let b = oceanStreakLattice(vec2f(3.0 * along, 11.0 * v), period * vec2f(3.0, 1.0));
+  // (Each fades to its mean where the texels no longer hold it.)
+  let n = 0.65 * (a - 0.5) * (1.0 - smoothstep(0.4, 1.0, texel / cell)) + 0.35 * (b - 0.5) * (1.0 - smoothstep(0.15, 0.4, texel / cell));
+  return 1.0 + 1.6 * (smoothstep(-0.25, 0.25, n) - 0.5) * min(faded, 1.0);
 }
 
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) window: u32) -> WakeVertex {
@@ -98,6 +114,8 @@ struct WakeVertex {
   o.wave = vec4f(wave.x + wave.y * across * wider, wakeRibs[rib + 3u].x, wave.zw / wider);
   o.across = vec3f(across * half, half, cover.z) * wider;
   o.thin = smoothstep(1.0, 1.6, wider);
+  o.along = wakeRibs[rib + 3u].y;
+  o.texel = w.w;
   return o;
 }
 
@@ -115,7 +133,8 @@ struct WakeTexel {
   // (Across a thin one: whatever its place between the texels, what they make of it adds up to the same.)
   let tent = 1.6 * (1.0 - u);
   let even = mix(1.0 - smoothstep(0.6, 1.0, abs(i.across.x) / max(i.across.z, 1e-4)), tent * i.across.z / i.across.y, i.thin);
-  let white = mix(even, bell * mix(0.1875, crest * crest * crest * crest, held), i.wave.y);
+  let lines = wakeLines(i.along, i.across.x / max(i.across.z, 1e-4), i.across.z, i.cover.y * (1.0 - i.wave.y), i.texel);
+  let white = mix(even * lines, bell * mix(0.1875, crest * crest * crest * crest, held), i.wave.y);
   var o: WakeTexel;
   o.cover = vec2f(i.cover.x * exp(-i.cover.y) * white, i.cover.z * mix(1.0 - smoothstep(0.6, 1.0, u), tent, i.thin));
   o.slope = i.wave.zw * (-sin(i.wave.x) * bell * held);
