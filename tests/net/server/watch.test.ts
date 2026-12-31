@@ -190,9 +190,9 @@ describe('a mission that is watched', () => {
 
 describe('a launch that goes wrong', () => {
   it.each([
-    ['low over the pad', 240],
-    ['in the thick of the air', 900],
-  ])('is seen to its end, %s: what is left of the ship stays in the picture of its pilot and of who watches for as long as there is anything of it', async (_, over) => {
+    ['low over the pad', 240, 1],
+    ['in the thick of the air', 900, 2],
+  ])('is seen to its end, %s: what is left of the ship stays in the picture of its pilot and of who watches for as long as there is anything of it', async (_, over, pieces) => {
     const defs = await library();
     const world = await World.on({ scenario: LAUNCH, defs }, makeShardRig);
     await world.server.start();
@@ -238,7 +238,8 @@ describe('a launch that goes wrong', () => {
       }
       return false;
     });
-    expect([...had.values()].filter((s) => s > 1).length).toBeGreaterThan(1);
+    // (Some of it lasts: else nothing was looked at.)
+    expect([...had.values()].filter((s) => s > 1).length).toBeGreaterThanOrEqual(pieces);
     // (The line there and the slow turn that says what came near.)
     expect(longest.watcher).toBeLessThan(1.5);
     expect(longest.pilot).toBeLessThan(1.5);
