@@ -74,8 +74,8 @@ export async function createPicture({ canvas, gpu, defs, settings, tileSource, r
         setUploadBudget: () => undefined,
         stats: () => ({ stream: { queued: lite.groundStats.waiting, loading: lite.groundStats.loading, uploading: 0 }, bodies: {} }),
         residency: () => {
-          const { drawn, waiting, loading } = lite.groundStats;
-          return { wantedLevel: 0, residentLevel: 0, wanted: [drawn + waiting + loading], resident: [drawn] };
+          const { drawn, level, waiting, loading } = lite.groundStats;
+          return { wantedLevel: level, residentLevel: level, wanted: [drawn + waiting + loading], resident: [drawn] };
         },
         materials: () => ({}),
         settledAt: (bodyId, dir) => lite.groundReadyAt(bodyId, dir),
