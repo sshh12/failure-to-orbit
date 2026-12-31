@@ -153,7 +153,7 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
     walks(who, east, north, clockId) {
       const { p } = spot(east, north);
       rg.u.account(who);
-      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body }, mode: 'stand', p, up: v3.normalize(p), v: v3.zero(), hold: null, body: { suit: 'suit' }, clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
+      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body }, mode: 'stand', p, up: v3.normalize(p), v: v3.zero(), q: null, hold: null, body: { suit: 'suit' }, clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
       rg.u.persons.set(doc.id, { doc, island: null, goneUpMs: null });
     },
     ask: (who, id, op) => {

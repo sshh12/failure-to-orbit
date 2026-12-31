@@ -86,7 +86,7 @@ async function yard(): Promise<Yard> {
     walks(who, east, clockId = 'live') {
       const { p, up } = spot(east);
       rg.u.account(who);
-      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body: moon }, mode: 'stand', p, up, v: v3.zero(), clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
+      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body: moon }, mode: 'stand', p, up, v: v3.zero(), q: null, clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
       rg.u.persons.set(doc.id, { doc, island: null, goneUpMs: null });
     },
     at(id) {

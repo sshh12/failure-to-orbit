@@ -125,6 +125,8 @@ document of the directory (`src/universe/persons.ts`), and whoever comes back is
 Whoever is on their feet is in an **island** like a ship, with the ships near them or with people alone, and the island steps only while
 somebody in it moves: who stands costs nothing. They follow what they stand on, else whoever is near, and go over from one island to
 another where they are (`src/universe/host/walkers.ts`); the directory says in which island somebody is (`src/universe/walkers.ts`).
+Without weight they float in the frame of the craft near them, on a line to it when they are outside; in the water they swim. Whoever swims
+or drifts outside is fetched: aboard the nearest ship with a place for it, one of the world on her round too, else ashore.
 Sitting down at a helm takes the craft as a launch does, getting up gives it back. On foot nobody goes faster than physics is stepped,
 and a clock that nobody flies on any more is left for the live one. An island ends when the last has gone.
 
@@ -140,7 +142,7 @@ One sits down at a **station**, a seat of a part; the station names a **profile*
 (`data/defs/controls`). Keys, pad and thumbs are mapped to it by a **scheme**, data too; the page still maps its keys to the rocket's
 profile in code (W1), and whoever has the numbers of another profile gives them with `SimSession.setHands` and `act`. A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
 names another station than its sender's steers nothing and is answered. A channel is moved by the hand, by an **assist law** (hold a
-heading) or by a plan; what a hand takes, the other gives up, group by group, and a plan gets it back only when asked. The state of the
+heading, or fly by speed: beside a port, or over the ground) or by a plan; what a hand takes, the other gives up, group by group, and a plan gets it back only when asked. The state of the
 controls stands in the vessel, so it is saved, carried and followed like the rest of it. Practice and the shared universe rest levers on
 the same steps (a stick 1/127, a throttle 1/65535).
 
