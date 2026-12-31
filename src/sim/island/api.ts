@@ -1135,6 +1135,8 @@ export interface Island {
   offers(accountId: string, shown?: Pick<Offer, 'verb' | 'key' | 'item'> | null): Offer[];
   /** Where an account sits in this island; null = nowhere. */
   seatOf(accountId: string): Seated | null;
+  /** The act is one of its author's own hands, which only the authoritative island judges, and only at its tick: no replica of theirs can tell whether it will be taken. */
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean;
   /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */
   inputOf(accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput;
   /** The same read backwards; null for an input that is no hand's. */

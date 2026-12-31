@@ -324,7 +324,7 @@ export function seatsAgree(host: HostImpl, h: HostedIsland): void {
       if (seat === null) u.holder.gotUp(h.id, account, h.island.tick, epochOf(host, h.id));
       else if (seat.part !== null && seat.item !== null) {
         if (u.vessels.get(seat.vesselId)?.status === 'passive') u.holder.board(h.id, seat.vesselId, epochOf(host, h.id));
-        u.holder.satDown(h.id, account, { vesselId: seat.vesselId, place: { key: seat.part, item: seat.item }, number: seat.number }, h.island.tick, epochOf(host, h.id));
+        u.holder.satDown(h.id, person, { vesselId: seat.vesselId, place: { key: seat.part, item: seat.item }, number: seat.number }, h.island.tick, epochOf(host, h.id));
       }
       drain(host);
       if (host.islands.get(h.id) !== h) return;

@@ -3,7 +3,7 @@ import type { InputAcceptance } from '@/core/contracts/universe';
 import type { InputReceipt, IslandInput } from '@/sim/island';
 import type { HostImpl } from '../host';
 import { absorb } from './absorb';
-import { advanceIsland } from './advance';
+import { advanceIsland, apart } from './advance';
 import type { HostedIsland, InputFate, SeatInput } from './api';
 import { settle } from './effects';
 import { giveInput } from './journal';
@@ -34,18 +34,19 @@ export interface QueuedInput {
 /**
  * An input of a pilot on the vessel it is seated in, or of somebody on foot (`vesselId` ''), stamped by them for `stampTick` (default: now).
  * Applied at the stamp when the island has not stepped it yet, else at the island's tick; every accepted
- * input is acknowledged with its applied tick (`HostListener.inputApplied`, the wire's `inputAck`).
+ * input is acknowledged with its applied tick (`HostListener.inputApplied`, the wire's `inputAck`). `awaited`: it is an act that is
+ * only judged at its stamp, and what comes of it is told then (`HostListener.pressed`).
  */
-export function pilotInput(host: HostImpl, accountId: string, input: SeatInput, stampTick?: number): { acceptance: InputAcceptance; receipt: InputReceipt | null; seq: number; fate: InputFate | null } {
+export function pilotInput(host: HostImpl, accountId: string, input: SeatInput, stampTick?: number): { acceptance: InputAcceptance; receipt: InputReceipt | null; seq: number; fate: InputFate | null; awaited: boolean } {
   const h = input.vesselId === '' ? walksIn(host, accountId) : islandOfMember(host, input.vesselId);
   const rec = h ? host.u.islands.get(h.id) : null;
   const seq = (host.inputSeq.get(accountId) ?? 0) + 1;
-  if (!h || !rec) return { acceptance: { accepted: false, reason: 'unknownIsland' }, receipt: null, seq, fate: null };
+  if (!h || !rec) return { acceptance: { accepted: false, reason: 'unknownIsland' }, receipt: null, seq, fate: null, awaited: false };
   // (An island that rests stands where its last landing left it: it comes to its clock's tick first.)
   rouse(host, h);
   const stamp = stampTick ?? h.island.tick;
   const acceptance = host.u.holder.acceptInput(h.id, rec.epoch, stamp, h.island.tick);
-  if (!acceptance.accepted) return { acceptance, receipt: null, seq, fate: null };
+  if (!acceptance.accepted) return { acceptance, receipt: null, seq, fate: null, awaited: false };
   host.inputSeq.set(accountId, seq);
   // (The number is written with the batch of the input it names, ONCE PER BATCH with the newest: `writeAhead`. A restart does not issue it again.)
   host.seqUnwritten.add(accountId);
@@ -56,6 +57,7 @@ export function pilotInput(host: HostImpl, accountId: string, input: SeatInput, 
   // later tick than the island stands at it is QUEUED and applied at its stamp by a step made there; otherwise
   // it is applied AT ONCE, with whatever is still queued for this tick, and no step is made for it.
   const queued = full.tick > h.island.tick;
+  const awaited = queued && full.kind === 'act' && h.island.byHand(full);
   const receipt = giveInput(host, h, full);
   const fate: InputFate = !receipt.accepted ? 'refused' : queued ? 'queued' : 'atOnce';
   if (fate === 'queued') {
@@ -68,17 +70,17 @@ export function pilotInput(host: HostImpl, accountId: string, input: SeatInput, 
   if (receipt.report) absorb(host, h, receipt.report);
   host.tell('inputApplied', accountId, h.id, seq, stamp, receipt.appliedTick, fate);
   settle(host);
-  return { acceptance, receipt, seq, fate };
+  return { acceptance, receipt, seq, fate, awaited: awaited && fate === 'queued' };
 }
 
 /**
  * An island that rests is brought to its clock's tick before a pilot's input is judged (rule 5 of `rests`): on
  * rails, by the looks formation asks for on the way. Nothing is done for an island that is being integrated,
- * that holds more than one vessel (it never rests), or that stands at its clock's tick already.
+ * whose vessels are not `apart` (it never rests), or that stands at its clock's tick already.
  */
 export function rouse(host: HostImpl, h: HostedIsland): void {
   const clock = host.u.clocks.get(h.clockId);
-  if (!clock || h.tail || h.island.members.length > 1 || h.upkeepTick !== h.island.tick) return;
+  if (!clock || h.tail || !apart(h.island) || h.upkeepTick !== h.island.tick) return;
   const now = host.u.tickOf(clock);
   for (let guard = 0; guard < 64 && host.islands.get(h.id) === h && h.island.tick < now && !h.island.mustIntegrate(); guard++) {
     if (advanceIsland(host, h.id, Math.min(now, h.island.tick + formationHorizon(host, h))) === null) break;

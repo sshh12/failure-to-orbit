@@ -124,7 +124,7 @@ export interface HolderCalls {
   /** The island gives somebody up, and no other has them yet. With nobody and nothing of its own left in it, it is gone. */
   personOut(islandId: string, person: Person, tick: number, epoch: number): void;
   /** Somebody has sat down in a vessel of the island by their own hands. */
-  satDown(islandId: string, account: AccountId, seat: Parameters<typeof satDown>[3], tick: number, epoch: number): void;
+  satDown(islandId: string, person: Person, seat: Parameters<typeof satDown>[3], tick: number, epoch: number): void;
   /** Somebody has got up out of the seat they had there. */
   gotUp(islandId: string, account: AccountId, tick: number, epoch: number): void;
   /** People of the island are near a parked ship: it is the island's, with nobody at its levers. */
@@ -347,7 +347,8 @@ export class Universe extends UniverseCore {
     if (!p) return;
     // The first input of a session seated on a pad is its flying to the craft (9.4).
     if (!p.flown && p.vesselId !== null) flownTo(this, accountId);
-    if (p.vesselId !== null && p.connected && !hasHands(p)) handsOn(this, p);
+    // (On foot too: their hands are to be let go when their link is lost.)
+    if (p.clockId !== null && p.connected && !hasHands(p)) handsOn(this, p);
     p.lastInputUpMs = this.up;
     if (stampTick > p.lastStampedTick) p.lastStampedTick = stampTick;
     this.touch('input', accountId);
@@ -446,7 +447,7 @@ export class Universe extends UniverseCore {
     },
     personIn: (islandId, person, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(personIn(this, islandId, person, tick))),
     personOut: (islandId, person, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(personOut(this, islandId, person, tick))),
-    satDown: (islandId, account, seat, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(satDown(this, islandId, account, seat, tick))),
+    satDown: (islandId, person, seat, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(satDown(this, islandId, person, seat, tick))),
     gotUp: (islandId, account, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(gotUp(this, islandId, account, tick))),
     board: (islandId, vesselId, epoch) => this.holds(islandId, epoch, 'admit') && this.done(board(this, islandId, vesselId)),
     wakeFor: (islandId, craft, account, told, epoch) => (this.holds(islandId, epoch, 'admit') ? this.done(wakeFor(this, islandId, craft, account, told)) : null),

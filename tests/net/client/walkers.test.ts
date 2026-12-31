@@ -66,7 +66,7 @@ class Scene {
     let ready = false;
     void bot.session.ready.then(() => (ready = true));
     await this.run(10, () => ready && said !== null);
-    expect(said).toMatchObject({ ok: true });
+    expect(said).toEqual(expect.objectContaining({ ok: true }));
     expect(ready).toBe(true);
     await this.run(1);
   }
@@ -149,4 +149,42 @@ it('two pages without a ship stand, walk, meet, take a wheel, are where they wer
   await g.run(12);
   expect(server.host.islands.size).toBe(0);
   for (const { bot } of [ann, bob]) bot.session.dispose();
+});
+
+it('a page whose player only rides along gets them up again, and says why when a press comes to nothing', async () => {
+  const g = await Scene.new();
+  const ann = g.page('ann');
+  const { session } = ann.bot;
+  /** What the server says of a press, once it does; null: it was done. */
+  const answer = async (press: { ok: boolean; cmdId?: number; reason?: string }): Promise<string | null> => {
+    expect(press).toMatchObject({ ok: true, pending: true });
+    let said: { ok: boolean; reason?: string }[] = [];
+    const seen = ann.bot.onFrame;
+    ann.bot.onFrame = (s, bot) => {
+      seen?.(s, bot);
+      said = [...said, ...s.events.flatMap((e) => (e.type === 'commandResult' && e.cmdId === press.cmdId ? [e] : []))];
+    };
+    await g.run(2);
+    ann.bot.onFrame = seen;
+    expect(said.length).toBe(1);
+    return said[0]!.ok ? null : said[0]!.reason!;
+  };
+  await g.come(ann, QUAY);
+  await g.come(ann, { kind: 'station', craft: 'cars#0', station: 'mate' });
+  await g.run(2);
+  expect(themselves(ann.bot.last!).mode).toBe('station');
+  expect(ann.bot.last!.viewer!.station).toBeNull();
+  // Hands that would walk move neither them nor the car.
+  ann.feet.go(1);
+  await g.run(1);
+  expect(themselves(ann.bot.last!).mode).toBe('station');
+  ann.feet.go(0);
+  const way = ann.feet.offer(ann.bot.last!, 'leave')!;
+  expect(await answer(session.act('use', { kind: 'use', key: way.key, verb: 'leave', item: way.item }))).toBeNull();
+  await g.run(4);
+  expect(session.seatState).toEqual({ kind: 'onFoot' });
+  expect(themselves(ann.bot.last!).mode).toBe('stand');
+  expect(await answer(session.act('use', { kind: 'use', key: way.key, verb: 'sit', item: 'nowhere' }))).toEqual(expect.any(String));
+  expect(themselves(ann.bot.last!).mode).toBe('stand');
+  session.dispose();
 });

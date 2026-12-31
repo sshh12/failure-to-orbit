@@ -71,10 +71,15 @@ class Game {
     return this.a.seat(this.sessions.get(who)!, reqId)!.result as never;
   }
 
-  /** To the menu, and the page is closed. */
-  async leave(who: string): Promise<void> {
+  /** To the menu; the page stays. */
+  async toMenu(who: string): Promise<void> {
     this.a.client(this.sessions.get(who)!, { type: 'exit', reqId: ++this.count });
     await this.a.run(0.2);
+  }
+
+  /** To the menu, and the page is closed. */
+  async leave(who: string): Promise<void> {
+    await this.toMenu(who);
     this.a.tell({ t: 'lost', session: this.sessions.get(who)!, over: false });
     this.sessions.delete(who);
     await this.a.run(0.2);
@@ -103,8 +108,8 @@ class Game {
     return frame.kind === 'body' ? p : this.u.present!.whereIs(who)!.p;
   }
 
-  /** Their hands, for so long: what a page sends thirty times a second. Then they let go. */
-  async hold(who: string, hands: Partial<Record<string, number>>, seconds: number): Promise<void> {
+  /** Their hands, for so long: what a page sends thirty times a second. Then they let go, or go on so, or their line is cut in the middle of it. */
+  async hold(who: string, hands: Partial<Record<string, number>>, seconds: number, then: 'letGo' | 'goOn' | 'cut' = 'letGo'): Promise<void> {
     const { def } = controlProfiles(defs).get(this.u.rules.person!.profile)!;
     const { seenTurn } = this.person(who);
     const out = new Uint8Array(MAX_CONTROLS_BYTES);
@@ -116,19 +121,34 @@ class Game {
       send(hands);
       await this.a.run(1 / 30);
     }
+    if (then === 'cut') this.cut(who);
+    if (then !== 'letGo') return;
     send({});
     await this.a.run(0.3);
   }
 
-  /** They press Use on something, or a button of the seat they are in. What they read when nothing came of it. */
-  async use(who: string, craft: string, part: string, verb: string, item: string): Promise<string | null> {
+  /** They press Use on something, or a button of the seat they are in, `ahead` ticks before the server is there. What they read when nothing came of it. */
+  async use(who: string, craft: string, part: string, verb: string, item: string, ahead = 0): Promise<string | null> {
     const station = this.islandOf(who)!.island.seatOf(who)?.number ?? 0;
     const cmdId = ++this.count;
-    this.a.client(this.sessions.get(who)!, { type: 'act', cmdId, tick: this.now, station, action: 0, arg: { kind: 'use', key: { craft, part }, verb, item } } as never);
+    this.a.client(this.sessions.get(who)!, { type: 'act', cmdId, tick: this.now + ahead, station, action: 0, arg: { kind: 'use', key: { craft, part }, verb, item } } as never);
     await this.a.run(0.2);
-    const said = this.a.said.find((m) => m.t === 'cmd' && m.cmdId === cmdId);
-    if (said?.t !== 'cmd') throw new Error(`${who} was told nothing`);
-    return said.ok ? null : said.reason!;
+    const said = this.a.said.filter((m) => m.t === 'cmd' && m.cmdId === cmdId);
+    if (said.length !== 1 || said[0]!.t !== 'cmd') throw new Error(`${who} was answered ${said.length} times`);
+    return said[0]!.ok ? null : said[0]!.reason!;
+  }
+
+  /** In how many passes of so many seconds the server does anything for the islands, and how often it tells somebody of theirs. (It looks at one that rests every few seconds.) */
+  async busy(who: string, seconds: number): Promise<{ passes: number; deltas: number }> {
+    const calls = (): number => [...this.host.islands.values()].reduce((n, { island: { counters: c } }) => n + c.steps + c.railsAdvances, 0);
+    const told = this.told(who, 'islandDelta').length;
+    let passes = 0;
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      const before = calls();
+      await this.a.run(1 / 30);
+      if (calls() !== before) passes++;
+    }
+    return { passes, deltas: this.told(who, 'islandDelta').length - told };
   }
 
   async leaveSeat(who: string): Promise<string | null> {
@@ -198,12 +218,27 @@ describe('somebody without a ship', () => {
     expect(v3.dist(g.at('ann'), ann)).toBeGreaterThan(1);
   });
 
-  it('stands still when their line is cut, and is gone when they do not come back', async () => {
+  it('costs nothing in a crowd either, wherever each of them stands', async () => {
+    const g = await Game.new();
+    const all = Array.from({ length: 20 }, (_, i) => `p${i}`);
+    for (const who of all) await g.come(who, QUAY);
+    expect(g.host.islands.size).toBe(1);
+    await g.a.run(12);
+    expect(g.islandOf('p0')!.island.everybodyRests()).toBe(true);
+    const { passes, deltas } = await g.busy('p0', 25);
+    expect(passes).toBeLessThan(5);
+    expect(deltas).toBeLessThan(5);
+  }, 60_000);
+
+  it('stands still when their line is cut as they walk, and is gone when they do not come back', async () => {
     const g = await Game.new();
     await g.come('ann', QUAY);
-    g.cut('ann');
+    await g.hold('ann', { moveY: 1 }, 1, 'cut');
     await g.a.run(1);
-    expect(g.islandOf('ann')).not.toBeNull();
+    const there = g.at('ann');
+    await g.a.run(10);
+    expect(v3.dist(g.at('ann'), there)).toBeLessThan(0.01);
+    expect(g.islandOf('ann')!.island.everybodyRests()).toBe(true);
     for (let i = 0; i < 80; i++) await g.a.jump(5);
     expect(g.host.islands.size).toBe(0);
   });
@@ -246,6 +281,52 @@ describe('a car that stands there', () => {
     const from = g.at('ann');
     await g.hold('ann', { moveY: -1 }, 1);
     expect(v3.dist(g.at('ann'), from)).toBeGreaterThan(0.5);
+  });
+
+  it('is sat in again by whoever left from its seat, though somebody walked beside it all the while', async () => {
+    const g = await Game.new();
+    await g.come('ann', QUAY);
+    await g.come('bob', QUAY);
+    expect(await g.use('ann', 'cars#0', 'chassis', 'sit', 'driver')).toBe(null);
+    // (With somebody on the move the island never rests, and nothing is written down for that.)
+    await g.hold('bob', { moveY: -1 }, 5, 'goOn');
+    expect(g.person('ann').mode).toBe('station');
+    const id = g.u.pilots.get('ann')!.vesselId;
+    await g.toMenu('ann');
+    await g.a.run(8);
+    expect(await g.come('ann', { kind: 'last' })).toEqual(expect.objectContaining({ ok: true, craft: 'cars#0' }));
+    await g.a.run(3);
+    expect(g.person('ann').mode).toBe('station');
+    expect(g.islandOf('ann')!.island.seatOf('ann')).toMatchObject({ item: 'driver' });
+    expect(g.u.pilots.get('ann')!.vesselId).toBe(id);
+  });
+
+  it('says why when a press comes to nothing, whether the server is at its tick or not yet', async () => {
+    const g = await Game.new();
+    await g.come('ann', QUAY);
+    const why = await g.use('ann', 'cars#0', 'chassis', 'sit', 'nowhere');
+    expect(why).toEqual(expect.any(String));
+    expect(await g.use('ann', 'cars#0', 'chassis', 'sit', 'nowhere', 12)).toBe(why);
+    // And who may is told so once it is done.
+    expect(await g.use('ann', 'cars#0', 'chassis', 'sit', 'driver', 12)).toBe(null);
+  });
+
+  it('costs nothing beside others while somebody only stands there', async () => {
+    const g = await Game.new();
+    await g.come('ann', QUAY);
+    const h = g.islandOf('ann')!;
+    for (const craft of ['cars#0', 'cars#1']) g.u.holder.wakeFor(h.id, craft, 'ann', false, g.u.islands.get(h.id)!.epoch);
+    await g.a.run(20);
+    const { island } = g.islandOf('ann')!;
+    expect(island.members.length).toBe(2);
+    expect(island.everybodyRests()).toBe(true);
+    const { passes, deltas } = await g.busy('ann', 25);
+    expect(passes).toBeLessThan(5);
+    expect(deltas).toBeLessThan(5);
+    // And one of them is still there to be climbed into.
+    expect(await g.use('ann', 'cars#0', 'chassis', 'sit', 'driver')).toBe(null);
+    await g.a.run(6);
+    expect(g.person('ann').mode).toBe('station');
   });
 
   it('is let go when everybody has walked away from it, and nobody loses their island', async () => {

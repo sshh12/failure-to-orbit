@@ -79,7 +79,10 @@ export class Oneself {
   place(): Place | null {
     const island = this.h.island();
     const seat = island?.seatOf(this.h.accountId) ?? null;
-    const [station, vesselId, id] = seat !== null ? [seat.number, seat.vesselId, seat.profile?.id] : [0, '', this.onFoot() === null ? undefined : this.h.rules()?.profile];
+    if (seat === null && this.onFoot() === null) return null;
+    // (Whoever only rides along has the buttons of their own body.)
+    const id = seat?.profile?.id ?? this.h.rules()?.profile;
+    const { number: station, vesselId } = seat ?? { number: 0, vesselId: '' };
     const profile = controlProfiles(this.h.defs).get(id ?? '');
     return profile === undefined ? null : { station, vesselId, profile };
   }
@@ -93,6 +96,8 @@ export class Oneself {
   handOf(place: Place): { station: number; controls: Controls; bytes: Uint8Array } | null {
     const { hands } = this;
     const { def, number } = place.profile;
+    // (Nobody walks from a seat, though its buttons may be those of who does.)
+    if (place.station !== 0 && this.h.island()?.seatOf(this.h.accountId)?.profile === null) return null;
     if (hands === null || hands.profile !== number || hands.values.length !== def.channels.length) return null;
     const values = place.station === 0 ? this.looked(place.profile, hands.values) : hands.values;
     const out = new Uint8Array(MAX_CONTROLS_BYTES);

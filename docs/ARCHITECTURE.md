@@ -145,7 +145,7 @@ Several people can sit at several stations of one ship. Two docked ships are one
 keeps it, and when that pilot leaves it passes to the other pilot aboard. The helm alone steers; each pilot still fires, lights and
 undocks their own craft, so nobody can be held. Capture needs both ports open, and each is its owner's to open.
 
-On foot there is a station too, number 0, with a profile of its own, and one verb, **Use**. Things offer what can be done with them; the server judges it at the tick of the press. Kinds of
+On foot there is a station too, number 0, with a profile of its own, and one verb, **Use**. Things offer what can be done with them; the server judges it at the tick of the press and answers then. Kinds of
 input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft

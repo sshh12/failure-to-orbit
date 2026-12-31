@@ -257,10 +257,12 @@ export function sampleAtItsStamp(island: IslandImpl, input: Extract<IslandInput,
 
 /** How fast they go and how they are thrown about die away and never end: under this it moves nobody. */
 const FADES = 1e-5;
+/** A place so far from the middle of a body is only told in grains: whoever stands between two of them is on one, then on the other, m. */
+const GRAIN = 1e-7;
 
 const still = (a: Person, b: Person): boolean =>
-  v3.dist(a.p, b.p) === 0 && v3.len(a.v) < FADES && sameFrame(a.frame, b.frame) && Math.abs(a.k - b.k) < FADES && a.seenTurn === b.seenTurn && a.seenTilt === b.seenTilt && a.pitch === b.pitch &&
-  v3.dist(a.up, b.up) === 0 && (Object.keys(a.timers) as (keyof Person['timers'])[]).every((t) => a.timers[t] === b.timers[t]);
+  v3.dist(a.p, b.p) < GRAIN && v3.len(a.v) < FADES && sameFrame(a.frame, b.frame) && Math.abs(a.k - b.k) < FADES && a.seenTurn === b.seenTurn && a.seenTilt === b.seenTilt && a.pitch === b.pitch &&
+  v3.dist(a.up, b.up) < GRAIN && (Object.keys(a.timers) as (keyof Person['timers'])[]).every((t) => a.timers[t] === b.timers[t]);
 
 /** Hands that ask nothing, and a last step that changed nothing: so does the next one. */
 export function everybodyRests(island: IslandImpl): boolean {

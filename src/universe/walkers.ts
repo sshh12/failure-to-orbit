@@ -11,7 +11,7 @@ import { admit, commit, requestReservation } from './claims';
 import { companyChanged, planClock, rebind } from './clockPlan';
 import type { UniverseCore } from './core';
 import { emptied, openIsland } from './islands';
-import { padGivenUp, standsOnPad } from './pads';
+import { cancelSpawn, padGivenUp, standsOnPad } from './pads';
 import { onClock, personId, personIs, personOf, type SeatPlace } from './persons';
 import { claim, boarded } from './prepared';
 import { sessionOf } from './principal';
@@ -81,8 +81,9 @@ export function wakeFor(u: UniverseCore, islandId: string, craft: CraftId, accou
   return null;
 }
 
-/** Somebody of an island sits down in a craft of it, by their own hands. */
-export function satDown(u: UniverseCore, islandId: string, account: AccountId, seat: { vesselId: string; place: Pick<SeatPlace, 'key' | 'item'>; number: number }, tick: number): void {
+/** Somebody of an island sits down in a craft of it, by their own hands. `person`: as they sit there. */
+export function satDown(u: UniverseCore, islandId: string, person: Person, seat: { vesselId: string; place: Pick<SeatPlace, 'key' | 'item'>; number: number }, tick: number): void {
+  const { account } = person;
   const pilot = sessionOf(u, account);
   const island = u.islandRec(islandId);
   const rec = u.vessel(seat.vesselId);
@@ -90,8 +91,11 @@ export function satDown(u: UniverseCore, islandId: string, account: AccountId, s
   if (!pilot || pilot.vesselId !== null || !rec || !clock || rec.islandId !== islandId || personOf(u, account)?.island !== islandId) return;
   const has = claim(u, pilot, rec);
   takeSeat(u, pilot, rec, clock, tick, { craft: seat.place.key.craft, place: seat.place }, seat.number);
+  // (Written with the seat: whoever leaves from it comes back to it.)
+  personIs(u, person.id, tick, person);
   if (has?.ok) has.told();
   boarded(u, pilot, rec);
+  cancelSpawn(u, pilot.principal);
 }
 
 /** Somebody gets up out of their seat and is on their feet where they sat. The ship is as they leave it. */
