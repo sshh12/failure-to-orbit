@@ -7,6 +7,7 @@ import type { FormDef, PartChannels } from '@/core/contracts/form';
 import type { FrameRef, FrameSource, FrameState, Pose } from '@/core/contracts/frames';
 import type { PartKey, PersonId } from '@/core/contracts/ids';
 import type { GearDef } from '@/core/contracts/person';
+import type { JointDrive } from '@/core/contracts/settlement';
 import { present, zoneAt } from '@/core/form/zones';
 import { type Quat, quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -26,7 +27,7 @@ import { findPart } from '../vessel/ids';
 import type { PartRuntime } from '../vessel/types';
 import { surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
-import { channelsAt, hasJoint, jointAt, underWay } from './joints';
+import { channelsAt, doorOf, hasJoint, jointAt, underWay } from './joints';
 import { fresh, type Rec } from './members';
 import { refAt } from './reference';
 
@@ -218,8 +219,7 @@ export class Surroundings implements PersonWorld {
 
   private channels(f: Found, part: PartRuntime, tick: number): PartChannels | null {
     if (f.settlement === null) return channelsAt(part, tick);
-    const drives = this.island.fixtures.find((x) => x.id === f.settlement!.solid.id)?.drives ?? [];
-    return channelsAt(part, tick, { craft: f.settlement.craft, drives });
+    return channelsAt(part, tick, { craft: f.settlement.craft, drives: this.drivesOf(f.settlement) });
   }
 
   /** What the part's craft rides: the vessel, or the module on its body. */
@@ -332,6 +332,15 @@ export class Surroundings implements PersonWorld {
     return this.island.deps.defs.gear?.[id] ?? null;
   }
 
+  /** A door of a part (./joints.ts); null = that way has none, or it is always open. */
+  door(f: Found, id: string | null): ReturnType<typeof doorOf> {
+    return id === null ? null : doorOf(f.part, id, f.settlement === null ? undefined : { craft: f.settlement.craft, drives: this.drivesOf(f.settlement) });
+  }
+
+  private drivesOf(s: NonNullable<Found['settlement']>): readonly JointDrive[] {
+    return this.island.fixtures.find((x) => x.id === s.solid.id)?.drives ?? [];
+  }
+
   thing(key: PartKey): { form: FormDef | null; channels: PartChannels | null } | null {
     const f = this.find(key);
     return f === null ? null : { form: f.part.def.form ?? null, channels: this.channels(f, f.part, this.tick) };
@@ -429,16 +438,35 @@ export class Surroundings implements PersonWorld {
 
   /** Somebody of this size has room to stand there. */
   fits(ref: FrameRef, at: Vec3, up: Vec3, size: { r: number; h: number; step: number }): boolean {
+    return this.walk(ref, at, at, up, size, () => false) === 'free';
+  }
+
+  /** Whether somebody of this size gets from one place to another upright and in a line. 'leaf': all that is in the way is what `leaf` says is a door. */
+  walk(ref: FrameRef, from: Vec3, to: Vec3, up: Vec3, size: { r: number; h: number; step: number }, leaf: (f: FrameRef) => boolean): 'free' | 'leaf' | 'blocked' {
     const { r } = size;
     const half = Math.max(0, (size.h - size.step - 2 * r) / 2);
-    const mid = v3.addScaled(at, up, size.step + r + half);
+    const way = v3.sub(to, from);
+    const mid = v3.addScaled(v3.addScaled(from, way, 0.5), up, size.step + r + half);
     const side = v3.anyOrthogonal(up);
     const other = v3.cross(up, side);
-    Object.assign(trunk, { cx: mid.x, cy: mid.y, cz: mid.z, ax: up.x, ay: up.y, az: up.z, ux: side.x, uy: side.y, uz: side.z, wx: other.x, wy: other.y, wz: other.z, hh: half, margin: r, bound: half + r });
-    const reach = (k: number): number => Math.abs(k) * half + r;
-    const n = this.step.gather(ref, mid, { x: reach(up.x), y: reach(up.y), z: reach(up.z) }, 4, met);
-    for (let i = 0; i < n; i++) if (pieceDistance(met[i]!.piece, trunk, closest) < -SQUEEZE) return false;
-    return true;
+    Object.assign(trunk, { ax: up.x, ay: up.y, az: up.z, ux: side.x, uy: side.y, uz: side.z, wx: other.x, wy: other.y, wz: other.z, hh: half, margin: r, bound: half + r });
+    const reach = (k: number, along: number): number => Math.abs(k) * half + r + Math.abs(along) / 2;
+    const n = this.step.gather(ref, mid, { x: reach(up.x, way.x), y: reach(up.y, way.y), z: reach(up.z, way.z) }, 4, met);
+    // (So near to each other that nothing they would be stopped by lies between two of them.)
+    const looks = Math.ceil(v3.len(way) / (r / 2));
+    let doors = false;
+    for (let k = 0; k <= looks; k++) {
+      const x = v3.addScaled(mid, way, looks === 0 ? 0 : k / looks - 0.5);
+      trunk.cx = x.x;
+      trunk.cy = x.y;
+      trunk.cz = x.z;
+      for (let i = 0; i < n; i++) {
+        if (pieceDistance(met[i]!.piece, trunk, closest) >= -SQUEEZE) continue;
+        if (!leaf(met[i]!.frame)) return 'blocked';
+        doors = true;
+      }
+    }
+    return doors ? 'leaf' : 'free';
   }
 }
 

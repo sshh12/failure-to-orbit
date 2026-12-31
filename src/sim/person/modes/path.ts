@@ -21,7 +21,11 @@ const eased = (u: number): number => u * u * u * (10 - u * (15 - 6 * u));
 /** The points a path still has to go through, in the axes it is walked in. */
 function lineOf(form: FormDef | null, hold: PersonHold, rules: PersonRules): Vec3[] {
   const to = hold.then!;
-  if (form === null || hold.item === '') return [];
+  if (form === null) return [];
+  if (hold.item === '') {
+    const station = to.do === 'station' ? stationOf(form, to.item) : null;
+    return station === null ? [] : [v3.fromTuple(station.at)];
+  }
   if (hold.item === to.item) {
     const ladder = ladderOf(form, hold.item);
     if (ladder === null) return [];
@@ -62,7 +66,7 @@ function before(at: Vec3, line: readonly Vec3[], on: number, way: number): Vec3 
 export function path(c: Carried): void {
   const { p, rules, dt } = c;
   const hold = p.hold;
-  const thing = hold === null || hold.item === '' ? null : c.world.thing(hold.key);
+  const thing = hold === null || hold.key.craft === '' ? null : c.world.thing(hold.key);
   if (hold === null || hold.then === undefined || (hold.item !== '' && thing === null)) {
     letGo(p);
     return;

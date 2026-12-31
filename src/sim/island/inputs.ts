@@ -9,6 +9,7 @@ import { dockFace } from '../vessel/dock';
 import { findPart, samePart } from '../vessel/ids';
 import { stowedCrafts } from '../vessel/stowed';
 import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
+import { wayToStation } from './boarding';
 import { encodeMember } from './codec';
 import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press, steers } from './commands';
 import { setFixtureState, takeFixture } from './fixtures';
@@ -16,7 +17,7 @@ import type { IslandImpl } from './island';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
 import { clearPair } from './pairs';
-import { applyDeed, comingTo, decideFor, enterPerson, exitPerson, moveBody, moveJoint, onFoot, stopBody, wayToStation } from './persons';
+import { applyDeed, comingTo, decideFor, enterPerson, exitPerson, moveBody, moveJoint, onFoot, retimed, stopBody } from './persons';
 import { NO_PUMP, pumpInput } from './pumps';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
@@ -469,10 +470,13 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       showSwitches(rec.vessel, profilesOf(island));
       return ok;
     }
-    case 'rate':
+    case 'rate': {
       if (!(input.rate >= 0)) return refuse('Invalid rate');
+      if (input.rate === island.rate) return ok;
       island.rate = input.rate;
-      return ok;
+      const report = retimed(island);
+      return report === null ? ok : { ...ok, report };
+    }
     case 'mergeAt':
       island.mergeTick = input.mergeTick;
       return ok;

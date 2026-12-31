@@ -3,7 +3,7 @@
  *
  * `PersonHold` of a timed line: `item` names the line of the form, `then` where it leads. A station's path has its own id as `item` and
  * the station's in `then`, on the way in and, read backwards, on the way out. At a ladder both name the ladder, and `then.number` is the
- * end: 0 its foot, 1 its head. Without an item it is somebody getting up where they are.
+ * end: 0 its foot, 1 its head. Without an item it is somebody getting up where they are, or going straight into a station.
  */
 import type { FormDef, LadderDef, StationDef } from '@/core/contracts/form';
 import type { FrameRef } from '@/core/contracts/frames';
@@ -57,17 +57,18 @@ const lengthOf = (from: Vec3, line: readonly Vec3[]): number => line.reduce((l, 
 /** Seconds a way of `metres` takes; whoever runs is there in a part of it. */
 const timeFor = (metres: number, rules: PersonRules, hurry: boolean): number => (rules.path.start + metres / rules.path.speed) / (hurry ? rules.path.hurry : 1);
 
-/** The way into a station by the path that begins nearest, for somebody at `from` (axes of the part), and how far that is. Null: it has none. */
-export function wayIn(station: StationDef, key: PartKey, number: number, from: Vec3, rules: PersonRules, hurry = false): { hold: PersonHold; reach: number } | null {
-  let best: { id: string; reach: number } | null = null;
-  for (const { id, points } of station.paths) {
-    if (points.length === 0) continue;
-    const reach = v3.dist(from, point(points[0]!));
-    if (best === null || reach < best.reach) best = { id, reach };
-  }
-  if (best === null) return null;
-  const length = timeFor(lengthOf(from, pathPoints(station, best.id)), rules, hurry);
-  return { hold: { key, item: best.id, s: 0, then: { do: 'station', item: station.id, number }, length }, reach: best.reach };
+/** The paths into a station and how far each begins from somebody at `from` (axes of the part), the nearest first. */
+export const pathsFrom = (station: StationDef, from: Vec3): { path: StationDef['paths'][number]; reach: number }[] =>
+  station.paths
+    .filter((x) => x.points.length > 0)
+    .map((path) => ({ path, reach: v3.dist(from, point(path.points[0]!)) }))
+    .sort((a, b) => a.reach - b.reach);
+
+/** The way into a station by one of its paths, for somebody at `from` (axes of the part). */
+export function wayIn(station: StationDef, key: PartKey, number: number, pathId: string, from: Vec3, rules: PersonRules, hurry = false): PersonHold | null {
+  const points = pathPoints(station, pathId);
+  if (points.length === 0) return null;
+  return { key, item: pathId, s: 0, then: { do: 'station', item: station.id, number }, length: timeFor(lengthOf(from, points), rules, hurry) };
 }
 
 /** The way out of a station by one of its paths. */

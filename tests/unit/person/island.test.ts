@@ -13,6 +13,9 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles } from '@/sim/control/stations';
 import { type AdvanceReport, decodeIsland, type Island, type IslandInput } from '@/sim/island';
+import { wayFromStation } from '@/sim/island/boarding';
+import type { IslandImpl } from '@/sim/island/island';
+import { somebody as somebodyIn } from '@/sim/island/persons';
 import { applyPose, landedPose } from '@/sim/island/scenarioStart';
 import { encodePerson } from '@/sim/person/codec';
 import { placeIn } from '@/sim/person/frames';
@@ -253,8 +256,8 @@ describe('in a town', () => {
 const LANDER = 'heavy-lander';
 const FRAME = 'sc-frame';
 /** A cargo lander on its legs on the ground, at the site's x and y. */
-function landerAt(site: Site, id: string, x: number, y: number): Vessel {
-  const vessel = assembleVessel(s.defs, LANDER, { stagesAlreadyFired: s.defs.vehicles[LANDER]!.stages.length, craft: { craftId: id, joinedTick: 0, ids: seededCraftIds() } });
+function landerAt(site: Site, id: string, x: number, y: number, world: Setup = s): Vessel {
+  const vessel = assembleVessel(world.defs, LANDER, { stagesAlreadyFired: world.defs.vehicles[LANDER]!.stages.length, craft: { craftId: id, joinedTick: 0, ids: seededCraftIds() } });
   computeMassProps(vessel);
   const ut = utOfTick(TICK0);
   applyPose(vessel, landedPose(s.system, site.body, LAT, LON, vessel, ut, 0, 0.02));
@@ -328,6 +331,133 @@ describe('on a ladder and in a seat', () => {
     expect(island.applyInput(input(island.tick, { kind: 'exit', account: 'ann' } as never, 'host'))).toMatchObject({ accepted: true, left: 'ship' });
     expect(island.person('ann')).toBeNull();
     expect(island.member('ship')!.pilot).toBeNull();
+  });
+
+  const CAB = 'straddle-lander';
+  /** The world with another cab: its pilot's way in may begin elsewhere, and its door may wait for something before it moves. */
+  function cabWith(change: { begins?: [number, number, number]; doorWaits?: boolean }): Setup {
+    const def = s.defs.parts[CAB]!;
+    const stations = def.form!.stations.map((x) => (x.id === 'pilot' && change.begins ? { ...x, paths: x.paths.map((y) => ({ ...y, points: [change.begins!, ...y.points] })) } : x));
+    const modules = def.modules.map((m) => (m.type === 'drive' && m.joint === 'door' && change.doorWaits ? { ...m, waits: { below: 500 } } : m));
+    const defs = { ...s.defs, parts: { ...s.defs.parts, [CAB]: { ...def, modules, form: { ...def.form!, stations } } } };
+    return { ...s, defs, deps: { ...s.deps, defs } };
+  }
+  /** Somebody at a place of a lander's cab, on the ground, with its door shut. */
+  function atTheCab(world: Setup, p: Vec3): Island {
+    const island = islandAt(world, 'earth');
+    const ship = landerAt(site(), 'ship', 0, 0, world);
+    island.add(ship);
+    to(island, island.tick + 5 * 120);
+    enter(island, somebody('ann', part('ship', FRAME), p, v3.unitY()));
+    return island;
+  }
+  const PLATFORM = { x: 2, y: 6.05, z: 1.6 };
+
+  it('nobody gets to a seat through a wall, a floor or a roof', () => {
+    for (const [where, p] of [['on the roof', { x: 0.75, y: 8.25, z: 1.6 }], ['under the floor', { x: 0.75, y: 3.9, z: 1.6 }], ['before the windows', { x: 0.75, y: 6.05, z: 3.6 }]] as const) {
+      const island = atTheCab(s, p);
+      expect(sitDown(island, 'ann', 'ship', 'pilot'), where).toMatchObject({ accepted: false, reason: 'Something is in the way' });
+      expect(island.member('ship')!.pilot, where).toBeNull();
+    }
+  });
+
+  it('a shut door in the way opens for whoever sits down, and everybody is told; from inside it stays as it is', () => {
+    for (const world of [s, cabWith({ begins: [2, 6.05, 1.6] })]) {
+      const island = atTheCab(world, PLATFORM);
+      const r = sitDown(island, 'ann', 'ship', 'pilot');
+      expect(r).toMatchObject({ accepted: true });
+      expect(r.report!.deeds).toMatchObject([{ kind: 'joint', key: { craft: 'ship', part: FRAME }, joint: 'door', to: 90 }, { kind: 'person', op: { op: 'station', item: 'pilot' } }]);
+      // It is open about when they are in, not a minute later.
+      to(island, island.tick + 3 * 120);
+      expect(island.member('ship')!.pilot).toBe('ann');
+      const door = doorOf(island, 'ship') as { since: number; rate: number };
+      expect(90 / door.rate).toBeLessThan(2);
+    }
+    const inside = atTheCab(s, { x: 0.75, y: 6.05, z: 1.6 });
+    expect(sitDown(inside, 'ann', 'ship', 'pilot').report!.deeds).toMatchObject([{ kind: 'person' }]);
+    expect(doorOf(inside, 'ship')).toMatchObject({ to: 0 });
+  });
+
+  it('a door that waits for something lets nobody in or out until it is open', () => {
+    const world = cabWith({ begins: [2, 6.05, 1.6], doorWaits: true });
+    const island = atTheCab(world, PLATFORM);
+    const swing = (joint: number): void => expect(island.applyInput(input(island.tick, { kind: 'joint', key: { craft: 'ship', part: FRAME }, joint: 'door', to: joint } as never, 'host'))).toMatchObject({ accepted: true });
+    expect(sitDown(island, 'ann', 'ship', 'pilot')).toMatchObject({ accepted: false, reason: 'The door is shut' });
+    swing(90);
+    to(island, island.tick + 2 * 120);
+    expect(sitDown(island, 'ann', 'ship', 'pilot')).toMatchObject({ accepted: true });
+    to(island, island.tick + 5 * 120);
+    expect(island.member('ship')!.pilot).toBe('ann');
+    const out = () => wayFromStation(island as IslandImpl, somebodyIn(island as IslandImpl, 'ann')!);
+    expect(out()).toMatchObject({ op: { op: 'leave', p: PLATFORM }, door: null });
+    swing(0);
+    to(island, island.tick + 2 * 120);
+    expect(out()).toBe('The door is shut');
+    // Whoever is inside already needs no door to sit down.
+    const inside = atTheCab(world, { x: 0.75, y: 6.05, z: 1.6 });
+    expect(sitDown(inside, 'ann', 'ship', 'pilot')).toMatchObject({ accepted: true });
+    to(inside, inside.tick + 60);
+    expect(personOf(inside, 'ann').p.x).toBeLessThan(0.8);
+    to(inside, inside.tick + 5 * 120);
+    expect(inside.member('ship')!.pilot).toBe('ann');
+  });
+
+  it('at any pace of the clock a seat is taken at the tick everybody was told, whether the island steps or coasts, and people walk no faster', () => {
+    const rated = (island: Island, rate: number) => island.applyInput(input(island.tick, { kind: 'rate', rate } as never, 'host'));
+    const told = (r: { report?: AdvanceReport }): number => (r.report!.deeds!.find((d) => d.kind === 'person') as { op: { from: number } }).op.from;
+    const reached = (island: Island, steps: boolean): number => {
+      const end = island.tick + 60 * 120 * island.rate;
+      while (island.seatOf('ann') === null && island.tick < end) {
+        const before = island.tick;
+        if (!steps) island.advanceTo(end);
+        if (island.tick === before) island.step();
+      }
+      return island.tick;
+    };
+    const INSIDE = { x: 0.75, y: 6.05, z: 1.6 };
+    const took: number[] = [];
+    for (const [rate, steps] of [[1, true], [4, true], [4, false], [100, false]] as const) {
+      const island = atTheCab(s, INSIDE);
+      rated(island, rate);
+      // (Not at a tick of the grid.)
+      for (let i = 0; i < 3; i++) island.step();
+      const from = told(sitDown(island, 'ann', 'ship', 'pilot'));
+      took.push(Math.round((from - island.tick) / 120 / rate * 10) / 10);
+      expect(reached(island, steps), `${rate}, ${steps}`).toBe(from);
+    }
+    expect(took[1]).toBeCloseTo(took[0]!, 0);
+    expect(took[2]).toBe(took[1]);
+
+    // Another rate on the way: they are there at another tick, and that is told as well.
+    for (const [first, then] of [[4, 1], [1, 4]] as const) {
+      const island = atTheCab(s, INSIDE);
+      rated(island, first);
+      const before = told(sitDown(island, 'ann', 'ship', 'pilot'));
+      for (let i = 0; i < 60; i++) island.step();
+      const from = told(rated(island, then));
+      expect(from).not.toBe(before);
+      expect(reached(island, true)).toBe(from);
+    }
+
+    // The clock jumps past that tick: they sit when it has landed.
+    const jumps = atTheCab(s, INSIDE);
+    const end = told(sitDown(jumps, 'ann', 'ship', 'pilot')) + 120 * 120;
+    expect(jumps.applyInput(input(jumps.tick, { kind: 'jump', toTick: end } as never, 'host'))).toMatchObject({ accepted: true });
+    jumps.canonicalCut = true;
+    to(jumps, end);
+    expect(jumps.seatOf('ann')).toMatchObject({ item: 'pilot' });
+
+    const walks = (rate: number): number => {
+      const island = atTheCab(s, { x: -0.5, y: 6.05, z: 1.9 });
+      rated(island, rate);
+      const at = v3.clone(personOf(island, 'ann').p);
+      ask(island, 'ann', { moveX: 0.3 });
+      for (let i = 0; i < 96 * rate; i++) island.step();
+      return v3.dist(personOf(island, 'ann').p, at);
+    };
+    const pace = walks(1);
+    expect(pace).toBeGreaterThan(0.1);
+    expect(walks(4)).toBeCloseTo(pace, 1);
   });
 
   it('a fall hurts by how deep it is, and one that nobody bears is the end of the way', () => {

@@ -327,7 +327,7 @@ describe("the bytes of the island's inputs", () => {
   const act = (arg: Extract<IslandInput, { kind: 'act' }>['arg']): IslandInput => ({ ...at, kind: 'act', station: 3, action: 11, arg });
   const NOBODYS: IslandInput[] = [
     { ...at, kind: 'enter', person: new Uint8Array([1, 2, 250]) },
-    { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', station: 4, from: 112_588_900_010 } },
+    { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', path: 'side', station: 4, from: 112_588_900_010 } },
     { ...at, kind: 'joint', key, joint: 'door', to: -0.5 },
   ];
   const inputs = (): IslandInput[] => [

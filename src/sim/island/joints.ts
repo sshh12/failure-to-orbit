@@ -6,7 +6,7 @@ import type { JointDrive } from '@/core/contracts/settlement';
 import { driveAfter, drivePose, driveTime } from '@/core/form/drive';
 import { jointPose } from '@/core/form/pose';
 import { quat } from '@/core/math/quat';
-import { clamp } from '@/core/math/scalar';
+import { clamp, DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { channelsOf } from '../modules';
@@ -51,18 +51,42 @@ export const underWay = (p: PartRuntime, tick: number): boolean =>
     return m.type === 'drive' && s?.type === 'drive' && s.from !== s.to && tick < s.since + driveTime(s, m.soft) * TICKS_PER_SECOND;
   });
 
+/** This share of its way opens a door for a person. */
+const WIDE = 0.9;
+
+/** A door of a part: the joint that shuts it, where that stands when open, whether it is open or on its way there, and whether it opens to whoever goes through. */
+export function doorOf(p: PartRuntime, id: string, told?: { craft: string; drives: readonly JointDrive[] }): { joint: string; open: number; wide: boolean; opens: boolean } | null {
+  const form = p.def.form ?? null;
+  const joint = form?.joints.find((j) => j.id === form.doors.find((d) => d.id === id)?.joint);
+  if (form === null || joint === undefined) return null;
+  const i = p.def.modules.findIndex((m) => m.type === 'drive' && m.joint === joint.id);
+  const [def, s] = [p.def.modules[i], p.modules[i]];
+  const shut = form.rest[joint.channel] ?? 0;
+  const { curve } = joint;
+  const ends = curve !== undefined && curve.length > 0 ? [curve[0]![0], curve[curve.length - 1]![0]] as const : (joint.range ?? [shut, shut]);
+  const far = Math.abs(ends[0] - shut) > Math.abs(ends[1] - shut) ? ends[0] : ends[1];
+  if (def?.type !== 'drive' || s?.type !== 'drive') return { joint: joint.id, open: far, wide: false, opens: false };
+  const open = def.presets?.['open'] ?? far;
+  const from = def.presets?.['shut'] ?? shut;
+  const to = told?.drives.find((x) => x.joint === joint.id && x.key.part === p.instanceId && x.key.craft === told.craft)?.to ?? s.to;
+  // (What waits for something, an airlock's hatch, is opened by a hand on its own lever, which is told what it waits for.)
+  return { joint: joint.id, open, wide: Math.abs(to - from) >= WIDE * Math.abs(open - from), opens: told === undefined && def.waits === undefined };
+}
+
 /** Send a joint of a part of a craft on its way from where it is. Null, or why not. */
 export function driveJoint(p: PartRuntime, joint: string, to: number, tick: number): string | null {
   const i = p.def.modules.findIndex((m) => m.type === 'drive' && m.joint === joint);
   const def = p.def.modules[i];
   const s = p.modules[i];
   if (def?.type !== 'drive' || s?.type !== 'drive' || !Number.isFinite(to)) return 'Nothing moves that';
-  const range = p.def.form?.joints.find((j) => j.id === joint)?.range;
+  const hung = p.def.form?.joints.find((j) => j.id === joint);
+  const range = hung?.range;
   const end = range === undefined ? to : clamp(to, range[0], range[1]);
   if (end === s.to) return null;
   s.from = placeOf(s, def.soft, tick);
   s.to = end;
-  s.rate = def.rate;
+  // (A drive turns by radians a second, a joint stands at degrees; one with a curve is driven along that.)
+  s.rate = hung === undefined || hung.type === 'slide' || hung.curve !== undefined ? def.rate : def.rate / DEG;
   s.since = tick;
   return null;
 }

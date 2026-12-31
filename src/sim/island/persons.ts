@@ -9,28 +9,29 @@
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Person, PersonOp, PersonRules } from '@/core/contracts/person';
-import { DEG } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { Profile } from '../control/stations';
 import { decodePerson } from '../person/codec';
-import { handOver, passing, placeIn, sameFrame } from '../person/frames';
+import { handOver, sameFrame } from '../person/frames';
 import { handsOf, heldTo, letGoOf, newHands } from '../person/hands';
 import { setUp } from '../person/heading';
 import { begin, gettingUp, letGo, partFrame, stationOf, wayIn, wayOut } from '../person/hold';
 import { fallDown, hurt, hurtBy } from '../person/modes/down';
 import { stepPerson } from '../person/step';
 import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
-import type { InputReceipt, IslandInput, SomebodyHere } from './api';
+import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
+import type { Way } from './boarding';
 import { sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
 import { driveJoint } from './joints';
 import { byId, type Rec, wake } from './members';
 import { orbitOf, railsStateAt } from './rails';
 import { emptyReport } from './report';
-import { freePlace, profilesOf, seated, sitsThere, standUp } from './seats';
-import { type Found, Surroundings } from './surroundings';
+import { cutStride, gridTicksIn, nextGridTick } from './schedule';
+import { profilesOf, seated, standUp } from './seats';
+import { Surroundings } from './surroundings';
 
 /** One step of a person, s. */
 const STEP = CONTROL_TICKS / TICKS_PER_SECOND;
@@ -65,7 +66,7 @@ export function bodyProfile(island: IslandImpl): Profile | null {
   return id === undefined ? null : (profilesOf(island).get(id) ?? null);
 }
 
-function around(island: IslandImpl): Surroundings {
+export function around(island: IslandImpl): Surroundings {
   const s = (island.around ??= new Surroundings(island));
   s.look();
   return s;
@@ -83,17 +84,26 @@ function see(island: IslandImpl, s: Somebody, at: Surroundings): void {
 
 // --------------------------------------------------------------------------------------------------------- a step
 
+/**
+ * People live by real time: one step at every tick of the grid of the island's rate (`cutStride`), whether the island comes to it on
+ * rails or by stepping, so both sides know from the press at which tick a timed way ends.
+ */
 export function stepPersons(island: IslandImpl): void {
   const rules = island.deps.rules.person;
   const profile = bodyProfile(island);
   if (island.persons.length === 0 || rules === undefined || profile === null) return;
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
+  // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
+  const due = island.persons.filter((s) => stepsOf(island, s) > 0 || at.now(s.person.frame) === null);
+  if (due.length === 0) return;
   at.people = island.persons.flatMap(({ person }) => (person.mode === 'station' ? [] : [person]));
   at.begin();
-  for (const s of island.persons) {
+  for (const s of due) {
     if (!island.replays) groundUnder(island, s.person, at);
     stepOne(island, s, at, rules, profile);
+    // (To be seen anew when the tick is done, from where the step has them.)
+    s.seen = null;
   }
   at.own = null;
 }
@@ -102,33 +112,60 @@ export function stepPersons(island: IslandImpl): void {
 export function seePersons(island: IslandImpl): void {
   if (island.persons.length === 0) return;
   const at = around(island);
-  for (const s of island.persons) see(island, s, at);
+  for (const s of island.persons) {
+    const seen = seenNow(island, s);
+    // (Their step takes a control interval in: what is seen less than that before it would leave only a part of one.)
+    if (seen !== null && seen.tick !== island.tick && stepsOf(island, s) === 0 && nextGridTick(island.tick, island.rate) - island.tick < CONTROL_TICKS) continue;
+    if (seen !== null) fallOn(island, s.person, seen.tick, island.tick);
+    see(island, s, at);
+  }
+}
+
+/** The steps of a person since they were last seen; more than one where the island jumped. */
+const stepsOf = (island: IslandImpl, s: Somebody): number => gridTicksIn(s.seen?.tick ?? island.tick - CONTROL_TICKS, island.tick, island.rate);
+
+/** The tick of the `n`th step from now. */
+export const tickOfStep = (island: IslandImpl, n: number): number => nextGridTick(island.tick, island.rate) + (n - 1) * cutStride(island.rate);
+
+/** The steps that so many seconds take. */
+export const timed = (seconds: number): number => Math.max(1, Math.ceil(seconds / STEP - 1e-9));
+
+/** Who drifts free of everything falls on with the clock, however few steps they take. */
+function fallOn(island: IslandImpl, p: Person, from: number, to: number): void {
+  if (p.frame.kind !== 'orbit' || p.mode === 'path' || to <= from) return;
+  const { r, v } = railsStateAt(orbitOf(island.frames, p.frame.body, { r: p.p, v: p.v }, utOfTick(from)), utOfTick(to));
+  p.p = v3.clone(r);
+  p.v = v3.clone(v);
 }
 
 function stepOne(island: IslandImpl, s: Somebody, at: Surroundings, rules: PersonRules, profile: Profile): void {
   const { person: p } = s;
   // (Who is lost lies there until they are said to have woken somewhere.)
-  if (p.body.hurt >= 1 || (island.replays && p.mode !== 'path')) return;
   const seen = seenNow(island, s);
+  if (p.body.hurt >= 1 || (island.replays && p.mode !== 'path')) {
+    if (seen !== null) fallOn(island, p, seen.tick, island.tick);
+    return;
+  }
   const ticks = seen === null ? CONTROL_TICKS : island.tick - seen.tick;
   if (ticks <= 0) return;
   let presence = ticks > CONTROL_TICKS;
   let before = seen?.state ?? null;
   let from = seen?.tick ?? island.tick;
   if (presence) {
-    // The clock runs faster than people do. They take one step in the frame as it is now; only who drifts free falls on with it.
+    // The clock ran on without them. They take one step in the frame as it is now; only who drifts free falls on with it.
     from = island.tick - CONTROL_TICKS;
     if (p.frame.kind === 'orbit' && p.mode !== 'path') {
-      const { r, v } = railsStateAt(orbitOf(island.frames, p.frame.body, { r: p.p, v: p.v }, utOfTick(seen!.tick)), utOfTick(from));
-      p.p = v3.clone(r);
-      p.v = v3.clone(v);
+      fallOn(island, p, seen!.tick, from);
       presence = false;
     }
     before = at.earlier(p.frame, from);
   }
   at.own = { ref: p.frame, before, tick: from };
   const { mode, hold, frame } = p;
-  const e = stepPerson(p, handsOf(profile.def, p.values, hands), at, rules, presence || ticks > CONTROL_TICKS ? STEP : ticks / TICKS_PER_SECOND, presence);
+  const dt = ticks > CONTROL_TICKS ? STEP : ticks / TICKS_PER_SECOND;
+  // (A timed way counts its steps, however long each was.)
+  if (mode === 'path' && hold !== null) hold.s = Math.max(0, Math.min((hold.length ?? 0) - dt, hold.s + stepsOf(island, s) * STEP - dt));
+  const e = stepPerson(p, handsOf(profile.def, p.values, hands), at, rules, dt, presence);
   if (mode === 'path' && p.mode === 'station') arrive(island, s, hold!.then!.number, at);
   if (e.crossed) attend(island, at, frame, p.frame);
   if (island.mode !== 'authoritative' || island.replays) return;
@@ -266,8 +303,21 @@ export function exitPerson(island: IslandImpl, account: string): boolean {
 /** The number of the station somebody on foot will hold at `tick`: that of the way they are on, once it is behind them. */
 export function comingTo(island: IslandImpl, { person: { mode, hold } }: Somebody, tick: number): number {
   if (mode !== 'path' || hold?.then?.do !== 'station') return 0;
-  const left = Math.ceil(((hold.length ?? 0) - hold.s) / STEP - 1e-9) * CONTROL_TICKS * Math.max(1, island.rate);
-  return tick >= island.tick + left ? hold.then.number : 0;
+  return tick >= tickOfStep(island, timed((hold.length ?? 0) - hold.s)) ? hold.then.number : 0;
+}
+
+/** The clock has another rate, and with it people's steps other ticks: whoever is on the way to a station gets there at another one. */
+export function retimed(island: IslandImpl): AdvanceReport | null {
+  if (island.mode !== 'authoritative' || island.replays) return null;
+  const saved = island.report;
+  const report = (island.report = emptyReport());
+  for (const s of island.persons) {
+    const { mode, hold } = s.person;
+    if (mode !== 'path' || hold?.then?.do !== 'station') continue;
+    decide(island, s, { op: 'station', key: hold.key, item: hold.then.item, path: hold.item, station: hold.then.number, from: tickOfStep(island, timed((hold.length ?? 0) - hold.s)) });
+  }
+  island.report = saved;
+  return report.deeds === undefined ? null : report;
 }
 
 /** A sample of the hands of somebody on foot; null, or why it moves nothing. */
@@ -318,11 +368,16 @@ function decide(island: IslandImpl, s: Somebody, op: PersonOp): void {
 }
 
 /** An outcome from whoever had a hand in it (./inputs.ts), as an answer to them. */
-export function decideFor(island: IslandImpl, s: Somebody, op: PersonOp | string): InputReceipt {
-  if (typeof op === 'string') return { appliedTick: island.tick, accepted: false, reason: op };
+export function decideFor(island: IslandImpl, s: Somebody, way: Way | string): InputReceipt {
+  if (typeof way === 'string') return { appliedTick: island.tick, accepted: false, reason: way };
   const saved = island.report;
   const report = (island.report = emptyReport());
-  decide(island, s, op);
+  if (way.door !== null) {
+    const { account } = s.person;
+    const door: Extract<IslandInput, { kind: 'joint' }> = { kind: 'joint', tick: island.tick, accountId: account, seq: 0, ...way.door };
+    if (moveJoint(island, around(island).find(door.key)?.rec ?? null, door) === null) (report.deeds ??= []).push(door);
+  }
+  decide(island, s, way.op);
   island.report = saved;
   return { appliedTick: island.tick, accepted: true, report };
 }
@@ -348,10 +403,9 @@ export function applyDeed(island: IslandImpl, account: string, op: PersonOp): st
       getUp(island, s);
       into(p, partFrame(op.key), at);
       const def = stationOf(f.part.def.form ?? null, op.item);
-      const way = def === null ? null : wayIn(def, op.key, op.station, p.p, rules);
-      const hold = way?.hold ?? { key: { ...op.key }, item: '', s: 0, then: { do: 'station' as const, item: op.item, number: op.station } };
+      const hold = (def === null ? null : wayIn(def, op.key, op.station, op.path, p.p, rules)) ?? { key: { ...op.key }, item: '', s: 0, then: { do: 'station' as const, item: op.item, number: op.station } };
       // (It ends at the tick all were told, from wherever this island has them.)
-      begin(p, { ...hold, length: Math.max(STEP, (op.from - island.tick) / (TICKS_PER_SECOND * Math.max(1, island.rate))) });
+      begin(p, { ...hold, length: Math.max(1, gridTicksIn(island.tick, op.from, island.rate)) * STEP });
       break;
     }
     case 'leave': {
@@ -421,58 +475,6 @@ function getUp(island: IslandImpl, { person: p }: Somebody): void {
     if (rec !== null) vacated(island, rec, p.account);
   }
   if (p.mode === 'station' || p.mode === 'path' || p.mode === 'ladder') letGo(p);
-}
-
-// ------------------------------------------------------------------------------------------------ asking for one
-
-/**
- * The station somebody on foot asks for: the one named, else the first free one the craft is flown from. The outcome, or one sentence.
- * They have to stand at the beginning of a path that leads there, and the craft must not turn away from under them.
- */
-export function wayToStation(island: IslandImpl, s: Somebody, rec: Rec | null, asked: { craftId: string | null; key: PartKey | null; item: string | null; number: number }): PersonOp | string {
-  const rules = island.deps.rules.person!;
-  const { person: p } = s;
-  const at = around(island);
-  if (p.body.hurt >= 1 || p.mode === 'down' || p.mode === 'path') return 'Not now';
-  let { key, item } = asked;
-  let f: Found | null;
-  if (rec !== null) {
-    const craft = asked.craftId === null ? rec.vessel.helm.craft : rec.vessel.crafts.findIndex((c) => c.craftId === asked.craftId);
-    const place = freePlace(island, rec, p.account, craft, key, item);
-    if (place === null || typeof place === 'string') return place ?? 'No such seat';
-    key = { ...nameOfPart(rec.vessel, place.part) };
-    item = place.item;
-    f = at.find(key);
-  } else {
-    f = key === null ? null : at.find(key);
-    if (key !== null && item !== null && sitsThere(island, key, item, p.account)) return 'Somebody sits there';
-  }
-  const def = stationOf(f?.part.def.form ?? null, item ?? '');
-  if (f === null || key === null || item === null || (rec === null && def === null)) return 'No such seat';
-  const [me, part] = [at.now(p.frame), at.now(partFrame(key))];
-  if (me === null || part === null) return 'No such seat';
-  const from = quat.rotateInv(part.r, v3.sub(placeIn(me, p.p), part.o));
-  const way = def === null ? null : wayIn(def, key, asked.number, from, rules, handsOf(bodyProfile(island)!.def, p.values, hands).run);
-  if ((way?.reach ?? Math.max(0, v3.len(from) - f.part.def.bounds.radius)) > rules.reach.hand + rules.reach.slack) return 'Too far away';
-  if (v3.len(passing(part, me, p.p).w) > rules.path.turning * DEG) return 'It turns too fast';
-  const steps = Math.max(1, Math.ceil((way?.hold.length ?? rules.path.start) / STEP - 1e-9));
-  return { op: 'station', key, item, station: asked.number, from: island.tick + steps * CONTROL_TICKS * Math.max(1, island.rate) };
-}
-
-/** Out of the station somebody holds, by the first of its paths that ends where they have room to stand. The outcome, or one sentence. */
-export function wayFromStation(island: IslandImpl, s: Somebody): PersonOp | string {
-  const { person: p } = s;
-  const rules = island.deps.rules.person!;
-  if (p.mode !== 'station' || p.hold === null) return 'They hold no station';
-  const at = around(island);
-  at.people = [p];
-  at.begin();
-  const frame = partFrame(p.hold.key);
-  const def = stationOf(at.thing(p.hold.key)?.form ?? null, p.hold.item);
-  const ends: Vec3[] = def?.paths.flatMap((x) => (x.points.length > 0 ? [v3.fromTuple(x.points[0]!)] : [])) ?? [];
-  if (ends.length === 0) return { op: 'leave', frame, p: v3.clone(p.p) };
-  const free = ends.find((x) => at.fits(frame, x, p.up, rules.size));
-  return free === undefined ? 'There is no room to get out' : { op: 'leave', frame, p: free };
 }
 
 /** The `joint` input: a joint of a craft goes where it is told, from where it is. Null, or why not. */
