@@ -4,6 +4,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { PlaceRef, PlanWorld, Resolved } from '@/core/contracts/plan';
 import type { SettlementDoc, SettlementModule } from '@/core/contracts/settlement';
+import { padsOf } from '@/core/defs/sites';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -54,7 +55,8 @@ const cross = (a: Xy, b: Xy, c: Xy, d: Xy): boolean => {
 function driven(way: Way): number {
   const [body, site] = [defs.bodies['earth']!, defs.sites[SITE]!];
   const roads = roadsOf();
-  const yards = [...(site.earthworks ?? [])].filter((w) => w.kind === 'area');
+  const slabs = padsOf(site).flatMap((pad) => (pad.earthworks ?? []).map((w) => (w.kind === 'area' ? { ...w, east: w.east + pad.offsetEnu[0], north: w.north + pad.offsetEnu[1] } : w)));
+  const yards = [...(site.earthworks ?? []), ...slabs].filter((w) => w.kind === 'area');
   const inYard = ([e, n]: Xy): boolean =>
     yards.some((w) => {
       const [x, y, h] = [e - w.east, n - w.north, w.headingDeg * DEG];
@@ -138,7 +140,81 @@ describe('the way of a jeep', () => {
   });
 });
 
+/** Level ground at a height that depends on the place, m east and north of the site, in as fine as it gets or not. */
+const groundOf = (height: (east: number, north: number) => number, whole = true): PlanWorld => {
+  const at = (_body: string, dir: Vec3): number => height(...port.flat(dir));
+  const terrain = landOf(defs);
+  return worldIn(defs, { terrain: { ...terrain, heightAt: at, stableHeightAt: at, residency: (body, dir) => ({ ...terrain.residency(body, dir), complete: whole, residentLevel: 16 }) } });
+};
+
+describe('the way over open ground', () => {
+  it('leaves a road by a turn as short as the jeep can make it, and calls nothing paved that is not', () => {
+    for (const [from, to] of [[[922, -75], [-233, 334]], [[-820, -386], [-100, 263]], [[-233, 334], [922, -75]]] as [Xy, Xy][]) {
+      const way = wayFrom(port.at(...from), port.at(...to));
+      driven(way);
+      const xy = way.points.map(port.flat);
+      for (let i = 1; i + 1 < xy.length; i++) {
+        const [a, b, c] = [xy[i - 1]!, xy[i]!, xy[i + 1]!];
+        const turn = Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]));
+        expect(Math.abs(turn) / DEG, `a corner at ${b.map(Math.round).join(', ')}`).toBeLessThan(15);
+      }
+    }
+  });
+
+  it.each([[2500, 6], [4500, 15], [4500, 60]])('is refused where a ditch full of water crosses %i m of country, however narrow: %i m', (length, width) => {
+    for (let i = 0; i < 6; i++) {
+      const ditch = -60_000 + length * (0.1 + 0.15 * i) + 0.7 * i;
+      const w = groundOf((e) => (e > ditch && e < ditch + width ? -20 : 10));
+      expect(jeepFrom(port.at(-60_000, 0), port.at(-60_000 + length, 0), w)).toMatchObject({ why: expect.stringMatching(/^There is water in the way there/) });
+    }
+  });
+
+  it('says how much of it nobody has seen closely yet, and is refused where the coarse map alone is too steep', () => {
+    const [a, b] = [port.at(-60_000, 0), port.at(-59_700, 0)];
+    expect(jeepFrom(a, b, groundOf(() => 10))).toMatchObject({ unseen: 0 });
+    const far = jeepFrom(a, b, groundOf(() => 10, false));
+    expect('unseen' in far && far.unseen).toBeCloseTo(300, 0);
+    // (A ridge across the country, as steep as a roof.)
+    for (const whole of [true, false]) expect(jeepFrom(a, b, groundOf((e) => 10 + Math.max(0, 60 - Math.abs(e + 59_850)), whole))).toMatchObject({ why: expect.stringMatching(/too steep/) });
+  });
+});
+
 describe('the way of a ship', () => {
+  const sail = (w: PlanWorld, from: Xy, to: Xy): Way => {
+    const way = w.route('sea', 'earth', port.at(from[0], from[1], 0), port.at(to[0], to[1], 0), FERRY);
+    if ('why' in way) throw new Error(way.why);
+    return way;
+  };
+  /** Every metre of it, and how it points there. */
+  const each = (way: Way, look: (p: Xy, ahead: Xy) => void): void => {
+    const xy = way.points.map(port.flat);
+    for (let i = 1; i < xy.length; i++) {
+      const [a, b] = [xy[i - 1]!, xy[i]!];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let s = 0; s <= l; s++) look([a[0] + ((b[0] - a[0]) * s) / l, a[1] + ((b[1] - a[1]) * s) / l], [(b[0] - a[0]) / l, (b[1] - a[1]) / l]);
+    }
+  };
+
+  it.each([[10_000, 20], [30_000, 60], [90_000, 200]])('leads round an island on a course of %i m, even one of %i m', (length, radius) => {
+    for (let i = 0; i < 5; i++) {
+      const isle = 5000 + length * (0.2 + 0.13 * i) + 7.3 * i;
+      const way = sail(groundOf((e, n) => (Math.hypot(e - isle, n) < radius ? 20 : -100)), [5000, 0], [5000 + length, 0]);
+      expect(lengthOf(way.points)).toBeLessThan(1.05 * length);
+      each(way, (p) => expect(Math.hypot(p[0] - isle, p[1])).toBeGreaterThan(radius));
+    }
+  });
+
+  it('turns round the head of a pier on its own circle, and keeps its whole beam off the land', () => {
+    const pier = (e: number, n: number): boolean => e > 6000 && e < 6060 && n < 1000;
+    const quay = (e: number, n: number): boolean => e > 6000 && e < 7000 && n > 3;
+    for (const [land, to] of [[pier, [7060, 0]], [quay, [8000, 0]]] as const) {
+      const way = sail(groundOf((e, n) => (land(e, n) ? 5 : -100)), [5000, 0], [...to]);
+      each(way, ([e, n], [x, y]) => {
+        for (const side of [-FERRY.sea!.beam / 2, 0, FERRY.sea!.beam / 2]) expect(land(e - y * side, n + x * side), `land at ${Math.round(e)}, ${Math.round(n)}`).toBe(false);
+      });
+    }
+  });
+
   it('goes over water that is deep enough, and nowhere else', () => {
     const [a, b] = [port.at(SHORE + 400, 0, 0), port.at(SHORE + 3000, 2000, 0)];
     expect(world.route('sea', 'earth', a, b, FERRY)).toMatchObject({ points: expect.any(Array) });
@@ -295,11 +371,31 @@ describe('a town', () => {
         expect(Math.abs(v3.dot(d, right)) < 30 && Math.abs(v3.dot(d, ahead)) < 10).toBe(false);
       }
     }
-    expect(jeepFrom(a!, p, w)).toEqual({ why: 'A wall closes the way there.' });
+    expect(jeepFrom(a!, v3.addScaled(p, right, 20), w)).toEqual({ why: 'A wall closes the way there.' });
+    expect(jeepFrom(a!, v3.addScaled(p, ahead, 4), w), 'its stand').toMatchObject({ points: expect.any(Array) });
     const stand = find({ kind: 'craft', craft: 'house-1', drive: 'bow-stand' }, LATER, w);
     near(stand.p, v3.addScaled(p, ahead, 4));
     expect(stand.moving).toBe(false);
     expect(stand.heading).toBeCloseTo(30 * DEG, 5);
+  });
+
+  it('lets in whoever is bound for a place that is kept for somebody, and leads all others round it', () => {
+    const { latDeg, lonDeg } = defs.sites[SITE]!.location;
+    const town = (claims: unknown[]): PlanWorld => {
+      const site = { id: null, lat: latDeg * DEG, lon: (lonDeg - 0.05) * DEG, heading: 0 };
+      const doc = { format: 1, id: 'town-1', name: 'Town', body: 'earth', revision: 1, plan: 'first-town', site, modules: [], links: [], claims } as unknown as SettlementDoc;
+      return worldIn(defs, { town: () => doc, towns: () => [doc] });
+    };
+    const kept = town([{ slot: 'pad-1', by: 'me', untilUpMs: 1e9 }]);
+    const pad = find({ kind: 'slot', settlement: 'town-1', slot: 'pad-1' }, 0, kept).p;
+    const { ahead } = compass(pad, 0);
+    const [a, b] = [-150, 150].map((y) => v3.addScaled(pad, ahead, y));
+    for (const w of [town([]), kept]) expect(jeepFrom(a!, pad, w)).toMatchObject({ points: expect.any(Array) });
+    const [through, round] = [town([]), kept].map((w) => jeepFrom(a!, b!, w));
+    if (!through || !round || 'why' in through || 'why' in round) throw new Error('no way');
+    const off = (way: Way): number => Math.min(...way.points.slice(1).map((q, i) => offLine(port.flat(pad), port.flat(way.points[i]!), port.flat(q))));
+    expect(off(through)).toBeLessThan(1);
+    expect(off(round)).toBeGreaterThan(10);
   });
 });
 

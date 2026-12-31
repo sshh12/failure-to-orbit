@@ -48,4 +48,30 @@ describe.skipIf(!existsSync(path.join(TILES, 'earth/manifest.json')))('the roads
     });
     expect(paved).toBeGreaterThan(10);
   });
+
+  it('are found from anywhere to anywhere before anybody waits for the answer, and the same when they are asked for again', () => {
+    const world = worldIn(defs, { terrain: ground });
+    let seed = 7;
+    const some = (): number => (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5) * 2000;
+    const at = (): ReturnType<Place['at']> => {
+      const dir = v3.normalize(port.at(some(), some()));
+      return v3.scale(dir, port.radius + ground.heightAt('earth', dir));
+    };
+    // (The first way makes the map of the site.)
+    world.route('road', 'earth', at(), at(), JEEP);
+    const ends = Array.from({ length: 300 }, () => [at(), at()] as const);
+    const [first, again] = [0, 1].map(() =>
+      ends.map(([from, to]) => {
+        const t = performance.now();
+        const way = world.route('road', 'earth', from, to, JEEP);
+        return { way, ms: performance.now() - t };
+      }),
+    );
+    expect(again!.map((x) => x.way)).toEqual(first!.map((x) => x.way));
+    expect(first!.filter((x) => 'points' in x.way).length).toBeGreaterThan(280);
+    const slowest = [...first!, ...again!].map((x) => x.ms).sort((a, b) => a - b);
+    // (Wide, for a busy machine: one search over ground that nobody has felt yet is the slowest.)
+    expect(slowest[Math.floor(0.9 * slowest.length)]).toBeLessThan(50);
+    expect(slowest.at(-1)).toBeLessThan(1000);
+  });
 });

@@ -17,6 +17,8 @@ export interface Wall {
   solid: boolean;
   /** Where a road was laid the way leads through it all the same: pipes are carried over a road. */
   bridged: boolean;
+  /** Grounds within it that somebody may be bound for, as rings of unit directions: such a one is let in. */
+  into: Vec3[][];
 }
 
 type Point = readonly [x: number, z: number];
@@ -77,7 +79,7 @@ function fence(path: string, gates: string, fillet: number, closed: boolean): Po
   return out;
 }
 
-type Bar = Omit<Wall, 'line'> & { line: Point[] };
+type Bar = Omit<Wall, 'line' | 'into'> & { line: Point[] };
 
 /** What of a structure bars the way: lines in its own axes, x to its right and z towards its back. */
 function barsOf({ params = {} }: SiteStructureDef): Bar[] {
@@ -114,7 +116,7 @@ export function wallsOfSite(body: BodyDef, site: LaunchSiteDef): Wall[] {
     return pad.structures.flatMap((structure) => {
       const [east, north] = structure.offsetEnu;
       const [c, s] = [Math.cos(structure.headingDeg * DEG), Math.sin(structure.headingDeg * DEG)];
-      return barsOf(structure).map(({ line, ...bar }) => ({ ...bar, line: line.map(([x, z]) => overPlane(plane, body.radius, east + x * c - z * s, north - x * s - z * c)) }));
+      return barsOf(structure).map(({ line, ...bar }) => ({ ...bar, into: [], line: line.map(([x, z]) => overPlane(plane, body.radius, east + x * c - z * s, north - x * s - z * c)) }));
     });
   });
 }

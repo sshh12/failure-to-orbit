@@ -311,9 +311,10 @@ export interface PlanWorld {
   record(leg: string, vehicle: string): { flown: number; succeeded: number; dvBias: number; dvSigma: number };
   /**
    * Along roads or taxiways, over open ground to them and off them again, or over water. All in the axes that turn with the body, the ends
-   * as they were asked for. widths: of the paving at each point, m; 0: open ground. why: one sentence for the player.
+   * as they were asked for. widths: of the paving at each point, m; 0: open ground. unseen: m of it over ground or water that is not in yet
+   * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
    */
-  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[] } | { why: string };
+  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[]; unseen: number } | { why: string };
 }
 
 /** The planner: pure, whole, called again at every engage, failed guard, leg end and change of goal. */

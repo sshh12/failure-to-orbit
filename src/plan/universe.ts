@@ -29,16 +29,17 @@ import { carried, craftIdOf, type WorldRoster } from '@/sim/world/roster';
 import { directed, pointAt, stripsOfSite, stripsOfVehicle } from '@/sim/world/strips';
 import type { Wall } from '@/sim/world/walls';
 import { hasGround } from './body';
+import { type Built, type Country, countryOf, type Use } from './country';
+import { type Lie, lieOf } from './lie';
+import { pitchFor } from './open';
 import { portsSeen } from './state';
-import { type Built, type Country, countryOf, type Lie, type Use, wayOver } from './way';
+import { wayOver, widthOf } from './way';
 import { groundOf } from './world';
 
 /** Craft further away than this, m, are in nobody's way. */
 const NEAR = 1000;
 /** Sites and towns further from both ends of a way than this, m, have no road on it. */
 const ROADS = 50e3;
-/** m to each side at which the lie of the ground is felt under wheels. */
-const WHEELS = 4;
 /** Slower than this over the ground, m/s, a thing on it stands. */
 const STANDS = 0.05;
 /** Countries that are kept: of the places somebody drives about now. */
@@ -152,6 +153,19 @@ interface Placed {
 }
 
 const countries = new WeakMap<DefLibrary, Map<string, Country>>();
+/** The ground of the same places as it was felt: it is the provider's. */
+const lies = new WeakMap<TerrainProvider, Map<string, Lie>>();
+
+/** What a map keeps under a key, made where it is not there; what was asked for longest ago goes. */
+function keptIn<K extends object, T>(all: WeakMap<K, Map<string, T>>, of: K, key: string, make: () => T): T {
+  let known = all.get(of);
+  if (known === undefined) all.set(of, (known = new Map()));
+  const it = known.get(key) ?? make();
+  known.delete(key);
+  known.set(key, it);
+  if (known.size > KEPT) known.delete(known.keys().next().value!);
+  return it;
+}
 
 const AT_ORIGIN: Motion = { p: v3.zero(), q: quat.identity(), v: v3.zero(), w: v3.zero() };
 
@@ -325,18 +339,6 @@ export function worldOf(deps: WorldDeps): PlanWorld {
 
   // ---------------------------------------------------------------------------------------------- ways
 
-  /** The ground under wheels where it is loaded, and by the coarse map elsewhere. */
-  const lieOf = (body: BodyDef): Lie => {
-    if (!hasGround(body) || !terrain.bodyLoaded(body.id)) return () => null;
-    return (dir) => {
-      if (!loaded(body.id, dir)) return { height: terrain.stableHeightAt(body.id, dir, 0), slope: null };
-      const { east, north } = tangentFrame(dir);
-      const height = (e: number, n: number): number => terrain.heightAt(body.id, e === 0 && n === 0 ? dir : v3.normalize(v3.addScaled(v3.addScaled(dir, east, e / body.radius), north, n / body.radius)));
-      const here = height(0, 0);
-      return { height: here, slope: Math.atan(Math.hypot(height(WHEELS, 0) - here, height(0, WHEELS) - here) / WHEELS) };
-    };
-  };
-
   /** What of a town is driven on, and what is driven round. What ships lie at is in their way all the same. */
   const builtIn = (docs: readonly SettlementDoc[], body: BodyDef, use: Use): Built => {
     const lanes: Strip[] = [];
@@ -353,32 +355,43 @@ export function worldOf(deps: WorldDeps): PlanWorld {
           lanes.push({ id: `${m.craft}/${id}`, role, width, aim, glide, axis: axis.map((p) => v3.add(at.p, quat.rotate(at.q, p))) });
         }
       }
+      /** The stands and decks of a module, as rings on the ground: whoever is bound for one is let in. */
+      const stands = (id: CraftId): Vec3[][] => {
+        const m = doc.modules.find((x) => x.craft === id)!;
+        return stripsOfVehicle(defs, m.vehicle).flatMap(({ id: drive, role, part }) => {
+          const at = role === 'parking' || role === 'landing' ? partOfModule(m, part) : null;
+          return at === null ? [] : [driveOf(defs, m.vehicle, part, drive).outline.map((p) => v3.normalize(v3.add(at.p, quat.rotate(at.q, v3.fromTuple(p)))))];
+        });
+      };
       const plan = doc.plan === null ? null : (defs.plans?.[doc.plan] ?? null);
       for (const { what, corners } of keepOut(doc, plan, make, deps.upMs(), body.radius, () => null)) {
         // (What nobody can touch is in nobody's way.)
         if (!corners.every(v3.isFinite) || (use !== 'sea' && 'craft' in what && driven.has(what.craft))) continue;
-        walls.push({ line: corners.map(v3.normalize), solid: true, bridged: false });
+        const line = corners.map(v3.normalize);
+        // (A place that is kept for somebody is kept for what is brought there.)
+        walls.push({ line, solid: true, bridged: false, into: use === 'sea' ? [] : 'slot' in what ? [line] : stands(what.craft) });
       }
     }
     return { lanes, walls };
   };
 
-  const countryAt = (body: BodyDef, from: Vec3, to: Vec3, use: Use): Country => {
+  /** The country between two places, and its ground at a grid of that pitch. */
+  const countryAt = (body: BodyDef, from: Vec3, to: Vec3, use: Use, pitch: number): [Country, Lie] => {
     const near = (p: Vec3): boolean => [from, to].some((end) => v3.dist(v3.normalize(end), p) * body.radius <= ROADS);
     const sites = sitesOn(body.id).filter((s) => near(latLonToDir(s.location.latDeg * DEG, s.location.lonDeg * DEG)));
     const docs = towns().filter((d) => d.site !== null && d.body === body.id && near(latLonToDir(d.site.lat, d.site.lon))).sort((a, b) => (a.id < b.id ? -1 : 1));
-    const middle = sites[0] ? latLonToDir(sites[0].location.latDeg * DEG, sites[0].location.lonDeg * DEG) : v3.normalize(v3.add(from, to));
+    const town = docs[0]?.site;
+    const middle = sites[0] ? latLonToDir(sites[0].location.latDeg * DEG, sites[0].location.lonDeg * DEG) : town ? latLonToDir(town.lat, town.lon) : v3.normalize(v3.add(from, to));
+    const lie = (c: Country): Lie => lieOf(terrain, body.id, body.radius, c.plane, pitch, c.worked);
     // (Without a site or a town there is nothing to keep: open ground is asked about each time.)
-    if (sites.length === 0 && docs.length === 0) return countryOf(body, middle, [], { lanes: [], walls: [] }, use);
-    let known = countries.get(defs);
-    if (known === undefined) countries.set(defs, (known = new Map()));
-    const key = JSON.stringify([body.id, use, sites.map((s) => s.id), docs.map((d) => [d.id, d.revision, ...d.claims.map((c) => c.slot + (c.untilUpMs > deps.upMs() ? '' : '-'))]), sites.length === 0 ? v3.toTuple(v3.scale(middle, 1e3)).map(Math.round) : null]);
-    let country = known.get(key);
-    if (country === undefined) country = countryOf(body, middle, sites, builtIn(docs, body, use), use);
-    known.delete(key);
-    known.set(key, country);
-    if (known.size > KEPT) known.delete(known.keys().next().value!);
-    return country;
+    if (sites.length === 0 && docs.length === 0) {
+      const country = countryOf(body, middle, [], { lanes: [], walls: [] }, use);
+      return [country, lie(country)];
+    }
+    const place = [body.id, sites.map((s) => s.id), v3.toTuple(middle)];
+    const key = JSON.stringify([place, use, docs.map((d) => [d.id, d.revision, ...d.claims.map((c) => c.slot + (c.untilUpMs > deps.upMs() ? '' : '-'))])]);
+    const country = keptIn(countries, defs, key, () => countryOf(body, middle, sites, builtIn(docs, body, use), use));
+    return [country, keptIn(lies, terrain, JSON.stringify([place, pitch]), () => lie(country))];
   };
 
   return {
@@ -426,7 +439,8 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     route: (use, id, from, to, caps) => {
       const body = defs.bodies[id];
       if (!body || !hasGround(body)) return { why: 'There is no ground there.' };
-      return wayOver(countryAt(body, from, to, use), lieOf(body), use, from, to, caps);
+      if (!terrain.bodyLoaded(id)) return { why: 'The ground there is not known yet.' };
+      return wayOver(...countryAt(body, from, to, use, pitchFor(use, widthOf(use, caps))), use, from, to, caps);
     },
   };
 }
@@ -437,14 +451,14 @@ function pointOf({ role, axis, aim }: Strip): { p: Vec3; ahead: Vec3 } {
   return pointAt(axis, role === 'landing' ? aim : role === 'parking' ? length : role === 'berth' ? length / 2 : 0);
 }
 
-const driveOf = (defs: DefLibrary, { vehicle, key }: Placed, id: string): NonNullable<PartDef['form']>['drive'][number] => {
-  const def = defs.vehicles[vehicle]!.parts.find((p) => p.id === key.part)!.def;
+const driveOf = (defs: DefLibrary, vehicle: string, part: string, id: string): NonNullable<PartDef['form']>['drive'][number] => {
+  const def = defs.vehicles[vehicle]!.parts.find((p) => p.id === part)!.def;
   return (defs.parts[def] as PartDef).form!.drive.find((d) => d.id === id)!;
 };
 
 /** Out of the floor of a strip, on the side that is up. */
 function outOfFloor(defs: DefLibrary, deck: Placed, id: string, level: Vec3): Vec3 {
-  const o = driveOf(defs, deck, id).outline.map(v3.fromTuple);
+  const o = driveOf(defs, deck.vehicle, deck.key.part, id).outline.map(v3.fromTuple);
   let n = v3.zero();
   for (let i = 1; i + 1 < o.length; i++) n = v3.add(n, v3.cross(v3.sub(o[i]!, o[0]!), v3.sub(o[i + 1]!, o[0]!)));
   if (v3.len(n) < 1e-9) return level;
@@ -454,7 +468,7 @@ function outOfFloor(defs: DefLibrary, deck: Placed, id: string, level: Vec3): Ve
 
 /** From a pier to where ships lie: away from the middle of the part that the berth is at; where that is on its line, towards the middle of the water it takes up. */
 function quayside(defs: DefLibrary, deck: Placed, { id, axis }: Strip, level: Vec3): Vec3 {
-  const outline = driveOf(defs, deck, id).outline.map(v3.fromTuple);
+  const outline = driveOf(defs, deck.vehicle, deck.key.part, id).outline.map(v3.fromTuple);
   const along = v3.normalize(v3.sub(axis[axis.length - 1]!, axis[0]!));
   const aside = (p: Vec3): Vec3 => v3.reject(v3.reject(quat.rotate(deck.at.q, v3.reject(v3.sub(p, axis[0]!), along)), level), quat.rotate(deck.at.q, along));
   const out = v3.neg(aside(v3.zero()));
