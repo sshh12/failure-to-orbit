@@ -84,8 +84,8 @@ export interface PersonDoc extends Omit<Person, 'values'> {
 
 export type PersonOp =
   | { op: 'frame'; frame: FrameRef; p: Vec3; v: Vec3 }
-  /** The station number counts from tick `from`: samples up to there are still their body's. */
-  | { op: 'station'; key: PartKey; item: string; station: number; from: number }
+  /** The station number counts from tick `from`: samples up to there are still their body's. `path`: of the station's, '' = straight into it. */
+  | { op: 'station'; key: PartKey; item: string; path: string; station: number; from: number }
   | { op: 'leave'; frame: FrameRef; p: Vec3 }
   | { op: 'take'; carries: CraftId | null }
   | { op: 'hurt'; hurt: number; cause: string }

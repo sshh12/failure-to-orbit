@@ -198,6 +198,7 @@ class Walker {
       frames: this.frames,
       support: this.support,
       gravity: (at) => v3.scale(at, -this.mu / v3.len(at) ** 3),
+      thing: () => null,
       surfaces: Object.values(defs.surfaces.classes),
       gear: () => null,
       room: () => ({ up: v3.unitZ() }),

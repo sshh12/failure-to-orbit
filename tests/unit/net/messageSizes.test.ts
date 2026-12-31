@@ -134,7 +134,7 @@ it('people: ten who walk are 171 bytes, one in a seat is three', () => {
   expect(of([{ ...walker(0), mode: 3, p: null, v: null }]) - of([])).toBeLessThanOrEqual(4);
   const place = { kind: 'part' as const, craft: CRAFT, part: 'hull' };
   between(size({ type: 'personOp', tick: TICK, slot: 1, body: { op: 'frame', frame: place, p: { x: 12, y: -40.123, z: 3 }, v: { x: 1, y: 0, z: 0 } } }), 12, 40);
-  between(size({ type: 'personOp', tick: TICK, slot: 1, body: { op: 'station', key: { craft: CRAFT, part: 'hull' }, item: 'seat', station: 2, from: TICK } }), 12, 40);
+  between(size({ type: 'personOp', tick: TICK, slot: 1, body: { op: 'station', key: { craft: CRAFT, part: 'hull' }, item: 'seat', path: 'side', station: 2, from: TICK } }), 12, 40);
   const person = {
     id: ACCOUNT,
     account: ACCOUNT,
