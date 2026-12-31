@@ -17,6 +17,7 @@
  * A value is changed with LEFT and RIGHT (with the mouse: its arrows, or a level of the strip); Enter on a value
  * steps up and starts over.
  */
+import { byHand, hasKeys } from './dom/hands';
 import { el, focusable, playerText, scrollBox, setText } from './dom/kit';
 import { button, NAME_MAX, readout, row, titles, type ModalSpec, type PromptEntry, type ScreenCtx, type ScreenView } from './screens';
 import { calibrationWords, changeWords, graphicsRows, isCurrent, levelCells, lowestChange, profileWords, restartsView, ROW_PRESET, stepChange, UI_SCALES, type SettingsSection, type ValueRow } from './settingsView';
@@ -106,11 +107,13 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const g = deps.settings?.graphics ?? null;
   const list = el('div', 'sh-list');
   const graphics = row('sec-graphics', 'sh-none', 'Graphics', g ? '' : 'Not available here', '', '', () => x.open('graphics'), g === null);
-  const display = row('sec-display', 'sh-none', 'Display', 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
+  const display = row('sec-display', 'sh-none', 'Display', byHand() ? 'The size of the menu, motion, where a flight starts' : 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
   const controls = row('sec-controls', 'sh-none', 'Controls', 'Every key of the flight and of the menu', null, null, () => x.openControls());
   const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here, and the recovery code', '', null, () => x.open('callsign'));
   const sound = row('sec-sound', 'sh-none', 'Sound', 'How loud the game is', '', null, () => x.open('sound'));
-  list.append(graphics.row, display.row, sound.row, controls.row, callsign.row);
+  // (Fingers have no keys to look up, and no room for a tab of credits.)
+  const credits = byHand() && ctx.state.main === 'hub' ? row('sec-credits', 'sh-none', 'Credits', 'The data, sound and type this game is made with', null, null, () => ctx.send({ type: 'tab', tab: 'credits' })).row : null;
+  list.append(graphics.row, display.row, sound.row, ...(hasKeys() ? [controls.row] : []), callsign.row, ...(credits ? [credits] : []));
   const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list));
   const live = (): void => {
     if (g) {
@@ -157,7 +160,8 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
   const estimate = el('div', 'sh-stagecell sh-estimate-cell', el('span', 'sh-label', 'Estimated, a frame'), estimateText, estimateBar, working);
   estimate.dataset['testid'] = 'graphics-estimate';
   const cellsBox = el('div', 'sh-cells');
-  const strip = el('div', 'sh-strip', estimate, cellsBox);
+  // (Under fingers the picture has no room for it: it heads the list.)
+  const strip = el('div', 'sh-strip', byHand() ? null : estimate, cellsBox);
   strip.dataset['occupy'] = 'bottom';
   strip.dataset['testid'] = 'level-strip';
 
@@ -302,7 +306,7 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
   };
   repaint();
 
-  const main = el('div', 'sh-rail-body', titles('Graphics', 'Settings · the scene behind shows every change'), scrollBox('settings-graphics', profile, list, calibration));
+  const main = el('div', 'sh-rail-body', titles('Graphics', 'Settings · the scene behind shows every change'), scrollBox('settings-graphics', profile, byHand() ? estimate : null, list, calibration));
   const stepFocused = (dir: -1 | 1): boolean => {
     const id = focusedValue((k) => parts.has(k));
     if (id === null) return false;
@@ -414,15 +418,19 @@ function displayScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     (dir) => ctx.setReduced(dir > 0),
     () => ctx.setReduced(!ctx.reduced),
   );
-  add(
-    'capture',
-    'Fullscreen and keyboard',
-    () => ({ value: deps.captured() ? 'On' : 'Off', caption: 'Asked each visit: the game never takes the keyboard by itself', canLower: deps.captured(), canRaise: !deps.captured() }),
-    (dir) => {
-      if (dir > 0 !== deps.captured()) deps.intent({ kind: 'capture', on: dir > 0 });
-    },
-    () => deps.intent({ kind: 'capture', on: !deps.captured() }),
-  );
+  // (Many a phone lets no page have its whole screen.)
+  const hands = byHand();
+  if (!hands || document.fullscreenEnabled) {
+    add(
+      'capture',
+      hands ? 'Fullscreen' : 'Fullscreen and keyboard',
+      () => ({ value: deps.captured() ? 'On' : 'Off', caption: hands ? 'Asked each visit' : 'Asked each visit: the game never takes the keyboard by itself', canLower: deps.captured(), canRaise: !deps.captured() }),
+      (dir) => {
+        if (dir > 0 !== deps.captured()) deps.intent({ kind: 'capture', on: dir > 0 });
+      },
+      () => deps.intent({ kind: 'capture', on: !deps.captured() }),
+    );
+  }
   add(
     'startview',
     'A flight starts',

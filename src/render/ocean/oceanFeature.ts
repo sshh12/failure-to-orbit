@@ -50,7 +50,7 @@ export const OCEAN_FEATURE_ID = 'ocean';
  * pixel, a white Lambertian card square to the sun in the sun under that pixel's air, cloud and sky (cd/m^2, through
  * the exposure as the picture is); foamRadiance: what the pixel would show wholly covered by its foam; surfAge: the
  * surf's fresh band, its coverage and its mean age; impact: where an impact acts - its foam's
- * density, the rebound's height over the hull radius, the aerated water (round terrain-sea 5: the splashdown's measure);
+ * density, the rebound's height over the hull radius, the aerated water;
  * wall: where the swell's run-up against a steep face fires (the rule's weight, the band's geometry, the foam it makes).
  * The five last are the measuring pipeline's alone.
  */
@@ -74,13 +74,10 @@ export const OCEAN_PROFILE_SKIP = {
   directSun: 1024,
   everything: 2048,
   vertexSeabed: 4096,
-  // THE FOAM's TERMS, one by one (round terrain-sea 6: the splashdown's sheet and blobs found by switching each term
-  // of the coverage off, and on alone, on one commit's pages - never by reading frames). Each leaves out what that term
-  // adds to the foam's density, its thick white and its film: the whitecaps of the foam map with those
-  // of the pixels beyond it; the surf (and the wash against rock); the wake texture (the ring a hull churns); an impact's
-  // patch, the rebound's rim (its line), the churn at the hull's foot; the lap at a hull; and the aerated water under an
-  // impact (not coverage: the pale water the foam's holes show). (262144 was the lace the rim threw - the splash's five
-  // white blobs, job b6-t3 - removed in the same round.)
+  // THE FOAM's TERMS, one by one. Each leaves out what that term adds to the foam's density, its thick white and its film:
+  // the whitecaps of the foam map with those of the pixels beyond it; the surf (and the wash against rock); the wakes' map
+  // (foam, calm and waves of ships); an impact's patch, the rebound's rim (its line), the churn at the hull's foot; the lap
+  // at a hull; and the aerated water under an impact (not coverage: the pale water the foam's holes show).
   whitecaps: 8192,
   surf: 16384,
   wake: 32768,
@@ -131,7 +128,7 @@ export interface OceanDebug {
   setDebugView(view: keyof typeof OCEAN_DEBUG_VIEWS): void;
   /**
    * The sea's clock this many seconds after the snapshot's (0 = the snapshot's own). Debug hook: a sequence of the
-   * sea in motion on a page whose session is held (the surf's foam judged in motion).
+   * sea in motion on a page whose session is held.
    */
   setTimeOffset(seconds: number): void;
   /** Scale the refraction offset (1 = the data). Debug hook for the refraction check. */
@@ -146,20 +143,20 @@ export interface OceanDebug {
   /** Switch the direct specular of brdf_water (sun glint) off to isolate it in tests; true restores it. */
   setDirectSpecular(on: boolean): void;
   /**
-   * false re-registers brdf_water with the sky reflection as it was before visual round 3 (the published sky tables
-   * mirrored as they are, whatever cloud stands over the water); true restores the shipped shading.
+   * false re-registers brdf_water with the published sky tables mirrored as they are, whatever cloud stands over the water;
+   * true restores the shipped shading.
    */
   setCloudMirror(on: boolean): void;
   /**
    * Perf probe: true re-registers the forward pass's variant of brdf_water without the paths a near pixel with its
    * waves at full strength never takes (the evaluated roughness field, the far-wave bank), to measure what their
-   * presence costs (ocean.perf.spec.ts, profile). The picture towards fadeStart is wrong while it is on.
+   * presence costs. The picture towards fadeStart is wrong while it is on.
    */
   setForwardProbe(on: boolean): void;
   /**
    * Perf probe: false re-registers brdf_water (both variants) with the slick filaments on their bare streamlines,
-   * without the meander, to measure what its two noise lookups cost a pass (ocean.perf.spec.ts, profile). The
-   * baked field keeps it; the picture towards fadeStart and on the far sheet is another while it is off.
+   * without the meander, to measure what its two noise lookups cost a pass. The baked field keeps it; the picture towards
+   * fadeStart and on the far sheet is another while it is off.
    */
   setFieldMeander(on: boolean): void;
   /** false: resetTemporal does nothing (the histories are kept through a frame-exact capture). */
@@ -177,7 +174,7 @@ export interface OceanDebug {
   readOpaqueDepth(pixels: readonly [number, number][]): Promise<number[]>;
   /** Heights of the displaced surface (what the vertex shader draws, unfiltered) at body-fixed unit directions. */
   sampleSurface(dirsFixed: readonly Vec3[]): Promise<{ ut: number; samples: OceanSurfaceSample[] }>;
-  /** Spectrum statistics and frame state for tests and the hand-off. */
+  /** Spectrum statistics and frame state, for tests. */
   state(): {
     active: boolean;
     bodyId: string | null;
@@ -208,8 +205,8 @@ export type OceanFeature = RenderFeature &
     /**
      * Begin the near sea now (its pipelines, created ahead and asynchronously, and its tables, built in a worker),
      * for a host that wants it before the feature would begin it itself - a task after the first frame it prepares.
-     * Called before `init`, it is begun at the end of `init`, so that the host's `renderer.warm()` waits for its
-     * pipelines as it did when every start began them. Asking twice costs nothing. Never from a frame.
+     * Called before `init`, it is begun at the end of `init`, so that the host's `renderer.warm()` waits for its pipelines.
+     * Asking twice costs nothing. Never from a frame.
      */
     beginNearSea(): void;
   };
@@ -296,6 +293,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   let oceanLayout: GPUBindGroupLayout;
   let oceanSampler: GPUSampler;
   const oceanGroups = new Map<string, GPUBindGroup>();
+  /** The wakes' map they hold: it is made anew where its size changes. */
+  let wakeView: GPUTextureView | null = null;
   /**
    * Every pipeline of the package (pipelines.ts): created ahead and asynchronously from `init` on, never in a frame.
    * A frame whose `pipes.ready()` does not hold draws the far form of the sea.
@@ -360,18 +359,16 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   const swellPrevPhase = new Float32Array(MAX_SWELL);
   let disposed = false;
   /**
-   * THE NEAR SEA IS BEGUN BEHIND THE FIRST FRAME, NOT IN THE START (the cold start's run c14: the
-   * title's first frame waited 6.4 s for `ocean.surface`, of which the menu's orbit draws nothing - the host's
-   * `renderer.warm()` waits for every creation begun, and `init` began all of the package's; request ocean-20: the
-   * start built the near sea's tables on the main thread, one task of 539 to 706 ms). What a first picture needs
-   * of the sea is its chunk `brdf_water`, which `init` registers from two numbers that need no table (tables.ts).
-   * The near sea - every pipeline of the package and its tables (the wave cascades and the foam's lace, built in a
-   * worker: tablesWorker.ts) - is begun
+   * THE NEAR SEA IS BEGUN BEHIND THE FIRST FRAME, NOT IN THE START: its pipelines take seconds and its tables half a second,
+   * the host's `renderer.warm()` waits for every creation begun, and a first picture from orbit draws nothing of it. What
+   * such a picture needs of the sea is its chunk `brdf_water`, which `init` registers from two numbers that need no table
+   * (tables.ts). The near sea - every pipeline of the package and its tables (the wave cascades and the foam's lace, built
+   * in a worker: tablesWorker.ts) - is begun
    *   - when the host asks (`beginNearSea()`; before `init` it is remembered and begun at the end of `init`),
    *   - and otherwise in a task after the first frame this feature prepares, outside any frame.
    * Never inside a frame, and so never at the first sight of the low sea.
-   * Until it is in, a frame draws the far form of the sea (the near field published inactive) and the feature is
-   * busy, as it was while its pipelines were being created: no picture is taken of a half-made sea.
+   * Until it is in, a frame draws the far form of the sea (the near field published inactive) and the feature is busy: no
+   * picture is taken of a half-made sea.
    */
   let nearAsked = false;
   let nearBegun = false;
@@ -486,14 +483,11 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   };
 
   /**
-   * The shared chunk with the per-body constants (re-registered only when they change). A library with ONE ocean
-   * (the Earth's) gives every place of the frame's body list that ocean's constants: a water surface is that
-   * body's wherever it stands in the list, so the chunk is the library's from `init` on and no frame replaces it
-   * (it was registered for no body in `init` and again for the first frame's list, and again whenever the focus
-   * system put the Earth at another place or left it out: each time the core's lighting pipeline and the near
-   * field's were built anew, the latter at its first use - request app-integration-25). With several oceans the
-   * constants go by the frame's list as before, and the pipelines of a new list are created ahead while the far
-   * form is drawn (pipelines.ts).
+   * The shared chunk with the per-body constants (re-registered only when they change: every pipeline that includes it is
+   * then built anew). A library with ONE ocean gives every place of the frame's body list that ocean's constants: a water
+   * surface is that body's wherever it stands in the list, so the chunk is the library's from `init` on and no frame
+   * replaces it. With several oceans the constants go by the frame's list, and the pipelines of a new list are created ahead
+   * while the far form is drawn (pipelines.ts).
    */
   const registerBrdf = (frame: FrameContext | null): void => {
     const list: (WaterBody | null)[] = [];
@@ -510,7 +504,11 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   };
 
   const oceanGroup = (fft: OceanFft, foam: OceanFoamMap): GPUBindGroup => {
-    const key = `${fft.disp.label}:${foam.current}:${vessels.wakeCurrent}`;
+    if (wakeView !== vessels.wakeMap.view) {
+      wakeView = vessels.wakeMap.view;
+      oceanGroups.clear();
+    }
+    const key = `${fft.disp.label}:${foam.current}`;
     let g = oceanGroups.get(key);
     if (!g) {
       g = device.createBindGroup({
@@ -523,7 +521,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
           { binding: 3, resource: fft.dispPrevView },
           { binding: 4, resource: fft.derivView },
           { binding: 5, resource: foam.views[foam.current]! },
-          { binding: 6, resource: vessels.wakeViews[vessels.wakeCurrent]! },
+          { binding: 6, resource: vessels.wakeMap.view },
           { binding: 7, resource: oceanSampler },
           { binding: 8, resource: fieldView },
           { binding: 9, resource: laceView },
@@ -647,7 +645,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       const fieldMips: string[] = [];
       for (let m = 1; m < FIELD_MIPS; m++) fieldMips.push((await fp.texture(fieldLevels[m]!.view, '2d', 0, false)).hash);
       out['ocean.field.mips'] = { hash: fieldMips.join(' '), size: [fieldMips.length] };
-      out['ocean.wake'] = await fp.texture(vessels.wakeViews[vessels.wakeCurrent]!, '2d', 0, withRows);
+      out['ocean.wake'] = await fp.texture(vessels.wakeMap.view, '2d-array', 0, withRows);
       out['ocean.lace'] = await fp.texture(laceView, '2d', 0, false);
       for (const input of FINGERPRINT_INPUTS) {
         const key = input.key as Parameters<typeof ctx.resources.get>[0];
@@ -808,13 +806,10 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
 
   const feature: OceanFeature = {
     id: options.id ?? OCEAN_FEATURE_ID,
-    // After the features of order 0 in every hook (the atmosphere and its clouds among them, which the app and the
-    // labs register after the water): the cloud grid of `compute` reads the cloud maps the clouds render in THEIR
-    // `compute`, and must read this frame's. With the default 0 it ran before them and held the maps of the frame
-    // before: in the first frame of a frame-exact capture, those of before the capture - the first capture of a
-    // page under a deck was metered on another sea than the next (exact.spec.ts `splashdown`, capture 1 against 2).
-    // Nothing else of this feature depends on its place: it alone draws in the water pass, its compute passes read
-    // no other feature's output, and the reactive mask is blended with max.
+    // After the features of order 0 in every hook (the atmosphere and its clouds among them, which the app and the labs
+    // register after the water): the cloud grid of `compute` reads the cloud maps the clouds render in THEIR `compute`, and
+    // must read this frame's. Nothing else of this feature depends on its place: it alone draws in the water pass, its
+    // compute passes read no other feature's output, and the reactive mask is blended with max.
     order: options.order ?? 1,
     requires: ['scene.colorCopy', 'post.reactive'],
     debug,
@@ -909,7 +904,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
           arr(3, V | F),
           arr(4, F),
           arr(5, F),
-          { binding: 6, visibility: F, texture: { sampleType: 'float' } },
+          arr(6, V | F),
           { binding: 7, visibility: F, sampler: { type: 'filtering' } },
           { binding: 8, visibility: F, texture: { sampleType: 'float' } },
           { binding: 9, visibility: F, texture: { sampleType: 'float' } },
@@ -1055,7 +1050,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       }
       // The near sea is NOT begun here (see `nearAsked`): its pipelines and tables would hold up a first picture that
       // draws nothing of it. A host that asked for it before the start has it begun now (its `renderer.warm()` then
-      // waits for the pipelines as before).
+      // waits for the pipelines).
       if (nearAsked) beginNearSea();
     },
 
@@ -1104,7 +1099,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       device.queue.writeBuffer(nearFieldBuffer, 0, packNearField(nearField, nearFieldData));
 
       if (nearField.bodyIndex < 0 || !pose || !body || !t || !tablesOf) {
-        // Wetness is published for vessels at the water even without a near field (the mesh system applies it at any distance).
+        // Even without a near field wetness is published for vessels at the water (the mesh system applies it at any distance),
+        // and the ships' tracks go on.
         if (body && t && pose) vessels.update(frame, t, t.seaRadius - t.radius, pose.id, null, null);
         else vessels.clearWetness();
         lastWetSlots = vessels.wetSlots;
@@ -1144,7 +1140,9 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       prepareSwell(t.swell, t.gravity, t.seaRadius, ref.cHat, prevUt, swellPrev);
       for (let i = 0; i < MAX_SWELL; i++) swellPrevPhase[i] = swellPrev.ampPhase[i * 4 + 1]!;
 
-      const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref);
+      // (On the lower levels the wakes are painted half as fine, without the waves the ships make.)
+      const plain = ['low', 'medium'].includes(coreOf(ctx).quality.level('effects'));
+      const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref, !plain);
       lastWetSlots = vessels.wetSlots;
       const rip = OceanVessels.rippleConstants(t);
       const cm = coxMunkVariance(t.windSpeed);
@@ -1179,9 +1177,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         });
       }
       // The foam map follows the camera's nadir; a level no pixel resolves is not updated.
-      // (Its history runs on the sea's clock: a time offset moved on a held page - debug.setTimeOffset, the sequence of
-      // pictures - ages the whitecaps by as much. Until round terrain-sea 4 it did not, and a whitecap that broke in such
-      // a sequence stood where it broke for the rest of it.)
+      // (Its history runs on the sea's clock: a time offset moved on a held page - debug.setTimeOffset - ages the whitecaps
+      // by as much.)
       const foamDt = dt + Math.max(0, timeOffset - foamOffset);
       foamOffset = timeOffset;
       const foamLevels = waves ? ensureFoam(body).prepare(ref.x, ref.y, chart, nearestWater, nadirFootprint, foamDt) : [];
@@ -1246,7 +1243,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         rippleAmplitude: t.rippleAmplitude,
         splashFoamTime: t.splashFoamTime,
         splashFoamSpread: t.splashFoamSpread,
-        wake: vf.wake,
+        wakes: vf.wakes,
+        aloft: vf.aloft,
         seaLevel: t.seaRadius - t.radius,
         waveBound,
         chopScale,
@@ -1321,9 +1319,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
     compute(_frame, encoder) {
       const a = active;
       if (!a) return;
-      // The splash wake accumulates whenever a vessel is at the water; the waves only when they are drawn.
-      vessels.updateWake(encoder, a.vf, a.dt, ctx.perf.gpuPass('ocean.wake') as GPUComputePassTimestampWrites | undefined);
       if (patchCount > 0) {
+        vessels.wakeMap.paint(encoder, ctx.perf.gpuPass('ocean.wake') as GPURenderPassTimestampWrites | undefined);
         // The mirror's cloud terms for this frame's view, per screen cell (the forward pass draws after this).
         const v = cloudGridScene.version();
         if (!cloudGridSceneGroup || v !== cloudGridSceneVersion) {
@@ -1410,7 +1407,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
      * the sea of the next frames is a function of the snapshot, the camera and the count of frames alone. Dropped:
      * the foam map's history (whitecaps and what they left: the next frame starts it from the wave field of the
      * snapshot, as a level that comes into view does), the FFT's previous frame, the impacts gathered from earlier
-     * snapshots, the wet lines and the wake's foam, the chart's anchor (kept by hysteresis while the camera moves:
+     * snapshots, the wet lines and the ships' tracks, the chart's anchor (kept by hysteresis while the camera moves:
      * re-anchored where the nadir is) and with it the baked roughness field's centre. The waves themselves need
      * nothing: the swell, the FFT, the ripples and the surf are functions of the snapshot's time. All of it is
      * rebuilt by the next frame; until that frame the feature reports busy.
@@ -1428,8 +1425,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       rebuilding = true;
     },
 
-    // (Busy until the near sea is in, as it was until its pipelines existed when the start began them: whoever waits
-    // for idle - the harness before a capture, the app before it reveals a view - sees the sea whole.)
+    // (Busy until the near sea is in: whoever waits for idle - a capture, the app before it reveals a view - sees the sea
+    // whole.)
     isIdle: () => !rebuilding && nearSettled() && coreOf(ctx).shaders.pendingCompilations() === 0 && !(debugView >= OCEAN_DEBUG_VIEWS.whiteCard && !measureReady),
 
     dispose() {
