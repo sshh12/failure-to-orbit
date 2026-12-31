@@ -26,13 +26,18 @@ it('five launches make one station within five hours of the first lift-off with 
   const crew = crewOf(world, defs, said);
   let [lifted, whole]: [number | null, number | null] = [null, null];
   const nearest = { others: Infinity, station: Infinity };
+  let most = 0;
   world.each = () => {
     const filled = world.settlements[0]?.filled ?? {};
     if (lifted === null && world.goals.some((g) => g.leg?.kind === 'ascend')) lifted = world.up;
     if (whole === null && Object.keys(filled).length === 5) whole = world.up;
-    const waiting = filled['core'] === undefined ? [] : world.goals.filter((g) => g.leg?.kind === 'wait-for' && g.craft !== null).map((g) => g.craft!);
+    const core = filled['core'];
+    const come = core === undefined ? [] : world.goals.filter((g) => g.task === 0 && g.craft !== null);
+    // (Nearer than the first place in the queue only whoever is to dock now is.)
+    most = Math.max(most, come.filter((g) => ['close-in', 'approach-axis', 'dock'].includes(g.leg?.kind ?? '') && world.apart(g.craft!, core!) < 800).length);
+    const waiting = come.flatMap((g) => (g.leg?.kind === 'wait-for' ? [g.craft!] : []));
     waiting.forEach((craft, i) => {
-      nearest.station = Math.min(nearest.station, world.apart(craft, filled['core']!));
+      nearest.station = Math.min(nearest.station, world.apart(craft, core!));
       for (const other of waiting.slice(0, i)) nearest.others = Math.min(nearest.others, world.apart(craft, other));
     });
     // It is stopped once: with one that has only a few metres to go before a port.
@@ -44,11 +49,12 @@ it('five launches make one station within five hours of the first lift-off with 
   expect(mission.missing(crew.players, await look(defs, crew.documents, ['earth'])), story).toEqual([]);
   expect(world.stopped).toBe(1);
   expect(whole! - lifted!, story).toBeLessThan(5 * HOUR);
-  // Those that waited kept their places, clear of each other and of the station.
+  // Those that waited kept their places, clear of each other and of the station, and one at a time flew in.
   expect(nearest.station).toBeGreaterThan(500);
   expect(nearest.station).toBeLessThan(2000);
   expect(nearest.others).toBeGreaterThan(100);
   expect(nearest.others).toBeLessThan(1000);
+  expect(most).toBe(1);
   // Each piece came up once, with a tug of its own, and is entered at its place.
   const goals = world.goals;
   expect(goals.map((g) => [g.state, g.reason]), story).toEqual(goals.map(() => ['done', null]));

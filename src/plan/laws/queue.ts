@@ -23,7 +23,7 @@ const TURN = 30;
 const GOES = 0.2;
 const CREEPS = 0.03;
 const TURNS = 0.15 * DEG;
-/** Within this angle from the line of the places it comes out on their side, rad. */
+/** Within this angle from the line of the places it comes out on their side, rad; and within this from straight away it leaves, and does not go round the station to a port. */
 const SIDE = 45 * DEG;
 /** Nearer to each other than this, m, two that are seen are parts of one vessel. */
 const ITSELF = 1;
@@ -61,7 +61,7 @@ export function isUnderWay({ target }: Station, { r, v, w }: SeenCraft): boolean
   const at = v3.sub(r, target.r);
   const goes = v3.sub(v, alongWith(target, r));
   if (v3.len(goes) <= (v3.len(at) < QUEUE - PLACE / 2 ? CREEPS : GOES)) return v3.len(w) > TURNS;
-  return v3.dot(goes, at) <= 0 || v3.angle(at, v3.neg(target.v)) < SIDE;
+  return v3.angle(goes, at) > SIDE || v3.angle(at, v3.neg(target.v)) < SIDE;
 }
 
 /** m behind the station where the piece waits that `nth` others come before, or the next place beyond where somebody is there. */

@@ -78,7 +78,7 @@ interface Sides {
 }
 
 /** A slot of a plan whose turn has not come. */
-export const AWAITED: No = { no: 'Another piece of the plan has to stand first.' };
+const AWAITED: No = { no: 'Another piece of the plan has to stand first.' };
 
 /** Who comes to whom, and by which ports where the goal says. */
 function sidesOf(goal: Meet, s: PlanState, w: PlanWorld): Sides | No {
