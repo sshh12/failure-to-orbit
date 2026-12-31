@@ -12,7 +12,6 @@ import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFram
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
 import { createGlass, createHolding, type DockingCardView, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { showTrueSize } from './smallScreen';
 import { ACTIONS, AXES, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
 
 /** What a seat of a craft is worked by, while a craft does not say it itself. */
@@ -86,7 +85,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let now: HandsFrame | null = null;
   let laid: readonly PlacedItem[] | null = null;
   let showsBall = true;
-  let saidSideways = false;
 
   const look = (): void => {
     const changed = holding.look();
@@ -269,17 +267,12 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     input(f) {
       look();
       const active = byHand === true && flying && !f.inMenu && !(g.menu?.flightMenuOpen ?? false);
-      showTrueSize(active);
       const usable = active && !f.held;
       glass.setVisible(usable);
       if (!usable) {
         if (now) hands.update(f.now / 1000, null, null);
         now = null;
         return;
-      }
-      if (!saidSideways && holding.now!.screen.width < holding.now!.screen.height) {
-        saidSideways = true;
-        g.notify('Turn the screen sideways for more room', 'info');
       }
       const plan = planned();
       const controller = g.embodiment?.controller;
@@ -346,7 +339,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       hud.phone.offer(hands.now.scheme?.strip.length ? hands.now.scheme.strip : seatScheme.strip, acts, lead?.slot === 'strip');
     },
     stop() {
-      showTrueSize(false);
       unwatch();
       unlisten();
       holding.dispose();
