@@ -9,9 +9,6 @@ import { classFlag, el, hiddenFlag, hudButton, TextSlot, ToneSlot, type Flag } f
 import { readInstruments, type InstrumentContext, type Shown } from '../registry';
 import { phoneBoxes, type PhoneBoxes } from './boxes';
 
-/** `--u` of phoneStyles.ts, px, before the screen and the player's size of text. */
-const UNIT = 7;
-
 /** A line of the sheet: an act that has no control of its own on the glass. */
 export interface SheetAct {
   act: string;
@@ -36,8 +33,6 @@ export interface PhoneHud {
   readonly root: HTMLElement;
   /** Null: a desk. */
   readonly boxes: PhoneBoxes | null;
-  /** What everything here is measured by (--u), CSS px; null: a desk. */
-  readonly unit: number | null;
   /** Where news stands, for a line of the app's own; null on a desk. */
   readonly news: HTMLElement | null;
   arrange(on: ThumbScreen | null, text: number): void;
@@ -163,9 +158,6 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
     root,
     get boxes() {
       return boxes;
-    },
-    get unit() {
-      return boxes && UNIT * boxes.k * size;
     },
     get news() {
       return boxes && (boxes.form === 'tall' ? cards : notes);

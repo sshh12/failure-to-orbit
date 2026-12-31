@@ -26,8 +26,8 @@ export interface PlatesInput {
   /** The picture, CSS px. */
   width: number;
   height: number;
-  /** What the HUD measures by on a phone, CSS px; absent or null: a desk's, a hundredth of the frame's height. */
-  unit?: number | null;
+  /** What the HUD measures by on a phone, CSS px; absent: a desk's, a hundredth of the frame's height. */
+  unit?: number | undefined;
   obstacles: readonly Rect[];
   /** The rectangle the HUD's fixed panels leave free; null: the whole picture. */
   free: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -106,10 +106,10 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
   };
 
   return {
-    place({ snapshot: s, camera, width, height, unit = null, obstacles, free, now }) {
+    place({ snapshot: s, camera, width, height, unit, obstacles, free, now }) {
       const me = s.vessels.find((v) => v.id === (s.activeVesselId ?? s.followedVesselId));
       if (!me || camera.kind === 'map') return null;
-      const u = unit === null ? Math.min(height, 0.5625 * width) / 100 : Math.max(unit, LEAST_PX / FONT);
+      const u = unit === undefined ? Math.min(height, 0.5625 * width) / 100 : Math.max(unit, LEAST_PX / FONT);
       const targetId = targetVesselOf(s.readouts);
       const others = s.vessels
         .filter((v) => v.id !== me.id && isShip(v))
@@ -174,6 +174,8 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         while (reach > 0 && !clear(label(cx + dx * reach, cy + dy * reach), placed)) reach -= 2 * u;
         reach = Math.max(0, reach);
         const spot = label(cx + dx * reach, cy + dy * reach);
+        // (On a phone it would lie on a control.)
+        if (unit !== undefined && !clear(spot, placed)) continue;
         placed.push(spot);
         arrow = { x: cx + dx * reach, y: cy + dy * reach, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI, name, detail };
       }

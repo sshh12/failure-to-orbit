@@ -94,7 +94,9 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form="tall"][data-short] .ph-cards:has(.toast, .fr-prompt:not([hidden])):not(:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide, .hud[data-short] .notice { display: none; }
 .hud .ph-notes { display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--pt)); }
 /* (The app's own line has its places for a desk in its style.) */
-.hud .ph [data-app-status] { position: static !important; transform: none !important; flex: none !important; white-space: normal !important; max-width: 100%; }
+/* (With the HUD away it stands on the bare picture, in as many lines as it needs.) */
+@media (pointer: coarse) { [data-app-status] { width: max-content; max-width: 94vw; white-space: normal !important; } }
+.hud .ph [data-app-status] { width: auto; position: static !important; transform: none !important; flex: none !important; white-space: normal !important; max-width: 100%; }
 /* (What holds the news has no box of its own: empty, it would take the gaps beside it from the card.) */
 .hud[data-form] :is(.tc, .tc > :has(> .alt), .toasts, .fr-lines) { display: contents; }
 .hud[data-form] :is(.toast, .notice, .fr-line) { align-self: center; }

@@ -4,6 +4,7 @@
  * The first thing that went wrong is the cause: a rocket that broke up in the air and fell for two minutes "broke up",
  * and the fall is only how it ended. The numbers are those of the last snapshot in which the ship was still whole.
  */
+import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import { enginesThrust } from './generic/common';
@@ -50,6 +51,8 @@ const NEXT_TIME = {
   heat: 'Come in from orbit with the capsule alone, and with its heat shield first.',
   noShield: 'This ship has no heat shield. Keep its orbit above 150 km.',
   engines: 'Keep the engines running until you are in orbit.',
+  noAir: 'There is no air here to slow you down. Coming down, brake with the engines in good time; going up, keep them running.',
+  spun: 'It turned too fast. Steer in short taps.',
   parachutes: 'Going up, keep the engines running; coming down, open the parachutes in good time.',
 };
 
@@ -63,12 +66,16 @@ interface Flown {
   tumbles: boolean;
   underPower: boolean;
   climbs: boolean;
+  /** The body it was at has air. */
+  air: boolean;
 }
 
 const distance = (m: number): string => (Math.abs(m) >= 10_000 ? `${Math.round(m / 1000)} km` : Math.abs(m) >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 const speed = (v: number): string => (v >= 2000 ? `${(v / 1000).toFixed(1)} km/s` : `${Math.round(v)} m/s`);
 
 export class FlightLossWatch {
+  constructor(private readonly bodies: DefLibrary['bodies']) {}
+
   private shipId: string | null = null;
   private craftId: string | null = null;
   private first: FlightLoss | null = null;
@@ -185,7 +192,7 @@ export class FlightLossWatch {
     this.fromOrbit ||= v?.situation === 'orbiting';
     const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
     if (r.dynamicPressure < 1) this.fromFar = r.apoapsisAltitudeAsl > FAR_OUT;
-    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0 };
+    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0, air: this.bodies[v?.bodyId ?? '']?.atmosphere != null };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
     else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
   }
@@ -260,20 +267,26 @@ export class FlightLossWatch {
     // (A capsule comes in tail first as it should: what breaks it is the fall, not the air from the side.)
     if (this.last?.tailFirst && !this.last.tumbles && !this.last.underPower && this.built.shield && g > STEEP_FALL) return { cause: `Broke up: ${Math.round(g)} g${where}`, advice: this.steep() };
     if (air >= AIR_LOAD) return { cause: `Broke up: aerodynamic load${where}`, advice: !this.last?.tailFirst ? NEXT_TIME.airLoad : this.last.underPower ? NEXT_TIME.turnedOver : NEXT_TIME.tailFirst };
-    return { cause: `Broke up: ${Math.round(g)} g${where}`, advice: this.last?.tumbles ? NEXT_TIME.turnedOver : NEXT_TIME.gLoad };
+    return { cause: `Broke up: ${Math.round(g)} g${where}`, advice: !this.last?.tumbles ? NEXT_TIME.gLoad : this.inAir ? NEXT_TIME.turnedOver : NEXT_TIME.spun };
   }
 
-  private steep(): string {
+  private get inAir(): boolean {
+    return this.last?.air !== false;
+  }
+
+  private steep(): string | null {
+    if (!this.inAir) return null;
     return this.fromFar ? NEXT_TIME.steepFromFar : this.fromOrbit ? NEXT_TIME.steepFromOrbit : NEXT_TIME.steep;
   }
 
   private hitGround(): FlightLoss {
     const met = this.met;
     const cause = met === null ? `Came down too fast: ${speed(this.last?.speed ?? 0)}` : `${met.what === 'launch pad' ? 'Fell back onto' : 'Hit'} the ${met.what} at ${speed(met.speed)}`;
-    return { cause, advice: this.built.canopies ? NEXT_TIME.parachutes : NEXT_TIME.engines };
+    return { cause, advice: !this.inAir ? NEXT_TIME.noAir : this.built.canopies ? NEXT_TIME.parachutes : NEXT_TIME.engines };
   }
 
-  private heated(): string {
+  private heated(): string | null {
+    if (!this.inAir) return null;
     return this.last?.underPower && this.last.climbs && this.last.altitude < 80_000 ? NEXT_TIME.tooFast : this.built.shield ? NEXT_TIME.heat : NEXT_TIME.noShield;
   }
 }

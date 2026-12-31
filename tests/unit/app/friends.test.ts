@@ -16,7 +16,11 @@ import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { DEFAULT_BINDINGS, type FlightInputFrame } from '@/input';
+import { CONDITIONS } from '@/input/hands';
+import { glassOf, joinScheme } from '@/input/schemes';
 import { createSession } from '@/session';
+import { phoneBoxes } from '@/ui/hud/layouts/boxes';
+import { placeGlass } from '@/ui/touch/place';
 import { fleetTerrain } from '../fleet/flights';
 
 let defs: DefLibrary;
@@ -470,14 +474,28 @@ describe('nameplates', () => {
     expect(place(input(ships, d, { obstacles: [panel] })).plates).toEqual([]);
   });
 
-  it('on a phone, where words are as large as on a desk and the picture is not, they keep apart as well', () => {
+  it.each([[375, 559], [734, 343]])('on a phone of %i x %i no name lies over a control, and the target is still pointed at', (width, height) => {
+    const screen = { width, height, left: 0, right: 0, top: 0, bottom: 0 };
+    const { strip, dial, arrow: free, unit } = phoneBoxes(screen);
+    const scheme = joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!);
     const d = along();
     const side = v3.cross(d, out());
-    const ships = [ship('MIRA', v3.scale(d, 9000)), ship('IVO', v3.addScaled(v3.scale(d, 9000), side, 30))];
-    const { plates } = place(input(ships, d, { width: 393, height: 660, free: { x0: 0, y0: 120, x1: 393, y1: 460 }, unit: 7 }));
-    expect(plates).toHaveLength(2);
-    // (Two lines of eleven points.)
-    expect(Math.abs(plates[0]!.y - plates[1]!.y) >= 26 || Math.abs(plates[0]!.x - plates[1]!.x) >= 110, JSON.stringify(plates)).toBe(true);
+    for (const mode of scheme.modes) {
+      const glass = placeGlass(glassOf(mode, new Set(CONDITIONS)).map((c) => (c.act === 'abort' && height > width ? { ...c, at: 'head' as const } : c)), screen);
+      const controls = [...[strip, dial].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h })), ...glass.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h }))];
+      for (let x = -0.5; x < 0.55; x += 0.1)
+        for (let y = -0.5; y < 0.55; y += 0.1) {
+          const mira = ship('MIRA', v3.scale(v3.normalize(v3.addScaled(v3.addScaled(d, side, x), out(), y)), 900));
+          const { plates, arrow } = place(input([mira], d, { width, height, free, unit, obstacles: controls, target: mira.id }));
+          const said = plates[0] ?? arrow;
+          expect(said, `${mode.id} ${x.toFixed(1)} ${y.toFixed(1)}`).toBeTruthy();
+          // (Two lines of eleven points, and a letter is about half as wide as it is high.)
+          const w = Math.max(said!.name.length, said!.detail.length) * 5.3;
+          const box = { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 };
+          const hit = controls.find((c) => box.x < c.x + c.width && c.x < box.x + box.width && box.y < c.y + c.height && c.y < box.y + box.height);
+          expect(hit, `${mode.id} ${JSON.stringify(box)}`).toBeUndefined();
+        }
+    }
   });
 
   it('a target out of the picture is an arrow at the edge of the free area, on its side', () => {

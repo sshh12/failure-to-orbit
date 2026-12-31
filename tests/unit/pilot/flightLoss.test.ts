@@ -23,7 +23,7 @@ interface Hand {
 async function flight(scenario: string, seconds: number, hand: (s: SimSnapshot, t: number) => Hand, linkLost: (broken: boolean, s: SimSnapshot) => boolean = () => false): Promise<{ loss: FlightLoss | null; brokenAt: SimSnapshot | null; t: number }> {
   const session = createSession(defs, scenario, { terrain: fleetTerrain(defs) });
   await session.ready;
-  const watch = new FlightLossWatch();
+  const watch = new FlightLossWatch(defs.bodies);
   let brokenAt: SimSnapshot | null = null;
   let before = session.snapshot();
   watch.update(before);
@@ -72,6 +72,14 @@ describe('why the ship was lost', () => {
   it('a capsule that comes down without its parachutes came down too fast', async () => {
     const { loss } = await flight('qa-drogues', 900, () => ({ throttle: 0 }));
     expect(loss?.cause).toMatch(/^(Came down too fast:|Hit the water at) \d+ m\/s$/);
+    expect(loss?.advice).toMatch(/parachutes/);
+  });
+
+  it('where there is no air nobody is told to open a parachute', async () => {
+    const { loss } = await flight('qa-lunar-surface', 200, (_s, t) => ({ throttle: t < 10 ? 1 : 0 }));
+    expect(loss?.cause).toMatch(/^Hit the ground at \d+ m\/s$/);
+    expect(loss?.advice).toMatch(/no air/);
+    expect(loss?.advice).not.toMatch(/parachute/i);
   });
 
   it('a ship that breaks up while the connection is lost, or in the first seconds after, is not her pilot\'s fault', async () => {
@@ -86,7 +94,7 @@ describe('why the ship was lost', () => {
     const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
     await session.ready;
     const s = session.snapshot();
-    const watch = new FlightLossWatch();
+    const watch = new FlightLossWatch(defs.bodies);
     watch.update(s);
     watch.update(s, true);
     watch.update(s);

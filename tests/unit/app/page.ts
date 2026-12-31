@@ -43,7 +43,7 @@ const TRY_AGAIN = 6;
 
 export class Page {
   readonly notes: string[] = [];
-  readonly loss = new FlightLossWatch();
+  readonly loss: FlightLossWatch;
   readonly assist: FlightAssist;
   readonly controller = createFlightController({ notify: (m) => this.notes.push(m) });
   /** Every card in the order it was shown (one that only counts on is left out), with the seconds since the page opened. */
@@ -60,6 +60,7 @@ export class Page {
     readonly defs: DefLibrary,
     o: PageOptions,
   ) {
+    this.loss = new FlightLossWatch(defs.bodies);
     this.dt = o.frame ?? 1 / 60;
     this.bindings = o.bindings ?? DEFAULT_BINDINGS;
     this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: o.storage ?? memory(), notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v), stores: () => session.stores });
