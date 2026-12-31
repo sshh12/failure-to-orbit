@@ -19,7 +19,7 @@ import { bendingAngle, DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { above, engineReady, enginesThrust, horizon, horizontalOf } from './generic/common';
 import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, fallIsSurvivable, fallNow, laterPropulsive, mayPart, propulsive, stagesLeft, steersToOrbit, thinAir, THIN_AIR_ALTITUDE, THIN_AIR_Q } from './ascentLaw';
-import { outlook, steadyPitch, type Climb, type Outlook } from './guidance';
+import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Climb, type Outlook } from './guidance';
 
 /** A stick deflection as the keys give it: one axis, one way. */
 export type StickKey = 'pitchUp' | 'pitchDown' | 'yawLeft' | 'yawRight';
@@ -533,9 +533,10 @@ export class LaunchGuide {
     }
     const lean = r.tiltFromVertical;
     const { up, east } = this.frame(s);
-    // (Deep in the thick air a tilt is measured from the airflow, by what the joints can take.)
+    // (Deep in the thick air a tilt is measured from the airflow, by what the joints can take. Higher up it is that of a climb at this height, wherever a fall has left the path.)
     const room = airRoom(r.dynamicPressure, this.loadLimit, TILT_LOAD_SHARE);
-    const goal = height < 2 * PROGRADE_HEIGHT ? Math.min(TILT_ANGLE, flowTilt + room) : flowTilt + Math.min(TILT_ANGLE, room);
+    const most = height < 2 * PROGRADE_HEIGHT ? TILT_ANGLE : Math.PI / 2 - programmePitch(NOMINAL_PITCH_PROGRAMME, height);
+    const goal = Math.min(most, flowTilt + room);
     const turning = -this.pitchRate(v, up);
     if (this.tilting === null) {
       if (!this.tilted && Math.abs(turning) < PITCH_REST) {
@@ -543,7 +544,11 @@ export class LaunchGuide {
         else this.tilted = true;
       }
       if (height < PROGRADE_HEIGHT && lean > goal + TILT_OVER) this.tilting = -1;
-    } else if ((goal - lean - this.lead * turning) * this.tilting < TILT_DONE) this.tilting = null;
+    } else if ((goal - lean - this.lead * turning) * this.tilting < TILT_DONE) {
+      // (Prograde is the next order: a hand that is quick with it takes the nose back to the path, and the tilt has done its work.)
+      this.tilted ||= this.tilting > 0 && height >= PROGRADE_HEIGHT;
+      this.tilting = null;
+    }
     if (this.tilting !== null) {
       const on = this.tilting > 0;
       const how = `${this.holding ? 'Hold the key' : 'Short taps'}. The rocket leans ${degrees(lean)} now`;

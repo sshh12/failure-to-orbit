@@ -244,4 +244,25 @@ describe('the card on the way up', () => {
     page.follow(1500, { stop: (p) => over(p) || inOrbit(p) });
     expect(page.assist.card?.title).toBe('You are in orbit');
   }, 120_000);
+
+  for (const [id, height, falls] of [
+    ['azimuth-pathfinder', 8000, 20],
+    ['meridian-lunar', 5000, 10],
+  ] as const)
+    it(`${id}: a climb straight up whose engines were off until it fell tail first is led to orbit, with one tilt that looks like one`, async () => {
+      const page = await pad(id);
+      page.liftOff(1);
+      page.until((p) => p.snapshot.readouts.altitudeAsl > height, 300);
+      page.frame(['throttleCut']);
+      page.until((p) => p.snapshot.readouts.verticalSpeed < 0, 100);
+      page.run(falls);
+      expect(page.snapshot.readouts.angleOfAttack).toBeGreaterThan(Math.PI / 2);
+      const from = page.story.length;
+      page.follow(1500, { stop: (p) => over(p) || inOrbit(p) });
+      expect(page.assist.card?.title).toBe('You are in orbit');
+      expect(page.damage).toEqual([]);
+      const said = page.story.slice(from).map((x) => x.card.title);
+      expect(Math.max(...said.flatMap((title) => (/^Tilt (\d+)° east$/.exec(title) ?? []).slice(1).map(Number)))).toBeLessThan(45);
+      expect(said.filter((title) => title === 'Follow the path').length).toBeLessThan(2);
+    }, 180_000);
 });
