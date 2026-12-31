@@ -15,18 +15,22 @@ import { DEG } from '@/core/math/scalar';
 import { aeroOut, evalAero } from '../dynamics/aero';
 import type { Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
+import { authority } from './allocation';
 
 export const SAS_TAU_ANGLE = 1.5;
 export const SAS_TAU_RATE = 0.3;
 /** Fraction of the available angular acceleration that the rate profile plans with. */
 export const SAS_ACCEL_MARGIN = 0.6;
 export const FINE_CONTROL_SCALE = 0.3;
+/** The angle loop is slowed by this multiple of what the rate loop is: it must stay the slower of the two. */
+const LAG_ANGLE = 3;
 /** Integral time of the hold loop, s, and the error band in which it acts. */
 export const SAS_TAU_INTEGRAL = 4;
 const INTEGRAL_ZONE = 3 * DEG;
 const INTEGRAL_MAX_RATE = 0.3 * DEG;
 const DEADBAND_ANGLE = 0.05 * DEG;
-const DEADBAND_RATE = 0.01 * DEG;
+/** So slow that a craft takes minutes to cross the angle's deadband: the thrusters are not to catch it at one edge after the other. */
+const DEADBAND_RATE = 0.001 * DEG;
 const RECAPTURE_RATE = 0.5 * DEG;
 const RECAPTURE_TIME = 1.0;
 /** Hysteresis band of the hold weight against rho = |external torque at target| / authority. */
@@ -47,6 +51,11 @@ const smooth = (e0: number, e1: number, x: number): number => {
   const t = x <= e0 ? 0 : x >= e1 ? 1 : (x - e0) / (e1 - e0);
   return t * t * (3 - 2 * t);
 };
+
+/** Share of its authority a craft is taken to stop with at least: one that its engines push round harder than that turns slowly. */
+const LEAST_BRAKE = 0.05;
+/** The fastest rate from which `angle` is enough to stop in, when the brake (rad/s^2) takes hold `lag` seconds late. */
+const stoppable = (brake: number, lag: number, angle: number): number => brake * (Math.sqrt(lag * lag + (2 * angle) / brake) - lag);
 
 /** Result of the SAS for this step: normalised torque command per VES axis (x pitch, y roll, z -yaw). */
 export const sasOut = { ux: 0, uy: 0, uz: 0 };
@@ -82,7 +91,7 @@ export function setSasHoldDirection(vessel: Vessel, dir: { x: number; y: number;
 /**
  * Compute the torque command for this step into sasOut and vessel.appliedControls.
  * (vax, vay, vaz): air-relative velocity of the CoM in VES; rho: air density; qDyn: dynamic pressure.
- * vessel.authority must be current.
+ * computeAuthority() must have run for this craft in this step, unless it is held: then the hold lets go.
  */
 export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs, rho: number, qDyn: number, vax: number, vay: number, vaz: number, dt: number): void {
   const sas = vessel.sas;
@@ -216,47 +225,58 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         continue;
       }
       const alpha = tauMax / inertia;
+      // What the engines push the craft round by is known and taken out at once: an error that calls for it would have to come first.
+      const trim = clampUnit(-authority.push[i]! / tauMax);
       const damping = (rollFree && i === 1) || sas.inputActive[i];
+      // An engine that takes longer to swing than twice the rate loop's time makes the craft answer late: the loop is slowed
+      // by that much, and a turn is braked that much earlier. Otherwise the craft wags about its target through a whole burn.
+      const lag = authority.useReserve[i] ? 0 : Math.max(0, authority.swing - 2 * SAS_TAU_RATE);
+      const tauRate = SAS_TAU_RATE + lag;
+      const tauAngle = SAS_TAU_ANGLE + LAG_ANGLE * lag;
       let wDes = 0;
       if (!damping) {
         const th = theta[i]! * sas.hold[i]!;
-        const wLim = Math.min(st.maxRate, Math.sqrt(2 * SAS_ACCEL_MARGIN * alpha * Math.PI));
-        const lim = Math.min(wLim, Math.sqrt(2 * SAS_ACCEL_MARGIN * alpha * Math.abs(th)));
+        // Engines that push the craft round the way it turns leave that much less to stop it with.
+        const left = 1 - (Math.sign(th) * authority.push[i]!) / tauMax;
+        const brake = SAS_ACCEL_MARGIN * alpha * Math.max(LEAST_BRAKE, left);
+        const wLim = Math.min(st.maxRate, stoppable(brake, lag, Math.PI));
+        const lim = Math.min(wLim, stoppable(brake, lag, Math.abs(th)));
         // Slow integral action near the target removes the offset a steady disturbance (thrust line off
         // the CoM) would leave. It only runs under full hold, so it cannot wind up against aerodynamics.
         // And only once the vessel has all but stopped near the target: an approach must not charge it.
         if (Math.abs(theta[i]!) < INTEGRAL_ZONE && sas.hold[i]! > 0.99 && Math.abs(rate[i]!) < INTEGRAL_MAX_RATE) {
           // At most the rate bias that asks for the full authority.
-          const cap = alpha * SAS_TAU_RATE * SAS_TAU_ANGLE * SAS_TAU_INTEGRAL;
-          let acc = sas.integral[i]! + theta[i]! * dt;
+          const cap = alpha * tauRate * tauAngle * SAS_TAU_INTEGRAL;
+          // (Within the deadband nothing is left to be removed.)
+          let acc = sas.integral[i]! + (Math.abs(theta[i]!) < DEADBAND_ANGLE ? 0 : theta[i]! * dt);
           if (acc > cap) acc = cap;
           else if (acc < -cap) acc = -cap;
           sas.integral[i] = acc;
         } else {
           sas.integral[i] = sas.integral[i]! * Math.max(0, 1 - dt);
         }
-        wDes = th / SAS_TAU_ANGLE;
+        wDes = th / tauAngle;
         if (wDes > lim) wDes = lim;
         else if (wDes < -lim) wDes = -lim;
-        wDes += sas.integral[i]! / (SAS_TAU_ANGLE * SAS_TAU_INTEGRAL);
+        wDes += sas.integral[i]! / (tauAngle * SAS_TAU_INTEGRAL);
         if (wDes > wLim) wDes = wLim;
         else if (wDes < -wLim) wDes = -wLim;
         if (Math.abs(theta[i]!) < DEADBAND_ANGLE && Math.abs(rate[i]!) < DEADBAND_RATE && Math.abs(sas.integral[i]!) < DEADBAND_ANGLE * SAS_TAU_INTEGRAL) {
-          u[i] = 0;
+          u[i] = trim;
           continue;
         }
       } else if (Math.abs(rate[i]!) < DEADBAND_RATE) {
-        u[i] = 0;
+        u[i] = trim;
         continue;
       }
       const rateError = wDes + ref[i]! - rate[i]!;
       // An axis that has lost its hold only damps: a wider rate deadband keeps the thrusters off the
       // small motions the airflow itself drives.
       if (sas.hold[i]! < 0.5 && Math.abs(rateError) < RELEASED_RATE_DEADBAND) {
-        u[i] = 0;
+        u[i] = trim;
         continue;
       }
-      u[i] = clampUnit(rateError / (alpha * SAS_TAU_RATE));
+      u[i] = clampUnit(trim + rateError / (alpha * tauRate));
     }
   }
 

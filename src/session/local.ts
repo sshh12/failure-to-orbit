@@ -1960,6 +1960,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       },
       // (Its own pads are free whenever a launch asks for them: nothing is gained by holding one.)
       prepare: () => Promise.resolve(refused('Practice keeps no vehicle standing ready: launch it when you want it')),
+      crew: () => Promise.resolve(refused('Crews are for the shared universe: in Practice you are alone')),
+      give: () => Promise.resolve(refused('In Practice everything is yours')),
       // (Nobody else is here to hear it.)
       quick: () => undefined,
     };

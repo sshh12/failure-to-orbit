@@ -154,7 +154,7 @@ test('Back from every screen, every hub tab, the credits, the rules and the cont
   await press(page, 'KeyE', 'hub/universe', 'rule-ships');
   await expect(page.locator('[data-testid="rule-headlines"] .sh-readout')).toHaveCount(4);
   await expect(page.locator('[data-testid="rules"]')).toContainText('after your last visit');
-  await expect(page.locator('[data-testid="rules"]')).toContainText('visited only once');
+  await expect(page.locator('[data-testid="rules"]')).toContainText('what was left behind goes, the longest left first');
   for (const id of ['rule-time', 'rule-collisions', 'rule-docking', 'rule-pads']) await press(page, 'ArrowDown', undefined, id);
   await expect(page.locator('[data-testid="rules"]')).toContainText('launches an hour from');
   await shot(page, 'hub-universe-pads-1280');

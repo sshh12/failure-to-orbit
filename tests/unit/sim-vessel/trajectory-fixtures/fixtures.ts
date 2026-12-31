@@ -6,11 +6,9 @@
  * continuing one first, then the ones it sheds, in the order they appear) at fixed steps: position,
  * velocity, attitude, body rate and mass as float64 BIT PATTERNS, and every event type with its step.
  *
- * The recordings in this directory (`<name>.json`) were made once on the tick-grid tree
- * (tests/unit/sim-vessel/trajectory-fixtures/record.ts) and are compared bit for bit by
- * trajectory-fixtures.test.ts. They are never re-recorded: a change that moves one of these numbers has
- * changed the physics. When the vessel model changes, only the DRIVERS below may be adapted (how a stage is
- * pressed, how a vessel is assembled), never the numbers.
+ * The recordings in this directory (`<name>.json`) are compared bit for bit by trajectory-fixtures.test.ts: a change
+ * that moves one of these numbers has changed the physics. Where that is meant, record.ts makes them anew and says by
+ * how much they moved, once for each change of a force; anything else that moves them is a fault.
  *
  * The drivers touch a vessel only through what every model keeps: `assembleVessel`, `fireNextStage`,
  * `stepVessel`, the SAS setters, and the pose fields `r`, `v`, `q`, `w`.

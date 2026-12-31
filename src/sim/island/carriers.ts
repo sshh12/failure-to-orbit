@@ -498,6 +498,8 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
   const decks: Deck[] = [];
   const list: Stand[] = [];
   const under: Under[] = [];
+  // (What reaches down to a deck out of the hull may meet it before the hull does.)
+  let touching = n?.options.pairContact === true || structureOf(v).runs.contact.length > 0;
   for (const d of near) {
     const set = collidersOf(d.rec.vessel);
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
@@ -512,6 +514,7 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     list.push(standOf(island, d.rec));
     under.push(d);
     if (gap > most) continue;
+    touching = true;
     if (as === '' && island.recordOps && island.mode === 'authoritative') metOn(island, d.rec, rec);
     // (What is a wall only because it is held is met as what was built is, from tick to tick anew: so a page has it to the bit.)
     if (d.way === 'wall') decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '' && outweighs(island, d.rec.vessel, v), set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });
@@ -525,7 +528,7 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     walls: [...(n?.walls ?? []), ...decks.map((d) => d.wall)],
     shells: n?.shells ?? [],
     decks,
-    options: { ...n?.options, pairContact: true, support, surfaces: surfacesOf(island) },
+    options: { ...n?.options, pairContact: touching, support, surfaces: surfacesOf(island) },
     run: null,
     id: v.id,
     parts: v.parts,

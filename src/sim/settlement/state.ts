@@ -19,7 +19,7 @@ import { wholeMix } from '@/sim/assembly/flow';
 import { advancePower, generated, groundDaylight, hasPower, powerFrom, powerPlans, served, wanted, type Daylight, type LoadGroup, type PowerPlan } from '@/sim/assembly/power';
 import { airWays, shutBy, type AirWays } from '@/sim/assembly/reach';
 import type { Assembly, Gate, ReachInput } from '@/sim/assembly/types';
-import type { BodySystem } from '@/sim/bodies';
+import { AU, type BodySystem } from '@/sim/bodies';
 import type { PartRuntime } from '@/sim/vessel/types';
 
 export interface TownParts {
@@ -422,13 +422,14 @@ export function siteDaylight(system: BodySystem, body: string, latDeg: number, l
   const [lat, lon] = [latDeg * DEG, lonDeg * DEG];
   const up: Vec3 = { x: Math.cos(lat) * Math.cos(lon), y: Math.cos(lat) * Math.sin(lon), z: Math.sin(lat) };
   const radius = system.body(body).def.radius;
-  const sun = (ut: number): Vec3 => {
+  const lit = (ut: number): { dir: Vec3; distance: number } => {
     const q = system.orientation(body, ut);
-    return quat.rotateInv(q, system.sunDirectionAt(body, v3.scale(quat.rotate(q, up), radius), ut).dir);
+    const { dir, distance } = system.sunDirectionAt(body, v3.scale(quat.rotate(q, up), radius), ut);
+    return { dir: quat.rotateInv(q, dir), distance };
   };
   // How long a day is there: by how far the sun goes round the body's axis in an hour.
-  const [a, b] = [sun(utOf(0)), sun(utOf(3_600_000))];
+  const [a, b] = [lit(utOf(0)).dir, lit(utOf(3_600_000)).dir];
   const turn = Math.abs(wrapPi(Math.atan2(b.y, b.x) - Math.atan2(a.y, a.x)));
   const day = turn > 1e-9 ? (2 * Math.PI * 3_600_000) / turn : 365 * 86_400_000;
-  return groundDaylight((upMs) => v3.dot(sun(utOf(upMs)), up), day);
+  return groundDaylight((upMs) => v3.dot(lit(utOf(upMs)).dir, up), day, (upMs) => (AU / lit(utOf(upMs)).distance) ** 2);
 }

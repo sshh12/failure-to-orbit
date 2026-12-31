@@ -327,7 +327,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       if (target === null || part === undefined || profile === null) return refuse('No such station');
       const station = stationOn(part, input.item) ?? (input.goal === null ? null : man(target.vessel, part, input.item, profile));
       if (station === null) return ok;
-      const held = [...island.seats.values()].some((x) => x.vesselId === target.vessel.id && samePart(x.part, input.key) && x.item === input.item);
+      const held = [...island.seats.values()].some((x) => x.accountId !== input.goal && x.vesselId === target.vessel.id && samePart(x.part, input.key) && x.item === input.item);
       engage(station, profile, input.goal, input.groups, input.confirm);
       if (!held) leave(part, station, profile, false);
       wake(island, target);
@@ -529,7 +529,7 @@ export function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputRecei
   seat.number = input.number;
   // A vacant helm is taken at once by whoever sits where it is flown from; an occupied one stays with its pilot until they hand it over
   // (`helm`) or leave.
-  if (rec.pilot === null && flies(rec, seat)) giveHelm(island, rec, seat, false);
+  if ((rec.pilot === null || besideGoal(island, rec.pilot, seat)) && flies(rec, seat)) giveHelm(island, rec, seat, false);
   rec.attended = true;
   wake(island, rec);
   return null;
@@ -539,6 +539,12 @@ export function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputRecei
 const flies = (rec: Rec, seat: Seat): boolean => {
   const part = seat.partIn(rec.vessel);
   return part === null || (seat.helmPlace && !stowedCrafts(rec.vessel).has(part.craft));
+};
+
+/** The helm is that of a goal, whose station this is: a person there is its pilot. */
+const besideGoal = (island: IslandImpl, pilot: string, seat: Seat): boolean => {
+  const helm = pilot === seat.accountId ? null : (island.seats.get(pilot)?.station ?? null);
+  return helm !== null && helm.goal === pilot && helm === seat.station;
 };
 
 /** An account has left a member: who attends it, and the helm it may have had passes by rule. */

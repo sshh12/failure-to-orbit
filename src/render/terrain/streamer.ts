@@ -25,6 +25,7 @@ import { BodyQuadtree, NIGHT_DARK, quadrantRanges, TILE_EMPTY, TILE_LOADING, TIL
 import { NIGHT_SIZE } from './nightImage';
 import { fitPools, KEEP_FRAMES, neededNow, pickEviction, STALE_FRAMES, tilesTo } from './poolPolicy';
 import { levelShare, type Lease, type MemoryOwner } from '@/core/memory';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { ownsData } from './owners';
 import { sharedPackReader } from './sharedReader';
 import { absoluteTileSourceSpec, fetchTileSourceSpec } from './tileSourceSpec';
@@ -84,7 +85,7 @@ export const STALL_RETRY_FRAMES = 900;
 const AGAIN_KEPT = 4096;
 
 interface WorkerSlot {
-  worker: Worker;
+  worker: PageWorker;
   ready: boolean;
   /** The jobs it has not answered yet, JOBS_PER_WORKER at most. */
   jobs: Map<number, { node: TileNode; body: StreamBody }>;
@@ -304,10 +305,10 @@ export class TileStreamer {
     this.mips.prepare([this.normals, this.albedo, this.aux, this.night]).catch((e: unknown) => this.fail(`terrain: the mip pipelines could not be made: ${e instanceof Error ? e.message : String(e)}`));
 
     for (let i = 0; i < o.workers; i++) {
-      const worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` });
+      const worker = startWorker((Worker) => new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` }));
       const slot: WorkerSlot = { worker, ready: false, jobs: new Map() };
       worker.onmessage = (ev: MessageEvent<WorkerResponse>) => this.onMessage(slot, ev.data);
-      worker.onerror = (ev) => this.fail(`terrain tile worker ${i}: ${ev.message || 'failed to start'}`);
+      worker.onerror = (ev) => this.fail(`terrain tile worker ${i}: ${ev.message}`);
       this.workers.push(slot);
     }
   }

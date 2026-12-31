@@ -6,6 +6,7 @@
  * worker ask it through message ports; it does no decoding and no baking, so a read is never behind a bake or
  * behind a long task of the page. A read waits for the network for as long as it is away.
  */
+import { workerArrived } from '@/core/pageWorker';
 import { openOpfsCache, opfsAvailable } from '@/terrain/opfsCache';
 import { servePackReader, type PackSpec, type ReaderPacing, type ReaderPort } from '@/terrain/packReader';
 import { createPackTileSource } from '@/terrain/packSource';
@@ -25,6 +26,7 @@ export interface ReaderInit {
 const HOST_CONNECTIONS = 6;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+workerArrived();
 scope.onmessage = (ev: MessageEvent<ReaderInit>): void => {
   const { spec, memoryBytes, pacing = null } = ev.data;
   const source = createPackTileSource({

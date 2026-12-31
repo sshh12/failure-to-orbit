@@ -16,6 +16,7 @@
  * `phase` names what it does now for the player and the log; nothing is decided by it.
  */
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
 import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb, type Outlook } from '../guidance';
@@ -116,6 +117,9 @@ const APSIS_EASE = 5;
 const HIGH = 90_000;
 const ASTRAY = deg(50);
 const TURN_LEVER = 0.1;
+/** The lever that spares the crew follows what the engines give in so long, s, and never puts them out. */
+const LEVER_TIME = 1;
+const LEAST_LEVER = 0.01;
 /** A nose that has not come nearer than that after so long, s, is not turned by what the ship has now. */
 const STUCK_TIME = 25;
 const CALMER = 0.8;
@@ -169,6 +173,7 @@ export class AscentPilot extends GenericPilot {
   /** The turn into the plane was found worth it, and has begun. */
   private turns = false;
   private spinSince = Infinity;
+  private lever = 1;
   private astrayFor = 0;
   private astraySpin = 0;
   private pushesSince = Infinity;
@@ -237,7 +242,7 @@ export class AscentPilot extends GenericPilot {
     this.dry = this.rd.throttle > 0 && enginesThrust(this.v) <= 0 ? this.dry + this.dt : 0;
     const q = this.rd.dynamicPressure;
     this.maxQ = Math.max(this.maxQ, q);
-    this.maxQAlpha = Math.max(this.maxQAlpha, q * Math.abs(this.rd.angleOfAttack));
+    this.maxQAlpha = Math.max(this.maxQAlpha, q * bendingAngle(this.rd.angleOfAttack));
   }
 
   private show(phase: string): void {
@@ -305,13 +310,24 @@ export class AscentPilot extends GenericPilot {
     const aloft = this.options.fromSurface || steersToOrbit(this.s);
     if (aloft) this.ensureRcs(true);
     const full = burns[0]?.accel ?? 0;
-    this.out.throttle = full > 0 ? Math.min(1, this.maxAccel / full) : 1;
+    this.out.throttle = this.withinLimit(full);
     if (this.options.fromSurface && this.rd.altitudeAsl - this.h0 < SURFACE_CLEAR_HEIGHT) {
       this.show('vertical');
       this.pointAt(up, { dorsal: v3.neg(heading) });
     } else if (aloft) this.toOrbit(heading, up, burns);
     else this.throughAir(heading, up);
     this.staging(burns);
+  }
+
+  /**
+   * The lever for engines that give `full` m/s^2 at the most, when the crew is to feel no more than its limit. How far an engine
+   * can be throttled is not told, and at the lever's share of its travel it gives more than that share of its thrust: so the
+   * lever is eased until they give what they should.
+   */
+  private withinLimit(full: number): number {
+    const share = full > this.maxAccel ? this.maxAccel / full : 1;
+    this.lever = share < 1 ? Math.max(LEAST_LEVER, Math.min(share, this.lever + ((share - this.thrustAccel() / full) * this.dt) / LEVER_TIME)) : 1;
+    return this.lever;
   }
 
   /** Through the thick air: by the height, within what the joints take. */
@@ -357,7 +373,7 @@ export class AscentPilot extends GenericPilot {
       density *= Math.exp(speed / SCALE_HEIGHT);
       speed -= push;
     }
-    return peak * Math.PI < 0.9 * this.loadLimit;
+    return (peak * Math.PI) / 2 < 0.9 * this.loadLimit;
   }
 
   /** Above the thick air: level into the orbit, or by way of the top of the path where that is high enough already. */
@@ -552,7 +568,7 @@ export class AscentPilot extends GenericPilot {
       return true;
     }
     // (Only the escape of a crew is so quick: a ship that is let go breaks for certain.)
-    const load = dynamicPressure * Math.abs(this.rd.angleOfAttack);
+    const load = dynamicPressure * bendingAngle(this.rd.angleOfAttack);
     this.load = { value: load, risesFor: load > LOST_LOAD * this.loadLimit && load > this.load.value && dynamicPressure > PARTING_Q ? this.load.risesFor + this.dt : 0 };
     if (this.load.risesFor > (load > this.loadLimit ? BREAK_HOLD : LOST_HOLD) && hasTower(this.v)) {
       this.beyondHelp('The ship turned across the airflow, which was about to break it', 0);
@@ -681,7 +697,7 @@ export class AscentPilot extends GenericPilot {
     this.ensureSas(true);
     this.ensureRcs(true);
     const error = this.pointAt(above(this.soften.way, ahead, up), { trim: true });
-    this.out.throttle = error < ASTRAY ? Math.min(1, this.maxAccel / burn.accel) : TURN_LEVER;
+    this.out.throttle = error < ASTRAY ? this.withinLimit(burn.accel) : TURN_LEVER;
     this.dropsWild(error);
     return true;
   }

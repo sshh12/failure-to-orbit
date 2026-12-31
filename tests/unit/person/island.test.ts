@@ -333,6 +333,35 @@ describe('on a ladder and in a seat', () => {
     expect(island.member('ship')!.pilot).toBeNull();
   });
 
+  it('a goal that flies the ship keeps nobody out of its seat, and gets there itself while somebody is on the way to it or sits in it', () => {
+    const GOAL = 'goal-1';
+    const key = { craft: 'ship', part: FRAME };
+    const { groups } = controlProfiles(s.defs).get(cab().stations.find((x) => x.id === 'pilot')!.profile!)!;
+    const sill = v3.fromTuple(cab().stations.find((x) => x.id === 'pilot')!.paths[0]!.points[0]!);
+    for (const comes of ['before', 'on the way', 'after'] as const) {
+      const island = islandAt(s, 'earth');
+      island.add(landerAt(site(), 'ship', 0, 0));
+      to(island, island.tick + 5 * 120);
+      enter(island, somebody('eve', part('ship', FRAME), sill, v3.unitY()));
+      enter(island, somebody('ann', part('ship', FRAME), v3.add(sill, { x: 0, y: 0, z: -0.6 }), v3.unitY()));
+      const goalComes = (): void => {
+        expect(island.applyInput(input(island.tick, { kind: 'engage', key, item: 'pilot', goal: GOAL, groups: 2 ** groups.length - 1, confirm: false } as never, GOAL)), comes).toMatchObject({ accepted: true });
+        expect(sitDown(island, GOAL, 'ship', 'pilot'), comes).toMatchObject({ accepted: true });
+      };
+      if (comes === 'before') goalComes();
+      expect(sitDown(island, 'eve', 'ship', 'pilot'), comes).toMatchObject({ accepted: true });
+      if (comes === 'on the way') goalComes();
+      to(island, island.tick + 5 * 120);
+      if (comes === 'after') goalComes();
+      for (const who of ['eve', GOAL]) expect(island.seatOf(who), `${who}, the goal ${comes}`).toMatchObject({ item: 'pilot', vesselId: 'ship' });
+      expect(island.member('ship')!.pilot, comes).toBe('eve');
+      expect(sitDown(island, 'ann', 'ship', 'pilot'), comes).toMatchObject({ accepted: false, reason: 'Somebody sits there' });
+      deed(island, 'eve', { op: 'leave', frame: part('ship', FRAME), p: sill });
+      expect(island.member('ship')!.pilot, comes).toBe(GOAL);
+      expect(island.seatOf(GOAL)!.station!.goal, comes).toBe(GOAL);
+    }
+  });
+
   const CAB = 'straddle-lander';
   /** The world with another cab: its pilot's way in may begin elsewhere, and its door may wait for something before it moves. */
   function cabWith(change: { begins?: [number, number, number]; doorWaits?: boolean }): Setup {
