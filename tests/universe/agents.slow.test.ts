@@ -3,11 +3,14 @@
  * takes the stick; and what waits for its time or for another goal goes on by itself.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Goal, GoalRecord } from '@/core/contracts/plan';
+import type { Use } from '@/core/contracts/assembly';
+import type { Goal, GoalRecord, Task } from '@/core/contracts/plan';
 import type { GoalMessage, GoalsMessage } from '@/core/contracts/wire';
+import { editCraft } from '@/universe/access';
+import type { Universe } from '@/universe/universe';
 import { flatTerrain, loadLibrary } from '../unit/session/fixtures';
 import { makeRig, type Rig, type RigOptions } from '../unit/server/rig';
-import { board, input, levers } from '../support/words';
+import { board, input, levers, scrap } from '../support/words';
 
 /** The craft whose climb breaks at every look at it, while a test wants one. */
 const planted = vi.hoisted(() => ({ craft: null as string | null }));
@@ -28,6 +31,7 @@ vi.mock('@/plan/legs/ascend', async (original) => {
 afterEach(() => void (planted.craft = null));
 
 const VEHICLE = 'solstice-kestrel';
+const NOT_YOURS = 'That ship is not yours to send.';
 const LOW: Goal = { kind: 'orbit', body: 'earth', pe: 195e3, ap: 215e3, plane: 'any' };
 type SetAsk = Extract<GoalMessage['ask'], { kind: 'set' }>;
 
@@ -84,6 +88,35 @@ class Player {
   /** A launch from a pad with something to do up there. */
   launches(pad: string, goal: Goal = LOW, more: Partial<SetAsk> = {}): number {
     return this.ask({ kind: 'set', id: null, enter: { kind: 'craft', vehicle: VEHICLE, site: 'ka-lae', pad, slot: { kind: 'live' }, name: `On ${pad}` }, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon', ...more });
+  }
+
+  /** Something to do for a ship that is there, or that is still to come. */
+  sends(craft: Task['craft'], goal: Goal, more: Partial<SetAsk> = {}): number {
+    return this.ask({ kind: 'set', id: null, enter: null, tasks: [{ craft, goal }], after: [], coast: 'soon', ...more });
+  }
+
+  /** Has a ship in orbit that nobody flies: the first goal's, which is done. */
+  async orbits(pad = 'lc-1'): Promise<GoalRecord> {
+    this.launches(pad);
+    await this.plays(1500, () => over(this.kept[0]));
+    expect(this.kept[0]).toMatchObject({ state: 'done' });
+    return this.kept[0]!;
+  }
+
+  /** The owner of a ship says who may take it. */
+  lends(craft: string, take: 'anyone' | 'owner'): void {
+    const { u } = (this.rig.core as unknown as { dir: { u: Universe } }).dir;
+    const access: Record<Use, 'anyone' | 'owner'> = { use: take, take, edit: 'owner' };
+    expect(editCraft(u, `acc-${this.who}`, craft, { access })).toEqual({ ok: true });
+  }
+
+  /** Whether the server falls asleep within this time, asked every ten seconds. */
+  async sleeps(seconds: number): Promise<boolean> {
+    for (let t = 0; t < seconds && !this.rig.last('slept'); t += 10) {
+      this.rig.tell({ t: 'sleep', aheadMs: 120_000 });
+      await this.rig.run(10);
+    }
+    return this.rig.last('slept') !== undefined;
   }
 
   /** What was answered to a request. */
@@ -157,10 +190,7 @@ describe('a goal whose owner has closed the page', () => {
     expect(ann.kept[0]).toMatchObject({ state: 'waiting' });
     expect(await ann.statusOf(craft!)).toBe('passive');
     // (Not before the stages it dropped have come down.)
-    for (let t = 0; t < 1200 && !ann.rig.last('slept'); t += 10) {
-      ann.rig.tell({ t: 'sleep', aheadMs: 120_000 });
-      await ann.rig.run(10);
-    }
+    expect(await ann.sleeps(1200)).toBe(true);
     const slept = ann.rig.last('slept')!;
     expect(slept.wakes).toEqual({ upMs: dueUpMs, kind: 'goalDue' });
     const s = (dueUpMs! - slept.upMs) / 1000 - 60;
@@ -200,6 +230,165 @@ describe('several goals', () => {
     expect(ann.kept[0]!.state).toBe('done');
     await ann.plays(60, () => ann.kept[1]!.state === 'flying');
     expect(ann.kept[1]!.after).toEqual([]);
+  }, 300_000);
+});
+
+describe('a goal whose ship is not there', () => {
+  const CARRIER: Task['craft'] = { any: 'carry', of: 'town' };
+
+  it('leaves the ship it had and lets the server sleep; it is given up at its end', async () => {
+    const ann = await Player.in();
+    ann.launches('lc-1', LOW, { tasks: [{ craft: 'mine', goal: LOW }, { craft: CARRIER, goal: { kind: 'hold', seconds: 5 } }] });
+    await ann.rig.run(1);
+    await ann.closes();
+    await ann.plays(1500, () => ann.kept[0]?.task === 1);
+    await ann.rig.run(5);
+    expect(ann.kept[0]).toMatchObject({ state: 'waiting', dueUpMs: null, reason: 'No vehicle there is free to carry it.' });
+    expect(await ann.statusOf(ann.kept[0]!.craft!)).toBe('passive');
+    expect(await ann.sleeps(1200)).toBe(true);
+    const { upMs, wakes } = ann.rig.last('slept')!;
+    expect(wakes?.kind).not.toBe('goalDue');
+    const days = 2 * 86_400;
+    ann.rig = await ann.rig.restart(days, { upMs: upMs + days * 1000 });
+    await ann.opens();
+    await ann.rig.run(5);
+    expect(ann.told!.goals).toMatchObject([{ state: 'failed', reason: 'It took far longer than planned.' }]);
+  }, 300_000);
+
+  it('takes no turn from anybody, however many there are', async () => {
+    const ann = await Player.in();
+    const bob = await ann.beside('bob', 10);
+    for (let i = 0; i < 20; i++) ann.sends(CARRIER, { kind: 'hold', seconds: 5 });
+    await ann.rig.run(60);
+    expect(ann.told!.goals.filter((g) => g.state === 'waiting')).toHaveLength(20);
+    const one = ann.sends(CARRIER, { kind: 'hold', seconds: 5 });
+    bob.launches('lc-1');
+    await bob.plays(30, () => bob.told?.goals[0]?.state === 'flying');
+    expect(ann.answer(one)).toEqual({ ok: false, reason: 'You have 20 goals under way and waiting: call one off first.' });
+    expect(bob.told!.goals[0]).toMatchObject({ state: 'flying' });
+  }, 300_000);
+
+  it('goes on with the ship another goal has launched, and with what rode in it', async () => {
+    const ann = await Player.in();
+    ann.ask({ kind: 'set', id: null, enter: { kind: 'craft', vehicle: 'tug-medium', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Mule', load: [{ bay: 'nose', vehicle: 'module-node' }] }, tasks: [{ craft: 'mine', goal: { kind: 'hold', seconds: 60 } }, { craft: 'mine', goal: LOW }], after: [], coast: 'soon' });
+    await ann.rig.run(0.2);
+    const { id } = ann.told!.goals[0]!;
+    const load = { load: ['nose'], of: id };
+    const cmds = [ann.sends(`@${id}`, { kind: 'hold', seconds: 5 }, { after: [id] }), ann.sends(`@${id}`, { kind: 'undock', own: { craft: load, part: 'keel' } }, { after: [id] }), ann.sends(load, LOW)];
+    const none = [ann.sends('@goal-none', LOW), ann.sends({ load: ['nose'], of: 'goal-none' }, LOW)];
+    await ann.plays(60, () => ann.kept[0]?.craft != null);
+    await ann.rig.run(5);
+    for (const cmd of cmds) expect(ann.answer(cmd)).toEqual({ ok: true, reason: null });
+    for (const cmd of none) expect(ann.answer(cmd)).toEqual({ ok: false, reason: 'It names a goal that is not there.' });
+    const [mule, second, third, fourth] = ann.kept;
+    expect(second).toMatchObject({ state: 'waiting', reason: 'It waits for another goal to be done.' });
+    const node = (await ann.rig.state()).rows.flatMap((r) => r.crafts).find((c) => c.craftId !== mule!.craft)!.craftId;
+    expect(third!.tasks[0]!.goal).toEqual({ kind: 'undock', own: { craft: node, part: 'keel' } });
+    // (A room has nobody's hands in it.)
+    expect(fourth).toMatchObject({ state: 'failed', reason: 'Nobody can fly it: it has no controls.' });
+    ann.ask({ kind: 'cancel', id: third!.id });
+    await ann.plays(2500, () => over(ann.kept[1]));
+    expect(ann.kept.slice(0, 2)).toMatchObject([{ state: 'done' }, { state: 'done', craft: mule!.craft }]);
+  }, 300_000);
+});
+
+describe('goals for a ship in orbit', () => {
+  it('follow one another, and a new wish does not wait for what the old one waited for', async () => {
+    const ann = await Player.in();
+    const STAY: Goal = { kind: 'hold', seconds: 20 };
+    ann.launches('lc-1');
+    await ann.plays(120, () => ann.kept[0]?.leg?.kind === 'ascend');
+    const { id, craft } = ann.kept[0]!;
+    const next = ann.sends(craft!, STAY, { after: [id] });
+    await ann.rig.run(1);
+    expect(ann.answer(next)).toEqual({ ok: true, reason: null });
+    await ann.plays(1500, () => over(ann.kept[1]));
+    expect(ann.kept).toMatchObject([{ state: 'done' }, { state: 'done', craft }]);
+
+    ann.launches('lc-3');
+    await ann.plays(120, () => ann.kept[2]?.leg?.kind === 'ascend');
+    ann.sends(craft!, STAY, { after: [ann.kept[2]!.id] });
+    await ann.rig.run(5);
+    expect(ann.kept[3]).toMatchObject({ state: 'waiting', reason: 'It waits for another goal to be done.' });
+    ann.sends(craft!, STAY);
+    await ann.plays(60, () => over(ann.kept[3]));
+    expect(ann.kept.slice(2)).toMatchObject([{ state: 'flying' }, { state: 'done', craft, after: [] }]);
+  }, 300_000);
+
+  it('end when the ship is lent no more, and none begins on it', async () => {
+    const ann = await Player.in();
+    const bob = await ann.beside('bob', 10);
+    const { craft } = await ann.orbits();
+    const HIGH: Goal = { kind: 'orbit', body: 'earth', pe: 800e3, ap: 820e3, plane: 'any' };
+    const his = (): GoalRecord | undefined => bob.told?.goals[0];
+    ann.lends(craft!, 'anyone');
+    bob.sends(craft!, HIGH);
+    await bob.plays(30, () => his()?.state === 'flying');
+    bob.ask({ kind: 'hold', id: his()!.id });
+    await bob.rig.run(2);
+    ann.lends(craft!, 'owner');
+    bob.ask({ kind: 'resume', id: his()!.id });
+    await bob.rig.run(10);
+    expect(his()).toMatchObject({ state: 'held', reason: NOT_YOURS });
+
+    ann.lends(craft!, 'anyone');
+    bob.ask({ kind: 'resume', id: his()!.id });
+    await bob.plays(30, () => his()!.state === 'flying');
+    await bob.rig.run(5);
+    expect(his()!.state).toBe('flying');
+    ann.lends(craft!, 'owner');
+    await bob.plays(620, () => over(his()));
+    expect(his()).toMatchObject({ state: 'failed', reason: NOT_YOURS });
+    ann.sends(craft!, HIGH);
+    await ann.plays(30, () => ann.kept.at(-1)!.state === 'flying');
+    expect(ann.kept.at(-1)).toMatchObject({ owner: 'acc-ann', state: 'flying', craft });
+  }, 300_000);
+
+  it('that cannot be reached are answered and not kept, and of those that failed only the last stay', async () => {
+    const ann = await Player.in();
+    const { id, craft } = await ann.orbits();
+    for (let i = 0; i < 5; i++) ann.sends(craft!, { ...LOW, pe: 50e3, ap: 60e3 } as Goal);
+    await ann.rig.run(2);
+    expect(ann.told!.plan).toMatchObject({ goal: null, answer: { ok: false } });
+    expect(ann.told!.goals.map((g) => g.id)).toEqual([id]);
+    expect(ann.kept.map((g) => g.id)).toEqual([id]);
+
+    ann.says(scrap(900, craft!));
+    await ann.rig.run(2);
+    expect(await ann.statusOf(craft!)).toBe('gone');
+    for (let i = 0; i < 30; i++) {
+      ann.sends(`@${id}`, LOW);
+      await ann.rig.run(1);
+    }
+    const last = ann.told!.goals.at(-1)!;
+    expect(last).toMatchObject({ state: 'failed', reason: 'The ship is lost.' });
+    expect(ann.told!.goals).toHaveLength(20);
+    expect(ann.kept.map((g) => g.id)).toEqual(ann.told!.goals.map((g) => g.id));
+  }, 300_000);
+});
+
+describe('a goal that is to be launched', () => {
+  it('waits for its turn while five of its owner are under way', async () => {
+    const ann = await Player.in();
+    for (let i = 0; i < 6; i++) ann.ask({ kind: 'set', id: null, enter: { kind: 'craft', vehicle: VEHICLE, site: 'ka-lae', pad: null, slot: { kind: 'live' }, name: `Ship ${i}` }, tasks: [{ craft: 'mine', goal: { kind: 'hold', seconds: 200 } }], after: [], coast: 'soon' });
+    await ann.rig.run(20);
+    const waits = (): GoalRecord[] => ann.told!.goals.filter((g) => g.reason === 'Waits for its turn.');
+    expect(waits()).toHaveLength(1);
+    expect(ann.told!.goals.at(-1)).toMatchObject({ id: waits()[0]!.id, craft: null });
+    ann.ask({ kind: 'cancel', id: ann.told!.goals[0]!.id });
+    await ann.rig.run(5);
+    expect(waits()).toEqual([]);
+  }, 300_000);
+
+  it('fails with a sentence when the ground there does not come', async () => {
+    const defs = await loadLibrary();
+    const never = new Promise<never>(() => undefined);
+    const ann = await Player.in({ terrain: { ...flatTerrain(defs, { earth: -100, moon: 0 }), loadDisc: () => never, ensureLoaded: () => never } });
+    ann.launches('lc-1');
+    await ann.rig.run(60);
+    expect(ann.told!.goals).toMatchObject([{ state: 'waiting' }]);
+    await ann.rig.run(40);
+    expect(ann.told!.goals).toMatchObject([{ state: 'failed', craft: null, reason: 'The ground there could not be loaded in time.' }]);
   }, 300_000);
 });
 

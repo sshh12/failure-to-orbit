@@ -45,7 +45,9 @@ export interface GroundLedger {
 
 export interface PilotDeps {
   defs: DefLibrary;
-  world: PlanWorld;
+  /** The universe as somebody sees it: what they have booked themselves is free for them. */
+  world: (by: PrincipalId) => PlanWorld;
+  system: BodySystem;
   plan: Planner;
   bookings: Bookings;
   ground: GroundLedger;
@@ -103,10 +105,16 @@ export type Refusal = Extract<PlanAnswer, { ok: false }>;
 export const noWay = (reason: string): Refusal => ({ ok: false, reason, missing: [], instead: null });
 export const BROKEN = noWay('The way there could not be worked out.');
 
-/** A plan for `goal` from the craft as it is, with all it needs booked for `by`. (`by` null: only to see it.) A planner that breaks says no; `broke` hears of it. */
-export function askPlan(deps: PilotDeps, by: PrincipalId | null, look: CraftLook, goal: Goal, broke: (e: unknown) => void, caps?: Capabilities): PlanAnswer | Promise<PlanAnswer> {
+/** Who asks for a plan. `books`: all it needs is booked for them; false: it is only looked at. */
+export interface Asker {
+  by: PrincipalId;
+  books: boolean;
+}
+
+/** A plan for `goal` from the craft as it is. A planner that breaks says no; `broke` hears of it. */
+export function askPlan(deps: PilotDeps, { by, books: takes }: Asker, look: CraftLook, goal: Goal, broke: (e: unknown) => void, caps?: Capabilities): PlanAnswer | Promise<PlanAnswer> {
   const take = (answer: PlanAnswer): PlanAnswer => {
-    if (!answer.ok || by === null) return answer;
+    if (!answer.ok || !takes) return answer;
     const { books, legs } = answer.plan;
     const taken = deps.bookings.book(by, books);
     if (taken !== null) return noWay(taken);
@@ -118,7 +126,7 @@ export function askPlan(deps: PilotDeps, by: PrincipalId | null, look: CraftLook
   };
   try {
     const state = stateOf(look.vessel, look.env, look.tick, look.craft);
-    const answer = deps.plan(state, caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world, goal, look.tick);
+    const answer = deps.plan(state, caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world(by), goal, look.tick);
     return answer instanceof Promise ? answer.then(take).catch(failed) : take(answer);
   } catch (e) {
     return failed(e);
@@ -175,7 +183,7 @@ class Pilot implements GoalFlight {
     }
     const state = stateOf(look.vessel, look.env, look.tick, look.craft);
     const caps = this.capabilities(look, state);
-    const body = (deps.world.system as BodySystem).body(state.body);
+    const body = deps.system.body(state.body);
     for (const wish of flyer.step(seen({ ...look, state, caps, body }))) {
       switch (wish.kind) {
         case 'fly':
@@ -184,7 +192,7 @@ class Pilot implements GoalFlight {
         case 'plan': {
           // (What it weighs has changed since the last look: how fast it turns goes by that.)
           this.caps = null;
-          const asked = askPlan(deps, record.id, look, flyer.goal, this.broke, this.capabilities(look, state));
+          const asked = askPlan(deps, { by: record.id, books: true }, look, flyer.goal, this.broke, this.capabilities(look, state));
           if (asked instanceof Promise) void asked.then((a) => void (this.answer = a));
           else this.answer = asked;
           break;
@@ -272,7 +280,7 @@ export interface WorldDeps {
 }
 
 /** The universe as an argument of the planner, as `by` sees it. */
-export function worldOf({ defs, system, terrain, liveTick, craftAt, about, bookings }: WorldDeps): PlanWorld {
+export function worldOf({ defs, system, terrain, liveTick, craftAt, about, bookings }: WorldDeps, by: PrincipalId): PlanWorld {
   const heightAt = (body: string, dir: Vec3): number => terrain.stableHeightAt(body, dir, 0);
   return {
     get liveTick() {
@@ -321,7 +329,7 @@ export function worldOf({ defs, system, terrain, liveTick, craftAt, about, booki
       const { com } = vessel.mp;
       return { r: v3.add(at.r, quat.rotate(at.q, com)), v: v3.add(at.v, quat.rotate(at.q, v3.cross(vessel.w, com))), q: at.q, body, radius: structureOf(vessel).boundingRadius, ports };
     },
-    free: (at, span) => bookings.free(at, span, ''),
+    free: (at, span) => bookings.free(at, span, by),
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
     route: () => ({ why: 'Nobody knows the roads there yet.' }),
   };

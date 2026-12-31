@@ -705,11 +705,11 @@ export class ShardCore {
         this.askSite(siteId);
         return false;
       },
-      launch: (who, reqId, r) => {
+      launch: (who, r) => {
         const asked = this.askedOf(r);
         if (typeof asked === 'string') return asked;
         this.spawnVehicles.set(who, r.vehicle);
-        const answer = this.dir.spawn(who, reqId, asked.request, asked.facts);
+        const answer = this.dir.spawn(who, 1, asked.request, asked.facts);
         this.host.settle();
         if (answer.state !== 'refused') return null;
         this.spawnVehicles.delete(who);
