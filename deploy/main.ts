@@ -17,7 +17,7 @@
  * Stopping: SIGTERM (Railway) drains every role until RAILWAY_DEPLOYMENT_DRAINING_SECONDS from the signal,
  * then exits. Windows cannot deliver SIGTERM to another process, so the local stack sends
  * POST /_ctl/stop with the header x-stack-token equal to STACK_CONTROL_TOKEN instead (only when that
- * variable is set; production never sets it).
+ * variable is set; production never sets it), and the seconds it gives in x-drain-s.
  */
 import http from 'node:http';
 import { isMainThread, workerData } from 'node:worker_threads';
@@ -114,7 +114,7 @@ async function main(): Promise<void> {
         }
         if (p === '/_ctl/stop' && req.method === 'POST' && env.STACK_CONTROL_TOKEN && req.headers['x-stack-token'] === env.STACK_CONTROL_TOKEN) {
           json(res, 202, { stopping: true });
-          void stop('control', Date.now() + 2000);
+          void stop('control', Date.now() + Number(req.headers['x-drain-s'] ?? 2) * 1000);
           return;
         }
         for (const h of handlers) if (await h(req, res)) return;

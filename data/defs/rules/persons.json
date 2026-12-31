@@ -7,6 +7,7 @@
   "fall":   { "fine": 6.5, "hurt": 9, "down": 13, "waterTimes": 2 },
   "ladder": { "up": 0.9, "down": 1.3, "slide": 3.0, "letGoG": 3 },
   "path":   { "start": 0.5, "speed": 1.2, "hurry": 2, "turning": 20 },
+  "sit":    { "rocket": "Board", "aircraft": "Fly", "road": "Drive", "ship": "Steer" },
   "reach":  { "hand": 2.0, "slack": 0.3 },
   "float":  { "speed": 0.8, "push": 1.5, "near": 0.7, "anywhere": 0.3 },
   "swim":   { "speed": 1.0, "accel": 1.5, "depth": 1.2 },

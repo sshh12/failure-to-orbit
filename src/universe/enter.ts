@@ -16,7 +16,7 @@ import { craftToFly, findCraft, linked, may } from './access';
 import type { UniverseCore } from './core';
 import { crowded, hipsAt, partOf, personOf, seatsIn, seatTaken, standAt, vehicleOf, type SeatPlace, type Standing } from './persons';
 import { arriveAt } from './places';
-import { mayHave } from './prepared';
+import { mayHandle, mayHave } from './prepared';
 import { sessionOf } from './principal';
 import type { Craft, PilotRec, VesselRec } from './records';
 import { groundUnder, wake, type Eye } from './rosterKeeper';
@@ -365,4 +365,4 @@ function mayBoard(u: UniverseCore, who: AccountId, craft: CraftId): boolean {
 }
 
 /** By their right to the craft, or because it is theirs with the seat. */
-const maySit = (u: UniverseCore, who: AccountId, { rec, craft }: { rec: VesselRec; craft: Craft }, seat: SeatPlace): boolean => mayHave(u, who, rec)?.ok ?? may(u, who, seat.profile === null ? 'board' : 'drive', rec, craft);
+const maySit = (u: UniverseCore, who: AccountId, { rec, craft }: { rec: VesselRec; craft: Craft }, seat: SeatPlace): boolean => mayHandle(u, who, seat.profile === null ? 'use' : 'take', rec, craft);
