@@ -34,7 +34,7 @@ import { OceanPipelines } from './pipelines';
 import { FFT_SIZE } from './spectrum';
 import { MAX_SWELL, prepareSwell, swellAmplitudeBound, swellSlopeVariance, type PreparedSwell } from './swell';
 import { FOAM_STREAK_PERIOD, OCEAN_UNIFORM_BYTES, OCEAN_UNIFORM_VEC4, OCEAN_WAVES_WGSL } from './shaders/waves';
-import { buildWaterBrdfWgsl, whitecapCoverage, type WaterBody } from './shaders/waterBrdf';
+import { buildWaterBrdfWgsl, type WaterBody } from './shaders/waterBrdf';
 import { CLOUD_GRID_H, CLOUD_GRID_W, CLOUD_GRID_WGSL } from './shaders/cloudGridWgsl';
 import { FIELD_BAKE_WGSL, FIELD_MIP_WGSL, FIELD_MIPS, FIELD_SIZE } from './shaders/fieldWgsl';
 import { REACTIVE_WGSL } from './shaders/reactiveWgsl';
@@ -76,8 +76,8 @@ export const OCEAN_PROFILE_SKIP = {
   vertexSeabed: 4096,
   // THE FOAM's TERMS, one by one (round terrain-sea 6: the splashdown's sheet and blobs found by switching each term
   // of the coverage off, and on alone, on one commit's pages - never by reading frames). Each leaves out what that term
-  // adds to the foam's density, its thick white and its film: the whitecaps of the foam map with the statistical
-  // coverage beyond them; the surf (and the wash against rock); the wake texture (the ring a hull churns); an impact's
+  // adds to the foam's density, its thick white and its film: the whitecaps of the foam map with those
+  // of the pixels beyond it; the surf (and the wash against rock); the wake texture (the ring a hull churns); an impact's
   // patch, the rebound's rim (its line), the churn at the hull's foot; the lap at a hull; and the aerated water under an
   // impact (not coverage: the pale water the foam's holes show). (262144 was the lace the rim threw - the splash's five
   // white blobs, job b6-t3 - removed in the same round.)
@@ -143,8 +143,6 @@ export interface OceanDebug {
    * for finding which term of the foam draws what.
    */
   setProfileSkip(mask: number): void;
-  /** Threshold of the whitecaps' breaking criterion (sigmas) instead of the data's foamSigma; null = the data. For the calibration sweep of foam.spec. */
-  setFoamSigma(sigma: number | null): void;
   /** Switch the direct specular of brdf_water (sun glint) off to isolate it in tests; true restores it. */
   setDirectSpecular(on: boolean): void;
   /**
@@ -166,12 +164,6 @@ export interface OceanDebug {
   setFieldMeander(on: boolean): void;
   /** false: resetTemporal does nothing (the histories are kept through a frame-exact capture). */
   setTemporalReset(on: boolean): void;
-  /**
-   * The near sea's surface pipeline as its build makes it: its label, its source before the library's expansion,
-   * and its descriptor around a module. For a measurement of its creation from a source the device has not seen
-   * (`ocean.surface` alone and beside the core's lighting), as `CoreRenderer.lightingProbe`.
-   */
-  surfaceProbe(): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor };
 
   /**
    * What the latest frame's sea was made from, as hashes (fingerprint.ts): the frame (camera,
@@ -274,7 +266,6 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   let refractionScale = 1;
   let reactiveScale = 1;
   let profileSkip = 0;
-  let foamSigmaOverride: number | null = null;
   let directSpecular = true;
   let cloudMirror = true;
   let forwardProbe = false;
@@ -311,7 +302,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
    */
   let pipes: OceanPipelines;
   let pipeline: Tracked<GPURenderPipeline>;
-  /** The descriptor of `ocean.surface` around its module (the build's, and `debug.surfaceProbe`'s). */
+  /** The descriptor of `ocean.surface` around its module (the build's, and the measure's). */
   let surfaceDescriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor;
   let surfaceMade = false;
   /** The pipeline of the foam's measure (debug views whiteCard, foamRadiance, surfAge), made when first asked for. */
@@ -432,7 +423,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         core.reportError(`ocean: data/defs/render/${t.bodyId}.ocean.json records roughnessFieldMean ${t.roughnessFieldMean}, the field's mean with its parameters is ${entry.fieldMean}: record that (tests/unit/ocean/tables.test.ts)`);
       }
       ensureFft(b).setSpectra(cascades);
-      ensureFoam(b).setSpectrum(cascades);
+      ensureFoam(b).sea = entry.foam;
       await nextTask();
     }
     // The lace: r = E[T], g = E[T^2], ba = the gradient of T per unit of the tile coordinate. The two largest
@@ -582,9 +573,6 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
     setProfileSkip(mask) {
       profileSkip = mask;
     },
-    setFoamSigma(sigma) {
-      foamSigmaOverride = sigma;
-    },
     setDirectSpecular(on) {
       directSpecular = on;
       brdfKey = '';
@@ -600,7 +588,6 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
     setTemporalReset(on) {
       temporalReset = on;
     },
-    surfaceProbe: () => ({ label: 'ocean.surface', wgsl: SURFACE_PIPELINE_WGSL(scene.wgsl), descriptor: surfaceDescriptor }),
     setFieldMeander(on) {
       fieldMeander = on;
       brdfKey = '';
@@ -1183,7 +1170,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       // Wave layers worth updating: no water is nearer than the nadir, so no pixel sees a layer sharper than the nadir
       // footprint does; a layer filtered beyond OCEAN_LOD_CUT there (+ 0.75 mip of margin) is sampled nowhere.
       const pixelAngle = 2 / (frame.projUnjittered[5]! * frame.renderSize[1]);
-      const nadirFootprint = Math.max(camAboveSea - waveBound, 0.05) * pixelAngle;
+      const nearestWater = Math.max(camAboveSea - waveBound, 0.05);
+      const nadirFootprint = nearestWater * pixelAngle;
       let layerMask = 0;
       if (waves) {
         [...tablesOf.cascades.spectra, tablesOf.cascades.long].forEach((sp, c) => {
@@ -1196,7 +1184,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       // a sequence stood where it broke for the rest of it.)
       const foamDt = dt + Math.max(0, timeOffset - foamOffset);
       foamOffset = timeOffset;
-      const foamLevels = waves ? ensureFoam(body).prepare(ref.x, ref.y, chart, nadirFootprint, foamDt, foamSigmaOverride ?? t.foamSigma) : [];
+      const foamLevels = waves ? ensureFoam(body).prepare(ref.x, ref.y, chart, nearestWater, nadirFootprint, foamDt) : [];
       // Field texture: covers fadeEnd plus a margin around the reference; re-centred when the reference has
       // moved a quarter of the margin (every few km of flight), or the chart or the body changed.
       const margin = 0.25 * t.fadeEnd;
@@ -1208,7 +1196,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         field.extent = 2 * (t.fadeEnd + margin);
         field.bake = true;
         // Wind axes, normalisation and strengths of the field (waterBrdf.ts); the footprint of the bake is its texel.
-        fieldBakeData.set([0, 0, field.extent, field.extent / FIELD_SIZE, Math.sin(t.windDir), Math.cos(t.windDir), 1 / body.water.fieldMean, 0, t.windVariability, t.slickStrength, t.gustVariability, t.filamentStrength]);
+        fieldBakeData.set([0, 0, field.extent, field.extent / FIELD_SIZE, Math.sin(t.windDir), Math.cos(t.windDir), 1 / body.water.fieldMean, t.windSpeed, t.windVariability, t.slickStrength, t.gustVariability, t.filamentStrength]);
         device.queue.writeBuffer(fieldBakeBuffer, 0, fieldBakeData);
       }
       const data: OceanFrameData = {
@@ -1245,7 +1233,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         shoreFoamDepth: t.shoreFoamDepth,
         refractionDistortion: t.refractionDistortion * refractionScale,
         chromaticOffset: t.chromaticOffset,
-        whitecaps: whitecapCoverage(t.windSpeed),
+        breakingSeen: ensureFoam(body).sea.seen,
+        capRead: ensureFoam(body).sea.read,
         swell: swellNow,
         swellPrevPhase,
         cascadeOrigin: tablesOf.cascades.spectra.map((c) => [frac(ref.x / c.band.length), frac(ref.y / c.band.length)]),

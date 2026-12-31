@@ -511,8 +511,9 @@ describe('the planner', () => {
       expect(why(low, both, goal)).toBe('The autopilot cannot fly a plane yet.');
       expect(why(high, both, goal)).not.toBe('The autopilot cannot fly a plane yet.');
     }
-    // (What has no wings is to climb, which the air does not let it: it falls through it broadside.)
-    expect(why(low, rocket, stay)).toBe('The air would break it on the way up.');
+    // (What has no wings and falls broadside cannot climb out of the air: it comes down under its parachutes.)
+    const fallen = plan(low, rocket, world(), stay, 0);
+    expect(fallen.ok && fallen.plan.legs.map((l) => l.kind), fallen.ok ? '' : fallen.reason).toEqual(['configure', 'chutes']);
   });
 
   it('does not give up a place that is still to come', () => {

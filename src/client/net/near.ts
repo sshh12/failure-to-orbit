@@ -35,6 +35,7 @@ import type { ClientCensus } from '../link/census';
 import type { FrameTable } from '../link/frames';
 import type { Handlers } from '../link/handlers';
 import type { Documents } from './documents';
+import type { Towns } from './towns';
 import { DrawnFrames, partFrame, partOf, type Drawn, type PartDrawn } from './frames';
 import { Delay, Eased, placed, slide, Track, within, type Sample } from './tracks';
 
@@ -148,6 +149,8 @@ export interface NearOptions {
   documents: Documents;
   /** Where the parts of the pilot's own island are drawn. */
   own: PartDrawn;
+  /** The towns, which stand and are drawn by their documents. */
+  towns?: Towns;
 }
 
 const helmOf = (v: Vessel): CraftRuntime | undefined => v.crafts[v.helm.craft];
@@ -184,7 +187,7 @@ export class NearSet extends FarSet {
     this.lostMs = nearLostMs(o.limits);
     this.delays = delaysOf(o.limits);
     this.vehicles = Object.keys(o.defs.vehicles).sort();
-    this.places = new DrawnFrames(o.frames, [o.own, (ref) => this.partDrawn(ref)]);
+    this.places = new DrawnFrames(o.frames, [(ref) => this.fixedOn(ref), (ref) => this.partDrawn(ref)]);
   }
 
   /** The rules document changed (a `rules` message): the bands' rates are read again. */
@@ -277,9 +280,14 @@ export class NearSet extends FarSet {
   private isPlaced(t: Thing, deep = 0): boolean {
     const ref = t.track.newest?.ref;
     if (ref?.kind !== 'part') return ref !== undefined;
-    if (this.o.own(ref) !== null) return true;
+    if (this.fixedOn(ref) !== null) return true;
     const carrier = deep < DEEP ? this.carrierOf(ref) : null;
     return carrier !== null && partOf(carrier.object!.vessel, ref) !== undefined && this.isPlaced(carrier, deep + 1);
+  }
+
+  /** A part of what is not of this tier: of the pilot's own island, or of a town. */
+  private fixedOn(ref: Extract<FrameRef, { kind: 'part' }>): Drawn | null {
+    return this.o.own(ref) ?? this.o.towns?.placeOf(ref, this.places) ?? null;
   }
 
   private carrierOf(ref: Extract<FrameRef, { kind: 'part' }>): Thing | null {
@@ -297,7 +305,7 @@ export class NearSet extends FarSet {
 
   /** Where a frame truly was at a tick, as well as its samples say: two of them are compared at one instant when somebody goes from one to the other. */
   private frameAt(ref: FrameRef, tick: number): FrameState | null {
-    const t = ref.kind === 'part' && this.o.own(ref) === null ? this.carrierOf(ref) : null;
+    const t = ref.kind === 'part' && this.fixedOn(ref) === null ? this.carrierOf(ref) : null;
     if (t === null || this.deep >= DEEP) return this.places.near(ref, tick);
     this.deep++;
     try {
@@ -332,13 +340,17 @@ export class NearSet extends FarSet {
     for (const e of m.entries) {
       if (e.is === 'gone') {
         this.told.delete(e.id);
+        this.o.towns?.gone(e.id);
         this.o.documents.forget('structure', e.id);
         const t = this.things.get(e.id);
         if (t === undefined) continue;
         t.goneMs = nowMs;
         if (!this.becomes(t, nowMs)) this.leaves(t);
       } else if (e.is === 'came') {
-        if (e.what !== 'vessel') continue;
+        if (e.what !== 'vessel') {
+          this.o.towns?.came(e.id, e.revision);
+          continue;
+        }
         const came = { vehicleId: e.vehicle > 0 ? (this.vehicles[e.vehicle - 1] ?? null) : null, revision: e.revision, owners: e.rights?.map((x) => x.owner) ?? [] };
         this.told.set(e.id, came);
         const t = this.things.get(e.id);
@@ -697,6 +709,7 @@ export class NearSet extends FarSet {
    * whatever is sampled no more.
    */
   saidAnew(nowMs: number): void {
+    this.o.towns?.saidAnew();
     this.told.clear();
     for (const t of this.things.values()) {
       if (!t.resting) continue;
@@ -710,6 +723,7 @@ export class NearSet extends FarSet {
    * sampled is what the line had room for. True when the list changed.
    */
   prune(nowMs: number): boolean {
+    this.o.towns?.prune();
     let changed = false;
     for (const [id, t] of this.things) {
       if (t.goneMs !== null) {
@@ -753,6 +767,7 @@ export class NearSet extends FarSet {
 
   /** A new session, or the end of this one: nothing of the tier is held (the staging events shown stay shown). */
   clear(): void {
+    this.o.towns?.saidAnew();
     if (this.things.size > 0) this.serial++;
     this.things.clear();
     this.origins.clear();

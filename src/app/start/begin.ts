@@ -274,7 +274,7 @@ export function createBegin(g: GameCore): Begin {
       const from = performance.now();
       // What was started ahead exists before the first frame, which then compiles none of it. On the menu path that is the
       // title's picture's own, by the labels of their descriptors; the rest goes on behind it.
-      await picture.renderer.warm(page ? { first: titlePicturePipeline } : undefined);
+      await picture.warm(page ? { first: titlePicturePipeline } : undefined);
       warmMs = performance.now() - from;
       timeline.warm = { from, to: from + warmMs };
       g.bootStep(page ? "the pipelines of the title's picture (renderer.warm by name: the core's, terrain, sky, atmosphere)" : 'the pipelines made ahead of the first frame (renderer.warm of what has started)', from);

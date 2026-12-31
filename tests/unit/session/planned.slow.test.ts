@@ -17,6 +17,8 @@ const inOrbit = (): Promise<LocalSession> => makeSim(defs, orbitScenario(defs.sc
 const steps = (sim: LocalSession, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds / PHYSICS_DT); i++) sim.step();
 };
+/** More than the hold's own thrusters give, and far less than an engine, N. */
+const THRUSTERS = 5e3;
 const apoapsis = (p: Patch | undefined): number => p!.conic.p / (1 - p!.conic.e) - defs.bodies['earth']!.radius;
 const hold = (sim: LocalSession): void => {
   sim.commands.setSasEnabled(true);
@@ -81,20 +83,20 @@ describe('a planned burn', () => {
     expect(ended).toBe(1);
     let s = sim.peek();
     expect(s.nodes).toEqual([]);
-    expect(s.readouts.thrust).toBe(0);
+    expect(s.readouts.thrust).toBeLessThan(THRUSTERS);
     expect(Math.abs(s.readouts.apoapsisAltitude / promised - 1)).toBeLessThan(0.002);
     lever(1, 2);
-    expect(sim.peek().readouts.thrust).toBe(0);
+    expect(sim.peek().readouts.thrust).toBeLessThan(THRUSTERS);
     // On its way back to closed the lever lights nothing, though a finger does not draw it down evenly.
     for (let at = 0.95; at > 0; at -= 0.05) {
       lever(at, 1 / 30);
       lever(at + 0.01, 1 / 30);
     }
-    expect(sim.peek().readouts.thrust).toBe(0);
+    expect(sim.peek().readouts.thrust).toBeLessThan(THRUSTERS);
     lever(0, 1 / 30);
     lever(0.6, 1);
     s = sim.peek();
-    expect(s.readouts.thrust).toBeGreaterThan(0);
+    expect(s.readouts.thrust).toBeGreaterThan(THRUSTERS);
   }, 120_000);
 
   it('is the hand\'s to end once the lever was moved in it', async () => {
@@ -109,7 +111,7 @@ describe('a planned burn', () => {
     sim.setControls(controls({ throttle: 0.9 }));
     expect(sim.peek().readouts.nodeBurn!.cuts).toBeUndefined();
     stepUntil(sim, (s) => s.nodes.length === 0, 120 * 200);
-    expect(sim.peek().readouts.thrust).toBeGreaterThan(0);
+    expect(sim.peek().readouts.thrust).toBeGreaterThan(THRUSTERS);
   }, 60_000);
 
   it('is not begun by a tap on the lever long before it', async () => {
@@ -171,7 +173,7 @@ describe('a planned burn', () => {
     frames(sim, 1, 150, () => sim.peek().nodes.length === 0);
     frames(sim, 1, 2);
     expect(Math.abs(sim.peek().readouts.apoapsisAltitude / promised - 1)).toBeLessThan(0.005);
-    expect(sim.peek().readouts.thrust).toBeLessThan(5e3);
+    expect(sim.peek().readouts.thrust).toBeLessThan(THRUSTERS);
   }, 120_000);
 
   it.each([
@@ -187,12 +189,12 @@ describe('a planned burn', () => {
     sim.commands.setNode(id, { dv: { prograde, normal } });
     const promised = apoapsis(sim.peek().patches.planned[0]);
     frames(sim, 1, 5);
-    expect(sim.peek().readouts.thrust).toBeLessThan(5e3);
+    expect(sim.peek().readouts.thrust).toBeLessThan(THRUSTERS);
     expect(sim.peek().readouts.nodeBurn!.turns).toBe(true);
     frames(sim, 1, 200, () => sim.peek().nodes.length === 0);
     frames(sim, 1, 2);
-    expect(sim.peek().readouts.thrust).toBeLessThan(5e3);
-    expect(Math.abs(sim.peek().readouts.apoapsisAltitude - promised)).toBeLessThan(5e3);
+    expect(sim.peek().readouts.thrust).toBeLessThan(THRUSTERS);
+    expect(Math.abs(sim.peek().readouts.apoapsisAltitude - promised)).toBeLessThan(THRUSTERS);
   }, 120_000);
 
   it('is smaller by what was pushed minutes before it, ends by itself all the same, and comes after what is planned before it', async () => {

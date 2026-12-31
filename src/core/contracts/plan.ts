@@ -206,7 +206,16 @@ export interface Capabilities {
     legs: null | { stance: number; slope: number; sink: number; sideways: number };
     /** m; J/m^2 its ablator takes away. */
     shield: null | { diameter: number; heat: number };
-    chutes: null | { openBelowQ: number; openAt: number; sink: number };
+    /**
+     * sink: m/s at sea level under all of them; bears: m/s the part it comes down on takes from solid ground. opens: one entry per press of the
+     * stage key that opens some, `stage` its number, and what they are safe under: m over the reference radius, Pa, m/s, Mach.
+     */
+    chutes: null | { sink: number; bears: number; opens: { stage: number; under: number; q: number; speed: number; mach: number }[] };
+    /**
+     * How it falls through air by itself, its shield bare and ahead. into, up: where it then moves to and where its lift points, in its axes;
+     * drag, lift: m^2 at each Mach number; kg: what it weighs so. Null: it has no shield, or something still stands before it.
+     */
+    glide: null | { kg: number; into: Vec3Tuple; up: Vec3Tuple; mach: number[]; drag: number[]; lift: number[] };
   };
   air: null | {
     stall: number; rotate: number; approach: number; cruise: number; max: number; ceiling: number;
