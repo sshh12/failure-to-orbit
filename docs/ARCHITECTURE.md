@@ -266,7 +266,8 @@ Identity is an anonymous device credential with a recovery code. An account reco
 Safari gives a page on the home screen a storage of its own, so its first start knows no key. While the game is in view in the browser, a
 **ticket** lies in a cookie that no script reads (`deploy/roles/deviceTicket.ts`); the phone copies it when the page is installed, and
 the page joins the account with it and a key of its own (`src/client/identity/handover.ts`). A ticket works once and lapses in ten minutes unless
-the browser it came from vouches for it, so a page first opened days later has its pilot once the game was open in the browser again.
+the browser it came from vouches for it, which it does each time the game comes into view there and every few minutes after. So a page
+first opened days later has its pilot once the game was looked at in the browser again.
 
 ## 12. Pictures
 

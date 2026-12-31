@@ -8,7 +8,9 @@
  * that left with the installed page lives and lapses with it. An installed page that is opened too late has therefore only to
  * wait until the game is looked at in the browser again.
  *
- * It has no timers and no page: whoever owns it calls `look` when the page is looked at, and again when `look` says.
+ * It has no timers, no page AND NO CLOCK: a ticket lapses by the server's clock, and a page's own may stand still while the
+ * phone sleeps, so nothing here can tell that a ticket is still good. Whoever owns it calls `look` each time the page comes
+ * into view, and again when `look` says; the browser vouches at every one.
  */
 import type { HttpFetch } from '../endpoints';
 import type { DeviceIdentity } from './index';
@@ -50,22 +52,21 @@ export type Arrival =
 
 /** The browser vouches for its ticket again when this share of its time is over: a page installed at any moment has the rest. */
 const VOUCH_AFTER = 0.4;
-/** A browser that could not, and one without an account yet, looks again after this long; an installed page asks sooner, ms. */
-const BROWSER_AGAIN_MS = 60_000;
-const INSTALLED_AGAIN_MS = 5_000;
+/** Who was not answered asks again after this long (a phone that wakes has its network back in seconds); the browser then less and less often, up to the longest, ms. */
+const AGAIN_MS = 5_000;
+const LONGEST_MS = 60_000;
 
 export interface HandoverOptions {
   device: Pick<DeviceIdentity, 'accountId' | 'ticket' | 'join'>;
   cookie: TicketCookie;
   /** This is the installed page; false: the browser it is installed from. */
   installed: boolean;
-  now(): number;
 }
 
 export class Handover {
   arrival: Arrival = 'none';
-  private vouchedFor: string | null = null;
-  private vouchAt = -Infinity;
+  /** How often in a row the browser could not vouch. */
+  private failed = 0;
 
   constructor(private readonly o: HandoverOptions) {}
 
@@ -75,22 +76,21 @@ export class Handover {
   }
 
   private async vouch(): Promise<number> {
-    const { device, cookie, now } = this.o;
-    const { accountId } = device;
-    if (accountId === null) return BROWSER_AGAIN_MS;
-    if (accountId === this.vouchedFor && now() < this.vouchAt) return this.vouchAt - now();
+    const { device, cookie } = this.o;
+    if (device.accountId === null) return LONGEST_MS;
     try {
       // (Read each time: another tab may have left one of its own, and it is the cookie's that a page takes along.)
       const held = await cookie.take();
       const got = await device.ticket(held);
-      if (!got.ok) return BROWSER_AGAIN_MS;
-      if (got.ticket !== held) await cookie.put(got.ticket);
-      this.vouchedFor = accountId;
-      this.vouchAt = now() + got.expiresInS * 1000 * VOUCH_AFTER;
-      return this.vouchAt - now();
+      if (got.ok) {
+        if (got.ticket !== held) await cookie.put(got.ticket);
+        this.failed = 0;
+        return got.expiresInS * 1000 * VOUCH_AFTER;
+      }
     } catch {
-      return BROWSER_AGAIN_MS;
+      // (The page's own host was not reached: as with a server that did not answer.)
     }
+    return Math.min(LONGEST_MS, AGAIN_MS * 2 ** this.failed++);
   }
 
   private async join(): Promise<number | null> {
@@ -115,10 +115,10 @@ export class Handover {
       }
       if (got.status === 409) this.arrival = 'lapsed';
       else if (got.status === 410) this.arrival = 'absent';
-      else return Math.max(INSTALLED_AGAIN_MS, 1000 * (got.retryAfterS ?? 0));
+      else return Math.max(AGAIN_MS, 1000 * (got.retryAfterS ?? 0));
       return null;
     } catch {
-      return INSTALLED_AGAIN_MS;
+      return AGAIN_MS;
     }
   }
 }

@@ -509,7 +509,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       }
       if (server) enter(server);
       if (platform.apart) {
-        handover = new Handover({ device: d, ...platform.apart, now: () => scheduler.now() });
+        handover = new Handover({ device: d, ...platform.apart });
         if (platform.apart.installed && d.accountId === null) arrival.set('asking');
         void carry();
       }
@@ -630,7 +630,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     setHidden(on) {
       hidden = on;
       poller.setHidden(on);
-      if (!on) void carry();
+      // (What is still under way was asked before the page was looked away from, perhaps hours ago: it is asked anew after it.)
+      if (!on) void (carrying ? carrying.then(carry) : carry());
     },
     dispose() {
       disposed = true;

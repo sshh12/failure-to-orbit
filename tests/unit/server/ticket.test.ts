@@ -16,7 +16,7 @@ beforeEach(() => (service = new AccountService()));
 /** One storage of a phone: the browser's, or an installed page's. */
 async function open(installed: boolean, jar = new Jar(), storage: IdentityStorage = memoryStorage()) {
   const device = await DeviceIdentity.open({ storage, api: httpIdentityApi(service.endpoints), subtle });
-  const handover = new Handover({ device, cookie: pageCookie(cookieHost(jar, service.asked), PAGE), installed, now: () => service.now });
+  const handover = new Handover({ device, cookie: pageCookie(cookieHost(jar, service.asked), PAGE), installed });
   return { device, handover, jar };
 }
 type Opened = Awaited<ReturnType<typeof open>>;

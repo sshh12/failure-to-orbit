@@ -39,6 +39,10 @@ class Site {
   strangersRefused: string | null = null;
   /** The accounts there are; another one: the universe was wiped. */
   service = new AccountService();
+  /** The answer of this account route is under way until then; what it was asked for is done at once. */
+  slow: { path: string; until: Promise<void> } | null = null;
+  /** Requests that found no server. */
+  missed = 0;
   /** The server's ground, and the page's. */
   ground: Record<string, string> = { earth: 'e1' };
   pageGround: Record<string, string> = { earth: 'e1' };
@@ -68,10 +72,13 @@ class Site {
     const limit = this.limits.get(url) ?? (url === 'http://game/live.json' && !init?.headers?.['authorization'] ? this.strangersRefused : null) ?? undefined;
     if (limit !== undefined) return Promise.resolve({ ...answer(429, { error: limit, retryAfterS: 3600 }), headers: { get: () => '3600' } });
     if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: this.shellBuild, gate: ['ws://game'], api: ['api://a', 'api://b'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
-    if (!this.up) return Promise.reject(new Error('unreachable'));
+    if (!this.up) {
+      this.missed++;
+      return Promise.reject(new Error('unreachable'));
+    }
     if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
     if (url === 'http://game/live.json') return Promise.resolve(answer(200, { pollAfterS: 4, lobbies: [], summary: { online: 3, inFlight: 1, byBody: {} }, feed: [], pads: [] }));
-    return url.startsWith('api:') ? this.service.fetch(url, init) : Promise.resolve(answer(404, {}));
+    return url.startsWith('api:') ? this.service.fetch(url, init).then((a) => (this.slow && url.endsWith(this.slow.path) ? this.slow.until.then(() => a) : a)) : Promise.resolve(answer(404, {}));
   };
 
   /** A page of a browser that keeps `storage` and `tab` across its reloads; `apart`: of one whose installed pages have a storage and cookies of their own. */
@@ -126,6 +133,12 @@ class Site {
       }
     }
     return until?.() ?? true;
+  }
+
+  /** What is under way comes to its end while the clock of every page stands still; false when `until` did not come. */
+  async atOnce(until: () => boolean): Promise<boolean> {
+    for (const end = performance.now() + 5000; !until() && performance.now() < end; ) await new Promise((resolve) => setImmediate(resolve));
+    return until();
   }
 
   /** The server goes: its sockets end and nothing answers. */
@@ -279,16 +292,22 @@ describe('a server that answers or does not', () => {
 });
 
 describe('a page installed from a browser that keeps its storage to itself', () => {
-  /** A pilot in the browser, with the game in view; the phone installs the page with the cookies of this moment. */
-  async function installed(): Promise<{ browser: { storage: IdentityStorage; jar: Jar }; jar: Jar }> {
+  /** A pilot in the browser, with the game in view and a ticket in its cookie. */
+  async function playedIn(): Promise<{ link: UniverseLink; storage: IdentityStorage; jar: Jar }> {
     const browser = { storage: memoryStorage(), jar: new Jar() };
     const { link } = site.page(browser.storage, undefined, { installed: false, jar: browser.jar });
     await site.run(5, () => state(link) === 'online');
     await link.identity.create('HERON-1');
     expect(await site.run(5, () => browser.jar.header !== '')).toBe(true);
+    return { link, ...browser };
+  }
+  /** The phone installs the page with the cookies of this moment, and the browser's page is closed. */
+  async function installed(): Promise<{ browser: { storage: IdentityStorage; jar: Jar }; jar: Jar }> {
+    const { link, ...browser } = await playedIn();
     link.dispose();
     return { browser, jar: browser.jar.copy() };
   }
+  const ticketIsGood = (): boolean => site.service.tables.device_ticket.some((t) => t.expires > site.service.now);
 
   it('opens as the pilot of the browser, signed in, without a word from the player', async () => {
     site = await Site.open();
@@ -314,6 +333,68 @@ describe('a page installed from a browser that keeps its storage to itself', () 
     link.setHidden(false);
     expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
     expect([link.identity.callsign(), link.arrival.get()]).toEqual(['HERON-1', 'none']);
+  });
+
+  // (The clock of a page may stand still while the phone sleeps: in these the server's goes on alone.)
+  it('A PHONE THAT SLEPT with the game open in the browser: a look at it there is enough, for a page installed then and for one opened too late', async () => {
+    site = await Site.open();
+    const { link: safari, jar } = await playedIn();
+    safari.setHidden(true);
+    site.service.now += 3_600_000;
+    const { link: late } = site.page(memoryStorage(), undefined, { installed: true, jar: jar.copy() });
+    expect(await site.atOnce(() => late.arrival.get() === 'lapsed')).toBe(true);
+    late.setHidden(true);
+    safari.setHidden(false);
+    expect(await site.atOnce(ticketIsGood)).toBe(true);
+    late.setHidden(false);
+    expect(await site.atOnce(() => late.identity.callsign() === 'HERON-1')).toBe(true);
+  });
+
+  it('A PHONE THAT FELL ASLEEP while the browser was asking for its ticket: an answer from before the sleep is not taken for a fresh one', async () => {
+    site = await Site.open();
+    const { link: safari } = await playedIn();
+    let arrive = (): void => undefined;
+    site.slow = { path: '/api/ticket', until: new Promise((resolve) => (arrive = resolve)) };
+    safari.setHidden(true);
+    site.service.now += 60_000;
+    safari.setHidden(false);
+    expect(await site.atOnce(() => site.service.tables.device_ticket.some((t) => t.expires === site.service.now + 600_000))).toBe(true);
+    safari.setHidden(true);
+    site.service.now += 3_600_000;
+    safari.setHidden(false);
+    arrive();
+    expect(await site.atOnce(ticketIsGood)).toBe(true);
+  });
+
+  it('installed again a minute after the first time it has its pilot too, once the browser was looked at in between', async () => {
+    site = await Site.open();
+    const { link: safari, jar } = await playedIn();
+    for (let k = 0; k < 2; k++) {
+      const { link } = site.page(memoryStorage(), undefined, { installed: true, jar: jar.copy() });
+      safari.setHidden(true);
+      expect(await site.atOnce(() => link.identity.callsign() === 'HERON-1')).toBe(true);
+      link.dispose();
+      site.service.now += 60_000;
+      const spent = jar.header;
+      safari.setHidden(false);
+      expect(await site.atOnce(() => jar.header !== spent)).toBe(true);
+    }
+  });
+
+  it('woken before the phone has its network back, the browser asks again within seconds', async () => {
+    site = await Site.open();
+    const { link: safari } = await playedIn();
+    safari.setHidden(true);
+    site.service.now += 3_600_000;
+    site.up = false;
+    const { missed } = site;
+    safari.setHidden(false);
+    expect(await site.atOnce(() => site.missed > missed)).toBe(true);
+    await site.run(1);
+    site.up = true;
+    const from = site.world.scheduler.now();
+    expect(await site.run(60, ticketIsGood)).toBe(true);
+    expect(site.world.scheduler.now() - from).toBeLessThan(30_000);
   });
 
   it('A PLAYER QUICKER THAN THEIR PILOT, who chooses a callsign while the server is being asked, goes on as that pilot', async () => {
