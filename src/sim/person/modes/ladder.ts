@@ -33,6 +33,14 @@ export function onLadder(p: Person, form: FormDef, key: PartKey, item: string, s
   faceAlong(p, v3.neg(point(l.out)));
 }
 
+/** Hands take hold of a rail `s` metres along it. The person is in its axes already. */
+export function onRail(p: Person, key: PartKey, item: string, s: number): void {
+  p.mode = 'ladder';
+  p.hold = { key, item, s };
+  p.v = v3.zero();
+  p.q = null;
+}
+
 export function ladder(c: Carried): void {
   const { p, input, rules, dt } = c;
   const hold = p.hold;
