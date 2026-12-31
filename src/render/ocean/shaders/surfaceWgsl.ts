@@ -1703,10 +1703,16 @@ ${
   for (var k = 0u; k < 2u; k++) {
     let sh = frame.shine[receiver * 2u + k];
     // Planetshine far below the sunlight on this pixel (moonlight by day) changes nothing visible: skipped.
-    let shE = sh.illuminance.r + sh.illuminance.g + sh.illuminance.b;
-    if (shE > 0.0 && shE > 1e-5 * (sunEff.r + sunEff.g + sunEff.b)) {
-      lit += brdfWaterDirect(s, sh.dir.xyz) * sh.illuminance.rgb;
-      if (seeBottom) { bottomFar += waterBodyDirect(s, sh.dir.xyz).bottom * sh.illuminance.rgb; }
+    let shines = sh.illuminance.r + sh.illuminance.g + sh.illuminance.b;
+    if (shines > 0.0 && shines > 1e-5 * (sunEff.r + sunEff.g + sunEff.b)) {
+      // (Shaded as the far sheet is: core/lighting/deferred.ts.)
+      let shVis = shineVisibility(posRel, sh);
+      if (shVis <= 0.0) { continue; }
+      var shade = sampleShineShadow(sh.dir.w, posRel, s.up, pix, 0.0, 1.0, shVis);
+      if (shade < 1.0) { shade = mix(1.0, shade, cloudBeamShare(posRel, bi, length(posRel - b.center.xyz), max(dot(s.up, sh.dir.xyz), 0.05), sh.dir.xyz)); }
+      let shE = sh.illuminance.rgb * (shVis * shade);
+      lit += brdfWaterDirect(s, sh.dir.xyz) * shE;
+      if (seeBottom) { bottomFar += waterBodyDirect(s, sh.dir.xyz).bottom * shE; }
     }
   }
   var lamps = lightsNear(posRel);
