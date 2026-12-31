@@ -9,7 +9,7 @@
  * gets round to calling `run`, and nothing depends on how often it does.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { AccountId, OwnerId, PersonId, PrincipalId } from '@/core/contracts/ids';
+import type { AccountId, OwnerId, PersonId, PrincipalId, SettlementId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
 import type { PersonDoc } from '@/core/contracts/person';
 import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
@@ -420,6 +420,8 @@ export class UniverseCore {
   effects: Effect[] = [];
   /** A host of real islands is attached (`UniverseHost`): it writes the islands' journals, in the order of its calls. */
   hostJournals = false;
+  /** Whoever keeps the towns (./settlements.ts); null: there are none. `hasRoom`: somebody can stand at `p`, in the axes of the body, with no module in their way. */
+  towns: { placedBy(accountId: AccountId): number; forget(id: SettlementId): void; hasRoom(bodyId: string, p: Vec3): boolean } | null = null;
   /** Set by that host. Null: rows are all there is, and a landed one is its footprint. */
   present: Present | null = null;
   /**
@@ -1185,7 +1187,8 @@ export class UniverseCore {
     // (The store drops the live part with the row.)
     this.changed.written.get('mirror')?.delete(rec.id);
     this.write({ kind: 'removed', vesselId: rec.id, reason, wallMs: this.wall });
-    for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
+    // (What was anchored has not ended: it stands in a town.)
+    if (reason !== 'anchored') for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
     this.effect({ kind: 'removed', vesselId: rec.id, reason, tick });
   }
 

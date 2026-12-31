@@ -2084,7 +2084,7 @@ export class IslandStream implements HostListener {
   gone(fate: HostFate): void {
     const told = this.removalTold.get(fate.vesselId);
     this.removalTold.delete(fate.vesselId);
-    const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' ? null : fate.reason;
+    const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' || fate.reason === 'anchored' ? null : fate.reason;
     if (reason === null) return;
     const event: SimEvent = { type: 'vesselRemoved', ut: fate.ut, vesselId: fate.vesselId, reason };
     for (const accountId of this.port.ownersOf(fate)) {

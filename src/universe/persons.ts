@@ -16,7 +16,7 @@ import { sameFrame } from '@/sim/person/frames';
 import { faceAlong } from '@/sim/person/heading';
 import { samePart } from '@/sim/vessel/ids';
 import type { PersonRec, UniverseCore } from './core';
-import { sessionOf } from './principal';
+import { sessionId, sessionOf } from './principal';
 import type { PilotRec } from './records';
 
 /** They are written down again when they have moved this far, m, and never more often than this, ms of up-time. */
@@ -173,6 +173,12 @@ export function personMoved(u: UniverseCore, id: PersonId, tick: number, now: Pe
   rec.doc = structuredClone({ ...doc, ...seen, tick, upMs: u.up });
   u.touch('person', id);
   return true;
+}
+
+/** The clock somebody is on. Who is here is at their pilot's time: the ship they sit in, or they themselves, may have gone elsewhere in time since it was written down. */
+export function clockWith<Clock>(u: { readonly pilots: ReadonlyMap<string, { readonly clockId: string | null }>; readonly clocks: ReadonlyMap<string, Clock> }, { doc, goneUpMs }: PersonRec): Clock | undefined {
+  const clockId = (goneUpMs === null ? u.pilots.get(sessionId(doc.account))?.clockId : null) ?? doc.clockId;
+  return clockId === null ? undefined : u.clocks.get(clockId);
 }
 
 /** Whoever takes up room: those with a player, and those an island has. Who has logged out stands in nobody's way. */

@@ -12,7 +12,7 @@ import { chromeArgs } from '../../../browser/chromeArgs';
  */
 const runId = (process.env.E2E_RUN_ID ??= `${Date.now()}-${process.pid}`);
 /** The arguments that keep a background tab running at full rate (the harness's and Playwright's): not used by this batch. */
-const BACKGROUND = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion'];
+const BACKGROUND = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion,TcpPortRandomizationWin'];
 
 export default defineConfig({
   testDir: '.',

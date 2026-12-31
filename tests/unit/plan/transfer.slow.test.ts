@@ -155,7 +155,7 @@ function flyLeg(x: Ship, l: Leg): boolean {
     }
     const state = stateOf(x);
     const out = blank();
-    if (law.step({ tick: state.tick, state, caps: x.caps, drivers: [], value: () => 0 }, out) === 'done') return true;
+    if (law.step({ tick: state.tick, state, caps: x.caps, drivers: [], value: () => 0, craft: () => null }, out) === 'done') return true;
     if (out.time?.kind === 'jump') put(x, makeOrbit(x.env.bodyId, x.env.mu, state.r, state.v, x.env.ut), out.time.tick / TICKS_PER_SECOND);
     else act(x, out);
   }

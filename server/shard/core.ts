@@ -50,6 +50,7 @@ import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, islandNumber, IslandStream, shipFiguresOf } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
+import { Settlements } from '@/universe/settlements';
 import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
 import { AgentHost } from './agentHost';
 import type { CraftLook } from './agents';
@@ -232,6 +233,7 @@ export class ShardCore {
   private islandOut!: IslandOut;
   private records!: RecordsOut;
   private wantedOut!: WantedOut;
+  private towns!: Settlements;
   private outs: readonly Out[] = [];
   /** The goals and their pilots (./agentHost.ts), made with the host. */
   private house!: AgentHost;
@@ -603,7 +605,7 @@ export class ShardCore {
     this.dir.begin(stored, inputs, upMs);
     // A HOST OF A SHARED UNIVERSE (`HostOptions.shared`): it reads the rules' bound of an
     // island's work (`contact.islandWorkPerTick`, a bucket) and lands its islands on the canonical cut.
-    const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad) };
+    const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad), settlements: (id: string, revision: number) => this.towns.body(id, revision) };
     // THE GROUND THE SIMULATION IS PROMISED (`./ground.ts`): which bodies are home is `BodyFrames`' statement of the
     // library, read here and decided nowhere in server/. Every home body is in before anything of the universe is made.
     this.frames = new BodyFrames(this.system, this.deps.terrain);
@@ -614,11 +616,13 @@ export class ShardCore {
     const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
     this.dir.makeUniverse();
     this.port = this.dir.u;
+    this.towns = new Settlements(this.dir.u, stored);
     if (stored) {
       for (const { id, error } of sweep!.unread) this.deps.log('document-unread', { vesselId: id, error });
       for (const row of sweep!.refused) this.setAside(stored, row, sweep!.unread);
       this.host = await this.restoredHost(stored, options, foreignTails, sweep!.unread);
       this.stream = this.streamOf(this.host);
+      this.towns.attach(this.host);
       // (The islands as they were restored, before anything is said to them: what `ready` states, and what a
       // drain's `frozen` is compared with. The restart itself is an input: every pilot's socket is lost.)
       restoredLines = this.islandLines();
@@ -630,6 +634,7 @@ export class ShardCore {
     } else {
       this.host = new UniverseHost({ universe: this.port, ...options });
       this.stream = this.streamOf(this.host);
+      this.towns.attach(this.host);
     }
     this.house = this.houseOf(this.host);
     if (stored) this.house.restore(stored);
@@ -684,7 +689,8 @@ export class ShardCore {
     const stream = new IslandStream(host, { told: (e, at) => this.dir.effect(e, at) });
     this.islandOut = new IslandOut(host, stream);
     this.records = new RecordsOut(this.port, stream);
-    this.wantedOut = new WantedOut({ structure: stream.structures.source });
+    this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
+    this.towns.onChange = (change) => this.wantedOut.changed(change);
     this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new SlowOut(stream), this.records];
     return stream;
   }
@@ -943,10 +949,14 @@ export class ShardCore {
   private manage(s: ShardSession, m: Extract<ClientMessage, { type: 'manage' }>): void {
     const { ask } = m;
     if (ask.kind === 'scrap') {
-      const ok = this.dir.abandon(s.accountId, ask.craft, true);
-      this.host.settle();
+      const refused = this.towns.scrap(s.accountId, ask.craft);
       this.dir.shipsDue(s.n);
-      return this.answer(s, m.cmdId, ok ? null : 'That craft cannot be scrapped');
+      return this.answer(s, m.cmdId, refused);
+    }
+    if (ask.kind === 'settlement') {
+      const answer = this.towns.ask(s.accountId, ask.settlement, ask.op);
+      this.dir.shipsDue(s.n);
+      return this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
     }
     if (ask.kind !== 'prepare') return this.answer(s, m.cmdId, 'The game cannot do that yet');
     if (ask.load?.length) return this.answer(s, m.cmdId, 'A vehicle is prepared with nothing in its bays for now');
@@ -1469,6 +1479,7 @@ export class ShardCore {
       for (const h of this.host.islands.values()) h.island.compactOutcomes = true;
       // (The lanes' executor: every island to its clock while `lagCap` is 0; a freeze that was asked brings them there in any lane.)
       this.lanes.pass(up, this.freezeAsked !== null);
+      this.towns.pass();
       for (const w of this.host.takeTerrainWaits()) if (w.behind || w.ms >= WAIT_WORTH_A_LINE_MS) this.deps.log('terrain-wait', { island: w.islandId, vessels: w.vesselIds.slice(0, 8), ms: Math.round(w.ms), behind: w.behind, over: w.over });
       // THE EXPIRY SWEEP WHILE A SESSION IS OPEN (6.2: it "is skipped while no session is open and no public document
       // is requested"): the universe runs it after an island's step, at a connect, a spawn and a census; a pilot in

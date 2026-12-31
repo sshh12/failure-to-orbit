@@ -100,8 +100,12 @@ async function checkShell(base: string): Promise<{ endpoints: EndpointDocument; 
   for (const name of ['gate', 'api', 'pub'] as const) need(endpoints[name].length > 0, `/endpoints.json names no ${name}`);
   if (base.startsWith('https:')) for (const url of [...endpoints.gate, ...endpoints.api, ...endpoints.pub]) need(/^(wss|https):/.test(url), `a secure page cannot use ${url}`);
   for (const url of endpoints.gate) need(/^wss?:/.test(url), `the gate ${url} is no WebSocket address`);
-  const boot = await get(new URL(endpoints.bootPack.url, `${base}/`).href, { Range: 'bytes=0-3' });
-  need(boot.status === 206 && (await boot.text()) === 'FPB1', `the boot pack answered ${boot.status}`);
+  const boot = await get(new URL(endpoints.bootPack.url, `${base}/`).href);
+  // (It is sent whole; the first of it says enough.)
+  const reader = boot.body?.getReader();
+  const first = Buffer.from((await reader?.read())?.value ?? []).toString('latin1', 0, 4);
+  await reader?.cancel();
+  need(boot.status === 200 && first === 'FPB1', `the boot pack answered ${boot.status}`);
   passed('the endpoints and the boot pack', `gate ${endpoints.gate[0]}, boot pack ${(endpoints.bootPack.bytes / 1e6).toFixed(1)} MB`);
   return { endpoints, version };
 }
