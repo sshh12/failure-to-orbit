@@ -119,6 +119,7 @@ export function createPendingSession(defs: Pick<DefLibrary, 'rules'>): PendingSe
       return Promise.resolve({ ok: true });
     },
     attach: (vesselId, clockId) => session.then((s) => s.attach(vesselId, clockId)),
+    enter: (request) => session.then((s) => s.enter(request)),
     detach: () => session.then((s) => s.detach()),
     subscribe: (change) => void session.then((s) => s.subscribe(change)),
     rename: (craftId, name) => session.then((s) => s.rename(craftId, name)),

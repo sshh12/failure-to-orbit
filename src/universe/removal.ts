@@ -4,8 +4,8 @@ import { refreshHold, removeThroughHolder } from './claims';
 import type { UniverseCore } from './core';
 import { startFate, watchFate } from './fates';
 import { sendHome } from './homecoming';
-import { dissolveIsland, islandInput, stamp } from './islands';
-import { goneFrom, leftWithout } from './persons';
+import { emptied, islandInput, outOfIsland, stamp } from './islands';
+import { goneFrom, leftWithout, personId } from './persons';
 import { byId, type VesselRec } from './records';
 
 /**
@@ -47,7 +47,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
         if (pair.a === rec.id || pair.b === rec.id) island.clearing.delete(key);
       }
       islandInput(u, island, { ...stamp(island), kind: 'remove', vesselId: rec.id, reason: 'removed' });
-      if (island.vessels.size === 0) dissolveIsland(u, island);
+      emptied(u, island);
     }
   }
   const seen = new Set<string>();
@@ -59,6 +59,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
     clock?.members.delete(p.principal);
     goneFrom(u, p);
+    if (p.kind !== 'goal') outOfIsland(u, personId(p.accountId));
     p.vesselId = null;
     p.clockId = null;
     p.holding = false;

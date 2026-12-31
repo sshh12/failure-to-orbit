@@ -19,7 +19,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 
 ## 2. Decisions that hold everything together
 
-- **One authority.** The server owns every craft, clock, collision and dock, and every person (W2). A client predicts its own
+- **One authority.** The server owns every craft, clock, collision and dock, and every person. A client predicts its own
   surroundings and is corrected. Nothing cosmetic is shown as if it had happened.
 - **One simulation, shared.** `src/sim` and `src/plan` are headless TypeScript with no DOM, GPU, timers, `Date` or
   `Math.random`. The server and the browser run the same code. `tools/dev/boundaries.test.ts` enforces the import rules.
@@ -117,9 +117,15 @@ in a turn (W2). There is no rider mode. What rests on something is **held** by i
 disturbed (on the ground; on what moves: W2; wheels, ships, aircraft, lifts and latches: W3).
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
-float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a
+float or sleep. A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a
 document of the directory (`src/universe/persons.ts`), and whoever comes back is where it says, in a seat or on their feet
 (`src/universe/enter.ts`).
+
+Whoever is on their feet is in an **island** like a ship, with the ships near them or with people alone, and the island steps only while
+somebody in it moves: who stands costs nothing. They follow what they stand on, else whoever is near, and go over from one island to
+another where they are (`src/universe/host/walkers.ts`); the directory says in which island somebody is (`src/universe/walkers.ts`).
+Sitting down at a helm takes the craft as a launch does, getting up gives it back. On foot nobody goes faster than physics is stepped,
+and a clock that nobody flies on any more is left for the live one. An island ends when the last has gone.
 
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are integrated.
 Bodies follow ephemerides fitted to JPL Horizons. A blow is judged by the speed along the normal.
@@ -131,7 +137,7 @@ rest where it is, and the log says what it was (`src/universe/host/forcedRest.ts
 
 One sits down at a **station**, a seat of a part; the station names a **profile**: channels, acts, assists, all data
 (`data/defs/controls`). Keys, pad and thumbs are mapped to it by a **scheme**, data too; the page still maps its keys to the rocket's
-profile in code (W1). A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
+profile in code (W1), and whoever has the numbers of another profile gives them with `SimSession.setHands` and `act`. A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
 names another station than its sender's steers nothing and is answered. A channel is moved by the hand, by an **assist law** (hold a
 heading) or by a plan; what a hand takes, the other gives up, group by group, and a plan gets it back only when asked. The state of the
 controls stands in the vessel, so it is saved, carried and followed like the rest of it. Practice and the shared universe rest levers on
@@ -141,7 +147,7 @@ Several people can sit at several stations of one ship. Two docked ships are one
 keeps it, and when that pilot leaves it passes to the other pilot aboard. The helm alone steers; each pilot still fires, lights and
 undocks their own craft, so nobody can be held. Capture needs both ports open, and each is its owner's to open.
 
-On foot there is one verb, **Use** (W3). Things offer what can be done with them; the server judges it at the tick of the press. Kinds of
+On foot there is a station too, number 0, with a profile of its own, and one verb, **Use**. Things offer what can be done with them; the server judges it at the tick of the press and answers then. Kinds of
 input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
@@ -221,8 +227,9 @@ A thing at rest is said once and then costs nothing (W1). A **watcher** has a vi
 nothing is stepped for it, it takes no pilot's place, and it is let go while its page is hidden. Its picture stands a moment behind the
 server's clock, so that all of it lies between two samples. When the craft it follows is no more the view goes on from where that was, for
 the wreck and whoever flew beside it are still there. So does the view of a pilot whose own ship ended, for some minutes or until they
-leave. A session is a watcher's when its link asks for `WATCH_RATES`, and `SimSnapshot.viewer` says from where it looks; the page has no
-way in yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
+leave. A session is a watcher's when its link asks for `WATCH_RATES`; `SimSnapshot.viewer` says from where it looks, and of a player where they
+stand or sit and what their hands do; the page has no way in for a watcher yet (W3). A device says what it wants to be sent and the server
+keeps to it within the rules. Each
 session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
 
 **A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
@@ -258,7 +265,8 @@ What rests or coasts is a **document** (`src/universe/documents.ts`): JSON that 
 so any later build makes the ship by its own definitions: a heavier part is heavier everywhere, and what no longer exists stands as a solid
 box with its owner. Bytes of a codec are stored only of flights under way, and every flying ship has a document too, of where it last could
 be put away. A document is written whenever a craft comes to rest **and in the same batch as every deed that moves a craft from one carrier
-to another**: no craft is ever in two places and none in none. A walk is not in the journal; what came of it is (W2).
+to another**: no craft is ever in two places and none in none. A walk is not in the journal; what came of it is, and where they
+stand is written once a second and when they stop.
 
 **Asleep.** With nobody online and nothing in flight the game process ends the worker that holds the universe and gives its memory back
 (`server/roles/idle.ts`). The universe is not away then: its clock runs on in the process, and at the next wake it is restored from the
