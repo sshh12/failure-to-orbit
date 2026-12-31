@@ -790,7 +790,8 @@ test('frozen start (?deterministic=1&paused=1): the simulation stands at its fir
     if (shots.length === 2) {
       const across = pngDiff(shots[0]!, shots[1]!);
       console.log(`frozen start, ${view}: load 1 against load 2: max ${across.maxAbsDiff} of 255, ${(across.differingFraction * 100).toFixed(3)} % of the values differ`);
-      expect(across.maxAbsDiff, `${view}: the same picture on a second load`).toBe(0);
+      if (across.maxAbsDiff > 0) shots.forEach((shot, i) => fs.writeFileSync(`out/screens/app/frozen-load-${i + 1}.png`, shot));
+      expect(across.maxAbsDiff, `${view}: the same picture on a second load (differs at ${across.at.join(' ')})`).toBe(0);
     }
   }
   expect(new Set(firstInstant).size, 'the same first instant on every load').toBe(1);
