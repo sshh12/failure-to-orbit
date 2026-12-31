@@ -5,6 +5,7 @@ import { WORLD_OWNER } from '@/core/contracts/ids';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { View } from '@/core/contracts/view';
 import type { TimeRequest } from '@/core/contracts/net';
+import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { worldDefs, type WorldFiles } from '@/core/defs/world';
 import { quat } from '@/core/math/quat';
@@ -79,7 +80,7 @@ interface Game {
   host: UniverseHost;
 }
 const of = (a: Rig): Game => ({ a, ...(({ dir, host }) => ({ u: dir.u, host }))(a.core as unknown as { dir: { u: Universe }; host: UniverseHost }) });
-const game = async (): Promise<Game> => of(await makeRig(null, { defs, upMs: 3_600_000, terrain: flatTerrain(defs, { [body]: LEVEL }) }));
+const game = async (ground: Partial<TerrainProvider> = {}): Promise<Game> => of(await makeRig(null, { defs, upMs: 3_600_000, terrain: { ...flatTerrain(defs, { [body]: LEVEL }), ...ground } }));
 
 let asked = 100;
 const sessions = new Map<string, number>();
@@ -425,6 +426,32 @@ describe('a strip', () => {
     await wait(g, 50);
     expect(aside(g)).toBeGreaterThan(20);
     expect(g.u.strips.wordOf('port', 'field')).toBeNull();
+  });
+
+  it('while the ground beside it cannot be read everybody plays on, and it is cleared once it can be', async () => {
+    let away = true;
+    const held = new Set<string>();
+    const g = await game({
+      loadDisc: async (_body, _dir, _radius, slot) => {
+        held.add(slot);
+        if (away && slot.startsWith('shard/spot:')) throw new Error('the bucket is away');
+        return { ok: true };
+      },
+      release: (slot) => void held.delete(slot),
+    });
+    await open(g, 'ann');
+    standing(g, 'truck', body, { x: AT.latDeg * DEG + 2000 / g.u.system.body(body).radius, y: AT.lonDeg * DEG, z: LEVEL });
+    await wait(g, 70);
+    await g.a.run(5);
+    expect(g.u.strips.wordOf('port', 'field')).toBe('The strip is being cleared');
+    expect(await come(g, 'bob', { kind: 'place', place: 'quay' })).toMatchObject({ ok: false });
+    // The operator reads why, and what was read in vain is not kept.
+    expect(g.a.logged.filter((l) => l['event'] === 'ground-fault').at(-1)!['error']).toContain('the bucket is away');
+    expect([...held].filter((slot) => slot.startsWith('shard/spot:'))).toEqual([]);
+    away = false;
+    await g.a.run(5);
+    expect(g.u.strips.wordOf('port', 'field')).toBeNull();
+    expect(await come(g, 'bob', { kind: 'place', place: 'quay' })).toMatchObject({ ok: true });
   });
 
   it('it is gone before the next one lands: whoever books the strip waits for no minute', async () => {

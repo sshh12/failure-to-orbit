@@ -10,7 +10,7 @@ import type { VesselSnapshot } from '@/core/contracts/sim';
 import { isPresentableVessel } from '@/core/access/presentable';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { quat, v3, type Vec3, type Vec3Tuple } from '@/core/math';
-import { coreOf, sunVisibilityAt } from '@/render/core';
+import { atmosphereTransmittanceAlong, coreOf, sunThroughAir } from '@/render/core';
 import { StableLightChoice } from './lightChoice';
 import { VFX_QUALITY } from './quality';
 import { ChuteSystem } from './chutes';
@@ -246,8 +246,11 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
   let domainVelocity: Vec3 | null = null;
   const stats: Record<string, number> = {};
 
-  /** Illuminance of the star at the camera (lux): what is left of it behind the bodies (the core's own measure). */
-  const sunAtCamera = (frame: FrameContext): number => frame.sun.illuminance * sunVisibilityAt(frame.camera.positionRoot, frame.snapshot, ctx.defs);
+  /** Illuminance of the star at the camera (lux): what bodies, far ground and the air on the way leave of it, as the exposure takes it. */
+  const sunAtCamera = (frame: FrameContext): number => {
+    const air = atmosphereTransmittanceAlong(frame.camera.positionRoot, frame.sun.dirRoot, frame.snapshot, ctx.defs);
+    return sunThroughAir(frame.sun.illuminance, 0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2], false) * frame.sunShare;
+  };
 
   /**
    * How much of daylight there is at the camera, 0 (night) .. 1 (the sun lights the scene), and the largest

@@ -14,6 +14,7 @@ import { surfaceIndex } from '@/sim/support/set';
 import { groundOf, StepSupport } from '@/sim/support/world';
 import { createFsTileSource } from '@/terrain/fsTileSource';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain/provider';
+import { timed } from '../../support/speed';
 import { LEAN, newHit, query } from './scene';
 
 const TILES = path.resolve('data/tiles');
@@ -61,7 +62,7 @@ describe.skipIf(!existsSync(path.join(TILES, 'earth/manifest.json')))('a wheel o
     expect(worst).toBeLessThan(0.01);
   });
 
-  it('costs a few microseconds a sub-step for each wheel', () => {
+  timed('costs a few microseconds a sub-step for each wheel', () => {
     const R = defs.bodies['earth']!.radius;
     const hit = newHit();
     const at = v3.scale(site, R + terrain.heightAt('earth', site) + 0.6);

@@ -202,7 +202,8 @@ function provisionServices() {
   // The three roles of the one image, built by Railway from the Dockerfile. A new game process is healthy when it has its
   // ground and waits for the lease (server/health.ts), not when it serves: the old one gives the lease up only when it is
   // told to stop, which Railway does once the new one is healthy. A check of /readyz would wait for ever.
-  const image = { ...region, dockerfilePath: 'deploy/Dockerfile' };
+  // (Nothing is watched: a deploy that Railway skips, since no file of its list changed, is one that went missing.)
+  const image = { ...region, dockerfilePath: 'deploy/Dockerfile', watchPatterns: [] };
   const gameId = ensureService('game');
   update('game', gameId, { ...image, healthcheckPath: '/healthz', healthcheckTimeout: 300, drainingSeconds: GAME_DRAIN_S, restartPolicyType: 'ALWAYS' });
   limits('game', gameId, 8, 8);

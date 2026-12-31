@@ -1,12 +1,13 @@
 /**
  * The meter's own test of the solar disc against the frame's depth (post/exposureMeter.ts): the share of the disc the
  * picture shows, from the counts the GPU pass reads back with the histograms. Where the depth settles nothing (no
- * point of the disc in the frame, or something near the eye before it) the reference spheres decide.
+ * point of the disc in the frame, or something near the eye before it) what lights a craft at the eye decides: the
+ * reference spheres, less what far ground hides.
  */
 import { describe, expect, it } from 'vitest';
-import { discVisibilityOf, DISC_CYCLE, DISC_NEAR_OCCLUDER, DISC_SAMPLES, sumDiscCounts } from '@/render/core/post/exposureMeter';
+import { discVisibilityOf, DISC_CYCLE, DISC_NEAR_OCCLUDER, DISC_SAMPLES, starShareOf, sumDiscCounts } from '@/render/core/post/exposureMeter';
 
-const counts = (settled: number, seen: number) => ({ settled, seen });
+const counts = (settled: number, seen: number, hidden = 0) => ({ settled, seen, hidden });
 
 describe('the solar disc as the picture shows it', () => {
   it('is what the depth shows of it, whatever the spheres say: a terrain lower than the mean sphere shows it early, a higher one hides it late', () => {
@@ -23,6 +24,24 @@ describe('the solar disc as the picture shows it', () => {
       expect(discVisibilityOf(null, spheres)).toBe(spheres);
       expect(discVisibilityOf(counts(0, 0), spheres)).toBe(spheres);
     }
+  });
+
+  it('is nothing while a mountain at the limb keeps the star from the craft, out of the frame as in it, and all of it again within a cycle of reads', () => {
+    const hidden = counts(0, 0, 1);
+    const clear = counts(0, 0);
+    expect(discVisibilityOf(hidden, 1)).toBe(0);
+    expect(starShareOf(hidden, 1)).toBe(0);
+    // The disc in the frame over a nearer limb, the craft still in the mountain's shadow: the picture shows it.
+    expect(discVisibilityOf(counts(DISC_SAMPLES, 12, 1), 1)).toBeCloseTo(12 / DISC_SAMPLES, 12);
+    let ring = Array.from({ length: DISC_CYCLE }, () => hidden);
+    let last = 0;
+    for (let k = 0; k < DISC_CYCLE; k++) {
+      ring = [...ring.slice(1), clear];
+      const share = starShareOf(sumDiscCounts(ring), 1);
+      expect(share).toBeGreaterThan(last);
+      last = share;
+    }
+    expect(last).toBeCloseTo(1, 12);
   });
 
   it('takes the default chase view\'s craft for near, and a horizon seen from low orbit for far', () => {

@@ -45,6 +45,7 @@ import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/ves
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import type { AwaitGround } from '@/universe/enter';
 import { ladenFacts, launchOfRows } from '@/universe/launch';
+import { unfitForPads } from '@/universe/pads';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions } from '@/universe/host';
 import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, islandNumber, IslandStream, shipFiguresOf } from '@/universe/messages';
@@ -54,7 +55,7 @@ import { Settlements } from '@/universe/settlements';
 import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
 import { atMost } from '../roles/leaving';
 import { AgentHost } from './agentHost';
-import type { CraftLook } from './agents';
+import type { CraftLook, Planner } from './agents';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
 import { decodeSweep, type DecodeSweepReport, type RefusedRow, type UnreadDocument } from './decodeSweep';
@@ -103,6 +104,8 @@ export interface ShardDeps {
   defs: DefLibrary;
   terrain: TerrainProvider;
   settings: ShardSettings;
+  /** Who makes the plans of goals; absent: this thread. */
+  plan?: Planner;
   /** A monotonic clock, ms, and the wall clock, ms since the Unix epoch. */
   now: () => number;
   wall: () => number;
@@ -435,10 +438,15 @@ export class ShardCore {
         }),
       (e: unknown) =>
         settle(() => {
-          this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
+          this.groundFault(e);
           if (this.sessions.get(s.n) === s) this.refuseEnter(s, m.reqId, NO_GROUND);
         }),
     );
+  }
+
+  /** Ground that cannot be read is its asker's to do without: everybody else flies on. */
+  private groundFault(e: unknown): void {
+    this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }
 
   /** Nobody waits for ground for ever. */
@@ -722,7 +730,7 @@ export class ShardCore {
   /** The house of goals on a host: what it needs of the ground, the pads and the sessions. */
   private houseOf(host: UniverseHost): AgentHost {
     return new AgentHost({
-      defs: this.deps.defs, terrain: this.deps.terrain, u: this.dir.u, host, now: this.deps.now, log: (event, fields) => this.deed(event, fields),
+      defs: this.deps.defs, terrain: this.deps.terrain, u: this.dir.u, host, plan: this.deps.plan, now: this.deps.now, log: (event, fields) => this.deed(event, fields),
       leaving: () => this.leavesUp !== null,
       siteReady: (siteId) => {
         if (this.ground.siteIn(siteId)) return true;
@@ -757,8 +765,8 @@ export class ShardCore {
     });
   }
 
-  /** The craft of a launch as it would stand on its pad now, for a look at what it could do from there; or why it would not. */
-  private stand(r: LaunchRequest): CraftLook | string {
+  /** Puts the craft of a launch on its pad as it would stand there now, for a look at what it could do from there; or why it would not. */
+  private stand(r: LaunchRequest): (() => CraftLook) | string {
     const { defs } = this.deps;
     const vehicle = own(defs.vehicles, r.vehicle);
     const site = own(defs.sites, r.site);
@@ -768,13 +776,19 @@ export class ShardCore {
       this.askSite(site.id);
       return 'The ground there is being loaded: ask again in a moment.';
     }
+    const asked = this.askedOf(r);
+    if (typeof asked === 'string') return asked;
+    const no = unfitForPads(this.dir.u, asked.facts);
+    if (no !== null) return no;
     const launch = r.load?.length ? composeLaunch(vehicle, r.load, defs) : undefined;
     if (typeof launch === 'string') return launch;
     launch?.crafts.forEach((c, i) => (c.craftId = `asked-${i}`));
-    const tick = Math.ceil(this.port.liveTick());
-    const sc: ScenarioDef = { id: `asked:${vehicle.id}`, name: r.name, vehicle: vehicle.id, site: site.id, pad: padId, startUt: utOfTick(tick), start: { kind: 'pad' }, stagesAlreadyFired: 0, target: null, suggestedLanding: null, milestones: [] };
-    const { vessel, env } = placeStart(defs, this.host.frames, sc, padId, { craftId: 'asked-0', ids: { next: (v: string) => `asked~${v}` }, ...(launch ? { launch } : {}) }, tick, true);
-    return { vessel, craft: 0, env, tick };
+    return () => {
+      const tick = Math.ceil(this.port.liveTick());
+      const sc: ScenarioDef = { id: `asked:${vehicle.id}`, name: r.name, vehicle: vehicle.id, site: site.id, pad: padId, startUt: utOfTick(tick), start: { kind: 'pad' }, stagesAlreadyFired: 0, target: null, suggestedLanding: null, milestones: [] };
+      const { vessel, env } = placeStart(defs, this.host.frames, sc, padId, { craftId: 'asked-0', ids: { next: (v: string) => `asked~${v}` }, ...(launch ? { launch } : {}) }, tick, true);
+      return { vessel, craft: 0, env, tick };
+    };
   }
 
   /**
@@ -1551,8 +1565,8 @@ export class ShardCore {
       this.deeds.look(up);
       const wanted = this.dir.tendThings();
       if (wanted) this.host.settle();
-      // (It looks again in a few seconds: a ground that is refused is asked for then.)
-      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.ready.push(() => { throw e; }));
+      // (It looks again in a moment: a ground that is refused or cannot be read is asked for then.)
+      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.groundFault(e));
       this.totals.stepMs += this.deps.now() - tStep;
     }
     // AN INPUT THAT WAS QUEUED FOR ITS TICK AND WHOSE VESSEL LEFT ITS ISLAND BEFORE IT IS NEVER APPLIED (request

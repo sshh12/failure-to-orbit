@@ -19,7 +19,7 @@ const STACKS = '3';
 const PARTS = {
   mix: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, env: { MIX_MINUTES: 10 }, files: ['server/mix'] },
   flights: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/five', 'server/kill', 'server/tail'] },
-  database: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/store', 'server/databaseTrouble', 'server/lobbyJobs', 'server/rollout', 'server/start', 'server/stall', 'server/pgrestart', 'server/slice'] },
+  database: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/store', 'server/tickets', 'server/databaseTrouble', 'server/lobbyJobs', 'server/rollout', 'server/start', 'server/stall', 'server/pgrestart', 'server/slice'] },
   deploy: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, DRAIN_MAX_S: 40 }, files: ['server/deploy.slow'] },
   pilots: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/plan', 'server/timeWindow', 'server/near', 'server/dock', 'server/footageBots'] },
   asleep: { rules: 'default', game: { IDLE_RELEASE_S: 20 }, files: ['server/asleep'] },
@@ -30,7 +30,7 @@ const PARTS = {
   production: { rules: 'default', game: { OPERATOR_SWITCH: 'off', ADMISSION_CAP: 2 }, files: ['server/switch'] },
   busy: { rules: 'default', game: { ADMISSION_PASS_MS: 0.01 }, files: ['server/busy'] },
   observed: { files: ['client/observed'] },
-  watched: { files: ['server/watch'] },
+  watched: { files: ['client/watch'] },
   ...Object.fromEntries(['ascent', 'entry', 'touchdown'].map((flight) => [flight, { env: { FLIGHTS: flight }, files: ['client/flights'] }])),
   ...Object.fromEntries([0, 250, 500, 750].map((seed) => [`reversals${seed}`, { env: { REVERSAL_FROM: seed, REVERSAL_COUNT: 250 }, files: ['client/reversals'] }])),
   client: { files: ['client/landings', 'client/cost', 'client/shardRig', 'client/join', 'client/town', 'client/walker'] },

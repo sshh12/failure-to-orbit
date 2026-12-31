@@ -12,6 +12,7 @@ import { chainClosestApproaches, chainOf, ownChain, targetApproachMarkers, type 
 import { makeOrbit, propagate, type Orbit } from '../../../src/sim/orbit/kepler';
 import { predictPatchesWithOrbits, type PatchWithOrbit } from '../../../src/sim/orbit/patches';
 import type { BodySystem } from '../../../src/sim/bodies/bodySystem';
+import { timed } from '../../support/speed';
 import { bruteMinima, chainPairs, separationOf } from './chainPairs';
 import { loadShipped, utOf } from './fixtures';
 
@@ -349,7 +350,7 @@ describe('closest approaches between two chains', () => {
     expect((c[c.length - 1] as PatchWithOrbit).patch.afterNodeId).toBe('n1');
   });
 
-  it('costs at most 1 ms for three low orbits (median of 50 runs)', () => {
+  timed('costs at most 1 ms for three low orbits (median of 50 runs)', () => {
     const ut = utOf(2030, 1, 1);
     const R = sys.body(earth).radius;
     const own = chain(circular(earth, R + 400e3, 51.6 * DEG, 10 * DEG, 0), ut, 3 * 5560);

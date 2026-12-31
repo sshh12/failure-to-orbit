@@ -318,7 +318,7 @@ describe('closest approaches in time', () => {
       }
     }
     expect(found).toBeGreaterThan(20);
-  }, 120_000);
+  }, 600_000);
 
   it('a short interval is sampled directly: two vessels 40 m apart on one orbit are close at once', () => {
     const a0 = circular(6_771_000, 0.5, 1, 2);

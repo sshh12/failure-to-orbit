@@ -143,7 +143,8 @@ export function createHudPart(g: GameScene): HudPart {
         underMenu = null;
       }
       const s = g.snapshot();
-      const { camera } = view;
+      // Between a cabin and the map the eye passes outside: the panels go straight to the map's, and no craft is named on the way.
+      const camera = view.camera.mode === 'map' ? { ...view.camera, kind: 'map' as const } : view.camera;
       if (embodiment) friendsHud.show(embodiment.friends.view);
       if (hud.visible && g.frames % OBSTACLE_INTERVAL === 0) platesClearOf = s.vessels.length > 1 ? obstacles() : [];
       friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, obstacles: platesClearOf, free: hud.freeArea(), now: f.now / 1000 }) : null);

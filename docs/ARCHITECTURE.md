@@ -143,7 +143,8 @@ On foot there is one verb, **Use** (W3). Things offer what can be done with them
 input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
-is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. A plan is a list of
+is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
+thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`). A plan is a list of
 **legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
 key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
 mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
@@ -163,8 +164,9 @@ used, and go home when nobody can see either end of it (W3). They are never anyb
 How long a thing is kept is worked out from when its owners were last seen, never written down: one visit keeps everything an account and
 its crews own. A structure nobody came back to for a year, a vehicle for 180 days, is **anybody's**: the first to take it owns it, and
 until then it is its owner's again as soon as they are seen. Age removes only wrecks and debris. A universe that runs full takes what was
-left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. Whoever
-gives a ship up scraps it for good; one that is docked, or that somebody else sits in, stays and is nobody's.
+left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. What a crew
+owns counts for the member who gave it, and for the crew's lead once that member is out. Whoever gives a ship up scraps it for good;
+one that is docked, or that somebody else sits in, stays and is nobody's.
 
 ## 9. Time in a shared universe
 
@@ -216,8 +218,9 @@ whole state or only what differs from what the replica holds: a whole one gives 
 A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing:
 nothing is stepped for it, it takes no pilot's place, and it is let go while its page is hidden. Its picture stands a moment behind the
 server's clock, so that all of it lies between two samples. When the craft it follows is no more the view goes on from where that was, for
-the wreck and whoever flew beside it are still there. A session is one when its link asks for `WATCH_RATES`, and `SimSnapshot.viewer`
-says from where it looks; the page has no way in yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
+the wreck and whoever flew beside it are still there. So does the view of a pilot whose own ship ended, for some minutes or until they
+leave. A session is a watcher's when its link asks for `WATCH_RATES`, and `SimSnapshot.viewer` says from where it looks; the page has no
+way in yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
 session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
 
 **A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
@@ -262,7 +265,12 @@ so it runs while the page loads. A timer that somebody has to be there for says 
 `src/universe/timers.ts`). A ship that has been in the air for hours with nobody there is a row that no clock paces: its flight goes on
 when somebody connects (`src/universe/fates.ts`).
 
-Identity is an anonymous device credential with a recovery code. An account record is separate from the credential.
+Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, and may have several.
+Safari gives a page on the home screen a storage of its own, so its first start knows no key. While the game is in view in the browser, a
+**ticket** lies in a cookie that no script reads (`deploy/roles/deviceTicket.ts`); the phone copies it when the page is installed, and
+the page joins the account with it and a key of its own (`src/client/identity/handover.ts`). A ticket works once and lapses in thirty days unless
+the browser it came from vouches for it, which it does each time the game comes into view there and every few minutes after. So a page
+first opened months later has its pilot once the game was looked at in the browser again.
 
 ## 12. Pictures
 
@@ -310,7 +318,7 @@ journey is loaded in the same way before one gets there (W5).
 
 | Suite | Command | When |
 |---|---|---|
-| Types, boundaries, fast units | `npm run check` | every commit, and CI |
+| Types, boundaries, fast units | `npm run check`, or `node tools/dev/remote.mjs` for a commit | every commit, and CI |
 | All units, including slow ones | `npm run test:slow` | before a deploy |
 | Real server processes and Postgres | `npm run test:net` | changes to server, net or client |
 | Two browsers against the stack | `npm run e2e:multiplayer` | changes to the player's path |

@@ -5,6 +5,8 @@
  *   create(callsign)     the account of this browser's key at the API
  *   recover(code)        this browser's key bound to the account the code belongs to, and a new code in its place
  *   renewRecoveryCode()  a new code for this account; the old one stops working
+ *   ticket(held)         what this browser leaves for a page that is installed from it (./handover.ts)
+ *   join(ticket)         this browser's key bound to the account of a ticket
  *   sign(nonce, ...)     the challenge of a gateway: ECDSA/SHA-256 over nonce || utf8(serverId) || utf8(build),
  *                        the 64 bytes r || s (what `server/gate/identity.ts` checks)
  *
@@ -23,6 +25,8 @@
  * the bots and the tests with `memoryStorage()`, and in Chrome with `indexedDbStorage()`.
  */
 import type { Endpoints } from '../endpoints';
+
+export { Handover, pageCookie, type Arrival, type TicketCookie } from './handover';
 
 /** What is kept of the identity: the key pair (`CryptoKey` objects: IndexedDB stores them as they are, the private half never leaves the browser's key store) and the account it is known to open. */
 export interface StoredIdentity {
@@ -49,6 +53,10 @@ export interface IdentityApi {
   /** Bind a device key to the account a recovery code belongs to. The code goes on working until it is renewed. */
   recover(code: string, publicKey: Uint8Array): Promise<AccountAnswer>;
   challenge(): Promise<{ ok: true; nonce: string } | Refused>;
+  /** The ticket of this account's browser: `held` for longer, or a new one. The sentence: `ticket:<accountId>:<nonce>`. */
+  ticket(accountId: string, held: string | null, nonce: string, proof: Uint8Array): Promise<{ ok: true; ticket: string; expiresInS: number } | Refused>;
+  /** Bind a device key to the account of a ticket, which is spent by it. */
+  join(ticket: string, publicKey: Uint8Array): Promise<{ ok: true; accountId: string; callsign: string } | AccountRefusal>;
   /** The sentence: `renew:<accountId>:<nonce>`. */
   renewRecoveryCode(accountId: string, nonce: string, proof: Uint8Array): Promise<{ ok: true; recoveryCode: string } | Refused>;
   /** The sentence: `rename:<accountId>:<the new callsign in upper case>:<nonce>`. */
@@ -198,6 +206,22 @@ export class DeviceIdentity {
     await this.keep(a);
     const next = await this.renewRecoveryCode();
     return { ok: true, callsign: a.callsign, recoveryCode: next.ok ? next.recoveryCode : null };
+  }
+
+  /** The ticket a page installed from this browser joins the account with: `held` is good for longer, or there is a new one. */
+  ticket(held: string | null): Promise<{ ok: true; ticket: string; expiresInS: number } | Refused> {
+    return this.proved(
+      (id) => `ticket:${id}`,
+      (id, nonce, proof) => this.o.api.ticket(id, held, nonce, proof),
+    );
+  }
+
+  /** Bind THIS browser to the account of a ticket. */
+  async join(ticket: string): Promise<{ ok: true } | AccountRefusal> {
+    const a = await this.o.api.join(ticket, await this.deviceKey());
+    if (!a.ok) return a;
+    await this.keep(a);
+    return { ok: true };
   }
 
   renewRecoveryCode(): Promise<{ ok: true; recoveryCode: string } | Refused> {
@@ -384,22 +408,36 @@ export function httpIdentityApi(endpoints: Pick<Endpoints, 'request'>): Identity
     }
   };
   const said = (fields: Record<string, unknown>): string | null => (typeof fields['error'] === 'string' && fields['error'] !== '' ? fields['error'] : null);
-  /** Ask `path` (with a body: a POST) and take the named texts of its answer. */
-  const ask = async <K extends string>(path: string, body: Record<string, string> | null, ...names: K[]): Promise<({ ok: true } & Record<K, string>) | AccountRefusal> => {
+  /** Ask `path` (with a body: a POST); the fields of its answer, whatever they are. */
+  const call = async (path: string, body: Record<string, string> | null): Promise<{ ok: true; status: number; fields: Record<string, unknown> } | AccountRefusal> => {
     const out = await endpoints.request('api', path, body === null ? { method: 'GET' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     // (Every candidate said 429 or 5xx, or none answered. A 429 says in its body what there was too much of.)
     if (!out.ok) return { ok: false, reason: (out.last && out.status === 429 ? said(await read(out.last)) : null) ?? unavailable(out.status, out.retryAfterS), status: out.status, retryAfterS: out.retryAfterS };
     const status = out.response.status;
     const fields = await read(out.response);
     const refused = (reason: string): AccountRefusal => ({ ok: false, reason, status, retryAfterS: typeof fields['retryAfterS'] === 'number' ? fields['retryAfterS'] : null });
-    if (status !== 200 && status !== 201) return refused(said(fields) ?? `The game server refused this (${status}).`);
-    if (names.some((n) => typeof fields[n] !== 'string' || fields[n] === '')) return refused('The game server gave an answer this page cannot read. Reload the page.');
+    return status === 200 || status === 201 ? { ok: true, status, fields } : refused(said(fields) ?? `The game server refused this (${status}).`);
+  };
+  const unreadable = (status: number): AccountRefusal => ({ ok: false, reason: 'The game server gave an answer this page cannot read. Reload the page.', status, retryAfterS: null });
+  /** The same for the named texts of the answer. */
+  const ask = async <K extends string>(path: string, body: Record<string, string> | null, ...names: K[]): Promise<({ ok: true } & Record<K, string>) | AccountRefusal> => {
+    const out = await call(path, body);
+    if (!out.ok) return out;
+    const { fields } = out;
+    if (names.some((n) => typeof fields[n] !== 'string' || fields[n] === '')) return unreadable(out.status);
     return { ok: true as const, ...(Object.fromEntries(names.map((n) => [n, fields[n]])) as Record<K, string>) };
   };
   return {
     createAccount: (callsign, publicKey) => ask('/api/account', { callsign, publicKey: base64(publicKey) }, 'accountId', 'callsign'),
     recover: (code, publicKey) => ask('/api/recover', { code, publicKey: base64(publicKey) }, 'accountId', 'callsign'),
     challenge: () => ask('/api/challenge', null, 'nonce'),
+    async ticket(accountId, held, nonce, proof) {
+      const out = await call('/api/ticket', { accountId, nonce, proof: base64(proof), ...(held !== null ? { ticket: held } : {}) });
+      if (!out.ok) return out;
+      const { ticket, expiresInS } = out.fields;
+      return typeof ticket === 'string' && ticket !== '' && typeof expiresInS === 'number' && expiresInS > 0 ? { ok: true, ticket, expiresInS } : unreadable(out.status);
+    },
+    join: (ticket, publicKey) => ask('/api/device', { ticket, publicKey: base64(publicKey) }, 'accountId', 'callsign'),
     renewRecoveryCode: (accountId, nonce, proof) => ask('/api/recovery/renew', { accountId, nonce, proof: base64(proof) }, 'recoveryCode'),
     rename: (accountId, callsign, nonce, proof) => ask('/api/account/rename', { accountId, callsign, nonce, proof: base64(proof) }, 'callsign'),
     deleteAccount: (accountId, nonce, proof) => ask('/api/account/delete', { accountId, nonce, proof: base64(proof) }),

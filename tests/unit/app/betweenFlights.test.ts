@@ -19,7 +19,7 @@ vi.mock('@/shell', async (original) => ({
   loadShellFonts: () => Promise.resolve(),
   createShell: (deps: { intent(i: unknown): void }) => {
     shell.intent = deps.intent;
-    return { booted() {}, gatePassed() {}, transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state, side: [] }) } };
+    return { ask() {}, booted() {}, gatePassed() {}, transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state, side: [] }) } };
   },
 }));
 
@@ -36,7 +36,7 @@ const free = { x0: 600, y0: 100, x1: 1600, y1: 800 };
 
 /** The menu as it stands before the program, over this universe. */
 async function entryOver(sim: FlightSession, lobby: ShellSession, comeBack = createComeBack(null, () => 0)): Promise<MenuEntry> {
-  const link = { ...lobby, identity: null, fly() {}, setHidden() {}, takeBack() {} };
+  const link = { ...lobby, identity: null, fly() {}, setHidden() {}, takeBack() {}, arrival: { get: () => 'none', subscribe: () => () => undefined } };
   const entry = await openMenu({
     canvas: {},
     uiRoot: {},

@@ -96,10 +96,10 @@ export function timeCharge(u: UniverseCore, pilot: PilotRec, request: TimeReques
 
 /**
  * A COOLDOWN IS DROPPED WHEN IT IS READ PAST ITS TIME (review 3, finding 11; request -55, F11): an account kept a key per clock
- * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account
- * drops those whose time has come; what is left is bounded by what one window of requests can make.
+ * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account,
+ * and every invitation of it into a crew, drops those whose time has come; what is left is bounded by what one window of requests can make.
  */
-function dropLapsedCooldowns(u: UniverseCore, accountId: AccountId): void {
+export function dropLapsedCooldowns(u: UniverseCore, accountId: AccountId): void {
   const a = u.accounts.get(accountId);
   if (!a || a.cooldowns.size === 0) return;
   let dropped = false;

@@ -5,6 +5,7 @@ import type { CommandResult } from '@/core/contracts/controls';
 import type { LinkState, RosterEntry } from '@/core/contracts/net';
 import type { CrewAsk, CrewsState } from '@/core/contracts/session';
 import { MutableStore } from '@/client/link/stores';
+import { createInputSystem } from '@/input';
 import { panelSize } from '@/ui/crew/size';
 import { openPage, type Box, type HeadlessPage } from '../../support/headlessPage';
 
@@ -173,6 +174,31 @@ it('without the universe, or without a callsign, nothing can be asked and it say
   // The way out is always open.
   press('Close');
   expect(reads('crew-panel')).toBe('');
+});
+
+it.each(['offline', 'without a callsign'])('an invitation is answered on its card after the panel was opened and shut %s', (how) => {
+  if (how === 'offline') link.set({ state: 'reconnecting' } as unknown as LinkState);
+  else callsign = null;
+  desk.open();
+  press('Close');
+  link.set({ state: 'online' } as LinkState);
+  callsign = 'BOB';
+  says('b2', [], [{ crew: 'crew-1', name: 'The Diggers', by: 'a1', untilUpMs: 1 }]);
+  press('Join', '.crew-card');
+  expect(asked).toEqual([{ crew: 'crew-1', answer: true }]);
+});
+
+it('the wheel scrolls the panel in a flight, and is the game\'s everywhere else', () => {
+  const input = createInputSystem(page.canvas as unknown as HTMLElement);
+  says('b2', [diggers({ a1: 'lead', b2: 'member' })]);
+  desk.update('flight');
+  desk.open();
+  const turn = { deltaY: 100 };
+  expect(page.send(page.uiRoot.querySelector('.crew-body')!, 'wheel', turn).defaultPrevented).toBe(false);
+  expect(input.sample().pointer.wheel).toBe(0);
+  expect(page.send(page.canvas, 'wheel', turn).defaultPrevented).toBe(true);
+  expect(input.sample().pointer.wheel).toBe(-1);
+  input.dispose();
 });
 
 it('Escape shuts the panel and does nothing else', async () => {
