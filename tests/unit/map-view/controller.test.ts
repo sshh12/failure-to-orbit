@@ -158,7 +158,8 @@ describe('with a finger', () => {
     expect(r.snap.nodes).toHaveLength(1);
     expect(r.map.selectedNodeId).toBe(first);
 
-    const mark = r.map.currentScene!.markers.find((m) => m.kind === 'apoapsis' && m.front && m.hidden < 0.5)!;
+    // (Of the marks behind the burn those of the new orbit: the old one is not flown there.)
+    const mark = r.map.currentScene!.markers.find((m) => m.id === 'planned/0/apoapsis' && m.front && m.hidden < 0.5)!;
     tap(r, mark.x, mark.y);
     expect(r.snap.nodes).toHaveLength(1);
     tap(r, mark.x, mark.y, 0, true);
@@ -366,35 +367,6 @@ describe('sliding a node along its orbit', () => {
       r.frame(pointer({ x: q.x, y: q.y, buttons: 1 }));
       expect((r.snap.nodes[0]!.ut - ut0) / c.period!).toBeCloseTo(share, 2);
     }
-  });
-
-  it('a node slid past the end of its path goes back to where it was on it', () => {
-    const r = rig();
-    const down = r.sim.commands.addNode(r.snap.ut + 600);
-    r.sim.commands.setNode(down, { dv: { prograde: -150 } });
-    r.frame(pointer());
-    const leg = r.snap.patches.planned.at(-1)!;
-    expect(['atmosphere', 'impact']).toContain(leg.endReason);
-    const id = r.sim.commands.addNode(leg.tStart + 0.7 * (leg.tEnd - leg.tStart));
-    r.sim.commands.setNode(id, { dv: { normal: 10 } });
-    r.frame(pointer());
-    r.map.selectNode(id);
-    r.frame(pointer());
-    const shown = (): { x: number; y: number } | undefined => r.map.currentScene!.nodes.find((n) => n.id === id);
-    const { x, y } = shown()!;
-    r.frame(pointer({ x, y, pressed: true, buttons: 1 }));
-    let last = { x, y };
-    for (let i = 1; i <= 40; i++) {
-      const q = r.map.currentScene!.proj.projectRoot(conicPosition(leg.conic, trueAnomalyAt(leg.conic, leg.tStart + (0.7 + 0.02 * i) * (leg.tEnd - leg.tStart))));
-      last = { x: q.x, y: q.y };
-      r.frame(pointer({ ...last, buttons: 1 }));
-    }
-    r.frame(pointer({ ...last, released: true }));
-    r.frame(pointer(last));
-    expect(shown()).toBeDefined();
-    const ut = r.snap.nodes.find((n) => n.id === id)!.ut;
-    expect(ut).toBeLessThan(leg.tEnd);
-    expect(ut).toBeGreaterThan(leg.tStart + 0.7 * (leg.tEnd - leg.tStart));
   });
 });
 

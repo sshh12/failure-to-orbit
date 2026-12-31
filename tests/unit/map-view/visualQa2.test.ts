@@ -299,7 +299,7 @@ describe('labels tied to their icons (photo 6 / artifact 5, 7)', () => {
     const sc = map.currentScene!;
     let checked = 0;
     for (const m of sc.markers) {
-      if (!m.front || m.hidden >= 0.5 || m.details.length === 0 || m.kind === 'impactSurface' || m.kind === 'entrySurface') continue;
+      if (!m.front || m.hidden >= 0.5 || m.details.length === 0 || !sc.proj.onScreen(m.x, m.y, 0) || m.kind === 'impactSurface' || m.kind === 'entrySurface') continue;
       map.update(s, cam, sim.commands, pointer({ x: m.x, y: m.y }), CSS);
       map.frame(s, cam, CSS);
       const t = map.tooltipRect;

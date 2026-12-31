@@ -14,7 +14,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { MapController } from '@/map/controller';
 import { formatDistance } from '@/map/format';
 import { positionAt } from '@/map/onePath';
-import type { MapScene } from '@/map/scene';
+import type { LineRecord, MapScene } from '@/map/scene';
 import { lookAtCamera } from '@/map/testing/camera';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { makeOrbit, predictPatchesWithOrbits, propagate } from '@/sim/orbit';
@@ -60,6 +60,19 @@ function ends(scene: MapScene, l: MapScene['lines'][number]): { from: Vec3; to: 
   const at = (i: number): Vec3 => ({ x: v.vx[i]!, y: v.vy[i]!, z: v.vz[i]! });
   const last = l.start + l.count - 1;
   return { from: at(l.start), to: at(last), out: v3.normalize(v3.sub(at(l.start + 1), at(l.start))), in: v3.normalize(v3.sub(at(last), at(last - 1))) };
+}
+
+/** How far a place is from a drawn line, m. */
+function offLine(scene: MapScene, l: LineRecord, p: Vec3): number {
+  const v = scene.verts;
+  let least = Infinity;
+  for (let i = l.start; i < l.start + l.count - 1; i++) {
+    const [a, b] = [i, i + 1].map((j) => ({ x: v.vx[j]!, y: v.vy[j]!, z: v.vz[j]! })) as [Vec3, Vec3];
+    const along = v3.sub(b, a);
+    const u = Math.min(1, Math.max(0, v3.dot(v3.sub(p, a), along) / Math.max(v3.dot(along, along), 1e-9)));
+    least = Math.min(least, v3.dist(p, v3.add(a, v3.scale(along, u))));
+  }
+  return least;
 }
 
 describe('the path as one line', () => {
@@ -226,7 +239,8 @@ describe('the path as one line', () => {
     for (const [focus, distance] of [[planet, 8e8], [moon, 4 * soi]] as const) {
       const { scene } = look(defs, past, focus, distance);
       const l = legs(scene, 'current').slice(0, 3);
-      for (let i = 1; i < 3; i++) expect(v3.dist(ends(scene, l[i - 1]!).to, ends(scene, l[i]!).from) / distance, `from ${focus}, leg ${i}`).toBeLessThan(1e-3);
+      // (Round a body more than once the line is one lap: the next leg leaves it on the way, not where it closes.)
+      for (let i = 1; i < 3; i++) expect(offLine(scene, l[i - 1]!, ends(scene, l[i]!).from) / distance, `from ${focus}, leg ${i}`).toBeLessThan(1e-3);
     }
   });
 

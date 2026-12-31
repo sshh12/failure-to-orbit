@@ -10,7 +10,7 @@
  * orbit it goes on).
  *
  * Nothing is propagated here: the legs are the prediction's, and the places of the bodies follow from the orbits the snapshot states
- * and from the points where the prediction hands the craft from one body to another.
+ * and from the points where the prediction hands the craft from one body to another, is nearest to the body aimed at, or burns.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { CameraState } from '@/core/contracts/render';
@@ -28,7 +28,9 @@ import { mapFocusBodyId, viewExtentAt } from './bodyOrbits';
  */
 const SPHERE_SHARE = 1 / 3;
 const HOME_SHARE = 0.3;
-/** A leg that comes this near to its body, in shares of the sphere of influence, visits it. */
+/** Most points of the way through one leg: a flight round the star, seen from a moon, goes round a thousand times with that. They go first where the way bends most. */
+const MOST_POINTS = 800;
+/** A leg about a body that the home itself goes round visits it when it comes this near, in shares of the sphere of influence. */
 const NEAR_SHARE = 0.1;
 /** Pieces a leg begins with for each time round; how far the middle of a piece may lie aside of its chord, and how long a piece may be, in shares of the chord and of the whole leg. */
 const PIECES = 24;
@@ -60,6 +62,8 @@ export interface Leg {
   visit: Visit | null;
   /** Behind a flyby: a breath more or less before it sends the craft somewhere else. */
   behind: boolean;
+  /** Behind a burn still to be made and a change of sphere after it: what is flown there comes near what is planned, and no nearer. */
+  about: boolean;
 }
 
 /** The body whose view of the path is drawn: the map's focus, or, for a path that leaves its sphere, the body above it once the picture is much larger than that sphere. */
@@ -151,7 +155,12 @@ export class Places {
     }
     const home = this.bodies.get(homeId)?.rRoot ?? v3.zero();
     for (const b of s.bodies) this.off.set(b.id, v3.sub(v3.sub(b.rRoot, home), v3.sub(this.fromRoot(b.id, s.ut), this.fromRoot(homeId, s.ut))));
-    for (const list of [s.patches.current, s.patches.planned, s.patches.kept ?? []]) for (let i = 1; i < list.length; i++) this.handOver(list[i - 1]!, list[i]!, s.ut);
+    for (const list of [s.patches.current, s.patches.planned, s.patches.kept ?? []]) {
+      list.forEach((p, i) => {
+        if (i > 0) this.handOver(list[i - 1]!, p, s.ut);
+        for (const m of p.markers) if ((m.kind === 'closestApproach' || m.kind === 'maneuverNode') && m.otherBodyId !== undefined && m.otherR) this.pin(m.otherBodyId, m.ut, m.otherR, s.ut);
+      });
+    }
     for (const pins of this.pins.values()) pins.sort((a, b) => a.ut - b.ut);
   }
 
@@ -159,19 +168,22 @@ export class Places {
   private handOver(a: Patch, b: Patch, now: number): void {
     const enters = a.endReason === 'soiEnter';
     if ((!enters && a.endReason !== 'soiExit') || a.nextBodyId !== b.bodyId || !(a.conic.p > 0) || !(b.conic.p > 0)) return;
-    const id = enters ? b.bodyId : a.bodyId;
-    const c = this.bodies.get(id)?.orbit;
-    if (!c || c.period === null || a.tEnd <= now) return;
     const apart = v3.sub(conicPosition(a.conic, a.nuEnd), conicPosition(b.conic, b.nuStart));
-    const at = enters ? apart : v3.neg(apart);
+    this.pin(enters ? b.bodyId : a.bodyId, a.tEnd, enters ? apart : v3.neg(apart), now);
+  }
+
+  /** The prediction says that the body is `at` at `ut`, relative to the one above it. */
+  private pin(id: string, ut: number, at: Vec3, now: number): void {
+    const c = this.bodies.get(id)?.orbit;
+    if (!c || c.period === null || ut < now + 1) return;
     const nu = Math.atan2(v3.dot(at, c.Q), v3.dot(at, c.P));
-    const late = (c.period / TWO_PI) * wrapPi((TWO_PI * (c.tPeriapsis + timeSincePeriapsis(c, nu) - a.tEnd)) / c.period);
-    const on = placeOn(c, a.tEnd + late)!;
+    const late = (c.period / TWO_PI) * wrapPi((TWO_PI * (c.tPeriapsis + timeSincePeriapsis(c, nu) - ut)) / c.period);
+    const on = placeOn(c, ut + late)!;
     const miss = v3.sub(at, on);
     const up = v3.normalize(on);
     let pins = this.pins.get(id);
     if (!pins) this.pins.set(id, (pins = [{ ut: now, late: 0, off: v3.zero() }]));
-    if (!pins.some((p) => Math.abs(p.ut - a.tEnd) < 1)) pins.push({ ut: a.tEnd, late, off: { x: v3.dot(miss, up), y: v3.dot(miss, v3.cross(c.W, up)), z: v3.dot(miss, c.W) } });
+    if (!pins.some((p) => Math.abs(p.ut - ut) < 1)) pins.push({ ut, late, off: { x: v3.dot(miss, up), y: v3.dot(miss, v3.cross(c.W, up)), z: v3.dot(miss, c.W) } });
   }
 
   /** Where the body is on its orbit about the one above it. */
@@ -179,7 +191,7 @@ export class Places {
     const orbit = this.bodies.get(id)?.orbit;
     const pins = this.pins.get(id);
     if (!orbit) return null;
-    if (!pins || ut <= pins[0]!.ut) return placeOn(orbit, ut);
+    if (!pins || pins.length < 2 || ut <= pins[0]!.ut) return placeOn(orbit, ut);
     const next = pins.findIndex((p) => p.ut >= ut);
     const last = pins[pins.length - 1]!;
     // (Behind the last one it goes on being late at the same rate.)
@@ -207,6 +219,12 @@ export class Places {
     return v3.add(v3.sub(this.fromRoot(id, ut), this.fromRoot(this.homeId, ut)), this.off.get(id) ?? v3.zero());
   }
 
+  /** Whether body `id` goes round the home, or round one that does. */
+  isBelowHome(id: string): boolean {
+    for (let b = this.above.get(id), guard = 0; b != null && guard < 16; b = this.above.get(b), guard++) if (b === this.homeId) return true;
+    return false;
+  }
+
   sphereOf(id: string): number | null {
     return this.bodies.get(id)?.soiRadius ?? null;
   }
@@ -226,10 +244,10 @@ function wayOf(p: Patch, places: Places): Way {
   const goesOn = p.endReason === 'soiEnter' || p.endReason === 'soiExit';
   const from = Math.max(-lim, Math.min(lim, p.nuStart));
   const to = Math.max(from, Math.min(lim, goesOn ? p.nuEnd : Math.min(p.nuEnd, from + TWO_PI)));
-  const out: { t: number; r: Vec3 }[] = [];
-  const at = (nu: number): { nu: number; t: number; r: Vec3 } => {
+  /** A place of the way; `fine`: the piece that ends there needs no point between. */
+  const at = (nu: number): { nu: number; t: number; r: Vec3; fine: boolean } => {
     const t = timeAt(p, nu);
-    return { nu, t, r: v3.add(conicPosition(p.conic, nu), places.of(p.bodyId, t)) };
+    return { nu, t, r: v3.add(conicPosition(p.conic, nu), places.of(p.bodyId, t)), fine: false };
   };
   type At = ReturnType<typeof at>;
   const n = Math.max(4, Math.ceil((PIECES * (to - from)) / TWO_PI));
@@ -237,22 +255,31 @@ function wayOf(p: Patch, places: Places): Way {
   for (let i = 0; i <= n; i++) first.push(at(from + ((to - from) * i) / n));
   let size = 0;
   for (const x of first) size = Math.max(size, v3.dist(x.r, first[0]!.r));
-  const go = (a: At, b: At, depth: number): void => {
+  let left = MOST_POINTS - n;
+  /** The place half way through a piece, when the way bends away from its chord or it is long: it is split there. */
+  const middle = (a: At, b: At): At | null => {
     const long = v3.dist(a.r, b.r);
-    if (depth < DEEPEST && long > 0) {
-      const m = at((a.nu + b.nu) / 2);
-      const chord = v3.sub(b.r, a.r);
-      const share = Math.max(0, Math.min(1, v3.dot(v3.sub(m.r, a.r), chord) / (long * long)));
-      if (long > LONGEST * size || v3.dist(m.r, v3.addScaled(a.r, chord, share)) > ASIDE * long) {
-        go(a, m, depth + 1);
-        go(m, b, depth + 1);
-        return;
-      }
-    }
-    out.push(b);
+    if (!(long > 0)) return null;
+    const m = at((a.nu + b.nu) / 2);
+    const chord = v3.sub(b.r, a.r);
+    const share = Math.max(0, Math.min(1, v3.dot(v3.sub(m.r, a.r), chord) / (long * long)));
+    return long > LONGEST * size || v3.dist(m.r, v3.addScaled(a.r, chord, share)) > ASIDE * long ? m : null;
   };
-  out.push(first[0]!);
-  for (let i = 0; i < n; i++) go(first[i]!, first[i + 1]!, 0);
+  let out = first;
+  for (let depth = 0; depth < DEEPEST && left > 0; depth++) {
+    const finer = [out[0]!];
+    for (let i = 1; i < out.length; i++) {
+      const b = out[i]!;
+      const m = b.fine || left <= 0 ? null : middle(out[i - 1]!, b);
+      if (m) {
+        finer.push(m);
+        left--;
+      } else b.fine = true;
+      finer.push(b);
+    }
+    if (finer.length === out.length) break;
+    out = finer;
+  }
   const way: Way = { n: out.length, t: new Float64Array(out.length), x: new Float64Array(out.length), y: new Float64Array(out.length), z: new Float64Array(out.length) };
   out.forEach((x, i) => {
     way.t[i] = x.t;
@@ -280,23 +307,36 @@ export function legsOf(list: readonly Patch[], places: Places): Leg[] {
   let node: string | undefined;
   let inside = false;
   let past = false;
-  return list.map((p, i) => {
+  let about = false;
+  const legs = list.map((p, i) => {
     const prev = list[i - 1];
+    if (prev?.afterNodeId !== undefined && (prev.endReason === 'soiEnter' || prev.endReason === 'soiExit')) about = true;
     if (p.afterNodeId !== node) inside = past = false;
     else if (prev?.endReason === 'soiEnter') inside = true;
     else if (prev?.endReason === 'soiExit' && inside) past = true;
     node = p.afterNodeId;
-    const leg: Leg = { at: places.of(p.bodyId, p.tStart), way: null, visit: null, behind: past };
+    const leg: Leg = { at: places.of(p.bodyId, p.tStart), way: null, visit: null, behind: past, about };
     if (p.bodyId === places.homeId) return leg;
     const conic = p.conic.p > 0;
-    const round = conic && isFullRevolution(p) && p.endReason !== 'soiEnter' && p.endReason !== 'soiExit' && !near(p);
+    const stays = conic && isFullRevolution(p) && p.endReason !== 'soiEnter' && p.endReason !== 'soiExit';
+    const round = stays && !near(p);
     if (conic && !round) leg.way = wayOf(p, places);
     const sphere = places.sphereOf(p.bodyId);
     if (sphere === null) return leg;
-    const low = !conic ? { ut: p.tStart, r: 0 } : round ? { ut: p.tStart, r: conicRadius(p.conic, 0) } : nearest(p);
-    if (low.r < NEAR_SHARE * sphere || prev?.endReason === 'soiEnter') leg.visit = { ut: low.ut, r: low.r, at: places.of(p.bodyId, low.ut) };
+    const below = places.isBelowHome(p.bodyId);
+    // (Who goes into an orbit there is there from its first moment on.)
+    const low = !conic ? { ut: p.tStart, r: 0 } : round || (stays && below) ? { ut: p.tStart, r: conicRadius(p.conic, 0) } : nearest(p);
+    if (below || low.r < NEAR_SHARE * sphere || prev?.endReason === 'soiEnter') leg.visit = { ut: low.ut, r: low.r, at: places.of(p.bodyId, low.ut) };
     return leg;
   });
+  // (Legs that only a burn parts are one visit, unless the craft goes round before it: where it comes nearest, or where it stays.)
+  for (let i = legs.length - 1; i > 0; i--) {
+    const [a, b, p] = [legs[i - 1]!, legs[i]!, list[i]!];
+    if (!a.visit || !b.visit || list[i - 1]!.endReason !== 'maneuver' || list[i - 1]!.bodyId !== p.bodyId || isFullRevolution(list[i - 1]!)) continue;
+    if (b.visit.r <= a.visit.r || (p.endReason !== 'soiEnter' && p.endReason !== 'soiExit')) a.visit = null;
+    else b.visit = null;
+  }
+  return legs;
 }
 
 /** Where a mark of a leg is drawn, relative to the home's centre: on the leg, at its own time. */

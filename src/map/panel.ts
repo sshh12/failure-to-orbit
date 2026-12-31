@@ -132,6 +132,10 @@ export class NodePanel {
   /** The page has another size since the panel said where it is. */
   private moved = false;
   private readonly onResize = (): void => void (this.moved = true);
+  private readonly onLetGo = (): void => {
+    const { activeElement } = this.element.ownerDocument;
+    if (activeElement instanceof HTMLButtonElement && this.element.contains(activeElement)) activeElement.blur();
+  };
 
   constructor(
     private readonly controller: MapController,
@@ -237,10 +241,12 @@ export class NodePanel {
         }
       });
     }
-    // (A pressed button would keep the keys and the camera from the flight until something else is pressed.)
+    // (A pressed button would keep the keys and the camera from the flight until something else is pressed. It may be let go beside it.)
     el.addEventListener('click', (e) => {
       if (e.detail > 0 && e.target instanceof Element && e.target.closest('button')) (doc.activeElement as HTMLElement | null)?.blur();
     }, true);
+    doc.addEventListener('pointerup', this.onLetGo, true);
+    doc.addEventListener('pointercancel', this.onLetGo, true);
     // Typing must not reach the flight key bindings; pointer events must not reach the scene.
     for (const type of ['keydown', 'keyup', 'keypress'] as const) el.addEventListener(type, (e) => e.stopPropagation());
     el.addEventListener('pointerenter', () => this.controller.setPanelHover(true));
@@ -274,14 +280,14 @@ export class NodePanel {
     }
     this.element.style.left = `${Math.round(st.x)}px`;
     this.element.style.top = `${Math.round(st.y)}px`;
-    this.setText(this.title, `Node ${st.index + 1} / ${st.count}`);
+    this.setText(this.title, st.astray ? 'off the path' : `Node ${st.index + 1} / ${st.count}`);
     this.setField('prograde', st.dv.prograde.toFixed(1));
     this.setField('normal', st.dv.normal.toFixed(1));
     this.setField('radial', st.dv.radial.toFixed(1));
     this.setField('total', st.total.toFixed(1));
     this.setField('ut', formatUtDate(st.ut));
     this.setField('timeTo', formatDurationField(st.timeTo));
-    this.buttons.plusOrbit.disabled = st.period === null;
+    this.buttons.plusOrbit.disabled = !st.canPlusOrbit;
     this.buttons.minusOrbit.disabled = !st.canMinusOrbit;
     this.buttons.next.disabled = st.count < 2;
     this.buttons.previous.disabled = st.count < 2;
@@ -303,7 +309,10 @@ export class NodePanel {
   }
 
   dispose(): void {
-    this.element.ownerDocument.defaultView?.removeEventListener('resize', this.onResize);
+    const doc = this.element.ownerDocument;
+    doc.removeEventListener('pointerup', this.onLetGo, true);
+    doc.removeEventListener('pointercancel', this.onLetGo, true);
+    doc.defaultView?.removeEventListener('resize', this.onResize);
     this.element.remove();
   }
 

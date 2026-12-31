@@ -14,14 +14,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { PointerState } from '@/core/contracts/controls';
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
-import type { Marker, SimSnapshot } from '@/core/contracts/sim';
+import type { Marker, Patch, SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { homeBodyId } from '@/core/defs/home';
 import { loadDefs } from '@/core/defs/loader';
 import { createFakeSim, type FakeScene } from '@/core/fakes/fakeSim';
 import { v3 } from '@/core/math/vec3';
 import { MapController } from '@/map/controller';
-import { formatDistance, GROUP, MINUS } from '@/map/format';
+import { formatDistance, formatTimeTo, GROUP, MINUS } from '@/map/format';
 import { markerLabels } from '@/map/labels';
 import type { MarkerItem } from '@/map/scene';
 import { orbitCamera } from '@/map/testing/camera';
@@ -59,6 +59,27 @@ function labelOf(kind: Marker['kind'], fields: Partial<Marker>): { label: string
   const details = out.details.map(n);
   return { label, details, all: [...label, ...details].join(' | ') };
 }
+
+describe('the times the map shows', () => {
+  it('a place of an orbit that the craft has passed is told with the next time it comes there; a place it will not come to again keeps its time', () => {
+    const [ut, conic] = [snapshot.ut, snapshot.patches.current[0]!.conic];
+    const said = (kind: Marker['kind'], endReason: Patch['endReason']): string => {
+      const { r } = snapshot.patches.current[0]!.markers.find((m) => m.kind === 'apoapsis')!;
+      const marker: Marker = { kind, ut: ut - 700, bodyId: snapshot.patches.current[0]!.bodyId, r, altitudeAsl: 3e5, value: 1e6 };
+      const patch: Patch = { ...snapshot.patches.current[0]!, tStart: ut - 1200, tEnd: ut - 1200 + conic.period!, endReason, markers: [marker] };
+      const map = new MapController(shipped);
+      map.setActive(true);
+      const s: SimSnapshot = { ...snapshot, patches: { current: [patch], planned: [] } };
+      map.frame(s, orbitCamera(v3.zero(), 0, 1, 3e7), CSS);
+      return n(map.currentScene!.markers.find((m) => m.kind === kind)!.label[1]!);
+    };
+    for (const kind of ['periapsis', 'apoapsis', 'ascendingNode'] as const) {
+      expect(said(kind, 'closed'), kind).toBe(n(formatTimeTo(conic.period! - 700)));
+      expect(said(kind, 'soiExit'), kind).toBe(n(formatTimeTo(-700)));
+    }
+    expect(said('closestApproach', 'closed')).toBe(n(formatTimeTo(-700)));
+  });
+});
 
 describe('the altitudes the map shows are above the true surface of an oblate body', () => {
   it('the apsides of the equatorial circle 774 km above Jupiter are labelled 774 km, not the 2,355 km above its reference radius', () => {

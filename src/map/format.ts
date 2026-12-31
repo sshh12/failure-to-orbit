@@ -40,10 +40,11 @@ export function formatDistance(m: number, style: 'distance' | 'altitude' | 'apsi
   return `${num(m / 1e9, 3)}${GROUP}Gm`;
 }
 
-/** A height nobody can promise to the last digit: two digits of it, and not finer than a kilometre. */
+/** A length nobody can promise to the last digit: two digits of it, and not finer than a kilometre. */
 export function formatAbout(m: number): string {
   if (!Number.isFinite(m)) return '--';
   const a = Math.abs(m);
+  if (a < 500) return `under 1${GROUP}km`;
   const step = a < 1e4 ? 1e3 : 10 ** (Math.floor(Math.log10(a)) - 1);
   const x = Math.round(m / step) * step;
   const [unit, name] = Math.abs(x) < 1e7 ? [1e3, 'km'] : Math.abs(x) < 1e10 ? [1e6, 'Mm'] : [1e9, 'Gm'];

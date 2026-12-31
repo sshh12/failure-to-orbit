@@ -79,7 +79,7 @@ import { LineGrid } from './lineGrid';
 import { occlusionWeight } from './occlusion';
 import { uiScale } from './projection';
 import { closestParam2D } from './sampler';
-import { SceneBuilder, type GhostBody, type LineRecord, type MapScene, type MarkerItem, type MarkerShape, type NodeItem, type VesselItem } from './scene';
+import { nextPass, SceneBuilder, type GhostBody, type LineRecord, type MapScene, type MarkerItem, type MarkerShape, type NodeItem, type VesselItem } from './scene';
 
 export type DvComponent = keyof ManeuverNode['dv'];
 export type HandleName = 'prograde' | 'retrograde' | 'normal' | 'antinormal' | 'radialOut' | 'radialIn';
@@ -145,7 +145,7 @@ type DragState =
       lastMs: number;
       handle: HandleName;
     }
-  /** `good`: when the node was last on the path; `end`: from then on it was on none, for the path ends before. */
+  /** `good`: when the node was last on the path; `end`: it is not slid so far, for the path ends before, or the next node is there. */
   | { type: 'node'; nodeId: string; lastUt: number; good: number; end: number };
 
 type Pending =
@@ -168,6 +168,9 @@ export interface PanelState {
   /** Period of the conic the node sits on (null when open): enables the +/- orbit buttons. */
   period: number | null;
   canMinusOrbit: boolean;
+  canPlusOrbit: boolean;
+  /** The path ends before the node, or its burn is over already: it is drawn nowhere, and is not flown. */
+  astray: boolean;
   /** Whether the engine is cut at the end of this burn without the pilot; null for a burn that is not the next one. */
   cuts: boolean | null;
   /** The ship is held on her burn: without that nothing cuts the engine. */
@@ -318,6 +321,12 @@ const ENCOUNTER_SOI_PX = 64;
 const BADGES = Array.from({ length: 32 }, (_, i) => `+${i}`);
 
 /** The drawn line of patch `index` of a list (null when it is not drawn). */
+/** Whether the craft still flies along a list's path at `ut`: the present orbit is left where the first planned burn is lit. */
+/** The moment of the burn planned behind `node`: one does not pass the other by being moved along the path. */
+const nextBurn = (s: SimSnapshot, node: ManeuverNode): number => s.nodes.reduce((least, n) => (n.ut > node.ut ? Math.min(least, n.ut) : least), Infinity);
+
+const isFlown = (scene: MapScene, list: 'current' | 'planned', ut: number): boolean => list !== 'current' || ut < scene.firstNodeUt;
+
 function patchLine(scene: MapScene, list: 'current' | 'planned', index: number): LineRecord | null {
   for (const l of scene.lines) if (l.patchKey && l.patchKey.list === list && l.patchKey.index === index) return l;
   return null;
@@ -327,6 +336,17 @@ function patchLine(scene: MapScene, list: 'current' | 'planned', index: number):
 function utOnLine(line: LineRecord, u: number, nearUt?: number): number | null {
   if (!line.patch) return null;
   return line.curve ? utAtTrueAnomaly(line.patch, line.curve.uToNu(u), nearUt) : u;
+}
+
+/** When the craft comes next to the place at `u` of a drawn line of its path; null when it has been there for the last time. */
+function nextOnLine(scene: MapScene, line: LineRecord, u: number): number | null {
+  const now = scene.snapshot.ut;
+  const ut = utOnLine(line, u);
+  if (ut === null || !line.patch || !line.patchKey) return ut;
+  const { list } = line.patchKey;
+  // (Round a body that moves in this view it comes to another place.)
+  const next = line.curve ? nextPass(line.patch, ut, now, list === 'current' ? scene.firstNodeUt : Infinity) : ut;
+  return next > now && isFlown(scene, list, next) ? next : null;
 }
 
 /** The time between `from` and `to` at which `off` is least; of places equally near, the one nearest to `last`. */
@@ -368,6 +388,10 @@ export class MapController implements MapView {
   private cssScale = 1;
   private selected: string | null = null;
   private selectedMissing = 0;
+  /** What the panel last asked for, and the picture it was asked in. */
+  private edited: { snapshot: SimSnapshot; nodeId: string; dv: ManeuverNode['dv']; ut: number } | null = null;
+  /** The lap the selected node was on when it was last on the path: its period, and between which times it can be moved by one. */
+  private lap: { nodeId: string; period: number | null; from: number; to: number } | null = null;
   /** The node of the last click on a line. */
   private justAdded: string | null = null;
   /** The node that the last press but one added: the second click of a double click takes it away again. */
@@ -656,24 +680,47 @@ export class MapController implements MapView {
     if (!node) return null;
     const item = scene.nodes.find((n) => n.id === this.selected);
     const at = this.panelAt ?? this.dockedPanel(scene);
-    const period = item?.loc.patch.conic.period ?? null;
+    const { dv, ut } = this.nodeNow(s, node);
+    if (item) {
+      const { patch } = item.loc;
+      const ends = patch.endReason !== 'closed' && patch.endReason !== 'maneuver' && patch.endReason !== 'horizon';
+      this.lap = { nodeId: node.id, period: patch.conic.period, from: Math.max(s.ut, patch.tStart), to: Math.min(ends ? patch.tEnd : (patch.wouldEnd ?? Infinity), nextBurn(s, node)) };
+    }
     const sorted = this.nodesByTime(s);
+    // (Of a node that has come off the path the lap it was on last is known: the way back. Of one that was put across another it is not, before the next picture.)
+    const lap = this.lap?.nodeId === node.id && !sorted.some((n) => n !== node && n.ut < node.ut !== n.ut < ut) ? this.lap : null;
+    const period = lap?.period ?? null;
     return {
       nodeId: node.id,
       index: sorted.findIndex((n) => n.id === node.id),
       count: sorted.length,
-      dv: { ...node.dv },
-      total: Math.hypot(node.dv.prograde, node.dv.normal, node.dv.radial),
-      ut: node.ut,
-      timeTo: node.ut - s.ut,
+      dv: { ...dv },
+      total: Math.hypot(dv.prograde, dv.normal, dv.radial),
+      ut,
+      timeTo: ut - s.ut,
       period,
-      canMinusOrbit: period !== null && node.ut - period > s.ut,
+      canMinusOrbit: lap !== null && period !== null && ut - period > lap.from,
+      canPlusOrbit: lap !== null && period !== null && ut + period < lap.to,
+      astray: !item && this.edited?.snapshot !== s,
       cuts: s.readouts.nodeBurn?.nodeId === node.id ? s.readouts.nodeBurn.cuts === true : null,
       held: s.readouts.sasEnabled && s.readouts.sasMode === 'maneuver',
       x: at.x,
       y: at.y,
       scale: scene.proj.pxScale / scene.proj.cssScale,
     };
+  }
+
+  /** A node with what was last asked for it: the snapshot shows that only from the next frame on. */
+  private nodeNow(s: SimSnapshot, node: ManeuverNode): Pick<ManeuverNode, 'dv' | 'ut'> {
+    return this.edited && this.edited.snapshot === s && this.edited.nodeId === node.id ? this.edited : node;
+  }
+
+  /** Changes a node by the panel. */
+  private edit(s: SimSnapshot, node: ManeuverNode, change: { dv?: Partial<ManeuverNode['dv']>; ut?: number }): boolean {
+    if (!this.commands?.setNode(node.id, change).ok) return false;
+    const now = this.nodeNow(s, node);
+    this.edited = { snapshot: s, nodeId: node.id, dv: { ...now.dv, ...change.dv }, ut: change.ut ?? now.ut };
+    return true;
   }
 
   /**
@@ -686,27 +733,28 @@ export class MapController implements MapView {
     if (!s || !node || !this.commands || !Number.isFinite(value)) return false;
     switch (field) {
       case 'ut':
-        return value > s.ut && this.commands.setNode(nodeId, { ut: value }).ok;
+        return value > s.ut && this.edit(s, node, { ut: value });
       case 'timeTo':
-        return value > 0 && this.commands.setNode(nodeId, { ut: s.ut + value }).ok;
+        return value > 0 && this.edit(s, node, { ut: s.ut + value });
       case 'total': {
         if (value < 0) return false;
         // Rescale the vector, keeping its direction; a zero burn becomes a prograde one.
-        const { prograde, normal, radial } = node.dv;
+        const { prograde, normal, radial } = this.nodeNow(s, node).dv;
         const share = value / Math.hypot(prograde, normal, radial);
         const dv = Math.hypot(prograde, normal, radial) > 1e-9 ? { prograde: prograde * share, normal: normal * share, radial: radial * share } : { prograde: value, normal: 0, radial: 0 };
-        return this.commands.setNode(nodeId, { dv }).ok;
+        return this.edit(s, node, { dv });
       }
       default:
-        return this.commands.setNode(nodeId, { dv: { [field]: value } }).ok;
+        return this.edit(s, node, { dv: { [field]: value } });
     }
   }
 
   /** Nudge one component of the selected node by `sign` x 1 m/s x `factor` (the panel's axis-glyph buttons). */
   panelNudge(comp: DvComponent, sign: 1 | -1, factor: number): boolean {
     const st = this.panelState();
-    if (!st || !this.commands) return false;
-    return this.commands.setNode(st.nodeId, { dv: { [comp]: st.dv[comp] + sign * factor } }).ok;
+    const s = this.scene?.snapshot;
+    const node = st && s?.nodes.find((n) => n.id === st.nodeId);
+    return s !== undefined && !!node && this.edit(s, node, { dv: { [comp]: st.dv[comp] + sign * factor } });
   }
 
   panelAction(action: 'plusOrbit' | 'minusOrbit' | 'delete' | 'next' | 'previous' | 'cuts'): boolean {
@@ -725,9 +773,10 @@ export class MapController implements MapView {
       if (n) this.selected = n.id;
       return n !== undefined;
     }
-    if (st.period === null) return false;
-    if (action === 'minusOrbit' && !st.canMinusOrbit) return false;
-    return this.commands.setNode(st.nodeId, { ut: st.ut + (action === 'plusOrbit' ? st.period : -st.period) }).ok;
+    const s = this.scene!.snapshot;
+    const node = s.nodes.find((n) => n.id === st.nodeId);
+    if (!node || st.period === null || !(action === 'plusOrbit' ? st.canPlusOrbit : st.canMinusOrbit)) return false;
+    return this.edit(s, node, { ut: st.ut + (action === 'plusOrbit' ? st.period : -st.period) });
   }
 
   // ---------------------------------------------------------------------------------- scenes
@@ -831,7 +880,8 @@ export class MapController implements MapView {
     const edge = (x: number, y: number, r: number): number => Math.max(0, Math.hypot(x - px, y - py) - r * k);
     const sel = this.selected ? scene.nodes.find((n) => n.id === this.selected) : undefined;
     if (sel && sel.front) for (const h of this.handleLayout(sel, scene)) consider({ type: 'handle', d: edge(h.x, h.y, HANDLE_RADIUS_PX), handle: h, node: sel });
-    for (const n of scene.nodes) if (n.front && (n.hidden < 0.5 || n.id === this.selected)) consider({ type: 'node', d: edge(n.x, n.y, n.id === this.selected ? NODE_RADIUS_PX : NODE_SMALL_RADIUS_PX + 1), node: n });
+    // (Of two burns at one place of the orbit the selected one is meant.)
+    for (const n of sel ? [sel, ...scene.nodes] : scene.nodes) if (n.front && (n.hidden < 0.5 || n.id === this.selected)) consider({ type: 'node', d: edge(n.x, n.y, n.id === this.selected ? NODE_RADIUS_PX : NODE_SMALL_RADIUS_PX + 1), node: n });
     for (const v of scene.vessels) if (v.front && v.hidden < 0.5) consider({ type: 'vessel', d: edge(v.x, v.y, v.active ? 9.5 : v.debris ? 3 : 7), id: v.vesselId });
     if (withMarkers) {
       for (const m of scene.markers) {
@@ -843,7 +893,8 @@ export class MapController implements MapView {
         if (!line.patchKey) continue;
         const h = this.lineHit(scene, line, px, py, lineTol + line.width / 2);
         // (Under a finger every point within its reach goes first.)
-        if (h && !(this.finger && best && (best as Hit).type !== 'line')) consider({ ...h, d: Math.max(0, h.d - line.width / 2) });
+        if (!h || h.type !== 'line' || (this.finger && best && (best as Hit).type !== 'line')) continue;
+        if (nextOnLine(scene, line, h.u) !== null) consider({ ...h, d: Math.max(0, h.d - line.width / 2) });
       }
       // Another ship's orbit stands for the ship, behind the pilot's own path: a node goes where the two run together.
       if (!best) {
@@ -963,8 +1014,7 @@ export class MapController implements MapView {
           lastMs: tMs,
           handle: hit.handle.name,
         };
-        // Movement already contained in this frame's events counts.
-        this.applyDrag(scene, pointer, px, py, tMs);
+        // (The way the pointer came in this frame, it came before the press: a click changes nothing.)
         return;
       }
       case 'node':
@@ -972,7 +1022,7 @@ export class MapController implements MapView {
         this.pending = { type: 'node', nodeId: hit.node.id, x: px, y: py, moved: 0 };
         return;
       case 'line': {
-        const ut = utOnLine(hit.line, hit.u);
+        const ut = nextOnLine(scene, hit.line, hit.u);
         this.pending = ut === null ? { type: 'empty', x: px, y: py, moved: 0 } : { type: 'line', ut, x: px, y: py, moved: 0 };
         return;
       }
@@ -981,7 +1031,11 @@ export class MapController implements MapView {
         this.pending = { type: hit.type, id: hit.id, x: px, y: py, moved: 0 };
         return;
       case 'marker':
-        this.pending = { type: 'mark', ut: told === hit.id ? (scene.markers.find((m) => m.id === hit.id)?.marker.ut ?? null) : null, x: px, y: py, moved: 0 };
+        this.pending = { type: 'mark', ut: null, x: px, y: py, moved: 0 };
+        if (told === hit.id) {
+          const m = scene.markers.find((x) => x.id === hit.id);
+          if (m && isFlown(scene, m.patchKey.list, m.ut)) this.pending.ut = m.ut;
+        }
         return;
     }
   }
@@ -994,7 +1048,7 @@ export class MapController implements MapView {
       const node = scene.snapshot.nodes.find((n) => n.id === p.nodeId);
       this.pending = null;
       if (node) {
-        this.drag = { type: 'node', nodeId: node.id, lastUt: node.ut, good: node.ut, end: Infinity };
+        this.drag = { type: 'node', nodeId: node.id, lastUt: node.ut, good: node.ut, end: nextBurn(scene.snapshot, node) };
         this.applyDrag(scene, pointer, px, py, tMs);
       }
       return;
@@ -1095,24 +1149,40 @@ export class MapController implements MapView {
   private slideTo(scene: MapScene, item: NodeItem, px: number, py: number, lastUt: number): number | null {
     const minUt = scene.snapshot.ut + 1;
     const { patch, key } = item.loc;
-    const line = patchLine(scene, key.list, key.index);
-    const u = line && this.nearestOnLine(scene, line, px, py);
-    let best = line && u !== null ? utOnLine(line, u, lastUt) : null;
-    if (best !== null && best < minUt && patch.conic.period !== null) best = utOnLine(line!, u!, lastUt + patch.conic.period);
-    // The line of a coast between two burns ends where the second is lit: beyond it the conic is followed.
-    if (key.list === 'planned') {
+    const { period } = patch.conic;
+    let best: number | null = null;
+    // The line of a coast between two burns ends where the second is lit: beyond it the conic is followed. And of an orbit round a body
+    // that moves in this view only the first lap is drawn.
+    if (key.list === 'planned' || (period !== null && patch.tEnd - patch.tStart > period && patchLine(scene, key.list, key.index)?.curve === null)) {
       const at = (ut: number): number => {
         const q = this.builder.placeOn(scene, key, ut);
         const p = q && scene.proj.projectRoot(q);
         return p && p.front ? Math.hypot(p.x - px, p.y - py) : Infinity;
       };
       // (A leg without length is the place of a node whose engine is lit before the craft comes into that sphere.)
-      const start = patch.tEnd > patch.tStart ? patch.tStart : (scene.snapshot.patches.planned[key.index - 1]?.tEnd ?? minUt);
-      const half = patch.conic.period !== null ? patch.conic.period / 2 : null;
-      const [from, to] = [Math.max(minUt, start, half !== null ? lastUt - half : 0), half !== null ? Math.max(lastUt, start) + half : lastUt + 0.5 * (lastUt - start) + 60];
-      best = nearestTime(at, from, to, lastUt);
+      const start = patch.tEnd > patch.tStart ? patch.tStart : (scene.snapshot.patches[key.list][key.index - 1]?.tEnd ?? minUt);
+      const half = period !== null ? period / 2 : null;
+      // (Over the edge of a sphere, but not further along a conic that ends there.)
+      const edge = (patch.wouldEnd ?? Infinity) + 60;
+      const reach = half !== null ? Math.max(lastUt, start) + half : edge < Infinity ? edge : lastUt + 0.5 * (lastUt - start) + 60;
+      best = nearestTime(at, Math.max(minUt, start, half !== null ? lastUt - half : 0), Math.min(edge, reach), lastUt);
+    } else {
+      // (Over the edge of a sphere the craft goes on along the next line.)
+      const patches = scene.snapshot.patches[key.list];
+      let least = Infinity;
+      for (const i of [key.index, key.index - 1, key.index + 1]) {
+        const before = patches[Math.min(i, key.index)];
+        const line = patches[i] && (i === key.index || before?.endReason === 'soiEnter' || before?.endReason === 'soiExit') ? patchLine(scene, key.list, i) : null;
+        const u = line && this.nearestOnLine(scene, line, px, py);
+        const p = line && u !== null ? this.pointAt(scene, line, u) : null;
+        const off = p ? Math.hypot(p.x - px, p.y - py) : Infinity;
+        if (off >= least - 1) continue;
+        least = off;
+        best = utOnLine(line!, u!, lastUt);
+      }
     }
-    return best !== null && best >= minUt ? best : null;
+    // (With the pointer behind the ship the burn waits right before her: where she comes again a lap later is another burn.)
+    return best === null ? null : Math.max(best, minUt);
   }
 
   // ------------------------------------------------------------------------------- draw list
@@ -1931,7 +2001,7 @@ export class MapController implements MapView {
     if (hv?.type === 'line' && this.hoverPos && !this.drag && this.commands) {
       const line = scene.lines.find((l) => l.id === hv.lineId);
       const p = line ? this.pointAt(scene, line, hv.u) : null;
-      const ut = line ? utOnLine(line, hv.u) : null;
+      const ut = line ? nextOnLine(scene, line, hv.u) : null;
       if (line && p && line.patch && ut !== null) {
         const r = NODE_RADIUS_PX * k;
         this.icon(gizmo, p.x, p.y, r, r, 0, ICON.addGhost, COLORS.hover, 0.9);
@@ -1946,7 +2016,7 @@ export class MapController implements MapView {
     // other UI, and keeps its edges off the drawn trajectories; labels then keep clear of it (none is cut through)
     this.tooltip = null;
     const told = this.told && !this.drag ? scene.markers.find((m) => m.id === this.told && m.front) : undefined;
-    const tip = told ? [...told.details, ...(told.marker.ut > s.ut ? ['Tap again to plan a burn here'] : [])] : this.tooltipLines(scene);
+    const tip = told ? [...told.details, ...(told.ut > s.ut && isFlown(scene, told.patchKey.list, told.ut) ? ['Tap again to plan a burn here'] : [])] : this.tooltipLines(scene);
     const tipAt = told ?? this.hoverPos;
     if (tip && tipAt) {
       let tw = 0;
@@ -2034,7 +2104,7 @@ export class MapController implements MapView {
 
   /** The name of a body the path visits, what happens there and when. */
   private visitLines(name: string, v: GhostBody, ut: number): string[] {
-    const key = `${v.id}\n${Math.ceil(v.ut - ut)}\n${v.height ?? ''}\n${v.about}`;
+    const key = `${v.id}\n${Math.ceil(v.ut - ut)}\n${v.height ?? ''}\n${v.about}\n${v.ends}`;
     let lines = this.vesselLines.get(key);
     if (!lines) {
       if (this.vesselLines.size > 64) this.vesselLines.clear();
