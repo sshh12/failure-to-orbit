@@ -111,14 +111,19 @@ export function buildAudioListener(defs: DefLibrary, s: SimSnapshot, camera: Cam
   };
 }
 
+/** A camera further than this from the body of whoever looks leaves them behind: the ground under their feet is kept as it is, m. */
+const BESIDE_THEM = 20;
+
 /**
- * The camera plus every vessel within OBSERVER_SURFACE_DISTANCE of a surface (as `vesselGroundObserver`) that
- * the view is about (the craft the viewer sits in, the craft it follows) or that the camera is within
+ * The camera, the body of whoever looks when that is elsewhere, and every vessel within OBSERVER_SURFACE_DISTANCE of a
+ * surface (as `vesselGroundObserver`) that the view is about (the craft the viewer sits in, the craft it follows) or that the camera is within
  * OBSERVER_CAMERA_RANGE of. The active vessel uses its radar altitude; other vessels the TerrainProvider when
  * given, else their height above the body's datum sphere.
  */
 export function buildLodObservers(defs: DefLibrary, s: SimSnapshot, camera: CameraState, terrain?: TerrainProvider): LodObserver[] {
   const out: LodObserver[] = [{ positionRoot: v3.clone(camera.positionRoot), radiusBias: 0 }];
+  const eye = s.viewer?.person ? s.viewer.eyeRoot.p : null;
+  if (eye !== null && v3.dist(eye, camera.positionRoot) > BESIDE_THEM) out.push({ positionRoot: v3.clone(eye), radiusBias: 0 });
   for (const v of s.vessels) {
     const body = defs.bodies[v.bodyId];
     if (!body) continue;

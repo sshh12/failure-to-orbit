@@ -68,5 +68,6 @@ export function rebaseSnapshot(snapshot: SimSnapshot, rebase: FrameRebase): SimS
     bodies: snapshot.bodies.map((b) => ({ ...b, rRoot: rebasePoint(b.rRoot, rebase), vRoot: rebaseVelocity(b.vRoot, rebase) })),
     vessels: snapshot.vessels.map((v) => ({ ...v, rRoot: rebasePoint(v.rRoot, rebase), vRoot: rebaseVelocity(v.vRoot, rebase) })),
     events: snapshot.events.map((e) => (e.type === 'explosion' ? { ...e, posRoot: rebasePoint(e.posRoot, rebase) } : e)),
+    ...(snapshot.viewer ? { viewer: { ...snapshot.viewer, eyeRoot: { ...snapshot.viewer.eyeRoot, p: rebasePoint(snapshot.viewer.eyeRoot.p, rebase) } } } : {}),
   };
 }

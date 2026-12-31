@@ -20,7 +20,8 @@ import { activeVesselOf, cabinOf } from '@/core/access/snapshotAccess';
 import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { approach, followedVessel, lookRotation, type FlightCameraRig } from './cameraMath';
+import { followedVessel, lookRotation, type FlightCameraRig } from './cameraMath';
+import { HeadSway, turnedHead } from './head';
 
 export interface CockpitRigOptions {
   defs: DefLibrary;
@@ -153,8 +154,6 @@ export function createCockpitRig(opts: CockpitRigOptions): CockpitRig {
   const fovDefault = opts.fovY ?? 70 * DEG;
   const [fovMin, fovMax] = opts.fovRange ?? [25 * DEG, 85 * DEG];
   const limits = opts.lookLimits ?? { yaw: 150 * DEG, up: 75 * DEG, down: 60 * DEG };
-  const swayGain = opts.swayGain ?? 0.004;
-  const swayMax = opts.swayMax ?? 0.05;
   const restPitch = clamp(opts.restPitch ?? COCKPIT_REST_PITCH, -limits.down, limits.up);
 
   let lookYaw = 0;
@@ -166,43 +165,19 @@ export function createCockpitRig(opts: CockpitRigOptions): CockpitRig {
   let seen: VesselSnapshot | null = null;
   let seatNow: string | null = null;
   const chosenIn = (vessel: VesselSnapshot): string | null => (chosenFor === vessel.id ? chosenSeat : null);
-  // Head sway: low-passed acceleration (what the body has settled into) and a damped spring on the offset.
-  let accSlow: Vec3 | null = null;
-  let sway = v3.zero();
-  let swayVel = v3.zero();
+  const sway = new HeadSway(opts.swayGain, opts.swayMax);
 
   const reset = (): void => {
     lookYaw = 0;
     lookPitch = restPitch;
     fov = fovDefault;
-    accSlow = null;
-    sway = v3.zero();
-    swayVel = v3.zero();
-  };
-
-  const stepSway = (accel: Vec3, dt: number): void => {
-    if (accSlow === null) accSlow = v3.clone(accel);
-    if (dt <= 0) return;
-    accSlow = v3.lerp(accSlow, accel, approach(dt, 1.2));
-    // The head lags behind CHANGES of acceleration (transient), plus a tiny sustained seat compression.
-    const transient = v3.sub(accel, accSlow);
-    let target = v3.add(v3.scale(transient, -swayGain), v3.scale(accSlow, -swayGain * 0.08));
-    const len = v3.len(target);
-    if (len > swayMax) target = v3.scale(target, swayMax / len);
-    // Critically damped spring, omega = 14 rad/s, integrated in small sub-steps for stability.
-    const omega = 14;
-    const n = Math.max(1, Math.ceil(dt / (1 / 240)));
-    const h = dt / n;
-    for (let i = 0; i < n; i++) {
-      const acc = v3.sub(v3.scale(v3.sub(target, sway), omega * omega), v3.scale(swayVel, 2 * omega));
-      swayVel = v3.addScaled(swayVel, acc, h);
-      sway = v3.addScaled(sway, swayVel, h);
-    }
+    sway.reset();
   };
 
   return {
     mode: 'cockpit',
     kind: 'interior',
+    about: 'viewer',
     get lookYaw() {
       return lookYaw;
     },
@@ -244,12 +219,8 @@ export function createCockpitRig(opts: CockpitRigOptions): CockpitRig {
       lookYaw = clamp(lookYaw + input.yaw, -limits.yaw, limits.yaw);
       lookPitch = clamp(lookPitch + input.pitch, -limits.down, limits.up);
       if (input.zoom > 0 && Number.isFinite(input.zoom)) fov = clamp(fov * input.zoom, fovMin, fovMax);
-      stepSway(vessel.properAccel, realDt);
-
-      // Look: yaw right = negative rotation about view +Y, then pitch up = positive rotation about view +X.
-      const qLook = quat.mul(quat.fromAxisAngle(v3.unitY(), -lookYaw), quat.fromAxisAngle(v3.unitX(), lookPitch));
-      const qViewToVes = quat.mul(seat.qViewToVes, qLook);
-      const eyeVes = v3.add(seat.eyeVes, sway);
+      const qViewToVes = quat.mul(seat.qViewToVes, turnedHead(lookYaw, lookPitch));
+      const eyeVes = v3.add(seat.eyeVes, sway.step(vessel.properAccel, realDt));
       return {
         mode: 'cockpit',
         kind: 'interior',
