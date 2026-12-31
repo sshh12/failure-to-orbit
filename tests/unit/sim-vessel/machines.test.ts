@@ -37,6 +37,11 @@ describe('a craft with every machine aboard', () => {
       expect(moduleProblem({ ...def, colour: 1 }), def.type).toContain('"colour"');
     }
     expect(moduleProblem({ ...MACHINES.battery, kWh: 'lots' })).toMatch(/"battery".*"kWh"/);
+    const { nozzle, ...mute } = MACHINES.airEngine;
+    expect(moduleProblem(mute)).toContain('"nozzle"');
+    expect(moduleProblem({ ...mute, nozzle: { ...nozzle, pressureRatio: 0.9 } })).toContain('"nozzle.pressureRatio" must be a number over 1');
+    expect(moduleProblem({ ...mute, nozzle: { ...nozzle, exit: 0.5 } })).toContain('"nozzle.exit"');
+    expect(moduleProblem({ ...mute, nozzle: { ...nozzle, exitDiameter: 0.4 } })).toContain('throat');
     const lamp = { type: 'light', id: 'lamps', params: {} };
     expect(moduleProblem({ ...lamp, bind: { on: { channel: 'lights' } } })).toBeNull();
     expect(moduleProblem({ ...lamp, bind: { on: { chanel: 'lights' } } })).toContain('"bind.on.channel"');
