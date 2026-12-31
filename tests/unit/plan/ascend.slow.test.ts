@@ -96,6 +96,25 @@ describe('the climb to orbit', () => {
     }
   });
 
+  it.each([
+    ['azimuth-pathfinder', 0.2],
+    ['solstice-pelican', 0.12],
+  ] as const)('%s: falls back on its engines at 250 m/s and is brought to orbit by them', { timeout: 300_000 }, async (rocket, at) => {
+    const ship = await Ship.onPad(defs, rocket);
+    const up = planOf(ship);
+    await ship.fly(up, at * up.legs[0]!.need.time);
+    const { body, r, q } = ship.state();
+    const { space } = ship.capabilities(ship.state());
+    ship.session.debug.setVesselState(ship.vessel.id, body, r, v3.addScaled(v3.cross(ship.session.system.body(body).spin, r), quat.rotate(q, { x: 0, y: 1, z: 0 }), -250));
+    await ship.run(0.2, () => ({ controls: NEUTRAL_CONTROLS }));
+    // (Across the wind it would break here.)
+    expect((ship.vessel.aero.q * Math.PI) / 2).toBeGreaterThan(space!.qAlpha);
+    const end = await ship.fly(planOf(ship));
+    expect(end.damage).toEqual([]);
+    expect(end.path.pe).toBeGreaterThan(floorOf(defs.bodies[end.state.body]!));
+    ship.session.dispose();
+  });
+
   it('takes a slow climb through thick air for no danger of burning', { timeout: 120_000 }, async () => {
     const ship = await Ship.onPad(defs, 'meridian-lunar');
     expect(await troubled(ship, troubles(94014, 18)[9]!)).toBe(true);
