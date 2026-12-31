@@ -20,12 +20,12 @@ import { setUp } from '../person/heading';
 import { begin, gettingUp, letGo, partFrame, stationOf, wayIn, wayOut } from '../person/hold';
 import { fallDown, hurt, hurtBy } from '../person/modes/down';
 import { stepPerson } from '../person/step';
-import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
+import { findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
+import { moveJoint } from './drives';
 import { sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
-import { driveJoint } from './joints';
 import { byId, type Rec, wake } from './members';
 import { orbitOf, railsStateAt } from './rails';
 import { emptyReport } from './report';
@@ -475,17 +475,4 @@ function getUp(island: IslandImpl, { person: p }: Somebody): void {
     if (rec !== null) vacated(island, rec, p.account);
   }
   if (p.mode === 'station' || p.mode === 'path' || p.mode === 'ladder') letGo(p);
-}
-
-/** The `joint` input: a joint of a craft goes where it is told, from where it is. Null, or why not. */
-export function moveJoint(island: IslandImpl, rec: Rec | null, input: Extract<IslandInput, { kind: 'joint' }>): string | null {
-  const f = around(island).find(input.key);
-  if (rec === null || f?.rec !== rec) return 'No such part';
-  const wrong = driveJoint(f.part, input.joint, input.to, island.tick);
-  // (What is followed of a replica's copy moves with it: the replica applies this too.)
-  const twin = island.shadows.get(rec)?.rec.vessel;
-  const i = twin === undefined ? -1 : findPart(twin, input.key);
-  if (wrong === null && i >= 0) driveJoint(twin!.parts[i]!, input.joint, input.to, island.tick);
-  wake(island, rec);
-  return wrong;
 }

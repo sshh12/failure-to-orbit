@@ -642,6 +642,7 @@ function namesOf(m: ModuleDef): Named[] {
     case 'valve':
       return [joint('joint', m.joint)];
     case 'latch':
+    case 'pad':
       return [mark('at', m.at), ...(m.on === undefined ? [] : [joint('on', m.on)])];
     case 'air':
       return [{ field: 'zone', kind: 'zone', name: m.zone }];

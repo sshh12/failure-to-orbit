@@ -116,8 +116,10 @@ function tablesOf(def: PartDef): PartTables {
       let id = own;
       for (let n = 2; ids.includes(id); n++) id = `${own}.${n}`;
       ids.push(id);
-      firstChannel.push(channels.length);
-      channels.push(...(kindOf(m.type).channels?.(m) ?? []));
+      const shown = kindOf(m.type).channels?.(m, def.form ?? null) ?? [];
+      const had = shown.length === 1 ? channels.findIndex((c) => c.name === shown[0]!.name) : -1;
+      firstChannel.push(had >= 0 ? had : channels.length);
+      if (had < 0) channels.push(...shown);
     }
     const layouts = def.modules.map((m) => layoutOf(kindOf(m.type), m));
     t = { layouts, flat: layouts.map((l) => l.every((s) => s.form < NUMBERS && s.inside === null)), ids, channels, names: channels.map((c) => c.name), firstChannel };
@@ -170,18 +172,18 @@ export function moduleViews(p: PartRuntime, inAir: boolean): ModuleState[] {
 /** What the modules of a part show of themselves, in the order of `publishModules`. */
 export const channelDeclsOf = (def: PartDef): readonly ChannelDecl[] => tablesOf(def).channels;
 
-/** Write the present values of the part's channels into `out` (`channelDeclsOf`). */
-export function publishModules(p: PartRuntime, out: Float64Array): void {
+/** Write the values of the part's channels at a tick into `out` (`channelDeclsOf`). */
+export function publishModules(p: PartRuntime, out: Float64Array, tick: number): void {
   const { channels, firstChannel } = tablesOf(p.def);
-  if (channels.length > 0) for (let m = 0; m < p.modules.length; m++) kindOf(p.modules[m]!.type).publish?.(p.def.modules[m], p.modules[m], out, firstChannel[m]!);
+  if (channels.length > 0) for (let m = 0; m < p.modules.length; m++) kindOf(p.modules[m]!.type).publish?.(p.def.modules[m], p.modules[m], out, firstChannel[m]!, tick, p.def.form ?? null);
 }
 
-/** The channels of a part as its snapshot has them; null where there are none. */
-export function channelsOf(p: PartRuntime): PartChannels | null {
+/** The channels of a part as its snapshot has them, at a tick, which may lie inside one; null where there are none. Without a tick as they will be when every joint has arrived. */
+export function channelsOf(p: PartRuntime, tick = Infinity): PartChannels | null {
   const { names } = tablesOf(p.def);
   if (names.length === 0) return null;
   const values = new Float64Array(names.length);
-  publishModules(p, values);
+  publishModules(p, values, tick);
   return { names, values };
 }
 

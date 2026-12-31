@@ -27,7 +27,7 @@ import { findPart } from '../vessel/ids';
 import type { PartRuntime } from '../vessel/types';
 import { surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
-import { channelsAt, doorOf, hasJoint, jointAt, underWay } from './joints';
+import { channelsAt, doorOf, hasJoint, jointAt, jointGoes } from './joints';
 import { fresh, type Rec } from './members';
 import { refAt } from './reference';
 
@@ -100,7 +100,7 @@ export class Surroundings implements PersonWorld {
   private readonly parts = new Map<string, Found | null>();
   private readonly crafts = new Map<string, Rec>();
   private solids: Solid[] = [];
-  private readonly stands = new WeakMap<Rec, { of: unknown; said: string; stand: Stand }>();
+  private readonly stands = new WeakMap<Rec, { of: unknown; moved: number; said: string; stand: Stand }>();
   private readonly grounds = new Map<string, Ground | null>();
 
   constructor(private readonly island: IslandImpl) {
@@ -238,7 +238,7 @@ export class Surroundings implements PersonWorld {
     if (f === null || !hasJoint(f.part, ref.joint)) return null;
     const at = (tick: number): Pose => jointAt(f.part, f.at, ref.joint, this.channels(f, f.part, tick));
     const here = at(this.tick);
-    const moves = ref.joint !== undefined && (f.settlement === null ? underWay(f.part, this.tick) : true);
+    const moves = ref.joint !== undefined && (f.settlement === null ? jointGoes(f.part, ref.joint, this.tick) : true);
     const m = moves ? stateOfPoses(at(this.tick - LOOK), here, at(this.tick + LOOK), LOOK / TICKS_PER_SECOND) : still(here);
     return carried(this.thingAt(f), asMotion(m));
   }
@@ -266,7 +266,7 @@ export class Surroundings implements PersonWorld {
     // (What is folded away is no floor: which solids are there goes with the channels that fold them.)
     const said = vessel.parts.map((p) => (p.def.form?.solids.some((s) => s.when !== undefined) ? p.def.form.solids.map((s) => (present(p.def.form!, s.when, channelsAt(p, this.tick)) ? '1' : '0')).join('') : '')).join();
     const had = this.stands.get(rec);
-    if (had !== undefined && had.of === of && had.said === said) return had.stand;
+    if (had !== undefined && had.of === of && had.moved === of.moved && had.said === said) return had.stand;
     const { solid } = makersFor(this.island.deps.defs);
     const placed: Placed[] = vessel.parts.flatMap((p) => {
       const { craftId } = vessel.crafts[p.craft]!;
@@ -280,7 +280,7 @@ export class Surroundings implements PersonWorld {
       },
       placed,
     };
-    this.stands.set(rec, { of, said, stand });
+    this.stands.set(rec, { of, moved: of.moved, said, stand });
     return stand;
   }
 

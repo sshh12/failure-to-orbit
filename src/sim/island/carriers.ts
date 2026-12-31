@@ -16,9 +16,8 @@
  * and nothing on the wire, and lies there until the deck tips, falls away or speeds up by more than its grip can bear.
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
-import type { FrameRef, FrameState, Pose } from '@/core/contracts/frames';
+import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Hold, SupportHit, SupportQuery } from '@/core/contracts/support';
-import { jointPose } from '@/core/form/pose';
 import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -27,24 +26,27 @@ import type { Wall } from '../contact/pass';
 import type { StepOptions, SubstepRun } from '../dynamics/integrator';
 import { Carriers, onto } from '../frames/carriers';
 import { CONTACT_SUBSTEPS, Track } from '../frames/track';
-import { channelsOf } from '../modules';
+import { moduleFeet } from '../modules';
 import { frameOf } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
 import { type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt } from '../support/hold';
 import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
 import { partDryMass } from '../vessel/massProps';
+import type { Probe } from '../vessel/structure';
 import { collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
 import { eachTouch } from '../vessel/collide/vessels';
 import { struckFixed, type Collided } from './breakage';
 import type { IslandEnv } from './environment';
 import { isDebris } from './far';
-import { alone, type Near, meet, onItsPad, surfacesOf } from './fixtures';
+import { alone, groundAt, type Near, meet, onItsPad, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
+import { jointStirs, partMotion } from './joints';
 import type { Rec } from './members';
 import { exempt, orderedPair } from './pairs';
 import { movesOver } from './rest';
-import { type Grounds, SUPPORT_LEAN } from './supports';
+import { envAt } from './reference';
+import { type Grounds, SUPPORT_GAP, SUPPORT_LEAN } from './supports';
 
 /** What is this near is looked at as if it touched, m. */
 const TOUCH = 0.1;
@@ -66,6 +68,11 @@ const SAME_PULL = 1.05;
 const FELT_LATE = 0.5;
 /** Legs and wheels stand on what has at least this share of their craft's mass. */
 const LEAST_CARRIER = 0.5;
+/** Over and under a foot a floor is looked for, m: a leg gives way by less. */
+export const UNDERFOOT = 1;
+/** As a lander's pad: over a seam of the floor one still stands on it. */
+export const SOLE = 0.3;
+export const newHit = (): SupportHit => ({ frame: { kind: 'orbit', body: '' }, gap: 0, at: v3.zero(), n: v3.zero(), v: v3.zero(), surface: -1, wet: false, carrier: -1 });
 
 export interface Deck {
   rec: Rec;
@@ -109,17 +116,10 @@ export function newCarrying(island: IslandImpl): Carrying {
     get movers(): readonly Rec[] {
       return island.recs;
     },
-    place: partPose,
+    place: (p: PartRuntime, joint: string | undefined, sub: number) => partMotion(p, joint, host.now.tick + sub / END, 1 / END),
     built: (ref: Extract<FrameRef, { kind: 'part' }>, sub: number) => built(island, ref, sub),
   };
   return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), laid: new Map<Rec, Laid>(), pushes: [], both: new Set<string>(), met: new Map<Rec, Set<Rec>>() });
-}
-
-/** Where a part of a vessel, or a joint of the part, is in the vessel's axes. */
-function partPose(p: PartRuntime, joint?: string): Pose {
-  if (joint === undefined || !p.def.form) return { p: p.pos, q: p.rot };
-  const j = jointPose(p.def.form, joint, channelsOf(p), { p: v3.zero(), q: quat.identity() });
-  return { p: v3.add(p.pos, quat.rotate(p.rot, j.p)), q: quat.normalize(quat.mul(p.rot, j.q)) };
 }
 
 /** A part of a settlement that stands near. */
@@ -250,7 +250,7 @@ export function layTracks(island: IslandImpl): void {
     if (v.hold === null || landed(v)) continue;
     const under = bottomOf(island, v);
     if (under === null || under.vessel.hold !== null || nominalMass(v) * island.deps.rules.support.heavyRatio < nominalMass(under.vessel)) continue;
-    const at = placeOn(island, v, under);
+    const at = placeOn(island, v, under, island.tick);
     if (at === null) continue;
     const list = c.burdens.get(under);
     if (list === undefined) c.burdens.set(under, [{ mp: v.mp, ...at }]);
@@ -357,13 +357,13 @@ export function carriersFirst(island: IslandImpl, members: Rec[], groups: Readon
 
 // ------------------------------------------------------------------------------------------- what a craft meets
 
-const stands = new WeakMap<Rec, { st: object; stand: Stand }>();
+const stands = new WeakMap<Rec, { st: object; moved: number; stand: Stand }>();
 
 /** A member as others stand on it. */
 function standOf(island: IslandImpl, rec: Rec): Stand {
   const st = structureOf(rec.vessel);
   const had = stands.get(rec);
-  if (had !== undefined && had.st === st) {
+  if (had !== undefined && had.st === st && had.moved === st.moved) {
     had.stand.carrier = rec.slot;
     return had.stand;
   }
@@ -378,7 +378,7 @@ function standOf(island: IslandImpl, rec: Rec): Stand {
     });
   });
   const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, nominalMass: nominalMass(rec.vessel) };
-  stands.set(rec, { st, stand });
+  stands.set(rec, { st, moved: st.moved, stand });
   return stand;
 }
 
@@ -485,6 +485,20 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
   return on;
 }
 
+/** Some floor that moves in a carrier is within reach of a craft: it stands on that, or may in this tick. */
+function jointNear(v: Vessel, stand: Stand, most: number): boolean {
+  for (const { at, group } of stand.placed) {
+    if (at === undefined || group.pieces.length === 0) continue;
+    const f = at(0);
+    if (f === null) continue;
+    const b = group.tree.bounds;
+    const x = quat.rotateInv(f.r, v3.sub(v.r, f.o));
+    const out = v3.len({ x: Math.max(b[0]! - x.x, 0, x.x - b[3]!), y: Math.max(b[1]! - x.y, 0, x.y - b[4]!), z: Math.max(b[2]! - x.z, 0, x.z - b[5]!) });
+    if (out < radiusOf(v) + most) return true;
+  }
+  return false;
+}
+
 const pose = newRelPose();
 
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
@@ -510,9 +524,13 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
       gap = Math.min(gap, h.dist);
       return Math.min(gap, most + SIGHT);
     });
-    if (gap > most + SIGHT) continue;
-    list.push(standOf(island, d.rec));
+    const stand = standOf(island, d.rec);
+    // (The solids of a vessel are those that stay where they are in it: a lift is known by its floor alone.)
+    const joint = gap > most && jointNear(v, stand, most);
+    if (gap > most + SIGHT && !joint) continue;
+    list.push(stand);
     under.push(d);
+    if (joint) touching = true;
     if (gap > most) continue;
     touching = true;
     if (as === '' && island.recordOps && island.mode === 'authoritative') metOn(island, d.rec, rec);
@@ -602,8 +620,8 @@ export function carryAll(island: IslandImpl): void {
   for (const rec of island.active) carryAlong(island, rec, 0);
 }
 
-/** Where a rider lies in the axes of `carrier`, by the holds between the two; null: it does not. */
-function placeOn(island: IslandImpl, v: Vessel, carrier: Rec): { p: Vec3; q: Quat } | null {
+/** Where a rider lies in the axes of `carrier` at a tick, by the holds between the two; null: it does not. */
+function placeOn(island: IslandImpl, v: Vessel, carrier: Rec, tick: number): { p: Vec3; q: Quat } | null {
   let at = { p: v3.zero(), q: quat.identity() };
   let x = v;
   for (let k = 0; k < DEEPEST; k++) {
@@ -611,7 +629,7 @@ function placeOn(island: IslandImpl, v: Vessel, carrier: Rec): { p: Vec3; q: Qua
     if (hold === null || hold.frame.kind !== 'part') return null;
     const on = island.carrying.frames.moverOf(hold.frame);
     if (on === null) return null;
-    const part = partPose(on.part, hold.frame.joint);
+    const part = partMotion(on.part, hold.frame.joint, tick, 1);
     for (const { p, q } of [hold, part]) at = { p: v3.add(p, quat.rotate(q, at.p)), q: quat.normalize(quat.mul(q, at.q)) };
     if (on.mover === carrier) return at;
     x = on.mover.vessel;
@@ -641,6 +659,12 @@ export function lone(island: IslandImpl, rec: Rec, near: Near | null): { floor: 
 }
 
 // ------------------------------------------------------------------------------------------------------------ rest
+
+/** A joint is on its way, or will be: who is held on it is held on something that moves, however still its craft stands. */
+function stirs(island: IslandImpl, frame: FrameRef): boolean {
+  const on = frame.kind === 'part' && frame.joint !== undefined ? island.carrying.frames.moverOf(frame) : null;
+  return on !== null && jointStirs(on.part, (frame as Floor['frame']).joint, island.tick);
+}
 
 /** What moves under a craft: the frame it is judged against, whose it is, and how the frame ends the tick. */
 export interface Floor {
@@ -672,7 +696,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
   const known: (Floor | null | undefined)[] = group.map(() => undefined);
   let loads: { from: number; to: number; load: number }[] | null = null;
   const floor = (rec: Rec, frame: Floor['frame']): Floor | null => {
-    const state = landed(rec.vessel) ? null : frames.at(frame, END);
+    const state = landed(rec.vessel) && !stirs(island, frame) ? null : frames.at(frame, END);
     return state === null ? null : { frame, rec, state };
   };
   /** Undefined: it touches neither the ground, nor what was built, nor a deck. */
@@ -746,15 +770,27 @@ function carried(island: IslandImpl, group: readonly Rec[]): { from: number; to:
   return out;
 }
 
-/** What is felt at a point of a carrier (island axes), m/s^2: the pull of the body less how the carrier speeds up there. */
-function felt(island: IslandImpl, carrier: Rec, x: Vec3): Vec3 {
+/** How a joint under way speeds up, at a point of its vessel and in the vessel's axes, m/s^2. */
+function joltOf(island: IslandImpl, frame: FrameRef, x: Vec3): Vec3 {
+  const on = frame.kind === 'part' && frame.joint !== undefined ? island.carrying.frames.moverOf(frame) : null;
+  const joint = frame.kind === 'part' ? frame.joint : undefined;
+  if (on === null || !jointStirs(on.part, joint, island.tick)) return v3.zero();
+  const speed = (tick: number): Vec3 => {
+    const m = partMotion(on.part, joint, tick, 1 / END);
+    return m.v === undefined ? v3.zero() : v3.add(m.v, v3.cross(quat.rotate(m.q, m.w!), v3.sub(x, m.p)));
+  };
+  return v3.scale(v3.sub(speed(island.tick), speed(island.tick - 1)), 1 / PHYSICS_DT);
+}
+
+/** What is felt at a point of a carrier (island axes), m/s^2: the pull of the body less how the carrier speeds up there, and the joint `frame` of it. */
+function felt(island: IslandImpl, carrier: Rec, x: Vec3, frame: FrameRef): Vec3 {
   const c = carrier.vessel;
   const p = quat.rotateInv(c.q, v3.sub(x, c.r));
   const now = v3.add(c.v, quat.rotate(c.q, v3.cross(c.w, p)));
   const then = v3.add(carrier.prevV, quat.rotate(carrier.prevQ, v3.cross(carrier.prevW, p)));
   const r = v3.len(x);
   const g = v3.scale(x, -island.frames.base(island.bodyId).info.mu / (r * r * r));
-  return v3.sub(g, v3.scale(v3.sub(now, then), 1 / PHYSICS_DT));
+  return v3.sub(v3.sub(g, v3.scale(v3.sub(now, then), 1 / PHYSICS_DT)), quat.rotate(c.q, joltOf(island, frame, p)));
 }
 
 /** How hard a pull presses against a support that points along `n`, and the sideways share of it. */
@@ -825,6 +861,37 @@ function leanOf(points: readonly Vec3[], com: Vec3, n: Vec3): number {
   return edge === Infinity ? 0 : Math.max(0, edge) / height;
 }
 
+/** How high a point of a craft, in its own axes, is over what it could stand on there: the ground, what was built on it, or another craft. */
+export function footingOf(island: IslandImpl, rec: Rec): (x: Vec3) => number {
+  const { vessel: v } = rec;
+  const env = envAt(island, rec, island.ut);
+  const others = island.active.filter((o) => o !== rec && !o.removed && o.vessel.parts.length > 0 && v3.dist(o.vessel.r, v.r) < radiusOf(o.vessel) + radiusOf(v) + UNDERFOOT);
+  const floors = new StepSupport({ at: () => null }, island.deps.rules.support.heavyRatio);
+  floors.begin(island.ut, null, [...(island.fixtures.length > 0 ? groundAt(island, env).solids.map((s) => s.stand) : []), ...others.map((o) => standOf(island, o))]);
+  const hit = newHit();
+  return (x) => {
+    const from = v3.add(v.r, quat.rotate(v.q, x));
+    const r = v3.len(from);
+    const up = v3.scale(from, 1 / r);
+    const gap = r - env.radius - env.terrainHeight(quat.rotateInv(env.qFixedToInertial, up));
+    return floors.cast({ probe: 'skid', from, dir: v3.neg(up), reach: UNDERFOOT, sub: 0, baseline: SOLE, self: -1 }, hit) ? Math.min(gap, hit.gap) : gap;
+  };
+}
+
+/** A craft that is held would lie there by itself: it touches what is under it with points that have its middle between them. */
+export function standsAlone(island: IslandImpl, rec: Rec): boolean {
+  const { vessel: v } = rec;
+  const height = footingOf(island, rec);
+  const points: Vec3[] = [];
+  const look = (p: Pick<Probe, 'x' | 'y' | 'z' | 'radius'>): void => {
+    if (height(p) - p.radius < SUPPORT_GAP) points.push({ x: p.x, y: p.y, z: p.z });
+  };
+  const st = structureOf(v);
+  st.probes.forEach(look);
+  moduleFeet(st, look);
+  return points.length > 2 && leanOf(points, v.mp.com, quat.rotateInv(v.q, v3.normalize(v.r))) > 0;
+}
+
 /**
  * A craft at rest is tied down where it lies: on the body, or on what moves under it. False: it would not lie there, for it hardly
  * presses on it. `near`: what it met; `others`: the members it was solved with.
@@ -832,7 +899,7 @@ function leanOf(points: readonly Vec3[], com: Vec3, n: Vec3): number {
 export function tieDown(island: IslandImpl, rec: Rec, on: Floor | null, near: Near | null, others: readonly string[], env: IslandEnv): boolean {
   const v = rec.vessel;
   const { points, n, fast } = footprint(island, rec, near, others);
-  const f = on === null ? v3.scale(v3.normalize(v.r), -island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r)) : felt(island, on.rec, v.r);
+  const f = on === null ? v3.scale(v3.normalize(v.r), -island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r)) : felt(island, on.rec, v.r, on.frame);
   const { press, share } = pressed(f, n);
   if (on !== null && !(press > LEAST_PRESS * (island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r)))) return false;
   const bears = Math.min(island.deps.rules.contact.friction, leanOf(points, v.mp.com, quat.rotateInv(v.q, n)));
@@ -868,6 +935,24 @@ export function staysOn(island: IslandImpl, carrier: Rec, rec: Rec): Hold | null
   return tied(refOf(c, 0), { o: v3.add(c.r, quat.rotate(c.q, pos)), r: quat.normalize(quat.mul(c.q, rot)) }, v, turnedOut(v, hold, hold.grip.n), hold.grip.limit);
 }
 
+/** Some joint between a rider and what it is on in the end moves. */
+function onTheWay(island: IslandImpl, v: Vessel): boolean {
+  let at: Vessel | null = v;
+  for (let k = 0; at !== null && at.hold !== null && at.hold.frame.kind === 'part' && k < DEEPEST; k++) {
+    if (stirs(island, at.hold.frame)) return true;
+    at = carrierOf(island, at)?.vessel ?? null;
+  }
+  return false;
+}
+
+/** What was at rest on a craft is tied to the joint `frame` of it, which is at `f`. `points`: what it stands on there, in its own axes; none: it lies as it lay. */
+export function tiedOn(island: IslandImpl, v: Vessel, frame: FrameRef, f: Pick<FrameState, 'o' | 'r'>, points: readonly Vec3[]): Hold {
+  const { hold } = v;
+  if (points.length === 0 && hold !== null && hold.grip !== null) return tied(frame, f, v, turnedOut(v, hold, hold.grip.n), hold.grip.limit);
+  const n = v3.normalize(v.r);
+  return tied(frame, f, v, n, Math.min(island.deps.rules.contact.friction, points.length === 0 ? Infinity : leanOf(points, v.mp.com, quat.rotateInv(v.q, n))));
+}
+
 /**
  * What becomes of a rider at the end of a step: 'loose' when what carried it is gone, tips, or speeds up faster than it can be held; a
  * hold on the body when its carrier has come to rest there; null: it rides on. `look`: its grip is looked at.
@@ -880,15 +965,15 @@ export function rideOn(island: IslandImpl, rec: Rec, look: boolean): Hold | 'loo
   const mover = frames.moverOf(hold.frame)?.mover;
   if (mover === undefined) return frames.at(hold.frame, END) === null ? 'loose' : null;
   const under = mover.vessel.hold === null ? null : landed(mover.vessel) ? mover : bottomOf(island, mover.vessel);
-  const still = under === null ? null : standsAt(under.vessel);
+  const still = under === null || onTheWay(island, v) ? null : standsAt(under.vessel);
   if (still !== null) {
-    const at = placeOn(island, v, under!);
+    const at = placeOn(island, v, under!, island.tick);
     if (at === null) return null;
     const q = quat.normalize(quat.mul(still.q, at.q));
     return { ...hold, frame: still.frame, p: v3.add(still.p, quat.rotate(still.q, at.p)), q, grip: hold.grip && { ...hold.grip, n: quat.rotate(q, quat.rotateInv(hold.q, hold.grip.n)) } };
   }
   if (!look || hold.kind !== 'asleep' || hold.grip === null) return null;
   if (mover.mode === 'rails' || island.reference !== null) return 'loose';
-  const { press, share } = pressed(felt(island, mover, v.r), turnedOut(v, hold, hold.grip.n));
+  const { press, share } = pressed(felt(island, mover, v.r, hold.frame), turnedOut(v, hold, hold.grip.n));
   return !(press > LEAST_PRESS * (island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r))) || share > hold.grip.limit ? 'loose' : null;
 }

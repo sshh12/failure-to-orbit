@@ -15,6 +15,7 @@ import { comStateOf, setFromCom } from './frames';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued, inputOrder, jumpAccepted, nextInputTick } from './inputs';
 import { mustIntegrate } from './integration';
+import { keepJoints } from './joints';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { refreshMargins } from './pairs';
@@ -185,6 +186,7 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   passedJump(island);
   stampAges(island);
   settleAllPumps(island);
+  for (const rec of island.active) keepJoints(rec.vessel, landing);
   island.counters.railsAdvances++;
   // (The upkeep's pair rules - a nascent pair's clearance, the welds - are pair work too: `PairWorkCounters`.)
   markWork(island);

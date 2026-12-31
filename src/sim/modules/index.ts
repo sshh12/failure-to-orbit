@@ -28,6 +28,7 @@ import { les } from './les';
 import { light } from './light';
 import { line } from './line';
 import { load } from './load';
+import { pad } from './pad';
 import { parachute } from './parachute';
 import { rcs } from './rcs';
 import { reactionWheel } from './reactionWheel';
@@ -71,6 +72,7 @@ const MODULE_KINDS: { readonly [K in ModuleType]: KindOf<K> } = {
   launchBar,
   drive,
   latch,
+  pad,
   stand,
   battery,
   generator,

@@ -26,6 +26,7 @@ import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
+import { carryLoads } from '../modules/latch';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
 import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
 import type { ModuleStep } from '../modules/kind';
@@ -682,6 +683,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   vessel.stepCount++;
   processPending(vessel, dt, ctx);
   if (vessel.destroyed || vessel.parts.length === 0) return ctx;
+  carryLoads(vessel, env.ut);
   const st = structureOf(vessel);
   // The state ordered like the structure is written by the step alone: a block a read made is the vessel's from here.
   adoptCarried(vessel, st);

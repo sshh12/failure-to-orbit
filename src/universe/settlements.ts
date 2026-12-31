@@ -16,7 +16,7 @@ import type { TownPlan } from '@/core/contracts/townPlan';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { DocumentFormat, VesselDoc } from '@/core/contracts/versions';
-import { drivePose, driveTime } from '@/core/form/drive';
+import { drivePose, driveRate, driveTime } from '@/core/form/drive';
 import { jointPose } from '@/core/form/pose';
 import { zoneAt } from '@/core/form/zones';
 import { latLonToDir } from '@/core/geo/cubeSphere';
@@ -795,7 +795,7 @@ export class Settlements implements Settled {
     const town = this.townOf(k);
     const { up } = this.u;
     const [least, most] = j.range ?? [-Infinity, Infinity];
-    k.state = setDrive(town, k.state, { key, joint, from: jointAt(town, k.state, key, joint, up), to: clamp(want, least, most), rate: def.rate, at: { upMs: up } });
+    k.state = setDrive(town, k.state, { key, joint, from: jointAt(town, k.state, key, joint, up), to: clamp(want, least, most), rate: driveRate(def, j), at: { upMs: up } });
     this.writeState(k.state);
     return this.done(k);
   }

@@ -30,6 +30,8 @@ export interface ColliderSet {
   reach: Float64Array;
   /** Deployment of every leg set the set was built with. */
   legs: number[];
+  /** And how often a load of its vessel had been moved then (`Structure.moved`). */
+  moved: number;
 }
 
 const cache = new WeakMap<object, ColliderSet>();
@@ -40,12 +42,13 @@ export function collidersOf(vessel: Vessel): ColliderSet {
   const have = cache.get(st);
   if (have !== undefined) {
     const legs = st.fitted.legs;
-    let same = have.legs.length === legs.length;
+    let same = have.moved === st.moved && have.legs.length === legs.length;
     for (let i = 0; same && i < legs.length; i++) if (legs[i]!.state.deploy !== have.legs[i]) same = false;
     if (same) return have;
   }
   const set = buildColliders(vessel);
   set.legs = st.fitted.legs.map((l) => l.state.deploy);
+  set.moved = st.moved;
   cache.set(st, set);
   return set;
 }
@@ -121,7 +124,7 @@ export function colliderSet(pieces: Piece[]): ColliderSet {
     return node;
   };
   if (n > 0) build(pieces.map((_, i) => i));
-  return { pieces, spheres, left, right, radius, thin, reach, legs: [] };
+  return { pieces, spheres, left, right, radius, thin, reach, legs: [], moved: 0 };
 }
 
 /** The pose of the second vessel's VES in the first's: x_first = R x_second + t (R row-major). */

@@ -326,7 +326,7 @@ const machineDirect = (s: StationRuntime, profile: Profile): boolean => profile.
 /** A switch of the machine is shown at every station as the machine has it, whoever threw it. */
 function shown(vessel: Vessel, part: PartRuntime, s: StationRuntime, profile: Profile): void {
   profile.def.channels.forEach((c, i) => {
-    if (c.by === 'act') s.controls.values[i] = machineOf(c.id)?.read(vessel, part.craft) ?? s.controls.values[i]!;
+    if (c.by === 'act') s.controls.values[i] = machineOf(c.id)?.read(vessel, part.craft, fullSteps(c)) ?? s.controls.values[i]!;
   });
   const { assist } = profile.def;
   if (assist) s.level = machineLevel(vessel, assist, s.level);

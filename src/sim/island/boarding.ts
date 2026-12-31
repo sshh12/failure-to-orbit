@@ -35,7 +35,7 @@ const SHUT = 'The door is shut';
 
 const hands = newHands();
 
-function sizeOf(p: Person, at: Surroundings, rules: PersonRules): { r: number; h: number; step: number } {
+export function sizeOf(p: Pick<Person, 'body'>, at: Surroundings, rules: PersonRules): { r: number; h: number; step: number } {
   return p.body.suit === null ? rules.size : ((at.gear(p.body.suit) as SuitDef | null) ?? rules.size);
 }
 

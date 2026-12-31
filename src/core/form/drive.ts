@@ -3,8 +3,10 @@
  * stepped, so feet, wheels, picture and sound find the piece at the same place without telling each other. It starts and stops
  * over `soft` seconds with a velocity and an acceleration that have no jump: what stands on it is not thrown.
  */
+import type { JointDef } from '../contracts/form';
 import { TICKS_PER_SECOND } from '../contracts/net';
 import type { JointDrive } from '../contracts/settlement';
+import { DEG } from '../math/scalar';
 
 /** Where a joint is, in the joint's own unit; its rate and acceleration a second; whether it has arrived. */
 export interface DriveState {
@@ -24,6 +26,10 @@ export interface DriveClock {
 }
 
 export const newDriveState = (): DriveState => ({ q: 0, v: 0, a: 0, done: true });
+
+/** How fast a joint goes in the unit it stands at: a definition turns by radians a second, and a hinge stands at degrees; one with a curve is driven along that. */
+export const driveRate = (def: { rate: number }, joint: Pick<JointDef, 'type' | 'curve'> | undefined): number =>
+  joint === undefined || joint.type === 'slide' || joint.curve !== undefined ? def.rate : def.rate / DEG;
 
 /** Seconds to come up to speed and to stop again, and the speed between. A way too short for full speed takes less of both. */
 function shapeOf(way: DriveWay, soft: number): { d: number; ramp: number; rate: number } {
@@ -84,7 +90,7 @@ export function drivePose(drive: JointDrive, soft: number, now: DriveClock, out:
  * The same drive, coming to rest as soon as it can: nothing of its motion up to now changes, only where it ends. A joint that is
  * sent back in motion is halted, and its way back is a new drive from there, started when this one is done.
  */
-export function haltDrive(drive: JointDrive, soft: number, now: DriveClock): JointDrive {
+export function haltDrive<D extends DriveWay & Pick<JointDrive, 'at'>>(drive: D, soft: number, now: DriveClock): D {
   const { d, ramp, rate } = shapeOf(drive, soft);
   // Under full speed the joint first comes up to it: a curve that is cut there would have a kink.
   const s = rate * Math.max(ramp, driveAge(drive, now));
