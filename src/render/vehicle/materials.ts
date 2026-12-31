@@ -15,7 +15,7 @@ import type { Vec3Tuple } from '@/core/math';
 import base from '../../../data/defs/render/materials/base.json';
 import paints from '../../../data/defs/render/materials/paints.json';
 import rockets from '../../../data/defs/render/materials/rockets.json';
-import { PAINTED } from '../shared/paint';
+import { isLaid, PAINTED, unlaid } from '../shared/paint';
 
 const T = (name: string): string => `vehicle/${name}.png`;
 
@@ -32,7 +32,8 @@ const COLOURS: ReadonlyMap<string, MaterialDef> = new Map((paints as unknown as 
 /** Glass one looks through. A renderer that cannot show what is behind it draws it as a dark mirror, and not at all to an eye inside. */
 export const isPane = (id: MatId): boolean => id === 'glass-clear' || id === 'glass-tint';
 
-function specOf(id: MatId): MaterialDef {
+function specOf(name: MatId): MaterialDef {
+  const id = unlaid(name);
   const spec = LIBRARY.get(id.startsWith('@') ? SLOT_MATERIAL : id) ?? COLOURS.get(id);
   if (!spec) throw new Error(`vehicle materials: unknown material "${id}"`);
   return spec;
@@ -89,6 +90,7 @@ export function materialDef(id: MatId): PbrMaterialDef {
     ...(s.anisotropy !== undefined ? { anisotropy: s.anisotropy } : {}),
     ...(s.doubleSided ? { doubleSided: true } : {}),
     ...(s.alphaCutoff !== undefined ? { alphaCutoff: s.alphaCutoff } : {}),
+    ...(isLaid(id) ? { laid: true } : {}),
     ...(s.tex
       ? {
           textures: {

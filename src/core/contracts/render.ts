@@ -187,9 +187,9 @@ export interface MeshData {
   positions: Float32Array;
   /** Unit normals, xyz per vertex. */
   normals: Float32Array;
-  /** Tangent xyz + handedness w per vertex. */
+  /** Tangent xyz + handedness w per vertex. Of a mark (PbrMaterialDef.laid): xyz as long as half its width, |w| = half its length, m. */
   tangents: Float32Array;
-  /** uv per vertex. */
+  /** uv per vertex. Of a mark: how far the corner is from its middle, along and across, m. */
   uvs: Float32Array;
   /** Optional rgba8 per vertex: r = edge wear (curvature), g = baked AO, b = soot/scorch weight, a = frost weight. */
   masks?: Uint8Array;
@@ -230,6 +230,11 @@ export interface PbrMaterialDef {
    * dithered by half the alpha's screen-space gradient, so the cut edge is anti-aliased by the TAA.
    */
   alphaCutoff?: number;
+  /**
+   * A mark painted on the face it lies on: it changes the colour and the gloss of what is drawn there already, and where it
+   * is finer than a pixel it is drawn a pixel wide and as much fainter. Its mesh carries its measures (MeshData.tangents, uvs).
+   */
+  laid?: true;
   doubleSided?: boolean;
   /** Texture URLs (public/assets/**) or ids of procedural textures registered with the render core. */
   textures?: { baseColor?: string; normal?: string; orm?: string; emissive?: string };

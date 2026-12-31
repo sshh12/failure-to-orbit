@@ -125,7 +125,7 @@ function modelsOf(def: PartDef, form: FormDef, kit: readonly LookPiece[]): Recor
   const chains = new Map<string, { piece: NonNullable<PartModel['piece']>; levels: { level: number; mesh: BuiltMesh }[] }>();
   let radius = LEAST_RADIUS;
   for (const level of LEVELS) {
-    const made = makeLook(kit, level, def.id);
+    const made = makeLook(kit, level, def.id, true);
     if (level === 0) radius = Math.max(LEAST_RADIUS, radiusOf(form, made));
     for (const { joint, zone, mesh } of made) {
       if (zone !== null && level > ROOM_LEVEL) continue;

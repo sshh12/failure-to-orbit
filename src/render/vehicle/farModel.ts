@@ -12,6 +12,7 @@
  */
 import type { MeshData, ModelData, PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3Tuple } from '@/core/math';
+import { isLaid } from '../shared/paint';
 import { decalMatKind, meanMaterialDef, type MatId } from './materials';
 
 export const FAR_TRIANGLES = 500;
@@ -61,7 +62,7 @@ function soupOf(items: readonly FarItem[]): Soup {
     const m = it.rows;
     for (const g of groups) {
       const id = materialIds[g.material]!;
-      if (decalMatKind(id)) continue;
+      if (decalMatKind(id) || isLaid(id)) continue;
       const key = `${id}|${it.tint?.join() ?? ''}`;
       let mat = known.get(key);
       if (mat === undefined) {

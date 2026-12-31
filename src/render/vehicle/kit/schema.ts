@@ -21,6 +21,8 @@ export interface PieceContext {
   mirrored: boolean;
   /** What is made from here on belongs to this face group of the piece and gets the material the look gives it. */
   face(group: string): void;
+  /** The same for a mark that is laid over the face it is painted on, which stays whole. Absent: a mark is let into its face. */
+  lay?(group: string): void;
 }
 
 /** `args` have been through `argsOf`: every argument is there and has its type. UVs in metres; vertex colour carries baked shade. */

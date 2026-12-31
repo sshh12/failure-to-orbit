@@ -515,7 +515,8 @@ batch.finish();          // once per frame, in prepare
 - `ModelData`: LOD 0 first, all sharing one material list, counter-clockwise front faces. The switches are by projected size
   (220, 60 and 16 pixels unless you pass `lodPixels`) and are dithered.
 - `PbrMaterialDef`: `emissive` in cd/m². Normal maps have +Y up. `orm` is occlusion, roughness, metal. `alphaCutoff` makes a
-  grating, `doubleSided` a thin sheet.
+  grating, `doubleSided` a thin sheet. `laid` is paint that lies ON another surface (a line on a deck): its faces are drawn just over
+  what they lie on, blended into its colour and roughness as they cover a pixel, with their own clear coat, and change nothing else of it.
 - A texture is a URL under `public/assets` or an id given to `registerProceduralTexture`. Until it has loaded, the material's
   factors are used.
 - Hulls get a wet line at the water by themselves.

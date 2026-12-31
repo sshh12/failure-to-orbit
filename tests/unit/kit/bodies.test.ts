@@ -195,6 +195,34 @@ describe('pieces of bodies', () => {
     }
   });
 
+  it('paint laid over a deck leaves the deck whole, and each mark knows how long and how wide it is and where a corner of it lies', () => {
+    const at = (x: number, y: number, long: number, wide: number, turn: number): number[][] =>
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [x + (u! * long * Math.cos(turn) - v! * wide * Math.sin(turn)) / 2, y + (u! * long * Math.sin(turn) + v! * wide * Math.cos(turn)) / 2]);
+    const marks = [{ x: 0, y: 0, long: 50, wide: 0.12, turn: 1.2 }, { x: 6, y: 20, long: 0.8, wide: 2.4, turn: 0 }];
+    const kit = [{ piece: 'deck', material: 'steel', materials: { mark: 'paint-white' }, args: { outline: [[-10, -40], [10, -40], [10, 40], [-10, 40]], thick: 1, marks: marks.map((m) => at(m.x, m.y, m.long, m.wide, m.turn)) } }];
+    for (const mirror of [false, true]) {
+      for (const level of [0, 1, 2] as const) {
+        const deck = makeLook(piecesOf([{ ...kit[0]!, ...(mirror ? { at: [30, 0, 0], mirror: true } : {}) }] as unknown as LookPieceSource[]), level, 'things/test', true)[0]!.mesh;
+        const sides = mirror ? 2 : 1;
+        expect(areaOf(deck, 'steel', [0, 0, 1])).toBeCloseTo(sides * 1600, 1);
+        expect(areaOf(deck, 'paint-white.laid', [0, 0, 1])).toBeCloseTo(sides * (50 * 0.12 + 0.8 * 2.4), 2);
+        const group = deck.groups.find((g) => deck.materialIds[g.material] === 'paint-white.laid')!;
+        for (const i of new Set(deck.indices.slice(group.start, group.start + group.count))) {
+          const [p, t, n, uv] = [deck.positions.subarray(i * 3, i * 3 + 3), deck.tangents.subarray(i * 4, i * 4 + 4), deck.normals.subarray(i * 3, i * 3 + 3), deck.uvs.subarray(i * 2, i * 2 + 2)];
+          const wide = Math.hypot(t[0]!, t[1]!, t[2]!);
+          const along = [t[0]! / wide, t[1]! / wide];
+          const across = [-n[2]! * along[1]! * Math.sign(t[3]!), n[2]! * along[0]! * Math.sign(t[3]!)];
+          // From any corner the middle of its own mark is found again, and with it which mark it is.
+          const x = p[0]! - along[0]! * uv[0]! - across[0]! * uv[1]!;
+          const y = p[1]! - along[1]! * uv[0]! - across[1]! * uv[1]!;
+          const own = marks.find((m) => Math.abs(m.y - y) < 1e-3 && (mirror ? [m.x + 30, -m.x - 30] : [m.x]).some((c) => Math.abs(c - x) < 1e-3))!;
+          expect(own, `${x}, ${y}`).toBeDefined();
+          expect([Math.abs(t[3]!) * 2, wide * 2]).toEqual([expect.closeTo(Math.max(own.long, own.wide), 3), expect.closeTo(Math.min(own.long, own.wide), 3)]);
+        }
+      }
+    }
+  });
+
   it('the second of a pair is its mirror image, and a number on it still reads from left to right', () => {
     const box = one('prism', { outline: [[0, 0], [1, 0], [0, 2]], height: 1 }, { at: [2, 0, 0], mirror: true });
     expect([box.bounds.min[0], box.bounds.max[0]]).toEqual([-3, 3]);

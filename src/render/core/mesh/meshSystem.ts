@@ -80,7 +80,7 @@ struct Material {
   params: vec4f,      // roughness, shading id, material parameter, anisotropy
   emissive: vec4f,    // rgb cd/m^2, a = clearcoat
   misc: vec4f,        // clearcoat roughness, shadow softness (m; terrain and regolith), uv scale
-  cutout: vec4f,      // x = alpha cutoff (0 = opaque), yzw unused
+  cutout: vec4f,      // x = alpha cutoff (0 = opaque), y = 1: a mark laid over a face (PbrMaterialDef.laid), zw unused
 }
 @group(2) @binding(0) var<uniform> material: Material;
 @group(2) @binding(1) var baseColorTex: texture_2d<f32>;
@@ -106,19 +106,66 @@ struct VOut {
   @location(5) prevClip: vec4f,
   @location(6) @interpolate(flat) inst: u32,
   @location(7) pos: vec3f,           // camera-relative position (ROOT axes, m)
+  @location(8) share: vec2f,         // of a mark: how far from its middle, along and across, in halves of its size
 }
+
+// ---- a mark, nowhere finer than a pixel on the screen. A line that covers the middle of a pixel in one jittered frame of
+// three is dots to the resolve, however bright: as a strip a pixel wide, as much fainter, it is in every frame.
+/// A little over a pixel: between two strips of exactly one a rounding would leave a gap.
+const MARK_PIXEL = 1.05;
+fn markClip(i: u32, v: vec3f, w: f32) -> vec4f {
+  let I = instances[i];
+  return frame.viewProj * vec4f(dot(I.m0, vec4f(v, w)), dot(I.m1, vec4f(v, w)), dot(I.m2, vec4f(v, w)), w);
+}
+/// Pixels on the screen of a metre in the direction 'ct' at the point 'c' (both in clip space).
+fn markPixels(c: vec4f, ct: vec4f) -> vec2f { return (ct.xy * c.w - c.xy * ct.w) * 0.5 * frame.renderSize.xy / (c.w * c.w); }
+/// How far a corner of a mark moves along and across it (xy, m), and how far it stands for from its middle (zw) in place of
+/// 'at'. 'c' = the corner, 'mid' = the middle, 'ct', 'cb' = a metre along and across, in clip space; 'size' = half the mark's.
+fn markReach(c: vec4f, mid: vec4f, ct: vec4f, cb: vec4f, at: vec2f, size: vec2f) -> vec4f {
+  let near = frame.cameraForward.w;
+  if (c.w <= near) { return vec4f(0.0, 0.0, at); }
+  // The line is what is longer on the screen: a bar seen end on lies across it. (By the middle: all corners must agree.)
+  let turned = mid.w > near && length(markPixels(mid, ct)) * size.x < length(markPixels(mid, cb)) * size.y;
+  let e = array<vec2f, 2>(markPixels(c, ct), markPixels(c, cb));
+  let e1 = select(e[0], e[1], turned);
+  let e2 = select(e[1], e[0], turned);
+  let s = select(size, size.yx, turned);
+  let a = select(at, at.yx, turned);
+  let ee = max(dot(e1, e1), 1e-12);
+  // Metres of a pixel along the line's image, and square to it.
+  let metres = (abs(e1.x) + abs(e1.y)) / vec2f(ee, max(abs(e1.x * e2.y - e1.y * e2.x), 1e-12));
+  let by = max(vec2f(0.0), 0.5 * MARK_PIXEL * metres - s) * a / s;
+  // What is square to the line on the screen is aslant on the deck.
+  let go = vec2f(by.x - by.y * dot(e2, e1) / ee, by.y);
+  // Under a low eye the deck recedes within the pixel.
+  let k = 1.0 / max(1.0 - dot(go, select(vec2f(ct.w, cb.w), vec2f(cb.w, ct.w), turned)) / c.w, 0.1);
+  let r = vec4f(go * k, a + by * k);
+  return select(r, r.yxwz, turned);
+}
+
 @vertex fn vs(v: VIn) -> VOut {
   let I = instances[v.inst];
-  let p = instancePos(I.m0, I.m1, I.m2, v.pos);
-  let q = instancePos(I.p0, I.p1, I.p2, v.pos);
+  var at = v.pos;
   var o: VOut;
+  o.share = vec2f(0.0);
+  if (material.cutout.y > 0.0) {
+    let size = vec2f(abs(v.tangent.w), length(v.tangent.xyz));
+    let along = v.tangent.xyz / size.y;
+    let across = cross(v.normal, along) * sign(v.tangent.w);
+    let reach = markReach(markClip(v.inst, v.pos, 1.0), markClip(v.inst, v.pos - along * v.uv.x - across * v.uv.y, 1.0),
+                          markClip(v.inst, along, 0.0), markClip(v.inst, across, 0.0), v.uv, size);
+    at += along * reach.x + across * reach.y;
+    o.share = reach.zw / size;
+  }
+  let p = instancePos(I.m0, I.m1, I.m2, at);
+  let q = instancePos(I.p0, I.p1, I.p2, at);
   o.clip = frame.viewProj * vec4f(p, 1.0);
   o.currClip = frame.viewProjUnjittered * vec4f(p, 1.0);
   o.prevClip = frame.prevViewProj * vec4f(q, 1.0);
   // Normals transform with the cofactor matrix (correct under non-uniform scale).
   let r0 = I.m0.xyz; let r1 = I.m1.xyz; let r2 = I.m2.xyz;
   o.n = normalize(vec3f(dot(cross(r1, r2), v.normal), dot(cross(r2, r0), v.normal), dot(cross(r0, r1), v.normal)));
-  o.t = vec4f(normalize(vec3f(dot(r0, v.tangent.xyz), dot(r1, v.tangent.xyz), dot(r2, v.tangent.xyz))), v.tangent.w);
+  o.t = vec4f(normalize(vec3f(dot(r0, v.tangent.xyz), dot(r1, v.tangent.xyz), dot(r2, v.tangent.xyz))), sign(v.tangent.w));
   o.uv = v.uv * material.misc.zw;
   o.masks = v.masks;
   o.inst = v.inst;
@@ -183,6 +230,15 @@ fn blackbody(T: f32) -> vec3f {
   let texelsPerPixel = cutoutFootprint(v.uv, vec2f(textureDimensions(baseColorTex)));
   if (material.cutout.x > 0.0) {
     if (base.a < cutoutThreshold(material.cutout.x, alphaWidth, texelsPerPixel, blueNoise(vec2u(v.clip.xy)).g)) { discard; }
+  }
+  // The part of the pixel that a mark covers.
+  var cover = 1.0;
+  if (material.cutout.y > 0.0) {
+    // (Even across the screen is the share over the distance, not the share: under a low eye the two part.)
+    let pixel = MARK_PIXEL * fwidth(v.share * v.clip.w) / v.clip.w;
+    if (any(abs(v.share) > 1.001 * max(vec2f(1.0), 0.5 * pixel))) { discard; }
+    let part = min(vec2f(1.0), 2.0 / max(pixel, vec2f(1e-6)));
+    cover = part.x * part.y;
   }
   let orm = textureSample(ormTex, anisoRepeat, v.uv);
   let tn = textureSample(normalTex, anisoRepeat, v.uv).xyz * 2.0 - 1.0;
@@ -271,6 +327,8 @@ fn blackbody(T: f32) -> vec3f {
   } else if (shading == MATERIAL_TERRAIN || shading == MATERIAL_REGOLITH) {
     o.extra.a = encodeShadowSoftness(material.misc.y);
   }
+  // (The blend's weight: the alpha that is stored stays the deck's. A coat is as much of one as the mark covers.)
+  if (material.cutout.y > 0.0) { o.albedo.a = cover; o.material.a = cover; o.extra.b *= cover; }
   return o;
 }
 `;
@@ -606,19 +664,31 @@ export function createMeshSystem(args: {
     { format: RENDER_FORMATS.gbufferExtra },
     { format: RENDER_FORMATS.hdr },
   ];
-  const gbufferPipelines: Tracked<{ back: GPURenderPipeline; none: GPURenderPipeline }> = shaders.tracked(() => {
+  // A mark changes the colour (RT0), the roughness and the metalness (RT2) of the face under it, by the part of the pixel it covers,
+  // and brings its clear coat (RT4), as rough as its own is. The rest stays the face's: its relief, its occlusion, its motion.
+  const paint: GPUBlendState = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } };
+  const coat: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'max' }, alpha: { srcFactor: 'one', dstFactor: 'zero', operation: 'add' } };
+  const { RED, GREEN, BLUE, ALPHA, ALL } = GPUColorWrite;
+  const marked: Record<number, { blend: GPUBlendState; writeMask: number }> = { 0: { blend: paint, writeMask: ALL }, 2: { blend: paint, writeMask: RED | GREEN }, 4: { blend: coat, writeMask: BLUE | ALPHA } };
+  const markTargets = gbufferTargets.map((t, i): GPUColorTargetState => ({ ...t, writeMask: 0, ...marked[i] }));
+  const gbufferPipelines: Tracked<{ back: GPURenderPipeline; none: GPURenderPipeline; mark: GPURenderPipeline }> = shaders.tracked(() => {
     const module = shaders.createModule('mesh.gbuffer', GBUFFER_SHADER);
     const layout = device.createPipelineLayout({ label: 'mesh.gbuffer', bindGroupLayouts: [frameLayout, batchLayout, materialLayout] });
-    const make = (cullMode: GPUCullMode): GPURenderPipeline =>
+    const make = (name: string, cullMode: GPUCullMode, targets: GPUColorTargetState[], depth: Omit<GPUDepthStencilState, 'format'>): GPURenderPipeline =>
       device.createRenderPipeline({
-        label: `mesh.gbuffer.${cullMode}`,
+        label: `mesh.gbuffer.${name}`,
         layout,
         vertex: { module, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
-        fragment: { module, entryPoint: 'fs', targets: gbufferTargets },
+        fragment: { module, entryPoint: 'fs', targets },
         primitive: { topology: 'triangle-list', cullMode, frontFace: 'ccw' },
-        depthStencil: { format: RENDER_FORMATS.depth, depthWriteEnabled: true, depthCompare: 'greater' },
+        depthStencil: { format: RENDER_FORMATS.depth, ...depth },
       });
-    return { back: make('back'), none: make('none') };
+    const solid = { depthWriteEnabled: true, depthCompare: 'greater' } as const;
+    return {
+      back: make('back', 'back', gbufferTargets, solid),
+      none: make('none', 'none', gbufferTargets, solid),
+      mark: make('mark', 'back', markTargets, { depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 16, depthBiasSlopeScale: 0.25 }),
+    };
   });
   const shadowPipeline: Tracked<GPURenderPipeline> = shaders.tracked(() => {
     const module = shaders.createModule('mesh.shadow', SHADOW_SHADER);
@@ -697,11 +767,13 @@ export function createMeshSystem(args: {
 
     createModel(data, options = {}) {
       if (data.lods.length === 0) throw new Error(`model ${data.name}: no LODs`);
+      // (Marks last: what they are painted on is there by then.)
+      const laid = (g: MeshData['groups'][number]): number => (data.materials[g.material]?.laid ? 1 : 0);
       const lods: GpuLod[] = data.lods.map((mesh, li) => {
         const vcount = mesh.positions.length / 3;
         const masks = mesh.masks ?? new Uint8Array(vcount * 4).fill(255).map((x, i) => (i % 4 === 0 ? 0 : x));
         const { buffer, at } = meshBuffer(`mesh.${data.name}.lod${li}`, [mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, masks, mesh.indices] as ArrayBufferView<ArrayBuffer>[]);
-        return { buffer, at, indexAt: at[5]!, indexCount: mesh.indices.length, groups: mesh.groups };
+        return { buffer, at, indexAt: at[5]!, indexCount: mesh.indices.length, groups: [...mesh.groups].sort((a, b) => laid(a) - laid(b)) };
       });
       const materials: GpuMaterial[] = data.materials.map((def) => {
         const u = new Float32Array(20);
@@ -711,7 +783,7 @@ export function createMeshSystem(args: {
         const e = def.emissive ?? [0, 0, 0];
         u.set([e[0], e[1], e[2], def.clearcoat ?? 0], 8);
         u.set([def.clearcoatRoughness ?? 0.1, def.shadowSoftness ?? 0, def.uvScale?.[0] ?? 1, def.uvScale?.[1] ?? 1], 12);
-        u.set([Math.max(def.alphaCutoff ?? 0, 0), 0, 0, 0], 16);
+        u.set([Math.max(def.alphaCutoff ?? 0, 0), def.laid ? 1 : 0, 0, 0], 16);
         const buffer = device.createBuffer({ label: `mesh.material.${def.name}`, size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         device.queue.writeBuffer(buffer, 0, u);
         // The textures are asked for when the model is first in a batch, or by `requestTextures`.
@@ -937,7 +1009,7 @@ export function createMeshSystem(args: {
                 // A material group without indices draws nothing (see drawCasters).
                 if (mg.count === 0) continue;
                 const mat = g.model.materials[mg.material]!;
-                pass.setPipeline(mat.def.doubleSided ? pipes.none : pipes.back);
+                pass.setPipeline(mat.def.laid ? pipes.mark : mat.def.doubleSided ? pipes.none : pipes.back);
                 pass.setBindGroup(2, materialBindGroup(mat));
                 pass.drawIndexed(mg.count, j - i, mg.start, 0, g.first + i);
               }
