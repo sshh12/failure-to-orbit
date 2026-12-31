@@ -8,7 +8,8 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { aeroOut, evalAero, machLookup, refreshAeroCoefficients } from '@/sim/dynamics/aero';
-import { assembleVessel, computeMassProps, structureOf, vesselMass, type Vessel } from '@/sim/vessel';
+import { assembleVessel, computeMassProps, createCraft, structureOf, vesselMass, type Vessel } from '@/sim/vessel';
+import { createPart, emptyVessel } from '@/sim/vessel/assemble';
 import { separateVessel } from '@/sim/vessel/split';
 import { controls, earthAir, eventKey, loadLibrary, makeEnv, run, runAll, VEHICLE } from './helpers';
 
@@ -219,6 +220,19 @@ describe('launch stack', () => {
 });
 
 describe('wreckage', () => {
+  it('an empty tank let go turning end over end is brought to rest by the air', () => {
+    const env = makeEnv({ atmosphere: earthAir });
+    const tank = emptyVessel('tank', 'tank', createCraft(defs.vehicles[VEHICLE]!, { craftId: 'tank' }));
+    tank.parts.push(createPart('tank', defs.parts['tank-lh2-9m']!, 'debris'));
+    for (const p of tank.parts) p.resources = p.resources.map(() => 0);
+    computeMassProps(tank);
+    tank.r = { x: 0, y: env.radius + 6000, z: 0 };
+    tank.v = { x: 0, y: -60, z: 0 };
+    tank.w = { x: 0, y: 0, z: 1 };
+    run(tank, env, 20, controls());
+    expect(v3.len(tank.w)).toBeLessThan(0.1);
+  });
+
   it('an engine that has come loose falls as fast as the air lets it, not as in a vacuum', () => {
     const env = makeEnv({ atmosphere: earthAir });
     const stack = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });

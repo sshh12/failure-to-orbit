@@ -11,6 +11,8 @@ import { AERO_AXISYM, AERO_CAPSULE, AERO_LUMP, type AeroElem, type Structure } f
 import type { Vessel } from '../vessel/types';
 
 export const FLAT_PLATE_CD = 1.28;
+/** Of a cylinder's length: how far from its middle the two points lie whose mean is that of the whole side (Gauss). */
+const SIDE_POINTS = 1 / (2 * Math.sqrt(3));
 /** Axial-force factor of a blunt capsule flying apex-first, relative to shield-first. */
 export const CAPSULE_APEX_FIRST_FACTOR = 0.6;
 /** Drag coefficient of a blunt capsule flying side on, over the area of its base. */
@@ -139,22 +141,27 @@ export function evalAero(vessel: Vessel, st: Structure, rho: number, vx: number,
         out.ty += az * fx - ax * fz;
         out.tz += ax * fy - ay * fx;
       }
-      // Cross-flow on the side area, at the centre of pressure.
-      const cx = ux - va * e.ax;
-      const cy = uy - va * e.ay;
-      const cz = uz - va * e.az;
-      const cl = Math.sqrt(cx * cx + cy * cy + cz * cz);
-      if (cl > 0) {
-        const k = -half * e.ld * e.cdCross * cl;
+      // Cross-flow on the side, half of it at each of two points about the centre of pressure: they feel the part's own turning,
+      // and brake it as the whole side would.
+      const arm = (SIDE_POINTS * e.ld) / e.diameter;
+      for (let end = -1; end <= 1; end += 2) {
+        const at = end * arm;
+        const sx = lx + at * e.ax;
+        const sy = ly + at * e.ay;
+        const sz = lz + at * e.az;
+        const cx = vx + (wy * sz - wz * sy) - va * e.ax;
+        const cy = vy + (wz * sx - wx * sz) - va * e.ay;
+        const cz = vz + (wx * sy - wy * sx) - va * e.az;
+        const k = -0.5 * half * e.ld * e.cdCross * Math.sqrt(cx * cx + cy * cy + cz * cz);
         const fx = k * cx;
         const fy = k * cy;
         const fz = k * cz;
         out.fx += fx;
         out.fy += fy;
         out.fz += fz;
-        out.tx += ly * fz - lz * fy;
-        out.ty += lz * fx - lx * fz;
-        out.tz += lx * fy - ly * fx;
+        out.tx += sy * fz - sz * fy;
+        out.ty += sz * fx - sx * fz;
+        out.tz += sx * fy - sy * fx;
       }
     } else if (e.kind === AERO_CAPSULE) {
       capsule(e, rho, ux, uy, uz, wx, wy, wz, out, lx, ly, lz);
