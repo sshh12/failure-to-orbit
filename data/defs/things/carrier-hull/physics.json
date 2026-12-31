@@ -15,6 +15,7 @@
   "modules": [
     {
       "type": "hull",
+      "bind": { "sway": { "channel": "sway" }, "twist": { "channel": "twist", "gain": -1 } },
       "waterline": { "length": 317, "beam": 40.84, "draught": 11.3, "depth": 30, "cwp": 0.77 },
       "gm": 3.4,
       "kg": 14.3,

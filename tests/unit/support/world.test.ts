@@ -223,7 +223,7 @@ describe('what a rider lays on its carrier', () => {
 describe('a wire across a deck', () => {
   it('is found by the hook that comes near it, with the way the ship makes', () => {
     const ship = track(sailing);
-    const w = world([{ carrier: 2, at: ship, placed: [], devices: [{ type: 'wire', key: { craft: 'ship', part: 'hull' }, module: 3, a: v3.new(-12, -80, 0.1), b: v3.new(12, -80, 0.1), taken: false }] }]);
+    const w = world([{ carrier: 2, at: ship, placed: [], devices: [{ type: 'wire', key: { craft: 'ship', part: 'hull' }, module: 3, a: v3.new(-12, -80, 0.1), b: v3.new(12, -80, 0.1), def: { type: 'wire' } }] }]);
     const f = ship(1);
     const out: DeviceHit[] = [];
     const near = (y: number): number => w.devices('wire', v3.add(f.o, quat.rotate(f.r, v3.new(3, y, 0.1))), 3, 1, out);

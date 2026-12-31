@@ -17,7 +17,7 @@ import { nameStations } from '../vessel/stationState';
 import type { PartRuntime, StationRuntime, Vessel } from '../vessel/types';
 import { lawOf } from './laws';
 import { machineLevel, machineOf } from './machine';
-import { assistView } from './view';
+import { assistView, type Frames } from './view';
 
 /** A channel is moved when it is this far from its rest: less is a worn stick. */
 const EDGE = 0.05;
@@ -359,7 +359,7 @@ export function handOverAll(s: StationRuntime, profile: Profile, dt: number): vo
 }
 
 /** Once a control tick, before the vessel is stepped: who drives, then what the modules get. */
-export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, dt: number): void {
+export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, dt: number, frames: Frames = () => null): void {
   nameStations(vessel);
   for (let i = 0; i < vessel.parts.length; i++) {
     const part = vessel.parts[i]!;
@@ -372,7 +372,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
       const { assist } = profile.def;
       const law = assist ? lawOf(assist.law) : null;
       if (law === null) answer(s, profile);
-      else law.step(s, assistView(vessel, env, dt), s.applied);
+      else law.step(s, assistView(vessel, env, dt, profile.def, part.craft, frames), s.applied);
     }
   }
 }

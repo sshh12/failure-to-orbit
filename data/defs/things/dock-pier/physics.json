@@ -7,7 +7,7 @@
   "crashTolerance": 8,
   "joint": { "maxAccelG": 50 },
   "modules": [
-    { "type": "fender", "id": "fender", "from": "fender-a", "to": "fender-b", "count": 2, "k": 2750000, "damping": 0.21, "max": 1670000 },
+    { "type": "fender", "id": "fender", "from": "fender-a", "to": "fender-b", "count": 2, "k": 2750000, "damping": 0.21, "max": 3200000 },
     { "type": "light", "id": "lamps", "params": { "intensity": 3 }, "bind": { "on": { "channel": "lights" } } }
   ]
 }

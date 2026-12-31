@@ -17,6 +17,8 @@ import { placeIn, sameFrame } from '../person/frames';
 import type { PersonWorld } from '../person/stride';
 import { aim, type Instant, solidOf, type Solid } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
+import { landed } from '../support/hold';
+import { moored } from '../support/moored';
 import type { SettlementSolid } from '../settlement/types';
 import type { GroundHit, NearPiece, SupportWorld } from '../support/types';
 import { seaOf } from '../support/water';
@@ -161,7 +163,23 @@ export class Surroundings implements PersonWorld {
     return { o, r, v, w: quat.rotateInv(r, system.spin(ref.body)) };
   }
 
-  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with their body, free ones fall. */
+  /** Where a frame will be in `seconds`: a body and what stands on it as they turn, everything else straight on. */
+  later(ref: FrameRef, seconds: number): FrameState | null {
+    const f = this.now(ref);
+    if (f === null || seconds === 0) return f;
+    if (ref.kind !== 'part') return this.free(ref, this.tick + seconds * TICKS_PER_SECOND);
+    const found = this.find(ref);
+    if (found !== null && (found.rec === null || landed(found.rec.vessel))) {
+      const body = { kind: 'body', body: this.island.bodyId } as const;
+      const b = this.now(body)!;
+      const back = quat.conj(b.r);
+      const at = { p: quat.rotate(back, v3.sub(f.o, b.o)), q: quat.normalize(quat.mul(back, f.r)), v: v3.zero(), w: v3.zero() };
+      return carried(this.free(body, this.tick + seconds * TICKS_PER_SECOND)!, at);
+    }
+    return { ...f, o: v3.addScaled(f.o, f.v, seconds), r: quat.normalize(quat.mul(f.r, quat.fromRotVec(v3.scale(f.w, seconds)))) };
+  }
+
+  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with their body, those afloat straight on, free ones fall. */
   earlier(ref: FrameRef, tick: number): FrameState | null {
     if (ref.kind !== 'part') return this.free(ref, tick);
     const f = this.find(ref);
@@ -170,7 +188,8 @@ export class Surroundings implements PersonWorld {
     const thing = this.thingAt(f);
     const turn = quat.conj(thing.r);
     const at: FrameState = { o: quat.rotate(turn, v3.sub(now.o, thing.o)), r: quat.normalize(quat.mul(turn, now.r)), v: v3.zero(), w: v3.zero() };
-    if (f.rec === null || f.rec.vessel.hold !== null) {
+    const lies = f.rec !== null && moored(f.rec.vessel);
+    if (f.rec === null || (f.rec.vessel.hold !== null && !lies)) {
       const body = { kind: 'body', body: this.island.bodyId } as const;
       const [a, b] = [this.free(body, tick)!, this.now(body)!];
       const back = quat.conj(b.r);
@@ -178,7 +197,7 @@ export class Surroundings implements PersonWorld {
       return carried(carried(a, asMotion(fixed)), asMotion(at));
     }
     const dt = (this.tick - tick) / TICKS_PER_SECOND;
-    const g = this.gravity(thing.o, 4);
+    const g = lies ? v3.zero() : this.gravity(thing.o, 4);
     const was: FrameState = {
       o: v3.addScaled(v3.addScaled(thing.o, thing.v, -dt), g, (dt * dt) / 2),
       v: v3.addScaled(thing.v, g, -dt),

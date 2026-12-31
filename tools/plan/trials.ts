@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { seaTrials } from './sailing';
 
 const VEHICLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'defs', 'vehicles');
 
@@ -153,15 +154,16 @@ type Domain = 'air' | 'ground' | 'sea';
 const WORDS: Record<Domain, string> = { air: 'fly', ground: 'drive', sea: 'sail' };
 
 /** How a vehicle is measured in each domain the simulation can move it in. */
-const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = {};
+const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = { sea: seaTrials };
 
 /** What a vehicle moves on, from its modules. */
 function domainsOf(defs: DefLibrary, vehicle: VehicleDef): Domain[] {
   const kinds = new Set(vehicle.parts.flatMap((p) => defs.parts[p.def]?.modules.map((m) => m.type) ?? []));
   const out: Domain[] = [];
-  if (kinds.has('surface')) out.push('air');
-  else if (kinds.has('wheels')) out.push('ground');
+  // (The wheel a helmsman turns is moved like the flap of a wing.)
   if (kinds.has('hull')) out.push('sea');
+  else if (kinds.has('surface')) out.push('air');
+  else if (kinds.has('wheels')) out.push('ground');
   return out;
 }
 

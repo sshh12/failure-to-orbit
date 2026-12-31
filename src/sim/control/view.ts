@@ -1,5 +1,6 @@
 /** What a vessel says of itself to the law of a station. Worked out as it is asked: most laws ask little. */
-import type { AssistView } from '@/core/contracts/control';
+import type { AssistView, ControlProfile } from '@/core/contracts/control';
+import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -8,16 +9,22 @@ import type { Vessel } from '../vessel/types';
 
 const NO_HANDLING: Readonly<Record<string, number>> = Object.freeze({});
 
-export function assistView(vessel: Vessel, env: () => VesselEnvironment, dt: number): AssistView {
+/** Where a frame is `ahead` seconds from now, in the axes the vessel's state is in; null: it is not here. */
+export type Frames = (ref: FrameRef, ahead: number) => FrameState | null;
+
+/** `craft`: whose station it is, by its place in the vessel. */
+export function assistView(vessel: Vessel, env: () => VesselEnvironment, dt: number, profile: ControlProfile, craft: number, frames: Frames): AssistView {
   const place = (): Vec3 => {
     const { origin } = env();
     return origin ? v3.add(vessel.r, origin.r) : vessel.r;
   };
   const axis = (x: number, y: number, z: number): Vec3 => quat.rotate(vessel.q, { x, y, z });
+  const inAxes = (x: Vec3): Vec3 => quat.rotateInv(vessel.q, x);
   return {
     dt,
+    profile,
     get velocity() {
-      return quat.rotateInv(vessel.q, vessel.aero.airVelocity);
+      return inAxes(vessel.aero.airVelocity);
     },
     get attitude() {
       const enu = enuBasis(env().qFixedToInertial, place());
@@ -43,8 +50,13 @@ export function assistView(vessel: Vessel, env: () => VesselEnvironment, dt: num
     // (What a throw gives, what carries the craft and what the air would do are told by the modules a law is written for.)
     effect: () => null,
     support: null,
-    frame: () => null,
-    handling: NO_HANDLING,
+    frame(ref, ahead = 0) {
+      const f = frames(ref, ahead);
+      if (f === null) return null;
+      const { r, v, q } = vessel;
+      return { p: inAxes(v3.sub(f.o, v3.addScaled(r, v, ahead))), v: inAxes(v3.sub(f.v, v)), q: quat.mul(quat.conj(q), f.r), w: f.w };
+    },
+    handling: vessel.crafts[craft]?.vehicle.handling ?? NO_HANDLING,
     air: null,
   };
 }

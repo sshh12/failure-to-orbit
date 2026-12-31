@@ -23,6 +23,7 @@ import { computeNavball } from '../nav/navball';
 import { computeOrbitalReadouts } from '../nav/readouts';
 import { makeOrbit, propagate, type Orbit } from '../orbit/kepler';
 import { standsAt } from '../support/hold';
+import { moored } from '../support/moored';
 import { G_DOSE_LIMIT, helmCraft, nextLiveStage, shownRadarAltitude, stagingInfo, surfaceSituation, toVesselSnapshot, vesselReadouts, type Vessel } from '../vessel';
 import type { RenderRoot } from './frame';
 import { dockingReadout } from './docking';
@@ -146,7 +147,7 @@ export function present(frames: BodyFrames, e: ViewVessel, snap: VesselSnapshot,
     snap.vRoot = atOrigin ? v3.clone(vel) : v3.add(bodyVel, snap.v);
     return;
   }
-  const stands = standsAt(v);
+  const stands = moored(v) ? null : standsAt(v);
   if (stands !== null) {
     // Landed vessels ride the body: evaluate exactly at the presentation time.
     const qf = frames.orientPresented(e.bodyId, tick, lag);
@@ -173,6 +174,9 @@ export function present(frames: BodyFrames, e: ViewVessel, snap: VesselSnapshot,
     snap.r = v3.lerp(e.previous.r, v.r, alpha);
     snap.v = v3.lerp(e.previous.v, v.v, alpha);
     snap.q = quat.slerp(e.previous.q, v.q, alpha);
+  } else if (moored(v)) {
+    // (Come to this tick by a leap: as she goes there.)
+    snap.r = v3.addScaled(v.r, v.v, -lag);
   } else if (e.tier === 'reduced') {
     snap.r = v3.addScaled(v.r, v.v, utP - utOfTick(e.reducedTick));
   } else return;

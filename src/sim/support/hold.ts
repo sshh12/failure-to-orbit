@@ -15,6 +15,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { turnedBy } from '../frames/carriers';
 import type { MassProps, Vessel } from '../vessel/types';
+import { moored, rideSwell } from './moored';
 
 export type HoldKind = Hold['kind'];
 
@@ -33,6 +34,12 @@ export const standsAt = (v: Pick<Vessel, 'hold'>): Hold | null => (landed(v) && 
 
 /** It is held, and what it stands on stands still: the body, or what was built there. What only rides something else is under way with it. */
 export const landed = (v: Pick<Vessel, 'hold'>): boolean => v.hold !== null && v.hold.frame.kind === 'body';
+
+/** It lies where it is by itself, not by what it was built with: a blow, a loss or a new load sets it free. */
+export const atRest = (h: Hold | null | undefined): boolean => h?.kind === 'asleep' || h?.kind === 'moored';
+
+/** What stands on it stands on the body: it is held there, and no sea moves it. */
+export const stock = (v: Pick<Vessel, 'hold'>): boolean => landed(v) && !moored(v);
 
 /** The hold of what stood at `from`, for something at `to` beside it, both in one set of axes. */
 export function beside(h: Hold, from: Pose, to: Pose): Hold {
@@ -68,9 +75,13 @@ function onBody(kind: HoldKind, vessel: Vessel, env: VesselEnvironment, turned: 
   return holdOn(kind, { kind: 'body', body: env.bodyId }, quat.rotateInv(turned, vessel.r), quat.normalize(quat.mul(quat.conj(turned), vessel.q)));
 }
 
-/** Place a vessel held on the body where the body has carried it at `env.ut + dt`. */
+/** Place a vessel held on the body where the body, and the sea for one that is moored, has carried it at `env.ut + dt`. */
 export function rideBody(vessel: Vessel, env: VesselEnvironment, dt: number): void {
   const h = placeHold(vessel, env);
+  if (moored(vessel)) {
+    rideSwell(vessel, env, dt);
+    return;
+  }
   const sp = env.spin;
   const turned = turnedBy(env.qFixedToInertial, env.spin, dt);
   const r = quat.rotate(turned, h.p);

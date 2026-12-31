@@ -10,18 +10,25 @@ const WAY_IN = 10;
 /** The two ends of the way to a thing, in its part's own axes; null when the part has nothing of the kind. */
 type Way = (part: PartRuntime, item: string | undefined) => [Vec3Tuple, Vec3Tuple] | null;
 
-const strip =
-  (role: 'landing' | 'berth'): Way =>
-  (part, item) => {
-    const found = part.def.form?.drive.find((d) => d.role === role && d.axis !== undefined && d.axis.length > 1 && (item === undefined || d.id === item));
-    if (!found) return null;
-    const [first, second] = [found.axis![0]!, found.axis![1]!];
-    const last = found.axis![found.axis!.length - 1]!;
-    if (role === 'berth') return [first, last];
-    const along = v3.sub(v3.fromTuple(second), v3.fromTuple(first));
-    const aim = v3.addScaled(v3.fromTuple(first), v3.normalize(along), Math.min(found.aim ?? 0, v3.len(along)));
-    return [[aim.x, aim.y, aim.z], last];
-  };
+const landing: Way = (part, item) => {
+  const found = part.def.form?.drive.find((d) => d.role === 'landing' && d.axis !== undefined && d.axis.length > 1 && (item === undefined || d.id === item));
+  if (!found) return null;
+  const [first, second] = [found.axis![0]!, found.axis![1]!];
+  const last = found.axis![found.axis!.length - 1]!;
+  const along = v3.sub(v3.fromTuple(second), v3.fromTuple(first));
+  const aim = v3.addScaled(v3.fromTuple(first), v3.normalize(along), Math.min(found.aim ?? 0, v3.len(along)));
+  return [[aim.x, aim.y, aim.z], last];
+};
+
+/** A berth is where there are fenders to lie against. */
+const berth: Way = (part, item) => {
+  for (const m of part.def.modules) {
+    if (m.type !== 'fender' || (item !== undefined && m.id !== item)) continue;
+    const [from, to] = [m.from, m.to].map((id) => part.def.form?.marks.find((x) => x.id === id));
+    if (from && to) return [from.at, to.at];
+  }
+  return null;
+};
 
 const WAYS: Readonly<Record<string, Way>> = {
   near: (part) => {
@@ -30,8 +37,8 @@ const WAYS: Readonly<Record<string, Way>> = {
     const out = v3.addScaled(v3.fromTuple(port.pos), v3.normalize(v3.fromTuple(port.dir)), WAY_IN);
     return [port.pos, [out.x, out.y, out.z]];
   },
-  final: strip('landing'),
-  berth: strip('berth'),
+  final: landing,
+  berth,
 };
 
 function pointAt(ctx: ActionContext, set: string, arg: ActionArg): SetPoint | null {
