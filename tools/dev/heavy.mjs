@@ -21,6 +21,8 @@
  * for quick jobs alone, which pass the long ones (slow, mission and multi-client suites) for it: a type check that takes
  * seconds does not wait for hours of tests.
  *
+ * `--urgent` goes before everybody who waits, and stops nobody who runs: for a short look at a live game that is broken.
+ *
  * The files lie in the main checkout's out/locks, so that all worktrees share one gate (HEAVY_LOCK_DIR overrides). Beside another job, a job waits for
  * HEAVY_MIN_FREE_GB (16) of free memory, but not longer than HEAVY_MAX_WAIT_MIN (45); alone it starts at once.
  */
@@ -43,7 +45,7 @@ const UNREADABLE_STALE_MS = 10_000;
 
 function usage(msg) {
   if (msg) console.error(`heavy: ${msg}`);
-  console.error('usage: node tools/dev/heavy.mjs --class=cpu|gpu|bake|stack [--label=text] -- <command> [args...]');
+  console.error('usage: node tools/dev/heavy.mjs --class=cpu|gpu|bake|stack [--label=text] [--urgent] -- <command> [args...]');
   console.error('       node tools/dev/heavy.mjs --status');
   process.exit(2);
 }
@@ -165,6 +167,10 @@ const sep = argv.indexOf('--');
 if (sep < 0 || sep === argv.length - 1) usage('missing "-- <command>"');
 const opts = {};
 for (const a of argv.slice(0, sep)) {
+  if (a === '--urgent') {
+    opts.urgent = true;
+    continue;
+  }
   const m = /^--(class|label)=(.*)$/.exec(a);
   if (!m) usage(`bad option ${a}`);
   opts[m[1]] = m[2];
@@ -181,7 +187,9 @@ const long = cls === 'cpu' && /slow|mission|test:net|run-net|ascent.record/.test
 const longSlots = cls === 'cpu' ? Math.max(1, CAPS.cpu - 1) : CAPS[cls];
 
 const t0 = Date.now();
-const ticketName = `queue-${cls}-${String(t0).padStart(15, '0')}-${process.pid}.ticket`;
+/** An urgent ticket is older than any other by this much, ms. */
+const URGENT_MS = 1e12;
+const ticketName = `queue-${cls}-${String(opts.urgent ? t0 - URGENT_MS : t0).padStart(15, '0')}-${process.pid}.ticket`;
 const ticketFile = path.join(lockDir, ticketName);
 
 /** Whether older waiters of this class are still waiting: 'nobody', 'long' (long jobs alone) or 'quick'. Removes the tickets of dead ones. */

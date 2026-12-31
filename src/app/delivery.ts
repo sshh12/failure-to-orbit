@@ -230,17 +230,30 @@ const subtleSha256 = async (bytes: Uint8Array): Promise<string> => {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 };
 
+/** A server that says to come back later than this has spent its day's allowance: the player is told, not kept waiting, s. */
+const WAITED_OUT_S = 60;
+
+/** Whether an answer that is not the thing asked for is one of a server that is busy or on its way up: asked again it may well be the thing. */
+const passes = (res: Response): boolean => (res.status >= 500 || res.status === 429) && Number(res.headers.get('retry-after') ?? 0) <= WAITED_OUT_S;
+
 /** The endpoint document of this page; null when the page serves none (404). Any other answer that is not the document is an error. */
 export async function readEndpointDocument(fetchFn: FetchFn, url: string): Promise<EndpointDocument | null> {
-  const res = await fetchFn(url, { cache: 'no-cache' });
+  const cut = (e: unknown): never => {
+    throw new OutOfReach(`the endpoint document ${url} did not arrive: ${(e as Error).message}`);
+  };
+  const res = await fetchFn(url, { cache: 'no-cache' }).catch(cut);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`the endpoint document ${url} answered HTTP ${res.status}`);
-  return parseEndpointDocument(await res.json());
+  if (!res.ok) throw new (passes(res) ? OutOfReach : Error)(`the endpoint document ${url} answered HTTP ${res.status}`);
+  return parseEndpointDocument(JSON.parse(await res.text().catch(cut)));
 }
 
-/** The first API candidate of the document that serves a pack list; null when none does (`tried` says which were asked). */
+/**
+ * The first API candidate of the document that serves a pack list; null when each of them says that it has none (`tried` says which
+ * were asked). A candidate that gives no answer has not said so: `OutOfReach`, for whoever asks to ask again.
+ */
 export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, pageUrl: string): Promise<{ url: string | null; tried: string[]; bakes: Record<string, string | null> }> {
   const tried: string[] = [];
+  let silent: Error | null = null;
   for (const base of doc.api) {
     const url = new URL('/packs.json', new URL(base, pageUrl)).href;
     tried.push(url);
@@ -250,17 +263,17 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
         const { sets } = (await res.json()) as Partial<Pick<PackList, 'sets'>>;
         return { url, tried, bakes: Object.fromEntries(Object.entries(sets ?? {}).map(([id, s]) => [id, s.contentHash])) };
       }
-    } catch {
+      if (res.status !== 404) silent ??= new (passes(res) ? OutOfReach : Error)(`the pack list ${url} answered HTTP ${res.status}`);
+    } catch (e) {
       // A candidate that cannot be reached is followed by the next one (the document's order).
+      silent ??= new OutOfReach(`the pack list ${url} did not arrive: ${(e as Error).message}`);
     }
   }
+  if (silent) throw silent;
   return { url: null, tried, bakes: {} };
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** A server that says to come back later than this has spent its day's allowance: the player is told, not kept waiting, s. */
-const WAITED_OUT_S = 60;
 
 /** The boot pack's bytes, checked against the length and the hash the endpoint document states. */
 export async function fetchBootPack(
@@ -275,10 +288,7 @@ export async function fetchBootPack(
     throw new OutOfReach(`the boot pack ${url} did not arrive: ${(e as Error).message}`);
   };
   const res = await fetchFn(url).catch(cut);
-  if (!res.ok) {
-    const passes = (res.status >= 500 || res.status === 429) && Number(res.headers.get('retry-after') ?? 0) <= WAITED_OUT_S;
-    throw new (passes ? OutOfReach : Error)(`the boot pack ${url} answered HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new (passes(res) ? OutOfReach : Error)(`the boot pack ${url} answered HTTP ${res.status}`);
   let bytes: Uint8Array;
   const reader = res.body?.getReader();
   if (reader) {
@@ -423,9 +433,11 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
   };
 
   if (o.askEndpoints === false) return plain(null, 'the dev server serves plain tile files, and its endpoint document was not asked for (&endpoints=1 asks)');
-  const endpoints = await readEndpointDocument(o.fetch, new URL(ENDPOINTS_URL, o.pageUrl).href);
+  // (A start waits for a server that is waking up or a line that dropped a request: the plain files are a development server's.)
+  const patiently = <T,>(ask: () => Promise<T>): Promise<T> => askAgain(ask, sleep, (e) => e instanceof OutOfReach);
+  const endpoints = await patiently(() => readEndpointDocument(o.fetch, new URL(ENDPOINTS_URL, o.pageUrl).href));
   if (!endpoints) return plain(null, 'this page serves no endpoint document');
-  const list = await findPackList(o.fetch, endpoints, o.pageUrl);
+  const list = await patiently(() => findPackList(o.fetch, endpoints, o.pageUrl));
   if (list.url === null) return plain(endpoints, `the endpoint document names no address that serves a pack list: asked ${list.tried.join(', ') || 'none (its "api" list is empty)'}`);
 
   const cache = (o.cache ?? true) && opfsAvailable();
