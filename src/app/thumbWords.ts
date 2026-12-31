@@ -123,14 +123,33 @@ function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyM
 }
 
 const ARROW = /[←→↑↓]$/;
-/** Said of keys, and what it is for thumbs. */
-const SAID: readonly (readonly [RegExp, string])[] = [
-  [/\bthe stage key\b/gi, 'Stage'],
-  [/\b(the )?SAS\b/gi, 'Steady'],
+/** What a scheme calls its controls. */
+export interface Called {
+  /** The control of an act; null: it has none. */
+  (act: string): string | null;
+  /** The names of those that work only while they are held down. */
+  readonly held: ReadonlySet<string>;
+}
+export function calledIn(scheme: Scheme): Called {
+  const acts = scheme.modes.flatMap((m) => m.acts);
+  const words = new Map(acts.map((a) => [a.act, a.label] as const));
+  return Object.assign((act: string) => words.get(act) ?? null, { held: new Set(acts.filter((a) => a.on === 'hold').map((a) => a.label)) });
+}
+/** Said of keys, and what it is for thumbs; `act`: the control that does it, by its name on the glass. */
+const SAID: readonly (readonly [RegExp, string | { act: string }])[] = [
+  [/\bthe stage key\b/gi, { act: 'stage' }],
+  [/\bThe SAS must hold still\b/g, 'The ship must hold still'],
+  // ("Set the SAS to prograde": the holds are a control of their own.)
+  [/\bthe SAS(?= to \w+grade\b)/gi, { act: 'ring:holdMode' }],
+  [/\bthe SAS\b/gi, { act: 'assist' }],
   [/\bHold the key\b/g, 'Keep it pushed'],
-  [/\bShort taps\b/g, 'Short pushes'],
-  // (The number beside the ball is a desk's.)
-  [/ beside the navball\b/g, ''],
+  [/\b([Ss])hort taps\b/g, '$1hort pushes'],
+  [/\blong press\b/g, 'long push'],
+  // (What a desk reads beside and under its ball: here the speed on the strip says what it is measured against, and the card when a burn has done.)
+  [/ beside the navball\b| under the ball\b/g, ''],
+  [/\bthe navball says Target\b/g, 'the speed says To target'],
+  [/\bthe navball says Orbit\b/g, 'the speed says Orbit'],
+  [/\bCut when Δv remaining reads [\d.]+ m\/s\b/g, 'Cut when this card says so'],
   [/\b(any |the )?stick keys?\b/g, 'the stick'],
   [/\bkeys\b/g, 'controls'],
   [/\bkey\b/g, 'control'],
@@ -140,29 +159,45 @@ const SAID: readonly (readonly [RegExp, string])[] = [
 ];
 
 /** A text written for keys, for one who has none. */
-export function forThumbs(text: string): string {
-  let out = text;
-  for (const [from, to] of SAID) out = out.replace(from, to);
+export function forThumbs(text: string, called: Called): string {
+  let out = text.replace(/\bPress (\w+) once more\b/g, (all, name: string) => (called.held.has(name) ? `Hold ${name} down` : all));
+  for (const [from, to] of SAID) {
+    const said = typeof to === 'string' ? to : called(to.act);
+    if (said !== null) out = out.replace(from, said);
+  }
   // ("Slide <- Slide ->" is one control and its ways.)
   return out.replace(/(\S+) ([←→↑↓])((?: \1 [←→↑↓])+)/g, (_, name: string, first: string, more: string) => `${name} ${first}${more.replaceAll(`${name} `, '')}`);
 }
 
 /** `first`: the control that has to be tapped before the one the text names is on the glass. */
-export function dockingForThumbs(v: DockingCardView, first: string | null = null): DockingCardView {
-  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${forThumbs(v.text)}`, action: v.action && { ...v.action, label: forThumbs(v.action.label) } };
+export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null): DockingCardView {
+  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${forThumbs(v.text, called)}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
 }
 
-/** `first`: as for docking. */
-export function cardForThumbs(v: GuideCardView, first: string | null = null): GuideCardView {
+/** `firstOf`: the control that has to be tapped before the one of this name is on the glass; null: it is there. */
+export function cardForThumbs(v: GuideCardView, called: Called, firstOf: (cap: string) => string | null = () => null): GuideCardView {
   const cap = v.key?.caps[0] ?? '';
+  const first = v.key ? firstOf(cap) : null;
   const way = ARROW.exec(cap)?.[0];
   const turns = way === '←' || way === '→';
-  const verb = !v.key ? null : !way ? 'Tap' : v.key.verb === 'Tap' ? 'Nudge' : v.key.verb === 'Press' ? 'Pull' : turns && cap.startsWith('Ball') ? 'Twist' : 'Push';
+  const does = !way ? 'Tap' : v.key?.verb === 'Tap' ? 'Nudge' : v.key?.verb === 'Press' ? 'Pull' : turns && cap.startsWith('Ball') ? 'Twist' : 'Push';
+  // (A control may be called by what is done with it.)
+  const verb = cap.startsWith(`${does} `) ? 'Hold' : does;
+  // (A card that asks for one of the holds means the hold, not the button that switches them all off.)
+  const ring = called('ring:holdMode');
+  const by: Called = ring !== null && cap.startsWith(`${ring} › `) ? Object.assign((act: string) => called(act === 'assist' ? 'ring:holdMode' : act), { held: called.held }) : called;
   return {
     ...v,
-    title: forThumbs(v.title),
-    text: first === null ? forThumbs(v.text) : `${cap} is not on the glass now. ${first} changes what the thumbs do.`,
-    key: first !== null ? { verb: 'Tap', caps: [first] } : v.key && verb ? { verb, caps: v.key.caps } : null,
-    goals: v.goals.map((g) => ({ ...g, title: forThumbs(g.title), steps: g.steps.map((s) => ({ ...s, text: forThumbs(s.text) })) })),
+    title: forThumbs(v.title, by),
+    text: first === null ? forThumbs(v.text, by) : `${cap} is not on the glass now: ${first} brings it.`,
+    key: first !== null ? { verb: 'Tap', caps: [first] } : v.key && { verb, caps: v.key.caps },
+    goals: v.goals.map((g) => ({
+      ...g,
+      title: forThumbs(g.title, called),
+      steps: g.steps.map((s) => {
+        const before = s.keys.map(firstOf).find((x) => x !== null);
+        return { ...s, text: `${before === undefined ? '' : `Tap ${before} first. `}${forThumbs(s.text, called)}` };
+      }),
+    })),
   };
 }

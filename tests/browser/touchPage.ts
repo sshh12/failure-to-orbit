@@ -1,5 +1,5 @@
 /** The glass of any scheme on an empty page, for the seats no flight of the game has yet, and the cards of a flight for what is hard to come by in one. */
-import { cardForThumbs, dockingForThumbs } from '@/app/thumbWords';
+import { calledIn, cardForThumbs, dockingForThumbs, type Called } from '@/app/thumbWords';
 import { definitionsAhead } from '@/app/defsAhead';
 import { profileOf } from '@/core/defs/controls';
 import { loadDefs } from '@/core/defs/loader';
@@ -17,7 +17,7 @@ export async function mount(id: string, mode: string): Promise<void> {
   await glassOn(id, mode, true);
 }
 
-async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host: HTMLElement; holding: ReturnType<typeof createHolding> }> {
+async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host: HTMLElement; holding: ReturnType<typeof createHolding>; called: Called }> {
   const defs = await loadDefs(definitionsAhead('/defs'));
   const scheme = joinScheme(defs.schemes![profileOf(defs, id).scheme]!, defs.schemes!['common']!);
   document.body.replaceChildren();
@@ -31,7 +31,7 @@ async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host:
   glass.setVisible(true);
   glass.setBare(bare);
   glass.draw({ grips: [], pushes: {}, levers: {}, on: new Set(), lead: null, holding: null, ring: null });
-  return { host, holding };
+  return { host, holding, called: calledIn(scheme) };
 }
 
 const guide = (title: string, text: string, key: GuideCardView['key']): GuideCardView => ({ tone: 'do', heading: 'Launch', stages: ['1', '2', '3', '4', '5'], stage: 1, title, text, key, progress: null, goals: [] });
@@ -40,18 +40,18 @@ const ALONGSIDE = { title: "Docking with Ada's Kestrel", tone: 'warn', scope: { 
 
 /** What a card has to say, short and long. */
 const CARDS = {
-  guide: () => cardForThumbs(guide('Open the throttle', 'Full power. The engines light when you fire the first stage.', { verb: 'Press', caps: ['Thr ↑'] })),
-  'guide-long': () => cardForThumbs(guide('Slow the fall: point backwards', 'Orbit is out of reach, and from here the fall would be too hard for the crew. The engines can slow the ship first.', { verb: 'Press', caps: ['Hold › Retro'] })),
-  'guide-mode': () => cardForThumbs(guide('Open the throttle', '', { verb: 'Press', caps: ['Thr ↑'] }), 'Slide'),
-  dock: () => dockingForThumbs({ ...ALONGSIDE, text: 'Stop here and slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.' }),
-  'dock-mode': () => dockingForThumbs({ ...ALONGSIDE, text: 'Stop here and slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.' }, 'Slide'),
-  'dock-offer': () => dockingForThumbs({ title: 'Ada is near', text: '142 m from port to port.', tone: 'do', scope: null, action: { label: 'Dock', title: '' } }),
-} satisfies Record<string, () => GuideCardView | DockingCardView>;
+  guide: (called) => cardForThumbs(guide('Open the throttle', 'Full power. The engines light when you fire the first stage.', { verb: 'Press', caps: ['Thr ↑'] }), called),
+  'guide-long': (called) => cardForThumbs(guide('Slow the fall: point backwards', 'Orbit is out of reach, and from here the fall would be too hard for the crew. The engines can slow the ship first.', { verb: 'Press', caps: ['Hold › Retro'] }), called),
+  'guide-mode': (called) => cardForThumbs(guide('Open the throttle', '', { verb: 'Press', caps: ['Thr ↑'] }), called, () => 'Slide'),
+  dock: (called) => dockingForThumbs({ ...ALONGSIDE, text: 'Stop here and slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.' }, called),
+  'dock-mode': (called) => dockingForThumbs({ ...ALONGSIDE, text: 'Stop here and slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.' }, called, 'Slide'),
+  'dock-offer': (called) => dockingForThumbs({ title: 'Ada is near', text: '142 m from port to port.', tone: 'do', scope: null, action: { label: 'Dock', title: '' } }, called),
+} satisfies Record<string, (called: Called) => GuideCardView | DockingCardView>;
 export type CardName = keyof typeof CARDS;
 
 /** Draws one card of a rocket's flight in the hands with the controls about it; tells the parts of it that cannot all be seen, and the size its text has. */
 export async function mountCard(name: CardName): Promise<{ hidden: string[]; text: number }> {
-  const { host, holding } = await glassOn('rocket', name.startsWith('dock') ? 'slide' : 'turn', false);
+  const { host, holding, called } = await glassOn('rocket', name.startsWith('dock') ? 'slide' : 'turn', false);
   const style = document.createElement('style');
   style.textContent = HUD_CSS + FRIENDS_CSS + DOCKING_CSS + PHONE_CSS;
   document.head.append(style);
@@ -67,7 +67,7 @@ export async function mountCard(name: CardName): Promise<{ hidden: string[]; tex
   phone.card(card.root);
   card.root.prepend(docking.root);
   phone.arrange(holding.now!.screen, holding.now!.text);
-  const view = CARDS[name]();
+  const view = CARDS[name](called);
   if ('stages' in view) {
     docking.show(null);
     card.show(view);
