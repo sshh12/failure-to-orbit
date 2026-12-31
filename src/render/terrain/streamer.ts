@@ -588,8 +588,11 @@ export class TileStreamer {
     };
     const o = this.options;
     const device = this.ctx.device;
-    // WHAT A VIEW NEEDS NOW GOES FIRST (poolPolicy.ts): in the order of the upload, and in whose layer it may take.
-    if (this.arrived.length > 1) this.arrived.sort((p, q) => Number(neededNow(q.node, this.frame)) - Number(neededNow(p.node, this.frame)));
+    // WHAT SOMEBODY WAITS FOR GOES FIRST, THEN WHAT A VIEW NEEDS NOW (poolPolicy.ts): in the order of the upload, and in whose layer it may take.
+    if (this.arrived.length > 1) {
+      const need = (n: TileNode): number => (n.awaited && n.wantedFrame >= this.frame - STALE_FRAMES ? 2 : neededNow(n, this.frame) ? 1 : 0);
+      this.arrived.sort((p, q) => need(q.node) - need(p.node));
+    }
     const fresh = { normals: [] as number[], albedo: [] as number[], aux: [] as number[], night: [] as number[] };
     let count = 0;
     let i = 0;
