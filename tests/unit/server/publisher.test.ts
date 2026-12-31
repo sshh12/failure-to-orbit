@@ -33,12 +33,13 @@ function rig(over: Partial<PublisherSettings> = {}, sessions: string[] = []) {
   };
   let sent = 0;
   let open = true;
+  let busy = false;
   const pub = new Publisher({
     settings: { ...PUBLISHER_DEFAULTS, ...over },
     now: () => now,
     source: () => (open ? source : null),
     state: () => (open ? 'open' : 'maintenance'),
-    lobby: () => ({ id: 'lobby', name: 'Public', region: 'local', kind: 'public', build: 'b1', defsHash: 'h1', tiles: { earth: 'e1' }, softCap: 20, timeModelSummary: 'one clock' }),
+    lobby: () => ({ id: 'lobby', name: 'Public', region: 'local', kind: 'public', build: 'b1', defsHash: 'h1', tiles: { earth: 'e1' }, softCap: 20, busy, timeModelSummary: 'one clock' }),
     liveSession: (token) => sessions.includes(token),
     encodeCensus: (d) => encodeDocument(d),
     sent: (bytes) => {
@@ -47,7 +48,7 @@ function rig(over: Partial<PublisherSettings> = {}, sessions: string[] = []) {
   });
   const get = (path: string, more: Partial<PubRequest> = {}): Promise<PubResponse | null> => pub.handle({ method: 'GET', path, since: null, authorization: null, acceptsGzip: true, address: '10.0.0.1', ...more });
   const json = <T>(r: PubResponse | null): T => JSON.parse((r!.headers['Content-Encoding'] === 'gzip' ? gunzipSync(r!.body) : Buffer.from(r!.body)).toString('utf8')) as T;
-  return { pub, get, json, asked, sent: () => sent, advance: (ms: number) => (now += ms), now: () => now, close: () => (open = false) };
+  return { pub, get, json, asked, sent: () => sent, advance: (ms: number) => (now += ms), now: () => now, close: () => (open = false), slows: () => (busy = true) };
 }
 
 /** `n` readers that obey the publisher (its `pollAfterS` with the client's quarter of jitter, a 429's Retry-After), for `seconds` of the rig's clock. */
@@ -103,8 +104,10 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
     expect(a.body.length).toBeLessThan(1000);
     for (let i = 0; i < 20; i++) await r.get('/live.json');
     expect(r.asked.live).toBe(1);
+    // A server that is too busy for one more says that they would wait, though there are places.
+    r.slows();
     r.advance(1001);
-    await r.get('/live.json');
+    expect(r.json<LiveDocument>(await r.get('/live.json')).lobbies[0]).toMatchObject({ online: 3, softCap: 20, status: 'queued' });
     expect(r.asked.live).toBe(2);
     const status = r.json<StatusDocument>(await r.get('/status.json', { acceptsGzip: false }));
     expect(status).toEqual({ pollAfterS: 4, state: 'open', build: 'b1', defsHash: 'h1', rulesId: 'default', rulesVersion: 1, liveTick: 1000, tiles: { earth: 'e1' }, online: 3, softCap: 20 });

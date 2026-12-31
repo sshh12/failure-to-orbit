@@ -246,7 +246,7 @@ set aside and logged; it must never keep the universe from opening.
 |---|---|
 | protocol | pages load anew |
 | tables | wiped (from the day the live town stands: migrated step by step) |
-| island and vessel bytes | islands that cannot be read are dropped; each vessel goes back to its document |
+| island and vessel bytes | the server before waits up to ten minutes for ships under way; then islands that cannot be read are dropped, and each vessel goes back to its document |
 | each kind of document | read by the definitions of the day |
 
 What rests or coasts is a **document** (`src/universe/documents.ts`): JSON that names a ship's vehicle and says only what differs from it,
