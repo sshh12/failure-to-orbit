@@ -43,7 +43,7 @@ async function follow(hand: keyof typeof HANDS, seconds: number, until: () => bo
   let [down, last]: [string | null, number] = [null, -Infinity];
   for (let t = 0; t < seconds && !until(); t += FRAME) {
     const key = shown();
-    const doing = fingers.at(key ? `${sees(`${GUIDE} .gtitle`).replace(/\d+/g, '')} ${key.code}` : '', key, key !== null && !key.button, t);
+    const doing = fingers.at(key ? `${sees(`${GUIDE} .gtitle`).replace(/\d+/g, '')} ${key.verb} ${key.code}` : '', key, key !== null && !key.button, t);
     if (doing?.act.button && (doing.first || t - last > AGAIN)) {
       last = t;
       page.hold(doing.act.code, true);
@@ -75,6 +75,16 @@ it.each(['slow', 'rough'] as const)('leads %s hands from the pad to orbit', asyn
   expect(await follow(hand, 900, () => inOrbit(flight)() || sees(GUIDE).includes('The way is lost'))).toBe(true);
   expect(sees(GUIDE)).not.toContain('The way is lost');
   expect(find('.gstep')!.written()).toContain('GUIDE');
+  expect(flight.errors).toEqual([]);
+}, 300_000);
+
+it('has slow hands bring a heavy ship about in orbit within two minutes, and then skips what there is to wait for', async () => {
+  const flight = await fly(defs, 'qa-lunar-orbit');
+  await tap(AUTO);
+  await tap(row('site reach'));
+  await tap(on('guide'));
+  const from = flight.game.snapshot().simUt;
+  expect(await follow('slow', 120, () => flight.game.snapshot().simUt - from > 1800)).toBe(true);
   expect(flight.errors).toEqual([]);
 }, 300_000);
 

@@ -42,12 +42,10 @@ const DONE = 1.2 * DEG;
 /** A new turn waits until the last one has come to rest, rad/s; but not where the nose is this far off and goes no nearer. */
 const REST = 1 * DEG;
 const FAR = 20 * DEG;
-/**
- * A stick key is let go so many seconds of turning early: a hand is late, and the ship turns on until the SAS has stopped it. The turn of a
- * key that is held down goes on for as long as the player takes to read the next card.
- */
-const TAP_LEAD = 1.2;
-const HOLD_LEAD = 3;
+/** A stick key is let go so many seconds of turning early: a hand is late. After one that was held down the ship also turns on until the SAS has stopped it. */
+const LATE = 1.2;
+/** The least a stick is taken to do, rad/s^2. */
+const FAINT = 1e-3;
 /**
  * A ship that gains less than this from a stick held over, rad/s^2, wants the key held down: taps do not move it. A turn wider than `WIDE`,
  * rad, has room for a ship that gains as much more. It is known after so long with the stick over, s.
@@ -367,21 +365,27 @@ export class Guide {
       yawLeft: { left: -x, rate: w.z },
     };
     const { time, gained } = this.stick;
-    // (What it does until the hand has let go: it turns on, and a key that is held makes it faster meanwhile.)
+    // (A key that is held makes it faster until the hand has let go, and the SAS takes as long to stop it as the stick took to turn it.)
     const brings = (key: StickKey, hold: boolean): boolean => {
-      const lead = hold ? HOLD_LEAD : TAP_LEAD;
-      const adds = hold ? ((0.5 * gained) / time) * lead ** 2 : 0;
-      return keys[key].left - lead * keys[key].rate - adds < DONE;
+      const { left, rate } = keys[key];
+      if (!hold) return left - LATE * rate < DONE;
+      const gains = Math.max(FAINT, gained / time);
+      const fastest = rate + gains * LATE;
+      return left - (LATE * (rate + fastest)) / 2 - (fastest * Math.abs(fastest)) / (2 * gains) < DONE;
     };
+    // (A key that would have to be let go of at once is tapped, and one that is not needed at all is not shown.)
+    const wantsHold = (key: StickKey): boolean => time > KNOWN && gained < SLUGGISH * Math.max(1, off / WIDE) * time && !brings(key, true);
     if (this.turn !== null) {
-      this.turn = brings(this.turn.key, this.turn.hold) ? null : { ...this.turn, off };
+      // (How the ship takes the stick shows while it turns, and the SAS undoes the taps on a heavy one.)
+      const { key } = this.turn;
+      const hold = this.turn.hold || wantsHold(key);
+      this.turn = brings(key, hold) ? null : { key, hold, off };
       return;
     }
     if (off < (s.appliedControls.throttle > SHUT ? OFF_BURNING : OFF)) return;
     const [key, { rate }] = (Object.entries(keys) as [StickKey, { left: number; rate: number }][]).reduce((a, b) => (b[1].left > a[1].left ? b : a));
     if (spin > REST && !(off > FAR && rate < REST)) return;
-    // (A key that would have to be let go of at once is tapped, and one that is not needed at all is not shown.)
-    const hold = time > KNOWN && gained < SLUGGISH * Math.max(1, off / WIDE) * time && !brings(key, true);
+    const hold = wantsHold(key);
     if (!brings(key, hold)) this.turn = { key, hold, off };
   }
 }
