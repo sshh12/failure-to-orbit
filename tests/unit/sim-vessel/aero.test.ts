@@ -123,6 +123,15 @@ describe('lifting capsule', () => {
     const q = 0.5 * 0.01 * 3000 * 3000;
     expect(capsuleAt(v, 0).drag).toBeCloseTo(q * table.refArea * 1.45, -1);
   });
+
+  it('side on, the air stops it too: 0.4 to 0.9 on the area of its base, as the wind tunnel found', () => {
+    const v = entryCapsule(0.9);
+    const table = defs.parts['kestrel-capsule']!.aero!.find((e) => e.kind === 'bluntCapsule');
+    if (!table || table.kind !== 'bluntCapsule') throw new Error('no table');
+    const cd = capsuleAt(v, 90).drag / (0.5 * 0.01 * 3000 * 3000 * table.refArea);
+    expect(cd).toBeGreaterThan(0.4);
+    expect(cd).toBeLessThan(0.9);
+  });
 });
 
 describe('launch stack', () => {

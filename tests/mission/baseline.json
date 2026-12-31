@@ -10,7 +10,7 @@
    "Event mission time is ut - startUt of the same record."
   ]
  },
- "stateHash": "ca8608be0df39244",
+ "stateHash": "a6bd617d049e07fb",
  "steps": 585896,
  "railsAdvances": 64563,
  "controlTicks": 211040,
@@ -1229,36 +1229,36 @@
    "bodyId": "earth",
    "situation": "splashed",
    "r": [
-    -1288424.487439098,
-    6001954.114827089,
-    1704740.8738164003
+    -1288424.487448349,
+    6001954.114832659,
+    1704740.8737904124
    ],
    "v": [
-    -437.72887619707205,
-    -93.67443254105012,
-    0.07258967050367504
+    -437.72887620685185,
+    -93.67443268025409,
+    0.07258963563244285
    ],
-   "apoapsisAltitude": -0.23234997782856226,
-   "periapsisAltitude": -6360781.159591657,
-   "latitude": 0.2708787203062048,
-   "longitude": -2.4726132820070137,
-   "altitudeAsl": -0.23678285535424948,
-   "speedOrbital": 447.6403042762679,
-   "speedSurface": 0.2946467093187268,
+   "apoapsisAltitude": -0.232349818572402,
+   "periapsisAltitude": -6360781.159591181,
+   "latitude": 0.2708787203019637,
+   "longitude": -2.47261328200573,
+   "altitudeAsl": -0.23678269237279892,
+   "speedOrbital": 447.64030428658873,
+   "speedSurface": 0.2946465752829683,
    "mass": 4867.446335088908,
    "data": {
     "ut": 938921316.6166667,
     "met": 679897.7583333254,
-    "altitude": -0.24169228319078684,
+    "altitude": -0.24169211834669113,
     "radarAltitude": 0,
-    "latitudeDeg": 15.520207434293804,
-    "longitudeDeg": -141.67030542647933,
-    "speedOrbital": 447.64030540578,
-    "speedSurface": 0.29458254608999807,
-    "verticalSpeed": 0.29452814868237454,
-    "horizontalSpeed": 0.0056609270094287985,
+    "latitudeDeg": 15.520207434050812,
+    "longitudeDeg": -141.6703054264058,
+    "speedOrbital": 447.64030541605547,
+    "speedSurface": 0.29458242083219327,
+    "verticalSpeed": 0.2945280234170581,
+    "horizontalSpeed": 0.0056609261956601055,
     "mass": 4867.446335088908,
-    "gLoad": 1.0011234965353548,
+    "gLoad": 1.0011234415491272,
     "peakG": 5.977181883595595,
     "gDose": 0,
     "peakGDose": 0,
@@ -1274,7 +1274,7 @@
     "touchdownVerticalSpeed": 7.824131946860644,
     "touchdownHorizontalSpeed": 0.010704774912139899,
     "touchdownTiltDeg": 3.8856315655327105,
-    "tiltDeg": 10.124533274456025,
+    "tiltDeg": 10.124533694209907,
     "legs": 0,
     "legsBroken": 0,
     "legsIntact": 0,
@@ -1284,21 +1284,21 @@
     "effectiveLevel": 7,
     "terrainComplete": 1,
     "surfaceWater": 1,
-    "recoveryZoneDistance": 1183940.7476242331,
+    "recoveryZoneDistance": 1183940.7475963132,
     "recoveryZoneRadius": 2000000,
     "insideRecoveryZone": 1,
     "crewAlive": 1,
     "settledFor": 30
    },
    "elements": {
-    "a": 3190609.071031233,
-    "e": 0.9967972196079699,
-    "i": 0.2708787573852623,
-    "lan": 0.2114050694765579,
-    "argPe": 4.712442410398943,
-    "nu": 3.1415905414788394,
-    "energy": -62464631.81889733,
-    "h": 2851912835.417373
+    "a": 3190609.0710322,
+    "e": 0.996797219607415,
+    "i": 0.27087875738102146,
+    "lan": 0.21140506949551874,
+    "argPe": 4.71244241038092,
+    "nu": 3.1415905414798297,
+    "energy": -62464631.8188784,
+    "h": 2851912835.6645045
    }
   }
  ],
@@ -1307,8 +1307,8 @@
   "vesselId": "meridian-lunar",
   "bodyId": "earth",
   "situation": "splashed",
-  "latitude": 0.2708787203062048,
-  "longitude": -2.4726132820070137,
+  "latitude": 0.2708787203019637,
+  "longitude": -2.47261328200573,
   "recoveryZone": "Central Pacific"
  }
 }

@@ -13,6 +13,8 @@ import type { Vessel } from '../vessel/types';
 export const FLAT_PLATE_CD = 1.28;
 /** Axial-force factor of a blunt capsule flying apex-first, relative to shield-first. */
 export const CAPSULE_APEX_FIRST_FACTOR = 0.6;
+/** Drag coefficient of a blunt capsule flying side on, over the area of its base. */
+const CAPSULE_BROADSIDE = 0.65;
 
 export function machLookup(table: MachTable, mach: number): number {
   const n = table.length;
@@ -72,7 +74,8 @@ function capsule(e: AeroElem, rho: number, vx: number, vy: number, vz: number, w
   let fz = fa * e.az;
   // Normal force: along the lateral component of the air's motion relative to the body (-V lateral).
   if (sinA > 1e-9) {
-    const cn = e.cn * Math.abs(2 * sinA * cosA);
+    // (Within 30 degrees of an end the measured lift is the whole of it; from there the side meets the wind more and more.)
+    const cn = e.cn * Math.abs(2 * sinA * cosA) + (CAPSULE_BROADSIDE * Math.max(0, sinA * sinA - 0.25)) / 0.75;
     const k = (-qA * cn) / sinA;
     fx += k * (tx - ta * e.ax);
     fy += k * (ty - ta * e.ay);
