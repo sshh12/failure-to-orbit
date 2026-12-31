@@ -22,6 +22,9 @@ interface Drawn {
   batch: string;
   model: string;
   at: Vec3;
+  /** Where the model's axis tip, 1 m from its origin, stands relative to the camera, and where it is said to have stood a picture ago. */
+  tip: Vec3;
+  tipBefore: Vec3;
   bodyFixed: boolean;
   tint: InstanceLook['tint'];
 }
@@ -49,8 +52,9 @@ function crowd(options: VesselVisualOptions = {}) {
       begin() {
         drawn = drawn.filter((d) => d.batch !== batch);
       },
-      addRows(model: { name: string }, rows: Float64Array, _prev: Float64Array, _scale: number, look: InstanceLook) {
-        drawn.push({ batch, model: model.name, at: { x: rows[3]!, y: rows[7]!, z: rows[11]! }, bodyFixed: look.bodyFixed, tint: look.tint });
+      addRows(model: { name: string }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook) {
+        const tip = (m: Float64Array): Vec3 => ({ x: m[1]! + m[3]!, y: m[5]! + m[7]!, z: m[9]! + m[11]! });
+        drawn.push({ batch, model: model.name, at: { x: rows[3]!, y: rows[7]!, z: rows[11]! }, tip: tip(rows), tipBefore: tip(prev), bodyFixed: look.bodyFixed, tint: look.tint });
       },
       finish() {},
       destroy() {},
@@ -158,6 +162,21 @@ describe('a crowd of craft', () => {
     // A nozzle that turns by less than shows in any one frame still arrives where it goes.
     for (let k = 0; k < 40; k++) c.frame({ distance: 100, atRest: true, parts: stated(k, 0.08 - 0.00005 * k) });
     expect(poses()).toBeGreaterThan(10 * parts.length);
+  });
+
+  it('what moves on a craft tells the resolve where it stood a picture ago: a nozzle that swings leaves no smear', async () => {
+    const swung = (gimbal: number): PartSnapshot[] => parts.map((p) => ({ ...p, modules: p.modules.map((m) => (m.type === 'engine' ? { ...m, gimbal: [gimbal, 0] } : m)) }));
+    for (const atRest of [false, true]) {
+      const c = crowd();
+      await c.settle({ distance: 60, atRest, parts: swung(0) });
+      c.frame({ distance: 60, atRest, parts: swung(0.02) });
+      const was = c.of('vehicle');
+      c.frame({ distance: 60, atRest, parts: swung(0.05) });
+      const now = c.of('vehicle');
+      expect(now.map((d) => d.model)).toEqual(was.map((d) => d.model));
+      expect(now.filter((d, i) => v3.dist(d.tip, was[i]!.tip) > 0.02).length, 'items that swing').toBeGreaterThan(0);
+      now.forEach((d, i) => expect(v3.dist(d.tipBefore, was[i]!.tip), d.model).toBeLessThan(1e-6));
+    }
   });
 
   it('distant craft that come into range together are looked at a few a frame, and cost the same in every frame after', async () => {

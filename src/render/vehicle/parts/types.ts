@@ -158,6 +158,10 @@ export interface PartLight {
 
 export interface PartVisual {
   models: Record<string, PartModel>;
+  /**
+   * Emits the part's items as they stand now. An item is known from picture to picture by its place in the list (its level,
+   * and where it stood, for the resolve): what is there only at times comes last.
+   */
   pose(input: PoseInput, emit: PoseSink): void;
   /** Local lights of the part for a state (floodlights when the lamp is on). */
   lights?(input: PoseInput): PartLight[];
