@@ -19,7 +19,7 @@ import { arriveAt } from './places';
 import { mayHave } from './prepared';
 import { sessionOf } from './principal';
 import type { Craft, PilotRec, VesselRec } from './records';
-import { wake, type Eye } from './rosterKeeper';
+import { groundUnder, wake, type Eye } from './rosterKeeper';
 import { endSeat, seatPilot, type SeatAsked } from './sessions';
 import { besideOf, between, groundAt, inBody, isClear } from './spots';
 
@@ -284,7 +284,7 @@ function nearestPlace(u: UniverseCore, who: AccountId, frame: FrameRef, p: Vec3)
  * A place in a craft, by its name or the first that is free. A part that has a shape is sat down in by whoever is near it, wherever
  * their player is; one without a shape is flown from anywhere by whoever may take the craft.
  */
-function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: string | undefined): Entry {
+function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: string | undefined): Entry | AwaitGround {
   const who = pilot.accountId;
   const found = craftNow(u, craft);
   if (!found) return refuse('No such ship');
@@ -299,7 +299,12 @@ function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: strin
   if (free.length === 0) return refuse(item === undefined ? `Every seat of ${found.name} is taken` : 'Somebody sits there');
   // Whoever names no place flies it, if they can.
   const order = item === undefined ? [...free.filter((s) => s.helm), ...free.filter((s) => !s.helm)] : free;
-  const near = order.find((s) => !hasShape(u, s.key) || withinReach(u, who, s));
+  const from = order.some((s) => hasShape(u, s.key)) ? whereFrom(u, who) : null;
+  if (from !== null && 'wait' in from) return from;
+  const near = order.find((s) => !hasShape(u, s.key) || withinReach(u, from, s));
+  // (Whoever walked or drove up to a thing at home came in elsewhere: nobody has asked for the ground under it yet.)
+  const due = row ? null : groundUnder(u, craft);
+  if (due && (near || isAbout(u, from, due))) return { wait: 'ground', ...due };
   if (!near) return refuse('You are too far away: go there first');
   // (Which one is free where it is flown from the ship itself knows best.)
   const place = item === undefined && near.helm && !hasShape(u, near.key) ? null : near;
@@ -308,15 +313,27 @@ function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: strin
 
 const hasShape = (u: UniverseCore, key: PartKey): boolean => partOf(u, key)?.form !== undefined;
 
-/** Their person is as near to a seat as somebody can walk up to it from; whoever has none yet is where everybody begins. */
-function withinReach(u: UniverseCore, who: AccountId, seat: SeatPlace): boolean {
-  const to = { frame: { kind: 'part', ...seat.key } as FrameRef, p: hipsAt(u, seat.key, seat.item).p };
+type Whereabouts = Pick<Standing, 'frame' | 'p'>;
+
+/** Where somebody's person is; whoever has none yet is where everybody begins. */
+function whereFrom(u: UniverseCore, who: AccountId): Whereabouts | AwaitGround | null {
   const doc = personOf(u, who)?.doc;
-  let from: { frame: FrameRef; p: Vec3 } | null = doc ?? null;
-  if (!doc) {
-    const start = atStart(u, who, null);
-    from = 'stand' in start ? start.stand : null;
-  }
+  if (doc) return doc;
+  const start = atStart(u, who, null);
+  return 'wait' in start ? start : 'stand' in start ? start.stand : null;
+}
+
+/** Farther than this from a thing nobody has its ground loaded to ask for it, m: some way more than a ship is long. */
+const ABOUT = 500;
+
+const isAbout = (u: UniverseCore, from: Whereabouts | null, { body, dir }: { body: string; dir: Vec3 }): boolean => {
+  const at = from && inBody(u, from.frame, from.p);
+  return at !== null && at.body === body && v3.dist(v3.scale(dir, v3.len(at.p)), at.p) < ABOUT;
+};
+
+/** As near to a seat as somebody can walk up to it from. */
+function withinReach(u: UniverseCore, from: Whereabouts | null, seat: SeatPlace): boolean {
+  const to = { frame: { kind: 'part', ...seat.key } as FrameRef, p: hipsAt(u, seat.key, seat.item).p };
   const far = from && between(u, from, to);
   return far !== null && u.rules.enter !== undefined && far <= u.rules.enter.reach;
 }

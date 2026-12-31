@@ -1373,7 +1373,7 @@ export class ShardCore {
           this.sweeps.inPass++;
         }
       }
-      const wanted = this.sessions.size > 0 ? this.dir.tendThings() : null;
+      const wanted = this.dir.tendThings();
       if (wanted) this.host.settle();
       // (It looks again in a few seconds: a ground that is refused is asked for then.)
       for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.ready.push(() => { throw e; }));

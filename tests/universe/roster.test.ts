@@ -4,11 +4,14 @@ import type { DefLibrary, EarthworkDef, LaunchSiteDef } from '@/core/contracts/d
 import { WORLD_OWNER } from '@/core/contracts/ids';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { View } from '@/core/contracts/view';
+import type { TimeRequest } from '@/core/contracts/net';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { worldDefs, type WorldFiles } from '@/core/defs/world';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { WorldRoster } from '@/sim/world/roster';
 import { bookFirst, bookingsOf, groundAbout, type Place } from '@/universe/bookings';
+import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import type { UniverseHost } from '@/universe/host';
 import { padsOf } from '@/universe/pads';
 import { tow } from '@/universe/range';
@@ -46,7 +49,7 @@ function port(lib: DefLibrary): DefLibrary {
         ],
       },
     },
-    places: { stands: place('stands', 'Stands', 0, 0, 3, 3), apron: place('apron', 'Apron', 0, 1000, 2, 30), quay: place('quay', 'Quay', 3, -3.5, 10, 1), hangar: place('hangar', 'Hangar', -3, 1001, 10, 1.2, 90), 'hangar-2': place('hangar-2', 'Hangar 2', 27, 1001, 10, 1.2, 90), hill: place('hill', 'Hill', 3000, -1000, 10, 2), tower: place('tower', 'Tower', 0, 1880, 10, 2) },
+    places: { stands: place('stands', 'Stands', 0, 0, 3, 3), apron: place('apron', 'Apron', 0, 1000, 2, 30), quay: place('quay', 'Quay', 3, -3.5, 10, 1), hangar: place('hangar', 'Hangar', -3, 1001, 10, 1.2, 90), 'hangar-2': place('hangar-2', 'Hangar 2', 27, 1001, 10, 1.2, 90), hill: place('hill', 'Hill', 3000, -1000, 10, 2), yard: place('yard', 'Yard', 90, 0, 10, 2), tower: place('tower', 'Tower', 0, 1880, 10, 2) },
   };
   const out = { ...lib, sites: { ...lib.sites, port: site } };
   const own = worldDefs(files, out, (file, what) => {
@@ -119,6 +122,28 @@ function driven(g: Game, craft: string, east: number, north: number): void {
   expect(tow(g.u, rowOf(g, craft)!, { bodyId: body, stand: () => to, off: 'here', said: () => '' }, g.u.liveTick())).not.toEqual([]);
   g.host.settle();
 }
+/** What the player reads of what they asked of their clock: null, it is done. */
+async function time(g: Game, who: string, request: TimeRequest): Promise<string | null> {
+  const cmdId = ++asked;
+  g.a.client(sessions.get(who)!, { type: 'time', cmdId, tick: g.u.liveTick(), request });
+  await g.a.run(1);
+  const said = g.a.said.find((m) => m.t === 'cmd' && m.cmdId === cmdId);
+  if (said?.t !== 'cmd') throw new Error(`${who} was told nothing`);
+  return said.ok ? null : said.reason!;
+}
+/** Somebody walked there. */
+function walked(g: Game, who: string, at: { body: string; p: Vec3 }): void {
+  const { doc } = g.u.persons.get(who)!;
+  doc.frame = { kind: 'body', body: at.body };
+  doc.p = { ...at.p };
+}
+/** Where things are at home, for whoever has all the ground. */
+const everywhere = (lib: DefLibrary): WorldRoster => new WorldRoster(lib, { slot: () => null, ground: () => LEVEL, settlement: () => null });
+/** Something of somebody's that stands there. */
+function standing(g: Game, id: string, on: string, at: { x: number; y: number; z: number }): void {
+  const craft = { craftId: id, parent: null, ownerId: 'eve', vehicleId: 'pickup', name: id, command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0 };
+  g.u.addPassive({ id, kind: 'ship', crafts: [craft], tick: g.u.liveTick(), bodyId: on, landed: true, r: at, v: v3.zero(), radius: 3, massKg: 2000, foot: { reach: new Array<number>(8).fill(2), on: [], by: [] } }, g.u.live.id);
+}
 const camera = (east: number, north: number): View => {
   const { radius } = defs.bodies[body]!;
   const lat = AT.latDeg * DEG + north / radius;
@@ -153,6 +178,40 @@ describe('one of the world\'s things', () => {
     await come(g, 'ann', { kind: 'place', place: 'hill' });
     expect(await come(g, 'ann', { kind: 'station', craft: 'carts#0' })).toMatchObject({ ok: false, reason: 'You are too far away: go there first' });
     expect(g.u.slots.size).toBe(0);
+  });
+
+  it('is taken by whoever came in elsewhere and walked up to it; from halfway there it is too far', async () => {
+    const g = await game();
+    await come(g, 'ann', { kind: 'place', place: 'yard' });
+    expect(g.u.roster.homeInBody('carts', 0, g.u.liveTick())).toBeNull();
+    expect(await come(g, 'ann', { kind: 'station', craft: 'carts#0' })).toMatchObject({ ok: false, reason: 'You are too far away: go there first' });
+    walked(g, 'ann', everywhere(defs).homeInBody('carts', 1, 0)!);
+    expect(await come(g, 'ann', { kind: 'station', craft: 'carts#1' })).toMatchObject({ ok: true, craft: 'carts#1' });
+  });
+
+  it('every one of the shipped world that stands on the ground is taken by a player who walks there from where everybody begins', async () => {
+    const all = everywhere(shipped);
+    const grounded = all.entries.filter((e) => 'at' in e.home && !('roster' in shipped.world!.places[e.home.at]!.frame));
+    expect(grounded.length).toBeGreaterThan(0);
+    const g = of(await makeRig(null, { defs: shipped, upMs: 3_600_000, terrain: flatTerrain(shipped, Object.fromEntries(Object.keys(shipped.bodies).map((id) => [id, LEVEL]))) }));
+    for (const { id } of grounded) {
+      await come(g, id, { kind: 'last' });
+      const home = all.homeInBody(id, 0, 0);
+      if (!home) continue;
+      walked(g, id, home);
+      expect(await come(g, id, { kind: 'station', craft: `${id}#0` }), id).toMatchObject({ ok: true, craft: `${id}#0` });
+    }
+  });
+
+  it('whoever drives it stays in everybody\'s present, and reads why', async () => {
+    const g = await game();
+    await come(g, 'ann', { kind: 'place', place: 'quay' });
+    await come(g, 'ann', { kind: 'station', craft: 'carts#0' });
+    const day = g.u.liveTick() + 86_400 * 120;
+    for (const request of [{ kind: 'jumpToTick', tick: day }, { kind: 'warpTo', tick: day }, { kind: 'setRate', warpIndex: 4 }, { kind: 'hold', on: true }] as TimeRequest[]) expect(await time(g, 'ann', request), request.kind).toBe('Cart is the world\'s and stays in the present');
+    expect(await time(g, 'ann', { kind: 'setRate', warpIndex: 0 })).toBeNull();
+    expect(g.u.pilots.get('ann')!.clockId).toBe(g.u.live.id);
+    expect(rowOf(g, 'carts#0')!.headTick).toBeLessThanOrEqual(g.u.liveTick());
   });
 
   it('two climb into the same plane at the same moment: one has it, the other is told', async () => {
@@ -207,8 +266,7 @@ describe('one of the world\'s things', () => {
       driven(g, `planes#${i}`, 3000 + 200 * i, 6000);
     }
     const home = g.u.roster.homeInBody('planes', 0, g.u.liveTick())!.p;
-    const crate = { craftId: 'crate', parent: null, ownerId: 'eve', vehicleId: 'pickup', name: 'Crate', command: false, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0 };
-    g.u.addPassive({ id: 'crate', kind: 'ship', crafts: [crate], tick: g.u.liveTick(), bodyId: body, landed: true, r: { x: Math.asin(home.z / v3.len(home)), y: Math.atan2(home.y, home.x), z: LEVEL }, v: v3.zero(), radius: 3, massKg: 2000, foot: { reach: new Array<number>(8).fill(2), on: [], by: [] } }, g.u.live.id);
+    standing(g, 'crate', body, { x: Math.asin(home.z / v3.len(home)), y: Math.atan2(home.y, home.x), z: LEVEL });
     await come(g, 'cid', { kind: 'place', place: 'hill' });
     await wait(g, 2 * IDLE);
     expect(rowOf(g, 'planes#0')).toBeUndefined();
@@ -308,9 +366,9 @@ describe('a strip', () => {
     return g;
   }
   const field: Place = { kind: 'strip', site: 'port', id: 'field', from: 'start' };
-  const aside = (g: Game): number => {
-    const east = (rowOf(g, 'planes#0')!.y - AT.lonDeg * DEG) * Math.cos(AT.latDeg * DEG) * g.u.system.body(body).radius;
-    const north = (rowOf(g, 'planes#0')!.x - AT.latDeg * DEG) * g.u.system.body(body).radius - 2000;
+  const aside = (g: Game, craft = 'planes#0'): number => {
+    const east = (rowOf(g, craft)!.y - AT.lonDeg * DEG) * Math.cos(AT.latDeg * DEG) * g.u.system.body(body).radius;
+    const north = (rowOf(g, craft)!.x - AT.latDeg * DEG) * g.u.system.body(body).radius - 2000;
     return Math.abs(east * Math.cos(70 * DEG) - north * Math.sin(70 * DEG));
   };
 
@@ -328,13 +386,26 @@ describe('a strip', () => {
   it('it is gone before the next one lands: whoever books the strip waits for no minute', async () => {
     const g = await left();
     await come(g, 'bob', { kind: 'place', place: 'tower' });
-    expect(bookingsOf(g.u).book({ place: field, by: 'bob', span: { upMs: [g.u.up, g.u.up + 600_000] } })).toEqual({ ok: true });
+    expect(bookingsOf(g.u).book({ place: field, by: 'bob', span: { upMs: [g.u.up, g.u.up + 600_000] } })).toMatchObject({ ok: true });
     await wait(g, 8);
     expect(aside(g)).toBeGreaterThan(20);
     expect(g.u.strips.wordOf('port', 'field')).toBeNull();
     // It stands level, on the ground, in the host's world too.
     const row = rowOf(g, 'planes#0')!;
     expect(Math.abs(row.z - LEVEL)).toBeLessThan(5);
+  });
+
+  it('it is cleared too for one who flies on with nobody connected', async () => {
+    const g = await game();
+    await g.a.run(1);
+    standing(g, 'truck', body, { x: AT.latDeg * DEG + 2000 / g.u.system.body(body).radius, y: AT.lonDeg * DEG, z: LEVEL });
+    await wait(g, 100);
+    expect(aside(g, 'truck')).toBeLessThan(1);
+    bookingsOf(g.u).book({ place: field, by: 'goal-1', span: { upMs: [g.u.up, g.u.up + 600_000] } });
+    // (The ground beside the strip has to be loaded for it: a look or two more.)
+    for (let i = 0; i < 5; i++) await wait(g, 5);
+    expect(aside(g, 'truck')).toBeGreaterThan(17);
+    expect(g.u.strips.wordOf('port', 'field')).toBeNull();
   });
 
   it('nothing is taken from under somebody: they are asked for, and whoever comes reads why', async () => {
@@ -364,12 +435,62 @@ describe('a place that is booked', () => {
     expect(Math.max(...at.map((a) => v3.dist(a, at[0]!)))).toBeLessThan(350);
   });
 
+  it('nobody is sent down on what stands there, however high or low the ground is, nor on a thing of the world\'s', async () => {
+    const g = await game();
+    const { u } = g;
+    const span = { upMs: [u.up, u.up + 600_000] as [number, number] };
+    const other = Object.values(defs.bodies).find((b) => b.id !== body && b.terrain)!.id;
+    const far = (on: string, a: { lat: number; lon: number }, b: { lat: number; lon: number }): number => v3.dist(dirFromLatLon(a.lat, a.lon), dirFromLatLon(b.lat, b.lon)) * u.system.body(on).radius;
+    const about = { body: other, lat: 0.0105, lon: 0.4087 };
+    standing(g, 'lander', other, { x: about.lat, y: about.lon, z: -1930 });
+    const beside = bookFirst(u, groundAbout(u, about, 500), 'goal-1', span) as Extract<Place, { kind: 'point' }>;
+    expect(far(other, beside, about)).toBeGreaterThan(50);
+    expect(far(other, beside, about)).toBeLessThan(110);
+    // (Nobody has been there: its ground is not loaded.)
+    const { p } = everywhere(defs).homeInBody('planes', 0, 0)!;
+    const stand = { body, lat: Math.asin(p.z / v3.len(p)), lon: Math.atan2(p.y, p.x) };
+    expect(u.roster.homeInBody('planes', 0, u.liveTick())).toBeNull();
+    expect(far(body, bookFirst(u, groundAbout(u, stand, 500), 'goal-2', span) as Extract<Place, { kind: 'point' }>, stand)).toBeGreaterThan(50);
+  });
+
+  it('of two who ask for later than a place can be held one has it, and is told until when', async () => {
+    const { u } = await game();
+    const b = bookingsOf(u);
+    const place: Place = { kind: 'point', body, lat: 0.1, lon: 0.2 };
+    const span = { upMs: [u.up + 35 * 60_000, u.up + 60 * 60_000] as [number, number] };
+    expect(b.book({ place, by: 'ann', span })).toEqual({ ok: true, until: u.up + 30 * 60_000 });
+    expect(b.book({ place, by: 'bob', span })).toEqual({ ok: false, by: 'ann', until: u.up + 30 * 60_000 });
+  });
+
+  it('is held against who counts in ticks and who counts in up-time alike', async () => {
+    const { u } = await game();
+    const b = bookingsOf(u);
+    const place: Place = { kind: 'slot', settlement: 'town', slot: 'one' };
+    const live = u.liveTick();
+    expect(b.book({ place, by: 'ann', span: { ticks: [live, live + 600 * 120] } })).toEqual({ ok: true, until: live + 600 * 120 });
+    const answer = b.book({ place, by: 'bob', span: { upMs: [u.up, u.up + 60_000] } });
+    expect(answer).toMatchObject({ ok: false, by: 'ann' });
+    expect(Math.abs(answer.until - (u.up + 600_000))).toBeLessThan(50);
+    expect(b.free(place, { upMs: [u.up + 601_000, u.up + 700_000] }, 'bob')).toBe(true);
+  });
+
+  it('whoever holds it longer does not take it from the next', async () => {
+    const { u } = await game();
+    const b = bookingsOf(u);
+    const place: Place = { kind: 'strip', site: 'port', id: 'field', from: 'start' };
+    b.book({ place, by: 'ann', span: { upMs: [u.up, u.up + 60_000] } });
+    expect(b.extend(place, 'ann', u.up + 120_000)).toBe(u.up + 120_000);
+    b.book({ place, by: 'bob', span: { upMs: [u.up + 150_000, u.up + 300_000] } });
+    expect(b.extend(place, 'ann', u.up + 200_000)).toBe(u.up + 120_000);
+    expect(b.extend(place, 'cid', u.up + 200_000)).toBeNull();
+  });
+
   it('is somebody\'s until they let it go, and is told by whom and until when; from the other end of a runway too', async () => {
     const { u } = await game();
     const b = bookingsOf(u);
     const strip = (from: 'start' | 'end'): Place => ({ kind: 'strip', site: 'port', id: 'field', from });
     const span = { upMs: [u.up, u.up + 60_000] as [number, number] };
-    expect(b.book({ place: strip('start'), by: 'ann', span })).toEqual({ ok: true });
+    expect(b.book({ place: strip('start'), by: 'ann', span })).toEqual({ ok: true, until: u.up + 60_000 });
     expect(b.book({ place: strip('end'), by: 'bob', span })).toEqual({ ok: false, by: 'ann', until: u.up + 60_000 });
     expect(b.free(strip('end'), { upMs: [u.up + 60_000, u.up + 90_000] }, 'bob')).toBe(true);
     b.release('ann');
@@ -379,7 +500,7 @@ describe('a place that is booked', () => {
   it('one who is dead lets go: a booking reaches half an hour, over a restart too', async () => {
     const g = await game();
     const place: Place = { kind: 'point', body, lat: 0.1, lon: 0.2 };
-    expect(bookingsOf(g.u).book({ place, by: 'goal-1', span: { upMs: [g.u.up, g.u.up + 86_400_000] } })).toEqual({ ok: true });
+    expect(bookingsOf(g.u).book({ place, by: 'goal-1', span: { upMs: [g.u.up, g.u.up + 86_400_000] } })).toMatchObject({ ok: true });
     bookingsOf(g.u).extend(place, 'goal-1', g.u.up + 2 * 86_400_000);
     await g.a.run(0.5);
     const b = of(await g.a.restart(5));
@@ -390,7 +511,7 @@ describe('a place that is booked', () => {
     // (Who still comes says so, and has it.)
     expect(bookingsOf(b.u).free(place, hour(), 'bob')).toBe(false);
     await b.a.jump(1000);
-    expect(bookingsOf(b.u).book({ place, by: 'bob', span: hour() })).toEqual({ ok: true });
+    expect(bookingsOf(b.u).book({ place, by: 'bob', span: hour() })).toMatchObject({ ok: true });
     bookingsOf(b.u).extend(place, 'goal-1', b.u.up + 60_000);
     expect(bookingsOf(b.u).free(place, hour(), 'cid')).toBe(false);
   });

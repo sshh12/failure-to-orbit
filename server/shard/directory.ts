@@ -34,7 +34,7 @@ import type { SpawnAnswer } from '@/universe/pads';
 import { pilotFactsOf, type PilotFacts } from '@/universe/pilotList';
 import type { Effect, VehicleFacts } from '@/universe/records';
 import { eyeOfView, type Eye } from '@/universe/rosterKeeper';
-import type { GroundDue } from '@/universe/stands';
+import { awaited, type GroundDue } from '@/universe/stands';
 import { restoreUniverse, Universe } from '@/universe/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { CensusAnswer, FromShard, LiveAnswer, LobbyFacts, StatusAnswer } from '../link/messages';
@@ -562,7 +562,7 @@ export class DirectoryCore implements DirectoryDoor {
   }
 
   tendThings(): GroundDue[] | null {
-    if (this.seats.size === 0 || this.time.upMs() - this.tendedAt < THINGS_EVERY_MS) return null;
+    if (this.time.upMs() - this.tendedAt < THINGS_EVERY_MS || (this.seats.size === 0 && !awaited(this.u))) return null;
     const due = this.u.tendThings(this.cameras());
     this.tendedAt = this.time.upMs() - (due.length > 0 ? THINGS_EVERY_MS - GROUND_IN_MS : 0);
     return due;

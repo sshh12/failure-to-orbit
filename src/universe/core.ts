@@ -1460,6 +1460,8 @@ export class UniverseCore {
 
   /** The advance policy of one craft, ticks (U2): its owner's value, else the default of its kind; never past the guard band. */
   advancePolicyTicks(craft: Craft): number {
+    // (What is the world's is nowhere but in the present.)
+    if (craft.ownerId === WORLD_OWNER) return 0;
     const t = this.rules.time;
     const seconds = craft.advanceLimit ?? (craft.station ? t.advanceLimitStation : t.advanceLimitDefault);
     return ticksOf(Math.min(seconds, t.leadCap - t.advanceGuardBand));

@@ -18,7 +18,7 @@ import { padsOf } from './pads';
 import { tow, type Tow } from './range';
 import { TPS, type VesselRec } from './records';
 import { removeVessel } from './removal';
-import { goHome, hasPeople } from './rosterKeeper';
+import { goHome, hasPeople, reachOf } from './rosterKeeper';
 
 /** How long something may stand on a strip with nobody in it, ms. */
 const LEFT_MS = 60_000;
@@ -79,7 +79,6 @@ function offLine(axis: readonly Vec3[], p: Vec3, up: Vec3): { side: number; over
   return best;
 }
 
-const reachOf = (rec: VesselRec): number => (rec.foot ? Math.max(...rec.foot.reach) : rec.radius);
 const standsAt = (u: UniverseCore, rec: VesselRec): Vec3 => fixedPosition(rec.x, rec.y, u.system.body(rec.bodyId).radius + rec.z);
 
 /** What stands on a strip, on its own wheels, by id. */
@@ -141,6 +140,9 @@ function roomAt(u: UniverseCore, body: string, p: Vec3, radius: number, but: rea
     return !rec || but.includes(rec) || v3.dist(standsAt(u, rec), p) > radius + reachOf(rec);
   });
 }
+
+/** Somebody is on their way to a strip: it is cleared for them though nobody is connected, as for a goal that flies on alone. */
+export const awaited = (u: UniverseCore): boolean => [...u.booked.values()].some(({ place }) => 'kind' in place && place.kind === 'strip' && bookedNow(u, place) !== null);
 
 /** What a strip says of itself; null: it is clear. */
 type Word = string | null;

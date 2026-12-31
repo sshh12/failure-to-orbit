@@ -12,7 +12,7 @@ import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { TimeRequest } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { chainHorizon } from '@/sim/orbit/conjunction';
-import { craftToFly, linked, ownersBehind, partyOf, spokenFor } from './access';
+import { craftToFly, linked, ownersBehind, partyOf, spokenFor, staysInThePresent } from './access';
 import { releaseCopy } from './claims';
 import { askedBy, scheduleTick } from './clock';
 import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, slowTo, touchClock, withdraw } from './clockPlan';
@@ -276,6 +276,8 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
     return askHome(u, pilot, clock);
   }
   if (!rec) return refuse('No vessel');
+  const stays = leavesLive(u, request) ? staysInThePresent(rec) : null;
+  if (stays !== null) return refuse(stays);
   // 5.9: "there is no rails warp on a pad": waiting for a window is done by choosing the slot. A vehicle that
   // stands on its pad neither jumps, holds nor joins another clock (review 1, finding 9: the pad's interval is of
   // the clock it was booked on; a jump from the pad left the timetable behind and put two vehicles on one pad on
@@ -304,6 +306,13 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
     case 'invite':
       return askInvite(u, pilot, clock, tick, request.accountId);
   }
+}
+
+/** What is asked takes the asker's vessel off the live clock, now or when it comes about. */
+function leavesLive(u: UniverseCore, request: TimeRequest): boolean {
+  if (request.kind === 'setRate') return rateAt(request.warpIndex) > 1;
+  if (request.kind === 'jumpToClock') return u.clocks.get(request.clockId)?.kind !== 'live';
+  return request.kind === 'warpTo' || request.kind === 'jumpToTick' || request.kind === 'hold' || request.kind === 'meet' || request.kind === 'askAdvance';
 }
 
 /**
@@ -1066,6 +1075,12 @@ function carryAgain(u: UniverseCore, ...accountIds: AccountId[]): void {
 export function completeLink(u: UniverseCore, a: AccountId, b: AccountId): TimeAnswer {
   u.account(a).links.add(b);
   u.account(b).links.add(a);
+  linkBegun(u, a, b);
+  return { ok: true };
+}
+
+/** Two accounts are linked from here on, by their own word or because they are in one crew now. */
+export function linkBegun(u: UniverseCore, a: AccountId, b: AccountId): void {
   carryAgain(u, a, b);
   const theirs = new Set(clocksOf(u, b));
   for (const clock of clocksOf(u, a)) {
@@ -1074,7 +1089,6 @@ export function completeLink(u: UniverseCore, a: AccountId, b: AccountId): TimeA
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }
-  return { ok: true };
 }
 
 function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer {
@@ -1148,7 +1162,7 @@ export function checkMeet(u: UniverseCore, who: PrincipalId): void {
   completeLink(u, me.accountId, other.accountId);
   const rec = me.vesselId !== null ? u.vessel(me.vesselId) : null;
   // (A vehicle on its pad stays on the clock its pad's interval is of: the two are linked and meet when it has launched.)
-  if (mine !== theirs && rec && rec.pad === null && mayLeave(u, rec, meet.tick).ok) moveVesselToClock(u, rec, theirs, meet.tick, true);
+  if (mine !== theirs && rec && rec.pad === null && (theirs.kind === 'live' || staysInThePresent(rec) === null) && mayLeave(u, rec, meet.tick).ok) moveVesselToClock(u, rec, theirs, meet.tick, true);
   // Whoever waited at the meeting tick runs again, at 1x.
   for (const clock of new Set([u.clockOf(me.clockId ?? ''), u.clockOf(other.clockId ?? '')])) {
     if (!clock || clock.kind === 'live' || clock.kind === 'cohort') continue;

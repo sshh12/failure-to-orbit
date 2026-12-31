@@ -2,6 +2,7 @@
 import { beforeAll, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { Access } from '@/core/contracts/assembly';
+import type { TimeRequest } from '@/core/contracts/net';
 import type { ClientMessage, ManageMessage, ServerMessage } from '@/core/contracts/wire';
 import type { Universe } from '@/universe/universe';
 import { makeRig, type Rig } from '../unit/server/rig';
@@ -139,6 +140,29 @@ it('only the lead asks people in, puts them out and names the crew; and hands th
   expect(await manage(a, 'bob', { kind: 'crew', crew, remove: 'ann' })).toBeNull();
   expect(crews(a, 'bob').mine).toMatchObject([{ members: { bob: 'lead' } }]);
   expect(crews(a, 'ann').mine).toEqual([]);
+});
+
+it('two who fly at one time and become a crew decide on that time together from then on', async () => {
+  const a = await makeRig(null, { defs });
+  await open(a, 'ann', 'bob');
+  const u = uOf(a);
+  for (const who of ['ann', 'bob']) expect(await take(a, who, await ship(a, who))).toBeNull();
+  const time = async (who: string, request: TimeRequest): Promise<void> => {
+    const cmdId = ++count;
+    a.client(session.get(who)!, { type: 'time', cmdId, tick: u.tickOf(u.clocks.get(u.pilots.get(who)!.clockId!)!), request });
+    await a.run(1);
+    expect(a.said.find((m) => m.t === 'cmd' && m.cmdId === cmdId), request.kind).toMatchObject({ ok: true });
+  };
+  await time('ann', { kind: 'jumpToTick', tick: u.liveTick() + 3600 * 120 });
+  await time('ann', { kind: 'invite', accountId: 'bob' });
+  await time('bob', { kind: 'reply', proposalId: [...u.pendingLinks.keys()][0]!, accept: true });
+  const bound = (): boolean[] => [...u.clocks.get(u.pilots.get('ann')!.clockId!)!.members.values()].map((m) => m.bound);
+  expect(bound()).toEqual([false, false]);
+  await manage(a, 'ann', { kind: 'crew', crew: null, name: 'The Diggers' });
+  const crew = crews(a, 'ann').mine[0]!.id;
+  await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' });
+  expect(await manage(a, 'bob', { kind: 'crew', crew, answer: true })).toBeNull();
+  expect(bound()).toEqual([true, true]);
 });
 
 it('one who flies the crew\'s ship and is put out of the crew flies on, and does not get in again', async () => {

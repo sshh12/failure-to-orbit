@@ -17,18 +17,20 @@ import type { UniverseCore } from './core';
 import { padsOf } from './pads';
 import { sessionId } from './principal';
 import { TPS, type PadRec } from './records';
+import { homesOn, standsNear } from './rosterKeeper';
 
 export type Place = Booking['place'];
 export type Span = Booking['span'];
-/** `until`: up-time, or a tick where ticks were asked for. */
-export type Booked = { ok: true } | { ok: false; by: PrincipalId; until: number };
+/** `until`: up-time, or a tick where ticks were asked for. Of a place that is held now: whoever still comes then extends it before. */
+export type Booked = { ok: true; until: number } | { ok: false; by: PrincipalId; until: number };
 
 export interface Bookings {
   /** Nobody else has it for any of the time. */
   free(at: Place, span: Span, by: PrincipalId): boolean;
-  /** Held from here; what one held of the same place before is replaced. */
+  /** Held from here; what one held of the same place before is replaced. Up-time that begins later than a place can be held is held from now. */
   book(b: Omit<Booking, 'format'>): Booked;
-  extend(at: Place, by: PrincipalId, to: number): void;
+  /** Until when it is held now: no longer than before where somebody else comes next. Null: it is not theirs any more, and has to be booked again. */
+  extend(at: Place, by: PrincipalId, to: number): number | null;
   release(by: PrincipalId): void;
 }
 
@@ -79,11 +81,21 @@ export function nameOf(u: UniverseCore, at: Place): string {
 const padOf = (u: UniverseCore, at: Place): PadRec | null => ('kind' in at && at.kind === 'slot' ? (padsOf(u).get(`${at.settlement}/${at.slot}`) ?? null) : null);
 
 const range = (s: Span): readonly [number, number] => ('ticks' in s ? s.ticks : s.upMs);
-const crosses = (a: Span, b: Span): boolean => 'ticks' in a === 'ticks' in b && range(a)[0] < range(b)[1] && range(b)[0] < range(a)[1];
 const nowOf = (u: UniverseCore, s: Span): number => ('ticks' in s ? u.liveTick() : u.up);
 
 /** The ticks of the live clock a time will be at, as it runs now. */
 const ticksOfSpan = (u: UniverseCore, s: Span): readonly [number, number] => ('ticks' in s ? s.ticks : [u.liveTick() + Math.floor(((s.upMs[0] - u.up) / 1000) * TPS), u.liveTick() + Math.ceil(((s.upMs[1] - u.up) / 1000) * TPS)]);
+
+const upAt = (u: UniverseCore, tick: number): number => u.up + ((tick - u.liveTick()) / TPS) * 1000;
+
+/** (Up-time and ticks are compared as the live clock runs now.) */
+function crosses(u: UniverseCore, a: Span, b: Span): boolean {
+  const [x, y] = 'ticks' in a === 'ticks' in b ? [range(a), range(b)] : [ticksOfSpan(u, a), ticksOfSpan(u, b)];
+  return x[0] < y[1] && y[0] < x[1];
+}
+
+/** The end of a span, as whoever asked with `asked` counts. */
+const endFor = (u: UniverseCore, asked: Span, s: Span): number => ('ticks' in asked ? ticksOfSpan(u, s)[1] : 'ticks' in s ? upAt(u, s.ticks[1]) : s.upMs[1]);
 
 /** Two askings for one place, or for ground so close that they would stand in each other. */
 function meets(u: UniverseCore, a: Place, b: Place): boolean {
@@ -100,13 +112,12 @@ function padTaken(u: UniverseCore, pad: PadRec, span: Span, by: PrincipalId): { 
   const [from, to] = ticksOfSpan(u, span);
   const held = pad.timetable.intervals.find((i) => i.fromTick < to && from < i.toTick && holdsPad(i) !== by);
   if (!held) return null;
-  const until = 'ticks' in span ? held.toTick : u.up + ((held.toTick - u.liveTick()) / TPS) * 1000;
-  return { by: holdsPad(held), until };
+  return { by: holdsPad(held), until: 'ticks' in span ? held.toTick : upAt(u, held.toTick) };
 }
 
 /** Whoever has a place, or a part of its ground, for some of the time; null: nobody. */
 function holderOf(u: UniverseCore, at: Place, span: Span, by: PrincipalId): { by: PrincipalId; until: number } | null {
-  for (const b of u.booked.values()) if (b.by !== by && range(b.span)[1] > nowOf(u, b.span) && crosses(b.span, span) && meets(u, b.place, at)) return { by: b.by, until: range(b.span)[1] };
+  for (const b of u.booked.values()) if (b.by !== by && range(b.span)[1] > nowOf(u, b.span) && crosses(u, b.span, span) && meets(u, b.place, at)) return { by: b.by, until: endFor(u, span, b.span) };
   const pad = padOf(u, at);
   if (pad) return padTaken(u, pad, span, by);
   const ground = groundOf(at);
@@ -120,29 +131,37 @@ function holderOf(u: UniverseCore, at: Place, span: Span, by: PrincipalId): { by
 }
 
 /** Up-time is held for half an hour at most, a tick of a pad however far ahead it is. */
-const bounded = (u: UniverseCore, s: Span): Span => ('ticks' in s ? { ticks: [...s.ticks] } : { upMs: [s.upMs[0], Math.min(s.upMs[1], u.up + AHEAD_MS)] });
+function bounded(u: UniverseCore, s: Span): Span {
+  if ('ticks' in s) return { ticks: [...s.ticks] };
+  const most = u.up + AHEAD_MS;
+  return { upMs: [s.upMs[0] < most ? s.upMs[0] : u.up, Math.min(s.upMs[1], most)] };
+}
 
 function dropLapsed(u: UniverseCore): void {
   for (const [key, b] of [...u.booked]) if (range(b.span)[1] <= nowOf(u, b.span)) u.booked.delete(key);
 }
 
 export const bookingsOf = (u: UniverseCore): Bookings => ({
-  free: (at, span, by) => holderOf(u, at, span, by) === null,
-  book({ place, by, span }) {
+  free: (at, span, by) => holderOf(u, at, bounded(u, span), by) === null,
+  book({ place, by, span: asked }) {
     dropLapsed(u);
+    const span = bounded(u, asked);
     const held = holderOf(u, place, span, by);
     if (held) return { ok: false, ...held };
-    u.booked.set(`${by}@${nameOf(u, place)}`, { format: 1, place: structuredClone(place), by, span: bounded(u, span) });
-    return { ok: true };
+    u.booked.set(`${by}@${nameOf(u, place)}`, { format: 1, place: structuredClone(place), by, span });
+    return { ok: true, until: range(span)[1] };
   },
   extend(at, by, to) {
     const key = `${by}@${nameOf(u, at)}`;
     const b = u.booked.get(key);
     // (One that lapsed is somebody else's to ask for: it is booked again or not at all.)
-    if (!b || range(b.span)[1] <= nowOf(u, b.span)) return;
+    if (!b || range(b.span)[1] <= nowOf(u, b.span)) return null;
     const [from, until] = range(b.span);
     const span = bounded(u, 'ticks' in b.span ? { ticks: [from, to] } : { upMs: [from, to] });
-    if (range(span)[1] > until) u.booked.set(key, { ...b, span });
+    const end = range(span)[1];
+    if (end <= until || holderOf(u, at, 'ticks' in span ? { ticks: [until, end] } : { upMs: [until, end] }, by)) return until;
+    u.booked.set(key, { ...b, span });
+    return end;
   },
   release(by) {
     for (const [key, b] of [...u.booked]) if (b.by === by) u.booked.delete(key);
@@ -167,6 +186,7 @@ export function* groundAbout(u: UniverseCore, { body, lat, lon }: { body: string
   const east: Vec3 = { x: -Math.sin(lon), y: Math.cos(lon), z: 0 };
   const middle = dirFromLatLon(lat, lon);
   const north = v3.cross(middle, east);
+  const homes = homesOn(u, body);
   for (let ring = 0; ring * step <= within; ring++) {
     const sides = Math.max(1, 6 * ring);
     for (let k = 0; k < sides; k++) {
@@ -176,8 +196,7 @@ export function* groundAbout(u: UniverseCore, { body, lat, lon }: { body: string
       const at = (c: number): [number, number] => [Math.cos((c * Math.PI) / 3) * ring * step, Math.sin((c * Math.PI) / 3) * ring * step];
       const [a, b] = [at(corner), at(corner + 1)];
       const dir = v3.normalize(v3.addScaled(v3.addScaled(v3.scale(middle, radius), east, a[0] + (b[0] - a[0]) * part), north, a[1] + (b[1] - a[1]) * part));
-      const height = u.ground(body, dir) ?? 0;
-      if (u.resting.nearFixed(body, v3.scale(dir, radius + height), GROUND_NEEDED).length > 0) continue;
+      if (standsNear(u, body, dir, GROUND_NEEDED).length > 0 || homes.some((h) => v3.dist(h.dir, dir) * radius < GROUND_NEEDED + h.reach)) continue;
       yield { kind: 'point', body, lat: Math.asin(dir.z), lon: Math.atan2(dir.y, dir.x) };
     }
   }

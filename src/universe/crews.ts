@@ -11,7 +11,7 @@ import type { CrewsMessage, ManageMessage } from '@/core/contracts/wire';
 import { crewsOf, linked, type Edited } from './access';
 import type { UniverseCore } from './core';
 import { giveTo } from './keep';
-import { linkEnded } from './timeRules';
+import { linkBegun, linkEnded } from './timeRules';
 
 export type CrewAsk = Extract<ManageMessage['ask'], { kind: 'crew' }>;
 
@@ -160,9 +160,12 @@ function answer(u: UniverseCore, account: AccountId, crew: Crew, yes: boolean): 
     changed(u, crew, false);
     return DONE;
   }
-  tell(u, Object.keys(crew.members), `${u.callsignOf(account)} is in ${crew.name} now`);
+  const mates = Object.keys(crew.members);
+  tell(u, mates, `${u.callsignOf(account)} is in ${crew.name} now`);
+  const strangers = mates.filter((a) => !linked(u, account, a));
   crew.members[account] = 'member';
   changed(u, crew, true);
+  for (const mate of strangers) linkBegun(u, account, mate);
   return DONE;
 }
 

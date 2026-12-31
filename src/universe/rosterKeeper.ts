@@ -15,7 +15,7 @@ import { craftOfView, type View } from '@/core/contracts/view';
 import { thingsOf } from '@/core/defs/world';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { fixedPosition } from '@/sim/frames/bodyFrames';
+import { dirFromLatLon, fixedPosition } from '@/sim/frames/bodyFrames';
 import { assembleVessel, parseSoloId, setRooted, soloIdFor, type Vessel } from '@/sim/vessel';
 import { craftIdOf } from '@/sim/world/roster';
 import { findCraft } from './access';
@@ -119,6 +119,39 @@ function restingAt(u: UniverseCore, e: RosterEntry, k: number): { bodyId: string
   return { bodyId: frame.body, p, r, foot: { reach: footprintOf(measureOf(u, e.vehicle), q, r.x, r.y), on: [], by: [], q: standing(q) } };
 }
 
+/** Ground without which nobody can say where a thing at home stands. Null: none, or it is not at home. */
+export function groundUnder(u: UniverseCore, craft: CraftId): { body: string; dir: Vec3 } | null {
+  const slot = u.roster.find(craft);
+  return slot?.state === 'home' ? u.roster.groundDue(slot.entry, slot.k) : null;
+}
+
+// ------------------------------------------------------------------------------------------- what stands where
+
+export const reachOf = (rec: VesselRec): number => (rec.foot ? Math.max(...rec.foot.reach) : rec.radius);
+
+/** What stands within `reach` of a point of a body, as far along the ground as each itself reaches. Its height is not asked: that of the ground there may not be known. */
+export function standsNear(u: UniverseCore, body: string, dir: Vec3, reach: number): VesselRec[] {
+  const { radius } = u.system.body(body);
+  const ids = new Set(u.resting.around(body, Math.asin(dir.z), Math.atan2(dir.y, dir.x), reach + u.resting.widestOn(body)));
+  for (const island of u.islands.values()) if (!island.dissolved) for (const id of island.vessels) ids.add(id);
+  return [...ids].sort().flatMap((id) => {
+    const rec = u.vessels.get(id);
+    return rec && rec.landed && rec.status !== 'tombstone' && rec.bodyId === body && v3.dist(dirFromLatLon(rec.x, rec.y), dir) * radius < reach + reachOf(rec) ? [rec] : [];
+  });
+}
+
+/** The world's things that are at home on a body, whether the ground there is loaded or not. */
+export function homesOn(u: UniverseCore, body: string): { dir: Vec3; reach: number }[] {
+  return u.roster.entries.flatMap((e) =>
+    slotsOf(u, e).flatMap((s) => {
+      if (s.state !== 'home') return [];
+      const at = u.roster.homeInBody(e.id, s.k, u.liveTick());
+      const near = at ? { body: at.body, dir: v3.normalize(at.p) } : u.roster.groundDue(e.id, s.k);
+      return near?.body === body ? [{ dir: near.dir, reach: rowRadius(measureOf(u, e.vehicle)) }] : [];
+    }),
+  );
+}
+
 // -------------------------------------------------------------------------------------------------------- taken
 
 /**
@@ -132,7 +165,7 @@ export function wake(u: UniverseCore, craftId: CraftId, cameras: readonly Eye[] 
   const e = entryOf(u, slot.entry);
   const name = nameOf(u, e);
   const at = restingAt(u, e, slot.k);
-  if (!at) return refuse(`${name} is under way: it cannot be taken from here`);
+  if (!at) return refuse(groundUnder(u, craftId) ? `The ground under ${name} is still being loaded: try again in a moment` : `${name} is under way: it cannot be taken from here`);
   if (!mayGoOut(u, e, cameras)) return refuse(`Every ${u.defs.vehicles[e.vehicle]!.name} of this place is out: try again when one is back`);
   const cap = capAllowsLaunch(u);
   if (!cap.ok) return cap;
@@ -224,13 +257,13 @@ function atItsPlace(u: UniverseCore, rec: VesselRec): boolean {
   return at !== null && at.bodyId === rec.bodyId && v3.dist(at.p, placeOf(u, rec).p) < 1;
 }
 
-/** The same of a place whose ground is not loaded, because nobody is about it: nothing at all may stand near it, at whatever height. */
+/** The same of a place whose ground is not loaded, because nobody is about it: nothing at all may stand there, at whatever height. */
 function farFree(u: UniverseCore, e: RosterEntry, k: number, eyes: readonly Eye[] | null, but: VesselRec | null): boolean {
   const spot = 'at' in e.home ? u.roster.spot(u.defs.world!.places[e.home.at]!, k) : null;
   if (!spot || !('unloaded' in spot)) return false;
   const { body, dir } = spot.unloaded;
   if (eyes !== null && eyes.some((eye) => eye.body === body && v3.dist(v3.scale(dir, v3.len(eye.p)), eye.p) < e.sight)) return false;
-  return u.resting.around(body, Math.asin(dir.z), Math.atan2(dir.y, dir.x), rowRadius(measureOf(u, e.vehicle)) + u.resting.widestOn(body)).every((id) => id === but?.id);
+  return standsNear(u, body, dir, rowRadius(measureOf(u, e.vehicle))).every((rec) => rec === but);
 }
 
 /** Nobody sees place `k` of an entry, and nothing stands where its thing will (`but`: itself). */
