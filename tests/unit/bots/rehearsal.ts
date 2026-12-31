@@ -69,7 +69,7 @@ export async function rehearse(defs: DefLibrary, callsigns: readonly string[]): 
   const crew: Crew = {
     players,
     clock,
-    journal: { step: (_name, work) => work(), note: (what) => said.push(what) },
+    journal: { step: (_name, work) => work(), result: () => undefined, note: (what) => said.push(what) },
     documents: { live: () => Promise.resolve({ pads: Object.keys(defs.sites).flatMap((id) => u.padStates(id)) }), census: (id) => Promise.resolve(book.snapshot(id)) },
   };
   return {

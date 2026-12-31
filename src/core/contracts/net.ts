@@ -2107,6 +2107,8 @@ export interface CommandResultMessage {
   reason: string | null;
   /** For a refused time request: the alternative the server offers. */
   alternative: TimeOffer | null;
+  /** The id of the town or station it founded; absent: it founded none. */
+  founded?: string;
 }
 
 /** Server -> client: the reference orbit of a near-tier island (sent when it is first used and at every rebase; reliable). */

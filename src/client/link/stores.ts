@@ -6,6 +6,7 @@
  * A store's `get()` returns the same object until it changes; `version` counts the changes.
  */
 import { DEFAULT_UNIVERSE_RULES, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type MovedShip, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type SharedShip, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
+import type { GoalRecord } from '@/core/contracts/plan';
 import type { ServerMessage } from '@/core/contracts/wire';
 import type { ClientStores, CrewsState, LaunchQueueEntry, Store } from '@/core/contracts/session';
 
@@ -54,6 +55,7 @@ export interface NetStores extends ClientStores {
   prompts: MutableStore<readonly Prompt[]>;
   link: MutableStore<LinkState>;
   launchQueue: MutableStore<LaunchQueueEntry | null>;
+  goals: MutableStore<readonly GoalRecord[]>;
 }
 
 export const OFFLINE_LINK: LinkState = { state: 'offline', rttMs: null, inputMarginMs: null, graceRemaining: null, queuePosition: null, queueEtaSeconds: null, durableTick: null, reason: null };
@@ -76,6 +78,7 @@ export function createNetStores(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, p
     prompts: new MutableStore<readonly Prompt[]>([]),
     link: new MutableStore<LinkState>(OFFLINE_LINK),
     launchQueue: new MutableStore<LaunchQueueEntry | null>(null),
+    goals: new MutableStore<readonly GoalRecord[]>([]),
   };
 }
 
@@ -112,6 +115,9 @@ export function applyStoreMessage(stores: NetStores, m: ServerMessage): boolean 
     }
     case 'rules':
       stores.rules.set(m.rules);
+      return true;
+    case 'goals':
+      stores.goals.set(m.goals);
       return true;
     default:
       return false;

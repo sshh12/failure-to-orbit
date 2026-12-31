@@ -191,10 +191,17 @@ function relinked(vessel: Vessel, join: LinkJoin): void {
   settleStored(vessel);
 }
 
+/** N s with which the two ports of a link push each other off: a pair has the weaker of its two springs, as it has the tighter of every limit; 0 where no port is. */
+export function springOf(vessel: Vessel, link: number): number {
+  const { a, b } = vessel.links[link]!;
+  const springs = [a, b].flatMap((part) => vessel.parts[part]!.def.modules.flatMap((m) => (m.type === 'dockingPort' ? [m.undockImpulse] : [])));
+  return springs.length === 0 ? 0 : Math.min(...springs);
+}
+
 /**
  * Release link `link` of `vessel` and divide the forest into its connected components (separateVessel:
  * each piece keeps the rigid-body motion it had, so momentum is conserved by construction). `impulse` (N s)
- * is the spring of the port: it acts equal and opposite along the port axis AT THE PORT, so a side port
+ * is the spring of the pair (`springOf`): it acts equal and opposite along the port axis AT THE PORT, so a side port
  * gives both a push and a turn (dv = J / m, dw = I^-1 (r x J)). When the link was one of several that hold
  * the two sides together (a ring), nothing separates and no impulse is applied: only the link is gone.
  * A latch has no spring, and what it lets go of at rest rests on.

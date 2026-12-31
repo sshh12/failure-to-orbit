@@ -21,7 +21,7 @@
  * other ground as the same build, so its status is read again after every reconnection. No session is made over other
  * ground than the server's.
  */
-import { ClientCensus, ClientLink, createNetStores, FEED_LINES, MutableStore, OFFLINE_LINK, type NetStores } from '@/client/link';
+import { ClientCensus, ClientLink, createNetStores, FEED_LINES, MutableStore, OFFLINE_LINK, type NetStores, type Orders } from '@/client/link';
 import type { NetSession } from '@/client/net/netSession';
 import { Endpoints, TurnedAway, type HttpFetch } from '@/client/endpoints';
 import { Handover, httpIdentityApi, type Arrival, type DeviceIdentity, type IdentityApi, type TicketCookie } from '@/client/identity';
@@ -79,6 +79,7 @@ export interface FlightParts {
 export interface UniverseLink {
   readonly stores: ClientStores;
   readonly universe: UniverseCommands;
+  readonly orders: Orders;
   /** Who the player is; null until this browser's key store was read. */
   readonly identity: IdentityHost;
   /** The pilot of the browser this page was installed from, on the way here. */
@@ -556,6 +557,12 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     give: async (craftId, owner) => live().universe.give(craftId, owner),
     quick: (phrase, toAccountId) => line?.universe.quick(phrase, toAccountId),
   };
+  const orders: Orders = {
+    goals: stores.goals,
+    upNow: () => line?.orders.upNow() ?? null,
+    goal: async (ask) => live().orders.goal(ask),
+    settle: async (settlement, op) => live().orders.settle(settlement, op),
+  };
 
   poller.start();
   reach();
@@ -563,6 +570,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   return {
     stores,
     universe,
+    orders,
     identity,
     arrival,
     async arrive() {

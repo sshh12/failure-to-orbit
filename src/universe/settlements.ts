@@ -426,7 +426,7 @@ export class Settlements implements Settled {
   }
 
   private done({ doc, state }: Kept): SettlementOpResult {
-    return { ok: true, revision: doc.revision, seq: state?.seq ?? 0 };
+    return { ok: true, settlement: doc.id, revision: doc.revision, seq: state?.seq ?? 0 };
   }
 
   /** Past revisions from the `from`th on that nobody will ask for any more. */

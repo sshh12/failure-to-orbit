@@ -1,12 +1,14 @@
 /** A SLOT OF A PLAN THAT STANDS IN ORBIT: a piece with a port to come to is docked there; the first one is flown to the orbit of the plan and entered in its books. */
-import type { PlanState, PlanWorld, Resolved } from '@/core/contracts/plan';
+import type { Capabilities, PlanState, PlanWorld, Resolved } from '@/core/contracts/plan';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { SETTLEMENT_RULES } from '@/sim/settlement/ops';
 import { apsidesOf, bodyOf } from '../body';
+import { weakest } from '../laws/approach';
 import { type Configuring, FILLED } from '../legs/configure';
 import { craftOf } from '../requirements';
 import { metres } from '../say';
+import { dvLeft } from '../state';
 import { asOne, AWAITED, MEET } from './meet';
 import { ORBIT, poleOf } from './orbit';
 import { climb, leg, type GoalOf, type Ladder } from './rung';
@@ -15,6 +17,8 @@ import { climb, leg, type GoalOf, type Ladder } from './rung';
 const { height: HEIGHT, inclinationDeg } = SETTLEMENT_RULES.orbit;
 const TILT = inclinationDeg * DEG;
 const WITHIN = 0.8 * HEIGHT;
+/** What is to stay with what carries the piece when that is in its place, to back away from it and come down, m/s. */
+const WAY_DOWN = 200;
 
 /** Whether it goes round where the plan stands. */
 function onIt(s: PlanState, w: PlanWorld, place: Resolved, orbit: { altitude: number; incl: number }): boolean {
@@ -23,6 +27,22 @@ function onIt(s: PlanState, w: PlanWorld, place: Resolved, orbit: { altitude: nu
   const { pe, ap } = apsidesOf(s, body);
   const incl = v3.angle(v3.cross(s.r, s.v), poleOf(w, body, s.tick));
   return Math.abs(pe - orbit.altitude) < HEIGHT && Math.abs(ap - orbit.altitude) < HEIGHT && Math.abs(incl - orbit.incl) < TILT;
+}
+
+/**
+ * Whether the stage under the craft goes now, on the way up: it has no thrusters to leave the piece with, and what stands on it can fly the
+ * rest. At the station it would float about for ever; from here it crosses that height once a round.
+ */
+function sheds(s: PlanState, caps: Capabilities, w: PlanWorld, altitude: number): boolean {
+  const body = bodyOf(w, s.body);
+  const [first, ...stages] = s.stages;
+  if (body === null || s.landed || first === undefined || first.lit || stages.length === 0 || caps.next === undefined || weakest(s, caps) > 0) return false;
+  const { pe, ap } = apsidesOf(s, body);
+  if (Math.abs(ap - altitude) > HEIGHT || pe > altitude - HEIGHT) return false;
+  const kg = s.kg - first.left - first.dry;
+  const [low, high] = [body.radius + pe, body.radius + ap];
+  const push = Math.sqrt(body.mu / high) * (1 - Math.sqrt((2 * low) / (low + high)));
+  return weakest({ kg }, caps.next) > 0 && dvLeft({ kg, stages }) > 2 * push + WAY_DOWN;
 }
 
 export const SLOT: Ladder<GoalOf<'place'>> = [
@@ -55,6 +75,7 @@ export const SLOT: Ladder<GoalOf<'place'>> = [
       const fill: Configuring = { fill: { settlement: goal.slot.settlement, slot: goal.slot.slot, craft: load.id } };
       return leg('configure', 'Taking its place', 'Take its place', { params: { ...fill }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } });
     }
+    if (sheds(s, caps, w, altitude)) return leg('configure', 'Leaving the stage behind', 'Leave the stage behind', { primitive: 'powered', params: { stage: true }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame, engines: 'off' } });
     // (What it carries stays on it on the way there.)
     const way = climb(ORBIT, s.dockedTo === load.id ? asOne(s) : s, caps, w, { kind: 'orbit', body: place.frame.body, pe: altitude, ap: altitude, plane: { incl }, within: WITHIN }, began);
     return way === 'done' ? { no: `Its orbit is too far from the one of the plan, at ${metres(altitude)}.` } : way;

@@ -2,6 +2,7 @@
  * A mission of headless players on a server that runs: a local stack, or any other by the address of its page.
  *
  *   npx tsx bots/run.ts <mission> --base=<address of the page> [--players=<n>] [--run=<name>] [--leave-standing]
+ *   npx tsx bots/run.ts station --base=<address of the page> [--plan=<plan>] [--site=<site>]
  *   npm run stack -- --page=dev -- npx tsx bots/run.ts dock      (inside a stack the address is the stack's)
  *
  * --run             the name of the run (default: the mission's): out/bots/<run> holds the players' keys, what is done, and
@@ -18,13 +19,19 @@ import { randomBytes } from 'node:crypto';
 import { dock } from './missions/dock';
 import { launch } from './missions/launch';
 import type { Mission } from './missions/mission';
+import { station } from './missions/station';
 import { documentsOf, look, sightingText, type Sighting } from './observe';
 import { Player } from './player';
 import { openJournal } from './record';
 import { connectPlayer, wallClock } from './socket';
 import { gameServer } from './world';
 
-const MISSIONS: Record<string, Mission> = { launch, dock };
+type Option = (name: string) => string | undefined;
+const MISSIONS: Record<string, (option: Option) => Mission> = {
+  launch: () => launch,
+  dock: () => dock,
+  station: (option) => station({ plan: option('plan') ?? 'plain-station', site: option('site') ?? 'madrakah' }),
+};
 /** The documents are some seconds behind the flight, s. */
 const SEEN_WITHIN_S = 120;
 
@@ -33,18 +40,18 @@ const SEEN = 'seen by a client that took no part';
 const gone = (i: number): string => `player ${i + 1} gone`;
 
 async function main(argv: readonly string[]): Promise<boolean> {
-  const option = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const option: Option = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const id = argv.find((a) => !a.startsWith('--')) ?? '';
-  const asked = MISSIONS[id];
+  const asked = Object.hasOwn(MISSIONS, id) ? MISSIONS[id]!(option) : undefined;
   const address = option('base') ?? process.env.STACK_URL;
-  if (!asked || !address) throw new Error(`usage: npx tsx bots/run.ts <mission> --base=<address of the page> [--players=<n>] [--run=<name>] [--leave-standing]\n${Object.entries(MISSIONS).map(([k, m]) => `  ${k}: ${m.about}`).join('\n')}`);
+  if (!asked || !address) throw new Error(`usage: npx tsx bots/run.ts <mission> --base=<address of the page> [--players=<n>] [--run=<name>] [--leave-standing]\n${Object.entries(MISSIONS).map(([k, m]) => `  ${k}: ${m(() => undefined).about}`).join('\n')}`);
   const mission: Mission = asked;
   const base: string = address;
   const count = Number(option('players') ?? mission.players.usual);
   if (!Number.isInteger(count) || count < mission.players.least) throw new Error(`${id} takes ${mission.players.least} players or more`);
   const run = option('run') ?? id;
   if (!/^[\w-]+$/.test(run)) throw new Error('--run is a name of letters, digits, dash and underscore');
-  const leaveStanding = argv.includes('--leave-standing');
+  const leaveStanding = mission.stays ?? argv.includes('--leave-standing');
 
   const root = path.resolve('out', 'bots');
   const dir = path.join(root, run);
@@ -57,7 +64,7 @@ async function main(argv: readonly string[]): Promise<boolean> {
   const players: Player[] = [];
   const number = new Map<Player, number>();
   const keyFile = (i: number): string => path.join(dir, 'keys', `${i + 1}.json`);
-  const journal = openJournal(dir, { mission: id, server: where, players: count }, () => players.map((p) => ({ callsign: p.callsign, ships: p.fleet.map(({ craftId, vesselId, isAssembly, situation, bodyId, orbit, surface, headTick }) => ({ craftId, vesselId, isAssembly, situation, bodyId, orbit, surface, headTick })) })), say);
+  const journal = openJournal(dir, { mission: id, server: where, players: count, ...mission.chosen }, () => players.map((p) => ({ callsign: p.callsign, ships: p.fleet.map(({ craftId, vesselId, isAssembly, situation, bodyId, orbit, surface, headTick }) => ({ craftId, vesselId, isAssembly, situation, bodyId, orbit, surface, headTick })) })), say);
   const clock = wallClock();
   try {
     const family = randomBytes(3).toString('hex').slice(0, 4).toUpperCase();
@@ -69,6 +76,7 @@ async function main(argv: readonly string[]): Promise<boolean> {
         server,
         keyFile: keyFile(i),
         callsign: (attempt) => `BOT-${attempt === 0 ? family : randomBytes(2).toString('hex').toUpperCase()}-${i + 1}`,
+        byGoals: mission.byGoals,
         report: (m) => journal.note(`player ${i + 1}: ${m}`),
       });
       const player = new Player(link, clock);

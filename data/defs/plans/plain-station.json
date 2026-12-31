@@ -1,0 +1,16 @@
+{
+ "id": "plain-station",
+ "name": "Plain station",
+ "sites": [
+
+ ],
+ "orbit": {"body": "earth", "altitude": 400000, "inclinationDeg": 19.08},
+ "slots": [
+  {"id": "core", "accepts": ["node"], "at": null, "headingDeg": 0, "join": [], "after": []},
+  {"id": "hab", "accepts": ["room"], "at": null, "headingDeg": 0, "join": [{"slot": "core", "socket": "l", "own": "b"}], "after": ["core"]},
+  {"id": "ops", "accepts": ["room"], "at": null, "headingDeg": 0, "join": [{"slot": "core", "socket": "r", "own": "b"}], "after": ["core"]},
+  {"id": "node-2", "accepts": ["node"], "at": null, "headingDeg": 0, "join": [{"slot": "core", "socket": "b", "own": "b"}], "after": ["core"]},
+  {"id": "store", "accepts": ["room"], "at": null, "headingDeg": 0, "join": [{"slot": "node-2", "socket": "a", "own": "b"}], "after": ["node-2"]}
+ ],
+ "spots": []
+}

@@ -17,11 +17,11 @@
   "thermal": { "surfaces": [{ "area": 8.6, "normal": "axisym", "noseRadius": 1.45, "emissivity": 0.8, "arealHeatCapacity": 9000, "maxTemp": 900 }] },
   "modules": [
     {
-      "type": "dockingPort", "id": "port", "node": "face", "portType": "h", "gender": "androgynous",
+      "type": "dockingPort", "id": "port", "node": "face", "portType": "h", "gender": "androgynous", "armed": true,
       "capture": { "range": 0.1, "maxLateral": 0.3, "maxAngleDeg": 5, "maxRollDeg": 5, "rollStepDeg": 90, "minClosing": 0.01, "maxClosing": 0.15, "maxLateralSpeed": 0.05, "maxRateDegPerS": 0.3 },
       "soft": { "frequencyHz": 0.2, "damping": 1, "maxForce": 40000, "maxTorque": 30000, "retractRate": 0.02, "timeout": 60 },
       "hard": { "maxForce": 2000000, "maxTorque": 1500000 },
-      "undockImpulse": 2000,
+      "undockImpulse": 300,
       "transfer": { "crew": false, "resources": ["LOX", "CH4", "LH2", "RCSProp"], "maxRate": 400 }
     }
   ]

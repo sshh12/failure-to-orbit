@@ -268,7 +268,7 @@ export type FromShard =
   | { t: 'drop'; session: number; seq: number; reason: 'refused' | 'station' }
   /** The answer to an `enter`, and to an act, a time request, whatever was managed or an exit (the session answers a repeated request from it). */
   | { t: 'entered'; session: number; reqId: number; result: EnteredMessage['result'] }
-  | { t: 'cmd'; session: number; cmdId: number; ok: boolean; appliedTick: number | null; reason: string | null; alternative: TimeOffer | null }
+  | { t: 'cmd'; session: number; cmdId: number; ok: boolean; appliedTick: number | null; reason: string | null; alternative: TimeOffer | null; founded?: string }
   /** A batch of the directory's writes for the store; `inputs`: the pilots' last input numbers (the client's own) whose journal rows it holds, written in its transaction. */
   /** `now`: FLUSH NOW (15.1): an advance behind this batch was destructive between two owners; the writer commits it without waiting for its interval. */
   | { t: 'batch'; batch: StoreBatch; inputs?: SessionInput[]; now?: true }
