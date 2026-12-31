@@ -48,4 +48,10 @@ export const CREW_CSS = /* css */ `
 /* Over the menu's picture; where a page is too narrow for one beside the menu, between its lists and the button at its foot. */
 .crew-card { position: absolute; right: calc(10 * var(--c) + env(safe-area-inset-right)); bottom: calc(60 * var(--c)); width: min(calc(420 * var(--c)), calc(100% - 20 * var(--c))); pointer-events: auto; box-shadow: 0 0 calc(24 * var(--c)) rgba(0, 0, 0, 0.5); }
 .crew-card .crew-said { flex-basis: 100%; }
+/* A menu under fingers has its button at the foot and its picture at the head, or on the right of a glass held sideways. */
+@media (pointer: coarse) and (max-width: 1023px), (pointer: coarse) and (max-height: 599px) {
+.crew .crew-card { top: calc(56 * var(--c) + env(safe-area-inset-top)); bottom: auto; }
+.crew .crew-card p { flex-basis: calc(120 * var(--c)); }
+}
+@media (pointer: coarse) and (max-height: 599px) and (orientation: landscape) { .crew .crew-card { max-width: 45vw; } }
 `;
