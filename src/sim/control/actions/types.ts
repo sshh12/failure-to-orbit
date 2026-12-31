@@ -28,6 +28,8 @@ export interface ActionContext {
 export interface OwnHands {
   /** Null when it was done, else why not. */
   use(key: PartKey, verb: string, item: string): string | null;
+  /** They are fetched from where they drift or swim. */
+  rescue(): string | null;
 }
 
 /** What a button does. One file each; `check` changes nothing and says in a sentence why it cannot be. */

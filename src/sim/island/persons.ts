@@ -25,6 +25,7 @@ import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
 import { tendDoors } from './doorways';
+import { fetchedTo } from './fetched';
 import { handsBefore, sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
 import { driveJoint } from './joints';
@@ -230,6 +231,10 @@ function stepOne(island: IslandImpl, s: Somebody, at: Surroundings, rules: Perso
   const much = hurtBy(e.blow, rules);
   if (much >= 1) decide(island, s, { op: 'lost', cause: 'fall' });
   else if (much > 0) decide(island, s, { op: 'hurt', hurt: much, cause: 'fall' });
+  if (p.mode !== 'swim' || p.timers.water > 0) return;
+  const way = fetchedTo(island, s);
+  if (typeof way === 'string') p.timers.water = rules.rescue.after;
+  else carryOut(island, s, way);
 }
 
 /** The part somebody is in may be of another craft since a division, and their seat another one. Nobody moves by it. */

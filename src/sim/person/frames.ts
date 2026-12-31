@@ -62,8 +62,8 @@ export function handOver(p: Person, to: FrameRef, from: FrameState, into: FrameS
 export interface Neighbourhood {
   /** How far a place is outside the envelope of the craft of `ref`; 0 inside. */
   outside(ref: FrameRef, at: Vec3): number;
-  /** The nearest craft whose envelope holds the place. */
-  craftAt(ref: FrameRef, at: Vec3): FrameRef | null;
+  /** The nearest craft whose envelope holds the place, or is no farther from it than `reach`, m. */
+  craftAt(ref: FrameRef, at: Vec3, reach?: number): FrameRef | null;
   /**
    * Height over ground or sea, and whether there is air. Where the ground is not known (`SupportWorld.ground` is false: not loaded, or far
    * below) the height over the highest it can be, so never more than the truth; infinite over a body without a surface.

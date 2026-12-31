@@ -406,21 +406,22 @@ export class Surroundings implements PersonWorld {
     return x === null ? Infinity : f!.beside.reduce((d, b) => Math.min(d, outsideOf(b.part, quat.rotateInv(b.at.q, v3.sub(x, b.at.p)))), Infinity);
   }
 
-  craftAt(ref: FrameRef, at: Vec3): FrameRef | null {
-    let best: { frame: FrameRef; far: number } | null = null;
+  craftAt(ref: FrameRef, at: Vec3, reach = 0): FrameRef | null {
+    let best: { frame: FrameRef; off: number; far: number } | null = null;
     const look = (craft: string, thing: FrameState, parts: Found['beside']): void => {
       const x = this.inThing(ref, at, thing);
       if (x === null) return;
       for (const { part, at: here } of parts) {
-        if (outsideOf(part, quat.rotateInv(here.q, v3.sub(x, here.p))) > 0) continue;
+        const off = outsideOf(part, quat.rotateInv(here.q, v3.sub(x, here.p)));
+        if (off > reach) continue;
         const far = v3.dist(x, here.p);
-        if (best === null || far < best.far) best = { frame: { kind: 'part', craft, part: part.instanceId }, far };
+        if (best === null || off < best.off || (off === best.off && far < best.far)) best = { frame: { kind: 'part', craft, part: part.instanceId }, off, far };
       }
     };
     for (const rec of this.island.recs) {
       const { vessel } = rec;
       const x = this.inThing(ref, at, { o: (fresh(this.island, rec), vessel.r), r: vessel.q, v: vessel.v, w: vessel.w });
-      if (x === null || v3.len(x) > structureOf(vessel).boundingRadius + 1) continue;
+      if (x === null || v3.len(x) > structureOf(vessel).boundingRadius + 1 + reach) continue;
       vessel.crafts.forEach((c, k) => look(c.craftId, { o: vessel.r, r: vessel.q, v: vessel.v, w: vessel.w }, vessel.parts.filter((p) => p.craft === k).map((part) => ({ part, at: { p: part.pos, q: part.rot } }))));
     }
     for (const { blocks } of this.solids) {
@@ -429,7 +430,7 @@ export class Surroundings implements PersonWorld {
         look(module.craft, thing, module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })));
       }
     }
-    return (best as { frame: FrameRef; far: number } | null)?.frame ?? null;
+    return (best as { frame: FrameRef } | null)?.frame ?? null;
   }
 
   /** Every part with a form that a place is in or no farther from than `reach`, m; `wanted`: only those. */
