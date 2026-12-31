@@ -5,6 +5,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Use } from '@/core/contracts/assembly';
 import type { Goal, GoalRecord, Task } from '@/core/contracts/plan';
+import type { SettlementDoc } from '@/core/contracts/settlement';
+import type { TownPlan } from '@/core/contracts/townPlan';
 import type { GoalMessage, GoalsMessage } from '@/core/contracts/wire';
 import { editCraft } from '@/universe/access';
 import type { Universe } from '@/universe/universe';
@@ -344,6 +346,22 @@ describe('goals for a ship in orbit', () => {
     expect(ann.kept.at(-1)).toMatchObject({ owner: 'acc-ann', state: 'flying', craft });
   }, 300_000);
 
+  it('skip no time over the head of a guest who does not answer: they wait it out, and say so', async () => {
+    const ann = await Player.in();
+    const { craft } = await ann.orbits();
+    const bob = await ann.beside('bob', 10);
+    ann.lends(craft!, 'anyone');
+    bob.says(board(7, craft!));
+    await bob.rig.run(1);
+    expect(bob.rig.seat(10, 7)!.result).toMatchObject({ ok: true });
+    ann.sends(craft!, { kind: 'orbit', body: 'earth', pe: 800e3, ap: 820e3, plane: 'any' });
+    const his = (): GoalRecord => ann.told!.goals.at(-1)!;
+    await ann.plays(4000, () => his().reason !== null);
+    expect(his()).toMatchObject({ state: 'flying', reason: 'Nobody aboard agreed to skip ahead: time goes on at 1x.' });
+    await ann.plays(8000, () => over(his()));
+    expect(his()).toMatchObject({ state: 'done' });
+  }, 300_000);
+
   it('that cannot be reached are answered and not kept, and of those that failed only the last stay', async () => {
     const ann = await Player.in();
     const { id, craft } = await ann.orbits();
@@ -367,6 +385,33 @@ describe('goals for a ship in orbit', () => {
   }, 300_000);
 });
 
+describe('goals that build a station', () => {
+  it('bring the first piece to its orbit and dock the next one to it', async () => {
+    const defs = await loadLibrary();
+    const slot = { accepts: ['node'], at: null, headingDeg: 0, after: [] };
+    const plan: TownPlan = { id: 'pair', name: 'A pair', sites: [], orbit: { body: 'earth', altitude: 300e3, inclinationDeg: 20 }, slots: [{ ...slot, id: 'one', join: [] }, { ...slot, id: 'two', join: [{ slot: 'one', socket: 'b', own: 'b' }] }], spots: [] };
+    const ann = await Player.in({ defs: { ...defs, plans: { ...defs.plans, pair: plan } } });
+    ann.says({ type: 'manage', cmdId: 900, ask: { kind: 'settlement', settlement: null, op: { op: 'found', plan: 'pair', at: null, name: 'Pair', owner: 'acc-ann' } } });
+    await ann.rig.run(1);
+    const [settlement] = [...ann.rig.stored.rows.get('settlement')!.keys()];
+    const brings = (pad: string, slot: string): number =>
+      ann.ask({ kind: 'set', id: null, enter: { kind: 'craft', vehicle: 'tug-medium', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Brings ${slot}`, load: [{ bay: 'nose', vehicle: 'module-node' }] }, tasks: [{ craft: 'mine', goal: { kind: 'place', craft: { load: ['nose'] }, slot: { kind: 'slot', settlement: settlement!, slot }, join: true } }], after: [], coast: 'soon' });
+    const filled = (): Record<string, string> => (JSON.parse(String(ann.rig.stored.rows.get('settlement')!.get(settlement!))) as SettlementDoc).filled ?? {};
+    brings('lc-1', 'one');
+    await ann.closes();
+    await ann.plays(4000, () => over(ann.kept[0]));
+    expect(ann.kept[0]).toMatchObject({ state: 'done', reason: null, failures: 0 });
+    expect(Object.keys(filled())).toEqual(['one']);
+    await ann.opens();
+    brings('lc-1', 'two');
+    await ann.closes();
+    await ann.plays(8000, () => over(ann.kept[1]));
+    expect(ann.kept[1]).toMatchObject({ state: 'done', reason: null, failures: 0 });
+    await ann.rig.run(3);
+    expect(Object.keys(filled())).toEqual(['one', 'two']);
+  }, 900_000);
+});
+
 describe('a goal that is to be launched', () => {
   it('waits for its turn while five of its owner are under way', async () => {
     const ann = await Player.in();
@@ -379,6 +424,17 @@ describe('a goal that is to be launched', () => {
     await ann.rig.run(5);
     expect(waits()).toEqual([]);
   }, 300_000);
+
+  it('and lets the server sleep when those five only wait for their time', async () => {
+    const ann = await Player.in();
+    for (let i = 0; i < 6; i++) ann.ask({ kind: 'set', id: null, enter: { kind: 'craft', vehicle: VEHICLE, site: 'ka-lae', pad: null, slot: { kind: 'live' }, name: `Ship ${i}` }, tasks: [{ craft: 'mine', goal: { kind: 'orbit', body: 'earth', pe: 800e3, ap: 820e3, plane: 'any' } }], after: [], coast: 'live' });
+    await ann.rig.run(1);
+    await ann.closes();
+    await ann.plays(1800, () => ann.kept.filter((g) => g.dueUpMs !== null).length === 5);
+    expect(ann.kept.map((g) => g.reason).sort()).toEqual([...Array.from({ length: 5 }, () => 'Waits for its time.'), 'Waits for its turn.']);
+    expect(await ann.sleeps(1200)).toBe(true);
+    expect(ann.rig.last('slept')!.wakes?.kind).toBe('goalDue');
+  }, 600_000);
 
   it('fails with a sentence when the ground there does not come', async () => {
     const defs = await loadLibrary();

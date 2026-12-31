@@ -727,6 +727,7 @@ export class ShardCore {
         this.host.settle();
       },
       stand: (r) => this.stand(r),
+      towns: this.towns,
       viewed: (clockId) => [...this.sessions.values()].some((s) => this.stream.viewedClock(s.accountId) === clockId),
     });
   }

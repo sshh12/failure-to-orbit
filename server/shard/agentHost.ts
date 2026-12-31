@@ -20,8 +20,11 @@ import { craftsOf, isCraftId, settleEntered, settleTask, type Crafts } from '@/p
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
+import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { makeOrbit, propagate } from '@/sim/orbit';
+import type { Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
+import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { findCraft, may } from '@/universe/access';
 import { readDocument, writeDocument } from '@/universe/documents';
@@ -31,9 +34,10 @@ import { loadsOf } from '@/universe/launch';
 import { openGoal as actFor, sessionOf } from '@/universe/principal';
 import type { ClockRec, Effect, PilotRec, VesselRec } from '@/universe/records';
 import { hasHands } from '@/universe/sessions';
+import type { Settlements } from '@/universe/settlements';
 import { timerKind } from '@/universe/timers';
 import type { Universe } from '@/universe/universe';
-import { askPlan, BROKEN, type Bookings, type CraftAt, type CraftLook, type GoalFlight, type GroundLedger, noWay, openGoal, type PilotDeps, type Planner, secondsOf, ticksOf, worldOf } from './agents';
+import { askPlan, BROKEN, type Bookings, type CraftAt, type CraftLook, type GoalFlight, type GroundLedger, noWay, openGoal, seenAs, type PilotDeps, type Planner, secondsOf, ticksOf, type WorldDeps, worldOf } from './agents';
 import { Beat, type Out, type ShardSession } from './out/out';
 
 type Ask = GoalMessage['ask'];
@@ -141,6 +145,8 @@ export interface HouseDeps {
   stand(request: Launch): CraftLook | string;
   /** Somebody looks at what is at this clock's time. */
   viewed(clockId: string): boolean;
+  /** The towns and stations: where their places are, and what is entered there for a goal. */
+  towns: Pick<Settlements, 'now' | 'ask'>;
   plan?: Planner;
   bookings?: Bookings;
   ground?: GroundLedger;
@@ -256,11 +262,24 @@ export class AgentHost implements Out {
   private clearedUp = 0;
 
   constructor(private readonly deps: HouseDeps) {
-    const { u, host, defs, terrain } = deps;
+    const { u, host, defs, terrain, towns } = deps;
     const bookings = deps.bookings ?? NO_BOOKINGS;
     const { system } = u;
-    const world = { defs, terrain, system, bookings, liveTick: () => u.liveTick(), craftAt: (id: CraftId, tick: number) => this.craftAt(id, tick), about: (...at: Parameters<AgentHost['about']>) => this.about(...at) };
-    this.pilot = { defs, system, world: (by) => worldOf(world, by), plan: deps.plan ?? planned, bookings, ground: deps.ground ?? NO_LEDGER };
+    const world: WorldDeps = {
+      defs, terrain, system, bookings, liveTick: () => u.liveTick(), craftAt: (id, tick) => this.craftAt(id, tick), about: (...at) => this.about(...at),
+      town: (id) => towns.now(id)?.doc ?? null, empty: (...at) => this.empty(...at),
+    };
+    this.pilot = {
+      defs, system, world: (by) => worldOf(world, by), plan: deps.plan ?? planned, bookings, ground: deps.ground ?? NO_LEDGER,
+      enter: (by, { settlement, op }) => {
+        const answer = towns.ask(by, settlement, op);
+        return answer.ok ? null : answer.reason;
+      },
+      craft: (id, tick) => {
+        const at = this.craftAt(id, tick);
+        return at && seenAs(at);
+      },
+    };
     host.taps.push({ effect: (e: Effect) => this.heard(e) });
   }
 
@@ -608,7 +627,12 @@ export class AgentHost implements Out {
     const { r, v } = host.farStateAt(far, object, tick);
     // (Which ground it is over, and then where that is at the tick.)
     const env = host.frames.aim(far.envOf(object, utOfTick(tick)), object.bodyId, r, utOfTick(tick));
-    return indexed({ vessel: { ...object.vessel, r, v }, env, tick }, craft!);
+    return indexed({ vessel: { ...object.vessel, r, v, q: this.attitude(object.vessel, object.bodyId, tick) }, env, tick }, craft!);
+  }
+
+  /** (What lies on its body turns with it, and is only turned when somebody comes near.) */
+  private attitude({ q, hold, anchor }: Vessel, body: string, tick: number): Quat {
+    return hold === null || anchor === null ? q : quat.normalize(quat.mul(this.deps.u.system.orientation(body, utOfTick(tick)), anchor.qFixed));
   }
 
   private craftAt(id: CraftId, tick: number): CraftAt | null {
@@ -623,12 +647,12 @@ export class AgentHost implements Out {
       let [r, v]: [Vec3, Vec3] = origin ? [v3.add(s.r, origin.r), v3.add(s.v, origin.v)] : [s.r, s.v];
       const body = u.system.body(h.island.bodyId);
       if (!s.exact && !m.vessel.contact.anyContact) ({ r, v } = propagate(makeOrbit(body.id, body.mu, r, v, utOfTick(h.island.tick)), utOfTick(tick)));
-      return indexed({ vessel: m.vessel, body: body.id, r, v, q: m.vessel.q }, id);
+      return indexed({ vessel: m.vessel, body: body.id, r, v, q: this.attitude(m.vessel, body.id, tick) }, id);
     }
     const at = host.farObject(rec.id);
     if (at === null) return null;
     const s = host.farStateAt(at.far, at.object, tick);
-    return indexed({ vessel: at.object.vessel, body: at.object.bodyId, ...s, q: at.object.vessel.q }, id);
+    return indexed({ vessel: at.object.vessel, body: at.object.bodyId, ...s, q: this.attitude(at.object.vessel, at.object.bodyId, tick) }, id);
   }
 
   private *about(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<CraftId> {
@@ -646,6 +670,15 @@ export class AgentHost implements Out {
       const id = helm(vesselId);
       if (id !== undefined) yield id;
     }
+  }
+
+  private empty(body: string, lat: number, lon: number, distance: number): boolean {
+    const { u, terrain } = this.deps;
+    const dir = dirFromLatLon(lat, lon);
+    const p = v3.scale(dir, u.system.body(body).radius + (terrain.bodyLoaded(body) ? terrain.stableHeightAt(body, dir, 0) : 0));
+    const { resting, persons } = u;
+    if (resting.around(body, lat, lon, distance).length > 0 || resting.fixtures.touching(body, p, distance).length > 0) return false;
+    return ![...persons.values()].some(({ doc: { frame, p: at } }) => frame.kind === 'body' && frame.body === body && v3.dist(at, p) < distance);
   }
 
   // ---------------------------------------------------------------------------------------------- a goal begins, and lets go
@@ -899,17 +932,18 @@ export class AgentHost implements Out {
       const [first] = record.after.map((id) => this.runs.get(id));
       return this.because(run, first === undefined ? 'It waits for a goal that was called off.' : first.record.state === 'failed' ? 'It waits for a goal that has failed.' : 'It waits for another goal to be done.');
     }
+    run.lacks = false;
     if (isParked(run) && this.up < record.dueUpMs! && this.aboard(findCraft(u, record.craft!)!.rec.id).length === 0) return;
     if (launch !== null) {
       const lacked = this.lackedAtLaunch(run);
       if (lacked !== null) return this.lacking(run, lacked);
-      return this.turnFor(run) ? this.launching(run, launch) : this.because(run, TURN);
+      return this.turnFor(run) ? this.launching(run, launch) : this.queues(run);
     }
     const settled = this.settleOn(run);
     if ('no' in settled) return this.end(run, 'failed', settled.no);
     if ('waits' in settled) return this.lacking(run, settled.waits);
     if ([...this.going].some((r) => r !== run && shipOf(r) === settled.craft && (r.flight !== null || (r.record.owner === record.owner && isParked(r))))) return this.lacking(run, HAS_GOAL);
-    if (!this.turnFor(run)) return this.because(run, TURN);
+    if (!this.turnFor(run)) return this.queues(run);
     this.board(run, settled);
   }
 
@@ -921,10 +955,20 @@ export class AgentHost implements Out {
     this.because(run, why);
   }
 
+  /** (Behind goals of its owner: nobody stays awake for it when those are all parked, and it looks again when one of them is over.) */
+  private queues(run: Run): void {
+    run.lacks = this.under(run) >= UNDER_WAY;
+    this.because(run, TURN);
+  }
+
+  /** Other goals of its owner that are under way. */
+  private under(run: Run): number {
+    return (this.busy.of.get(run.record.owner) ?? 0) - (isParked(run) ? 1 : 0);
+  }
+
   /** Whether another goal may begin to fly now. What a session launches or flies never waits for this. */
   private turnFor(run: Run): boolean {
-    const mine = (this.busy.of.get(run.record.owner) ?? 0) - (isParked(run) ? 1 : 0);
-    return mine < UNDER_WAY && this.busy.all < this.most(this.busy.all);
+    return this.under(run) < UNDER_WAY && this.busy.all < this.most(this.busy.all);
   }
 
   /** It has taken its turn. */

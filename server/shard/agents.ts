@@ -4,24 +4,26 @@
  */
 import type { ActionArg } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { CraftId, PrincipalId } from '@/core/contracts/ids';
+import type { CraftId, PrincipalId, SettlementId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, Resolved, SeenCraft, TimeWish } from '@/core/contracts/plan';
+import type { SettlementDoc } from '@/core/contracts/settlement';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking } from '@/core/contracts/things';
 import { stepsOf } from '@/core/controls/bind';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { quat, type Quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { hasGround } from '@/plan/body';
 import { Flyer, linkedPort, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
-import { capabilitiesOf } from '@/plan/state';
+import { capabilitiesOf, portsSeen } from '@/plan/state';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
+import { inSlot, resolveSlot } from '@/sim/settlement/plan';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 
@@ -51,6 +53,10 @@ export interface PilotDeps {
   plan: Planner;
   bookings: Bookings;
   ground: GroundLedger;
+  /** Has the books of a place enter something for a goal; a sentence when they will not. */
+  enter(by: PrincipalId, ask: NonNullable<LegOutput['ask']>): string | null;
+  /** Any craft as it is at a tick. */
+  craft(id: CraftId, tick: number): SeenCraft | null;
 }
 
 /** The craft of a goal as it is at a tick, wherever it is. */
@@ -184,7 +190,7 @@ class Pilot implements GoalFlight {
     const state = stateOf(look.vessel, look.env, look.tick, look.craft);
     const caps = this.capabilities(look, state);
     const body = deps.system.body(state.body);
-    for (const wish of flyer.step(seen({ ...look, state, caps, body }))) {
+    for (const wish of flyer.step(seen({ ...look, state, caps, body, others: (id) => deps.craft(id, look.tick) }))) {
       switch (wish.kind) {
         case 'fly':
           this.fly(look, wish.out, out);
@@ -199,6 +205,9 @@ class Pilot implements GoalFlight {
         }
         case 'time':
           out.time = wish.ask;
+          break;
+        case 'ask':
+          flyer.told(deps.enter(record.id, wish.ask));
           break;
         case 'done':
           out.end = { kind: 'done', why: null };
@@ -274,14 +283,59 @@ export interface WorldDeps {
   terrain: TerrainProvider;
   liveTick(): number;
   craftAt(id: CraftId, tick: number): CraftAt | null;
-  /** The craft that may be within `reach` metres of a point about a body at a tick, without `but` and what it is joined to. */
+  /** One craft of each vessel that may be within `reach` metres of a point about a body at a tick, but of the one `but` is part of. */
   about(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<CraftId>;
+  /** The town or station of that name as it stands now. */
+  town(id: SettlementId): SettlementDoc | null;
+  /** Whether nothing stands or lies on the ground within `distance` metres of a place, on whatever clock. */
+  empty(body: string, lat: number, lon: number, distance: number): boolean;
   bookings: Bookings;
 }
 
+/** Its centre of mass, by which every distance between two craft is reckoned. */
+const middleOf = ({ vessel, r, q }: CraftAt): Vec3 => v3.add(r, quat.rotate(q, vessel.mp.com));
+
+/** A craft as others see it. */
+export function seenAs(at: CraftAt): SeenCraft {
+  const { vessel, craft, body, v, q } = at;
+  const { com } = vessel.mp;
+  return { r: middleOf(at), v: v3.add(v, quat.rotate(q, v3.cross(vessel.w, com))), q, w: { ...vessel.w }, body, radius: structureOf(vessel).boundingRadius, ports: portsSeen(vessel, craft) };
+}
+
 /** The universe as an argument of the planner, as `by` sees it. */
-export function worldOf({ defs, system, terrain, liveTick, craftAt, about, bookings }: WorldDeps, by: PrincipalId): PlanWorld {
+export function worldOf({ defs, system, terrain, liveTick, craftAt, about, town, empty, bookings }: WorldDeps, by: PrincipalId): PlanWorld {
   const heightAt = (body: string, dir: Vec3): number => terrain.stableHeightAt(body, dir, 0);
+  /** (Ground that is not in has no height to stand at.) */
+  const onGround = (body: string, lat: number, lon: number, heading: number | null): Resolved | null => {
+    const def = defs.bodies[body];
+    if (!def || !terrain.bodyLoaded(body)) return null;
+    const up = dirFromLatLon(lat, lon);
+    return { frame: { kind: 'body', body }, p: v3.scale(up, def.radius + heightAt(body, up)), v: v3.zero(), up, heading, strip: null, moving: false };
+  };
+  const inOrbit = (id: CraftId, tick: number): Resolved | null => {
+    const there = craftAt(id, tick);
+    return there && { frame: { kind: 'orbit', body: there.body }, p: there.r, v: there.v, up: v3.normalize(there.r), heading: null, strip: null, moving: true };
+  };
+  const slotOf = (settlement: SettlementId, id: string, tick: number): Resolved | { wait: string } | null => {
+    const doc = town(settlement);
+    const plan = doc?.plan == null ? undefined : defs.plans?.[doc.plan];
+    const at = doc && plan ? resolveSlot(doc, plan, id, defs.bodies[doc.body]!.radius) : null;
+    if (doc === null || at === null) return null;
+    const by = inSlot(doc, id);
+    if (at.kind === 'ground') {
+      const place = onGround(doc.body, at.at.lat, at.at.lon, at.at.heading);
+      return place && { ...place, slot: { by, dock: null, orbit: null } };
+    }
+    if (at.kind === 'port') {
+      const place = inOrbit(at.host.craft, tick);
+      return place && { ...place, slot: { by, dock: { host: at.host, own: at.own }, orbit: null } };
+    }
+    if (by === null && at.wait !== null) return { wait: at.wait };
+    // (The first piece is what says where on that orbit the station is: until it is there, no point of it is.)
+    const { body, altitude, inclinationDeg } = at.orbit;
+    const place = by === null ? null : inOrbit(by, tick);
+    return { ...(place ?? { frame: { kind: 'orbit', body }, p: v3.zero(), v: v3.zero(), up: v3.unitZ(), heading: null, strip: null, moving: true }), slot: { by, dock: null, orbit: { altitude, incl: inclinationDeg * DEG } } };
+  };
   return {
     get liveTick() {
       return liveTick();
@@ -296,39 +350,29 @@ export function worldOf({ defs, system, terrain, liveTick, craftAt, about, booki
       return { height, slope: Math.atan(Math.hypot(n - s, e - w) / (2 * FEET)), rough: Math.max(Math.abs((n + s) / 2 - height), Math.abs((e + w) / 2 - height)) };
     },
     resolve: (at, tick) => {
+      if (at.kind === 'slot') return slotOf(at.settlement, at.slot, tick);
+      if (at.kind === 'point') return onGround(at.body, at.lat, at.lon, at.heading ?? null);
       const id = at.kind === 'craft' ? at.craft : at.kind === 'port' ? at.key.craft : null;
-      const there = typeof id === 'string' ? craftAt(id, tick) : null;
-      if (there !== null) return { frame: { kind: 'orbit', body: there.body }, p: there.r, v: there.v, up: v3.normalize(there.r), heading: null, strip: null, moving: true };
-      if (at.kind !== 'point') return null;
-      const def = defs.bodies[at.body];
-      if (!def || !terrain.bodyLoaded(at.body)) return null;
-      const up = dirFromLatLon(at.lat, at.lon);
-      const p = v3.scale(up, def.radius + heightAt(at.body, up));
-      return { frame: { kind: 'body', body: at.body }, p, v: { x: 0, y: 0, z: 0 }, up, heading: at.heading ?? null, strip: null, moving: false };
+      return typeof id === 'string' ? inOrbit(id, tick) : null;
     },
     near: (s) => {
       let [nearest, id]: [number, CraftId | null] = [NEAR, null];
-      for (const other of about(s.body, s.r, s.tick, NEAR, s.craft)) {
+      const look = (other: CraftId): void => {
         const there = craftAt(other, s.tick);
-        const away = there?.body === s.body ? v3.dist(there.r, s.r) : Infinity;
+        const away = there?.body === s.body ? v3.dist(middleOf(there), s.r) : Infinity;
         if (away < nearest) [nearest, id] = [away, other];
-      }
+      };
+      const stays = (other: CraftId): boolean => other === s.craft || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === other));
+      const left = craftAt(s.craft, s.tick)?.vessel.crafts.find((c) => !stays(c.craftId))?.craftId;
+      if (left !== undefined) look(left);
+      for (const other of about(s.body, s.r, s.tick, NEAR, s.craft)) look(other);
       return id;
     },
     craft: (id, tick) => {
       const at = craftAt(id, tick);
-      if (at === null) return null;
-      const { vessel, craft, body } = at;
-      const ports = vessel.parts.flatMap((part, i) =>
-        part.craft !== craft ? [] : portModulesOf(part).map(({ module, index }) => {
-          const { link, occupiedBy } = portConditions(vessel, i, index);
-          return { key: { craft: id, part: part.instanceId }, cls: module.portType, free: link === null && occupiedBy === null };
-        }),
-      );
-      // (Its centre of mass, as every distance between two craft is reckoned.)
-      const { com } = vessel.mp;
-      return { r: v3.add(at.r, quat.rotate(at.q, com)), v: v3.add(at.v, quat.rotate(at.q, v3.cross(vessel.w, com))), q: at.q, body, radius: structureOf(vessel).boundingRadius, ports };
+      return at && seenAs(at);
     },
+    empty,
     free: (at, span) => bookings.free(at, span, by),
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
     route: () => ({ why: 'Nobody knows the roads there yet.' }),
