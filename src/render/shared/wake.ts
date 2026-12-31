@@ -484,8 +484,8 @@ class Line {
       const a = tx[i]! * dy - ty[i]! * dx;
       const b = tx[i + 1]! * dy - ty[i + 1]! * dx;
       const room = 0.9 * (dx * dx + dy * dy);
-      const left = Math.max(0, -a) + Math.max(0, b);
-      const right = Math.max(0, a) + Math.max(0, -b);
+      const left = Math.max(0, b - a);
+      const right = Math.max(0, a - b);
       for (const k of [i, i + 1]) {
         if (left > 0) port[k] = Math.min(port[k]!, room / left);
         if (right > 0) starboard[k] = Math.min(starboard[k]!, room / right);

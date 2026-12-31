@@ -27,7 +27,7 @@ interface Sailed {
   heading: number;
 }
 /** A hull on a plane sea (x east, y north) for `seconds`, shown `rate` times a second. The way itself does not depend on the rate. */
-function sail(outline: HullOutline, course: Course, seconds: number, rate: number, known = true): Sailed {
+function sail(outline: HullOutline, course: Course, seconds: number, rate: number, known = true, shown?: (s: Pick<Sailed, 'track' | 'pose'>) => void): Sailed {
   const track = new Track(outline, known);
   const STEPS = 720;
   let [x, y, heading] = [0, 0, 0.3];
@@ -43,6 +43,7 @@ function sail(outline: HullOutline, course: Course, seconds: number, rate: numbe
     const ahead = { x: Math.cos(heading), y: Math.sin(heading), z: 0 };
     pose = { at: { x, y, z: 0 }, up: { x: 0, y: 0, z: 1 }, ahead, velocity: v3.scale(ahead, speed), turning: turn, through: speed, ut: 1000 + i / STEPS };
     track.move(pose);
+    shown?.({ track, pose });
   }
   return { track, pose, x, y, heading };
 }
@@ -200,6 +201,12 @@ describe.each(hulls)('the wake of $id', ({ module, solids, outline }) => {
     const points = s.track.ways[0]!.points;
     const pointing = points.map((p) => Math.atan2(p.lead.y - p.at.y, p.lead.x - p.at.x));
     for (let i = 1; i < points.length; i++) expect(Math.abs(Math.sin(pointing[i]! - pointing[i - 1]!))).toBeLessThan(0.25);
+  });
+
+  it.each([0, 5])('is as broad as she is right behind her in every picture, in a bend %d of her lengths wide too', (bend) => {
+    sail(outline, () => [8, bend && 8 / (bend * length)], 45, 60, true, (s) => {
+      if (s.pose.ut > 1030) expect(seen(s)[2]![1]!.half).toBeGreaterThan(0.45 * outline.beam);
+    });
   });
 
   it('is what it was when time goes back, with every bend', () => {
