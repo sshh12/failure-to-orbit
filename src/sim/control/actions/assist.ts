@@ -6,7 +6,8 @@ export const assist: ActionHandler = {
   does: 'assist',
   check(ctx, _def, arg) {
     const levels = ctx.profile.def.assist?.levels ?? [];
-    return arg.kind === 'number' && levels[arg.value] !== undefined ? null : 'No such level';
+    const level = arg.kind === 'number' ? levels[arg.value] : undefined;
+    return level === undefined ? 'No such level' : ctx.cannot(level);
   },
   run(ctx, _def, arg) {
     const law = ctx.profile.def.assist!;

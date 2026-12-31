@@ -20,6 +20,8 @@ export interface ActionContext {
   stage(): string | null;
   abort(): string | null;
   undock(part: number): string | null;
+  /** Why the law of the station cannot fly this craft at a level, here and now; null = it can. */
+  cannot(level: string): string | null;
   /** Null: the part the craft is flown from by itself. */
   controlPoint(part: number | null): string | null;
 }
