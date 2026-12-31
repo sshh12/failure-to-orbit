@@ -162,12 +162,12 @@ describe('whoever has the stick', () => {
       // (It lets go at 15 degrees, the jet not before 30.)
       expect(angle, `angle, seed ${seed}`).toBeLessThan((id === JET ? 30 : 17) * DEG);
       f.hands({ power: 0.5 });
-      // (A turn too steep for its power is eased until it can be flown.)
-      f.fly(20);
+      // (A turn too steep for its power, or a climb, is eased until it can be flown.)
+      f.fly(60);
       const before = f.read();
       f.fly(20);
       const after = f.read();
-      expect(Math.abs(after.bank - before.bank), `bank kept, seed ${seed}`).toBeLessThan(8 * DEG);
+      expect(Math.abs(after.bank - before.bank), `bank kept, seed ${seed}`).toBeLessThan(3 * DEG);
       expect(attack(f), `not stalled, seed ${seed}`).toBeLessThan((id === JET ? 25 : 14) * DEG);
       expect(Math.sign(pathOf(before)) * (after.height - before.height), `way kept, seed ${seed}`).toBeGreaterThan(-20);
       expect(f.vessel.parts).toHaveLength(1);
