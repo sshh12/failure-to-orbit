@@ -230,12 +230,8 @@ ${AMBIENT_INPUT}
           // The shadow of a beam: under a cloud what arrives has no direction. The baked occlusion (RT0.a) stands in for
           // the vessel's own parts where no cascade holds them, as it does for the probe; a closed cabin writes 0 and
           // receives none of the light.
-          // (Water has none: the near sheet of the sea, drawn forward, takes none either, and the two must meet.)
-          var shade = 1.0;
-          if (s.materialId != MATERIAL_WATER) {
-            let nShade = shadowNormal(s, sh.dir.xyz);
-            shade = sampleShineShadow(sh.dir.w, pos, nShade, pix, soft, select(1.0, min(dot(s.up, sh.dir.xyz), dot(nShade, sh.dir.xyz)), isGround), shVis);
-          }
+          let nShade = shadowNormal(s, sh.dir.xyz);
+          var shade = sampleShineShadow(sh.dir.w, pos, nShade, pix, soft, select(1.0, min(dot(s.up, sh.dir.xyz), dot(nShade, sh.dir.xyz)), isGround), shVis);
           if (shade < 1.0 && bi >= 0) {
             shade = mix(1.0, shade, cloudBeamShare(pos, bi, r, max(dot(s.up, sh.dir.xyz), 0.05), sh.dir.xyz));
           }

@@ -234,7 +234,7 @@ fn waterFieldRaw(ch: WaterChart, q: vec4f, u10: f32, fpS: vec2f, vh: vec2f) -> f
   var front = 0.0;
   if (films > 0.0) {
     // The function the filaments are level sets of: the stream function with the meander (a film does not lie on
-    // a streamline to the metre; without it the bundles were exactly parallel, evenly spaced contour lines).
+    // a streamline to the metre; without it the bundles are exactly parallel, evenly spaced contour lines).
     // An octave of it fades out where the footprint no longer resolves it: the filament is then drawn on the
     // streamline itself, spread over the band it wanders in (blur: the variance, in psi^2, of what has faded).
     var psiL = st.psi;
@@ -348,7 +348,7 @@ fn waterFieldOf(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, 
 }`;
 
 // Forward near field: the pass sets waterFieldValue from its baked field texture before lighting (the noise
-// itself cost that pass 0.15 ms at 1440p), and waterFieldBaked to how far that value is used: towards fadeStart
+// itself costs that pass 0.15 ms at 1440p), and waterFieldBaked to how far that value is used: towards fadeStart
 // (and for the sheet's own pixels in the band) the pass asks for the field as the deferred pass evaluates it, so
 // the two passes shade the same field where they meet.
 const FIELD_FROM_PASS = /* wgsl */ `
@@ -378,7 +378,7 @@ fn waterCoxMunk(s: Surface) -> f32 { return 0.003 + 0.00512 * waterWind(s); }
 /// The ray is that of the sea as a WHOLE: the flat sea's mirror ray turned by all of the sea's slopes (waterMirror's
 /// turn with the full Cox-Munk variance), not the ray of the pixel's own wave face: the clouds stand in the water
 /// as the blurred image a rough sea gives, and a wave face does not fetch a cloud kilometres from its neighbour's
-/// (tried first: patches with the outlines of the facets). A ray lower than 4.6 degrees counts as that high: the
+/// (patches with the outlines of the facets). A ray lower than 4.6 degrees counts as that high: the
 /// layer is met within 12.5 times its height (25 km for a base of 2 km: inside the near shadow map or its coverage
 /// map, and near enough for the layer to be flat). A body without a cloud layer, or water above it: the water point.
 fn waterCloudLook(s: Surface, r: f32, sunDir: vec3f) -> vec4f { return waterCloudLookTurned(s, r, sunDir, 0.0); }
@@ -412,9 +412,7 @@ fn waterCloudSpread(s: Surface) -> f32 {
 /// four-hundredth of the globe's girth wide (100 km on the Earth; the published view begins at a level of the
 /// clouds' choosing, so the level is worked out from its width): what decides whether the clouds about are sunlit heaps, which the
 /// published sky holds as its own model draws them, or a deck seen from under its shade. NOT the sun's share on the
-/// water itself (the mirror of visual round 3; tried again in this round's second form): the sea in a cumulus's
-/// shadow mirrors the same sky as the sea beside it (round 3's "dark smear band" in shoreline; in the second form
-/// a dark blob on the dawn sea wherever a cloud's shadow fell).
+/// water itself: the sea in a cumulus's shadow mirrors the same sky as the sea beside it.
 fn waterCloudClosed(s: Surface) -> f32 {
   if (s.bodyIndex < 0 || i32(frame.cloudFar.x) != s.bodyIndex) { return 0.0; }
   let d = normalize(rootToFixed(u32(s.bodyIndex), s.pos - frame.bodies[s.bodyIndex].center.xyz));
@@ -429,8 +427,7 @@ fn waterCloudClosed(s: Surface) -> f32 {
  * What the two variants of the chunk know about the pixel and the cloud its mirrored ray meets. The deferred pass
  * (and whoever includes "brdf_water") works everything out from the surface point; the forward near-field pass
  * ("ocean_water_forward") has the pixel, the sun and the sky at hand and sets them, and its variant holds the one
- * cloud lookup alone (a lookup behind a switch that is never taken was still paid for: 0.03 ms of the near pass
- * in the first run of round 3).
+ * cloud lookup alone (a lookup behind a switch that is never taken is still paid for: 0.03 ms of the near pass).
  */
 const PIXEL_AND_CLOUD_PER_PIXEL = /* wgsl */ `
 /// The eye ray through the centre of the pixel that shows the surface point (unit, camera-relative).
@@ -465,9 +462,8 @@ const PIXEL_AND_CLOUD_FROM_PASS = /* wgsl */ `
 // Set by the pass: the uv of the pixel's centre, and the two factors of the sky's mirror under cloud, which the
 // pass works out ONCE per pixel (waterCloudFromGrid) before it lights the surface. Not looked up by waterCloudAlong
 // itself: waterSkyRadiance is inlined at every place the pass calls it (the ambient term, each tap of a hull's
-// image, the debug view), and the cloud lookup with it; in the first runs of this round that cost the near pass
-// 0.32 ms at the splashdown and 0.38 ms at the coast under a CLEAR sky, where it is never taken (the profile's
-// probe "the mirror without its cloud terms"), and the budget table's splashdown row 0.44 ms.
+// image, the debug view), and a cloud lookup in it would cost the near pass 0.3 to 0.4 ms under a CLEAR sky too, where it is
+// never taken.
 var<private> waterPixelUv: vec2f = vec2f(0.5);
 var<private> waterCloudIn: vec4f = vec4f(0.0, 0.0, 0.0, 1.0);
 fn waterPixelRay(s: Surface) -> vec3f { return normalize(viewRay(waterPixelUv)); }
@@ -479,8 +475,8 @@ fn waterCloudAlong(s: Surface) -> vec4f { return waterCloudIn; }
 /// sea's image through the screen cell: y = the share of the clear sky's mean luminance (a veil: (1 - clear) show),
 /// z = the share of the sun's illuminance that the cloud base passes on (cl.y - cl.x), w = the share of the
 /// published sky (clear show). The lookups themselves, and the arithmetic that leads to them (the regional cover's
-/// direction with its atan2 and acos, the mirrored rays), are the grid's: in this pass they cost 0.08 ms under ANY
-/// sky (the waiver of 2026-12-02). Exactly (0, 0, 0, 1) where no deck is.
+/// direction with its atan2 and acos, the mirrored rays), are the grid's: in this pass they would cost 0.08 ms under ANY
+/// sky. Exactly (0, 0, 0, 1) where no deck is.
 fn waterCloudFromGrid(g: vec4f, sunE: vec3f, muS: f32, skyE: vec3f) -> vec4f {
   if (g.x <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   let deck = saturate(g.x);
@@ -548,7 +544,7 @@ const WATER_IMAGERY_DEPTH1 = ${f(WATER_IMAGERY_DEPTH[1])};
 // 1 = normal; 0 isolates the direct specular for tests (debug hook of the ocean feature).
 const WATER_DIRECT_SPECULAR = ${options.directSpecular === false ? '0.0' : '1.0'};
 // 1 = the sky the water mirrors is the sky the clouds leave (waterSkyRadiance); 0 = the published sky tables as
-// they are, whatever stands over the water (the state before visual round 3; debug hook, for the A/B of a spec).
+// they are, whatever stands over the water (a debug hook).
 const WATER_CLOUD_MIRROR = ${options.cloudMirror === false ? '0.0' : '1.0'};
 // true = a perf probe (OceanDebug.setForwardProbe): the paths a pixel of the near field with its waves at full
 // strength never takes (the evaluated roughness field, the far-wave bank) are compiled out, to measure what they
@@ -591,7 +587,7 @@ var<private> waterTintScale: f32 = 1.0;
 /// share. As MUCH light as the deferred pass lights the scene with from the cloud base (sunE muS (cl.y - cl.x)), in
 /// the COLOUR of what falls on the cloud, the beam and the sky together: a cloud scatters all of it many times,
 /// and its base is near white, not the colour of a beam that has come down through the air to the sea (with the
-/// beam's colour alone the sea under a deck was a warm brown under a grey sky). Exactly (0, 0, 0, 1) under a clear sky.
+/// beam's colour alone the sea under a deck is a warm brown under a grey sky). Exactly (0, 0, 0, 1) under a clear sky.
 fn waterCloudTerms(cl: vec2f, sunE: vec3f, muS: f32, skyE: vec3f) -> vec4f {
   let share = cl.y - cl.x;
   if (share <= 0.0 || muS <= 0.0) { return vec4f(0.0, 0.0, 0.0, cl.x); }
@@ -782,8 +778,7 @@ fn waterPoint(s: Surface) -> WaterPoint {
         let idx = vec2i(floor(cb)) + vec2i(xf);
         let u = waterGlintDraw(idx, i32(level), tk);
         // (One draw per cell, constant over it. The two passes of the hand-over look the cell up from the same
-        // pixel's ray, above: the same cell in both. Round 2 let the draw run into the neighbours' near a cell's
-        // border, because the passes then placed the point centimetres apart; that cost 0.04 ms of every near pixel.)
+        // pixel's ray, above: the same cell in both.)
         pt.glintU[k] = u.x;
         pt.glintV[k] = u.y;
         // The facets the pixel integrates: those of its whole footprint on the sea (at a grazing angle many cells
@@ -813,7 +808,7 @@ fn waterAlpha(s: Surface) -> f32 { return waterAlphaOf(s, waterPoint(s)); }
 /// about k = 1). Few facets: most cells show the dark water (the share above half the peak is 0.35 k) and a few a
 /// sparkle of up to 1 + 2 / k times the lobe; many: a grain, then a sheen. Its logarithm is smooth in k: two
 /// shadings of one point whose inputs differ in the fourth digit (the forward and the deferred pass at the
-/// hand-over) differ in the fourth digit. (A drawn COUNT of facets, tried in round 2, turns such a difference into a
+/// hand-over) differ in the fourth digit. (A drawn COUNT of facets would turn such a difference into a
 /// whole facet in the pixels that sit on a step of the count: 3-7 % at the hand-over.) k below 1/16 is drawn as
 /// 1/16: a sparkle is at most 33 times the lobe, so far out on the flanks the sparkles fade with the lobe instead
 /// of standing alone as stray stars.
@@ -885,9 +880,9 @@ fn waterOptics(s: Surface) -> WaterOptics {
   // The imagery colour (s.albedo) is the colour of water a satellite sees the bed or its sediment through: of a
   // shelf. Over deep water it says nothing about the water (the tile sets fill the open ocean with one colour, and a
   // coarse tile bleeds the land's into it), and in the near field it is the colour of whatever seabed fragment the
-  // eye ray happens to meet kilometres off, in whatever level of detail the terrain holds that tile (request
-  // lead-9: the far sea drawn in another state on one load in eight). So it fades out with the depth, and from
-  // WATER_IMAGERY_DEPTH1 the water takes nothing from the fragment under it: neither tint nor bed.
+  // eye ray happens to meet kilometres off, in whatever level of detail the terrain holds that tile, not the same on every
+  // load. So it fades out with the depth, and from WATER_IMAGERY_DEPTH1 the water takes nothing from the fragment under it:
+  // neither tint nor bed.
   o.shelf = 1.0 - smoothstep(WATER_IMAGERY_DEPTH0, WATER_IMAGERY_DEPTH1, o.depth);
   var deep = (0.084 + 0.17 * o.u) * o.u;
   let li = luminance(s.albedo);
@@ -954,18 +949,15 @@ fn waterBodyAmbient(s: Surface, a: AmbientInput) -> WaterBody {
 }
 
 /// The sky a water surface mirrors along 'dir' (cd/m^2), blurred over a GGX lobe of alpha 'alpha': the sky the
-/// camera would see in that direction (lead decision of 2026-12-02), as near as what is published
-/// allows (request ocean-14 asks the atmosphere for the drawn sky by direction). Where the sun reaches the water,
+/// camera would see in that direction, as near as what is published allows. Where the sun reaches the water,
 /// the published sky (waterSkyTable) as it is, sunlit clouds included. Where a cloud keeps the sun off the water
 /// (waterCloudAlong, waterCloudMirror), the cloud that the sea's mirrored ray meets is looked up THERE, not over
 /// the water point (a cumulus in the sun's beam shades the water and hides nothing of the sky the water mirrors;
 /// one that stands in the mirrored direction does): its under-side, a diffuse sheet that sends down what the
 /// lighting says the cloud passes on, E / pi in every direction (the cloud march draws a deck that even from
-/// overhead to the horizon: 2,586 to 2,643 cd/m^2 in the splashdown under overcast; until this
-/// round the mirror halved it towards the horizon, and the far sea stood at a sixth of its sky), with the sky
-/// behind it by the share the cloud lets through along the ray. The published tables are not that sky under
-/// cloud: they carry a cloud base of their own model and the SUNLIT air of a clear day in front of it; mirrored
-/// as they are, a sea under an overcast came out 1.5 times brighter than the deck above it.
+/// overhead to the horizon, to about 2 per cent), with the sky behind it by the share the cloud lets through along the ray.
+/// The published tables are not that sky under cloud: they carry a cloud base of their own model and the SUNLIT air of a
+/// clear day in front of it; mirrored as they are, a sea under an overcast is 1.5 times brighter than the deck above it.
 /// Energy: the mirrored field never holds more than the published sky and
 /// the clear sky's mean and the light the cloud passes on together; it is the published sky to the bit where the
 /// sun reaches the water, and the under-side alone under a closed deck; brdfWaterAmbient reflects the Fresnel
@@ -1037,9 +1029,8 @@ fn waterSkyTable(s: Surface, dir: vec3f, alpha: f32) -> vec3f {
 /// average (weighted by what each reflects), w = their mean Fresnel reflectance. Both are fits to the integral
 /// over a Gaussian sea (each facet weighted by the area it shows the viewer; brdfModel.ts has the fit and
 /// tests/unit/ocean/brdf.test.ts the integral), with sigma = the root mean square of ONE component of the slopes
-/// the shading normal does not carry (the lobe's alpha is that of both components together: until this round the
-/// formula took the two for one and gave a sea of 7 m/s 0.30 of its sky at the horizon, where the integral gives
-/// 0.44 and photographs 0.45).
+/// the shading normal does not carry (the lobe's alpha is that of both components together). A sea of 7 m/s mirrors 0.44 of
+/// its sky at the horizon by the integral, 0.45 in photographs.
 ///  - At grazing angles the facets seen are the ones tilted towards the viewer: their incidence cosine does not
 ///    fall below about 1.2 sigma, and the mean reflectance tends to 0.44 at 7 m/s (a flat sea: 1), 0.68 on a sea
 ///    with a fifth of that slope variance. Further up (20 to 30 degrees) a rough sea mirrors MORE than a flat one

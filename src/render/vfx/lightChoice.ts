@@ -11,7 +11,7 @@
  *  - its SCORE is its contribution to what the camera sees: its luminous intensity over the square of its
  *    distance from the eye (no nearer than its own radius) - what it lights is as bright from any distance, and the
  *    area it lights is seen the smaller the farther it is;
- *  - a candidate that is not held takes a free place at once, whole (nothing competes: as before);
+ *  - a candidate that is not held takes a free place at once, whole (nothing competes);
  *  - where there is no free place it takes a held light's place only when its score is LIGHT_HYSTERESIS times the
  *    weakest held one's: two lights of nearly the same contribution never trade places;
  *  - A LIGHT THAT LEAVES FADES (LIGHT_FADE_SECONDS of the effects' clock, its intensity scaled down to nothing), it
@@ -123,7 +123,7 @@ export class StableLightChoice {
     this.freed = Math.min(this.freed, room - this.held.size);
 
     // Newcomers, strongest first, take the free places: a place a light has just faded out of with a fade in, any
-    // other at once and whole (no light competes for it: as before).
+    // other at once and whole (no light competes for it).
     const newcomers = [...now.entries()].filter(([key]) => !this.held.has(key)).sort((a, b) => b[1].score - a[1].score);
     let n = 0;
     while (n < newcomers.length && this.held.size < room) {
