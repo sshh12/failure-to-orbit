@@ -66,6 +66,24 @@ describe('where a page reads from', () => {
     expect(d.reason).toContain('http://api-a.test/packs.json, http://api-b.test/packs.json');
   });
 
+  it('packs from a server that is still waking up: a request it dropped or could not serve yet is asked again', async () => {
+    const asked = { document: 0, list: 0 };
+    const s = server({
+      'http://page.test/endpoints.json': () => (++asked.document === 1 ? new Response('', { status: 502 }) : json({ ...DOC, api: ['http://api-a.test'] })),
+      'http://api-a.test/packs.json': () => {
+        if (++asked.list === 1) throw new TypeError('Failed to fetch');
+        return asked.list === 2 ? new Response('', { status: 503 }) : json({ v: 1 });
+      },
+    });
+    const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, bootPack: false, log: () => undefined, scope: { fetch: s.fetch }, reader: () => null });
+    expect([d.kind, asked]).toEqual(['pack', { document: 2, list: 3 }]);
+  });
+
+  it('stops at a server that has nothing more to give today, and does not look for the ground in plain files', async () => {
+    const s = server({ 'http://page.test/endpoints.json': () => json({ ...DOC, api: ['http://api-a.test'] }), 'http://api-a.test/packs.json': () => new Response('', { status: 429, headers: { 'Retry-After': '3600' } }) });
+    await expect(resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, log: () => undefined, scope: { fetch: s.fetch } })).rejects.toThrow('HTTP 429');
+  });
+
   it('packs when a pack list is served: the same description for the feature, the boot pack asked for with the first read and refused when its hash is not the stated one', async () => {
     const pack = new Uint8Array([1, 2, 3, 4]);
     const doc = { ...DOC, bootPack: { url: '/boot/x.pack', hash: '0'.repeat(32), bytes: 4 } };
