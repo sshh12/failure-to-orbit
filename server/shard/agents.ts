@@ -18,7 +18,7 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { Flyer, linkedPort, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
-import { capabilitiesOf, portsSeen } from '@/plan/state';
+import { capabilitiesOf, isWith, portsSeen } from '@/plan/state';
 import { groundOf } from '@/plan/world';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { Profile } from '@/sim/control/stations';
@@ -390,8 +390,7 @@ export function worldOf({ defs, system, terrain, liveTick, craftAt, about, town,
         const away = there?.body === s.body ? v3.dist(middleOf(there), s.r) : Infinity;
         if (away < nearest) [nearest, id] = [away, other];
       };
-      const stays = (other: CraftId): boolean => other === s.craft || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === other));
-      const left = craftAt(s.craft, s.tick)?.vessel.crafts.find((c) => !stays(c.craftId))?.craftId;
+      const left = craftAt(s.craft, s.tick)?.vessel.crafts.find((c) => !isWith(s, c.craftId))?.craftId;
       if (left !== undefined) look(left);
       for (const other of about(s.body, s.r, s.tick, NEAR, s.craft)) look(other);
       return id;

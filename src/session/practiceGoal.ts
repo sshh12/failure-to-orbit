@@ -20,7 +20,7 @@ import { LEGS } from '@/plan/legs';
 import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { plan as planned } from '@/plan/plan';
 import { type Crafts, settleEntered, settleTask } from '@/plan/refs';
-import { capabilitiesOf, portsSeen } from '@/plan/state';
+import { capabilitiesOf, isWith, portsSeen } from '@/plan/state';
 import { groundOf } from '@/plan/world';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
@@ -147,7 +147,8 @@ export class PracticeGoals {
     const { craft, vessel } = at;
     const state = this.state(vessel);
     const { body, landed, dockedTo } = state;
-    const heldBy = dockedTo === null ? null : linkedPort(vessel, craft, { craft: dockedTo, part: '' });
+    // (What is in its own latch it cannot undock.)
+    const heldBy = dockedTo === null || state.apart === undefined ? null : linkedPort(vessel, craft, { craft: dockedTo, part: '' });
     return offersFor(target, { craft, body, landed, dockedTo, heldBy, carries: null }, this.capabilities(vessel, state), this.session.defs.bodies);
   }
 
@@ -484,8 +485,7 @@ function worldOf(session: LocalUniverseSession): PlanWorld {
       let [nearest, id]: [number, CraftId | null] = [NEAR, null];
       for (const vessel of session.roster) {
         const joined = vessel.crafts.some((c) => c.craftId === s.craft);
-        const stays = (id: CraftId): boolean => id === s.craft || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === id));
-        const other = (joined ? vessel.crafts.find((c) => !stays(c.craftId)) : vessel.crafts[vessel.helm.craft])?.craftId;
+        const other = (joined ? vessel.crafts.find((c) => !isWith(s, c.craftId)) : vessel.crafts[vessel.helm.craft])?.craftId;
         if (other === undefined) continue;
         const there = craft(other, s.tick);
         const away = there?.body === s.body ? v3.dist(there.r, s.r) : Infinity;

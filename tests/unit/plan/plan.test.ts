@@ -19,6 +19,7 @@ import { assembleVessel, computeMassProps, dockMerge, snapPose, vesselReadouts, 
 import { applyStageInstant } from '@/sim/vessel/staging';
 import { groundTrials, withHandling, type GroundRig } from '../../../tools/plan/trials';
 import { earthAir, loadLibrary, makeEnv } from '../sim-vessel/helpers';
+import { putAboard } from '../vehicle/aboard';
 
 const defs = await loadLibrary();
 const system = createBodySystem(defs);
@@ -250,6 +251,36 @@ describe('what a plan knows of its craft', () => {
       const caps = capsFrom(capabilitiesOf(defs, joined.v, craft), s, after);
       expect(caps.ports, name).toHaveLength(freePorts);
       expect(caps.apart, name).toBeUndefined();
+    }
+  });
+
+  it('tells its own load, which comes along until it is told to put it down, from a ship it hangs on, which it leaves', () => {
+    const carriers = rockets().filter((v) => v.bays);
+    expect(new Set(carriers.map((v) => v.bays![0]!.join))).toEqual(new Set(['latch', 'mated']));
+    const [load] = Object.values(defs.vehicles).filter((v) => v.slotClass === 'node');
+    const legsTo = (v: Vessel, env: VesselEnvironment, goal: Goal): string[] => kinds(plan(planStateOf(v, env, 0), capabilitiesOf(defs, v), world(), goal, 0));
+    const high: Goal = { kind: 'orbit', body: 'earth', pe: 500e3, ap: 500e3, plane: 'any' };
+    for (const { id, stages, bays } of carriers) {
+      const { v, env } = vesselAt(id, 'orbit', stages.length);
+      putAboard(defs, v, load!.id);
+      computeMassProps(v);
+      const s = planStateOf(v, env, 0);
+      expect(s, id).toMatchObject({ dockedTo: 'load', loads: ['load'], configuration: { carried: false } });
+      expect(legsTo(v, env, high), id).not.toContain('configure');
+      // The load hangs on its carrier, and has none itself.
+      expect(planStateOf(v, env, 0, 1), id).toMatchObject({ dockedTo: s.craft, loads: [], configuration: { carried: bays![0]!.join === 'latch' } });
+      if (bays![0]!.join === 'latch') continue;
+      expect(legsTo(v, env, { kind: 'undock', own: { craft: s.craft, part: bays![0]!.port } }), id).toEqual(['configure']);
+      expect(letGo(s), id).toMatchObject({ dockedTo: null, loads: [] });
+      // On the same port: somebody else's ship, and one that no bay takes.
+      const [mine, other] = v.crafts;
+      other!.ownerId = 'somebody else';
+      expect(planStateOf(v, env, 0).loads, id).toEqual([]);
+      expect(legsTo(v, env, high)[0], id).toBe('configure');
+      other!.ownerId = mine!.ownerId;
+      const hull = v.parts.find((p) => p.craft === 1)!;
+      hull.def = { ...hull.def, dryMass: bays![0]!.takes.maxKg + 1 };
+      expect(planStateOf(v, env, 0).loads, id).toEqual([]);
     }
   });
 
