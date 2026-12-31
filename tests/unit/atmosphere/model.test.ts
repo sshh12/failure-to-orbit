@@ -223,6 +223,11 @@ describe('body selection', () => {
     expect(ground.bounds).toEqual([-1, -1, 1, 1]);
     // Behind the camera: not marched at all.
     expect(selectMarchBodies(layers, [pose(body.id, [0, 0, 5e7], 5e7 - body.radius)], defs, view, opts).bodies).toHaveLength(0);
+    // Behind the camera and near, as under a station in orbit: what the picture shows stands in its light, so its sky and
+    // its clouds are there to be asked, and still nothing of it is marched.
+    const under = selectMarchBodies(layers, [pose(body.id, [0, 0, 1.07 * body.radius], 0.07 * body.radius)], defs, view, opts);
+    expect(under.bodies.map((b) => b.bounds)).toEqual([null]);
+    expect(under.bounds).toBeNull();
     // In front, 60 radii away: a small disc, fewer samples, a tight rectangle around it.
     const far = selectMarchBodies(layers, [pose(body.id, [0, 0, -60 * body.radius], 59 * body.radius)], defs, view, opts);
     expect(far.bodies[0]!.steps).toBeGreaterThanOrEqual(8);
