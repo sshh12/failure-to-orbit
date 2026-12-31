@@ -3,6 +3,7 @@
  * and what it can do (`capabilitiesOf`, once per combination of parts). Burns come from the readout the player sees (`stagingInfo`): the
  * card and the staging panel cannot disagree.
  */
+import type { LinkJoin } from '@/core/contracts/assembly';
 import type { DefLibrary, DockingPortModuleDef, PartDef } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Capabilities, PlanState, SeenPort } from '@/core/contracts/plan';
@@ -128,54 +129,56 @@ function shellOf(vessel: Vessel, craft: number, engines: readonly number[]): num
 interface Joints {
   /** The one it hangs on, and whether that carries it in a latch. */
   host: { id: string; carries: boolean } | null;
-  /** Its own load, what hangs on a port before what it holds in a latch. */
+  /** Its own load, what it can put down by itself before what it holds in a latch. */
   loads: string[];
-  /** The one it can let go of by itself: what is in its own latch only whoever takes it out does. */
-  undocks: string | null;
+  /** The joint it can undo by itself: between one of `of` and `from`. What is in its own latch only whoever takes it out does. */
+  opens: { of: readonly string[]; from: string } | null;
 }
 
-/** The craft that hangs on craft number `craft` by its neighbour `first`, that one before all others. */
-function beyond(vessel: Vessel, craft: number, first: number): number[] {
-  const found = [first];
-  for (const at of found) {
-    for (const l of vessel.links) {
-      const [a, b] = [vessel.parts[l.a]!.craft, vessel.parts[l.b]!.craft];
-      const other = a === at ? b : b === at ? a : at;
-      if (other !== craft && !found.includes(other)) found.push(other);
-    }
-  }
-  return found;
+interface Joint {
+  craft: number;
+  join: LinkJoin;
+  /** The other one is held by this one as its load. */
+  holds: boolean;
+}
+
+function jointsAt(vessel: Vessel, craft: number): Joint[] {
+  return vessel.links.flatMap(({ a, b, join }) => {
+    const [ca, cb] = [vessel.parts[a]!.craft, vessel.parts[b]!.craft];
+    if (ca === cb || (ca !== craft && cb !== craft)) return [];
+    return [{ craft: ca === craft ? cb : ca, join, holds: ca === craft && (join === 'latch' || join === 'stowed') }];
+  });
 }
 
 /**
- * Whether what is docked to `port` rides in a bay of the craft. By its joint alone a load on the nose looks like a station the craft has
- * come to: it is a load when it is no heavier than the bay takes and belongs to whom the craft belongs to.
+ * A load is what was put into a latch or a bay, with what it carries itself. A ship or a station that docked is none, wherever it docked,
+ * whosever it is and however light: it stays where it is when the craft goes. So a load on the nose that has docked to one is brought, and
+ * let go of; one in the latch cannot be, and lets go of the other itself.
  */
-function ridesOn(vessel: Vessel, craft: number, port: string, group: readonly number[]): boolean {
-  const { vehicle, ownerId } = vessel.crafts[craft]!;
-  const bay = vehicle.bays?.find((b) => b.join === 'mated' && b.port === port);
-  if (bay === undefined || group.some((c) => vessel.crafts[c]!.ownerId !== ownerId)) return false;
-  return vessel.parts.reduce((kg, p) => (group.includes(p.craft) ? kg + partMass(p) : kg), 0) <= bay.takes.maxKg;
-}
-
-function jointsOf(vessel: Vessel, craft: number): Joints {
-  let host: Joints['host'] = null;
-  const held: string[][] = [];
-  const docked = new Set<string>();
-  for (const l of vessel.links) {
-    const [a, b] = [vessel.parts[l.a]!, vessel.parts[l.b]!];
-    if (a.craft === b.craft || (a.craft !== craft && b.craft !== craft)) continue;
-    const [mine, other] = a.craft === craft ? [a, b] : [b, a];
-    const isLatched = l.join === 'latch';
-    const group = beyond(vessel, craft, other.craft);
-    const ids = group.map((c) => vessel.crafts[c]!.craftId);
-    if (!isLatched) docked.add(ids[0]!);
-    if (isLatched ? mine === a : ridesOn(vessel, craft, mine.instanceId, group)) held[isLatched ? 'push' : 'unshift'](ids);
-    else host ??= { id: ids[0]!, carries: isLatched };
+export function jointsOf(vessel: Vessel, craft: number): Joints {
+  const idOf = (c: number): string => vessel.crafts[c]!.craftId;
+  const joints = jointsAt(vessel, craft);
+  const on = joints.find((j) => !j.holds);
+  let host: Joints['host'] = on === undefined ? null : { id: idOf(on.craft), carries: on.join === 'latch' };
+  const stowed: string[] = [];
+  const latched: string[] = [];
+  for (const { craft: load, join } of joints.filter((j) => j.holds)) {
+    const all = [load];
+    let visitor: number | null = null;
+    for (const at of all) {
+      for (const j of jointsAt(vessel, at)) {
+        if (j.craft === craft || all.includes(j.craft)) continue;
+        if (j.holds) all.push(j.craft);
+        else visitor ??= j.craft;
+      }
+    }
+    if (join === 'latch') latched.push(...all.map(idOf));
+    else if (visitor === null) stowed.push(...all.map(idOf));
+    if (visitor !== null) host ??= { id: idOf(join === 'latch' ? visitor : load), carries: false };
   }
-  // (What holds it by another port as well is no load.)
-  const loads = [...new Set(held.filter((ids) => host === null || !ids.includes(host.id)).flat())];
-  return { host, loads, undocks: host?.id ?? loads.find((id) => docked.has(id)) ?? null };
+  const loads = [...new Set([...stowed, ...latched])];
+  const own = [idOf(craft)];
+  return { host, loads, opens: host !== null ? { of: [...own, ...loads], from: host.id } : stowed.length > 0 ? { of: own, from: stowed[0]! } : null };
 }
 
 /** The craft it hangs on, and which it leaves before it flies anywhere. Null: none, or only its own load, which comes along. */
@@ -185,22 +188,22 @@ export const hostOf = ({ dockedTo, loads }: Pick<PlanState, 'dockedTo' | 'loads'
 export const isWith = (s: Pick<PlanState, 'craft' | 'dockedTo' | 'loads' | 'apart'>, other: string): boolean =>
   other === s.craft || s.loads.includes(other) || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === other));
 
-/** The craft with all that stays joined to it once it has let go of `other`: the vessel an undocking makes of it. */
-function pieceApart(vessel: Vessel, craft: number, other: string): { piece: Vessel; craft: number } {
+/** The craft with all that stays joined to it once that joint is undone: the vessel an undocking makes of it. */
+function pieceApart(vessel: Vessel, craft: number, { of, from }: NonNullable<Joints['opens']>): { piece: Vessel; craft: number } {
   const id = vessel.crafts[craft]!.craftId;
   const work = cloneVessel(vessel);
-  const between = new Set([id, other]);
   const nameOf = (part: number): string => work.crafts[work.parts[part]!.craft]!.craftId;
-  work.links = work.links.filter((l) => nameOf(l.a) === nameOf(l.b) || !between.has(nameOf(l.a)) || !between.has(nameOf(l.b)));
+  const parts = (a: string, b: string): boolean => a === from && of.includes(b);
+  work.links = work.links.filter((l) => !parts(nameOf(l.a), nameOf(l.b)) && !parts(nameOf(l.b), nameOf(l.a)));
   const pieces = [work, ...separateVessel(work, [], [], { ut: 0, env: null, instant: true, events: [], spawned: [] })];
   const piece = pieces.find((v) => indexOfCraft(v, id) >= 0)!;
   computeMassProps(piece);
   return { piece, craft: indexOfCraft(piece, id) };
 }
 
-/** What the craft has of its own while it is joined to `other`; `whole`: the state of both. */
-function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft: number, other: string, drops: readonly Drop[]): NonNullable<PlanState['apart']> {
-  const { piece, craft: mine } = pieceApart(vessel, craft, other);
+/** What the craft has of its own once that joint is undone; `whole`: the state of everything joined. */
+function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft: number, joint: NonNullable<Joints['opens']>, drops: readonly Drop[]): NonNullable<PlanState['apart']> {
+  const { piece, craft: mine } = pieceApart(vessel, craft, joint);
   const s = planStateOf(piece, env, whole.tick, mine);
   const own = new Set(piece.crafts.map((c) => c.craftId));
   const share = drops.map(({ burn }) => {
@@ -235,7 +238,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
     });
     chutes ||= p.modules.some((m) => m.type === 'parachute' && (m.state === 'reefed' || m.state === 'full'));
   }
-  const { host, loads, undocks } = jointsOf(vessel, craft);
+  const { host, loads, opens } = jointsOf(vessel, craft);
   const com = vessel.mp.com;
   const drops = dropsOf(vessel, env, craft, kg);
   const state: PlanState = {
@@ -268,11 +271,15 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
   const burn = state.stages[0]?.lit ? drops[0]!.burn : null;
   const shell = burn === null ? 0 : shellOf(vessel, craft, burn.engines);
   if (shell > 0) state.shell = shell;
-  return undocks === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, undocks, drops) };
+  return opens === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, opens, drops) };
 }
 
-/** The state once it has let go of the craft it is joined to: a leg that undocks it, or has it put down, ends in this. */
-export function letGo(state: PlanState): PlanState {
+/**
+ * The state once it has let go of `from`: a leg that undocks it, or has it put down, ends in this. One that puts down a load while it hangs
+ * on a host goes nowhere yet: what it weighs then is told by the craft itself.
+ */
+export function letGo(state: PlanState, from: string | null = state.dockedTo): PlanState {
+  if (from !== state.dockedTo) return { ...state, loads: state.loads.filter((id) => id !== from) };
   const { apart, ...whole } = state;
   if (!apart) return { ...whole, dockedTo: null, loads: whole.loads.filter((id) => id !== whole.dockedTo), configuration: { ...whole.configuration, carried: false } };
   const { carried, share: _share, at, turned, ...own } = apart;
@@ -702,9 +709,9 @@ export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number =
   };
   const now = (mine: number, burning: ReadonlySet<string>): Capabilities => {
     const all = abilities(defs, cloneVessel(work), mine, burning);
-    const { undocks } = jointsOf(work, mine);
-    if (undocks === null) return all;
-    const own = pieceApart(work, mine, undocks);
+    const { opens } = jointsOf(work, mine);
+    if (opens === null) return all;
+    const own = pieceApart(work, mine, opens);
     return { ...all, apart: capabilitiesOf(defs, own.piece, own.craft) };
   };
   const chain = [now(craft, names[0] ?? new Set())];

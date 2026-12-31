@@ -107,7 +107,7 @@ export function snapPose(base: Vessel, other: Vessel, basePort: number, otherPor
  *    root: no tree is re-rooted. By default the two vessels are joined in the relative pose they have at
  *    this instant; `pose` (the pose of other's VES frame in the base's, e.g. `snapPose`) replaces it.
  *  - A link joins the two parts: `mated` (two dock faces; whatever other ports of the two sides now stand face to face are
- *    linked too, so a ring closes) or `latch` (`base` holds, `other` is held: pass no `pose`. Of two sides at rest both rest on).
+ *    linked too, so a ring closes), `stowed` (the same, and `other` is a load that `base` takes into its bay) or `latch` (`base` holds, `other` is held: pass no `pose`. Of two sides at rest both rest on).
  *  - Linear momentum of both fixes the velocity of the new centre of mass; angular momentum about the new
  *    centre of mass, spin and orbital terms, fixes the angular velocity through the merged inertia tensor:
  *    w = I^-1 L.
@@ -121,7 +121,7 @@ export function dockMerge(base: Vessel, other: Vessel, basePort: number, otherPo
   const pa = base.parts[basePort];
   const pb = other.parts[otherPort];
   if (!pa || !pb) throw new Error('dockMerge: no such port part');
-  if (join === 'mated' && (!dockFace(pa) || !dockFace(pb))) throw new Error(`dockMerge: parts "${pa.instanceId}" and "${pb.instanceId}" must both have an attach node of kind "dock"`);
+  if (join !== 'latch' && (!dockFace(pa) || !dockFace(pb))) throw new Error(`dockMerge: parts "${pa.instanceId}" and "${pb.instanceId}" must both have an attach node of kind "dock"`);
   for (const c of other.crafts) {
     if (base.crafts.some((x) => x.craftId === c.craftId)) throw new Error(`dockMerge: craft "${c.craftId}" is in both vessels`);
   }
@@ -140,7 +140,7 @@ export function dockMerge(base: Vessel, other: Vessel, basePort: number, otherPo
   for (const c of other.crafts) c.joinedTick = tick;
   const first = takeAboard(base, other, at);
   base.links.push({ a: basePort, b: otherPort + first, roll: jointRoll(pa, pb, join), join, gap: 0 });
-  if (join === 'mated') base.links.push(...ringsToClose(base, first));
+  if (join !== 'latch') base.links.push(...ringsToClose(base, first));
 
   // Identity.
   if (!baseWasAssembly) base.id = otherWasAssembly ? other.id : assemblyId(base.id, other.id, tick);

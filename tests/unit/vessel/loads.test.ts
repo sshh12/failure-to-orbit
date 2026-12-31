@@ -77,7 +77,7 @@ describe('a launch with loads', () => {
   it('a rocket with a room is two crafts, joined at their ports; the room goes on by itself', () => {
     const { launch, v } = built([{ bay: 'nose', vehicle: 'module-hab', name: 'Hope' }]);
     expect(v.crafts.map((c) => c.name)).toEqual(['Mule', 'Hope']);
-    expect(v.links.map((l) => l.join)).toEqual(['mated']);
+    expect(v.links.map((l) => l.join)).toEqual(['stowed']);
     expect(new Set(v.crafts.map((c) => c.craftId)).size).toBe(2);
     expect(v.crafts.every((c) => c.ownerId === 'ann')).toBe(true);
     const rocket = analyzeVehicle(defs, defs.vehicles['rocket']!);

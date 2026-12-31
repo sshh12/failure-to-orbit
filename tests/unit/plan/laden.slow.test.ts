@@ -1,7 +1,7 @@
 /** A lander with a load on its hoist, or on its nose: Auto flies the two as one until the load is taken off, and leaves only what the lander hangs on itself. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
-import type { GoalRecord } from '@/core/contracts/plan';
+import type { Goal, GoalRecord } from '@/core/contracts/plan';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { v3 } from '@/core/math/vec3';
 import { apsidesOf } from '@/plan/body';
@@ -10,9 +10,10 @@ import { createLocalSession } from '@/session';
 import { PracticeGoals } from '@/session/practiceGoal';
 import { createBodySystem, type BodySystem } from '@/sim/bodies';
 import { bcbfToBci } from '@/sim/frames/bodyFrames';
-import type { Vessel } from '@/sim/vessel';
+import { computeMassProps, type Vessel } from '@/sim/vessel';
 import { dockMerge, snapPose } from '@/sim/vessel/dock';
 import { padScenario } from '../ascent/handOver';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { portOf } from '../docking/dockScenes';
 import { craft, lowOrbit, STATION } from '../docking/scenes';
 import { fleetTerrain } from '../fleet/flights';
@@ -138,14 +139,14 @@ describe('docked to a station', () => {
     s = setup(withPorts(defs));
   });
 
-  /** Round the Moon, `own` port on the station of the same owner. */
-  function docked(own: string, load: boolean): Sky {
+  /** Round the Moon, `own` port on the station of the same owner; `bearer`: the craft that port is of. */
+  function docked(own: string, load: boolean, bearer = 0, vehicle = PORTED): Sky {
     const orbit = lowOrbit(s.defs, 'moon', 100e3);
-    const mine = craft(s.defs, PORTED, 'mine', orbit, v3.zero(), v3.zero(), undefined, FIRED);
+    const mine = craft(s.defs, vehicle, 'mine', orbit, v3.zero(), v3.zero(), undefined, FIRED);
     if (load) putAboard(s.defs, mine, LOAD);
     const host: Vessel = craft(s.defs, STATION, 'station', orbit, v3.zero());
     host.crafts[0]!.ownerId = mine.crafts[0]!.ownerId;
-    const [a, b] = [portOf(mine, own), portOf(host, 'sc-fwd-port')];
+    const [a, b] = [{ part: mine.parts.findIndex((p) => p.craft === bearer && p.instanceId === own) }, portOf(host, 'sc-fwd-port')];
     dockMerge(mine, host, a.part, b.part, TICK0, snapPose(mine, host, a.part, b.part));
     mine.v = v3.clone(orbit.v);
     mine.w = v3.zero();
@@ -169,5 +170,61 @@ describe('docked to a station', () => {
     expect(sky.vessel('station')).not.toBe(sky.vessel('mine'));
     expect(v3.dist(sky.craft('mine')!.r, sky.craft('station')!.r)).toBeGreaterThan(100);
     if (load) expect(sky.vessel('load')).toBe(sky.vessel('mine'));
+  });
+
+  it('by the port of what hangs in its hoist it lets go there, and goes on with the load', { timeout: 200e3 }, () => {
+    const sky = docked('b', true, 1, LANDER);
+    const pilot = sky.auto('mine', { kind: 'orbit', body: 'moon', pe: 130e3, ap: 130e3, plane: 'any' });
+    sky.run(3 * 3600);
+    expect(pilot.end, pilot.legs.join(' ')).toMatchObject({ kind: 'done' });
+    expect(pilot.legs.slice(0, 2)).toEqual(['configure', 'clear-off']);
+    expect(sky.refused).toEqual([]);
+    expect(sky.vessel('load')).toBe(sky.vessel('mine'));
+    expect(v3.len(sky.craft('station')!.r) - s.system.body('moon').radius).toBeLessThan(102e3);
+  });
+
+  it('puts the load on its nose down when told to, and stays on the station', { timeout: 200e3 }, () => {
+    const sky = docked('side', true);
+    const pilot = sky.auto('mine', { kind: 'undock', own: { craft: 'mine', part: 'nose' } });
+    sky.run(300);
+    expect(pilot.end?.kind).toBe('done');
+    expect(pilot.legs).toEqual(['configure']);
+    const [first] = pilot.plans;
+    expect(first?.ok && first.plan.legs.map((l) => l.kind)).toEqual(['configure']);
+    expect(sky.vessel('load')).not.toBe(sky.vessel('mine'));
+    expect(sky.vessel('station')).toBe(sky.vessel('mine'));
+  });
+});
+
+describe('a small station of the same owner', () => {
+  const HIGH: Goal = { kind: 'orbit', body: 'earth', pe: 450e3, ap: 450e3, plane: 'any' };
+
+  it.each([
+    ['nothing on its nose', null],
+    ['a module on its nose, which it brings', 'module-store'],
+  ] as const)('stays where it is when a tug that docked there with %s goes on', { timeout: 300e3 }, (_what, load) => {
+    const s = setup(defs);
+    const orbit = lowOrbit(s.defs, 'earth', 400e3);
+    const tug = craft(s.defs, 'tug-medium', 'tug', orbit, v3.zero(), v3.zero(), undefined, s.defs.vehicles['tug-medium']!.stages.length);
+    if (load !== null) putAboard(s.defs, tug, load);
+    computeMassProps(tug);
+    const node = craft(s.defs, 'module-node', 'node', orbit, { x: 0, y: 150, z: 0 }, v3.zero(), undefined, 0);
+    node.crafts[0]!.ownerId = tug.crafts[0]!.ownerId;
+    armPort(node, portOf(node, 'a').part, true);
+    const sky = new Sky(s, [tug, node]);
+    const own = load === null ? undefined : { craft: 'load', part: 'b' };
+    const comes = sky.auto('tug', { kind: 'dock', with: { kind: 'port', key: { craft: 'node', part: 'a' } }, ...(own && { own }) });
+    sky.run(3600);
+    expect(comes.end, `${comes.legs.join(' ')} ${JSON.stringify(comes.plans.at(-1))}`).toMatchObject({ kind: 'done' });
+    expect(sky.vessel('node')).toBe(sky.vessel('tug'));
+    const goes = sky.auto('tug', HIGH);
+    sky.run(4 * 3600);
+    expect(goes.end, goes.legs.join(' ')).toMatchObject({ kind: 'done' });
+    expect(goes.legs.slice(0, 2)).toEqual(['configure', 'clear-off']);
+    const height = (id: string): number => v3.len(sky.craft(id)!.r) - s.system.body('earth').radius;
+    expect(height('tug')).toBeGreaterThan(445e3);
+    expect(height('node')).toBeLessThan(402e3);
+    // (What it brought is delivered: it hangs on the station.)
+    if (load !== null) expect(sky.vessel('load')).toBe(sky.vessel('node'));
   });
 });

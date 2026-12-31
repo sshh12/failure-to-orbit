@@ -1,9 +1,10 @@
 /** Goals that lead nowhere else: stay, let go of a port, come back to everybody's time. */
-import type { Goal, PlanState } from '@/core/contracts/plan';
+import type { Goal, PlanState, SeenPort } from '@/core/contracts/plan';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
-import type { Configuring } from '../legs/configure';
+import { type Configuring, UNDOCKED } from '../legs/configure';
 import { apsidesOf, bodyOf, floorOf, inOrbit, lowOf, onWings } from '../body';
+import { craftOf } from '../requirements';
 import { hostOf } from '../state';
 import { span } from '../say';
 import { AIR } from './air';
@@ -77,8 +78,15 @@ export const loose: Rung<Goal> = (s, caps, w, goal, began) => {
 export const UNDOCK: Ladder<GoalOf<'undock'>> = [
   (s, caps, w, goal, began) => (caps.sea ? climb(SEA, s, caps, w, goal, began) : caps.ground ? climb(GROUND, s, caps, w, goal, began) : null),
   // (A craft may be joined to others by other ports: those it keeps.)
-  (s, caps, _w, goal) =>
-    s.dockedTo === null || caps.ports.some((p) => p.key.part === goal.own.part) ? null : letGoOf(s, { undock: goal.own }),
+  (s, caps, w, goal) => {
+    const of = craftOf(goal.own.craft, s);
+    if ('no' in of) return of;
+    const isPort = (p: Pick<SeenPort, 'key'>): boolean => p.key.part === goal.own.part;
+    const isMine = of.id === s.craft || s.loads.includes(of.id);
+    if (!isMine || s.configuration[UNDOCKED] || (of.id === s.craft && caps.ports.some(isPort))) return null;
+    const from = w.craft(of.id, s.tick)?.ports.find(isPort)?.peer?.craft ?? (of.id === s.craft ? s.dockedTo : null);
+    return from === null ? null : letGoOf(s, { undock: goal.own, from });
+  },
   backOff,
 ];
 

@@ -233,7 +233,7 @@ export function tug(defs: DefLibrary, id: CraftId, orbit: Orbit, load: CraftId |
   const room = craft(defs, ROOM, load, orbit, v3.zero(), v3.zero(), quat.identity(), 0);
   for (const c of room.crafts) c.ownerId = v.crafts[0]!.ownerId;
   const [a, b] = [portOf(v, 'port'), portOf(room, 'a')];
-  dockMerge(v, room, a.part, b.part, TICK0, snapPose(v, room, a.part, b.part));
+  dockMerge(v, room, a.part, b.part, TICK0, snapPose(v, room, a.part, b.part), 'stowed');
   v.v = v3.clone(orbit.v);
   v.w = v3.zero();
   return v;
