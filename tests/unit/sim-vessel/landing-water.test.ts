@@ -8,7 +8,7 @@ import { oceanSwellHeight } from '@/core/geo/oceanSwell';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { assembleVessel, computeMassProps, fireNextStage, needsIntegration, radarAltitude, setSasEnabled, structureOf, toggleLegs, vesselReadouts, type Vessel } from '@/sim/vessel';
+import { assembleVessel, computeMassProps, fireNextStage, needsIntegration, radarAltitude, setRcsEnabled, setSasEnabled, structureOf, toggleLegs, vesselReadouts, type Vessel } from '@/sim/vessel';
 import { controls, earthAir, eventKey, loadLibrary, makeEnv, MOON_MU, MOON_RADIUS, run, VEHICLE, type FakeEnv } from './helpers';
 
 let defs: DefLibrary;
@@ -194,6 +194,33 @@ describe('landing legs', () => {
     expect(v3.len(v.r) - h0).toBeGreaterThan(5);
     expect(v.surface).toBe('none');
     expect(needsIntegration(v, env)).toBe(true);
+  });
+
+  it('asleep on a very small moon it answers the stick, with its thrusters or with its wheels; on the Moon its weight holds it', () => {
+    const asleep = (gravity: number, thrusters: boolean, slope = 0): { v: Vessel; env: FakeEnv } => {
+      const radius = 11000;
+      const env = makeEnv({ mu: gravity * radius * radius, radius, friction: 0.7, terrain: (dir) => Math.tan(slope * DEG) * dir.x * radius });
+      const v = dropUpright(env, slope, 0, 0);
+      setSasEnabled(v, false);
+      setRcsEnabled(v, thrusters);
+      run(v, env, 60, controls());
+      expect(v.hold).toBe('asleep');
+      return { v, env };
+    };
+    for (const thrusters of [true, false]) {
+      const small = asleep(0.004, thrusters);
+      run(small.v, small.env, 20, controls({ pitch: 1 }));
+      expect(tiltFrom(small.v, UP), thrusters ? 'thrusters' : 'wheels').toBeGreaterThan(3);
+      for (const slope of [0, 6]) {
+        for (const stick of [{ pitch: 1 }, { pitch: -1 }, { yaw: 1 }, { yaw: -1 }]) {
+          const large = asleep(1.62, thrusters, slope);
+          const left = large.v.parts.map((p) => p.resources.join());
+          run(large.v, large.env, 2, controls(stick));
+          expect(large.v.hold, `slope ${slope}`).toBe('asleep');
+          expect(large.v.parts.map((p) => p.resources.join())).toEqual(left);
+        }
+      }
+    }
   });
 
   it('deploy over 4 s; with the gear up the structure takes the ground and breaks at 3 m/s', () => {

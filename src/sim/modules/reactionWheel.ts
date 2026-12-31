@@ -4,6 +4,7 @@ import { partDir } from '../vessel/geometry';
 import type { Structure } from '../vessel/structure';
 import type { ReactionWheelDef, ReactionWheelState } from '../vessel/types';
 import { type KindOf, slow } from './kind';
+import { stickTips } from './tip';
 
 declare module '../vessel/structure' {
   interface ModuleRefs {
@@ -54,6 +55,7 @@ export const reactionWheel: KindOf<'reactionWheel'> = {
         state.torque.z = free ? u.z * def.torque[2] : 0;
       }
     },
+    wakes: (vessel, st, controls) => stickTips(vessel, st, controls, sumTorque(st)),
     idle(_vessel, st) {
       for (const { state } of st.fitted.reactionWheel) if (state.torque.x !== 0 || state.torque.y !== 0 || state.torque.z !== 0) return false;
       return true;
