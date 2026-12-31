@@ -2,22 +2,20 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Goal, GoalRecord } from '@/core/contracts/plan';
+import type { GoalRecord } from '@/core/contracts/plan';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { floorOf, lowOf } from '@/plan/body';
 import { dvLeft } from '@/plan/state';
 import { createLocalSession } from '@/session';
 import { PracticeGoals } from '@/session/practiceGoal';
 import { createBodySystem, type BodySystem } from '@/sim/bodies';
-import { makeOrbit, propagate } from '@/sim/orbit';
 import { padScenario } from '../ascent/handOver';
 import { fleetTerrain } from '../fleet/flights';
 import { orbitScenario, withScenario } from '../session/fixtures';
 import { loadLibrary } from '../sim-vessel/helpers';
-import { Descent, type Start } from './descents';
+import { anywhere, DAY, Descent, EPOCH, flown, landAt, stands, type Start } from './descents';
 
 /** Two that stand on legs, down to the stages they land with, and what is in their tanks after the way there, kg. */
 const LANDERS = [
@@ -26,9 +24,6 @@ const LANDERS = [
 ] as const;
 const [ONE_STAGE] = LANDERS;
 
-const DAY = 86400;
-const EPOCH = 938240818;
-
 let defs: DefLibrary;
 let system: BodySystem;
 beforeAll(async () => {
@@ -36,28 +31,10 @@ beforeAll(async () => {
   system = createBodySystem(defs);
 });
 
-function random(seed: number): (from: number, to: number) => number {
-  let x = seed;
-  return (from, to) => from + ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff) * (to - from);
-}
-
-const landAt = (body: string, lat: number, lon: number): Goal => ({ kind: 'reach', at: { kind: 'point', body, lat, lon }, arrive: 'stop' });
-
 /** In some low orbit, on the way to some place. */
 function somewhere(body: string, i: number, more: Partial<Start> = {}): { ship: Descent; spot: Vec3 } {
-  const rnd = random(7919 * (i + 1));
-  const info = system.body(body);
-  const [floor, low] = [floorOf(info.def), lowOf(info.def)];
-  const normal = v3.normalize({ x: rnd(-1, 1), y: rnd(-1, 1), z: rnd(-1, 1) });
-  const out = quat.rotate(quat.fromAxisAngle(normal, rnd(0, 2 * Math.PI)), v3.normalize(v3.anyOrthogonal(normal)));
-  const pe = info.radius + rnd(floor + 1e3, 1.5 * low);
-  const ap = pe + rnd(0, low);
-  const orbit = makeOrbit(body, info.mu, v3.scale(out, pe), v3.scale(v3.cross(normal, out), Math.sqrt((2 * info.mu * ap) / (pe * (pe + ap)))), 0);
-  const at = propagate(orbit, rnd(0, orbit.period!));
-  const [lat, lon] = [Math.asin(rnd(-1, 1)), rnd(-Math.PI, Math.PI)];
-  const strength = rnd(0.97, 1.03);
-  const ship = new Descent(defs, system, { ...LANDERS[i % 2]!, body, r: at.r, v: at.v, ut: EPOCH + rnd(0, 30 * DAY), strength, ...more }, landAt(body, lat, lon));
-  return { ship, spot: latLonToDir(lat, lon) };
+  const { goal, spot, ...start } = anywhere(system, body, i);
+  return { ship: new Descent(defs, system, { ...LANDERS[i % 2]!, ...start, ...more }, goal), spot };
 }
 
 /** Over the ground of a body `height` m up, so many m before a spot at zero degrees, with so many m/s toward it and up. */
@@ -73,8 +50,6 @@ function before(body: string, { height, range, flat, climb }: { height: number; 
 const SPOT = latLonToDir(0, 0);
 
 const height = (d: Descent): number => v3.len(d.state.r) - d.env.radius;
-const stands = (d: Descent): boolean => d.vessel.surface === 'landed' && d.lean < 10 * DEG && d.events.length === 0;
-const flown = (d: Descent): string => `${d.end?.kind} ${d.end?.why} ${d.refused ?? ''} ${d.legs.join(' ')} ${d.events.join(' ')}`;
 
 describe('from a low orbit to a place on a body without air', () => {
   it('stands within ten metres of it 48 times out of 50, and never lies on its side', { timeout: 400e3 }, () => {

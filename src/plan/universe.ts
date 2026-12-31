@@ -32,7 +32,7 @@ import { hasGround } from './body';
 import { type Built, type Country, countryOf, type Use } from './country';
 import { type Lie, lieOf } from './lie';
 import { pitchFor } from './open';
-import { portsSeen } from './state';
+import { isWith, portsSeen } from './state';
 import { wayOver, widthOf } from './way';
 import { groundOf } from './world';
 
@@ -423,8 +423,7 @@ export function worldOf(deps: WorldDeps): PlanWorld {
         const away = there?.body === s.body ? v3.dist(middleOf(there), s.r) : Infinity;
         if (away < nearest) [nearest, id] = [away, other];
       };
-      const stays = (other: CraftId): boolean => other === s.craft || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === other));
-      const left = craftAt(s.craft, s.tick)?.vessel.crafts.find((c) => !stays(c.craftId))?.craftId;
+      const left = craftAt(s.craft, s.tick)?.vessel.crafts.find((c) => !isWith(s, c.craftId))?.craftId;
       if (left !== undefined) look(left);
       for (const other of about(s.body, s.r, s.tick, NEAR, s.craft)) look(other);
       return id;

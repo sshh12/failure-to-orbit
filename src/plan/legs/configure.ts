@@ -5,7 +5,7 @@ import { letGo } from '../state';
 
 /** What a craft is to be made ready for what comes with. */
 export interface Configuring {
-  /** Lets go of this port of its own; null: of whichever joins it to `from`. */
+  /** Lets go of this port of its own; null: of whichever joins it, or the load in its latch, to `from`. */
   undock?: PartRef | null;
   from?: CraftId;
   /** How its switches are to stand, by their names in `PlanState.configuration`. */
@@ -20,6 +20,8 @@ export interface Configuring {
 
 /** Of the state such a craft is expected to end in: whether the books have it shows in them alone. */
 export const FILLED = 'filled';
+/** Likewise: the port that was named is free then, which the craft as others see it now does not show. */
+export const UNDOCKED = 'undocked';
 
 type Act = LegOutput['acts'][number];
 interface Step {
@@ -45,8 +47,9 @@ const LIGHTER = 0.999;
 const portOf = ({ undock, from }: Configuring): Act['arg'] => ({ kind: 'part', key: { craft: (undock?.craft as CraftId | undefined) ?? from ?? '', part: undock?.part ?? '' } });
 
 function stepsOf(p: Configuring, s: PlanState): Step[] {
-  const { dockedTo } = s;
-  const steps: Step[] = p.undock === undefined ? [] : [{ act: { action: 'undock', arg: portOf(p) }, done: (now) => now.dockedTo !== dockedTo }];
+  const from = p.from ?? s.dockedTo;
+  const holds = (x: PlanState): boolean => from !== null && (x.dockedTo === from || x.loads.includes(from));
+  const steps: Step[] = p.undock === undefined ? [] : [{ act: { action: 'undock', arg: portOf(p) }, done: (now) => !holds(now) && (holds(s) || now.kg < LIGHTER * s.kg) }];
   if (p.stage) steps.push({ act: { action: 'stage', arg: { kind: 'none' } }, done: (now) => now.kg < LIGHTER * s.kg });
   for (const [name, on] of Object.entries(p.set ?? {})) {
     const action = BUTTONS[name];
@@ -88,9 +91,9 @@ export const configure: LegModel = {
     const p = l.params as Configuring;
     const { undock, set, fill, bare = 0 } = p;
     // (All of it happens where it is: the seconds count for the journey, not for the way it has come meanwhile.)
-    let free = p.stage ? withoutStage(s) : undock === undefined ? s : letGo(s);
+    let free = p.stage ? withoutStage(s) : undock === undefined ? s : letGo(s, p.from);
     for (let i = 0; i < bare; i++) free = withoutStage(free);
-    const after = { ...free, configuration: { ...free.configuration, ...set, ...(fill && { [FILLED]: true }) } };
+    const after = { ...free, configuration: { ...free.configuration, ...set, ...(fill && { [FILLED]: true }), ...(undock && { [UNDOCKED]: true }) } };
     return { after, need: { dv: { mean: 0, sigma: 0 }, time: TAKES * (stepsOf(p, s).length + bare + (fill ? 1 : 0)), ignitions: 0, kg: {} } };
   },
   fly: (l) => {

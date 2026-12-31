@@ -19,7 +19,7 @@ import { findPart, nameOfPart } from '@/sim/vessel/ids';
 import { apsidesOf } from './body';
 import type { LegTable } from './legs';
 import { list, span, speed } from './say';
-import { dvLeft, planStateOf } from './state';
+import { dvLeft, jointsOf, planStateOf } from './state';
 
 export interface FlyerView extends PlanView {
   /** Of the station: its channels, and their groups in the order of `drivers`. */
@@ -652,15 +652,17 @@ export function handsFor({ channels, setPoints, acts }: LegOutput, vessel: Vesse
   return { values: values.some((x, i) => x !== asked[i]) ? values : null, opens: def.channels.some((c, i) => channels[c.id] !== undefined && values[i] !== 0), presses };
 }
 
-/** The port `key` names, of craft `own`; where it names none, the one that joins the two. Null: nothing is docked there. */
+/** The port `key` names, of craft `own`; where it names none, the one that joins the two, of the craft or else of its load. Null: nothing is docked there. */
 export function linkedPort(vessel: Vessel, own: CraftId, key: PartKey): PartKey | null {
-  const named = key.part === '' ? -1 : findPart(vessel, key);
-  for (const { a, b } of vessel.links) {
-    if (named >= 0 && (a === named || b === named)) return key;
-    const [ka, kb] = [nameOfPart(vessel, a), nameOfPart(vessel, b)];
-    const other = key.craft === own ? null : key.craft;
-    if (named < 0 && ka.craft === own && (other === null || kb.craft === other)) return ka;
-    if (named < 0 && kb.craft === own && (other === null || ka.craft === other)) return kb;
+  if (key.part !== '') {
+    const named = findPart(vessel, key);
+    return vessel.links.some(({ a, b }) => a === named || b === named) ? key : null;
+  }
+  const other = key.craft === own ? null : key.craft;
+  const ends = vessel.links.filter((l) => l.join !== 'latch').flatMap(({ a, b }) => [[nameOfPart(vessel, a), nameOfPart(vessel, b)] as const, [nameOfPart(vessel, b), nameOfPart(vessel, a)] as const]);
+  for (const of of [own, ...jointsOf(vessel, vessel.crafts.findIndex((c) => c.craftId === own)).loads]) {
+    const joint = ends.find(([mine, theirs]) => mine.craft === of && theirs.craft !== of && (other === null || theirs.craft === other));
+    if (joint) return joint[0];
   }
   return null;
 }

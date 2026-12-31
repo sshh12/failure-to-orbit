@@ -14,9 +14,7 @@ import type { LocalSession } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { fsDefSource } from '@/core/defs/fsSource';
-import { composeLaunch } from '@/core/defs/loads';
 import { loadDefs } from '@/core/defs/loader';
-import { fittingFaces } from '@/core/defs/sockets';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
 import { clamp, DEG } from '@/core/math/scalar';
@@ -29,13 +27,13 @@ import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { bcbfToBci } from '@/sim/frames/bodyFrames';
 import type { Island } from '@/sim/island';
 import { armPort } from '@/sim/modules/dockingPortState';
-import { invalidateStructure, settleStored, structureOf, type Vessel } from '@/sim/vessel';
+import type { Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
-import { buildVehicle, linkRoll, takeAboard } from '@/sim/vessel/assemble';
 import { createRealTerrain, tilesRoot } from '../../../tools/sim/realWorld';
 import { weakestJoint } from '../fleet/ascent';
 import { fly } from '../fleet/flights';
 import { flatTerrain, makeSim, orbitScenario, withScenario } from '../session/fixtures';
+import { putAboard } from './aboard';
 
 const LANDER = 'heavy-lander';
 const TUG = 'tug-medium';
@@ -48,7 +46,7 @@ const site = plan.sites[0]!;
 const tiles = path.join(tilesRoot, library.bodies[site.body]!.terrain!.tileset, 'manifest.json');
 
 const islandOf = (session: object): Island => (session as { island: Island }).island;
-const numberOf = (v: Vessel, instanceId: string, from = 0): number => v.parts.findIndex((p, i) => i >= from && p.instanceId === instanceId);
+const numberOf = (v: Vessel, instanceId: string): number => v.parts.findIndex((p) => p.instanceId === instanceId);
 
 /** The library with a habitat of the game that weighs `kg` in all. */
 function withRoom(defs: DefLibrary, kg: number): { defs: DefLibrary; room: string } {
@@ -61,30 +59,12 @@ function withRoom(defs: DefLibrary, kg: number): { defs: DefLibrary; room: strin
   return { defs: { ...defs, parts: { ...defs.parts, [room]: part }, vehicles: { ...defs.vehicles, [room]: vehicle } }, room };
 }
 
-/** The load in the carrier's bay, posed and joined as a launch poses and joins it. */
-function putAboard(defs: DefLibrary, session: LocalSession, vehicle: string): void {
-  const v = islandOf(session).members[0]!.vessel;
-  const carrier = v.crafts[0]!;
-  const launch = composeLaunch(carrier.vehicle, [{ bay: carrier.vehicle.bays![0]!.id, vehicle }], defs);
-  if (typeof launch === 'string') throw new Error(launch);
-  const load = launch.crafts[1]!;
-  const link = launch.links[0]!;
-  const from = takeAboard(v, buildVehicle(defs, load.vehicle, { craftId: 'load', ownerId: carrier.ownerId }), load.pose);
-  const a = numberOf(v, link.a.part);
-  const b = numberOf(v, link.b.part, from);
-  const face = fittingFaces(v.parts[a]!.def, v.parts[b]!.def)!.a.out;
-  v.links.push({ a, b, roll: linkRoll(v.parts[a]!, v.parts[b]!, quat.rotate(v.parts[a]!.rot, face)), join: link.join, gap: 0 });
-  invalidateStructure(v);
-  settleStored(v);
-  structureOf(v);
-}
-
 /** The carrier's launch with a load of `kg`: in orbit, whole, its load aboard, every stage it left clear of it. Returns the speed it has left, m/s. */
 async function toOrbit(vehicle: string, kg: number): Promise<number> {
   const { defs: lib, room } = withRoom(library, kg);
   const defs = withScenario(lib, { ...lib.scenarios[`fleet-${vehicle}`]!, id: 't-laden' });
   const pilot = createAscentPilot(analyzeVehicle(defs, defs.vehicles[vehicle]!));
-  const f = await fly(defs, 't-laden', pilot, { maxSimTime: 2400, placed: (session) => putAboard(defs, session, room) });
+  const f = await fly(defs, 't-laden', pilot, { maxSimTime: 2400, placed: (session) => putAboard(defs, islandOf(session).members[0]!.vessel, room) });
   const what = `${vehicle} with ${kg} kg`;
   expect(f.result.failure, what).toBeNull();
   expect(f.result.reason, what).toBe('done');
@@ -258,7 +238,7 @@ describe('the cargo lander', () => {
     };
     const defs = withScenario(lib, scenario);
     const pilot = new PlaceLander(caps, defs, place);
-    const f = await fly(defs, scenario.id, pilot, { maxSimTime: 2000, terrain: await createRealTerrain(defs, { bodies: [body.id], preload: [body.id] }), placed: (session) => putAboard(defs, session, room), until: () => pilot.done });
+    const f = await fly(defs, scenario.id, pilot, { maxSimTime: 2000, terrain: await createRealTerrain(defs, { bodies: [body.id], preload: [body.id] }), placed: (session) => putAboard(defs, islandOf(session).members[0]!.vessel, room), until: () => pilot.done });
     expect(pilot.failure).toBeNull();
     expect(pilot.done).toBe(true);
     const v = f.active!;
