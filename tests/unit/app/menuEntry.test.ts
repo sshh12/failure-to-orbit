@@ -131,6 +131,11 @@ describe('the menu on a device that cannot draw the world', { timeout: 60_000 },
 describe('the first start of a page installed from the browser', { timeout: 60_000 }, () => {
   const storage = memoryStorage();
   const pageOf = (installed: boolean, jar: Jar, keys = memoryStorage()) => (reload: () => void) => ({ ...rigPlatform(world, service, null, keys, reload), apart: { installed, cookie: pageCookie(cookieHost(jar), PAGE) } });
+  /** (A card that came by itself hears nobody for 0.4 s, by the clock on the wall.) */
+  const cardListens = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    page.frame(33);
+  };
   const cardGone = () => until(world, () => page.root.querySelector('.sh-dialog') === null, 5, { each: () => page.frame(33) });
 
   it('asks a player whose pilot is still in the browser to look in there, and the card goes when the pilot comes', async () => {
@@ -145,7 +150,7 @@ describe('the first start of a page installed from the browser', { timeout: 60_0
 
     const menu = await open({ platform: pageOf(true, taken) });
     await reads('Your pilot is in the browser', 'Look again', 'New pilot');
-    await until(world, () => false, 1, { each: () => page.frame(33) }).catch(() => undefined);
+    await cardListens();
     page.press('modal-primary');
     await reads('Not here yet');
     // The game is looked at in the browser, and the player comes back.
@@ -163,7 +168,7 @@ describe('the first start of a page installed from the browser', { timeout: 60_0
   it('asks a page that brought no ticket for a recovery code, and leaves whoever is new alone', async () => {
     const menu = await open({ platform: pageOf(true, new Jar()) });
     await reads('Have you flown before?', 'Recovery code', 'New pilot');
-    await until(world, () => false, 1, { each: () => page.frame(33) }).catch(() => undefined);
+    await cardListens();
     page.press('modal-secondary');
     await cardGone();
     page.key('Enter');
