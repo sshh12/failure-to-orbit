@@ -4,7 +4,7 @@ import { svgIcon } from '../icons';
 import { controlIcon } from './icons';
 import type { PlacedItem } from './place';
 
-/** Where a lever stands: what is asked of the engine (the mark) and what it gives (the bar), -1..1 for one with a middle. */
+/** Where a lever stands: what is asked of the engine (the mark) and what it gives (the bar), -1..1 for one that springs back to its middle. */
 export interface LeverView {
   asked: number;
   applied: number | null;
@@ -19,6 +19,8 @@ export interface ControlView {
   on: boolean;
   /** The guide speaks of this one. */
   lead: boolean;
+  /** Which way it is to go, forward 1; 0: nobody says. */
+  way: number;
   /** Share of the time it has to be held. */
   holding: number | null;
   lever: LeverView | null;
@@ -105,13 +107,36 @@ function stick(p: PlacedItem): Control {
   };
 }
 
+/** One that springs back to its middle: ahead and back from there. */
+function springLever(p: PlacedItem): Control {
+  const knob = el('i', 'g-knob', [word(p.label)]);
+  const b = base(p, 'spring', [el('span', 'g-end', ['Forward']), knob, el('span', 'g-end', ['Back'])]);
+  const push = styleSlot(knob, 'transform');
+  const ahead = classFlag(b.root, 'ahead');
+  const back = classFlag(b.root, 'back');
+  let tall = p.drawn.h;
+  return {
+    root: b.root,
+    place(q) {
+      tall = q.drawn.h;
+      b.place(q);
+    },
+    draw(v) {
+      b.flags.held.set(v.held);
+      b.flags.lead.set(v.lead);
+      ahead.set(v.lead && v.way > 0);
+      back.set(v.lead && v.way < 0);
+      push(`translateY(${((v.lever?.asked ?? 0) * tall * -0.36).toFixed(1)}px)`);
+    },
+  };
+}
+
 function lever(p: PlacedItem): Control {
-  const spring = p.kind === 'springLever';
   const bar = el('i', 'g-bar');
   const ask = el('i', 'g-ask');
   const want = el('i', 'g-want', [], { 'data-testid': 'glass-want' });
   const number = new TextSlot('');
-  const b = base(p, `lever${spring ? ' spring' : ''}`, [bar, ask, want, word(p.label), el('b', 'g-n', [number.node])]);
+  const b = base(p, 'lever', [bar, ask, want, word(p.label), el('b', 'g-n', [number.node])]);
   const other = classFlag(b.root, 'other');
   const barAt = styleSlot(bar, 'transform');
   const askAt = styleSlot(ask, 'transform');
@@ -126,11 +151,7 @@ function lever(p: PlacedItem): Control {
       b.flags.held.set(false);
       b.flags.lead.set(v.lead);
       other.set(elsewhere);
-      wantShown.set(!spring && wanted != null);
-      if (spring) {
-        askAt(`translateY(${(-asked * 50).toFixed(1)}%)`);
-        return;
-      }
+      wantShown.set(wanted != null);
       barAt(`scaleY(${Math.max(0, Math.min(1, applied ?? asked)).toFixed(3)})`);
       askAt(`translateY(${((1 - Math.max(0, Math.min(1, asked))) * 100).toFixed(1)}%)`);
       if (wanted != null) wantAt(`translateY(${((1 - Math.max(0, Math.min(1, wanted))) * 100).toFixed(1)}%)`);
@@ -178,9 +199,10 @@ export function drawControl(p: PlacedItem): Control {
     case 'stick':
       return stick(p);
     case 'lever':
-    case 'springLever':
     case 'bells':
       return lever(p);
+    case 'springLever':
+      return springLever(p);
     case 'slider':
       return slider(p);
     case 'dial':

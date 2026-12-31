@@ -59,6 +59,8 @@ const CLEAR = 1.2;
 /** On a phone the arrow stands at least so far from the middle, where the own ship is, to have its words. It says more, or stands nearer, when there has been room for that so long, s, and some to spare. */
 const ASIDE = 4;
 const ROOM_FOR = 0.3;
+/** A ship is seen without a sign when its radius is so much more than the way from its middle to that of the picture, and than half of that. */
+const FILLS = 1.4;
 const GAP = 0.4;
 const TO_SPARE = 3;
 /** On a phone no word is smaller, px (phoneStyles.ts). */
@@ -213,6 +215,9 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         let dx = p.front ? p.x - cx : eye.x;
         let dy = p.front ? p.y - cy : -eye.y;
         const len = Math.hypot(dx, dy);
+        const half = (v.boundingRadius * view.focal) / p.depth;
+        // (Close by, on a small glass, the ship fills the picture while its middle lies under a control: nobody has to be shown where it is.)
+        if (phone && p.front && half > FILLS * Math.max(len, area.width / 2)) continue;
         if (len > 0) (dx /= len), (dy /= len);
         else dy = 1;
         const label = (x: number, y: number, w: number, h: number): Rect => ({ x: x - w / 2, y: y - 1.6 * u, width: w, height: h + 3.2 * u });
@@ -245,7 +250,6 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         };
         const rimOf = (b: Rect): Rim => ({ x: b.x + 1.6 * u, y: b.y + 1.6 * u, w: Math.max(1, b.width - 3.2 * u), h: Math.max(1, b.height - 3.2 * u) });
         const rim = rimOf(rectOf(phone.glass));
-        const half = (v.boundingRadius * view.focal) / p.depth;
         const beside = (): Stand | null => {
           if (!seen) return null;
           const off = Math.min(half, 14 * u) + 2.4 * u;

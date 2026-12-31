@@ -176,12 +176,19 @@ export function forThumbs(text: string, called: Called): string {
   return out.replace(/(\S+) ([←→↑↓])((?: \1 [←→↑↓])+)/g, (_, name: string, first: string, more: string) => `${name} ${first}${more.replaceAll(`${name} `, '')}`);
 }
 
-/**
- * `first`: the control that has to be tapped before the one the text names is on the glass. `roll`: how far the ship is to roll, right
- * positive: of all that the card asks for it is the one thing whose way its numbers do not show.
- */
+/** Which way the control a docking card asks for is to go, forward and clockwise 1; 0: it does not say. `roll`: how far the ship is to roll, right positive. */
+export function dockingWay(text: string, roll: number | null): number {
+  if (/\bRoll with\b/.test(text)) return Math.sign(roll ?? 0);
+  if (/\bClose in with\b/.test(text)) return 1;
+  return /\b(Back off|slow down below [\d.]+ m\/s) with\b/.test(text) ? -1 : 0;
+}
+
+/** `first`: the control that has to be tapped before the one the text names is on the glass. */
 export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, roll: number | null = null): DockingCardView {
-  const text = forThumbs(v.text, called).replace(/\bRoll with (\w+) ← →/, (as, name: string) => (roll === null ? as : `Twist the ${name.toLowerCase()} to the ${roll < 0 ? 'left' : 'right'}`));
+  const way = dockingWay(v.text, roll);
+  const text = forThumbs(v.text, called)
+    .replace(/\bRoll with (\w+) ← → until\b/, (as, name: string) => (way === 0 ? as : `Twist the ${name.toLowerCase()} to the ${way < 0 ? 'left' : 'right'} and let go when`))
+    .replace(/\bwith (\w+) ↑ ↓/, (as, name: string) => (way === 0 ? as : `with ${name} ${way < 0 ? '↓' : '↑'}`));
   return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${text}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
 }
 
@@ -191,7 +198,7 @@ export function cardForThumbs(v: GuideCardView, called: Called, firstOf: (cap: s
   const first = v.key ? firstOf(cap) : null;
   const way = ARROW.exec(cap)?.[0];
   const turns = way === '←' || way === '→';
-  const does = !way ? 'Tap' : v.key?.verb === 'Tap' ? 'Nudge' : v.key?.verb === 'Press' ? 'Pull' : turns && cap.startsWith('Ball') ? 'Twist' : 'Push';
+  const does = called.held.has(cap) ? 'Hold' : !way ? 'Tap' : v.key?.verb === 'Tap' ? 'Nudge' : v.key?.verb === 'Press' ? 'Pull' : turns && cap.startsWith('Ball') ? 'Twist' : 'Push';
   // (A control may be called by what is done with it.)
   const verb = cap.startsWith(`${does} `) ? 'Hold' : does;
   // (A card that asks for one of the holds means the hold, not the button that switches them all off.)

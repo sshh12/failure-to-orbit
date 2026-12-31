@@ -359,10 +359,11 @@ describe('the words for thumbs', () => {
     expect(words('slide').namedIn(advice)).toEqual({ slot: 'lever', act: null, first: null });
     expect(words('turn').namedIn('Hands off.')).toBeNull();
     const card = { title: '', text: advice, tone: 'do', scope: null, action: null } as const;
-    expect(dockingForThumbs(card, called, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑ ↓: 0.1 to 0.3 m/s at the touch.');
+    expect(dockingForThumbs(card, called, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑: 0.1 to 0.3 m/s at the touch.');
+    expect(dockingForThumbs({ ...card, text: 'Too fast: slow down below 0.3 m/s with Push ↑ Push ↓.' }, called).text).toBe('Too fast: slow down below 0.3 m/s with Push ↓.');
     const roll = { ...card, text: 'Roll with Ball ← Ball → until the roll reads zero.' };
-    expect(dockingForThumbs(roll, called, null, -30).text).toBe('Twist the ball to the left until the roll reads zero.');
-    expect(dockingForThumbs(roll, called, null, 30).text).toBe('Twist the ball to the right until the roll reads zero.');
+    expect(dockingForThumbs(roll, called, null, -30).text).toBe('Twist the ball to the left and let go when the roll reads zero.');
+    expect(dockingForThumbs(roll, called, null, 30).text).toBe('Twist the ball to the right and let go when the roll reads zero.');
     // The one button for it says which it is.
     expect(['Dock', 'Stop docking', 'Undock', 'Press again to undock'].map(useWord)).toEqual(['Dock', 'Cancel', 'Undock', 'Again']);
     // (With a port on the ship's side a twist of the ball turns the two apart.)
@@ -397,6 +398,8 @@ describe('the words for thumbs', () => {
     expect(card('The SAS swings it off your way to orbit.', 'Hold › Steady')).toBe('Hold swings it off your way to orbit.');
     expect(card('The SAS has stopped the spin.', 'Steady')).toBe('Steady has stopped the spin.');
     // One tap on Abort does nothing.
+    const leave = { tone: 'warn', heading: '', stages: [], stage: 0, title: 'Leave the rocket', text: '', key: { verb: 'Press', caps: ['Abort'] }, progress: null, goals: [] } as const;
+    expect(cardForThumbs(leave, called).key).toEqual({ verb: 'Hold', caps: ['Abort'] });
     expect(forThumbs('Press Abort once more to do it anyway.', called)).toBe('Hold Abort down to do it anyway.');
     expect(forThumbs('Press Stage once more to do it anyway.', called)).toBe('Tap Stage once more to do it anyway.');
     // A pilot may have any name.

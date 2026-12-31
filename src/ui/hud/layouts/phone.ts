@@ -40,10 +40,16 @@ export interface PhoneHud {
   card(root: HTMLElement): void;
   /** What the strip shows, by the scheme of the seat; what its sheet offers; a press on it. */
   offer(strip: readonly string[], acts: readonly SheetAct[], lead: boolean): void;
+  /** Which way somebody wants the ball twisted, clockwise 1; 0: nobody does. `held`: a thumb is on it. */
+  twist(way: number, held: boolean): void;
   open: boolean;
   /** With every refresh of the HUD's text. */
   read(c: InstrumentContext): void;
 }
+
+/** Clockwise over the top of the ball, on its rim, and where a thumb takes hold for that. */
+const ROUND = { stroke: 'M3.1,5.53A11,11 0 0,1 19.64,4.09', fill: 'M17.96,5.39L21.71,6.84L20.77,2.26Z', width: 1.1 };
+const HOLD_HERE = { stroke: 'M3.1,5.53h0', width: 3.6 };
 
 interface Cell {
   root: HTMLElement;
@@ -89,7 +95,8 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   const stripCells = el('div', 'ph-strip', [], { 'data-testid': 'strip' });
   const setStrip = cells(stripCells);
   stripCells.append(el('i', 'ph-more'));
-  const dial = el('div', 'ph-dial');
+  const round = el('div', 'ph-round', [svgIcon(ROUND), svgIcon(HOLD_HERE, { className: 'ph-here' })], { 'data-testid': 'twist' });
+  const dial = el('div', 'ph-dial', [round]);
   const notes = el('div', 'ph-notes');
   const cards = el('div', 'ph-cards');
   const actsEl = el('div', 'ph-acts');
@@ -101,6 +108,10 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   const opened = classFlag(hud, 'ph-open');
   const stripLead = classFlag(stripCells, 'lead');
   const readsShown = hiddenFlag(reads);
+  const roundShown = hiddenFlag(round);
+  const roundLeft = classFlag(round, 'left');
+  const roundHeld = classFlag(round, 'held');
+  roundShown.set(false);
 
   let boxes: PhoneBoxes | null = null;
   let guide: HTMLElement | null = null;
@@ -219,6 +230,11 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
         lights[i]!.on.set(a.on);
         lights[i]!.lead.set(a.lead);
       });
+    },
+    twist(way, held) {
+      roundShown.set(way !== 0);
+      roundLeft.set(way < 0);
+      roundHeld.set(held);
     },
     get open() {
       return open;

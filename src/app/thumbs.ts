@@ -14,7 +14,7 @@ import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFram
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
 import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, noSecondTap, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace, useWord } from './thumbWords';
+import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, dockingWay, forThumbs, HOLDS, thumbWords, type ThumbPlace, useWord } from './thumbWords';
 
 /** What a seat of a craft is worked by, while a craft does not say it itself. */
 const SEAT_PROFILE = 'rocket';
@@ -166,6 +166,14 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
     const port = v && s.readouts.docking && portPose(defs, v, s.readouts.docking.ownPort);
     return port && quat.rotateInv(v.q, port.axis).y > 0.9 ? s.readouts.docking!.rollDeg : null;
+  };
+
+  /** Which way that control is to go, forward and clockwise 1; 0: nobody says. */
+  const wayOf = (): number => {
+    const near = g.embodiment?.docking.card;
+    if (near) return dockingWay(near.text, rollToGo());
+    const cap = g.embodiment?.assist.card?.key?.caps[0] ?? '';
+    return /[→↑]$/.test(cap) ? 1 : /[←↓]$/.test(cap) ? -1 : 0;
   };
 
   const planned = (): boolean => (g.embodiment?.assist.autopilot?.on ?? false) || (g.goalDesk?.pilot.engaged ?? false);
@@ -447,6 +455,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         const push = touch.stick(grip.slot);
         if (push) pushes[grip.slot] = push;
       }
+      const way = lead ? wayOf() : 0;
       const { ring } = touch;
       const holds = now.holding;
       const held = holds && glass.placed.find((p) => p.act === holds.act);
@@ -458,6 +467,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         levers: { lever: slides ? { asked: touch.pull('lever') ?? 0, applied: null, other: false } : { asked, applied: s.readouts.throttle, wanted: g.goalDesk?.goals?.lever ?? null, other: plan } },
         on,
         lead: lead?.slot ?? null,
+        way,
         holding: holds && held ? { slot: held.slot, share: holds.share } : null,
         ring: ring && {
           slot: ring.slot,
@@ -469,6 +479,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         },
       });
       const acts = sheetOf(now.mode).map((a): SheetAct => ({ ...a, on: isOn(a.act), lead: lead?.act === a.act }));
+      hud.phone.twist(lead?.slot === 'dial' ? way : 0, touch.held('dial'));
       hud.phone.offer(hands.now.scheme?.strip.length ? hands.now.scheme.strip : seatScheme.strip, acts, lead?.slot === 'strip');
     },
     stop() {

@@ -536,6 +536,24 @@ describe('nameplates', () => {
     expect(blinks).toBe(0);
   });
 
+  it('on a phone nothing points at a ship that fills the picture, though its middle lies under a control', () => {
+    const [width, height] = [375, 559];
+    const phone = phoneBoxes({ width, height, left: 0, right: 0, top: 0, bottom: 0 }, 1);
+    const { dial } = phone;
+    const d = along();
+    const right = v3.normalize(v3.anyOrthogonal(d));
+    const up = v3.cross(right, d);
+    const tan = Math.tan(0.45);
+    const under = (far: number) => {
+      const to = v3.addScaled(v3.addScaled(d, right, ((dial.x + dial.w / 2) / (width / 2) - 1) * tan * (width / height)), up, (1 - (dial.y + dial.h / 2) / (height / 2)) * tan);
+      const { q, comLocal } = own(base);
+      const mira = ship('MIRA', v3.sub(v3.addScaled(v3.scale(d, -60), to, far), quat.rotate(q, comLocal)));
+      return place(input([mira], d, { width, height, free: phone.arrow, phone, obstacles: [{ x: dial.x, y: dial.y, width: dial.w, height: dial.h }], target: mira.id }));
+    };
+    expect(under(30)).toEqual({ plates: [], arrow: null });
+    expect(under(300).arrow).not.toBeNull();
+  });
+
   it('a target out of the picture is an arrow at the edge of the free area, on its side', () => {
     const d = along();
     const mira = ship('MIRA', v3.scale(d, -9000));

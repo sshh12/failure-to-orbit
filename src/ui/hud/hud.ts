@@ -191,7 +191,7 @@ export interface HudImpl extends Hud {
    * The HUD for a screen held in the hands (layouts/phone.ts), or for a desk (null). `text`: the player's size of text, 1 to 2.
    */
   arrange(on: ThumbScreen | null, text?: number): void;
-  readonly phone: Pick<PhoneHud, 'boxes' | 'news' | 'card' | 'offer' | 'open'>;
+  readonly phone: Pick<PhoneHud, 'boxes' | 'news' | 'card' | 'offer' | 'open' | 'twist'>;
   /** A notification: 'caution' (default, amber edge: refusals, failures) or 'info' (a seat change, a milestone). */
   notify(message: string, tone?: 'caution' | 'info'): void;
   /** Show or hide the keyboard-capture switch (clean footage); the key-help button stays. */

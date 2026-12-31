@@ -30,6 +30,16 @@ export const PHONE_CSS = /* css */ `
 
 /* ---------------------------------------------------------------- dial */
 .hud .ph-dial .ball { width: 100%; height: 100%; }
+/* Which way to twist it, and a place to take hold of that goes there again and again. */
+.hud .ph-round { position: absolute; z-index: 3; inset: 0; color: var(--accent); pointer-events: none; }
+.hud .ph-round[hidden] { display: none; }
+.hud .ph-round::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: calc(10 * var(--pt)) solid rgba(4, 10, 16, 0.8); }
+.hud .ph-round.left { transform: scaleX(-1); }
+.hud .ph-round svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hud .ph-here { color: #fff; animation: ph-here 2.2s ease-in-out infinite; }
+.hud .ph-round.held .ph-here { display: none; }
+@keyframes ph-here { 0%, 15% { transform: none; opacity: 1; } 70% { transform: rotate(84deg); opacity: 1; } 85%, 100% { transform: rotate(84deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hud .ph-here { animation: none; } }
 .hud[data-form="tall"]:is(.ph-open, :has(:is(.fr-list, .fr-say):not([hidden]))) :is(.ph-dial, .ph-cards) { visibility: hidden; }
 
 /* ---------------------------------------------------------------- card of the guide, notes */
@@ -141,7 +151,7 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .ph-panels :is(.lcol, .rcol, .tr) { display: flex; position: static; width: 100%; max-height: none; }
 .hud[data-form] .ph-panels .tr { flex-wrap: wrap; }
 .hud[data-form] .ph-panels .ptitle { font-size: max(11px, 0.78em); }
-.hud[data-form] .ph-panels :is(.ut, .sn, .meta, .dv, .full, .more) { font-size: max(11px, 0.82em); }
+.hud[data-form] .ph-panels :is(.ut, .sn, .meta, .dv, .full, .more, .sub, .pill, .lockline) { font-size: max(11px, 0.82em); }
 .hud[data-form] .ph-panels :is(.orbit, .warp button) { display: none; }
 .hud[data-form] .ph-panels .stages { overflow: visible; }
 .hud[data-form] .ph-panels .tile.next { min-height: var(--hit); }
