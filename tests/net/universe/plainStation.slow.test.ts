@@ -71,7 +71,9 @@ it('a tug that has nothing left to burn is given up with its piece, another one 
     return false;
   };
   const isFirst = ({ tasks: [task] }: GoalRecord): boolean => task?.goal.kind === 'place' && task.goal.slot.kind === 'slot' && task.goal.slot.slot === 'core';
-  await world.through(Promise.race([mission.fly(crew), world.clock.until('the first piece is in its place', () => world.goals.some((g) => isFirst(g) && g.state === 'done'), 12 * 3600)]));
+  // (Its goal is done when it has braked: a while later it is down.)
+  const isDown = ({ craft }: GoalRecord): boolean => ![...world.u.vessels.values()].some((v) => v.crafts.some((c) => c.craftId === craft));
+  await world.through(Promise.race([mission.fly(crew), world.clock.until('the first piece is in its place, and its tug down', () => world.goals.some((g) => isFirst(g) && g.state === 'done' && isDown(g)), 12 * 3600)]));
   const story = said.join('\n');
 
   const [lost, brought, ...more] = world.goals.filter(isFirst);
