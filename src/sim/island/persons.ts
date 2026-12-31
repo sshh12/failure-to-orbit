@@ -20,10 +20,11 @@ import { setUp } from '../person/heading';
 import { begin, gettingUp, letGo, partFrame, stationOf, wayIn, wayOut } from '../person/hold';
 import { fallDown, hurt, hurtBy } from '../person/modes/down';
 import { stepPerson } from '../person/step';
+import type { BodyInput, PersonEvents } from '../person/stride';
 import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
-import { sitDown, vacated } from './inputs';
+import { handsBefore, sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
 import { driveJoint } from './joints';
 import { byId, type Rec, wake } from './members';
@@ -32,6 +33,7 @@ import { emptyReport } from './report';
 import { cutStride, gridTicksIn, nextGridTick } from './schedule';
 import { profilesOf, seated, standUp } from './seats';
 import { Surroundings } from './surroundings';
+import { goesIn, heardAt } from './walks';
 
 /** One step of a person, s. */
 const STEP = CONTROL_TICKS / TICKS_PER_SECOND;
@@ -72,14 +74,53 @@ export function around(island: IslandImpl): Surroundings {
   return s;
 }
 
-const axesOf = (island: IslandImpl): number | null => island.reference?.tick ?? null;
+export const axesOf = (island: IslandImpl): number | null => island.reference?.tick ?? null;
 
 /** What is kept of somebody's frame, or null when it no longer means anything: the island's axes are others now. */
 export const seenNow = (island: IslandImpl, { seen }: Somebody): Seen | null => (seen !== null && seen.bodyId === island.bodyId && seen.reference === axesOf(island) ? seen : null);
 
-function see(island: IslandImpl, s: Somebody, at: Surroundings): void {
-  const state = at.now(s.person.frame);
-  s.seen = state === null ? null : { tick: island.tick, bodyId: island.bodyId, reference: axesOf(island), state };
+/** Their next step starts from their frame as it is now, or as it was at an earlier tick by how it moves now. */
+export function see(island: IslandImpl, s: Somebody, at: Surroundings, tick = island.tick): void {
+  const state = tick === island.tick ? at.now(s.person.frame) : at.earlier(s.person.frame, tick);
+  s.seen = state === null ? null : { tick, bodyId: island.bodyId, reference: axesOf(island), state };
+}
+
+/**
+ * The server is about to put a vessel where it says it is. To be called when it is there: who is in it was taken along, and no floor was
+ * pulled from under them.
+ */
+export function takingAlong(island: IslandImpl, rec: Rec): () => void {
+  const at = island.persons.length === 0 ? null : around(island);
+  const aboard = island.persons.flatMap((s) => {
+    const { frame } = s.person;
+    const seen = seenNow(island, s);
+    const was = seen !== null && frame.kind === 'part' && at!.find(frame)?.rec === rec ? at!.now(frame) : null;
+    return was === null ? [] : [{ s, seen: seen!, was }];
+  });
+  return () => {
+    if (aboard.length === 0) return;
+    const now = around(island);
+    for (const { s, seen, was } of aboard) {
+      const is = now.now(s.person.frame);
+      if (is !== null && !sameState(was, is)) s.seen = { ...seen, state: wentTo(is, was, seen.state, (island.tick - seen.tick) / TICKS_PER_SECOND) };
+    }
+  };
+}
+
+const sameState = (a: FrameState, b: FrameState): boolean =>
+  v3.dist(a.o, b.o) === 0 && v3.dist(a.v, b.v) === 0 && v3.dist(a.w, b.w) === 0 && a.r.x === b.r.x && a.r.y === b.r.y && a.r.z === b.r.z && a.r.w === b.r.w;
+
+/** Where a frame was `dt` ago that is at `to` now, when the way it went in that time is the one from `from` to `at`: only its speeds are others. */
+function wentTo(to: FrameState, at: FrameState, from: FrameState, dt: number): FrameState {
+  const spin = v3.sub(to.w, at.w);
+  const turn = quat.mul(quat.mul(to.r, quat.fromRotVec(v3.scale(spin, -dt))), quat.conj(at.r));
+  const faster = v3.sub(to.v, quat.rotate(turn, at.v));
+  return {
+    o: v3.addScaled(v3.add(to.o, quat.rotate(turn, v3.sub(from.o, at.o))), faster, -dt),
+    r: quat.normalize(quat.mul(turn, from.r)),
+    v: v3.add(faster, quat.rotate(turn, from.v)),
+    w: v3.add(from.w, spin),
+  };
 }
 
 // --------------------------------------------------------------------------------------------------------- a step
@@ -92,6 +133,7 @@ export function stepPersons(island: IslandImpl): void {
   const rules = island.deps.rules.person;
   const profile = bodyProfile(island);
   if (island.persons.length === 0 || rules === undefined || profile === null) return;
+  handsBefore(island);
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
   // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
@@ -99,6 +141,7 @@ export function stepPersons(island: IslandImpl): void {
   if (due.length === 0) return;
   at.people = island.persons.flatMap(({ person }) => (person.mode === 'station' ? [] : [person]));
   at.begin();
+  island.walks.anew();
   for (const s of due) {
     if (!island.replays) groundUnder(island, s.person, at);
     stepOne(island, s, at, rules, profile);
@@ -138,16 +181,17 @@ function fallOn(island: IslandImpl, p: Person, from: number, to: number): void {
   p.v = v3.clone(v);
 }
 
-function stepOne(island: IslandImpl, s: Somebody, at: Surroundings, rules: PersonRules, profile: Profile): void {
+/** The step alone, over what their frame did since it was seen: nobody else is touched by it, and nothing of it is told. Null: there was none to take. */
+export function walk(island: IslandImpl, s: Somebody, at: Surroundings, rules: PersonRules, asked: BodyInput): PersonEvents | null {
   const { person: p } = s;
   // (Who is lost lies there until they are said to have woken somewhere.)
   const seen = seenNow(island, s);
   if (p.body.hurt >= 1 || (island.replays && p.mode !== 'path')) {
     if (seen !== null) fallOn(island, p, seen.tick, island.tick);
-    return;
+    return null;
   }
   const ticks = seen === null ? CONTROL_TICKS : island.tick - seen.tick;
-  if (ticks <= 0) return;
+  if (ticks <= 0) return null;
   let presence = ticks > CONTROL_TICKS;
   let before = seen?.state ?? null;
   let from = seen?.tick ?? island.tick;
@@ -161,11 +205,21 @@ function stepOne(island: IslandImpl, s: Somebody, at: Surroundings, rules: Perso
     before = at.earlier(p.frame, from);
   }
   at.own = { ref: p.frame, before, tick: from };
-  const { mode, hold, frame } = p;
+  const { mode, hold } = p;
   const dt = ticks > CONTROL_TICKS ? STEP : ticks / TICKS_PER_SECOND;
   // (A timed way counts its steps, however long each was.)
   if (mode === 'path' && hold !== null) hold.s = Math.max(0, Math.min((hold.length ?? 0) - dt, hold.s + stepsOf(island, s) * STEP - dt));
-  const e = stepPerson(p, handsOf(profile.def, p.values, hands), at, rules, dt, presence);
+  return stepPerson(p, asked, at, rules, dt, presence);
+}
+
+function stepOne(island: IslandImpl, s: Somebody, at: Surroundings, rules: PersonRules, profile: Profile): void {
+  const { person: p } = s;
+  const seen = seenNow(island, s);
+  const { mode, hold, frame } = p;
+  const cameOut = seen === null || mode === 'station' || island.replays ? null : goesIn(island, s, seen);
+  const e = walk(island, s, at, rules, handsOf(profile.def, p.values, hands));
+  if (e === null) return;
+  cameOut?.(p);
   if (mode === 'path' && p.mode === 'station') arrive(island, s, hold!.then!.number, at);
   if (e.crossed) attend(island, at, frame, p.frame);
   if (island.mode !== 'authoritative' || island.replays) return;
@@ -224,7 +278,7 @@ function arrive(island: IslandImpl, s: Somebody, number: number, at: Surrounding
 }
 
 /** A craft with somebody loose in it is attended, as one with somebody in a seat is. */
-function attend(island: IslandImpl, at: Surroundings, was: FrameRef | null, now: FrameRef | null): void {
+export function attend(island: IslandImpl, at: Surroundings, was: FrameRef | null, now: FrameRef | null): void {
   const of = (f: FrameRef | null): Rec | null => (f?.kind === 'part' ? (at.find(f)?.rec ?? null) : null);
   const [a, b] = [of(was), of(now)];
   if (a === b) return;
@@ -295,6 +349,7 @@ export function exitPerson(island: IslandImpl, account: string): boolean {
   const s = somebody(island, account);
   if (s === null) return false;
   island.persons = island.persons.filter((x) => x !== s);
+  island.walks.of.delete(account);
   attend(island, around(island), s.person.frame, null);
   island.policy.drop(personSlot(account));
   return true;
@@ -320,11 +375,12 @@ export function retimed(island: IslandImpl): AdvanceReport | null {
   return report.deeds === undefined ? null : report;
 }
 
-/** A sample of the hands of somebody on foot; null, or why it moves nothing. */
-export function moveBody(island: IslandImpl, s: Somebody, profile: number, values: readonly number[]): string | null {
+/** A sample of the hands of somebody on foot, which counts from `since` on; null, or why it moves nothing. */
+export function moveBody(island: IslandImpl, s: Somebody, profile: number, values: readonly number[], since = island.tick): string | null {
   const body = bodyProfile(island);
   if (body === null || body.number !== profile) return 'Nothing to steer here';
   s.person.values = heldTo(body.def, values);
+  heardAt(island, s.person.account, since);
   return null;
 }
 
@@ -358,12 +414,12 @@ export function putPeople(island: IslandImpl, records: Iterable<Omit<Person, 'va
 const deed = (island: IslandImpl, s: Somebody, op: PersonOp): Extract<IslandInput, { kind: 'person' }> => ({ kind: 'person', tick: island.tick, accountId: s.person.account, seq: 0, account: s.person.account, op });
 
 /** An outcome that is so already, for the journal and the replicas. */
-function tell(island: IslandImpl, s: Somebody, op: PersonOp): void {
+export function tell(island: IslandImpl, s: Somebody, op: PersonOp): void {
   (island.report.deeds ??= []).push(deed(island, s, op));
 }
 
 /** An outcome judged here: it is so from now on, and told. */
-function decide(island: IslandImpl, s: Somebody, op: PersonOp): void {
+export function decide(island: IslandImpl, s: Somebody, op: PersonOp): void {
   if (applyDeed(island, s.person.account, op) === null) tell(island, s, op);
 }
 

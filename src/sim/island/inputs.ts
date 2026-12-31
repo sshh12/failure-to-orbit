@@ -24,6 +24,7 @@ import { wakeUnsupported } from './rest';
 import { tryRewind } from './rewind';
 import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
+import { sampleAtItsStamp } from './walks';
 import { pieceOfDebris } from './welds';
 import { NO_PROFILE } from './wire';
 
@@ -61,6 +62,8 @@ export function applyInput(island: IslandImpl, input: IslandInput): InputReceipt
     return { appliedTick: input.tick, accepted: true };
   }
   if (input.tick < island.tick) {
+    const walked = input.kind === 'controls' ? sampleAtItsStamp(island, input) : null;
+    if (walked !== null) return walked;
     const rec = addressOf(island, input);
     if (rec !== null && tryRewind(island, rec, input)) return { appliedTick: input.tick, accepted: true };
   }
@@ -101,6 +104,20 @@ function applyDue(island: IslandImpl, into: AdvanceReport, wanted: IslandInput |
   }
   island.report = outer;
   return mine;
+}
+
+/**
+ * People take their step at the end of a landing, and on rails nobody lands for a sample of theirs: those stamped before this tick are in
+ * their hands now. So a sample counts in the same step whether the island came here on rails or by steps, and whether it came in time.
+ */
+export function handsBefore(island: IslandImpl): void {
+  const due = island.queue.filter((i): i is Extract<IslandInput, { kind: 'controls' }> => i.kind === 'controls' && i.tick < island.tick && onFoot(island, i.accountId) !== null);
+  if (due.length === 0) return;
+  island.queue = island.queue.filter((i) => !due.some((d) => d === i));
+  for (const i of due.sort(inputOrder)) {
+    const wrong = i.station === 0 ? moveBody(island, onFoot(island, i.accountId)!, i.controls.profile, i.controls.values, i.tick) : LAST_STATION;
+    if (wrong !== null) island.counters.inputs.refusedAtStamp++;
+  }
 }
 
 /**
