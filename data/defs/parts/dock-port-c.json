@@ -234,7 +234,7 @@
           "CH4",
           "RCSProp"
         ],
-        "maxRate": 10
+        "maxRate": 200
       }
     }
   ],

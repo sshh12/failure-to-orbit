@@ -12,13 +12,13 @@
  *                  low orbit against 10,000 objects is not 58 million propagations.
  *   4. REFINE      the closest approach in time around each coincidence, on the exact propagation.
  * An interval shorter than two revolutions, an open or near-radial conic, and two patches about different
- * bodies are sampled in time directly (the distance of two coasting vessels is convex between samples a
+ * bodies are sampled in time directly, an open path only while the other can reach it (the distance of two coasting vessels is convex between samples a
  * small fraction of a revolution apart, so the sampled minimum brackets the true one).
  */
 import { v3, type Vec3 } from '../../../core/math/vec3';
 import type { BodySystem } from '../../bodies/bodySystem';
 import { TICKS_PER_SECOND } from '../../../core/contracts/net';
-import { timeOfTrueAnomaly } from '../events';
+import { nextRadiusCrossing, timeOfTrueAnomaly } from '../events';
 import { propagateInto, type Orbit } from '../kepler';
 import { chainStateAt, patchBand, rootPosition, rootVelocity, type ChainPatch, type ForecastChain } from './chain';
 import { conicMinima } from './moid';
@@ -143,6 +143,45 @@ const speedAt = (o: Orbit, nu: number): number => {
   return Math.sqrt(Math.max(o.mu * (2 / r - o.alpha), 1e-12));
 };
 
+/** The step of a search in time, s, where a vessel is `r` from the body at `v`: a fortieth of r / v, a 250th of a revolution on a circle. */
+const stepAt = (r: number, v: number): number => {
+  const step = (0.025 * r) / v;
+  return step > 0.25 ? step : 0.25;
+};
+
+/**
+ * From `t` on (`way` 1) or back (-1), a step of the search beyond the first moment at which an open path is outside `radius`.
+ * The time of the crossing itself comes from the elements, which have few digits left for a path that falls straight.
+ */
+function beyond(o: Orbit, radius: number, t: number, way: 1 | -1): number {
+  for (;;) {
+    propagateInto(o, t, ra, va);
+    const r = v3.len(ra);
+    t += way * stepAt(r, v3.len(va));
+    if (!(r < radius)) return t;
+  }
+}
+
+/**
+ * The part of [t0, t1] an open path spends within `radius` of the body, null when there is none: it falls in
+ * once and climbs out once, and the days before and after need no search.
+ */
+function timeWithin(o: Orbit, radius: number, t0: number, t1: number): { from: number; to: number } | null {
+  if (o.conic.p / (1 + o.conic.e) > radius) return null;
+  propagateInto(o, t0, ra, va);
+  let from = t0;
+  if (v3.len(ra) > radius) {
+    if (v3.dot(ra, va) >= 0) return null;
+    from = Math.max(t0, beyond(o, radius, nextRadiusCrossing(o, radius, -1, t0) ?? t0, -1));
+  }
+  if (from > t1) return null;
+  const out = nextRadiusCrossing(o, radius, 1, from) ?? t1;
+  return { from, to: out < t1 ? Math.min(t1, beyond(o, radius, out, 1)) : t1 };
+}
+
+/** The greatest distance of a closed orbit from its body, m. */
+const apoapsisRadius = (o: Orbit): number => (1 + o.conic.e) / o.alpha;
+
 /**
  * Closest approaches below `threshold` (m) of two orbits about ONE body between the times `t0` and `t1` (s),
  * appended to `out` (time order is not guaranteed; the caller sorts). `counters`, when given, counts the
@@ -177,21 +216,30 @@ export function orbitApproaches(a: Orbit, b: Orbit, t0: number, t1: number, thre
     }
   };
   if (direct) {
+    // A closed orbit meets an open path only while the path is within reach of its apoapsis.
+    let from = t0;
+    let to = t1;
+    if ((pa === null) !== (pb === null)) {
+      const within = pa === null ? timeWithin(a, apoapsisRadius(b) + threshold, t0, t1) : timeWithin(b, apoapsisRadius(a) + threshold, t0, t1);
+      if (within === null) return;
+      ({ from, to } = within);
+    }
     if (counters) counters.pathPassed++;
-    // Sampled at a step that follows the dynamics: a fortieth of r / v of the faster, lower vessel (about a
-    // 250th of a revolution on a circle), so a pass through a periapsis is sampled as finely as it is
-    // fast and a coast far out costs few samples, whatever the kind of conic.
+    // Sampled at a step that follows the dynamics of the faster, lower vessel, so a pass through a periapsis is sampled as finely as
+    // it is fast and a coast far out costs few samples, whatever the kind of conic.
     const ts: number[] = [];
     const ds: number[] = [];
-    const longest = Math.max((t1 - t0) / 8, 0.25);
-    let t = t0;
+    const longest = Math.max((to - from) / 8, 0.25);
+    let t = from;
     for (let guard = 0; guard < 4_000_000; guard++) {
       ts.push(t);
       ds.push(f(t));
-      if (t >= t1) break;
+      if (t >= to) break;
       const r = Math.min(Math.hypot(ra.x, ra.y, ra.z), Math.hypot(rb.x, rb.y, rb.z));
       const v = Math.max(Math.hypot(va.x, va.y, va.z), Math.hypot(vb.x, vb.y, vb.z), 1e-9);
-      t = Math.min(t1, t + Math.min(Math.max((0.025 * r) / v, 0.25), longest));
+      const step = Math.min(stepAt(r, v), longest);
+      // (No sliver is left for a last step of its own: across one the rounding of the distance can pass for a minimum.)
+      t = to - t < 1.01 * step ? to : t + step;
     }
     const n = ts.length - 1;
     for (let i = 0; i <= n; i++) {

@@ -12,11 +12,14 @@
  */
 import type { ConicElements } from '../math/conic';
 import type { Vec3 } from '../math/vec3';
+import type { Access } from './assembly';
 import type { ControlInputs, CommandResult, PlayerCommands } from './controls';
 import type { BodyId, DefLibrary, ScenarioDef, SiteId, VehicleId } from './defs';
+import type { OwnerId } from './ids';
 import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, ShipRecord, TargetRef, UniverseRules } from './net';
 import type { Marker, Patch, SimSnapshot } from './sim';
 import type { TerrainRefusal } from './terrain';
+import type { LoadRequest } from './things';
 
 // ------------------------------------------------------------------------------------------------ stores
 
@@ -102,6 +105,12 @@ export interface SpawnRequest {
   slot: SpawnSlot;
   /** Name of the new craft. */
   name: string;
+  /** Whose it is to be, the account's or one of its crews'; absent: the account's. */
+  owner?: OwnerId;
+  /** What its owner lets others do with it; absent: as its definition says. */
+  access?: Access;
+  /** What goes up in its bays, each a craft of its own. */
+  load?: LoadRequest[];
   /**
    * The id of a scenario whose objectives - milestones and failure rules - apply to the spawned craft from its
    * seat on; a network session ignores it today. (A `LocalSession`: the objectives are that craft's own and

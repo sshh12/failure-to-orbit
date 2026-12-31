@@ -116,6 +116,7 @@ import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
+import { personOf, seatsIn } from './persons';
 import { TPS, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, viewOf } from './solid';
@@ -453,7 +454,7 @@ export function expiryViewOf(u: Universe, rec: VesselRec): ExpiryView {
  * none; the first patch starts at the head and the last ends at `chainEndTick`), where it rests when it is
  * landed, the head, the horizon, the end of the computed chain, its clock, its reservation, the tick a visitor
  * may take it to, when it expires. Whether it is solid for a viewer is the viewer's to decide from this (U2).
- * `viewer`: the account whose own and party craft have no limit (`limitTick`); null for a document that is
+ * `viewer`: the account whose own craft, and what came ahead with it, have no limit (`limitTick`); null for a document that is
  * the same for everybody. `name`: the vessel's own name where the caller holds the vessel (a row's craft carry
  * their launch names).
  */
@@ -847,14 +848,13 @@ export function conjunctionsOf(u: Universe, accountId: string): ConjunctionsMess
   if (!rec.landed && !rec.integrated) {
     const from = u.tickOf(clock);
     const to = from + screenWindowTicks(u, Math.max(1, clock.rate));
-    const exempt = partyOf(u, accountId);
     const t = u.rules.time;
     const seen = new Set<string>();
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.encounterMargin).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.encounterMargin).hits) {
       seen.add(hit.id);
       list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'encounter' });
     }
-    for (const hit of screenVessel(u, rec, clock, exempt, from, to, t.jumpArrivalClearance).hits) {
+    for (const hit of screenVessel(u, rec, clock, accountId, from, to, t.jumpArrivalClearance).hits) {
       if (!seen.has(hit.id)) list.push({ otherVesselId: hit.id, tick: hit.tick, distance: hit.distance, relSpeed: hit.relSpeed, severity: 'warning' });
     }
     list.sort((a, b) => a.tick - b.tick || (a.otherVesselId < b.otherVesselId ? -1 : 1));
@@ -911,8 +911,14 @@ const craftOf = (rec: VesselRec, pilot: PilotRec) => rec.crafts.find((c) => c.cr
 export function resumedOf(u: Universe, accountId: string, queued: Omit<EnterQueuedMessage, 'type'> | null, lastInputSeq: number): WelcomeMessage['resumed'] {
   const pilot = u.pilots.get(accountId);
   const rec = pilot && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (!pilot || (!rec && queued === null)) return null;
-  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+  if (!pilot || (!rec && queued === null && pilot.clockId === null)) return null;
+  return { clockId: pilot.clockId ?? u.live.id, craft: rec ? (craftOf(rec, pilot)?.craftId ?? null) : pilot.clockId !== null ? craftUnder(u, accountId) : null, station: rec ? pilot.station : 0, queued, lastInputSeq, relevantSeq: null };
+}
+
+/** The craft somebody stands in; null: on the ground. */
+function craftUnder(u: Universe, accountId: string): string | null {
+  const frame = personOf(u, accountId)?.doc.frame;
+  return frame?.kind === 'part' ? frame.craft : null;
 }
 
 /** `entered` from the directory's effect: the seat that was taken, with the number its samples and buttons name it by. */
@@ -920,8 +926,17 @@ export function enteredOf(u: Universe, e: Extract<Effect, { kind: 'seatResult' }
   const pilot = u.pilots.get(e.accountId);
   const rec = e.ok && e.vesselId !== null ? u.vessel(e.vesselId) : null;
   if (!rec || !pilot || e.clockId === null) return { type: 'entered', reqId: e.reqId, result: { ok: false, reason: e.reason ?? 'Refused', instead: null } };
+  return { type: 'entered', reqId: e.reqId, result: whereNow(u, pilot, null)! };
+}
+
+/** Where a pilot is, as they are told when they have come in: in a seat, or on their feet. Null: in the menu. */
+export function whereNow(u: Universe, pilot: PilotRec, say: string | null): Extract<EnteredMessage['result'], { ok: true }> | null {
+  if (pilot.clockId === null) return null;
+  const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
+  if (!rec) return { ok: true, clockId: pilot.clockId, person: 0, station: 0, profile: u.rules.person?.profile ?? '', craft: craftUnder(u, pilot.accountId), say };
   const craft = craftOf(rec, pilot);
-  return { type: 'entered', reqId: e.reqId, result: { ok: true, clockId: e.clockId, person: 0, station: pilot.station, profile: craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say: null } };
+  const seat = pilot.seatAt && seatsIn(u, pilot.seatAt.key.craft).find((s) => s.item === pilot.seatAt!.item && s.key.part === pilot.seatAt!.key.part);
+  return { ok: true, clockId: pilot.clockId, person: 0, station: pilot.station, profile: seat ? (seat.profile ?? '') : craft ? profileOf(u, craft.vehicleId) : '', craft: craft?.craftId ?? null, say };
 }
 
 /** `notice` from the directory's effect: the keep-out of an island above its budget, else information. */
@@ -2069,7 +2084,7 @@ export class IslandStream implements HostListener {
   gone(fate: HostFate): void {
     const told = this.removalTold.get(fate.vesselId);
     this.removalTold.delete(fate.vesselId);
-    const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' ? null : fate.reason;
+    const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' || fate.reason === 'anchored' ? null : fate.reason;
     if (reason === null) return;
     const event: SimEvent = { type: 'vesselRemoved', ut: fate.ut, vesselId: fate.vesselId, reason };
     for (const accountId of this.port.ownersOf(fate)) {

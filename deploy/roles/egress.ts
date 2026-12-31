@@ -234,10 +234,10 @@ export function shellBudgetsFromEnv(env: Record<string, string | undefined>): Eg
     },
     small: ['public'],
     // A client keeps at most 24 requests in flight (src/terrain/packSource.ts), so 32 per address never
-    // refuses one well-behaved client; the boot pack is fetched once per start.
+    // refuses one well-behaved client; a start asks for the boot pack and the few packs of its place at once.
     streams: {
       mirror: { total: num('MIRROR_MAX_STREAMS', 128), perAddress: num('MIRROR_MAX_STREAMS_PER_ADDRESS', 32) },
-      boot: { total: num('BOOT_MAX_STREAMS', 16), perAddress: num('BOOT_MAX_STREAMS_PER_ADDRESS', 2) },
+      boot: { total: num('BOOT_MAX_STREAMS', 64), perAddress: num('BOOT_MAX_STREAMS_PER_ADDRESS', 12) },
     },
   };
 }

@@ -22,7 +22,7 @@ test('the boot set: at most 25 MB, cold over 50 Mbit/s in under 8 s, cross-origi
   const shell = s.urls.shell;
   const html = await (await fetch(`${shell}/`)).text();
   const entry = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]!);
-  const allowed = (p: string): boolean => p === '/' || p === '/index.html' || p === '/endpoints.json' || p.startsWith('/boot/') || p.startsWith('/defs/') || entry.includes(p) || /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.js$/.test(p);
+  const allowed = (p: string): boolean => p === '/' || p === '/index.html' || p === '/endpoints.json' || p.startsWith('/pack/') || p.startsWith('/defs/') || entry.includes(p) || /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.js$/.test(p);
   const held: string[] = [];
   await page.route('**/*', async (route) => {
     const u = new URL(route.request().url());

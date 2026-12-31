@@ -9,7 +9,7 @@
  * with the bright air of the limb over its disc (lit geometry to the meter), the camera above the air.
  */
 import { describe, expect, it } from 'vitest';
-import { EV_MIN, HISTOGRAM_BINS, luminanceBin, meterExposure, sunAboveTheAirWeight, type MeterInput } from '@/render/core/post/exposure';
+import { EV_MIN, HISTOGRAM_BINS, luminanceBin, meterExposure, sunArrivesWeight, type MeterInput } from '@/render/core/post/exposure';
 
 const SUN = 128000;
 const N = 100000;
@@ -100,11 +100,23 @@ describe('METER2 rule 6: the sun behind the limb\'s air does not light the frame
     expect(meterExposure(flame).targetEv100).toBeLessThan(own(5e6) - 3);
   });
 
-  it('changes nothing where the air is not in the way or the camera is inside it', () => {
-    // A hull against black space with the sun high over the limb, partly eclipsed, and inside an atmosphere.
-    for (const vis of [0.05, 0.1, 0.3, 0.7, 1]) expect(sunAboveTheAirWeight({ skyInAir: 0, sunDirectShare: vis })).toBe(1);
-    expect(sunAboveTheAirWeight({ skyInAir: 0.5, sunDirectShare: 0 })).toBe(1);
-    expect(sunAboveTheAirWeight({ skyInAir: 0 })).toBe(1);
+  it('the same high inside the air: no fall at the first light, however little of it the air lets through', () => {
+    const rise = [...steps.slice(0, 4), ...[1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 0.01, 0.03, 0.1, 0.3].map((t) => ({ vis: 0.6, t })), ...steps.slice(-1)];
+    for (const skyInAir of [0.02, 0.1, 0.35]) {
+      // 80 to 97 km up the horizon dips 9.5 degrees; the sky over the limb is a faint glow. (Inside the air the disc in the frame is no floor of the exposure.)
+      const histogramSky = new Array<number>(HISTOGRAM_BINS).fill(0);
+      histogramSky[luminanceBin(0.5)] = 60000;
+      const evs = rise.map((s) => meterExposure(at(s, { skyInAir, histogramSky, sunInFrame: undefined, sunElevationSin: Math.sin((-9.5 * Math.PI) / 180) })).targetEv100);
+      expect(evs[0]!).toBeGreaterThan(EV_MIN + 3);
+      for (let k = 1; k < evs.length; k++) expect(evs[k]!, `${skyInAir} of the air, visible share ${rise[k]!.vis}, transmittance ${rise[k]!.t}`).toBeGreaterThan(evs[0]! - 0.1);
+    }
+  });
+
+  it('changes nothing where the air is not in the way, nor inside it while a hundredth of the light arrives', () => {
+    // A hull against black space with the sun high over the limb, and partly eclipsed.
+    for (const sunDirectShare of [0.05, 0.1, 0.3, 0.7, 1]) expect(sunArrivesWeight({ skyInAir: 0, sunDirectShare })).toBe(1);
+    for (const sunDirectShare of [0.01, 0.03, 1]) expect(sunArrivesWeight({ skyInAir: 0.5, sunDirectShare })).toBe(1);
+    expect(sunArrivesWeight({ skyInAir: 0 })).toBe(1);
     const hull: [number, number][] = [[0.05, (0.7 * SUN) / Math.PI]];
     for (const vis of [0.1, 0.5, 1]) {
       const m = frame(hull, { sunVisibility: vis, sunDirectShare: vis });

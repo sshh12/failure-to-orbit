@@ -12,6 +12,9 @@ export type View =
   | { mode: 'follow'; craft: CraftId }
   | { mode: 'free'; clock: string; frame: FrameRef; pos: Vec3Tuple; vel: Vec3Tuple };
 
+/** The craft a view goes with wherever that goes; null: it goes with none. */
+export const craftOfView = (view: View): CraftId | null => (view.mode === 'follow' ? view.craft : view.mode === 'free' && view.frame.kind === 'part' ? view.frame.craft : null);
+
 /** What the device asks for in `auth`; the server never sends more, and never more than the rules allow. */
 export interface SessionRates {
   kind: SessionKind;

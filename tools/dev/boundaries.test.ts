@@ -151,6 +151,7 @@ const VESSEL_SEES = ['src/core', 'src/sim/vessel', 'src/sim/dynamics', 'src/sim/
 const RULES: { area: string; allow: string[]; note: string }[] = [
   { area: 'src/core', allow: [], note: 'src/core imports nothing outside src/core' },
   { area: 'src/gate', allow: [], note: 'src/gate imports nothing at all (it is inlined before the main bundle)' },
+  { area: 'src/sw', allow: [], note: 'src/sw imports nothing outside src/sw: the service worker is one small script beside the program' },
   { area: 'src/terrain', allow: ['src/core'], note: 'src/terrain imports src/core only' },
   { area: 'src/sim/orbit', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },
   { area: 'src/sim/frames', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },

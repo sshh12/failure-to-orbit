@@ -21,9 +21,10 @@ import type { Vec3 } from '@/core/math/vec3';
 import { assembleFrame, encodeMessage, HandleTableOut } from '@/net';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/keep';
+import type { AwaitGround, AwaitPad, WayIn } from '@/universe/enter';
 import { isCraft, isStructure } from '@/universe/kinds';
 import type { PrepareAnswer, PrepareRequest } from '@/universe/prepared';
-import { CensusBook, clockMessageOf, DirectoryDocuments, enteredOf, nameInfoOf, padsMessageOf, presenceOf, resumedOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
+import { CensusBook, clockMessageOf, DirectoryDocuments, enteredOf, nameInfoOf, padsMessageOf, presenceOf, resumedOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, whereNow, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
 import { LobbyNews } from '@/universe/news';
 import type { SpawnAnswer } from '@/universe/pads';
 import { pilotFactsOf, type PilotFacts } from '@/universe/pilotList';
@@ -189,12 +190,14 @@ export interface DirectoryDoor {
   connect(accountId: string, callsign: string, token: string): void;
   /** The session stands (after the host carried out what `connect` decided): `opened` and its clock are said. */
   opened(session: number, accountId: string, token: string, resume: boolean): void;
+  /** Somebody looks on (`ShardSession.watches`): `opened` is said, and nothing of the universe knows of them. */
+  watches(s: ShardSession): void;
   lost(session: number, over: boolean): void;
   spawn(accountId: string, reqId: number, request: SpawnRequest, facts: VehicleFacts): SpawnAnswer;
   cancelSpawn(accountId: string): void;
-  attach(accountId: string, vesselId: string, clockId: string | null): ReturnType<Universe['attach']>;
+  /** Every way in but a launch, answered as its sender is told; `wait`: asked again when the ground there is in. */
+  enter(accountId: string, request: WayIn, padReady?: boolean): EnteredMessage['result'] | AwaitGround | AwaitPad;
   leave(accountId: string): { ok: boolean; reason?: string };
-  abandon(accountId: string, craftId: string, scrap: boolean): boolean;
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer;
   /** Every site stands its own vehicles on their pads (after the host stands). */
   tendStanding(): void;
@@ -249,6 +252,8 @@ export interface DirectoryDeps {
   log: (event: string, fields?: Record<string, unknown>) => void;
   /** What a pad is asked to take of a vehicle at a site; null when either is unknown. */
   vehicleFacts: (vehicleId: string, siteId: string) => VehicleFacts | null;
+  /** The surface feet meet, m over the body's reference radius; null where it is not held. */
+  ground: (bodyId: string, dir: Vec3) => number | null;
 }
 
 /** What the directory's half keeps of a session. */
@@ -261,6 +266,9 @@ interface Seat extends ShardSession {
   shipsDue: boolean;
   shipsAt: number;
 }
+
+/** Whose ships a session is told: its own, or those of whoever looks on. */
+const shipsAccountOf = (s: ShardSession): string => s.watches ?? s.accountId;
 
 /** The lines `live.json` carries of the feed ticker (the newest), and how many builds of a sphere's census are kept for deltas. */
 const TICKER_LINES = 50;
@@ -337,10 +345,12 @@ export class DirectoryCore implements DirectoryDoor {
   effect(e: Effect, at: number): void {
     this.docs!.effect(e, at);
     // (The record of a ship that came home states its times: its owners are told it with their next, not at the interval.)
-    const home = e.kind === 'home' ? this.u.vessels.get(e.vesselId) : undefined;
-    if (home) {
-      const owners = this.u.ownersOf(home);
-      for (const s of this.seats.values()) if (owners.includes(s.accountId)) s.shipsDue = true;
+    if (e.kind === 'home') {
+      const owners = e.vesselIds.flatMap((id) => {
+        const rec = this.u.vessels.get(id);
+        return rec ? this.u.ownersOf(rec) : [];
+      });
+      for (const s of this.seats.values()) if (owners.includes(shipsAccountOf(s))) s.shipsDue = true;
     }
   }
 
@@ -386,8 +396,10 @@ export class DirectoryCore implements DirectoryDoor {
     // d793d042): a launch books its pad - an interval of its own, before the seat - and waits first in the queue until the
     // host's `warmPad` (the shard's `warmPadGround`) says the ground under it is ready; a restored directory tells its host
     // every booked pad again.
-    const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true, vehicleFacts: this.deps.vehicleFacts };
+    const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true, vehicleFacts: this.deps.vehicleFacts, ground: this.deps.ground };
     this.universe = this.stored ? restoreUniverse(deps, this.stored) : new Universe(deps);
+    const lost = [...(this.stored?.rows.get('person')?.keys() ?? [])].filter((id) => !this.u.persons.has(id));
+    if (lost.length > 0) this.deps.log('document-unread', { table: 'person', keys: lost.slice(0, 20), count: lost.length });
     this.stored = null;
     // The store carries the rules the universe was last run under. The ones in force are this process's: before the host
     // is made, which reads them of the universe.
@@ -458,10 +470,23 @@ export class DirectoryCore implements DirectoryDoor {
     s.out.push(rulesOf(u));
   }
 
+  watches({ n, accountId, token, watches }: ShardSession): void {
+    const { u } = this;
+    const clock = this.clockOf(accountId);
+    this.seats.set(n, { n, accountId, token, watches, out: [rulesOf(u)], clock: JSON.stringify(clock), clocksSent: { own: '', live: '' }, shipsDue: true, shipsAt: 0 });
+    this.say({ t: 'opened', session: n, ok: true, liveTick: u.liveTick(), upMs: this.time.upMs(), seat: null });
+    this.say({ t: 'clock', session: n, clock });
+  }
+
   lost(session: number, over: boolean): void {
     const s = this.seats.get(session);
     if (!s) return;
     this.seats.delete(session);
+    if (s.watches !== undefined) {
+      this.docs?.drop(s.accountId);
+      this.joined.drop(s.accountId);
+      return;
+    }
     if (this.byAccount.get(s.accountId) === s) this.byAccount.delete(s.accountId);
     // (Another session of the account has the link: its `connect` finds nobody at the levers.)
     if (over) return;
@@ -477,16 +502,14 @@ export class DirectoryCore implements DirectoryDoor {
     this.u.cancelSpawn(accountId);
   }
 
-  attach(accountId: string, vesselId: string, clockId: string | null): ReturnType<Universe['attach']> {
-    return this.u.attach(accountId, vesselId, clockId);
+  enter(accountId: string, request: WayIn, padReady = false): EnteredMessage['result'] | AwaitGround | AwaitPad {
+    const now = this.u.enter(accountId, request, padReady);
+    if ('wait' in now || !now.ok) return now;
+    return whereNow(this.u, this.u.pilots.get(accountId)!, now.say) ?? { ok: false, reason: 'The world took it back: try again', instead: request };
   }
 
   leave(accountId: string): { ok: boolean; reason?: string } {
     return this.u.leave(accountId);
-  }
-
-  abandon(accountId: string, craftId: string, scrap: boolean): boolean {
-    return this.u.abandon(accountId, craftId, scrap);
   }
 
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {
@@ -549,6 +572,8 @@ export class DirectoryCore implements DirectoryDoor {
   setState(vesselId: string, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
     const rec = this.u.vessels.get(vesselId);
     if (!rec) throw new Error(`shard: a host built the craft of row "${vesselId}", which the directory does not hold`);
+    // (It is built with what it carries: where that rides is the vessel's to say from here.)
+    for (const c of rec.crafts) delete c.stowed;
     // (Built where it stands: what it covers of the ground is what it did.)
     this.u.setState(rec, tick, bodyId, landed, r, v, landed ? rec.foot : null);
   }
@@ -727,7 +752,7 @@ export class DirectoryCore implements DirectoryDoor {
         s.shipsDue = false;
         s.shipsAt = this.time.upMs();
         // (The two figures of a ship that only the holder of its vessel has are made where the host stands.)
-        return shipIdsOf(u, s.accountId);
+        return shipIdsOf(u, shipsAccountOf(s));
       }
     }
     this.frame(s);
@@ -743,7 +768,7 @@ export class DirectoryCore implements DirectoryDoor {
   tellShips(session: number, figures: readonly ShipFigures[]): ShipsDue | null {
     const s = this.seats.get(session);
     if (!s) throw new Error(`shard: session ${session} is told its ships and the directory holds no such session`);
-    s.out.push(shipsOf(this.u, s.accountId, figures));
+    s.out.push(shipsOf(this.u, shipsAccountOf(s), figures));
     this.frame(s);
     return this.tellOn();
   }

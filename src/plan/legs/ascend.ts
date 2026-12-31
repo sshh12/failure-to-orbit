@@ -379,7 +379,7 @@ class Flight {
     const { state: s } = view;
     const t = s.tick / TICKS_PER_SECOND;
     const dt = t - this.last;
-    const look = lookOf(s, bearing(view.caps), t);
+    const look = { ...lookOf(s, bearing(view.caps), t), led: view.value('hands:attitude') > 0 };
     const order = this.law.step(look);
     if (order.end === 'orbit') this.there = Math.min(this.there, t);
     const over = Number.isFinite(this.there);

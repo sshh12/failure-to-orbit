@@ -136,7 +136,7 @@ describe('a debris piece on a free-return orbit, viewed and claimed ten days ahe
       const at31 = aboutBody(rg, piece, now + 31 * DAY)!;
       ship(rg, 'late', 'wes', beside({ r: at31.r, v: at31.v }, { x: 150, y: 0, z: 0 }), now + 31 * DAY);
       const wes = fly(rg, 'wes', 'late');
-      expect(rg.u.admit(wes.islandId!, 'piece')).toMatchObject({ ok: false, reason: 'Not available this far ahead' });
+      expect(rg.u.admit(wes.islandId!, 'piece')).toMatchObject({ ok: false, reason: 'Come home to use it' });
       expect(rg.u.admit(island.id, 'lost')).toMatchObject({ ok: false, reason: 'Fate pending' });
       // Inside the limit: admitted, reserved (the head has not moved), touched: the head is ten days ahead and the forecast is discarded.
       const head = piece.headTick;

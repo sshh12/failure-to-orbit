@@ -42,7 +42,7 @@ export function facesOf(def: PartDef): readonly PartFace[] {
 }
 
 /** Whether two faces fit each other: one class, or either names the other's. */
-export const facesFit = (a: PartFace, b: PartFace): boolean => a.cls === b.cls || a.mates.includes(b.cls) || b.mates.includes(a.cls);
+export const facesFit = (a: Pick<PartFace, 'cls' | 'mates'>, b: Pick<PartFace, 'cls' | 'mates'>): boolean => a.cls === b.cls || a.mates.includes(b.cls) || b.mates.includes(a.cls);
 
 /** The first two faces of two parts that fit each other; null = none do. */
 export function fittingFaces(a: PartDef, b: PartDef): { a: PartFace; b: PartFace } | null {

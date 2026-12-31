@@ -38,7 +38,7 @@ import { TextureManager } from './mesh/textures';
 import { Perf, type GpuFrameRecord } from './perf';
 import { ExposureMeter, type DrawnRegion, type MeterReadback } from './post/exposureMeter';
 import { FarExposure } from './post/farExposure';
-import { CUT_ADAPT_SECONDS, CUT_ADAPT_TAU, EV_DARK_FLOOR, exposureFromEv100, exposureHintOf, followExposureHint, incidentBoundAsked, interiorFarGain, sunThroughAir, type EmissiveHint, type LitHint, type MeterInput } from './post/exposure';
+import { EV_DARK_FLOOR, exposureFromEv100, exposureHintOf, followExposureHint, incidentBoundAsked, interiorFarGain, sunThroughAir, type EmissiveHint, type LitHint, type MeterInput } from './post/exposure';
 import { FrameIntervals } from './post/frameIntervals';
 import { DEFAULT_GOVERNOR, governorRetarget, governorRuleOf, governorStep, initialGovernorState, type GovernorConfig, type GovernorState } from './post/governor';
 import { PostProcess } from './post/postProcess';
@@ -966,14 +966,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   /** Exposure the TAA history was written with (0 = none yet). */
   let historyExposure = 0;
   let evInitialised = false;
-  // Kind of the view the exposure was last metered for, and the seconds left of the fast adaptation after a cut.
-  let meteredKind: string | null = null;
-  let cutAdapt = 0;
   let evOverride: number | null = null;
   /** The exposure hint the last frame followed (exposureInfo). */
   let evHint: { targetEv100: number; rateEvPerS: number } | null = null;
   let disposed = false;
   let historyReset = true;
+  /** The canvas has no picture to keep: it is new, or was resized. */
+  let canvasEmpty = true;
   // Stages a measurement page has switched off (CoreDebugHandle.setStages); all on in the game (but the two exposures,
   // request core-22: off until the lead turns them on).
   const twoAsked = pageQuery.get('coretwo') ?? VITE_ENV?.VITE_CORE_TWO;
@@ -1149,9 +1148,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     frameEpochs.reset();
     emissiveHints = [];
     litHints = [];
-    meter.restartEmitterHold();
-    meteredKind = null;
-    cutAdapt = 0;
+    meter.restartSequence();
     shadows.restart();
     spotChooser.restart();
     if (meterToo) {
@@ -1240,14 +1237,12 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
     // Exposure: meter (histogram from a few frames ago), adapt, or take the override. The meter's sun is up as
     // far as the picture shows it where the disc is in the frame (the meter's own test against the depth, read
-    // back with the histogram: request core-12, B07 - a terrain lower than the body's mean sphere shows the disc
-    // before the sphere lets it up, a terrain higher than it hides the disc after), else by the spheres' exact
-    // fraction. (Round picture-stability 1 took the larger of the two: where the terrain stands higher than the
-    // sphere the sunlit ground beyond it was in the frame before the disc, and metered without a sun the frame
-    // stayed at the dark floor and white. Since METER2 rule 8 that ground pulls the exposure by its own share; the
-    // sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar sunrise from
-    // orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
-    const meterSunVisibility = stages.meterSunFromPicture ? (meter.discVisibility() ?? sunVisibility) : Math.max(sunVisibility, meter.discVisibility() ?? 0);
+    // back with the histogram: a terrain lower than the body's mean sphere shows the disc before the sphere lets
+    // it up, a terrain higher than it hides the disc after), else, and where only something near stands before
+    // it, by the spheres' exact fraction. (Not the larger of the two: where the terrain stands higher than the
+    // sphere the sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar
+    // sunrise from orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
+    const meterSunVisibility = stages.meterSunFromPicture ? meter.discVisibility(sunVisibility) : Math.max(sunVisibility, meter.discVisibility(sunVisibility));
     const sunDiscInView = meterSunVisibility > 0 && sunInView(camera, sun.dirRoot, sun.angularRadius, rw / rh);
     // A camera in space meters with the sun's illuminance AFTER the air between it and the sun
     // (just over the limb that air leaves a few per cent; what is near the camera is lit by
@@ -1296,10 +1291,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     }, Math.min(realDt, 0.1), stages.meterTwoExposures);
     emissiveHints = [];
     litHints = [];
-    // A change of view kind is a cut: the new shot's exposure, not an eye that adapts.
     const stepDt = Math.min(realDt, 0.1);
-    if (meteredKind !== null && meteredKind !== camera.kind) cutAdapt = CUT_ADAPT_SECONDS;
-    meteredKind = camera.kind;
     // A rig's exposure hint (CameraState.exposureHint) takes the place of the meter's target: the exposure
     // heads for the hint's target at the hint's rate, linearly in EV, and the meter keeps reading (its target
     // is where the exposure goes from when the hint ends). In the first frame it is on the hint's target.
@@ -1312,9 +1304,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     }
     if (evOverride !== null) ev100 = evOverride;
     else if (evHeld !== null) ev100 = evHeld;
-    else if (hint) ev100 = evInitialised ? followExposureHint(ev100, hint.targetEv100, hint.rateEvPerS, stepDt) : hint.targetEv100;
+    else if (hint) ev100 = evInitialised && !meter.cutting ? followExposureHint(ev100, hint.targetEv100, hint.rateEvPerS, stepDt) : hint.targetEv100;
     else if (!evInitialised) ev100 = metering.targetEv100;
-    else if (cutAdapt > 0) ev100 = meter.adaptAfterCut(ev100, metering.targetEv100, stepDt);
     else ev100 = meter.adapt(ev100, metering.targetEv100, stepDt);
     // Two exposures: in an interior view with the switch on the frame's exposure above is the
     // outside's, and the cabin's follows its own target by the interior law (a cut cuts both; a capture meters and holds
@@ -1330,15 +1321,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     else if (cabinOverride !== null) cabinEv100 = cabinOverride;
     else if (cabinHeld !== null) cabinEv100 = cabinHeld;
     else if (!evInitialised) cabinEv100 = cabinTarget;
-    else if (cutAdapt > 0) cabinEv100 = meter.adaptAfterCut(cabinEv100, cabinTarget, stepDt);
     else cabinEv100 = meter.adaptCabin(cabinEv100, cabinTarget, stepDt);
-    // The outside of an interior view at its own exposure: at once in the first frame
-    // and after a cut, with the cut's time constant while its window lasts, else over a quarter of a second.
+    // The outside of an interior view at its own exposure: at once in the first frame and after a cut, else over a
+    // quarter of a second.
     // (Not with two exposures: the outside has the frame's own.)
     const farTarget = camera.kind === 'interior' && !twoNow ? interiorFarGain(metering.farLevel, ev100, metering.farWeight) : 1;
-    if (!evInitialised || evHeld !== null || camera.kind !== 'interior') farGain = farTarget;
-    else farGain *= (farTarget / farGain) ** (1 - Math.exp(-stepDt / (cutAdapt > 0 ? CUT_ADAPT_TAU : FAR_GAIN_TAU)));
-    cutAdapt = Math.max(0, cutAdapt - stepDt);
+    if (!evInitialised || evHeld !== null || camera.kind !== 'interior' || meter.cutting) farGain = farTarget;
+    else farGain *= (farTarget / farGain) ** (1 - Math.exp(-stepDt / FAR_GAIN_TAU));
     evInitialised = true;
     const exposure = exposureFromEv100(ev100);
     const cabinExposure = twoNow ? exposureFromEv100(cabinEv100) : exposure;
@@ -1652,25 +1641,30 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     historyExposure = exposure;
     historyCabinExposure = cabinExposure;
     historyReset = false;
-    const canvasView = context.getCurrentTexture().createView({ label: 'canvas' });
-    runRasterHook(
-      encoder,
-      'overlay',
-      'drawOverlay',
-      (load, ts) => ({ label: 'tonemap+overlay', colorAttachments: [color(canvasView, load, { r: 0, g: 0, b: 0, a: 1 })], timestampWrites: perf.gpuPass(ts.replace('core.overlay', 'core.tonemap')) }),
-      (f, pass) => f.drawOverlay!(frame, pass),
-      attribution,
-      (pass) => tonemap.draw(pass, resolved.color, resolved.bloom, { bloomMix: stages.bloom ? resolved.bloomMix : 0, sharpness: resolved.sharpness, dither: 1 }, { rects: resources.get('ui.scrimRects'), levels: resolved.scrimLevels }),
-    );
-    // The fade of a quality rebuild, over everything (setQuality).
-    const fadeNow = fadeAlpha(now);
-    if (fadeNow > 0) {
-      const pass = encoder.beginRenderPass({ label: 'fade', colorAttachments: [color(canvasView, true)], timestampWrites: perf.gpuPass('core.fade') });
-      pass.setBindGroup(0, frameBindGroup);
-      pass.setPipeline(fadePipeline.get());
-      pass.setBlendConstant({ r: fadeNow, g: fadeNow, b: fadeNow, a: fadeNow });
-      pass.draw(3);
-      pass.end();
+    // (A canvas that is not drawn to keeps its last picture: a view cut to is shown from the first frame whose exposure is
+    // known. One that is told, held or hinted is known at once, and a canvas that has just been resized is empty.)
+    if (!meter.uncounted || evOverride !== null || evHeld !== null || hint || canvasEmpty) {
+      canvasEmpty = false;
+      const canvasView = context.getCurrentTexture().createView({ label: 'canvas' });
+      runRasterHook(
+        encoder,
+        'overlay',
+        'drawOverlay',
+        (load, ts) => ({ label: 'tonemap+overlay', colorAttachments: [color(canvasView, load, { r: 0, g: 0, b: 0, a: 1 })], timestampWrites: perf.gpuPass(ts.replace('core.overlay', 'core.tonemap')) }),
+        (f, pass) => f.drawOverlay!(frame, pass),
+        attribution,
+        (pass) => tonemap.draw(pass, resolved.color, resolved.bloom, { bloomMix: stages.bloom ? resolved.bloomMix : 0, sharpness: resolved.sharpness, dither: 1 }, { rects: resources.get('ui.scrimRects'), levels: resolved.scrimLevels }),
+      );
+      // The fade of a quality rebuild, over everything (setQuality).
+      const fadeNow = fadeAlpha(now);
+      if (fadeNow > 0) {
+        const pass = encoder.beginRenderPass({ label: 'fade', colorAttachments: [color(canvasView, true)], timestampWrites: perf.gpuPass('core.fade') });
+        pass.setBindGroup(0, frameBindGroup);
+        pass.setPipeline(fadePipeline.get());
+        pass.setBlendConstant({ r: fadeNow, g: fadeNow, b: fadeNow, a: fadeNow });
+        pass.draw(3);
+        pass.end();
+      }
     }
 
     perf.cpuEnd('core.render');
@@ -1728,8 +1722,11 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     resize(w, h) {
       displayW = Math.max(1, Math.floor(w));
       displayH = Math.max(1, Math.floor(h));
-      if (canvas.width !== displayW) canvas.width = displayW;
-      if (canvas.height !== displayH) canvas.height = displayH;
+      if (canvas.width !== displayW || canvas.height !== displayH) {
+        canvas.width = displayW;
+        canvas.height = displayH;
+        canvasEmpty = true;
+      }
       historyReset = true;
       applyQualityLimits();
     },
