@@ -267,7 +267,8 @@ describe('a thing that is named', () => {
     const held = { ...before, vessel: { ...before.vessel, hold: 'pad' as never }, r: quat.rotate(s.system.orientation('earth', before.tick / TICKS_PER_SECOND), p) };
     held.v = v3.cross(s.system.body('earth').spin, held.r);
     const stands = find({ kind: 'craft', craft: 'flier' }, before.tick + LATER, worldIn(defs, { system: s.system, craftAt: () => held }));
-    near(stands.p, v3.add(p, v3.sub(stands.deck!.at.p, p)));
+    const turned = s.system.orientation('earth', before.tick / TICKS_PER_SECOND);
+    near(stands.p, v3.add(p, quat.rotateInv(turned, quat.rotate(before.q, root.pos))));
     expect(stands).toMatchObject({ frame: { kind: 'body', body: 'earth' }, moving: false });
     expect(v3.len(stands.v)).toBeLessThan(1e-3);
   });
