@@ -161,9 +161,11 @@ export function station({ plan: planId, site }: StationChoice): Mission {
         if (ship !== undefined && ship.surface === null && mine.length < GOES && !again.has(ship.craftId)) {
           again.add(ship.craftId);
           const goal = await given(() => owner.order({ kind: 'set', id: null, enter: null, tasks: last.tasks, after, coast: 'live' }));
+          const taken = (): GoalRecord | undefined => owner.goals.find((g) => g.id === goal?.id);
           // (While its way is looked for the list has it.)
-          if (goal !== null) await clock.pause(SETTLED_S);
-          if (goal !== null && owner.goals.some((g) => g.id === goal.id)) return goal;
+          if (goal !== null) await told('whether there is a way', () => taken()?.state !== 'waiting');
+          const going = taken();
+          if (going !== undefined) return going;
           journal.note(`${slot}: the server sees no way on for its ship`, { craft: last.craft });
         }
         if (new Set(tried.map((g) => g.craft ?? g.id)).size >= LAUNCHES) throw new InVain(`${slot}: ${LAUNCHES} launches in vain, the last one because: ${last.reason ?? 'nobody knows'}`);
@@ -191,10 +193,15 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       const had = new Set(owner.goals.map((g) => g.id));
       const fresh = (): GoalRecord | undefined => owner.goals.find((g) => !had.has(g.id));
       await ask();
-      await owner.until('told of a new goal', () => fresh() !== undefined, TOLD_S).catch((e: Error) => {
+      await told('of a new goal', () => fresh() !== undefined);
+      return fresh() ?? null;
+    }
+
+    /** Until the server has said it, or has had its time to: silence is an answer too, of a server that is there. */
+    async function told(what: string, test: () => boolean): Promise<void> {
+      await owner.until(`told ${what}`, test, TOLD_S).catch((e: Error) => {
         if (!owner.online) throw e;
       });
-      return fresh() ?? null;
     }
 
     /** Whether every tug has come down that was on its way there when its goal was done. */

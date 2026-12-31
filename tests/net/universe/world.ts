@@ -14,6 +14,8 @@ import { CensusBook } from '@/universe/messages';
 import type { Universe } from '@/universe/universe';
 import type { Crew } from '../../../bots/missions/mission';
 import { Clock, Player, type Page, type PlayerLink } from '../../../bots/player';
+import { atOnce } from '../../../server/shard/agentHost';
+import type { Planner } from '../../../server/shard/agents';
 import { makeRig, type Rig } from '../../unit/server/rig';
 import { flatTerrain } from '../../unit/session/fixtures';
 
@@ -23,6 +25,12 @@ const ASKS_S = 10;
 const EARLY_S = 60;
 /** A step of the clocks while the server sleeps, s. */
 const NAP_S = 30;
+
+/** The plans are made beside the shard: it has flown on when one is there. */
+const beside: Planner = async (from) => {
+  await new Promise((r) => setImmediate(r));
+  return atOnce(from, { name: '', looks: false });
+};
 
 /** The server and the wall clock, and somebody whose page is open or closed. */
 export class World implements Page {
@@ -50,7 +58,7 @@ export class World implements Page {
   constructor(private rig: Rig) {}
 
   static async on(defs: DefLibrary): Promise<World> {
-    const world = new World(await makeRig(null, { rules: 'default', terrain: flatTerrain(defs, { earth: -100, moon: 0 }) }));
+    const world = new World(await makeRig(null, { rules: 'default', plan: beside, terrain: flatTerrain(defs, { earth: -100, moon: 0 }) }));
     await world.goesOn();
     return world;
   }

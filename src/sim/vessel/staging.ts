@@ -11,12 +11,12 @@
  * same vehicle in one vessel each fire their own stages. Without a craft argument a press acts on the craft
  * at the helm.
  */
-import type { DockingPortModuleDef, ModuleDef, StageAction, TimedStageAction } from '@/core/contracts/defs';
+import type { StageAction, TimedStageAction } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { undock } from './dock';
+import { springOf, undock } from './dock';
 import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
 import { canOperate, operateModules } from '../modules';
@@ -232,25 +232,17 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
       const i = findPart(vessel, action.part);
       if (i < 0) break;
       const port = vessel.parts[i]!;
-      const impulse = undockImpulseOf(port);
       for (let guard = 0; guard < 8; guard++) {
         const at = vessel.parts.indexOf(port);
         const k = at < 0 ? -1 : vessel.links.findIndex((l) => l.a === at || l.b === at);
         if (k < 0) break;
-        undock(vessel, k, impulse, ctx);
+        undock(vessel, k, springOf(vessel, k), ctx);
       }
       break;
     }
     default:
       operateModules(vessel, action.parts.map((id) => findPart(vessel, id)).filter((i) => i >= 0), action, ctx);
   }
-}
-
-/** The spring impulse of a docking port part, N s (`DockingPortModuleDef.undockImpulse`); 0 for a part without the module. */
-function undockImpulseOf(part: PartRuntime): number {
-  const modules = part.def.modules as readonly (ModuleDef | DockingPortModuleDef)[];
-  for (const m of modules) if (m.type === 'dockingPort') return m.undockImpulse;
-  return 0;
 }
 
 function stageHasParts(vessel: Vessel, craft: number, actions: readonly TimedStageAction[]): boolean {
