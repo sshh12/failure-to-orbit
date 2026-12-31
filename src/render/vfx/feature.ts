@@ -45,6 +45,8 @@ export interface VfxOptions {
    * the test that proves the default atmosphere inputs leave the output bit-identical.
    */
   debugSkipAtmosphere?: boolean;
+  /** m above the body's reference radius, by a unit direction in the axes of the turning body; null = not known now. */
+  groundHeight?: (bodyId: string, dir: Vec3) => number | null;
 }
 
 export interface VfxClusterInfo {
@@ -481,7 +483,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       plasma = new PlasmaRenderer(c, common, data);
       fireballs = new FireballRenderer(c, common, data);
       dust = new DustSheetRenderer(c, common, data);
-      chutes = new ChuteSystem(c, common, data);
+      chutes = new ChuteSystem(c, common, data, options.groundHeight);
       foam = new FoamRenderer(c, common, data);
       // The longest life anything of the effects has, in seconds of the scene's clock: the pad's cloud lingers
       // longest, then the trails (the particles, fireballs and foam live seconds).
@@ -598,7 +600,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
         for (const sp of out.splashes) foam.spawn(sp, effectTime);
         foam.update(frame, d, effectTime);
         const floorLevel = out.water !== null || out.ground !== null ? Math.max(out.water ?? -1e30, out.ground ?? -1e30) : null;
-        for (const e of chutes.update(frame, d, effectTime, simDt, floorLevel)) particles.emit(e);
+        for (const e of chutes.update(frame, d, effectTime, floorLevel)) particles.emit(e);
         for (const e of fireballs.update(emitFrame, d, effectTime, simDt, density, floorLevel)) particles.emit(e);
         particles.prepare(frame, effectTime, d.rebase, depthUsable);
 
