@@ -313,9 +313,9 @@ function wInput(w: Writer, i: IslandInput): void {
       wPlain(w, i.patch);
       break;
     case 'flow':
-      w.bool('start' in i);
+      w.uint('start' in i ? 0 : 'stop' in i ? 1 : 2);
       if ('start' in i) wPlain(w, i.start);
-      else w.uint(i.stop);
+      else w.uint('stop' in i ? i.stop : i.drop);
       break;
     case 'person':
       wStr(w, i.account);
@@ -375,8 +375,10 @@ function rInput(r: Reader): IslandInput {
       return { ...base, kind, id: rStr(r), revision: rOptNum(r) };
     case 'fixtureState':
       return { ...base, kind, id: rStr(r), stateSeq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
-    case 'flow':
-      return r.bool() ? { ...base, kind, start: rPlain(r) as FlowAsk } : { ...base, kind, stop: r.uint() };
+    case 'flow': {
+      const what = r.uint();
+      return what === 0 ? { ...base, kind, start: rPlain(r) as FlowAsk } : what === 1 ? { ...base, kind, stop: r.uint() } : { ...base, kind, drop: r.uint() };
+    }
     case 'person':
       return { ...base, kind, account: rStr(r), op: rPlain(r) as PersonOp };
     case 'joint':

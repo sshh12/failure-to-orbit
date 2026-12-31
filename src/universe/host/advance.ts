@@ -113,7 +113,8 @@ export function landJump(host: HostImpl, h: HostedIsland): boolean {
  *   4. formation must look again (`formationHorizon`);
  *   5. a pilot's input reaches it (`rouse`: it is brought to its clock's tick first, so the input is judged against the tick it is
  *      given at);
- *   6. it holds more than one vessel: the tests of its Armed members are the island's own schedule, which it does not show.
+ *   6. it holds more than one vessel: the tests of its Armed members are the island's own schedule, which it does not show;
+ *   7. it pumps from or to a tank that is not in it: how far it has come is booked there when the line parts, whoever parts it.
  * OTHERWISE IT RESTS: it stands at the tick of its last landing and is, with everything a session draws of it, a pure function of
  * that state. Nothing is journaled, reported or written; the next call on it is ONE rails advance to whichever of the above comes
  * first. It is not behind (U18) while it rests. True when island `h` rests up to `limit`.
@@ -123,6 +124,7 @@ export function landJump(host: HostImpl, h: HostedIsland): boolean {
 export function rests(h: HostedIsland, limit: number): boolean {
   const island = h.island;
   if (island.members.length !== 1 || island.mergeTick !== null || h.behind) return false;
+  if (island.members[0]!.vessel.flows.some((f) => f.line !== undefined && f.rate > 0)) return false;
   const next = island.nextEvent();
   return next === null || next.tick > limit;
 }
