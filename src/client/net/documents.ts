@@ -2,7 +2,7 @@
  * DOCUMENTS OF THE SERVER: how a settlement, a craft or a thing is built. Something names an id and a revision; what is not here is asked
  * for, all of it in one message a control tick, and kept a while. A settlement then goes from revision to revision by its changes.
  */
-import type { SettlementChange, SettlementDoc } from '@/core/contracts/settlement';
+import type { SettlementChange, SettlementDoc, SettlementState } from '@/core/contracts/settlement';
 import type { DocumentMessage, WantMessage } from '@/core/contracts/wire';
 import { bodyOf, type Makers } from '@/sim/settlement/build';
 import { applyChange, follows } from '@/sim/settlement/change';
@@ -52,6 +52,8 @@ export interface DocumentsOptions {
   makers: Makers;
   /** The settlements that need no document: those of the world, as the definitions have them. */
   defined?(id: string): SettlementDoc | null;
+  /** Settlements that are in use now: they are none of those that go for want of room. */
+  inUse?(id: string): boolean;
   small?: boolean;
 }
 
@@ -104,9 +106,12 @@ export class Documents {
     return this.at('settlement', id, revision) as SettlementDoc | null;
   }
 
-  /** The solids of a settlement at a revision, made once for everybody; null while its document is on its way. */
+  /**
+   * The solids of a settlement at a revision, made once for everybody; null while its document is on its way. For a revision that
+   * cannot be had any more the newest that is here: whoever waited for the other would wait for ever.
+   */
   body(id: string, revision: number): SettlementBody | null {
-    const doc = this.settlement(id, revision);
+    const doc = this.settlement(id, revision) ?? (this.beyond({ id, revision }) ? this.newest(id) : null);
     return doc === null ? null : bodyOf(doc, this.o.makers);
   }
 
@@ -130,6 +135,11 @@ export class Documents {
     return (this.held.get(keyOf('settlement', id))?.doc as SettlementDoc | undefined) ?? this.o.defined?.(id) ?? null;
   }
 
+  /** What can be used or read in a settlement, as the server said it last; null: it has not come. It is not asked for. */
+  state(id: string): SettlementState | null {
+    return (this.held.get(keyOf('settlementState', id))?.doc as SettlementState | undefined) ?? null;
+  }
+
   // ----------------------------------------------------------------------------------------------- asking
 
   need(kind: Kept, id: string, revision: number): void {
@@ -142,6 +152,16 @@ export class Documents {
   /** Nobody looks at it any more: it is not asked for again. What is here of it stays. */
   forget(kind: Kept, id: string): void {
     this.missing.delete(keyOf(kind, id));
+  }
+
+  /** A settlement is out of sight, and nothing more is said of it: what is here of it would soon be wrong. */
+  letGo(id: string): void {
+    for (const kind of ['settlement', 'settlementState'] as const) {
+      this.held.delete(keyOf(kind, id));
+      this.missing.delete(keyOf(kind, id));
+    }
+    this.earlier.delete(id);
+    this.changes.delete(id);
   }
 
   /** Once a control tick: ask for all that is missing and due. */
@@ -193,7 +213,7 @@ export class Documents {
     const wanted = this.missing.get(key)?.revision;
     if (wanted === h.revision || (h.kind !== 'structure' && wanted !== undefined && wanted < h.revision)) this.missing.delete(key);
     const most = this.o.small ? KEPT[h.kind] / 2 : KEPT[h.kind];
-    const alike = [...this.held.values()].filter((x) => x.kind === h.kind);
+    const alike = [...this.held.values()].filter((x) => x.kind === h.kind && !((x.kind === 'settlement' || x.kind === 'settlementState') && this.o.inUse?.(x.id) === true));
     for (const x of alike.slice(0, Math.max(0, alike.length - most))) {
       this.held.delete(keyOf(x.kind, x.id));
       if (x.kind === 'settlement') this.earlier.delete(x.id);

@@ -13,6 +13,7 @@ import type { FrameRef } from '@/core/contracts/frames';
 import { WORLD_OWNER, type AccountId, type CrewId, type OwnerId, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
 import type { PersonDoc } from '@/core/contracts/person';
+import type { SettlementDoc } from '@/core/contracts/settlement';
 import type { Booking, Crew, RosterSlot } from '@/core/contracts/things';
 import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
@@ -432,6 +433,8 @@ export class UniverseCore {
   /** Whoever keeps the towns (./settlements.ts); null: there are none. All places are in the axes of the body. */
   towns: {
     placedBy(accountId: AccountId): number;
+    /** A town or station as it stands now; null: there is none of that id. */
+    now(id: SettlementId): { doc: SettlementDoc } | null;
     forget(id: SettlementId): void;
     /** Somebody can stand at `p` with no module in their way. */
     hasRoom(bodyId: string, p: Vec3): boolean;

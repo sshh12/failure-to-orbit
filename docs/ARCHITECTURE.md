@@ -97,6 +97,8 @@ craft with its own id from the pad on, in a rocket's bay, on a truck, in a town 
 
 People ask a town for something (`SettlementAsk`); what has happened is a `SettlementChange`, which server and client apply with
 the same function. Orders to a door or a crane come only from the server's own code, after it has judged who stands where.
+A page is told once which towns are near, takes their documents, and from then on hears only what changes: its own island stands
+against the same walls, and its doors move by the same law of time.
 A town follows a **plan**, which is data: slots, and sites that were measured on the real ground. It belongs to no world: what a
 module meets (pressure, air, heat, weight, ground) comes from the body at that point. A station is a vessel; its project is a
 settlement without a site, whose slots are filled by docking, the first one by reaching the plan's orbit.

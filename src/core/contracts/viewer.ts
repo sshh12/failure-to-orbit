@@ -1,7 +1,8 @@
 import type { Controls, Driver, Offer, SetPoint } from './control';
 import type { FrameRef, Pose } from './frames';
-import type { PartKey, PersonId } from './ids';
+import type { OwnerId, PartKey, PersonId } from './ids';
 import type { PersonBody, PersonHold, PersonMode } from './person';
+import type { PartSnapshot } from './sim';
 import type { Quat } from '../math/quat';
 import type { Vec3 } from '../math/vec3';
 
@@ -52,9 +53,24 @@ export interface StandingSnapshot {
   craft: string;
   settlement: string | null;
   vehicleId: string;
+  /** The body it stands, floats or sails on; null: it is in orbit. */
+  body: string | null;
   poseRoot: Pose;
-  /** By part, then published channel, in the part's order. */
+  /** All of it is within this of its origin, m. */
+  radius: number;
+  /** As its vehicle's file builds it, or its document where that differs. All things that are built alike share one list. */
+  parts: readonly PartSnapshot[];
+  /** By part, then published channel, in the part's order: what is otherwise than `parts` has it. */
   channels: Record<string, readonly number[]>;
-  /** Document revision: meshes are kept while it stands. */
+  /** Another number when it is built otherwise: meshes are kept while it stands. */
   revision: number;
+  name?: string;
+  /** Whose it is, for the colours it is seen in; null: nobody's. */
+  owner?: OwnerId | null;
+  /** Paint by slot of its look, where its owner chose one. */
+  paint?: Readonly<Record<string, string>>;
+  /** What its lamps get of what they ask for, 0..1. Absent: nobody said. */
+  power?: number;
+  /** Tunnels that run out of its ports to another module: the four corners of the near and of the far doorway, in its own axes. */
+  tunnels?: readonly (readonly (readonly Vec3[])[])[];
 }

@@ -37,20 +37,28 @@ const WAITING = 128;
 /** Changes kept of a settlement for whoever has not been told them yet. Whoever is further behind asks for the whole. */
 const CHANGES = 64;
 
+/** The state of a settlement (doors, tanks, charge) is sent again this often at most, ms. */
+const STATE_EVERY = 1000;
+
 /** What one session asked for, and the settlements it has a copy of: how many of the changes of each it was told. */
 interface Copies {
   wanted: Map<string, { kind: WantedKind; id: string }>;
   settlements: Map<string, number>;
+  /** Of those, the ones whose state it asked for too: which of its states it was sent, and when. */
+  states: Map<string, { told: number; atMs: number }>;
 }
 
 /**
- * DOCUMENTS ON THEIR WAY: what a session asked for, at once, and every change of a settlement it has a copy of. The changes go
- * with the pass that tells the islands of them, and in front of what the islands say, so a wall is there before somebody is stopped by it.
+ * DOCUMENTS ON THEIR WAY: what a session asked for, at once, and every change of a settlement it has a copy of. The changes of how it
+ * is built go with the pass that tells the islands of them, and in front of what the islands say, so a wall is there before somebody is stopped by it.
  */
 export class WantedOut implements Out {
   private readonly desk: DocumentDesk;
   private readonly of = new WeakMap<ShardSession, Copies>();
   private readonly changes = new Map<string, { from: number; messages: DocumentMessage[][] }>();
+  /** How many states each settlement has had. */
+  private readonly states = new Map<string, number>();
+  private nowMs = 0;
 
   constructor(sources: Partial<Record<WantedKind, DocumentSource>>) {
     this.desk = new DocumentDesk(sources, (bytes) => deflateRawSync(bytes, { level: 6 }));
@@ -69,7 +77,14 @@ export class WantedOut implements Out {
 
   /** It is gone from the session's sight. */
   letsGo(s: ShardSession, settlement: string): void {
-    this.of.get(s)?.settlements.delete(settlement);
+    const c = this.of.get(s);
+    c?.settlements.delete(settlement);
+    c?.states.delete(settlement);
+  }
+
+  /** Its state is another one. */
+  stirred(settlement: string): void {
+    this.states.set(settlement, this.stateOf(settlement) + 1);
   }
 
   changed(change: SettlementChange): void {
@@ -80,9 +95,11 @@ export class WantedOut implements Out {
     if (c.messages.length > CHANGES) c.from += c.messages.splice(0, c.messages.length - CHANGES).length;
   }
 
-  due(s: ShardSession): boolean {
+  due(s: ShardSession, nowMs: number): boolean {
     const c = this.of.get(s);
     if (c === undefined) return false;
+    this.nowMs = nowMs;
+    for (const [id, x] of c.states) if (x.told < this.stateOf(id) && nowMs - x.atMs >= STATE_EVERY) c.wanted.set(`settlementState/${id}`, { kind: 'settlementState', id });
     if (c.wanted.size > 0) return true;
     for (const [id, told] of c.settlements) if (told < this.endOf(id)) return true;
     return false;
@@ -101,6 +118,7 @@ export class WantedOut implements Out {
       if (parts === null) continue;
       // (The whole has every change in it that there was up to now.)
       if (kind === 'settlement') c.settlements.set(id, this.endOf(id));
+      if (kind === 'settlementState' && c.settlements.has(id)) c.states.set(id, { told: this.stateOf(id), atMs: this.nowMs });
       out.push(...parts);
     }
     c.wanted.clear();
@@ -108,8 +126,12 @@ export class WantedOut implements Out {
 
   private copiesOf(s: ShardSession): Copies {
     let c = this.of.get(s);
-    if (c === undefined) this.of.set(s, (c = { wanted: new Map(), settlements: new Map() }));
+    if (c === undefined) this.of.set(s, (c = { wanted: new Map(), settlements: new Map(), states: new Map() }));
     return c;
+  }
+
+  private stateOf(settlement: string): number {
+    return this.states.get(settlement) ?? 0;
   }
 
   private endOf(settlement: string): number {

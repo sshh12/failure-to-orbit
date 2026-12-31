@@ -3,10 +3,10 @@ import type { PartChannels } from '@/core/contracts/form';
 import type { Pose } from '@/core/contracts/frames';
 import type { DriveModuleState } from '@/core/contracts/machines';
 import type { JointDrive } from '@/core/contracts/settlement';
-import { driveAfter, drivePose, driveTime } from '@/core/form/drive';
+import { driveAfter, drivePose, driveRate, driveTime } from '@/core/form/drive';
 import { jointPose } from '@/core/form/pose';
 import { quat } from '@/core/math/quat';
-import { clamp, DEG } from '@/core/math/scalar';
+import { clamp } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { channelsOf } from '../modules';
@@ -100,8 +100,7 @@ export function driveJoint(p: PartRuntime, joint: string, to: number, tick: numb
   if (end === s.to) return null;
   s.from = placeOf(s, def.soft, tick);
   s.to = end;
-  // (A drive turns by radians a second, a joint stands at degrees; one with a curve is driven along that.)
-  s.rate = hung === undefined || hung.type === 'slide' || hung.curve !== undefined ? def.rate : def.rate / DEG;
+  s.rate = driveRate(def, hung);
   s.since = tick;
   return null;
 }

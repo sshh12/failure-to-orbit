@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
+import type { DriveModuleDef } from '@/core/contracts/machines';
 import type { Person, PersonDoc, PersonRules } from '@/core/contracts/person';
 import type { SettlementAsk, SettlementDoc, SettlementModule, SettlementOpResult } from '@/core/contracts/settlement';
 import type { TownPlan } from '@/core/contracts/townPlan';
@@ -465,6 +466,30 @@ describe('doors', () => {
     for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives).toMatchObject([{ key: open.key, joint: 'door', from: 0, to: 0.62 }]);
     expect(said(s.towns().order(id, { ...open, joint: 'nothing' }))).toBe('Nothing moves there');
     expect(said(s.towns().order(id, { ...open, to: 'half' }))).toBe('It does not go there');
+  }, 60_000);
+
+  it('what turns in a town goes as fast as its maker says', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('ops', 'module-ops', 'ann', 0, 0);
+    s.put('car-ann', 'truck', 'ann', 30, 0);
+    rg.seat('ann', 'car-ann');
+    expect(said(s.ask('ann', null, anchor('ops')))).toBe('done');
+    await s.go(0.2);
+    const { id } = townOf(s);
+    const [key, joint] = [{ craft: 'ops', part: 'hull' }, 'dish-tilt'];
+    const turned = (): number => {
+      const [at, still] = [joint, 'dish-turn'].map((j) => s.towns().frame({ kind: 'part', ...key, joint: j })!.q);
+      return v3.len(quat.toRotVec(quat.mul(quat.conj(still!), at!)));
+    };
+    const { rate } = rg.u.defs.parts[rg.u.defs.vehicles['module-ops']!.parts[0]!.def]!.modules.find((m) => m.type === 'drive' && m.joint === joint) as DriveModuleDef;
+    expect(said(s.towns().order(id, { op: 'drive', key, joint, to: 60, by: 'ann' }))).toBe('done');
+    await s.go(1);
+    const from = turned();
+    await s.go(2);
+    expect((turned() - from) / 2).toBeCloseTo(rate, 1);
+    await s.go(3);
+    expect(turned()).toBeCloseTo(60 * DEG, 3);
   }, 60_000);
 
   it('a hand on one opens it for everybody, but only the hand of who may', async () => {

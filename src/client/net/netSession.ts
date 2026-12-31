@@ -54,6 +54,7 @@ import type { ClientCensus } from '../link/census';
 import { GroundRegions, REGION_CEILING } from './groundRegions';
 import { Offsets } from './offsets';
 import { NearSet, type NearStats } from './near';
+import { Towns } from './towns';
 import { PredictingReplica, type Correction, type IslandCopier, type OwnInput } from './replica';
 import { FEED_LINES, type NetStores } from '../link/stores';
 import { seatOf } from '../link/enter';
@@ -371,6 +372,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** The vessels outside the pilot's island as the view reads them: the near tier (`NearSet`). */
   readonly far: FarSet;
   readonly near: NearSet;
+  /** The towns about: their walls for the island, and what there is to draw of them. */
+  readonly towns: Towns;
   /** The relevant set and the public census, merged (`stores.census`), and the solid/echo rule (`classify` of ./census). */
   readonly census: ClientCensus;
   readonly replica: PredictingReplica;
@@ -640,18 +643,22 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.frames = new BodyFrames(this.system, opts.terrain, {}, this.rules.expiry.lostDistance);
     this.policy = new TerrainPolicy(opts.terrain);
     this.regions = new GroundRegions(opts.terrain, (id) => this.frames.info(id).radius);
-    this.deps = { defs: opts.defs, system: this.system, terrain: opts.terrain, rules: this.rules, policy: this.policy };
+    this.deps = { defs: opts.defs, system: this.system, terrain: opts.terrain, rules: this.rules, policy: this.policy, settlements: (id, revision) => this.towns.body(id, revision) };
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
     this.ownBody = ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island });
     this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: this.ownBody });
     this.plan = new Planning(this.frames);
-    this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), small: opts.small ?? false, want: (docs) => this.client.want(docs), arrived: (kind, id) => {
+    this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), small: opts.small ?? false, inUse: (id) => this.towns.inUse(id), want: (docs) => this.client.want(docs), arrived: (kind, id) => {
       if (kind === 'structure') this.near.arrived(id);
       this.touch();
     } });
-    this.near = new NearSet({ frames: this.frames, policy: this.policy, defs: opts.defs, census: this.census, now: () => this.scheduler.now(), limits: this.rules.limits, clock: () => ({ serverTick: this.serverTick(), rate: this.clockNow()?.rate ?? 1 }), table: opts.link.frames, documents: this.documents, own: (ref) => this.partPlace(ref) });
+    this.towns = new Towns({
+      documents: this.documents, makers: makersFor(opts.defs), system: this.system, frames: this.frames, island: () => this.replica.island, now: () => this.scheduler.now(), up: () => this.upNow() - this.lag * 1000,
+      utOf: (upMs) => { const c = this.liveClock ?? this.clockNow(); return c && utOfTick(tickAt(c, upMs)); },
+    });
+    this.near = new NearSet({ towns: this.towns, frames: this.frames, policy: this.policy, defs: opts.defs, census: this.census, now: () => this.scheduler.now(), limits: this.rules.limits, clock: () => ({ serverTick: this.serverTick(), rate: this.clockNow()?.rate ?? 1 }), table: opts.link.frames, documents: this.documents, own: (ref) => this.partPlace(ref) });
     this.far = this.near;
     const onlooker = opts.link.watches ? new Onlooker({ near: this.near, frames: this.frames, view: () => this.link.viewing.at, now: () => this.scheduler.now(), clock: () => this.watchedClock() }) : null;
     this.onlooker = onlooker;
@@ -1686,9 +1693,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return this.lockedWhileOnItsWay(this.follow(this.seen(this.view.peek())));
   }
 
-  /** With who looks, when it is nobody who is there. */
+  /** With who looks, when it is nobody who is there, and with what stands about. */
   private seen(s: SimSnapshot): SimSnapshot {
     if (this.onlooker) s.viewer = this.onlooker.snapshot(s);
+    const about = this.towns.at(s);
+    if (about.length > 0) s.standing = about;
+    else delete s.standing;
     return s;
   }
 
