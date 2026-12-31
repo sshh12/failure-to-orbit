@@ -1,15 +1,18 @@
 /**
  * The game on a headless page (headlessPage.ts): the real session, HUD, menu, cameras, controls and pilot, over flat ground,
- * with a renderer that draws nothing and writes down what it was given.
+ * with renderers that draw nothing and write down what they were given.
  */
 import { createArrivals, type Arrivals } from '@/app/arrivals';
 import { createBootProgress } from '@/app/bootProgress';
 import { createComeBack, type LastScreen } from '@/app/comeBack';
 import type { GameDeps } from '@/app/game';
 import { createLoadingScreen, type LoadingScreen } from '@/app/loading';
-import { browserHost, createPageMemory, memoryClass } from '@/app/load';
+import { classify } from '@/app/device/tier';
+import { createVisits } from '@/app/device/seen';
+import { browserHost, createPageMemory } from '@/app/load';
 import type { MenuHost } from '@/app/menuScene';
-import type { Picture, PictureFeatureDeps, PictureFeatures, PictureModule } from '@/app/picture';
+import type { FullPicture, Picture, PictureFeatureDeps, PictureFeatures, PictureModule } from '@/app/picture';
+import { liteSettings } from '@/app/tierSettings';
 import { isDirectPath, menuScenario, readSettings, resolveScenario } from '@/app/settings';
 import { createSoundSettings } from '@/app/sound';
 import * as linkEntry from '@/app/start/linkEntry';
@@ -17,12 +20,15 @@ import { openMenu, type MenuOptions } from '@/app/start/menuEntry';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { CameraState, RenderFeature } from '@/core/contracts/render';
 import type { SimSnapshot } from '@/core/contracts/sim';
+import type { GpuHandle, GraphicsTier } from '@/core/gpu/device';
 import type { MenuFacts } from '@/shell/facts';
 import { menuFacts } from '../../tools/server/menuFacts';
 import { takesAnything, type HeadlessPage } from './headlessPage';
 
-/** One frame as the renderer got it. */
+/** One frame as a renderer got it. */
 export interface Drawn {
+  by: GraphicsTier;
+  canvas: HTMLCanvasElement;
   snapshot: SimSnapshot;
   camera: CameraState;
   observers: number;
@@ -36,40 +42,83 @@ export interface FakePicture extends PictureModule {
   readonly started: string[];
   /** What was asked of the renderer beside its frames, in order. */
   readonly asked: string[];
-  /** The browser loses the graphics card. */
+  /** The renderer of a kind: the lite one is what the page begins with. */
+  of(kind: GraphicsTier): PictureModule;
+  /** The browser loses the graphics card, and gives no other for as long as `gives` is false. */
   loseDevice(): void;
+  gives: boolean;
+  /** Something does not fit in its memory. */
+  runOut(): void;
+  /** Asked for each frame of a renderer that is drawn: throws where it is to go wrong. */
+  drawing: ((by: GraphicsTier, canvas: HTMLCanvasElement) => void) | null;
+  /** The renderer that draws the least it can and is still too much for the card. */
+  tooSlow: GraphicsTier | null;
+  /** What each feature takes to start, of a renderer made from here on, ms. */
+  featureMs: number;
   readonly gpu: GameDeps['gpu'];
+  regain(): Promise<GpuHandle>;
 }
 
 export function fakePicture(): FakePicture {
   const drawn: Drawn[] = [];
   const started: string[] = [];
   const asked: string[] = [];
-  let lose!: (info: { message: string }) => void;
-  const lost = new Promise<{ message: string }>((resolve) => (lose = resolve));
-  const device = takesAnything({ lost, limits: { maxTextureDimension2D: 8192 } });
-  const gpu = Promise.resolve({ device, canvasFormat: 'bgra8unorm', report: { vendor: 'none', architecture: '', description: '' } } as unknown as Awaited<GameDeps['gpu']>);
+  let lose!: () => void;
+  const outOfMemory: (() => void)[] = [];
+  /** The renderer each canvas shows: one that is put away takes the canvas from whichever that is. */
+  const showing = new Map<HTMLCanvasElement, object>();
+  const makeGpu = (): GpuHandle => {
+    let gone = false;
+    const lost = new Promise<string>((resolve) => {
+      lose = () => {
+        gone = true;
+        resolve('GPU device lost (unknown): gone');
+      };
+    });
+    const device = takesAnything({
+      limits: { maxTextureDimension2D: 8192 },
+      createCommandEncoder: () => {
+        if (gone) throw new Error('this device is lost');
+        return takesAnything({});
+      },
+    });
+    return { device, lost, tier: 'full', onOutOfMemory: (told: () => void) => void outOfMemory.push(told), release() {}, canvasFormat: 'bgra8unorm', report: { vendor: 'none', architecture: '', description: '' } } as unknown as GpuHandle;
+  };
+  const gpu = Promise.resolve(makeGpu());
 
-  const createPicture: PictureModule['createPicture'] = async () => {
+  const createPicture = async (kind: GraphicsTier, { canvas, gpu: on }: Pick<Parameters<PictureModule['createPicture']>[0], 'canvas' | 'gpu'>): Promise<Picture> => {
+    showing.set(canvas, on);
+    const { featureMs } = fake;
     const renderer = {
       context: takesAnything({ perf: { cpuBegin() {}, cpuEnd() {}, gpuPass: () => undefined }, resources: { publish: (key: string) => void asked.push(`publish ${key}`), reset() {} } }),
       resources: { publish() {}, reset() {} },
-      canvas: globalThis.document.getElementById('viewport'),
+      canvas,
       frameContext: null,
       holding: false,
       uiScrim: null,
       setUiScrim() {},
       warm: async () => void asked.push('warm'),
       resize: (w: number, h: number) => void asked.push(`resize ${w}x${h}`),
-      render: (snapshot: SimSnapshot, camera: CameraState, observers: readonly unknown[], realDt: number) => void drawn.push({ snapshot, camera, observers: observers.length, realDt }),
-      addFeature: async (f: RenderFeature) => void started.push(f.id),
+      render: (snapshot: SimSnapshot, camera: CameraState, observers: readonly unknown[], realDt: number) => {
+        fake.drawing?.(kind, canvas);
+        if (!showing.has(canvas)) throw new Error('this canvas shows no renderer');
+        drawn.push({ by: kind, canvas, snapshot, camera, observers: observers.length, realDt });
+      },
+      addFeature: async (f: RenderFeature) => {
+        if (featureMs > 0) await new Promise((r) => setTimeout(r, featureMs));
+        started.push(f.id);
+      },
       exposureInfo: () => ({ ev100: 14, targetEv100: 14, override: null }),
       setDeterministic: (on: boolean) => void asked.push(`deterministic ${on}`),
+      setExposureOverride() {},
       renderExact: () => Promise.reject(new Error('no exact frames here')),
       featureOrder: () => started,
       resetPerf() {},
       isIdle: () => true,
-      dispose: () => void asked.push('dispose'),
+      dispose() {
+        asked.push('dispose');
+        showing.delete(canvas);
+      },
     };
     const features = (deps: PictureFeatureDeps): PictureFeatures => {
       const plain = (id: string, more: object = {}): RenderFeature & Record<string, unknown> => ({ id, init() {}, isIdle: () => true, ...more }) as never;
@@ -109,8 +158,13 @@ export function fakePicture(): FakePicture {
         map: map.view,
       } as unknown as PictureFeatures;
     };
+    const host = liteSettings(on, 1, () => null);
+    const full = {
+      prepareGraphics: () => ({ from: 0, settledAt: null }),
+      startGraphics: async () => ({ host: { ...host, view: () => ({ ...host.view(), preset: 'high' }), presets: ['low', 'high'] }, calibration: { runner: { scene: () => null, end() {} }, running: () => false }, frame() {}, dispose() {} }),
+    } as unknown as FullPicture;
     return {
-      kind: 'lite',
+      kind,
       renderer,
       work: {
         meshes: { setTextureUploadBudget: (ms: number) => void asked.push(`textures ${ms}`), loads: () => ({ pending: 0, total: 1, unseen: 0 }), isIdle: () => true, textureWrites: () => [] },
@@ -120,21 +174,31 @@ export function fakePicture(): FakePicture {
       navball: {},
       uploadBudget: { tiles: 8, ms: 2 },
       features,
-      settings: null,
-      full: null,
+      settings: kind === 'lite' ? host : null,
+      full: kind === 'full' ? full : null,
+      pace: { hz: Infinity, drawn() {}, atFloor: () => fake.tooSlow === kind, steady: () => true },
     } as unknown as Picture;
   };
-  return {
-    createPicture,
+  const of = (kind: GraphicsTier): PictureModule => ({ createPicture: (deps) => createPicture(kind, deps) });
+  const fake: FakePicture = {
+    ...of('lite'),
+    of,
     drawn,
     started,
     asked,
     gpu,
-    loseDevice: () => lose({ message: 'gone' }),
+    gives: true,
+    tooSlow: null,
+    featureMs: 0,
+    drawing: null,
+    runOut: () => outOfMemory.forEach((told) => told()),
+    loseDevice: () => lose(),
+    regain: () => (fake.gives ? Promise.resolve(makeGpu()) : Promise.reject(new Error('no adapter'))),
     get last() {
       return drawn[drawn.length - 1] ?? null;
     },
   };
+  return fake;
 }
 
 export interface HeadlessGame {
@@ -159,13 +223,14 @@ function pageFacts(defs: DefLibrary): MenuFacts {
 }
 
 /** What boot.ts hands the game on the page `query` asks for; one that opens in the menu has the menu on it by then, without a game server (`more`: what else of it is different). */
-export async function gameDeps(page: HeadlessPage, defs: DefLibrary, query: string, more: Partial<MenuOptions> = {}): Promise<HeadlessGame> {
+export async function gameDeps(page: HeadlessPage, defs: DefLibrary, query: string, more: Partial<MenuOptions> = {}, pictures: Partial<GameDeps['picture']> = {}): Promise<HeadlessGame> {
   const settings = readSettings(new URLSearchParams(query));
   const direct = isDirectPath(settings);
   const picture = fakePicture();
+  const device = classify({ best: 'full', touch: false, software: false, mobile: false, cores: 8, memoryGB: 8 }, { cls: null, held: false, fell: null, pipelinesMs: null });
   const errors: string[] = [];
   const reportError = (m: string): void => void errors.push(m);
-  const memory = createPageMemory(memoryClass('full', false), browserHost());
+  const memory = createPageMemory(device.cls, browserHost());
   const arrivals = createArrivals(memory.queue, () => page.now());
   const progress = direct ? null : createBootProgress();
   const loading: LoadingScreen = progress ?? createLoadingScreen(document.body);
@@ -229,7 +294,7 @@ export async function gameDeps(page: HeadlessPage, defs: DefLibrary, query: stri
       gpu: picture.gpu,
       arrivals,
       memory,
-      picture: Promise.resolve(picture),
+      picture: { first: Promise.resolve(picture), goesOn: false, heldBack: false, changes: true, best: 'full', load: (kind) => Promise.resolve(picture.of(kind)), device, visits: createVisits(null), regain: picture.regain, ...pictures },
       defs,
       scenarioId: direct ? resolveScenario(defs, settings.scenarioId) : menuScenario(defs, settings.menuScenarioId),
       settings,

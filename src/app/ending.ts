@@ -1,7 +1,7 @@
 /**
  * WHEN THE GAME CAN DRAW NO MORE: a fault of a frame is said on the page's last screen, and the session is let go. A graphics
- * card that was lost is got over by a new page, as soon as somebody looks at this one (the seat is held until then); lost
- * again soon after, it is said too (comeBack.ts).
+ * card that was lost and that the page could not get over by itself (device/pictures.ts) is got over by a new page, as soon as
+ * somebody looks at this one (the seat is held until then); lost again soon after, it is said too (comeBack.ts).
  */
 import { spanText } from '@/core/spans';
 import { refusalWords } from '@/gate/refusal';
@@ -53,9 +53,10 @@ export function createEnding(deps: GameCore['deps'], game: () => GameCore, scene
       const comeBackAlone = (): void => {
         if (!leave(flight)) say('graphics');
       };
-      // (A frame over a card that is gone may throw before the browser says so. A start that failed may have met a limit of
-      // the server.)
-      void Promise.race([gpu.device.lost.then(() => true), new Promise<false>((no) => setTimeout(no, 300, false))]).then(async (lost) => {
+      // (A frame over a card that is gone may throw before the browser says so; a picture has waited for that word already. A
+      // start that failed may have met a limit of the server.)
+      const wait = g.picture && !starting ? 0 : 300;
+      void Promise.race([gpu.lost.then(() => true), new Promise<false>((no) => setTimeout(no, wait, false))]).then(async (lost) => {
         if (!lost) say('fault', starting ? await refusalWords() : null);
         else if (!allowed) {
           // (Lost and lost again: the next page holds less.)
