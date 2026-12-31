@@ -709,6 +709,16 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   return lit / 12.0;
 }
 
+/// How much of the answer at a point the cascade gives, 0..1, by where the point lies in it (shadow clip): none at its
+/// borders, and none close behind its near plane. Casters beyond that plane lie flat on it, and the slack in depth that a
+/// grazed slope is given would take them for the slope itself: a lit band across a mountain's shadow. (The map of a whole body
+/// holds all of it behind its near plane and answers from there on.)
+fn shadowCascadeShare(cas: ShadowCascade, c: vec3f) -> f32 {
+  let edge = 1.0 - max(abs(c.x), abs(c.y));
+  let behind = select(saturate(c.z * 20.0 - 1.0), step(1e-6, c.z), (u32(cas.axisV.w) & 2u) != 0u);
+  return saturate(edge * 10.0) * saturate((1.0 - c.z) * 20.0) * behind * cas.params.z;
+}
+
 /// Visibility (0 shadowed .. 1 lit) of a light (ShadowCascade.light.x) from a camera-relative point with unit normal n
 /// (ROOT axes): the finest cascade that covers the point and holds that light's shadow. 'pixel' seeds the blue-noise
 /// rotation and the cross-cascade dither, 'softRadius' is a smallest filter radius on the receiver, m.
@@ -720,10 +730,8 @@ fn shadowOfLight(light: f32, posRelCam: vec3f, n: vec3f, pixel: vec2u, softRadiu
     let cas = shadowU.cascades[i];
     if (cas.light.x != light) { continue; }
     let c = cas.viewProj * vec4f(posRelCam, 1.0);
-    let edge = 1.0 - max(abs(c.x), abs(c.y));
-    if (edge <= 0.0 || c.z <= 0.0 || c.z >= 1.0) { continue; }
-    let fade = saturate(edge * 10.0) * saturate((1.0 - c.z) * 20.0) * cas.params.z;
-    if (fade < 1.0 && noise.b >= fade) { continue; }   // dithered cross-fade into the next cascade
+    let fade = shadowCascadeShare(cas, c.xyz);
+    if (fade <= 0.0 || (fade < 1.0 && noise.b >= fade)) { continue; }   // dithered cross-fade into the next cascade
     return shadowSampleCascade(i, posRelCam, n, noise, softRadius);
   }
   return 1.0;
@@ -780,9 +788,8 @@ fn sampleSunShadowHard(posRelCam: vec3f, n: vec3f) -> f32 {
     let cas = shadowU.cascades[i];
     if (cas.light.x != 0.0) { continue; }
     let c0 = cas.viewProj * vec4f(posRelCam, 1.0);
-    let edge = 1.0 - max(abs(c0.x), abs(c0.y));
-    if (edge <= 0.0 || c0.z <= 0.0 || c0.z >= 1.0) { continue; }
-    let fade = saturate(edge * 10.0) * saturate((1.0 - c0.z) * 20.0) * cas.params.z;
+    let fade = shadowCascadeShare(cas, c0.xyz);
+    if (fade <= 0.0) { continue; }
     let l = cas.lightDir.xyz;
     let NoL = dot(n, l);
     var tap = 1.0;   // back faces are dark through the BRDF, as in shadowSampleCascade

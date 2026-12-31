@@ -138,7 +138,7 @@ function shadowsWithSwitches(wgsl: string, reportError: (m: string) => void): st
       'let phi = noise.x * TWO_PI * (1.0 - smoothstep(SHADOW_SPIN_FULL, SHADOW_SPIN_NONE, perTexel));',
       'let phi = noise.x * TWO_PI * (1.0 - smoothstep(SHADOW_SPIN_FULL, SHADOW_SPIN_NONE, perTexel)) * select(1.0, 0.0, (shadowU.count.y & 1u) != 0u);',
     ],
-    ['if (fade < 1.0 && noise.b >= fade) { continue; }', 'if (fade < 1.0 && noise.b >= fade && (shadowU.count.y & 2u) == 0u) { continue; }'],
+    ['(fade < 1.0 && noise.b >= fade)', '(fade < 1.0 && noise.b >= fade && (shadowU.count.y & 2u) == 0u)'],
     ['if (blockers == 0.0) { return 1.0; }', 'if (blockers == 0.0 || (shadowU.count.y & 8u) != 0u) { return 1.0; }'],
     ['return shadowOfLight(0.0,', 'if ((shadowU.count.y & 16u) != 0u) { return sampleSunShadowHard(posRelCam, n); } return shadowOfLight(0.0,'],
   ];

@@ -465,11 +465,17 @@ struct LightingOut {
   @location(1) sunShare: vec4f,
 }
 
-/// The normal a surface's shadow is looked up with. Cloth is lit on both sides (wrapped diffuse, light shining through), so
-/// its normal is turned towards the light: whatever stands between the fabric and the light shadows it whichever way it
-/// faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
+/// The normal a surface's shadow is looked up with. The lookup returns 1 on faces turned away and leaves their dark to the
+/// BRDF; two materials have light there and need its answer. Cloth is lit on both sides (wrapped diffuse, light shining
+/// through), so its normal is turned towards the light: whatever stands between the fabric and the light shadows it whichever
+/// way it faces. Of regolith some grains still face a light that the pixel's mean slope is turned from (s.metallic = twice
+/// the RMS slope of its facets): as far as they reach it is looked up as a slope the light just grazes, at the least cosine
+/// that the lookup's receiver plane knows, or ground behind a hill would be lit wherever it leans away from the light.
 fn shadowNormal(s: Surface, l: vec3f) -> vec3f {
-  return select(s.n, -s.n, s.materialId == MATERIAL_CLOTH && dot(s.n, l) < 0.0);
+  let d = dot(s.n, l);
+  if (s.materialId == MATERIAL_CLOTH && d < 0.0) { return -s.n; }
+  if (s.materialId == MATERIAL_REGOLITH && d < 0.02 && d > -1.6 * s.metallic) { return normalize(s.n + l * (0.02 - d)); }
+  return s.n;
 }
 
 @fragment fn fs(in: FullscreenOut) -> LightingOut {
