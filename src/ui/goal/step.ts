@@ -15,6 +15,7 @@ const ACTS: Readonly<Record<StepAct, readonly [label: string, title: string, mai
   alone: ['No guide', 'Fly on without being shown how', false],
   other: ['Go elsewhere', 'Choose another goal', false],
   drop: ['OK', 'Put this card away', false],
+  never: ['Never mind', 'You fly on by yourself', false],
 };
 
 export function createStepCard(onAct: (act: StepAct) => void): StepCard {

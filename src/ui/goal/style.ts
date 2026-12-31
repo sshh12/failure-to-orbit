@@ -68,6 +68,7 @@ export const GOAL_CSS = /* css */ `
 .goal-panel[data-state="refused"] .goal-lines p { font-weight: 600; }
 .goal-lines p { margin: 0; }
 .goal-foot { flex: none; display: flex; flex-wrap: wrap; gap: calc(8 * var(--g)); padding: calc(8 * var(--g)) calc(10 * var(--g)); border-top: 1px solid ${C.line}; }
+.goal-foot button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .goal-foot .main { flex: 1 1 40%; min-height: calc(50 * var(--g)); }
 .goal-foot button { flex: 1 1 auto; }
 .goal-flag { position: absolute; left: 0; top: 0; width: 0; height: 0; }

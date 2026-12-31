@@ -9,6 +9,7 @@ import type { Plan } from '@/core/contracts/plan';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { plan } from '@/plan/plan';
+import type { Planner } from '@/session/practiceGoal';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import type { Box } from '../../support/headlessPage';
@@ -49,6 +50,20 @@ const waysEverywhere = (p: number): Plan => (state, caps, world, goal, now) => {
   if (!answer.ok) return answer;
   return { ok: true, plan: { ...answer.plan, goal, odds: { p, flown: 0, succeeded: 0, weakest: null } } };
 };
+
+/** Works the way out in its own time: with `answer`, and not before. */
+function slowPlanner(): { planner: Planner; asked(): number; answer(): Promise<void> } {
+  let asked = 0;
+  let open: (() => void)[] = [];
+  return {
+    planner: (...ask) => (asked++, new Promise((done) => open.push(() => done(plan(...ask))))),
+    asked: () => asked,
+    async answer() {
+      for (const f of open.splice(0)) f();
+      await page.frames(5);
+    },
+  };
+}
 
 describe('where to', () => {
   it('is three taps from a flight to Auto that lands there', async () => {
@@ -397,6 +412,65 @@ describe('Guide me', () => {
     await tap(`${GUIDE} .gclose`);
     expect(step()).toBe('');
     expect(find('[data-testid="guide-lever"]')!.hidden).toBe(true);
+  });
+});
+
+describe('while the way is being worked out', () => {
+  /** Auto was pressed for a landing, and has not yet found the way. */
+  async function pressed(): Promise<ReturnType<typeof slowPlanner> & { flight: Flight }> {
+    const slow = slowPlanner();
+    const flight = await fly(defs, LANDER, { planner: slow.planner });
+    await tap(AUTO);
+    await tap(row('below reach'));
+    await slow.answer();
+    expect(panel()).toMatch(/About \d+ in \d+/);
+    await tap(on('auto'));
+    return { ...slow, flight };
+  }
+
+  it('says so, and another press of Auto neither begins again nor shuts it', async () => {
+    const { asked, answer, flight } = await pressed();
+    expect(panel()).toContain('Working out the way');
+    const before = asked();
+    find(on('auto'))!.click();
+    find(AUTO)!.click();
+    await page.frames(5);
+    expect(asked()).toBe(before);
+    expect(panel()).toContain('Working out the way');
+    expect(step()).toBe('');
+    await answer();
+    expect(panel()).toBe('');
+    expect(step()).toMatch(/AUTO Coasting/);
+    // Taken and given back, it is the same.
+    await tap(AUTO);
+    await tap(AUTO);
+    expect(step()).toMatch(/^YOU +Working out the way/);
+    find(AUTO)!.click();
+    await page.frames(5);
+    expect(asked()).toBe(before + 1);
+    await answer();
+    expect(step()).toMatch(/AUTO Coasting/);
+    flight.game.stop();
+  });
+
+  it('leaves the ship to whoever shut the plan or changed their mind before it was found', async () => {
+    const { answer, flight } = await pressed();
+    await tap(on('close'));
+    await answer();
+    expect(step()).toBe('');
+    // On the way to one place, with another one asked for: the ship is theirs, and stays so.
+    await tap(AUTO);
+    await tap(row('below reach'));
+    await answer();
+    await tap(on('auto'));
+    await answer();
+    expect(step()).toMatch(/AUTO Coasting/);
+    await tap('[data-focus="goal-step-takeOver"]');
+    await tap('[data-focus="goal-step-auto"]');
+    await tap('[data-focus="goal-step-never"]');
+    await answer();
+    expect(step()).toContain('You have the ship.');
+    flight.game.stop();
   });
 });
 

@@ -59,6 +59,7 @@ const DONE_MS = 12_000;
 /** What still is a tap: px, ms; and how long the map waits for a second one. */
 const TAP = { px: 12, ms: 500, second: 500 };
 const BUZZ_MS = 60;
+const WORKING = 'Working out the way';
 
 const text = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -148,6 +149,8 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   let guide: Guide | null = null;
   let guideAsks: number | null = null;
   let guideTitle = '';
+  /** What Auto was pressed for while its way is being worked out, `again` for one it had before: the ship is still whose it was. */
+  let wanted: { id: string; cmd: number; title: string; again: boolean } | null = null;
   /** Heights the player has set, km, by row. */
   const heights = new Map<string, number[]>();
   let rows = new Map<string, Goal>();
@@ -195,15 +198,16 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     sheet = { kind: 'sheet', groups: groups.filter((x) => x.rows.length > 0), hint: seated ? 'Or tap the ground, here or on the map, to go to that place.' : 'You sit at no controls.' };
   };
   const planView = ({ title, answer, sure }: Choice): AskView => {
-    if (answer === null) return { kind: 'plan', state: 'working', title, lead: 'Working out the way', legs: [], lines: [], instead: null, sure: false };
+    const asked = wanted !== null;
+    if (answer === null) return { kind: 'plan', state: 'working', title, lead: WORKING, legs: [], lines: [], instead: null, sure: false, asked };
     if (!answer.ok) {
       const { reason, missing, instead } = answer;
-      return { kind: 'plan', state: 'refused', title, lead: words(`Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false };
+      return { kind: 'plan', state: 'refused', title, lead: words(`Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false, asked };
     }
     const { plan } = answer;
     const { dv, reserve, time } = plan.total;
     const uses = dv > 0 ? [`Uses ${speed(dv)} of ${speed(dv + reserve)}, there in ${span(time)}.`] : time > 0 ? [`There in ${span(time)}.`] : [];
-    return { kind: 'plan', state: 'ready', title, lead: `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure };
+    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked };
   };
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
@@ -212,7 +216,16 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     panel.flag(open && shows && spot !== null && camera ? onPicture(g.snapshot(), defs, g.terrain, camera, spot, canvas.clientWidth, canvas.clientHeight) : null);
   };
 
+  /** The player means something else now: Auto does not come for the ship when the way is found after all. */
+  const callOff = (): void => {
+    if (wanted === null) return;
+    const { id, cmd: of, again } = wanted;
+    wanted = null;
+    forget(of);
+    port.ask({ kind: again ? 'hold' : 'cancel', id });
+  };
   const pick = (goal: Goal): void => {
+    callOff();
     forget(asked);
     const mine: Choice = { goal, title: goalText(goal, g.snapshot(), defs), answer: null, sure: false };
     choice = mine;
@@ -224,6 +237,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     draw();
   };
   const show = (to: boolean): void => {
+    callOff();
     open = to;
     forget(asked);
     asked = choice = sheet = null;
@@ -283,10 +297,21 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const assist = g.embodiment?.assist;
     if (!flies() && assist?.autopilot?.on === true) assist.toggleAutopilot();
   };
+  /** Auto was pressed. Until its answer is here another press changes nothing: it would only begin to work out the same way again. */
+  const want = (title: string, id: string, again: boolean, what: Parameters<typeof port.ask>[0], take: (answer: PlanAnswer) => void): void => {
+    if (wanted !== null) return;
+    const mine = (wanted = { id, cmd: cmd + 1, title, again });
+    ask(what, (answer) => {
+      if (wanted === mine) wanted = null;
+      take(answer);
+    });
+    if (waiting.has(mine.cmd)) settle();
+  };
   const fly = (goal: Goal): void => {
     alone();
     const title = goalText(goal, g.snapshot(), defs);
-    const id = ask({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, (answer) => {
+    const id = `auto-${cmd + 1}`;
+    want(title, id, false, { kind: 'set', id, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, (answer) => {
       if (answer.ok) {
         endGuide();
         show(false);
@@ -297,7 +322,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       open = true;
       draw();
     });
-    if (waiting.has(id)) settle();
+    draw();
   };
   const takeOver = (): boolean => {
     const at = record();
@@ -311,12 +336,11 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     port.ask({ kind: 'hold', id: at.id });
     return true;
   };
-  const resume = (id: string): void => {
+  const resume = ({ id, tasks, task }: GoalRecord): void => {
     readOf = null;
-    ask({ kind: 'resume', id }, (answer) => {
+    want(goalText(tasks[task]!.goal, g.snapshot(), defs), id, true, { kind: 'resume', id }, (answer) => {
       if (!answer.ok) g.notify(answer.reason, 'caution');
     });
-    settle();
   };
 
   /** What stands on the step card: the goal under way, or the last word of one that is over, until it was read. */
@@ -327,20 +351,22 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const press = (byKey = false): void => {
     const at = current();
     if (flies()) takeOver();
+    else if (wanted !== null) return;
     else if (guide !== null) fly(guide.goal);
-    else if (!open && at?.state === 'held') resume(at.id);
+    else if (!open && at?.state === 'held') resume(at);
     else show(!open);
     if (byKey && open) panel.focus();
   };
   const act = (what: StepAct): void => {
     const at = current();
     if (what === 'takeOver') takeOver();
+    else if (what === 'never') callOff();
     else if (what === 'skip' && guide !== null && guide.skip !== null) g.sim.commands.warpTo?.(guide.skip);
     else if (what === 'auto' && guide === null && at?.state === 'failed') pick(at.tasks[at.task]!.goal);
     // (The card takes the ship back also while the list is open, which the round button only shuts.)
     else if (what === 'auto' && guide === null && at?.state === 'held') {
       show(false);
-      resume(at.id);
+      resume(at);
     } else if (what === 'auto') press();
     else {
       if (guide !== null) endGuide();
@@ -391,6 +417,11 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const marks = g.hud ? createGuideMarks(g.hud.hud.root) : null;
 
   const stepView = (): StepView | null => {
+    const v = goalView();
+    if (wanted === null || open) return v;
+    return { tone: v?.tone ?? 'yours', mode: v?.mode ?? 'YOU', title: wanted.title, now: WORKING, left: null, next: null, note: null, legs: [], acts: ['never'] };
+  };
+  const goalView = (): StepView | null => {
     const s = g.snapshot();
     const leftTo = (endsAt: number | null | undefined): string | null => {
       const left = endsAt == null ? 0 : utOfTick(endsAt) - s.simUt;
@@ -408,7 +439,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const plan = flown?.id === at.id ? flown.plan : null;
     switch (at.state) {
       case 'flying':
-        return { tone: 'flies', mode: 'AUTO', title, now: words(at.leg?.say ?? 'Working out the way'), left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason && words(at.reason), legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
+        return { tone: 'flies', mode: 'AUTO', title, now: words(at.leg?.say ?? WORKING), left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason && words(at.reason), legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
       case 'held':
         return { tone: 'yours', mode: 'YOU', title, now: title, left: null, next: null, note: at.reason && words(at.reason), legs: [], acts: ['auto', 'other', 'drop'] };
       case 'done':
