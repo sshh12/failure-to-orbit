@@ -8,7 +8,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { v3 } from '@/core/math/vec3';
-import { active, flatTerrain, loadLibrary, makeSim } from './fixtures';
+import { active, controls, flatTerrain, loadLibrary, makeSim } from './fixtures';
 
 let defs: DefLibrary;
 let terrain: TerrainProvider;
@@ -35,6 +35,25 @@ describe('Mach number', () => {
     expect(s.readouts.mach).toBeGreaterThan(0.1);
     expect(s.readouts.mach).toBeLessThan(1);
     expect(active(s).aero.mach).toBe(s.readouts.mach);
+  });
+});
+
+describe('the delta-v a planned burn still needs', () => {
+  it('stays as it is while the ship only turns on its thrusters, and falls when they push it along', async () => {
+    const sim = await makeSim(defs, 'qa-trans-earth', terrain);
+    sim.commands.setRcsEnabled(true);
+    sim.commands.setNode(sim.commands.addNode(sim.peek().simUt + 5), { dv: { prograde: 5 } });
+    const left = (): number => sim.peek().readouts.nodeBurn!.dvRemainingMag;
+    const fly = (c: ReturnType<typeof controls>): void => {
+      sim.setControls(c);
+      for (let i = 0; i < 240; i++) sim.step();
+    };
+    fly(controls({ pitch: 1 }));
+    expect(v3.len(active(sim.peek()).w)).toBeGreaterThan(0.01);
+    // (Its orbit has not changed, so nothing of the burn is done.)
+    expect(left()).toBeCloseTo(5, 9);
+    fly(controls({ translate: { x: 0, y: 1, z: 0 } }));
+    expect(Math.abs(left() - 5)).toBeGreaterThan(0.1);
   });
 });
 
