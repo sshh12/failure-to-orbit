@@ -189,38 +189,60 @@ describe('a mission that is watched', () => {
 });
 
 describe('a launch that goes wrong', () => {
-  it('is watched to its end: what is left of the ship stays in the picture, as its own pilot sees it', async () => {
+  it.each([
+    ['low over the pad', 240, 1],
+    ['in the thick of the air', 900, 2],
+  ])('is seen to its end, %s: what is left of the ship stays in the picture of its pilot and of who watches for as long as there is anything of it', async (_, over, pieces) => {
     const defs = await library();
     const world = await World.on({ scenario: LAUNCH, defs }, makeShardRig);
     await world.server.start();
     world.server.u.account('ann');
     const { vesselId } = await world.server.addScenarioCraft(LAUNCH, 'ann');
+    const others = new Set([...world.server.u.vessels.keys()].filter((id) => id !== vesselId));
     const ann = world.addBot('ann', profileOf('rtt50', 3));
     await world.seat(ann, vesselId);
     const watcher = watcherOf(world, 'eve');
     watcher.session.look({ mode: 'follow', craft: vesselId });
     await world.run(3);
     expect(watcher.last!.followedVesselId).toBe(vesselId);
-    // Off the pad, a stage too early, and over on its side in the thick of the air.
+    // Off the pad, and over on its side.
     let frame = 0;
     ann.pilot = (_, commands) => {
       frame++;
-      if (frame === 5 || frame === 400) commands.stage();
-      return { ...STILL, pitch: frame > 700 ? 1 : 0, throttle: 1 };
+      if (frame === 5) commands.stage();
+      return { ...STILL, pitch: frame > over ? 1 : 0, throttle: 1 };
     };
     const lost = (): boolean => watcher.last!.followedVesselId === null;
-    await world.run(120, lost);
+    await world.run(240, lost);
     expect(lost()).toBe(true);
-    const least = { watcher: Infinity, pilot: Infinity };
     let furthest = 0;
     watcher.onFrame = (s) => {
-      least.watcher = Math.min(least.watcher, s.vessels.length);
       for (const v of s.vessels) furthest = Math.max(furthest, v3.dist(v.rRoot, s.viewer!.eyeRoot.p));
     };
-    ann.onFrame = (s) => (least.pilot = Math.min(least.pilot, s.vessels.length));
-    await world.run(8);
-    expect(least.pilot).toBeGreaterThan(5);
-    expect(least.watcher).toBeGreaterThanOrEqual(least.pilot - 1);
+    // How long the server has had each piece, and how long it was missing from each picture without a break, s.
+    const had = new Map<string, number>();
+    const missing = { pilot: new Map<string, number>(), watcher: new Map<string, number>() };
+    const longest = { pilot: 0, watcher: 0 };
+    let before = world.scheduler.now();
+    await world.run(8, () => {
+      const passed = (world.scheduler.now() - before) / 1000;
+      before = world.scheduler.now();
+      const left = [...world.server.u.vessels.values()].filter((v) => !others.has(v.id) && v.status !== 'tombstone').map((v) => v.id);
+      for (const id of left) had.set(id, (had.get(id) ?? 0) + passed);
+      for (const [who, s] of [['pilot', ann.last], ['watcher', watcher.last]] as const) {
+        for (const id of left) {
+          const gone = s!.vessels.some((v) => v.id === id) ? 0 : (missing[who].get(id) ?? 0) + passed;
+          missing[who].set(id, gone);
+          longest[who] = Math.max(longest[who], gone);
+        }
+      }
+      return false;
+    });
+    // (Some of it lasts: else nothing was looked at.)
+    expect([...had.values()].filter((s) => s > 1).length).toBeGreaterThanOrEqual(pieces);
+    // (The line there and the slow turn that says what came near.)
+    expect(longest.watcher).toBeLessThan(1.5);
+    expect(longest.pilot).toBeLessThan(1.5);
     expect(furthest).toBeLessThan(5000);
   });
 });

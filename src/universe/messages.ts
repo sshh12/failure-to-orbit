@@ -2242,7 +2242,9 @@ export class IslandStream implements HostListener {
   /** The pilot leaves: whatever was watched is watched no more. */
   leaves(accountId: string): void {
     const f = this.feeds.get(accountId);
-    if (f) f.vesselId = null;
+    if (!f) return;
+    f.vesselId = null;
+    f.near.leaves();
   }
 
   /**
