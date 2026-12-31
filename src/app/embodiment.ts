@@ -84,6 +84,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const friends = createFriends({
     defs,
     net: link,
+    crews: g.deps.menu?.entry.crews ?? null,
     shared: () => link !== null && inShared(),
     me: () => link?.identity?.callsign() ?? null,
     commands,

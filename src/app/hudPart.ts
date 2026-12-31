@@ -51,6 +51,7 @@ export function createHudPart(g: GameScene): HudPart {
     onMeet: (id) => g.embodiment?.friends.meet(id),
     onHome: () => g.embodiment?.friends.goHome(),
     onInviteLink: () => g.embodiment?.friends.copyLink(),
+    onCrews: () => g.embodiment?.friends.openCrews(),
     onAnswer: (id, accept) => g.embodiment?.friends.answer(id, accept),
     onPhrase: (index) => g.embodiment?.friends.say(index),
     onPhraseTo: () => g.embodiment?.friends.sayTo(),

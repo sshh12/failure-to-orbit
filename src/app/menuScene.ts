@@ -25,6 +25,7 @@ import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contract
 import type { BodySnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { flyableShips } from '@/core/crews';
 import { homeBodyId } from '@/core/defs/home';
 import { padLocationOf, padOf, padsOf } from '@/core/defs/sites';
 import { quat, type Quat } from '@/core/math/quat';
@@ -852,7 +853,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
     settleGlide();
     seatIn = lobby;
-    const name = [...seatIn.stores.ships.get(), ...(seatIn.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...flyableShips(seatIn.stores), ...(seatIn.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
       resuming = null;
       shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
