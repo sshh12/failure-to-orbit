@@ -12,6 +12,7 @@ import { plan } from '@/plan/plan';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import type { Box } from '../../support/headlessPage';
+import { KEYS } from '../../support/headlessThumbs';
 import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
 
 /** A hill on the flat ground of a world. */
@@ -400,9 +401,6 @@ describe('Guide me', () => {
 });
 
 describe('on a phone', () => {
-  /** Said of keys only. */
-  const KEYS = /\bkeys?\b|\bShift\b|\bF4\b/;
-
   it('is three taps to Auto as well, one line while it flies, and the ship is back with one tap', async () => {
     const { t, errors } = await flyInHands(defs, LANDER, PHONE);
     await t.tap('auto');
@@ -418,6 +416,16 @@ describe('on a phone', () => {
     expect(step()).toContain('You have the ship.');
     expect(t.has('auto', 'on')).toBe(false);
     expect(errors).toEqual([]);
+    t.game.stop();
+  });
+
+  it('asks for a second tap, not for a press, where it will hardly go well', async () => {
+    const { t } = await flyInHands(defs, LANDER, PHONE, true, waysEverywhere(0.02));
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    expect(panel()).toContain('Tap again if you mean it');
+    expect(panel()).not.toMatch(KEYS);
     t.game.stop();
   });
 
@@ -452,7 +460,7 @@ describe('on a phone', () => {
     const mark = (): Box => t.glass.querySelector('[data-testid="glass-want"]')!;
     expect(mark().hidden).toBe(false);
     expect(mark().style['transform']).toBe('translateY(0.0%)');
-    for (const words of [step(), sees(GUIDE)]) expect(words).not.toMatch(KEYS);
+    for (const part of ['.gtitle', '.gtext', '.gkeys']) expect(`${step()} ${sees(`${GUIDE} ${part}`)}`).not.toMatch(KEYS);
     await tap(`${GUIDE} .gclose`);
     expect(mark().hidden).toBe(true);
     t.game.stop();

@@ -7,12 +7,14 @@ import { numberedProfiles } from '@/core/defs/controls';
 import type { ThumbScreen } from '@/core/defs/controlsSlots';
 import { CONDITIONS } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl } from '@/input/schemes';
+import { NEXT_TIME } from '@/pilot/flightLoss';
+import { LAUNCH_HINT } from '@/ui/model';
 import { phoneBoxes } from '@/ui/hud/layouts/boxes';
 import { meets, placeGlass, touchBox, type Box, type GlassItem, type PlacedItem } from '@/ui/touch/place';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import type { HeadlessGame } from '../../support/headlessGame';
 import type { HeadlessPage } from '../../support/headlessPage';
-import { openInHands, type Thumbs } from '../../support/headlessThumbs';
+import { KEYS, openInHands, type Thumbs } from '../../support/headlessThumbs';
 
 vi.mock('@/terrain', async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -375,6 +377,14 @@ describe('the words for thumbs', () => {
     const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] }, called);
     expect(card.text).not.toMatch(/key/);
     expect(card.key).toEqual({ verb: 'Push', caps: ['Turn ↓'] });
+  });
+
+  it('nor of a mouse', () => {
+    expect(forThumbs(LAUNCH_HINT.map, called)).toBe('Only for a trip to another world: tap it in the map. For orbit, just fly.');
+    expect(forThumbs(NEXT_TIME.spun, called)).toBe('It turned too fast. Steer in short pushes.');
+    for (const said of [...Object.values(LAUNCH_HINT), ...Object.values(NEXT_TIME)]) expect(forThumbs(said, called)).not.toMatch(KEYS);
+    // (Who is called so stays so.)
+    expect(forThumbs('Click has joined your time.', called)).toBe('Click has joined your time.');
   });
 
   it('say how the thing that is meant is worked here', () => {

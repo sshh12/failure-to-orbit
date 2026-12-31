@@ -162,6 +162,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const record = (): GoalRecord | null => port.goals[0] ?? null;
   const flies = (): boolean => record()?.state === 'flying';
   const buzz = (): void => void navigator.vibrate?.(BUZZ_MS);
+  const words = (said: string): string => g.hud?.words(said) ?? said;
 
   const heightsOf = (row: string, goal: Goal): number[] => {
     if (goal.kind !== 'orbit') return [];
@@ -197,12 +198,12 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     if (answer === null) return { kind: 'plan', state: 'working', title, lead: 'Working out the way', legs: [], lines: [], instead: null, sure: false };
     if (!answer.ok) {
       const { reason, missing, instead } = answer;
-      return { kind: 'plan', state: 'refused', title, lead: `Not possible. ${reason}`, legs: [], lines: missing.filter((x) => x !== reason), instead: instead && goalText(instead, g.snapshot(), defs), sure: false };
+      return { kind: 'plan', state: 'refused', title, lead: words(`Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false };
     }
     const { plan } = answer;
     const { dv, reserve, time } = plan.total;
     const uses = dv > 0 ? [`Uses ${speed(dv)} of ${speed(dv + reserve)}, there in ${span(time)}.`] : time > 0 ? [`There in ${span(time)}.`] : [];
-    return { kind: 'plan', state: 'ready', title, lead: `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure ? ['This will hardly go well. Press again if you mean it.'] : [])], instead: null, sure };
+    return { kind: 'plan', state: 'ready', title, lead: `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure };
   };
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
@@ -407,13 +408,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const plan = flown?.id === at.id ? flown.plan : null;
     switch (at.state) {
       case 'flying':
-        return { tone: 'flies', mode: 'AUTO', title, now: at.leg?.say ?? 'Working out the way', left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason, legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
+        return { tone: 'flies', mode: 'AUTO', title, now: words(at.leg?.say ?? 'Working out the way'), left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason && words(at.reason), legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
       case 'held':
-        return { tone: 'yours', mode: 'YOU', title, now: title, left: null, next: null, note: at.reason, legs: [], acts: ['auto', 'other', 'drop'] };
+        return { tone: 'yours', mode: 'YOU', title, now: title, left: null, next: null, note: at.reason && words(at.reason), legs: [], acts: ['auto', 'other', 'drop'] };
       case 'done':
         return { tone: 'done', mode: 'DONE', title, now: title, left: null, next: null, note: null, legs: [], acts: ['other', 'drop'] };
       case 'failed':
-        return { tone: 'failed', mode: 'STOPPED', title, now: at.reason ?? title, left: null, next: null, note: null, legs: [], acts: ['auto', 'other', 'drop'] };
+        return { tone: 'failed', mode: 'STOPPED', title, now: at.reason === null ? title : words(at.reason), left: null, next: null, note: null, legs: [], acts: ['auto', 'other', 'drop'] };
       case 'waiting':
         return null;
     }

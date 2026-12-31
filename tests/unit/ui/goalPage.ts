@@ -3,7 +3,7 @@ import { expect } from 'vitest';
 import { createGame, SLOTS, type Game } from '@/app/game';
 import { createGoalDesk } from '@/app/goalDesk';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { Plan } from '@/core/contracts/plan';
+import type { Planner } from '@/session/practiceGoal';
 import { gameDeps } from '../../support/headlessGame';
 import { openInHands, type Thumbs } from '../../support/headlessThumbs';
 import { openPage, type Box, type HeadlessPage } from '../../support/headlessPage';
@@ -19,20 +19,22 @@ export let page: HeadlessPage;
 /** The page at an address; `page` is this one from now on. */
 export const opens = (query: string, size?: { width: number; height: number }): HeadlessPage => (page = openPage(query, size));
 
+const slotsWith = (planner?: Planner): typeof SLOTS => (planner ? { ...SLOTS, goalDesk: (g) => createGoalDesk(g, { planner }) } : SLOTS);
+
 /** A flight on a page, once its goals can be asked for. */
-export async function fly(defs: DefLibrary, scenario: string, { planner, size }: { planner?: Plan; size?: { width: number; height: number } } = {}): Promise<Flight> {
+export async function fly(defs: DefLibrary, scenario: string, { planner, size }: { planner?: Planner; size?: { width: number; height: number } } = {}): Promise<Flight> {
   const query = `scenario=${scenario}`;
   opens(query, size);
   const { deps, errors } = await gameDeps(page, defs, query);
-  const [game] = await Promise.all([createGame(deps, planner ? { ...SLOTS, goalDesk: (g) => createGoalDesk(g, { planner }) } : SLOTS), page.frames(3)]);
+  const [game] = await Promise.all([createGame(deps, slotsWith(planner)), page.frames(3)]);
   expect(await page.until(() => !game.loading && find('.goal-panel') !== null, 4000)).toBe(true);
   await page.frames(5);
   return { game, page, errors };
 }
 
 /** The same on a phone, held in the hands; or on a computer whose screen takes fingers as well. */
-export async function flyInHands(defs: DefLibrary, scenario: string, size?: { width: number; height: number }, phone = true): Promise<Flight & { t: Thumbs }> {
-  const opened = await openInHands(defs, `scenario=${scenario}`, size, phone);
+export async function flyInHands(defs: DefLibrary, scenario: string, size?: { width: number; height: number }, phone = true, planner?: Planner): Promise<Flight & { t: Thumbs }> {
+  const opened = await openInHands(defs, `scenario=${scenario}`, size, phone, slotsWith(planner));
   ({ page } = opened);
   expect(await page.until(() => find('.goal-panel') !== null, 4000)).toBe(true);
   await page.frames(5);

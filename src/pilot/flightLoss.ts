@@ -39,7 +39,8 @@ const SEEN_AGAIN = 2;
 /** Events that damage a ship. */
 const DAMAGE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['collision', 'jointBroken', 'partDestroyed']);
 
-const NEXT_TIME = {
+/** What to do differently, by what went wrong. */
+export const NEXT_TIME = {
   airLoad: 'Low down, keep the nose within a few degrees of the prograde marker.',
   tailFirst: 'It fell tail first. Keep the engines running until you are high up.',
   turnedOver: 'It had turned over. Low down, tilt it only a little, in short taps, and keep the nose on the prograde marker.',

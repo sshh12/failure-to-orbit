@@ -153,6 +153,9 @@ const SAID: readonly (readonly [RegExp, string | { act: string }])[] = [
   [/\b(any |the )?stick keys?\b/g, 'the stick'],
   [/\bkeys\b/g, 'controls'],
   [/\bkey\b/g, 'control'],
+  // (No more than what is said of a mouse: a pilot may be called Click.)
+  [/\bclick (it|your orbit)\b/g, 'tap $1'],
+  [/\bwith a click on\b/g, 'with a tap on'],
   [/\bPress\b/g, 'Tap'],
   [/\bpress\b/g, 'tap'],
   [/ +([.,:;])/g, '$1'],

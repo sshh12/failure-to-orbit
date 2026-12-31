@@ -2,6 +2,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { KEYS } from '../../support/headlessThumbs';
 import { ThreadWorker } from '../../support/threadWorker';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { AUTO, find, fly, flyInHands, GUIDE, on, orbit, page, row, sees, tap, type Flight } from './goalPage';
@@ -91,6 +92,8 @@ it('asks a thumb at the lever twice as well', async () => {
   };
   await pull();
   expect(step()).toMatch(/AUTO +Braking to land/);
+  expect(step()).not.toMatch(KEYS);
+  expect(sees('.toasts')).toContain('Tap again to take over.');
   await pull();
   expect(step()).toContain('You have the ship.');
   t.game.stop();

@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
-import { openInHands } from '../../support/headlessThumbs';
+import { KEYS, openInHands } from '../../support/headlessThumbs';
 import { ThumbReader } from '../../support/thumbReader';
 
 vi.mock('@/terrain', async (original) => ({
@@ -42,6 +42,7 @@ describe('a first flight by thumb', () => {
     const title = (): string => page.uiRoot.querySelector('[data-testid="guide"] .gtitle')!.written();
     while (seconds() - from < 1500 && t.readouts.periapsisAltitude < 120e3 && !t.game.snapshot().mission.failed) {
       await reader.step(seconds() - from);
+      for (const part of ['.gtitle', '.gtext', '.gkeys']) expect(page.uiRoot.querySelector(`[data-testid="guide"] ${part}`)?.written() ?? '').not.toMatch(KEYS);
       await page.frames(2);
     }
     expect(t.readouts.periapsisAltitude, `after "${title()}": ${reader.story.join(' | ')}`).toBeGreaterThan(120e3);

@@ -24,6 +24,8 @@ export interface HudPart extends GamePart {
   readonly hud: HudImpl;
   /** What the player presses for each action, for the texts that name it: keys, or words on the glass. */
   readonly bindings: readonly Binding[];
+  /** A sentence as the hands that hold the page read it: every text that tells the player what to do goes through here. */
+  words(text: string): string;
   /** The boxes of the HUD's panels on the picture, CSS px. */
   obstacles(): Rect[];
   /** A card of another part: over the guide's, or on a phone where its news stands. */
@@ -122,6 +124,7 @@ export function createHudPart(g: GameScene): HudPart {
   return {
     hud,
     bindings: thumbs.bindings,
+    words: thumbs.words,
     obstacles,
     card: (root) => void cards.push(root),
     input(frame) {
