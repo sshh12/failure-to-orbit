@@ -7,6 +7,7 @@ import type { Person } from '@/core/contracts/person';
 import { stepsOf as wire } from '@/core/controls/bind';
 import { personRulesOf } from '@/core/defs/controls';
 import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles } from '@/sim/control/stations';
@@ -35,7 +36,7 @@ function lander(h: HostRig, id: string, north: number): Vessel {
   const vessel = assembleVessel(defs, LANDER, { stagesAlreadyFired: defs.vehicles[LANDER]!.stages.length, craft: { craftId: id, joinedTick: 0, ids: seededCraftIds() } });
   for (const c of vessel.crafts) c.ownerId = 'eve';
   computeMassProps(vessel);
-  applyPose(vessel, landedPose(h.system, h.moon, LAT + north / h.system.body(h.moon).radius, LON, vessel, utOfTick(h.u.liveTick()), 0, 0.02));
+  applyPose(vessel, landedPose(h.system, h.moon, LAT + north / h.system.body(h.moon).radius / DEG, LON, vessel, utOfTick(h.u.liveTick()), 0, 0.02));
   return vessel;
 }
 
