@@ -339,24 +339,29 @@ export class AscentPilot extends GenericPilot {
       const path = Math.asin(Math.max(-1, Math.min(1, verticalSpeed / speed)));
       pitch = Math.min(Math.PI / 2, pitch + Math.max(0, Math.min(RAISE, pitch - path - LAG)));
     }
-    this.out.throttle *= Math.max(0.3, Math.min(1, (LEAST_Q - q) / (LEAST_Q - EASE_Q)));
     const want = above(pitch, heading, up);
     const dir = this.fliesInto(want, air);
-    // (A dive is not to be made faster.)
-    if (dir !== want && verticalSpeed < -0.7 * speed) this.out.throttle = 0;
+    // (A dive is not to be made faster; a fall on the engines is stopped by nothing else.)
+    if (verticalSpeed >= 0 || v3.dot(dir, air) >= 0) this.out.throttle *= dir !== want && verticalSpeed < -0.7 * speed ? 0 : Math.max(0.3, Math.min(1, (LEAST_Q - q) / (LEAST_Q - EASE_Q)));
     this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up), trim: true });
   }
 
-  /** The way nearest to `want` on which the air does not break the ship. */
+  /** Tail first: the engines push against the fall. */
+  private fallsBackwards(): boolean {
+    return this.rd.verticalSpeed < 0 && v3.dot(this.nose(), this.surfaceVelocity()) < 0;
+  }
+
+  /** The way nearest to `want` on which the air does not break the ship. Wind along it bends it from neither end: one that falls tail first stays so while the air is too thick to turn in. */
   private fliesInto(want: Vec3, air: Vec3): Vec3 {
     const { dynamicPressure: q, verticalSpeed } = this.rd;
     const ahead = q * Math.exp((LOAD_AHEAD * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
     const room = airRoom(ahead, this.loadLimit, LOAD_SHARE);
-    if (v3.len(air) < 1 || v3.angle(want, air) <= room || (verticalSpeed < 0 && this.brakes())) return want;
-    return withinAirflow(want, air, room);
+    const along = this.fallsBackwards() ? v3.neg(air) : air;
+    if (v3.len(air) < 1 || v3.angle(want, along) <= room || (verticalSpeed < 0 && this.brakes())) return want;
+    return withinAirflow(want, along, room);
   }
 
-  /** A ship that falls tail first on its engines: whether they stop it before the air on its side would break it. */
+  /** A ship that falls, and is to turn onto its engines: whether they stop it before the air on its side would break it. */
   private brakes(): boolean {
     const { aero } = this.v;
     const r = v3.len(this.v.r);
@@ -589,6 +594,11 @@ export class AscentPilot extends GenericPilot {
     }
     if (burns.length > 1 && !this.spent() && mayPart(this.s) && this.ut - this.lastStageUt > LIGHTING_TIME && ahead(burns.slice(1)).reaches) {
       this.press('orbit is in reach only without this stage');
+      return false;
+    }
+    // (The outlook knows one elevation up to the end: a fall that the engines can stop is judged once they have.)
+    if (enginesThrust(this.v) > 0 && (burns[0]?.accel ?? 0) > this.mu() / v3.dot(this.v.r, this.v.r) && (this.fallsBackwards() || (this.rd.verticalSpeed < 0 && this.brakes()))) {
+      this.look.badSince = Infinity;
       return false;
     }
     this.look.badSince = Math.min(this.look.badSince, this.ut);
