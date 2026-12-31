@@ -32,11 +32,11 @@ function resumeBlock(s: ShipRecord, shown: boolean, linkUp: boolean): string | n
   return null;
 }
 
-/** Another pilot flies it, or what it is docked to: one may come aboard all the same, and an owner take the own craft away. */
+/** Another pilot flies it, or what it is docked to: one may come aboard all the same, and an owner undock the own craft. */
 function helmNote(s: ShipRecord, shared: boolean): string | null {
   if (s.sessionState !== 'flownByOther') return null;
   const pilot = s.flownBy !== null ? isolate(s.flownBy) : 'another pilot';
-  return shared ? `${cap(pilot)} flies it now. You can come aboard.` : `It is docked and ${pilot} has the helm. Come aboard and undock to fly it yourself.`;
+  return shared || !s.isAssembly ? `${cap(pilot)} flies it now. You can come aboard.` : `It is docked and ${pilot} has the helm. Come aboard and undock to fly it yourself.`;
 }
 
 export function shipsScreen(ctx: ScreenCtx): ScreenView {
@@ -221,8 +221,8 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   });
   const gone = removed.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Ships you no longer have'), goneList) : null;
   if (gone) gone.dataset['testid'] = 'ships-removed';
-  const none = el('p', 'sh-note', removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
   const shared = ships.some((s) => sharedOf(s.vesselId)) ? el('div', 'sh-group', el('div', 'sh-label', 'Ships you share'), sharedList) : null;
+  const none = el('p', 'sh-note', removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : shared ? 'You have no ship of your own. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
   if (shared) shared.dataset['testid'] = 'ships-shared';
   const body = scrollBox('ships', ships.some((s) => !sharedOf(s.vesselId)) ? list : none, shared, ships.length > 0 || removed.length > 0 ? detail : null, gone);
   const main = el('div', 'sh-rail-body', titles('My ships', slots), body);
@@ -231,7 +231,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     const all = shipsNow();
     const gones = removedNow();
     // The head of the screen says how many ships there are and, to an owner who returns, how many are gone (the list is below, perhaps under the fold).
-    setText(slots, `${deps.format.number(stores.ships.get().length)} of ${deps.format.number(rules.expiry.shipSlots)} ships${gones.length > 0 ? ` · ${deps.format.number(gones.length)} you no longer have` : ''}`);
+    setText(slots, `${deps.format.number(stores.shipSlots?.get() ?? stores.ships.get().length)} of ${deps.format.number(rules.expiry.shipSlots)} ships${gones.length > 0 ? ` · ${deps.format.number(gones.length)} you no longer have` : ''}`);
     for (const p of parts) {
       const s = all.find((x) => x.vesselId === p.id);
       if (!s) continue;

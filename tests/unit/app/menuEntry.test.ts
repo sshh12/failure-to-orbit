@@ -167,17 +167,29 @@ describe('ships that are shared, in the menu', { timeout: 60_000 }, () => {
     expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
     expect(focused('ship-rename')!.closest('[hidden]')).not.toBeNull();
 
-    // The player's own: it can belong to the crew, and only who leads that can give it back.
+    // A mate flies the player's own: it is said as it is, and it is not docked to anything.
+    let seat: boolean | null = null;
+    void friend.universe.attach(own).then((a) => (seat = a.ok));
+    await until(world, () => seat !== null && menu.lobby.stores.ships.get()[0]!.sessionState === 'flownByOther', 15, { each: () => page.frame(33) });
     page.press(`ship-${own}`);
+    await reads('flies it now. You can come aboard.');
+    expect(page.text()).not.toContain('It is docked');
+    await did(friend.universe.detach());
+
+    // The player's own: it can belong to the crew, and only who leads that can give it back.
     expect(focused('ship-rename')!.closest('[hidden]')).toBeNull();
     page.press(`owner-${crew}`);
     await reads('Give it to', 'Only the one who leads the crew can give it back');
     page.press('modal-primary');
     await until(world, () => rowOf(own).includes('The Diggers'), 15, { each: () => page.frame(33) });
     expect(rowOf(own)).toContain('The Diggers');
-    expect(page.text()).toContain('0 of 30 ships');
+    // It still takes a slot, and the way back to it stays open.
+    expect(page.text()).toContain('1 of 30 ships');
     expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
     expect(focused(`owner-${account}`)!.closest('[hidden]')).not.toBeNull();
+    page.press('tab-play');
+    await reads('1 ship waiting');
+    expect(focused('resume')!.getAttribute('aria-disabled')).not.toBe('true');
     // Whoever leads the crew reads of it too.
     await until(world, () => (friend.stores.sharedShips!.get() ?? []).some((x) => x.ship.vesselId === own && x.ownerId === crew), 15);
     friend.dispose();
