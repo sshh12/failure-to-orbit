@@ -131,8 +131,9 @@ class Visit {
     return readPower(town, k.state, this.world.server.u.up).find((net) => net.zones.some((z) => town.rooms.zones[z]!.craft === craft))!.served.light;
   }
 
+  /** What stands of towns: the world has things of its own standing about. */
   get standing(): readonly StandingSnapshot[] {
-    return this.bot.last?.standing ?? [];
+    return (this.bot.last?.standing ?? []).filter((x) => x.settlement !== null);
   }
 
   /** The pilot's ship on her page, east, north and up of the site. */

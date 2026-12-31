@@ -95,7 +95,8 @@ struct ProbeRequests { pos: array<vec4f, ${VFX_PROBES}> }   // xyz = position re
   out.up = vec4f(0.0, 0.0, 1.0, 0.0);
   if (req.w > 0.5) {
     let p = req.xyz;
-    var sun = frame.sunIlluminance.rgb * sunVisibility(p, frame.sunDir.xyz);
+    // (Near the eye far ground may hide the star as well, which the shadow maps know.)
+    var sun = frame.sunIlluminance.rgb * min(sunVisibility(p, frame.sunDir.xyz), select(1.0, frame.misc.y, dot(p, p) < 4.0e6));
     let bi = nearestBody(p);
     if (bi >= 0) {
       let b = frame.bodies[bi];

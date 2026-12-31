@@ -111,6 +111,10 @@ export interface Shell {
    * host calls `left()` when it has, as after a leave) and a card explains what happened, with the rules' numbers.
    */
   flightEnded(end: FlightEnd): void;
+  /** A question of the host's: a card over the menu, once no other is open. Another one, or null, takes it back. */
+  ask(card: S.ModalSpec | null): void;
+  /** The code that replaced the recovery code a card of the host's took: shown until the player has saved it (null: it did not arrive). */
+  showNewCode(code: string | null): void;
   /** The ship was lost and the player flies the same one again: a new launch, straight to the pad. */
   flyAgain(lost: { vehicleId: string; name: string }): void;
   /** The element id that has the focus (test hook). */
@@ -448,6 +452,7 @@ export function createShell(deps: ShellDeps): Shell {
    */
   const notices: { spec: S.ModalSpec; overFlight: boolean }[] = [];
   /** `overFlight` = the card belongs to the flight menu too (the result of a calibration run from it); every other notice waits for the menu proper. */
+  let asked: S.ModalSpec | null = null;
   const queueNotice = (spec: S.ModalSpec, overFlight = false): void => {
     notices.push({ spec, overFlight });
     offerCards();
@@ -835,7 +840,7 @@ export function createShell(deps: ShellDeps): Shell {
   // Store changes mark the text as stale; nothing is rebuilt by them (the text clock patches, the key decides).
   const storeOffs: (() => void)[] = [];
   const watchStores = (s: ShellSession): void => {
-    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.sharedShips, s.stores.crews])
+    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.sharedShips, s.stores.shipSlots, s.stores.crews])
       if (store) storeOffs.push(
         store.subscribe(() => {
           stale = true;
@@ -2206,6 +2211,15 @@ export function createShell(deps: ShellDeps): Shell {
         queueNotice(words);
       } else queueNotice(words);
     },
+    ask(card) {
+      const before = asked;
+      asked = card;
+      const waiting = notices.findIndex((n) => n.spec === before);
+      if (waiting >= 0) notices.splice(waiting, 1);
+      if (before !== null && modal?.spec === before) closeModal();
+      if (card !== null) queueNotice(card);
+    },
+    showNewCode: (code) => showNewCode(code, 'recovered'),
     flyAgain(lost) {
       const st = machine.state();
       const vehicle = deps.defs.vehicles[lost.vehicleId];

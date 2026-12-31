@@ -215,13 +215,18 @@ export class ShardGround {
   }
 
   private async loadSpot(spot: Spot): Promise<TerrainLoadResult> {
-    const r = await this.deps.terrain.loadDisc(spot.bodyId, spot.dir, SPOT_RADIUS, spot.slot);
+    const { terrain } = this.deps;
+    const r = await terrain.loadDisc(spot.bodyId, spot.dir, SPOT_RADIUS, spot.slot).catch((e: unknown) => {
+      // (Whoever asks again does so under another slot: what this one has in memory would stay for good.)
+      terrain.release(spot.slot);
+      throw e;
+    });
     if (!r.ok || !this.up) {
-      this.deps.terrain.release(spot.slot);
+      terrain.release(spot.slot);
       return r;
     }
     this.spots.push(spot);
-    if (this.spots.length > SPOTS_HELD) this.deps.terrain.release(this.spots.shift()!.slot);
+    if (this.spots.length > SPOTS_HELD) terrain.release(this.spots.shift()!.slot);
     return r;
   }
 

@@ -52,6 +52,7 @@ import { createClientPlanning, inProcessProvider, type ClientPlanning, type Plan
 import { inForce, tickAt, type ClientLink, type FlightSink } from '../link';
 import type { ClientCensus } from '../link/census';
 import { GroundRegions, REGION_CEILING } from './groundRegions';
+import { Standing } from './standing';
 import { Offsets } from './offsets';
 import { NearSet, type NearStats } from './near';
 import { Towns } from './towns';
@@ -407,6 +408,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   private readonly net: NetStores;
   /** The ground this page holds round its craft, on a body it does not hold whole. */
   private readonly regions: GroundRegions;
+  private readonly standing: Standing;
   private disposed = false;
   private readonly scheduler: Scheduler;
   private readonly deps: IslandDeps;
@@ -647,6 +649,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.frames = new BodyFrames(this.system, opts.terrain, {}, this.rules.expiry.lostDistance);
     this.policy = new TerrainPolicy(opts.terrain);
     this.regions = new GroundRegions(opts.terrain, (id) => this.frames.info(id).radius);
+    this.standing = new Standing({ defs: opts.defs, terrain: opts.terrain, slot: (entry, k) => this.link.viewing.slot(entry, k) });
     this.deps = { defs: opts.defs, system: this.system, terrain: opts.terrain, rules: this.rules, policy: this.policy, settlements: (id, revision) => this.towns.body(id, revision) };
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
@@ -1700,7 +1703,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** With who looks, when it is nobody who is there, and with what stands about. */
   private seen(s: SimSnapshot): SimSnapshot {
     if (this.onlooker) s.viewer = this.onlooker.snapshot(s);
-    const about = this.towns.at(s);
+    const about = [...this.standing.at(s), ...this.towns.at(s)];
     if (about.length > 0) s.standing = about;
     else delete s.standing;
     return s;

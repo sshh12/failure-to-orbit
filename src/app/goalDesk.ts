@@ -27,6 +27,9 @@ export interface GoalDesk extends GamePart {
   frame(f: GameFrame): void;
 }
 
+/** A file that did not arrive is asked for again after so many seconds, each time after twice as many. */
+const AGAIN = { first: 2, most: 60 };
+
 export interface GoalDeskOptions {
   /** Who plans; absent: the game's own planner. */
   planner?: Plan;
@@ -44,6 +47,8 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
 
   let made: GoalPicker | null = null;
   let asked = false;
+  let missed = 0;
+  let wait = 0;
   let stopped = false;
   // (Only the page's own universe flies goals: on a server they are the server's to fly.)
   const here = (): boolean => g.sim.active === g.home;
@@ -53,7 +58,11 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
       .then(({ createGoalPicker }) => {
         if (!stopped) made = createGoalPicker(g, planner);
       })
-      .catch((e: unknown) => reportError(`goals: ${e instanceof Error ? e.message : String(e)}`));
+      .catch((e: unknown) => {
+        if (missed === 0) reportError(`goals: ${e instanceof Error ? e.message : String(e)}`);
+        wait = Math.min(AGAIN.most, AGAIN.first * 2 ** missed++);
+        asked = false;
+      });
   };
 
   return {
@@ -72,7 +81,8 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
     },
     hands: (controls) => (here() ? made?.hands(controls) : undefined) ?? controls,
     frame(f) {
-      if (!asked && here() && !f.menuCamera && g.snapshot().activeVesselId !== null) load();
+      wait -= f.realDt;
+      if (!asked && wait <= 0 && here() && !f.menuCamera && g.snapshot().activeVesselId !== null) load();
       made?.frame(f, here());
       if (!pilot.afterFrame().finished) return;
       // Back to the keyboard: the lever starts where the pilot left the throttle.
@@ -95,7 +105,7 @@ export const goalAssist = (g: GameScene): GoalAssist => ({
   get card() {
     return g.goalDesk?.goals?.card;
   },
-  press: () => g.goalDesk?.goals?.press(),
+  press: (byKey) => g.goalDesk?.goals?.press(byKey),
   putAway: () => g.goalDesk?.goals?.putAway(),
   giveWay: () => g.goalDesk?.goals?.giveWay(),
 });

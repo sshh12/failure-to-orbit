@@ -53,7 +53,6 @@ import {
   transitPose,
   transitSample,
   transitTurnIn,
-  turntableDrifts,
   type ExposureAsk,
   type EyePose,
   type TransitPlan,
@@ -1336,8 +1335,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         opening.k = reduced ? 0 : Math.max(0, opening.k - realDt / OPENING_S);
         if (opening.k === 0) opening.phase = 'done';
       }
-      // The turntable turns by itself by day only (by night the lamps bloom while the camera moves).
-      if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += realDt * 3 * DEG;
+      // The turntable turns by itself, but for players who asked for less motion.
+      if (hero.subject === 'turntable' && !reduced) turntable.drift += realDt * 3 * DEG;
       if (resuming !== null && deps.seated(resuming)) resumed(resuming);
       else if (transit) transitFrame(transit, realDt, frameMs);
       else {

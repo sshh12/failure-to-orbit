@@ -98,27 +98,46 @@ export function trianglesOf(outline: readonly P2[], holes: readonly (readonly P2
   }
 
   const out: [P2, P2, P2][] = [];
+  const count = ring.length;
+  const next = Int32Array.from({ length: count }, (_, i) => (i + 1) % count);
+  const prev = Int32Array.from({ length: count }, (_, i) => (i + count - 1) % count);
+  // Why a corner is no ear, so that a deck with hundreds of corners does not ask of all of them again for every ear that is cut
+  // off: another corner that lies in it, which holds until that one or a neighbour goes; or that it is too thin.
+  const [UNKNOWN, THIN] = [-1, -2];
+  const why = new Int32Array(count).fill(UNKNOWN);
+  let [first, left] = [0, count];
   // Well shaped ears first: a needle left for later often is part of a better one by then.
   let least = 0.2;
-  while (ring.length > 3) {
-    let ear = -1;
-    for (let i = 0; i < ring.length && ear < 0; i++) {
-      const [a, b, c] = [ring[(i + ring.length - 1) % ring.length]!, ring[i]!, ring[(i + 1) % ring.length]!];
-      const size = cross(a, b, c);
-      const longest = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1]));
-      if (size <= least * longest * longest) continue;
-      if (!ring.some((p) => !same(p, a) && !same(p, b) && !same(p, c) && cross(a, b, p) >= -1e-9 && cross(b, c, p) >= -1e-9 && cross(c, a, p) >= -1e-9)) ear = i;
+  const look = (i: number): number => {
+    const [a, b, c] = [ring[prev[i]!]!, ring[i]!, ring[next[i]!]!];
+    const size = cross(a, b, c);
+    const longest = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1]));
+    if (size <= least * longest * longest) return THIN;
+    for (let k = 0, j = first; k < left; k++, j = next[j]!) {
+      const p = ring[j]!;
+      if (cross(a, b, p) >= -1e-9 && cross(b, c, p) >= -1e-9 && cross(c, a, p) >= -1e-9 && !same(p, a) && !same(p, b) && !same(p, c)) return j;
     }
+    return UNKNOWN;
+  };
+  while (left > 3) {
+    let ear = -1;
+    for (let k = 0, i = first; k < left && ear < 0; k++, i = next[i]!) if (why[i] === UNKNOWN && (why[i] = look(i)) === UNKNOWN) ear = i;
     if (ear < 0) {
       if (least < 1e-9) throw new Error('an outline crosses itself, or a hole or a mark touches another line');
       least = least > 1e-3 ? least / 10 : 0;
       if (least === 0) least = 1e-10;
+      for (let i = 0; i < count; i++) if (why[i] === THIN) why[i] = UNKNOWN;
       continue;
     }
-    out.push([ring[(ear + ring.length - 1) % ring.length]!, ring[ear]!, ring[(ear + 1) % ring.length]!]);
-    ring.splice(ear, 1);
+    const [before, after] = [prev[ear]!, next[ear]!];
+    out.push([ring[before]!, ring[ear]!, ring[after]!]);
+    [next[before], prev[after]] = [after, before];
+    if (ear === first) first = after;
+    left--;
+    why[before] = why[after] = UNKNOWN;
+    for (let i = 0; i < count; i++) if (why[i] === ear) why[i] = UNKNOWN;
   }
-  out.push([ring[0]!, ring[1]!, ring[2]!]);
+  out.push([ring[first]!, ring[next[first]!]!, ring[prev[first]!]!]);
   return out;
 }
 

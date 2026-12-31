@@ -20,7 +20,7 @@
 import { el, focusable, playerText, scrollBox, setText } from './dom/kit';
 import { button, NAME_MAX, readout, row, titles, type ModalSpec, type PromptEntry, type ScreenCtx, type ScreenView } from './screens';
 import { calibrationWords, changeWords, graphicsRows, isCurrent, levelCells, lowestChange, profileWords, restartsView, ROW_PRESET, stepChange, UI_SCALES, type SettingsSection, type ValueRow } from './settingsView';
-import type { GraphicsChange, GraphicsHost, SoundHost } from './types';
+import type { GraphicsChange, GraphicsHost, IdentityHost, SoundHost } from './types';
 
 export interface SettingsExtras {
   /** The page that is open; null = the list. */
@@ -465,6 +465,28 @@ function soundScreen(ctx: ScreenCtx, x: SettingsExtras, s: SoundHost): ScreenVie
 /** Longest recovery code the field takes, in characters. */
 const CODE_MAX = 40;
 
+/** The card that takes a recovery code, with its own first words. */
+export function recoverCard(recover: NonNullable<IdentityHost['recover']>, show: (newCode: string | null) => void, words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: string }): ModalSpec {
+  return {
+    name: words.name,
+    title: words.title,
+    body: words.body,
+    field: { label: 'Recovery code', value: '', maxLength: CODE_MAX },
+    primary: {
+      text: 'Recover',
+      run: async (value) => {
+        const code = value.trim();
+        if (code === '') return 'Type the code you saved.';
+        const r = await recover(code);
+        if (!r.ok) return r.reason;
+        show(r.recoveryCode);
+        return null;
+      },
+    },
+    secondary: { text: words.notNow ?? 'Not now' },
+  };
+}
+
 /** The card that makes the account's recovery code, with its own first words. (The code goes to the shell and not through the card: it is shown also to a player who stopped waiting for it, since the one before works no more.) */
 export function recoveryCodeCard(renew: () => Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>, show: SettingsExtras['showNewCode'], words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: () => void }): ModalSpec {
   return {
@@ -512,24 +534,11 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     buttons.append(b);
   }
   if (identity && recover && closed === null) {
-    const spec: ModalSpec = {
+    const spec = recoverCard((code) => recover.call(identity, code), (code) => x.showNewCode(code, 'recovered'), {
       name: 'recover',
       title: 'Use a recovery code',
       body: [name !== null ? el('span', '', 'This browser becomes the account the code belongs to. ', playerText(name, NAME_MAX), ' is not lost: its own code brings it back.') : 'This browser becomes the account the code belongs to: its callsign and its ships.'],
-      field: { label: 'Recovery code', value: '', maxLength: CODE_MAX },
-      primary: {
-        text: 'Recover',
-        run: async (value) => {
-          const code = value.trim();
-          if (code === '') return 'Type the code you saved.';
-          const r = await recover.call(identity, code);
-          if (!r.ok) return r.reason;
-          x.showNewCode(r.recoveryCode, 'recovered');
-          return null;
-        },
-      },
-      secondary: { text: 'Not now' },
-    };
+    });
     const b = button('set-recover', 'Use a recovery code', () => ctx.modal(spec), null);
     if (!up) b.setAttribute('aria-disabled', 'true');
     buttons.append(b);

@@ -36,9 +36,9 @@ function arriving<T extends RenderFeature>(id: string, order: number, load: () =
   };
 }
 
-const craftProgram = () => import('@/render/lite/craft');
+const craftProgram = () => Promise.all([import('@/render/lite/craft'), import('@/render/shared/placePacks')]);
 /** The second chunk too and the craft the player sees, for a page that may need this renderer at once. */
-export const ahead: NonNullable<PictureModule['ahead']> = async (defs, parts, report) => (await craftProgram()).buildAhead(defs, parts, report);
+export const ahead: NonNullable<PictureModule['ahead']> = async (defs, parts, report) => (await craftProgram())[0].buildAhead(defs, parts, report);
 
 export async function createPicture({ canvas, gpu, defs, settings, tileSource, readerReady, memory, budget, reportError }: PictureDeps): Promise<Picture> {
   const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory, scenePixels: budget.megapixels * 1e6, triangles: budget.triangles, shadowSize: budget.shadow, tileWorkers: budget.tileWorkers });
@@ -54,9 +54,10 @@ export async function createPicture({ canvas, gpu, defs, settings, tileSource, r
   const features = (deps: PictureFeatureDeps): PictureFeatures => {
     let made: Promise<LiteCraft> | null = null;
     const craft = (): Promise<LiteCraft> =>
-      (made ??= craftProgram().then((m) =>
+      (made ??= craftProgram().then(([m, packs]) =>
         m.createLiteCraft(lite, defs, {
           painter: deps.mfdPainter,
+          looks: packs.placePackLooks(defs),
           groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null),
         }),
       ));

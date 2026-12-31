@@ -8,10 +8,11 @@ import type { CrewId, AccountId } from '@/core/contracts/ids';
 import type { Crew } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
 import type { CrewsMessage, ManageMessage } from '@/core/contracts/wire';
+import { spanText } from '@/core/spans';
 import { crewsOf, linked, type Edited } from './access';
 import type { UniverseCore } from './core';
 import { giveTo } from './keep';
-import { linkBegun, linkEnded } from './timeRules';
+import { dropLapsedCooldowns, linkBegun, linkEnded } from './timeRules';
 
 export type CrewAsk = Extract<ManageMessage['ask'], { kind: 'crew' }>;
 
@@ -20,6 +21,8 @@ const CREWS_MOST = 8;
 const MEMBERS_MOST = 64;
 /** How long somebody may think about it, ms of up-time. */
 const INVITED_MS = 7 * 86_400_000;
+/** How long one who has asked somebody in waits before they ask the same person anew, ms of up-time: whoever says no is left in peace, and so is whoever is asked and un-asked by turns. */
+const ASK_AGAIN_MS = 3_600_000;
 const NAME_MOST = 32;
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -52,6 +55,24 @@ function changed(u: UniverseCore, crew: Crew, people: boolean): void {
   }
 }
 
+/**
+ * What somebody gave to a crew counts for them because a crew is no way round a quota. Once they are out they can neither take it back nor
+ * scrap it, so it counts for whoever leads: they can.
+ */
+function passQuota(u: UniverseCore, crew: Crew, from: AccountId, to: AccountId): void {
+  let any = false;
+  for (const id of [...(u.owned.get(crew.id) ?? [])].sort()) {
+    const rec = u.vessels.get(id);
+    const given = rec?.crafts.filter((c) => c.ownerId === crew.id && c.placedBy === from) ?? [];
+    if (given.length === 0) continue;
+    u.unindexOwners(rec!);
+    for (const c of given) c.placedBy = to;
+    u.indexOwners(rec!);
+    any = true;
+  }
+  if (any) tell(u, [to], `What ${u.callsignOf(from)} gave ${crew.name} counts on your slots now`);
+}
+
 /** Somebody is in it no longer. The first who joined leads one that lost its lead; the things of one that lost everybody are nobody's. */
 function goes(u: UniverseCore, crew: Crew, account: AccountId): void {
   const led = crew.members[account] === 'lead';
@@ -59,6 +80,7 @@ function goes(u: UniverseCore, crew: Crew, account: AccountId): void {
   const [next, ...others] = Object.keys(crew.members);
   if (next !== undefined) {
     if (led) crew.members[next] = 'lead';
+    passQuota(u, crew, account, leadOf(crew)!);
     changed(u, crew, true);
     if (u.accounts.has(account)) for (const mate of [next, ...others]) if (!linked(u, account, mate)) linkEnded(u, account, mate);
     return;
@@ -147,17 +169,28 @@ function accountOf(u: UniverseCore, who: string): AccountId | null {
   return null;
 }
 
+const askedIn = (who: AccountId): string => `crew:${who}`;
+
 function invite(u: UniverseCore, crew: Crew, asked: string): Edited {
   const who = accountOf(u, asked);
   if (who === null) return refuse('Nobody here is called that');
   if (has(crew.members, who)) return refuse(`${u.callsignOf(who)} is in it already`);
   dropLapsed(u, crew);
   if (!has(crew.invited, who) && Object.keys(crew.members).length + Object.keys(crew.invited).length >= MEMBERS_MOST) return refuse(`${crew.name} is full: ${MEMBERS_MOST} people are in it or asked`);
-  const again = has(crew.invited, who);
+  // (Asked again and again they hear it once.)
+  if (!has(crew.invited, who)) {
+    const lead = leadOf(crew)!;
+    dropLapsedCooldowns(u, lead);
+    // (By who asks and not by crew: another crew is quickly made.)
+    const { cooldowns } = u.account(lead);
+    const wait = (cooldowns.get(askedIn(who)) ?? 0) - u.up;
+    if (wait > 0) return refuse(`You asked ${u.callsignOf(who)} not long ago: you can again in ${spanText(Math.ceil(wait / 1000))}`);
+    cooldowns.set(askedIn(who), u.up + ASK_AGAIN_MS);
+    u.touch('account', lead);
+    tell(u, [who], `${u.callsignOf(lead)} asks you into the crew ${crew.name}`);
+  }
   crew.invited[who] = u.up + INVITED_MS;
   changed(u, crew, false);
-  // (Asked again and again they hear it once.)
-  if (!again) tell(u, [who], `${u.callsignOf(leadOf(crew)!)} asks you into the crew ${crew.name}`);
   return DONE;
 }
 
@@ -169,6 +202,9 @@ function answer(u: UniverseCore, account: AccountId, crew: Crew, yes: boolean): 
     changed(u, crew, false);
     return DONE;
   }
+  // (Who was welcome may be asked into the next crew at once.)
+  const lead = leadOf(crew)!;
+  if (u.account(lead).cooldowns.delete(askedIn(account))) u.touch('account', lead);
   const mates = Object.keys(crew.members);
   tell(u, mates, `${u.callsignOf(account)} is in ${crew.name} now`);
   const strangers = mates.filter((a) => !linked(u, account, a));

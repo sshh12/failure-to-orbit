@@ -3,7 +3,7 @@
  * the button that was pressed waits for the server's answer, and a refusal's sentence stands where it was asked.
  */
 import type { CrewAsk } from '@/core/contracts/session';
-import { el, INTERACTIVE_ATTR, TextSlot } from '../hud/dom';
+import { el, INTERACTIVE_ATTR, ownsWheel, TextSlot } from '../hud/dom';
 import { panelSize } from './size';
 import { CREW_CSS, CREW_STYLE_ID } from './style';
 import type { CrewmateView, CrewsView, CrewView, InvitationView } from './view';
@@ -59,6 +59,7 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
   const body = el('div', 'crew-body');
   const close = button('Close', 'crew-close', 'plain', () => o.onClose());
   const panel = el('div', 'crew-panel', [el('div', 'crew-head', [el('h2', '', ['Crews']), close]), body], { role: 'dialog', 'aria-label': 'Crews', 'data-testid': 'crew-panel', [INTERACTIVE_ATTR]: '' });
+  ownsWheel(panel);
   const back = el('div', 'crew-back');
   back.addEventListener('click', () => o.onClose());
   const cardText = new TextSlot('');
@@ -77,6 +78,7 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
   fit();
   window.addEventListener('resize', fit);
 
+  /** The open panel says why nothing can be asked; the card is shown only when it can be answered. */
   let closed = false;
   let waiting = false;
   /** What was said last, by where: it outlives a redraw of the panel. */
@@ -244,6 +246,8 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
       if (v === null) {
         built = '';
         said.clear();
+        closed = false;
+        enable();
         // The keys go back to where they were.
         const has = document.activeElement;
         if (closes && has instanceof HTMLElement && root.contains(has)) {

@@ -3,7 +3,8 @@
  * planet-scale quantity is reduced here (phases modulo 2 pi, cascade origins modulo the patch length,
  * positions relative to the camera) so the shaders only ever add small numbers.
  */
-import { FOAM_LEVELS, type FoamLevelFrame } from './foamMap';
+import { FOAM_LEVELS, type FoamSea } from './foamCriterion';
+import type { FoamLevelFrame } from './foamMap';
 import { MAX_RIPPLES, MAX_VESSELS, OCEAN_UNIFORM_VEC4 } from './shaders/waves';
 import { MAX_SWELL, type PreparedSwell } from './swell';
 import { CASCADE_COUNT, CASCADE_MIPS, type CascadeSpectrum } from './spectrum';
@@ -68,7 +69,10 @@ export interface OceanFrameData {
   shoreFoamDepth: number;
   refractionDistortion: number;
   chromaticOffset: number;
-  whitecaps: number;
+  /** Threshold of the whitecaps' criterion for a pixel without the foam map (foamCriterion.ts FoamSea.seen). */
+  breakingSeen: number;
+  /** The whitecaps read off the waves of a pixel without the foam map (foamCriterion.ts foamRead). */
+  capRead: FoamSea['read'];
   swell: PreparedSwell;
   swellPrevPhase: Float32Array;
   /** Reference point / L modulo 1, per cascade. */
@@ -137,7 +141,7 @@ export function packOceanUniforms(d: OceanFrameData, f: Float32Array, u: Uint32A
   v4(d.windSpeed, d.coxMunk, d.subVariance, d.choppiness);
   v4(d.tau, d.tauPrev, d.repeatPeriod, d.dt);
   v4(d.glintReactive, d.unresolvedFloor, d.detailScale, d.profileSkip);
-  v4(d.shoreFoamDepth, d.refractionDistortion, d.chromaticOffset, d.whitecaps);
+  v4(d.shoreFoamDepth, d.refractionDistortion, d.chromaticOffset, d.breakingSeen);
   u[o] = d.swell.count;
   u[o + 1] = Math.min(d.vessels.length, MAX_VESSELS);
   u[o + 2] = Math.min(d.ripples.length, MAX_RIPPLES);
@@ -191,6 +195,8 @@ export function packOceanUniforms(d: OceanFrameData, f: Float32Array, u: Uint32A
     else v4(0, 0, 1, 0);
   }
   v4(d.streak.sin, d.streak.cos, d.streak.along, d.streak.across);
+  v4(1 / d.capRead.sigma, 1 / d.capRead.sigmaAlong, d.capRead.threshold, d.capRead.roller);
+  v4(d.capRead.decay, d.capRead.residualDecay, d.capRead.gain, 0);
 
   if (o !== OCEAN_UNIFORM_VEC4 * 4) throw new Error(`ocean: uniform packing wrote ${o / 4} vec4, expected ${OCEAN_UNIFORM_VEC4}`);
 }

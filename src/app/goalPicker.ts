@@ -24,7 +24,8 @@ export interface GoalPicker {
   /** The guide's card while the player is led; null while Auto flies; undefined: neither. */
   readonly card: GuideCardView | null | undefined;
   readonly onControlTick: (() => void) | undefined;
-  press(): void;
+  /** `byKey`: the keys go into what it opens. */
+  press(byKey?: boolean): void;
   /** Where the lever belongs while the player is led, 0..1; null: it may stand as it does. */
   readonly lever: number | null;
   /** The guide's card is put away: its lead ends. */
@@ -313,12 +314,13 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
     const at = record();
     return at !== null && at.craft === ship && at.id !== readOf && at.state !== 'waiting' ? at : null;
   };
-  const press = (): void => {
+  const press = (byKey = false): void => {
     const at = current();
     if (flies()) takeOver();
     else if (guide !== null) fly(guide.goal);
     else if (!open && at?.state === 'held') resume(at.id);
     else show(!open);
+    if (byKey && open) panel.focus();
   };
   const act = (what: StepAct): void => {
     const at = current();

@@ -2234,6 +2234,8 @@ export interface SharedShip {
 export interface ShipsMessage {
   type: 'ships';
   ships: ShipRecord[];
+  /** Of `UniverseRules.expiry.shipSlots` so many are taken, as a launch is judged: a ship given to a crew still takes one of whoever launched it. */
+  slots: number;
   /** Its crews' first; absent: none, and at most `WIRE_CONSTANTS.sharedShipsMax`. */
   shared?: SharedShip[];
   /**

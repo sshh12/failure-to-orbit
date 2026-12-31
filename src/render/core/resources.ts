@@ -7,8 +7,10 @@ import { writeScrimRects } from './post/scrim';
 import { SHADOW_MAX_CASCADES } from './shaders/chunksLighting';
 import { createSolidTexture } from './util/gpu';
 
-/** Byte size of the 'shadow.uniforms' buffer: count + settings + 8 cascades x (mat4 + 4 vec4). */
-export const SHADOW_UNIFORM_BYTES = 32 + SHADOW_MAX_CASCADES * 128;
+/** A cascade in the 'shadow.uniforms' buffer: mat4 + 5 vec4. */
+export const SHADOW_CASCADE_FLOATS = 36;
+/** Byte size of that buffer: count + settings + the cascades. */
+export const SHADOW_UNIFORM_BYTES = 32 + SHADOW_MAX_CASCADES * SHADOW_CASCADE_FLOATS * 4;
 
 export interface CoreSharedResources extends SharedResources {
   /** Restore the default of a key (bumps its version). */

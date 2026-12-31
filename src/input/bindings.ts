@@ -394,7 +394,7 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   'mfdCycle:2': { group: 'Cockpit displays', text: 'Right display page' },
   'ui:keyHelp': { group: 'Views', text: 'Key help' },
   'ui:guide': { group: 'Views', text: 'Launch guide' },
-  'ui:autopilot': { group: 'Systems', text: 'Autopilot to orbit' },
+  'ui:autopilot': { group: 'Systems', text: 'Autopilot' },
   'ui:dock': { group: 'Systems', text: 'Dock / undock' },
   'ui:resetCamera': { group: 'Views', text: 'Reset camera' },
   'ui:nextSeat': { group: 'Views', text: 'Next couch (cockpit view)' },

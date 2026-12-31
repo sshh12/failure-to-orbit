@@ -130,6 +130,8 @@ interface MapState<Tex> {
   onSeen: () => void;
   /** The full map is shown or has failed: the map is no longer pending. */
   done: boolean;
+  /** Nobody waits for it: it is counted in `behind` and in nothing else. */
+  behind: boolean;
   coarse: Tex | null;
 }
 
@@ -180,6 +182,8 @@ export class TextureLoads<Enc, Img, Tex> {
   private pendingMaps = 0;
   private startedMaps = 0;
   private unseenMaps = 0;
+  private behindMaps = 0;
+  private readonly inBehind = new Map<string, MapState<Tex>>();
   private asks = 0;
   /** Reduced maps on the link. */
   private coarseOnLink = 0;
@@ -224,6 +228,11 @@ export class TextureLoads<Enc, Img, Tex> {
     return this.unseenMaps;
   }
 
+  /** Maps that nobody waits for (`request`), on their way: in none of the counts above. */
+  behind(): number {
+    return this.behindMaps;
+  }
+
   /** Bytes handed to the GPU a frame, from the next piece on. */
   setBudgetBytes(bytes: number): void {
     this.budgetBytes = Math.max(0, Math.floor(bytes));
@@ -233,15 +242,16 @@ export class TextureLoads<Enc, Img, Tex> {
   /**
    * Ask for a map. `show` is called with the reduced copy's texture when there is one and it is whole (stage
    * 'coarse'), and with the full map's (stage 'full'); the reduced texture is destroyed after the second call.
-   * Resolves when the first of the two is shown or has failed.
+   * Resolves when the first of the two is shown or has failed. `behind`: nobody waits for it, until somebody does (`wanted`).
    */
-  request(url: string, coarseUrl: string | null, srgb: boolean, show: (texture: Tex, stage: Stage) => void): Promise<void> {
+  request(url: string, coarseUrl: string | null, srgb: boolean, show: (texture: Tex, stage: Stage) => void, behind = false): Promise<void> {
     let onSeen: () => void = () => undefined;
     const seen = new Promise<void>((resolve) => (onSeen = resolve));
-    const map: MapState<Tex> = { show, unseen: true, onSeen, done: false, coarse: null };
-    this.pendingMaps++;
-    this.startedMaps++;
-    this.unseenMaps++;
+    const map: MapState<Tex> = { show, unseen: true, onSeen, done: false, behind, coarse: null };
+    if (behind) {
+      this.behindMaps++;
+      this.inBehind.set(url, map);
+    } else this.count(map);
     const seq = this.asks++;
     const job = (stage: Stage, u: string): Job<Enc, Img, Tex> => ({ map, stage, url: u, label: this.io.label(u), srgb, seq, encoded: null, image: null, width: 0, height: 0, texture: null, row: 0, levels: 0, level: 1 });
     const full = job('full', url);
@@ -249,6 +259,23 @@ export class TextureLoads<Enc, Img, Tex> {
     if (this.coarseOnLink > 0) this.heldFull.push(full);
     else this.fetch(full);
     return seen;
+  }
+
+  /** Somebody waits for a map from now on that nobody waited for. */
+  wanted(url: string): void {
+    const map = this.inBehind.get(url);
+    if (!map) return;
+    this.inBehind.delete(url);
+    map.behind = false;
+    if (map.done) return;
+    this.behindMaps--;
+    this.count(map);
+  }
+
+  private count(map: MapState<Tex>): void {
+    this.startedMaps++;
+    this.pendingMaps++;
+    if (map.unseen) this.unseenMaps++;
   }
 
   /**
@@ -448,15 +475,20 @@ export class TextureLoads<Enc, Img, Tex> {
   private seen(map: MapState<Tex>): void {
     if (!map.unseen) return;
     map.unseen = false;
-    this.unseenMaps--;
+    if (!map.behind) this.unseenMaps--;
     map.onSeen();
+  }
+
+  private over(map: MapState<Tex>): void {
+    map.done = true;
+    if (map.behind) this.behindMaps--;
+    else this.pendingMaps--;
   }
 
   /** The map is no longer pending; its reduced texture, if one is on screen, is given back. */
   private finish(map: MapState<Tex>): void {
     if (map.done) return;
-    map.done = true;
-    this.pendingMaps--;
+    this.over(map);
     if (map.coarse) {
       this.io.destroy(map.coarse);
       map.coarse = null;
@@ -469,10 +501,7 @@ export class TextureLoads<Enc, Img, Tex> {
     // off the link until that scene is shown); a full map that fails ends the wait (the error is on the page's list),
     // with whatever stands in for it left on screen.
     const map = job.map;
-    if (job.stage === 'full' && !map.done) {
-      map.done = true;
-      this.pendingMaps--;
-    }
+    if (job.stage === 'full' && !map.done) this.over(map);
     this.seen(map);
   }
 }
