@@ -265,7 +265,12 @@ so it runs while the page loads. A timer that somebody has to be there for says 
 `src/universe/timers.ts`). A ship that has been in the air for hours with nobody there is a row that no clock paces: its flight goes on
 when somebody connects (`src/universe/fates.ts`).
 
-Identity is an anonymous device credential with a recovery code. An account record is separate from the credential.
+Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, and may have several.
+Safari gives a page on the home screen a storage of its own, so its first start knows no key. While the game is in view in the browser, a
+**ticket** lies in a cookie that no script reads (`deploy/roles/deviceTicket.ts`); the phone copies it when the page is installed, and
+the page joins the account with it and a key of its own (`src/client/identity/handover.ts`). A ticket works once and lapses in thirty days unless
+the browser it came from vouches for it, which it does each time the game comes into view there and every few minutes after. So a page
+first opened months later has its pilot once the game was looked at in the browser again.
 
 ## 12. Pictures
 
