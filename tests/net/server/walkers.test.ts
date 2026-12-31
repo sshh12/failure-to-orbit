@@ -54,12 +54,14 @@ class Page {
     });
     const page = new Page(new NetSession({ link, defs, terrain: await createRealTerrain(defs, { bodies: [Object.values(defs.sites)[0]!.bodyId] }) }), link, defs);
     link.start();
+    let ready = false;
+    void page.session.ready.then(() => (ready = true));
     let was = performance.now();
     page.timer = setInterval(() => {
       const now = performance.now();
       page.session.advance((now - was) / 1000);
       was = now;
-      page.last = page.session.snapshot();
+      if (ready) page.last = page.session.snapshot();
     }, 1000 / 60);
     return page;
   }
