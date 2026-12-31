@@ -15,6 +15,12 @@ export interface Mission {
   about: string;
   /** How many players it takes at the least, and how many it is flown with when nobody says. */
   players: { least: number; usual: number };
+  /** What was chosen for it: a run goes on only with the same. */
+  chosen?: Readonly<Record<string, string>>;
+  /** Its players sit in no ship and only say what is to be done: they need no ground to fly over. */
+  byGoals?: true;
+  /** What it builds cannot be scrapped where it stands: it is left there, and its owners with it. */
+  stays?: true;
   /** Flies it from wherever the players' ships are now. Resolves when the players have been told that it is done. */
   fly(crew: Crew): Promise<void>;
   /** What of it cannot be seen by somebody who took no part, from what the public documents show; empty: all of it is there. */

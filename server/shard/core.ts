@@ -931,8 +931,8 @@ export class ShardCore {
   }
 
 
-  private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null): void {
-    this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null });
+  private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null, founded?: string): void {
+    this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null, ...(founded === undefined ? {} : { founded }) });
   }
 
   /** A goal is given, held, taken up again or called off; how its plan went is told with the goals. */
@@ -957,7 +957,7 @@ export class ShardCore {
     if (ask.kind === 'settlement') {
       const answer = this.towns.ask(s.accountId, ask.settlement, ask.op);
       this.dir.shipsDue(s.n);
-      return this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
+      return answer.ok ? this.answer(s, m.cmdId, null, null, ask.op.op === 'found' ? answer.settlement : undefined) : this.answer(s, m.cmdId, answer.reason);
     }
     if (ask.kind === 'thing' || ask.kind === 'crew' || ask.kind === 'claim') {
       const done = this.dir.manage(s.accountId, ask);

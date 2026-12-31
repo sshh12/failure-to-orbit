@@ -19,6 +19,7 @@ import { launchOf, seatOf, spawnOf } from './enter';
 import { FrameTable } from './frames';
 import { handOver, type Handlers } from './handlers';
 import { inflate } from './inflate';
+import type { Orders, SettledResult } from './orders';
 import { People } from './people';
 import { applyStoreMessage, type NetStores } from './stores';
 import { Viewing } from './view';
@@ -79,6 +80,7 @@ export class ClientLink {
   readonly stores: NetStores;
   readonly census: ClientCensus;
   readonly universe: UniverseCommands;
+  readonly orders: Orders;
   /** The numbers poses are stated in, and who is near: the server says each once. */
   readonly frames = new FrameTable();
   readonly people: People;
@@ -114,10 +116,10 @@ export class ClientLink {
   private readonly seatTurns: { send: () => void; fail: (reason: string) => void; spawn: boolean }[] = [];
   private seatTurnTimer: TimerHandle | null = null;
   private readonly seatWaits = new Map<number, (r: SeatResult) => void>();
-  private readonly resultWaits = new Map<number, (r: CommandResult) => void>();
+  private readonly resultWaits = new Map<number, (r: SettledResult) => void>();
   private spawnReq: { reqId: number; request: SpawnRequest; resolve: (r: SeatResult) => void } | null = null;
   /** The last answers nobody waited for yet: a session that cannot ask (over its own rate, taken over, refused) answers inside the call. */
-  private earlyResult: { id: number; result: CommandResult } | null = null;
+  private earlyResult: { id: number; result: SettledResult } | null = null;
   private earlySeat: { id: number; result: SeatResult } | null = null;
 
   constructor(o: ClientLinkOptions) {
@@ -141,6 +143,11 @@ export class ClientLink {
       onLink: (link) => this.linkChanged(link),
     });
     this.universe = this.makeUniverse();
+    this.orders = {
+      goals: this.stores.goals,
+      goal: (ask) => new Promise((resolve) => this.command((s) => s.goal(ask), resolve)),
+      settle: (settlement, op) => new Promise((resolve) => this.command((s) => s.manage({ kind: 'settlement', settlement, op }), resolve)),
+    };
   }
 
   /** Open the socket: the handshake, then whatever was asked meanwhile. */
@@ -277,6 +284,7 @@ export class ClientLink {
         this.origins.clear();
         this.stores.removedShips.set([]);
         this.stores.movedShips.set([]);
+        this.stores.goals.set([]);
         this.census.forgetRelevant();
         this.stores.census.set(this.census.get());
         return;
@@ -321,7 +329,7 @@ export class ClientLink {
         this.stores.launchQueue.set(this.queueEntry());
         return;
       case 'commandResult': {
-        const result: CommandResult = m.ok ? { ok: true } : refused(m.reason ?? 'Refused');
+        const result: SettledResult = m.ok ? { ok: true, ...(m.founded === undefined ? {} : { founded: m.founded }) } : refused(m.reason ?? 'Refused');
         const wait = this.resultWaits.get(m.cmdId);
         this.resultWaits.delete(m.cmdId);
         if (wait) wait(result);
@@ -451,6 +459,15 @@ export class ClientLink {
     this.stores.launchQueue.set(null);
   }
 
+  private command(ask: (s: ClientSession) => number, resolve: (r: SettledResult) => void): void {
+    if (this.over !== null) return resolve(refused(this.over));
+    let cmdId = 0;
+    this.earlyResult = null;
+    this.driver.enter((s) => (cmdId = ask(s)));
+    if (this.earlyResult !== null && (this.earlyResult as { id: number }).id === cmdId) resolve((this.earlyResult as { result: SettledResult }).result);
+    else this.resultWaits.set(cmdId, resolve);
+  }
+
   private makeUniverse(): UniverseCommands {
     const seat = (request: EnterRequest, resolve: (r: SeatResult) => void): number => {
       let reqId = 0;
@@ -461,15 +478,7 @@ export class ClientLink {
       else this.seatWaits.set(reqId, resolve);
       return reqId;
     };
-    const command = (ask: (s: ClientSession) => number, resolve: (r: CommandResult) => void): void => {
-      if (this.over !== null) return resolve(refused(this.over));
-      let cmdId = 0;
-      this.earlyResult = null;
-      this.driver.enter((s) => (cmdId = ask(s)));
-      if (this.earlyResult !== null && (this.earlyResult as { id: number }).id === cmdId) resolve((this.earlyResult as { result: CommandResult }).result);
-      else this.resultWaits.set(cmdId, resolve);
-    };
-    const manage = (ask: ManageMessage['ask']): Promise<CommandResult> => new Promise((resolve) => command((s) => s.manage(ask), resolve));
+    const manage = (ask: ManageMessage['ask']): Promise<CommandResult> => new Promise((resolve) => this.command((s) => s.manage(ask), resolve));
     return {
       spawn: (request) =>
         new Promise<SeatResult>((resolve) => {
@@ -510,7 +519,7 @@ export class ClientLink {
       detach: () => {
         const answered = new Promise<CommandResult>((resolve) => {
           this.seatTurn(
-            () => command((s) => s.exit(), resolve),
+            () => this.command((s) => s.exit(), resolve),
             (reason) => resolve(refused(reason)),
           );
         });

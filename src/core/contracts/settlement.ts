@@ -163,7 +163,7 @@ export type SettlementReport =
   | { report: 'strike'; key: PartKey; zone: string; damage: number; by: string }
   | { report: 'exchange'; key: PartKey; mix: { resource: ResourceId; share: number }[]; kg: number; by: string };
 
-export type SettlementOpResult = { ok: true; revision: number; seq: number } | { ok: false; reason: string };
+export type SettlementOpResult = { ok: true; settlement: SettlementId; revision: number; seq: number } | { ok: false; reason: string };
 
 /**
  * What HAS happened: applies to `revision - 1` only, by the one function `applyChange(doc, change)` of
