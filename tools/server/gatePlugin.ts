@@ -11,7 +11,7 @@
  *   2. replaces the page's gate script element by that code, inline (the page then has NO script that Vite
  *      bundles: the gate is not a chunk);
  *   3. adds the program named by the meta element as an entry chunk of the build and writes the chunk's
- *      address into the meta element (the gate loads it with a module script element after a pass);
+ *      address into the meta element (the gate loads it with a module script element);
  *   4. adds the early requests of src/app/start/early.json (earlyRequests.ts), refuses a page that would make any
  *      other (a script with a `src`, a preload of something else) and emits `gate-csp.json`: the hashes a Content-Security-Policy must allow for the
  *      page's inline script and styles.

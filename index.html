@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark" />
-    <!-- Documents the capability gate's block page reads (src/gate/index.ts): players online, and the credits. -->
+    <!-- Documents the capability gate's own page reads (src/gate/index.ts): players online, and the credits. -->
     <meta name="fto-status" content="/status.json" />
     <meta name="fto-credits" content="/defs/visuals/credits.json" />
     <!-- The program the gate loads after a pass (src/gate/index.ts). -->
@@ -177,8 +177,7 @@
       </div>
     </div>
     <!-- The capability gate (ARCHITECTURE 24) runs first: src/gate/boot.ts starts the checks, and the program
-         named by the meta element fto-main is requested only when they pass (a blocked visitor never asks for
-         it). In a build tools/server/gatePlugin.ts compiles the gate INTO this page in place of the script
+         named by the meta element fto-main is requested when they are done. In a build tools/server/gatePlugin.ts compiles the gate INTO this page in place of the script
          element below and writes the main chunk into fto-main. -->
     <script type="module" src="/src/gate/boot.ts" data-fto-gate></script>
   </body>
