@@ -147,8 +147,10 @@ export function stagingOnALoss(s: Setup, stages: number, seed: number, beside: n
   const flight = flyBreakup(s, stages, seed, 4, 1, { pilot: true, beside });
   const ops = flight.steps.flatMap((st) => st.ops.map((op) => ({ op, members: st.members })));
   const staged = flight.inputs[1]!.atTick;
-  const own = ops.find((x) => x.op.body.op === 'split' && x.op.vesselId === flight.enter.members.at(-1))!;
+  const own = ops.find((x) => x.op.body.op === 'split' && x.op.vesselId === flight.enter.members.at(-1));
+  if (!own) throw new Error(`stages ${stages}, seed ${seed}, beside ${beside}: the ship beside does not stage`);
   const delay = own.op.tick - staged;
-  const loss = ops.find((x) => x.op.body.op === 'destroy' && !x.members.includes(x.op.vesselId) && x.op.tick - delay > flight.enter.tick)!;
+  const loss = ops.find((x) => x.op.body.op === 'destroy' && !x.members.includes(x.op.vesselId) && x.op.tick - delay > flight.enter.tick);
+  if (!loss) throw new Error(`stages ${stages}, seed ${seed}, beside ${beside}: no piece is lost after the ship beside has staged`);
   return loss.op.tick - delay - flight.enter.tick;
 }

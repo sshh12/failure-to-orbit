@@ -24,11 +24,21 @@ describe('the way home', () => {
   }
   /** The steps of the way home, and what the card says where it leads itself, until the ship is down. */
   function comesHome(page: Page, hand: Hand): void {
+    let offers = 0;
+    let before = false;
+    /** Whether the card offers the way home. Asked in every frame, so that each time it comes back is counted. */
+    const offered = (p: Page): boolean => {
+      const now = inOrbit(p);
+      if (now && !before) offers++;
+      return (before = now);
+    };
     for (let i = 0; i < 3000 && !over(page); i++) {
-      if (inOrbit(page)) page.pursue('home', 1500, { hand, stop: (p) => !inOrbit(p) || over(p) });
-      else page.follow(9000, { hand, stop: (p) => inOrbit(p) || over(p) });
-      page.run(0.3);
+      if (offered(page)) page.pursue('home', 1500, { hand, stop: (p) => !offered(p) || over(p) });
+      else page.follow(9000, { hand, stop: (p) => offered(p) || over(p) });
+      page.until((p) => offered(p) && false, 0.3);
     }
+    // (A way home that is withdrawn and offered again and again leads round in a circle.)
+    expect(offers, 'times the card came back to the way home').toBeLessThanOrEqual(6);
   }
   /** The ship at the same place with this share of its speed. */
   function slowed(page: Page, share: number): void {

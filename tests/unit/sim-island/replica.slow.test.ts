@@ -239,8 +239,22 @@ describe('N2, N3: operations by vessel, at their tick', () => {
   }, 600_000);
 
   it('an outcome held back for seconds, across two splits, is refused with its tick and changes nothing; on the replica rolled back to that tick it holds', () => {
-    // The stack falls into the air and breaks up; no inputs.
-    const { server, replica } = entry(4, 3);
+    // The stack falls into the air and breaks up; no inputs. (How soon it breaks again hangs on where it breaks first.)
+    const seconds = (seed: number): boolean => {
+      const { server } = entry(4, seed);
+      let first: number | null = null;
+      let splits = 0;
+      for (let k = 0; k < 900 && server.members.length > 0; k++) {
+        for (const op of server.step().ops) {
+          if (op.body.op === 'outcome' && op.vesselId === 'alpha') first ??= op.tick;
+          else if (first !== null && op.body.op === 'split' && ++splits === 2) return op.tick - first > 240;
+        }
+      }
+      return false;
+    };
+    const slow = Array.from({ length: 48 }, (_, i) => i + 1).find(seconds);
+    if (slow === undefined) throw new Error('in none of 48 entries is an outcome followed by two splits over seconds');
+    const { server, replica } = entry(4, slow);
     const pending: AppliedOp[] = [];
     let held: AppliedOp | null = null;
     /** The replica as it stood when the held operation was due: after its own step, before the operations of that stamp. */

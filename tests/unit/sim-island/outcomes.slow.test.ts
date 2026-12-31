@@ -87,6 +87,9 @@ describe('threshold outcomes and pose corrections as operations', () => {
             if (wrong !== null) throw new Error(`seed ${seed}, tick +${k}: the replica is not the server after its operations [${fromServer.ops.map((o) => o.body.op).join(', ')}]: ${wrong}`);
             within++;
           }
+          // (No hash holds it: whether a client may show what is about to break hangs on it.)
+          if (server.members.every((m) => server.contactTolerance(m.vessel.id) === null))
+            for (const m of server.members) expect(replica.member(m.vessel.id)?.thresholdWatch, `seed ${seed}, tick +${k}: "${m.vessel.id}" near a limit`).toBe(m.thresholdWatch);
         }
       }
       // (And at one hash again when the run ends, of all that both sides keep.)
