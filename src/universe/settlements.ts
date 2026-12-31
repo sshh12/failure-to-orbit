@@ -55,6 +55,7 @@ import { isStructure, kindOf } from './kinds';
 import { padsOf } from './pads';
 import { clockWith } from './persons';
 import type { PortVessel } from './port';
+import { mayHandle } from './prepared';
 import type { Principal } from './principal';
 import { TPS, type VesselRec } from './records';
 import { keptClear } from './stands';
@@ -797,7 +798,7 @@ export class Settlements implements Settled {
   private allows(account: AccountId, craft: CraftId, act: keyof Access): boolean {
     const { u } = this;
     const at = findCraft(u, craft);
-    if (at) return mayUse(account, thingOf(u, at.rec, at.craft), act, u.crews);
+    if (at) return mayHandle(u, account, act, at.rec, at.craft);
     const on = u.carriers.of(craft);
     const m = on?.kind === 'settlement' ? this.all.get(on.settlement)?.doc.modules.find((x) => x.craft === craft) : undefined;
     return m === undefined || mayUse(account, m, act, u.crews);

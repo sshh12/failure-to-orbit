@@ -2,21 +2,17 @@
 import type { UseDef } from '@/core/contracts/form';
 import { v3 } from '@/core/math/vec3';
 import { axesOf, nearOf, outOf, waitsFor } from '../zones';
-import { NOT_THEIRS, type NearForm, type UseContext, type UseKind } from './registry';
+import { type Driven, NOT_THEIRS, type NearForm, type UseContext, type UseKind } from './registry';
 
 type Orders = NonNullable<UseDef['set']>;
 
-/** All of it was ordered already. */
-const isSet = (c: UseContext, n: NearForm, set: Orders): boolean =>
-  set.every(({ joint, to }) => {
-    const d = c.drive(n.key, joint);
-    return d !== null && Math.abs(d.to - (typeof to === 'number' ? to : (d.def.presets?.[to] ?? NaN))) < 1e-6;
-  });
+/** It was ordered already. */
+const isSent = (d: Driven | null, to: Orders[number]['to']): boolean => d !== null && Math.abs(d.to - (typeof to === 'number' ? to : (d.def.presets?.[to] ?? NaN))) < 1e-6;
 
 /** What the next press does; null = nothing is left to do. */
 function next(c: UseContext, n: NearForm, u: UseDef): { label: string; set: Orders } | null {
   if (u.set === undefined || u.set.length === 0) return null;
-  if (!isSet(c, n, u.set)) return { label: u.label, set: u.set };
+  if (!u.set.every(({ joint, to }) => isSent(c.drive(n.key, joint), to))) return { label: u.label, set: u.set };
   return u.back ?? null;
 }
 
@@ -42,13 +38,11 @@ export const work: UseKind = {
     if (n === null || u === undefined) return 'No such lever';
     if (!c.mayUse(n.craft, 'use')) return NOT_THEIRS;
     if (u.needs !== undefined && c.person.body.tool !== u.needs) return 'That takes a tool in the hand';
-    for (const { joint } of next(c, n, u)?.set ?? []) {
-      const d = c.drive(key, joint);
-      if (d === null) return 'Nothing moves that';
-      const why = waitsFor(c, n, d);
-      if (why !== null) return why;
-    }
-    return null;
+    const orders = (next(c, n, u)?.set ?? []).map(({ joint, to }) => ({ d: c.drive(key, joint), to }));
+    if (orders.some(({ d }) => d === null)) return 'Nothing moves that';
+    // (The orders of one press follow each other: what a later one waits for is what those before it bring about.)
+    const first = orders.find(({ d, to }) => !isSent(d, to))?.d ?? null;
+    return first === null ? null : waitsFor(c, n, first);
   },
   run(c, key, item) {
     const n = nearOf(c, key)!;

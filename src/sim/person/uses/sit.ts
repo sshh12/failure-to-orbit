@@ -36,4 +36,5 @@ export const sit: UseKind = {
     return c.taken(key, item) === null ? c.way.into(key, item) : 'Somebody sits there';
   },
   run: (c, key, item) => c.do.sit(key, item),
+  by: (c, key, item) => c.taken(key, item),
 };

@@ -15,8 +15,9 @@ const SHOWN = 0.25;
 /** Nearer than this the look does not matter, m; else it must be within an angle of this cosine. */
 const BESIDE = 0.6;
 const IN_VIEW = 0.5;
-/** Somebody in a seat gets up first, and what they cannot do comes last. */
+/** Somebody in a seat gets up first. */
 const IN_PASSING = 0.3;
+/** What they cannot do comes after what they can, unless they look straight at it. */
 const NOT_NOW = 0.5;
 
 export type Shown = Pick<Offer, 'verb' | 'key' | 'item'>;
@@ -25,7 +26,7 @@ const isShown = (o: Offer, shown: Shown | null): boolean => shown !== null && o.
 /** Nobody does anything with their hands who is on a timed way, knocked over or lost. */
 const free = ({ person: p }: UseContext): boolean => p.body.hurt < 1 && p.mode !== 'path' && p.mode !== 'down';
 
-/** What is in reach and in view, the best first, four at most. `shown`: what the button said last. */
+/** What is in reach and in view, the best first, four at most: what cannot be done only has the places that are left. `shown`: what the button said last. */
 export function offersOf(c: UseContext, shown: Shown | null = null): Offer[] {
   if (!free(c)) return [];
   const seated = c.person.mode === 'station';
@@ -38,26 +39,26 @@ export function offersOf(c: UseContext, shown: Shown | null = null): Offer[] {
       const cos = distance === 0 ? 1 : v3.dot(to, c.look) / distance;
       if (!seated && cos < IN_VIEW && distance >= BESIDE) return;
       const score = seated ? use.priority - (use.verb === 'leave' ? 0 : IN_PASSING) : cos + 0.6 * (1 - distance / reach) + use.priority;
-      all.push({ use, at, offer: { verb: use.verb, say, label, key: near.key, item, distance, score, blocked: null, hold } });
+      all.push({ use, at, offer: { verb: use.verb, say, label, key: near.key, item, distance, score, blocked: null, by: use.by?.(c, near.key, item) ?? null, hold } });
     },
   };
   for (const use of USES) use.offers(c, out);
   for (const { use, offer } of all) {
     if (isShown(offer, shown)) offer.score += SHOWN;
-    if (!seated) continue;
     offer.blocked = use.check(c, offer.key, offer.item);
     if (offer.blocked !== null) offer.score -= NOT_NOW;
   }
   all.sort((a, b) => b.offer.score - a.offer.score);
   const best: Offer[] = [];
-  for (const { use, at, offer } of all) {
-    if (best.length === MOST) break;
-    if (use.touch === true && !c.clear(at)) continue;
-    if (!seated) offer.blocked = use.check(c, offer.key, offer.item);
-    // (What a wall is before is not there for them.)
-    if (offer.blocked !== IN_THE_WAY && offer.blocked !== TOO_FAR) best.push(offer);
+  for (const possible of [true, false]) {
+    for (const { use, at, offer } of all) {
+      if (best.length === MOST) break;
+      // (What a wall is before is not there for them.)
+      if ((offer.blocked === null) !== possible || offer.blocked === IN_THE_WAY || offer.blocked === TOO_FAR || (use.touch === true && !c.clear(at))) continue;
+      best.push(offer);
+    }
   }
-  return best;
+  return best.sort((a, b) => b.score - a.score);
 }
 
 /** Why a press is not taken; null = it is. Judged by reach and never by the look: that of the press is over. */

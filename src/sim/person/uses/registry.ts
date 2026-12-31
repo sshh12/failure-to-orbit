@@ -92,4 +92,6 @@ export interface UseKind extends UseVerb {
   /** Judged at the act's tick on the server and before the press on the client. Null = go, else one sentence. */
   check(c: UseContext, key: PartKey, item: string): string | null;
   run(c: UseContext, key: PartKey, item: string): void;
+  /** Who has it, where only one can. */
+  by?(c: UseContext, key: PartKey, item: string): AccountId | null;
 }

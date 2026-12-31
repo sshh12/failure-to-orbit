@@ -32,7 +32,7 @@ import { restoreUniverse } from '@/universe/universe';
 import { truck, withBoxes } from '../unit/docking/stacks';
 import { loadLibrary, setup } from '../unit/sim-island/helpers';
 import { partIndex } from '../unit/sim-vessel/dockingFixtures';
-import { DAY, EPOCH, rulesWith, TPS } from './fixtures';
+import { DAY, EPOCH, LIGHT_FACTS, rulesWith, TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
 import type { Universe } from '@/universe/universe';
 import type { UniverseHost } from '@/universe/host';
@@ -500,6 +500,22 @@ describe('doors', () => {
     open('cat');
     await s.go(3);
     for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives, car).toMatchObject([{ key: { craft: 'hub' }, joint: 'door', to: 0.62 }]);
+  }, 60_000);
+
+  it('a ship that stands ready lets the same people in by hand as from the menu', async () => {
+    for (const [access, who, mates, lets] of [['crew', 'a friend', false, true], ['anyone', 'a stranger', false, true], ['owner', 'a crew mate', true, false]] as const) {
+      const { rg } = await site('moon');
+      const { u } = rg;
+      for (const a of ['ann', 'bob']) u.connect(a, a.toUpperCase());
+      if (access === 'crew') for (const [a, b] of [['ann', 'bob'], ['bob', 'ann']] as const) u.account(a).links.add(b);
+      if (mates) u.crews = crewsOf([{ format: 1, id: 'both', name: 'Both', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+      const ready = u.prepare('ann', { site: 'ka-lae', pad: null, name: 'Ready', access }, LIGHT_FACTS);
+      if (!ready.ok) throw new Error(ready.reason);
+      const { craftId } = u.vessel(ready.vesselId)!.crafts[0]!;
+      for (const act of ['use', 'take'] as const) expect(rg.host.rights('bob', craftId, act), `${who}: ${act}`).toBe(lets);
+      expect(rg.host.rights('bob', craftId, 'edit'), who).toBe(false);
+      expect(u.attach('bob', ready.vesselId).ok, who).toBe(lets);
+    }
   }, 60_000);
 
   it('two rooms are parted when both doors are shut', async () => {

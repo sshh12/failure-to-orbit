@@ -1,9 +1,11 @@
 /** The Use button: what it offers somebody where they stand, and what comes of pressing it, for them and for everybody else. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Offer } from '@/core/contracts/control';
+import type { PartDef } from '@/core/contracts/defs';
 import type { FormDef } from '@/core/contracts/form';
 import type { FrameRef } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
+import type { DriveModuleDef } from '@/core/contracts/machines';
 import type { Person } from '@/core/contracts/person';
 import type { JointDrive, SettlementDoc, SettlementModule } from '@/core/contracts/settlement';
 import type { JournalRow } from '@/core/contracts/universe';
@@ -49,9 +51,9 @@ const enter = (island: Island, person: Person): void => {
 };
 const personOf = (island: Island, account: string): Person => island.person(account)!.person as Person;
 
-/** A cargo lander on its legs, at the site's x and y. */
-function landerAt(site: Site, id: string, x: number, y: number, deps: IslandDeps = s.deps): Vessel {
-  const vessel = assembleVessel(deps.defs, LANDER, { stagesAlreadyFired: deps.defs.vehicles[LANDER]!.stages.length, craft: { craftId: id, joinedTick: 0, ids: seededCraftIds() } });
+/** A cargo lander on its legs, or another vehicle, at the site's x and y. */
+function landerAt(site: Site, id: string, x: number, y: number, deps: IslandDeps = s.deps, vehicle = LANDER): Vessel {
+  const vessel = assembleVessel(deps.defs, vehicle, { stagesAlreadyFired: deps.defs.vehicles[vehicle]!.stages.length, craft: { craftId: id, joinedTick: 0, ids: seededCraftIds() } });
   computeMassProps(vessel);
   const ut = utOfTick(TICK0);
   applyPose(vessel, landedPose(s.system, site.body, LAT, LON, vessel, ut, 0, 0.02));
@@ -147,8 +149,32 @@ describe('seats', () => {
     expect(island.member('ship')!.pilot).toBe('ann');
     expect(personOf(island, 'eve').mode).toBe('stand');
     expect(v3.dist(personOf(island, 'eve').p, stood)).toBeLessThan(0.6);
-    // The button of the other one says so before they press: it is grey.
-    expect(looksFor(island, 'eve', 'sit', 'pilot').blocked).toBe('Somebody sits there');
+    // The button of the other one says so before they press, and whom to name: it is grey.
+    expect(looksFor(island, 'eve', 'sit', 'pilot')).toMatchObject({ blocked: 'Somebody sits there', by: 'ann' });
+  });
+
+  it('whoever comes last to a full cabin is offered the one seat that is free', () => {
+    const PLANE = 'utility-plane';
+    const { stations } = s.defs.parts[PLANE]!.form!;
+    expect(stations.length).toBeGreaterThan(5);
+    for (const free of stations) {
+      // (Level in the air over a world without any: nothing about it moves against anything else.)
+      const plane = landerAt(siteOn(s, 'moon'), 'ship', 0, 0, s.deps, PLANE);
+      const body = plane.parts.find((p) => p.def.id === PLANE)!;
+      const out = v3.normalize(plane.r);
+      Object.assign(plane, { q: quat.fromTo(quat.rotate(body.rot, v3.fromTuple(free.up)), out), r: v3.addScaled(plane.r, out, 300), hold: null, surface: 'none', anchor: null });
+      plane.v = v3.cross(s.system.spin('moon'), plane.r);
+      const island = createIsland(s.deps, { id: 'i-1', tick: TICK0, bodyId: 'moon', mode: 'authoritative' });
+      island.add(plane);
+      const key: PartKey = { craft: 'ship', part: body.instanceId };
+      const cabin: FrameRef = { kind: 'part', ...key };
+      for (const o of stations) if (o !== free) enter(island, somebody(`in ${o.id}`, cabin, v3.fromTuple(o.at), v3.fromTuple(o.up), { mode: 'station', hold: { key, item: o.id, s: 0 } }));
+      enter(island, somebody('ann', cabin, v3.fromTuple(free.paths[0]!.points[0]!), v3.fromTuple(free.up)));
+      expect(looksFor(island, 'ann', 'sit', free.id).blocked, free.id).toBeNull();
+      press(island, 'ann', 'sit', free.id);
+      wait(island, 6);
+      expect(island.seatOf('ann'), free.id).toMatchObject({ item: free.id });
+    }
   });
 
   it('from the ground to the couch and back to the ground, by presses and by climbing alone', () => {
@@ -253,13 +279,26 @@ describe('doors and levers', () => {
     expect(door(island)).toMatchObject({ to: 0 });
   });
 
+  const withCab = (def: PartDef): IslandDeps => ({ ...s.deps, defs: { ...s.defs, parts: { ...s.defs.parts, [CAB]: def } } });
+  const waiting = (joint: string, waits: DriveModuleDef['waits']): PartDef['modules'] => s.defs.parts[CAB]!.modules.map((m) => (m.type === 'drive' && m.joint === joint ? { ...m, waits } : m));
+
   /** The cab holds air, and its door waits for the same air on both sides of it. */
   function locked(): IslandDeps {
     const def = s.defs.parts[CAB]!;
-    const modules = def.modules.map((m) => (m.type === 'drive' && m.joint === 'door' ? { ...m, waits: { equal: ['', 'cab'] as [string, string] } } : m));
-    const zones = def.form!.zones.map((z) => ({ ...z, sealed: true }));
-    return { ...s.deps, defs: { ...s.defs, parts: { ...s.defs.parts, [CAB]: { ...def, modules, form: { ...def.form!, zones } } } } };
+    return withCab({ ...def, modules: waiting('door', { equal: ['', 'cab'] }), form: { ...def.form!, zones: def.form!.zones.map((z) => ({ ...z, sealed: true })) } });
   }
+
+  it('one lever shuts a door and moves what waits for that door to be shut', () => {
+    const def = s.defs.parts[CAB]!;
+    const lever = (id: string, ...set: { joint: string; to: number }[]) => ({ id, at: def.form!.uses.find((u) => u.id === 'hoist')!.at, verb: 'work', label: 'Lever', set });
+    const uses = [def.form!.uses.find((u) => u.id === 'door')!, lever('both', { joint: 'door', to: 0 }, { joint: 'hoist', to: 1 }), lever('alone', { joint: 'hoist', to: 1 })];
+    const { island } = withLander('earth', withCab({ ...def, modules: waiting('hoist', { shut: ['door'] }), form: { ...def.form!, uses } }));
+    enter(island, somebody('ann', aboard, SILL, v3.unitY()));
+    press(island, 'ann', 'work', 'door');
+    wait(island, 3);
+    expect(refusal(island.applyInput(pressing(island, 'ann', { key: KEY, verb: 'work', item: 'alone' })))).toBe('Another door is open');
+    expect(press(island, 'ann', 'work', 'both').report!.deeds).toMatchObject([{ kind: 'joint', joint: 'door', to: 0 }, { kind: 'joint', joint: 'hoist' }]);
+  });
 
   it('the door of a cabin with air in it stays shut in the open of the Moon, says why, and opens on Earth', () => {
     const WHY = 'It opens when there is the same air on both sides';
