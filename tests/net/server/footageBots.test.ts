@@ -62,9 +62,9 @@ describe.skipIf(process.env.FOOTAGE_BOTS !== '1')('trailer footage: five bot pil
     expect(first.defsHash).toBe(hashLibrary(defs));
     log(`server active: build ${health.buildId}, defs ${first.defsHash}, rules ${JSON.stringify(first.rules)}; vehicle ${scenario.vehicle}`);
 
-    // The script first (the cached first SCRIPT_S s of the ascent: no recording when the cache holds them).
+    // The script first.
     const ref = await recordScript(0, SCRIPT_S);
-    log(`script: ${ref.script.length} entries over ${SCRIPT_S} s (recorded in ${ref.cpuSeconds.toFixed(1)} s; 0 = cached)`);
+    log(`script: ${ref.script.length} entries over ${SCRIPT_S} s (recorded in ${ref.cpuSeconds.toFixed(1)} s)`);
 
     const clients: WireClient[] = [];
     const seats: { callsign: string; name: string; site: string; pad: string; vesselId: string }[] = [];
