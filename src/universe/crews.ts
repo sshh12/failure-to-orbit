@@ -139,16 +139,25 @@ function invitedUntil(u: UniverseCore, crew: Crew, account: AccountId): number |
   return until > u.up ? until : null;
 }
 
-function invite(u: UniverseCore, crew: Crew, who: AccountId): Edited {
-  if (!u.accounts.has(who)) return refuse('Nobody here is called that');
+/** Somebody asked in by a player who reads their callsign, or by a page that knows their account. */
+function accountOf(u: UniverseCore, who: string): AccountId | null {
+  if (u.accounts.has(who)) return who;
+  const called = who.toUpperCase();
+  for (const a of u.accounts.values()) if (a.callsign.toUpperCase() === called) return a.id;
+  return null;
+}
+
+function invite(u: UniverseCore, crew: Crew, asked: string): Edited {
+  const who = accountOf(u, asked);
+  if (who === null) return refuse('Nobody here is called that');
   if (has(crew.members, who)) return refuse(`${u.callsignOf(who)} is in it already`);
   dropLapsed(u, crew);
   if (!has(crew.invited, who) && Object.keys(crew.members).length + Object.keys(crew.invited).length >= MEMBERS_MOST) return refuse(`${crew.name} is full: ${MEMBERS_MOST} people are in it or asked`);
-  const asked = has(crew.invited, who);
+  const again = has(crew.invited, who);
   crew.invited[who] = u.up + INVITED_MS;
   changed(u, crew, false);
   // (Asked again and again they hear it once.)
-  if (!asked) tell(u, [who], `${u.callsignOf(leadOf(crew)!)} asks you into the crew ${crew.name}`);
+  if (!again) tell(u, [who], `${u.callsignOf(leadOf(crew)!)} asks you into the crew ${crew.name}`);
   return DONE;
 }
 

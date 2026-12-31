@@ -10,7 +10,7 @@ import { flightDirections } from '../nav/navball';
 import type { PartKey } from '@/core/contracts/ids';
 import type { PartDef } from '@/core/contracts/defs';
 import { type ChannelSource, leverOf } from '../modules';
-import { channelsAt, controlProfiles, handsAt, leave, man, placesOf, type Profile, profileAt, type Profiles, stationOn } from '../control/stations';
+import { channelsAt, controlProfiles, engage, handsAt, leave, man, placesOf, type Profile, profileAt, type Profiles, stationOn } from '../control/stations';
 import { holdOf, leversOf } from '../control/words';
 import { setSasHoldDirection, type Vessel } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
@@ -112,10 +112,12 @@ function profileNumbered(island: IslandImpl, number: number): Profile | undefine
   return undefined;
 }
 
-/** Somebody else sits there. */
-const taken = (island: IslandImpl, vesselId: string, part: PartKey, item: string, account: string): boolean => {
-  for (const s of island.seats.values()) if (s.accountId !== account && s.vesselId === vesselId && samePart(s.part, part) && s.item === item) return true;
-  return sitsThere(island, part, item, account);
+/** Somebody else sits there, or is on their way. (A goal that has a station and whoever sits down at it are there together.) */
+const taken = (island: IslandImpl, v: Vessel, i: number, item: string, account: string): boolean => {
+  const part = nameOfPart(v, i);
+  const goal = stationOn(v.parts[i]!, item)?.goal ?? null;
+  for (const s of island.seats.values()) if (s.accountId !== account && s.vesselId === v.id && samePart(s.part, part) && s.item === item && (goal === null || (goal !== s.accountId && goal !== account))) return true;
+  return goal !== account && sitsThere(island, part, item, account);
 };
 
 /** Another person sits there, or is on their way: a station is theirs from the first step towards it. */
@@ -129,7 +131,7 @@ export function freePlace(island: IslandImpl, rec: Rec, account: string, craft: 
     const i = findPart(v, key);
     const place = i < 0 ? undefined : placesOf(v.parts[i]!.def).find((p) => item === null || p.item === item);
     if (place === undefined) return 'No such seat';
-    return taken(island, v.id, key, place.item, account) ? 'Somebody sits there' : { part: i, item: place.item };
+    return taken(island, v, i, place.item, account) ? 'Somebody sits there' : { part: i, item: place.item };
   }
   let any = false;
   for (const crewed of [true, false]) {
@@ -139,7 +141,7 @@ export function freePlace(island: IslandImpl, rec: Rec, account: string, craft: 
       for (const place of placesOf(p.def)) {
         if (!place.helm) continue;
         any = true;
-        if (!taken(island, v.id, nameOfPart(v, i), place.item, account)) return { part: i, item: place.item };
+        if (!taken(island, v, i, place.item, account)) return { part: i, item: place.item };
       }
     }
   }
@@ -160,7 +162,8 @@ export function takePlace(island: IslandImpl, rec: Rec, seat: Seat, place: { par
   seat.item = place.item;
   seat.craftId = v.crafts[part.craft]!.craftId;
   const profile = profileAt(part, place.item, profilesOf(island));
-  if (profile !== null) man(v, part, place.item, profile);
+  // (A goal at its own station is no hand there.)
+  if (profile !== null && stationOn(part, place.item)?.goal !== seat.accountId) man(v, part, place.item, profile);
 }
 
 /** The station the seat is at is left. `closed`: for good, and its levers with it. */
@@ -169,7 +172,13 @@ export function standUp(island: IslandImpl, seat: Seat, closed: boolean): void {
   const part = vessel === undefined ? null : seat.partIn(vessel);
   const station = seat.station;
   const profile = seat.flown;
-  if (part !== null && station !== null && profile !== null) leave(part, station, profile, closed);
+  if (part === null || station === null || profile === null) return;
+  if (station.goal === seat.accountId) {
+    engage(station, profile, null, 0, false);
+    // (Whoever sits there too has the levers as the plan left them.)
+    for (const s of island.seats.values()) if (s !== seat && s.vesselId === seat.vesselId && samePart(s.part, seat.part!) && s.item === seat.item) return;
+  }
+  leave(part, station, profile, closed);
 }
 
 /**

@@ -197,6 +197,11 @@ export interface ShardMetrics {
   /** The isolate's time in its passes SINCE IT STARTED, ms (two readings give any window's average exactly): all of it, the universe's stepping, what the sessions are handed; and the passes made. */
   totals: { busyMs: number; stepMs: number; tellMs: number; passes: number };
   /**
+   * THE GOALS THAT FLY THEMSELVES (`../shard/agentHost.ts`): how many fly, wait and are held; how many faults of a goal the shard has
+   * caught since it started; what the goals took of the last pass, ms, and how many may fly at once with what a pass has room for.
+   */
+  goals: { flying: number; waiting: number; held: number; faults: number; passMs: number; most: number };
+  /**
    * THE GROUND THE SHARD HOLDS (`../shard/ground.ts`): `awake` while every home body is held (false: the shard
    * RESTS, the idle state of 6.2), the sites whose pads are held, how often it woke and rested and how long the
    * last of each took, ms; and the terrain authority's own account where it gives one: the decoded tiles and
