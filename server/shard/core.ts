@@ -1560,8 +1560,8 @@ export class ShardCore {
       this.deeds.look(up);
       const wanted = this.dir.tendThings();
       if (wanted) this.host.settle();
-      // (It looks again in a few seconds: a ground that is refused is asked for then.)
-      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.ready.push(() => { throw e; }));
+      // (It looks again in a few seconds: a ground that is refused, or cannot be read, is asked for then.)
+      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) }));
       this.totals.stepMs += this.deps.now() - tStep;
     }
     // AN INPUT THAT WAS QUEUED FOR ITS TICK AND WHOSE VESSEL LEFT ITS ISLAND BEFORE IT IS NEVER APPLIED (request
