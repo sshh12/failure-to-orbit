@@ -22,8 +22,8 @@ describe('the way home', () => {
     page.run(3);
     return page;
   }
-  /** The steps of the way home, and what the card says where it leads itself, until the ship is down. */
-  function comesHome(page: Page, hand: Hand): void {
+  /** The steps of the way home, and what the card says where it leads itself, until the ship is down. How often the card came back to its start. */
+  function comesHome(page: Page, hand: Hand): number {
     let offers = 0;
     let before = false;
     /** Whether the card offers the way home. Asked in every frame, so that each time it comes back is counted. */
@@ -42,6 +42,7 @@ describe('the way home', () => {
     // (Nor can anybody follow a card that takes back what it asked for and asks again within the second.)
     const asked = page.story.filter((x) => x.card.title === 'Roll the capsule over').map((x) => x.t);
     expect(Math.min(...asked.slice(1).map((t, i) => t - asked[i]!)), 's between two orders to roll').toBeGreaterThan(1);
+    return offers;
   }
   /** The ship at the same place with this share of its speed. */
   function slowed(page: Page, share: number): void {
@@ -55,6 +56,7 @@ describe('the way home', () => {
   for (const [what, vehicle, fired, orbit, angle, hand, resources] of [
     ['with the strong stage of the climb, from its top', 'solstice-kestrel', 3, [200, 5000], 180, 'late', LEFT],
     ['with the strong stage of the climb, halfway up', 'solstice-kestrel', 3, [200, 2000], 90, 'late', LEFT],
+    ['with the strong stage of the climb, high above the air', 'solstice-kestrel', 3, [900, 1100], 270, 'late', LEFT],
     ['from its top', 'solstice-kestrel', 4, [200, 12_000], 180, 'slow', {}],
     ['from its top', 'meridian-lunar', 4, [200, 20_000], 180, 'late', {}],
   ] as const)
@@ -62,6 +64,7 @@ describe('the way home', () => {
       const page = await onOrbit(vehicle, fired, orbit, angle, resources);
       comesHome(page, HANDS[hand]);
       expectDown(page);
+      expect(page.maxG).toBeLessThan(7);
     }, 240_000);
 
   it.each([
@@ -101,6 +104,13 @@ describe('the way home', () => {
     expect(page.snapshot.readouts.periapsisAltitude).toBeLessThan(-100_000);
     expect(page.assist.card!.goals[0]!.steps.map((x) => x.text).join(' ')).toMatch(/too steeply.*Point forward/);
     comesHome(page, HANDS.late);
+    expectDown(page);
+  }, 240_000);
+
+  it('a way in that is far too steep is put right by one burn, though the hand is slow', async () => {
+    const page = await onOrbit('solstice-kestrel', 4, [200, 5000], 180);
+    slowed(page, 0.93);
+    expect(comesHome(page, HANDS.slow)).toBe(1);
     expectDown(page);
   }, 240_000);
 

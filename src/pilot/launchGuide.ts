@@ -236,6 +236,8 @@ export class LaunchGuide {
   /** On the way down under parachutes, and rolling the capsule there (the way of the roll). */
   private falling = false;
   private rolling: 1 | -1 | null = null;
+  /** It rolls fast enough: it goes on by itself until it has lost half of that. */
+  private rolls = false;
 
   constructor(options: LaunchGuideOptions = {}) {
     this.target = options.targetAltitude ?? 200_000;
@@ -401,7 +403,8 @@ export class LaunchGuide {
       if (this.rolling === null && Math.abs(off) > LIFT_ASK && Math.abs(ends) > LIFT_ASK) this.rolling = off > 0 ? 1 : -1;
       // (Over the far side the other way round is as short, and the way that was asked for goes on.)
       else if (this.rolling !== null && Math.abs(off) < Math.PI / 2 && ends * this.rolling < LIFT_DONE) this.rolling = null;
-      if (this.rolling !== null && v.w.y * this.rolling < LIFT_SPIN) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Hold the key until this card changes.', { kind: 'roll', way: this.rolling });
+      this.rolls = this.rolling !== null && v.w.y * this.rolling > (this.rolls ? 0.5 : 1) * LIFT_SPIN;
+      if (this.rolling !== null && !this.rolls) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Hold the key until this card changes.', { kind: 'roll', way: this.rolling });
     } else this.rolling = null;
     return say('fall', ORBIT, 'wait', 'Hands off', `The air slows you down. Leave the stage key alone: this ${r.altitudeAsl > air ? 'high' : 'fast'} the parachutes would tear. This card says when.`);
   }

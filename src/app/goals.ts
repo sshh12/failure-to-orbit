@@ -165,6 +165,8 @@ const UPPER_AIR = 0.7;
 const LOWERED_SHARE = 0.51;
 /** The order to cut comes when the burn is done, and the slowest hand adds this many times what a late one does. */
 const SLOWEST = 4.5;
+/** Between a way in that is too steep and none at all there are a few m/s: the burn that puts it right is cut this many times what a late hand adds before its end. */
+const EARLY = 2;
 /** A burn that costs this many times as much here as at the top of the path, and this much more, m/s, waits until the ship is there. */
 const WASTE = 1.5;
 const WASTED = 50;
@@ -432,7 +434,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       const good = PUT_RIGHT * STEEP;
       if (angle(0) > (lifts ? good : STEEP)) {
         if (s.nodes.length > 0) return planned;
-        if (r.throttle > 0) return [lifts ? step('Keep the engines running until this card tells you to cut them.') : cut];
+        if (r.throttle > 0) return [lifts && angle(EARLY * late(r.throttle)) > good ? step('Keep the engines running until this card tells you to cut them.') : cut];
         const dv = changeUntil((x) => angle(x) < good, v3.len(v.v));
         const burn = fire(dv, (most) => most < 2 * dv);
         if (burn) return burns('prograde', 'You come in too steeply: the fall would be too hard for the crew. Point forward', burn);
@@ -440,11 +442,14 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       if (r.throttle > 0) return [cut];
       return [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])];
     }
+    // (Pushed forward, by a cut that came late or by mistake: no other order while that goes on.)
+    if (r.throttle > 0 && r.sasMode === 'prograde') return [cut];
     const lose = changeUntil((dv) => pathWith(body.mu, v.r, v.v, -dv).low < ground + lowest, v3.len(v.v));
     const atTop = Number.isFinite(top) ? descentDeltaV(body.mu, top, path.low, ground + lowest) : lose;
     const wait = (r.timeToApoapsis ?? 0) - READY;
     if (r.throttle === 0 && !pushes && lose > WASTE * atTop + WASTED && wait > 0) return [step(`The burn home is at the highest point of your path (Ap on the map), ${spanText(wait + READY)} from here: there it takes the least.`), ...(ride(wait) ?? [])];
-    const burn = fire(lose, (most) => angle(-most) < DEADLY);
+    // (From far out what is too steep is put right on the way: nothing that would have to be is begun there.)
+    const burn = fire(lose, (most) => angle(-most) < (r.altitudeAsl > FAR ? STEEP : DEADLY));
     return burn ? [...burns('retrograde', 'Point backwards along your path', burn), step('From there this card leads you down, one step at a time.')] : [step('Nothing is left to slow this ship down with: it stays up here.')];
   };
   const home: GuideGoalStep[] = !canopies
