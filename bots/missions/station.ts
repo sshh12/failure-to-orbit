@@ -130,7 +130,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
         owner.order({
           kind: 'set',
           id: null,
-          enter: { kind: 'craft', vehicle: TUG, site, pad: null, slot: { kind: 'live' }, name: `${plan.name}, ${slot}`, load: [{ bay: BAY, vehicle: pieces![slot]! }] },
+          enter: { kind: 'craft', vehicle: TUG, site, pad: null, slot: { kind: 'live' }, name: `${plan.name} ${slot}`, load: [{ bay: BAY, vehicle: pieces![slot]! }] },
           tasks: [
             { craft: 'mine', goal: { kind: 'place', craft: { load: [BAY] }, slot: { kind: 'slot', settlement, slot }, join: true } },
             { craft: 'mine', goal: { kind: 'dispose' } },

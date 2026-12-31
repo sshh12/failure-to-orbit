@@ -21,6 +21,7 @@
  * `CensusEntry.horizonTick`, `.limitTick`). A value read back from JSON is then the value that was written.
  */
 import type { ConicElements } from '../math/conic';
+import type { Access } from './assembly';
 import type { BodyId, SiteId, VehicleId } from './defs';
 import type { PersonRules } from './person';
 import { SUPPORT_RULES, type SupportRules } from './support';
@@ -1636,6 +1637,8 @@ export const WIRE_CONSTANTS = {
    * same list is the rule `expiry.accountRetention`.
    */
   removedShipsMax: 64,
+  /** Most ships of its crews and crewmates one `ships` message states to an account. */
+  sharedShipsMax: 64,
 } as const;
 
 // --------------------------------------------------------------------------------------- shared parts
@@ -2224,9 +2227,18 @@ export interface MovedShip {
   movedWallMs: number;
 }
 
+/** A ship of others that the account may fly: a crew's of its own, or a crewmate's. */
+export interface SharedShip {
+  ship: ShipRecord;
+  ownerId: string;
+  access: Access;
+}
+
 export interface ShipsMessage {
   type: 'ships';
   ships: ShipRecord[];
+  /** Its crews' first; absent: none, and at most `WIRE_CONSTANTS.sharedShipsMax`. */
+  shared?: SharedShip[];
   /**
    * The ships lost since the account's last session began, oldest first; empty or absent when none was.
    * Stated in the first `ships` of a session and until that session ends (a resume states it again). BOUNDED,

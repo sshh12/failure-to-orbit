@@ -244,7 +244,7 @@ const SHELL_CSS = `
 .sh-btns { display: flex; flex-wrap: wrap; gap: calc(1 * var(--u)); align-items: center; min-width: 0; }
 /* A button with long words (a pad's and a site's name) takes two lines inside its box; it never pushes the box wider. */
 .sh-root .sh-btns > button.sh-btn { max-width: 100%; white-space: normal; text-align: left; justify-content: flex-start; padding-top: 0.45em; padding-bottom: 0.45em; line-height: 1.25; }
-.sh-seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 2px; }
+.sh-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--line-2); border-radius: 2px; }
 .sh-root button.sh-seg-b { padding: calc(0.7 * var(--u)) calc(1.6 * var(--u)); min-height: max(34px, calc(4 * var(--u))); font-family: ${F.label}; font-weight: 600; font-size: var(--f-label); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); }
 .sh-root button.sh-seg-b[aria-pressed="true"] { background: var(--raise-2); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 .sh-root button.sh-seg-b.is-focus { box-shadow: inset 0 0 0 2px var(--accent); }
