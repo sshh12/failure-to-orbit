@@ -29,7 +29,7 @@ import { registerCore, type CoreApi, type FullscreenPipelineDesc, type ManagedTa
 import { frameBodyIds } from './frame/bodies';
 import { chooseLights, LIGHT_GRID_FLOATS, packLightGrid } from './frame/lightGrid';
 import { RestTracker } from './frame/rest';
-import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
+import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, shineAtCamera, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
 import { FRAME_UNIFORM_FLOATS, packFrameUniforms, type CloudShadowParams } from './frame/uniforms';
 import { AmbientOcclusion, type ContactShader, type ContactShadowParams } from './lighting/ao';
 import { DeferredLighting, RINGS_WGSL, SUN_LIT_FORMAT } from './lighting/deferred';
@@ -128,8 +128,8 @@ const VITE_ENV: Record<string, string | undefined> | undefined = (import.meta as
 /**
  * The sun-shadow chunk with switches for A/B pictures of its filter, read from ShadowUniforms.count.y
  * (ShadowSystem.debugFlags): 1 = the kernel is not turned per pixel, 2 = no dithered cross-fade between
- * cascades, 8 = no cascade shadow at all (what of a picture's grain is the shadow's), 16 = every lookup is
- * the one-tap sampleSunShadowHard (what it draws, on any page). Only pages that ask for it
+ * cascades, 8 = no cascade shadow at all (what of a picture's grain is the shadow's), 16 = every lookup of the
+ * sun's shadow is the one-tap sampleSunShadowHard (what it draws, on any page). Only pages that ask for it
  * (`shadowdebug=1`, VITE_CORE_SHADOW_DEBUG=1) compile this text.
  */
 function shadowsWithSwitches(wgsl: string, reportError: (m: string) => void): string {
@@ -140,7 +140,7 @@ function shadowsWithSwitches(wgsl: string, reportError: (m: string) => void): st
     ],
     ['if (fade < 1.0 && noise.b >= fade) { continue; }', 'if (fade < 1.0 && noise.b >= fade && (shadowU.count.y & 2u) == 0u) { continue; }'],
     ['if (blockers == 0.0) { return 1.0; }', 'if (blockers == 0.0 || (shadowU.count.y & 8u) != 0u) { return 1.0; }'],
-    ['let noise = blueNoise(pixel);', 'if ((shadowU.count.y & 16u) != 0u) { return sampleSunShadowHard(posRelCam, n); } let noise = blueNoise(pixel);'],
+    ['return shadowOfLight(0.0,', 'if ((shadowU.count.y & 16u) != 0u) { return sampleSunShadowHard(posRelCam, n); } return shadowOfLight(0.0,'],
   ];
   let out = wgsl;
   for (const [from, to] of edits) {
@@ -1359,7 +1359,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     perf.cpuEnd('core.frame');
 
     // Shadow cascades are planned before prepare so features can cull against them.
-    const shadowTargets = runCpu('core.shadowPlan', () => shadows.update(frame, snapshot, camera, defs));
+    const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
+    const shadowTargets = runCpu('core.shadowPlan', () => shadows.update(frame, snapshot, camera, defs, shineAtCamera(shine, frameIds, snapshot, defs, camera.positionRoot)));
 
     // Material textures that have arrived are written here, a few pieces a frame (mesh/textureLoads.ts).
     runCpu('core.textures', () => textures.uploadFrame());
@@ -1368,7 +1369,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
     // Frame uniforms are written after prepare (lights and cloud-shadow placement are registered there).
     perf.cpuBegin('core.uniforms');
-    const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
     // Spot lights that get a shadow map this frame (after prepare: the features have registered their lights).
     const spotTanY = Math.tan(camera.fovY / 2);
     const spotChosen = spotChooser.choose(frame.lights, { view, side: frustumTangents(spotTanY * (rw / rh), spotTanY, lensShiftOf(camera)) });
@@ -1618,7 +1618,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       velocity: T.views.velocity,
       depth: T.views.depthCopy,
       reset: historyReset || !stages.temporal,
-      // rendering-design 2.4: fast view rotation or high warp halves the history weight.
+      // Fast view rotation or high warp halves the history weight.
       historyScale: viewTurn > (2 * Math.PI) / 180 || warp >= 50 ? 0.5 : 1,
       exposureRatio: historyExposure > 0 ? exposure / historyExposure : 1,
       cabinExposureRatio: historyCabinExposure > 0 ? cabinExposure / historyCabinExposure : historyExposure > 0 ? exposure / historyExposure : 1,

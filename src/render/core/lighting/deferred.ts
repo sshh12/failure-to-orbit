@@ -169,6 +169,11 @@ const RINGSHINE_BLOCK = /* wgsl */ `
 const lightsSum = (): string => /* wgsl */ `
   // ---- sun
   var lit = vec3f(0.0);
+  // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
+  // coarse terrain mesh on itself is softened to the size of its caster quads.
+  var soft = 0.0;
+  let isGround = s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH;
+  if (isGround) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
   let muS = dot(upA, sunA);
   var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
   // Clouds: x = share of the sun's illuminance in the direct beam, y = share
@@ -187,16 +192,7 @@ const lightsSum = (): string => /* wgsl */ `
       cloudBase = sunE * (max(muS, 0.0) * (cl.y - cl.x));
       sunE *= cl.x;
     }
-    // Cloth is lit on both sides (wrapped diffuse, light shining through), so its cascade lookup uses the
-    // normal turned towards the sun: whatever stands between the fabric and the sun shadows it whichever way
-    // it faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
-    var nShadow = s.n;
-    if (s.materialId == MATERIAL_CLOTH && dot(s.n, sunDir) < 0.0) { nShadow = -s.n; }
-    // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
-    // coarse terrain mesh on itself is softened to the size of its caster quads.
-    var soft = 0.0;
-    if (s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
-    sunShadow = sampleSunShadowSoft(pos, nShadow, pix, soft) * aoc.y;
+    sunShadow = sampleSunShadowSoft(pos, shadowNormal(s, sunDir), pix, soft) * aoc.y;
   }
 
 ${AMBIENT_INPUT}
@@ -225,15 +221,25 @@ ${AMBIENT_INPUT}
       let sh = frame.shine[receiver * 2u + (slot - 1u)];
       if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
         // The other bodies hide the shining one by the overlap of their discs (the Moon
-        // under a low orbit's horizon lights nothing). A planet's disc is an extended source without a shadow
-        // map: the baked occlusion (RT0.a) stands in for the vessel's own parts, as it does for the probe. A
-        // closed cabin writes 0 and receives none of it.
+        // under a low orbit's horizon lights nothing).
         let shVis = shineVisibility(pos, sh);
         if (shVis > 0.0) {
           lightOn = true;
           lightDir = sh.dir.xyz;
           lightE = sh.illuminance.rgb;
-          lightK = g.ao * shVis;
+          // The shadow of a beam: under a cloud what arrives has no direction. The baked occlusion (RT0.a) stands in for
+          // the vessel's own parts where no cascade holds them, as it does for the probe; a closed cabin writes 0 and
+          // receives none of the light.
+          // (Water has none: the near sheet of the sea, drawn forward, takes none either, and the two must meet.)
+          var shade = 1.0;
+          if (s.materialId != MATERIAL_WATER) {
+            let nShade = shadowNormal(s, sh.dir.xyz);
+            shade = sampleShineShadow(sh.dir.w, pos, nShade, pix, soft, select(1.0, min(dot(s.up, sh.dir.xyz), dot(nShade, sh.dir.xyz)), isGround), shVis);
+          }
+          if (shade < 1.0 && bi >= 0) {
+            shade = mix(1.0, shade, cloudBeamShare(pos, bi, r, max(dot(s.up, sh.dir.xyz), 0.05), sh.dir.xyz));
+          }
+          lightK = min(g.ao, shade) * shVis;
         }
       }
     } else {
@@ -457,6 +463,13 @@ fn envIrradiance(n: vec3f) -> vec3f {
 struct LightingOut {
   @location(0) color: vec4f,
   @location(1) sunShare: vec4f,
+}
+
+/// The normal a surface's shadow is looked up with. Cloth is lit on both sides (wrapped diffuse, light shining through), so
+/// its normal is turned towards the light: whatever stands between the fabric and the light shadows it whichever way it
+/// faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
+fn shadowNormal(s: Surface, l: vec3f) -> vec3f {
+  return select(s.n, -s.n, s.materialId == MATERIAL_CLOTH && dot(s.n, l) < 0.0);
 }
 
 @fragment fn fs(in: FullscreenOut) -> LightingOut {

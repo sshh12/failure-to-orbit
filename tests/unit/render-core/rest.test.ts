@@ -45,6 +45,8 @@ describe('a craft at rest', () => {
         renderHeight: 1440,
         mapSize: 2048,
         sunDirRoot: { x: 1, y: 0, z: 0 },
+        sunAngularRadius: 0.00465,
+        shine: [],
       };
       const plan = planCascades(input);
       return { everyFrame: plan.filter((c) => c.everyFrame).map((c) => c.key), onCraft: plan.filter((c) => c.onCraft).map((c) => c.key) };
