@@ -16,23 +16,30 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type ClockMessage, type ClockState, type CommandResultMessage, type FeedEvent, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import type { StoredUniverse, UniverseStorage, UniverseTimeSource } from '@/core/contracts/universe';
+import type { View } from '@/core/contracts/view';
 import type { CensusDocument, EnteredMessage, ServerMessage } from '@/core/contracts/wire';
 import type { Vec3 } from '@/core/math/vec3';
 import { assembleFrame, encodeMessage, HandleTableOut } from '@/net';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
+import type { Edited } from '@/universe/access';
 import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/keep';
 import type { AwaitGround, AwaitPad, WayIn } from '@/universe/enter';
 import { isCraft, isStructure } from '@/universe/kinds';
+import type { OwnerAsk } from '@/universe/manage';
+import { OWN_DOCUMENTS } from '@/universe/persist';
 import type { PrepareAnswer, PrepareRequest } from '@/universe/prepared';
 import { CensusBook, clockMessageOf, DirectoryDocuments, enteredOf, nameInfoOf, padsMessageOf, presenceOf, resumedOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, whereNow, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
 import { LobbyNews } from '@/universe/news';
 import type { SpawnAnswer } from '@/universe/pads';
 import { pilotFactsOf, type PilotFacts } from '@/universe/pilotList';
 import type { Effect, VehicleFacts } from '@/universe/records';
+import { eyeOfView, type Eye } from '@/universe/rosterKeeper';
+import { awaited, type GroundDue } from '@/universe/stands';
 import { restoreUniverse, Universe } from '@/universe/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { CensusAnswer, FromShard, LiveAnswer, LobbyFacts, StatusAnswer } from '../link/messages';
 import type { ClosingMark } from './closing';
+import { CrewsOut } from './out/crews';
 import { DocumentsOut } from './out/documents';
 import type { KeyMembers } from './out/island';
 import type { ShardSession } from './out/out';
@@ -199,6 +206,12 @@ export interface DirectoryDoor {
   enter(accountId: string, request: WayIn, padReady?: boolean): EnteredMessage['result'] | AwaitGround | AwaitPad;
   leave(accountId: string): { ok: boolean; reason?: string };
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer;
+  /** Whose a thing is, who may use it, who is in a crew. */
+  manage(accountId: string, ask: OwnerAsk): Edited;
+  /** Where a session looks from: nothing of the world's comes or goes there. */
+  looks(session: number, view: View): void;
+  /** The world's things are put away and the strips cleared, when that is due (null: it is not). The ground it needs to go on comes back. */
+  tendThings(): GroundDue[] | null;
   /** Every site stands its own vehicles on their pads (after the host stands). */
   tendStanding(): void;
   timeRequest(accountId: string, tick: number, request: TimeRequest): ReturnType<Universe['timeRequest']>;
@@ -265,6 +278,8 @@ interface Seat extends ShardSession {
   clocksSent: { own: string; live: string };
   shipsDue: boolean;
   shipsAt: number;
+  /** Where it looks from, as it last said. */
+  view?: View;
 }
 
 /** Whose ships a session is told: its own, or those of whoever looks on. */
@@ -277,6 +292,10 @@ const CENSUS_KEEP = 64;
 const CENSUS_CACHE_MS = 1000;
 /** How often the pilot list is made and the lobby's news are read off it, ms. */
 const PILOTS_EVERY_MS = 1000;
+/** How often it is looked whether something stands where it should not, ms. */
+const THINGS_EVERY_MS = 5000;
+/** Ground that was asked for is in by then, ms. */
+const GROUND_IN_MS = 1000;
 /** How many rows of the directory the operator's state shows. */
 const ROWS_SHOWN = 200;
 
@@ -289,6 +308,9 @@ export class DirectoryCore implements DirectoryDoor {
   private docs: DirectoryDocuments | null = null;
   private documentsOut!: DocumentsOut;
   private peopleOut!: PeopleOut;
+  private crewsOut!: CrewsOut;
+  /** Up-time the world's things were last looked after. (A process that has just started does it first.) */
+  private tendedAt = -Infinity;
   private readonly joined = new TakeJoin();
   private stored: StoredUniverse | null = null;
   private outbox: FromShard[] = [];
@@ -398,8 +420,11 @@ export class DirectoryCore implements DirectoryDoor {
     // every booked pad again.
     const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true, vehicleFacts: this.deps.vehicleFacts, ground: this.deps.ground };
     this.universe = this.stored ? restoreUniverse(deps, this.stored) : new Universe(deps);
-    const lost = [...(this.stored?.rows.get('person')?.keys() ?? [])].filter((id) => !this.u.persons.has(id));
-    if (lost.length > 0) this.deps.log('document-unread', { table: 'person', keys: lost.slice(0, 20), count: lost.length });
+    for (const table of OWN_DOCUMENTS) {
+      const read: ReadonlyMap<string, unknown> = { person: this.u.persons, crew: this.u.crewBook, rosterSlot: this.u.slots, booking: this.u.booked }[table];
+      const lost = [...(this.stored?.rows.get(table)?.keys() ?? [])].filter((id) => !read.has(id));
+      if (lost.length > 0) this.deps.log('document-unread', { table, keys: lost.slice(0, 20), count: lost.length });
+    }
     this.stored = null;
     // The store carries the rules the universe was last run under. The ones in force are this process's: before the host
     // is made, which reads them of the universe.
@@ -411,6 +436,7 @@ export class DirectoryCore implements DirectoryDoor {
     this.docs = new DirectoryDocuments(this.universe);
     this.documentsOut = new DocumentsOut(this.docs);
     this.peopleOut = new PeopleOut(this.universe, () => this.pilots.facts);
+    this.crewsOut = new CrewsOut(this.universe, shipsAccountOf);
   }
 
   restarted(buildChanged: boolean): number {
@@ -503,7 +529,7 @@ export class DirectoryCore implements DirectoryDoor {
   }
 
   enter(accountId: string, request: WayIn, padReady = false): EnteredMessage['result'] | AwaitGround | AwaitPad {
-    const now = this.u.enter(accountId, request, padReady);
+    const now = this.u.enter(accountId, request, padReady, this.cameras());
     if ('wait' in now || !now.ok) return now;
     return whereNow(this.u, this.u.pilots.get(accountId)!, now.say) ?? { ok: false, reason: 'The world took it back: try again', instead: request };
   }
@@ -514,6 +540,27 @@ export class DirectoryCore implements DirectoryDoor {
 
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {
     return this.u.prepare(accountId, request, facts);
+  }
+
+  manage(accountId: string, ask: OwnerAsk): Edited {
+    return this.u.manage(accountId, ask);
+  }
+
+  looks(session: number, view: View): void {
+    const s = this.seats.get(session);
+    if (s) s.view = view;
+  }
+
+  /** (Whoever rides with their person looks from there, and the universe knows where that is.) */
+  private cameras(): Eye[] {
+    return [...this.seats.values()].flatMap((s) => (s.view && s.view.mode !== 'ride' ? (eyeOfView(this.u, s.view) ?? []) : []));
+  }
+
+  tendThings(): GroundDue[] | null {
+    if (this.time.upMs() - this.tendedAt < THINGS_EVERY_MS || (this.seats.size === 0 && !awaited(this.u))) return null;
+    const due = this.u.tendThings(this.cameras());
+    this.tendedAt = this.time.upMs() - (due.length > 0 ? THINGS_EVERY_MS - GROUND_IN_MS : 0);
+    return due;
   }
 
   tendStanding(): void {
@@ -743,7 +790,7 @@ export class DirectoryCore implements DirectoryDoor {
       this.say({ t: 'keyMembers', session, ids: part.members.ids });
     }
     out.push(...part.messages);
-    for (const o of [this.documentsOut, this.peopleOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
+    for (const o of [this.documentsOut, this.peopleOut, this.crewsOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
     if (part.lines) {
       const feed = this.docs!.feedOf(part.lines);
       if (feed) out.push(feed);

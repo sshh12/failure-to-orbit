@@ -22,6 +22,8 @@ import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
 import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
+import type { Edited } from './access';
+import { tidyCrews } from './crews';
 import { enter, type Entered, type WayIn } from './enter';
 import { abandon, noteOutage, sweep, sweepDue, type SweepReport } from './keep';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
@@ -29,8 +31,11 @@ import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVe
 import type { Footing } from './footprint';
 import { goBack, type LastPlace } from './grounded';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
+import { manage, type OwnerAsk } from './manage';
 import { removeVessel } from './removal';
+import { tendRoster, type Eye } from './rosterKeeper';
 import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
+import { Strips, type GroundDue } from './stands';
 import { timeRequest } from './timeRules';
 
 /** The end of the resume window: nobody waits for the pilots who are not back, and the live clock runs if it still stands. */
@@ -277,8 +282,24 @@ export class Universe extends UniverseCore {
   }
 
   /** Come into the world, or go somewhere else in it. (`wait`: the same is asked again when the ground there is in.) */
-  enter(accountId: string, request: WayIn, padReady = false): Entered {
-    return this.done(enter(this, accountId, request, padReady));
+  enter(accountId: string, request: WayIn, padReady = false, cameras: readonly Eye[] = []): Entered {
+    return this.done(enter(this, accountId, request, padReady, cameras));
+  }
+
+  /** Whose a thing is, who may use it, and who is in a crew: asked by an account, judged here. */
+  manage(accountId: string, ask: OwnerAsk): Edited {
+    return this.done(manage(this, accountId, ask));
+  }
+
+  /** What stands on the strips, and whether somebody may come down there (./stands.ts). */
+  readonly strips = new Strips();
+
+  /** Every few seconds while anybody is here: strips are cleared, the world's things go home, invitations lapse. `cameras`: where sessions look from without their person. What ground it needs for the next time comes back. */
+  tendThings(cameras: readonly Eye[] = []): GroundDue[] {
+    const due = this.strips.tend(this);
+    tendRoster(this, cameras);
+    tidyCrews(this);
+    return this.done(due);
   }
 
   /** Take the seat of one of the account's craft (U8b). */
