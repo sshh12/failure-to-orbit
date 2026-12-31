@@ -2,11 +2,11 @@
 /**
  * The secrets check that works where `.env` is absent (CI). tools/dev/check-secrets.mjs compares every file with
  * the values in this machine's .env; CI has no .env (and must never get one), so there it would compare with
- * nothing. This scan looks instead for the SHAPE of a credential in every tracked file:
+ * nothing. This scan looks instead for the SHAPE of a credential in the name and contents of every tracked file:
  *  - well-known key formats (AWS access key ids, OpenAI, Hugging Face, GitHub, Slack, Stripe tokens, PEM
  *    private keys);
  *  - a long, high-entropy value assigned to a name that says secret, token, password, private key or access
- *    key (JSON, YAML, .env and code assignments).
+ *    key (JSON, YAML, .env and code assignments; not in media and lock files, which are full of long values).
  * Prints the file and line and the kind of finding, never the value. Exit 1 on any finding.
  *
  *   node deploy/ci/secret-patterns.mjs
@@ -43,25 +43,47 @@ const isText = (f) => !MEDIA.test(f) && !/(^|\/)package-lock\.json$/.test(f);
 const findings = [];
 let scanned = 0;
 
-function scan(name, text) {
+function* kindsIn(line) {
+  for (const [kind, re] of KNOWN) if (re.test(line)) yield kind;
+  const m = NAMED.exec(line);
+  if (m) {
+    const value = m[3];
+    // A value with the spread of a random key: long and high-entropy, not an identifier or a sentence.
+    if (value.length >= 24 && entropy(value) >= 4.0 && /[0-9]/.test(value) && /[A-Za-z]/.test(value)) yield `${m[1]} holds a high-entropy value`;
+  }
+}
+
+function scan(told, file, data) {
   scanned++;
-  text.split(/\r?\n/).forEach((line, i) => {
-    for (const [kind, re] of KNOWN) if (re.test(line)) findings.push(`${name}:${i + 1} ${kind}`);
-    const m = NAMED.exec(line);
-    if (m) {
-      const value = m[3];
-      // A value with the spread of a random key: long and high-entropy, not an identifier or a sentence.
-      if (value.length >= 24 && entropy(value) >= 4.0 && /[0-9]/.test(value) && /[A-Za-z]/.test(value)) findings.push(`${name}:${i + 1} ${m[1]} holds a high-entropy value`);
-    }
-  });
+  const name = holdsNone(file) ? told : '(a file whose name holds one too)';
+  if (isText(file)) {
+    data.toString('utf8').split(/\r?\n/).forEach((line, i) => {
+      for (const kind of kindsIn(line)) findings.push(`${name}:${i + 1} ${kind}`);
+    });
+  } else {
+    const bytes = data.toString('latin1');
+    for (const [kind, re] of KNOWN) if (re.test(bytes)) findings.push(`${name} ${kind}`);
+  }
+}
+
+const holdsNone = (file) => kindsIn(file).next().done;
+
+/** (A name that holds a credential is not printed either: the nearest directory above it is.) */
+function scanName(file) {
+  let above = file;
+  while (!holdsNone(above)) above = path.posix.dirname(above);
+  for (const kind of kindsIn(file)) findings.push(`the name of a file in ${above}: ${kind}`);
 }
 
 const commit = process.argv.find((a) => a.startsWith('--unpublished='))?.slice('--unpublished='.length);
 if (commit) {
-  for (const o of unpublished(repoRoot, commit).objects) if (isText(o.path)) scan(o.name, o.data.toString('utf8'));
+  const { names, objects } = unpublished(repoRoot, commit);
+  names.forEach(scanName);
+  for (const o of objects) scan(o.name, o.path, o.data);
 } else {
   const listed = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: repoRoot, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 }).stdout.toString('utf8').split('\0');
-  for (const f of listed.filter((l) => l && isText(l))) {
+  for (const f of listed.filter(Boolean)) {
+    scanName(f);
     const abs = path.join(repoRoot, f);
     let st;
     try {
@@ -69,7 +91,7 @@ if (commit) {
     } catch {
       continue;
     }
-    if (st.isFile() && st.size <= 8 * 1024 * 1024) scan(f, fs.readFileSync(abs, 'utf8'));
+    if (st.isFile() && st.size <= 8 * 1024 * 1024) scan(f, f, fs.readFileSync(abs));
   }
 }
 if (findings.length > 0) {

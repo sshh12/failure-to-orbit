@@ -1,6 +1,6 @@
 /**
- * What a push of a commit would publish: every version of every file in the commits the remote does not have yet, and
- * their messages. The tip alone is not enough: a value written in one commit and taken out in the next is published too.
+ * What a push of a commit would publish: every version of every file in the commits the remote does not have yet, their
+ * names, and the messages. The tip alone is not enough: a value written in one commit and taken out in the next is published too.
  */
 import { spawnSync } from 'node:child_process';
 
@@ -20,17 +20,20 @@ function publishedCommits(cwd) {
   return known.filter((l) => l.startsWith('commit ') || l.startsWith('tag ')).map((l) => l.split(' ')[1]);
 }
 
-/** `{ commits, objects }`: how many commits are new, and `[name, contents]` of each file version and message in them. */
+/**
+ * Of the commits that are new: `objects`, the name and contents of each file version and message, and `names`, every path they
+ * touch. (Not the paths of the objects: a file that only moves has no new version, and one version is listed under one path.)
+ */
 export function unpublished(cwd, commit) {
   const range = [commit, '--not', ...publishedCommits(cwd)];
-  const commits = git(cwd, ['rev-list', ...range]).toString('utf8').split('\n').filter(Boolean);
+  const names = [...new Set(git(cwd, ['log', '-m', '--root', '--no-renames', '--name-only', '--format=', '-z', ...range]).toString('utf8').split('\0').filter(Boolean))];
   const listed = git(cwd, ['rev-list', '--objects', ...range]);
   const sizes = git(cwd, ['cat-file', '--batch-check=%(objecttype) %(objectname) %(objectsize) %(rest)'], listed).toString('utf8').split('\n');
   const wanted = sizes
     .map((l) => /^(blob|commit) (\S+) (\d+) ?(.*)$/.exec(l))
     .filter(Boolean)
     .map(([, type, id, size, name]) => ({ id, size: Number(size), name: type === 'commit' ? `commit ${id.slice(0, 10)}` : `${name} (version ${id.slice(0, 10)})`, path: name }));
-  return { commits: commits.length, objects: read(cwd, wanted) };
+  return { names, objects: read(cwd, wanted) };
 }
 
 function* read(cwd, wanted) {
