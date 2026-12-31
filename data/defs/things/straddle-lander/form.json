@@ -4,6 +4,7 @@
   "envelope": { "min": [-4.05, -0.12, -2.49], "max": [4.05, 8.25, 2.49] },
   "joints": [
     { "id": "hoist", "type": "slide", "parent": "", "at": [0, 5.84, 0], "axis": [0, -1, 0], "range": [0, 3], "channel": "hoist" },
+    { "id": "lines", "type": "slide", "parent": "", "at": [0, 5.84, 0], "axis": [0, -1, 0], "range": [0, 1.5], "channel": "hoist", "curve": [[0, 0], [3, 1.5]] },
     { "id": "door", "type": "hinge", "parent": "", "at": [1.43, 6.05, 2.03], "axis": [0, -1, 0], "range": [0, 90], "channel": "door" }
   ],
   "zones": [
@@ -55,6 +56,13 @@
     { "kind": "box", "at": [0, 7, -1.57], "size": [2.6, 1.1, 1.84], "surface": "steel" },
     { "kind": "box", "at": [0, 6, 1.59], "size": [2.8, 0.1, 1.8000000000000003], "surface": "deck-nonskid" },
     { "kind": "box", "at": [0, 8.2, 1.59], "size": [2.8, 0.1, 1.8000000000000003], "surface": "panel" },
+    { "kind": "box", "at": [-0.9, 7.5, 2.44], "size": [0.65, 0.8, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-0.15, 7.5, 2.44], "size": [0.65, 0.8, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [0.75, 7.5, 2.44], "size": [0.8, 0.8, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-0.9, 6.45, 2.44], "size": [0.65, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-0.15, 6.45, 2.44], "size": [0.65, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [0.75, 6.8, 0.74], "size": [0.7, 0.6, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-1.35, 7.5, 1.75], "size": [0.05, 0.8, 0.9], "surface": "panel" },
     { "kind": "box", "at": [-0.15, 6.94, 2.19], "size": [0.7, 0.18, 0.4], "surface": "panel" },
     { "kind": "box", "at": [-0.15, 6.48, 1.25], "size": [0.7, 0.14, 0.5], "surface": "fabric" },
     { "kind": "box", "at": [-0.15, 6.83, 0.97], "size": [0.7, 0.62, 0.1], "surface": "fabric" },

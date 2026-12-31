@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
-import type { DefLibrary, VehicleDef, VehicleKind } from '@/core/contracts/defs';
+import { describe, expect, it } from 'vitest';
+import type { VehicleDef, VehicleKind } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, Goal, LegModel, PlaceRef, PlanAnswer, PlanState, PlanWorld, SeenPort, Task } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -14,18 +14,14 @@ import { plan, planner } from '@/plan/plan';
 import { settleEntered, settleTask, type Crafts } from '@/plan/refs';
 import { chance, kilograms, oddsText } from '@/plan/say';
 import { afterBurn, capabilitiesOf, capsFrom, combinations, dvLeft, letGo, planStateOf } from '@/plan/state';
-import { createBodySystem, type BodySystem } from '@/sim/bodies';
+import { createBodySystem } from '@/sim/bodies';
 import { assembleVessel, computeMassProps, dockMerge, snapPose, vesselReadouts, type Vessel } from '@/sim/vessel';
 import { applyStageInstant } from '@/sim/vessel/staging';
 import { groundTrials, withHandling, type GroundRig } from '../../../tools/plan/trials';
 import { earthAir, loadLibrary, makeEnv } from '../sim-vessel/helpers';
 
-let defs: DefLibrary;
-let system: BodySystem;
-beforeAll(async () => {
-  defs = await loadLibrary();
-  system = createBodySystem(defs);
-});
+const defs = await loadLibrary();
+const system = createBodySystem(defs);
 
 const HOST = 'another-ship';
 
@@ -151,16 +147,14 @@ function expectAnswer(answer: PlanAnswer, about: string): void {
 }
 
 describe('a plan for every vehicle there is', () => {
-  it('answers every goal from everywhere with a plan or with whole sentences', () => {
+  it.each(Object.keys(defs.vehicles))('%s: answers every goal from everywhere with a plan or with whole sentences', (id) => {
     const w = world();
-    for (const id of Object.keys(defs.vehicles)) {
-      const stages = defs.vehicles[id]!.stages.length;
-      for (const [where, fired] of [['pad', 0], ['falling', 1], ['orbit', 2], ['orbit', stages], ['ground of the Moon', stages - 1]] as const) {
-        const { v, env } = vesselAt(id, where, fired);
-        const s = planStateOf(v, env, 1000);
-        const caps = capabilitiesOf(defs, v);
-        for (const goal of GOALS) expectAnswer(plan(s, caps, w, goal, 1000), `${id} ${where}: ${JSON.stringify(goal)}`);
-      }
+    const stages = defs.vehicles[id]!.stages.length;
+    for (const [where, fired] of [['pad', 0], ['falling', 1], ['orbit', 2], ['orbit', stages], ['ground of the Moon', stages - 1]] as const) {
+      const { v, env } = vesselAt(id, where, fired);
+      const s = planStateOf(v, env, 1000);
+      const caps = capabilitiesOf(defs, v);
+      for (const goal of GOALS) expectAnswer(plan(s, caps, w, goal, 1000), `${id} ${where}: ${JSON.stringify(goal)}`);
     }
   });
 

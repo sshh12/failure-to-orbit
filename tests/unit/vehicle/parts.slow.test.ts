@@ -73,6 +73,9 @@ function reachAboveTop(def: PartDef): number {
   return h;
 }
 
+/** Both ends of the ladders of a part, which stand outside its walls and hang below it. */
+const rungEnds = (def: PartDef): Vec3Tuple[] => (def.form?.ladders ?? []).flatMap((l) => [l.from, l.to]);
+
 /**
  * The radius a part's model reaches BY DESIGN, m: the part's radius for every part but a station module with a
  * docking alcove (generator 'module.hab', `alcoves`), whose land carries the flange of a port stood on its side:
@@ -80,6 +83,7 @@ function reachAboveTop(def: PartDef): number {
  * axis of a 2.2 m barrel: its flange's sides stand 2.47 m from the axis), so the land's side edges stand there too.
  */
 function radiusByDesign(def: PartDef): number {
+  if (def.form?.ladders.length) return Math.max(def.bounds.radius, ...rungEnds(def).map(([x, , z]) => Math.hypot(x, z)));
   if (def.visual?.generator !== 'module.hab') return def.bounds.radius;
   return Math.max(def.bounds.radius, ...habAlcoves(def.visual.params, `visuals/parts/${def.id}`).map(habAlcoveReach));
 }
@@ -98,8 +102,8 @@ describe('part visuals', () => {
       const def = defs.parts[id]!;
       expect(def.visual, `data/defs/visuals/parts/${id}.json`).not.toBeNull();
       expect(hasGenerator(def.visual!.generator), `generator "${def.visual!.generator}" of ${id}`).toBe(true);
-      // The same file is also a section of the library.
-      expect(defs.sections[`visuals/parts/${id}`]).toBeDefined();
+      // The same file is also a section of the library, unless the look of a thing names the generator.
+      if (!def.look) expect(defs.sections[`visuals/parts/${id}`]).toBeDefined();
     }
     expect(generatorIds().length).toBeGreaterThanOrEqual(12);
   });
@@ -145,9 +149,11 @@ describe('part visuals', () => {
   });
 
   it('open components are only sheets and bands, never structure', () => {
-    const allowed = new Set(['band', 'frame', 'weld', 'corrugation', 'hatband', 'throat-ring', 'lip-ring', 'boot', 'sep-joint', 'clamp-band', 'strap', 'skirt-band', 'case-band', 'nozzle-band', 'core-band', 'foil', 'well', 'sleeve', 'pad-foil', 'capsule-skin', 'capsule-reveal', 'capsule-door', 'pane', 'placard', 'rime',
+    const allowed = new Set(['band', 'frame', 'weld', 'corrugation', 'hatband', 'throat-ring', 'lip-ring', 'boot', 'sep-joint', 'clamp-band', 'strap', 'skirt-band', 'case-band', 'nozzle-band', 'core-band', 'foil', 'well', 'sleeve', 'pad-foil', 'capsule-skin', 'capsule-reveal', 'capsule-door', 'capsule-door-back', 'lining', 'pane', 'placard', 'rime',
       // The boost cover is a shell with glazed ports cut through it, like the capsule's skin.
       'boost-cover', 'port-reveal', 'port-pane',
+      // The wall of a fairing with a door cut through it: a frame laps the edges.
+      'petal-cut',
       // Blanket close-outs laid flat across a base (sheets with planar texture coordinates).
       'deck', 'closeout']);
     for (const id of shownPartIds()) {
@@ -169,12 +175,13 @@ describe('part visuals', () => {
         const c = boundingCylinder([g]);
         const size = Math.max(def.bounds.radius, def.bounds.yMax - def.bounds.yMin);
         const tol = 0.05 * size;
-        const reach = reachAboveTop(def);
+        const reach = Math.max(reachAboveTop(def), ...(def.form?.rails ?? []).flatMap((r) => r.points.map(([, y]) => y - def.bounds.yMax)));
         const radius = radiusByDesign(def);
-        rows.push(`${p.def.padEnd(28)} r ${c.radius.toFixed(3)} / ${def.bounds.radius}${radius > def.bounds.radius ? ` (alcove lands to ${radius.toFixed(3)})` : ''}   y ${c.yMin.toFixed(3)} .. ${c.yMax.toFixed(3)} / ${def.bounds.yMin} .. ${def.bounds.yMax}${reach > 0 ? ` (+ ${reach} of petals)` : ''}`);
+        rows.push(`${p.def.padEnd(28)} r ${c.radius.toFixed(3)} / ${def.bounds.radius}${radius > def.bounds.radius ? ` (by design to ${radius.toFixed(3)})` : ''}   y ${c.yMin.toFixed(3)} .. ${c.yMax.toFixed(3)} / ${def.bounds.yMin} .. ${def.bounds.yMax}${reach > 0 ? ` (+ ${reach.toFixed(2)} of petals or rails)` : ''}`);
         expect(Math.abs(c.radius - radius), `${p.def}: radius ${c.radius} vs ${radius}`).toBeLessThanOrEqual(0.05 * def.bounds.radius);
-        expect(Math.abs(c.yMin - def.bounds.yMin), `${p.def}: yMin ${c.yMin} vs ${def.bounds.yMin}`).toBeLessThanOrEqual(tol);
-        expect(Math.abs(c.yMax - (def.bounds.yMax + reach)), `${p.def}: yMax ${c.yMax} vs ${def.bounds.yMax}${reach > 0 ? ` + ${reach} of petals` : ''}`).toBeLessThanOrEqual(tol);
+        const foot = Math.min(def.bounds.yMin, ...rungEnds(def).map(([, y]) => y));
+        expect(Math.abs(c.yMin - foot), `${p.def}: yMin ${c.yMin} vs ${foot}`).toBeLessThanOrEqual(tol);
+        expect(Math.abs(c.yMax - (def.bounds.yMax + reach)), `${p.def}: yMax ${c.yMax} vs ${def.bounds.yMax}${reach > 0 ? ` + ${reach} of petals or rails` : ''}`).toBeLessThanOrEqual(tol);
       }
     }
     console.log(rows.join('\n'));
@@ -454,12 +461,15 @@ function distToSegment(r: number, y: number, a: [number, number], b: [number, nu
   return Math.hypot(r - a[0] - dx * t, y - a[1] - dy * t);
 }
 
+/** The outside of a cabin; a hatch that opens is a model of its own. */
+const SHELL = ['shield', 'body', 'hatch'];
+
 /**
  * The heat shield and the back shell of a capsule as one mesh: they are two models (the shield is drawn at its
  * own temperature) whose rims meet vertex for vertex.
  */
-function capsuleShell(visual: PartVisual, lod = 0, names: readonly string[] = ['shield', 'body']): Pick<BuiltMesh, 'positions' | 'indices' | 'meta'> {
-  const meshes = names.map((name) => visual.models[name]!.lods[lod]!);
+function capsuleShell(visual: PartVisual, lod = 0, names: readonly string[] = SHELL): Pick<BuiltMesh, 'positions' | 'indices' | 'meta'> {
+  const meshes = names.flatMap((name) => visual.models[name]?.lods[lod] ?? []);
   const positions = new Float32Array(meshes.reduce((n, m) => n + m.positions.length, 0));
   const indices = new Uint32Array(meshes.reduce((n, m) => n + m.indices.length, 0));
   const triComponent = new Uint16Array(indices.length / 3);
@@ -508,7 +518,7 @@ describe('capsule exterior and the shared mould line', () => {
     for (const { def, ml } of list) {
       // (A cabin without a heat shield closes its widest ring with a flat bulkhead, which is not the mould line.)
       const shielded = def.modules.some((m) => m.type === 'heatShield');
-      const mesh = capsuleShell(visualOf(def.id), 0, shielded ? ['shield', 'body'] : ['body']);
+      const mesh = capsuleShell(visualOf(def.id), 0, shielded ? SHELL : SHELL.slice(1));
       const R = ml.heatShield.radiusOfCurvature;
       const centreY = ml.heatShield.apexY + R;
       const shield = ml.profile.filter((p) => p[1] <= ml.heatShield.maxDiameterY + 1e-9);
@@ -676,10 +686,11 @@ describe('capsule exterior and the shared mould line', () => {
         }
       }
       expect(Math.abs(innerMost - ml.hatch.window.radius), `hatch window radius ${innerMost}`).toBeLessThanOrEqual(0.002);
-      const glass = visual.models['glass']!.lods[0]!;
+      const glass = capsuleShell(visual, 0, ['glass', 'hatch']);
       let paneR = 0;
       let panes = 0;
-      for (let v = 0; v < glass.positions.length / 3; v++) {
+      for (const [k, v] of glass.indices.entries()) {
+        if (glass.meta.tags[glass.meta.triComponent[Math.floor(k / 3)]!] !== 'pane') continue;
         const [a, b, n] = local(v, glass.positions);
         if (Math.hypot(a, b) > 0.5 || Math.abs(n) > 0.2) continue;
         paneR = Math.max(paneR, Math.hypot(a, b));
