@@ -318,6 +318,8 @@ export interface ExposureInfo {
 
 /** The Renderer contract plus what labs, tests and the app shell need from the core. */
 export interface CoreRenderer extends Renderer {
+  /** Whether the last `render` drew to the canvas: after a cut it keeps its picture until the new view's exposure is known, and has none to copy meanwhile. */
+  readonly canvasDrawn: boolean;
   readonly core: CoreApi;
   readonly resources: CoreSharedResources;
   readonly canvas: HTMLCanvasElement;
@@ -958,6 +960,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let historyReset = true;
   /** The canvas has no picture to keep: it is new, or was resized. */
   let canvasEmpty = true;
+  let canvasDrawn = false;
   // Stages a measurement page has switched off (CoreDebugHandle.setStages); all on in the game (but the two exposures,
   // request core-22: off until the lead turns them on).
   const twoAsked = pageQuery.get('coretwo') ?? VITE_ENV?.VITE_CORE_TWO;
@@ -1633,7 +1636,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     historyReset = false;
     // (A canvas that is not drawn to keeps its last picture: a view cut to is shown from the first frame whose exposure is
     // known. One that is told, held or hinted is known at once, and a canvas that has just been resized is empty.)
-    if (!meter.uncounted || evOverride !== null || evHeld !== null || hint || canvasEmpty) {
+    canvasDrawn = !meter.uncounted || evOverride !== null || evHeld !== null || !!hint || canvasEmpty;
+    if (canvasDrawn) {
       canvasEmpty = false;
       const canvasView = context.getCurrentTexture().createView({ label: 'canvas' });
       runRasterHook(
@@ -1693,6 +1697,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     core,
     resources,
     canvas,
+    get canvasDrawn() {
+      return canvasDrawn;
+    },
     get frameContext() {
       return frameContext;
     },
