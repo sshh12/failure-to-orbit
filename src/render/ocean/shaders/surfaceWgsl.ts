@@ -1507,9 +1507,11 @@ struct FsOut {
       let width = min(laceHalf * (2.0 + 1.2 * laceHalf), 1.0);
       let low = clamp(laceT - laceHalf, 0.0, 1.0 - width);
       let high = low + width;
-      let under = max(min(vec2f(low, high), vec2f(1.0 - solid)) - edge, vec2f(0.0));
+      // (The white is torn at the grain of its bubbles, open water in the breaks: whole, a fresh cap close by is a sheet of paper.)
+      let core = 1.0 - solid - 2.0 * min(min(solid, 1.0 - solid), 0.2) * (laceFine - 0.5);
+      let under = max(min(vec2f(low, high), vec2f(core)) - edge, vec2f(0.0));
       let film = tailFilm * saturate(1.0 - 0.09 / density) * 2.0 * laceFine * (under.y * under.y * under.y - under.x * under.x * under.x) / (width * density * density);
-      let white = saturate((high - (1.0 - solid)) / width);
+      let white = saturate((high - core) / width);
       foamOpaque = (white + film) * drawn;
       thick = white / max(white + film, 1e-4);
       // (The white is thickest, and palest, where the lace is highest; the mean over all of it stays.)
@@ -1537,9 +1539,12 @@ struct FsOut {
       let film = 0.32 / 0.75 * (1.0 - 0.45 * filmy) * filmEdge;
       foamOpaque = cover * mix(film * (0.5 + 0.5 * laceFine), 1.0, thick);
     }
-    foamShade = 0.9 + 0.2 * (laceFine - 0.5) + lump;
-    // (A foam 3 cm thick where T is 0.3 above the threshold; the solid core is flatter, bubbles only.)
-    foamSlope = slopeT * (0.1 * mix(1.0, 0.4, thick));
+    // (The white of a whitecap is a heap of tufts: steeper than any old foam and dark between them, but nowhere brighter than
+    // the light that falls on it.)
+    let tufts = tail * thick;
+    foamShade = 0.9 + min(mix(0.2, 0.6, tufts) * (laceFine - 0.5), 0.1) + lump;
+    // (A foam 3 cm thick where T is 0.3 above the threshold; any other solid core is flatter, bubbles only.)
+    foamSlope = slopeT * mix(0.1 * mix(1.0, 0.4, thick), 0.14, tufts);
     let fl = length(foamSlope);
     if (fl > 0.9) { foamSlope *= 0.9 / fl; }
   }
