@@ -169,9 +169,13 @@ export function forThumbs(text: string, called: Called): string {
   return out.replace(/(\S+) ([←→↑↓])((?: \1 [←→↑↓])+)/g, (_, name: string, first: string, more: string) => `${name} ${first}${more.replaceAll(`${name} `, '')}`);
 }
 
-/** `first`: the control that has to be tapped before the one the text names is on the glass. */
-export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null): DockingCardView {
-  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${forThumbs(v.text, called)}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
+/**
+ * `first`: the control that has to be tapped before the one the text names is on the glass. `roll`: how far the ship is to roll, right
+ * positive: of all that the card asks for it is the one thing whose way its numbers do not show.
+ */
+export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, roll = 0): DockingCardView {
+  const text = forThumbs(v.text, called).replace(/\bRoll with (\w+) ← →/, (_, name: string) => `Twist the ${name.toLowerCase()} to the ${roll < 0 ? 'left' : 'right'}`);
+  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${text}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
 }
 
 /** `firstOf`: the control that has to be tapped before the one of this name is on the glass; null: it is there. */

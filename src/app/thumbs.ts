@@ -330,7 +330,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const card = cardForThumbs(v, called, firstOf);
       return alone ? { ...card, text: card.text.replace('Touch the stick to take over', `${TAKE_OVER.label} gives you the ship`) } : card;
     },
-    docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null) : v),
+    docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null, g.snapshot().readouts.docking?.rollDeg) : v),
     press(name) {
       act(name);
       // (What opens in its place or changes the view is looked at next; switches are pressed one after the other.)

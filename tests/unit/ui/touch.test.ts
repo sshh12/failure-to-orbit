@@ -358,6 +358,9 @@ describe('the words for thumbs', () => {
     expect(words('turn').namedIn('Hands off.')).toBeNull();
     const card = { title: '', text: advice, tone: 'do', scope: null, action: null } as const;
     expect(dockingForThumbs(card, called, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑ ↓: 0.1 to 0.3 m/s at the touch.');
+    const roll = { ...card, text: 'Roll with Ball ← Ball → until the roll reads zero.' };
+    expect(dockingForThumbs(roll, called, null, -30).text).toBe('Twist the ball to the left until the roll reads zero.');
+    expect(dockingForThumbs(roll, called, null, 30).text).toBe('Twist the ball to the right until the roll reads zero.');
   });
 
   it('never speak of a key', () => {
