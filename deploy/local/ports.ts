@@ -10,6 +10,8 @@ export interface StackPorts {
   bucket: number;
   shell: number;
   game: number;
+  /** The game's next process while it takes over from the one before (the launcher's `rollout`); the two take turns. */
+  gameNext: number;
   /** The launcher's control port (stop, kill, start a process of the stack). */
   ctl: number;
   pg: number;
@@ -23,7 +25,7 @@ export function portsOfSlot(held: string | undefined): StackPorts | null {
   const slot = /(?:^|,)heavy-stack-(\d+)\.lock(?:,|$)/.exec(held ?? '')?.[1];
   if (slot === undefined) return null;
   const base = FIRST + BLOCK * Number(slot);
-  return { page: base, bucket: base + 1, shell: base + 2, game: base + 3, ctl: base + 12, pg: base + 20 };
+  return { page: base, bucket: base + 1, shell: base + 2, game: base + 3, gameNext: base + 4, ctl: base + 12, pg: base + 20 };
 }
 
 /** Is something listening on the port (127.0.0.1)? */

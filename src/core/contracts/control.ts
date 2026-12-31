@@ -1,5 +1,5 @@
 import type { FrameRef } from './frames';
-import type { GoalId, PartKey } from './ids';
+import type { AccountId, GoalId, PartKey } from './ids';
 import type { Quat } from '../math/quat';
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 
@@ -155,6 +155,8 @@ export interface Offer {
   score: number;
   /** Null = possible. Else one sentence, and the button is grey. */
   blocked: string | null;
+  /** Who has the thing now, such as the seat; null = nobody. (The simulation knows no callsigns: the page says them.) */
+  by: AccountId | null;
   /** Seconds the button must be held; 0 = a press. */
   hold: number;
 }

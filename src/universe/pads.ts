@@ -434,7 +434,7 @@ function tellSite(u: UniverseCore, siteId: string, why: LaunchDelay['kind'] | nu
 export function serveQueue(u: UniverseCore, siteId: string, clockId: string): void {
   const clock = u.clockOf(clockId);
   if (!clock) return;
-  for (let guard = 0; guard < 1000; guard++) {
+  for (let guard = 0; guard < 1000 && !u.launchesHeld; guard++) {
     const tick = u.tickOf(clock);
     // (Who is there: a request whose session has lost its socket keeps its place and is passed over, N7.)
     const left = waiting(u, siteId, clockId).filter((q) => !absent(u, q));
@@ -613,6 +613,7 @@ function seatWarmed(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
   const pilot = entry ? u.pilot(entry.principal) : undefined;
   // (`dropQueued` frees the booking of the request it ends.)
   if (entry === null) return freeBooking(u, pad, interval);
+  if (u.launchesHeld) return;
   if (!clock || !pilot) return dropQueued(u, entry, 'The launch could not be seated');
   const tick = u.tickOf(clock);
   // (A clock that warps may have run past the ticks that were booked: the pad is booked anew where the clock is.)
