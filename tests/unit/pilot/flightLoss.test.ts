@@ -1,7 +1,7 @@
 /** What a player reads when the ship is gone: the first thing that went wrong, with the numbers of that moment. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { SimSnapshot } from '@/core/contracts/sim';
+import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { FlightLossWatch, type FlightLoss } from '@/pilot/flightLoss';
@@ -80,6 +80,26 @@ describe('why the ship was lost', () => {
     expect(loss?.cause).toMatch(/^Hit the ground at \d+ m\/s$/);
     expect(loss?.advice).toMatch(/no air/);
     expect(loss?.advice).not.toMatch(/parachute/i);
+  });
+
+  it('nor where the air is too thin for one, and a ship that spun apart in orbit is not told of the air', async () => {
+    const session = createSession(defs, 'qa-drogues', { terrain: fleetTerrain(defs) });
+    await session.ready;
+    const s = session.snapshot();
+    const id = s.activeVesselId!;
+    const lost = (event: Partial<SimEvent>, change: Partial<VesselSnapshot>, airDensity: number): string => {
+      const watch = new FlightLossWatch(defs.bodies);
+      const flies = { ...s, readouts: { ...s.readouts, dynamicPressure: 0 }, vessels: s.vessels.map((v) => (v.id === id ? { ...v, ...change, aero: { ...v.aero, airDensity } } : v)) };
+      watch.update(flies);
+      watch.update({ ...flies, events: [{ vesselId: id, ut: s.simUt, ...event } as SimEvent] });
+      return (watch.loss ?? watch.damage)!.advice!;
+    };
+    const hit = { type: 'vesselRemoved', reason: 'impact' } as const;
+    expect(lost(hit, { bodyId: 'mars' }, 0.015)).toMatch(/too thin for a parachute.*brake with the engines/);
+    expect(lost(hit, {}, 1.2)).toMatch(/open the parachutes/);
+    const breaks = { type: 'jointBroken' } as const;
+    expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1e-9)).toMatch(/turned too fast/);
+    expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1.2)).toMatch(/turned over/);
   });
 
   it('a ship that breaks up while the connection is lost, or in the first seconds after, is not her pilot\'s fault', async () => {
