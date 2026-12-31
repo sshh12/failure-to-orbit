@@ -1361,6 +1361,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     // Shadow cascades are planned before prepare so features can cull against them.
     const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
     const shadowTargets = runCpu('core.shadowPlan', () => shadows.update(frame, snapshot, camera, defs, shineAtCamera(shine, frameIds, snapshot, defs, camera.positionRoot)));
+    if (shadows.nightLight) frame.shadowDirRoot = shadows.nightLight;
 
     // Material textures that have arrived are written here, a few pieces a frame (mesh/textureLoads.ts).
     runCpu('core.textures', () => textures.uploadFrame());

@@ -702,7 +702,9 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
         const night = rt.override?.night ?? Math.max(0, Math.min(1, (3 - sunEl) / 4));
         const reach = Math.max(rt.radius + FOREIGN_SPOT_REACH, night > 0.05 ? rt.lampRadius : 0);
         const centreRel = v3.add(pose.centerRelCam, quat.rotate(pose.qFixedToRoot, rt.centre));
-        if (!viewCull.visible(centreRel, reach, v3.neg(pose.sunDir), sinEl > LOW_SUN_SIN ? (reach + SHADOW_DROP) / sinEl : Infinity)) {
+        const light = frame.shadowDirRoot ?? pose.sunDir;
+        const sinLight = v3.dot(quat.rotate(pose.qFixedToRoot, rt.up), light);
+        if (!viewCull.visible(centreRel, reach, v3.neg(light), sinLight > LOW_SUN_SIN ? (reach + SHADOW_DROP) / sinLight : Infinity)) {
           stats.culled++;
           if (!rt.culled) {
             // Seen again, it stands as a pad seen for the first time: its arms at their targets, every LOD

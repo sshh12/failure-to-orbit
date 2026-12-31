@@ -273,9 +273,9 @@ come from float64, and `altitudeAt()` of `atmosphere_common`. `length(center) - 
 | `rings` | `ringSunTransmittance(pos, sunDir)` |
 | `atmosphere_common` | Table mappings, `altitudeAt`, `atmosphereSunTransmittance` |
 | `far_atmosphere` | `farShellTransmittance`, for something behind a planet's limb |
-| `shadows` | `sampleSunShadow`, `sampleSunShadowSoft`, `sampleSunShadowHard` |
+| `shadows` | `sampleSunShadow`, `sampleSunShadowSoft`, `sampleSunShadowHard`; `sampleShineShadow` for the light of a moon or planet |
 | `shadow_pass` | `shadowPass.viewProj`, for casters |
-| `cloud_shadow` | `cloudLight`, `cloudShadow` |
+| `cloud_shadow` | `cloudLight`, `cloudShadow`; `cloudBeamShare` for a light from any direction |
 | `transparency` | `applyAtmosphere`, `shellScatterAt` |
 | `upsample` | `upsampleDepthAware` |
 | `local_lights` | `localLightSample` |
@@ -386,7 +386,8 @@ let sun = frame.sunIlluminance.rgb * sunVisibility(pos, e)
 - `atmosphereSunTransmittance` does not contain the planet's own shadow. That is `sunVisibility`.
 - **Ambient has two sources and they are alternatives.** Terrain and water take the sky table, hardware takes the
   environment probe, which already contains the sky. Adding both lights the surface twice.
-- Planetshine has no shadow map; the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
+- Planetshine: by night, where the star gives nothing, the cascades serve the brightest other body in the sky
+  (`sampleShineShadow`; not on water). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
 
 **Local lights.** Push a `LocalLight` in `prepare`: point, capsule (a line) or spot, intensity in candela. Push every
 lamp there is: the core drops the ones whose range is out of the picture and keeps 256, the brightest at the camera first,
@@ -413,7 +414,8 @@ for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) { /* localLi
 
 ## 11. Shadows
 
-Up to 8 cascades, with radii from 12 m to 1500 km around the camera (`CASCADE_RADII`), and one for a whole distant body.
+One set of maps: the star's by day, the brightest planet's or moon's by night (`frame.shadowDirRoot` is then the direction to
+it; choose casters by it). Up to 8 cascades, with radii from 12 m to 1500 km around the camera (`CASCADE_RADII`), and one for a whole distant body.
 Near ones are drawn every frame, far ones every few frames.
 
 **To receive** in a forward shader: binding set `shadow`, `#include "shadows"`, then
@@ -515,7 +517,7 @@ a plume or a ring. Tell it, in `prepare`, every frame the thing is in view:
 | Call | For |
 |---|---|
 | `core.addEmissiveHint(luminance, coverage)` | Something that glows: a plume, a fireball. cd/m² and the share of the frame it covers |
-| `core.addEmissiveHint(l, c, true)` | The same, seen through a cabin's windows |
+| `core.addEmissiveHint(0, 0, true)` | One may stand in a cabin's windows: the meter measures how bright they show it |
 | `core.addEmissiveHint(l, c, false, region, lights)` | `region` lets the meter measure what was drawn; `lights` says it lights the scene around it, so at night the flame may clip |
 | `core.addLitHint(luminance, coverage)` | A transparent surface the sun lights, such as rings |
 | `core.addLitHint(l, c, true)` | An opaque one that should set the exposure, such as a giant's disc |

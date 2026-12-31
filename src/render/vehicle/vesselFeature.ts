@@ -725,8 +725,9 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const fromBody = v3.sub(centre, body.centerRelCam);
     const r = Math.max(v3.len(fromBody), 1);
     const height = Math.max(0, r - defs.bodies[vessel.bodyId]!.radius);
-    const sinEl = v3.dot(fromBody, body.sunDir) / r;
-    return viewCull.visible(centre, reach, v3.neg(body.sunDir), sinEl > LOW_SUN_SIN ? (height + reach + SHADOW_DROP) / sinEl : Infinity);
+    const light = frame.shadowDirRoot ?? body.sunDir;
+    const sinEl = v3.dot(fromBody, light) / r;
+    return viewCull.visible(centre, reach, v3.neg(light), sinEl > LOW_SUN_SIN ? (height + reach + SHADOW_DROP) / sinEl : Infinity);
   };
 
   /** Add the item whose place `rows` and `prevRows` hold (camera-relative) to the batches: the LOD the camera sees, and its casters. */
@@ -928,8 +929,10 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   const drawVessel = (frame: FrameContext, vessel: VesselSnapshot, plan: VesselPlan, parent: PosePair, centre: Vec3, fade: number, atRest: boolean): void => {
     const glass = exteriorGlass && frame.camera.insideVesselId !== vessel.id;
     look.bodyFixed = atRest;
-    const sun = frame.sun.dirRoot;
-    const fineCasts = v3.len(v3.addScaled(centre, sun, -v3.dot(centre, sun))) - plan.radius * BOUNDS_SLACK < FINE_CASTER_REACH;
+    instanceRows(vesselRows, parent.originRelCam, parent.q, 1, 1, 1);
+    instanceRows(prevVesselRows, parent.prevOriginRelCam, parent.prevQ, 1, 1, 1);
+    const light = frame.shadowDirRoot ?? frame.sun.dirRoot;
+    const fineCasts = v3.len(v3.addScaled(centre, light, -v3.dot(centre, light))) - plan.radius * BOUNDS_SLACK < FINE_CASTER_REACH;
     // ---- far or not
     const far = plan.far;
     const size = lodSelector.sizePxAt(centre.x, centre.y, centre.z, plan.radius);

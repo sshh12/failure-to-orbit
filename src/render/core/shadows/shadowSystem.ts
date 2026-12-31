@@ -12,6 +12,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { SHADOW_CASCADE_FLOATS, SHADOW_UNIFORM_BYTES } from '../resources';
 import { bodyToSphere } from '../frame/math';
 import { SHADOW_MAX_CASCADES } from '../shaders/chunksLighting';
+import type { Vec3 } from '@/core/math';
 import { createTextureChecked } from '../util/gpu';
 import { CascadeScheduler, type CascadeFrame, type PlanInput, type PlanShine } from './cascadeMath';
 
@@ -96,6 +97,11 @@ export class ShadowSystem {
     }
     this.device.queue.submit([enc.finish()]);
     this.resources.publish('shadow.cascades', texture.createView({ label: 'shadow.cascades', dimension: '2d-array' }));
+  }
+
+  /** Where the finest cascade round the camera has its light from while that is not the star (`FrameContext.shadowDirRoot`). */
+  get nightLight(): Vec3 | null {
+    return this.frames.find((c) => c.desired.fit === 'camera')?.light.dirRoot ?? null;
   }
 
   /** Drop every cascade capture: the next frame renders all of them from nothing (CoreRenderer.renderExact). */

@@ -676,6 +676,12 @@ export interface FrameContext {
   vesselPose(id: string): VesselPose | undefined;
   /** The star as seen from the camera: unit direction (ROOT axes), illuminance (lux), colour, angular radius. */
   sun: { dirRoot: Vec3; illuminance: number; color: Vec3Tuple; angularRadius: number; bodyId: string };
+  /**
+   * By night, where the shadow maps near the camera hold the shadows of a moon's or planet's light: the unit direction to
+   * it (ROOT axes). A feature that chooses what it casts, or what may still be seen of a shadow, goes by it; absent, by
+   * the star's direction. Set before `prepare`.
+   */
+  shadowDirRoot?: Vec3;
   /** Multiply photometric radiance by this before writing to the HDR target (then clamp with writeHdr). */
   exposure: number;
   ev100: number;
