@@ -192,7 +192,7 @@ export class Guide {
       switch (wish.kind) {
         case 'fly':
           this.channels = wish.out.channels;
-          for (const p of wish.out.setPoints) if (p.kind === 'value' && p.id === 'cutAtKg') this.cutAt = p.value;
+          for (const p of wish.out.setPoints) if (p.kind === 'value' && p.id === 'cutAtKg' && Number.isFinite(p.value)) this.cutAt = p.value;
           for (const { action, arg } of wish.out.acts) this.ask(action, arg, seen);
           break;
         case 'plan':

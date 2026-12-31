@@ -149,7 +149,7 @@ export class ShardRig implements WorldServer {
     };
     const core: ShardCore = new ShardCore({
       defs: context.defs,
-      terrain: flatTerrain(context.defs),
+      terrain: flatTerrain(context.defs, context.heights),
       settings,
       now: () => context.scheduler.now(),
       wall: () => this.wall(),

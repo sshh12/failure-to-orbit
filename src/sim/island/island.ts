@@ -50,8 +50,9 @@ import { wakeUnsupported } from './rest';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
 import { type Somebody, putPeople, somebody } from './persons';
+import { everybodyRests } from './walks';
 import type { Seat } from './seats';
-import { offersFor } from './uses';
+import { offersFor, pressOf } from './uses';
 import type { Doorway } from './doorways';
 import type { Shown } from '../person/offers';
 import type { Surroundings } from './surroundings';
@@ -244,6 +245,14 @@ export class IslandImpl implements Island {
 
   person(accountId: string): Somebody | null {
     return somebody(this, accountId);
+  }
+
+  everybodyRests(): boolean {
+    return everybodyRests(this);
+  }
+
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean {
+    return pressOf(this, act) !== null;
   }
 
   putPeople(records: Iterable<Omit<Person, 'values'>>): void {

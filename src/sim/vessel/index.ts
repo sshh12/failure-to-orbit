@@ -49,6 +49,8 @@ export {
   setLights,
   toggleLights,
   setRcsEnabled,
+  switchedThrusters,
+  thrustersAnswer,
   setFineControl,
   type StagingResult,
 } from './staging';

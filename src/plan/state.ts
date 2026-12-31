@@ -17,7 +17,7 @@ import { portFrame } from '@/sim/contact/capture';
 import { computeAuthority } from '@/sim/control/allocation';
 import { isAboard } from '@/sim/control/stations';
 import { aeroOut, evalAero, refreshAeroCoefficients } from '@/sim/dynamics/aero';
-import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
+import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, setRcsEnabled, shownRadarAltitude, stagingInfo, structureOf, switchedThrusters, thrustersAnswer, type PartRuntime, type Vessel } from '@/sim/vessel';
 import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
 import { isGroundFixed } from '@/sim/vessel/massProps';
@@ -262,7 +262,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
     resources,
     configuration: {
       legs: legsDeployed(vessel, craft) === true,
-      rcs: vessel.rcsEnabled,
+      rcs: thrustersAnswer(vessel),
       chutes,
       clamped: vessel.hold === 'clamps',
       carried: host?.carries ?? false,
@@ -542,11 +542,11 @@ function glideOf(vessel: Vessel, parts: readonly PartRuntime[]): Space['glide'] 
 }
 
 /** Thrusters pushing along each axis: a thruster asked to push that way gives its share, as the simulation fires it. */
-function thrustersOf(vessel: Vessel): { rcs: Space['rcs']; exhaust: number } {
+function thrustersOf(thrusters: readonly Thruster[]): { rcs: Space['rcs']; exhaust: number } {
   const rcs: Space['rcs'] = [0, 0, 0, 0, 0, 0];
   let force = 0;
   let flow = 0;
-  for (const { def, force: dir } of structureOf(vessel).fitted.rcs) {
+  for (const { def, force: dir } of thrusters) {
     def.thrusters.forEach(({ thrust }, t) => {
       force += thrust;
       flow += thrust / (def.isp * G0);
@@ -559,14 +559,7 @@ function thrustersOf(vessel: Vessel): { rcs: Space['rcs']; exhaust: number } {
   return { rcs, exhaust: flow > 0 ? force / flow : 0 };
 }
 
-type Thruster = ReturnType<typeof structureOf>['fitted']['rcs'][number];
-
-/** Those that answer now: a stage that is still to come has not switched its own on. With none on, all there are. */
-function switchedOn(vessel: Vessel): readonly Thruster[] {
-  const { rcs } = structureOf(vessel).fitted;
-  const on = rcs.filter((r) => r.state.enabled);
-  return on.length > 0 ? on : rcs;
-}
+type Thruster = ReturnType<typeof switchedThrusters>[number];
 
 /** kg in the tanks they draw from. */
 function feedOf(vessel: Vessel, rcs: readonly Thruster[]): number {
@@ -606,8 +599,7 @@ function heldOf(rcs: readonly Thruster[]): Space['held'] {
 /** rad/s^2 about each axis by the simulation's own reckoning, with the named engines at rest or at full thrust. Changes `vessel`. */
 function turning(vessel: Vessel, burning: ReadonlySet<string>): Vec3Tuple {
   const st = structureOf(vessel);
-  vessel.rcsEnabled = true;
-  for (const r of st.fitted.rcs) r.state.enabled = true;
+  setRcsEnabled(vessel, true);
   for (const e of st.fitted.engine) {
     e.rt.lit = burning.has(vessel.parts[e.part]!.instanceId) && !e.def.fixedBurn;
     e.state.thrust = e.rt.lit ? e.def.thrustVac : 0;
@@ -705,10 +697,10 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
     for (const m of p.def.modules) if (m.type === 'latch') latches.push({ key: key(p), item: m.at, accepts: [m.cls], carries: m.load });
   });
   const has = (type: 'engine' | 'rcs'): boolean => parts.some((p) => p.def.modules.some((m) => m.type === type));
-  const thrusters = switchedOn(vessel);
+  const thrusters = switchedThrusters(vessel);
   const turn = turning(vessel, new Set());
   const held = heldOf(thrusters);
-  const { rcs, exhaust } = thrustersOf(vessel);
+  const { rcs, exhaust } = thrustersOf(thrusters);
   const qAlpha = Math.min(...parts.map((p) => (p.parent < 0 ? undefined : p.def.joint.maxQAlpha) ?? Infinity));
   return {
     vehicle: vehicleId,

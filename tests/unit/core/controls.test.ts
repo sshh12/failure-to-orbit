@@ -46,7 +46,8 @@ describe('every seat, with any one device', () => {
       const channels = profile.channels.filter((c) => !c.by && c.range !== 'dir').flatMap((c) => c.flags?.map((f) => `${c.id}.${f}`) ?? [c.id]);
       for (const device of INPUT_DEVICES) {
         for (const c of channels) if (++asked && movers(scheme, c, device).length === 0) missing.push(`${profile.id}: ${c} by ${device}`);
-        for (const a of profile.actions) if (++asked && ways(scheme, a.id, device).length === 0) missing.push(`${profile.id}: ${a.id} by ${device}`);
+        // (A way to follow is a plan's to say: there is no key for it.)
+        for (const a of profile.actions) if (a.arg !== 'path' && ++asked && ways(scheme, a.id, device).length === 0) missing.push(`${profile.id}: ${a.id} by ${device}`);
       }
     }
     expect(missing).toEqual([]);
@@ -162,7 +163,7 @@ describe('a wrong file', () => {
     ['a key that closes the page', 'schemes/road.json', (s) => void (act(s, 'use').key = 'ControlLeft'), /\.key" must be .+got "ControlLeft"/],
     ['a place no thumb knows', 'schemes/road.json', (s) => void (act(s, 'cruise').touch = 'edge9'), /"cruise" is at "edge9", which is no place for a thumb \(/],
     ['a part the control does not have', 'schemes/ship.json', (s) => void (act(s, 'set:rudder=0').touch = 'rudder.top'), /"set:rudder=0" is at "rudder\.top": the slider there has itself, \.centre/],
-    ['an action the profile does not have', 'schemes/road.json', (s) => void (act(s, 'park').act = 'hook'), /the act "hook" is no action and no word of the page \(the profile "road" has use, assist, cruise, lights, park\)/],
+    ['an action the profile does not have', 'schemes/road.json', (s) => void (act(s, 'park').act = 'hook'), /the act "hook" is no action and no word of the page \(the profile "road" has use, assist, cruise, follow, lights, park\)/],
     ['a channel the profile does not have', 'schemes/road.json', (s) => void (bind(s, 'steer').channel = 'rudder'), /it binds "rudder", which is no channel or flag a hand moves/],
     ['a switch moved by a hand', 'schemes/road.json', (s) => void (bind(s, 'steer').channel = 'park'), /it binds "park", which is no channel or flag a hand moves/],
     ['a lever set beyond its end', 'schemes/rocket.json', (s) => void (act(s, 'set:throttle=1').act = 'set:throttle=2'), /the act "set:throttle=2" must set a lever of the profile to a value in its range/],

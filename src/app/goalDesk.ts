@@ -5,7 +5,7 @@
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { ScenarioDef } from '@/core/contracts/defs';
-import type { Plan } from '@/core/contracts/plan';
+import type { Planner } from '@/session/practiceGoal';
 import type { GoalAssist } from './assist';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
 import type { GoalPicker } from './goalPicker';
@@ -32,7 +32,7 @@ const AGAIN = { first: 2, most: 60 };
 
 export interface GoalDeskOptions {
   /** Who plans; absent: the game's own planner. */
-  planner?: Plan;
+  planner?: Planner;
 }
 
 export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}): GoalDesk {

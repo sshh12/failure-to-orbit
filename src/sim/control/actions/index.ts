@@ -3,14 +3,14 @@ import { aim } from './aim';
 import { assist } from './assist';
 import { armPort, controlPoint, undock } from './ports';
 import { rescue } from './rescue';
-import { setPoint } from './setPoint';
+import { setPath, setPoint } from './setPoint';
 import { abort, stage } from './stack';
 import { step, switchOver } from './switch';
 import { type ActionHandler, notYet } from './types';
 import { use } from './use';
 import { wear } from './wear';
 
-const HANDLERS: ReadonlyMap<string, ActionHandler> = new Map([use, switchOver, step, assist, setPoint, aim, stage, abort, armPort, undock, controlPoint, wear, rescue].map((h) => [h.does, h]));
+const HANDLERS: ReadonlyMap<string, ActionHandler> = new Map([use, switchOver, step, assist, setPoint, setPath, aim, stage, abort, armPort, undock, controlPoint, wear, rescue].map((h) => [h.does, h]));
 
 /** The handler of a name. One the game does not have yet answers so when it is pressed. */
 export const actionOf = (does: string): ActionHandler => HANDLERS.get(does) ?? notYet(does);
