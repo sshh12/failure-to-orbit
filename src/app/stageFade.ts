@@ -48,12 +48,13 @@ export interface StageFade {
   dispose(): void;
 }
 
-export function createStageFade(canvas: HTMLCanvasElement, opts: { seconds: number }): StageFade {
+/** `over`: the canvas the kept frame is laid over; `drawn`: the one on the screen (one under it, once the renderer has changed). */
+export function createStageFade(over: HTMLCanvasElement, drawn: () => HTMLCanvasElement, opts: { seconds: number }): StageFade {
   const overlay = document.createElement('canvas');
   overlay.setAttribute('aria-hidden', 'true');
   overlay.dataset['stageFade'] = '';
   Object.assign(overlay.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', display: 'block', pointerEvents: 'none', opacity: '0', visibility: 'hidden' });
-  canvas.insertAdjacentElement('afterend', overlay);
+  over.insertAdjacentElement('afterend', overlay);
   const ctx = overlay.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('stageFade: the browser gives no 2D context for the stage\'s cross-fade');
   let held = false;
@@ -64,6 +65,7 @@ export function createStageFade(canvas: HTMLCanvasElement, opts: { seconds: numb
     keep() {
       // (A fade under way, or a cover, shows the kept frame: it is not written over until the fade is done.)
       if (stats.fading || stats.holding) return;
+      const canvas = drawn();
       if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
         overlay.width = canvas.width;
         overlay.height = canvas.height;
