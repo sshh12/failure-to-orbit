@@ -130,6 +130,15 @@ describe('a house by day with its doors shut', () => {
     expect(sky(shutter, (_, n) => n.x > 0.6)[0], 'shutter from outside').toBeGreaterThan(0.8);
   });
 
+  it('keeps the light of the hull that stands out into a port at its side, before the door there', () => {
+    const jamb = (p: Vec3, n: Vec3): boolean => Math.abs(n.y) > 0.9 && Math.abs(Math.abs(p.y) - 0.6) < 0.02 && Math.abs(p.z) < 1.12;
+    const m = modelOf('module-node', '|');
+    for (const side of [1, -1]) {
+      expect(sky(m, (p, n) => jamb(p, n) && p.x * side > 1.9)[0], 'before the door').toBeGreaterThan(0.8);
+      expect(sky(m, (p, n) => jamb(p, n) && p.x * side > 1.5 && p.x * side < 1.88)[1], 'behind it').toBeLessThan(DARK);
+    }
+  });
+
   it('keeps the light of what is outdoors: the rim of a port, the sides of a window before its glass, and what runs beside it', () => {
     expect(sky(modelOf('port-h-door', '|'), (p, n) => Math.hypot(p.x, p.z) > 1.4 && p.x * n.x + p.z * n.z > 1.3)[0]).toBeGreaterThan(0.8);
     const window = defs.parts['module-commons']!.form!.panes[0]!;

@@ -58,6 +58,16 @@ function ofRoom({ pieces }: ZoneDef, p: Vec3, n: Vec3): boolean {
   return (nearest < BEHIND && towards > nearest * ASLANT) || (nearest < DEEP && towards >= -nearest * ASLANT);
 }
 
+/** What is mounted at a socket has its door this far out of it, m: a wall that stands out further is seen by who is before that door. */
+const DOOR_AT = 0.1;
+/** Whether a point of a wall, with the normal `n`, is of an opening's side that stands out into what is mounted at one of the sockets. */
+const inSocket = ({ sockets }: FormDef, p: Vec3, n: Vec3): boolean =>
+  sockets.some(({ at, out, size }) => {
+    const [off, way] = [v3.sub(p, v3.fromTuple(at)), v3.fromTuple(out)];
+    const far = v3.dot(off, way);
+    return far > DOOR_AT && Math.abs(v3.dot(n, way)) < ASLANT && v3.dot(off, off) - far * far < (size * size) / 4;
+  });
+
 /** The sides of a wall round a door or a pane reach this far over its edge, m. */
 const FRAME = 0.05;
 /** The frame of a pane reaches this far over its edge, m, and what can be run before it, a shutter. */
@@ -159,7 +169,7 @@ export function closeRooms(form: FormDef): ((mesh: BuiltMesh, joint: string | nu
       const n = normals[i]!;
       const before = v3.addScaled(p, n, BEFORE);
       const looksIn = (z: ZoneDef): boolean => inZone(z, before) || (ofWall[i] === 1 && ofRoom(z, p, n));
-      if (within || inward.some((of) => of(p, n)) || (ofWall[i] === 0 && byPane(i)) || ((inRoom.has(i) || rooms.some(looksIn)) && !(ofWall[i] && outdoors.has(cornerOf(p))))) masks[i * 4 + 1] = Math.round(masks[i * 4 + 1]! * SEALED_SKY);
+      if (within || inward.some((of) => of(p, n)) || (ofWall[i] === 0 && byPane(i)) || ((inRoom.has(i) || rooms.some(looksIn)) && !(ofWall[i] && (outdoors.has(cornerOf(p)) || inSocket(form, p, n))))) masks[i * 4 + 1] = Math.round(masks[i * 4 + 1]! * SEALED_SKY);
     });
   };
 }
