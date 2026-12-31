@@ -217,10 +217,13 @@ function spotOf(site: Site, w: PlanWorld, body: BodyInfo, ut: number, { r, v }: 
   if (v3.len(back) > 1e-9 && site.known) {
     const from = quat.rotateInv(turned, v3.normalize(back));
     const far = straight ? off : LOOKED_AT;
-    for (let i = 0, at = 0; i === 0 || lookAt(i - 1) / site.radius < far; i++) {
-      at = lookAt(i) / site.radius;
-      way.push(i === 0 ? 0 : Math.round(site.ground(v3.addScaled(v3.scale(site.dir, Math.cos(at)), from, Math.sin(at))).radius - site.radius));
+    const over: Vec3[] = [];
+    for (let i = 1; lookAt(i - 1) / site.radius < far; i++) {
+      const at = lookAt(i) / site.radius;
+      over.push(v3.addScaled(v3.scale(site.dir, Math.cos(at)), from, Math.sin(at)));
     }
+    w.expect?.(body.id, over.map(dirToLatLon));
+    way.push(0, ...over.map((dir) => Math.round(site.ground(dir).radius - site.radius)));
   }
   const pole = quat.rotate(turned, v3.unitZ());
   const north = v3.reject(pole, up);

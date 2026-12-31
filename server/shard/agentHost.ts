@@ -10,7 +10,7 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { AccountId, CraftId, GoalId } from '@/core/contracts/ids';
 import type { CraftRef, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import type { EnterRequest } from '@/core/contracts/things';
+import type { Booking, EnterRequest } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
 import type { GoalMessage, GoalsMessage, ServerMessage } from '@/core/contracts/wire';
 import type { StoredUniverse } from '@/core/contracts/universe';
@@ -31,6 +31,7 @@ import { readDocument, writeDocument } from '@/universe/documents';
 import type { HostedIsland, UniverseHost } from '@/universe/host';
 import { islandInput, stamp } from '@/universe/islands';
 import { loadsOf } from '@/universe/launch';
+import { padsOf } from '@/universe/pads';
 import { openGoal as actFor, sessionOf } from '@/universe/principal';
 import type { ClockRec, Effect, PilotRec, VesselRec } from '@/universe/records';
 import { hasHands } from '@/universe/sessions';
@@ -90,6 +91,8 @@ const KEPT_MS = 7 * DAY_MS;
 /** Of one owner's goals that are over so many stay in the list, twice as many while others name them; and how often the list is cleared of old ones, ms. */
 const LISTED = 20;
 const CLEARED_EVERY_MS = 60_000;
+/** Answers kept for whoever has not heard them yet. */
+const NEWS = 8;
 const SAVED_EVERY_MS = 1000;
 const MOST_TASKS = 64;
 const ID_MAX = 200;
@@ -225,7 +228,8 @@ interface Owner {
   version: number;
   /** Of what changes all the time, the line of the step card. */
   line: number;
-  news: GoalsMessage['plan'];
+  /** The last answers, and with which version each came. */
+  news: { version: number; plan: GoalsMessage['plan'] }[];
 }
 
 const byId = (a: Run, b: Run): number => (a.record.id < b.record.id ? -1 : 1);
@@ -277,7 +281,7 @@ export class AgentHost implements Out {
       town: (id) => towns.now(id)?.doc ?? null, empty: (...at) => this.empty(...at),
     };
     this.pilot = {
-      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id) }, by), plan: deps.plan ?? planned, bookings, ground: deps.ground ?? NO_LEDGER,
+      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id), bookings: { free: (at, span, who) => bookings.free(at, this.booked(at, span, look.tick), who) } }, by), plan: deps.plan ?? planned, bookings, booked: (...need) => this.booked(...need), ground: deps.ground ?? NO_LEDGER,
       enter: (by, { settlement, op }) => {
         const answer = towns.ask(by, settlement, op);
         return answer.ok ? null : answer.reason;
@@ -368,14 +372,13 @@ export class AgentHost implements Out {
 
   private ownerOf(id: AccountId): Owner {
     let o = this.owners.get(id);
-    if (o === undefined) this.owners.set(id, (o = { version: 0, line: 0, news: null }));
+    if (o === undefined) this.owners.set(id, (o = { version: 0, line: 0, news: [] }));
     return o;
   }
 
-  private say(owner: AccountId, news: GoalsMessage['plan']): void {
+  private say(owner: AccountId, plan: GoalsMessage['plan']): void {
     const o = this.ownerOf(owner);
-    o.news = news;
-    o.version++;
+    o.news = [...o.news.slice(1 - NEWS), { version: ++o.version, plan }];
   }
 
   // ---------------------------------------------------------------------------------------------- what an owner is told
@@ -389,8 +392,12 @@ export class AgentHost implements Out {
 
   push(s: ShardSession, out: ServerMessage[]): void {
     const { version, line, news } = this.owners.get(s.accountId)!;
+    const heard = this.told.get(s)?.version ?? version;
     this.told.set(s, { version, line });
-    out.push({ type: 'goals', goals: this.of(s.accountId).map((r) => r.record), plan: news });
+    const goals = this.of(s.accountId).map((r) => r.record);
+    // (Answers that came together are told one by one: somebody waits for each.)
+    const unheard = news.filter((n) => n.version > heard);
+    for (const plan of unheard.length > 0 ? unheard.map((n) => n.plan) : [news.at(-1)?.plan ?? null]) out.push({ type: 'goals', goals, plan });
   }
 
   private of(owner: AccountId): Run[] {
@@ -448,7 +455,7 @@ export class AgentHost implements Out {
     if (has !== undefined) {
       if (enter?.kind === 'craft' || after.length > 0) return 'It is under way already: call it off first.';
       if (has.record.craft === null && launchOf(has) !== null) return NOT_BEGUN;
-      this.begin(has, { cmdId, instead: { tasks, coast: ask.coast } });
+      this.begin(has, { cmdId, instead: { tasks, coast: ask.coast }, fresh: has.asked?.fresh });
       return null;
     }
     if ([...this.going].filter((r) => r.record.owner === owner).length >= UNDER_WAY + WAITING) return `You have ${UNDER_WAY + WAITING} goals under way and waiting: call one off first.`;
@@ -529,7 +536,7 @@ export class AgentHost implements Out {
     if (at === null) return NO_CRAFT;
     // (What the goal that has the craft now has booked is free for this one too: it would take its place.)
     const by = this.of(owner).find((r) => !isOver(r) && look === null && shipOf(r) === craft)?.record.id ?? '';
-    this.answered(askPlan(this.pilot, { by, books: false }, at, first.goal, (e) => this.broke(null, e)), (answer) => this.say(owner, { goal: null, cmdId, answer }));
+    this.answered(askPlan(this.pilot, { by, books: false, turn: { name: owner, looks: true } }, at, first.goal, (e) => this.broke(null, e)), (answer) => this.say(owner, { goal: null, cmdId, answer }));
     return null;
   }
 
@@ -693,6 +700,14 @@ export class AgentHost implements Out {
     }
   }
 
+  /** Everybody books a place in up-time, whatever clock they are on; a pad has its timetable in the ticks that all clocks share. */
+  private booked(place: Booking['place'], span: Booking['span'], tick: number): Booking['span'] {
+    const { u } = this.deps;
+    if ('upMs' in span || ('kind' in place && place.kind === 'slot' && padsOf(u).has(`${place.settlement}/${place.slot}`))) return span;
+    const [from, to] = span.ticks.map((t) => u.up + secondsOf(t - tick) * 1000) as [number, number];
+    return { upMs: [from, to] };
+  }
+
   private empty(body: string, lat: number, lon: number, distance: number): boolean {
     const { u, terrain } = this.deps;
     const dir = dirFromLatLon(lat, lon);
@@ -710,10 +725,13 @@ export class AgentHost implements Out {
     const turn = ++run.turn;
     run.asked = asked;
     const { cmdId, instead } = asked;
+    const wanted = (): boolean => this.runs.get(record.id) === run && run.turn === turn;
     const refused = (answer: PlanAnswer & { ok: false }): void => {
       run.asked = null;
-      if (asked.fresh === true) this.drop(run);
+      if (asked.fresh === true && instead === null) this.drop(run);
       this.say(record.owner, { goal: instead === null && asked.fresh !== true ? record.id : null, cmdId, answer });
+      // (There was no answer yet to what was wished for before it.)
+      if (asked.fresh === true && instead !== null) this.begin(run, { cmdId: null, instead: null, fresh: true });
       if (asked.fresh === true) return;
       if (instead !== null || record.state === 'flying') return;
       if (record.state === 'held') {
@@ -730,8 +748,8 @@ export class AgentHost implements Out {
     const look = this.lookAt(craft);
     if (look === null) return refused(noWay(LOST));
     // (A goal that is replaced keeps what it has booked until the new one has its own: `book` takes the place of the last.)
-    this.answered(askPlan(this.pilot, { by: record.id, books: true }, look, instead === null && run.flight !== null ? run.flight.goal : task.goal, (e) => this.broke(run, e)), (answer) => {
-      if (this.runs.get(record.id) !== run || run.turn !== turn) return;
+    this.answered(askPlan(this.pilot, { by: record.id, books: wanted, turn: { name: record.id, looks: false } }, look, instead === null && run.flight !== null ? run.flight.goal : task.goal, (e) => this.broke(run, e)), (answer) => {
+      if (!wanted()) return;
       if (!answer.ok) return refused(answer);
       run.asked = null;
       this.say(record.owner, { goal: record.id, cmdId, answer });
@@ -766,7 +784,7 @@ export class AgentHost implements Out {
 
   /** Something flies it from here. */
   private fly(run: Run, first: PlanAnswer | null, engaged: Run['engaged']): void {
-    Object.assign(run, { flight: openGoal(run.record, this.pilot, first, (e) => this.broke(run, e)), first: null, dueTick: -Infinity, engaged, launch: false, wait: null, wishes: 0, groundSince: null, keptOut: null, lacks: false });
+    Object.assign(run, { flight: openGoal(run.record, this.pilot, first, (e) => this.broke(run, e), (flight) => run.flight === flight), first: null, dueTick: -Infinity, engaged, launch: false, wait: null, wishes: 0, groundSince: null, keptOut: null, lacks: false });
     run.record.state = 'flying';
     run.record.heldBy = null;
     run.record.dueUpMs = null;
@@ -1062,7 +1080,7 @@ export class AgentHost implements Out {
     const at = enter.slot.kind === 'live' ? this.asLaunched(record.owner, record.tasks, enter) : null;
     if (at === null || typeof at === 'string') return goes();
     run.asked = { cmdId: null, instead: null };
-    this.answered(askPlan(this.pilot, { by: record.id, books: false }, at.look, at.tasks[0]!.goal, (e) => this.broke(run, e)), (answer) => {
+    this.answered(askPlan(this.pilot, { by: record.id, books: false, turn: { name: record.id, looks: false } }, at.look, at.tasks[0]!.goal, (e) => this.broke(run, e)), (answer) => {
       if (this.runs.get(record.id) !== run || run.turn !== turn) return;
       run.asked = null;
       const first = answer.ok ? answer.plan.legs[0] : undefined;

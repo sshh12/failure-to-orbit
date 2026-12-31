@@ -53,7 +53,7 @@ import type { VehicleFacts } from '@/universe/records';
 import { Settlements } from '@/universe/settlements';
 import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
 import { AgentHost } from './agentHost';
-import type { CraftLook } from './agents';
+import type { CraftLook, Planner } from './agents';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
 import { decodeSweep, type DecodeSweepReport, type RefusedRow, type UnreadDocument } from './decodeSweep';
@@ -100,6 +100,8 @@ export interface ShardDeps {
   defs: DefLibrary;
   terrain: TerrainProvider;
   settings: ShardSettings;
+  /** Who makes the plans of goals; absent: this thread. */
+  plan?: Planner;
   /** A monotonic clock, ms, and the wall clock, ms since the Unix epoch. */
   now: () => number;
   wall: () => number;
@@ -698,7 +700,7 @@ export class ShardCore {
   /** The house of goals on a host: what it needs of the ground, the pads and the sessions. */
   private houseOf(host: UniverseHost): AgentHost {
     return new AgentHost({
-      defs: this.deps.defs, terrain: this.deps.terrain, u: this.dir.u, host, now: this.deps.now, log: this.deps.log,
+      defs: this.deps.defs, terrain: this.deps.terrain, u: this.dir.u, host, plan: this.deps.plan, now: this.deps.now, log: this.deps.log,
       siteReady: (siteId) => {
         if (this.ground.siteIn(siteId)) return true;
         this.askSite(siteId);
