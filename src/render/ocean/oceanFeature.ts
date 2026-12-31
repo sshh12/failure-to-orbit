@@ -163,12 +163,6 @@ export interface OceanDebug {
   setFieldMeander(on: boolean): void;
   /** false: resetTemporal does nothing (the histories are kept through a frame-exact capture). */
   setTemporalReset(on: boolean): void;
-  /**
-   * The near sea's surface pipeline as its build makes it: its label, its source before the library's expansion,
-   * and its descriptor around a module. For a measurement of its creation from a source the device has not seen
-   * (`ocean.surface` alone and beside the core's lighting), as `CoreRenderer.lightingProbe`.
-   */
-  surfaceProbe(): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor };
 
   /**
    * What the latest frame's sea was made from, as hashes (fingerprint.ts): the frame (camera,
@@ -307,7 +301,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
    */
   let pipes: OceanPipelines;
   let pipeline: Tracked<GPURenderPipeline>;
-  /** The descriptor of `ocean.surface` around its module (the build's, and `debug.surfaceProbe`'s). */
+  /** The descriptor of `ocean.surface` around its module (the build's, and the measure's). */
   let surfaceDescriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor;
   let surfaceMade = false;
   /** The pipeline of the foam's measure (debug views whiteCard, foamRadiance, surfAge), made when first asked for. */
@@ -593,7 +587,6 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
     setTemporalReset(on) {
       temporalReset = on;
     },
-    surfaceProbe: () => ({ label: 'ocean.surface', wgsl: SURFACE_PIPELINE_WGSL(scene.wgsl), descriptor: surfaceDescriptor }),
     setFieldMeander(on) {
       fieldMeander = on;
       brdfKey = '';
