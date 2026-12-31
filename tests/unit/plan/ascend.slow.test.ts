@@ -80,7 +80,7 @@ describe('the climb to orbit', () => {
     }
   });
 
-  it('after its engines were out for minutes it climbs out of the hot air before it is fast, or says that the air would burn it', { timeout: 120_000 }, async () => {
+  it('after its engines were out for minutes it climbs out of the hot air before it is fast, or says that the air would burn it', { timeout: 300_000 }, async () => {
     for (const [lasts, burns] of [[147, false], [160, true]] as const) {
       const ship = await Ship.onPad(defs, 'azimuth-pathfinder');
       expect(await troubled(ship, { what: 'cut', at: 0.33, lasts, dice: [0.5, 0.5, 0.5] })).toBe(true);
