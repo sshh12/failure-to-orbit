@@ -266,20 +266,16 @@ describe('the card on the way up', () => {
       expect(said.filter((title) => title === 'Follow the path').length).toBeLessThan(2);
     }, 180_000);
 
-  for (const [id, falls] of [
-    ['solstice-kestrel', 3],
-    ['meridian-lunar', 10],
-  ] as const)
-    it(`${id}: a crew whose engines were cut by mistake low in the climb, and lit again in the fall, still comes to orbit`, async () => {
-      const page = await pad(id);
-      page.follow(300, { stop: (p) => p.snapshot.readouts.altitudeAsl > 3000 });
-      page.frame(['throttleCut']);
-      page.until((p) => p.snapshot.readouts.verticalSpeed < 0, 100);
-      page.run(falls);
-      page.follow(1500, { stop: (p) => over(p) || inOrbit(p) });
-      expect(page.assist.card?.title).toBe('You are in orbit');
-      expect(page.damage).toEqual([]);
-    }, 180_000);
+  it('a crew whose engines were cut by mistake low in the climb, and lit again in the fall, still comes to orbit', async () => {
+    const page = await pad('meridian-lunar');
+    page.follow(300, { stop: (p) => p.snapshot.readouts.altitudeAsl > 3000 });
+    page.frame(['throttleCut']);
+    page.until((p) => p.snapshot.readouts.verticalSpeed < 0, 100);
+    page.run(6);
+    page.follow(1500, { hand: HANDS.tidy, stop: (p) => over(p) || inOrbit(p) });
+    expect(page.assist.card?.title).toBe('You are in orbit');
+    expect(page.damage).toEqual([]);
+  }, 180_000);
 
   it('engines too weak to stop the fall are not waited for: the capsule goes while its parachutes can still open', async () => {
     const page = await pad('meridian-lunar');

@@ -515,7 +515,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       const own = s.vessels.find((x) => x.id === shipId);
       const spins = own !== undefined && v3.len(own.w) > SPINS;
       brokeAt ??= clock;
-      if (advice && isReturn(advice.step) && (advice.act?.kind === 'stage' || clock - brokeAt >= BREAK_NEWS)) return leads(advice, true);
+      if (advice && isReturn(advice.step) && (advice.act?.kind === 'stage' || advice.act?.kind === 'abort' || clock - brokeAt >= BREAK_NEWS)) return leads(advice, true);
       const fires = advice?.act?.kind === 'stage';
       if (!can || spins || fires || clock - brokeAt < BREAK_NEWS) return brokenCard(s, broken.cause, can, spins ? 'spins' : fires ? 'fires' : 'flies');
     }
