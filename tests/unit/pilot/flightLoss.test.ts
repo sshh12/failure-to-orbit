@@ -96,7 +96,8 @@ describe('why the ship was lost', () => {
     };
     const hit = { type: 'vesselRemoved', reason: 'impact' } as const;
     expect(lost(hit, { bodyId: 'mars' }, 0.015)).toMatch(/too thin for a parachute.*brake with the engines/);
-    expect(lost(hit, {}, 1.2)).toMatch(/open the parachutes/);
+    // (Seen last high up, where the air is thin over Earth as well.)
+    expect(lost(hit, {}, 0.01)).toMatch(/open the parachutes/);
     const breaks = { type: 'jointBroken' } as const;
     expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1e-9)).toMatch(/turned too fast/);
     expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1.2)).toMatch(/turned over/);

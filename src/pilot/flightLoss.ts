@@ -57,8 +57,16 @@ export const NEXT_TIME = {
   noAir: 'There is no air here to slow you down. Coming down, brake with the engines in good time; going up, keep them running.',
   thinAir: 'The air here is too thin for a parachute to stop a ship. Coming down, brake with the engines in good time; going up, keep them running.',
   spun: 'It turned too fast. Steer in short taps.',
+  torn: 'The parachutes tore off: the ship was too fast for them. Open them lower down, when the air has slowed it.',
   parachutes: 'Going up, keep the engines running; coming down, open the parachutes in good time.',
 };
+
+/** Air at the ground of a body, kg/m^3. */
+function airOver(body: DefLibrary['bodies'][string] | undefined): number {
+  const air = body?.atmosphere;
+  if (!air) return 0;
+  return air.model === 'exponential' ? (air.rho0 ?? 0) : air.model === 'table' ? (air.table?.[0]?.rho ?? 0) : 1.225;
+}
 
 interface Flown {
   altitude: number;
@@ -70,8 +78,8 @@ interface Flown {
   tumbles: boolean;
   underPower: boolean;
   climbs: boolean;
-  /** The body it was at has air, and it was where that is thick. */
-  air: boolean;
+  /** The air at the ground of the body it was at, kg/m^3, and whether it was where that is thick. */
+  air: number;
   thick: boolean;
 }
 
@@ -103,6 +111,7 @@ export class FlightLossWatch {
   private standing = 0;
   /** What the ship was built with to come down again. */
   private built = { shield: false, canopies: false };
+  private torn = false;
 
   /** What broke of the ship under the pilot while it still flies: the cause it will be lost for, if it is. */
   get damage(): FlightLoss | null {
@@ -178,6 +187,7 @@ export class FlightLossWatch {
     this.standing = 0;
     this.fromFar = this.fromOrbit = false;
     this.built = { shield: false, canopies: false };
+    this.torn = false;
     this.others.clear();
     this.ended = false;
     this.peakLoad = { air: 0, g: 0, ut: -Infinity };
@@ -197,7 +207,7 @@ export class FlightLossWatch {
     this.fromOrbit ||= v?.situation === 'orbiting';
     const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
     if (r.dynamicPressure < 1) this.fromFar = r.apoapsisAltitudeAsl > FAR_OUT;
-    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0, air: this.bodies[v?.bodyId ?? '']?.atmosphere != null, thick: (v?.aero.airDensity ?? 0) > THIN_AIR };
+    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0, air: airOver(this.bodies[v?.bodyId ?? '']), thick: (v?.aero.airDensity ?? 0) > THIN_AIR };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
     else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
   }
@@ -208,6 +218,9 @@ export class FlightLossWatch {
     switch (e.type) {
       case 'touchdown':
         this.met = { speed: e.speed, what: e.surface === 'water' ? 'water' : 'ground' };
+        return;
+      case 'chuteFailed':
+        this.torn = true;
         return;
       case 'splash':
         this.met = { speed: e.speed, what: 'water' };
@@ -276,7 +289,7 @@ export class FlightLossWatch {
   }
 
   private get inAir(): boolean {
-    return this.last?.air !== false;
+    return this.last?.air !== 0;
   }
 
   private steep(): string | null {
@@ -287,7 +300,7 @@ export class FlightLossWatch {
   private hitGround(): FlightLoss {
     const met = this.met;
     const cause = met === null ? `Came down too fast: ${speed(this.last?.speed ?? 0)}` : `${met.what === 'launch pad' ? 'Fell back onto' : 'Hit'} the ${met.what} at ${speed(met.speed)}`;
-    return { cause, advice: !this.inAir ? NEXT_TIME.noAir : this.last?.thick === false ? NEXT_TIME.thinAir : this.built.canopies ? NEXT_TIME.parachutes : NEXT_TIME.engines };
+    return { cause, advice: !this.inAir ? NEXT_TIME.noAir : (this.last?.air ?? 1) < THIN_AIR ? NEXT_TIME.thinAir : this.torn ? NEXT_TIME.torn : this.built.canopies ? NEXT_TIME.parachutes : NEXT_TIME.engines };
   }
 
   private heated(): string | null {
