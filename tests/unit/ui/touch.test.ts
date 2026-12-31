@@ -1,6 +1,6 @@
 /** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, thumbWords, type Called } from '@/app/thumbWords';
+import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, useWord, thumbWords, type Called } from '@/app/thumbWords';
 import type { DockingOptions } from '@/app/docking';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { numberedProfiles } from '@/core/defs/controls';
@@ -312,7 +312,7 @@ describe('a rocket in the hands', () => {
     expect(dockingWords!.slide).toBe('J L H N');
     page!.send(page!.canvas, 'pointerdown', { pointerType: 'touch', pointerId: 1, clientX: 5, clientY: 5, buttons: 1 });
     await page!.frames(5);
-    expect(dockingWords).toMatchObject({ dock: 'Use', sas: 'Steady', slide: 'Slide ← Slide → Slide ↑ Slide ↓', along: 'Push ↑ Push ↓', roll: 'Ball ← Ball →' });
+    expect(dockingWords).toMatchObject({ dock: 'Dock', sas: 'Steady', slide: 'Slide ← Slide → Slide ↑ Slide ↓', along: 'Push ↑ Push ↓', roll: 'Ball ← Ball →' });
     t.game.stop();
   });
 
@@ -363,6 +363,8 @@ describe('the words for thumbs', () => {
     const roll = { ...card, text: 'Roll with Ball ← Ball → until the roll reads zero.' };
     expect(dockingForThumbs(roll, called, null, -30).text).toBe('Twist the ball to the left until the roll reads zero.');
     expect(dockingForThumbs(roll, called, null, 30).text).toBe('Twist the ball to the right until the roll reads zero.');
+    // The one button for it says which it is.
+    expect(['Dock', 'Stop docking', 'Undock', 'Press again to undock'].map(useWord)).toEqual(['Dock', 'Stop', 'Undock', 'Again']);
     // (With a port on the ship's side a twist of the ball turns the two apart.)
     expect(dockingForThumbs(roll, called).text).not.toMatch(/Twist|left|right/);
   });

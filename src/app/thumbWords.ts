@@ -96,7 +96,8 @@ function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyM
     const label = own.get(what) ?? modes.find((m) => m.has(what))?.get(what);
     if (!label) return null;
     const sheet = label.slot === 'sheet';
-    const said = sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
+    // (The button for what is at hand says what it does: to dock is all that a text ever asks of it.)
+    const said = what === 'use' ? 'Dock' : sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
     if (own.has(what)) places.set(said, { slot: sheet ? 'strip' : label.slot!, act: sheet ? what : null, first: null });
     else if (change && !places.has(said)) places.set(said, { slot: change.slot!, act: null, first: change.text });
     return said;
@@ -160,6 +161,9 @@ const SAID: readonly (readonly [RegExp, string | { act: string }])[] = [
   [/\bpress\b/g, 'tap'],
   [/ +([.,:;])/g, '$1'],
 ];
+
+/** What the button for the thing at hand is called: by what it does now. */
+export const useWord = (label: string): string => (/\bagain\b/.test(label) ? 'Again' : label.split(' ')[0]!);
 
 /** A text written for keys, for one who has none. */
 export function forThumbs(text: string, called: Called): string {

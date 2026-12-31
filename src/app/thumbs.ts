@@ -14,7 +14,7 @@ import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFram
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
 import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, noSecondTap, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
+import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace, useWord } from './thumbWords';
 
 /** What a seat of a craft is worked by, while a craft does not say it itself. */
 const SEAT_PROFILE = 'rocket';
@@ -308,7 +308,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const held = holding.now;
     const { mode } = hands.now;
     if (!held || !mode) return;
-    const items: GlassItem[] = glassOf(mode, new Set(CONDITIONS.filter((c) => hands.now.has(c)))).filter(serves);
+    const use = g.embodiment?.docking.card?.action;
+    const items: GlassItem[] = glassOf(mode, new Set(CONDITIONS.filter((c) => hands.now.has(c)))).filter(serves).map((c) => (c.act === 'use' && use ? { ...c, label: useWord(use.label) } : c));
     if (alone) items.push(TAKE_OVER);
     // (Held upright, the hands' own corner ends over the ship: what is there to save its crew must not hide it.)
     const abort = held.screen.width < held.screen.height ? items.findIndex((c) => c.act === 'abort') : -1;

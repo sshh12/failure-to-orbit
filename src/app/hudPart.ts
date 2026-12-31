@@ -113,8 +113,8 @@ export function createHudPart(g: GameScene): HudPart {
   const obstacles = (): Rect[] => {
     const out: Rect[] = [];
     const origin = canvas.getBoundingClientRect();
-    // (On a phone the status line stands in the HUD, among its news.)
-    for (const e of hud.root.querySelectorAll(`${HUD_OBSTACLE_SELECTOR}, [data-app-status]`)) {
+    // (On a phone the status line stands in the HUD, among its news, and lists lie over the picture like the sheet.)
+    for (const e of hud.root.querySelectorAll(`${HUD_OBSTACLE_SELECTOR}, [data-app-status], .hud[data-form] :is(.fr-list, .fr-say)`)) {
       if (e.getClientRects().length === 0 || getComputedStyle(e).visibility === 'hidden') continue;
       const r = e.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) out.push({ x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
