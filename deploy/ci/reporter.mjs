@@ -18,22 +18,22 @@ function told(error) {
 }
 
 export default class {
-  report = { done: false, passed: 0, failed: [], skipped: [], files: {}, unfinished: [] };
+  report = { done: false, passed: 0, failed: [], skipped: [], files: {}, running: [] };
 
   write() {
     fs.mkdirSync(path.dirname(process.env.CI_REPORT), { recursive: true });
     fs.writeFileSync(process.env.CI_REPORT, JSON.stringify(this.report));
   }
 
-  onTestRunStart(specifications) {
-    this.report.unfinished = specifications.map((s) => rel(s.moduleId));
+  onTestModuleStart(module) {
+    this.report.running.push(rel(module.moduleId));
     this.write();
   }
 
   onTestModuleEnd(module) {
     const r = this.report;
     const file = rel(module.moduleId);
-    r.unfinished = r.unfinished.filter((f) => f !== file);
+    r.running = r.running.filter((f) => f !== file);
     r.files[file] = Math.round(module.diagnostic().duration);
     for (const e of module.errors()) r.failed.push({ file, name: '(the file itself)', message: told(e) });
     for (const suite of module.children.allSuites()) for (const e of suite.errors()) r.failed.push({ file, name: suite.fullName, message: told(e) });

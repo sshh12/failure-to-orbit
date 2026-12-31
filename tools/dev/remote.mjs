@@ -3,7 +3,7 @@
  * The checks of a commit on GitHub's machines instead of this one:
  *
  *   node tools/dev/remote.mjs                                 `npm run check` for HEAD, about four minutes
- *   node tools/dev/remote.mjs --suite=slow [<commit>]         the slow tests (mission: the whole flight, which needs planet data)
+ *   node tools/dev/remote.mjs --suite=slow [<commit>]         the slow tests
  *   node tools/dev/remote.mjs --files=<a.test.ts>,<b.test.ts> [<commit>]
  *
  * Prints what failed, with its message, and which tests did not run there (no planet data, no graphics); exits 0 when
@@ -13,6 +13,7 @@
  * add, each version of each file, is searched for secrets first.
  *
  * Whoever asks for the same tests of the same commit gets the same run, also one that has ended; `--again` starts another.
+ * The mission and the suites that need a stack or a browser cannot run there at all, and are refused.
  * A caller that is stopped leaves its run going; the same command finds it again.
  */
 import { spawnSync } from 'node:child_process';
@@ -84,11 +85,13 @@ const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const unknown = args.filter((a) => a.startsWith('--') && a !== '--again' && !/^--(suite|files)=./.test(a));
 const named = args.filter((a) => !a.startsWith('--'));
-if (unknown.length > 0 || named.length > 1) refuse(`usage: node tools/dev/remote.mjs [--suite=fast|slow|mission] [--files=a.test.ts,b.test.ts] [--again] [<commit>]`);
+if (unknown.length > 0 || named.length > 1) refuse(`usage: node tools/dev/remote.mjs [--suite=fast|slow] [--files=a.test.ts,b.test.ts] [--again] [<commit>]`);
 const files = (option('files') ?? '').split(/[\s,]+/).filter(Boolean).map((f) => f.replaceAll('\\', '/')).sort();
 const suite = files.length > 0 ? 'files' : (option('suite') ?? 'fast');
 if (files.length > 0 && option('suite')) refuse('--suite or --files, not both');
-if (!['fast', 'slow', 'mission', 'files'].includes(suite)) refuse(`no suite ${suite}`);
+const NO_PLANETS = 'every mission test flies over the baked planets, which GitHub does not have. Here: node tools/dev/heavy.mjs --class=cpu -- npm run test:mission';
+if (suite === 'mission' || files.some((f) => f.startsWith('tests/mission/'))) refuse(NO_PLANETS);
+if (!['fast', 'slow', 'files'].includes(suite)) refuse(`no suite ${suite}`);
 
 const dirty = must('git', ['status', '--porcelain']).trimEnd();
 if (dirty !== '') refuse(`uncommitted work would not be tested; commit it first:\n${dirty.split('\n').slice(0, 10).join('\n')}`);
@@ -187,10 +190,10 @@ function tell(run) {
   const skipped = Map.groupBy(told.flatMap((r) => r.skipped), (s) => s.file);
   for (const f of failed.slice(0, SHOWN_FAILURES)) console.log(`FAILED ${f.file} > ${f.name}\n${indent(safe(f.message))}`);
   if (failed.length > SHOWN_FAILURES) console.log(`... and ${failed.length - SHOWN_FAILURES} more:\n${[...new Set(failed.slice(SHOWN_FAILURES).map((f) => `    ${f.file}`))].join('\n')}`);
-  for (const f of told.filter((r) => !r.done).flatMap((r) => r.unfinished)) console.log(`NOT FINISHED ${f}`);
+  for (const f of told.filter((r) => !r.done).flatMap((r) => r.running)) console.log(`STOPPED BEFORE ITS END ${f}`);
   for (const j of jobs.filter((j) => !['success', 'skipped'].includes(j.conclusion) && !j.name.startsWith('checks'))) {
     // (What a failed test says stands above; a job without one says it in its log.)
-    if (j.name.startsWith('tests') && failed.length > 0) console.log(`job "${j.name}": ${j.conclusion}`);
+    if (j.conclusion === 'cancelled' || (j.name.startsWith('tests') && failed.length > 0)) console.log(`job "${j.name}": ${j.conclusion}`);
     else console.log(`job "${j.name}": ${j.conclusion}, and the end of its log:\n${indent(logOf(run.id, j.id))}`);
   }
   if (skipped.size > 0) {

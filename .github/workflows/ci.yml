@@ -2,7 +2,8 @@
 # by commit SHA; the comment names its tag.
 #   static, builds, tests   `npm run check`, the same as a contributor runs, in parts beside each other. CI has no planet
 #                           data and no GPU: the tests that need them skip themselves and are listed in the run's summary,
-#                           and the browser tests do not run here. By hand, `suite` chooses other tests, which then run alone
+#                           and the browser tests and the mission do not run here. By hand, `suite` chooses other tests, which
+#                           then run alone
 #   checks                  whether all of those passed
 #   image    the one image from deploy/Dockerfile, then a flight in it: the game role with a real Postgres and
 #            production's variables, on made-up terrain, flown by tools/dev/smoke.ts and stopped by SIGTERM. Its buildId
@@ -32,7 +33,7 @@ on:
       suite:
         description: Which tests
         type: choice
-        options: [fast, slow, mission, files]
+        options: [fast, slow, files]
         default: fast
       files:
         description: The test files, with spaces between them (suite "files")
@@ -42,7 +43,7 @@ on:
         default: ''
 
 concurrency:
-  group: ci-${{ github.ref }}-${{ inputs.key }}
+  group: ci-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.key }}
   cancel-in-progress: true
 
 permissions:
@@ -92,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.suite == 'slow' && '["1/10","2/10","3/10","4/10","5/10","6/10","7/10","8/10","9/10","10/10"]' || inputs.suite == 'mission' && '["1/2","2/2"]' || inputs.suite == 'files' && '["1/1"]' || '["1/4","2/4","3/4","4/4"]') }}
+        shard: ${{ fromJSON(inputs.suite == 'slow' && '["1/10","2/10","3/10","4/10","5/10","6/10","7/10","8/10","9/10","10/10"]' || inputs.suite == 'files' && '["1/1"]' || '["1/4","2/4","3/4","4/4"]') }}
     steps:
       - *checkout
       - *node

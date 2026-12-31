@@ -3,10 +3,10 @@
  * The tests of one CI job, by suite, and what is to be known of them afterwards: out/ci/tests/*.json for
  * tools/dev/remote.mjs, and the tests that did not run in the job's summary, so that nobody takes them for passed.
  *
- *   node deploy/ci/run-tests.mjs --minutes=40 --suite=fast|slow|mission --shard=2/4
+ *   node deploy/ci/run-tests.mjs --minutes=40 --suite=fast|slow --shard=2/4
  *   FILES="a.test.ts b.test.ts" node deploy/ci/run-tests.mjs --minutes=40 --suite=files
  *
- * After the given minutes the tests are stopped and the files not finished are named.
+ * After the given minutes the tests are stopped and the files that were running are named.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,21 +20,20 @@ const shard = option('shard');
 const deadline = Date.now() + Number(option('minutes')) * 60_000;
 const files = (process.env.FILES ?? '').split(/[\s,]+/).filter(Boolean);
 
-const MISSION = { MISSION: '1' };
+/** Of a test that names no limit of its own: these machines take a few times as long as the one the limits were set on. */
+const PATIENT = '--testTimeout=180000';
 const NET = { NET: '1', NET_WITHOUT_STACK: '1' };
 /** `[name, arguments, environment]` of each vitest run: files of different suites need runs of their own (vitest.config.ts). */
 const runs = {
   fast: () => [['fast', ['--project=fast', `--shard=${shard}`], {}]],
-  slow: () => [['slow', ['--project=slow', `--shard=${shard}`], {}]],
-  mission: () => [['mission', [`--shard=${shard}`], MISSION]],
+  slow: () => [['slow', ['--project=slow', `--shard=${shard}`, PATIENT], {}]],
   files: () => {
-    const of = (dir) => files.filter((f) => f.startsWith(dir));
-    const units = files.filter((f) => !/^tests\/(mission|net)\//.test(f));
-    return [
-      ['units', units, {}],
-      ['mission', of('tests/mission/'), MISSION],
-      ['net', of('tests/net/'), NET],
-    ].filter(([, list]) => list.length > 0);
+    const isNet = (f) => f.startsWith('tests/net/');
+    const parts = [
+      ['units', files.filter((f) => !isNet(f)), {}],
+      ['net', files.filter(isNet), NET],
+    ];
+    return parts.filter(([, list]) => list.length > 0).map(([name, list, env]) => [name, [...list, PATIENT], env]);
   },
 }[suite]?.();
 if (!runs || runs.length === 0) {
@@ -67,7 +66,7 @@ for (const r of runs) {
   const lines = [`### ${name} ${shard ?? ''}: ${passed ? 'passed' : 'FAILED'}`];
   if (report) {
     lines.push(`${report.passed} passed, ${report.failed.length} failed, ${report.skipped.length} NOT RUN here (no planet data, no graphics)`);
-    if (!report.done) lines.push('', 'Not finished:', ...report.unfinished.map((f) => `- ${f}`));
+    if (!report.done) lines.push('', 'Stopped before its end, while these ran:', ...report.running.map((f) => `- ${f}`));
     if (report.skipped.length > 0) lines.push('', 'Not run:', ...report.skipped.map((s) => `- ${s.file}: ${s.name}`));
     if (report.passed === 0) {
       ok = false;
