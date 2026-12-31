@@ -156,6 +156,8 @@ old one still does. The page goes first: a page asks the game which version it r
 serves, so the new page has to be there when the new game answers. In between, open pages play on, and a new visitor reads
 "another version" and joins by itself within a minute of the game's change. If `game` then fails, put the page back:
 `deploy shell <older commit>`. A `game` that fails with `has tables ... wipe it` in its log needs the row *Wipe*.
+Then fly it: `tests/browser/platform/deployed.spec.ts` on a computer, and `deployedPhone.spec.ts` twice, with the server awake and as the first
+visitor after it has gone to sleep. What a page is told by a sleeping server differs, and `smoke.ts` wakes it.
 A game whose way to store a flight has changed needs no wipe: everything that rests or coasts is there, and what was in flight is
 back where it last rested, or on its last closed orbit (`row-set-aside` below, with `back`); one that never had either goes on
 from where it last was.
