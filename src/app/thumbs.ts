@@ -48,6 +48,8 @@ export interface Thumbs {
   docking(v: DockingCardView | null): DockingCardView | null;
   /** A press on the sheet. */
   press(act: string): void;
+  /** Whether a press on the button for the thing at hand is meant, wherever that button is: a second one in a hurry does not mean what it says since the first. */
+  offered(): boolean;
   /** Where its controls are, CSS px: what is written over the picture keeps off them. */
   readonly places: readonly { x: number; y: number; width: number; height: number }[];
   input(f: GameFrame): void;
@@ -78,8 +80,13 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const glass = createGlass();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
-  // (A thumb that goes to the stick or the lever, or looks round, stays down: only what a tap would do is not meant.)
-  const once = noSecondTap(glass.root, (x, y) => !mapped() && !glass.placed.some((p) => (p.kind === 'button' || p.kind === 'ring' || p.kind === 'strip') && Math.abs(x - p.x) <= p.w / 2 && Math.abs(y - p.y) <= p.h / 2));
+  // (All of the page while there is a flight. A thumb that goes to the stick or the lever, or a hand that looks round, stays down: only
+  // what a tap would do is not meant.)
+  const once = noSecondTap([uiRoot, g.deps.canvas], ({ target, clientX: x, clientY: y }) => {
+    if (!flying) return true;
+    if (mapped() || (target !== glass.root && target !== g.deps.canvas)) return false;
+    return target !== glass.root || !glass.placed.some((p) => (p.kind === 'button' || p.kind === 'ring' || p.kind === 'strip') && Math.abs(x - p.x) <= p.w / 2 && Math.abs(y - p.y) <= p.h / 2);
+  });
   // (Who fills the screen with a phone held across keeps it so when the hands tip it. Few browsers can.)
   const unwatch = input.onKeyboardLockChange((_, full) => {
     const { screen: on } = holding.now ?? {};
@@ -188,6 +195,13 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     };
   };
 
+  const offered = (): boolean => {
+    const { label } = g.embodiment?.docking.card?.action ?? {};
+    if (label === undefined || (label !== used.label && clock - used.at < HURRIED)) return false;
+    used = { label, at: clock };
+    return true;
+  };
+
   const act = (name: string, value?: number): void => {
     if (name === 'holdMode') {
       const mode = value === undefined ? undefined : HOLDS[value];
@@ -197,11 +211,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if (why !== null) g.notify(why, 'caution');
       else if (mode) input.trigger(`sas:${mode}`);
     } else if (name === 'use') {
-      const { label } = g.embodiment?.docking.card?.action ?? {};
-      // (A second tap in a hurry is still the first one's: it does not mean what the button says since then.)
-      if (label === undefined || (label !== used.label && clock - used.at < HURRIED)) return;
-      used = { label, at: clock };
-      input.trigger(ACTIONS['use']!);
+      if (offered()) input.trigger(ACTIONS['use']!);
     } else if (name === 'view.sheet') sheet();
     else if (name === 'mode.next') {
       // (It changes with the next frame. Sliding is the thrusters' work.)
@@ -364,8 +374,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       // (What opens in its place or changes the view is looked at next; switches are pressed one after the other.)
       if (/^view\.(people|talk|centre|next|screen\d|guide|hud)$/.test(name) && hud) hud.phone.open = false;
     },
+    offered,
     input(f) {
       look();
+      clock = f.now / 1000;
       const active = byHand === true && flying && !f.inMenu && !(g.menu?.flightMenuOpen ?? false);
       const usable = active && !f.held;
       glass.setVisible(usable);
@@ -382,7 +394,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if (!plan && !tookIt && controller && controller.throttle !== left) hands.set('throttle', controller.throttle);
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
-      clock = f.now / 1000;
       // (Given the ship by the plan's own button, Auto is not asked twice with this one. Held upright, "Take over" comes to where that was.)
       if (flew !== plan && !wasAway && (!plan || !listed || holding.now!.screen.width < holding.now!.screen.height)) turnedAt = clock;
       flew = plan;

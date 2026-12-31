@@ -3,17 +3,32 @@
  * meant by the second one. Where nothing has changed under it, two presses are two.
  */
 
-/** So long after the last one, ms, and so near to the first one, px. */
-const HURRY = { ms: 600, px: 30 };
+/** So long after the last one, ms, and so near to the first one, px. Who taps on and on is heard after `most`, ms. */
+const HURRY = { ms: 600, most: 1000, px: 30 };
 
-const thingAt = (target: EventTarget | null): unknown => (target as Element | null)?.closest?.('button, input') ?? target;
+interface Press {
+  pointer: number;
+  thing: Element | null;
+  is: string;
+  x: number;
+  y: number;
+  since: number;
+  at: number;
+}
 
-/** Keeps such a press from `root`, until it is told to end; `but`: where a finger comes down to stay, it is let through. */
-export function noSecondTap(root: HTMLElement, but: (x: number, y: number) => boolean = () => false): () => void {
+const thingAt = (target: EventTarget | null): Element | null => (target as Element | null)?.closest?.('button, input') ?? (target as Element | null);
+/** What a button is, for one that is drawn anew with every press. */
+const named = (thing: Element | null): string => (thing?.matches?.('button') ? `${thing.getAttribute('data-focus') ?? ''}|${thing.getAttribute('data-act') ?? ''}|${thing.textContent}` : '');
+const same = (p: Press, thing: Element | null): boolean => p.thing === thing || (p.is !== '' && p.is === named(thing));
+
+/** Keeps such a press from all that lies in `roots`, until it is told to end; `but`: where one comes down to stay, it is let through. */
+export function noSecondTap(roots: readonly HTMLElement[], but: (e: PointerEvent) => boolean = () => false): () => void {
   const stop = new AbortController();
   const on = { capture: true, signal: stop.signal };
-  let first: { thing: unknown; x: number; y: number; at: number } | null = null;
-  let second = false;
+  let presses: Press[] = [];
+  let last = -1;
+  const dropped = new Set<number>();
+  const within = (e: Event): boolean => roots.some((r) => r.contains(e.target as Node));
   const drop = (e: Event): void => {
     e.preventDefault();
     e.stopPropagation();
@@ -22,18 +37,24 @@ export function noSecondTap(root: HTMLElement, but: (x: number, y: number) => bo
     'pointerdown',
     (e) => {
       const thing = thingAt(e.target);
-      const near = first !== null && first.thing !== thing && e.timeStamp - first.at < HURRY.ms && Math.hypot(e.clientX - first.x, e.clientY - first.y) < HURRY.px;
-      second = near && thingAt(document.elementFromPoint(first!.x, first!.y)) !== first!.thing && !but(e.clientX, e.clientY);
-      // (Of many taps in a row each is the first one's still.)
-      if (second) first!.at = e.timeStamp;
-      else first = { thing, x: e.clientX, y: e.clientY, at: e.timeStamp };
-      if (second && root.contains(e.target as Node)) drop(e);
+      last = e.pointerId;
+      dropped.delete(last);
+      presses = presses.filter((p) => e.timeStamp - p.at < HURRY.ms && e.timeStamp - p.since < HURRY.most);
+      const first = presses.find((p) => !same(p, thing) && Math.hypot(e.clientX - p.x, e.clientY - p.y) < HURRY.px && !same(p, thingAt(document.elementFromPoint(p.x, p.y))));
+      if (!first || but(e)) {
+        presses.push({ pointer: last, thing, is: named(thing), x: e.clientX, y: e.clientY, since: e.timeStamp, at: e.timeStamp });
+        return;
+      }
+      first.at = e.timeStamp;
+      if (!within(e)) return;
+      dropped.add(last);
+      drop(e);
     },
     on,
   );
   // (A finger that scrolls has pressed nothing.)
-  window.addEventListener('pointercancel', () => (first = null), on);
-  // (A key's press comes without a pointer, and as no click of any count.)
-  root.addEventListener('click', (e) => void (second && e.detail !== 0 && drop(e)), on);
+  window.addEventListener('pointercancel', (e) => (presses = presses.filter((p) => p.pointer !== e.pointerId)), on);
+  // (A key's press comes without a pointer, and as no click of any count. Not every browser says whose click it is.)
+  window.addEventListener('click', (e) => void (e.detail !== 0 && dropped.has((e as Partial<PointerEvent>).pointerId ?? last) && within(e) && drop(e)), on);
   return () => stop.abort();
 }

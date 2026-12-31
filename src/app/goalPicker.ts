@@ -10,7 +10,7 @@ import { NO_RETURN } from '@/plan/flyer';
 import { oddsText, span, speed } from '@/plan/say';
 import { type Planner, practiceGoals } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
-import { formatDuration, noSecondTap, type GuideAutopilotView, type GuideCardView } from '@/ui';
+import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
 import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
 import { axisKeyOf, keyOf, keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
@@ -427,7 +427,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   uiRoot.append(panel.root);
   const step = createStepCard(act);
   g.hud?.card(step.root);
-  const once = [panel.root, step.root].map((root) => noSecondTap(root));
   const marks = g.hud ? createGuideMarks(g.hud.hud.root) : null;
 
   const stepView = (): StepView | null => {
@@ -605,7 +604,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     },
     stop() {
       beside?.stop();
-      for (const end of once) end();
       panel.dispose();
       step.root.remove();
     },

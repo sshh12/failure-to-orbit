@@ -13,7 +13,7 @@ import type { Planner } from '@/session/practiceGoal';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import type { Box } from '../../support/headlessPage';
-import { KEYS } from '../../support/headlessThumbs';
+import { KEYS, type Thumbs } from '../../support/headlessThumbs';
 import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, tapsAgain, type Flight } from './goalPage';
 
 /** A hill on the flat ground of a world. */
@@ -594,7 +594,8 @@ describe('on a phone', () => {
     t.game.stop();
   });
 
-  it('fires nothing that lies under a sheet which the first of two taps has shut', async () => {
+  /** "Guide me" tapped where the button for the next stage lies under it. */
+  async function guided(): Promise<{ t: Thumbs; at: { x: number; y: number } }> {
     const { t } = await flyInHands(defs, PAD, PHONE);
     await page.frames(60);
     await t.tap('auto');
@@ -602,15 +603,47 @@ describe('on a phone', () => {
     const at = t.control('main')!;
     const guide = find(on('guide'))!;
     page.send(guide, 'pointerdown', { clientX: at.x, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
-    page.send(guide, 'click', { clientX: at.x, clientY: at.y, detail: 1 });
+    page.send(guide, 'click', { clientX: at.x, clientY: at.y, pointerId: 5, detail: 1 });
     await page.frames(6);
+    return { t, at };
+  }
+
+  it('fires nothing that lies under a sheet which the first of two taps has shut', async () => {
+    const { t, at } = await guided();
+    // (Whatever the other thumb does meanwhile.)
+    t.down(1, t.control('stick')!);
     await t.tap(at);
+    t.up(1);
     await page.frames(40);
     expect(panel()).toBe('');
     expect(t.game.snapshot().staging.nextStage).toBe(0);
     // What is tapped there now is meant.
     await t.tap(at);
     expect(t.game.snapshot().staging.nextStage).toBe(1);
+    t.game.stop();
+  });
+
+  it('hears whoever goes on tapping', async () => {
+    const { t, at } = await guided();
+    for (let i = 0; i < 5; i++) {
+      await t.tap(at);
+      await page.frames(18);
+    }
+    expect(t.game.snapshot().staging.nextStage).toBeGreaterThan(0);
+    t.game.stop();
+  });
+
+  it('opens a choice in orbit, and leaves it open, for two taps at once', async () => {
+    const { t } = await flyInHands(defs, 'qa-leo', PHONE);
+    await page.frames(60);
+    const choice = find('.ggoal')!;
+    await tapsAgain(choice);
+    await page.frames(5);
+    const open = find('.ggoal[aria-expanded="true"]')!;
+    expect(open).not.toBeNull();
+    await tapsAgain(open, 5);
+    await page.frames(5);
+    expect(find('.ggoal[aria-expanded="true"]')).not.toBeNull();
     t.game.stop();
   });
 
