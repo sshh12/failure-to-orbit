@@ -105,7 +105,7 @@ import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
  * the app's map obstacles follow the HUD's layout (pass `document.querySelectorAll(HUD_OBSTACLE_SELECTOR)` rects).
  * (Not the HUD's warm copies, `.hud.hud-warm`: in the page for three frames at its start, drawn at 0.001.)
  */
-export const HUD_OBSTACLE_SELECTOR = ['.panel', '.later', '.tile:not(.compact)', '.pill', '.helpbtn', '.more', '.housing', '.prw', '.toast', '.ball', '.ph-strip', '.ph-sheet'].map((s) => `.hud:not(.hud-warm) ${s}`).join(', ');
+export const HUD_OBSTACLE_SELECTOR = ['.panel', '.later', '.tile:not(.compact)', '.pill', '.helpbtn', '.more', '.housing', '.prw', '.toast', '.ball', '.gstep', '.ph-strip', '.ph-sheet'].map((s) => `.hud:not(.hud-warm) ${s}`).join(', ');
 
 /** One line of the key-help overlay (structurally the input system's KeyHelpEntry). */
 export interface HudKeyHelpEntry {

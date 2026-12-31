@@ -11,7 +11,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 ## 1. What must always work
 
 1. Two browsers on different machines see each other's named ships launch, stage and orbit.
-2. A first-time player reaches orbit by following on-screen guidance, or by pressing *Autopilot to orbit*.
+2. A first-time player reaches orbit by following on-screen guidance, or by *Auto* (in practice a goal; on a server the climb to orbit until W2).
 3. A reload, a lost connection and a server redeploy all give people back their ship, and later their place and their town (W2).
 4. A destroyed ship is one click away from another launch.
 5. A device that cannot draw the world says why; it still opens the menu (W1).
@@ -42,7 +42,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 |---|---|
 | `src/core` | Contracts, maths, geodesy, definition loading, forms and joints, `rights.ts` |
 | `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. Beside them, not stepped yet: `assembly`, `settlement`, `person`, wheels, hulls and wings |
-| `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; nothing in the game asks it yet (W1) |
+| `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; practice flies by it |
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync, both ends of a session |
@@ -144,9 +144,9 @@ input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
 is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. A plan is a list of
-**legs**; one file a leg predicts, flies and shows it. In practice it flies from W1 on; a goal is a row on the server and flies with
-the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
-mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers.
+**legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
+key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
+mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
 
 ## 8. Whose it is
 

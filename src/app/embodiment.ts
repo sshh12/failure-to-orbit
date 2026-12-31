@@ -20,6 +20,7 @@ import { runToRest } from './cameraRest';
 import { createDocking, type Docking } from './docking';
 import { createFriends, type Friends } from './friends';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
+import { goalAssist } from './goalDesk';
 import { handOverPresented, type StartView } from './handOverView';
 import { joinLink } from './joinLink';
 import { mixAbout } from './poseMath';
@@ -47,6 +48,8 @@ export interface Embodiment extends GamePart {
   readonly chase: ChaseRig;
   readonly cockpit: CockpitRig;
   readonly map: ReturnType<typeof createMapRig>;
+  /** What the map made of the pointer in this frame. */
+  readonly pointed: MapUpdateResult;
   /** The first view, before the first frame. */
   look(): ViewFrame;
   /** The frame's keys: friends take theirs, then the views' and the port's. */
@@ -80,7 +83,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
 
   const loss = new FlightLossWatch();
   const controller = createFlightController({ notify: (m) => g.notify(m) });
-  const assist = createFlightAssist({ defs, session: sim, bindings, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores });
+  const assist = createFlightAssist({ defs, session: sim, bindings, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores, goals: goalAssist(g) });
   const friends = createFriends({
     defs,
     net: link,
@@ -191,6 +194,9 @@ export function createEmbodiment(g: GameScene): Embodiment {
     chase,
     cockpit,
     map,
+    get pointed() {
+      return pointed;
+    },
     look: () => views.update(g.snapshot(), NEUTRAL_CAMERA_INPUT, 0),
     input(f) {
       const s = g.snapshot();
@@ -225,7 +231,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
           roll: testAxes.roll ?? ctl.roll,
           translate: testAxes.translate ?? ctl.translate,
         };
-        if (!assist.takes(controls)) sim.setControls(controls);
+        if (!assist.takes(controls)) sim.setControls(g.goalDesk?.hands(controls) ?? controls);
       }
       for (const a of keys.pressed) if (a.startsWith('mfdCycle:')) features?.cockpitControls.cyclePage(Number(a.slice('mfdCycle:'.length)));
     },
