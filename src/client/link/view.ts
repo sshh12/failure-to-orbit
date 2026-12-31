@@ -49,8 +49,8 @@ export class Viewing {
     return this.slots.get(`${entry}/${k}`) ?? null;
   }
 
+  /** Another socket counts anew. What the last one told holds until this one has told its own. */
   clear(): void {
-    this.slots.clear();
     this.seq = -1;
   }
 

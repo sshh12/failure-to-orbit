@@ -377,7 +377,7 @@ describe('a craft drawn from the looks of its parts', () => {
     const boat = partsOf('rescue-boat');
     expect(await panes(seenFrom(boat, formOf(boat).stations.find((s) => s.id.startsWith('bridge'))!.eye))).toBe(0);
     expect(await panes(seenFrom(boat, roomOf(boat)))).toBe(0);
-    expect(clear().filter((d) => d.model.includes('|cabin'))).not.toEqual([]);
+    expect(c.of('vehicle').filter((d) => d.model.includes('|cabin') && d.materials.some((m) => m.name.endsWith('lamp-white')))).not.toEqual([]);
     // Who lands the jets stands in the open at the edge of the deck and sees the windows of the ship.
     const ship = partsOf('fleet-carrier');
     expect(await panes(seenFrom(ship, formOf(ship).stations.find((s) => s.id === 'lso')!.eye))).toBeGreaterThan(1);

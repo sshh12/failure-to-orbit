@@ -1,7 +1,6 @@
 /**
- * Which vehicles of a library can be shown (src/core/access/presentable.ts; lead decision of 2026-11-24):
- * a vehicle is presentable when every one of its parts has
- * a visual definition. On a small library made here (a vehicle with all its models, one with a part that has
+ * Which vehicles of a library can be shown (src/core/access/presentable.ts): a vehicle is presentable when every one of its parts has
+ * a visual definition, a vessel is shown when anything of it can be drawn. On a small library made here (a vehicle with all its models, one with a part that has
  * none, one with a part the library does not know) and on the library of the repository.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -15,11 +14,12 @@ beforeAll(async () => {
   real = await loadDefs(fsDefSource());
 });
 
-/** A library of the repository's shape with the given parts (true = it has a visual) and vehicles (their part definitions). */
-function library(parts: Record<string, boolean>, vehicles: Record<string, string[]>): DefLibrary {
+/** A library of the repository's shape with the given parts (true = it has a visual, 'form' = a form and a look over it) and vehicles (their part definitions). */
+function library(parts: Record<string, boolean | 'form'>, vehicles: Record<string, string[]>): DefLibrary {
   const withVisual = Object.values(real.parts).find((p) => p.visual !== null)!;
+  const { form } = Object.values(real.parts).find((p) => p.form)!;
   const partDefs: Record<string, PartDef> = {};
-  for (const [id, has] of Object.entries(parts)) partDefs[id] = { ...withVisual, id, visual: has ? withVisual.visual : null };
+  for (const [id, has] of Object.entries(parts)) partDefs[id] = { ...withVisual, id, visual: has === true ? withVisual.visual : null, form: has === 'form' ? form! : null };
   const template = Object.values(real.vehicles)[0]!;
   const vehicleDefs: Record<string, VehicleDef> = {};
   for (const [id, defsOfParts] of Object.entries(vehicles)) {
@@ -69,13 +69,15 @@ describe('presentable vehicles: a function of the definitions', () => {
     expect(partsWithoutVisual(defs, [])).toEqual([]);
   });
 
-  it('judges a vessel of a snapshot by its own parts', () => {
-    const defs = made();
+  it('shows a vessel of which anything can be drawn, by its own parts', () => {
+    const defs = library({ tank: true, engine: true, probe: false, bus: false, cabin: 'form' }, {});
     const vessel = (...parts: string[]): { parts: { def: string }[] } => ({ parts: parts.map((def) => ({ def })) });
     expect(isPresentableVessel(defs, vessel('tank', 'engine'))).toBe(true);
-    // A piece that is left of a vehicle with a part without a model is shown when the part went with the other piece.
-    expect(isPresentableVessel(defs, vessel('tank', 'probe'))).toBe(false);
-    expect(isPresentableVessel(defs, vessel('tank'))).toBe(true);
+    // A lander with a cabin that is drawn from its look flies with its flames, and one with a part nobody has made yet does too.
+    expect(isPresentableVessel(defs, vessel('cabin', 'engine'))).toBe(true);
+    expect(isPresentableVessel(defs, vessel('cabin'))).toBe(true);
+    expect(isPresentableVessel(defs, vessel('probe', 'tank'))).toBe(true);
+    expect(isPresentableVessel(defs, vessel('probe', 'bus'))).toBe(false);
     expect(isPresentableVessel(defs, vessel('not-in-the-library'))).toBe(false);
     // What a session keeps in view of a destroyed vessel has no parts: nothing to draw, nothing missing.
     expect(isPresentableVessel(defs, vessel())).toBe(true);

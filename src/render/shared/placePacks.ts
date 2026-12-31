@@ -3,7 +3,6 @@
  * them for what has a form and a look: carriers, jets, vehicles, modules. The parts of rockets are made here as they were.
  */
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
-import type { LookDef } from '@/core/contracts/form';
 import { readPack, type Pack, type PackList } from '@/core/packs';
 import list from '../../../deploy/place-packs.json';
 import { NotNow, packLooks, type LookSource } from './looks';
@@ -15,8 +14,6 @@ const PATIENCE_MS = 5000;
 const HANGS_MS = 180_000;
 /** What a material is called whose maps are their means. */
 const MEAN = '.mean';
-
-type Paint = NonNullable<LookDef['paint']>;
 
 interface Opened {
   pack: Promise<Pack | null>;
@@ -82,19 +79,13 @@ export function placePackLooks(defs: DefLibrary, load: (address: string) => Prom
     return asked.in ? asked.pack : asked.soon;
   });
 
-  /** The colours of a look's slots; null: its parts give one slot two colours, and the look has the slots of all of them in one list. */
-  const paintOf = (look: string): Paint | null => {
-    const all: Paint = {};
-    for (const [slot, colour] of partsOf(look).flatMap((p) => Object.entries(p?.look?.paint ?? {}))) if ((all[slot] ??= colour).default !== colour.default) return null;
-    return all;
-  };
-
   return {
     async ask(look, level) {
-      const paint = byForm(look) ? paintOf(look) : null;
-      if (!paint) return null;
+      if (!byForm(look)) return null;
       const mesh = await source.ask(look, level);
       if (!mesh) return null;
+      // (A whole vehicle names the colours of its parts itself.)
+      const paint = defs.parts[look]?.look?.paint;
       const materials = mesh.materials.map((m) => {
         const mean = m.id.endsWith(MEAN) ? MEAN : '';
         return { ...m, id: paintedAs(m.id.slice(0, m.id.length - mean.length), paint) + mean };

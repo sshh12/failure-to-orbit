@@ -5,11 +5,13 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { ServerMessage } from '@/core/contracts/wire';
-import { Standing } from '@/client/net/standing';
+import { Standing } from '@/sim/world/standing';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
+import { createLocalSession } from '@/session';
 import { library, profileOf, World } from '../../net/client/harness/world';
-import { hillside, lab, DEG, PORT, R, type Lab } from '../world/lab';
+import { flatTerrain } from '../session/fixtures';
+import { hillside, lab, DEG, PORT, R, type Lab } from './lab';
 
 const TPS = 120;
 const port = dirFromLatLon(PORT.lat * DEG, PORT.lon * DEG);
@@ -148,19 +150,14 @@ describe('what stands about', () => {
     expect(taken(1010.1)).toEqual([false, false]);
   });
 
-  it('what was taken long ago does not come back for a while when the line does: the page has forgotten for a moment what it was told', () => {
+  it('what was taken long ago does not stay for a while on a page that has just opened and has not been told yet', () => {
     const l = lab();
     const p = page(l);
     const out = { entry: 'carts-ashore', k: 0, n: 0, state: 'out', sinceUpMs: 0 } as const;
     const seen = (ut: number): boolean => p.names(snapshot(ut)).includes('carts-ashore#0');
-    seen(990);
-    l.slots.set('carts-ashore/0', out);
     seen(1000);
-    expect(seen(1010)).toBe(false);
-    l.slots.clear();
-    seen(1010.1);
     l.slots.set('carts-ashore/0', out);
-    expect(seen(1010.2)).toBe(false);
+    expect(seen(1000.1)).toBe(false);
   });
 
   it('what is out or lost does not stand at home, and what is there as a vessel is not there twice', () => {
@@ -183,7 +180,7 @@ describe('what stands about', () => {
     expect(things.filter((t) => t.craft.startsWith('carts-aboard'))).toHaveLength(3);
   });
 
-  it('what stands on ground that is not in is not shown at a guess: its ground is fetched, one thing after another, and let go of', async () => {
+  it('what stands on ground that is not in is not shown at a guess: its ground is fetched, one thing after another, and let go of, also while the clock is held', async () => {
     const l = lab();
     const p = page(l, () => false);
     const wheels = ['carts-ashore#0', 'carts-ashore#1', 'hopper-1#0', 'dinghy-1#0'];
@@ -193,7 +190,7 @@ describe('what stands about', () => {
     expect(p.asked).toHaveLength(1);
     for (let i = 0; i < wheels.length; i++) {
       await p.arrive();
-      expect(p.names(snapshot(++ut))).toHaveLength(ALL.length - wheels.length + i + 1);
+      expect(p.names(snapshot(ut))).toHaveLength(ALL.length - wheels.length + i + 1);
     }
     expect([p.asked.length, p.held.size]).toEqual([wheels.length, 0]);
   });
@@ -222,6 +219,23 @@ describe('what stands about', () => {
     expect(p.asked).toEqual([]);
     expect(p.names(snapshot(1001, { up: 1000 }))).toContain('ferry-1#0');
     expect(p.asked).toHaveLength(1);
+  });
+
+  it('whoever practises alone has them too, where the formula of the world has them', async () => {
+    const defs = await library();
+    const sim = createLocalSession(defs, Object.values(defs.scenarios).find((x) => x.start.kind === 'pad')!.id, { terrain: flatTerrain(defs) });
+    await sim.ready;
+    for (const s of [sim.snapshot(), sim.peek()]) {
+      const off = s.standing!.flatMap((t) => {
+        const home = sim.directory.roster.find(t.craft)!;
+        const at = sim.directory.roster.homeInBody(home.entry, home.k, s.ut * TPS);
+        const body = s.bodies.find((b) => b.id === t.body)!;
+        return at ? [v3.dist(v3.add(body.rRoot, quat.rotate(body.qFixedToRoot, at.p)), t.poseRoot.p)] : [];
+      });
+      expect(off.length).toBeGreaterThan(1);
+      expect(Math.max(...off)).toBeLessThan(1e-3);
+    }
+    sim.dispose();
   });
 
   it('a page at a launch pad has the ships of its server where the server has them, and one less as soon as it is told so', async () => {

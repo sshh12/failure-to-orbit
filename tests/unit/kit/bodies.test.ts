@@ -225,7 +225,7 @@ describe('the materials', () => {
   });
 
   it('have a name of their own and their maps on disk', () => {
-    expect(MATERIAL_IDS).toHaveLength(rockets.length + base.length);
+    expect(MATERIAL_IDS).toHaveLength(rockets.length + base.length + paints.length);
     for (const f of materialTextureFiles()) expect(fs.existsSync(path.join('public/assets', f)), f).toBe(true);
     expect(isMatId('steal')).toBe(false);
   });

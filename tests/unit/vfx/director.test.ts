@@ -226,15 +226,14 @@ describe('the effects of an event, with two vessels of one vehicle in the snapsh
   });
 });
 
-describe('a vessel that is not presentable (a part of it has no visual definition: src/core/access/presentable.ts)', () => {
+describe('a vessel of which nothing can be drawn (src/core/access/presentable.ts)', () => {
   /**
-   * The stack B with one of its parts on a definition that has no visual (the part's own definition under
-   * another id, without its model), and the library that holds that definition. A stays as it is.
+   * The stack B with its parts on definitions that have neither a visual nor a form (each part's own definition under
+   * another id, without its model), and the library that holds them. `but`: this part keeps its own. A stays as it is.
    */
-  const withoutModel = (b: VesselSnapshot, keep: PartSnapshot): { library: DefLibrary; hidden: VesselSnapshot } => {
-    const lacking = b.parts.find((p) => p !== keep)!;
-    const library: DefLibrary = { ...defs, parts: { ...defs.parts, 'no-model': { ...defs.parts[lacking.def]!, id: 'no-model', visual: null } } };
-    return { library, hidden: { ...b, parts: b.parts.map((p) => (p === lacking ? { ...p, def: 'no-model' } : p)) } };
+  const withoutModel = (b: VesselSnapshot, but?: PartSnapshot): { library: DefLibrary; hidden: VesselSnapshot } => {
+    const bare = b.parts.map(({ def }) => [`no-model-${def}`, { ...defs.parts[def]!, id: `no-model-${def}`, visual: null, form: null }] as const);
+    return { library: { ...defs, parts: { ...defs.parts, ...Object.fromEntries(bare) } }, hidden: { ...b, parts: b.parts.map((p) => (p === but ? p : { ...p, def: `no-model-${p.def}` })) } };
   };
   const staged = (id: 'A' | 'B', decoupler: PartSnapshot): SimEvent => ({ type: 'decoupled', ut: 0, vesselId: id, partId: partKey(`craft-${id}`, decoupler.instanceId), newVesselIds: [] });
 
@@ -242,21 +241,22 @@ describe('a vessel that is not presentable (a part of it has no visual definitio
     const a = stackAt('A', 0);
     const b = stackAt('B', APART);
     const decoupler = withModule(b, 'decoupler');
-    const { library, hidden } = withoutModel(b, decoupler);
+    const { library, hidden } = withoutModel(b);
     for (const vessels of bothOrders(a, [hidden])) {
       expect(effectsAt(snapshotOf(vessels, [staged('B', decoupler)]), library)).toEqual([]);
       const ofA = effectsAt(snapshotOf(vessels, [staged('A', decoupler)]), library);
       expect(ofA.length).toBeGreaterThan(0);
       for (const x of ofA) expect(Math.abs(x)).toBeLessThan(NEAR);
     }
-    // The same vessel with every model: its staging puff is there (the test above sees a difference).
-    expect(effectsAt(snapshotOf([a, b], [staged('B', decoupler)]), library).length).toBeGreaterThan(0);
+    // The same vessel with one of its models, or with every one: its staging puff is there.
+    const some = withoutModel(b, b.parts.find((p) => p !== decoupler));
+    for (const shown of [some.hidden, b]) expect(effectsAt(snapshotOf([a, shown], [staged('B', decoupler)]), some.library).length).toBeGreaterThan(0);
   });
 
   it('starts no ablation sparks in a shock layer, and none when it ends: the explosion of a vessel that was never shown is not shown', () => {
     const a = stackAt('A', 0);
     const b = stackAt('B', APART);
-    const { library, hidden } = withoutModel(b, withModule(b, 'decoupler'));
+    const { library, hidden } = withoutModel(b);
     const entering = (v: VesselSnapshot): VesselSnapshot => ({ ...v, vRoot: { x: 0, y: 0, z: 3000 }, aero: { ...v.aero, plasmaIntensity: 1 } });
     // In the shock layer: the vessel with its models sheds sparks, the one without is passed over.
     expect(effectsAt(snapshotOf([a, entering(b)]), library).length).toBeGreaterThan(0);

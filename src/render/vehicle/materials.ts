@@ -70,7 +70,7 @@ export const GRAVEL_ALBEDO_MEAN: Vec3Tuple = [0.2352, 0.1937, 0.1435];
 const cache = new Map<string, PbrMaterialDef>();
 
 export function isMatId(id: string): boolean {
-  return LIBRARY.has(id);
+  return LIBRARY.has(id) || COLOURS.has(id);
 }
 
 /** The PbrMaterialDef of a library material (one shared object per id). */
@@ -189,7 +189,7 @@ export function uTilesPerMetre(id: MatId): number {
   return s.tile && s.tile[0] > 0 ? 1 / s.tile[0] : 0;
 }
 
-export const MATERIAL_IDS: readonly MatId[] = [...LIBRARY.keys()];
+export const MATERIAL_IDS: readonly MatId[] = [...LIBRARY.keys(), ...COLOURS.keys()];
 
 /** Every texture file the library refers to (relative to the assets base URL). */
 export function materialTextureFiles(): string[] {

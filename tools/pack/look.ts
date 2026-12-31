@@ -7,6 +7,7 @@ import type { QuatTuple } from '../../src/core/math/quat';
 import type { Vec3Tuple } from '../../src/core/math/vec3';
 import { FAR_TRIANGLES, LEVEL_ERROR_PIXELS, LEVEL_PIXELS, MID_TRIANGLES, type Level } from '../../src/core/packs';
 import { padsOf } from '../../src/core/defs/sites';
+import { paintedAs } from '../../src/render/shared/paint';
 import { buildModels, hollowPart, hollowStructure, type BuiltModels, type ModelRequest } from '../../src/render/vehicle/modelBuild';
 import { NEUTRAL_ANIM } from '../../src/render/vehicle/parts/types';
 import { assembleVessel, vesselPartSnapshots } from '../../src/sim/vessel/public';
@@ -92,13 +93,13 @@ export function structureLook(defs: DefLibrary, siteId: string, padId: string, i
 
 export const vehicleLookId = (id: string): string => `vehicle:${id}`;
 
-/** A whole vehicle as it stands on a pad: one piece. */
+/** A whole vehicle as it stands on a pad: one piece, each part in its own colours. */
 export function vehicleLook(defs: DefLibrary, id: string, partOfLibrary: (part: string) => Look): Look {
   const numbers = new Numbering();
   const parts: { shape: Shape; at: Place }[] = [];
   for (const part of vesselPartSnapshots(assembleVessel(defs, id))) {
     const look = partOfLibrary(part.def);
-    const renumber = look.materials.map((m) => numbers.of(m));
+    const renumber = look.materials.map((m) => numbers.of(paintedAs(m, defs.parts[part.def]!.look?.paint)));
     const { x, y, z, w } = part.localRot;
     const turn = turning([x, y, z, w]);
     for (const piece of look.pieces) {

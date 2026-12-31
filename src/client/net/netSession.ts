@@ -52,7 +52,7 @@ import { createClientPlanning, inProcessProvider, type ClientPlanning, type Plan
 import { inForce, tickAt, type ClientLink, type FlightSink } from '../link';
 import type { ClientCensus } from '../link/census';
 import { GroundRegions, REGION_CEILING } from './groundRegions';
-import { Standing } from './standing';
+import { Standing } from '@/sim/world/standing';
 import { Offsets } from './offsets';
 import { NearSet, type NearStats } from './near';
 import { PredictingReplica, type Correction, type IslandCopier, type OwnInput } from './replica';
@@ -733,6 +733,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.standing.dispose();
     this.comeOff();
     this.eventsWaiting.length = 0;
     this.planning.dispose();
