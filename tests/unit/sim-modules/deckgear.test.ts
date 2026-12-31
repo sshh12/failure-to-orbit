@@ -495,8 +495,9 @@ describe('a catapult', () => {
     }
   });
 
-  it('draws a jet that sleeps with its nose wheel on the shuttle softly to where the stroke begins, and leaves it there when it is let go', () => {
-    const { island } = under('hull');
+  it('draws a jet that sleeps with its nose wheel on the shuttle softly to where the stroke begins, and leaves it there when it is let go, on the server and on a page', () => {
+    const { of, island } = under('hull');
+    island.recordOps = true;
     onShuttle(island, 'launched', 'a', { off: -0.7 });
     run(island, 1);
     sleeps(island, 'a', 'shuttle');
@@ -504,19 +505,28 @@ describe('a catapult', () => {
     const [from, to] = track(0);
     const way = v3.normalize(v3.sub(to, from));
     const bar = v3.fromTuple(s.defs.parts['launched']!.modules.find((m) => m.type === 'launchBar')!.at);
-    const along = (): number => v3.dot(v3.sub(onDeck(island, 'a', bar), from), way);
+    const along = (seen = island): number => v3.dot(v3.sub(onDeck(seen, 'a', bar), from), way);
+    let page: Island;
+    let pending: AppliedOp[];
+    const opened = (): void => {
+      page = decodeIsland(of.deps, island.encode(), { mode: 'predict' });
+      pending = [];
+    };
     const goes = (seconds: number): void => {
       for (let i = 0, was = along(); i < seconds * 120; i++, was = along()) {
-        island.step();
+        stepBoth(island, page, pending);
         expect(Math.abs(along() - was) * 120, `tick ${i}`).toBeLessThan(0.6);
+        expect(Math.abs(along(page) - along()), `tick ${i}`).toBeLessThan(1e-3);
       }
     };
     expect(along()).toBeGreaterThan(0.6);
+    opened();
     expect(press(island, 'catapult')).toBeNull();
     goes(5);
     expect(Math.abs(along())).toBeLessThan(0.05);
     expect(shown(island, 'c1.shuttle')).toBe(0);
     sleeps(island, 'a', 'shuttle');
+    opened();
     goes(2);
     expect(press(island, 'catapult')).toBeNull();
     goes(2);
