@@ -107,10 +107,14 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(1);
   await backInShip(p, ship);
 
-  // THE CARD IS LOST TWICE SOON AFTER: no reload by itself, a word and a button instead. (What the next page is given is the
-  // browser's to say: it may keep the card from every page until it is started again.)
-  await lostAndBack();
+  // THE CARD IS LOST FOR GOOD: no reload by itself, a word and a button instead. (Whether a page is given the card once more is
+  // the browser's to say: it may keep it from every page until it is started again. Given and lost again within the minute, it
+  // ends in the same words.)
+  await page.evaluate(() => (document.documentElement.dataset['graphics'] = 'lost'));
   await loseTheCard(page);
+  const picture = (): Promise<string | undefined> => page.evaluate(() => document.documentElement.dataset['graphics']);
+  await expect.poll(async () => (await last(page).count()) > 0 || (await picture()) === 'lite', { timeout: 30_000 }).toBe(true);
+  if ((await last(page).count()) === 0) await loseTheCard(page);
   await expect(last(page)).toContainText('The graphics card stopped answering');
   await saveScreenshot(page, SHOTS, 'card-lost-again');
   await page.waitForTimeout(3000);
