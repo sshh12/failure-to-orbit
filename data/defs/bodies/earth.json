@@ -56,6 +56,7 @@
       }
     }
   },
+  "entry": { "periapsis": 45000, "beyond": [14, 35], "after": 550 },
   "ocean": {
     "density": 1025,
     "seaLevel": 0,

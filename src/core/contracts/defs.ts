@@ -542,8 +542,11 @@ export interface RingDef {
 export interface BodyDef {
   id: BodyId;
   name: string;
-  /** Corridor of a return through its air: periapsis height m, its tolerance, height of the top of the entry. Absent = no entry is planned here. */
-  entry?: { periapsis: number; tolerance: number; from: number };
+  /**
+   * How a craft on a shield goes down through its air. periapsis: m, the low point its path would have without any; beyond: from the farthest
+   * bodies it comes down between so many degrees after that point; after: about so many seconds after it. Absent: no entry is planned here.
+   */
+  entry?: { periapsis: number; beyond: [number, number]; after: number };
   /** Parent body id; null for the root body of the system. */
   parent: BodyId | null;
   /** m^3/s^2 */

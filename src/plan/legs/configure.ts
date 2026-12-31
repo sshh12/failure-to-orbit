@@ -53,7 +53,8 @@ function stepsOf(p: Configuring, s: PlanState): Step[] {
 
 function withoutStage(s: PlanState): PlanState {
   const [first, ...stages] = s.stages;
-  return first === undefined || stages.length === 0 ? s : { ...s, kg: s.kg - first.left - first.dry, stages };
+  // (The last one may be an engine that stays aboard: nothing goes with it.)
+  return first === undefined || (stages.length === 0 && !(first.dry > 0)) ? s : { ...s, kg: s.kg - first.left - first.dry, stages };
 }
 
 export const configure: LegModel = {
