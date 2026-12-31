@@ -287,7 +287,8 @@ its size, and a browser opens six connections to it. So six requests are out at 
 pack, and ranges are read past the browser's HTTP cache, which would answer those of one pack one after another. What a pilot waits for
 leaves first: the ground the craft is simulated on, and on the way down to it the tiles by the craft. A long file goes in pieces, so nothing
 waits for the whole of it. What it has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only
-what is new. A read the network failed is asked again for as long as it takes. An island waits for ground late, and alone: nobody else
+what is new. A read the network failed is asked again for as long as it takes, and so is the file of a worker, which a browser asks for
+only once (`src/core/pageWorker.ts`). An island waits for ground late, and alone: nobody else
 stands still for it.
 
 The page is small and holds the endpoint document, so its first script wakes the server before any other file is there. What it asks

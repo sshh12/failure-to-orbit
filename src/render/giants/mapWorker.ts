@@ -6,11 +6,13 @@
  * it); with it the deck's mean albedo, the fit, and the deck's zonal rows (the vortices' cores, weather.ts). Asked for
  * the weather's potential volume, it makes it.
  */
+import { workerArrived } from '@/core/pageWorker';
 import type { MapWorkerReply, MapWorkerRequest } from './mapStats';
 import { addToBlock, axisBlocks, axisOfBlocks, LUMA, unprintFit, type MapHistograms, type Rgb } from './photometry';
 import { potentialVolume } from './weather';
 
 const scope = self as unknown as { onmessage: ((e: MessageEvent<MapWorkerRequest>) => void) | null; postMessage(m: MapWorkerReply, transfer?: Transferable[]): void };
+workerArrived();
 
 const LINEAR = new Float64Array(256);
 for (let i = 0; i < 256; i++) {

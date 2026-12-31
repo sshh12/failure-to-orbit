@@ -102,7 +102,7 @@ export function servePlanning(scope: PlanWorkerScope, now: () => number): void {
   };
 }
 
-/** THE PAGE'S SIDE of a planning worker (`new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })`, or a pair in process for a test). */
+/** THE PAGE'S SIDE of a planning worker (worker.ts, or a pair in process for a test). */
 export function workerProvider(worker: WorkerLike, bodies: PlanBodies): PlanningProvider {
   const waiting = new Map<number, { resolve: (a: PlanAnswer) => void; reject: (e: Error) => void }>();
   let nextId = 1;

@@ -1,11 +1,9 @@
 /** Patience with a network: a read that failed for what a network can do is asked again, after pauses that grow. */
+import { RETRY_FIRST_MS, RETRY_MOST_MS } from '../core/pauses';
 import type { PackTileSource } from './packSource';
 
 /** The read failed on its way: asked again it may well be answered. (Any other error of a source is one that asking again does not mend.) */
 export class OutOfReach extends Error {}
-
-export const RETRY_FIRST_MS = 250;
-export const RETRY_MOST_MS = 4000;
 
 /** Ask until it is answered; `again` says whether to, given what went wrong and the pause that would come before it. */
 export async function askAgain<T>(ask: () => Promise<T>, sleep: (ms: number) => Promise<void>, again: (e: unknown, waitMs: number) => boolean): Promise<T> {

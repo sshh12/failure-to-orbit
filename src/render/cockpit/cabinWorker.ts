@@ -5,10 +5,12 @@
  * here with the worker's own OffscreenCanvas: the labels' fonts are the system's
  * (atlas.ts FONT), which a worker's canvas has as the page's does.
  */
+import { workerArrived } from '@/core/pageWorker';
 import { paintLabelAtlas } from './atlas';
 import { buildCabin, cabinTransfer, type CabinAnswer, type CabinRequest } from './cabinBuild';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+workerArrived();
 scope.onmessage = (ev: MessageEvent<CabinRequest>): void => {
   let answer: CabinAnswer;
   try {

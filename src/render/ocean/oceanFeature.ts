@@ -7,6 +7,7 @@
 import { RENDER_FORMATS, type FrameContext, type RenderContext, type RenderFeature } from '@/core/contracts/render';
 import { oceanSwellHeight } from '@/core/geo/oceanSwell';
 import { quat, v3, type Vec3 } from '@/core/math';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { coreOf, createSceneBindings, f32ToF16, lensShiftOf, MAX_BODIES, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { longSlopeVariance, type OceanCascadeSet } from './cascades';
 import { buildFarWaves } from './farWaves';
@@ -386,7 +387,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   let firstFrameSeen = false;
   /** The near sea's tables: not asked for, on their way from the worker, in (uploaded), or failed (reported: the far form for good). */
   let tables: 'none' | 'building' | 'in' | 'failed' = 'none';
-  let tablesWorker: Worker | null = null;
+  let tablesWorker: PageWorker | null = null;
 
   const frac = (x: number): number => x - Math.floor(x);
   const mod = (x: number, p: number): number => x - Math.floor(x / p) * p;
@@ -463,7 +464,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       tables = 'failed';
       coreOf(ctx).reportError(`ocean: the near sea's tables could not be built: ${why}`);
     };
-    const worker = new Worker(new URL('./tablesWorker.ts', import.meta.url), { type: 'module', name: 'ocean-tables' });
+    const worker = startWorker(() => new Worker(new URL('./tablesWorker.ts', import.meta.url), { type: 'module', name: 'ocean-tables' }));
     tablesWorker = worker;
     const end = (): void => {
       worker.terminate();
