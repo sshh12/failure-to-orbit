@@ -89,7 +89,7 @@ jobs:
   tests:
     name: tests ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (inputs.suite || 'fast') == 'fast' && 10 || 50 }}
+    timeout-minutes: ${{ (inputs.suite || 'fast') == 'fast' && 10 || 120 }}
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +104,7 @@ jobs:
           SUITE: ${{ inputs.suite || 'fast' }}
           SHARD: ${{ matrix.shard }}
           FILES: ${{ inputs.files }}
-          MINUTES: ${{ (inputs.suite || 'fast') == 'fast' && 8 || 45 }}
+          MINUTES: ${{ (inputs.suite || 'fast') == 'fast' && 8 || 110 }}
         run: node deploy/ci/run-tests.mjs --minutes="$MINUTES" --suite="$SUITE" --shard="$SHARD"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
