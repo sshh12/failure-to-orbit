@@ -176,6 +176,8 @@ export interface SurfaceDef {
   soft?: { c: number; phi: number; k: number; kEq: number };
   /** What a step or a tyre on it sounds like: an entry of data/defs/audio. */
   sound: string;
+  /** Magnets hold to it. */
+  magnetic?: boolean;
   /** What a slipping wheel or a jet raises: linear colour, amount 0..1, grain m. Null = nothing. */
   dust: { colour: Vec3Tuple; amount: number; grain: number } | null;
 }

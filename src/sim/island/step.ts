@@ -29,7 +29,7 @@ import { adopt, depart, type Rec } from './members';
 import { applyOp } from './ops';
 import { contactOutcomes, legCollapsed, OUTCOME_ORDER, thresholdOutcomes, TOLD_AT_TICK, writeOutcome } from './outcomes';
 import { clearNascent, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
-import { seePersons, stepPersons } from './persons';
+import { around, seePersons, stepPersons } from './persons';
 import { settleAllPumps } from './pumps';
 import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './reference';
 import { begin, end, reportRecords } from './report';
@@ -37,6 +37,7 @@ import { wakeUnsupported } from './rest';
 import { keepForRewind } from './rewind';
 import { stepStations } from '../control/stations';
 import { channelsOf, controlsOf, helmFollowsLife, profilesOf, reseat, seatFor, updateSasHold } from './seats';
+import type { Surroundings } from './surroundings';
 import { following, followOps, shadowFrom, stepShadows } from './twins';
 import { watchThresholds } from './watch';
 import { mergeFragments, weldTouching } from './welds';
@@ -78,7 +79,10 @@ export function step(island: IslandImpl): AdvanceReport {
   // An Armed member whose conic has an event in this step is on rails from here, and is stepped as such.
   if (island.armedTier.count > 0) island.armedTier.wakeDue(island.tick, utNew);
   if (island.tick % CONTROL_TICKS === 0) terrainWork(island);
-  if (island.tick % CONTROL_TICKS === 0) for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), CONTROL_TICKS * dt);
+  if (island.tick % CONTROL_TICKS === 0) {
+    let at: Surroundings | null = null;
+    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref) => (at ??= around(island)).now(ref), CONTROL_TICKS * dt);
+  }
   // The hold direction is the helm's: the seat of the member's pilot, members in slot order (never the order seats were made in).
   for (const rec of island.active) {
     const seat = seatFor(island, rec);

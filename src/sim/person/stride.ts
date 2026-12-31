@@ -94,7 +94,7 @@ export interface Stride {
   readonly mayRun: boolean;
   /** Right, ahead at heading 0, up. Everything below is in these axes, with the soles at the start of the step as origin. */
   readonly axes: Upright;
-  /** What something let go at the soles would do, seen from the frame, m/s^2. */
+  /** What something let go at the soles would do, seen from the frame, m/s^2; nothing in free space, which falls with them. */
   readonly pull: { x: number; y: number; z: number };
   /** Felt weight towards the floor, m/s^2. */
   readonly weight: number;

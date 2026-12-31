@@ -12,6 +12,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS } from '../clock';
 import { atmosphereAt } from '../bodies/atmosphere';
 import { type ActionHandler, actionOf, NOT_YET, type OwnHands } from '../control/actions';
+import { eyeOf } from '../person/afloat';
 import { passing } from '../person/frames';
 import { facing } from '../person/heading';
 import { begin, ladderOf, letGo, partFrame, stationOf } from '../person/hold';
@@ -23,6 +24,7 @@ import { samePart } from '../vessel/ids';
 import type { InputReceipt, IslandInput } from './api';
 import { type Way, wayFromStation, wayToStation } from './boarding';
 import { LAST_STATION } from './inputs';
+import { fetchedTo } from './fetched';
 import type { IslandImpl } from './island';
 import { around, bodyProfile, carryOut, type Somebody, somebody, swing, takeHold } from './persons';
 import { emptyReport } from './report';
@@ -67,7 +69,7 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
   const { person: p } = s;
   const at = around(island);
   const seat = p.mode === 'station' && p.hold !== null ? stationOf(at.thing(p.hold.key)?.form ?? null, p.hold.item) : null;
-  const eye = seat === null ? v3.addScaled(p.p, p.up, rules.size.eye) : v3.fromTuple(seat.eye);
+  const eye = seat === null ? eyeOf(p, rules) : v3.fromTuple(seat.eye);
   const near = formsOf(at, p.frame, at.formsNear(p.frame, eye, rules.reach.hand + rules.reach.slack + BEYOND));
   const [me, ground] = [at.now(p.frame), at.now({ kind: 'body', body: island.bodyId })];
   let solids = false;
@@ -175,6 +177,12 @@ function handsOf(island: IslandImpl, s: Somebody): OwnHands {
       const why = judge(c, key, verb, item);
       if (why === null) useOf(verb)!.run(c, key, item);
       return why;
+    },
+    rescue: () => {
+      const way = fetchedTo(island, s);
+      if (typeof way === 'string') return way;
+      carryOut(island, s, way);
+      return null;
     },
   };
 }

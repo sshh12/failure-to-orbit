@@ -8,7 +8,8 @@ import { partDir, partPoint } from '../vessel/geometry';
 import { eventPartId } from '../vessel/ids';
 import type { Structure } from '../vessel/structure';
 import type { ModuleRuntimes, RcsDef, RcsState, Vessel } from '../vessel/types';
-import { type Authority, fast, inner, type KindOf, type ModuleStep, SAVED, type Wrench } from './kind';
+import { FINE_CONTROL_SCALE } from '../control/sas';
+import { type Authority, type Effect, fast, inner, type KindOf, type ModuleStep, SAVED, type Wrench } from './kind';
 import { stickTips } from './tip';
 
 declare module '../vessel/types' {
@@ -102,6 +103,22 @@ function thrusterTorque(vessel: Vessel, st: Structure): Vec3 {
   torque.y = Math.min(pos[1]!, neg[1]!);
   torque.z = Math.min(pos[2]!, neg[2]!);
   return torque;
+}
+
+/** What the thrusters give a full push along an axis of the vessel now: as much as they have both ways. */
+export function thrusterEffect(vessel: Vessel, st: Structure, axis: 'x' | 'y' | 'z', out: Effect): boolean {
+  if (vessel.hold !== null || !vessel.rcsEnabled) return false;
+  const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  const both = [0, 0];
+  for (const r of st.fitted.rcs) {
+    if (!r.state.enabled || tankAmount(vessel, r.tanks) <= 0) continue;
+    r.def.thrusters.forEach(({ thrust }, t) => {
+      const f = r.force[3 * t + k]!;
+      both[f > 0 ? 0 : 1]! += f * f * thrust;
+    });
+  }
+  out.force[axis] = Math.min(both[0]!, both[1]!) * (vessel.fineControl ? FINE_CONTROL_SCALE : 1);
+  return out.force[axis] > 0;
 }
 
 function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void {

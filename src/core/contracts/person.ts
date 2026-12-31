@@ -42,7 +42,7 @@ export interface Person {
   k: number;
   /** Seconds left. One small table, so a new timer changes no layout. */
   timers: { coyote: number; hurt: number; water: number; still: number; tip: number };
-  /** Body axes in the frame, only while afloat. */
+  /** Body axes in the frame, only while afloat: x right, y ahead, z up, about the hips. */
   q: Quat | null;
   /** Unit up of the capsule, frame axes. */
   up: Vec3;
