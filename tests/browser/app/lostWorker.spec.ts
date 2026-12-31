@@ -14,7 +14,7 @@ test('a phone that lost the file of every worker still has ground, ship and cabi
   const since = new Map<string, number>();
   const lost: string[] = [];
   // (As a build names them, and as the development server does.)
-  await context.route(/\/(\w*[wW]orker)(-[\w-]+\.js|\.ts)/, (route) => {
+  await context.route(/\/\w*[wW]orker(-[\w-]+\.js|\.ts\?worker_file)/, (route) => {
     const file = new URL(route.request().url()).pathname;
     if (!since.has(file)) since.set(file, Date.now());
     if (Date.now() - since.get(file)! > LOST_MS) return route.continue();
