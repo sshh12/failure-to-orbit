@@ -646,7 +646,7 @@ export interface MeterInput {
   /**
    * What the effects drew in the region of the largest emitter told to the meter (`EmissiveHint.region`), in an interior
    * view beyond the cabin: the sampled pixels there that the transparent pass made brighter by exposureMeter.ts
-   * DRAWN_GAIN and more, binned by their luminance as shown (round picture-stability 3; `drawnEmitter`). Absent or empty: nothing measured.
+   * DRAWN_GAIN and more, binned by their luminance as shown (`drawnEmitter`). Absent or empty: nothing measured.
    */
   histogramDrawn?: ArrayLike<number>;
   /**

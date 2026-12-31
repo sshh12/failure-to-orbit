@@ -32,7 +32,7 @@ import { RestTracker } from './frame/rest';
 import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
 import { FRAME_UNIFORM_FLOATS, packFrameUniforms, type CloudShadowParams } from './frame/uniforms';
 import { AmbientOcclusion, type ContactShader, type ContactShadowParams } from './lighting/ao';
-import { DeferredLighting, LIGHTING_FORM_DEFAULT, RINGS_WGSL, SUN_LIT_FORMAT, type LightingForm } from './lighting/deferred';
+import { DeferredLighting, RINGS_WGSL, SUN_LIT_FORMAT } from './lighting/deferred';
 import { createMeshSystem, SHADOW_PASS_WGSL } from './mesh/meshSystem';
 import { TextureManager } from './mesh/textures';
 import { Perf, type GpuFrameRecord } from './perf';
@@ -120,15 +120,6 @@ export interface RendererOptions {
    * the env of the page's server, VITE_CORE_TWO, and on a measurement page by the stage `meterTwoExposures`.
    */
   twoExposures?: boolean;
-  /**
-   * How the deferred lighting's fragment shader is written (lighting/deferred.ts `LightingForm`):
-   * the same terms from the same expressions, with the direct BRDF called at three sites ('sites')
-   * or once in a loop over the lights ('loop'), or at two: the sun's own as at the sites, the other lights at one
-   * ('sun-loop'). Default LIGHTING_FORM_DEFAULT. Also by the page's address,
-   * `corelighting=sites|loop|sun-loop`, and by the env of the page's server, VITE_CORE_LIGHTING (a run that exercises
-   * a whole suite with it).
-   */
-  lightingForm?: LightingForm;
 }
 
 /** The env of the page's Vite server (undefined where the module is not served by Vite). */
@@ -217,7 +208,7 @@ export interface CoreStages {
    */
   meterDisc: boolean;
   meterHistogram: boolean;
-  /** The meter's measure of what the effects draw (round picture-stability 3, B09 by day): off = the emitters as their hints say and none in a cabin's windows, for the A/B on one page. */
+  /** The meter's measure of what the effects draw: off = the emitters as their hints say and none in a cabin's windows, for the A/B on one page. */
   meterDrawn: boolean;
   /**
    * For the perf A/B only (round picture-stability 4, item 4): the copy and the read back of the meter's counts (off:
@@ -453,14 +444,6 @@ export interface CoreRenderer extends Renderer {
    */
   stageBegins(): void;
   stageRegistered(): void;
-  /** The form of the deferred lighting's shader in use (RendererOptions.lightingForm). */
-  readonly lightingForm: LightingForm;
-  /**
-   * For measurements of the lighting's creation: the source of its module in a form
-   * (default: the one in use), before the library expands its `#include`s, and the descriptor its pipeline is
-   * created with from a module. A debug read-out.
-   */
-  lightingProbe(form?: LightingForm): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor };
   resetPerf(): void;
   /**
    * Perf attribution mode from now on (RendererOptions.perfFeatures at creation): every feature hook in a
@@ -781,8 +764,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   // ------------------------------------------------------------------------------------ core passes
   /** The ids of the frame's bodies as the Hapke table was last written for them (null before the first frame). */
   let hapkeBodyIds: string[] | null = null;
-  const lightingAsked = pageQuery.get('corelighting') ?? VITE_ENV?.VITE_CORE_LIGHTING;
-  const lighting = new DeferredLighting(ctx, shaders, opts.lightingForm ?? (lightingAsked === 'loop' || lightingAsked === 'sun-loop' || lightingAsked === 'sites' ? lightingAsked : LIGHTING_FORM_DEFAULT));
+  const lighting = new DeferredLighting(ctx, shaders);
   lighting.setSpotShadows(spotShadows.arrayView, spotShadows.uniform);
   const ao = new AmbientOcclusion(ctx, shaders, core, contactShader, CORE_QUALITY.settings.find((s) => s.id === 'ambientOcclusion')!.levels.map((l) => l.params));
   qualityState.onRebuild('shadows', (p) => shadows.setMapSize(p['mapSize']!));
@@ -1967,8 +1949,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     stageRegistered() {
       shaders.release();
     },
-    lightingForm: lighting.form,
-    lightingProbe: (form) => lighting.probe(form),
     resetPerf: () => perf.reset(),
     setPerfAttribution(on) {
       perfAttribution = on;
