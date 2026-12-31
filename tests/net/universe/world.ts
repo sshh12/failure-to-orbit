@@ -77,6 +77,11 @@ export class World implements Page {
     const rec = [...this.u.vessels.values()].find((v) => v.crafts.some((c) => c.craftId === craft));
     return rec && this.core.host.islandOfMember(rec.id)?.island.member(rec.id)?.vessel;
   }
+  /** m between two crafts now, wherever each is worked on. */
+  apart(a: string, b: string): number {
+    const [one, other] = [a, b].map((craft) => [...this.u.vessels.values()].find((v) => v.crafts.some((c) => c.craftId === craft))!);
+    return this.u.separation(one!, other!, Math.max(this.u.liveTick(), one!.headTick, other!.headTick))?.distance ?? Infinity;
+  }
   state(): ReturnType<Rig['state']> {
     return this.rig.state();
   }

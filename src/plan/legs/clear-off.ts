@@ -10,6 +10,8 @@ export interface ClearingOff {
   from: CraftId;
   /** m from middle to middle. */
   distance: number;
+  /** Which way it goes, where the ladder has seen somebody in the way it would take by itself. */
+  way?: Vec3;
 }
 
 /** So slow while hulls are beside each other, and m/s for every m that lies between them already; at most, m/s. */
@@ -26,7 +28,7 @@ const BESIDE = 2;
 const PATIENCE = 1800;
 
 /** The way out: along the port it stands before, else straight away from the middle of the other craft. */
-function wayOut(at: Vec3, from: SeenCraft): Vec3 {
+export function wayOut(at: Vec3, from: SeenCraft): Vec3 {
   let [out, nearest]: [Vec3, number] = [v3.normalize(at), Infinity];
   for (const port of from.ports) {
     const n = quat.rotate(from.q, v3.fromTuple(port.out));
@@ -55,7 +57,7 @@ export const clearOff: LegModel = {
     return { after, need: { ...gone, time } };
   },
   fly: (l) => {
-    const { from, distance } = l.params as unknown as ClearingOff;
+    const { from, distance, way: given } = l.params as unknown as ClearingOff;
     const on = thrustersOn();
     let begun: number | null = null;
     /** From the other's middle: where it stood at first, and which way it goes from there. */
@@ -72,7 +74,7 @@ export const clearOff: LegModel = {
         const v = v3.sub(s.v, other.v);
         const away = v3.len(at);
         if (away >= distance - 0.5 && v3.len(v) < STOPPED) return 'done';
-        line ??= { at, way: wayOut(at, other) };
+        line ??= { at, way: given ?? wayOut(at, other) };
         const { way } = line;
         const a = weakest(s, caps) / 2;
         const left = distance - away;

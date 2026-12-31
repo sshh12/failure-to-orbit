@@ -23,6 +23,8 @@ export interface ClosingIn {
 /** Nearer than this the place is flown to in its own axes, and this fast at most, m and m/s. */
 const NEAR = 40;
 const NEAR_PACE = 1;
+/** To where it waits it goes no faster than this, m/s: what it does again and again there is to cost little. */
+const QUIET = 0.3;
 /**
  * A place before a port that turns goes round faster than this, m/s: a craft that flies to where it is would trail behind it for ever. It
  * comes to as far from the middle as that place is, wherever that is easiest, and goes the rest in the axes that turn.
@@ -157,7 +159,7 @@ class ClosesIn {
     const a = weakest(s, caps) / 2;
     const lies = !inAxes && left > LYING && isLopsided(caps);
     let way = v3.sub(aim, at);
-    if (inAxes) slide(s, caps, toPlace(at, aim, v, Math.min(NEAR_PACE, paceIn(v3.len(look?.spin ?? v3.zero()), away, 2 * a)), a), out);
+    if (inAxes) slide(s, caps, toPlace(at, aim, v, Math.min(p.at.kind === 'behind' ? QUIET : NEAR_PACE, paceIn(v3.len(look?.spin ?? v3.zero()), away, 2 * a)), a), out);
     else {
       const pace = paceOf(left, p.by.cruise, a);
       const missing = toPoint(s, place.of, p.mu, aim, this.timeLeft(s, place.of, aim, pace, tick));

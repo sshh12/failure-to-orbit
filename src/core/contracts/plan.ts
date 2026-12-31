@@ -262,8 +262,8 @@ export interface Resolved {
   deck?: { part: PartKey; at: Motion };
   /** Of a berth. out: level, from the pier to where ships lie. calm: the sheltered water round it, m, and what is left of the swell there; null: the open sea. */
   berth?: { out: Vec3; calm: { p: Vec3; inner: number; outer: number; factor: number } | null };
-  /** Of a slot in orbit. by: the craft that fills it. dock: the port there, and the part of what comes that goes on it. orbit: for the first piece, that has no port to come to; m, rad. */
-  slot?: { by: CraftId | null; dock: { host: PartKey; own: string } | null; orbit: { altitude: number; incl: number } | null };
+  /** Of a slot in orbit. by: the craft that fills it. dock: the port there, and the part of what comes that goes on it. orbit: for the first piece, that has no port to come to; m, rad. nth: so many slots of its plan stand before it in that. */
+  slot?: { by: CraftId | null; dock: { host: PartKey; own: string } | null; orbit: { altitude: number; incl: number } | null; nth?: number };
 }
 
 /** A port as whoever comes to it sees it. Places and directions are in the axes of its vessel, m from the centre of mass of all of that. */
@@ -308,8 +308,8 @@ export interface PlanWorld {
   ground(body: BodyId, lat: number, lon: number): { height: number; slope: number; rough: number } | null;
   /** The ground of all these places is asked for next. It changes no answer: a world that is far away has them fetched in one go. */
   expect?(body: BodyId, places: readonly { lat: number; lon: number }[]): void;
-  /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first. */
-  resolve(at: PlaceRef, tick: number): Resolved | { wait: string } | null;
+  /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first; `nth`: as in `Resolved.slot`. */
+  resolve(at: PlaceRef, tick: number): Resolved | { wait: string; nth?: number } | null;
   /**
    * The other craft nearest to it, within 1 km: what it must keep clear of. Not what it is joined to by that state (`dockedTo`, `loads`; with
    * `apart` alone, all of them); but one it is to have let go of by then, though they are joined now.

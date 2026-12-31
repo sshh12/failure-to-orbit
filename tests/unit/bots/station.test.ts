@@ -134,7 +134,7 @@ function serverOf(fate: (slot: string, nth: number, again: boolean) => Fate, { n
 const launched = (goals: readonly GoalRecord[], slot: string): number => goals.filter((g) => slotOf(g) === slot && g.enter !== null).length;
 
 describe('a station by goals', () => {
-  it('is five launches when all goes well, each waiting for what it is docked to', async () => {
+  it('is five launches when all goes well', async () => {
     const s = serverOf(() => ({ state: 'done' }));
     expect(await s.flies()).toBeNull();
     expect(s.goals.map(slotOf)).toEqual(SLOTS);
@@ -199,9 +199,10 @@ describe('a station by goals', () => {
   it('lets the server sleep while all of it waits: it looks again when the first of it has gone on', async () => {
     const s = serverOf(() => ({ state: 'done' }), { waits: 4 * 3600 });
     expect(await s.flies()).toBeNull();
-    // Three launches after one another, of four hours each: a look or two for each.
-    expect(s.now).toBeGreaterThan(12 * 3600);
-    expect(s.looks.opened).toBeLessThan(10);
+    // The first piece, and then all the others in one window, four hours each: a look or two for each.
+    expect(s.now).toBeGreaterThan(8 * 3600);
+    expect(s.now).toBeLessThan(9 * 3600);
+    expect(s.looks.opened).toBeLessThan(7);
   });
 
   it('a tug that brought its piece and does not come down is scrapped, and the piece stays', async () => {

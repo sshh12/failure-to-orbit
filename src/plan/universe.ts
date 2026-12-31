@@ -316,21 +316,22 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     return { frame: { kind: 'body', body: deck.body }, ...at, up: quat.rotate(deck.at.q, up), heading: headingOf(at.p, quat.rotate(deck.at.q, ahead)), strip: null, moving: deck.loose, deck: { part: deck.key, at: deck.at } };
   };
 
-  const slotOf = (settlement: SettlementId, id: string, tick: number): Resolved | { wait: string } | null => {
+  const slotOf = (settlement: SettlementId, id: string, tick: number): Resolved | { wait: string; nth: number } | null => {
     const doc = town(settlement);
     const plan = doc?.plan == null ? undefined : defs.plans?.[doc.plan];
     const at = doc && plan ? resolveSlot(doc, plan, id, defs.bodies[doc.body]!.radius) : null;
     if (doc === null || at === null) return null;
     const by = inSlot(doc, id);
+    const nth = plan!.slots.findIndex((s) => s.id === id);
     if (at.kind === 'ground') {
       const place = onGround(doc.body, dirFromLatLon(at.at.lat, at.at.lon), at.at.heading);
       return place && { ...place, slot: { by, dock: null, orbit: null } };
     }
     if (at.kind === 'port') {
       const place = inOrbit(at.host.craft, tick);
-      return place && { ...place, slot: { by, dock: { host: at.host, own: at.own }, orbit: null } };
+      return place && { ...place, slot: { by, dock: { host: at.host, own: at.own }, orbit: null, nth } };
     }
-    if (by === null && at.wait !== null) return { wait: at.wait };
+    if (by === null && at.wait !== null) return { wait: at.wait, nth };
     // (The first piece is what says where on that orbit the station is: until it is there, no point of it is.)
     const { body, altitude, inclinationDeg } = at.orbit;
     const place = by === null ? null : inOrbit(by, tick);

@@ -343,12 +343,15 @@ export class Flyer {
   /** What would be skipped on a clock of its own is waited for on everybody's: the craft has nothing to do until then. */
   private ask(time: TimeWish, tick: number, wishes: FlyerWish[]): void {
     let ask = time;
-    if (this.record.coast === 'live' && time.kind !== 'home') {
+    const until = time.kind === 'park' ? (this.flight?.leg.clock.until ?? null) : null;
+    if (until !== null) this.rests = until;
+    else if (this.record.coast === 'live' && time.kind !== 'home') {
       if (time.kind !== 'jump') return;
       this.rests = time.tick;
       ask = { kind: 'park', untilUpMs: null };
     }
-    if (tick - this.timed < ticks(ASKS)) return;
+    // (Home again, the last one was asked for later than now.)
+    if (Math.abs(tick - this.timed) < ticks(ASKS)) return;
     this.timed = tick;
     wishes.push({ kind: 'time', ask });
   }
