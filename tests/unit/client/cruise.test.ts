@@ -16,6 +16,8 @@ import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS, type DefLibrary, type ScenarioDef } from '@/core/contracts/defs';
 import type { CommandResult } from '@/core/contracts/controls';
 import { TOLERANCE } from '@/client/net/replica';
+import { conicFromState } from '@/core/math/conic';
+import type { Vec3 } from '@/core/math/vec3';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
 
 let defs: DefLibrary;
@@ -110,6 +112,40 @@ describe('a cruise above the physics warp at 150 ms', () => {
     expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(50)).ok).toBe(true);
     await world.run(1);
     expect(s.peek().time!.rate).toBeGreaterThan(PHYSICS);
+    s.dispose();
+  }, 120_000);
+
+  it('a planned burn under the hold ends where the map promised, with the lever still open, on the server as on the page', async () => {
+    const { world, bot, vesselId } = await inOrbit();
+    const s = bot.session;
+    const apoapsis = (r: Vec3, v: Vec3): number => {
+      const c = conicFromState(defs.bodies[s.peek().vessels.find((x) => x.id === vesselId)!.bodyId]!.mu, r, v, 0);
+      return c.p / (1 - c.e);
+    };
+    s.commands.setSasEnabled(true);
+    const id = s.commands.addNode(s.peek().simUt + 90);
+    s.commands.setNode(id, { dv: { prograde: 60 }, cuts: true });
+    s.commands.setSasMode('maneuver');
+    await world.run(0.2);
+    const plan = s.peek().patches.planned[0]!.conic;
+    const promised = plan.p / (1 - plan.e);
+    for (let i = 0; i < 1000 && s.peek().readouts.nodeBurn!.timeToBurnStart! > 0; i++) await world.run(0.1);
+    s.setControls({ ...NEUTRAL_CONTROLS, throttle: 1, translate: { ...NEUTRAL_CONTROLS.translate } });
+    let burnt = false;
+    for (let i = 0; i < 600 && s.peek().nodes.length > 0; i++) {
+      await world.run(0.1);
+      burnt ||= s.peek().readouts.thrust > 0;
+    }
+    expect(burnt).toBe(true);
+    expect(s.peek().nodes).toEqual([]);
+    await world.run(2);
+    expect(s.peek().readouts.thrust).toBe(0);
+    const there = serverVessel(world, vesselId)!;
+    const here = s.peek().vessels.find((x) => x.id === vesselId)!;
+    const before = apoapsis(here.r, here.v);
+    expect(Math.abs(apoapsis(there.r, there.v) - before)).toBeLessThan(50);
+    expect(Math.abs(before - promised)).toBeLessThan(1500);
+    expect(s.correctionLog.filter((c) => c.size > TOLERANCE.position)).toEqual([]);
     s.dispose();
   }, 120_000);
 

@@ -295,6 +295,8 @@ const PHYSICS_WARP_RATE = WARP_LEVELS[MAX_PHYSICS_WARP_INDEX]!;
 /** The stop of a warp before a planned burn is asked for when it is so far ahead at the rate of now: time enough for the way to the server. */
 const BURN_STOP_MS = 2000;
 const BURN_AHEAD = 'Maneuver node ahead';
+/** A burn that ends by itself is flown on when no frame has come for so long: a tab that is hidden has none. */
+const UNSEEN_MS = 250;
 /** Most ticks one `advance` steps (a frame that came very late catches up over several). */
 const MAX_TICKS_PER_ADVANCE = 2 * TICKS_PER_SECOND;
 
@@ -737,6 +739,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.disposed = true;
     this.comeOff();
     this.scheduler.clearTimer(this.burnStop.timer);
+    this.scheduler.clearTimer(this.unseen);
     this.eventsWaiting.length = 0;
     this.planning.dispose();
     this.replica.dispose();
@@ -813,6 +816,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   }
 
   private burnStop: { timer: TimerHandle | null; asked: number } = { timer: null, asked: Infinity };
+  private unseen: TimerHandle | null = null;
 
   /** The next planned burn that a warp on the pilot's own clock ends for. Whoever shares the clock is not stopped by the plan of one. */
   private burnAhead(): WarpEvent | null {
@@ -836,6 +840,17 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const ms = ((stop - tickAt(c, this.upNow())) * 1000) / (c.rate * TICKS_PER_SECOND);
     if (ms > BURN_STOP_MS) b.timer = this.scheduler.setTimer(ms - BURN_STOP_MS, () => this.stopForBurn());
     else if (this.timeRequest(ms > 0 ? { kind: 'warpTo', tick: stop } : { kind: 'setRate', warpIndex: 0 }).ok) b.asked = ms > 0 ? stop : this.replica.tick - 1;
+  }
+
+  /** While a burn is under way that ends by itself, the session goes on without frames. */
+  private flyUnseen(): void {
+    if (this.unseen !== null || !this.plan.endsItself) return;
+    this.unseen = this.scheduler.setTimer(UNSEEN_MS, () => {
+      this.unseen = null;
+      if (this.disposed || this.ended !== null) return;
+      if (this.scheduler.now() - (this.lastAdvanceMs ?? 0) >= UNSEEN_MS) this.advance(0);
+      else this.flyUnseen();
+    });
   }
 
   /**
@@ -1287,6 +1302,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.stand();
     // (A picture that stands before a foreseen outcome stands AT its tick: nothing is drawn back from it.)
     this.lag = this.standTick !== null ? 0 : Math.max(0, Math.min(1 / TICKS_PER_SECOND, (this.replica.tick - goalF) / TICKS_PER_SECOND));
+    this.flyUnseen();
   }
 
   /**
@@ -1360,6 +1376,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   private controlTick(onControlTick?: () => void): void {
     const tick = this.replica.tick;
     if (this.lastControlTick === tick) return;
+    const sinceLast = tick - this.lastControlTick;
     this.lastControlTick = tick;
     this.syncRoster();
     if (this.client.phase !== 'online') return;
@@ -1376,6 +1393,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (!seat || seat.vesselId !== this.activeId) return;
     // (A ship that is taken up again flies with her engines as they run, until her pilot has said otherwise.)
     if (this.firstLevers === 'awaited') this.latched = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate }, throttle: seat.controls.throttle };
+    // (A planned burn that is over before the next turn: the lever is closed in this one, stamped with the tick it ends at.)
+    const cut = this.plan.cutIn(this.view.subject(), this.stampAhead() - 1 + Math.max(CONTROL_TICK_STEPS, sinceLast));
+    if (cut !== null) {
+      this.plan.shutLever();
+      this.latched.throttle = 0;
+    }
     const hand = this.handOf({ kind: 'controls', controls: this.latched, sasHold: this.holdWanted });
     if (hand === null) return;
     // (What the island holds for these hands is what was last sent: a seat that was resumed, an island that was sent again.)
@@ -1385,7 +1408,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const seq = this.client.inputs.next;
     const own = `i${++this.ownSeq}`;
     // Queued in the replica's island for the next tick, as the server's island will hold it: that tick is its stamp.
-    const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: this.activeId, station: hand.station, controls: hand.controls }, this.stampAhead());
+    const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: this.activeId, station: hand.station, controls: hand.controls }, Math.max(this.stampAhead(), Math.round(cut ?? 0)));
     if (stamp === null) return;
     this.firstLevers = 'said';
     this.queuedAt = tick;
@@ -1761,7 +1784,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   setControls(inputs: ControlInputs): void {
     this.live();
     if (this.firstLevers === 'awaited') this.firstLevers = 'due';
-    this.latched = { pitch: inputs.pitch, yaw: inputs.yaw, roll: inputs.roll, throttle: inputs.throttle, translate: { ...inputs.translate } };
+    this.latched = { pitch: inputs.pitch, yaw: inputs.yaw, roll: inputs.roll, throttle: this.plan.leverAt(inputs.throttle, utOfTick(this.tick)), translate: { ...inputs.translate } };
   }
 
   // --------------------------------------------------------------------------------- corrections
@@ -2275,7 +2298,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (The hold of a lost link ends with the server's island.)
     if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
     const stoodAt = this.replica.tick;
+    const kg = this.active?.mp.mass ?? 0;
     const correction = this.replica.enter(m, bytes, this.aimOf(m));
+    if (this.view.present) this.plan.flewUnseen(this.view.subject(), kg);
     if (this.replica.tick < stoodAt) this.wentBack();
     this.took(correction);
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
