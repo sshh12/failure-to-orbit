@@ -10,8 +10,10 @@
  * It holds a pad that launches wait for, so it is bounded: a few per account, a share of a site's pads of a class with
  * one always left to the queue, a stay that is renewed only while nobody waits, and a shorter one as soon as somebody does.
  */
+import type { Use } from '@/core/contracts/assembly';
 import type { AccountId } from '@/core/contracts/ids';
 import type { BoardAccess, PadClass } from '@/core/contracts/net';
+import { mayUse } from '@/core/rights';
 import { countsFor, craftToFly, findCraft, linked, may, ownersBehind, thingOf } from './access';
 import { upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
@@ -20,7 +22,7 @@ import { isCraft } from './kinds';
 import { PAD_STAY, admitLaunch, cycleTicks, fits, intervalOf, padRefusal, padsOf, rollBack, setStay, standOnPad, standsOnPad, stayUntil, timerKey, usablePads, writeInterval, armInterval } from './pads';
 import { sessionOf } from './principal';
 import { mountBlocked, recoverResting } from './range';
-import { TPS, ticksOf, type ClockRec, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
+import { TPS, ticksOf, type ClockRec, type Craft, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
 import { timerKind } from './timers';
 import { intervalName, type PadInterval } from './timetable';
 
@@ -192,6 +194,10 @@ export function mayHave(u: UniverseCore, accountId: AccountId, rec: VesselRec): 
   if (ready.access === 'crew' && !toldOf(u, ready).some((a) => linked(u, a, accountId))) return { ok: false, reason: 'Only its owner and the pilots linked with them may board it' };
   return { ok: true };
 }
+
+/** May an account do so with a craft: because the vehicle is lent to them, or by their right to it. A door, a lever, a seat taken by hand and one taken from the menu all ask here. */
+export const mayHandle = (u: UniverseCore, accountId: AccountId, act: Use, rec: VesselRec, craft: Craft): boolean =>
+  (act === 'edit' ? null : mayHave(u, accountId, rec)?.ok) ?? mayUse(accountId, thingOf(u, rec, craft), act, u.crews);
 
 /** Whoever sits down in what they may have has it from here (`mayHave`); it can be taken back when the seat is refused after all. Null: nothing changes hands. */
 export function claim(u: UniverseCore, pilot: PilotRec, rec: VesselRec): ReturnType<typeof takeOver> | null {

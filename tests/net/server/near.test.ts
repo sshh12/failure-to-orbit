@@ -197,7 +197,8 @@ describe.skipIf(!process.env.STACK_ENDPOINTS)('over real sockets', () => {
       const degrees = [0, 40, 80, 120, 160, 200, 200 + along(defs, bodyId, APART_M)];
       const ships = (await seed(degrees.map((at) => ({ form: 'vehicles', orbit: inOrbit(bodyId, at), crafts: [{ ...SHIP, ownerId: pilot.accountId, name: pilot.callsign }] })))).map((s) => s.vesselId);
       const [last, beside] = ships.slice(-2) as [string, string];
-      const drawn = (): string[] => page.frame().vessels.map((v) => v.id).sort();
+      // (Of these alone: whoever still sits in a ship of another suite is shown at any distance.)
+      const drawn = (): string[] => page.frame().vessels.map((v) => v.id).filter((id) => ships.includes(id)).sort();
       page.session.look({ mode: 'follow', craft: ships[0]! });
       await until('the first ship in the picture', () => drawn().join() === ships[0], 20_000, 16);
       expect(await watchers()).toBe(1);

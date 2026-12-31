@@ -1,5 +1,5 @@
 import type { FrameRef } from './frames';
-import type { GoalId, PartKey } from './ids';
+import type { AccountId, GoalId, PartKey } from './ids';
 import type { Quat } from '../math/quat';
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 
@@ -44,14 +44,16 @@ export type ActionArg =
   | { kind: 'number'; value: number }
   | { kind: 'part'; key: PartKey; item?: string }
   | { kind: 'partNumber'; key: PartKey; item?: string; value: number }
-  | { kind: 'use'; key: PartKey; verb: string; item: string };
+  | { kind: 'use'; key: PartKey; verb: string; item: string }
+  /** A way as set-points have it: 2 to 8 points in a frame, and the speed at each. */
+  | { kind: 'path'; frame: FrameRef; points: Vec3Tuple[]; speeds: number[] };
 
 export interface ActionDef {
   id: string;
   /** Handler of src/sim/control/actions; several profiles may share one. */
   does: string;
   arg: ActionArg['kind'];
-  /** The argument may be left out: a switch is turned over, a control point goes back to the craft's own. */
+  /** The argument may be left out: a switch is turned over, a control point goes back to the craft's own, what the assist aims at or follows is taken away. */
   optional?: boolean;
   /** station: whoever sits here. craft: anyone seated in the craft who has `use` (standing in it is not enough). take: needs `take`. */
   authority: 'station' | 'craft' | 'take';
@@ -155,6 +157,8 @@ export interface Offer {
   score: number;
   /** Null = possible. Else one sentence, and the button is grey. */
   blocked: string | null;
+  /** Who has the thing now, such as the seat; null = nobody. (The simulation knows no callsigns: the page says them.) */
+  by: AccountId | null;
   /** Seconds the button must be held; 0 = a press. */
   hold: number;
 }

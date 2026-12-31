@@ -411,11 +411,11 @@ it('a crowd that comes in at one place at once waits for its ground once, and ta
   const many = Array.from({ length: 10 }, (_, i) => i + 1);
   for (const n of many) a.tell({ t: 'open', session: n, accountId: `p${n}`, callsign: `P${n}`, token: `t${n}`, resume: false });
   await a.run(0.2);
-  const before = terrain.requests.length;
   for (const n of many) a.client(n, { type: 'enter', reqId: 1, request: { kind: 'place', place: ashore.id } });
   await a.run(1);
   expect(many.map((n) => a.seat(n, 1)?.result.ok)).toEqual(many.map(() => true));
-  expect(terrain.requests.length - before).toBe(1);
+  // (The island they are in then keeps the ground under each of them, which is there.)
+  expect(terrain.requests.filter((slot) => slot.startsWith('shard/spot'))).toHaveLength(1);
 });
 
 it('what the page is told: on their feet, where, and the same when it is loaded again', async () => {

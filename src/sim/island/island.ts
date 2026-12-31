@@ -20,6 +20,7 @@
  *
  * Nothing here reads a clock, a socket or storage. Time moves only through `step` and `advanceTo`.
  */
+import type { Offer } from '@/core/contracts/control';
 import type { IslandOpChecksum } from '@/core/contracts/net';
 import type { Person } from '@/core/contracts/person';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -49,7 +50,11 @@ import { wakeUnsupported } from './rest';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
 import { type Somebody, putPeople, somebody } from './persons';
+import { everybodyRests } from './walks';
 import type { Seat } from './seats';
+import { offersFor, pressOf } from './uses';
+import type { Doorway } from './doorways';
+import type { Shown } from '../person/offers';
 import type { Surroundings } from './surroundings';
 import { inputOfWord, type SeatWord, type StationWord, wordOf } from './wire';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
@@ -97,6 +102,8 @@ export class IslandImpl implements Island {
   around: Surroundings | null = null;
   /** Their last steps (./walks.ts). Not state. */
   readonly walks = new Walks();
+  /** The doors that shut behind people (./doorways.ts). Not state: after a restart one stands open until somebody comes by. */
+  readonly doorways = new Map<string, Doorway>();
   replays = false;
   /** Where they stand in the tick under way (./fixtures.ts). Not state. */
   standing: Ground | null = null;
@@ -240,9 +247,21 @@ export class IslandImpl implements Island {
     return somebody(this, accountId);
   }
 
+  everybodyRests(): boolean {
+    return everybodyRests(this);
+  }
+
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean {
+    return pressOf(this, act) !== null;
+  }
+
   putPeople(records: Iterable<Omit<Person, 'values'>>): void {
     this.replays = false;
     putPeople(this, records);
+  }
+
+  offers(accountId: string, shown: Shown | null = null): Offer[] {
+    return offersFor(this, accountId, shown);
   }
 
   seatOf(accountId: string): Seat | null {

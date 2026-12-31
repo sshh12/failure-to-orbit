@@ -123,6 +123,8 @@ export interface PersonRules {
   ladder: { up: number; down: number; slide: number; letGoG: number };
   /** Timed ways into a seat: s before the first step, m/s, the factor of haste, degrees/s about corners. */
   path: { start: number; speed: number; hurry: number; turning: number };
+  /** The word for sitting down at a station by its control profile, at most 7 letters; for any other it is that of the verb. */
+  sit: Record<string, string>;
   /** How far a hand reaches, m, and what the server allows on top. */
   reach: { hand: number; slack: number };
   /** Weightless inside: m/s; the push off a wall m/s; how near a wall must be, m; m/s^2 with nothing in reach. */

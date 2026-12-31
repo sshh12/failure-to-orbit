@@ -5,7 +5,7 @@
  * that was just made remembers nothing, and then a sample counts from when it came.
  */
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
-import type { Person, PersonBody } from '@/core/contracts/person';
+import type { Person, PersonBody, PersonHold } from '@/core/contracts/person';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { handsOf, heldTo, newHands } from '../person/hands';
@@ -13,6 +13,7 @@ import { sameFrame } from '../person/frames';
 import { hurtBy } from '../person/modes/down';
 import { clonePerson } from '../person/codec';
 import { structureOf } from '../vessel';
+import { samePart } from '../vessel/ids';
 import type { InputReceipt, IslandInput, Island } from './api';
 import { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -97,7 +98,9 @@ export function goesIn(island: IslandImpl, { person }: Somebody, seen: Seen): (a
   };
 }
 
-const sameWay = (a: Person, b: Person): boolean => v3.dist(a.p, b.p) === 0 && v3.dist(a.v, b.v) === 0 && sameFrame(a.frame, b.frame) && a.mode === b.mode && a.body.hurt === b.body.hurt;
+const sameHold = (a: PersonHold | null, b: PersonHold | null): boolean => a === b || (a !== null && b !== null && a.item === b.item && samePart(a.key, b.key));
+const sameWay = (a: Person, b: Person): boolean =>
+  v3.dist(a.p, b.p) === 0 && v3.dist(a.v, b.v) === 0 && sameFrame(a.frame, b.frame) && a.mode === b.mode && sameHold(a.hold, b.hold) && a.body.hurt === b.body.hurt;
 
 /** The steps that end after `tick`; null: they are no longer all known, or something came in between that no hand of theirs did. */
 function stepsAfter(island: IslandImpl, s: Somebody, tick: number): Step[] | null {
@@ -250,6 +253,27 @@ export function sampleAtItsStamp(island: IslandImpl, input: Extract<IslandInput,
   if (much > 0) decide(island, s, much >= 1 ? { op: 'lost', cause: 'fall' } : { op: 'hurt', hurt: much, cause: 'fall' });
   island.report = saved;
   return { appliedTick: input.tick, accepted: true, ...(report.deeds === undefined ? {} : { report }) };
+}
+
+/** How fast they go and how they are thrown about die away and never end: under this it moves nobody. */
+const FADES = 1e-5;
+/** A place so far from the middle of a body is only told in grains: whoever stands between two of them is on one, then on the other, m. */
+const GRAIN = 1e-7;
+
+const still = (a: Person, b: Person): boolean =>
+  v3.dist(a.p, b.p) < GRAIN && v3.len(a.v) < FADES && sameFrame(a.frame, b.frame) && Math.abs(a.k - b.k) < FADES && a.seenTurn === b.seenTurn && a.seenTilt === b.seenTilt && a.pitch === b.pitch &&
+  v3.dist(a.up, b.up) < GRAIN && (Object.keys(a.timers) as (keyof Person['timers'])[]).every((t) => a.timers[t] === b.timers[t]);
+
+/** Hands that ask nothing, and a last step that changed nothing: so does the next one. */
+export function everybodyRests(island: IslandImpl): boolean {
+  const profile = bodyProfile(island);
+  return island.persons.every(({ person: p }) => {
+    if (p.mode === 'station') return true;
+    const last = island.walks.of.get(p.account)?.steps.at(-1);
+    if (p.mode !== 'stand' || profile === null || last === undefined || gridTicksIn(last.tick, island.tick, island.rate) > 0) return false;
+    if (!profile.def.channels.every((c, i) => c.rest === 'latched' || (p.values[i] ?? 0) === 0)) return false;
+    return still(last.after, last.before) && still(p, last.after);
+  });
 }
 
 // ------------------------------------------------------------------------------------------- for whoever predicts somebody

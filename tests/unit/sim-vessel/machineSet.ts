@@ -6,7 +6,7 @@ const wheel = (id: string, x: number) => ({ id, at: [x, 0, 1], up: [0, 1, 0], sp
 export const MACHINES: { [K in keyof MachineKinds]: MachineKinds[K]['def'] } = {
   wheels: { type: 'wheels', tyre: 'road', wheels: [wheel('fl', -1), wheel('fr', 1)] as never, lateral: 0.7 },
   surface: { type: 'surface', channel: 'elevator', rate: 3 },
-  airEngine: { type: 'airEngine', cycle: 'jet', at: [0, 0, 0], dir: [0, 1, 0], mil: 6e4, max: 9e4, idle: 3e3, milAt: 0.8, TR: 1.05, tau: 1.2, sfc: 2.4e-5, needs: 'oxygen', fuel: 'kerosene' },
+  airEngine: { type: 'airEngine', cycle: 'jet', at: [0, 0, 0], dir: [0, 1, 0], mil: 6e4, max: 9e4, idle: 3e3, milAt: 0.8, TR: 1.05, tau: 1.2, sfc: 2.4e-5, needs: 'oxygen', fuel: 'kerosene', nozzle: { marks: ['tail'], throatDiameter: 0.45, exitDiameter: 0.5, pressureRatio: 2.7, look: 'jet' } },
   disc: { type: 'disc', at: [0, 0, 0], axis: [0, 1, 0], radius: 1.2, driven: 'shaft', eta: 0.8, fom: 0.7, ctMax: 0.2, revs: 40 },
   hull: {
     type: 'hull', waterline: { length: 40, beam: 8, draught: 2, depth: 5, cwp: 0.8 }, gm: 1, kg: 3, period: { heave: 5, pitch: 5, roll: 9 },

@@ -45,7 +45,8 @@ export interface GoalAssist {
   readonly button: GuideAutopilotView | null | undefined;
   /** The card while a goal is flown (null: it needs none); undefined: none is. */
   readonly card: GuideCardView | null | undefined;
-  press(): void;
+  /** `byKey`: the keys go into what it opens. */
+  press(byKey?: boolean): void;
   /** The card is put away. */
   putAway(): void;
   /** The assist's own pilot has the ship now: no goal is flown or shown beside it. */
@@ -423,9 +424,9 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     else if (aim && !now) o.notify(aim.says);
   };
 
-  const toggleAutopilot = (): void => {
+  const toggleAutopilot = (byKey = false): void => {
     if (pilot.engaged) pilot.release();
-    else if (o.goals?.button) o.goals.press();
+    else if (o.goals?.button) o.goals.press(byKey);
     else flyToOrbit(false);
   };
 
@@ -518,7 +519,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   return {
     input(f, s) {
       if (f.ui.has('ui:guide')) toggleGuide();
-      if (f.ui.has('ui:autopilot')) toggleAutopilot();
+      if (f.ui.has('ui:autopilot')) toggleAutopilot(true);
       if (f.axes.throttleRate !== 0) pilot.release();
       const back = new Set<ButtonAction>();
       // (A player who has put the card away knows; and on the way down, or where the card asks for it, the tank is to go.)
@@ -610,7 +611,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       return { on: false, label: 'Autopilot to orbit', title: 'Let the autopilot fly this ship into orbit; the stick takes it back at any time' };
     },
     toggleGuide,
-    toggleAutopilot,
+    toggleAutopilot: () => toggleAutopilot(),
     autopilotOnBoard: () => void (autopilotAsked = true),
   };
 }

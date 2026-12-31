@@ -255,6 +255,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     removedShips,
     movedShips,
     sharedShips: new MenuStore<readonly SharedShip[]>([]),
+    shipSlots: new MenuStore<number>(opts.ships?.length ?? 0),
     crews: new MenuStore<CrewsState | null>(null),
     assembly: new MenuStore<AssemblyView | null>(null),
     roster: new MenuStore<readonly RosterEntry[]>([]),
@@ -372,6 +373,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
       return Promise.resolve({ ok: true });
     },
     attach: (vesselId) => Promise.resolve({ ok: true, vesselId, clockId: null }),
+    enter: () => Promise.resolve({ ok: false, reason: 'There is nowhere to stand here.', instead: null }),
     // Leaving the seat gives a held pad up at once: nothing is rolled back later.
     detach: () => {
       held = null;

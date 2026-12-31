@@ -137,6 +137,75 @@ describe('where to', () => {
     expect(panel()).toContain('Orbit Earth, 400 km');
   });
 
+  it('goes to the height that was typed when the row is pressed next, and steps on from it', async () => {
+    await fly(defs, PAD);
+    await tap(AUTO);
+    /** (A press takes no focus here, so the field never says that it changed.) */
+    const type = (km: string): Box => {
+      const highest = page.uiRoot.querySelectorAll('[data-row="body earth orbit"] input')[1]!;
+      highest.focus();
+      highest.value = km;
+      return highest;
+    };
+    type('400');
+    await tap(orbit('earth'));
+    expect(panel()).toMatch(/Orbit Earth, .*400 km/);
+    await tap(on('back'));
+    const highest = type('800');
+    page.uiRoot.querySelectorAll('[data-row="body earth orbit"] button').at(-1)!.click();
+    (document.body as unknown as Box).focus();
+    await page.frames(5);
+    expect(Number(highest.value)).toBeGreaterThan(800);
+  });
+
+  it('is gone through with the keys alone, from the key that opens it to the plan and out again', async () => {
+    const { game } = await fly(defs, PAD);
+    const has = (): Box => document.activeElement as unknown as Box;
+    await page.key('F4');
+    expect(panel()).toContain('Where to?');
+    expect(has().getAttribute('data-focus')).toMatch(/^goal-row /);
+    for (let i = 0; i < 40 && has().getAttribute('data-focus') !== 'goal-row body earth orbit'; i++) await page.key('ArrowDown');
+    expect(has().getAttribute('data-focus')).toBe('goal-row body earth orbit');
+    // The ship is still flown with every other key.
+    await page.key('ShiftLeft', 40);
+    expect(game.snapshot().readouts.throttle).toBeGreaterThan(0);
+
+    await page.key('Space');
+    await page.frames(6);
+    expect(panel()).toMatch(/Orbit Earth.*Climb to orbit/);
+    expect(game.snapshot().staging.nextStage).toBe(0);
+    expect(has().getAttribute('data-focus')).toBe('goal-auto');
+    await page.key('Enter');
+    await page.frames(5);
+    expect(panel()).toBe('');
+    expect(step()).toContain('AUTO');
+    expect(has().closest('.goal-panel')).toBeNull();
+    game.stop();
+  });
+
+  it('takes the number under the keys with Enter, and the row with the next', async () => {
+    const { game } = await fly(defs, PAD);
+    const has = (): Box => document.activeElement as unknown as Box;
+    await page.key('F4');
+    const [lowest] = page.uiRoot.querySelectorAll('[data-row="body earth orbit"] input');
+    lowest!.focus();
+    lowest!.value = '400';
+    await page.key('Enter');
+    expect(has().getAttribute('data-focus')).toBe('goal-row body earth orbit');
+    await page.key('Enter');
+    await page.frames(6);
+    expect(panel()).toContain('Orbit Earth, 400 km');
+    game.stop();
+  });
+
+  it('is scrolled by the wheel', async () => {
+    const { game } = await fly(defs, PAD);
+    await tap(AUTO);
+    expect(page.send(find('.goal-body')!, 'wheel', { deltaY: 100 }).defaultPrevented).toBe(false);
+    expect(page.send(page.canvas, 'wheel', { deltaY: 100 }).defaultPrevented).toBe(true);
+    game.stop();
+  });
+
   it('takes the place on the ground under a finger', async () => {
     const { t } = await flyInHands(defs, LANDER, PHONE);
     await t.tap('map');
@@ -237,6 +306,24 @@ describe('Auto', () => {
     await page.frames(30);
     expect(step()).toContain('Climbing to orbit');
     expect(game.snapshot().readouts.throttle).toBeCloseTo(before, 1);
+  });
+
+  it('takes the ship back from the card also while the list of places is open', async () => {
+    const { t } = await flyInHands(defs, LANDER, PHONE);
+    await tap(AUTO);
+    await tap(orbit('moon'));
+    await tap(on('auto'));
+    await tap(AUTO);
+    expect(step()).toContain('Auto takes it back from here.');
+    await t.tap('map');
+    await page.frames(240);
+    await t.tap({ x: 195, y: 300 });
+    await page.frames(60);
+    expect(panel()).toContain('Moon, where you pointed');
+    await tap(on('step-auto'));
+    expect(step()).toContain('AUTO');
+    expect(panel()).toBe('');
+    t.game.stop();
   });
 
   it('lets go when it is told to, and leaves the engines as they burn', async () => {

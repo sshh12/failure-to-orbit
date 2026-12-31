@@ -2,13 +2,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, EarthworkDef, LaunchSiteDef } from '@/core/contracts/defs';
 import { WORLD_OWNER } from '@/core/contracts/ids';
+import type { FrameRef } from '@/core/contracts/frames';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { View } from '@/core/contracts/view';
 import type { TimeRequest } from '@/core/contracts/net';
+import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { worldDefs, type WorldFiles } from '@/core/defs/world';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { standPerson } from '@/sim/island';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { standing as shapeOf } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
@@ -79,7 +82,7 @@ interface Game {
   host: UniverseHost;
 }
 const of = (a: Rig): Game => ({ a, ...(({ dir, host }) => ({ u: dir.u, host }))(a.core as unknown as { dir: { u: Universe }; host: UniverseHost }) });
-const game = async (): Promise<Game> => of(await makeRig(null, { defs, upMs: 3_600_000, terrain: flatTerrain(defs, { [body]: LEVEL }) }));
+const game = async (ground: Partial<TerrainProvider> = {}): Promise<Game> => of(await makeRig(null, { defs, upMs: 3_600_000, terrain: { ...flatTerrain(defs, { [body]: LEVEL }), ...ground } }));
 
 let asked = 100;
 const sessions = new Map<string, number>();
@@ -140,9 +143,15 @@ async function time(g: Game, who: string, request: TimeRequest): Promise<string 
 }
 /** Somebody walked there. */
 function walked(g: Game, who: string, at: { body: string; p: Vec3 }): void {
-  const { doc } = g.u.persons.get(who)!;
-  doc.frame = { kind: 'body', body: at.body };
-  doc.p = { ...at.p };
+  put(g, who, { kind: 'body', body: at.body }, at.p);
+}
+/** They are there: in the island they are in, and on paper. */
+function put(g: Game, who: string, frame: FrameRef, p: Vec3): void {
+  for (const { island } of g.host.islands.values()) {
+    const s = island.person(who);
+    if (s !== null) expect(standPerson(island, { ...s.person, frame, p: { ...p } })).toBe(true);
+  }
+  Object.assign(g.u.persons.get(who)!.doc, { frame: { ...frame }, p: { ...p } });
 }
 /** Where things are at home, for whoever has all the ground. */
 const everywhere = (lib: DefLibrary): WorldRoster => new WorldRoster(lib, { slot: () => null, ground: () => LEVEL, settlement: () => null });
@@ -367,8 +376,7 @@ describe('one of the world\'s things', () => {
     const g = await game();
     await come(g, 'ann', { kind: 'place', place: 'quay' });
     const seat = defs.parts[defs.vehicles['rescue-boat']!.parts[0]!.def]!.form!.stations[0]!;
-    g.u.persons.get('ann')!.doc.frame = { kind: 'part', craft: 'boat#0', part: defs.vehicles['rescue-boat']!.parts[0]!.id };
-    g.u.persons.get('ann')!.doc.p = { ...v3.zero() };
+    put(g, 'ann', { kind: 'part', craft: 'boat#0', part: defs.vehicles['rescue-boat']!.parts[0]!.id }, v3.zero());
     const answer = await come(g, 'ann', { kind: 'station', craft: 'boat#0', station: seat.id });
     expect(answer).toMatchObject({ ok: false, reason: 'The boat is under way: it cannot be taken from here' });
     expect(g.u.slots.size).toBe(0);
@@ -425,6 +433,32 @@ describe('a strip', () => {
     await wait(g, 50);
     expect(aside(g)).toBeGreaterThan(20);
     expect(g.u.strips.wordOf('port', 'field')).toBeNull();
+  });
+
+  it('while the ground beside it cannot be read everybody plays on, and it is cleared once it can be', async () => {
+    let away = true;
+    const held = new Set<string>();
+    const g = await game({
+      loadDisc: async (_body, _dir, _radius, slot) => {
+        held.add(slot);
+        if (away && slot.startsWith('shard/spot:')) throw new Error('the bucket is away');
+        return { ok: true };
+      },
+      release: (slot) => void held.delete(slot),
+    });
+    await open(g, 'ann');
+    standing(g, 'truck', body, { x: AT.latDeg * DEG + 2000 / g.u.system.body(body).radius, y: AT.lonDeg * DEG, z: LEVEL });
+    await wait(g, 70);
+    await g.a.run(5);
+    expect(g.u.strips.wordOf('port', 'field')).toBe('The strip is being cleared');
+    expect(await come(g, 'bob', { kind: 'place', place: 'quay' })).toMatchObject({ ok: false });
+    // The operator reads why, and what was read in vain is not kept.
+    expect(g.a.logged.filter((l) => l['event'] === 'ground-fault').at(-1)!['error']).toContain('the bucket is away');
+    expect([...held].filter((slot) => slot.startsWith('shard/spot:'))).toEqual([]);
+    away = false;
+    await g.a.run(5);
+    expect(g.u.strips.wordOf('port', 'field')).toBeNull();
+    expect(await come(g, 'bob', { kind: 'place', place: 'quay' })).toMatchObject({ ok: true });
   });
 
   it('it is gone before the next one lands: whoever books the strip waits for no minute', async () => {
@@ -487,7 +521,9 @@ describe('a strip', () => {
     await gone(g, 'ann');
     driven(g, 'planes#0', 20, 2000);
     await come(g, 'bob', { kind: 'place', place: 'tower' });
-    g.u.persons.get('bob')!.doc.frame = { kind: 'part', craft: 'planes#0', part: defs.vehicles['utility-plane']!.parts[0]!.id };
+    walked(g, 'bob', { body, p: pointOf(g, 'planes#0') });
+    await g.a.run(2);
+    expect(await come(g, 'bob', { kind: 'station', craft: 'planes#0' })).toMatchObject({ ok: true });
     await wait(g, 90);
     expect(rowOf(g, 'planes#0')?.id).toBe(row.id);
     expect(aside(g)).toBeLessThan(15);

@@ -4,12 +4,11 @@
  * them in the words of the wire and shows what comes back, and never says that something flies before the session does.
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
-import type { FlightPlan, Goal, GoalRecord, Plan, PlanAnswer } from '@/core/contracts/plan';
+import type { FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
 import { floorOf, lowOf } from '@/plan/body';
 import { NO_RETURN } from '@/plan/flyer';
-import { plan as planned } from '@/plan/plan';
 import { oddsText, span, speed } from '@/plan/say';
-import { practiceGoals } from '@/session/practiceGoal';
+import { type Planner, practiceGoals } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
 import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
 import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
@@ -17,6 +16,7 @@ import { axisKeyOf, keyOf, keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
 import { goalText, onPicture, placeBelow, pointedAt, type Spot, spotUnder } from './goalTargets';
 import { Guide } from './guide';
+import { createPlanner } from './planner';
 
 export interface GoalPicker {
   /** The one button of all this; null: nothing here could be flown. */
@@ -24,7 +24,8 @@ export interface GoalPicker {
   /** The guide's card while the player is led; null while Auto flies; undefined: neither. */
   readonly card: GuideCardView | null | undefined;
   readonly onControlTick: (() => void) | undefined;
-  press(): void;
+  /** `byKey`: the keys go into what it opens. */
+  press(byKey?: boolean): void;
   /** Where the lever belongs while the player is led, 0..1; null: it may stand as it does. */
   readonly lever: number | null;
   /** The guide's card is put away: its lead ends. */
@@ -67,7 +68,7 @@ function stepOf(km: number): number {
   return km >= 5 * ten ? ten / 2 : ten / 10;
 }
 
-export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPicker | null {
+export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | null {
   const { defs, canvas, uiRoot } = g.deps;
   const bindings = g.hud?.bindings ?? g.input.bindings;
   let frames = 0;
@@ -75,16 +76,25 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
 
   // ---------------------------------------------------------------------------------------------- plans, one a frame
   let cmd = 0;
-  /** A plan that is only looked at is made once its card is on the glass: it takes longer than a frame. */
+  const beside = planner === undefined ? createPlanner(defs) : null;
+  const makes: Planner = (...ask) => {
+    const answer = (planner ?? beside!.plan)(...ask);
+    // (Two may come between two frames, and the session keeps the last one only.)
+    const read = (): void => void setTimeout(settle);
+    if (answer instanceof Promise) answer.then(read, read);
+    return answer;
+  };
+  /** A plan that is only looked at is made once its card is on the glass, for it may take longer than a frame, and one after another. */
   let later = false;
-  let queue: { cmd: number; at: number; run(): void }[] = [];
+  let looking = false;
+  let queue: { cmd: number; at: number; run(): Promise<void> }[] = [];
   const waiting = new Map<number, (answer: PlanAnswer) => void>();
   const goals = practiceGoals(g.home, (...ask) => {
-    if (!later) return planner(...ask);
+    if (!later) return makes(...ask);
     return new Promise((resolve, reject) => {
-      const run = (): void => {
+      const run = async (): Promise<void> => {
         try {
-          resolve(planner(...ask));
+          resolve(await makes(...ask));
         } catch (e) {
           reject(e as Error);
         }
@@ -313,19 +323,24 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
     const at = record();
     return at !== null && at.craft === ship && at.id !== readOf && at.state !== 'waiting' ? at : null;
   };
-  const press = (): void => {
+  const press = (byKey = false): void => {
     const at = current();
     if (flies()) takeOver();
     else if (guide !== null) fly(guide.goal);
     else if (!open && at?.state === 'held') resume(at.id);
     else show(!open);
+    if (byKey && open) panel.focus();
   };
   const act = (what: StepAct): void => {
     const at = current();
     if (what === 'takeOver') takeOver();
     else if (what === 'skip' && guide !== null && guide.skip !== null) g.sim.commands.warpTo?.(guide.skip);
     else if (what === 'auto' && guide === null && at?.state === 'failed') pick(at.tasks[at.task]!.goal);
-    else if (what === 'auto') press();
+    // (The card takes the ship back also while the list is open, which the round button only shuts.)
+    else if (what === 'auto' && guide === null && at?.state === 'held') {
+      show(false);
+      resume(at.id);
+    } else if (what === 'auto') press();
     else {
       if (guide !== null) endGuide();
       else if (at !== null) {
@@ -530,9 +545,13 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
       draw();
       step.show(shows ? stepView() : null);
       marks?.show(shows && guide !== null ? { nose: guide.nose, lever: guide.lever } : null);
-      if (queue[0] && frames - queue[0].at >= PAINTED) queue.shift()!.run();
+      if (!looking && queue[0] && frames - queue[0].at >= PAINTED) {
+        looking = true;
+        void queue.shift()!.run().finally(() => (looking = false));
+      }
     },
     stop() {
+      beside?.stop();
       panel.dispose();
       step.root.remove();
     },

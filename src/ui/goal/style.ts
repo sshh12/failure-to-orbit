@@ -27,6 +27,8 @@ export const GOAL_CSS = /* css */ `
 .goal button:hover, .gstep button:hover { background: rgba(120, 200, 255, 0.2); border-color: ${C.accent}; }
 .goal button.main, .gstep button.main { background: ${C.accent}; border-color: ${C.accent}; color: #04121a; }
 .goal button.main:hover, .gstep button.main:hover { background: #8be1ff; }
+.goal button:focus-visible { outline: calc(2 * var(--g)) solid ${C.text}; outline-offset: calc(-3 * var(--g)); }
+.goal-panel:focus { outline: none; }
 .goal button.plain { background: none; border-color: transparent; color: ${C.label}; }
 .goal-group { margin-top: calc(8 * var(--g)); }
 .goal-name { display: flex; justify-content: space-between; align-items: baseline; gap: calc(10 * var(--g)); padding: 0 calc(4 * var(--g)) calc(3 * var(--g)); }

@@ -175,6 +175,11 @@ export class VesselDocuments {
     return read?.ok ? deedOf(v, w, atLast(read.doc)) : { ...deedOf(v, w, here(v, w)), last: null };
   }
 
+  /** Whether the document of a vessel an island flies, written at `tick`, would have it where it is: `at` says where that is. */
+  mayStay(vessel: Vessel, at: { r: Vec3; v: Vec3 }, body: string, tick: number): boolean {
+    return mayBeParked(vessel) && this.staysHere({ ...vessel, r: at.r, v: at.v }, body, tick);
+  }
+
   /** It is held, or it is on an orbit that meets nothing. */
   private staysHere(v: Vessel, body: string, tick: number): boolean {
     if (v.hold !== null) return true;

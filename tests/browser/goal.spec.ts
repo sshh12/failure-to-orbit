@@ -159,13 +159,14 @@ for (const [name, size] of [['upright', { width: 390, height: 844 }], ['across',
     await saveScreenshot(page, SHOTS, `${name}-plan`);
     await tap(page, '[data-focus="goal-guide"]');
     const card = page.getByTestId('guide');
-    await expect(card).toContainText('Switch the SAS on');
+    // (The card calls the button what is written on it.)
+    await expect(card).toContainText('Switch Steady on');
     await expect(page.getByTestId('guide-nose')).toBeVisible();
     await expect(page.getByTestId('glass-want')).toBeVisible();
     expect(await faults(page)).toEqual([]);
     await saveScreenshot(page, SHOTS, `${name}-guide`);
     await tap(page, '.glass [data-slot="steady"]');
-    await expect(card).not.toContainText('Switch the SAS on');
+    await expect(card).not.toContainText('Switch Steady on');
     expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
     await context.close();
   });

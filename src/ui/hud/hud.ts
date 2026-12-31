@@ -122,9 +122,8 @@ export interface HudKeyHelpEntry {
 
 export interface HudOptions {
   defs: DefLibrary;
-  /** GPU handle and navball renderer; the HUD renders the navball every update. */
-  gpu: GpuHandle;
-  navball: NavballRendererImpl;
+  /** The GPU handle and the navball renderer now (the picture may change its renderer, or its device); the HUD renders the navball every update. */
+  ball(): { gpu: GpuHandle; navball: NavballRendererImpl };
   /** On-screen controls fire ButtonActions here (the app connects InputSystem.trigger). */
   dispatch: (action: ButtonAction) => void;
   /**
@@ -406,7 +405,7 @@ interface StageSlot {
 }
 
 export function createHud(opts: HudOptions): HudImpl {
-  const { defs, gpu, navball, dispatch } = opts;
+  const { defs, dispatch } = opts;
   const keyFor = opts.keyFor ?? (() => null);
 
   if (!document.getElementById(HUD_STYLE_ID)) {
@@ -879,7 +878,7 @@ export function createHud(opts: HudOptions): HudImpl {
   // ---------------------------------------------------------------------------------- navball canvas
   const ctx = ballCanvas.getContext('webgpu');
   if (!ctx) throw new Error('HUD: cannot create a WebGPU context for the navball canvas');
-  ctx.configure({ device: gpu.device, format: gpu.canvasFormat, alphaMode: 'premultiplied' });
+  let ballOn: GPUDevice | null = null;
   const bezelCtx = bezelCanvas.getContext('2d');
   let ballPx = 0;
   let bezelPx = 0;
@@ -1192,6 +1191,11 @@ export function createHud(opts: HudOptions): HudImpl {
   }
 
   function renderNavball(s: SimSnapshot, showBall: boolean): void {
+    const { gpu, navball } = opts.ball();
+    if (ballOn !== gpu.device) {
+      ballOn = gpu.device;
+      ctx!.configure({ device: gpu.device, format: gpu.canvasFormat, alphaMode: 'premultiplied' });
+    }
     const encoder = gpu.device.createCommandEncoder({ label: 'hud.navball' });
     navball.render(encoder, s);
     if (showBall && ballPx > 1) navball.renderTo(encoder, s.navball, ctx!.getCurrentTexture().createView(), gpu.canvasFormat, ballPx, ballOpts);

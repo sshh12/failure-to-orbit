@@ -24,13 +24,13 @@
 import { ClientCensus, ClientLink, createNetStores, FEED_LINES, MutableStore, OFFLINE_LINK, type NetStores } from '@/client/link';
 import type { NetSession } from '@/client/net/netSession';
 import { Endpoints, TurnedAway, type HttpFetch } from '@/client/endpoints';
-import { httpIdentityApi, type DeviceIdentity, type IdentityApi } from '@/client/identity';
+import { Handover, httpIdentityApi, type Arrival, type DeviceIdentity, type IdentityApi, type TicketCookie } from '@/client/identity';
 import { otherGround } from '@/client/ground';
 import type { PlanningProvider } from '@/client/planning';
 import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
-import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
+import type { ClientStores, FlightSession, SeatResult, Store, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { flyableShips } from '@/core/crews';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
@@ -50,6 +50,8 @@ export interface UniversePlatform {
   /** False: the browser is on no network. */
   online?(): boolean;
   openIdentity(api: IdentityApi): Promise<DeviceIdentity>;
+  /** Where this browser and a page installed from it keep their storage apart: which of the two this is, and the cookie between them. */
+  apart?: { installed: boolean; cookie: TicketCookie };
   /** What the tab remembers across its own reload (`sessionStorage`); null where the browser refuses it. */
   tab: Pick<Storage, 'getItem' | 'setItem'> | null;
   reload(): void;
@@ -79,6 +81,10 @@ export interface UniverseLink {
   readonly universe: UniverseCommands;
   /** Who the player is; null until this browser's key store was read. */
   readonly identity: IdentityHost;
+  /** The pilot of the browser this page was installed from, on the way here. */
+  readonly arrival: Store<Arrival>;
+  /** Ask for that pilot again: whether the account is here now. */
+  arrive(): Promise<boolean>;
   /** The program is here: a session flies on the link from now on, and on every one that follows. */
   flightReady(parts: FlightParts): Promise<void>;
   /** The live clock's time now, s since J2000, as the server last stated it: a whole tick, for a session starts at no other time; null before it has. */
@@ -161,6 +167,12 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   let flying: { vesselId: string; name: string; token: string | null; checking: boolean } | null = null;
   /** The link was lost since the server's status was last read. */
   let away = false;
+  /** The account between a browser and the page installed from it; null where they are one. */
+  let handover: Handover | null = null;
+  const arrival = new MutableStore<Arrival>('none');
+  let carrying: Promise<void> | null = null;
+  let carryAgain: ReturnType<Scheduler['setTimer']> | null = null;
+  let hidden = false;
   const wanted: Subscriptions = {};
   let retry: ReturnType<Scheduler['setTimer']> | null = null;
   let patience: ReturnType<Scheduler['setTimer']> | null = null;
@@ -442,6 +454,20 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     close();
     say('connecting');
     reach();
+    void carry();
+  };
+  /** The browser's ticket is kept good, or the installed page asks for its pilot: at the start, and whenever the page is looked at. */
+  const carry = (): Promise<void> => (carrying ??= carryOn().finally(() => (carrying = null)));
+  const carryOn = async (): Promise<void> => {
+    scheduler.clearTimer(carryAgain);
+    carryAgain = null;
+    if (!handover || !device || hidden || disposed) return;
+    const stranger = device.accountId === null;
+    const again = await handover.look();
+    if (disposed) return;
+    arrival.set(handover.arrival);
+    if (stranger && device.accountId !== null && platform.apart?.installed) adopt();
+    if (again !== null) carryAgain = scheduler.setTimer(again, () => void carry());
   };
   const noDevice = (): never => {
     throw new Error('This browser gives the game no place to keep its key');
@@ -456,6 +482,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     rule: () => CALLSIGN_WORDS,
     async create(name) {
       const d = device ?? noDevice();
+      // (Whoever is quicker than the pilot on the way here goes on as that pilot.)
+      if (arrival.get() === 'asking') await carry();
+      if (account() !== null) return;
       if (forgotten) await d.forget();
       const r = await d.create(name.trim().toUpperCase());
       if (!r.ok) throw new Error(r.reason);
@@ -474,8 +503,16 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       device = d;
       const server = met;
       met = null;
-      if (disposed) d.close();
-      else if (server) enter(server);
+      if (disposed) {
+        d.close();
+        return;
+      }
+      if (server) enter(server);
+      if (platform.apart) {
+        handover = new Handover({ device: d, ...platform.apart });
+        if (platform.apart.installed && d.accountId === null) arrival.set('asking');
+        void carry();
+      }
     },
     (e: unknown) => o.reportError(`identity: ${words(e)}`),
   );
@@ -500,6 +537,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     spawn: (request) => seat(null, (s) => s.universe.spawn(request)),
     cancelSpawn: async () => live().universe.cancelSpawn(),
     attach: (vesselId, clockId) => seat(vesselId, (s) => s.universe.attach(vesselId, clockId)),
+    enter: async (request) => {
+      const s = live();
+      await vacated(s, request.kind === 'station' ? s.vesselOf(request.craft) : null);
+      return s.universe.enter(request);
+    },
     detach: async () => live().universe.detach(),
     subscribe(change) {
       const { censusBodies, padSites: _pads, ...rest } = change;
@@ -522,6 +564,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     stores,
     universe,
     identity,
+    arrival,
+    async arrive() {
+      await carry();
+      return account() !== null;
+    },
     get session() {
       return net;
     },
@@ -585,10 +632,16 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       say('connecting');
       reach();
     },
-    setHidden: (hidden) => poller.setHidden(hidden),
+    setHidden(on) {
+      hidden = on;
+      poller.setHidden(on);
+      // (What is still under way was asked before the page was looked away from, perhaps hours ago: it is asked anew after it.)
+      if (!on) void (carrying ? carrying.then(carry) : carry());
+    },
     dispose() {
       disposed = true;
       scheduler.clearTimer(retry);
+      scheduler.clearTimer(carryAgain);
       poller.stop();
       drawn = null;
       close();
@@ -604,5 +657,5 @@ export function noUniverse(): { stores: ClientStores; universe: UniverseCommands
   const stores = createNetStores();
   stores.link.set({ ...OFFLINE_LINK, reason });
   const no = (): Promise<never> => Promise.reject(new Error(reason));
-  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, crew: no, give: no, quick: () => undefined } };
+  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, enter: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, crew: no, give: no, quick: () => undefined } };
 }

@@ -86,11 +86,14 @@ const SLIDES: readonly { channel: string; axis: AxisBinding['action']; words: re
 const TURNS: Record<StickKey, string> = { pitchUp: 'up', pitchDown: 'down', yawRight: 'right', yawLeft: 'left' };
 const HOLDS: Partial<Record<SasMode, string>> = { prograde: 'the way you fly', retrograde: 'back along the way you came' };
 
+const joinedTo = ({ dockedTo, loads }: FlyerView['state']): string => [dockedTo, ...loads].join();
+
 /** What the ship is to be told once; each stands until the ship is so. */
 interface Wants {
   /** Number of the stage that is fired now. */
   stage: number | null;
-  undock: boolean;
+  /** All it was joined to when it was to let go. */
+  undock: string | null;
   /** Its legs down. */
   legs: boolean;
   /** Its docking port open. */
@@ -118,7 +121,7 @@ export class Guide {
   private readonly record: GoalRecord;
   private readonly flyer: Flyer;
   private channels: Readonly<Record<string, number>> = {};
-  private wants: Wants = { stage: null, undock: false, legs: false, port: null, steady: false, hold: null, thrusters: null };
+  private wants: Wants = { stage: null, undock: null, legs: false, port: null, steady: false, hold: null, thrusters: null };
   private firedAt = -Infinity;
   /** Where a hand is to have the lever. */
   private wanted = 0;
@@ -180,16 +183,16 @@ export class Guide {
     const { leg } = this.record;
     // (Engines whose lever is still shut are not dead ones. But a ship that comes down does not wait for a hand, nor does what it needs.)
     if (this.wanted > SHUT && this.have <= SHUT && !(leg !== null && NO_RETURN.has(leg.kind))) return;
-    if (wants.undock) {
-      if (s.dockedTo !== null) return;
-      wants.undock = false;
+    if (wants.undock !== null) {
+      if (joinedTo(s) === wants.undock) return;
+      wants.undock = null;
     }
     if (this.skip !== null && tick >= this.skip) this.skip = null;
     for (const wish of this.flyer.step(ghostly(seen, leg?.kind === 'ascend'))) {
       switch (wish.kind) {
         case 'fly':
           this.channels = wish.out.channels;
-          for (const p of wish.out.setPoints) if (p.kind === 'value' && p.id === 'cutAtKg') this.cutAt = p.value;
+          for (const p of wish.out.setPoints) if (p.kind === 'value' && p.id === 'cutAtKg' && Number.isFinite(p.value)) this.cutAt = p.value;
           for (const { action, arg } of wish.out.acts) this.ask(action, arg, seen);
           break;
         case 'plan':
@@ -250,7 +253,7 @@ export class Guide {
     // (An engine that nobody has lit yet, or not at all because the burn is not for a hand, is not a dead one. On its pad a ship is let go by the press.)
     if (action === 'stage' && this.channels['throttle']! > 0 && this.have <= SHUT && this.record.leg?.kind !== 'ascend') return;
     if (action === 'stage' && tick - Math.max(this.firedAt, this.openedAt) > FIRES * TICKS_PER_SECOND) wants.stage = of('stage');
-    else if (action === 'undock') wants.undock = true;
+    else if (action === 'undock') wants.undock = joinedTo(state);
     else if (action === 'gear') wants.legs = true;
     else if (action === 'armPort' && arg.kind === 'partNumber') wants.port = arg.key;
     else if (action === 'assist') wants.steady = value > 0;
@@ -327,7 +330,7 @@ export class Guide {
     if (wants.stage !== null) return card('do', 'Stage now', doing, o.keyOf({ kind: 'stage' }));
     if (wants.legs) return card('do', 'Let down the legs', 'The ship is to stand on them.', o.buttonOf('toggleLegs'));
     if (wants.port !== null) return card('do', 'Open the docking port', 'A closed one takes hold of nothing.', o.buttonOf('ui:dock'));
-    if (wants.undock) return card('do', 'Undock', 'Let go of the port, and it slides away.', o.buttonOf('ui:dock'));
+    if (wants.undock !== null) return card('do', 'Undock', 'Let go of the port, and it slides away.', o.buttonOf('ui:dock'));
     if (wants.thrusters !== null) return card('do', `Switch the thrusters ${wants.thrusters ? 'on' : 'off'}`, wants.thrusters ? 'They turn and slide the ship where its engines do not.' : 'The ship drifts now, and each push of theirs would change its way.', o.keyOf({ kind: 'rcsOn' }));
     if (turn !== null) {
       const { key, hold: down, off } = turn;

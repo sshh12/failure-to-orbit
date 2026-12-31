@@ -6,7 +6,7 @@
  * Three ways lead here. `ask` is what players say, from anywhere: anything it does not know is refused. `order` and `report` are
  * for the server's own code, after it has judged reach, path and rights: nothing that reads a message may call them.
  */
-import type { Owned } from '@/core/contracts/assembly';
+import type { Access, Owned } from '@/core/contracts/assembly';
 import type { BodyId, VehicleDef } from '@/core/contracts/defs';
 import type { FrameRef } from '@/core/contracts/frames';
 import { WORLD_OWNER, type AccountId, type CraftId, type OwnerId, type PartKey, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
@@ -16,30 +16,32 @@ import type { TownPlan } from '@/core/contracts/townPlan';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { DocumentFormat, VesselDoc } from '@/core/contracts/versions';
-import { drivePose, driveTime } from '@/core/form/drive';
+import { driveRate } from '@/core/form/drive';
 import { jointPose } from '@/core/form/pose';
 import { zoneAt } from '@/core/form/zones';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat, type Quat } from '@/core/math/quat';
 import { clamp, RAD } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { mayUse } from '@/core/rights';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
-import { IslandEnv } from '@/sim/island';
+import { type AdvanceReport, IslandEnv } from '@/sim/island';
 import { makeOrbit } from '@/sim/orbit';
 import { vesselOf } from '@/sim/settlement/anchor';
-import { assemblyOf, bodyOf, overlap, standing, type Makers, type Standing } from '@/sim/settlement/build';
+import { bodyOf, overlap, standing, type Makers, type Standing } from '@/sim/settlement/build';
 import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
-import { advanceTo, asFilled, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
+import { advanceTo, asFilled, carryOver, jointAt, newState, openness, setDrive, type Town } from '@/sim/settlement/state';
+import { partAt, townFrom } from '@/sim/settlement/town';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { putHeld, type Vessel } from '@/sim/vessel';
-import { accessOf, findCraft, ownersBehind } from './access';
+import { accessOf, findCraft, ownersBehind, thingOf } from './access';
 import { scheduleTick } from './clock';
 import type { PersonRec } from './core';
 import { readDocument, writeDocument } from './documents';
-import type { DocumentSource } from './documentsOut';
+import type { Document, DocumentSource } from './documentsOut';
 import { Exchange, type Inside } from './exchange';
 import { startFate } from './fates';
 import { FixtureWatch } from './fixtures';
@@ -53,6 +55,7 @@ import { isStructure, kindOf } from './kinds';
 import { padsOf } from './pads';
 import { clockWith } from './persons';
 import type { PortVessel } from './port';
+import { mayHandle } from './prepared';
 import type { Principal } from './principal';
 import { TPS, type VesselRec } from './records';
 import { keptClear } from './stands';
@@ -63,8 +66,6 @@ const DAY_MS = 86_400_000;
 export const TOWN_RULES = {
   /** What was founded and never built on, and is claimed by nobody, is forgotten, ms of up-time. */
   emptyMs: 30 * DAY_MS,
-  /** One mixture and one pressure for every room, Pa. */
-  air: 56_500,
   /** How far round what is set down others are looked for, m: farther than any slot reaches. */
   round: 40,
   /** Somebody in the way is put no farther off than this, m, and looked for in steps of the second. */
@@ -75,6 +76,13 @@ export const TOWN_RULES = {
 } as const;
 
 // -------------------------------------------------------------------------------------------------- the documents
+
+/** What was made of a thing, made at the first asking and kept as long as the thing is. */
+function once<K extends object, T>(kept: WeakMap<K, T>, of: K, make: () => T): T {
+  let x = kept.get(of);
+  if (x === undefined) kept.set(of, (x = make()));
+  return x;
+}
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const lists = (doc: unknown, ...names: string[]): doc is Record<string, unknown> => isRecord(doc) && names.every((n) => Array.isArray(doc[n]) && (doc[n] as unknown[]).every(isRecord));
@@ -156,16 +164,22 @@ type Strike = Extract<SettlementReport, { report: 'strike' }>;
 
 export class Settlements implements Settled {
   private readonly all = new Map<SettlementId, Kept>();
+  /** Documents and states as they are written down and sent: neither is ever written into, and a hundred may ask for one at once. */
+  private readonly texts = new WeakMap<SettlementDoc | SettlementState, Document>();
   private readonly make: Makers;
   private host: UniverseHost | null = null;
   private watch: FixtureWatch | null = null;
   /** Blows of this pass, by town, part and zone. */
   private readonly blows = new Map<SettlementId, Map<string, Strike>>();
+  /** What people did to doors and lifts since the last pass, judged where they stood. */
+  private readonly ordered: NonNullable<AdvanceReport['orders']> = [];
   private dockedAt = -Infinity;
   /** What ships pump out of the tanks of towns and into them. */
   readonly exchange: Exchange;
   /** Told every change of a document, in order. */
   onChange: (change: SettlementChange) => void = () => undefined;
+  /** Told that something in a town can be used or read otherwise than it was: a door, a tank, its charge. */
+  onState: (id: SettlementId) => void = () => undefined;
 
   /** `stored`: what the store holds when the universe is made again from it. Made before the host, which asks it for the ground the islands stand on. */
   constructor(
@@ -218,12 +232,14 @@ export class Settlements implements Settled {
   attach(host: UniverseHost): void {
     this.host = host;
     host.settled = this;
+    host.rights = (account, craft, act) => this.allows(account, craft, act);
     const watch = new FixtureWatch(this.u, host, this);
     this.watch = watch;
     watch.begin([...this.all.keys()]);
     this.exchange.attach(host);
     for (const k of this.all.values()) for (const p of k.past) for (const h of host.islands.values()) p.holders.set(h.id, h.checkpointTick);
     host.taps.push({
+      ordered: (orders) => void this.ordered.push(...orders),
       islandOpened: (id) => {
         const h = host.islands.get(id);
         if (h) watch.look(h);
@@ -271,13 +287,21 @@ export class Settlements implements Settled {
   readonly sources: Record<'settlement' | 'settlementState', DocumentSource> = {
     settlement: (id) => {
       const k = this.all.get(id);
-      return k ? { revision: k.doc.revision, text: writeDocument(SETTLEMENT_DOCUMENT, k.doc) } : null;
+      return k ? this.asText(k.doc) : null;
     },
     settlementState: (id) => {
       const state = this.all.get(id)?.state;
-      return state ? { revision: state.seq, text: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) } : null;
+      return state ? this.stateAsText(state) : null;
     },
   };
+
+  private asText(doc: SettlementDoc): Document {
+    return once(this.texts, doc, () => ({ revision: doc.revision, text: writeDocument(SETTLEMENT_DOCUMENT, doc) }));
+  }
+
+  private stateAsText(state: SettlementState): Document {
+    return once(this.texts, state, () => ({ revision: state.seq, text: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) }));
+  }
 
   /** Modules on an account's quota: whoever placed one has it there, whoever owns it now. */
   placedBy(account: AccountId): number {
@@ -312,7 +336,7 @@ export class Settlements implements Settled {
   }
 
   private write({ doc, state }: Kept): void {
-    this.u.write({ kind: 'row', table: 'settlement', key: doc.id, row: writeDocument(SETTLEMENT_DOCUMENT, doc) });
+    this.u.write({ kind: 'row', table: 'settlement', key: doc.id, row: this.asText(doc).text });
     this.writeState(state);
   }
 
@@ -322,7 +346,9 @@ export class Settlements implements Settled {
   }
 
   private writeState(state: SettlementState | null): void {
-    if (state) this.u.write({ kind: 'row', table: 'settlementState', key: state.id, row: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) });
+    if (!state) return;
+    this.u.write({ kind: 'row', table: 'settlementState', key: state.id, row: this.stateAsText(state).text });
+    this.onState(state.id);
   }
 
   /** What was decided has happened. */
@@ -431,6 +457,10 @@ export class Settlements implements Settled {
     const { u, host } = this;
     if (host === null || (this.all.size === 0 && this.blows.size === 0)) return;
     this.takeBlows();
+    for (const { settlement, deed } of this.ordered.splice(0)) {
+      const k = this.all.get(settlement);
+      if (k && deed.op === 'drive') this.drive(k, deed);
+    }
     this.exchange.pass();
     if (u.up - this.dockedAt >= TOWN_RULES.dockedEveryMs) {
       this.dockedAt = u.up;
@@ -783,6 +813,16 @@ export class Settlements implements Settled {
     return answer;
   }
 
+  /** Whether an account may do so with a craft, wherever it is. */
+  private allows(account: AccountId, craft: CraftId, act: keyof Access): boolean {
+    const { u } = this;
+    const at = findCraft(u, craft);
+    if (at) return mayHandle(u, account, act, at.rec, at.craft);
+    const on = u.carriers.of(craft);
+    const m = on?.kind === 'settlement' ? this.all.get(on.settlement)?.doc.modules.find((x) => x.craft === craft) : undefined;
+    return m === undefined || mayUse(account, m, act, u.crews);
+  }
+
   private drive(k: Kept, { key, joint, to }: Extract<SettlementDeed, { op: 'drive' }>): SettlementOpResult {
     const part = this.partOf(k.doc, key);
     const j = part?.def.form?.joints.find((x) => x.id === joint);
@@ -793,7 +833,7 @@ export class Settlements implements Settled {
     const town = this.townOf(k);
     const { up } = this.u;
     const [least, most] = j.range ?? [-Infinity, Infinity];
-    k.state = setDrive(town, k.state, { key, joint, from: jointAt(town, k.state, key, joint, up), to: clamp(want, least, most), rate: def.rate, at: { upMs: up } });
+    k.state = setDrive(town, k.state, { key, joint, from: jointAt(town, k.state, key, joint, up), to: clamp(want, least, most), rate: driveRate(def, j), at: { upMs: up } });
     this.writeState(k.state);
     return this.done(k);
   }
@@ -923,8 +963,7 @@ export class Settlements implements Settled {
   }
 
   private partOf(doc: SettlementDoc, key: PartKey): Standing['parts'][number] | null {
-    const m = doc.modules.find((x) => x.craft === key.craft);
-    return (m && standing(m, this.make).parts.find((p) => p.instanceId === key.part)) ?? null;
+    return partAt(doc, key, this.make);
   }
 
   private shipName(vesselId: string, asker: AccountId): string {
@@ -947,29 +986,8 @@ export class Settlements implements Settled {
   }
 
   private townOf(k: Kept): Town {
-    if (k.town !== null) return k.town;
     const { u } = this;
-    const { doc } = k;
-    const assembly = assemblyOf(doc, this.make);
-    const { lat, lon } = doc.site!;
-    const damage = new Map(doc.modules.map((m) => [m.craft, m.parts]));
-    const soft = (key: PartKey, joint: string): number => {
-      const def = this.partOf(doc, key)?.def.modules.find((m) => m.type === 'drive' && m.joint === joint);
-      return def?.type === 'drive' ? def.soft : 0;
-    };
-    const height = doc.modules.length === 0 ? 0 : v3.len(v3.fromTuple(doc.modules[0]!.p)) - u.system.body(doc.body).radius;
-    k.town = makeTown({
-      assembly,
-      berths: [],
-      air: { nominal: TOWN_RULES.air, outside: this.host?.frames.base(doc.body).atmosphereAt(height).pressure ?? 0 },
-      daylight: siteDaylight(u.system, doc.body, lat * RAD, lon * RAD, (upMs) => scheduleTick(u.live, upMs) / TPS),
-      joints: {
-        at: (d, upMs) => drivePose(d, soft(d.key, d.joint), { upMs }).q,
-        still: (d) => ('upMs' in d.at ? d.at.upMs : 0) + driveTime(d, soft(d.key, d.joint)) * 1000,
-      },
-      damage: (p) => damage.get(assembly.crafts[p.craft]!.craftId)?.[p.instanceId]?.damage ?? 0,
-    });
-    return k.town;
+    return (k.town ??= townFrom(k.doc, { make: this.make, system: u.system, frames: this.host?.frames ?? null, utOf: (upMs) => scheduleTick(u.live, upMs) / TPS }));
   }
 
   // ------------------------------------------------------------------------------- what towns say of their place

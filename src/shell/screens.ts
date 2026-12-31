@@ -12,7 +12,7 @@ import type { LaunchSiteDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type BoardAccess, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
-import { flyableShips } from '@/core/crews';
+import { flyableShips, ownShips } from '@/core/crews';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { spanText } from '@/core/spans';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl, withUnit } from './dom/kit';
@@ -438,8 +438,8 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
     case 'incompatible':
       return link.reason !== null ? clipText(link.reason, 160) : 'A new version is ready. Reload the page to join.';
     case 'queued':
-      // (Refused without a place in the line: it is not the lobby that is full, and the server says what is.)
-      if (link.queuePosition === null && link.reason !== null) return clipText(link.reason, 200);
+      // (The server says why: the lobby is full, it is busy, or too many play from one address.)
+      if (link.reason !== null) return clipText(link.reason, 200);
       break;
     default:
       break;
@@ -481,7 +481,7 @@ function inviteFriends(ctx: ScreenCtx): void {
 export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(deps.defs.shown);
-  const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
+  const idleShips = () => ownShips(deps.lobby.stores).filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
   /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
   const aboard = () => flyableShips(deps.lobby.stores).find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);

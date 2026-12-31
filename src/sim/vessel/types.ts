@@ -104,7 +104,7 @@ export interface CraftRuntime {
 }
 
 /** How links join, in the order they are numbered in bytes and copies. */
-export const JOINS: readonly LinkJoin[] = ['mated', 'flex', 'latch'];
+export const JOINS: readonly LinkJoin[] = ['mated', 'flex', 'latch', 'stowed'];
 
 /**
  * A station's state with what taking over by hand needs besides. It is kept with its part, so it stays with the seat it is of

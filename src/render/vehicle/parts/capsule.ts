@@ -858,13 +858,15 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
     if (char > CHAR_SWAP) emit('shieldChar', null, null, { cold: true, emissive: glow, soot: 0 });
     else emit('shield', null, null, { cold: true, emissive: glow, soot: char / CHAR_SWAP * 0.35 });
     emit('glass', null, null, { castShadow: false, cold: true });
+    let open = false;
     if (hatchHangs) {
       const { p, q, moved } = hatchHangs(input);
       emit('hatch', p, q);
-      if (moved) emit('inside', null, null, { castShadow: false, cold: true });
+      open = moved;
     }
     emit('lamp', null, null, { emissive: input.anim.lamp, castShadow: false, cold: true });
     if (placards.length > 0) emit('markings', null, null, { castShadow: false, cold: true });
+    if (open) emit('inside', null, null, { castShadow: false, cold: true });
   };
   const lights = (input: PoseInput): PartLight[] => {
     const out: PartLight[] = [];

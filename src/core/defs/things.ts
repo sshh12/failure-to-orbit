@@ -641,6 +641,8 @@ function namesOf(m: ModuleDef): Named[] {
       return [joint('joint', m.joint), ...(m.waits?.equal ?? []).filter((z) => z !== '' && z !== '@parent').map((z): Named => ({ field: 'waits.equal', kind: 'zone', name: z })), ...(m.waits?.shut ?? []).map((j) => joint('waits.shut', j))];
     case 'valve':
       return [joint('joint', m.joint)];
+    case 'airEngine':
+      return (m.nozzle?.marks ?? []).map((name) => mark('nozzle.marks', name));
     case 'latch':
       return [mark('at', m.at), ...(m.on === undefined ? [] : [joint('on', m.on)])];
     case 'air':

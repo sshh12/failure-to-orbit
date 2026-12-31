@@ -28,13 +28,14 @@
  * of the two calls; operations in the order they are given.
  */
 import type { FlowAsk } from '../assembly/flow';
-import type { ActionArg, ControlProfile, Controls } from '@/core/contracts/control';
+import type { Access } from '@/core/contracts/assembly';
+import type { ActionArg, ControlProfile, Controls, Offer } from '@/core/contracts/control';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
+import type { AccountId, CraftId, GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
 import type { IslandOpBody, IslandOpChecksum, UniverseRules } from '@/core/contracts/net';
 import type { Person, PersonOp } from '@/core/contracts/person';
-import type { SettlementReport, SettlementState } from '@/core/contracts/settlement';
+import type { SettlementDeed, SettlementReport, SettlementState } from '@/core/contracts/settlement';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { TerrainProvider } from '@/core/contracts/terrain';
@@ -46,6 +47,7 @@ import type { Orbit } from '../orbit/kepler';
 import type { Fixture, SettlementBody } from '../settlement/types';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
 import type { StationRuntime } from '../vessel/types';
+import type { Homes } from '../world/homes';
 import type { GroundOptions } from './frames';
 import type { RailsEvent } from './rails';
 import type { TerrainPolicy, TerrainRefusal } from './terrainPolicy';
@@ -101,6 +103,10 @@ export interface IslandDeps {
    * The same object for the same revision: the solids are kept with it. Absent = nothing is known of any.
    */
   settlements?: (id: SettlementId, revision: number) => SettlementBody | null;
+  /** The world's things at home, for people to walk on. Absent = nothing is known of any. */
+  homes?: Homes;
+  /** Whether an account may do so with a craft, or with a module of a settlement. Absent = everybody may do everything. */
+  rights?: (account: AccountId, craft: CraftId, act: keyof Access) => boolean;
 }
 
 /** The reference orbit of an island in the Sun's sphere of influence (frame ISL): an exact Kepler orbit about `bodyId`. */
@@ -620,6 +626,16 @@ export interface AdvanceReport {
    * replicas, who apply it and judge nothing. Absent when nobody did anything, and in predict mode.
    */
   deeds?: Extract<IslandInput, { kind: 'person' | 'joint' }>[];
+  /**
+   * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF SETTLEMENTS, judged already, for whoever keeps those. Nothing of it is applied
+   * here: it comes back as the state of the settlement (the `fixtureState` input). Absent when nobody did anything, and in predict mode.
+   */
+  orders?: { settlement: SettlementId; deed: SettlementDeed }[];
+  /**
+   * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF THE WORLD'S THINGS AT HOME, judged already. Such a thing has no joints that move:
+   * whoever keeps them makes a vessel of it, gives it to this island, and gives it this input then.
+   */
+  atHome?: Extract<IslandInput, { kind: 'joint' }>[];
 }
 
 /** Somebody in the island: on their feet, on a ladder, in a seat, falling. */
@@ -1110,8 +1126,17 @@ export interface Island {
   readonly persons: readonly SomebodyHere[];
   /** The person of an account, or null: they are not here. */
   person(accountId: string): SomebodyHere | null;
+  /**
+   * Nobody here moves by themselves: everybody sits, or stands where another step would leave them just as they are. A function of the
+   * steps they have taken: an island that was just made says so after the next one.
+   */
+  everybodyRests(): boolean;
+  /** What the Use button of an account offers now, the best first; `shown`: what it said last. Made from what this island holds, and changes nothing. */
+  offers(accountId: string, shown?: Pick<Offer, 'verb' | 'key' | 'item'> | null): Offer[];
   /** Where an account sits in this island; null = nowhere. */
   seatOf(accountId: string): Seated | null;
+  /** The act is one of its author's own hands, which only the authoritative island judges, and only at its tick: no replica of theirs can tell whether it will be taken. */
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean;
   /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */
   inputOf(accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput;
   /** The same read backwards; null for an input that is no hand's. */

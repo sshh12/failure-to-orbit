@@ -15,14 +15,26 @@ import type { CockpitControls, MfdPainter, NavballRenderer } from '@/core/contra
 import type { GpuHandle } from '@/core/gpu/device';
 import type { MemoryOwner } from '@/core/memory';
 import type { createMapView, MapViewApi } from '@/map';
-import { createAtmosphereFeature, type AtmosphereFeature } from '@/render/atmosphere';
-import { createCockpitFeature, type CockpitFeature } from '@/render/cockpit';
-import { createGiantsFeature, type GiantsFeature } from '@/render/giants';
-import { createOceanFeature, type OceanFeature } from '@/render/ocean';
-import { createSkyFeature, type SkyFeature } from '@/render/sky';
-import { createTerrainFeature, type TerrainFeature } from '@/render/terrain';
-import { createSiteFeature, createVesselVisualFeature, type SiteFeature, type VesselVisualFeature } from '@/render/vehicle';
-import { createVfxFeature, type VfxFeature } from '@/render/vfx';
+import {
+  createAtmosphereFeature,
+  createCockpitFeature,
+  createGiantsFeature,
+  createOceanFeature,
+  createSiteFeature,
+  createSkyFeature,
+  createTerrainFeature,
+  createVesselVisualFeature,
+  createVfxFeature,
+  type AtmosphereFeature,
+  type CockpitFeature,
+  type GiantsFeature,
+  type OceanFeature,
+  type SiteFeature,
+  type SkyFeature,
+  type TerrainFeature,
+  type VesselVisualFeature,
+  type VfxFeature,
+} from '@/render/full';
 import { startsBeforeFirstFrame } from './startStages';
 
 /**
@@ -112,7 +124,7 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   const ocean = createOceanFeature();
   const sky = createSkyFeature({ milkyWayFaceSize: MILKY_WAY_FACE_SIZE });
   const atmosphere = createAtmosphereFeature();
-  const vfx = createVfxFeature(ctx);
+  const vfx = createVfxFeature(ctx, { groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null) });
   const cockpit = createCockpitFeature(ctx, { navball: deps.navball, mfdPainter: deps.mfdPainter });
   const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot });
 

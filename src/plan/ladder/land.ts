@@ -22,7 +22,7 @@ import { metres, span, speed } from '../say';
 import { cannotPush, ORBIT } from './orbit';
 import { INBOUND, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No, type Rung } from './rung';
-import { UNDOCK } from './stay';
+import { loose } from './stay';
 
 type Reach = GoalOf<'reach'>;
 
@@ -217,10 +217,13 @@ function spotOf(site: Site, w: PlanWorld, body: BodyInfo, ut: number, { r, v }: 
   if (v3.len(back) > 1e-9 && site.known) {
     const from = quat.rotateInv(turned, v3.normalize(back));
     const far = straight ? off : LOOKED_AT;
-    for (let i = 0, at = 0; i === 0 || lookAt(i - 1) / site.radius < far; i++) {
-      at = lookAt(i) / site.radius;
-      way.push(i === 0 ? 0 : Math.round(site.ground(v3.addScaled(v3.scale(site.dir, Math.cos(at)), from, Math.sin(at))).radius - site.radius));
+    const over: Vec3[] = [];
+    for (let i = 1; lookAt(i - 1) / site.radius < far; i++) {
+      const at = lookAt(i) / site.radius;
+      over.push(v3.addScaled(v3.scale(site.dir, Math.cos(at)), from, Math.sin(at)));
     }
+    w.expect?.(body.id, over.map(dirToLatLon));
+    way.push(0, ...over.map((dir) => Math.round(site.ground(dir).radius - site.radius)));
   }
   const pole = quat.rotate(turned, v3.unitZ());
   const north = v3.reject(pole, up);
@@ -358,14 +361,6 @@ const landed: Rung<Reach> = (s, caps, w, goal, began) => {
   return climbTo(s, caps, w, { height: lowOf(body.def), normal: v3.toTuple(v3.normalize(over)), incl: null });
 };
 
-/** Off whatever it is joined to, and clear of it. */
-const loose: Rung<Reach> = (s, caps, w, _goal, began) => {
-  if (s.dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: s.dockedTo }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } });
-  if (s.landed || apsidesOf(s, bodyOf(w, s.body)!).pe < floorOf(bodyOf(w, s.body)!.def)) return null;
-  const clear = climb(UNDOCK, s, caps, w, { kind: 'undock', own: { craft: s.craft, part: '' } }, began);
-  return clear === 'done' ? null : clear;
-};
-
 const elsewhere: Rung<Reach> = (s, caps, w, goal, began) => (bodyAt(w, goal.at, s.tick) === s.body ? null : climb(ROUTE, s, caps, w, goal, began));
 
 const lowOrbit: Rung<Reach> = (s, caps, w, _goal, began) => {
@@ -495,7 +490,7 @@ function clear(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, s
 
 export const LAND: Ladder<Reach> = [
   (s, caps, w, goal, began) => (bodyAt(w, goal.at, s.tick) === s.body ? landed(s, caps, w, goal, began) : null),
-  loose,
+  (...at) => loose(...at),
   elsewhere,
   // (The ladders import each other: what another one gives is there only once all are loaded.)
   (...at) => INBOUND(...at),

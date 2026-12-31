@@ -4,9 +4,10 @@
  * On the real modules, on a world without air and on one with it.
  */
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
-import type { PersonDoc, PersonRules } from '@/core/contracts/person';
+import type { DriveModuleDef } from '@/core/contracts/machines';
+import type { Person, PersonDoc, PersonRules } from '@/core/contracts/person';
 import type { SettlementAsk, SettlementDoc, SettlementModule, SettlementOpResult } from '@/core/contracts/settlement';
 import type { TownPlan } from '@/core/contracts/townPlan';
 import type { StoredUniverse } from '@/core/contracts/universe';
@@ -15,6 +16,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
+import { encodePerson } from '@/sim/person/codec';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { standing } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
@@ -24,18 +26,22 @@ import { crewsOf } from '@/universe/access';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { Settlements, TOWN_RULES } from '@/universe/settlements';
 import { applyBatch, copyStored, emptyStored } from '@/universe/stored';
+import { islandInput, stamp } from '@/universe/islands';
 import { padsOf } from '@/universe/pads';
 import { standAt } from '@/universe/persons';
 import { restoreUniverse } from '@/universe/universe';
 import { truck, withBoxes } from '../unit/docking/stacks';
 import { loadLibrary, setup } from '../unit/sim-island/helpers';
 import { partIndex } from '../unit/sim-vessel/dockingFixtures';
-import { DAY, EPOCH, rulesWith, TPS } from './fixtures';
+import { DAY, EPOCH, LIGHT_FACTS, rulesWith, TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
 import type { Universe } from '@/universe/universe';
 import type { UniverseHost } from '@/universe/host';
 import { board } from '../support/words';
 import { makeRig, type Rig } from '../unit/server/rig';
+import { WantedOut } from '../../server/shard/out/documents';
+import type { ShardSession } from '../../server/shard/out/out';
+import type { ServerMessage } from '@/core/contracts/wire';
 
 const PERSON = JSON.parse(readFileSync(new URL('../../data/defs/rules/persons.json', import.meta.url), 'utf8')) as PersonRules;
 const rules = rulesWith({ expiry: { craftRetention: 1e9 }, person: PERSON });
@@ -463,6 +469,115 @@ describe('doors', () => {
     for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives).toMatchObject([{ key: open.key, joint: 'door', from: 0, to: 0.62 }]);
     expect(said(s.towns().order(id, { ...open, joint: 'nothing' }))).toBe('Nothing moves there');
     expect(said(s.towns().order(id, { ...open, to: 'half' }))).toBe('It does not go there');
+  }, 60_000);
+
+  it('a hundred people who look at a town hear of a door that opens, and the server writes it down once', async () => {
+    const s = await site('moon');
+    s.put('hub', NODE, 'ann', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hub')))).toBe('done');
+    await s.go(0.2);
+    const { id } = townOf(s);
+    const wanted = new WantedOut(s.towns().sources);
+    s.towns().onState = (town) => wanted.stirred(town);
+    const people = Array.from({ length: 100 }, () => ({}) as ShardSession);
+    const heard = (nowMs: number): ServerMessage[] =>
+      people.flatMap((p) => {
+        const out: ServerMessage[] = [];
+        if (wanted.due(p, nowMs)) wanted.push(p, out);
+        return out;
+      });
+    for (const p of people) {
+      wanted.holds(p, id);
+      wanted.want(p, [{ kind: 'settlement', id, revision: 0 }, { kind: 'settlementState', id, revision: 0 }]);
+    }
+    const written = vi.spyOn(JSON, 'stringify');
+    try {
+      expect(heard(0)).toHaveLength(200);
+      expect(written.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(said(s.towns().order(id, { op: 'drive', key: { craft: 'hub', part: 'a' }, joint: 'door', to: 'open', by: 'ann' }))).toBe('done');
+      written.mockClear();
+      const told = heard(2000);
+      expect(told).toHaveLength(100);
+      expect(told.every((m) => m.type === 'document' && m.kind === 'settlementState' && m.revision === s.towns().now(id)!.state!.seq)).toBe(true);
+      expect(written.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      written.mockRestore();
+    }
+  }, 60_000);
+
+  it('what turns in a town goes as fast as its maker says', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('ops', 'module-ops', 'ann', 0, 0);
+    s.put('car-ann', 'truck', 'ann', 30, 0);
+    rg.seat('ann', 'car-ann');
+    expect(said(s.ask('ann', null, anchor('ops')))).toBe('done');
+    await s.go(0.2);
+    const { id } = townOf(s);
+    const [key, joint] = [{ craft: 'ops', part: 'hull' }, 'dish-tilt'];
+    const turned = (): number => {
+      const [at, still] = [joint, 'dish-turn'].map((j) => s.towns().frame({ kind: 'part', ...key, joint: j })!.q);
+      return v3.len(quat.toRotVec(quat.mul(quat.conj(still!), at!)));
+    };
+    const { rate } = rg.u.defs.parts[rg.u.defs.vehicles['module-ops']!.parts[0]!.def]!.modules.find((m) => m.type === 'drive' && m.joint === joint) as DriveModuleDef;
+    expect(said(s.towns().order(id, { op: 'drive', key, joint, to: 60, by: 'ann' }))).toBe('done');
+    await s.go(1);
+    const from = turned();
+    await s.go(2);
+    expect((turned() - from) / 2).toBeCloseTo(rate, 1);
+    await s.go(3);
+    expect(turned()).toBeCloseTo(60 * DEG, 3);
+  }, 60_000);
+
+  it('a hand on one opens it for everybody, but only the hand of who may', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('hub', NODE, 'cat', 0, 0);
+    s.put('car-ann', 'truck', 'ann', 30, 0);
+    s.put('car-bob', 'truck', 'bob', -30, 0, 3);
+    rg.seat('ann', 'car-ann');
+    rg.seat('bob', 'car-bob');
+    expect(said(s.ask('cat', null, anchor('hub')))).toBe('done');
+    expect(said(s.ask('cat', townOf(s).id, { op: 'edit', craft: 'hub', access: { use: 'owner', take: 'owner', edit: 'owner' } }))).toBe('done');
+    await s.go(0.2);
+    const island = rg.island('car-ann')!;
+    const say = (accountId: string, what: object): void => {
+      const rec = rg.u.islands.get(island.id)!;
+      islandInput(rg.u, rec, { ...stamp(rec, island.tick), accountId, ...what } as IslandInput);
+      rg.host.settle();
+    };
+    const up = { x: 0, y: 0, z: 1 };
+    for (const [account, x] of [['cat', 0.3], ['dan', -0.3]] as const) {
+      const person = { id: account, account, frame: { kind: 'part', craft: 'hub', part: 'hull' }, mode: 'stand', p: { x, y: 2, z: -1.05 }, v: v3.zero(), base: 0, seenTurn: 0, seenTilt: 0, pitch: 0, k: 0, timers: { coyote: 0, hurt: 0, water: 0, still: 0, tip: 0 }, q: null, up, hold: null, body: { suit: null, helmet: false, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [] };
+      say(account, { kind: 'enter', person: encodePerson(person as unknown as Person) });
+    }
+    const open = (account: string): void => {
+      const offer = island.offers(account).find((o) => o.verb === 'open')!;
+      expect(offer.blocked, account).toBe(account === 'cat' ? null : 'Its owner lets nobody else do that');
+      say(account, { kind: 'act', station: 0, action: 0, arg: { kind: 'use', key: offer.key, verb: offer.verb, item: offer.item } });
+    };
+    open('dan');
+    await s.go(2);
+    expect(s.towns().now(townOf(s).id)!.state!.drives).toEqual([]);
+    open('cat');
+    await s.go(3);
+    for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives, car).toMatchObject([{ key: { craft: 'hub' }, joint: 'door', to: 0.62 }]);
+  }, 60_000);
+
+  it('a ship that stands ready lets the same people in by hand as from the menu', async () => {
+    for (const [access, who, mates, lets] of [['crew', 'a friend', false, true], ['anyone', 'a stranger', false, true], ['owner', 'a crew mate', true, false]] as const) {
+      const { rg } = await site('moon');
+      const { u } = rg;
+      for (const a of ['ann', 'bob']) u.connect(a, a.toUpperCase());
+      if (access === 'crew') for (const [a, b] of [['ann', 'bob'], ['bob', 'ann']] as const) u.account(a).links.add(b);
+      if (mates) u.crews = crewsOf([{ format: 1, id: 'both', name: 'Both', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+      const ready = u.prepare('ann', { site: 'ka-lae', pad: null, name: 'Ready', access }, LIGHT_FACTS);
+      if (!ready.ok) throw new Error(ready.reason);
+      const { craftId } = u.vessel(ready.vesselId)!.crafts[0]!;
+      for (const act of ['use', 'take'] as const) expect(rg.host.rights('bob', craftId, act), `${who}: ${act}`).toBe(lets);
+      expect(rg.host.rights('bob', craftId, 'edit'), who).toBe(false);
+      expect(u.attach('bob', ready.vesselId).ok, who).toBe(lets);
+    }
   }, 60_000);
 
   it('two rooms are parted when both doors are shut', async () => {

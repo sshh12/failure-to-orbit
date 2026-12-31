@@ -121,7 +121,7 @@ export const profileShape: Rule = record<ControlProfile>({
       {
         id,
         does: id,
-        arg: oneOf(['none', 'number', 'part', 'partNumber', 'use']),
+        arg: oneOf(['none', 'number', 'part', 'partNumber', 'use', 'path']),
         optional: flag,
         authority: oneOf(['station', 'craft', 'take']),
         predict: oneOf(['now', 'none']),
@@ -294,6 +294,7 @@ const personFields = record<PersonRules>({
   fall: record<PersonRules['fall']>({ fine: over0, hurt: over0, down: over0, waterTimes: over0 }),
   ladder: record<PersonRules['ladder']>({ up: over0, down: over0, slide: over0, letGoG: over0 }),
   path: record<PersonRules['path']>({ start: from0, speed: over0, hurry: over0, turning: from0 }),
+  sit: mapOf(label),
   reach: record<PersonRules['reach']>({ hand: over0, slack: from0 }),
   float: record<PersonRules['float']>({ speed: over0, push: from0, near: from0, anywhere: from0 }),
   swim: record<PersonRules['swim']>({ speed: over0, accel: over0, depth: over0 }),

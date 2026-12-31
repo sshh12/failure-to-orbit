@@ -3,6 +3,7 @@ import type { UniverseRules } from '@/core/contracts/net';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { NEAR_ACC_MAX, toAttitude15, toByte, type Attitude15 } from '@/net';
 import type { IslandStream, NearAttitude } from '@/universe/messages';
+import type { WantedOut } from './documents';
 import { Beat, type Out, type ShardSession } from './out';
 
 const felt = (a: number): number => toByte(a, NEAR_ACC_MAX);
@@ -22,6 +23,8 @@ export class NearOut implements Out {
   constructor(
     private readonly stream: IslandStream,
     private readonly limits: () => UniverseRules['limits'],
+    /** Who is told of the changes of a town: whoever has it in sight. */
+    private readonly towns: Pick<WantedOut, 'holds' | 'letsGo'>,
   ) {
     this.near = new Beat((s) => 1000 / Math.min(limits().nearRate, s.rates?.nearHz ?? Infinity));
     this.far = new Beat(() => 1000 / limits().nearFarRate);
@@ -42,6 +45,10 @@ export class NearOut implements Out {
     // (Who it is, the frame it stands in and the orbit a sample is told against go before what uses them.)
     if (tier.frames) out.push(tier.frames);
     if (tier.set) out.push(tier.set);
+    for (const e of tier.set?.entries ?? []) {
+      if (e.is === 'came' && e.what === 'settlement') this.towns.holds(s, e.id);
+      else if (e.is === 'gone') this.towns.letsGo(s, e.id);
+    }
     out.push(...tier.origins);
     if (tier.near) out.push(tier.near);
     if (tier.far) out.push(tier.far);
