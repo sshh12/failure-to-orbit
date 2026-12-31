@@ -9,6 +9,7 @@
 import type { NearOriginMessage, UniverseRules } from '@/core/contracts/net';
 import { craftOfView, type View } from '@/core/contracts/view';
 import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage } from '@/core/contracts/wire';
+import { conicApsides } from '@/core/math/conic';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { makeOrbit, propagate } from '@/sim/orbit';
@@ -60,6 +61,8 @@ interface Eye {
   followed: ReadonlySet<string>;
 }
 
+/** Whoever's ship ended sees what is about the place for so long, ms, unless they go sooner: a page in its menu says nothing of having gone. */
+const STAYS_MS = 300_000;
 /** The share of a session's bytes the tier may take. */
 const SHARE = 0.3;
 /** A turn may spend what this long has saved, s. */
@@ -148,8 +151,10 @@ interface Told {
 export class NearView {
   private view: View = { mode: 'ride' };
   private viewMs = 0;
-  /** Where it last looked from as the view went with a craft. */
+  /** Where it last looked from as the view went with a craft, its pilot's own or another. */
   private last: Eye | null = null;
+  /** Up-time its pilot was last seen aboard. */
+  private aboardMs = 0;
   private readonly origins = new Map<number, NearOrigin>();
   private readonly told = new Map<string, Told>();
   /** Bytes saved, and when it was last counted. */
@@ -183,7 +188,7 @@ export class NearView {
 
   /** Whether it looks at anything, or was told of something it does not see any more. */
   get looks(): boolean {
-    return this.view.mode !== 'ride' || this.pilotsVessel !== null || this.told.size > 0;
+    return this.view.mode !== 'ride' || this.pilotsVessel !== null || this.last !== null || this.told.size > 0;
   }
 
   /** Its client was sent an island and holds nothing of the tier but orbits and numbers. */
@@ -192,9 +197,16 @@ export class NearView {
     this.anew = true;
   }
 
+  /** Its pilot goes: there is nothing they stay to see. */
+  leaves(): void {
+    this.last = null;
+    this.anew = true;
+  }
+
   /** Its client begins anew. */
   clear(): void {
     this.sayAnew();
+    this.last = null;
     this.origins.clear();
     this.frames.clear();
   }
@@ -376,16 +388,32 @@ export class NearView {
     const pilot = u.pilots.get(this.accountId);
     if (pilot?.vesselId != null) {
       const at = interests.whereIs(pilot.vesselId);
-      this.last = null;
-      return at && { ...at, followed: new Set(pilot.target !== null ? [pilot.target] : []) };
+      this.aboardMs = u.up;
+      const eye = at && { ...at, followed: new Set(pilot.target !== null ? [pilot.target] : []) };
+      // (Kept where it was while a craft that is ending is in nobody's hands.)
+      this.last = eye ?? this.last;
+      return eye;
     }
     const now = this.viewed(this.view);
-    if (craftOfView(this.view) === null) return now;
+    const rode = this.view.mode === 'ride';
+    if (!rode && craftOfView(this.view) === null) return now;
     // The craft may be no more, broken up or taken away. WHAT WAS ABOUT IT IS STILL THERE TO BE SEEN, from the same place, until
     // whoever looks says from where they do now.
     if (now !== null || this.last === null) return (this.last = now);
     const { clockId } = this.last;
-    return u.clocks.has(clockId) ? { ...this.last, tick: interests.tickOf(clockId), followed: new Set() } : null;
+    if (!u.clocks.has(clockId) || (rode && u.up - this.aboardMs > STAYS_MS)) return (this.last = null);
+    return this.after(this.last, interests.tickOf(clockId));
+  }
+
+  /** Where a craft that is no more leaves whoever looked from it: on along its way when that clears the ground, else over the ground where it was. */
+  private after(last: Eye, tick: number): Eye {
+    const { bodyId, r, v } = last;
+    const { frames, u } = this.host;
+    const { mu, radius } = u.system.body(bodyId);
+    const way = makeOrbit(bodyId, mu, r, v, last.tick / TPS);
+    if (conicApsides(way.conic).rp > radius) return { ...last, tick, ...propagate(way, tick / TPS), followed: new Set() };
+    const at = quat.rotate(frames.orientAt(bodyId, tick / TPS), quat.rotateInv(frames.orientAt(bodyId, last.tick / TPS), r));
+    return { ...last, tick, r: at, v: v3.cross(u.system.spin(bodyId), at), followed: new Set() };
   }
 
   private viewed(view: View): Eye | null {
