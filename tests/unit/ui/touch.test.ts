@@ -227,6 +227,16 @@ describe('a rocket in the hands', () => {
     t.game.stop();
   });
 
+  it('says how Abort is worked to whoever only taps it, however quick the tap', async () => {
+    const { t } = await open(PAD);
+    // (Whoever has just sat down has not meant it.)
+    await page!.frames(75);
+    t.down(1, 'd').up(1);
+    await page!.frames(2);
+    expect(page!.uiRoot.written()).toContain('Hold Abort down, or tap it twice.');
+    t.game.stop();
+  });
+
   it('says what a hold waits for that cannot be had now', async () => {
     const { t } = await open(PAD);
     const ring = defs.schemes!['rocket']!.acts.find((a) => a.act === 'ring:holdMode')!.ring!;
@@ -234,7 +244,7 @@ describe('a rocket in the hands', () => {
     const a = t.control('a')!;
     await t.tap(a);
     await t.tap({ x: a.x + 80 * Math.sin((2 * Math.PI * at) / ring.length), y: a.y - 80 * Math.cos((2 * Math.PI * at) / ring.length) });
-    expect(page!.uiRoot.written()).toContain('Hold › Target needs a ship as its target.');
+    expect(page!.uiRoot.written()).toContain('Hold › Target needs a ship as the target.');
     t.game.stop();
   });
 

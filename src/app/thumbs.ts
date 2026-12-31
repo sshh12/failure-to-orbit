@@ -6,7 +6,7 @@
 import type { AxisAction } from '@/core/contracts/controls';
 import type { Driver } from '@/core/contracts/control';
 import { profileOf, schemeOf, sheetActs } from '@/core/defs/controls';
-import type { Binding } from '@/input';
+import { whyNoHold, type Binding } from '@/input';
 import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
@@ -27,8 +27,6 @@ const TAKE_OVER = { slot: 'auto', kind: 'button', label: 'Take over', icon: 'sti
 const SHARED = 8;
 /** A second tap this soon, s, after the one that gave Auto the ship or took it back is still the first one's, and undoes nothing. */
 const HURRIED = 0.6;
-/** What a hold that cannot be had now waits for. */
-const HOLD_NEEDS: Partial<Record<(typeof HOLDS)[number], string>> = { target: 'a ship as its target', antiTarget: 'a ship as its target', portAlign: 'a docking port as its target', maneuver: 'a planned burn' };
 /** A push of the lever's keys that moves nothing: the word for "I fly now". */
 const NUDGE = 1e-6;
 const FULL = { lever: 65535, stick: 127 };
@@ -110,8 +108,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let again = false;
   /** When Auto asked something that a second tap answers. */
   let askedAt = -Infinity;
-  /** The act that was being held down. */
-  let heldAct: string | null = null;
 
   const look = (): void => {
     const changed = holding.look();
@@ -177,9 +173,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const act = (name: string, value?: number): void => {
     if (name === 'holdMode') {
       const mode = value === undefined ? undefined : HOLDS[value];
-      const needs = mode && !g.snapshot().readouts.sasModesAvailable.includes(mode) ? HOLD_NEEDS[mode] : undefined;
-      const ring = needs === undefined ? undefined : glass.placed.find((p) => p.act === 'ring:holdMode');
-      if (ring) g.notify(`${ring.label} › ${ring.sectors[value!]} needs ${needs}.`, 'caution');
+      const ring = glass.placed.find((p) => p.act === 'ring:holdMode');
+      // (Not sent on: the press would take the ship from Auto, and then do nothing.)
+      const why = mode && ring ? whyNoHold(mode, g.snapshot(), `${ring.label} › ${ring.sectors[value!]}`) : null;
+      if (why !== null) g.notify(why, 'caution');
       else if (mode) input.trigger(`sas:${mode}`);
     } else if (name === 'view.sheet') sheet();
     else if (name === 'mode.next') {
@@ -393,10 +390,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       for (const a of h.acts) act(a.action, a.arg?.kind === 'number' ? a.arg.value : undefined);
       for (const word of h.page) act(word);
       // (Whoever only taps what has to be held is told what it waits for.)
-      const holds = h.holding?.act ?? null;
-      const tapped = heldAct !== null && holds === null && !h.acts.some((a) => a.action === heldAct) ? glass.placed.find((p) => p.act === heldAct) : undefined;
+      const tapped = h.armed === null ? undefined : glass.placed.find((p) => p.act === h.armed);
       if (tapped) g.notify(`Hold ${tapped.label} down, or tap it twice.`, 'caution');
-      heldAct = holds;
       if (h.tick) navigator.vibrate?.(8);
     },
     frame() {

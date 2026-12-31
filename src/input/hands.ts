@@ -85,6 +85,8 @@ export interface HandsFrame {
   tick: boolean;
   /** An act that is being held, 0..1 of its time. */
   holding: { act: string; share: number } | null;
+  /** An act that must be held was only pressed, in this frame: a second press soon does it. */
+  armed: string | null;
 }
 
 export interface Hands {
@@ -220,6 +222,8 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   const until = new Map<string, number>();
   let waiting: Waiting[] = [];
   const armed = new Map<string, number>();
+  /** The act that a short press has armed in this update. */
+  let tapped: string | null = null;
   let queue: { act: string; value: number | undefined }[] = [];
   let acts: HandsFrame['acts'] = [];
   let page: string[] = [];
@@ -428,7 +432,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         waiting = waiting.filter((other) => other !== w);
         if (e.to === 'lost') continue;
         if (w.need === Infinity) fire(w.act);
-        else if (!w.shared) armed.set(w.act.act, now);
+        else if (!w.shared) armed.set((tapped = w.act.act), now);
       }
     }
   };
@@ -650,6 +654,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       page = [];
       takes = [];
       tick = false;
+      tapped = null;
       const pointer: PointerState = t.pointer ? { ...t.pointer, shift: false, ctrl: false, alt: false } : m.pointer;
       if (!next) {
         if (!away) hands.letGo();
@@ -659,7 +664,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         // A button that is held when the menu shuts was pressed for the menu.
         dragging = false;
         blocked = true;
-        return { values: valuesNow(), takes, acts, page, look: { yaw: 0, pitch: 0, zoom: 1 }, view: {}, pointer, device, mode: '', tick, holding: null };
+        return { values: valuesNow(), takes, acts, page, look: { yaw: 0, pitch: 0, zoom: 1 }, view: {}, pointer, device, mode: '', tick, holding: null, armed: null };
       }
       const same = place !== null && place.number === next.number && place.scheme === next.scheme;
       if (away || !same) {
@@ -723,7 +728,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       for (const [key, end] of until) if (end <= now) until.delete(key);
       const view: Record<string, number> = {};
       for (const [id, c] of views) view[id.slice(5)] = c.value;
-      return { values: valuesNow(), takes, acts, page, look, view, pointer, device, mode: mode!.id, tick, holding };
+      return { values: valuesNow(), takes, acts, page, look, view, pointer, device, mode: mode!.id, tick, holding, armed: tapped !== null && armed.has(tapped) ? tapped : null };
     },
     letGo() {
       forget(() => true);
