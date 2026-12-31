@@ -48,7 +48,7 @@ import { type ShellGrid, type Still, type StillAsked, outside, stillNear } from 
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
 import type { Carried } from './host/seats';
 import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
-import { checkpointAll, codecOf, deedDone, type FarWritten, restoreFrom, writeAhead } from './host/store';
+import { checkpointAll, codecOf, deedDone, type FarWritten, restoreFrom, underWay, writeAhead } from './host/store';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
 import { everywhereIn, presentOf, type Settled } from './host/present';
@@ -455,6 +455,10 @@ export class HostImpl {
     return checkpointAll(this);
   }
 
+  underWay(): { vessel: Vessel; island: Island }[] {
+    return underWay(this);
+  }
+
   // ------------------------------------------------------------------------------------ the ground
 
   /** Null when no terrain request of the host's islands is outstanding; otherwise a promise that resolves when all are in. */
@@ -490,7 +494,7 @@ export type UniverseHost = Pick<
   | 'input' | 'rouse'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'everywhereIn' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
-  | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'deed'
+  | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'underWay' | 'deed'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
 >;
 export const UniverseHost: new (options: HostOptions) => UniverseHost = HostImpl;

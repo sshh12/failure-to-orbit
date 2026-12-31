@@ -20,6 +20,7 @@ const PARTS = {
   mix: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, env: { MIX_MINUTES: 10 }, files: ['server/mix'] },
   flights: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/five', 'server/kill', 'server/tail'] },
   database: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/store', 'server/databaseTrouble', 'server/lobbyJobs', 'server/rollout', 'server/start', 'server/stall', 'server/pgrestart', 'server/slice'] },
+  deploy: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, DRAIN_MAX_S: 40 }, files: ['server/deploy.slow'] },
   pilots: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/plan', 'server/timeWindow', 'server/near', 'server/dock', 'server/footageBots'] },
   asleep: { rules: 'default', game: { IDLE_RELEASE_S: 20 }, files: ['server/asleep'] },
   idle: { rules: 'default', game: { IDLE_LEVEL: 'warm', IDLE_RELEASE_S: 20 }, files: ['server/idle'] },

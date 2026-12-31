@@ -1,7 +1,7 @@
 /**
  * ONE ADDRESS CANNOT FILL THE LOBBY (server/gate/gateway.ts `addressFull`): the real gateway, admission queue and shipped
- * settings against a stand-in shard. A script with twenty accounts at one address is let in as often as a LAN party of
- * eight is, by a new session or by a resume, and a player elsewhere always finds a place.
+ * settings against a stand-in shard. A script with sixty accounts at one address is let in as often as a LAN party of
+ * twelve is, by a new session or by a resume, and a player elsewhere always finds a place.
  */
 import { describe, expect, it } from 'vitest';
 import type { RefusedMessage } from '@/core/contracts/net';
@@ -44,35 +44,35 @@ function lobby(env: Record<string, string> = {}) {
 }
 
 describe('the pilots of one address', () => {
-  it('eight are let in, as at a LAN party; the ninth is told in plain words why and when, and is let in when one leaves; players elsewhere find their place', async () => {
+  it('twelve are let in, as at a LAN party; the thirteenth is told in plain words why and when, and is let in when one leaves; players elsewhere find their place', async () => {
     const { join } = lobby();
     const here = [];
-    for (let k = 0; k < 8; k++) here.push(await join(`lan-${k}`, '203.0.113.5'));
-    expect(here.map((p) => p.in)).toEqual(Array(8).fill(true));
-    const ninth = await join('lan-8', '203.0.113.5');
-    expect(ninth.in).toBe(false);
-    expect(ninth.refused).toMatchObject({ reason: 'full', queue: null, text: '8 pilots are in the game from your network address, as many as may be at once. You get a place as soon as one of them leaves; the game keeps trying.' });
-    expect(ninth.refused!.retryAfterMs).toBeGreaterThan(0);
+    for (let k = 0; k < 12; k++) here.push(await join(`lan-${k}`, '203.0.113.5'));
+    expect(here.map((p) => p.in)).toEqual(Array(12).fill(true));
+    const thirteenth = await join('lan-12', '203.0.113.5');
+    expect(thirteenth.in).toBe(false);
+    expect(thirteenth.refused).toMatchObject({ reason: 'full', queue: null, text: '12 pilots are in the game from your network address, as many as may be at once. You get a place as soon as one of them leaves; the game keeps trying.' });
+    expect(thirteenth.refused!.retryAfterMs).toBeGreaterThan(0);
     for (let k = 0; k < 12; k++) expect((await join(`far-${k}`, `198.51.100.${k}`)).in).toBe(true);
     // One who is in comes again from another tab: no further place is taken.
     expect((await join('lan-3', '203.0.113.5')).in).toBe(true);
     here[0]!.socket.close();
-    expect((await join('lan-8', '203.0.113.5')).in).toBe(true);
+    expect((await join('lan-12', '203.0.113.5')).in).toBe(true);
   });
 
   it('A SCRIPT THAT STACKS SESSIONS BY RESUMING THEM is held to the same number', async () => {
     const { gate, join } = lobby();
     const first = [];
-    for (let k = 0; k < 8; k++) first.push(await join(`a-${k}`, '203.0.113.5'));
+    for (let k = 0; k < 12; k++) first.push(await join(`a-${k}`, '203.0.113.5'));
     for (const p of first) p.socket.close();
-    for (let k = 0; k < 8; k++) expect((await join(`b-${k}`, '203.0.113.5')).in).toBe(true);
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 12; k++) expect((await join(`b-${k}`, '203.0.113.5')).in).toBe(true);
+    for (let k = 0; k < 12; k++) {
       const back = await join(`a-${k}`, '203.0.113.5', true);
       expect(back.in).toBe(false);
       expect(back.refused).toMatchObject({ reason: 'full' });
     }
     expect((await join('someone', '198.51.100.7')).in).toBe(true);
-    expect(gate.stats.refusedSocketsOfAddress).toBe(8);
+    expect(gate.stats.refusedSocketsOfAddress).toBe(12);
     // A pilot who lost her connection elsewhere comes back as always.
     const away = await join('c', '198.51.100.8');
     away.socket.close();

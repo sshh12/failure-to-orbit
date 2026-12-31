@@ -60,6 +60,8 @@ const AFTER_FAULT_MS = 2000;
 const WELL_MS = 30_000;
 /** A goal that is kept out of its seat for longer than this, ms, holds nobody awake any more. */
 const KEPT_OUT_MS = 300_000;
+/** One that has done nothing for so long and does not say why is a fault, ms. */
+const MUTE_MS = 3_600_000;
 /** How long the ground a craft is to be put on may take, ms. */
 const GROUND_MS = 90_000;
 /** What was refused is tried again after this, ms; a home-coming that somebody walks in the way of sooner. */
@@ -147,6 +149,8 @@ export interface HouseDeps {
   stand(request: Launch): CraftLook | string;
   /** Somebody looks at what is at this clock's time. */
   viewed(clockId: string): boolean;
+  /** The server is about to be replaced: what stands stays where it is, and nothing more begins to fly. */
+  leaving?(): boolean;
   /** The towns and stations: where their places are, and what is entered there for a goal. */
   towns: Pick<Settlements, 'now' | 'ask'>;
   plan?: Planner;
@@ -165,6 +169,9 @@ export interface GoalFigures {
   passMs: number;
   /** How many may fly at once now. */
   most: number;
+  /** The longest that one has waited for its turn, ms; and how many have done nothing for an hour and do not say why. */
+  longestTurnMs: number;
+  mute: number;
 }
 
 /** A plan that was asked for before anything is changed. */
@@ -200,8 +207,12 @@ interface Run {
   refused: string | null;
   /** What it waits for is not there, and nothing here is under way to it: nobody stays awake for that. */
   lacks: boolean;
-  /** Up-time since when it is kept out of its seat. */
+  /** Up-time since when it is kept out of its seat, since when it has waited for its turn, and since when it has not flown and given no reason. */
   keptOut: number | null;
+  turnSince: number | null;
+  muteSince: number | null;
+  /** What was last written in the log of it. */
+  noted: string;
   loads: Map<string, CraftId>;
   /** Up-time before which it is left alone. */
   again: number;
@@ -229,6 +240,8 @@ interface Owner {
 }
 
 const byId = (a: Run, b: Run): number => (a.record.id < b.record.id ? -1 : 1);
+/** What it is at, as far as the log goes. */
+const doing = ({ state, task, leg, reason }: GoalRecord): string => [state, task, leg?.kind, reason].join('|');
 const isOver = ({ record: { state } }: Run): boolean => state === 'done' || state === 'failed';
 /** It waits for its time on everybody's clock. */
 const isParked = ({ record: { state, dueUpMs } }: Run): boolean => state === 'waiting' && dueUpMs !== null;
@@ -300,7 +313,7 @@ export class AgentHost implements Out {
       const read = readDocument(GOAL_DOCUMENT, String(text));
       // (One that this build cannot read stays in the store as it is.)
       if (!read.ok) log('document-unread', { table: 'goal', key, error: read.error });
-      else if (u.accounts.has(read.doc.owner)) this.add(newRun(read.doc));
+      else if (u.accounts.has(read.doc.owner)) this.add({ ...newRun(read.doc), noted: doing(read.doc) });
     }
     for (const p of [...u.pilots.values()]) {
       if (p.kind !== 'goal') continue;
@@ -364,6 +377,16 @@ export class AgentHost implements Out {
     run.dirty = true;
     run.savedUp = -Infinity;
     this.ownerOf(run.record.owner).version++;
+    this.note(run);
+  }
+
+  /** Each thing it comes to be at is a line for whoever asks later why it did not arrive. (That it is over has a line of its own.) */
+  private note(run: Run): void {
+    const { id, owner, craft, task, leg, state, reason } = run.record;
+    const now = doing(run.record);
+    if (now === run.noted || isOver(run)) return;
+    run.noted = now;
+    this.deps.log('goal', { goal: id, owner, craft, task, leg: leg?.kind ?? null, state, reason });
   }
 
   private ownerOf(id: AccountId): Owner {
@@ -408,6 +431,7 @@ export class AgentHost implements Out {
     if (run === undefined || run.record.owner !== owner) return NO_GOAL;
     if (ask.kind === 'cancel') {
       this.leave(run);
+      if (!isOver(run)) this.deps.log('goal-over', { goal: run.record.id, owner, craft: run.record.craft, state: 'cancelled', reason: null });
       this.drop(run);
       return null;
     }
@@ -910,10 +934,19 @@ export class AgentHost implements Out {
       // (A ship is not let go of in the middle of a burn: it is brought to where it can be left.)
       if (no !== null && run.flight !== null) this.stop(run, run.flight, no);
     }
-    if (this.up < run.again) return;
+    if (record.state === 'flying' || record.reason !== null) run.muteSince = null;
+    else run.muteSince ??= this.up;
+    if (record.reason !== TURN) run.turnSince = null;
+    if (this.up < run.again || (this.deps.leaving?.() && this.standsReady(run))) return;
     if (record.state === 'held') this.held(run);
     else if (record.state === 'waiting') this.waits(run);
     else if (run.flight !== null) this.step(run, run.flight);
+  }
+
+  /** Its ship stands on a pad and its engines do not run. */
+  private standsReady({ record: { craft } }: Run): boolean {
+    const rec = craft === null ? undefined : findCraft(this.deps.u, craft)?.rec;
+    return rec !== undefined && rec.pad !== null && rec.landed && !rec.integrated;
   }
 
   /** Its flight only goes on to where the craft can be left, and not for long. */
@@ -980,6 +1013,7 @@ export class AgentHost implements Out {
   /** (Behind goals of its owner: nobody stays awake for it when those are all parked, and it looks again when one of them is over.) */
   private queues(run: Run): void {
     run.lacks = this.under(run) >= UNDER_WAY;
+    run.turnSince ??= this.up;
     this.because(run, TURN);
   }
 
@@ -1002,6 +1036,7 @@ export class AgentHost implements Out {
   }
 
   private most(active: number): number {
+    if (this.deps.leaving?.()) return 0;
     const room = this.p95 > PASS_MS ? 0 : Math.floor((PASS_MS - this.p95) / Math.max(this.cost, 0.01)) - this.begun.length;
     return Math.min(MOST_FLYING, active + Math.max(0, room));
   }
@@ -1216,6 +1251,7 @@ export class AgentHost implements Out {
       run.dirty = true;
       record.version++;
       this.ownerOf(record.owner).line++;
+      this.note(run);
     }
     const stampTick = island.tick + (people.length > 0 ? STAMPED_AHEAD : 0);
     for (const word of step.inputs) host.input(record.id, { ...word, vesselId: pilot.vesselId, station: seat.number }, stampTick);
@@ -1270,7 +1306,9 @@ export class AgentHost implements Out {
         if (answer.ok) run.wishes = this.up + (answer.proposalId === undefined ? WISHES_MS : ANSWER_MS);
         else {
           run.wishes = this.up + (answer.why === 'people' ? PEOPLE_MS : AGAIN_MS);
-          this.because(run, `Not home yet: ${answer.reason ?? 'it is tried again'}.`);
+          const why = `Not home yet: ${answer.reason ?? 'it is tried again'}.`;
+          if (record.reason !== why) this.deps.log('home-refused', { goal: record.id, craft: record.craft, why: answer.why ?? null, reason: answer.reason ?? null });
+          this.because(run, why);
         }
         return;
       }
@@ -1333,7 +1371,9 @@ export class AgentHost implements Out {
   figures(): GoalFigures {
     const of = (state: GoalRecord['state']): number => [...this.going].filter((r) => r.record.state === state).length;
     const active = [...this.going].filter((r) => r.flight !== null || r.launch).length;
-    return { flying: of('flying'), waiting: of('waiting'), held: of('held'), faults: this.faults, passMs: this.lastMs, most: this.most(active) };
+    const longestTurnMs = Math.max(0, ...[...this.going].map((r) => (r.turnSince === null ? 0 : this.up - r.turnSince)));
+    const mute = [...this.going].filter((r) => r.muteSince !== null && this.up - r.muteSince >= MUTE_MS).length;
+    return { flying: of('flying'), waiting: of('waiting'), held: of('held'), faults: this.faults, passMs: this.lastMs, most: this.most(active), longestTurnMs, mute };
   }
 
   /** The goals of one owner, as they are told them. */
@@ -1344,7 +1384,7 @@ export class AgentHost implements Out {
 
 function newRun(record: GoalRecord): Run {
   return {
-    record, flight: null, first: null, asked: null, turn: 0, dueTick: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
+    record, flight: null, first: null, asked: null, turn: 0, dueTick: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, turnSince: null, muteSince: null, noted: '', loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
     wishes: 0, partedUntil: -Infinity, parts: 0, wait: null, left: null, change: null, savedUp: -Infinity, dirty: false,
   };
 }

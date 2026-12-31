@@ -510,7 +510,7 @@ export class Gateway implements ServerHost {
     if (!queue) return null;
     const others = new Set<string>();
     for (const c of this.conns.values()) if (c.open && !c.watches && c.address === conn.address && c.accountId !== null && c.accountId !== accountId) others.add(c.accountId);
-    if (others.size < queue.settings.perAddress) return null;
+    if (others.size < queue.perAddress(conn.address, this.wallMs())) return null;
     this.stats.refusedSocketsOfAddress++;
     return { ok: false, reason: 'full', text: `${others.size} pilots are in the game from your network address, as many as may be at once. You get a place as soon as one of them leaves; the game keeps trying.`, retryAfterMs: queue.settings.retryMs };
   }

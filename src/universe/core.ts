@@ -410,6 +410,8 @@ export class UniverseCore {
   /** The pads of every site, by `site/pad`, and the launch requests that wait for one, in order of arrival (5.9). */
   readonly pads = new Map<string, PadRec>();
   private waiting: QueueEntry[] = [];
+  /** Nobody is put on a pad for now: whoever waits for one keeps their place, here and over a restart. */
+  launchesHeld = false;
   /** Issues the ids of launched craft (a seeded source locally; the server's own). */
   craftIds: CraftIdSource;
   /** How many craft ids the directory's own source has issued, by vehicle (the default of `craftIds`: stored, `meta/ids`). */
