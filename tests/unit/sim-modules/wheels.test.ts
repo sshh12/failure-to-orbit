@@ -140,6 +140,28 @@ describe('driven', () => {
     }
   });
 
+  it('one that is loaded high goes over when its driver steers it by hand alone, and not when it helps them, hard over or from side to side', () => {
+    const tall = structuredClone(lib);
+    const pickup = tall.parts['pickup']!;
+    const wheels = pickup.modules.find((m) => m.type === 'wheels')!;
+    const high = 1.3;
+    Object.assign(pickup, { comOffset: [0, pickup.comOffset![1], high] });
+    // (The share of what tips it that is written with every vehicle.)
+    Object.assign(wheels, { lateral: (0.7 * 0.815) / (high + 0.05) });
+    const goesOver = (level: number, speed: number, side: number): boolean => {
+      const d = carOn(tall, 'earth', 'pickup', { surface: 'asphalt' }, { speed }).sit().act('assist', { kind: 'number', value: level });
+      for (let k = 0; k < 5; k++) {
+        d.hands({ steer: k % 2 === 0 ? 1 : side, drive: 0.5 });
+        for (let i = 0; i < 96; i++) if (d.run(1 / 120).island.member('car') === null || d.lean > 45 * DEG) return true;
+      }
+      return false;
+    };
+    for (const side of [1, -1]) {
+      for (const speed of [6, 10, 14, 20, 28, 40]) expect(goesOver(1, speed, side), `${speed} m/s, then ${side}`).toBe(false);
+      expect(goesOver(0, 14, side)).toBe(true);
+    }
+  });
+
   it('thrown from one side to the other at speed it stays on its wheels', () => {
     for (const car of CARS) {
       for (const speed of [10, 20, 30, 40]) {
