@@ -112,7 +112,7 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   const ocean = createOceanFeature();
   const sky = createSkyFeature({ milkyWayFaceSize: MILKY_WAY_FACE_SIZE });
   const atmosphere = createAtmosphereFeature();
-  const vfx = createVfxFeature(ctx);
+  const vfx = createVfxFeature(ctx, { groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null) });
   const cockpit = createCockpitFeature(ctx, { navball: deps.navball, mfdPainter: deps.mfdPainter });
   const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot });
 
