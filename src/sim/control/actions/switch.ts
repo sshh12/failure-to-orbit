@@ -1,6 +1,7 @@
 import type { ActionArg, ActionDef } from '@/core/contracts/control';
 import { fullSteps } from '@/core/controls/bind';
 import { v3 } from '@/core/math/vec3';
+import { engineRefuses } from '../../modules/airEngine';
 import { machineOf } from '../machine';
 import type { ActionContext, ActionHandler } from './types';
 
@@ -8,6 +9,11 @@ import type { ActionContext, ActionHandler } from './types';
 const AT_REST = 0.5;
 
 const channelOf = (ctx: ActionContext, def: ActionDef): number => ctx.profile.def.channels.findIndex((c) => c.id === def.params?.['channel']);
+
+function valueNow(ctx: ActionContext, i: number): number {
+  const machine = machineOf(ctx.profile.def.channels[i]!.id);
+  return machine ? machine.read(ctx.vessel, ctx.craft) : ctx.station.controls.values[i]!;
+}
 
 function set(ctx: ActionContext, i: number, value: number): string | null {
   const channel = ctx.profile.def.channels[i]!;
@@ -22,18 +28,17 @@ function check(ctx: ActionContext, def: ActionDef, arg: ActionArg): string | nul
   if (i < 0) return 'No such switch';
   if (arg.kind === 'number' && !(Number.isInteger(arg.value) && arg.value >= 0 && arg.value <= fullSteps(ctx.profile.def.channels[i]!))) return 'No such position';
   if (def.params?.['resting'] === true && v3.len(ctx.vessel.aero.airVelocity) > AT_REST) return 'Only at rest';
-  return null;
+  const on = arg.kind === 'number' ? arg.value > 0 : valueNow(ctx, i) === 0;
+  return on ? engineRefuses(ctx.vessel, ctx.craft, ctx.profile.def.channels[i]!.id, ctx.oxygen) : null;
 }
 
-/** A number sets the channel in its own steps; without one it is turned over. */
+/** A number sets the channel in its own steps; without one it is thrown from one end to the other. */
 export const switchOver: ActionHandler = {
   does: 'switch',
   check,
   run(ctx, def, arg) {
     const i = channelOf(ctx, def);
-    const machine = machineOf(ctx.profile.def.channels[i]!.id);
-    const now = machine ? machine.read(ctx.vessel, ctx.craft) : ctx.station.controls.values[i]!;
-    return set(ctx, i, arg.kind === 'number' ? arg.value : now === 0 ? 1 : 0);
+    return set(ctx, i, arg.kind === 'number' ? arg.value : valueNow(ctx, i) === 0 ? fullSteps(ctx.profile.def.channels[i]!) : 0);
   },
 };
 

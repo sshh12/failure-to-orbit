@@ -13,6 +13,8 @@ export interface ActionContext {
   readonly station: StationRuntime;
   readonly profile: Profile;
   readonly ut: number;
+  /** Pa of oxygen in the air about the vessel. */
+  oxygen(): number;
   emit(event: SimEvent): void;
   /** Any part of any vessel here, by its key. */
   find(key: PartKey): PartRuntime | null;

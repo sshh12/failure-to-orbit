@@ -189,7 +189,8 @@ export function atmosphereAt(body: BodyDef, altitude: number): AtmosphereSample 
   if (altitude >= m.simTop) return VACUUM;
   const s = m.raw(altitude);
   const fade = 1 - smoothstep(m.simTop - ATMOSPHERE_FADE_WIDTH, m.simTop, altitude);
-  return { density: s.rho * fade, pressure: s.p * fade, temperature: s.T, speedOfSound: s.a };
+  const pressure = s.p * fade;
+  return { density: s.rho * fade, pressure, temperature: s.T, speedOfSound: s.a, oxygen: pressure * (def.oxygen ?? 0) };
 }
 
 /** Un-faded model values (diagnostics and tests): the model exactly as defined, ignoring simTop. */
@@ -197,7 +198,7 @@ export function atmosphereModelRaw(body: BodyDef, altitude: number): AtmosphereS
   const def = body.atmosphere;
   if (!def) return VACUUM;
   const s = modelFor(def, body.id).raw(altitude);
-  return { density: s.rho, pressure: s.p, temperature: s.T, speedOfSound: s.a };
+  return { density: s.rho, pressure: s.p, temperature: s.T, speedOfSound: s.a, oxygen: s.p * (def.oxygen ?? 0) };
 }
 
 /** Bound accessor `(altitude) => sample` for VesselEnvironment.atmosphereAt. */

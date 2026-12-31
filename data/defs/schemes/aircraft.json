@@ -22,7 +22,7 @@
     { "act": "park", "key": "KeyP", "touch": "sheet", "icon": "park", "label": "Park" },
     { "act": "lights", "key": "KeyU", "pad": "dpadLeft", "touch": "sheet", "icon": "lamp", "label": "Lamp" },
     { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" },
-    { "act": "card:holds", "key": "KeyH", "touch": "sheet", "icon": "hold", "label": "Holds", "sets": ["holdAltitude", "holdHeading", "holdSpeed", "approach"] }
+    { "act": "card:holds", "key": "KeyH", "touch": "sheet", "icon": "hold", "label": "Holds", "sets": ["holdAltitude", "holdHeading", "holdSpeed", "holdBank", "holdPath", "holdClimb", "approach"] }
   ],
   "surfaces": [
     { "slot": "stick", "kind": "stick", "label": "Fly" },

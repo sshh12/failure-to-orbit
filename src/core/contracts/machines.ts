@@ -228,9 +228,12 @@ export interface AirEngineModuleDef extends ModuleDefBase {
 
 export interface AirEngineModuleState {
   type: 'airEngine';
-  /** 0..1 */
+  /** How fast it turns, 0..1: 0.3 at idle. */
   n1: number;
+  /** It burns, or has its charge. */
   lit: boolean;
+  /** Its push is turned round. */
+  turned: boolean;
 }
 
 /** A propeller or a rotor. */

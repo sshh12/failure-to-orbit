@@ -270,7 +270,7 @@ export function fitModules(s: Structure, p: PartRuntime, part: number, fit: Part
 // ------------------------------------------------------------------------------ the vessel stepped, kind by kind
 
 /** The one step's figures and sums, written anew by each step. */
-export const moduleStep: ModuleStep = { dt: 0, ut: 0, events: [], predict: false, altitude: 0, mach: 0, speed: 0, q: 0, hx: 0, hy: 0, hz: 0, pressure: 0, density: 0, lever: 0 };
+export const moduleStep: ModuleStep = { dt: 0, ut: 0, events: [], predict: false, altitude: 0, mach: 0, speed: 0, q: 0, hx: 0, hy: 0, hz: 0, pressure: 0, density: 0, oxygen: 0, lever: 0 };
 const pushed: Wrench = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, thrust: 0 };
 const acted: Wrench = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, thrust: 0 };
 

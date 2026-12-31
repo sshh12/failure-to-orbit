@@ -10,7 +10,13 @@ export function put(station: StationRuntime, profile: Profile, id: string, point
   if (point === null) return;
   profile.groups.forEach((_, g) => {
     const held = profile.def.channels.some((c, i) => profile.groupOf[i] === g && c.rest === 'spring' && c.by === undefined && station.hand[i] !== 0);
-    if (station.drivers[g] === 'hand' && !held) station.drivers[g] = 'assist';
+    if (station.drivers[g] === 'plan' || held) return;
+    station.drivers[g] = 'assist';
+    // (A lever moved a moment before is no hand on it: it would take back at once what was just asked for.)
+    station.touch[g] = 0;
+    profile.def.channels.forEach((c, i) => {
+      if (profile.groupOf[i] === g && c.rest === 'latched') station.still[i] = station.hand[i]!;
+    });
   });
 }
 

@@ -105,6 +105,8 @@ export interface AssistLaw {
 /** What a law may know: its own vessel, no world but the frames its set-points name. */
 export interface AssistView {
   dt: number;
+  /** The profile of the station: its channels in the order of `applied`, and the numbers of its assist. */
+  profile: ControlProfile;
   /** Relative to the support or the air, in vessel axes. */
   velocity: Vec3;
   attitude: { pitch: number; bank: number; heading: number };
@@ -133,9 +135,12 @@ export interface AssistView {
     weight: number;
     inertia: readonly number[];
     refArea: number;
-    /** Force (0..2) and torque (3..5) about the centre of mass if the controls stood so and the air came at (alpha, beta). */
-    trial(controls: Readonly<Record<string, number>>, alpha: number, beta: number, out: Float64Array): void;
+    /** Force (0..2) and torque (3..5) about the centre of mass if the servos named stood so, the others as they do, and the air came at (alpha, beta). `rate`: while it turns so, not as it does. */
+    trial(controls: Readonly<Record<string, number>>, alpha: number, beta: number, out: Float64Array, rate?: Vec3): void;
+    /** N along the nose once the engines have come to what the lever asks, 0..1; and what the lever at 0 gives. */
     thrustAt(lever: number): number;
+    /** Full throws a second of a servo; 0 = there is none. */
+    servo(name: string): number;
     limits: { alpha: number; gMax: number; gMin: number };
   } | null;
 }

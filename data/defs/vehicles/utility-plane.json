@@ -2,12 +2,46 @@
   "id": "utility-plane",
   "name": "Plover",
   "kind": "aircraft",
-  "parts": [{ "id": "airframe", "def": "utility-plane", "parent": null, "stageGroup": "aircraft" }],
-  "stageGroups": [{ "id": "aircraft", "label": "Aircraft" }],
+  "parts": [
+    {
+      "id": "airframe",
+      "def": "utility-plane",
+      "parent": null,
+      "stageGroup": "aircraft"
+    }
+  ],
+  "stageGroups": [
+    {
+      "id": "aircraft",
+      "label": "Aircraft"
+    }
+  ],
   "stages": [],
   "abort": [],
   "actionGroups": {},
   "crew": [],
-  "cameras": { "chase": { "defaultDistance": 15, "minDistance": 4, "maxDistance": 600 } },
-  "cockpit": null
+  "cameras": {
+    "chase": {
+      "defaultDistance": 15,
+      "minDistance": 4,
+      "maxDistance": 600
+    }
+  },
+  "cockpit": null,
+  "handling": {
+    "gMax": 3.8,
+    "gMin": -1.5,
+    "stall": 27.6,
+    "approachSpeed": 32.5,
+    "topSpeed": 90.4,
+    "cruiseSpeed": 61.6,
+    "cruiseBurn": 0.0219,
+    "climb": 8.66,
+    "ceiling": 8310,
+    "glide": 11.5,
+    "bank": 0.522,
+    "takeoffRun": 218,
+    "rotateSpeed": 31.7,
+    "landingRun": 175
+  }
 }

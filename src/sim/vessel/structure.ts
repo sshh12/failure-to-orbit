@@ -8,6 +8,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { freeProbe, newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
+import { vesselAir, type VesselAir } from '../air/vesselAir';
 import type { PartFit } from '../modules/kind';
 import type { LegsRef } from '../modules/legs';
 import { emptyFittings, emptyRuns, fitModules, moduleFeet, settleModules, shieldedBy, type ModuleRuns } from '../modules';
@@ -155,6 +156,8 @@ export interface Structure {
   /** The modules that act one by one, by what they do. */
   runs: ModuleRuns;
   aero: AeroElem[];
+  /** Its wings and what else of it an aircraft shows the wind, asked once a step; null = it has none. */
+  airframe: VesselAir | null;
   thermal: ThermalRef[];
   /** The probes of the vessel's structure, which meet the ground at all times. */
   probes: Probe[];
@@ -356,6 +359,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
     fitted: emptyFittings(),
     runs: emptyRuns(),
     aero: [],
+    airframe: null,
     thermal: [],
     probes: [],
     feet: [],
@@ -379,6 +383,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
   };
 
   const stowed = stowedCrafts(vessel);
+  s.airframe = vesselAir(parts, stowed);
   for (let i = 0; i < n; i++) {
     const p = parts[i]!;
     const def = p.def;

@@ -345,10 +345,12 @@ export function showSwitches(vessel: Vessel, profiles: Profiles): void {
   }
 }
 
+const answersItself = ({ def }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0;
+
 /** A law that remembers nothing answers what is asked at once; one that does is stepped at the control tick only. */
 function answer(s: StationRuntime, profile: Profile): void {
-  const { assist, channels } = profile.def;
-  if (assist && lawOf(assist.law).memory.length > 0) return;
+  if (answersItself(profile)) return;
+  const { channels } = profile.def;
   for (let i = 0; i < channels.length; i++) s.applied[i] = s.controls.values[i]!;
 }
 
@@ -372,7 +374,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
       const { assist } = profile.def;
       const law = assist ? lawOf(assist.law) : null;
       if (law === null) answer(s, profile);
-      else law.step(s, assistView(vessel, env, dt), s.applied);
+      else law.step(s, assistView(vessel, env, dt, profile.def, part.craft), s.applied);
     }
   }
 }
@@ -381,7 +383,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
  * WHERE A MODULE'S CHANNEL STANDS, of the stations that have it: at the helm when that is of the module's own craft, else at a manned
  * one of the craft, else at the helm of another craft, else at one of the craft that was left set, else at rest. `helm`: the station
  * that steers; `lever`: what the vessel's own steering makes of a channel of the helm (its attitude hold among it), undefined for
- * any other.
+ * any other. Not asked of a helm with a law that remembers: that one steers itself.
  */
 export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRuntime | null, lever: (channel: string) => number | undefined): ChannelSource {
   return (at, channel) => {
@@ -397,7 +399,7 @@ export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRunt
         const value = valueOf(profile!.def.channels[i]!, s.applied[i]!);
         const own = part.craft === at.craft;
         if (s === helm) {
-          steer = lever(channel) ?? value;
+          steer = (answersItself(profile!) ? undefined : lever(channel)) ?? value;
           if (own) return steer;
         } else if (own && s.manned) mate ??= value;
         else if (own) left ??= value;
