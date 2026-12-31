@@ -240,8 +240,9 @@ export function handsOff(s: StationRuntime, profile: Profile, rest: 'spring' | '
   });
 }
 
-/** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). */
+/** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). What the assist was to keep is of whoever flew it: it goes with them. */
 export function engage(s: StationRuntime, profile: Profile, goal: string | null, groups: number, confirm: boolean): void {
+  if (s.goal !== goal) s.setPoints = [];
   s.goal = goal;
   s.confirm = goal !== null && confirm;
   s.warned = 0;

@@ -1,5 +1,5 @@
 import type { ActionArg, Driver, SetPoint } from './control';
-import type { FrameRef } from './frames';
+import type { FrameRef, Motion } from './frames';
 import type { AccountId, CraftId, GoalId, PartKey, PlaceId, SettlementId } from './ids';
 import type { BodyId, DockingPortModuleDef, ResourceId, SiteId, VehicleId } from './defs';
 import type { DriveDef } from './form';
@@ -82,7 +82,8 @@ export interface Guard {
   id: string;
   /**
    * Quantity by name from `PlanView`, and the limit it may not pass. 'thrust': what the lit engines give, as a share of what they would
-   * give at the lever they are asked for; 1 while nothing is asked. 'periapsis': m over the reference radius.
+   * give at the lever they are asked for; 1 while nothing is asked. 'periapsis': m over the reference radius. A name that is no quantity
+   * of the view ends the goal: nobody may believe a limit is watched that is not.
    */
   of: string;
   over?: number;
@@ -242,6 +243,7 @@ export interface Strip {
   aim: number;
   glide: number;
 }
+/** `p`: of a strip that is landed on its aim point, of a stand its far end, of a berth its middle, of a lane its beginning; `heading` along it there, by the compass. */
 export interface Resolved {
   frame: FrameRef;
   p: Vec3;
@@ -250,6 +252,13 @@ export interface Resolved {
   heading: number | null;
   strip: Strip | null;
   moving: boolean;
+  /**
+   * Of a craft that stands, sails or is part of a town (`frame` is then the body, and `p`, `v`, `up` are in the axes that turn with it):
+   * the part that `strip` and an offset count from, and how it lies and moves there. A set-point in the frame of this part goes with it.
+   */
+  deck?: { part: PartKey; at: Motion };
+  /** Of a berth. out: level, from the pier to where ships lie. calm: the sheltered water round it, m, and what is left of the swell there; null: the open sea. */
+  berth?: { out: Vec3; calm: { p: Vec3; inner: number; outer: number; factor: number } | null };
   /** Of a slot in orbit. by: the craft that fills it. dock: the port there, and the part of what comes that goes on it. orbit: for the first piece, that has no port to come to; m, rad. */
   slot?: { by: CraftId | null; dock: { host: PartKey; own: string } | null; orbit: { altitude: number; incl: number } | null };
 }
@@ -309,8 +318,12 @@ export interface PlanWorld {
   /** Pads, ports, slots, strips and landing places not held by somebody else. */
   free(at: PlaceRef, span: Booking['span']): boolean;
   record(leg: string, vehicle: string): { flown: number; succeeded: number; dvBias: number; dvSigma: number };
-  /** Roads, taxiways, harbour lines: lanes joined at their ends, and an 8 m grid of open ground. */
-  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[] } | { why: string };
+  /**
+   * Along roads or taxiways, over open ground to them and off them again, or over water. All in the axes that turn with the body, the ends
+   * as they were asked for. widths: of the paving at each point, m; 0: open ground. unseen: m of it over ground or water that is not in yet
+   * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
+   */
+  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[]; unseen: number } | { why: string };
 }
 
 /** The planner: pure, whole, called again at every engage, failed guard, leg end and change of goal. */
@@ -322,6 +335,7 @@ export interface PlanView {
   state: PlanState;
   caps: Capabilities;
   drivers: readonly Driver[];
+  /** NaN: there is no such quantity. */
   value(name: string): number;
   /** Any craft as it is at this tick, its own among them. */
   craft(id: CraftId): SeenCraft | null;
@@ -341,6 +355,7 @@ export interface LegModel {
 /** A leg moves the craft exactly as a hand does: channels, set-points and actions of the station. */
 export interface LegOutput {
   channels: Record<string, number>;
+  /** Named at every step for as long as they hold: what a step does not name any more is taken away. In what the pilot says to a station that is a value of NaN. */
   setPoints: SetPoint[];
   acts: { action: string; arg: ActionArg }[];
   time: TimeWish | null;

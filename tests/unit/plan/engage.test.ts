@@ -292,7 +292,7 @@ describe('a pilot without a page', () => {
     const look = (tick: number, ahead: number): FlyerWish[] => {
       const state = { ...stateOf(vessel, island.environmentOf(flown.id)!, island.tick), tick };
       const world = fakePlanWorld({ system, liveTick: tick - ahead * TICKS_PER_SECOND });
-      const wishes = flyer.step(seen({ vessel, state, caps, body: system.body(state.body), station: { drivers, level: 'hold', warned: 0 }, profile, ahead, others: () => null }));
+      const wishes = flyer.step(seen({ vessel, state, caps, body: system.body(state.body), station: { drivers, level: 'hold', warned: 0, setPoints: [] }, profile, ahead, others: () => null }));
       if (wishes.some((w) => w.kind === 'plan')) flyer.take(plan(state, caps, world, flyer.goal, tick));
       return wishes;
     };

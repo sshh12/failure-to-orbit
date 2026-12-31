@@ -155,7 +155,7 @@ export class Descent {
     const body = this.system.body(env.bodyId);
     this.lent ||= this.hand !== null;
     const drivers = profile.groups.map((g) => (g !== 'attitude' || !this.lent ? 'plan' : this.hand !== null ? 'hand' : 'assist'));
-    const view = seen({ vessel, state, caps: this.capabilities, body, station: { drivers, level: 'hold', warned: 0 }, profile, ahead: 0, others: (id) => this.world.craft(id, state.tick) });
+    const view = seen({ vessel, state, caps: this.capabilities, body, station: { drivers, level: 'hold', warned: 0, setPoints: [] }, profile, ahead: 0, others: (id) => this.world.craft(id, state.tick) });
     let jump: number | null = null;
     let out: LegOutput | null = null;
     const was = this.record.leg?.kind;
