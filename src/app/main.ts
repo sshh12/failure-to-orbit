@@ -19,12 +19,14 @@ import { installTestApi } from '@/core/testing/testApi';
 import { bundledDefinitions } from '@/core/defs/bundle';
 import { refusalWords } from '@/gate/refusal';
 import { reasonWords } from '@/gate/report';
+import { keepGame, newestWorker } from '@/sw/page';
 import { createBootProgress } from './bootProgress';
 import { createComeBack, notStartedScreen, type LastScreen } from './comeBack';
 import { definitionsAhead } from './defsAhead';
-import { deliveryAhead, ENDPOINTS_URL, servedByDevServer } from './deliveryAhead';
+import { deliveryAhead, ENDPOINTS_URL, endpointsOfPage, servedByDevServer } from './deliveryAhead';
 import { createVisits } from './device/seen';
 import { createLoadingScreen, type LoadingReport, type LoadingScreen } from './loading';
+import { openedFromStore, serverAnswers } from './network';
 import type { PictureModule } from './picture';
 import { isDirectPath, readSettings } from './settings';
 import { fitSmallScreen } from './smallScreen';
@@ -75,20 +77,24 @@ function showLast(said: LastScreen, leave: () => void = () => location.reload())
   button.focus();
 }
 
-// WHAT THE ENTRY ASKS FOR, AND WHEN. First where the data comes from (deliveryAhead.ts): the endpoint document, and when
+// WHAT THE ENTRY ASKS FOR, AND WHEN. Nothing but the menu before there is a server to ask (network.ts). First where the data comes from (deliveryAhead.ts): the endpoint document, and when
 // it answers the pack list and the server's status. With it on the menu path the menu, the link and the file of ships and
 // places: a player who wants to fly holds a pad before the program is here.
 // THE BOOT PACK ITSELF IS ASKED FOR WHEN THE PROGRAM HAS ARRIVED (below): beside the program its megabytes delayed the
 // program's start.
 const entryAt = performance.now();
 const askEndpoints = settings.endpoints ?? !servedByDevServer();
-const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints, bootPack: settings.bootPack });
+const kept = openedFromStore();
+/** Not there yet: the game is not asked for. */
+let away = kept;
+const serverHere: Promise<void> = kept ? serverAnswers().then(() => void (away = false)) : Promise.resolve();
+const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints: askEndpoints && !kept, bootPack: settings.bootPack, inPage: endpointsOfPage() });
 const gate = window.__ftoGate?.report ?? null;
 const withoutPicture = (why: string): string => `${why} Your ships and your friends are here all the same.`;
 /** Why this device draws no picture; null: it can try. */
 const trouble = gate?.result === 'none' && gate.reasonText !== null ? withoutPicture(gate.reasonText) : null;
 
-async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ menu: MenuEntry; game: AskedGame | null }> {
+async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ menu: MenuEntry; game: Promise<AskedGame> | null }> {
   const [{ openMenu }, link, facts] = await Promise.all([import('./start/menuEntry'), import('./start/linkEntry'), menuFactsOfPage()]);
   const menu = openMenu({
     canvas: document.getElementById('viewport')!,
@@ -100,6 +106,9 @@ async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ me
     invitedBy: settings.join,
     progress: () => ({ steps: progress.steps(), pictureFinal: !progress.active }),
     trouble,
+    waiting: () => (away ? 'No connection. The game loads as soon as there is one.' : null),
+    // (The next page is the new version's: the worker that has it takes over first.)
+    loadAnew: () => void newestWorker().finally(() => location.reload()),
     comeBack,
     silent: settings.mute,
     mounting: () => progress.mounting(),
@@ -108,7 +117,7 @@ async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ me
     uiScale: settings.uiScale,
   });
   // (Beside the menu's type faces, not behind them: the line is free from here on.)
-  const game = trouble === null ? askForGame() : null;
+  const game = trouble === null ? serverHere.then(askForGame) : null;
   return { menu: await menu, game };
 }
 
@@ -146,7 +155,8 @@ function askForGame() {
 type AskedGame = ReturnType<typeof askForGame>;
 
 /** Boots the game. A graphics card that gives no device after all leaves the menu as it stands on a device without one. */
-async function play(menu: MenuEntry | null, { program, ...game }: AskedGame): Promise<void> {
+async function play(menu: MenuEntry | null, asked: Promise<AskedGame>): Promise<void> {
+  const { program, ...game } = await asked;
   const { bootGame } = await program;
   try {
     await bootGame({ ...game, settings, direct, testApi, loading, menu, bootProgress, fetch: ahead.fetch, askEndpoints, comeBack, onFatal: showLast });
@@ -157,8 +167,18 @@ async function play(menu: MenuEntry | null, { program, ...game }: AskedGame): Pr
   }
 }
 
-(bootProgress ? putMenu(bootProgress) : Promise.resolve().then(() => ({ menu: null, game: askForGame() })))
-  .then(({ menu, game }) => (game ? play(menu, game) : undefined))
+/** The game's files are kept for the next visit this long after the player has it, ms: until then the line has the ground to carry. */
+const KEEP_AFTER_MS = 5000;
+
+(bootProgress ? putMenu(bootProgress) : serverHere.then(() => ({ menu: null, game: Promise.resolve(askForGame()) })))
+  .then(async ({ menu, game }) => {
+    if (game) await play(menu, game);
+    if (menu && !servedByDevServer()) {
+      const flying = (): boolean => ['transit', 'flight'].includes(menu.shell.machine.state().main);
+      // (A browser that keeps nothing plays all the same.)
+      setTimeout(() => keepGame(() => !flying()).catch((e: unknown) => console.info(`[app] nothing is kept for the next visit: ${e instanceof Error ? e.message : String(e)}`)), KEEP_AFTER_MS);
+    }
+  })
   .then(
     () => testApi.markReady(testApi.api.errors.length === 0),
     (err: unknown) => {

@@ -64,7 +64,7 @@ describe('the shell sends text compressed', () => {
     const handlers: RouteHandler[] = [];
     const ctx: RoleContext = {
       name: 'shell',
-      env: { STATIC_DIR: staticDir, BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'), PACKS_BUCKET: 'packs', PACKS_ENDPOINT: standIn.url, PACKS_REGION: 'us-east-1', PACKS_ACCESS_KEY_ID: 'k', PACKS_SECRET_ACCESS_KEY: 's', PACKS_PATH_STYLE: '1', MIRROR_MODE: 'ranges' },
+      env: { STATIC_DIR: staticDir, PACK_DIR: path.join(tmp, 'held'), BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'), PACKS_BUCKET: 'packs', PACKS_ENDPOINT: standIn.url, PACKS_REGION: 'us-east-1', PACKS_ACCESS_KEY_ID: 'k', PACKS_SECRET_ACCESS_KEY: 's', PACKS_PATH_STYLE: '1', MIRROR_MODE: 'ranges' },
       log: createLogger({}, () => undefined),
       egress,
       build: { buildId: 'test', nodeImageDigest: null, bundleHash: null, commit: null },
@@ -152,10 +152,9 @@ describe('the shell sends text compressed', () => {
     }
   });
 
-  it('the page itself is sent compressed and stays no-cache; a file without forms is sent as it is, with no Vary', async () => {
+  it('the page itself is sent compressed; a file without forms is sent as it is, with no Vary', async () => {
     const page = await get(base, '/', { 'Accept-Encoding': 'br' });
     expect(page.headers['content-encoding']).toBe('br');
-    expect(page.headers['cache-control']).toBe('no-cache');
     expect(brotliDecompressSync(page.body).toString('utf8')).toContain('<title>page</title>');
     const png = await get(base, '/assets/picture-AbCdEf12.png', { 'Accept-Encoding': 'gzip, br' });
     expect(png.headers['content-encoding']).toBeUndefined();

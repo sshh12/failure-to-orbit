@@ -17,7 +17,7 @@
  * A SOLID VESSEL IS NEVER CHAINED ON THE CLIENT: its patches are the entry's, as the server computed them
  * (`patchAt`); the client evaluates a conic and never extends a chain.
  */
-import { CENSUS_FOR_EVER_TICKS, type CensusEntry as ShownEntry, type CensusPatch, type CensusUnlisted, type OsculatingElements, type Presence } from '@/core/contracts/net';
+import { CENSUS_FOR_EVER_TICKS, type CensusEntry as ShownEntry, type CensusPatch, type CensusUnlisted, type NameInfoMessage, type OsculatingElements, type Presence } from '@/core/contracts/net';
 import type { CensusDocument, CensusEntry, RelevantDeltaMessage, RelevantFullMessage } from '@/core/contracts/wire';
 
 /** Who looks: the tick of the viewer's clock and its id (null: no clock yet, the menu's map on the live clock). */
@@ -111,6 +111,8 @@ export class ClientCensus {
   private merged: ReadonlyMap<string, ShownEntry> = new Map();
   /** The callsigns the entries have stated, by account: they outlive the entry (a wreck keeps its owner's name). */
   private readonly callsigns = new Map<string, string>();
+  /** The names of vessels that were asked for: of what is near somebody who has no relevant set of their own. */
+  private readonly names = new Map<string, string>();
   private dirty = false;
   /** Relevant-set deltas that named a base the client did not hold (each is a full set asked for by the next resume). */
   gaps = 0;
@@ -141,6 +143,17 @@ export class ClientCensus {
   callsignOf(accountId: string): string | null {
     this.get();
     return this.callsigns.get(accountId) ?? null;
+  }
+
+  /** What the server calls a vessel, once it has said it. */
+  nameOf(vesselId: string): string | null {
+    return this.relevant.get(vesselId)?.name ?? this.names.get(vesselId) ?? null;
+  }
+
+  /** The answer to a question for names. */
+  named(m: NameInfoMessage): void {
+    for (const v of m.vessels) this.names.set(v.id, v.name);
+    for (const a of m.accounts) this.callsigns.set(a.id, a.callsign);
   }
 
   /** The entries of the relevant set alone (the near tier's structures come from them). */
@@ -189,6 +202,7 @@ export class ClientCensus {
     if (this.relevant.size > 0) this.dirty = true;
     this.relevant = new Map();
     this.relevantSeq = null;
+    this.names.clear();
     this.elements.clear();
   }
 

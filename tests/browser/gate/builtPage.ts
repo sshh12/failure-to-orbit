@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 import type { BrowserContext, Route } from '@playwright/test';
-import { build } from 'vite';
+import { build, type Plugin } from 'vite';
 
 export interface BuiltFile {
   body: string | Uint8Array;
@@ -22,9 +22,10 @@ export interface BuiltClient {
   seconds: number;
 }
 
-export async function buildClientInMemory(repoRoot: string): Promise<BuiltClient> {
+/** `plugins`: beside the configuration's own, for a build that differs from the shipped one. */
+export async function buildClientInMemory(repoRoot: string, plugins: Plugin[] = []): Promise<BuiltClient> {
   const t0 = Date.now();
-  const out = await build({ root: repoRoot, configFile: path.join(repoRoot, 'vite.config.ts'), logLevel: 'error', build: { write: false, sourcemap: false, reportCompressedSize: false } });
+  const out = await build({ root: repoRoot, configFile: path.join(repoRoot, 'vite.config.ts'), logLevel: 'error', plugins, build: { write: false, sourcemap: false, reportCompressedSize: false } });
   if (!('output' in out) && !Array.isArray(out)) throw new Error('the build returned a watcher, not an output');
   const outputs = (Array.isArray(out) ? out : [out]).flatMap((o) => o.output);
   const files = new Map<string, BuiltFile>();
@@ -36,6 +37,9 @@ export async function buildClientInMemory(repoRoot: string): Promise<BuiltClient
   if (!page) throw new Error('the build has no index.html');
   return { files, html: typeof page.body === 'string' ? page.body : Buffer.from(page.body).toString('utf8'), seconds: (Date.now() - t0) / 1000 };
 }
+
+/** What the page asks for by itself, before its code has run. */
+export const earlyOf = (html: string): string[] => [...html.matchAll(/<link rel="(?:modulepreload|preload)"[^>]*\bhref="([^"]+)"/g)].map((m) => m[1]!);
 
 /** The media type a file of the build is served with. */
 export function contentTypeOf(fileName: string): string {

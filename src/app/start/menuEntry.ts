@@ -22,6 +22,7 @@ import { createPendingSession, type PendingSession } from '../pendingSession';
 import { leaveSeat } from '../seatLeaving';
 import { createSoundSettings, type SoundSettings } from '../sound';
 import type { UniverseLink, UniversePlatform } from '../universeLink';
+import { createWakeLock } from '../wakeLock';
 
 /** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
 const SHIP_SOUGHT_S = 20;
@@ -121,6 +122,10 @@ export interface MenuOptions {
   progress(): { steps: readonly BootStep[]; pictureFinal: boolean };
   /** Why this device draws no picture; null: it does. */
   trouble: string | null;
+  /** What the game waits for before it loads at all, in the player's words; null: it is on its way. */
+  waiting(): string | null;
+  /** Leave for the newer version of the page. */
+  loadAnew(): void;
   comeBack: ComeBack;
   silent: boolean;
   /** The first paint's boot screen goes. */
@@ -148,7 +153,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
         defs: { hash: facts.defsHash, rules: facts.library.rules },
         platform: o.platform(() => {
           leaving = true;
-          location.reload();
+          o.loadAnew();
         }),
         reportError: o.reportError,
         onFlightEnd: (end) => made?.flightEnded(end),
@@ -185,6 +190,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   let program: MenuProgram | null = null;
   let stage: MenuStage | null = null;
   let context: InputContextName = 'menu';
+  const keepLit = createWakeLock();
   const meanwhile: Meanwhile = { reduced: o.reducedMotion ?? false, frame: null, scrim: [], launch: null, ship: null };
   const { capabilities } = facts;
   const report = (m: string): void => o.reportError(`menu: ${m}`);
@@ -227,6 +233,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   const intent = (i: ShellIntent): void => {
     if (i.kind === 'context') {
       context = i.context;
+      keepLit(context === 'flight');
       program?.setContext(i.context);
       return;
     }
@@ -295,7 +302,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       if (stage) stage.publishScrim(rects);
       else meanwhile.scrim = rects;
     },
-    boot: () => ({ ...o.progress(), ...(trouble !== null ? { steps: [], pictureFinal: true } : {}), mayClick: true, trouble }),
+    boot: () => ({ ...o.progress(), ...(trouble !== null ? { steps: [], pictureFinal: true } : {}), mayClick: true, trouble: trouble ?? o.waiting() }),
     snapshot: () => stage?.snapshot() ?? null,
     padLimitTolerance: facts.padLimitTolerance,
     capabilities: (vehicle, rules: UniverseRules): VehicleCapabilities => program?.capabilities(vehicle, rules) ?? capabilities[vehicle.id]!,

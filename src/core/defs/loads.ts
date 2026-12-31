@@ -9,6 +9,7 @@
 import type { LinkJoin } from '../contracts/assembly';
 import type { DefLibrary, PartDef, ResourceId, VehicleDef, VehicleId } from '../contracts/defs';
 import type { LoadRequest } from '../contracts/things';
+import { boxCorners } from '../form/corners';
 import { quat } from '../math/quat';
 import { v3, type Vec3 } from '../math/vec3';
 import { posesOf, within, type PartPose } from './placement';
@@ -21,6 +22,8 @@ const ROOM = 1e-6;
 const AROUND = 32;
 
 export interface LaunchCraft {
+  /** The id it is on record under already; absent: whoever builds it gives it one. */
+  craftId?: string;
   vehicle: VehicleId;
   name: string;
   /** Of the parts that do not stand as their file says, by part. */
@@ -52,14 +55,12 @@ const isClamp = (def: PartDef): boolean => def.modules.some((m) => m.type === 'l
 const tonnes = (kg: number): string => (kg < 1000 ? `${Math.round(kg)} kg` : `${(kg / 1000).toFixed(1)} t`);
 const metres = (m: number): string => `${m.toFixed(1)} m`;
 
-/** Points of a part between which all of it is: the corners of its form, folded legs' feet and hinges, else its bounds. */
+/** Points of a part between which all of it is: folded legs' feet and hinges, the corners of a box, else its bounds. */
 function cornersOf(def: PartDef): Vec3[] {
   const legs = def.modules.find((m) => m.type === 'legs');
   if (legs) return legs.legs.flatMap((l) => [v3.fromTuple(l.footStowed), v3.fromTuple(l.hinge)]);
-  if (def.form) {
-    const ends = [def.form.envelope.min, def.form.envelope.max];
-    return ends.flatMap((x) => ends.flatMap((y) => ends.map((z) => ({ x: x[0], y: y[1], z: z[2] }))));
-  }
+  const box = boxCorners(def);
+  if (box) return box;
   const { radius, yMin, yMax } = def.bounds;
   return Array.from({ length: AROUND }, (_, k) => (k * 2 * Math.PI) / AROUND).flatMap((a) => [yMin, yMax].map((y) => ({ x: radius * Math.sin(a), y, z: radius * Math.cos(a) })));
 }

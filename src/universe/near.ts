@@ -7,7 +7,7 @@
  * WHAT RESTS IS NEVER SAMPLED: it is told once as a place on its body, and again only when it rests in another place.
  */
 import type { NearOriginMessage, UniverseRules } from '@/core/contracts/net';
-import type { View } from '@/core/contracts/view';
+import { craftOfView, type View } from '@/core/contracts/view';
 import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage } from '@/core/contracts/wire';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -148,6 +148,8 @@ interface Told {
 export class NearView {
   private view: View = { mode: 'ride' };
   private viewMs = 0;
+  /** Where it last looked from as the view went with a craft. */
+  private last: Eye | null = null;
   private readonly origins = new Map<number, NearOrigin>();
   private readonly told = new Map<string, Told>();
   /** Bytes saved, and when it was last counted. */
@@ -172,6 +174,8 @@ export class NearView {
 
   /** What it looks at from here on. What is near both views stays as it was told. */
   look(view: View): void {
+    // (A camera that moves about a craft says so again and again: also of one that is no more by now.)
+    if (craftOfView(view) !== craftOfView(this.view)) this.last = null;
     this.view = view;
     this.viewMs = this.host.u.up;
     this.anew = true;
@@ -372,9 +376,21 @@ export class NearView {
     const pilot = u.pilots.get(this.accountId);
     if (pilot?.vesselId != null) {
       const at = interests.whereIs(pilot.vesselId);
+      this.last = null;
       return at && { ...at, followed: new Set(pilot.target !== null ? [pilot.target] : []) };
     }
-    const view = this.view;
+    const now = this.viewed(this.view);
+    if (craftOfView(this.view) === null) return now;
+    // The craft may be no more, broken up or taken away. WHAT WAS ABOUT IT IS STILL THERE TO BE SEEN, from the same place, until
+    // whoever looks says from where they do now.
+    if (now !== null || this.last === null) return (this.last = now);
+    const { clockId } = this.last;
+    return u.clocks.has(clockId) ? { ...this.last, tick: interests.tickOf(clockId), followed: new Set() } : null;
+  }
+
+  private viewed(view: View): Eye | null {
+    const { host, interests } = this;
+    const u = host.u;
     if (view.mode === 'ride') return null;
     if (view.mode === 'follow') {
       const vesselId = this.carrierOf(view.craft);

@@ -14,6 +14,7 @@ const SAY: Readonly<Record<Why, readonly [now: string, next: string]>> = {
   lower: ['Lowering the orbit', 'Lower the orbit'],
   turn: ['Turning the orbit', 'Turn the orbit'],
   transfer: ['Leaving for the other body', 'Leave for the other body'],
+  meet: ['Setting course for the other ship', 'Set course for the other ship'],
   correct: ['Correcting the path', 'Correct the path'],
   capture: ['Braking into orbit', 'Brake into orbit'],
   deorbit: ['Braking out of orbit', 'Brake out of orbit'],

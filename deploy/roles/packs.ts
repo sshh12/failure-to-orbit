@@ -22,7 +22,7 @@ import type http from 'node:http';
 import type { Readable } from 'node:stream';
 import { bucketFromEnv, packKey, s3For, type BucketConfig } from '../packs/bucket';
 import type { EgressMeter } from './egress';
-import { clientAddress, empty, IMMUTABLE, limited, SHARED_BYTES, splitUrl } from './http';
+import { admitAnswer, empty, IMMUTABLE, limited, SHARED_BYTES, splitUrl } from './http';
 import type { Logger } from './log';
 import type { RoleContext, RoleHandle, RoleModule, RouteHandler } from './types';
 
@@ -82,32 +82,30 @@ export function createMirrorHandler(o: MirrorOptions): RouteHandler {
       ({ start, end } = r);
     }
     const headers: Record<string, string> = { ...SHARED_BYTES, 'Content-Type': 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': IMMUTABLE };
-    const addr = clientAddress(req);
     // HEAD sends no body: nothing to reserve. A GET reserves its whole length (a slice: S, the last one of an
     // object is shorter and gives the rest back) before the bucket is asked.
-    const admission = req.method === 'HEAD' ? null : o.egress.admit(MIRROR_ROUTE, end - start, addr);
-    if (req.method !== 'HEAD' && !admission) return limited(res, o.egress, SHARED_BYTES);
-    let sent = 0;
-    const settle = (): void => admission?.settle(sent);
+    const admitted = req.method === 'HEAD' ? { sent: 0 } : admitAnswer(o.egress, MIRROR_ROUTE, end - start, req, res);
+    if (!admitted) return limited(res, o.egress, SHARED_BYTES);
     try {
       const r = await o.client.send(new GetObjectCommand({ Bucket: o.bucket.bucket, Key: packKey(hash), Range: `bytes=${start}-${end - 1}` }));
+      const body = r.Body as Readable;
+      if (res.destroyed) {
+        body.destroy();
+        return true;
+      }
       const length = r.ContentLength ?? 0;
       headers['Content-Length'] = String(length);
       // A slice is a whole object of its own to the CDN and to the client: 200, no Content-Range.
       if (!slice && r.ContentRange) headers['Content-Range'] = r.ContentRange;
       res.writeHead(slice ? 200 : 206, headers);
-      const body = r.Body as Readable;
       if (req.method === 'HEAD') {
         body.destroy();
         res.end();
         return true;
       }
-      body.on('data', (chunk: Buffer) => (sent += chunk.length));
-      // A client that goes away early: stop reading the bucket, give back the unsent rest, free the slot.
-      res.on('close', () => {
-        if (!body.destroyed) body.destroy();
-        settle();
-      });
+      body.on('data', (chunk: Buffer) => (admitted.sent += chunk.length));
+      // A client that goes away early: stop reading the bucket.
+      res.on('close', () => body.destroy());
       body.on('error', (e) => {
         o.log.warn('mirror-stream-error', { hash, error: (e as Error).message });
         res.destroy(e as Error);
@@ -115,7 +113,6 @@ export function createMirrorHandler(o: MirrorOptions): RouteHandler {
       body.pipe(res);
       return true;
     } catch (e) {
-      settle();
       const s = statusOf(e);
       if (s === 404 || (e as { name?: string }).name === 'NoSuchKey') return empty(res, 404, SHARED_BYTES);
       if (s === 416 || (e as { name?: string }).name === 'InvalidRange') return empty(res, slice ? 404 : 416, SHARED_BYTES);

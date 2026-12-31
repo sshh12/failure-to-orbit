@@ -37,6 +37,11 @@ export const test = base.extend<{ pageLog: PageLog }>({
       if (m.type() === 'error' || m.type() === 'warning') log.messages.push(`${m.type()}: ${m.text()}`);
     });
     page.on('pageerror', (e) => log.messages.push(`pageerror: ${e.message}`));
+    // What the network refused is not the game's doing: the output tells the two apart.
+    page.on('requestfailed', (r) => {
+      const why = r.failure()?.errorText ?? 'unknown';
+      if (why !== 'net::ERR_ABORTED') console.log(`not fetched (${why}): ${r.url()}`);
+    });
     await use(log);
   },
 });

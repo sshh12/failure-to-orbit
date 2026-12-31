@@ -22,23 +22,17 @@ import type { TimeOffer } from '@/core/contracts/net';
 import type { RemovalReason } from '@/core/contracts/universe';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainStateAt, type ForecastChain } from '@/sim/orbit/conjunction';
-import { partyOf, spokenFor } from './access';
 import type { UniverseCore } from './core';
 import { applyDeferred, removeVessel } from './removal';
 import { groundBetween, hangs, roomBetween, standTogether } from './footprint';
 import { appeared, armedMargin, handOver, islandInput, islandPilots, joinDistance, refusedCall, stamp } from './islands';
-import { accountsOf } from './principal';
 import { TPS, byId, byVessel, ticksOf, type CopyRec, type IslandRec, type VesselRec } from './records';
-import { guardTick, solidWindow } from './solid';
+import { inThePresent, solidWindow } from './solid';
 
 export type ClaimAnswer = { ok: true } | { ok: false; reason: string };
 
-/** The accounts the limits of U2 do not apply to for an island: the parties of the pilots aboard its vessels. */
-export function islandParty(u: UniverseCore, island: IslandRec): Set<AccountId> {
-  const out = new Set<AccountId>();
-  for (const p of islandPilots(u, island)) for (const id of partyOf(u, p.accountId)) out.add(id);
-  return out;
-}
+/** Who is there: the accounts of the pilots aboard the vessels of an island. What is theirs is solid to all of it, ahead of the live clock too (`solid.advanceLimitTicks`). */
+export const islandParty = (u: UniverseCore, island: IslandRec): Set<AccountId> => new Set(islandPilots(u, island).map((p) => p.accountId));
 
 /** The gap between the bounding spheres of a vessel and the nearest vessel of an island at the island's tick, with the closing speed of that pair. */
 export function nearestMember(u: UniverseCore, island: IslandRec, rec: VesselRec): { gap: number; closingSpeed: number; memberId: string } | null {
@@ -148,7 +142,7 @@ export function admit(u: UniverseCore, islandId: string, vesselId: string, measu
   if (rec.reservation !== null && rec.reservation.clockId !== island.clockId) return { ok: false, reason: 'Reserved by another clock' };
   if (island.tick < rec.headTick) return { ok: false, reason: 'The vessel is ahead of the island' };
   const w = solidWindow(u, rec, islandParty(u, island), island.tick);
-  if (island.tick > w.toTick) return { ok: false, reason: w.endsBy === 'horizon' ? 'Fate pending' : w.endsBy === 'chainEnd' ? 'Not computed this far ahead' : 'Not available this far ahead' };
+  if (island.tick > w.toTick) return { ok: false, reason: w.endsBy === 'horizon' ? 'Fate pending' : w.endsBy === 'chainEnd' ? 'Not computed this far ahead' : 'Come home to use it' };
   // The distance is the island's own when its host measured it on the members' states (`Island.reach`); the
   // directory's rows give it otherwise (they are the states of the island's last report).
   const fromRows = nearestMember(u, island, rec);
@@ -508,18 +502,7 @@ export function requestReservation(u: UniverseCore, islandId: string, epoch: num
   else if (u.busy.has(vesselId)) reason = `A ${u.busy.get(vesselId)} of the vessel is in progress`;
   else if (!clock) reason = 'No clock';
   else {
-    const exempt = islandParty(u, island);
-    const w = solidWindow(u, rec, exempt, island.tick);
-    if (island.tick < rec.headTick || island.tick > w.toTick) reason = 'Outside the solid window';
-    else {
-      // The carry limit of the clock with this vessel aboard: its owners have not accepted being taken there. (A
-      // second statement of the window's own limit for the craft the island's party does not exempt.)
-      const accepting = new Set([...accountsOf(u, clock.acceptedBy), ...exempt]);
-      for (const c of rec.crafts) {
-        if (spokenFor(u, c.ownerId, accepting)) continue;
-        if (island.tick > Math.min(u.liveTick() + u.advancePolicyTicks(c), guardTick(u))) reason = 'Past the carry limit';
-      }
-    }
+    if (island.tick < rec.headTick || island.tick > solidWindow(u, rec, islandParty(u, island), island.tick).toTick) reason = 'Outside the solid window';
   }
   if (reason === null && rec && clock) {
     rec.reservation = { islandId, clockId: clock.id, epoch: island.epoch, tick: island.tick, committed: false };
@@ -594,6 +577,7 @@ export function commit(u: UniverseCore, islandId: string, epoch: number, vesselI
   u.fateWatch.forEach((set) => set.delete(rec.id));
   u.touchRow(rec);
   rec.status = 'unattended';
+  if (island.tick <= u.liveTick()) inThePresent(rec);
   rec.clockId = clock.id;
   clock.vessels.add(rec.id);
   island.copies.delete(vesselId);
@@ -679,15 +663,22 @@ export function dropCopies(u: UniverseCore, rec: VesselRec): void {
 /**
  * At a report: where each copy stands against the armed margin. An ungranted copy inside it holds the
  * island; a granted, uncommitted one that has been outside it for `reservationReleaseDelay` is released;
- * a copy that has parted (beyond `islandPartFactor` times the join distance) leaves the island.
+ * a copy that has parted (beyond `islandPartFactor` times the join distance) leaves the island. So does one the clock has
+ * gone ahead of the live one without: nobody has touched it, it stays in the present.
  */
 export function tickClaims(u: UniverseCore, island: IslandRec): void {
   // (Before any copy leaves in this pass: what hangs together is judged on the island as it stands at this report.)
   const linked = hangsTogether(u, island);
+  const who = islandParty(u, island);
   for (const copy of [...island.copies.values()].sort(byVessel)) {
     const rec = u.vessels.get(copy.vesselId);
     if (!rec || rec.status !== 'passive') {
       island.copies.delete(copy.vesselId);
+      continue;
+    }
+    const w = solidWindow(u, rec, who, island.tick);
+    if ((w.endsBy === 'limit' || w.endsBy === 'guard') && island.tick > w.toTick) {
+      releaseCopy(u, island, copy.vesselId, 'parted');
       continue;
     }
     const near = nearestOther(u, island, rec);

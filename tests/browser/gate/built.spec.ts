@@ -3,8 +3,8 @@
  * built in memory (builtPage.ts: nothing is written) and served to the browser by fulfilling its requests
  * from that build: the page and its chunks from memory, everything else (the definitions, the tiles, the
  * static assets) from the harness's page server.
- *  - a pass: the checks start with NO request (the first request after the document is the program's chunk,
- *    named only by the gate after it passed) and the program boots;
+ *  - a pass: before the gate has decided the page asks for its early requests (the menu, the first type faces) and
+ *    nothing else, and the program boots;
  *  - a phone without WebGPU: the menu, which says why, and none of the chunks that draw;
  *  - the program's chunk does not arrive: "the game could not be loaded" with Reload;
  *  - the program arrives and throws as it starts: the same page, with what was thrown (review 2, finding 9d);
@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { devices, type BrowserContext } from '@playwright/test';
 import { appUrl, expect, saveScreenshot, test } from '../harness';
-import { buildClientInMemory, serveBuild as serve, type BuiltClient, type ServeOptions } from './builtPage';
+import { buildClientInMemory, earlyOf, serveBuild as serve, type BuiltClient, type ServeOptions } from './builtPage';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
@@ -32,7 +32,7 @@ const serveBuild = (context: BrowserContext, fail?: (file: string) => boolean, o
 
 const mainChunk = (): string => /<meta name="fto-main" content="([^"]+)"/.exec(built.html)![1]!;
 
-test('the built page passes with no request before the checks, then loads the program', async ({ browser }) => {
+test('the built page asks for its menu by itself, passes, then loads the program', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const asked = await serveBuild(context);
   const page = await context.newPage();
@@ -41,9 +41,9 @@ test('the built page passes with no request before the checks, then loads the pr
   const handoff = await page.evaluate(() => window.__ftoGate!);
   expect(handoff.report.result).toBe('full');
   expect(handoff.ms).toBeLessThan(2000);
-  // The document, then the program: the gate itself asked for nothing.
+  // The document, then what it lists: the gate itself asked for nothing.
   expect(asked[0]).toBe('/');
-  expect(asked[1]).toBe(mainChunk());
+  expect(new Set(asked.slice(1, 1 + earlyOf(built.html).length))).toEqual(new Set(earlyOf(built.html)));
   expect(asked.filter((p) => p.includes('/src/'))).toEqual([]);
   expect(await page.locator('#fto-gate').count()).toBe(0);
   expect(await page.locator('script[data-fto-gate]').evaluate((s) => [(s as HTMLScriptElement).src, (s as HTMLScriptElement).type, s.textContent!.length > 4000])).toEqual(['', '', true]);
@@ -75,7 +75,7 @@ test('the built page says the game could not be loaded when the program chunk do
   await page.waitForSelector('#fto-gate', { timeout: 30_000 });
   await expect(page.locator('#fto-gate h1')).toHaveText(/could not be loaded/i);
   await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
-  expect(asked.filter((p) => p === mainChunk())).toHaveLength(1);
+  expect(asked).toContain(mainChunk());
   expect(await page.evaluate(() => window.__test === undefined)).toBe(true);
   await saveScreenshot(page, 'gate', 'built-loadFailed');
   await context.close();

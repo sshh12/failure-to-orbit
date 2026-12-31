@@ -4,5 +4,7 @@
  * compiled into the page itself (tools/server/gatePlugin.ts).
  */
 import { startGate } from './index';
+import { wakeServer } from './wake';
 
+wakeServer();
 void startGate();

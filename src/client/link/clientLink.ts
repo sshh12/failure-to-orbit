@@ -41,7 +41,7 @@ export interface ClientLinkOptions {
   scheduler: Scheduler;
   /** Random numbers in [0, 1) for the reconnect jitter. */
   random: () => number;
-  /** What this device asks for; absent: to play, at all the rules allow. */
+  /** What this device asks for; absent: to play, at all the rules allow. Of the kind 'watch' (`WATCH_RATES`) it only looks on: `NetSession.look` says at what. */
   rates?: SessionRates;
   /** A page keeps one of each for its life - its panels subscribe once - and hands them to every link. The rules in the stores are those the session starts with. */
   stores: NetStores;
@@ -73,6 +73,8 @@ const refused = (reason: string): CommandResult => ({ ok: false, reason });
 
 export class ClientLink {
   readonly accountId: string;
+  /** Whoever is on this link only looks on: there is no seat for them. */
+  readonly watches: boolean;
   readonly scheduler: Scheduler;
   readonly stores: NetStores;
   readonly census: ClientCensus;
@@ -121,6 +123,7 @@ export class ClientLink {
   constructor(o: ClientLinkOptions) {
     const rules = o.stores.rules.get();
     this.accountId = o.identity.accountId;
+    this.watches = o.rates?.kind === 'watch';
     this.scheduler = o.scheduler;
     this.stores = o.stores;
     this.census = o.census ?? new ClientCensus();
@@ -187,7 +190,9 @@ export class ClientLink {
       );
     }
     return () => {
-      if (this.sink === sink) this.sink = null;
+      if (this.sink !== sink) return;
+      this.sink = null;
+      this.viewing.release();
     };
   }
 
@@ -377,6 +382,7 @@ export class ClientLink {
         this.census.delta(m);
         shown();
       },
+      nameInfo: (m) => this.census.named(m),
     };
   }
 
@@ -413,6 +419,7 @@ export class ClientLink {
   /** Send a seat request when the gateway's window has room for it: at once, or after the ones before it. */
   private seatTurn(send: () => void, fail: (reason: string) => void, spawn = false): void {
     if (this.over !== null) return fail(this.over);
+    if (this.watches) return fail('You are only watching.');
     this.seatTurns.push({ send, fail, spawn });
     if (this.seatTurnTimer === null) this.sendSeatTurns();
   }

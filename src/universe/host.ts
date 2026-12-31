@@ -51,6 +51,7 @@ import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
 import { checkpointAll, codecOf, type FarWritten, restoreFrom, writeAhead } from './host/store';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
+import { everywhereIn, presentOf, type Settled } from './host/present';
 import { copiesOf, enterVessel, farObject, farSetOf, figuresHeld, holdVessel, islandOfMember, orderOf, tickFar, vesselOf } from './host/world';
 import type { DirectoryPort } from './port';
 import type { Effect, VesselRec } from './records';
@@ -104,6 +105,7 @@ export class HostImpl {
   readonly restoredInexact: string[] = [];
 
   // ---- The host's settings (`HostOptions`).
+  private readonly settlements: HostOptions['settlements'];
   readonly recordOps: boolean;
   readonly canonicalPose: (op: PoseOp) => PoseOp;
   readonly padDuties: boolean;
@@ -198,6 +200,8 @@ export class HostImpl {
    * built, with the up-time they were last asked for, ms, the longest ago first.
    */
   readonly awake = new Map<string, number>();
+  /** The modules of the towns, for whoever has to stand clear of them; null: there are none. */
+  settled: Settled | null = null;
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
   restoring = false;
   /** Restored islands formation had looked at without ever making a neighbour list of them (`putNear`, `settleRestored`). */
@@ -210,6 +214,7 @@ export class HostImpl {
     // (The rules' lost distance: an open patch about the root is predicted that far, as the islands predict it.)
     this.frames = new BodyFrames(this.u.system, options.terrain, {}, this.u.rules.expiry.lostDistance);
     this.policy = options.policy ?? new TerrainPolicy(options.terrain);
+    this.settlements = options.settlements;
     this.recordOps = options.recordOps ?? false;
     this.canonicalPose = options.canonicalPose ?? ((op) => op);
     this.padDuties = options.padDuties ?? true;
@@ -219,6 +224,7 @@ export class HostImpl {
     this.ownerOf = options.ownerOf ?? null;
     this.cadence = options.checkpoints === undefined ? DEFAULT_CHECKPOINT_CADENCE : options.checkpoints;
     this.u.hostJournals = true;
+    this.u.present = presentOf(this);
     // The host's part of every batch is handed over at the head of the directory's `flush` (`UniverseCore.hostWrites`).
     // (`stateless`: a host that writes nothing ahead is never restored, so its directory encodes no state for its batches.)
     this.u.hostWrites = { write: () => writeAhead(this), unwritten: () => this.unwrittenIslands.size > 0 || this.unwrittenFars.size > 0 || (this.cadence !== null && this.seqUnwritten.size > 0), stateless: this.cadence === null };
@@ -237,7 +243,7 @@ export class HostImpl {
   }
 
   get islandDeps(): IslandDeps {
-    return { defs: this.u.defs, system: this.u.system, terrain: this.terrain, rules: this.u.rules, policy: this.policy };
+    return { defs: this.u.defs, system: this.u.system, terrain: this.terrain, rules: this.u.rules, policy: this.policy, ...(this.settlements ? { settlements: this.settlements } : {}) };
   }
 
   /** Tell the listener and every tap. */
@@ -369,6 +375,11 @@ export class HostImpl {
     return orderOf(this, vesselId);
   }
 
+  /** Who and what is about a place on whatever clock, by shape (./host/present.ts). */
+  everywhereIn(bodyId: string, at: Vec3, reach: number): ReturnType<typeof everywhereIn> {
+    return everywhereIn(this, bodyId, at, reach);
+  }
+
   stillNear(asked: StillAsked): Still[] {
     return stillNear(this, asked);
   }
@@ -463,10 +474,10 @@ export type UniverseHost = Pick<
   | 'listener' | 'taps' | 'clockDriver' | 'protect' | 'retainJournal'
   | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
-  | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
+  | 'settle' | 'settled' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
-  | 'stillNear' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
+  | 'stillNear' | 'everywhereIn' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
 >;
