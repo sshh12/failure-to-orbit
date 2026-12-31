@@ -33,7 +33,8 @@ import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type StatusDocument, type Uni
 import type { PackList } from '@/core/contracts/terrain';
 import { encodeDocument, WS_SERVER_OPTIONS } from '@/net';
 import { requestAddress } from '../address';
-import { Api } from '../api/api';
+import { Api, mostBytes } from '../api/api';
+import { FieldReports } from '../api/fieldReports';
 import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
@@ -721,6 +722,7 @@ const gameRole = {
       settings: settings.api,
       now: () => Date.now(),
       accounts,
+      field: new FieldReports(write),
       open: () => state === 'active',
       lobbies: () => publisher.lobbies(),
       liveSession,
@@ -885,8 +887,7 @@ const gameRole = {
       }
       if (p.startsWith('/api/') || p === '/packs.json') {
         let body: unknown;
-        // (A plan request carries the states it asks about: its body may be sixteen times an account request's.)
-        if (req.method === 'POST') body = await readJson(req, p === '/api/plan' ? 65_536 : 4096).catch(() => undefined);
+        if (req.method === 'POST') body = await readJson(req, mostBytes(p)).catch(() => undefined);
         const r = await api.handle({ method: req.method ?? 'GET', path: p, body, authorization: req.headers.authorization ?? null, address: addressOf(req), acceptsGzip: /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) });
         if (r) return plain(res, r);
       }

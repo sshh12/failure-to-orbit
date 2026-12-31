@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from '@/app/universeLink';
 import type { HttpResponse } from '@/client/endpoints';
-import { DeviceIdentity, memoryStorage, type IdentityStorage } from '@/client/identity';
+import { DeviceIdentity, memoryStorage, pageCookie, type IdentityStorage } from '@/client/identity';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type StatusDocument } from '@/core/contracts/net';
 import { hashLibrary } from '@/core/defs/hash';
 import { createLoopbackPair, type Transport } from '@/net';
@@ -14,6 +14,7 @@ import { createSession } from '@/session';
 import type { FlightEnd } from '@/shell';
 import { library, seeded, World } from '../../net/client/harness/world';
 import { AccountService } from '../client/accountService';
+import { cookieHost, Jar, PAGE } from '../client/cookieHost';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 
 const SCENARIO = 'qa-powered-descent';
@@ -73,8 +74,8 @@ class Site {
     return url.startsWith('api:') ? this.service.fetch(url, init) : Promise.resolve(answer(404, {}));
   };
 
-  /** A page of a browser that keeps `storage` and `tab` across its reloads. */
-  page(storage: IdentityStorage = memoryStorage(), tab: Map<string, string> = new Map()): { link: UniverseLink; ends: FlightEnd[]; errors: string[]; reloads: () => number } {
+  /** A page of a browser that keeps `storage` and `tab` across its reloads; `apart`: of one whose installed pages have a storage and cookies of their own. */
+  page(storage: IdentityStorage = memoryStorage(), tab: Map<string, string> = new Map(), apart: { installed: boolean; jar: Jar } | null = null): { link: UniverseLink; ends: FlightEnd[]; errors: string[]; reloads: () => number } {
     let reloads = 0;
     const ends: FlightEnd[] = [];
     const errors: string[] = [];
@@ -93,6 +94,7 @@ class Site {
       openIdentity: (api) => DeviceIdentity.open({ storage, api, subtle: globalThis.crypto.subtle }),
       tab: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => void tab.set(k, v) },
       reload: () => void reloads++,
+      ...(apart ? { apart: { installed: apart.installed, cookie: pageCookie(cookieHost(apart.jar), PAGE) } } : {}),
     };
     const link = createUniverseLink({ defs: { hash: hashLibrary(this.world.defs), rules: this.world.defs.rules ?? {} }, platform, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
     void link.flightReady({ defs: this.world.defs, terrain: this.world.clientTerrain(), ground: { sets: ['earth'], bakeOf: (set) => Promise.resolve(this.pageGround[set] ?? null) } });
@@ -273,6 +275,79 @@ describe('a server that answers or does not', () => {
     expect(link.identity.callsign()).toBe('HERON-1');
     expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
     expect(site.service.tables.account).toHaveLength(1);
+  });
+});
+
+describe('a page installed from a browser that keeps its storage to itself', () => {
+  /** A pilot in the browser, with the game in view; the phone installs the page with the cookies of this moment. */
+  async function installed(): Promise<{ browser: { storage: IdentityStorage; jar: Jar }; jar: Jar }> {
+    const browser = { storage: memoryStorage(), jar: new Jar() };
+    const { link } = site.page(browser.storage, undefined, { installed: false, jar: browser.jar });
+    await site.run(5, () => state(link) === 'online');
+    await link.identity.create('HERON-1');
+    expect(await site.run(5, () => browser.jar.header !== '')).toBe(true);
+    link.dispose();
+    return { browser, jar: browser.jar.copy() };
+  }
+
+  it('opens as the pilot of the browser, signed in, without a word from the player', async () => {
+    site = await Site.open();
+    const { jar } = await installed();
+    const { link } = site.page(memoryStorage(), undefined, { installed: true, jar });
+    expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
+    expect(link.identity.callsign()).toBe('HERON-1');
+    expect(link.arrival.get()).toBe('none');
+    expect(site.service.tables.account).toHaveLength(1);
+  });
+
+  it('opened too late it says where the pilot is, and has them when the player comes back from the browser', async () => {
+    site = await Site.open();
+    const { browser, jar } = await installed();
+    site.service.now += 24 * 3_600_000;
+    const { link } = site.page(memoryStorage(), undefined, { installed: true, jar });
+    expect(await site.run(5, () => link.arrival.get() === 'lapsed')).toBe(true);
+    expect(await link.arrive()).toBe(false);
+    link.setHidden(true);
+    const there = site.page(browser.storage, undefined, { installed: false, jar: browser.jar });
+    expect(await site.run(5, () => state(there.link) === 'online' && site.service.tables.device_ticket.some((t) => t.expires > site.service.now))).toBe(true);
+    there.link.dispose();
+    link.setHidden(false);
+    expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
+    expect([link.identity.callsign(), link.arrival.get()]).toEqual(['HERON-1', 'none']);
+  });
+
+  it('A PLAYER QUICKER THAN THEIR PILOT, who chooses a callsign while the server is being asked, goes on as that pilot', async () => {
+    site = await Site.open();
+    const { jar } = await installed();
+    const { link } = site.page(memoryStorage(), undefined, { installed: true, jar });
+    await site.run(5, () => link.arrival.get() === 'asking');
+    await link.identity.create('OSPREY-2');
+    expect(link.identity.callsign()).toBe('HERON-1');
+    expect(site.service.tables.account).toHaveLength(1);
+  });
+
+  it('asks again until the server answers', async () => {
+    site = await Site.open();
+    const { jar } = await installed();
+    site.up = false;
+    const { link } = site.page(memoryStorage(), undefined, { installed: true, jar });
+    await site.run(7);
+    expect([link.arrival.get(), link.identity.callsign()]).toEqual(['asking', null]);
+    site.up = true;
+    expect(await site.run(20, () => link.identity.callsign() === 'HERON-1' && state(link) === 'online')).toBe(true);
+  });
+
+  it('without a ticket it says so, and a recovery code brings the pilot', async () => {
+    site = await Site.open();
+    const first = site.page();
+    await site.run(5, () => state(first.link) === 'online');
+    await first.link.identity.create('HERON-1');
+    const code = await first.link.identity.renewRecoveryCode!();
+    first.link.dispose();
+    const { link } = site.page(memoryStorage(), undefined, { installed: true, jar: new Jar() });
+    expect(await site.run(5, () => link.arrival.get() === 'absent')).toBe(true);
+    expect(await link.identity.recover!(code.ok ? code.recoveryCode : '')).toMatchObject({ ok: true, callsign: 'HERON-1' });
+    expect(await site.run(5, () => link.arrival.get() === 'none' && state(link) === 'online')).toBe(true);
   });
 });
 

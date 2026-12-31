@@ -25,6 +25,7 @@ import { leaveSeat } from '../seatLeaving';
 import { createSoundSettings, type SoundSettings } from '../sound';
 import type { UniverseLink, UniversePlatform } from '../universeLink';
 import { createWakeLock } from '../wakeLock';
+import { firstRunCard } from './firstRun';
 
 /** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
 const SHIP_SOUGHT_S = 20;
@@ -319,6 +320,11 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     ...(o.uiScale !== null ? { uiScale: o.uiScale } : {}),
   });
   made = shell;
+  if (link) {
+    const greet = (): void => shell.ask(firstRunCard(link, shell.showNewCode));
+    link.arrival.subscribe(greet);
+    greet();
+  }
   o.mounting();
   // Every screen behind the title is the page's own: its key is there at once.
   shell.booted();
