@@ -32,7 +32,7 @@ import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
-import { advanceTo, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
+import { advanceTo, asFilled, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { accessOf, findCraft } from './access';
@@ -639,6 +639,8 @@ export class Settlements implements Settled {
   private lift(who: Principal, k: Kept, op: Extract<SettlementAsk, { op: 'lift' }>): SettlementOpResult {
     const { u } = this;
     const host = this.host!;
+    // (What a ship that is gone has not taken is back in the tank first.)
+    this.exchange.pass();
     const m = k.doc.modules.find((x) => x.craft === op.craft);
     if (m === undefined) return no(`It does not stand in ${k.doc.name}`);
     const said = decide(k.doc, op, { ...this.facts(who, k.doc, k), bystanders: this.bystanders(who, this.standsOn(k.doc.body, m)) });
@@ -646,7 +648,8 @@ export class Settlements implements Settled {
     // (A module is on its place of the quota either way; a jeep that comes out of a garage is one ship more.)
     const full = kindOf(u, m.vehicle) === 'structure' ? null : (placeRefusal(u, k.doc.body, v3.fromTuple(m.p)) ?? slotRefusal(u, m.owner ?? who.accountId, m.vehicle));
     if (full !== null) return no(full);
-    const vessel = vesselOf(m, this.make);
+    const now = this.inside(k.doc.id);
+    const vessel = vesselOf(now ? asFilled(now.town, now.state, m) : m, this.make);
     const { frames, terrain } = host;
     const tick = u.liveTick();
     vessel.r = quat.rotate(frames.orientAt(k.doc.body, tick / TPS), vessel.anchor!.rFixed);

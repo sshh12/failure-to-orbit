@@ -15,11 +15,12 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { KWH } from '@/sim/assembly';
 import { BodyFrames } from '@/sim/island';
 import { vesselOf } from '@/sim/settlement/anchor';
-import { standing } from '@/sim/settlement/build';
+import { portsOf, standing } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { readPower, tankOf } from '@/sim/settlement/state';
 import { assembleVessel, seededCraftIds, type Vessel } from '@/sim/vessel';
+import { dockMerge } from '@/sim/vessel/dock';
 import type { LineAnswer, LineAsk } from '@/universe/exchange';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { Settlements } from '@/universe/settlements';
@@ -98,8 +99,8 @@ function library(): { defs: DefLibrary; air: string } {
 interface Site {
   rg: HostRig;
   towns(): Settlements;
-  /** A craft put down asleep, `days` ahead, its tanks filled to a share. */
-  put(id: string, vehicle: string, owner: string, east: number, north: number, days?: number, full?: number): void;
+  /** A craft put down asleep, `days` ahead, its tanks filled to a share. `onNose`: an empty tank room of theirs that is docked to its nose. */
+  put(id: string, vehicle: string, owner: string, east: number, north: number, days?: number, full?: number, onNose?: string): void;
   ask(who: string, op: SettlementAsk): SettlementOpResult;
   town(): SettlementDoc;
   /** A line between a ship and the tank, through the ring at this end of it. */
@@ -107,8 +108,9 @@ interface Site {
   /** Pass by pass; `each` after every one. */
   go(seconds: number, each?: () => void): Promise<void>;
   restart(stored: StoredUniverse): Promise<void>;
-  ship(id: string): Vessel;
-  /** kg of propellant in a ship, in the town's tank, set aside for ships and not pumped or pumped and not booked, and all of it. */
+  /** The vessel a craft is in, whatever it is docked to. */
+  ship(craft: string): Vessel;
+  /** kg of propellant in a craft, in the town's tank, set aside for ships and not pumped or pumped and not booked, and all of it, the depot's own when it has been lifted. */
   aboard(id: string): number;
   inTank(): number;
   underWay(): number;
@@ -150,10 +152,14 @@ async function site(which: 'moon' | 'air' = 'moon', ships: readonly string[] = [
     rg,
     towns,
     town,
-    put(id, vehicle, owner, east, north, days = 0, full = 0) {
+    put(id, vehicle, owner, east, north, days = 0, full = 0, onNose) {
       if (!rg.u.crews.has(owner)) rg.u.account(owner);
-      const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: 0, craft: { craftId: id, ownerId: owner, joinedTick: 0, ids: seededCraftIds() } });
-      for (const p of v.parts) p.resources = (p.def.resources ?? []).map((r) => r.capacity * full);
+      const made = (craftId: string, of: string, share: number): Vessel => {
+        const craft = assembleVessel(defs, of, { stagesAlreadyFired: 0, craft: { craftId, ownerId: owner, joinedTick: 0, ids: seededCraftIds() } });
+        for (const p of craft.parts) p.resources = (p.def.resources ?? []).map((r) => r.capacity * share);
+        return craft;
+      };
+      const v = made(id, vehicle, full);
       const doc: SettlementModule = { ...craftDocOf(defs, v, 0), name: id, p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
       const at = spot(east, north, -standing(doc, make).box[2]!);
       const vessel = vesselOf({ ...doc, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, make);
@@ -161,6 +167,16 @@ async function site(which: 'moon' | 'air' = 'moon', ships: readonly string[] = [
       delete vessel.crafts[0]!.solo;
       const tick = rg.u.liveTick() + days * DAY;
       vessel.r = quat.rotate(rg.host.frames.orientAt(body, tick / TPS), vessel.anchor!.rFixed);
+      if (onNose !== undefined) {
+        const load = made(onNose, 'tanks', 0);
+        const { hold, anchor: at, surface, v: speed, w } = vessel;
+        const nose = portsOf(vessel.parts, id)[0]!;
+        const ring = portsOf(load.parts, onNose).find((f) => f.key.part === 'b')!;
+        const rot = quat.fromTo(ring.out, v3.scale(nose.out, -1));
+        const part = (x: Vessel, name: string): number => x.parts.findIndex((p) => p.instanceId === name);
+        dockMerge(vessel, load, part(vessel, nose.key.part), part(load, 'b'), tick, { pos: v3.sub(nose.at, quat.rotate(rot, ring.at)), rot });
+        Object.assign(vessel, { id, hold, anchor: at, surface, v: speed, w });
+      }
       rg.host.enter(vessel, body, tick);
     },
     ask(who, op) {
@@ -179,11 +195,17 @@ async function site(which: 'moon' | 'air' = 'moon', ships: readonly string[] = [
       towns().attach(rg.host);
       rg.host.settle();
     },
-    ship(id) {
+    ship(craft) {
+      const on = rg.u.carriers.of(craft);
+      if (on?.kind !== 'vessel') throw new Error(`${craft} is in no vessel`);
+      const id = on.vesselId;
       const h = rg.host.islandOfMember(id);
       return h && !rg.host.clonesOf(h.id).includes(id) ? h.island.member(id)!.vessel : rg.host.farObject(id)!.object.vessel;
     },
-    aboard: (id) => s.ship(id).parts.reduce((sum, p) => sum + (p.def.resources ?? []).reduce((t, r, k) => t + (FUEL.some((f) => f === r.resource) ? p.resources[k]! : 0), 0), 0),
+    aboard(id) {
+      const { parts, crafts } = s.ship(id);
+      return parts.filter((p) => crafts[p.craft]!.craftId === id).reduce((sum, p) => sum + (p.def.resources ?? []).reduce((t, r, k) => t + (FUEL.some((f) => f === r.resource) ? p.resources[k]! : 0), 0), 0);
+    },
     inTank() {
       const { town: t, state } = towns().inside(town().id)!;
       return FUEL.reduce((sum, r) => sum + (tankOf(t, state, TANK, r)?.kg ?? 0), 0);
@@ -195,7 +217,7 @@ async function site(which: 'moon' | 'air' = 'moon', ships: readonly string[] = [
           const left = s.ship(h.by).flows.find((f) => f.id === h.id)?.left ?? Math.abs(h.kg);
           return sum + (h.kg > 0 ? left : -h.kg - left);
         }, 0),
-    all: () => s.inTank() + s.underWay() + ships.reduce((sum, id) => sum + s.aboard(id), 0),
+    all: () => s.inTank() + s.underWay() + (rg.u.carriers.of('depot')?.kind === 'vessel' ? s.aboard('depot') : 0) + ships.reduce((sum, id) => sum + s.aboard(id), 0),
   };
   return s;
 }
@@ -334,6 +356,33 @@ describe('a line to a town', () => {
     expect(s.inTank()).toBeCloseTo(all - at, 5);
   }, 60_000);
 
+  it('goes with the part of the ship it is at when that undocks in the middle of it, and ends when nobody is with that part: the rest is in the tank again', async () => {
+    const s = await site('moon', ['ann-ship', 'pod']);
+    s.put('depot', 'tanks', 'ann', 0, 0, 0, 0.3);
+    s.put('ann-ship', 'ship', 'ann', 0, -20, 0, 0, 'pod');
+    expect(said(s.ask('ann', anchor('depot')))).toBe('done');
+    s.rg.seat('ann', 'ann-ship');
+    await s.go(0.5);
+    const all = s.all();
+    expect(started(s.line('pod', 'ann', { own: { craft: 'pod', part: 'a' }, kg: 6000 })).kg).toBe(6000);
+    await s.go(4, () => expect(s.all()).toBeCloseTo(all, 5));
+    expect(s.aboard('pod')).toBeGreaterThan(500);
+    const undock = s.rg.host.input('ann', { kind: 'command', vesselId: s.ship('ann-ship').id, command: { kind: 'undock', portId: 'ann-ship/box' } });
+    expect(undock.receipt?.outcome).toMatchObject({ ok: true });
+    expect(s.ship('pod').crafts).toHaveLength(1);
+    expect(s.all()).toBeCloseTo(all, 5);
+    await s.go(3, () => expect(s.all()).toBeCloseTo(all, 5));
+    expect(s.ship('pod').flows).toEqual([]);
+    expect(s.ship('ann-ship').flows).toEqual([]);
+    expect(s.underWay()).toBe(0);
+    const pod = s.aboard('pod');
+    expect(pod).toBeLessThan(6000);
+    expect(s.aboard('ann-ship')).toBe(0);
+    expect(s.inTank()).toBeCloseTo(all - pod, 5);
+    await s.go(1);
+    expect(s.aboard('pod')).toBe(pod);
+  }, 60_000);
+
   it('keeps the module it is at where it is, and the ship at the end of it a ship', async () => {
     const s = await depot();
     const { id } = started(s.line('bob-ship', 'bob'));
@@ -437,6 +486,64 @@ describe('a line to a town', () => {
   }, 60_000);
 });
 
+describe('a depot that is taken away', () => {
+  /** The lifted depot: what it holds, and what it weighs without that. */
+  const lifted = (s: Site): { kg: number; dry: number } => {
+    expect(said(s.ask('ann', { op: 'lift', craft: 'depot' }))).toBe('done');
+    const kg = s.aboard('depot');
+    return { kg, dry: s.ship('depot').mp.mass - kg };
+  };
+  const again = async (s: Site): Promise<void> => {
+    s.rg.u.flush(true);
+    await s.restart(s.rg.storage.read()!);
+  };
+
+  it.each([false, true])('has what ships have left in it, and stands somewhere again with no more (the server starts anew in between: %s)', async (restarts) => {
+    const s = await depot();
+    const all = s.all();
+    const dry = s.town().modules[0]!.last!.kg - 12_000;
+    started(s.line('ann-ship', 'ann', { kg: 7000 }));
+    await s.go(36);
+    expect(s.aboard('ann-ship')).toBeCloseTo(7000, 5);
+    if (restarts) await again(s);
+    const up = lifted(s);
+    expect(up.kg).toBeCloseTo(5000, 5);
+    expect(up.dry).toBeCloseTo(dry, 0);
+    expect(s.all()).toBeCloseTo(all, 5);
+    if (restarts) await again(s);
+    expect(s.all()).toBeCloseTo(all, 5);
+    expect(said(s.ask('ann', anchor(s.ship('depot').id)))).toBe('done');
+    expect(s.inTank()).toBeCloseTo(5000, 5);
+    expect(s.all()).toBeCloseTo(all, 5);
+  }, 60_000);
+
+  it('has what ships have brought to it', async () => {
+    const s = await site('moon', ['ann-ship']);
+    s.put('depot', 'tanks', 'ann', 0, 0, 0, 0.3);
+    s.put('ann-ship', 'ship', 'ann', 0, -16, 0, 1);
+    expect(said(s.ask('ann', anchor('depot')))).toBe('done');
+    s.rg.seat('ann', 'ann-ship');
+    await s.go(0.5);
+    const all = s.all();
+    started(s.line('ann-ship', 'ann', { way: 'bring', kg: 5000 }));
+    await s.go(26);
+    expect(s.underWay()).toBe(0);
+    expect(lifted(s).kg).toBeCloseTo(17_000, 5);
+    expect(s.all()).toBeCloseTo(all, 5);
+  }, 60_000);
+
+  it('has what a ship had not taken yet when that ship was destroyed', async () => {
+    const s = await depot();
+    started(s.line('ann-ship', 'ann', { kg: 7000 }));
+    await s.go(3);
+    const taken = s.aboard('ann-ship');
+    expect(taken).toBeGreaterThan(2.8 * RATE);
+    s.rg.u.remove('ann-ship', 'impact', true);
+    s.rg.host.settle();
+    expect(lifted(s).kg).toBeCloseTo(12_000 - taken, 5);
+  }, 60_000);
+});
+
 describe('a server that is killed while ships pump', () => {
   /** What the next start reads when its build knows no island of the last: every ship goes back to its document. */
   const unread = (s: Site, from: StoredUniverse): StoredUniverse => {
@@ -509,6 +616,71 @@ describe('a server that is killed while ships pump', () => {
     expect(resumed).toBeGreaterThan(1);
     expect(back).toBeGreaterThan(1);
   }, 180_000);
+
+  it.each(['take', 'bring'] as const)('has every kilogram once when a pilot steps out of a ship that pumps and is back before anything is written: %s', async (way) => {
+    const s = await depot('moon', [16, 0]);
+    const all = s.all();
+    if (way === 'bring') {
+      started(s.line('bob-ship', 'bob', { kg: 3000 }));
+      await s.go(16);
+    }
+    s.rg.host.checkpointAll();
+    s.rg.u.flush(true);
+    started(s.line('bob-ship', 'bob', { way, kg: 2500 }));
+    await s.go(4);
+    expect(s.rg.u.leave('bob')).toEqual({ ok: true });
+    s.rg.host.settle();
+    s.towns().pass();
+    expect(s.underWay()).toBe(0);
+    s.rg.seat('bob', 'bob-ship');
+    await s.go(0.5);
+    s.rg.u.flush(true);
+    expect(s.all()).toBeCloseTo(all, 5);
+    await s.restart(unread(s, s.rg.storage.read()!));
+    expect(s.all()).toBeCloseTo(all, 5);
+  }, 60_000);
+
+  it('has a ship in one place when it was put back by its document and boarded before anything is written', async () => {
+    const s = await depot('moon', [16, 0]);
+    const all = s.all();
+    started(s.line('bob-ship', 'bob', { kg: 3000 }));
+    await s.go(4);
+    s.rg.host.checkpointAll();
+    s.rg.u.flush(true);
+    await s.restart(unread(s, s.rg.storage.read()!));
+    s.towns().pass();
+    s.rg.seat('bob', 'bob-ship');
+    await s.go(0.5);
+    s.rg.u.flush(true);
+    const stored = s.rg.storage.read()!;
+    expect([...(stored.rows.get('far')?.keys() ?? [])]).not.toContain('bob-ship');
+    await s.restart(stored);
+    expect(s.all()).toBeCloseTo(all, 5);
+    expect(s.rg.host.farObject('bob-ship')).toBeNull();
+  }, 60_000);
+
+  it('has the ship whose pilot has gone while another is flown beside it, with all that is in it', async () => {
+    const s = await depot('moon', [16, 0]);
+    s.put('cat-ship', 'ship', 'cat', 8, -16);
+    s.rg.seat('cat', 'cat-ship');
+    started(s.line('ann-ship', 'ann'));
+    await s.go(3);
+    expect(s.rg.u.leave('ann')).toEqual({ ok: true });
+    s.rg.host.settle();
+    await s.go(1);
+    const all = s.all();
+    const aboard = s.aboard('ann-ship');
+    expect(aboard).toBeGreaterThan(2.8 * RATE);
+    const { x, y } = s.rg.u.vessels.get('ann-ship')!;
+    s.rg.u.flush(true);
+    await s.restart(unread(s, s.rg.storage.read()!));
+    expect(s.aboard('ann-ship')).toBeCloseTo(aboard, 5);
+    expect(s.all()).toBeCloseTo(all, 5);
+    expect(s.rg.u.vessels.get('ann-ship')).toMatchObject({ status: 'passive', x, y });
+    s.rg.seat('ann', 'ann-ship');
+    await s.go(0.5);
+    expect(s.aboard('ann-ship')).toBeCloseTo(aboard, 5);
+  }, 60_000);
 });
 
 describe('a town when the sun has set', () => {

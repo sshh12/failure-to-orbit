@@ -6,7 +6,7 @@
  * Amounts that are as built are not written down: a tank as its module's document says, a full battery, a room at its nominal
  * pressure, a door where it was left.
  */
-import type { JointDrive, SettlementState } from '@/core/contracts/settlement';
+import type { JointDrive, SettlementModule, SettlementState } from '@/core/contracts/settlement';
 import type { ResourceId } from '@/core/contracts/defs';
 import type { PartKey, SettlementId } from '@/core/contracts/ids';
 import type { Berth, Linear, Passage } from '@/core/contracts/assembly';
@@ -313,6 +313,16 @@ export function tankOf(town: Town, state: SettlementState, key: PartKey, resourc
   let promised = 0;
   for (const h of state.held) if (sameKey(h.key, key)) for (const m of h.mix) if (m.resource === resource) promised += Math.abs(h.kg) * m.share;
   return { kg: tank.kg, room: Math.max(0, tank.capacity - tank.kg - promised) };
+}
+
+/** The document of a module with what is in its tanks now: what ships took from it and brought to it goes along when it leaves the town. */
+export function asFilled(town: Town, state: SettlementState, module: SettlementModule): SettlementModule {
+  const parts = { ...module.parts };
+  for (const { key, resource } of state.tanks) {
+    const tank = key.craft === module.craft ? tankAt(town, state, key, resource) : null;
+    if (tank !== null) parts[key.part] = { ...parts[key.part], res: { ...parts[key.part]?.res, [resource]: tank.kg } };
+  }
+  return { ...module, parts };
 }
 
 type Held = SettlementState['held'][number];
