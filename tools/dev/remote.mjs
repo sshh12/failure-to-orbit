@@ -214,12 +214,12 @@ function tell(run) {
 
 // -----------------------------------------------------------------------------------------------------------------
 
-say(`${short} ${git('log', '-1', '--format=%s', sha)} (${named[0] ?? `HEAD of ${git('branch', '--show-current') || 'no branch'} in ${path.basename(repoRoot)}`})`);
 for (const scan of ['check-secrets.mjs', '../../deploy/ci/secret-patterns.mjs']) {
   const res = call(process.execPath, [path.join(here, scan), `--unpublished=${sha}`]);
   if (!res.ok) refuse(`${short} must not be published:\n${res.err}`);
   say(res.out.trim());
 }
+say(`${short} ${git('log', '-1', '--format=%s', sha)} (${named[0] ?? `HEAD of ${git('branch', '--show-current') || 'no branch'} in ${path.basename(repoRoot)}`})`);
 
 let run = null;
 try {
