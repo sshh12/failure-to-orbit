@@ -96,7 +96,7 @@ export interface Marker {
   /** For atmosphereEntry: flight-path angle (rad, negative = descending) and vacuum periapsis altitude (m). */
   flightPathAngle?: number;
   vacuumPeriapsisAltitude?: number;
-  /** For atmosphereEntry: the vacuum periapsis above the surface of reference under the periapsis point (the convention of `altitudeAsl`), m. THE MAP SHOWS THIS ONE. */
+  /** For atmosphereEntry: the vacuum periapsis as the height of an orbit (the convention of an apsis' `altitudeAsl`), m. THE MAP SHOWS THIS ONE. */
   vacuumPeriapsisAltitudeAsl?: number;
   /**
    * For impact and atmosphereEntry (optional on apsides): planetocentric latitude and east longitude (rad)
@@ -113,6 +113,9 @@ export interface Marker {
    * straddle a sphere-of-influence boundary) and that position at `ut`; `value` is the separation, m, and
    * `relSpeed` the relative speed there, m/s. `onForecast` is true when the target's position lies on its
    * forecast (after its head) and not on committed history.
+   *
+   * For closestApproach: the targeted body, and where its centre is at `ut` in the frame of `r`. For maneuverNode at a body that goes
+   * round another: that body itself, and where it is then about the other.
    */
   otherVesselId?: string;
   otherBodyId?: string;
@@ -140,6 +143,8 @@ export interface Patch {
   nuStart: number;
   nuEnd: number;
   endReason: PatchEndReason;
+  /** On a patch that a burn cuts short: when the coast would end by itself, in another sphere, the air or the ground, UT. */
+  wouldEnd?: number;
   /** Body entered/returned to when endReason is soiEnter / soiExit. */
   nextBodyId?: string;
   /** Set on patches downstream of a maneuver node (drawn dashed). */
@@ -207,6 +212,8 @@ export interface NodeBurnInfo {
   insufficientDeltaV: boolean;
   /** The engine is cut at the end of this burn, without the pilot (`NodeEdit.cuts`). */
   cuts?: boolean;
+  /** It waits, with the engine out, until the craft has turned to what is left. */
+  turns?: boolean;
 }
 
 // ----------------------------------------------------------------------------------------------- vessels

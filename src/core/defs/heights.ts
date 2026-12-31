@@ -10,25 +10,27 @@ import type { ConicElements } from '../math/conic';
 import { TWO_PI } from '../math/scalar';
 import { v3, type Vec3 } from '../math/vec3';
 
-/** Looks round the orbit for its lowest place, and steps to close in on it. */
+/** Looks round the orbit for its lowest place, and steps to close in on each that is lower than those beside it: a round of the poles has two. */
 const LOOKS = 24;
 const CLOSER = 20;
 
 /** Where along the orbit `of` is least, as a true anomaly. */
 function least(of: (nu: number) => number): number {
-  let [at, low] = [0, of(0)];
-  for (let i = 1; i < LOOKS; i++) {
-    const nu = (i / LOOKS) * TWO_PI;
-    const x = of(nu);
-    if (x < low) [at, low] = [nu, x];
-  }
-  let [a, b] = [at - TWO_PI / LOOKS, at + TWO_PI / LOOKS];
-  for (let i = 0; i < CLOSER; i++) {
-    const third = (b - a) / 3;
-    if (of(a + third) < of(b - third)) b -= third;
-    else a += third;
-  }
-  return (a + b) / 2;
+  const step = TWO_PI / LOOKS;
+  const looks = Array.from({ length: LOOKS }, (_, i) => of(i * step));
+  let [at, low] = [0, looks[0]!];
+  looks.forEach((x, i) => {
+    if (x >= looks[(i + LOOKS - 1) % LOOKS]! || x > looks[(i + 1) % LOOKS]!) return;
+    let [a, b] = [(i - 1) * step, (i + 1) * step];
+    for (let j = 0; j < CLOSER; j++) {
+      const third = (b - a) / 3;
+      if (of(a + third) < of(b - third)) b -= third;
+      else a += third;
+    }
+    const y = of((a + b) / 2);
+    if (y < low) [at, low] = [(a + b) / 2, y];
+  });
+  return at;
 }
 
 /** The level that the heights of both apsides of the orbit `c` count from, above `BodyDef.radius`; `pole`: the axis the body spins about. */

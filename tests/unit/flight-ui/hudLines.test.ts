@@ -35,7 +35,8 @@ function withBurn(burn: { left: number; toStart: number | null; thrust: number }
     timeToNode: burn.toStart ?? 0,
     insufficientDeltaV: false,
   };
-  return { ...s, nodes: [node], readouts: { ...s.readouts, nodeBurn: nb, thrust: burn.thrust, throttle: burn.thrust > 0 ? 1 : 0 } };
+  const stages = s.staging.stages.map((stage, i) => (i === 0 ? { ...stage, fired: true, propellantFraction: 0.5, thrustVac: 5e5 } : stage));
+  return { ...s, nodes: [node], staging: { ...s.staging, stages, nextStage: 1 }, readouts: { ...s.readouts, nodeBurn: nb, thrust: burn.thrust, throttle: burn.thrust > 0 ? 1 : 0 } };
 }
 
 describe('the burn panel says what the burn is doing', () => {
@@ -55,6 +56,19 @@ describe('the burn panel says what the burn is doing', () => {
     expect(nodeBurnPhase(withBurn({ left: 950, toStart: 3, thrust: 5e5 }))).toBe('burning');
     // The thrusters' last tenths on the main engine after the residual: still burning while thrust is on.
     expect(nodeBurnPhase(withBurn({ left: 0.4, toStart: -176, thrust: 2e4 }))).toBe('burning');
+  });
+
+  it('goes by the engines in use: not by the lever over dry tanks, nor by the thrusters that hold the nose, but as long as the thrust fades', () => {
+    const inUse = (fraction: number, thrust: number, throttle: number, left: number): SimSnapshot => {
+      const s = withBurn({ left, toStart: -65, thrust: 0 });
+      const [any] = s.staging.stages;
+      const stages = [{ ...any!, fired: true, propellantFraction: null, thrustVac: 37e6 }, { ...any!, fired: true, propellantFraction: fraction, thrustVac: 750e3 }];
+      return { ...s, staging: { ...s.staging, stages, nextStage: 2 }, readouts: { ...s.readouts, thrust, throttle } };
+    };
+    expect(nodeBurnPhase(inUse(0.5, 749e3, 0, 28.9))).toBe('burning');
+    expect(nodeBurnPhase(inUse(0.5, 1490, 0, 0.4))).toBe('done');
+    expect(nodeBurnPhase(inUse(0, 0, 1, 300))).toBe('overdue');
+    expect(nodeBurnPhase(inUse(0, 1490, 1, 300))).toBe('overdue');
   });
 
   it('done: thrust off and no more than the stated share left - the injection\'s 0.4 m/s and the orbit insertion\'s 0.3 m/s (THE FALSE LINE: it read "BURNING T+ 2:56")', () => {

@@ -362,19 +362,17 @@ function buildMarkers(
       markers.push(...planeMarkers(o, tStart, tEnd, target.ephemeris.normalAt(tStart)));
       if (!(reason === 'soiEnter' && nextBodyId === targetId)) {
         for (const ca of closestApproaches(system, o, targetId, tStart, tEnd, opts.closestApproachSamples ?? 64, 2)) {
-          markers.push({ kind: 'closestApproach', ut: ca.t, bodyId, r: ca.r, value: ca.distance });
+          markers.push({ kind: 'closestApproach', ut: ca.t, bodyId, r: ca.r, value: ca.distance, otherBodyId: targetId, otherR: system.stateRelParent(targetId, ca.t).r });
         }
       }
     }
   }
 
   // maneuver node
-  if (mode === 'current') {
-    if (nextNode && nextNode.ut >= tStart && nextNode.ut <= tEnd) {
-      markers.push({ kind: 'maneuverNode', ut: nextNode.ut, bodyId, r: propagate(o, nextNode.ut).r, nodeId: nextNode.id });
-    }
-  } else if (reason === 'maneuver' && nextNode) {
-    markers.push({ kind: 'maneuverNode', ut: tEnd, bodyId, r: end.r, nodeId: nextNode.id });
+  if (nextNode && (mode === 'current' ? nextNode.ut >= tStart && nextNode.ut <= tEnd : reason === 'maneuver')) {
+    const ut = mode === 'current' ? nextNode.ut : tEnd;
+    const about = body.ephemeris ? { otherBodyId: bodyId, otherR: system.stateRelParent(bodyId, ut).r } : {};
+    markers.push({ kind: 'maneuverNode', ut, bodyId, r: mode === 'current' ? propagate(o, ut).r : end.r, nodeId: nextNode.id, ...about });
   }
 
   // end events
@@ -398,11 +396,11 @@ function buildMarkers(
     });
   }
   // The same points as a pilot is shown them: beside every `altitude` what `markerAltitudeAsl` says of it; beside the vacuum
-  // periapsis of an entry, the height above the surface under the periapsis.
+  // periapsis of an entry, what the label of that periapsis would say.
   for (const m of markers) {
     const asl = markerAltitudeAsl(system, m, c);
     if (asl !== undefined) m.altitudeAsl = asl;
-    if (m.vacuumPeriapsisAltitude !== undefined) m.vacuumPeriapsisAltitudeAsl = c.p / (1 + c.e) - surfaceRadiusInertial(system, bodyId, c.P) - (body.def.ocean ? body.def.ocean.seaLevel : 0);
+    if (m.vacuumPeriapsisAltitude !== undefined) m.vacuumPeriapsisAltitudeAsl = m.vacuumPeriapsisAltitude - orbitDatum(system, bodyId, c);
   }
   markers.sort((a, b) => a.ut - b.ut);
   return markers;
@@ -430,17 +428,6 @@ export function markerAltitudeAsl(system: BodySystem, m: Marker, c: ConicElement
   return m.altitude - (surfaceRadiusInertial(system, m.bodyId, m.r) - body.radius) - sea;
 }
 
-/**
- * The vacuum periapsis of a patch above the surface of reference under the periapsis point (the companion of
- * `Marker.vacuumPeriapsisAltitude`, which is above the reference radius), m.
- */
-export function vacuumPeriapsisAltitudeAsl(system: BodySystem, patch: Patch): number {
-  const c = patch.conic;
-  const body = system.body(patch.bodyId);
-  const sea = body.def.ocean ? body.def.ocean.seaLevel : 0;
-  return c.p / (1 + c.e) - surfaceRadiusInertial(system, patch.bodyId, c.P) - sea;
-}
-
 /** One coast alone, for whoever puts a path together out of coasts and burns that take their time (src/sim/nav/flightPath.ts); it reaches `node`, and marks it. */
 export function predictChain(system: BodySystem, state: TrajectoryState, ut: number, node: { id: string; ut: number } | null, opts: PredictOptions = {}): PatchWithOrbit[] {
   return runChain(system, state, ut, node ? [{ ...node, dv: { prograde: 0, normal: 0, radial: 0 } }] : [], 'current', opts, undefined).items;
@@ -458,6 +445,7 @@ export function chainUpTo(system: BodySystem, items: readonly PatchWithOrbit[], 
     const nuAt = (t: number): number => (orbit.radial ? Math.PI : unwrappedNuEnd(orbit, patch.tStart, patch.nuStart, t, propagate(orbit, t).r));
     const cut: Patch = { ...patch, tStart, tEnd, nuStart: tStart === patch.tStart ? patch.nuStart : nuAt(tStart), nuEnd: nuAt(tEnd), endReason: 'maneuver', bodyPosAtEnd: system.stateRoot(patch.bodyId, tEnd).r, markers };
     delete cut.nextBodyId;
+    if (tEnd > tStart && patch.endReason !== 'closed' && patch.endReason !== 'horizon' && patch.endReason !== 'maneuver') cut.wouldEnd = patch.tEnd;
     return { patch: cut, orbit };
   };
   for (const [i, x] of items.entries()) {
