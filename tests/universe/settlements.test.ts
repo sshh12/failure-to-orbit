@@ -207,7 +207,8 @@ describe.each(['moon', 'air'] as const)('a town on a world: %s', (world) => {
     rg.seat('bob', 'car-bob', clockId);
     rg.seat('cat', 'car-cat');
     await s.go(6);
-    expect(rg.island('car-bob')!.tick - rg.island('car-cat')!.tick).toBe(3 * DAY);
+    // (An island whose crafts sleep stands at the tick at which they fell asleep: the clocks say how far apart they are.)
+    expect(rg.u.tickOf(rg.u.clocks.get(clockId)!) - rg.u.liveTick()).toBe(3 * DAY);
     for (const id of ['car-bob', 'car-cat']) expect(rg.island(id)!.fixtures.map((f) => [f.id, f.revision])).toEqual([[townOf(s).id, townOf(s).revision]]);
     expect(s.high('car-bob')).toBeGreaterThan(top + 0.5);
     expect(s.high('car-bob')).toBeCloseTo(s.high('car-cat'), 2);

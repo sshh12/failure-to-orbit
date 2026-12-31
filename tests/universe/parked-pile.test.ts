@@ -148,7 +148,8 @@ describe('a truck parked with two containers asleep on it', () => {
       v.hold = null;
       v.restTimer = 0;
     }
-    await w.rg.fly(1);
+    // (The island rested: the second before is flown now as well.)
+    await w.rg.fly(0.25);
     expect(w.holds()).toEqual([null, null, null]);
     u.leave('ann');
     expect(new Restless().look(host, { restS: 0, allS: 7200 }).map((v) => `${v.vesselId} ${v.now}`).sort()).toEqual(ids.map((id) => `${id} held`));
