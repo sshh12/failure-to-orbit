@@ -92,6 +92,8 @@ interface DirectoryPortFields {
   readonly persons: ReadonlyMap<string, Seen<PersonRec>>;
   /** Where every craft is. */
   readonly carriers: Pick<Carriers, 'of'>;
+  /** The towns as they stand now; null: nobody keeps any. */
+  readonly towns: Pick<NonNullable<Universe['towns']>, 'now'> | null;
   /** The live clock. */
   readonly live: PortClock;
   /** The passive index a neighbour scan walks (7.3): by body the rows on an orbit that is clear for ever, the coasting rows that are not, the rows at rest, and the count of entries to the shells. */

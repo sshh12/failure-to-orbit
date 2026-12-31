@@ -1,6 +1,6 @@
 import type { CraftId, SettlementId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { LegModel, LegOutput, PartRef, PlanState } from '@/core/contracts/plan';
+import type { LegModel, LegOutput, PartRef, PlanState, PlanView } from '@/core/contracts/plan';
 import { letGo } from '../state';
 
 /** What a craft is to be made ready for what comes with. */
@@ -12,6 +12,8 @@ export interface Configuring {
   set?: Record<string, boolean>;
   /** The stage under it goes, with what is left in its tanks. */
   stage?: true;
+  /** All that is behind its shield goes, in so many stages: pressed until the shield is bare. */
+  bare?: number;
   /** Told to the books of a place in orbit: this craft is what the slot waits for. */
   fill?: { settlement: SettlementId; slot: string; craft: CraftId };
 }
@@ -36,6 +38,8 @@ const PATIENCE = 5;
 const ANSWER = 60;
 /** What one act takes, s. */
 const TAKES = 1;
+/** Between two presses that bare a shield, s: what one lets go of is out of the way of the next. */
+const APART = 1;
 /** A stage has gone when so much of the mass has. */
 const LIGHTER = 0.999;
 
@@ -56,7 +60,28 @@ function stepsOf(p: Configuring, s: PlanState): Step[] {
 
 function withoutStage(s: PlanState): PlanState {
   const [first, ...stages] = s.stages;
-  return first === undefined || stages.length === 0 ? s : { ...s, kg: s.kg - first.left - first.dry, stages };
+  // (The last one may be an engine that stays aboard: nothing goes with it.)
+  return first === undefined || (stages.length === 0 && !(first.dry > 0)) ? s : { ...s, kg: s.kg - first.left - first.dry, stages };
+}
+
+/** Presses the stage key until the shield is bare, but never on to a canopy. */
+class Baring {
+  /** The stage it pressed for last, and when. */
+  private stage = -Infinity;
+  private tick = -Infinity;
+  private begun: number | null = null;
+
+  step({ tick, caps, value }: PlanView, out: LegOutput): 'going' | 'done' {
+    if (caps.space?.glide) return 'done';
+    this.begun ??= tick;
+    const stage = value('stage');
+    const canopies = stage >= (caps.space?.chutes?.opens[0]?.stage ?? Infinity);
+    if (!canopies && stage > this.stage && !(value('lock') > 0) && tick - this.tick >= APART * TICKS_PER_SECOND) {
+      out.acts.push({ action: 'stage', arg: { kind: 'none' } });
+      [this.stage, this.tick] = [stage, tick];
+    }
+    return tick - Math.max(this.tick, this.begun) >= PATIENCE * TICKS_PER_SECOND ? 'done' : 'going';
+  }
 }
 
 export const configure: LegModel = {
@@ -64,20 +89,24 @@ export const configure: LegModel = {
   applies: () => null,
   predict: (s, l) => {
     const p = l.params as Configuring;
-    const { undock, set, fill } = p;
+    const { undock, set, fill, bare = 0 } = p;
     // (All of it happens where it is: the seconds count for the journey, not for the way it has come meanwhile.)
-    const free = p.stage ? withoutStage(s) : undock === undefined ? s : letGo(s, p.from);
+    let free = p.stage ? withoutStage(s) : undock === undefined ? s : letGo(s, p.from);
+    for (let i = 0; i < bare; i++) free = withoutStage(free);
     const after = { ...free, configuration: { ...free.configuration, ...set, ...(fill && { [FILLED]: true }), ...(undock && { [UNDOCKED]: true }) } };
-    return { after, need: { dv: { mean: 0, sigma: 0 }, time: TAKES * (stepsOf(p, s).length + (fill ? 1 : 0)), ignitions: 0, kg: {} } };
+    return { after, need: { dv: { mean: 0, sigma: 0 }, time: TAKES * (stepsOf(p, s).length + bare + (fill ? 1 : 0)), ignitions: 0, kg: {} } };
   },
   fly: (l) => {
-    const { fill } = l.params as Configuring;
+    const { fill, bare } = l.params as Configuring;
+    const baring = bare === undefined ? null : new Baring();
     let asked: number | null = null;
     let steps: Step[] | null = null;
     let pressed: number | null = null;
     return {
-      step: ({ tick, state: s }, out) => {
+      step: (view, out) => {
+        const { tick, state: s } = view;
         Object.assign(out.channels, { throttle: 0, pitch: 0, yaw: 0, roll: 0, slideX: 0, slideY: 0, slideZ: 0 });
+        if (baring !== null) return baring.step(view, out);
         steps ??= stepsOf(l.params as Configuring, s);
         while (steps[0]?.done(s)) {
           steps.shift();

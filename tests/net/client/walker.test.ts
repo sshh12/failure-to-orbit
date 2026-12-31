@@ -5,39 +5,21 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FrameRef } from '@/core/contracts/frames';
-import { type InputAckMessage, type IslandOpBody, type IslandOpMessage, TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Person, PersonOp } from '@/core/contracts/person';
-import type { IslandKeyMessage, PersonKeyMessage } from '@/core/contracts/wire';
-import { stepsOf as wire } from '@/core/controls/bind';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import type { Person } from '@/core/contracts/person';
 import { personRulesOf } from '@/core/defs/controls';
 import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { PredictingReplica, RING_STRIDE } from '@/client/net/replica';
-import { ownBodyFor, type PersonRing } from '@/client/net/personRing';
-import { canonicalPoseOp, decodeFrame, encodeFrame, encodeMessage, HandleTableIn, HandleTableOut } from '@/net';
-import { DelayLine, roundTripProfile } from '@/net/injector/model';
-import { controlProfiles } from '@/sim/control/stations';
-import { type AdvanceReport, encodeIslandInput, type InputReceipt, type Island, type IslandInput, standPerson } from '@/sim/island';
-import type { IslandImpl } from '@/sim/island/island';
-import { clonePerson, encodePerson } from '@/sim/person/codec';
+import { type InputReceipt, type Island, standPerson } from '@/sim/island';
+import { clonePerson } from '@/sim/person/codec';
 import { sameFrame } from '@/sim/person/frames';
 import { headingOf, uprightIn } from '@/sim/person/heading';
 import { sinCos } from '@/sim/person/turns';
-import { type AppliedInput, inputAckOf } from '@/universe/messages';
 import type { Vessel } from '@/sim/vessel';
 import { box, type BoxKind, DECK, DECK_TOP, floatingHull, heldHull, yardSetup } from '../../unit/docking/stacks';
 import { controls, input, loadLibrary, type Setup } from '../../unit/sim-island/helpers';
-import { stationsOf } from './harness/stations';
-
-const EVE = 'eve';
-const HELM = 'helmsman';
-const RTT = 150;
-/** The page stands so far ahead of the server that its samples come in time when nothing holds them up, ticks. */
-const LEAD = 14;
-/** What is held up waits as a lost packet does for the next try, ms. */
-const HELD = 1.25 * RTT + 33;
-const CONTROL = 4;
+import { come, CONTROL, EVE, type Hands, HELM, Line as OnFoot, personOf, sampleOf, type Way } from './harness/onFoot';
 
 let s: Setup;
 
@@ -67,27 +49,6 @@ beforeAll(async () => {
 // -------------------------------------------------------------------------------------------------------------- somebody
 
 const DECK_FRAME: FrameRef = { kind: 'part', craft: 'hull', part: 'box' };
-const somebody = (at: Vec3): Person => ({
-  id: EVE, account: EVE, frame: DECK_FRAME, mode: 'stand', p: at, v: v3.zero(), base: 0, seenTurn: 0, seenTilt: 0, pitch: 0, k: 0,
-  timers: { coyote: 0, hurt: 0, water: 0, still: 0, tip: 0 }, q: null, up: v3.unitZ(), hold: null,
-  body: { suit: null, helmet: false, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [],
-});
-const personOf = (island: Island): Person => island.person(EVE)!.person as Person;
-const come = (island: Island, at: Vec3): void => {
-  expect(island.applyInput(input(island.tick, { kind: 'enter', person: encodePerson(somebody(at)) } as never, EVE))).toMatchObject({ accepted: true });
-};
-
-interface Hands { moveX?: number; moveY?: number; turn?: number; run?: boolean; jump?: boolean }
-type Sample = Extract<IslandInput, { kind: 'controls' }>['controls'];
-function sampleOf(h: Hands): Sample {
-  const { def, number } = controlProfiles(s.defs).get('body')!;
-  const values = def.channels.map((c) => {
-    if (c.id === 'buttons') return (h.jump ? 1 : 0) + (h.run ? 2 : 0);
-    const asked = (h as Record<string, number | undefined>)[c.id] ?? 0;
-    return c.range === 'angle' ? asked : wire(c, asked);
-  });
-  return { profile: number, values };
-}
 
 /** Somebody who strolls about the deck, looking round all the time, running and jumping now and then, and stays off its edge. */
 function stroller(seed: number): (me: Person, tick: number) => Hands {
@@ -112,224 +73,9 @@ function stroller(seed: number): (me: Person, tick: number) => Hands {
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the line
-
-interface Shown {
-  frame: FrameRef;
-  p: Vec3;
-}
-
-/** What the server says of a tick, in the order it leaves in. */
-interface Said {
-  atMs: number;
-  tick: number;
-  ack: InputAckMessage;
-  ops: IslandOpMessage[];
-  key: IslandKeyMessage | null;
-  body: Uint8Array | null;
-}
-
-interface Way {
-  seed: number;
-  /** Of the line, that a message is held up. */
-  stalls?: number;
-  /** The server speaks so many ticks after a control tick: by when its process began. */
-  speaks?: number;
-  /** So many times it has spoken before what it answers is written down and may be told. */
-  writes?: number;
-}
-
-class Line {
-  readonly server: Island;
-  readonly replica: PredictingReplica;
-  readonly ring: PersonRing;
-  /** Where the page first showed them at each control tick, and where the server has them at it when nothing late can change that any more. */
-  readonly shown = new Map<number, Shown>();
-  readonly settled = new Map<number, Shown>();
-  /** Samples that came after their tick. */
-  late = 0;
-  hands: ((me: Person, tick: number) => Hands) | null = null;
-  private ms = 0;
-  private readonly began: number;
-  private readonly up: DelayLine;
-  private readonly down: DelayLine;
-  private readonly going: { atMs: number; seq: number; stamp: number; controls: Sample }[] = [];
-  private readonly coming: Said[] = [];
-  private readonly told = new HandleTableOut();
-  private readonly known = new HandleTableIn();
-  private ops: IslandOpMessage[] = [];
-  private applied: AppliedInput[] = [];
-  private readonly unwritten: AppliedInput[][] = [];
-  private seq = 0;
-  /** The newest sample the server has. */
-  private heardTo = 0;
-  private next: { tick: number; act: () => void } | null = null;
-  /** Of the last sample that was given. */
-  stamp: number | null = null;
-  /** Until this tick no sample comes through to the server. */
-  stuckTo = -Infinity;
-  private readonly unsaid: { tick: number; op: IslandOpMessage }[] = [];
-  private opSeq = 0;
-  private keyDue = true;
-  private last: string | null = null;
-
-  constructor(server: Island, private readonly on: Way) {
-    const { seed, stalls: stallChance = 0.02 } = on;
-    const line = roundTripProfile(RTT, { stallChance, stallMs: HELD });
-    this.up = new DelayLine(line.up, seed);
-    this.down = new DelayLine(line.down, seed + 1);
-    this.server = server;
-    server.recordOps = true;
-    this.began = server.tick;
-    this.ring = ownBodyFor({ accountId: EVE, deps: s.deps, island: () => this.replica.island });
-    this.replica = new PredictingReplica(s.deps, EVE, { ringTicks: 120, tailTicks: 720, ringStride: RING_STRIDE, ownBody: this.ring });
-    this.replica.enter({ island: 1, islandId: 'i-1', epoch: 1, tick: server.tick }, server.encode());
-  }
-
-  get mine(): Person {
-    return personOf(this.replica.island!);
-  }
-
-  private heard(r: InputReceipt): InputReceipt {
-    expect(r.accepted, r.reason).toBe(true);
-    if (r.report) this.report(r.report);
-    return r;
-  }
-
-  private op(tick: number, vesselId: string, body: IslandOpBody, checksum: IslandOpMessage['checksum'] = null): void {
-    this.ops.push({ type: 'islandOp', island: 1, epoch: 1, tick, seq: ++this.opSeq, vesselId, body, checksum });
-  }
-
-  private report(r: AdvanceReport): void {
-    for (const op of r.ops) this.op(op.tick, op.vesselId, op.body as IslandOpBody, op.checksum);
-    for (const deed of r.deeds ?? []) this.op(deed.tick, '', { op: 'input', input: encodeIslandInput(deed), ahead: 0 });
-    if (r.stepped) this.op(r.stepped.first + r.stepped.count, '', { op: 'stepped', first: r.stepped.first, count: r.stepped.count });
-  }
-
-  /** At a tick of the server this happens there. */
-  then(tick: number, act: () => void): void {
-    expect(tick).toBeGreaterThan(this.server.tick);
-    this.next = { tick, act };
-  }
-
-  /** Something befell them that the server says. */
-  befall(op: PersonOp): void {
-    const deed = input(this.server.tick, { kind: 'person', account: EVE, op } as never, 'host');
-    this.heard(this.server.applyInput(deed));
-    this.op(this.server.tick, '', { op: 'input', input: encodeIslandInput(deed), ahead: 0 });
-  }
-
-  /** The ship is where nobody on this page could foresee, and as fast: `by` and `faster` in her own axes, m and m/s. That is told `later`, ticks. */
-  shift(by: Vec3, faster = v3.zero(), later = 0): void {
-    const { slot, vessel: v } = this.server.member('hull')!;
-    const body = canonicalPoseOp({ op: 'pose', slot, r: v3.add(v.r, quat.rotate(v.q, by)), v: v3.add(v.v, quat.rotate(v.q, faster)), q: { ...v.q }, w: { ...v.w } });
-    this.op(this.server.tick, 'hull', body, this.server.applyOp(body));
-    if (later > 0) this.unsaid.push({ tick: this.server.tick + later, op: this.ops.pop()! });
-  }
-
-  /** The ship as she is, whole, with the next control tick. */
-  tellShip(): void {
-    this.heard(this.server.applyInput(input(this.server.tick, { kind: 'protect', vesselId: 'hull', on: true } as never, 'host')));
-  }
-
-  private key(): IslandKeyMessage {
-    const f = Math.fround;
-    const { slot, vessel: v } = this.server.member('hull')!;
-    return { type: 'islandKey', island: 1, tick: this.server.tick, vessels: [{ slot, pos: { ...v.r }, vel: { ...v.v }, att: { x: f(v.q.x), y: f(v.q.y), z: f(v.q.z), w: f(v.q.w) }, rate: { x: f(v.w.x), y: f(v.w.y), z: f(v.w.z) }, frame: null, acc: null, stations: stationsOf(v, controlProfiles(s.defs), true) }] };
-  }
-
-  /** The hand at the ship's throttle, which this page hears of when it is told. */
-  throttle(share: number): void {
-    this.heard(this.server.applyInput(input(this.server.tick, { kind: 'controls', vesselId: 'hull', controls: controls({ throttle: share }), sasHold: null }, HELM)));
-    this.keyDue = true;
-  }
-
-  private serverStep(): void {
-    while (this.going.length > 0 && this.going[0]!.atMs <= this.ms && this.server.tick >= this.stuckTo) {
-      const { seq, stamp, controls: held } = this.going.shift()!;
-      const { tick } = this.server;
-      const r = this.heard(this.server.applyInput({ kind: 'controls', tick: stamp, accountId: EVE, seq, station: 0, controls: held }));
-      if (stamp < tick) this.late++;
-      this.heardTo = seq;
-      this.applied.push({ seq, stampTick: stamp, appliedTick: r.appliedTick, atOnce: r.appliedTick === tick });
-    }
-    this.report(this.server.step());
-    const { tick } = this.server;
-    if (this.next?.tick === tick) this.next.act();
-    const kept = (this.server as IslandImpl).walks.walk(EVE).steps;
-    if (tick % CONTROL === 0 && kept.length === 15) this.settled.set(kept[0]!.tick, kept[0]!.after);
-    const { speaks = 0, writes = 0 } = this.on;
-    if (tick % CONTROL !== speaks) return;
-    while (this.unsaid.length > 0 && this.unsaid[0]!.tick <= tick) this.ops.push(this.unsaid.shift()!.op);
-    const second = tick % TICKS_PER_SECOND === speaks;
-    const body = second ? this.word({ type: 'personKey', tick, presence: tick, heard: this.heardTo, person: clonePerson(personOf(this.server)) }) : null;
-    const { arriveMs: atMs } = this.down.schedule(200, this.ms);
-    this.unwritten.push(this.applied);
-    const written = this.unwritten.length > writes ? this.unwritten.shift()! : [];
-    this.coming.push({ atMs, tick, ack: inputAckOf(written, null), ops: this.ops, key: second || this.keyDue ? this.key() : null, body });
-    this.keyDue = false;
-    this.applied = [];
-    this.ops = [];
-  }
-
-  /** As it goes over the wire: the names in it before it, the first time. */
-  private word(m: PersonKeyMessage): Uint8Array {
-    encodeMessage(m, this.told);
-    const names = this.told.takePending();
-    return encodeFrame(names ? [names, m] : [m], this.told);
-  }
-
-  private hear(): void {
-    while (this.coming.length > 0 && this.coming[0]!.atMs <= this.ms) {
-      const { tick, ack, ops, key, body } = this.coming.shift()!;
-      for (const { from, to } of ack.stamped) for (let seq = from; seq <= to; seq++) this.replica.confirm(`${seq}`, null);
-      for (const { seq, appliedTick } of ack.late) this.replica.confirm(`${seq}`, appliedTick, true);
-      for (const op of ops) this.replica.op(op);
-      if (key !== null) this.replica.key(key);
-      this.replica.frame(tick);
-      if (body === null) continue;
-      const frame = decodeFrame(body, { source: 'server', handles: this.known });
-      if (!frame.ok) throw new Error(JSON.stringify(frame.error));
-      const word = frame.messages.at(-1) as PersonKeyMessage;
-      this.replica.bodyKey(word, new Set(Array.from({ length: this.seq - word.heard }, (_, i) => `${word.heard + 1 + i}`)));
-    }
-  }
-
-  /** One picture of the page, a sixtieth of a second on, and what the server does in the meantime. */
-  picture(): void {
-    for (let k = 0; k < 2; k++) {
-      this.ms += 1000 / TICKS_PER_SECOND;
-      this.serverStep();
-    }
-    this.hear();
-    const { replica } = this;
-    replica.advance(this.server.tick + LEAD, this.ms);
-    expect(replica.needsResync).toBeNull();
-    const { tick } = replica;
-    if (tick % CONTROL > 1 || this.hands === null) return;
-    const me = this.mine;
-    const held = sampleOf(this.hands(me, tick));
-    const at = tick - (tick % CONTROL);
-    if (!this.shown.has(at)) this.shown.set(at, { frame: me.frame, p: { ...me.p } });
-    const says = JSON.stringify(held);
-    if (says === this.last) return;
-    this.last = says;
-    const seq = ++this.seq;
-    const stamp = replica.ownInput(`${seq}`, { kind: 'controls', vesselId: '', station: 0, controls: held })!;
-    this.stamp = stamp;
-    this.going.push({ atMs: this.up.schedule(30, this.ms).arriveMs, seq, stamp, controls: held });
-  }
-
-  /** The furthest the page showed them from where the server has them, since a tick, m. */
-  furthest(since = -Infinity): number {
-    return Math.max(0, ...[...this.settled].flatMap(([tick, { p }]) => (tick >= since && this.shown.has(tick) ? [v3.dist(p, this.shown.get(tick)!.p)] : [])));
-  }
-
-  run(seconds: number, each?: () => void): void {
-    for (let i = 0; i < seconds * 60; i++) {
-      this.picture();
-      each?.();
-    }
+class Line extends OnFoot {
+  constructor(server: Island, on: Way) {
+    super(s, server, on, 'hull');
   }
 }
 
@@ -341,7 +87,7 @@ function underWay(): Island {
   say({ kind: 'controls', vesselId: 'hull', controls: controls({ throttle: 1 }), sasHold: null });
   say({ kind: 'command', vesselId: 'hull', command: { kind: 'stage' } });
   for (let i = 0; i < 12 * TICKS_PER_SECOND || island.tick % CONTROL !== 0; i++) island.step();
-  come(island, { x: 0, y: 0, z: DECK_TOP });
+  come(island, DECK_FRAME, { x: 0, y: 0, z: DECK_TOP });
   for (let i = 0; i < TICKS_PER_SECOND; i++) island.step();
   return island;
 }
@@ -568,7 +314,7 @@ describe.each([0, 1, 2, 3])('on foot on a ship that turns, by a server that spea
 
 describe('a sample that came late', () => {
   /** Somebody on a deck that lies still, with a low plate on it to step onto, and the hands of six seconds. */
-  function deck(off: number): { island: Island; samples: { tick: number; held: Sample }[]; to: number } {
+  function deck(off: number): { island: Island; samples: { tick: number; held: ReturnType<typeof sampleOf> }[]; to: number } {
     const island = heldHull(s, 'earth');
     const plate = box(s, 'earth', 'plate', 'plate', DECK_TOP + 0.12, vesselOf(island));
     plate.hold = vesselOf(island).hold;
@@ -576,8 +322,8 @@ describe('a sample that came late', () => {
     plate.r = v3.add(plate.r, quat.rotate(plate.q, { x: 0, y: 8, z: 0 }));
     island.add(plate);
     while (island.tick % CONTROL !== 0) island.step();
-    come(island, { x: 0, y: 0, z: DECK_TOP });
-    const samples = Array.from({ length: 40 }, (_, i) => ({ tick: island.tick + off + 16 * i, held: sampleOf({ moveY: i % 9 === 8 ? -1 : 1, moveX: (i % 3) / 4, run: i % 5 === 0, turn: 120 * (i % 7), jump: i % 6 === 5 }) }));
+    come(island, DECK_FRAME, { x: 0, y: 0, z: DECK_TOP });
+    const samples = Array.from({ length: 40 }, (_, i) => ({ tick: island.tick + off + 16 * i, held: sampleOf(s, { moveY: i % 9 === 8 ? -1 : 1, moveX: (i % 3) / 4, run: i % 5 === 0, turn: 120 * (i % 7), jump: i % 6 === 5 }) }));
     return { island, samples, to: island.tick + 16 * 45 };
   }
   /**
@@ -644,7 +390,7 @@ describe('a sample that came late', () => {
   it('what they took into their hand or gave away since stays so', () => {
     const { island } = deck(0);
     const carry = (carries: string | null): void => expect(island.applyInput(input(island.tick, { kind: 'person', account: EVE, op: { op: 'take', carries } } as never, 'host'))).toMatchObject({ accepted: true });
-    const say = (tick: number, seq: number, hands: Hands): InputReceipt => island.applyInput({ kind: 'controls', tick, accountId: EVE, seq, station: 0, controls: sampleOf(hands) });
+    const say = (tick: number, seq: number, hands: Hands): InputReceipt => island.applyInput({ kind: 'controls', tick, accountId: EVE, seq, station: 0, controls: sampleOf(s, hands) });
     say(island.tick, 1, { moveY: 1 });
     for (const [k, carries] of ['crate-7', null, 'crate-8'].entries()) {
       for (let i = 0; i < 30; i++) island.step();

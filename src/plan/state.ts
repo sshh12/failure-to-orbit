@@ -3,7 +3,7 @@
  * and what it can do (`capabilitiesOf`, once per combination of parts). Burns come from the readout the player sees (`stagingInfo`): the
  * card and the staging panel cannot disagree.
  */
-import type { DefLibrary, DockingPortModuleDef, PartDef } from '@/core/contracts/defs';
+import type { DefLibrary, DockingPortModuleDef, PartDef, VehicleDef } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Capabilities, PlanState, SeenPort } from '@/core/contracts/plan';
 import type { LinkJoin } from '@/core/contracts/assembly';
@@ -16,6 +16,7 @@ import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { portFrame } from '@/sim/contact/capture';
 import { computeAuthority } from '@/sim/control/allocation';
 import { isAboard } from '@/sim/control/stations';
+import { aeroOut, evalAero, refreshAeroCoefficients } from '@/sim/dynamics/aero';
 import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
 import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
@@ -32,6 +33,8 @@ const SEA_LEVEL_DENSITY = 1.225;
 const STRAY_ANGLE = (5 * Math.PI) / 180;
 /** Share of the angle a standing craft tips at that a plan uses: the rest is for the feet that sink in and the push it lands with. */
 const SAFE_TILT = 0.5;
+/** Points of a craft within this of its lowest one meet level ground with it, m. */
+const LOWEST = 0.3;
 /** A share of its mass that is rounding, not a part or a drop of propellant. */
 const NOTHING = 1e-9;
 
@@ -456,17 +459,25 @@ function legsOf(vessel: Vessel, parts: readonly PartRuntime[], below: number): S
   return { stance, slope: SAFE_TILT * Math.atan2(stance, below), sink, sideways: SAFE_TILT * sink * Math.min(1, stance / below) };
 }
 
-function chutesOf(vessel: Vessel, parts: readonly PartRuntime[]): Space['chutes'] {
+function chutesOf(vessel: Vessel, craft: number, parts: readonly PartRuntime[]): Space['chutes'] {
   const mods = parts.flatMap((p) => p.def.modules.flatMap((m, k) => (m.type === 'parachute' && isWhole(p, k) ? [m] : [])));
   if (mods.length === 0) return null;
   const mains = mods.filter((m) => m.mode === 'main');
-  const first = mods.some((m) => m.mode === 'drogue') ? mods.filter((m) => m.mode === 'drogue') : mods;
   const area = (mains.length > 0 ? mains : mods).reduce((sum, m) => sum + m.count * m.cdAFull, 0);
-  return {
-    openBelowQ: Math.min(...first.map((m) => m.safe.maxQ)),
-    openAt: Math.min(...first.map((m) => m.safe.maxAlt ?? Infinity)),
-    sink: Math.sqrt((2 * vessel.mp.mass * G0) / (SEA_LEVEL_DENSITY * area)),
-  };
+  const { vehicle, nextStage } = vessel.crafts[craft]!;
+  const opens = vehicle.stages.flatMap(({ actions }, stage) => {
+    const safe = actions.flatMap((a) => (a.kind !== 'deployParachute' ? [] : parts.filter((p) => a.parts.includes(p.instanceId)).flatMap((p) => p.def.modules.flatMap((m, k) => (m.type === 'parachute' && m.mode === a.mode && isWhole(p, k) ? [m.safe] : [])))));
+    const least = (of: (x: (typeof safe)[number]) => number | undefined): number => Math.min(...safe.map((x) => of(x) ?? Infinity));
+    return stage < nextStage || safe.length === 0 ? [] : [{ stage, under: least((x) => x.maxAlt), q: least((x) => x.maxQ), speed: least((x) => x.maxSpeed), mach: least((x) => x.maxMach) }];
+  });
+  return { sink: Math.sqrt((2 * vessel.mp.mass * G0) / (SEA_LEVEL_DENSITY * area)), bears: bearsOf(vessel), opens };
+}
+
+/** m/s that what a craft comes down on takes from solid ground: the weakest of its lowest points. */
+function bearsOf(vessel: Vessel): number {
+  const points = vessel.parts.flatMap((p) => (p.def.contactPoints ?? []).map((c) => ({ y: partPoint(p, c.pos).y, takes: c.crashTolerance })));
+  const lowest = Math.min(...points.map(({ y }) => y));
+  return Math.min(...points.filter(({ y }) => y < lowest + LOWEST).map(({ takes }) => takes));
 }
 
 function isWhole(p: PartRuntime, module: number): boolean {
@@ -485,6 +496,49 @@ function shieldOf(parts: readonly PartRuntime[]): Space['shield'] {
     }
   }
   return best;
+}
+
+/** What stands before its shield by more than this covers it, m. */
+const COVERS = 0.1;
+/** The Mach numbers a fall through air is reckoned at, and how often it is let swing toward the angle it comes to by itself. */
+const MACHS = [0.3, 0.6, 0.8, 0.95, 1.1, 1.3, 1.7, 2.2, 3, 5, 8, 15, 30];
+const SWINGS = 80;
+/** Further from its shield than this it does not come to rest behind it, rad; and what is left then of the turning, as a share of area times width. */
+const BEHIND = (40 * Math.PI) / 180;
+const AT_REST = 1e-4;
+
+/** The angle to the air a craft comes to by itself with its shield ahead, and what the air then does to it. */
+function glideOf(vessel: Vessel, parts: readonly PartRuntime[]): Space['glide'] {
+  const bearer = parts.find((p) => p.def.modules.some((m) => m.type === 'heatShield'));
+  const area = bearer?.def.modules.reduce((most, m) => (m.type === 'heatShield' ? Math.max(most, m.area) : most), 0) ?? 0;
+  if (bearer === undefined || !(area > 0)) return null;
+  const ahead = partDir(bearer, [0, -1, 0]);
+  const reach = (p: PartRuntime): number => Math.max(...outline(p).map((c) => v3.dot(c, ahead)));
+  if (vessel.parts.some((p) => p !== bearer && !isGroundFixed(p) && reach(p) > reach(bearer) + COVERS)) return null;
+  const st = structureOf(vessel);
+  const width = 2 * Math.sqrt(area / Math.PI);
+  /** Force and turning in m^2 and m^3 when it moves toward `h`. */
+  const air = (h: Vec3): { force: Vec3; turning: Vec3 } => {
+    evalAero(vessel, st, 2, h.x, h.y, h.z, 0, 0, 0, aeroOut);
+    return { force: { x: aeroOut.fx, y: aeroOut.fy, z: aeroOut.fz }, turning: { x: aeroOut.tx, y: aeroOut.ty, z: aeroOut.tz } };
+  };
+  const [mach, drag, lift]: [number[], number[], number[]] = [[], [], []];
+  let h = ahead;
+  let rides: { into: Vec3Tuple; up: Vec3Tuple } | null = null;
+  // (From the fastest down: by then it rides where it will for most of the way.)
+  for (const m of [...MACHS].reverse()) {
+    refreshAeroCoefficients(st, m);
+    const swing = (): Vec3 => v3.reject(air(h).turning, h);
+    for (let i = 0; i < SWINGS; i++) h = v3.normalize(v3.sub(h, v3.scale(v3.cross(swing(), h), 1 / (area * width))));
+    if (v3.angle(h, ahead) > BEHIND || v3.len(swing()) > AT_REST * area * width) return null;
+    const { force } = air(h);
+    const side = v3.reject(force, h);
+    mach.unshift(m);
+    drag.unshift(-v3.dot(force, h));
+    lift.unshift(v3.len(side));
+    rides ??= { into: v3.toTuple(h), up: v3.toTuple(v3.len(side) > 0 ? v3.normalize(side) : v3.anyOrthogonal(h)) };
+  }
+  return { ...rides!, kg: vessel.mp.mass, mach, drag, lift };
 }
 
 /** Thrusters pushing along each axis: a thruster asked to push that way gives its share, as the simulation fires it. */
@@ -675,7 +729,8 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
             q: qAlpha / STRAY_ANGLE,
             legs: legsOf(vessel, parts, size.below),
             shield: shieldOf(parts),
-            chutes: chutesOf(vessel, parts),
+            chutes: chutesOf(vessel, craft, parts),
+            glide: glideOf(vessel, parts),
           }
         : null,
     ...movesOf(parts, def.handling),
@@ -691,6 +746,8 @@ function drain(vessel: Vessel, burnt: ReadonlySet<string>): void {
 }
 
 const DROPS: ReadonlySet<string> = new Set(['decouple', 'jettisonLES', 'jettisonFairing', 'undock', 'releaseClamps']);
+/** (What goes when canopies open is still there for the whole way down to where they do.) */
+const dropsOnly = ({ actions }: VehicleDef['stages'][number]): boolean => actions.some((a) => DROPS.has(a.kind)) && !actions.some((a) => a.kind === 'deployParachute');
 
 /**
  * What the craft can do now, and in `next` what is left of it after each stage: legs under a lander are no use to the rocket below, and are
@@ -719,7 +776,7 @@ export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number =
     drain(work, names[i]!);
     const after = drops[i + 1];
     if (after === undefined && !(drops[i]!.dry > 0)) break;
-    fireTo(after?.stage ?? stages.findLastIndex((s) => s.actions.some((a) => DROPS.has(a.kind))));
+    fireTo(after?.stage ?? stages.findLastIndex(dropsOnly));
     const mine = indexOfCraft(work, at);
     if (mine < 0) break;
     chain.push(now(mine, names[i + 1] ?? new Set()));
