@@ -448,6 +448,11 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
   let morphEnabled = true;
   let rocksEnabled = true;
   let coverEnabled = true;
+  /** The rock field and the plants build their chunks inside a share of the time for uploads (0.6 and 0.5 ms of the default 2). */
+  const shareBuildTime = (): void => {
+    rocks?.setBuildBudget(0.3 * streamer.options.uploadMs);
+    cover?.setBuildBudget(0.25 * streamer.options.uploadMs);
+  };
   let castEnabled = true;
   let selectMs = 0;
   let prefetchMs = 0;
@@ -1409,6 +1414,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
         }
         if (covered.length > 0 && coverMeshes) cover = new CoverRenderer(ctx, provider, source, noiseView, covered, coverPipelines, coverMeshes);
       }
+      shareBuildTime();
       stepDone('cover');
       await between();
 
@@ -1721,8 +1727,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       },
       setUploadBudget(tiles: number, ms: number) {
         streamer.setUploadBudget(tiles, ms);
-        // The rock field gathers its chunks inside a share of the same time (0.6 ms of the default 2).
-        rocks?.setBuildBudget(0.3 * streamer.options.uploadMs);
+        shareBuildTime();
       },
       setMorphEnabled(on: boolean) {
         morphEnabled = on;
