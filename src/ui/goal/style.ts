@@ -23,6 +23,8 @@ export const GOAL_CSS = /* css */ `
 .goal-head { flex: none; display: flex; align-items: center; gap: calc(8 * var(--g)); padding-left: calc(14 * var(--g)); min-height: calc(46 * var(--g)); border-bottom: 1px solid ${C.line}; }
 .goal-head h2 { flex: 1; margin: 0; font-size: 1.05em; font-weight: 700; line-height: 1.2; }
 .goal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: calc(4 * var(--g)) calc(10 * var(--g)) calc(10 * var(--g)); }
+/* (Under a finger no bar shows that the list goes on: it fades out at the foot.) */
+@media (pointer: coarse) { .goal:not([data-form="desk"]) .goal-body { padding-bottom: calc(30 * var(--g)); -webkit-mask-image: linear-gradient(#000 calc(100% - 28 * var(--g)), transparent); mask-image: linear-gradient(#000 calc(100% - 28 * var(--g)), transparent); } }
 .goal button, .gstep button { appearance: none; pointer-events: auto; min-height: calc(46 * var(--g)); min-width: calc(46 * var(--g)); padding: 0 calc(14 * var(--g)); font: inherit; font-weight: 600; color: ${C.text}; background: rgba(150, 180, 220, 0.12); border: 1px solid ${C.line}; border-radius: calc(8 * var(--g)); cursor: pointer; touch-action: manipulation; }
 .goal button:hover, .gstep button:hover { background: rgba(120, 200, 255, 0.2); border-color: ${C.accent}; }
 .goal button.main, .gstep button.main { background: ${C.accent}; border-color: ${C.accent}; color: #04121a; }
@@ -101,8 +103,8 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep[data-all] .gstep-all { max-height: none; }
 .hud[data-form="tall"] .ph-cards:has(.gstep[data-all]:not([hidden])) .guide { display: none; }
 /* (News keeps its height beside the card, and what can be scrolled gives way; it stands over a card that has the sheet's place.) */
-.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep:not([hidden])) > .tc { flex: none; }
-.hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) > .tc { position: relative; inset: 0; z-index: 8; }
+.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep:not([hidden])) :is(.toast, .notice) { flex: none; }
+.hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) :is(.toast, .notice) { position: relative; z-index: 8; }
 /* (Where the cards have little room it opens in the place of the sheet, and closed it keeps its line and the way to skip a wait.) */
 .hud[data-short] .gstep[data-all] { position: fixed; z-index: 7; left: var(--sx); top: var(--sy); width: var(--sw); max-height: var(--sh); }
 .hud[data-short] .gstep:not([data-all]) .gstep-acts:not(:has([data-act="skip"]:not([hidden]))), .hud[data-short] .gstep:not([data-all]) .gstep-acts > :not([data-act="skip"]) { display: none; }

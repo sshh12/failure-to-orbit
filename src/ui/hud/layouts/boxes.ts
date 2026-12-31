@@ -59,7 +59,7 @@ export function phoneBoxes(on: ThumbScreen, text = 1): PhoneBoxes {
   const bottom = on.height - on.bottom - 10 * k;
   const under = strip.y + strip.h + gap;
   const { width, height } = on;
-  const readings = text > 1.5 ? 1 : text > 1.15 ? 2 : 3;
+  const readings = text > 1.5 ? 1 : text > 1.05 ? 2 : 3;
   if (form === 'wide') {
     const stick = boxOf('stick', on);
     const inner = boxOf('b', on);
