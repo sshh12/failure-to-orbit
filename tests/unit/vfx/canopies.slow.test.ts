@@ -238,6 +238,23 @@ describe('the canopies of a craft that has come down', () => {
     }
   });
 
+  it('say in every picture where and in what shape they were in the one before', () => {
+    const f = new Splashdown({ cut: 3 });
+    let last: CanopyPlacement[] = [];
+    f.until(20, () => {
+      for (const was of last) {
+        const p = f.drawn.find((x) => x.seed === was.seed)!;
+        expect(p.before).toEqual({ time: was.time, inflation: was.inflation, flutter: was.flutter, high: was.high });
+        // (Nothing was under it then: no point of the cloth was as low as what is there now.)
+        if (!was.surface) expect(p.before.high).toBeGreaterThan(p.radius);
+        expect(v3.dist(p.prevOrigin, was.origin)).toBeLessThan(1e-3);
+        expect(v3.dist(p.prevX, was.X) + v3.dist(p.prevZ, was.Z)).toBeLessThan(1e-3);
+      }
+      last = f.drawn;
+    });
+    expect(last).not.toHaveLength(0);
+  });
+
   it('do not notice the cut once they lie there', () => {
     const kept = new Splashdown({});
     const released = new Splashdown({ cut: 14 });

@@ -435,11 +435,14 @@ fn drape(ii: u32, w: vec3f, foot: vec3f, layer: f32, prev: bool) -> vec3f {
   let seed = canopies[ii].prevOrigin.w * TWO_PI;
   let out = w - select(canopies[ii].origin.xyz, canopies[ii].prevOrigin.xyz, prev);
   let flat = out - up * dot(out, up);
-  var q = vec2f(dot(flat, canopies[ii].axisX.xyz), dot(flat, canopies[ii].axisZ.xyz)) / R;
-  let drag = 0.085 * smoothstep(0.0, 0.3, -(canopies[ii].prevZ.w + dot(out, up)) / R) * vec2f(
+  let X = select(canopies[ii].axisX.xyz, canopies[ii].prevX.xyz, prev);
+  let Z = select(canopies[ii].axisZ.xyz, canopies[ii].prevZ.xyz, prev);
+  let high = select(canopies[ii].prevZ.w, canopies[ii].before.w, prev);
+  var q = vec2f(dot(flat, X), dot(flat, Z)) / R;
+  let drag = 0.085 * smoothstep(0.0, 0.3, -(high + dot(out, up)) / R) * vec2f(
     sin(dot(q, vec2f(1.9, 4.7)) + 3.0 * seed) + 0.5 * sin(dot(q, vec2f(-6.1, 7.3)) + 5.0 * seed),
     sin(dot(q, vec2f(5.3, -2.3)) + 7.0 * seed) + 0.5 * sin(dot(q, vec2f(4.1, 8.9)) + 2.0 * seed));
-  let along = canopies[ii].axisX.xyz * drag.x + canopies[ii].axisZ.xyz * drag.y;
+  let along = X * drag.x + Z * drag.y;
   let d = w - foot + R * (along - up * dot(along, up));
   q += drag;
   var level = 0.0;
