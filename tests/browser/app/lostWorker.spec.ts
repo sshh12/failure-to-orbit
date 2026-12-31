@@ -25,11 +25,11 @@ test('a phone that lost the file of every worker still has ground, ship and cabi
   await page.goto(appUrl('/?scenario=lunar-direct'));
   await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 90_000 });
   await page.evaluate(() => window.__test!.setView('cockpit'));
-  await page.evaluate(() => window.__test!.waitFrames(5));
+  // (The ground's, the ships' and the cabin's, which is asked for when the camera is inside.)
+  for (const name of ['worker', 'modelWorker', 'cabinWorker']) await expect.poll(() => lost.some((f) => new RegExp(`/${name}[-.]`).test(f)), `${name} was lost`).toBe(true);
   await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 40_000 });
+  await page.evaluate(() => window.__test!.waitFrames(30));
   await saveScreenshot(page, 'lite', 'lost-workers');
-  // (The ground's, the ships' and the cabin's.)
-  for (const name of ['worker', 'modelWorker', 'cabinWorker']) expect(lost.filter((f) => new RegExp(`/${name}[-.]`).test(f)), `${name} was lost`).not.toEqual([]);
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   await context.close();
 });
