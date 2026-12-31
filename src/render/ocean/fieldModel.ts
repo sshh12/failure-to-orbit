@@ -65,10 +65,8 @@ export const FIELD = {
   lines: 34,
   /**
    * Filaments come in bundles: runs of lineBundle cells, a share lineDense of which are dense (a cell of a dense run
-   * holds a filament with probability lineInBundle, of the others with lineOutside). (Until the round of
-   * 2026-12-02: half of the runs dense with 0.85 of their cells filled, and every filament an exact level set of the
-   * stream function: from 20 km up the bundles were five to eight evenly spaced, exactly parallel hairlines that
-   * closed into concentric rings around every eddy, the contours of a map.)
+   * holds a filament with probability lineInBundle, of the others with lineOutside). With half of the runs dense and most of
+   * their cells filled, the bundles would read from 20 km up as the contours of a map.
    */
   lineBundle: 6,
   lineDense: 0.35,

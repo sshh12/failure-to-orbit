@@ -1,6 +1,6 @@
 /**
  * Bake of the planet-fixed roughness field of brdf_water (WATER_FIELD_WGSL) into an r16float texture over the
- * near field, for the forward pass: evaluated per pixel there it cost 0.15 ms at 1440p, the texture costs one
+ * near field, for the forward pass: evaluated per pixel there it costs 0.15 ms at 1440p, the texture costs one
  * filtered sample. A fullscreen pass over the texture (core fullscreenPipeline, group 0 = frame): texel uv maps
  * to the plane offset centre + (uv - 0.5) x extent from this frame's reference point, and that point's wind-chart
  * position is formed from the reference point (the chart's origin) and oceanSphereOffset(plane) (the precise

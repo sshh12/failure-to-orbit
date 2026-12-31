@@ -1,7 +1,6 @@
 /**
- * The ocean's pipelines, none of which is created in a frame (the four of the near
- * field were made at their first use, and the display stood for 8.6 to 10.4 s the first time the sea was seen
- * from low down).
+ * The ocean's pipelines, none of which is created in a frame: made at their first use, the four of the near field would hold
+ * the display for 8 to 10 s.
  *
  * Every pipeline of the package is added here in the feature's `init`; the first `ready()` (the end of `init`)
  * starts the creation of all of them ahead and asynchronously (`shaders.warm`: `create...PipelineAsync` on the
