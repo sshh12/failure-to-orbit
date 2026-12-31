@@ -14,7 +14,7 @@ describe('the rings\' shadow for every pass (core-15, second half)', () => {
     expect(RINGS_WGSL).toContain('fn ringSunTransmittance(posRelCam: vec3f, sunDir: vec3f) -> f32 {');
     expect(RINGS_WGSL).toContain(`log2(max(2.0 * h * ${RING_DEPTH_WIDTH}.0, 1.0)), 0.0, ${RING_DEPTH_LEVELS - 1}.0)`);
     expect(RINGS_WGSL).toContain('textureSampleLevel(ringDepthTex, linearClamp');
-    const src = lightingSource('BINDINGS;', 'sites');
+    const src = lightingSource('BINDINGS;');
     expect(src).not.toContain('fn ringSunTransmittance');
     const binding = '@group(2) @binding(8) var ringDepthTex: texture_2d_array<f32>;';
     const at = src.indexOf(binding);

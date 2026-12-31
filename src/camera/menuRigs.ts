@@ -345,16 +345,6 @@ export function transitExposure(plan: Pick<TransitPlan, 'startEv' | 'padEv'> & {
   return { targetEv100: plan.startEv + (x.siteNightEv - plan.startEv) * toSite + (x.padNightEv - x.siteNightEv) * toPad, rateEvPerS };
 }
 
-/**
- * Whether the turntable (the Hangar, Choose a craft, the stages apart, the preview of Settings > Graphics) turns by
- * itself. BY NIGHT IT STANDS STILL unless the player turns it (review 2, N-A): while the camera moves, the pad's
- * lamps bloom into flat white discs on the stack, and a camera that stands has small lamp points (the render
- * core's, request shell-menu-9, open: twelve still bearings are its evidence). Less motion stops it at any hour.
- */
-export function turntableDrifts(night: boolean, reducedMotion: boolean): boolean {
-  return !night && !reducedMotion;
-}
-
 /** How many times faster the dive runs along its path while nothing of where it goes is in the picture. */
 export const TRANSIT_DARK_PACE = 3;
 

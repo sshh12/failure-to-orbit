@@ -45,7 +45,7 @@ import { coreOf, type TemporalFeature } from '@/render/core/coreApi';
 import { instanceRows } from '@/render/core/mesh/instanceRows';
 import { CASCADE_RADII } from '@/render/core/shadows/cascadeMath';
 import type { FarItem, Tint } from './farModel';
-import { composeItem, newItemPose, type PosePair } from './instancePose';
+import { composeItem, newItemPose, newItemState, rowsMul, stoodBefore, type ItemState, type PosePair } from './instancePose';
 import { DEFAULT_LOD_PIXELS, LodSelector, newLodState, type LodState } from './lod';
 import { registerCoarseTextures } from './materials';
 import { hollowPart, type BuiltModels } from './modelBuild';
@@ -203,8 +203,8 @@ interface PartEntry {
   models: PartModels;
   visual: PartVisual;
   anim: PartAnim;
-  /** LOD state of each item the pose emits, in emit order. */
-  lodStates: LodState[];
+  /** What is kept of each item the pose emits, in emit order. */
+  lodStates: ItemState[];
   /** Anim states of the engines mounted on this part (their soot stains it). */
   engineAnims: PartAnim[];
   panel: number | null;
@@ -221,7 +221,7 @@ interface PartEntry {
 interface RestItem {
   entry: PartEntry;
   model: string;
-  state: LodState;
+  state: ItemState;
   /** Model -> vessel, 3x4 row by row, and the largest scale in it. */
   rows: Float64Array;
   scale: number;
@@ -352,19 +352,6 @@ const largest = (s: PoseOpts['scale']): number => (s ? Math.max(Math.abs(s[0]), 
 const NO_OPTS: PoseOpts = {};
 /** The vessel in its own axes: an item composed with it is where it is in the vessel. */
 const AT_VESSEL: PosePair = { originRelCam: v3.zero(), q: { x: 0, y: 0, z: 0, w: 1 }, prevOriginRelCam: v3.zero(), prevQ: { x: 0, y: 0, z: 0, w: 1 } };
-
-/** out = a * b, both 3x4 row by row. */
-function rowsMul(out: Float64Array, a: Float64Array, b: Float64Array): void {
-  for (let r = 0; r < 12; r += 4) {
-    const x = a[r]!;
-    const y = a[r + 1]!;
-    const z = a[r + 2]!;
-    out[r] = x * b[0]! + y * b[4]! + z * b[8]!;
-    out[r + 1] = x * b[1]! + y * b[5]! + z * b[9]!;
-    out[r + 2] = x * b[2]! + y * b[6]! + z * b[10]!;
-    out[r + 3] = x * b[3]! + y * b[7]! + z * b[11]! + a[r + 3]!;
-  }
-}
 
 export function createVesselVisualFeature(options: VesselVisualOptions = {}): VesselVisualFeature {
   const exteriorGlass = options.exteriorGlass ?? true;
@@ -643,10 +630,12 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   const itemPose = newItemPose();
   const rows = new Float64Array(12);
   const prevRows = new Float64Array(12);
+  const ownRows = new Float64Array(12);
   const vesselRows = new Float64Array(12);
   const prevVesselRows = new Float64Array(12);
   const look: InstanceLook & { fade: number } = { bodyFixed: false, fade: 1 };
   const lodSelector = new LodSelector();
+  let frameIndex = 0;
 
   /** This frame's parts of a vessel, in the plan's order, with their states advanced; their liveries. */
   const advance = (vessel: VesselSnapshot, plan: VesselPlan, dt: number, live: boolean): void => {
@@ -682,11 +671,17 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     }
   };
 
-  /** `rows` := the item in its vessel. */
-  const placeInVessel = (part: PartSnapshot, pos: Parameters<PoseSink>[1], rot: Parameters<PoseSink>[2], opts: PoseOpts): void => {
+  /** `rows`, `prevRows` := an item that stands at `own` in the vessel at hand, now and in the picture before. */
+  const placeItem = (own: Float64Array, state: ItemState, model: string): void => {
+    rowsMul(rows, vesselRows, own);
+    rowsMul(prevRows, prevVesselRows, stoodBefore(state, frameIndex, model, own));
+  };
+
+  /** `out` := the item in its vessel. */
+  const placeInVessel = (part: PartSnapshot, pos: Parameters<PoseSink>[1], rot: Parameters<PoseSink>[2], opts: PoseOpts, out = rows): void => {
     composeItem(itemPose, AT_VESSEL, part.localPos, part.localRot, pos, rot);
     const s = opts.scale;
-    instanceRows(rows, itemPose.originRelCam, itemPose.q, s ? s[0] : 1, s ? s[1] : 1, s ? s[2] : 1);
+    instanceRows(out, itemPose.originRelCam, itemPose.q, s ? s[0] : 1, s ? s[1] : 1, s ? s[2] : 1);
   };
 
   /** The sphere round the craft as it is posed now. */
@@ -725,8 +720,9 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const fromBody = v3.sub(centre, body.centerRelCam);
     const r = Math.max(v3.len(fromBody), 1);
     const height = Math.max(0, r - defs.bodies[vessel.bodyId]!.radius);
-    const sinEl = v3.dot(fromBody, body.sunDir) / r;
-    return viewCull.visible(centre, reach, v3.neg(body.sunDir), sinEl > LOW_SUN_SIN ? (height + reach + SHADOW_DROP) / sinEl : Infinity);
+    const light = frame.shadowDirRoot ?? body.sunDir;
+    const sinEl = v3.dot(fromBody, light) / r;
+    return viewCull.visible(centre, reach, v3.neg(light), sinEl > LOW_SUN_SIN ? (height + reach + SHADOW_DROP) / sinEl : Infinity);
   };
 
   /** Add the item whose place `rows` and `prevRows` hold (camera-relative) to the batches: the LOD the camera sees, and its casters. */
@@ -765,22 +761,17 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   const shining = (opts: PoseOpts): boolean => (opts.emissive ?? 0) > 0 || (opts.temperature ?? 0) > GLOW_TEMPERATURE;
 
   /** The craft from its parts, posed now (`only` the items that shine: what is drawn beside a far model). */
-  const drawPosed = (plan: VesselPlan, parent: PosePair, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, onlyShining: boolean): void => {
+  const drawPosed = (plan: VesselPlan, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, onlyShining: boolean): void => {
     for (const e of plan.entries) {
       const part = e.part;
       if (!part || (onlyShining && !e.shines)) continue;
       let item = 0;
       e.visual.pose(e.input, (model, pos, rot, opts = NO_OPTS) => {
-        const state = (e.lodStates[item++] ??= newLodState());
+        const state = (e.lodStates[item++] ??= newItemState());
         if ((model === 'glass' && !glass) || (onlyShining && !shining(opts))) return;
-        composeItem(itemPose, parent, part.localPos, part.localRot, pos, rot);
-        const s = opts.scale;
-        const sx = s ? s[0] : 1;
-        const sy = s ? s[1] : 1;
-        const sz = s ? s[2] : 1;
-        instanceRows(rows, itemPose.originRelCam, itemPose.q, sx, sy, sz);
-        instanceRows(prevRows, itemPose.prevOriginRelCam, itemPose.prevQ, sx, sy, sz);
-        addItem(e, part, model, state, largest(s), opts, fade, casts, fineCasts);
+        placeInVessel(part, pos, rot, opts, ownRows);
+        placeItem(ownRows, state, model);
+        addItem(e, part, model, state, largest(opts.scale), opts, fade, casts, fineCasts);
       });
     }
   };
@@ -808,7 +799,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     if (plan.rest && looksLike(plan, plan.rest.from, glass)) return plan.rest;
     const items: RestItem[] = [];
     poseItems(plan, (entry, part, item, model, pos, rot, opts = NO_OPTS) => {
-      const state = (entry.lodStates[item] ??= newLodState());
+      const state = (entry.lodStates[item] ??= newItemState());
       if (model === 'glass' && !glass) return;
       placeInVessel(part, pos, rot, opts);
       items.push({ entry, model, state, rows: rows.slice(), scale: largest(opts.scale), opts: { ...opts } });
@@ -816,14 +807,11 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     return (plan.rest = { items, from: posedFrom(plan, glass) });
   };
 
-  const drawResting = (rest: Rest, parent: PosePair, casts: boolean, fineCasts: boolean, fade: number): void => {
-    instanceRows(vesselRows, parent.originRelCam, parent.q, 1, 1, 1);
-    instanceRows(prevVesselRows, parent.prevOriginRelCam, parent.prevQ, 1, 1, 1);
+  const drawResting = (rest: Rest, casts: boolean, fineCasts: boolean, fade: number): void => {
     for (const it of rest.items) {
       const part = it.entry.part;
       if (!part) continue;
-      rowsMul(rows, vesselRows, it.rows);
-      rowsMul(prevRows, prevVesselRows, it.rows);
+      placeItem(it.rows, it.state, it.model);
       addItem(it.entry, part, it.model, it.state, it.scale, it.opts, fade, casts, fineCasts);
     }
   };
@@ -897,7 +885,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     }
   };
 
-  const drawFar = (far: FarModel, plan: VesselPlan, parent: PosePair, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, frameIndex: number): void => {
+  const drawFar = (far: FarModel, plan: VesselPlan, parent: PosePair, glass: boolean, fade: number, casts: boolean, fineCasts: boolean): void => {
     const handle = far.handle!;
     far.usedAt = frameIndex;
     const anchor = anchorOf(plan);
@@ -921,15 +909,17 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     }
     stats.instances++;
     stats.far++;
-    drawPosed(plan, parent, glass, fade, false, false, true);
+    drawPosed(plan, glass, fade, false, false, true);
   };
 
   /** One craft into the batches: its far model, its parts, or for a moment one dithered over the other. */
   const drawVessel = (frame: FrameContext, vessel: VesselSnapshot, plan: VesselPlan, parent: PosePair, centre: Vec3, fade: number, atRest: boolean): void => {
     const glass = exteriorGlass && frame.camera.insideVesselId !== vessel.id;
     look.bodyFixed = atRest;
-    const sun = frame.sun.dirRoot;
-    const fineCasts = v3.len(v3.addScaled(centre, sun, -v3.dot(centre, sun))) - plan.radius * BOUNDS_SLACK < FINE_CASTER_REACH;
+    instanceRows(vesselRows, parent.originRelCam, parent.q, 1, 1, 1);
+    instanceRows(prevVesselRows, parent.prevOriginRelCam, parent.prevQ, 1, 1, 1);
+    const light = frame.shadowDirRoot ?? frame.sun.dirRoot;
+    const fineCasts = v3.len(v3.addScaled(centre, light, -v3.dot(centre, light))) - plan.radius * BOUNDS_SLACK < FINE_CASTER_REACH;
     // ---- far or not
     const far = plan.far;
     const size = lodSelector.sizePxAt(centre.x, centre.y, centre.z, plan.radius);
@@ -952,13 +942,13 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const { solid, fading } = level;
     const over = fade * level.fade;
     const at = (lod: number, coverage: number, casts: boolean): void => {
-      if (lod === 1) drawFar(far.model!, plan, parent, glass, coverage, casts, fineCasts, frame.frameIndex);
+      if (lod === 1) drawFar(far.model!, plan, parent, glass, coverage, casts, fineCasts);
       else if (atRest) {
-        drawResting(restOf(plan, glass), parent, casts, fineCasts, coverage);
+        drawResting(restOf(plan, glass), casts, fineCasts, coverage);
         stats.resting++;
       } else {
         plan.rest = null;
-        drawPosed(plan, parent, glass, coverage, casts, fineCasts, false);
+        drawPosed(plan, glass, coverage, casts, fineCasts, false);
       }
     };
     at(solid, fade, true);
@@ -1059,6 +1049,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       elapsed = Number.isFinite(lastUt) ? Math.max(0, snapshot.ut - lastUt) : 0;
       const dt = Math.min(3600, elapsed);
       lastUt = snapshot.ut;
+      frameIndex = frame.frameIndex;
       lodSelector.begin(frame);
       viewCull.begin(frame);
       batch.begin(frame);

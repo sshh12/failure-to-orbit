@@ -38,6 +38,8 @@ export interface PictureRenderer extends Renderer {
   readonly context: RenderContext;
   readonly resources: PictureResources;
   readonly canvas: HTMLCanvasElement;
+  /** False after a `render` that left the canvas with the picture before it (the full renderer, just after a cut). */
+  readonly canvasDrawn?: boolean;
   readonly frameContext: FrameContext | null;
   /** A frame-exact capture is being made or is on screen. */
   readonly holding: boolean;
@@ -350,7 +352,10 @@ export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<Pi
       const homing = f.inMenu ? null : (g.embodiment?.friends.homing ?? null);
       if (menu.afterRender() || homing === 'arrived') stageFade.begin();
       else if (menu.stageHeld() || homing === 'away') stageFade.hold();
-      else if (menu.stageMayChange() || homing === 'asked') stageFade.keep();
+      else if (menu.stageMayChange() || homing === 'asked') {
+        // (A frame that left the canvas as it was has no picture to copy: the one kept before it is still the last seen.)
+        if (renderer.canvasDrawn !== false) stageFade.keep();
+      }
       else stageFade.idle();
     },
     fadeStats: () => stageFade?.stats() ?? null,
