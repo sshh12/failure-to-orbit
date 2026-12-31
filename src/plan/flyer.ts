@@ -361,7 +361,8 @@ export class Flyer {
     this.flight = null;
     this.idle = this.retry = view.tick;
     const next = this.plan?.legs[this.index + 1];
-    if (next === undefined || leg.primitive === 'powered' || leg !== this.plan!.legs[this.index] || view.tick - this.plan!.madeAt > ticks(FRESH) || !fits(next.entry, view)) return;
+    // (Whatever it waited for: it looks whether that is so before it goes on.)
+    if (next === undefined || leg.primitive === 'powered' || leg.kind === 'wait-for' || leg !== this.plan!.legs[this.index] || view.tick - this.plan!.madeAt > ticks(FRESH) || !fits(next.entry, view)) return;
     this.index++;
     this.vain = 0;
     this.begin(next, view.tick);

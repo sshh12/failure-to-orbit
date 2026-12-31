@@ -16,7 +16,7 @@ import { apsidesOf, bodyOf, floorOf, inOrbit, lowOf } from '../body';
 import { before, berthOf, type Berth, gateOf, halfWidth, keepOut, keepsUp, kgToDock, outside, type Pair, thrustersOf, wayRound, weakest } from '../laws/approach';
 import { inTime } from '../laws/burn';
 import { apsesOf, toShip, trailing } from '../laws/meet';
-import { alongWith, goesNow, isUnderWay, nextTurn, othersAt, PLACE, placeByName, placeOf, QUEUE, type Station } from '../laws/queue';
+import { alongWith, beginsTurn, goesNow, isUnderWay, nextTurn, othersAt, PLACE, placeByName, placeOf, QUEUE, type Station } from '../laws/queue';
 import type { Beside } from '../legs/close-in';
 import { toBurn } from '../legs/burn';
 import { craftOf } from '../requirements';
@@ -44,6 +44,8 @@ const ROOM = 2;
 const STRAIGHT = 5 * DEG;
 /** What waits for a piece of which nothing is to be seen looks again after this long, s, and rests until then. */
 export const SELDOM = 900;
+/** It waits no longer once its thrusters have only this many times what docking takes: that can still be done then, or something else. */
+const KEEPS = 1.4;
 /** It has come to rest beside the other, m/s; m the way there ends beside its point. */
 const RESTS = 0.2;
 const BESIDE = 10;
@@ -315,11 +317,11 @@ function toQueue(scene: Scene, nth: number, began: number): LegDraft | null {
 
 const waiting = (s: PlanState, now: string, next: string, until: number, rests = false): LegDraft => leg('wait-for', now, next, { params: { rests }, entry: orbital(s.body), exit: { frame: s.frame }, clock: { warp: false, until } });
 
-/** kg the thrusters have more than they need to dock from here and to come away again. */
-function spare({ s, caps, w, target }: Scene): number {
+/** What the thrusters have, by what they need to dock from here and to come away again. */
+function lasts({ s, caps, w, target }: Scene): number {
   const by = thrustersOf(s, caps, w);
   const has = by.resource === null ? 0 : Math.min(s.resources[by.resource] ?? 0, caps.space?.rcsKg ?? 0);
-  return has - kgToDock(s, by, v3.dist(s.r, target.r));
+  return has / kgToDock(s, by, v3.dist(s.r, target.r));
 }
 
 /** To a station that has no port for it yet: behind that, until `awaited` is there, as long as what is left leads on from there as well. */
@@ -330,12 +332,11 @@ export function waitBehind(state: PlanState, caps: Capabilities, w: PlanWorld, {
   if ('no' in scene) return scene;
   if (!isOrbiting(scene)) return up(scene, began);
   if (!isNear(scene)) return reaches(scene, began, nth);
-  const first = settled(scene, began, nth, null) ?? toQueue(scene, nth, began);
-  if (first !== null) return first;
-  // (What comes after the wait is another plan: it begins with that piece in its place.)
   const { s } = scene;
-  if (s.tick !== began) return 'done';
-  if (spare(scene) < 0) return { no: `${awaited} has not come. It keeps what its thrusters have left, to dock or to come home.` };
+  const first = settled(scene, began, nth, null) ?? toQueue(scene, nth, began);
+  // (What comes after the wait is another plan: it begins with that piece in its place.)
+  if (first !== null || s.tick !== began) return first ?? 'done';
+  if (lasts(scene) < KEEPS) return { no: `${awaited} has not come. It keeps what its thrusters have left, to dock or to come home.` };
   // (With nobody on the way in or out it will not be there so soon.)
   const station = stationOf(scene);
   const isSoon = othersAt(station).some((x) => isUnderWay(station, x));
@@ -398,7 +399,8 @@ export function meet(nth: Nth, ...[state, caps, w, goal, began]: Parameters<Rung
     const back = isTaken || comes ? toQueue(scene, mine, began) : null;
     if (back !== null) return back;
     // (Of the others it is known where they are now, and no more. With little left it does not wait for them.)
-    const isTurn = !comes || s.tick !== began || spare(scene) < 0 || goesNow(stationOf(scene), nth, othersAt(stationOf(scene)));
+    const station = stationOf(scene);
+    const isTurn = !comes || lasts(scene) < 1 || (s.tick === began ? goesNow(station, nth, othersAt(station)) : beginsTurn(s.tick, nth));
     // (Another may be through sooner than it said: a wait that has begun is a short one.)
     let until = nextTurn(s.tick, mine);
     while (s.tick !== began && until < most && !isFree(until)) until = nextTurn(until, mine);

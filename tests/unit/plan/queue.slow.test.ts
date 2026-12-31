@@ -73,19 +73,32 @@ describe('a piece that comes before the one it is joined to', () => {
   }, 900_000);
 
   it('gives up while it can still dock or come home, and says what has not come', () => {
-    const sky = new Sky(s, [station(), comer('mine', 1200)], 'earth', yard(() => ({ one: { port: ENDS[1]! }, two: { wait: 'one' } })));
+    const mine = comer('mine', 1200);
+    const burns = (share: number): void => {
+      for (const p of mine.parts) p.def.resources?.forEach((r, i) => r.resource === 'RCSProp' && (p.resources[i]! *= share));
+    };
+    // (With half of it left and losing some all the time: else it would wait there for days.)
+    burns(0.5);
+    let stands = false;
+    const sky = new Sky(s, [station(), mine], 'earth', yard(() => ({ one: { port: ENDS[1]! }, two: stands ? { port: ENDS[0]! } : { wait: 'one' } })));
     const pilot = sky.auto('mine', goal('mine-load', 'two'));
-    sky.run(48 * 3600, () => {
-      // (So long that it would take days: its thrusters lose something all the time.)
-      const v = sky.vessel('mine')!;
-      for (const p of v.parts) p.def.resources?.forEach((r, i) => r.resource === 'RCSProp' && (p.resources[i]! *= 0.99999));
-    });
+    sky.run(12 * 3600, () => burns(0.999998));
     expect(pilot.end).toEqual({ kind: 'failed', why: '"one" has not come. It keeps what its thrusters have left, to dock or to come home.' });
+    // Whoever is asked what is to become of it has the choice.
+    expect(sky.plan('mine', { kind: 'dispose' }).ok).toBe(true);
+    stands = true;
+    expect(sky.plan('mine', goal('mine-load', 'two')).ok).toBe(true);
   }, 900_000);
 });
 
-it('two that come at once wait at places of their own and go in one after the other', () => {
-  const sky = new Sky(s, [station(), comer('first', 5000), comer('second', 5000, { x: 150, y: 0, z: 200 })], 'earth', yard(() => ({ one: { port: ENDS[1]! }, two: { port: ENDS[0]! } })));
+it.each([
+  { from: 'afar', behind: [5000, 5000], beside: { x: 150, y: 0, z: 200 }, still: 0 },
+  // (They have all but stopped where they wait: the next look is only some seconds later.)
+  { from: 'their places', behind: [1000, 1200], beside: v3.zero(), still: 0.4 },
+])('two that come at once from $from go in one after the other', ({ behind, beside, still }) => {
+  const [first, second] = [comer('first', behind[0]!), comer('second', behind[1]!, beside)];
+  for (const v of [first, second]) v.v = v3.addScaled(v.v, v3.normalize(v.v), still);
+  const sky = new Sky(s, [station(), first, second], 'earth', yard(() => ({ one: { port: ENDS[1]! }, two: { port: ENDS[0]! } })));
   const pilots = [sky.auto('first', goal('first-load', 'one')), sky.auto('second', goal('second-load', 'two'))];
   let [least, both] = [Infinity, 0];
   const isIn = (id: string): boolean => sky.vessel(id) !== sky.vessel('station') && away(sky, id, 'station') < 900;

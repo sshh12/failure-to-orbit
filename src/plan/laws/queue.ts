@@ -19,12 +19,13 @@ export const PLACE = 200;
 const PLACES = 8;
 /** So long, s, it is the turn of a place to set out: by the end of it anybody can see who does. */
 const TURN = 30;
-/** One that waits goes along with the station, slower than this, m/s, and turns no faster than this, rad/s. */
+/** One that waits goes along with the station, slower than this, m/s, and turns no faster than this, rad/s. Nearer than the first place whoever is about to dock may be nearly as still. */
 const GOES = 0.2;
+const CREEPS = 0.03;
 const TURNS = 0.15 * DEG;
 /** Within this angle from the line of the places it comes out on their side, rad. */
 const SIDE = 45 * DEG;
-/** Nearer than this, m, it is the craft itself that was seen. */
+/** Nearer to each other than this, m, two that are seen are parts of one vessel. */
 const ITSELF = 1;
 
 export interface Station {
@@ -47,7 +48,9 @@ function seenAt({ s, w, mu, host, target }: Station, distance: number): { craft:
   const apart: PlanState['apart'] = { dockedTo: null, loads: [], kg: s.kg, stages: [], resources: {}, carried: false, share: [], at: v3.zero(), turned: quat.identity() };
   const id = w.near({ ...s, craft: host, dockedTo: null, loads: [], stages: [], apart, r: r0, v: v0 });
   const craft = id === null ? null : w.craft(id, s.tick);
-  return craft === null || v3.dist(craft.r, s.r) < ITSELF ? null : { craft, away: v3.dist(craft.r, r0) };
+  // (A plan asks for where it will be; what is seen is where it goes from here.)
+  const own = w.craft(s.craft, s.tick);
+  return craft === null || (own !== null && v3.dist(craft.r, own.r) < ITSELF) ? null : { craft, away: v3.dist(craft.r, r0) };
 }
 
 /** How what waits at `r` goes along with another craft: two at rest behind each other on one orbit differ in speed, its direction turns on the way from one to the other. */
@@ -57,7 +60,7 @@ export const alongWith = (other: Pick<SeenCraft, 'r' | 'v'>, r: Vec3): Vec3 => v
 export function isUnderWay({ target }: Station, { r, v, w }: SeenCraft): boolean {
   const at = v3.sub(r, target.r);
   const goes = v3.sub(v, alongWith(target, r));
-  if (v3.len(goes) <= GOES) return v3.len(w) > TURNS;
+  if (v3.len(goes) <= (v3.len(at) < QUEUE - PLACE / 2 ? CREEPS : GOES)) return v3.len(w) > TURNS;
   return v3.dot(goes, at) <= 0 || v3.angle(at, v3.neg(target.v)) < SIDE;
 }
 
@@ -82,6 +85,9 @@ export function goesNow(at: Station, nth: number, others: readonly SeenCraft[]):
   const turn = Math.floor(at.s.tick / (TURN * TICKS_PER_SECOND)) % PLACES;
   return others.length === 0 || (turn === nth % PLACES && !others.some((x) => isUnderWay(at, x)));
 }
+
+/** Whether its turn begins at that tick: what a plan reckons with for later, when nobody can say yet who else is about. */
+export const beginsTurn = (tick: number, nth: number): boolean => tick % (PLACES * TURN * TICKS_PER_SECOND) === (nth % PLACES) * TURN * TICKS_PER_SECOND;
 
 /** The tick at which it is next its turn. */
 export function nextTurn(tick: number, nth: number): number {
