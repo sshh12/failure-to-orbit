@@ -14,7 +14,7 @@ import { coreOf } from '../../core/coreApi';
 import type { LiteRenderer } from '../renderer';
 import { createLiteCabinFeature, type CabinSource, type LiteCabinFeature } from './cabin';
 import { createLiteEffectsFeature, type EffectsOptions, type LiteEffectsFeature } from './effects';
-import { GeneratedLooks, keptLooks, materialOf } from './generated';
+import { keptLooks, materialOf } from './generated';
 import { createLitePads, onGround, type LitePads } from './pads';
 import { ThingDrawer } from './things';
 import { createLiteVessels, type LiteVessels } from './vessels';
@@ -45,7 +45,7 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
   const { meshes } = renderer;
   const report = (message: string): void => coreOf(renderer.context).reportError(message);
   registerCoarseTextures(meshes);
-  const generated = options.models ? new GeneratedLooks(defs, options.models, report) : keptLooks(defs, report);
+  const generated = keptLooks(defs, report, options.models);
   const looks = new LookStore([...(options.looks ? [options.looks] : []), generated], report);
   const tones = new Map<string, Vec3Tuple | null>();
   const onSite = new Map<string, PbrMaterialDef>();
@@ -68,8 +68,8 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
 }
 
 /** Have these parts built before there is a renderer to draw them with. */
-export async function buildAhead(defs: DefLibrary, parts: readonly string[], report: (message: string) => void): Promise<void> {
-  const looks = keptLooks(defs, report);
+export async function buildAhead(defs: DefLibrary, parts: readonly string[], report: (message: string) => void, models?: ModelSource): Promise<void> {
+  const looks = keptLooks(defs, report, models);
   await Promise.all(parts.map((id) => (looks.poser(id), looks.ask(id, 3))));
 }
 

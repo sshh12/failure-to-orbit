@@ -140,10 +140,10 @@ test('the full picture takes over behind the menu without a stutter as it fades 
 });
 
 for (const [name, query, device] of [
-  ['the full picture', '/?scenario=lunar-direct&mute=1', { viewport: { width: 1600, height: 900 } }],
-  ['a phone', '/?scenario=lunar-direct&mute=1', devices['iPhone 14 Pro landscape']],
+  ['the full picture', '/?scenario=lunar-direct&mute=1&coredebug=1', { viewport: { width: 1600, height: 900 } }],
+  ['a phone', '/?scenario=lunar-direct&mute=1&coredebug=1', devices['iPhone 14 Pro landscape']],
 ] as const) {
-  test(`a graphics card that is lost in flight, on ${name}: the craft flies on and the picture is back within two seconds`, async ({ browser }) => {
+  test(`a graphics card that is lost in flight, on ${name}: the craft flies on, and is seen again within two seconds`, async ({ browser }) => {
     test.setTimeout(300_000);
     const context = await browser.newContext(device);
     await watched(context);
@@ -164,11 +164,15 @@ for (const [name, query, device] of [
       while (document.documentElement.dataset['graphics'] === 'lost') await new Promise((r) => requestAnimationFrame(r));
       const frames = window.__app!.frames();
       while (window.__app!.frames() < frames + 2) await new Promise((r) => requestAnimationFrame(r));
-      return performance.now() - at;
+      const picture = performance.now() - at;
+      const craft = (): { things: number; triangles: number } => (window.__features!['vessels'] as unknown as { stats: { things: number; triangles: number } }).stats;
+      while (!(craft().things > 0 && craft().triangles > 0) && performance.now() - at < 15_000) await new Promise((r) => requestAnimationFrame(r));
+      return { picture, ship: performance.now() - at };
     });
-    console.log(`[picture] ${name}: the card lost, the picture back after ${back.toFixed(0)} ms (${await steps(page)})`);
-    expect(back).toBeLessThan(2000);
-    // (The sky, the flame and the instruments are there at once; the hull, the pad and the ground are made again.)
+    await saveScreenshot(page, 'gate', `loss-${file}-back`);
+    console.log(`[picture] ${name}: the card lost, the picture back after ${back.picture.toFixed(0)} ms, the ship in it after ${back.ship.toFixed(0)} ms (${await steps(page)})`);
+    expect(back.ship).toBeLessThan(2000);
+    // (The ground is made again.)
     await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 30_000, polling: 'raf' });
     const whole = await page.evaluate((t) => performance.now() - t, at);
     console.log(`[picture] ${name}: the craft, the pad and the ground are whole after ${(whole / 1000).toFixed(1)} s`);

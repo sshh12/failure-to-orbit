@@ -43,14 +43,14 @@ const LIBRARY_PAINT = 'paint';
 const MEAN = '.mean';
 let ownPaint: PbrMaterialDef | null = null;
 
-const kept = new WeakMap<DefLibrary, GeneratedLooks>();
+const kept = new WeakMap<ModelSource, GeneratedLooks>();
 /**
- * What the page has built of its library. It outlives a renderer: the one that takes the place of a renderer whose graphics card
+ * What a source has built for the page. It outlives a renderer: the one that takes the place of a renderer whose graphics card
  * is gone has the craft from its first frame on, not when a worker has built every part of it once more.
  */
-export function keptLooks(defs: DefLibrary, report: (message: string) => void): GeneratedLooks {
-  let looks = kept.get(defs);
-  if (!looks) kept.set(defs, (looks = new GeneratedLooks(defs, sharedModelSource(defs), report)));
+export function keptLooks(defs: DefLibrary, report: (message: string) => void, models = sharedModelSource(defs)): GeneratedLooks {
+  let looks = kept.get(models);
+  if (!looks) kept.set(models, (looks = new GeneratedLooks(defs, models, report)));
   return looks;
 }
 
