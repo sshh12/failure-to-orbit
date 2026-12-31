@@ -35,6 +35,10 @@ export const ALWAYS_EVERY_FRAME = 2;
 export const INTERIOR_CASCADE_RADIUS = 6;
 /** Upper bound on cascades re-rendered every frame (GPU cost guard). */
 export const MAX_EVERY_FRAME = 4;
+/** The longest a cascade captured in turn waits for its next capture, frames. */
+const LONGEST_TURN = 8;
+/** Whether a cascade captured in turn may hold a caster that comes this far over the ground in a frame, m: until the next capture it is not half a texel off. */
+export const heldInTurn = (moved: number, texelSize: number): boolean => moved * LONGEST_TURN <= texelSize / 2;
 /** Staggered cascades are re-captured early when their light has moved this much in the anchor frame (rad). */
 export const SUN_DRIFT_LIMIT = (0.05 * Math.PI) / 180;
 /** ... or when the camera has left the central part of a camera-fitted cascade (fraction of its radius). */
@@ -291,6 +295,11 @@ export interface PlanVessel {
   boundingRadius: number;
   /** It stands still on its body: a body-fixed caster, which a cascade captured in turn holds as it holds a structure. */
   atRest?: boolean;
+  /**
+   * How far it comes over its body in a frame, m: of a thing that stands about, low over the ground as a structure is.
+   * A map that is captured in turn holds it like one for as long as it hardly moves in there (`heldInTurn`).
+   */
+  moved?: number;
 }
 
 export interface PlanInput {
@@ -371,7 +380,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
       // A moving caster needs this cascade every frame unless it and the room for its shadow sit wholly
       // inside the finer cascade, or it is smaller than a few texels here.
       const insideFiner = i > 0 && d + 4 * v.boundingRadius < prevR;
-      if (insideFiner || texelOf(r) > v.boundingRadius / 4) continue;
+      if (insideFiner || texelOf(r) > v.boundingRadius / 4 || (v.moved !== undefined && heldInTurn(v.moved, texelOf(r)))) continue;
       if (v.atRest) holdsResting = true;
       else needsEveryFrame = true;
     }
@@ -618,7 +627,7 @@ export class CascadeScheduler {
       if (!cap || !sameAnchor || cap.radius !== d.radius) render = true;
       else if (d.everyFrame) render = true;
       else {
-        const period = staggerRank < 2 ? 2 : staggerRank < 4 ? 4 : 8;
+        const period = staggerRank < 2 ? 2 : staggerRank < 4 ? 4 : LONGEST_TURN;
         if ((input.frame + staggerRank) % period === 0) render = true;
         else if (fit.changed) render = true;
         else if (v3.angle(cap.lz, sunAnchor) > SUN_DRIFT_LIMIT) render = true;

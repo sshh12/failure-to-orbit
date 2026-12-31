@@ -129,7 +129,13 @@ export class ShadowSystem {
             ...(def.shape ? { sphere: { centerRelCam: bodyToSphere(def, b, b.centerRelCam), sunDirRoot: bodyToSphere(def, b, b.sunDir), stretch: def.radius / Math.min(def.shape.equatorialRadius, def.shape.polarRadius) } } : {}),
           };
         }),
-      vessels: frame.vessels.map((v, i) => ({ id: v.id, originRelCam: v.originRelCam, q: v.q, boundingRadius: snapshot.vessels[i]?.boundingRadius ?? 10, atRest: v.atRest })),
+      vessels: [
+        ...frame.vessels.map((v, i) => ({ id: v.id, originRelCam: v.originRelCam, q: v.q, boundingRadius: snapshot.vessels[i]?.boundingRadius ?? 10, atRest: v.atRest })),
+        ...(snapshot.standing ?? []).flatMap(({ craft, radius }) => {
+          const pose = frame.vesselPose(craft);
+          return pose ? [{ id: craft, originRelCam: pose.originRelCam, q: pose.q, boundingRadius: radius, moved: pose.moved ?? Infinity }] : [];
+        }),
+      ],
       insideVesselId: camera.kind === 'interior' ? camera.insideVesselId : null,
       fovY: camera.fovY,
       renderHeight: frame.renderSize[1],

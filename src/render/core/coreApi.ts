@@ -114,6 +114,14 @@ export interface CoreApi {
    * multiples of 16, so `sequenceIndex() & 15` equals `frame.frameIndex & 15`. Call it inside a frame hook.
    */
   sequenceIndex(): number;
+  /** Nothing of the picture is on its way: no pipeline, no texture, no work a feature reports (`RenderFeature.isIdle`). */
+  isIdle(): boolean;
+  /**
+   * For a feature that brings something in BEHIND the first picture of a flight, and does not tell of it in its `isIdle`, or the
+   * loading screen would wait: how to ask whether all of that is in. Whoever takes a picture of the whole scene waits for it
+   * (`CoreRenderer.isIdle`, `renderExact`). Said once, in `init`.
+   */
+  completeWhen(all: () => boolean): void;
   /**
    * The quality levels in force (src/render/core/quality.ts): `params(settingId)` of a
    * setting the feature declared in `RenderFeature.quality` (read it where it is used: a live setting

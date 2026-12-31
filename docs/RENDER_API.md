@@ -98,6 +98,14 @@ A generator (`PartGenerator` in `parts/types.ts`) returns:
 A feature that prepares something per vehicle walks `presentableVehicles(ctx.defs)`, never all vehicles. A feature that
 draws something on a vessel asks `isPresentableVessel(ctx.defs, vessel)` first.
 
+**What stands about and is no vessel** (`SimSnapshot.standing`: ships on their routes, jets on a deck, jeeps on their stands) is
+drawn by the vessel feature too, and `frame.vesselPose(craft)` has its pose. No message tells of it: `src/client/net/standing.ts`
+works out where the world's things at home are, as the server does. Hundreds may stand about, so all of one vehicle
+that look alike are posed once between them. They come in behind the first picture of a flight, which never waits for them.
+A feature that brings something in that way leaves it out of its `isIdle()`, asks for its textures with `requestTextures(true)`, and
+says with `coreOf(ctx).completeWhen(...)` how to ask whether all of it is in. Whoever takes a picture of the whole scene waits for both
+(`CoreRenderer.isIdle`).
+
 ## 3. A new feature
 
 ```ts
@@ -433,7 +441,8 @@ hides the edge.
 - Depth-only pipeline: `depth32float`, `depthCompare: 'less'` (not reversed here), `unclippedDepth: true`, `cullMode: 'none'`,
   `depthBias: 2`, `depthBiasSlopeScale: 1.5`. Groups 0 and 1 are bound. Output `shadowPass.viewProj * vec4f(posRelCam, 1)`.
 - **Things that move draw only when `cascade.everyFrame` is true.** The other cascades are kept for several frames, and a
-  ship in one leaves its shadow behind. A craft that stands still on its body (`VesselPose.atRest`) counts as fixed.
+  ship in one leaves its shadow behind. A craft that stands still on its body (`VesselPose.atRest`) counts as fixed, and so does a
+  ship under way in a map as coarse as `heldInTurn` says (`VesselPose.moved`; a mesh batch asks it for each instance).
 - Things fixed to the ground draw into every cascade whose `anchor` is their body.
 - Cull against `cascade.viewProj` in x and y only. Do not cull by distance from the camera (the footprint is a band at low
   sun) and do not cull by z towards the sun.

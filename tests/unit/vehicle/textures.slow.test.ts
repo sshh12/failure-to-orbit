@@ -147,7 +147,7 @@ beforeAll(async () => {
 
 function contextFor(store: ReturnType<typeof recordingStore>, library: DefLibrary = defs): RenderContext {
   const ctx = { defs: library, perf: { cpuBegin() {}, cpuEnd() {}, counter() {} } } as unknown as RenderContext;
-  registerCore(ctx, { meshes: store.meshes } as unknown as CoreApi);
+  registerCore(ctx, { meshes: store.meshes, completeWhen() {} } as unknown as CoreApi);
   return ctx;
 }
 

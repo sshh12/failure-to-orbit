@@ -566,6 +566,8 @@ export interface VesselPose {
   prevQ: Quat;
   /** The vessel has stood still on its body for a few frames: a body-fixed shadow caster. Absent = it moves. */
   atRest?: boolean;
+  /** Of a thing that stands about: how far it comes over its body in a frame, m; the same number while it goes on as it does. */
+  moved?: number;
 }
 
 export interface LocalLight {
