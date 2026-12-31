@@ -46,6 +46,8 @@ export interface Thumbs {
   docking(v: DockingCardView | null): DockingCardView | null;
   /** A press on the sheet. */
   press(act: string): void;
+  /** Where its controls are, CSS px: what is written over the picture keeps off them. */
+  readonly places: readonly { x: number; y: number; width: number; height: number }[];
   input(f: GameFrame): void;
   /** What it is all like now, drawn. */
   frame(): void;
@@ -331,6 +333,9 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       return alone ? { ...card, text: card.text.replace('Touch the stick to take over', `${TAKE_OVER.label} gives you the ship`) } : card;
     },
     docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null, g.snapshot().readouts.docking?.rollDeg) : v),
+    get places() {
+      return now ? glass.placed.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h })) : [];
+    },
     press(name) {
       act(name);
       // (What opens in its place or changes the view is looked at next; switches are pressed one after the other.)

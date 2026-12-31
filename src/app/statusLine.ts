@@ -37,6 +37,7 @@ export function createStatusLine(container: HTMLElement, options: { pilotLabel?:
     whiteSpace: 'nowrap',
     zIndex: '5',
   } satisfies Partial<CSSStyleDeclaration>);
+  el.hidden = true;
   const paused = document.createElement('span');
   paused.textContent = 'PAUSED';
   paused.style.color = UI_COLORS.caution;
@@ -63,7 +64,8 @@ export function createStatusLine(container: HTMLElement, options: { pilotLabel?:
       link.textContent = linkWords ?? '';
       pilot.style.display = pilotPhase !== null ? '' : 'none';
       pilot.textContent = pilotPhase !== null ? `TEST PILOT · ${pilotPhase}` : '';
-      el.style.display = linkWords !== null || (hudVisible && (isPaused || pilotPhase !== null)) ? 'flex' : 'none';
+      el.hidden = linkWords === null && (!hudVisible || (!isPaused && pilotPhase === null));
+      el.style.display = el.hidden ? 'none' : 'flex';
     },
   };
 }

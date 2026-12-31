@@ -470,6 +470,16 @@ describe('nameplates', () => {
     expect(place(input(ships, d, { obstacles: [panel] })).plates).toEqual([]);
   });
 
+  it('on a phone, where words are as large as on a desk and the picture is not, they keep apart as well', () => {
+    const d = along();
+    const side = v3.cross(d, out());
+    const ships = [ship('MIRA', v3.scale(d, 9000)), ship('IVO', v3.addScaled(v3.scale(d, 9000), side, 30))];
+    const { plates } = place(input(ships, d, { width: 393, height: 660, free: { x0: 0, y0: 120, x1: 393, y1: 460 }, unit: 7 }));
+    expect(plates).toHaveLength(2);
+    // (Two lines of eleven points.)
+    expect(Math.abs(plates[0]!.y - plates[1]!.y) >= 26 || Math.abs(plates[0]!.x - plates[1]!.x) >= 110, JSON.stringify(plates)).toBe(true);
+  });
+
   it('a target out of the picture is an arrow at the edge of the free area, on its side', () => {
     const d = along();
     const mira = ship('MIRA', v3.scale(d, -9000));

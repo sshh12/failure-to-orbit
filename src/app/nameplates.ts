@@ -26,6 +26,8 @@ export interface PlatesInput {
   /** The picture, CSS px. */
   width: number;
   height: number;
+  /** What the HUD measures by on a phone, CSS px; absent or null: a desk's, a hundredth of the frame's height. */
+  unit?: number | null;
   obstacles: readonly Rect[];
   /** The rectangle the HUD's fixed panels leave free; null: the whole picture. */
   free: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -54,6 +56,8 @@ const CHAR = 0.56 * FONT;
 const PLATE_H = 2 * 1.26 * FONT + 0.4;
 const PAD_X = 1.4;
 const CLEAR = 1.2;
+/** On a phone no word is smaller, px (phoneStyles.ts). */
+const LEAST_PX = 11;
 
 interface Words {
   name: string;
@@ -102,10 +106,10 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
   };
 
   return {
-    place({ snapshot: s, camera, width, height, obstacles, free, now }) {
+    place({ snapshot: s, camera, width, height, unit = null, obstacles, free, now }) {
       const me = s.vessels.find((v) => v.id === (s.activeVesselId ?? s.followedVesselId));
       if (!me || camera.kind === 'map') return null;
-      const u = Math.min(height, 0.5625 * width) / 100;
+      const u = unit === null ? Math.min(height, 0.5625 * width) / 100 : Math.max(unit, LEAST_PX / FONT);
       const targetId = targetVesselOf(s.readouts);
       const others = s.vessels
         .filter((v) => v.id !== me.id && isShip(v))

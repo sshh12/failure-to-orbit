@@ -74,7 +74,7 @@ export const PHONE_CSS = /* css */ `
 .hud[data-tight] .gcard:has(.ggoal[aria-expanded="true"]) { padding-right: calc(10 * var(--pt)); }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) { margin: 0; }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) ol { margin-top: 2px; line-height: 1.3; }
-.hud[data-form="wide"][data-tight] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))):not(:has(~ .ph-notes :is(.gstep, .toast, .notice, .fr-line, .fr-prompt):not([hidden]))) { width: calc(var(--sx) - 18 * var(--pt) - env(safe-area-inset-left, 0px)) !important; }
+.hud[data-form="wide"][data-tight] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))):not(:has(~ .ph-notes :is(.gstep, .toast, .notice, .fr-line, .fr-prompt, [data-app-status]):not([hidden]))) { width: calc(var(--sx) - 18 * var(--pt) - env(safe-area-inset-left, 0px)) !important; }
 .hud[data-tight]:is([data-form="wide"], [data-short]) .ggoals:has([aria-expanded="true"]) > div { display: grid; grid-template-columns: calc(92 * var(--pt)) minmax(0, 1fr); gap: calc(8 * var(--pt)); }
 .hud[data-tight]:is([data-form="wide"], [data-short]) .ggoals .ggoal[aria-expanded="true"] { position: sticky; top: 0; align-self: start; flex-direction: column; align-items: flex-start; gap: 2px; padding: calc(5 * var(--pt)) calc(7 * var(--pt)); line-height: 1.15; }
 .hud[data-form="tall"][data-short] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))) { z-index: 7; height: calc(var(--sh) - 78 * var(--pt)) !important; }
@@ -98,6 +98,7 @@ export const PHONE_CSS = /* css */ `
 /* (What holds the news has no box of its own: empty, it would take the gaps beside it from the card.) */
 .hud[data-form] :is(.tc, .tc > :has(> .alt), .toasts, .fr-lines) { display: contents; }
 .hud[data-form] :is(.toast, .notice, .fr-line) { align-self: center; }
+.hud[data-form] .fr-plate { font-size: max(11px, 0.84em); }
 .hud[data-form] .toast { max-width: 100%; padding: calc(5 * var(--pt)) calc(10 * var(--pt)); }
 /* (Of several notes the newest two: there is no room for more over what one flies through.) */
 .hud[data-form] .toast:nth-last-child(n + 3), .hud[data-form] .fr-line:nth-last-child(n + 3) { display: none; }
