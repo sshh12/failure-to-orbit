@@ -26,7 +26,7 @@ export interface LadderHost {
   readonly view: Pick<Presenter, 'focus' | 'subject' | 'present' | 'empty' | 'envOf'>;
   /** The pilot's island. */
   readonly island: Pick<Island, 'terrainFinalUnder' | 'integrationCause' | 'members'>;
-  readonly plan: Pick<Planning, 'patches' | 'nodes' | 'burnTimeFor' | 'nodeEvent'>;
+  readonly plan: Pick<Planning, 'patches' | 'nodes' | 'burnLeadFor' | 'nodeEvent'>;
   /** The objectives' altitude alarms on the pilot's conic; null when the pilot's craft has no objectives. */
   readonly mission: { altitudeAlarms(a: ViewVessel, com: PlanSubject['com']): number[] } | null;
   readonly ut: number;
@@ -85,8 +85,8 @@ export interface LadderSubject {
   /** Centre-of-mass state about the body. */
   com: { r: Vec3; v: Vec3 };
   patches: readonly Patch[];
-  /** The nodes with their burn times; asked only when the ladder looks ahead along the trajectory. */
-  nodes(): { node: ManeuverNode; burnTime: number | null }[];
+  /** The nodes with how long before each its burn begins; asked only when the ladder looks ahead along the trajectory. */
+  nodes(): { node: ManeuverNode; burnLead: number }[];
   /** Times at which an armed altitude rule would be passed on the current conic. */
   alarms(): number[];
   /** The earliest lead time of a node ahead (what a held vessel's warp looks out for). */
@@ -181,7 +181,7 @@ export class WarpLadder {
       altitude: w.frames.altitudeAt(a.bodyId, com.r, w.ut),
       com,
       patches: w.plan.patches.current,
-      nodes: () => w.plan.nodes.map((node) => ({ node, burnTime: w.plan.burnTimeFor(subject, node) })),
+      nodes: () => w.plan.nodes.map((node) => ({ node, burnLead: w.plan.burnLeadFor(subject, node) })),
       alarms: () => (w.mission !== null ? w.mission.altitudeAlarms(a, com) : []),
       nodeEvent: () => w.plan.nodeEvent(subject),
       terrainLoading,

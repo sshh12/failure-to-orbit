@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Prng } from '@/core/math/hash';
 import { v3 } from '@/core/math/vec3';
 import { checksumsAgree, decodeIsland, IslandOpError, isStateOutcome, opOfWire, sameOperation, type AppliedOp, type Island } from '@/sim/island';
+import { stagingOnALoss, startBreakup, type BreakupOptions } from '../net/helpers/breakup';
 import { applyStamped, controls, input, islandAt, loadLibrary, loadLibraryOver, orbiter, PILOT, replicaAgrees, setup, stepBoth, TICK0, type Setup } from './helpers';
 
 const AU = 149_597_870_700;
@@ -176,7 +177,7 @@ describe('N2, N3: operations by vessel, at their tick', () => {
     return { server, replica };
   };
 
-  it('40 seeded entries, 20 capsules and 20 stacks of 42 parts, with stage commands at seeded ticks: the replica has the server\'s hash at every control tick, through steps in which a destroy removes a whole member before another member\'s own split', () => {
+  it('40 seeded entries, 20 capsules and 20 stacks of 42 parts, with stage commands at seeded ticks, and a capsule that stages as a stack beside it loses a piece: the replica has the server\'s hash at every control tick, through steps in which a destroy removes a whole member before another member\'s own split', () => {
     let holds = 0;
     let ownCopies = 0;
     let shifted = 0;
@@ -184,55 +185,52 @@ describe('N2, N3: operations by vessel, at their tick', () => {
     let followed = 0;
     let stateOnly = 0;
     const failures: string[] = [];
-    for (const stages of [7, 4]) {
-      for (let seed = 1; seed <= 20; seed++) {
-        const { server, replica } = entry(stages, seed);
-        // Every second seed with the state-only form of a contact's outcome (`Island.compactOutcomes`): the replica
-        // holds the server's state by the same measure whichever form it was sent.
-        server.compactOutcomes = seed % 2 === 0;
-        const rng = new Prng(seed * 7919);
-        const first = 5 + Math.floor(60 * rng.next());
-        const second = first + 5 + Math.floor(60 * rng.next());
-        const pitch = controls({ pitch: 2 * rng.next() - 1 });
-        for (const i of [server, replica]) i.applyInput(input(i.tick, { kind: 'controls', vesselId: 'alpha', controls: pitch, sasHold: null }));
-        const pending: AppliedOp[] = [];
-        let bad: string | null = null;
-        for (let k = 0; k < 900 && server.members.length > 0 && bad === null; k++) {
-          if (k === first || k === second) for (const i of [server, replica]) i.applyInput({ ...input(i.tick, { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } }), seq: k });
-          try {
-            const both = stepBoth(server, replica, pending);
-            let gone = false;
-            for (const op of both.server.ops) {
-              expect(op.tick).toBe(server.tick);
-              if (op.body.op === 'outcome' && isStateOutcome(op.body.member)) stateOnly++;
-              if (op.body.op === 'destroy' && op.checksum === null) {
-                wholeMember++;
-                gone = true;
-              }
-              const mine = both.own.ops.find((x) => sameOperation(x, op));
-              if (!mine) continue;
-              ownCopies++;
-              // The case of the finding: the two islands count their members differently when they report the same split.
-              if (mine.body.op === 'split' && op.body.op === 'split' && mine.body.slot !== op.body.slot && gone) shifted++;
+    const scenes: { stages: number; seed: number; options: BreakupOptions }[] = [7, 4].flatMap((stages) => Array.from({ length: 20 }, (_, i) => ({ stages, seed: i + 1, options: { pilot: true } })));
+    // The rare case of the finding, built: the two islands count their members differently when they report the same split.
+    scenes.push({ stages: 7, seed: 3, options: { pilot: true, beside: 6, stageAt: stagingOnALoss(s, 7, 3, 6) } });
+    for (const { stages, seed, options } of scenes) {
+      const { island: server, inputs } = startBreakup(s, stages, seed, 1, options);
+      const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
+      expect(replica.recordOps).toBe(false);
+      // Every second seed with the state-only form of a contact's outcome (`Island.compactOutcomes`): the replica
+      // holds the server's state by the same measure whichever form it was sent.
+      server.compactOutcomes = seed % 2 === 0;
+      const pending: AppliedOp[] = [];
+      let bad: string | null = null;
+      for (let k = 0; k < 900 && server.members.length > 0 && bad === null; k++) {
+        for (const given of inputs) if (given.atTick === server.tick) for (const i of [server, replica]) i.applyInput(given.input);
+        try {
+          const both = stepBoth(server, replica, pending);
+          let gone = false;
+          for (const op of both.server.ops) {
+            expect(op.tick).toBe(server.tick);
+            if (op.body.op === 'outcome' && isStateOutcome(op.body.member)) stateOnly++;
+            if (op.body.op === 'destroy' && op.checksum === null) {
+              wholeMember++;
+              gone = true;
             }
-          } catch (e) {
-            bad = `stages ${stages} seed ${seed} step ${k}: ${e instanceof Error ? e.message : String(e)}`;
+            const mine = both.own.ops.find((x) => sameOperation(x, op));
+            if (!mine) continue;
+            ownCopies++;
+            if (mine.body.op === 'split' && op.body.op === 'split' && mine.body.slot !== op.body.slot && gone) shifted++;
           }
-          // (ONE HASH at every control tick but for pieces of a break-up that lie against each other: a member the
-          // server follows through a contact is told whole when it has left the reconciliation tolerances, and is
-          // within them meanwhile: `replicaAgrees`, the law of a contact's outcomes.)
-          if (bad === null && server.tick % 4 === 0) {
-            if (replica.hash() !== server.hash()) followed++;
-            const wrong = replicaAgrees(server, replica);
-            if (wrong !== null) bad = `stages ${stages} seed ${seed} step ${k}: ${wrong}`;
-          }
+        } catch (e) {
+          bad = `stages ${stages} seed ${seed} step ${k}: ${e instanceof Error ? e.message : String(e)}`;
         }
-        if (bad === null) holds++;
-        else failures.push(bad);
+        // (ONE HASH at every control tick but for pieces of a break-up that lie against each other: a member the
+        // server follows through a contact is told whole when it has left the reconciliation tolerances, and is
+        // within them meanwhile: `replicaAgrees`, the law of a contact's outcomes.)
+        if (bad === null && server.tick % 4 === 0) {
+          if (replica.hash() !== server.hash()) followed++;
+          const wrong = replicaAgrees(server, replica);
+          if (wrong !== null) bad = `stages ${stages} seed ${seed} step ${k}: ${wrong}`;
+        }
       }
+      if (bad === null) holds++;
+      else failures.push(bad);
     }
     expect(failures).toEqual([]);
-    expect(holds).toBe(40);
+    expect(holds).toBe(scenes.length);
     // The runs hold what the finding is about: the replica's own splits, whole members destroyed, and both in one step.
     expect(ownCopies).toBeGreaterThan(20);
     expect(wholeMember).toBeGreaterThan(20);
@@ -240,9 +238,23 @@ describe('N2, N3: operations by vessel, at their tick', () => {
     console.log(`40 seeded entries: ${followed} control ticks at which the hashes differ by members in contact that are within the tolerances (the rest: one hash); ${stateOnly} state-only outcomes in the 20 runs that write them`);
   }, 600_000);
 
-  it('an outcome held back 365 ticks across two splits is refused with its tick and changes nothing; on the replica rolled back to that tick it holds', () => {
-    // The stack falls into the air and breaks up; no inputs.
-    const { server, replica } = entry(4, 3);
+  it('an outcome held back for seconds, across two splits, is refused with its tick and changes nothing; on the replica rolled back to that tick it holds', () => {
+    // The stack falls into the air and breaks up; no inputs. (How soon it breaks again hangs on where it breaks first.)
+    const seconds = (seed: number): boolean => {
+      const { server } = entry(4, seed);
+      let first: number | null = null;
+      let splits = 0;
+      for (let k = 0; k < 900 && server.members.length > 0; k++) {
+        for (const op of server.step().ops) {
+          if (op.body.op === 'outcome' && op.vesselId === 'alpha') first ??= op.tick;
+          else if (first !== null && op.body.op === 'split' && ++splits === 2) return op.tick - first > 240;
+        }
+      }
+      return false;
+    };
+    const slow = Array.from({ length: 48 }, (_, i) => i + 1).find(seconds);
+    if (slow === undefined) throw new Error('in none of 48 entries is an outcome followed by two splits over seconds');
+    const { server, replica } = entry(4, slow);
     const pending: AppliedOp[] = [];
     let held: AppliedOp | null = null;
     /** The replica as it stood when the held operation was due: after its own step, before the operations of that stamp. */
@@ -271,7 +283,7 @@ describe('N2, N3: operations by vessel, at their tick', () => {
       }
       if (held === null || splitsAfter < 2) continue;
       done = true;
-      expect(replica.tick - held.tick).toBe(365);
+      expect(replica.tick - held.tick).toBeGreaterThan(240);
       const parts = replica.member('alpha')!.vessel.parts.length;
       const before = replica.hash();
       const refused = (fn: () => unknown): IslandOpError => {

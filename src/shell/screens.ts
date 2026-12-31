@@ -1227,10 +1227,10 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
     return p !== null && sameRequest(p, request());
   };
   const foot = el('div', 'sh-group');
-  // A pad whose structures are not modelled yet (fleet-models-pads builds them) is a bare slab from the transit's
+  // A pad with nothing built on it is a bare slab from the transit's
   // hold: its briefing shows the SITE instead (the coast, the neighbouring pads, this pad's marker), as the pad
   // screen does, and by night the site's wall map.
-  const bare = pad.structures.length === 0;
+  const bare = ctx.deps.defs.bare.includes(`${site.id}/${pad.id}`);
   const stage = el('div', '');
   const markers: NonNullable<ScreenView['markers']> = [];
   const map = bare ? wallMap(ctx, site.id, false) : undefined;

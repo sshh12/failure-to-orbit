@@ -549,7 +549,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     liveUt() {
       if (!status) return null;
       const since = status.doc.state === 'open' ? (scheduler.now() - status.atMs) / 1000 : 0;
-      return (status.doc.liveTick + Math.round(since * TICKS_PER_SECOND)) / TICKS_PER_SECOND;
+      // (Whole, whatever the document says: no session starts between two ticks.)
+      return Math.round(status.doc.liveTick + since * TICKS_PER_SECOND) / TICKS_PER_SECOND;
     },
     seatedIn(vesselId) {
       if (!net) return null;

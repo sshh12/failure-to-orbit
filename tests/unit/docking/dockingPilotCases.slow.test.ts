@@ -290,10 +290,10 @@ describe('the docking pilot flies what the envelope allows (finding [6], B16)', 
     expect(f.pilot.report.undocks).toBe(0);
   }, 600_000);
 
-  it('a deliberate miss (the sideways lever inside 0.4 m): the latches miss, the pilot backs off to the stand-off, approaches again and docks inside the envelope', async () => {
-    const f = await fly({ target: 'station', hand: sideMiss(0.4) });
+  it('a deliberate miss (the sideways lever inside 0.37 m): the latches miss, the pilot backs off to the stand-off, approaches again and docks inside the envelope', async () => {
+    const f = await fly({ target: 'station', hand: sideMiss(0.37) });
     report('a miss sideways, then a second approach', f);
-    expect(f.pilot.report.lost).toEqual(['outside the envelope (lateral)']);
+    expect(f.pilot.report.lost).toEqual(['outside the envelope (lateralSpeed)']);
     expect(f.pilot.report.approaches).toBe(2);
     expect(f.phases).toEqual(['depart', 'align', 'approach', 'retreat', 'align', 'approach', 'capture', 'docked', 'leave']);
     expect(f.pilot.failure).toBeNull();

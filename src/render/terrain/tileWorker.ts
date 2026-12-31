@@ -8,6 +8,7 @@
 import { deepestAvailable, layerHasTile, TILE_LAYER, type TileLayerManifest, type TileManifest, type TileSource } from '@/core/contracts/terrain';
 import { tileKeyString, type TileKey } from '@/core/geo/cubeSphere';
 import { decodeTileFile, IMAGE_TILE_SIZE } from '@/core/geo/tileCodec';
+import { workerArrived } from '@/core/pageWorker';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain';
 import { connectPackReader, type ReaderPort } from '@/terrain/packReader';
 import { createTileSource } from '@/terrain/tileSource';
@@ -16,6 +17,7 @@ import { settleAll } from './settle';
 import { IMAGE_DECODE_OPTIONS, type TileJob, type TileResult, type WorkerInit, type WorkerRequest, type WorkerResponse } from './workerProtocol';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+workerArrived();
 const post = (m: WorkerResponse, transfer: Transferable[] = []): void => scope.postMessage(m, transfer);
 
 let provider: TerrainAuthority | null = null;

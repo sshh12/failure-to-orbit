@@ -87,4 +87,20 @@ describe('a craft whose inertia is published', () => {
     expect(yz).toBeCloseTo(25, 6);
     expect(Math.abs(xy) + Math.abs(xz)).toBeLessThan(1e-9);
   });
+
+  it('is heavier to turn with full tanks by as much as it is heavier, whatever room its wings take up', () => {
+    let seen = 0;
+    for (const { id } of Object.values(bare.vehicles)) {
+      const v = assembleVessel(bare, id);
+      const { def } = v.parts[0]!;
+      const { inertiaShape: shape } = def;
+      if (shape.kind !== 'tensor' || v.parts.length > 1) continue;
+      seen++;
+      const heavier = v.mp.mass / def.dryMass;
+      // About the nose: where the tanks lie along it adds nothing.
+      expect(v.mp.i[1] / shape.i[1], id).toBeCloseTo(heavier, 2);
+      for (const k of [0, 2]) expect(v.mp.i[k]! / shape.i[k]!, id).toBeGreaterThan(0.99 * heavier);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
 });

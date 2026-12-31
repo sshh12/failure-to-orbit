@@ -93,12 +93,12 @@ function park(c: Coast, id: string, owner: string | null, bodyId: string, at: Ve
 }
 
 const KESTREL = 'solstice-kestrel';
-function orbit(c: Coast, id: string, owner: string, km = 7_000): void {
+function orbit(c: Coast, id: string, owner: string, km = 7_000, vehicleId = KESTREL): void {
   const { rootId } = system;
   const body = Object.values(defs.sites)[0]!.bodyId;
   const s = circular(system.body(body).mu, km * 1000);
   expect(rootId).not.toBe(body);
-  c.u.addPassive({ id, kind: 'ship', crafts: [craft(id, owner, { vehicleId: KESTREL, name: id.toUpperCase() })], tick: c.u.liveTick(), bodyId: body, landed: false, r: s.r, v: s.v, radius: 5, massKg: 10_000 });
+  c.u.addPassive({ id, kind: 'ship', crafts: [craft(id, owner, { vehicleId, name: id.toUpperCase() })], tick: c.u.liveTick(), bodyId: body, landed: false, r: s.r, v: s.v, radius: 5, massKg: 10_000 });
 }
 
 describe('at a place', () => {
@@ -306,6 +306,18 @@ describe('at a station', () => {
     comeIn(c, 'ann', { kind: 'station', craft: 'near', station: 'driver' });
     expect(c.u.pilots.get('ann')).toMatchObject({ vesselId: 'near', seatAt: { key: { craft: 'near', part: 'chassis' }, item: 'driver' } });
     expect(person(c, 'ann')).toMatchObject({ mode: 'station', frame: { kind: 'part', craft: 'near', part: 'chassis' } });
+  });
+
+  it('a ship of their own is flown from the menu wherever it is, though its cabin has a shape; nobody else gets in from afar', () => {
+    const c = coast();
+    for (const who of ['ann', 'bob']) comeIn(c, who, { kind: 'last' });
+    orbit(c, 'ferry', 'ann', 7_000, 'solstice-egret');
+    expect(c.u.enter('bob', { kind: 'station', craft: 'ferry' })).toMatchObject({ ok: false });
+    c.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+    expect(c.u.enter('bob', { kind: 'station', craft: 'ferry' })).toMatchObject({ ok: false, reason: 'You are too far away: go there first' });
+    comeIn(c, 'ann', { kind: 'station', craft: 'ferry' });
+    expect(c.u.pilots.get('ann')).toMatchObject({ vesselId: 'ferry' });
+    expect(person(c, 'ann')).toMatchObject({ mode: 'station', frame: { kind: 'part', craft: 'ferry' } });
   });
 
   it('one hand at a wheel; a stranger sits nowhere in it; from the wheel to the next seat with one word', () => {

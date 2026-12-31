@@ -18,6 +18,7 @@
 import type { BodyDef } from '@/core/contracts/defs';
 import { RENDER_FORMATS, type FrameContext, type RenderContext, type RenderFeature } from '@/core/contracts/render';
 import { mat3, quat, v3, type Vec3 } from '@/core/math';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { cameraBasis, coreOf, createSceneBindings, mipCount, type CoreApi, type SceneBindings, type Tracked } from '@/render/core';
 import { giantDataOf, mapOf, ringOf, type GiantData, type MapDescriptor } from './data';
 import { halfTexels, ringColours, ringMips, ringsHint } from './rings';
@@ -153,7 +154,7 @@ export function createGiantsFeature(options: GiantsFeatureOptions = {}): GiantsF
   /** The detail's noise volume (detail.ts noiseVolume): made by the worker the first time a giant loads, then written in slices. */
   let noise: { texture: GPUTexture; voxels: Uint8Array<ArrayBuffer> | null; slicesDone: number } | null = null;
   let noiseAsked = false;
-  let worker: Worker | null = null;
+  let worker: PageWorker | null = null;
   let nextRequest = 1;
   const waiting = new Map<number, (r: MapWorkerReply) => void>();
   const giants = new Map<string, Giant>();
@@ -173,11 +174,15 @@ export function createGiantsFeature(options: GiantsFeatureOptions = {}): GiantsF
   };
 
   const ask = (part: Partial<Omit<MapWorkerRequest, 'id'>>): Promise<MapWorkerReply> => {
-    worker ??= new Worker(new URL('./mapWorker.ts', import.meta.url), { type: 'module', name: `${id}-maps` });
+    worker ??= startWorker((Worker) => new Worker(new URL('./mapWorker.ts', import.meta.url), { type: 'module', name: `${id}-maps` }));
     worker.onmessage = (e: MessageEvent<MapWorkerReply>) => {
       const done = waiting.get(e.data.id);
       waiting.delete(e.data.id);
       done?.(e.data);
+    };
+    worker.onerror = (e) => {
+      for (const [id, done] of waiting) done({ id, error: `the map worker failed: ${e.message}` });
+      waiting.clear();
     };
     const request: MapWorkerRequest = { id: nextRequest++, url: '', unprint: null, row: false, noiseSeed: null, ...part };
     return new Promise((resolve, reject) => {

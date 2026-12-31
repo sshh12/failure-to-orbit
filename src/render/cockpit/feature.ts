@@ -27,6 +27,7 @@ import type { CockpitControls, MfdPainter, NavballRenderer } from '@/core/contra
 import { isPresentableVessel } from '@/core/access/presentable';
 import { cabinOf } from '@/core/access/snapshotAccess';
 import { mat3, mat4, quat, v3, type Quat, type Vec3 } from '@/core/math';
+import { startWorker } from '@/core/pageWorker';
 import { coreOf, createSceneBindings, MAX_BODIES, mipCount, nearestBody, PipelineSet, sunVisibilityAt, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { BALL_RADIUS_FRACTION } from '@/ui';
 import { displayVertices, sunRange, type CockpitModel, type LodName } from './build';
@@ -232,7 +233,7 @@ interface Cabin {
   /** What the upload's step under way has done (upload.ts): read and closed after each step. */
   acct: UploadAccount;
   gm: GpuModel | null;
-  /** What the upload has created so far (given back by a feature disposed before the last step). */
+  /** The worker that builds it, then what the upload has created so far: given back by a feature disposed before the last step. */
   made: { destroy(): void }[];
   /** Resolves with the interior when its geometry is in. */
   geometry: Promise<CockpitModel>;
@@ -406,7 +407,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
     cabins.set(layoutId, cabin);
     cabin.geometry = (async (): Promise<CockpitModel> => {
       const { layout: def, mould } = loadCockpitLayout(defs, layoutId);
-      const { build, atlas } = await requestCabin({ layoutId, layout: def, mould });
+      const { build, atlas } = await requestCabin({ layoutId, layout: def, mould }, cabin.made);
       // (The painted atlas is held until its last band is copied; a feature disposed before that closes it.)
       cabin.made.push({ destroy: () => atlas.close() });
       const model = cabinModel(build, def, mould);
@@ -1262,9 +1263,10 @@ const DETAIL_FORMAT: GPUTextureFormat = 'rgba8unorm';
  * A cabin's geometry and its painted label atlas from a worker of its own (cabinWorker.ts): one request, one
  * answer whose arrays and atlas are transferred; the worker is ended with its answer.
  */
-function requestCabin(request: CabinRequest): Promise<{ build: CabinBuild; atlas: ImageBitmap }> {
+function requestCabin(request: CabinRequest, made: Cabin['made']): Promise<{ build: CabinBuild; atlas: ImageBitmap }> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cockpit-cabin-${request.layoutId}` });
+    const worker = startWorker((Worker) => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cockpit-cabin-${request.layoutId}` }));
+    made.push({ destroy: () => worker.terminate() });
     worker.onmessage = (ev: MessageEvent<CabinAnswer>): void => {
       worker.terminate();
       if (ev.data.ok) resolve({ build: ev.data.build, atlas: ev.data.atlas });

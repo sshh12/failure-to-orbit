@@ -105,6 +105,30 @@ describe('the sun', () => {
     expect(pieces).toBeLessThanOrEqual(26);
     expect(lit / (365.25 * DAY)).toBeCloseTo(0.5, 1);
   });
+
+  it('is weaker the farther the Sun is: a field that gives 50 kW on the Moon gives 18 to 26 on Mars and half of one on Titan', async () => {
+    const system = createBodySystem(await loadLibrary());
+    /** The least and the most of two years, by daylight. */
+    const field = (body: string): [number, number] => {
+      const sun = siteDaylight(system, body, 10, 20, (upMs) => 8.2e8 + upMs / 1000);
+      const seen: number[] = [];
+      for (let t = 0; t < 730 * DAY; ) {
+        const { share, until } = sun(t);
+        // From anywhere in it the same daylight is seen.
+        if (share > 0) expect(siteDaylight(system, body, 10, 20, (upMs) => 8.2e8 + upMs / 1000)((t + until) / 2)).toMatchObject({ share, until });
+        if (share > 0) seen.push(50 * share);
+        t = until;
+      }
+      return [Math.min(...seen), Math.max(...seen)];
+    };
+    const within = ([least, most]: [number, number], a: number, b: number): void => {
+      expect(least).toBeGreaterThan(a);
+      expect(most).toBeLessThan(b);
+    };
+    within(field('moon'), 48, 52);
+    within(field('mars'), 17.5, 26.5);
+    within(field('titan'), 0.45, 0.65);
+  });
 });
 
 describe('power', () => {

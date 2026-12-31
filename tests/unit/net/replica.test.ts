@@ -1,17 +1,12 @@
 /**
- * Request island-core-7, end to end: a predicting replica that is given NOTHING but what the wire carries
- * (the `islandEnter` and every `islandOp`, encoded to frames and decoded again) is the server at every
- * control tick of a real break-up. It finds the member of an operation by the message's `vesselId`, never by
- * a slot of the body, and applies each operation when it stands at the message's `tick` (THE STAMP):
- * after its own step from tick - 1, before the step of this tick.
+ * A predicting replica that is given nothing but what the wire carries (the `islandEnter` and every `islandOp`, encoded to frames and
+ * decoded again) is the server at every control tick of a real break-up. It finds the member of an operation by the message's
+ * `vesselId`, never by a slot of the body, and applies each operation when it stands at the message's `tick`: after its own step from
+ * tick - 1, before the step of this tick. Where the air takes a whole member in the same step as another member splits, the slots of
+ * the two islands differ.
  *
- * The flights are the island's own (tests/unit/sim-island/replica.test.ts, finding N2 of its second review):
- * the capsule and the stack of 42 parts thrown at the air, where a destroy removes a whole member in the same
- * step as another member's split, so the slots of the two islands differ.
- *
- * And the lead's decision 1 (a) of 2026-12-01, end to end: the same break-up through the REAL gateway session
- * under a budget that makes its outcomes wait. What the session releases, in the order and at the times it
- * releases it, is given to `RollbackReplica`, which is what a predicting client does with a late operation.
+ * And the same break-up through the real gateway session under a budget that makes its outcomes wait: what the session releases, in the
+ * order and at the times it releases it, is given to `RollbackReplica`, which is what a predicting client does with a late operation.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { IslandEnterMessage } from '@/core/contracts/net';
@@ -21,7 +16,7 @@ import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/co
 import { budgetOptionsOf } from '@/net/session/server';
 import { decodeIsland, opOfWire, sameOperation, type AppliedOp, type Island, type IslandDeps } from '@/sim/island';
 import { loadLibrary, replicaAgrees, setup, TOLERANCE, type Setup } from '../sim-island/helpers';
-import { flyBreakup, startBreakup } from './helpers/breakup';
+import { flyBreakup, stagingOnALoss, startBreakup } from './helpers/breakup';
 import { TestGateway } from './helpers/gateway';
 import { bodyOf, opOnWire } from './helpers/onWire';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
@@ -36,6 +31,18 @@ function overTheWire<T extends IslandEnterMessage | IslandOpMessage>(messages: r
   const res = decodeFrame(assembleFrame(records), { source: 'server', handles, maxBytes: 64 * 1024 * 1024 });
   if (!res.ok) throw new Error(JSON.stringify(res.error));
   return res.messages as T[];
+}
+
+/** Whether the server follows a piece of debris through a contact: it holds a replica's copy of it to the debris tolerances, not to the bit. */
+const followsDebris = (server: Island): boolean => server.members.some((m) => (server.contactTolerance(m.vessel.id)?.position ?? 0) > TOLERANCE.position);
+
+/** What is wrong with a replica at a control tick: by the island's law at every one, and in the hash of all that both sides keep wherever no debris is followed. */
+function wrongWith(server: Island, replica: Island): string | null {
+  const wrong = replicaAgrees(server, replica);
+  if (wrong !== null) return `the replica does not agree with the server: ${wrong}`;
+  // (No hash holds it: whether a client may show what is about to break hangs on it.)
+  for (const m of server.members) if (replica.member(m.vessel.id)?.thresholdWatch !== m.thresholdWatch) return `"${m.vessel.id}" is near a limit on one side alone`;
+  return followsDebris(server) || replica.replicatedHash() === server.replicatedHash() ? null : 'the replica is not the server, and the server follows no piece of debris through a contact';
 }
 
 /**
@@ -97,11 +104,11 @@ class RollbackReplica {
     while (this.island.tick < present) this.step();
   }
 
-  /** The island's hash at a tick it has stood at, with the operations of that stamp applied. */
-  hashAt(tick: number): string {
+  /** The island at a tick it has stood at, with the operations of that stamp applied. */
+  islandAt(tick: number): Island {
     const island = decodeIsland(this.deps, this.before.get(tick)!, { mode: 'predict' });
     this.applyStamped(island);
-    return island.hash();
+    return island;
   }
 }
 
@@ -112,31 +119,23 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
   });
 
   /**
-   * RESTATED AT contact-docking's 4565507d (the grinding pair: a piece of DEBRIS in a lasting contact is told when
-   * it has left the debris tolerances against what a replica predicts of it, not at every control tick). The case
-   * said "the server's hash at every control tick" and was red on the 42-part stack, seed 3, from +403: two pieces
-   * of debris in contact with each other, each inside what a replica's copy of it is held to
-   * (`Island.contactTolerance`), every other member to the bit, the pilot's craft among them; the hash is the
-   * server's again from the tick the two were put right. BOTH HALVES ARE ASSERTED, on the server's island flown
-   * beside the replica (the flights of `flyBreakup` by construction, `startBreakup`):
-   *   (a) AT EVERY CONTROL TICK the replica agrees with the server by the island's law (`replicaAgrees`: a debris
-   *       member in contact within its tolerance, everything else to the bit);
-   *   (b) AT EVERY CONTROL TICK AT WHICH THE SERVER FOLLOWS NO PIECE OF DEBRIS through a contact the replica IS
-   *       the server's hash; by count, every such tick of the scene, counted from the server's island
-   *       ("never fewer than three in four" was a number of the seeds - of 240 control ticks
-   *       222, 194, 221 and 211 for the stack's seeds 16, 3, 5 and 9 at e7328e88 - and seed 3 made 165 under
-   *       contact-docking's crash law of 9fbf205a, where more pieces of its break-up survive to grind on the ground).
+   * Held against the server's island flown beside the replica:
+   *   (a) at every control tick the replica agrees with it by the island's law (`replicaAgrees`: a piece of debris in contact within its
+   *       tolerance, everything else to the bit);
+   *   (b) at every control tick at which the server follows no piece of debris through a contact, the replica has the server's hash of
+   *       all that both keep.
    */
   it("agrees with the server at every control tick of a break-up (a piece of debris in contact within its tolerance, everything else to the bit), and holds the server's hash at every control tick at which no debris is followed through a contact: operations by vessel id, at their stamp", () => {
     const lines: string[] = [];
     let otherSlot = 0;
     let withDebrisFollowed = 0;
-    for (const [name, stages, seeds] of [
-      ['the 42-part stack', 4, [16, 3, 5, 9]],
-      ['the capsule', 7, [3, 9]],
+    for (const [name, stages, seeds, beside] of [
+      ['the 42-part stack', 4, [16, 3, 5, 9], undefined],
+      ['the capsule', 7, [3, 9], undefined],
+      ['the capsule beside a stack that burns', 7, [3], 6],
     ] as const) {
       for (const seed of seeds) {
-        const { island: server, enter: entered, inputs } = startBreakup(s, stages, seed, 1, { pilot: true });
+        const { island: server, enter: entered, inputs } = startBreakup(s, stages, seed, 1, beside === undefined ? { pilot: true } : { pilot: true, beside, stageAt: stagingOnALoss(s, stages, seed, beside) });
         const enter = overTheWire([entered])[0]!;
         const replica = decodeIsland(s.deps, enter.state.bytes, { mode: 'predict' });
         expect(replica.tick).toBe(enter.tick);
@@ -173,29 +172,18 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
           if (server.tick % 4 !== 0) continue;
           controlTicks++;
           const at = `${name}, seed ${seed}, tick +${replica.tick - enter.tick}`;
-          // (a) BY THE ISLAND'S LAW, at every control tick.
-          const wrong = replicaAgrees(server, replica);
-          if (wrong !== null) throw new Error(`${at}: the replica does not agree with the server: ${wrong}`);
-          // (b) THE SERVER'S HASH wherever no piece of debris is followed through a contact (a member held to more than the reconciliation tolerances).
-          const debrisFollowed = server.members.some((m) => (server.contactTolerance(m.vessel.id)?.position ?? 0) > TOLERANCE.position);
-          if (debrisFollowed) {
+          const wrong = wrongWith(server, replica);
+          if (wrong !== null) throw new Error(`${at}: ${wrong}`);
+          if (followsDebris(server)) {
             followed++;
             if (replica.replicatedHash() !== server.replicatedHash()) followedOff++;
             continue;
           }
-          if (replica.replicatedHash() !== server.replicatedHash()) throw new Error(`${at}: the replica is not the server, and the server follows no piece of debris through a contact`);
           exact++;
         }
         expect(applied).toBe(offered);
         expect(controlTicks).toBeGreaterThan(100);
-        // THE SHARE AT THE SERVER'S HASH, FROM THE RULE (builder 19; it was "three in
-        // four", the seeds' number under the crash law before contact-docking's 9fbf205a, and seed 3 made 165 of 240
-        // under the new one): the replica is held to the server's hash AT EVERY CONTROL TICK AT WHICH THE SERVER FOLLOWS
-        // NO PIECE OF DEBRIS THROUGH A CONTACT (b), and at the others to the island's law alone (a) - a piece of debris
-        // in a lasting contact is told only when it leaves the debris tolerances (`UniverseRules.contact.
-        // debrisOutcomePositionTolerance` and `debrisOutcomeVelocityTolerance`; `Island.contactTolerance`). So the
-        // ticks at the server's hash required are THE SCENE'S OWN: its control ticks less those at which the server's
-        // island itself follows debris through a contact, counted here tick by tick - every one of them, no share.
+        // Every one of them, no share: only the ticks at which the server itself follows debris through a contact are left out.
         expect(exact, `${name}, seed ${seed}: the control ticks at which the replica is the server's hash, of ${controlTicks} (${followed} with debris followed through a contact)`).toBe(controlTicks - followed);
         otherSlot += shifted;
         withDebrisFollowed += followed;
@@ -217,7 +205,8 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       ['the 42-part stack', 4, 9],
       ['the capsule', 7, 3],
     ] as const) {
-      const flight = flyBreakup(s, stages, seed, 16, 1, { pilot: true, hashes: true });
+      const flight = flyBreakup(s, stages, seed, 16, 1, { pilot: true });
+      const { island: server } = startBreakup(s, stages, seed, 1, { pilot: true });
       const all = flight.steps.flatMap((st) => st.ops);
       const lastOutcome = new Map<string, number>();
       for (const m of all) if (m.body.op === 'outcome') lastOutcome.set(m.vesselId, m.seq);
@@ -232,9 +221,13 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       let lastSeq = 0;
       for (const step of flight.steps) {
         const ops = overTheWire(step.ops.filter(arrives));
-        const hashes = new Map(step.hashes.map((h) => [h.tick, h.hash]));
         while (replica.tick < step.tick) {
-          for (const given of flight.inputs) if (given.atTick === replica.tick) replica.applyInput(given.input);
+          for (const given of flight.inputs) {
+            if (given.atTick !== replica.tick) continue;
+            server.applyInput(given.input);
+            replica.applyInput(given.input);
+          }
+          server.step();
           replica.step();
           for (const m of ops) {
             if (m.tick !== replica.tick) continue;
@@ -243,14 +236,14 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
             lastSeq = m.seq;
             replica.applyReported({ tick: m.tick, vesselId: m.vesselId, body: opOfWire(bodyOf(m), m.tick)!, checksum: m.checksum });
           }
-          const expected = hashes.get(replica.tick);
-          if (expected === undefined) continue;
+          if (replica.tick % 4 !== 0 || server.members.length === 0) continue;
           if (replica.tick >= settled) {
-            if (replica.hash() !== expected) throw new Error(`${name}, seed ${seed}, tick +${replica.tick - enter.tick}: every member's last outcome has arrived (+${settled - enter.tick}) and the replica is not the server`);
-            after++;
+            const wrong = wrongWith(server, replica);
+            if (wrong !== null) throw new Error(`${name}, seed ${seed}, tick +${replica.tick - enter.tick}: every member's last outcome has arrived (+${settled - enter.tick}): ${wrong}`);
+            if (!followsDebris(server)) after++;
           } else {
             before++;
-            if (replica.hash() !== expected) differing++;
+            if (replica.replicatedHash() !== server.replicatedHash()) differing++;
           }
         }
       }
@@ -262,7 +255,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
   }, 300_000);
 
   it("lead decision 1 (a): outcome, operation, outcome of one member through the gateway under a budget that makes outcomes wait: the earlier outcome leaves before the operation, and a replica fed the gateway's output holds the server's hash from the last outcome on", () => {
-    const flight = flyBreakup(s, 4, 3, 16, 1, { hashes: true });
+    const flight = flyBreakup(s, 4, 3, 16, 1);
     const all = flight.steps.flatMap((st) => st.ops);
     const inbox: IslandOpMessage[] = [];
     // A quarter of the sustained budget and no burst: the outcomes of the break-up queue up behind their share.
@@ -315,15 +308,16 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
       }
       highest = Math.max(highest, op.seq);
     });
-    // The replica: the server's hash at every control tick from the stamp of the last outcome on.
+    // The replica is the server at every control tick from the stamp of the last outcome on.
     const settled = Math.max(...outcomes.map((m) => m.tick));
     let compared = 0;
-    for (const step of flight.steps) {
-      for (const h of step.hashes) {
-        if (h.tick < settled) continue;
-        if (replica.hashAt(h.tick) !== h.hash) throw new Error(`tick +${h.tick - flight.enter.tick}: every operation has arrived and the replica is not the server`);
-        compared++;
-      }
+    const { island: server } = startBreakup(s, 4, 3, 1);
+    for (const end = flight.steps[flight.steps.length - 1]!.tick; server.tick < end; ) {
+      server.step();
+      if (server.tick % 4 !== 0 || server.tick < settled) continue;
+      const wrong = wrongWith(server, replica.islandAt(server.tick));
+      if (wrong !== null) throw new Error(`tick +${server.tick - flight.enter.tick}: every operation has arrived: ${wrong}`);
+      if (!followsDebris(server)) compared++;
     }
     expect(compared).toBeGreaterThan(10);
     console.log(

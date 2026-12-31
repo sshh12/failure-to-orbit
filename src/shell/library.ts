@@ -15,6 +15,8 @@ export interface MenuLibrary {
   shown: readonly string[];
   /** Without what is built there: the menu needs to know where a pad is and what it takes. */
   sites: Readonly<Record<string, LaunchSiteDef>>;
+  /** `<site>/<pad>` of every pad with nothing built on it: there is only its place to show. */
+  bare: readonly string[];
   bodies: Readonly<Record<string, Pick<BodyDef, 'id' | 'name' | 'radius'>>>;
   /** The texts and maps of the menu's own screens. */
   sections: Readonly<Record<string, unknown>>;
@@ -38,6 +40,7 @@ export function menuLibraryOf(defs: DefLibrary): MenuLibrary {
       recoveryZones: [],
       pads: pads.map(({ shape: _shape, earthworks: _earthworks, ...pad }) => ({ ...pad, structures: [] })),
     })),
+    bare: Object.values(defs.sites).flatMap((site) => site.pads.filter((pad) => pad.structures.length === 0).map((pad) => `${site.id}/${pad.id}`)),
     bodies: mapValues(defs.bodies, ({ id, name, radius }) => ({ id, name, radius })),
     sections: Object.fromEntries(Object.entries(defs.sections).filter(([id]) => id.startsWith(VEHICLE_WORDS) || id === SITE_MAPS_SECTION || id === CREDITS_SECTION)),
     rules: defs.rules ?? {},

@@ -3,9 +3,11 @@
  * The near sea's tables off the page's main thread (tables.ts has the why): one request, answered with the
  * tables transferred; the feature ends the worker when it has them.
  */
+import { workerArrived } from '@/core/pageWorker';
 import { buildOceanTables, tablesTransfer, type OceanTablesAnswer, type OceanTablesRequest } from './tables';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+workerArrived();
 scope.onmessage = (ev: MessageEvent<OceanTablesRequest>): void => {
   let answer: OceanTablesAnswer;
   try {
