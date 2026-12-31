@@ -8,20 +8,20 @@ import type { FoamLevelFrame } from './foamMap';
 import { MAX_RIPPLES, MAX_VESSELS, OCEAN_UNIFORM_VEC4 } from './shaders/waves';
 import { MAX_SWELL, type PreparedSwell } from './swell';
 import { CASCADE_COUNT, CASCADE_MIPS, type CascadeSpectrum } from './spectrum';
+import { WAKE_STACKS, type WakeWindows } from './wakeMap';
 import type { Vec3 } from '@/core/math';
 
 export interface OceanVesselZone {
-  /** Plane offset from the reference point, m. */
+  /** Middle of the box about the craft, plane offset from the reference point, m; from there to the middle of its bow. */
   x: number;
   y: number;
-  /** Radius of complete damping and the radius where the chop is back to full strength, m. */
-  hullRadius: number;
-  dampRadius: number;
+  bow: [number, number];
+  halfBreadth: number;
+  /** Its highest point over the still sea, m. */
+  top: number;
+  /** The water is quiet about the box's middle to 1.3 of this radius (m) and as rough as elsewhere from 2 on; 0 = nowhere. How quiet, 0..1. */
+  quiet: number;
   strength: number;
-  wobble: number;
-  /** Bounding radius of the hull (m) and the height of the vessel origin above the physics water (m). */
-  boundingRadius: number;
-  height: number;
 }
 
 export interface OceanRippleSource {
@@ -80,13 +80,15 @@ export interface OceanFrameData {
   cascades: readonly CascadeSpectrum[];
   cascadeResidual: readonly number[];
   vessels: readonly OceanVesselZone[];
+  /** Something in the air may throw its shadow on the sea far from every craft in the water. */
+  aloft: boolean;
   ripples: readonly OceanRippleSource[];
   ripple: { k: number; lifetime: number; groupSpeed: number; omega: number };
   /** Ring-wave height at the hull's radius as a fraction of that radius; lifetime (s) and spread (hull radii) of an impact's foam. */
   rippleAmplitude: number;
   splashFoamTime: number;
   splashFoamSpread: number;
-  wake: { x: number; y: number; extent: number; valid: boolean };
+  wakes: WakeWindows;
   seaLevel: number;
   waveBound: number;
   /** FFT chop scale (1 = data; a debug hook for the swell-agreement views). */
@@ -145,9 +147,20 @@ export function packOceanUniforms(d: OceanFrameData, f: Float32Array, u: Uint32A
   u[o] = d.swell.count;
   u[o + 1] = Math.min(d.vessels.length, MAX_VESSELS);
   u[o + 2] = Math.min(d.ripples.length, MAX_RIPPLES);
-  u[o + 3] = (d.wake.valid ? 1 : 0) | ((d.debugView & 15) << 8) | ((d.layerMask & 31) << 16);
+  u[o + 3] = ((d.debugView & 15) << 8) | ((d.layerMask & 31) << 16) | (d.aloft ? 2 : 0) | (d.wakes.arms ? 1 : 0);
   o += 4;
-  v4(d.wake.x, d.wake.y, d.wake.extent, 1 / d.wake.extent);
+  WAKE_STACKS.forEach((levels, s) => {
+    const stack = d.wakes.stacks[s];
+    for (let l = 0; l < levels; l++) {
+      if (stack) v4(stack.levels[l]!.x, stack.levels[l]!.y, 1 / (stack.texel * 2 ** l), d.wakes.size);
+      else v4(0, 0, 1, 0);
+    }
+  });
+  WAKE_STACKS.forEach((_, s) => {
+    const stack = d.wakes.stacks[s];
+    if (stack) v4(stack.x, stack.y, 1 / stack.texel, stack.finer);
+    else v4(0, 0, 0, 0);
+  });
   for (let i = 0; i < MAX_SWELL; i++) v4(d.swell.dirK[i * 4]!, d.swell.dirK[i * 4 + 1]!, d.swell.dirK[i * 4 + 2]!, d.swell.dirK[i * 4 + 3]!);
   for (let i = 0; i < MAX_SWELL; i++) v4(d.swell.ampPhase[i * 4]!, d.swell.ampPhase[i * 4 + 1]!, d.swell.ampPhase[i * 4 + 2]!, d.swellPrevPhase[i]!);
   if (CASCADE_MIPS < 9) throw new Error('ocean: filtered-variance table expects 9 mips');
@@ -163,8 +176,8 @@ export function packOceanUniforms(d: OceanFrameData, f: Float32Array, u: Uint32A
   for (let i = 0; i < MAX_VESSELS; i++) {
     const z = d.vessels[i];
     if (z) {
-      v4(z.x, z.y, z.hullRadius, z.dampRadius);
-      v4(z.strength, z.wobble, z.boundingRadius, z.height);
+      v4(z.x, z.y, z.bow[0], z.bow[1]);
+      v4(z.halfBreadth, z.top, z.quiet, z.strength);
     } else {
       v4(0, 0, 0, 0);
       v4(0, 0, 0, 0);
