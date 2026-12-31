@@ -120,10 +120,10 @@ describe("a pilot's own body on foot", () => {
     expect(steps.every((t, i) => i === 0 || t === steps[i - 1]! + 4)).toBe(true);
 
     const stamp = replica.ownInput('stick', ownWord(replica.island!, PILOT, { kind: 'controls', controls: controls({ pitch: 1 }), sasHold: null }))!;
-    replica.bodyKey(key(stamp - 1));
+    replica.bodyKey(key(stamp - 1), new Set());
     expect(judged).toEqual([stamp - 1]);
     run(AHEAD + 8);
-    replica.bodyKey(key(stamp));
+    replica.bodyKey(key(stamp), new Set());
     expect(judged, 'the stick is still on its way').toEqual([stamp - 1]);
     // It came three control ticks late: the ship, and the body in it, go through those ticks again.
     steps.length = 0;

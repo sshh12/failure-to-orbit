@@ -154,7 +154,7 @@ it('people: ten who walk are 171 bytes, one in a seat is three', () => {
     body: { suit: 'seat', helmet: true, lamp: false, boots: false, tool: null, pack: 3, o2: 0.5, hurt: 0, carries: null },
     values: [0, 127, 0, 40_000, 3, 0, 0],
   };
-  expect(size({ type: 'personKey', tick: TICK, presence: 90_000_000, person })).toBeLessThanOrEqual(100);
+  expect(size({ type: 'personKey', tick: TICK, presence: 90_000_000, heard: 200_000, person })).toBeLessThanOrEqual(100);
   expect(size({ type: 'persons', entries: [{ slot: 1, id: ACCOUNT, account: ACCOUNT, name: 'Valentina', look: { hair: 'short', skin: 'warm' }, suit: null }] })).toBeLessThanOrEqual(60);
 });
 

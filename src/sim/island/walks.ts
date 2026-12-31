@@ -5,7 +5,7 @@
  * that was just made remembers nothing, and then a sample counts from when it came.
  */
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
-import type { Person } from '@/core/contracts/person';
+import type { Person, PersonBody } from '@/core/contracts/person';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { handsOf, heldTo, newHands } from '../person/hands';
@@ -101,7 +101,8 @@ const sameWay = (a: Person, b: Person): boolean => v3.dist(a.p, b.p) === 0 && v3
 
 /** The steps that end after `tick`; null: they are no longer all known, or something came in between that no hand of theirs did. */
 function stepsAfter(island: IslandImpl, s: Somebody, tick: number): Step[] | null {
-  const steps = island.walks.walk(s.person.account).steps.filter((x) => x.tick > tick);
+  // (An island that was put back has steps of later ticks here still: it takes them anew.)
+  const steps = island.walks.walk(s.person.account).steps.filter((x) => x.tick > tick && x.tick <= island.tick);
   const [first, last] = [steps[0], steps[steps.length - 1]];
   if (first === undefined || last === undefined || first.seen.tick > tick || gridTicksIn(last.tick, island.tick, island.rate) > 0) return null;
   const present = new Set(island.recs);
@@ -111,6 +112,17 @@ function stepsAfter(island: IslandImpl, s: Somebody, tick: number): Step[] | nul
     sameWay(x.after, steps[i + 1]?.before ?? s.person) && (steps[i + 1]?.seen.tick ?? x.tick) === x.tick);
   return good ? steps : null;
 }
+
+/**
+ * What changed about somebody after a step had left them so and before the next, by no step (a thing in the hand, a lamp): with a step
+ * taken again it changes at the same place. (Whoever was hurt in between goes no step again: `sameWay`.)
+ */
+function changeAsThen(body: PersonBody, left: PersonBody, came: PersonBody): void {
+  Object.assign(body, Object.fromEntries(Object.entries(came).filter(([k, x]) => x !== left[k as keyof PersonBody])));
+}
+
+/** They as the step that ended at `tick`, or since then, left them; null: it is not known any more. */
+const leftAt = (island: IslandImpl, account: string, tick: number): Person | null => island.walks.of.get(account)?.steps.find((x) => gridTicksIn(tick, x.tick, island.rate) === 0)?.after ?? null;
 
 /** Everybody as they stood while `s` takes the step that ended at `tick` again. */
 function everybodyAt(island: IslandImpl, s: Somebody, tick: number): Person[] {
@@ -151,12 +163,13 @@ function again(island: IslandImpl, s: Somebody, tick: number, start: Person, hel
   const profile = bodyProfile(island);
   const rules = island.deps.rules.person;
   const steps = stepsAfter(island, s, tick);
-  if (profile === null || rules === undefined || steps === null || island.midStep) return null;
+  if (profile === null || rules === undefined || steps === null || island.midStep || start.body.hurt !== steps[0]!.before.body.hurt) return null;
   const kept = island.walks.walk(s.person.account);
   const now = { tick: island.tick, vessels: posesOf(island), person: clonePerson(s.person), seen: s.seen };
   const at = around(island);
   const made: Step[] = [];
   let blow = 0;
+  let left = (leftAt(island, start.account, steps[0]!.seen.tick) ?? steps[0]!.before).body;
   let seen: Seen | null = null;
   let well = false;
   try {
@@ -169,6 +182,8 @@ function again(island: IslandImpl, s: Somebody, tick: number, start: Person, hel
     for (const x of steps) {
       const { values, since } = heldIn(x);
       s.person.values = [...values];
+      changeAsThen(s.person.body, left, x.before.body);
+      left = x.after.body;
       s.seen = seen ?? x.seen;
       const before = clonePerson(s.person);
       put(x.vessels);
@@ -186,6 +201,7 @@ function again(island: IslandImpl, s: Somebody, tick: number, start: Person, hel
       seen = next !== undefined && sameFrame(next.before.frame, after.frame) ? null : seenAt(island, at, after.frame, x);
       if (next !== undefined && seen === null && !sameFrame(next.before.frame, after.frame)) return null;
     }
+    changeAsThen(s.person.body, left, now.person.body);
     well = true;
   } finally {
     back(island, at, now);
@@ -271,8 +287,8 @@ export function standPerson(at: Island, person: Person): boolean {
   Object.assign(s.person, clonePerson(person));
   if (seen === null || !sameFrame(was, person.frame)) see(island, s, world, seen?.tick);
   attend(island, world, was, person.frame);
-  const last = island.walks.walk(person.account).steps.at(-1);
-  if (last !== undefined && gridTicksIn(last.tick, island.tick, island.rate) === 0) last.after = clonePerson(person);
+  const last = island.walks.walk(person.account).steps.find((x) => gridTicksIn(island.tick, x.tick, island.rate) === 0);
+  if (last !== undefined) last.after = clonePerson(person);
   return true;
 }
 
@@ -284,8 +300,13 @@ export function walkPerson(at: Island, tick: number, person: Person): { tick: nu
   const here = mine(at, person.account);
   if (here === null || person.mode === 'station') return null;
   const { island, s } = here;
-  const { values } = s.person;
-  if (gridTicksIn(tick, island.tick, island.rate) === 0) return standPerson(island, { ...person, values }) ? [] : null;
+  const { values, body } = s.person;
+  if (gridTicksIn(tick, island.tick, island.rate) === 0) {
+    if (person.body.hurt !== body.hurt) return null;
+    const stood = { ...clonePerson(person), values };
+    changeAsThen(stood.body, (leftAt(island, person.account, tick) ?? s.person).body, body);
+    return standPerson(island, stood) ? [] : null;
+  }
   if (again(island, s, tick, person, (x) => ({ values: x.before.values, since: x.since })) === null) return null;
   s.person.values = values;
   return island.walks.walk(person.account).steps.filter((x) => x.tick > tick).map((x) => ({ tick: x.tick, person: clonePerson(x.after) }));

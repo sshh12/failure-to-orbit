@@ -107,6 +107,20 @@ function applyDue(island: IslandImpl, into: AdvanceReport, wanted: IslandInput |
 }
 
 /**
+ * People take their step at the end of a landing, and on rails nobody lands for a sample of theirs: those stamped before this tick are in
+ * their hands now. So a sample counts in the same step whether the island came here on rails or by steps, and whether it came in time.
+ */
+export function handsBefore(island: IslandImpl): void {
+  const due = island.queue.filter((i): i is Extract<IslandInput, { kind: 'controls' }> => i.kind === 'controls' && i.tick < island.tick && onFoot(island, i.accountId) !== null);
+  if (due.length === 0) return;
+  island.queue = island.queue.filter((i) => !due.some((d) => d === i));
+  for (const i of due.sort(inputOrder)) {
+    const wrong = i.station === 0 ? moveBody(island, onFoot(island, i.accountId)!, i.controls.profile, i.controls.values, i.tick) : LAST_STATION;
+    if (wrong !== null) island.counters.inputs.refusedAtStamp++;
+  }
+}
+
+/**
  * A due input may make the island step (`mustIntegrate`), unless it will be refused when it is applied: a refused one forces no step, for
  * no replica is told of it. Decided before the island decides to integrate, from what an advance on rails does not change: seats,
  * helms, members, command authority. Judged only while everything due is of the kinds that can be judged ahead (`INPUT_REPLICATION`):

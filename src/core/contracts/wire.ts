@@ -19,7 +19,7 @@ import type { DeltaPose, LaunchDelay, PadClass, WireBlob, WireThresholdOutcome }
 import type { Subscriptions } from './session';
 
 /** The version of all these bytes: what `hello` states. Two ends of different versions refuse each other. */
-export const WIRE_PROTOCOL_VERSION = 27;
+export const WIRE_PROTOCOL_VERSION = 28;
 
 /** Most numbers of the frame table of a session (`FramesMessage`). */
 export const FRAME_NUMBERS = 64;
@@ -375,6 +375,8 @@ export interface PersonKeyMessage {
   type: 'personKey';
   tick: number;
   presence: number;
+  /** The number of the newest sample of the receiver's that is in it (0: none): what the server took after it had made this is not. */
+  heard: number;
   person: Person;
 }
 /**

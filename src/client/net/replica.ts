@@ -808,7 +808,7 @@ export class PredictingReplica {
   private frontier = -Infinity;
   private lastKey: IslandKeyMessage | null = null;
   /** The newest word on the player's body, while an input it cannot know of has no answer. */
-  private bodyWaiting: PersonKeyMessage | null = null;
+  private bodyWaiting: { m: PersonKeyMessage; unheard: ReadonlySet<string> } | null = null;
   /** The tick of the island as it was last sent (`enter`): an operation of an earlier stamp is in that island (`op`). */
   private enteredTick = -Infinity;
 
@@ -1714,17 +1714,23 @@ export class PredictingReplica {
     this.frame(m.tick);
   }
 
-  /** The server's word on the player's own body: judged once every input up to its tick is answered, or with the next one. */
-  bodyKey(m: PersonKeyMessage): void {
+  /**
+   * The server's word on the player's own body: judged once every input up to its tick is answered, or with the next one. `unheard`: the
+   * own inputs that had not come to the server when it made the word.
+   */
+  bodyKey(m: PersonKeyMessage, unheard: ReadonlySet<string>): void {
     this.judgeBody(true);
-    this.bodyWaiting = m;
+    this.bodyWaiting = { m, unheard };
     this.judgeBody(false);
   }
 
   private judgeBody(now: boolean): void {
-    const m = this.bodyWaiting;
-    if (m === null || (!now && this.own.some((e) => !e.confirmed && e.stamp <= m.tick))) return;
+    if (this.bodyWaiting === null) return;
+    const { m, unheard } = this.bodyWaiting;
+    if (!now && this.own.some((e) => !e.confirmed && e.stamp <= m.tick)) return;
     this.bodyWaiting = null;
+    // (An input the server heard of only when it had made the word, and took back to before the word's tick: it has them elsewhere now.)
+    if (this.own.some((e) => unheard.has(e.id) && (e.late ?? e.stamp) < m.tick)) return;
     this.options.ownBody?.judge(m);
   }
 
@@ -1925,9 +1931,6 @@ export class PredictingReplica {
     const at = appliedTick ?? e.stamp;
     // (Where it is applied at once; null: by the island's queue at its stamp.)
     const late = atOnce || at !== e.stamp ? at : null;
-    // (The word on the body that waits was written before this input was heard: where it is of an earlier tick than that word, the word
-    // is no longer what the server has.)
-    if (this.bodyWaiting !== null && at < this.bodyWaiting.tick) this.bodyWaiting = null;
     if (e.pending) {
       // NOT SHOWN BEFORE THE SERVER, AND AN ANSWER IS NOT YET THE SERVER'S ISLAND AT THAT TICK. The server answers a
       // command stamped ahead of its island WHEN IT IS QUEUED, before the island has come to the tick; what the island

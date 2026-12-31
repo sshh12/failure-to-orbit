@@ -24,7 +24,7 @@ import type { BodyInput, PersonEvents } from '../person/stride';
 import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
-import { sitDown, vacated } from './inputs';
+import { handsBefore, sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
 import { driveJoint } from './joints';
 import { byId, type Rec, wake } from './members';
@@ -85,15 +85,42 @@ export function see(island: IslandImpl, s: Somebody, at: Surroundings, tick = is
   s.seen = state === null ? null : { tick, bodyId: island.bodyId, reference: axesOf(island), state };
 }
 
-/** The server has put a vessel where it says it is: who is in it was taken along, and no floor was pulled from under them. */
-export function takeAlong(island: IslandImpl, rec: Rec): void {
-  if (island.persons.length === 0) return;
-  const at = around(island);
-  for (const s of island.persons) {
-    const seen = seenNow(island, s);
+/**
+ * The server is about to put a vessel where it says it is. To be called when it is there: who is in it was taken along, and no floor was
+ * pulled from under them.
+ */
+export function takingAlong(island: IslandImpl, rec: Rec): () => void {
+  const at = island.persons.length === 0 ? null : around(island);
+  const aboard = island.persons.flatMap((s) => {
     const { frame } = s.person;
-    if (seen !== null && frame.kind === 'part' && at.find(frame)?.rec === rec) see(island, s, at, seen.tick);
-  }
+    const seen = seenNow(island, s);
+    const was = seen !== null && frame.kind === 'part' && at!.find(frame)?.rec === rec ? at!.now(frame) : null;
+    return was === null ? [] : [{ s, seen: seen!, was }];
+  });
+  return () => {
+    if (aboard.length === 0) return;
+    const now = around(island);
+    for (const { s, seen, was } of aboard) {
+      const is = now.now(s.person.frame);
+      if (is !== null && !sameState(was, is)) s.seen = { ...seen, state: wentTo(is, was, seen.state, (island.tick - seen.tick) / TICKS_PER_SECOND) };
+    }
+  };
+}
+
+const sameState = (a: FrameState, b: FrameState): boolean =>
+  v3.dist(a.o, b.o) === 0 && v3.dist(a.v, b.v) === 0 && v3.dist(a.w, b.w) === 0 && a.r.x === b.r.x && a.r.y === b.r.y && a.r.z === b.r.z && a.r.w === b.r.w;
+
+/** Where a frame was `dt` ago that is at `to` now, when the way it went in that time is the one from `from` to `at`: only its speeds are others. */
+function wentTo(to: FrameState, at: FrameState, from: FrameState, dt: number): FrameState {
+  const spin = v3.sub(to.w, at.w);
+  const turn = quat.mul(quat.mul(to.r, quat.fromRotVec(v3.scale(spin, -dt))), quat.conj(at.r));
+  const faster = v3.sub(to.v, quat.rotate(turn, at.v));
+  return {
+    o: v3.addScaled(v3.add(to.o, quat.rotate(turn, v3.sub(from.o, at.o))), faster, -dt),
+    r: quat.normalize(quat.mul(turn, from.r)),
+    v: v3.add(faster, quat.rotate(turn, from.v)),
+    w: v3.add(from.w, spin),
+  };
 }
 
 // --------------------------------------------------------------------------------------------------------- a step
@@ -106,6 +133,7 @@ export function stepPersons(island: IslandImpl): void {
   const rules = island.deps.rules.person;
   const profile = bodyProfile(island);
   if (island.persons.length === 0 || rules === undefined || profile === null) return;
+  handsBefore(island);
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
   // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
@@ -347,12 +375,12 @@ export function retimed(island: IslandImpl): AdvanceReport | null {
   return report.deeds === undefined ? null : report;
 }
 
-/** A sample of the hands of somebody on foot; null, or why it moves nothing. */
-export function moveBody(island: IslandImpl, s: Somebody, profile: number, values: readonly number[]): string | null {
+/** A sample of the hands of somebody on foot, which counts from `since` on; null, or why it moves nothing. */
+export function moveBody(island: IslandImpl, s: Somebody, profile: number, values: readonly number[], since = island.tick): string | null {
   const body = bodyProfile(island);
   if (body === null || body.number !== profile) return 'Nothing to steer here';
   s.person.values = heldTo(body.def, values);
-  heardAt(island, s.person.account, island.tick);
+  heardAt(island, s.person.account, since);
   return null;
 }
 

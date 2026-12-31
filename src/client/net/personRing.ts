@@ -1,8 +1,8 @@
 /**
  * ONE'S OWN BODY ON FOOT, AS THIS PAGE CARRIES IT AHEAD OF THE SERVER. The replica's island steps it after the vessels, as the server's
  * does. What is kept here is what was shown: a second of steps, each in the frame it ended in. A ship that is put right takes whoever
- * stands on it along, to the millimetre where they stood on it; the body itself is put right only by the server's word on the body,
- * and then the picture goes there without a jerk.
+ * stands on it along, to the millimetre where they stood on it; who is in the air goes on by themselves and is where the steps taken
+ * again bring them. Else the body is put right only by the server's word on the body. The picture goes there without a jerk (`offset`).
  */
 import type { FrameRef } from '@/core/contracts/frames';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
@@ -10,8 +10,7 @@ import type { Person, PersonHold } from '@/core/contracts/person';
 import type { PersonKeyMessage } from '@/core/contracts/wire';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { frameIn, standPerson, walkPerson, type Island, type IslandDeps } from '@/sim/island';
-import { CONTROL_TICKS } from '@/sim/clock';
+import { frameIn, nextGridTick, standPerson, walkPerson, type Island, type IslandDeps } from '@/sim/island';
 import { clonePerson } from '@/sim/person/codec';
 import { handOver, sameFrame } from '@/sim/person/frames';
 import { headingOf } from '@/sim/person/heading';
@@ -62,9 +61,12 @@ const sameHold = (a: PersonHold | null, b: PersonHold | null): boolean =>
     ? a === b
     : a.key.craft === b.key.craft && a.key.part === b.key.part && a.item === b.item && a.then?.do === b.then?.do && a.then?.item === b.then?.item && a.length === b.length;
 
-/** The same hands, and nothing has befallen them that no step does: then what was shown stands, whatever the ship under it did. */
-const sameStory = (a: Person, b: Person): boolean =>
-  a.values.length === b.values.length && a.values.every((v, i) => v === b.values[i]) && a.body.hurt === b.body.hurt && a.body.carries === b.body.carries && (a.mode === 'path') === (b.mode === 'path') && sameHold(a.hold, b.hold);
+const sameHands = (a: Person, b: Person): boolean => a.values.length === b.values.length && a.values.every((v, i) => v === b.values[i]);
+/** Nothing has befallen them that no step does. */
+const sameStory = (a: Person, b: Person): boolean => a.body.hurt === b.body.hurt && (a.mode === 'path') === (b.mode === 'path') && sameHold(a.hold, b.hold);
+
+/** Nothing carries them: what a ship does under them is not done to them. */
+const isLoose = ({ mode }: Person): boolean => mode === 'air' || mode === 'float';
 
 const isNear = (a: Person, b: Person): boolean => v3.dist(a.p, b.p) <= NEAR && v3.dist(a.v, b.v) <= NEAR_SPEED && Math.abs(turned(headingOf(a), headingOf(b))) <= NEAR_TURN;
 
@@ -100,21 +102,24 @@ export class PersonRing implements OwnBody {
       this.shown ??= this.kept.at(-1) ?? null;
       this.kept = [];
     }
-    // (A copy is of before the last word on the body: what is kept here is newer.)
-    const had = this.kept.filter((k) => k.tick <= tick).at(-1);
+    // (Where a copy has them is of before the last word on the body, and what is kept here is newer. What their hands took up since that
+    // step, and what else is new about them, only the copy has.)
     const here = this.here();
-    if (had !== undefined && tick - had.tick < CONTROL_TICKS && here !== null) standPerson(here.island, had.person);
+    const had = here === null ? undefined : this.lastStep(here.island, tick);
+    if (here !== null && had !== undefined && sameStory(had.person, here.person)) standPerson(here.island, { ...had.person, values: here.person.values, body: here.person.body });
   }
 
-  judge({ tick, person: theirs }: PersonKeyMessage): void {
-    const had = this.at(tick);
+  judge(key: PersonKeyMessage): void {
     const here = this.here();
-    if (had === undefined || here === null || theirs.mode === 'station') return;
+    // (The server makes its word at whatever tick its island stands at: between two steps nobody moves.)
+    const had = here === null ? undefined : this.lastStep(here.island, key.tick);
+    if (here === null || had === undefined || key.person.mode === 'station') return;
     this.stats.judged++;
-    const start = this.putRight(here.island, tick, had.person, theirs);
+    const { tick } = had;
+    const start = this.putRight(here.island, had, key.person);
     if (start === null) return;
     const last = this.kept.at(-1)!;
-    const steps = walkPerson(here.island, tick, { ...start, values: had.person.values });
+    const steps = walkPerson(here.island, tick, start);
     if (steps === null) return;
     this.kept = [...this.kept.filter((k) => k.tick < tick), { tick, person: start }, ...steps];
     this.moved(last.person, this.kept.at(-1)!.person, last.tick);
@@ -131,6 +136,12 @@ export class PersonRing implements OwnBody {
 
   private readonly at = (tick: number): Kept | undefined => this.kept.find((k) => k.tick === tick);
 
+  /** The step they have behind them at a tick; none when the next one is not kept, or no longer. */
+  private lastStep(island: Island, tick: number): Kept | undefined {
+    const had = this.kept.filter((k) => k.tick <= tick).at(-1);
+    return had !== undefined && nextGridTick(had.tick, island.rate) > tick ? had : undefined;
+  }
+
   /** The step to `tick` was taken: what was shown then holds, unless the hands or somebody's word say otherwise now. */
   private stands(tick: number): void {
     const here = this.here();
@@ -141,7 +152,7 @@ export class PersonRing implements OwnBody {
     }
     const { island, person } = here;
     const had = this.at(tick);
-    if (had !== undefined && sameStory(had.person, person)) {
+    if (had !== undefined && !isLoose(person) && !isLoose(had.person) && sameHands(had.person, person) && sameStory(had.person, person)) {
       had.person.body = { ...person.body };
       if (standPerson(island, had.person)) return;
     }
@@ -156,15 +167,15 @@ export class PersonRing implements OwnBody {
     if (this.kept.length > KEPT) this.kept.shift();
   }
 
-  /** What they were at the tick of the server's word, by that word; null: as they were shown. */
-  private putRight(island: Island, tick: number, had: Person, theirs: Person): Person | null {
+  /** What they were after a step, by the server's word on it, with the hands they had; null: as they were shown. */
+  private putRight(island: Island, { tick, person: had }: Kept, theirs: Person): Person | null {
     let mine = had;
     if (!sameFrame(had.frame, theirs.frame)) {
       const [from, into] = [frameIn(island, had.frame, tick), frameIn(island, theirs.frame, tick)];
       if (into === null) return null;
       if (from !== null) handOver((mine = clonePerson(had)), { ...theirs.frame }, from, into);
     }
-    if (!isNear(mine, theirs)) return clonePerson(theirs);
+    if (!isNear(mine, theirs)) return { ...clonePerson(theirs), values: [...had.values] };
     if (mine === had && had.mode === theirs.mode) return null;
     return { ...clonePerson(mine), mode: theirs.mode, base: theirs.base, hold: theirs.hold && { ...theirs.hold } };
   }
