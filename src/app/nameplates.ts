@@ -26,8 +26,8 @@ export interface PlatesInput {
   /** The picture, CSS px. */
   width: number;
   height: number;
-  /** What the HUD measures by on a phone, CSS px; absent: a desk's, a hundredth of the frame's height. */
-  unit?: number | undefined;
+  /** On a phone: what the HUD measures by, CSS px, and all of the glass inside its margins. Absent: a desk, a hundredth of the frame's height. */
+  phone?: { unit: number; glass: { x0: number; y0: number; x1: number; y1: number } } | undefined;
   obstacles: readonly Rect[];
   /** The rectangle the HUD's fixed panels leave free; null: the whole picture. */
   free: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -62,6 +62,8 @@ const LEAST_PX = 11;
 interface Words {
   name: string;
   detail: string;
+  /** The detail without whether the ship comes nearer. */
+  short: string;
   at: number;
 }
 
@@ -100,16 +102,17 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
     const rel = v3.sub(v.rRoot, me.rRoot);
     const range = v3.len(rel);
     const rate = range > 0 ? v3.dot(rel, v3.sub(v.vRoot, me.vRoot)) / range : 0;
-    const w = { name: shipTitle(v, me.helm.accountId), detail: v.presence === 'solid' ? rangeText(range, rate) : whenText(false, v.timeOffset), at: now };
+    const when = v.presence === 'solid' ? null : whenText(false, v.timeOffset);
+    const w = { name: shipTitle(v, me.helm.accountId), detail: when ?? rangeText(range, rate), short: when ?? formatDistance(range), at: now };
     words.set(v.id, w);
     return w;
   };
 
   return {
-    place({ snapshot: s, camera, width, height, unit, obstacles, free, now }) {
+    place({ snapshot: s, camera, width, height, phone, obstacles, free, now }) {
       const me = s.vessels.find((v) => v.id === (s.activeVesselId ?? s.followedVesselId));
       if (!me || camera.kind === 'map') return null;
-      const u = unit === undefined ? Math.min(height, 0.5625 * width) / 100 : Math.max(unit, LEAST_PX / FONT);
+      const u = phone === undefined ? Math.min(height, 0.5625 * width) / 100 : Math.max(phone.unit, LEAST_PX / FONT);
       const targetId = targetVesselOf(s.readouts);
       const others = s.vessels
         .filter((v) => v.id !== me.id && isShip(v))
@@ -121,7 +124,8 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
       for (const id of words.keys()) if (!others.some((x) => x.v.id === id)) (words.delete(id), sides.delete(id));
 
       const view = new Projector(camera, { width, height, pxScale: 1, cssScale: 1 });
-      const area: Rect = free ? { x: free.x0, y: free.y0, width: free.x1 - free.x0, height: free.y1 - free.y0 } : { x: 0, y: 0, width, height };
+      const rectOf = (b: { x0: number; y0: number; x1: number; y1: number }): Rect => ({ x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
+      const area: Rect = free ? rectOf(free) : { x: 0, y: 0, width, height };
       const frame: Rect = { x: u, y: u, width: width - 2 * u, height: height - 2 * u };
       const inside = (r: Rect): boolean => r.x >= frame.x && r.y >= frame.y && r.x + r.width <= frame.x + frame.width && r.y + r.height <= frame.y + frame.height;
       const clear = (r: Rect, placed: readonly Rect[]): boolean => !obstacles.some((x) => overlaps(r, x, 0.4 * u)) && !placed.some((x) => overlaps(r, x, 0.4 * u));
@@ -133,8 +137,9 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         const at = comRoot(v);
         const eye = view.toView(at);
         const p = view.projectView(eye);
-        const { name, detail } = wordsOf(v, me, now);
-        const w = (Math.max(name.length * 1.08, detail.length) * CHAR + PAD_X) * u;
+        const { name, detail, short } = wordsOf(v, me, now);
+        const widthOf = (said: string): number => (Math.max(name.length * 1.08, said.length) * CHAR + PAD_X) * u;
+        const w = widthOf(detail);
         const h = PLATE_H * u;
         const dot: Rect = { x: p.x, y: p.y, width: 0, height: 0 };
         const seen = p.front && inside(dot) && !obstacles.some((x) => overlaps(dot, x, 0));
@@ -158,26 +163,35 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
           }
         }
         if (!isTarget || camera.kind === 'interior') continue;
-        // From the middle of the free picture toward the target, as far as the arrow and its words have room.
-        const cx = area.x + area.width / 2;
-        const cy = area.y + area.height / 2;
-        let dx = p.front ? p.x - cx : eye.x;
-        let dy = p.front ? p.y - cy : -eye.y;
-        const len = Math.hypot(dx, dy);
-        if (len > 0) (dx /= len), (dy /= len);
-        else dy = 1;
-        const label = (x: number, y: number): Rect => ({ x: x - w / 2, y: y - 1.6 * u, width: w, height: h + 3.2 * u });
-        const reachX = Math.max(0, area.width / 2 - w / 2);
-        const reachY = dy < 0 ? area.height / 2 - 1.6 * u : area.height / 2 - h - 1.6 * u;
-        let reach = Math.min(dx === 0 ? Infinity : reachX / Math.abs(dx), dy === 0 ? Infinity : Math.max(0, reachY) / Math.abs(dy));
-        // (Panels that come and go stand in the free picture too: the arrow comes in until it is clear of them.)
-        while (reach > 0 && !clear(label(cx + dx * reach, cy + dy * reach), placed)) reach -= 2 * u;
-        reach = Math.max(0, reach);
-        const spot = label(cx + dx * reach, cy + dy * reach);
-        // (On a phone it would lie on a control.)
-        if (unit !== undefined && !clear(spot, placed)) continue;
+        /** From the middle of `area` toward the target, as far as the arrow and its words have room: `w` wide and `h` high, or none. */
+        const pointIn = (area: Rect, w: number, h: number): { spot: Rect; x: number; y: number; angleDeg: number } => {
+          const cx = area.x + area.width / 2;
+          const cy = area.y + area.height / 2;
+          let dx = p.front ? p.x - cx : eye.x;
+          let dy = p.front ? p.y - cy : -eye.y;
+          const len = Math.hypot(dx, dy);
+          if (len > 0) (dx /= len), (dy /= len);
+          else dy = 1;
+          const label = (x: number, y: number): Rect => ({ x: x - w / 2, y: y - 1.6 * u, width: w, height: h + 3.2 * u });
+          const reachX = Math.max(0, area.width / 2 - w / 2);
+          const reachY = dy < 0 ? area.height / 2 - 1.6 * u : area.height / 2 - h - 1.6 * u;
+          let reach = Math.min(dx === 0 ? Infinity : reachX / Math.abs(dx), dy === 0 ? Infinity : Math.max(0, reachY) / Math.abs(dy));
+          // (Panels that come and go stand in the free picture too: the arrow comes in until it is clear of them.)
+          while (reach > 0 && !clear(label(cx + dx * reach, cy + dy * reach), placed)) reach -= 2 * u;
+          reach = Math.max(0, reach);
+          const [x, y] = [cx + dx * reach, cy + dy * reach];
+          return { spot: label(x, y), x, y, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI };
+        };
+        let stands = { ...pointIn(area, w, h), name, detail };
+        // (On a phone the words would lie on a control: there are fewer then, or none, and the arrow goes to the edge of the glass.)
+        if (phone && !clear(stands.spot, placed)) {
+          const bare = { name: '', detail: '' };
+          const less = [() => ({ ...pointIn(area, widthOf(short), h), name, detail: short }), () => ({ ...pointIn(area, 3.2 * u, 0), ...bare }), () => ({ ...pointIn(rectOf(phone.glass), 3.2 * u, 0), ...bare })];
+          for (const next of less) if (clear((stands = next()).spot, placed)) break;
+        }
+        const { spot, ...pointed } = stands;
         placed.push(spot);
-        arrow = { x: cx + dx * reach, y: cy + dy * reach, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI, name, detail };
+        arrow = pointed;
       }
       return { plates, arrow };
     },

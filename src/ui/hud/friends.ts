@@ -275,9 +275,11 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   const arrowHead = el('i', 'fr-arrowhead');
   const arrowName = new TextSlot('');
   const arrowDetail = new TextSlot('');
-  const arrow = el('div', 'fr-arrow', [arrowHead, el('div', 'fr-plate', [el('b', '', [arrowName.node]), el('span', '', [arrowDetail.node])], { 'data-tone': 'target' })]);
+  const arrowPlate = el('div', 'fr-plate', [el('b', '', [arrowName.node]), el('span', '', [arrowDetail.node])], { 'data-tone': 'target' });
+  const arrow = el('div', 'fr-arrow', [arrowHead, arrowPlate]);
   arrow.dataset['testid'] = 'target-arrow';
   const arrowShow = hiddenFlag(arrow);
+  const arrowSays = hiddenFlag(arrowPlate);
   const arrowPlace = new AttrSlot(arrow, 'style');
   const arrowTurn = new AttrSlot(arrowHead, 'style');
   plates.append(arrow);
@@ -350,6 +352,7 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
       if (v.arrow) {
         arrowPlace.set(px(v.arrow.x, v.arrow.y));
         arrowTurn.set(`transform:rotate(${Math.round(v.arrow.angleDeg)}deg)`);
+        arrowSays.set(v.arrow.name !== '');
         arrowName.set(v.arrow.name);
         arrowDetail.set(v.arrow.detail);
       }

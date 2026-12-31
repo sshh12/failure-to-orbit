@@ -113,7 +113,8 @@ export function createHudPart(g: GameScene): HudPart {
   const obstacles = (): Rect[] => {
     const out: Rect[] = [];
     const origin = canvas.getBoundingClientRect();
-    for (const e of hud.root.querySelectorAll(HUD_OBSTACLE_SELECTOR)) {
+    // (On a phone the status line stands in the HUD, among its news.)
+    for (const e of hud.root.querySelectorAll(`${HUD_OBSTACLE_SELECTOR}, [data-app-status]`)) {
       if (e.getClientRects().length === 0 || getComputedStyle(e).visibility === 'hidden') continue;
       const r = e.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) out.push({ x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
@@ -150,7 +151,7 @@ export function createHudPart(g: GameScene): HudPart {
       const camera = view.camera.mode === 'map' ? { ...view.camera, kind: 'map' as const } : view.camera;
       if (embodiment) friendsHud.show(embodiment.friends.view);
       if (hud.visible && g.frames % OBSTACLE_INTERVAL === 0) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];
-      friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, unit: hud.phone.boxes?.unit, obstacles: platesClearOf, free: hud.phone.boxes?.arrow ?? hud.freeArea(), now: f.now / 1000 }) : null);
+      friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, phone: hud.phone.boxes ?? undefined, obstacles: platesClearOf, free: hud.phone.boxes?.arrow ?? hud.freeArea(), now: f.now / 1000 }) : null);
       if (embodiment) {
         const { assist, docking } = embodiment;
         dockingCard.show(thumbs.docking(docking.card));
@@ -166,6 +167,9 @@ export function createHudPart(g: GameScene): HudPart {
       const pilot = g.goalDesk?.pilot;
       const stands = (hud.visible && hud.phone.news) || uiRoot;
       if (status.element.parentElement !== stands) stands.prepend(status.element);
+      // (On an upright phone the way back to the HUD is where the line would be.)
+      const { boxes } = hud.phone;
+      status.at(stands === uiRoot && boxes?.form === 'tall' ? boxes.notes.y : null);
       // (PAUSED stays on the line for as long as it lasts: a note would fade while the game stands still.)
       status.update({ paused: g.paused, pilotPhase: pilot?.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: notice });
     },

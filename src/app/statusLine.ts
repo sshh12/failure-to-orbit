@@ -9,8 +9,12 @@ import { UI_COLORS, UI_FONT_FAMILY } from '@/core/ui/theme';
 
 export interface StatusLine {
   update(state: { paused: boolean; pilotPhase: string | null; hudVisible: boolean; /** What the pilot is told of the link (linkNotice.ts); null: it is up. */ link: string | null }): void;
+  /** How far down it stands, CSS px; null: in its own place. */
+  at(top: number | null): void;
   readonly element: HTMLElement;
 }
+
+const TOP = 'calc(min(1vh, 0.5625vw) * 24)';
 
 export function createStatusLine(container: HTMLElement, options: { pilotLabel?: boolean } = {}): StatusLine {
   const showPilot = options.pilotLabel ?? true;
@@ -20,7 +24,7 @@ export function createStatusLine(container: HTMLElement, options: { pilotLabel?:
   Object.assign(el.style, {
     position: 'absolute',
     left: '50%',
-    top: 'calc(min(1vh, 0.5625vw) * 24)',
+    top: TOP,
     transform: 'translateX(-50%)',
     display: 'none',
     gap: 'calc(min(1vh, 0.5625vw) * 1.2)',
@@ -52,8 +56,14 @@ export function createStatusLine(container: HTMLElement, options: { pilotLabel?:
   container.append(el);
 
   let last = '';
+  let stood: number | null = null;
   return {
     element: el,
+    at(top) {
+      if (top === stood) return;
+      stood = top;
+      el.style.top = top === null ? TOP : `${top}px`;
+    },
     update({ paused: isPaused, pilotPhase: phase, hudVisible, link: linkWords }) {
       const pilotPhase = showPilot ? phase : null;
       const key = `${isPaused}|${pilotPhase}|${hudVisible}|${linkWords}`;

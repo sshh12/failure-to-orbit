@@ -474,24 +474,27 @@ describe('nameplates', () => {
     expect(place(input(ships, d, { obstacles: [panel] })).plates).toEqual([]);
   });
 
-  it.each([[375, 559], [734, 343]])('on a phone of %i x %i no name lies over a control, and the target is still pointed at', (width, height) => {
-    const screen = { width, height, left: 0, right: 0, top: 0, bottom: 0 };
-    const { strip, dial, arrow: free, unit } = phoneBoxes(screen);
+  it.each([[375, 559, 1, true], [375, 559, 1.18, false], [667, 331, 1, false], [734, 343, 1.18, true], [812, 331, 1, false]])('on a phone of %i x %i, text %d, card %s: no name lies over a control, and the target is still pointed at', (width, height, text, shown) => {
+    const inset = width > 800 ? 47 : 0;
+    const screen = { width, height, left: inset, right: inset, top: 0, bottom: 0 };
+    const phone = phoneBoxes(screen, text);
+    const { strip, dial, card, arrow: free, glass: all, unit } = phone;
     const scheme = joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!);
     const d = along();
     const side = v3.cross(d, out());
     for (const mode of scheme.modes) {
       const glass = placeGlass(glassOf(mode, new Set(CONDITIONS)).map((c) => (c.act === 'abort' && height > width ? { ...c, at: 'head' as const } : c)), screen);
-      const controls = [...[strip, dial].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h })), ...glass.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h }))];
+      const controls = [...[strip, dial, ...(shown ? [card] : [])].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h })), ...glass.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h }))];
       for (let x = -0.5; x < 0.55; x += 0.1)
         for (let y = -0.5; y < 0.55; y += 0.1) {
-          const mira = ship('MIRA', v3.scale(v3.normalize(v3.addScaled(v3.addScaled(d, side, x), out(), y)), 900));
-          const { plates, arrow } = place(input([mira], d, { width, height, free, unit, obstacles: controls, target: mira.id }));
+          const mira = ship('MIRA', v3.scale(v3.normalize(v3.addScaled(v3.addScaled(d, side, x), out(), y)), 12_400), v3.scale(d, -35));
+          const { plates, arrow } = place(input([mira], d, { width, height, free, phone, obstacles: controls, target: mira.id }));
           const said = plates[0] ?? arrow;
           expect(said, `${mode.id} ${x.toFixed(1)} ${y.toFixed(1)}`).toBeTruthy();
-          // (Two lines of eleven points, and a letter is about half as wide as it is high.)
-          const w = Math.max(said!.name.length, said!.detail.length) * 5.3;
-          const box = { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 };
+          // (Two lines of eleven points, and a letter is about half as wide as it is high. Where they have no room the arrow stands alone.)
+          const w = said!.name === '' ? unit * 2.4 : Math.max(said!.name.length, said!.detail.length) * 5.3;
+          const box = said!.name === '' ? { x: said!.x - w / 2, y: said!.y - w / 2, width: w, height: w } : { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 };
+          if (arrow) expect(box.x > all.x0 - 1 && box.x + box.width < all.x1 + 1 && box.y > all.y0 - 1 && box.y + box.height < all.y1 + 1, `on the glass: ${JSON.stringify(box)}`).toBe(true);
           const hit = controls.find((c) => box.x < c.x + c.width && c.x < box.x + box.width && box.y < c.y + c.height && c.y < box.y + box.height);
           expect(hit, `${mode.id} ${JSON.stringify(box)}`).toBeUndefined();
         }
