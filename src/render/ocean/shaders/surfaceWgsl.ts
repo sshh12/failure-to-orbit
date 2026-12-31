@@ -142,6 +142,8 @@ const OCEAN_WAKE_AERATED = 0.17;
 // The slopes across the view that go with the seven along it in a hull's image: with their weights they have a mean of
 // zero, a variance of one and nothing in common with the slopes along.
 const OCEAN_IMAGE_ACROSS = array<f32, 7>(-0.41, -0.74, 1.48, 0.0, -1.48, 0.74, 0.41);
+// (Where four have to do.)
+const OCEAN_IMAGE_FEW = array<f32, 4>(-0.93, 1.03, -1.03, 0.93);
 
 // THE WHITECAPS' CRITERION as a pixel sees it (foamCriterion.ts foamSeen): weights of its three layers.
 const OCEAN_BREAKING = vec3f(${FOAM_SEEN_WEIGHTS.map((x) => x.toFixed(6)).join(', ')});
@@ -1875,7 +1877,8 @@ ${
     let mh0 = reflect(-s.v, nS);
     // (The seven slopes are shifted per pixel by up to half their spacing: the outlines of the seven images blur
     // into one another instead of standing as seven edges.)
-    let jit = (blueNoise(pix).xy - 0.5) * 0.5;
+    let few = (oceanU.counts.w & 4u) != 0u;
+    let jit = (blueNoise(pix).xy - 0.5) * select(0.5, 1.0, few);
     var sum = vec3f(0.0);
     var sky = vec3f(0.0);
     var skyKnown = false;
@@ -1897,13 +1900,13 @@ ${
       var md = vec2f(dot(mh0, ax), dot(mh0, ay));
       md = md / max(length(md), 1e-4);
       let past = oceanBoxSpan(oh, md, box + 0.15 * hull.b.x + 2.0 * dot(s.v, upR) * (abs(ownA) + 1.7 * sigA) * max(-dot(oh, md), 0.0));
-      let taps = select(0, 7, past.y > past.x);
+      let taps = select(0, select(7, 4, few), past.y > past.x);
       let told = whole > 0.0;
       // Slopes at -1.5 .. 1.5 standard deviations: each counts by the Gaussian, and by how far it turns towards the eye. (On the
       // far side of a wave some mirror the eye's ray downwards: that meets the water once more and comes up from there.)
       for (var k = 0; k < taps && !told; k++) {
-        let dl = (f32(k) - 3.0) * 0.5 + jit.x;
-        let nk = normalize(nS + hv * (dl * sigV) + av * (ownA + (OCEAN_IMAGE_ACROSS[k] + jit.y) * sigA));
+        let dl = select((f32(k) - 3.0) * 0.5, f32(k) - 1.5, few) + jit.x;
+        let nk = normalize(nS + hv * (dl * sigV) + av * (ownA + (select(OCEAN_IMAGE_ACROSS[k], OCEAN_IMAGE_FEW[k & 3], few) + jit.y) * sigA));
         let once = reflect(-s.v, nk);
         rays[k] = once - upR * (2.0 * min(dot(once, upR), 0.0));
         share[k] = exp(-0.5 * dl * dl) * max(dot(s.v, nk), 0.0);

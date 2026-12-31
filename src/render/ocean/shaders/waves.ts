@@ -62,7 +62,7 @@ struct OceanUniforms {
   time: vec4f,          // x = tau = frac(t / T), y = tau of the previous frame, z = T (s), w = dt (s)
   glint: vec4f,         // x = reactive-mask value inside the sun's glitter path, y = slope variance left to the lobe below every wave layer, z = factor on the wave detail from the camera's height (1 low .. 0 high), w = profiling: terms of the near pass switched off (bits; 0 normally)
   shore: vec4f,         // x = shore foam depth (m), y = refraction distortion, z = chromatic offset, w = threshold of the whitecaps' criterion for a pixel without the foam map
-  counts: vec4u,        // x = swell components, y = vessels, z = ripples, w = flags (bit 0 = the wakes' map has the waves ships make, bit 1 = something in the air may throw its shadow anywhere on the sea, bits 8..11 = debug view, bits 16..20 = wave layers updated this frame)
+  counts: vec4u,        // x = swell components, y = vessels, z = ripples, w = flags (bit 0 = the wakes' map has the waves ships make, bit 1 = something in the air may throw its shadow anywhere on the sea, bit 2 = a hull's image is made of few rays, bits 8..11 = debug view, bits 16..20 = wave layers updated this frame)
   wake: array<vec4f, ${WAKE_WINDOWS}>,   // the windows of the wakes' map (wakeMap.ts), stack by stack, finest first: xy = middle from the reference point (m), z = 1 / texel (1/m), w = texels along a side (0 = no wakes)
   wakeStacks: array<vec4f, ${WAKE_STACKS.length}>,   // xy = middle of a stack of them (m), z = 1 / its finest texel (1/m; 0 = there is none), w = how many times finer that is than was asked for, as a power of two (0..1)
   swellDirK: array<vec4f, ${MAX_SWELL}>,    // xyz = unit body-fixed direction, w = wavenumber k

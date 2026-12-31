@@ -28,7 +28,7 @@ const calm = {
   cHat: O, e: O, f: O, rot: new Array(9).fill(0), prevRot: new Array(9).fill(0), refRel: O, refRelPrev: O,
   capRead: {}, swell: { count: 0, dirK: new Float32Array(64), ampPhase: new Float32Array(64) }, swellPrevPhase: new Float32Array(16),
   cascadeOrigin: Array.from({ length: CASCADE_COUNT }, () => [0, 0]), cascades: new Array(CASCADE_COUNT).fill(spectrum), cascadeResidual: new Array(CASCADE_COUNT).fill(0),
-  vessels: [], aloft: false, ripples: [], ripple: {}, wakes: NO_WAKES,
+  vessels: [], aloft: false, fewRays: false, ripples: [], ripple: {}, wakes: NO_WAKES,
   detail: [0, 1].map(() => ({ origin: [0, 0] })), field: { extent: 1 }, long: { spectrum, copies: [0, 1].map(() => ({ origin: [0, 0] })) },
   surf: {}, foamLevels: Array.from({ length: FOAM_LEVELS }, () => ({ x: 0, y: 0, texel: 1, valid: false })), streak: {},
 } as unknown as OceanFrameData;
@@ -50,10 +50,10 @@ it('is as long as they take it to be, with everything in its place', () => {
   expect(u[at['counts']! * 4 + 1]).toBe(2);
   expect(read('vessels', 2)).toEqual([2, 3, 5, 7]);
   expect(read('vessels', 3)).toEqual([11, 13, 17, 0.5]);
-  // Waves that ships make, and something in the air: a flag each.
-  const flags = (arms: boolean, aloft: boolean): number => {
-    packOceanUniforms({ ...calm, aloft, wakes: { ...NO_WAKES, arms } }, f, u);
-    return u[at['counts']! * 4 + 3]! & 3;
+  // Waves that ships make, something in the air, and an image of few rays: a flag each.
+  const flags = (arms: boolean, aloft: boolean, fewRays = false): number => {
+    packOceanUniforms({ ...calm, aloft, fewRays, wakes: { ...NO_WAKES, arms } }, f, u);
+    return u[at['counts']! * 4 + 3]! & 7;
   };
-  expect([flags(false, false), flags(true, false), flags(false, true)]).toEqual([0, 1, 2]);
+  expect([flags(false, false), flags(true, false), flags(false, true), flags(false, false, true)]).toEqual([0, 1, 2, 4]);
 });
