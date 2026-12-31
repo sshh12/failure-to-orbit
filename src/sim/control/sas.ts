@@ -31,6 +31,8 @@ const INTEGRAL_MAX_RATE = 0.3 * DEG;
 const DEADBAND_ANGLE = 0.05 * DEG;
 /** So slow that a craft takes minutes to cross the angle's deadband: the thrusters are not to catch it at one edge after the other. */
 const DEADBAND_RATE = 0.001 * DEG;
+/** The error that an axis held by thrusters is left with: half the deadband, so that what a push leaves over still ends within it. */
+const QUIET_ANGLE = 0.5 * DEADBAND_ANGLE;
 const RECAPTURE_RATE = 0.5 * DEG;
 const RECAPTURE_TIME = 1.0;
 /** Hysteresis band of the hold weight against rho = |external torque at target| / authority. */
@@ -56,6 +58,9 @@ const smooth = (e0: number, e1: number, x: number): number => {
 const LEAST_BRAKE = 0.05;
 /** The fastest rate from which `angle` is enough to stop in, when the brake (rad/s^2) takes hold `lag` seconds late. */
 const stoppable = (brake: number, lag: number, angle: number): number => brake * (Math.sqrt(lag * lag + (2 * angle) / brake) - lag);
+
+/** What is left of `x` beyond a band of `d` on either side of nothing. */
+const beyond = (x: number, d: number): number => (x > d ? x - d : x < -d ? x + d : 0);
 
 /** Result of the SAS for this step: normalised torque command per VES axis (x pitch, y roll, z -yaw). */
 export const sasOut = { ux: 0, uy: 0, uz: 0 };
@@ -233,9 +238,13 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
       const lag = authority.useReserve[i] ? 0 : Math.max(0, authority.swing - 2 * SAS_TAU_RATE);
       const tauRate = SAS_TAU_RATE + lag;
       const tauAngle = SAS_TAU_ANGLE + LAG_ANGLE * lag;
+      // A push of the thrusters costs propellant, one of the wheels and gimbals does not. Thrusters are asked only for the part of
+      // an error that lies beyond a band, and for the part of a rate: a drift then ends at the band's edge. If they were asked
+      // for the whole error as soon as it left the band, they would throw the craft back and have to catch it again, for ever.
+      const paid = authority.useReserve[i];
       let wDes = 0;
       if (!damping) {
-        const th = theta[i]! * sas.hold[i]!;
+        const th = (paid ? beyond(theta[i]!, QUIET_ANGLE) : theta[i]!) * sas.hold[i]!;
         // Engines that push the craft round the way it turns leave that much less to stop it with.
         const left = 1 - (Math.sign(th) * authority.push[i]!) / tauMax;
         const brake = SAS_ACCEL_MARGIN * alpha * Math.max(LEAST_BRAKE, left);
@@ -261,7 +270,7 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         wDes += sas.integral[i]! / (tauAngle * SAS_TAU_INTEGRAL);
         if (wDes > wLim) wDes = wLim;
         else if (wDes < -wLim) wDes = -wLim;
-        if (Math.abs(theta[i]!) < DEADBAND_ANGLE && Math.abs(rate[i]!) < DEADBAND_RATE && Math.abs(sas.integral[i]!) < DEADBAND_ANGLE * SAS_TAU_INTEGRAL) {
+        if (!paid && Math.abs(theta[i]!) < DEADBAND_ANGLE && Math.abs(rate[i]!) < DEADBAND_RATE && Math.abs(sas.integral[i]!) < DEADBAND_ANGLE * SAS_TAU_INTEGRAL) {
           u[i] = trim;
           continue;
         }
@@ -269,7 +278,7 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         u[i] = trim;
         continue;
       }
-      const rateError = wDes + ref[i]! - rate[i]!;
+      const rateError = beyond(wDes + ref[i]! - rate[i]!, paid && !damping ? DEADBAND_RATE : 0);
       // An axis that has lost its hold only damps: a wider rate deadband keeps the thrusters off the
       // small motions the airflow itself drives.
       if (sas.hold[i]! < 0.5 && Math.abs(rateError) < RELEASED_RATE_DEADBAND) {
@@ -277,6 +286,12 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         continue;
       }
       u[i] = clampUnit(trim + rateError / (alpha * tauRate));
+      // Thrusters give nothing at all below their least push, and strong ones would let a light craft drift far off. They give
+      // that push instead, as long as one step of it does not turn the craft further than it is to turn. (Wheels do answer to
+      // so little: where a craft has some, they are left to it until the error is out of the deadband.)
+      const least = authority.least[i]!;
+      const wanted = authority.main[i] === 0 || (!damping && Math.abs(theta[i]!) > DEADBAND_ANGLE);
+      if (paid && wanted && Math.abs(u[i]!) < least && Math.abs(rateError) > least * alpha * dt) u[i] = Math.sign(rateError) * least;
     }
   }
 
