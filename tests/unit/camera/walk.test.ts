@@ -301,6 +301,29 @@ describe('from one view to another', () => {
     }
   });
 
+  it('on a lift that goes up in a ship the view goes over the shoulder and back with the lift, not with the ship', () => {
+    const lift: Thing = { id: 'lift', at: (t) => ({ p: { x: 0, y: 0, z: 6 + 2.5 * t }, q: quat.identity() }), boxes: [box([0, 0, -0.1], [3, 3, 0.1])] };
+    const v = new Voyage(s.defs, [ship(() => ({ p: { x: 0, y: 0, z: 6 }, q: quat.identity() })), lift], somebody(part('lift'), v3.zero()));
+    const views = createViewManager(all(), { defs: s.defs });
+    let press = false;
+    const eyes = through(views, (sn) => {
+      views.offer(['walk', 'follow'], sn);
+      const key = press ? 'cycleCamera' : null;
+      press = false;
+      return key;
+    });
+    // The lift is a piece of the ship that moves by itself.
+    const aboard: typeof eyes = (sn, dt) => eyes({ ...sn, viewer: { ...sn.viewer!, frame: { kind: 'part', craft: 'ship', part: 'hull', joint: 'lift' } } }, dt);
+    v.film(aboard, 0.5);
+    for (const next of ['follow', 'walk']) {
+      press = true;
+      const film = v.film(aboard, 1);
+      expect(views.mode).toBe(next);
+      // Over the shoulder the camera is 8 cm lower than the eyes.
+      expect(most(film.map(({ s: sn, c }) => c.positionRoot.z - sn.viewer!.eyeRoot.p.z))).toBeLessThan(0.1);
+    }
+  });
+
   it('M opens the map from somebody on foot and brings them back, in one move each way', () => {
     const v = new Voyage(s.defs, [], somebody(GROUND, { x: 0, y: 0, z: 0 }));
     const views = createViewManager(all(), { defs: s.defs });

@@ -31,7 +31,7 @@ import { FrameEpochTracker, rebasePoint } from '@/core/math/frame';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { slerpDir, smoothBlend, vesselComRoot, ZERO_CAMERA_INPUT } from './cameraMath';
-import { buildAudioListener, buildLodObservers } from './listener';
+import { buildAudioListener, buildLodObservers, type AirOfBody } from './listener';
 import { carriedWithViewer } from './looker';
 
 export const VIEW_BLEND_SECONDS = 0.6;
@@ -48,6 +48,7 @@ const STRAIGHT = 30;
 
 /** The modes a scheme's name of a rig stands for, best first; a name that is not here is a mode. A cabin with a layout of its own is looked at from its couch. */
 const MODES_OF: Readonly<Record<string, readonly string[]>> = { eyes: ['cockpit', 'eyes'], port: ['docking'] };
+const modesOf = (rig: string): readonly string[] => MODES_OF[rig] ?? [rig];
 
 /**
  * WHICH END OF A BLEND THE PRESENTED CAMERA'S mode / kind / insideVesselId ARE TAKEN FROM at the blend's weight
@@ -80,6 +81,8 @@ export interface ViewManagerOptions {
   blendSeconds?: number;
   /** Used for the LOD observer altitude of vessels other than the active one. */
   terrain?: TerrainProvider;
+  /** What the ears are in while no vessel is in view; absent: no air. */
+  air?: AirOfBody;
 }
 
 export interface ViewFrame {
@@ -153,9 +156,9 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   let last: CameraState | null = null;
   let lastSnapshot: SimSnapshot | null = null;
   let blend: Leaving | null = null;
-  /** The views of the place the player is at, and which was used last at each kind of place. Null: nobody said. */
+  /** The views of the place the player is at, and which of them was used last at each kind of place, both by the scheme's names. Null: nobody said. */
   let offered: readonly string[] | null = null;
-  const used = new Map<string, ViewMode>();
+  const used = new Map<string, string>();
   /** The view has not gone over to those of the place yet: none of them was available. */
   let due = false;
   /** The epoch of the ROOT frame the presented camera (`last`) and its snapshot are held in. */
@@ -222,7 +225,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   };
 
   /** The mode a scheme's name of a rig stands for now; null: none that is available. */
-  const modeOf = (rig: string, s: SimSnapshot): ViewMode | null => (MODES_OF[rig] ?? [rig]).find((m) => byMode.has(m) && available(byMode.get(m)!, s)) ?? null;
+  const modeOf = (rig: string, s: SimSnapshot): ViewMode | null => modesOf(rig).find((m) => byMode.has(m) && available(byMode.get(m)!, s)) ?? null;
   const placeModes = (s: SimSnapshot): ViewMode[] => (offered ?? []).flatMap((r) => modeOf(r, s) ?? []);
   const flightModes = (s: SimSnapshot): ViewMode[] => [...new Set([...placeModes(s), ...rigs.filter((r) => kindOf(r, s) !== 'map').map((r) => r.mode)])];
 
@@ -288,7 +291,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   /** At another place: over to its views. */
   const arrive = (s: SimSnapshot): void => {
     const before = used.get(offered!.join(' '));
-    const next = [...(before === undefined ? [] : [before]), ...placeModes(s)].find((m) => available(byMode.get(m)!, s));
+    const next = (before === undefined ? null : modeOf(before, s)) ?? placeModes(s)[0];
     due = next === undefined;
     if (next === undefined) return;
     if (!activated) mode = placeModes(s).includes(mode) ? mode : next;
@@ -356,7 +359,10 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
       if (offered !== null && offered.length === views.length && offered.every((r, i) => r === views[i])) return;
       followFrame(s);
       const onMap = activated && kindOf(byMode.get(mode)!, s) === 'map';
-      if (offered !== null) used.set(offered.join(' '), (onMap ? (displaced ?? lastFlightMode) : mode) ?? mode);
+      // (The view may never have got to those of the place that is left, or be a stand-in for one of them.)
+      const ofPlace = (m: ViewMode | null): string | undefined => offered?.find((r) => m !== null && modesOf(r).includes(m));
+      const had = onMap ? (ofPlace(displaced) ?? ofPlace(lastFlightMode)) : (ofPlace(mode) ?? ofPlace(displaced));
+      if (offered !== null && had !== undefined) used.set(offered.join(' '), had);
       offered = [...views];
       arrive(s);
     },
@@ -400,7 +406,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
         camera,
         target,
         observers: buildLodObservers(opts.defs, s, camera, opts.terrain),
-        listener: buildAudioListener(opts.defs, s, camera),
+        listener: buildAudioListener(opts.defs, s, camera, opts.air),
       };
     },
   };

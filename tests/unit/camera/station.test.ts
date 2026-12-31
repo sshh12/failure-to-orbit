@@ -1,6 +1,6 @@
 /** A seat's view, sitting down and getting up, which views a place has, and what the ears and the ground's detail follow meanwhile. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createChaseRig, createFollowRig, createMapRig, createStationRig, createViewManager, createWalkRig, type ViewManager } from '@/camera';
+import { createChaseRig, createFollowRig, createMapRig, createStationRig, createViewManager, createWalkRig, vesselGroundObserver, type ViewFrame, type ViewManager } from '@/camera';
 import type { ButtonAction } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { CameraInput } from '@/core/contracts/render';
@@ -9,6 +9,7 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { atmosphereAt } from '@/sim/bodies/atmosphere';
 import { box, DEG, GROUND, inASea, jolt, most, part, somebody, type Shot, type Thing, Voyage } from './sea';
 
 let defs: DefLibrary;
@@ -23,7 +24,7 @@ const SEAT = { id: 'ship', eye: { x: 3.4, y: 0.8, z: 1.2 } };
 const BODY = ['walk', 'follow'];
 
 const aboard = (): Voyage => new Voyage(defs, [ship], somebody(part('ship'), { x: 3, y: 0, z: 0 }));
-const manager = (): ViewManager => createViewManager([createChaseRig({ defs }), createMapRig({ defs }), createWalkRig({ defs }), createFollowRig({ defs }), createStationRig({ defs })], { defs });
+const manager = (): ViewManager => createViewManager([createChaseRig({ defs }), createMapRig({ defs }), createWalkRig({ defs }), createFollowRig({ defs }), createStationRig({ defs })], { defs, air: (body, height) => atmosphereAt(body, height).pressure });
 /** The page's loop: which views the place has, then the picture. `press` is taken once. */
 function player(views: ViewManager, place: () => readonly string[]): { look: (s: SimSnapshot, dt: number) => ReturnType<ViewManager['update']>['camera']; press: (key: ButtonAction) => void } {
   let next: ButtonAction | null = null;
@@ -151,6 +152,25 @@ describe('the views of a place', () => {
     expect(views.mode).toBe('walk');
   });
 
+  it('a view of a seat that was still up while the feet were announced is not taken for one of the feet', () => {
+    const v = aboard();
+    const views = manager();
+    let place = ['chase', 'eyes'];
+    const { look } = player(views, () => place);
+    v.station = SEAT;
+    v.followed = 'ship';
+    // They ask to get up, are kept in the seat, and get up later, their ship in view all the time.
+    for (const said of [['chase', 'eyes'], BODY, ['chase', 'eyes']]) {
+      place = said;
+      v.film(look, 0.2);
+    }
+    expect(views.mode).toBe('chase');
+    v.station = null;
+    place = BODY;
+    v.film(look, 0.2);
+    expect(views.mode).toBe('walk');
+  });
+
   it('a new origin of the picture in the middle of a move from view to view is not seen, on board and ashore', () => {
     for (const v of [aboard(), new Voyage(defs, [], somebody(GROUND, { x: 0, y: 0, z: 0 }))]) {
       const views = manager();
@@ -194,15 +214,55 @@ describe('the views of a place', () => {
 });
 
 describe('ears and ground', () => {
-  it('the ears are in the head: where the view is, facing as it faces', () => {
-    const v = aboard();
-    const views = manager();
+  /** The first picture of somebody on foot. */
+  const first = (v: Voyage, views = manager()): ViewFrame => {
     const s = v.picture(0);
     views.offer(BODY, s);
-    const { camera, listener } = views.update(s, IDLE, 1 / 60);
-    expect(listener).toMatchObject({ mode: 'walk', kind: 'external', insideVesselId: null, attachedVesselId: null });
+    return views.update(s, IDLE, 1 / 60);
+  };
+
+  it('the ears are in the head: where the view is, facing as it faces, with the ship under their feet', () => {
+    const { camera, listener } = first(aboard());
+    expect(listener).toMatchObject({ mode: 'walk', kind: 'external', insideVesselId: null, attachedVesselId: 'ship' });
+    expect(v3.dist(listener.positionVes, camera.positionRoot)).toBeLessThan(1e-9);
     expect(v3.dist(listener.forwardVes, quat.rotate(camera.qViewToRoot, v3.neg(v3.unitZ())))).toBeLessThan(1e-9);
     expect(v3.dist(listener.upVes, quat.rotate(camera.qViewToRoot, v3.unitY()))).toBeLessThan(1e-9);
+  });
+
+  it('in a room of a ship they are in that ship, with the air of the place outside; in a room of a house in no ship', () => {
+    const cabin: Thing = { ...ship, zone: () => 'cabin' };
+    const { camera, listener } = first(new Voyage(defs, [cabin], somebody(part('ship'), { x: 3, y: 0, z: 0 })));
+    expect(listener).toMatchObject({ kind: 'interior', insideVesselId: 'ship', attachedVesselId: null });
+    expect(v3.dist(listener.positionVes, camera.positionRoot)).toBeLessThan(1e-9);
+    expect(listener.ambientPressure).toBeGreaterThan(100_000);
+    const { vessel: _none, ...house } = cabin;
+    expect(first(new Voyage(defs, [house], somebody(part('ship'), { x: 3, y: 0, z: 0 }))).listener).toMatchObject({ kind: 'interior', insideVesselId: null, attachedVesselId: null });
+  });
+
+  it('ashore they tell near from far, and the air is that of the height, whatever is about', () => {
+    const near = first(new Voyage(defs, [ship], somebody(GROUND, { x: 100, y: 0, z: 0 }))).listener;
+    const far = first(new Voyage(defs, [ship], somebody(GROUND, { x: 900, y: 0, z: 0 }))).listener;
+    expect([near.positionVes.x, far.positionVes.x]).toEqual([expect.closeTo(100, 1), expect.closeTo(900, 1)]);
+    expect([near.insideVesselId, near.attachedVesselId]).toEqual([null, null]);
+    const alone = (height: number): number => first(new Voyage(defs, [{ id: 'rock', at: () => ({ p: { x: 0, y: 0, z: height }, q: quat.identity() }), boxes: [box([0, 0, -1], [5, 5, 1])] }], somebody(part('rock'), v3.zero()))).listener.ambientPressure;
+    // (Sea level, a high mountain, and above all air.)
+    expect(near.ambientPressure).toBeCloseTo(alone(0), 0);
+    expect(alone(0) / 101_325).toBeCloseTo(1, 2);
+    expect(alone(5500) / alone(0)).toBeCloseTo(0.5, 1);
+    expect(alone(200_000)).toBe(0);
+  });
+
+  it('who opens the map hears on where they stand', () => {
+    const v = aboard();
+    const views = manager();
+    const before = first(v, views).listener;
+    const s = v.picture(0);
+    views.setMode('map', s);
+    const { camera, listener } = views.update(s, IDLE, 1);
+    expect(camera.kind).toBe('map');
+    expect(v3.dist(camera.positionRoot, listener.positionVes)).toBeGreaterThan(10_000);
+    expect(v3.dist(before.positionVes, listener.positionVes)).toBeLessThan(0.1);
+    expect(listener).toMatchObject({ insideVesselId: null, attachedVesselId: 'ship', ambientPressure: expect.closeTo(before.ambientPressure, -1) as number });
   });
 
   it('the ground under somebody on foot keeps its detail while they look at the map', () => {
@@ -214,5 +274,25 @@ describe('ears and ground', () => {
     expect(under()).toBe(1);
     expect(views.setMode('map', s)).toBe(true);
     expect([under(), under()]).toEqual([1, 1]);
+  });
+
+  it('from a seat it is the ground under the craft that keeps its detail, with others about; under a crane that stands it is their own', () => {
+    const beside = (id: string, x: number): Thing => ({ id, at: () => ({ p: { x, y: 0, z: 6 }, q: quat.identity() }), boxes: [], vessel: {} });
+    const crane: Thing = { id: 'crane', at: () => ({ p: { x: 200, y: 0, z: 0 }, q: quat.identity() }), boxes: [] };
+    const v = new Voyage(defs, [beside('a', 80), beside('b', -80), ship, crane], somebody(part('ship'), { x: 3, y: 0, z: 0 }));
+    v.station = SEAT;
+    v.followed = 'ship';
+    const views = manager();
+    let s = v.picture(0);
+    views.offer(['chase', 'eyes'], s);
+    const { camera, observers } = views.update(s, IDLE, 1);
+    expect([camera.mode, v3.dist(camera.positionRoot, s.viewer!.eyeRoot.p) > 20]).toEqual(['chase', true]);
+    // The terrain takes four observers.
+    expect(observers.slice(0, 4)).toContainEqual(vesselGroundObserver(defs, s.vessels.find((x) => x.id === 'ship')!));
+    v.station = { id: 'crane', eye: { x: 0, y: 0, z: 30 } };
+    v.followed = null;
+    s = v.picture(0);
+    views.setMode('map', s);
+    expect(views.update(s, IDLE, 1).observers[1]).toEqual({ positionRoot: s.viewer!.eyeRoot.p, radiusBias: 0 });
   });
 });

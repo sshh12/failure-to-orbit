@@ -32,7 +32,7 @@ export function bodyUnder(s: SimSnapshot, radius: (bodyId: string) => number, at
   return best;
 }
 
-/** A body that turns, or a part of a vessel. (A piece of the part that moves by itself counts as the part: it is asked for one picture's way.) */
+/** A body that turns, or a part of a vessel. (A piece of the part that moves by itself counts as the part: it is asked for one picture's way, when somebody steps on or off.) */
 function poseOf(s: SimSnapshot, ref: FrameRef): Pose | null {
   if (ref.kind !== 'part') {
     const b = s.bodies.find((x) => x.id === ref.body);
@@ -58,22 +58,33 @@ export function eyeLeftBehind(before: SimSnapshot, now: SimSnapshot, radius: (bo
   return goneWith([is.frame, { kind: 'body', body: bodyUnder(now, radius, is.eyeRoot.p) }], was.eyeRoot, before, now);
 }
 
+/** Where `at` is when what it is on went from `a` to `b`. */
+const along = (at: Pose, a: Pose, b: Pose): Pose => inside(b, { p: quat.rotateInv(a.q, v3.sub(at.p, a.p)), q: quat.mul(quat.conj(a.q), at.q) });
+
 /** A place one picture later when it goes with the first of these that is in both pictures. */
 function goneWith(refs: readonly FrameRef[], at: Pose, before: SimSnapshot, now: SimSnapshot): Pose | null {
   for (const ref of refs) {
     const [a, b] = [poseOf(before, ref), poseOf(now, ref)];
-    if (a && b) return inside(b, { p: quat.rotateInv(a.q, v3.sub(at.p, a.p)), q: quat.mul(quat.conj(a.q), at.q) });
+    if (a && b) return along(at, a, b);
   }
   return null;
 }
 
+/** The frame the viewer's place is told in, by what they say of it themselves: so a lift goes as it goes, and not as the hull about it. */
+function frameOf(v: ViewerSnapshot): Pose {
+  const q = axesOfFrame(v);
+  return { p: v3.sub(v.eyeRoot.p, quat.rotate(q, v.eye.p)), q };
+}
+
 /**
- * Where a place about the viewer is one picture later when it goes with what carries them: the part they were on, else the one they
- * are on now, else the ground if one of the two stands on it. On the ground and in the air it goes with their own eye.
+ * Where a place about the viewer is one picture later when it goes with what carries them: what they are on, and in the picture in which
+ * that changes the part they were on, else the one they are on now, else the ground if one of the two stands on it. On the ground and in
+ * the air it goes with their own eye.
  */
 export function carriedWithViewer(at: Pose, before: SimSnapshot, now: SimSnapshot, radius: (bodyId: string) => number): Pose | null {
   const [was, is] = [before.viewer, now.viewer];
   if (!was || !is) return null;
+  if (is.frame.kind === 'part' && sameRef(was.frame, is.frame)) return along(at, frameOf(was), frameOf(is));
   const refs: FrameRef[] = [was.frame, is.frame].filter((r) => r.kind === 'part');
   if (refs.length > 0) refs.push({ kind: 'body', body: bodyUnder(now, radius, is.eyeRoot.p) });
   return goneWith(refs, at, before, now) ?? { p: v3.add(is.eyeRoot.p, v3.sub(at.p, was.eyeRoot.p)), q: at.q };
