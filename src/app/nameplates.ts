@@ -56,6 +56,9 @@ const CHAR = 0.56 * FONT;
 const PLATE_H = 2 * 1.26 * FONT + 0.4;
 const PAD_X = 1.4;
 const CLEAR = 1.2;
+/** On a phone the arrow stands at least so far from the middle, where the own ship is, to have its words; and it stays as it is so long, s. */
+const ASIDE = 4;
+const STAYS = 1;
 /** On a phone no word is smaller, px (phoneStyles.ts). */
 const LEAST_PX = 11;
 
@@ -68,6 +71,24 @@ interface Words {
 }
 
 const overlaps = (a: Rect, b: Rect, gap: number): boolean => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+
+type Rim = { x: number; y: number; w: number; h: number };
+/** A place on the rim of a rectangle, by the way round it from its top left corner, clockwise. */
+function rimAt({ x, y, w, h }: Rim, along: number): [number, number] {
+  const round = 2 * (w + h);
+  const at = ((along % round) + round) % round;
+  if (at <= w) return [x + at, y];
+  if (at <= w + h) return [x + w, y + at - w];
+  return at <= 2 * w + h ? [x + w - (at - w - h), y + h] : [x, y + h - (at - 2 * w - h)];
+}
+/** Where a line from its middle meets it. */
+function onRim({ w, h }: Rim, dx: number, dy: number): number {
+  const far = Math.min(dx === 0 ? Infinity : w / 2 / Math.abs(dx), dy === 0 ? Infinity : h / 2 / Math.abs(dy));
+  const [px, py] = [w / 2 + dx * far, h / 2 + dy * far];
+  if (py <= 1e-6) return px;
+  if (px >= w - 1e-6) return w + py;
+  return py >= h - 1e-6 ? 2 * w + h - px : 2 * w + 2 * h - py;
+}
 
 /** "12.4 km · closing 35.0 m/s": how far a ship is and whether that is getting less. */
 export function rangeText(range: number, rate: number): string {
@@ -95,6 +116,9 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
   const words = new Map<string, Words>();
   /** The side of the ship each plate stood on: it stays there while there is room. */
   const sides = new Map<string, number>();
+  /** How the arrow to the target stands on a phone, since when, s, and which way round it keeps off the controls. */
+  let form = { is: 0, at: -Infinity };
+  let lean: 1 | -1 = 1;
 
   const wordsOf = (v: VesselSnapshot, me: VesselSnapshot, now: number): Words => {
     const was = words.get(v.id);
@@ -125,7 +149,9 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
 
       const view = new Projector(camera, { width, height, pxScale: 1, cssScale: 1 });
       const rectOf = (b: { x0: number; y0: number; x1: number; y1: number }): Rect => ({ x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
-      const area: Rect = free ? rectOf(free) : { x: 0, y: 0, width, height };
+      const all = free ?? { x0: 0, y0: 0, x1: width, y1: height };
+      const { glass } = phone ?? {};
+      const area = rectOf(glass ? { x0: Math.max(all.x0, glass.x0), y0: Math.max(all.y0, glass.y0), x1: Math.min(all.x1, glass.x1), y1: Math.min(all.y1, glass.y1) } : all);
       const frame: Rect = { x: u, y: u, width: width - 2 * u, height: height - 2 * u };
       const inside = (r: Rect): boolean => r.x >= frame.x && r.y >= frame.y && r.x + r.width <= frame.x + frame.width && r.y + r.height <= frame.y + frame.height;
       const clear = (r: Rect, placed: readonly Rect[]): boolean => !obstacles.some((x) => overlaps(r, x, 0.4 * u)) && !placed.some((x) => overlaps(r, x, 0.4 * u));
@@ -163,35 +189,81 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
           }
         }
         if (!isTarget || camera.kind === 'interior') continue;
-        /** From the middle of `area` toward the target, as far as the arrow and its words have room: `w` wide and `h` high, or none. */
-        const pointIn = (area: Rect, w: number, h: number): { spot: Rect; x: number; y: number; angleDeg: number } => {
-          const cx = area.x + area.width / 2;
-          const cy = area.y + area.height / 2;
-          let dx = p.front ? p.x - cx : eye.x;
-          let dy = p.front ? p.y - cy : -eye.y;
-          const len = Math.hypot(dx, dy);
-          if (len > 0) (dx /= len), (dy /= len);
-          else dy = 1;
-          const label = (x: number, y: number): Rect => ({ x: x - w / 2, y: y - 1.6 * u, width: w, height: h + 3.2 * u });
+        // From the middle of the free picture toward the target, as far as the arrow and its words have room: `w` wide.
+        const cx = area.x + area.width / 2;
+        const cy = area.y + area.height / 2;
+        let dx = p.front ? p.x - cx : eye.x;
+        let dy = p.front ? p.y - cy : -eye.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 0) (dx /= len), (dy /= len);
+        else dy = 1;
+        const label = (x: number, y: number, w: number, h: number): Rect => ({ x: x - w / 2, y: y - 1.6 * u, width: w, height: h + 3.2 * u });
+        const withWords = (w: number): { x: number; y: number; reach: number; spot: Rect } => {
           const reachX = Math.max(0, area.width / 2 - w / 2);
           const reachY = dy < 0 ? area.height / 2 - 1.6 * u : area.height / 2 - h - 1.6 * u;
           let reach = Math.min(dx === 0 ? Infinity : reachX / Math.abs(dx), dy === 0 ? Infinity : Math.max(0, reachY) / Math.abs(dy));
           // (Panels that come and go stand in the free picture too: the arrow comes in until it is clear of them.)
-          while (reach > 0 && !clear(label(cx + dx * reach, cy + dy * reach), placed)) reach -= 2 * u;
+          while (reach > 0 && !clear(label(cx + dx * reach, cy + dy * reach, w, h), placed)) reach -= 2 * u;
           reach = Math.max(0, reach);
           const [x, y] = [cx + dx * reach, cy + dy * reach];
-          return { spot: label(x, y), x, y, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI };
+          return { x, y, reach, spot: label(x, y, w, h) };
         };
-        let stands = { ...pointIn(area, w, h), name, detail };
-        // (On a phone the words would lie on a control: there are fewer then, or none, and the arrow goes to the edge of the glass.)
-        if (phone && !clear(stands.spot, placed)) {
-          const bare = { name: '', detail: '' };
-          const less = [() => ({ ...pointIn(area, widthOf(short), h), name, detail: short }), () => ({ ...pointIn(area, 3.2 * u, 0), ...bare }), () => ({ ...pointIn(rectOf(phone.glass), 3.2 * u, 0), ...bare })];
-          for (const next of less) if (clear((stands = next()).spot, placed)) break;
+        if (!phone) {
+          const { x, y, spot } = withWords(w);
+          placed.push(spot);
+          arrow = { x, y, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI, name, detail };
+          continue;
         }
-        const { spot, ...pointed } = stands;
-        placed.push(spot);
-        arrow = pointed;
+        // On a phone the words have often no room among the controls: there are fewer then, or none, and it stands at the edge of what is free.
+        type Stand = { x: number; y: number; name: string; detail: string };
+        const alone = (x: number, y: number): Stand => ({ x, y, name: '', detail: '' });
+        const bare = (x: number, y: number): Stand | null => (clear(label(x, y, 3.2 * u, 0), placed) ? alone(x, y) : null);
+        const said = (detail: string): Stand | null => {
+          const w = widthOf(detail);
+          const { x, y, reach, spot } = withWords(w);
+          return w <= area.width && reach >= ASIDE * u && clear(spot, placed) ? { x, y, name, detail } : null;
+        };
+        const rimOf = (b: Rect): Rim => ({ x: b.x + 1.6 * u, y: b.y + 1.6 * u, w: Math.max(1, b.width - 3.2 * u), h: Math.max(1, b.height - 3.2 * u) });
+        const rim = rimOf(rectOf(phone.glass));
+        const half = (v.boundingRadius * view.focal) / p.depth;
+        const beside = (): Stand | null => {
+          if (!seen) return null;
+          const off = Math.min(half, 14 * u) + 2.4 * u;
+          for (let i = 0; i < 8; i++) {
+            const stand = bare(p.x + off * Math.sin((i * Math.PI) / 4), p.y - off * Math.cos((i * Math.PI) / 4));
+            if (stand && Math.abs(stand.x - (rim.x + rim.w / 2)) <= rim.w / 2 && Math.abs(stand.y - (rim.y + rim.h / 2)) <= rim.h / 2) return stand;
+          }
+          return null;
+        };
+        const along = (rim: Rim): Stand | null => {
+          // (Always the same places: a gap between two controls is there or not, wherever one looks from.)
+          const from = Math.round(onRim(rim, dx, dy) / (0.5 * u)) * 0.5 * u;
+          const round = 2 * (rim.w + rim.h);
+          const first = (way: 1 | -1): { off: number; stand: Stand } | null => {
+            for (let off = 0; off <= round / 2; off += 0.5 * u) {
+              const stand = bare(...rimAt(rim, from + way * off));
+              if (stand) return { off, stand };
+            }
+            return null;
+          };
+          const [near, other] = [first(lean), first(lean === 1 ? -1 : 1)];
+          if (!near || !other || near.off <= other.off + 6 * u) return (near ?? other)?.stand ?? null;
+          lean = lean === 1 ? -1 : 1;
+          return other.stand;
+        };
+        const forms = [beside, () => said(detail), () => said(short), () => along(rimOf(area)), () => along(rim)];
+        // (What it is like stays for a while: at the edge of a control it would change with every breath.)
+        const order = now - form.at < STAYS && now >= form.at ? [form.is, ...forms.keys()] : [...forms.keys()];
+        let stand: Stand | null = null;
+        for (const i of order) {
+          stand = forms[i]!();
+          if (!stand) continue;
+          if (i !== form.is) form = { is: i, at: now };
+          break;
+        }
+        stand ??= alone(...rimAt(rim, onRim(rim, dx, dy)));
+        placed.push(stand.name === '' ? label(stand.x, stand.y, 3.2 * u, 0) : label(stand.x, stand.y, widthOf(stand.detail), h));
+        arrow = { ...stand, angleDeg: (Math.atan2(p.front ? p.y - stand.y : dy, p.front ? p.x - stand.x : dx) * 180) / Math.PI };
       }
       return { plates, arrow };
     },

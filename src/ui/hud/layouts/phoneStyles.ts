@@ -110,7 +110,8 @@ export const PHONE_CSS = /* css */ `
 /* ---------------------------------------------------------------- the sheet, and lists of the same place */
 .hud[data-form] :is(.ph-sheet, .fr-list, .fr-say) { left: var(--sx); top: var(--sy); right: auto; width: var(--sw); height: var(--sh); max-height: none; pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: rgb(9, 13, 20); border: 1px solid rgba(120, 150, 190, 0.5); border-radius: calc(12 * var(--pt)); padding: calc(8 * var(--pt)); z-index: 6; }
 /* (Out of the column it is written in: the HUD's root holds what is fixed.) */
-.hud[data-form] :is(.fr-list, .fr-say) { position: fixed; z-index: 7; }
+/* (And seen while the card they may be written in is not.) */
+.hud[data-form] :is(.fr-list, .fr-say) { position: fixed; z-index: 7; visibility: visible; }
 /* (All of the list goes under the thumb, but for the way out of it.) */
 .hud[data-form] .fr-list { gap: calc(6 * var(--pt)); }
 .hud[data-form] .fr-list > * { flex: none; }

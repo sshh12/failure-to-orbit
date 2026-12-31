@@ -491,6 +491,12 @@ describe('nameplates', () => {
           const { plates, arrow } = place(input([mira], d, { width, height, free, phone, obstacles: controls, target: mira.id }));
           const said = plates[0] ?? arrow;
           expect(said, `${mode.id} ${x.toFixed(1)} ${y.toFixed(1)}`).toBeTruthy();
+          // It points at the ship, also where that is in sight and only its name has no room.
+          const [ship0] = place(input([mira], d, { width, height, free: null, obstacles: [] })).plates;
+          if (arrow && ship0) {
+            const to = Math.atan2(ship0.at.y - arrow.y, ship0.at.x - arrow.x);
+            expect(Math.cos(to - (arrow.angleDeg * Math.PI) / 180)).toBeGreaterThan(0.99);
+          }
           // (Two lines of eleven points, and a letter is about half as wide as it is high. Where they have no room the arrow stands alone.)
           const w = said!.name === '' ? unit * 2.4 : Math.max(said!.name.length, said!.detail.length) * 5.3;
           const box = said!.name === '' ? { x: said!.x - w / 2, y: said!.y - w / 2, width: w, height: w } : { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 };

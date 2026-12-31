@@ -109,12 +109,14 @@ export function createHudPart(g: GameScene): HudPart {
   /** Whether the HUD was shown when the flight menu opened over the flight (it comes back as it was); null while none is open. */
   let underMenu: boolean | null = null;
   let platesClearOf: Rect[] = [];
+  /** What was open over the picture a frame ago. */
+  let lately = '';
 
   const obstacles = (): Rect[] => {
     const out: Rect[] = [];
     const origin = canvas.getBoundingClientRect();
-    // (On a phone the status line stands in the HUD, among its news, and lists lie over the picture like the sheet.)
-    for (const e of hud.root.querySelectorAll(`${HUD_OBSTACLE_SELECTOR}, [data-app-status], .hud[data-form] :is(.fr-list, .fr-say)`)) {
+    // (On a phone the status line stands in the HUD, among its news.)
+    for (const e of hud.root.querySelectorAll(`${HUD_OBSTACLE_SELECTOR}, [data-app-status]`)) {
       if (e.getClientRects().length === 0 || getComputedStyle(e).visibility === 'hidden') continue;
       const r = e.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) out.push({ x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
@@ -150,7 +152,11 @@ export function createHudPart(g: GameScene): HudPart {
       // Between a cabin and the map the eye passes outside: the panels go straight to the map's, and no craft is named on the way.
       const camera = view.camera.mode === 'map' ? { ...view.camera, kind: 'map' as const } : view.camera;
       if (embodiment) friendsHud.show(embodiment.friends.view);
-      if (hud.visible && g.frames % OBSTACLE_INTERVAL === 0) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];
+      // (On a phone what opens covers half the picture: not a frame later.)
+      const opened = `${hud.phone.open} ${embodiment?.friends.view?.list != null} ${embodiment?.friends.view?.phrases != null}`;
+      const others = thumbs.held && opened !== lately;
+      lately = opened;
+      if (hud.visible && (others || g.frames % OBSTACLE_INTERVAL === 0)) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];
       friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, phone: hud.phone.boxes ?? undefined, obstacles: platesClearOf, free: hud.phone.boxes?.arrow ?? hud.freeArea(), now: f.now / 1000 }) : null);
       if (embodiment) {
         const { assist, docking } = embodiment;
