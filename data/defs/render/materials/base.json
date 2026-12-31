@@ -1,6 +1,7 @@
 [
   { "id": "paint", "$comment": "What a paint slot is drawn with: white, times the owner's colour.", "color": [1, 1, 1], "metallic": 0, "roughness": 0.46, "tile": [0.6, 0.6], "tex": {"n": "paint_n", "o": "paint_orm"}, "clearcoat": 1, "clearcoatRoughness": 0.14, "lite": [-1, 0] },
   { "id": "paint-amber", "color": [0.8, 0.27, 0.012], "metallic": 0, "roughness": 0.46, "tile": [0.6, 0.6], "tex": {"n": "paint_n", "o": "paint_orm"}, "clearcoat": 1, "clearcoatRoughness": 0.14, "lite": [-1, 0] },
+  { "id": "paint-antifouling", "$comment": "What a hull wears below her waterline against weed and shells: it chalks, and is never polished.", "color": [0.15, 0.046, 0.037], "metallic": 0, "roughness": 0.8, "tile": [0.6, 0.6], "tex": {"n": "paint_n", "o": "paint_orm"}, "lite": [-1, 0] },
   { "id": "steel", "$comment": "Bare structural steel, handled and a little dull.", "color": [0.42, 0.42, 0.42], "metallic": 1, "roughness": 0.48, "tile": [1.6, 1.6], "tex": {"n": "brushed_n", "o": "brushed_orm"}, "lite": [-1, 2] },
   { "id": "steel-galv", "$comment": "Newer zinc than that of a launch tower: brighter, more metal.", "color": [1, 1, 1], "metallic": 0.6, "roughness": 0.52, "tile": [0.8, 0.8], "tex": {"a": "galv_albedo", "n": "galv_n", "o": "galv_orm"}, "lite": [2, 5] },
   { "id": "alu-painted", "color": [0.5, 0.515, 0.52], "metallic": 0, "roughness": 0.52, "tile": [0.6, 0.6], "tex": {"n": "paint_n", "o": "paint_orm"}, "clearcoat": 0.4, "clearcoatRoughness": 0.3, "lite": [-1, 0] },
