@@ -66,7 +66,7 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   const state = new AttrSlot(panel, 'data-state');
   panel.hidden = flag.hidden = true;
 
-  const fit = (): void => root.setAttribute('data-form', goalForm(window));
+  const fit = (): void => root.setAttribute('data-form', goalForm(window, window.matchMedia?.('(pointer: coarse)').matches ?? false));
   fit();
   window.addEventListener('resize', fit);
 

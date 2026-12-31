@@ -1,7 +1,7 @@
 /** On a phone the title has one button and the page behind it another. What a launch needs before it can go is waited for, and nothing is launched that nobody asked for. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { LinkState, RosterEntry, ShipRecord, UniverseRules } from '@/core/contracts/net';
+import type { LinkState, LobbySummary, RosterEntry, ShipRecord, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { createMenuFixture, menuShipsFixture } from '@/core/fakes/menuStores';
 import { MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
@@ -28,8 +28,8 @@ interface Phone {
   /** The callsigns the server was asked for. */
   asked: string[];
   link(state: LinkState['state']): void;
-  /** As many play as the lobby takes. */
-  full(): void;
+  /** As many play as the lobby takes; or the server is being mended. */
+  lobby(status: LobbySummary['status']): void;
   meets(entry: Partial<RosterEntry>): void;
   press(focus: string): Promise<void>;
   /** A finger on it, with everything a browser makes of that. */
@@ -115,7 +115,7 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
       universe.setLink(state);
       if (state === 'online') put(universe.stores.ships, [...(kept ?? universe.stores.ships.get())]);
     },
-    full: () => put(universe.stores.presence, { ...universe.stores.presence.get(), lobbies: universe.stores.presence.get().lobbies.map((l) => ({ ...l, status: 'queued' })) }),
+    lobby: (status) => put(universe.stores.presence, { ...universe.stores.presence.get(), lobbies: universe.stores.presence.get().lobbies.map((l) => ({ ...l, status })) }),
     meets: (entry) => put(universe.stores.roster, [{ accountId: 'f', callsign: friend, place: 'pad', clockId: 'live', timeOffset: 0, siteId: null, ...entry }]),
     async press(focus) {
       const at = control(focus);
@@ -160,7 +160,12 @@ describe('the way to a flight on a phone', () => {
     expect(page.uiRoot.written()).toContain('Use a recovery code');
     p.link('online');
     await p.wait(0.5);
+    // (Nor when they find that they have no code at hand.)
+    page.uiRoot.querySelectorAll('button').find((b) => b.written().includes('Not now'))!.click();
+    await p.wait(1);
+    expect(page.uiRoot.written()).not.toContain('Use a recovery code');
     expect(p.asked).toEqual([]);
+    expect(p.launches).toEqual([]);
   });
 
   it('is no longer when a suggested callsign turns out to be taken', async () => {
@@ -210,8 +215,13 @@ describe('the way to a flight on a phone', () => {
     await p.press('title-fly');
     await p.press('launch-commit');
     p.link('maintenance');
+    p.lobby('maintenance');
     await p.wait(0.5);
+    // (That it is over is told a little after the pilot is let in.)
     p.link('online');
+    await p.wait(1);
+    expect(p.launches).toEqual([]);
+    p.lobby('open');
     await p.wait(0.5);
     expect(p.launches).toHaveLength(1);
   });
@@ -229,9 +239,25 @@ describe('the way to a flight on a phone', () => {
 
   it('is open to a pilot who is in, also when the lobby is full with them', async () => {
     const p = await phone({ callsign: 'PLOVER-7' });
-    p.full();
+    p.lobby('queued');
     await p.press('title-fly');
     await p.press('launch-commit');
+    expect(p.launches).toHaveLength(1);
+  });
+
+  it('puts a new pilot in line when the lobby is full, and goes when there is a place', async () => {
+    const p = await phone();
+    p.lobby('queued');
+    await p.press('title-fly');
+    expect(page.uiRoot.written()).not.toContain('You are in line');
+    await p.press('launch-commit');
+    expect(p.asked).toEqual([NAMES[0]]);
+    p.link('queued');
+    await p.wait(1);
+    expect(p.launches).toEqual([]);
+    expect(p.button()).toContain('When there is a place for you');
+    p.link('online');
+    await p.wait(0.5);
     expect(p.launches).toHaveLength(1);
   });
 
@@ -325,6 +351,9 @@ describe('the way back to a ship on a phone', () => {
     const p = await phone({ callsign: 'PLOVER-7', friend: 'MIRA' });
     await p.press('title-fly');
     await p.press('fly-alone');
+    // (A pad of their own on the way does not keep them from the friend.)
+    await p.press('pad-change');
+    await p.press(p.all('pad-').filter((f) => f !== 'pad-change')[0]!);
     await p.press('fly-with');
     const site = Object.keys(defs.sites).pop()!;
     p.meets({ siteId: site });

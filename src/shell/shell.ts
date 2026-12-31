@@ -1354,7 +1354,9 @@ export function createShell(deps: ShellDeps): Shell {
           const lb = deps.lobby.stores.presence.get().lobbies[0];
           const pos = l.queuePosition ?? lb?.position ?? null;
           const eta = l.queueEtaSeconds ?? lb?.etaSeconds ?? null;
-          return `You are ${pos !== null ? `${S_ordinal(pos)} in line` : 'in line'}${eta !== null ? `, ${S_estimate(eta)}` : ''} (an estimate). The Hangar and Settings are open meanwhile.`;
+          // (Nobody without a callsign stands in line.)
+          const mine = pos === null && deps.identity?.callsign() === null ? '' : `You are ${pos !== null ? `${S_ordinal(pos)} in line` : 'in line'}${eta !== null ? `, ${S_estimate(eta)}` : ''} (an estimate). `;
+          return `${mine}The Hangar and Settings are open meanwhile.`;
         },
         practice: offer,
         tone: '',

@@ -186,7 +186,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
     else if (name === 'auto') {
       if (clock - Math.max(tookAt, aloneSince) < HURRIED) return;
-      if (alone) tookAt = clock;
+      if (planned()) tookAt = clock;
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
       input.trigger(ACTIONS['auto']!);
@@ -348,7 +348,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
       clock = f.now / 1000;
-      if (!plan) handsAt = -Infinity;
+      if (!plan) handsAt = askedAt = -Infinity;
       else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
       const had = alone;
       alone = autoHasAll();

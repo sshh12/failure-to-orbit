@@ -16,6 +16,8 @@ export const PHONE_CSS = /* css */ `
 /* ---------------------------------------------------------------- strip */
 .hud .ph-strip { display: flex; align-items: center; background: rgba(9, 14, 21, 0.86); border: 1px solid rgba(120, 150, 190, 0.42); border-radius: calc(10 * var(--pt)); padding: 0 calc(4 * var(--pt)); }
 .hud .ph-read { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.08; min-width: 0; height: 100%; contain: size layout style; white-space: nowrap; overflow: hidden; }
+/* (The three are of one width, but for a number that is longer.) */
+.hud .ph-strip > .ph-read { contain: layout style; min-width: max-content; }
 .hud .ph-read + .ph-read { border-left: 1px solid rgba(170, 198, 235, 0.2); }
 .hud .ph-read b { font-size: calc(16 * var(--pt) * min(var(--text, 1), 1.35)); font-weight: 600; }
 .hud .ph-read span { font-size: max(11px, calc(10.5 * var(--pt) * min(var(--text, 1), 1.2))); color: var(--label); }
@@ -72,10 +74,10 @@ export const PHONE_CSS = /* css */ `
 .hud[data-tight] .gcard:has(.ggoal[aria-expanded="true"]) { padding-right: calc(10 * var(--pt)); }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) { margin: 0; }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) ol { margin-top: 2px; line-height: 1.3; }
-.hud[data-form="wide"][data-tight] .ph-cards:has(.ggoal[aria-expanded="true"]):not(:has(~ .ph-notes :is(.gstep, .toast, .notice, .fr-line, .fr-prompt, [data-app-status]):not([hidden]))) { width: calc(var(--sx) - 18 * var(--pt) - env(safe-area-inset-left, 0px)) !important; }
+.hud[data-form="wide"][data-tight] .ph-cards:has(.ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))):not(:has(~ .ph-notes :is(.gstep, .toast, .notice, .fr-line, .fr-prompt):not([hidden]))) { width: calc(var(--sx) - 18 * var(--pt) - env(safe-area-inset-left, 0px)) !important; }
 .hud[data-tight]:is([data-form="wide"], [data-short]) .ggoals:has([aria-expanded="true"]) > div { display: grid; grid-template-columns: calc(92 * var(--pt)) minmax(0, 1fr); gap: calc(8 * var(--pt)); }
 .hud[data-tight]:is([data-form="wide"], [data-short]) .ggoals .ggoal[aria-expanded="true"] { position: sticky; top: 0; align-self: start; flex-direction: column; align-items: flex-start; gap: 2px; padding: calc(5 * var(--pt)) calc(7 * var(--pt)); line-height: 1.15; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.ggoal[aria-expanded="true"]) { z-index: 7; height: calc(var(--sh) - 78 * var(--pt)) !important; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))) { z-index: 7; height: calc(var(--sh) - 78 * var(--pt)) !important; }
 /* (While one says where to go nobody is shown what to do next.) */
 .hud[data-form]:has(~ .goal .goal-panel:not([hidden])) .guide { display: none; }
 /* (Without the room for it all: what to do, the dot, and the numbers one line has. Use on the glass is the button, and stands here only while there is no dot.) */

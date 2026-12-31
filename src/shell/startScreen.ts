@@ -114,7 +114,9 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   sel.vehicleId = vehicle?.id ?? null;
   const offered = new Set(deps.defs.shown);
   const link = () => deps.lobby.stores.link.get();
-  const closed = (): string | null => (ctx.practice ? null : S.liveClosedReason(ctx));
+  /** Only a pilot with a callsign stands in line for a place: here it is made for that as well. */
+  const joins = (): boolean => isUnnamed() && link().state === 'online' && S.lobbyWord(deps.lobby.stores, deps.identity) === 'queued';
+  const closed = (): string | null => (ctx.practice ? null : joins() ? 'The lobby is full. Launch puts you in line for a place.' : S.liveClosedReason(ctx));
   /** The server is on its way: a launch that is asked for now is made when it answers. */
   const connecting = (): boolean => linkTone(link().state, ctx.practice) === 'stale';
   const friend = ctx.practice ? null : sel.friend;
@@ -262,22 +264,25 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   else if (unnamed) title = head('Your first flight', 'All is chosen for you. Launch, or change it.');
   else title = head('A new flight', null);
 
-  const practise = (): void => {
+  /** Whoever looks at something else first presses Launch again. */
+  const instead = (run: () => void) => (): void => {
     memory.asked = false;
-    ctx.startPractice();
+    run();
   };
+  // (A pad of the one universe is none of the other's.)
+  const practise = instead(() => ((sel.padTaken = false), ctx.startPractice()));
   const newOne = S.button('launch-commit', '', fly);
   const links = el('div', 'sh-btns sh-links');
   if (ready) links.append(S.button('pad-give-up', 'Give the pad up', () => x.ready()?.giveUp()));
-  if (ctx.practice) links.append(S.button('leave-practice', 'Back to the shared universe', x.live));
+  if (ctx.practice) links.append(S.button('leave-practice', 'Back to the shared universe', instead(() => ((sel.padTaken = false), x.live()))));
   else {
     const invites = deps.friends?.join ?? null;
-    if (friend !== null) links.append(S.button('fly-alone', 'Fly on your own', () => ((sel.friend = null), (sel.slot = { kind: 'live' }), ctx.rebuild())));
-    else if (invites !== null) links.append(S.button('fly-with', `Fly with ${isolate(invites, 24)}`, () => ((sel.friend = invites), ctx.rebuild())));
-    if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', x.pilot));
+    if (friend !== null) links.append(S.button('fly-alone', 'Fly on your own', instead(() => ((sel.friend = null), (sel.slot = { kind: 'live' }), ctx.rebuild()))));
+    else if (invites !== null) links.append(S.button('fly-with', `Fly with ${isolate(invites, 24)}`, instead(() => ((sel.friend = invites), (sel.padTaken = false), ctx.rebuild()))));
+    if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', instead(x.pilot)));
     if (deps.practice) links.append(S.button('practice', 'Practise offline', practise));
-    if (!unnamed && deps.friends) links.append(S.button('invite-friends', 'Invite friends', () => ((memory.asked = false), S.inviteFriends(ctx))));
-    if (!unnamed && deps.crews) links.append(S.button('crews', 'Crews', () => ((memory.asked = false), deps.crews!.open())));
+    if (!unnamed && deps.friends) links.append(S.button('invite-friends', 'Invite friends', instead(() => S.inviteFriends(ctx))));
+    if (!unnamed && deps.crews) links.append(S.button('crews', 'Crews', instead(() => deps.crews!.open())));
   }
 
   // ---- the one button, by what can be done now
@@ -287,7 +292,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     if (ctx.spawn.pending() !== null) return 'queue';
     if (ctx.practice || closed() === null || ship) return ship ? 'return' : 'launch';
     // (A link that is slow to come goes on trying: what was asked for stands.)
-    if (connecting() || (memory.asked && (link().state === 'offline' || link().state === 'maintenance'))) return 'launch';
+    if (connecting() || joins() || (memory.asked && (link().state === 'offline' || link().state === 'maintenance' || S.lobbyWord(deps.lobby.stores, deps.identity) === 'maintenance'))) return 'launch';
     if (link().state === 'takenOver' && deps.takeBack) return 'takeBack';
     if (link().state === 'incompatible') return 'reload';
     return deps.practice ? 'practise' : 'launch';
@@ -324,7 +329,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   /** The page was made for this ship, or for none. */
   const madeFor = own?.vesselId;
   /** What a press waits for. */
-  const waitWords = (): string => (link().state === 'queued' ? 'When there is a place for you' : 'When the server answers');
+  const waitWords = (): string => (link().state === 'queued' || joins() ? 'When there is a place for you' : 'When the server answers');
   const live = (): void => {
     view.live();
     const why = closed();
@@ -368,7 +373,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
       setText(main.text, soon ? 'Launching soon' : making ? 'One moment' : 'Launch');
       setText(main.sub, soon ? `${why === null && friend !== null ? `Looking for ${friend}` : waitWords()}. Tap to stay.` : why !== null ? waitWords() : (row?.name ?? ''));
       main.root.setAttribute('aria-disabled', String(to === null || making || (choice !== null && !callsignReady(x.flow))));
-      if (memory.asked && why === null && to !== null && x.inView()) {
+      if (memory.asked && (why === null || joins()) && to !== null && x.inView()) {
         if (choice) choice.confirm();
         // (Not from within the drawing of the page that it leaves; and by then the player may be on the way back to a ship.)
         else if (!seeks() && shipNow()?.vesselId === madeFor) queueMicrotask(() => memory.asked && x.inView() && launch());
@@ -383,7 +388,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
       }
     } else if (act === 'queue') setText(main.sub, ctx.spawn.phase().kind === 'queued' ? S.queueWords(ctx, ctx.spawn.phase() as Parameters<typeof S.queueWords>[1]).place : 'Waiting for the answer');
     else if (act === 'practise') setText(main.sub, 'Your own pads. Nothing is kept.');
-    if (closed() === null) choice?.live();
+    if (why === null || joins()) choice?.live();
   };
   paint();
   live();

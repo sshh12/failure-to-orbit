@@ -120,7 +120,8 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form="tall"][data-short] .gstep:where(:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden]))) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]):has([data-act="skip"]:not([hidden])) :is(.gstep-mode, .gstep-next) { display: none; }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]) .gstep-line { flex: 1; min-width: 0; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]))) .guide,
+.hud[data-form="tall"][data-short] .ph-cards:has(.ggoal[aria-expanded="true"]) .gstep:not([data-all]) .gstep-note { display: none; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]), .ggoal[aria-expanded="true"])) .guide,
 .hud[data-form="tall"][data-short] .gstep[data-tone="led"]:not([data-all]):not(:has([data-act="skip"]:not([hidden]))),
 .hud[data-form="tall"][data-short] .ph-cards:has(.dock:not([hidden])) .gstep:not([data-all]) { display: none; }
 

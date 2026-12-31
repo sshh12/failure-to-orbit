@@ -429,10 +429,10 @@ export function titleScreen(ctx: ScreenCtx): ScreenView {
 
 // ---------------------------------------------------------------------------------------------- hub: play
 
-/** What the lobby says to whoever stands outside it. A pilot who is in goes by the own link alone: the lobby is full with them in it. */
+/** What the lobby says to whoever stands outside it. To a pilot who is in it is not full: it is full with them. */
 export function lobbyWord({ link, presence }: ShellSession['stores'], identity: ShellDeps['identity']): LobbySummary['status'] | null {
   const status = presence.get().lobbies[0]?.status ?? null;
-  return (status === 'queued' || status === 'maintenance') && link.get().state === 'online' && identity?.callsign() != null ? null : status;
+  return status === 'queued' && link.get().state === 'online' && identity?.callsign() != null ? null : status;
 }
 
 /** Why the live flow is closed, in the player's words; null when it is open. */
@@ -465,6 +465,8 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
   if (!lobby) return null;
   switch (lobbyWord(deps.lobby.stores, deps.identity)) {
     case 'queued':
+      // (Nobody without a callsign stands in line.)
+      if (deps.identity?.callsign() === null && lobby.position === null) return 'The lobby is full at the moment.';
       return `The lobby is full. You are ${lobby.position !== null ? `${ordinal(lobby.position, (x) => num(ctx, x))} in line` : 'in line'}${lobby.etaSeconds !== null ? `, ${formatEstimate(lobby.etaSeconds)}` : ''}.`;
     case 'maintenance':
       return 'The universe is down for maintenance. Your ships are saved.';

@@ -1,6 +1,7 @@
 /** A phone held upright while Auto flies: what flies by hand leaves the glass, and is all back in the frame in which Auto has the ship no longer. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { v3 } from '@/core/math/vec3';
 import type { Thumbs } from '../../support/headlessThumbs';
 import type { Box } from '../../support/headlessPage';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
@@ -19,12 +20,23 @@ afterEach(() => page.close());
 
 const PAD = 'fleet-azimuth-pathfinder';
 const LANDER = 'fleet-egret-lunar';
+const DESCENT = 'qa-powered-descent';
 const UPRIGHT = { width: 393, height: 852 };
 const HANDS = ['stick', 'lever', 'main', 'steady', 'a', 'b'];
 
 const glass = (t: Thumbs): string[] => t.glass.querySelectorAll('.g-c').map((e) => e.getAttribute('data-slot')!).sort();
 const step = (): string => sees('.gstep');
 const flies = (): boolean => /AUTO/.test(step());
+
+/** A lander that comes down seven kilometres up. */
+function low(): DefLibrary {
+  const s = defs.scenarios[DESCENT]!;
+  if (s.start?.kind !== 'state') throw new Error('the descent starts from a state');
+  const up = v3.normalize(v3.fromTuple(s.start.r));
+  const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, up));
+  const start = { ...s.start, r: v3.toTuple(v3.scale(up, 1_744_400)), v: v3.toTuple(v3.add(v3.scale(up, -50), v3.scale(east, 25))) };
+  return { ...defs, scenarios: { ...defs.scenarios, [DESCENT]: { ...s, start } } };
+}
 
 /** The phone is held another way. */
 function turn(width: number, height: number): void {
@@ -152,6 +164,26 @@ describe('Auto flies a phone that is held upright', () => {
     turn(393, 852);
     await page.frames(15 * 60);
     expect(glass(t), step()).toEqual(expect.arrayContaining(HANDS));
+    t.game.stop();
+  });
+
+  it('in a landing it asks whether that is meant, and takes a second tap in the same place for a yes', async () => {
+    const { t } = await flyInHands(low(), DESCENT, UPRIGHT);
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    expect(await page.until(() => /AUTO (Braking to land|Setting down)/.test(step()), 3000), step()).toBe(true);
+    await page.frames(60);
+    expect(glass(t)).not.toContain('stick');
+    const at = t.control('auto')!;
+    await t.tap(at);
+    expect(page.uiRoot.written()).toContain('Tap again to take over');
+    expect(flies()).toBe(true);
+    await page.frames(60);
+    await t.tap(at);
+    await page.frames(30);
+    expect(flies()).toBe(false);
+    expect(glass(t)).toEqual(expect.arrayContaining(HANDS));
     t.game.stop();
   });
 
