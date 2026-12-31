@@ -299,6 +299,9 @@ const PAD_BASELINE = 0.3;
 const FLOOR_STILL = 1e-6;
 const under: SupportQuery = { probe: 'skid', from: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 }, reach: 0, sub: 0, baseline: PAD_BASELINE, self: -1 };
 const floorHit: SupportHit = { frame: { kind: 'orbit', body: '' }, gap: 0, at: { x: 0, y: 0, z: 0 }, n: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, surface: -1, wet: false, carrier: -1 };
+/** What a pad lays on the floor under it, and where. */
+const laidAt = { x: 0, y: 0, z: 0 };
+const laid = { x: 0, y: 0, z: 0 };
 
 /**
  * Contact and buoyancy forces for the rigid-body state `b`. `qf` is BCBF -> BCI at the evaluation time, `h` the length of
@@ -538,6 +541,15 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     const fx = fn * nx + ftx;
     const fy = fn * ny + fty;
     const fz = fn * nz + ftz;
+    if (floor !== null) {
+      laidAt.x = px;
+      laidAt.y = py;
+      laidAt.z = pz;
+      laid.x = -fx;
+      laid.y = -fy;
+      laid.z = -fz;
+      footing!.support.react(floor.carrier, laidAt, laid);
+    }
     out.fx += fx;
     out.fy += fy;
     out.fz += fz;

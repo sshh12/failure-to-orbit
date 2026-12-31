@@ -137,6 +137,8 @@ export interface PairGroup {
   walls?: readonly { member: number; wall: Wall }[];
   /** Where a member that is held on something under way is at a sub-step; null: it is held on the body. */
   rides?: (member: number, subStep: number) => FrameState | null;
+  /** As `Wall.spares`, between two members: the point of `member`, by its run, that would meet `other`. */
+  spares?: (member: number, other: number, part: number, point: readonly [number, number, number], nx: number, ny: number, nz: number) => boolean;
 }
 
 /**
@@ -1057,7 +1059,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
   const turning = (b: Body, c: ColliderSet): number => Math.hypot(b.bx, b.by, b.bz) * (c.radius + Math.hypot(b.cx, b.cy, b.cz));
 
   /** The rows of one pair in a sub-step of length `h`. */
-  const gather = (w: Work, tick: number, h: number): void => {
+  const gather = (w: Work, tick: number, h: number, spares: PairGroup['spares']): void => {
     const { A, B, ca, cb, born } = w;
     const from = count;
     // The pair's origin is A's centre of mass; B's is given relative to it (a difference of two states of one frame).
@@ -1110,7 +1112,10 @@ export function makePairPass(rules: UniverseRules): PairPass {
       c.gap -= short;
       // (A nascent pair is held `born` inside: its gap is (gap + depth).)
       if (born !== undefined) c.gap += born;
-      const spare = w.wall?.spares?.(A.run!, c.partA, c.pa, c.nx, c.ny, c.nz) === true;
+      const spare =
+        w.wall !== null
+          ? w.wall.spares?.(A.run!, c.partA, c.pa, c.nx, c.ny, c.nz) === true
+          : spares !== undefined && (spares(w.ia, w.ib, c.partA, c.pa, c.nx, c.ny, c.nz) || spares(w.ib, w.ia, c.partB, c.pb, -c.nx, -c.ny, -c.nz));
       if (spare) spared++;
       if (c.gap > reach || off(c) || spare) {
         p.ln = p.fx = p.fy = p.fz = 0;
@@ -1227,7 +1232,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     }
     for (const w of works) {
       w.speed = Math.hypot(w.B.vx - w.A.vx, w.B.vy - w.A.vy, w.B.vz - w.A.vz);
-      gather(w, tick, h);
+      gather(w, tick, h, group.spares);
     }
     // (In free fall nothing lies on anything, and two alone have nothing between them.)
     const uneven = works.length > 1 && pairs.length > 0 && !lead.pair && weighRows(rows, count);

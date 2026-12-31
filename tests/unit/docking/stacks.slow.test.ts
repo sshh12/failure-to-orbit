@@ -34,13 +34,13 @@ function watch(island: Island, base: string, ids: readonly string[]): { shift: n
 describe('20 t containers on light pallets for five minutes', () => {
   const C = 'container';
   for (const [name, kinds] of Object.entries({ 'two layers on 500 kg': ['half', C, 'half', C], 'three layers on 250 kg': ['light', C, 'light', C, 'light', C], 'five layers on 250 kg': ['light', C, 'light', C, 'light', C, 'light', C, 'light', C], 'four on one of 125 kg': ['thin', C, C, C, C] })) {
-    it.each(['held', 'afloat'] as const)(`${name}, on a deck that is %s: put, and asleep where the deck rests`, (deck) => {
+    it.each(['held', 'afloat'] as const)(`${name}, on a deck that is %s: put, and asleep`, (deck) => {
       const island = deck === 'held' ? heldHull(s, 'earth') : floatingHull(s, 20);
       const ids = stackOn(s, 'earth', island, kinds);
       const r = watch(island, 'hull', ids);
       expect(r.shift).toBeLessThan(0.005);
       expect(r.lean).toBeLessThan(0.002);
-      if (deck === 'held') for (const id of ids) expect(island.member(id)!.vessel.hold?.kind, id).toBe('asleep');
+      for (const id of ids) expect(island.member(id)!.vessel.hold?.kind, id).toBe('asleep');
     }, 120_000);
   }
 });

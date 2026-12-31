@@ -13,7 +13,7 @@
  * bytes and their three timers (the soft capture's, the cooldown's, the strain's); what the pair pass remembers of the
  * contacts (src/sim/contact/memory.ts); the seats with their latched
  * controls, hold direction and velocity reference (no tick of an outage: island codec 9), the vessel each is in and THE CRAFT SHE SITS IN (a
- * `seat` input changes it, which is no structural operation); the queued inputs.
+ * `seat` input changes it, which is no structural operation); the queued inputs; the people.
  *
  * WHAT IT IS VALID FOR, AND THE RULE FOR A STRUCTURAL OPERATION: a state is of ONE SHAPE of the island
  * (`IslandShape`): the frame body, the member ids in slot order and each member's part set, craft, links and
@@ -51,14 +51,20 @@ import { hasVesselShape, readVesselState, sameVesselShape, StateBuffer, vesselSh
 import type { CaptureConstraint, ClearingPair, IslandInput, IslandState, IslandShape, MemberMode, NascentOrigin, NascentPair, ReservationState } from './api';
 import { inputOrder } from './inputs';
 import type { IslandImpl } from './island';
+import type { Rec } from './members';
 import { setReference } from './reference';
 import { Seat } from './seats';
 import type { RailsEventKind } from './rails';
+import type { Somebody } from './persons';
+import { clonePerson } from '../person/codec';
 
 const MODES: readonly MemberMode[] = ['landed', 'rails', 'armed', 'integrated'];
 const RESERVATIONS: readonly ReservationState[] = ['none', 'requested', 'granted', 'denied', 'committed'];
 const EVENT_KINDS: readonly RailsEventKind[] = ['soiEnter', 'soiExit', 'atmosphere', 'impact', 'recheck', 'terrain'];
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
+const NOBODY: readonly Somebody[] = [];
+/** (What was seen of their frame is never written into.) */
+const copyOf = (s: Somebody): Somebody => ({ person: clonePerson(s.person), seen: s.seen });
 
 /** Why a state was not taken or not made (`Island.restoreState`, `Island.saveState`): the island is unchanged. */
 export class IslandStateError extends Error {
@@ -221,6 +227,7 @@ function writeIslandItems(island: IslandImpl, b: StateBuffer): void {
   }
   b.r += 5 * seats;
   refs[b.r++] = island.fixtures;
+  refs[b.r++] = island.persons.length === 0 ? NOBODY : island.persons.map(copyOf);
   b.n = n;
 }
 
@@ -251,6 +258,7 @@ function writeMemberItems(island: IslandImpl, b: StateBuffer, slot: number): voi
   a[n++] = ev === null ? 0 : EVENT_KINDS.indexOf(ev.kind);
   b.refs[b.r++] = ev === null ? null : ev.nextBodyId;
   a[n++] = rec.protected ? 1 : 0;
+  b.refs[b.r++] = rec.laid;
   b.n = n;
 }
 
@@ -399,6 +407,9 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
     }
     r += 6 * seats;
     island.fixtures = refs[r++] as IslandImpl['fixtures'];
+    const persons = refs[r++] as readonly Somebody[];
+    // (The state may be put back again: the island walks on with people of its own.)
+    if (persons.length > 0 || island.persons.length > 0) island.persons = persons.map(copyOf);
     b.n = n;
     b.r = r;
     const recs = island.recs;
@@ -430,6 +441,7 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
       }
       n += 3;
       rec.protected = a[n++] !== 0;
+      rec.laid = refs[b.r++] as Rec['laid'];
       b.n = n;
       kept[slot] = readVesselState(b, rec.vessel);
     }

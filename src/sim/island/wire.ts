@@ -5,15 +5,17 @@
 import type { ActionArg } from '@/core/contracts/control';
 import type { ControlInputs } from '@/core/contracts/controls';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import type { PersonHold } from '@/core/contracts/person';
 import type { SimEvent } from '@/core/contracts/sim';
 import { readControls } from '@/core/controls/pack';
 import type { Vec3 } from '@/core/math/vec3';
 import { placesOf, type Profile, profileAt } from '../control/stations';
 import { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '../control/words';
 import { legsDeployed } from '../vessel';
-import { nameOfPart, samePart } from '../vessel/ids';
+import { findPart, nameOfPart, samePart } from '../vessel/ids';
 import type { Island, IslandInput } from './api';
 import type { IslandImpl } from './island';
+import { bodyProfile, onFoot } from './persons';
 import { profilesOf, type Seat, seatFor, seatOfPrincipal } from './seats';
 
 const TPS = TICKS_PER_SECOND;
@@ -36,6 +38,8 @@ export type SeatWord =
 
 /** The station of an account now, or the one it takes by an input that waits in the queue: its number and what hands may do there. `asked`: the one they name, when they still hold it. */
 function handOfAccount(island: IslandImpl, accountId: string, asked?: number): { number: number; profile: Profile | null } {
+  const walks = onFoot(island, accountId);
+  if (walks !== null) return asked !== undefined && asked !== 0 && walks.person.hold?.then?.do === 'station' ? handAt(island, walks.person.hold) : { number: 0, profile: bodyProfile(island) };
   let waits: Extract<IslandInput, { kind: 'station' }> | null = null;
   for (const i of island.queue) if (i.kind === 'station' && i.account === accountId && (waits === null || i.tick >= waits.tick)) waits = i;
   const seat = seatOfPrincipal(island, accountId);
@@ -50,6 +54,15 @@ function handOfAccount(island: IslandImpl, accountId: string, asked?: number): {
     }
   }
   return { number: waits.number, profile: seat?.flown ?? null };
+}
+
+/** What hands will do at the station a timed way leads to. */
+function handAt(island: IslandImpl, { key, then }: PersonHold): { number: number; profile: Profile | null } {
+  for (const { vessel } of island.recs) {
+    const i = findPart(vessel, key);
+    if (i >= 0) return { number: then!.number, profile: profileAt(vessel.parts[i]!, then!.item, profilesOf(island)) };
+  }
+  return { number: then!.number, profile: null };
 }
 
 /** A pilot's word as an input of the station they sit at (or will, by the queue). One who sits nowhere gets an input the island refuses. */

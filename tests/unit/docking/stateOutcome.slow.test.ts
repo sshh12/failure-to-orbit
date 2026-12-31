@@ -145,7 +145,7 @@ describe('the state-only outcome of a contact', () => {
     const outcome = (member: Uint8Array): IslandOp => ({ op: 'outcome', slot, outcomes: [], member });
     // The surface agrees ('none' on both).
     const agreed = encodeStateOutcome(server, rec, twinOf(fresh()))!;
-    expect([agreed[0], agreed[1]]).toEqual([0, 3]);
+    expect([agreed[0], agreed[1]]).toEqual([0, 4]);
     {
       const replica = fresh();
       replica.member('ferry')!.vessel.v.x += 0.25;
@@ -168,7 +168,7 @@ describe('the state-only outcome of a contact', () => {
     const other = fresh();
     other.member('ferry')!.vessel.surface = 'none';
     const before = other.hash();
-    for (const form of [2, 4]) {
+    for (const form of [3, 5]) {
       const bytes = landed.slice();
       bytes[1] = form;
       expect(() => other.applyOp(outcome(bytes))).toThrow(new RegExp(`form ${form}`));

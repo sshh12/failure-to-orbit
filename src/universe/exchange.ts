@@ -146,7 +146,7 @@ export class Exchange {
     if (ship === null) return no('That ship is not there any more');
     if (ship === 'on its way' || ship.island === null || u.vessels.get(ship.id)?.islandId !== ship.island.id) return no('Somebody has to be with the ship');
     const { vessel, island: h } = ship;
-    if (vessel.hold === null) return no('It is still moving');
+    if (standsAt(vessel) === null) return no('It is still moving');
     const apart = this.apart(ship, h, ask, at.doc);
     if (apart === null) return no('There is no port there');
     if (apart > LINE_RULES.reach) return no(`${Math.round(apart)} m apart: a line reaches ${LINE_RULES.reach} m`);

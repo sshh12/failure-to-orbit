@@ -4,8 +4,13 @@
  *
  * WHO IS LIGHT ENOUGH IS NOT FELT. A craft under a thousandth of the mass of what it stands on (`SupportRules.heavyRatio`, tanks full on
  * both sides, so no burn changes it) takes the whole push of a contact and gives none back. Then nothing about the contact is the
- * server's to decide but what breaks, and the page of a pilot who drives into a ship's island has them stopped at once. Craft nearer to
- * each other in mass are solved together, which is the server's alone (./pairs.ts).
+ * server's to decide but what breaks, and the page of a pilot who drives into a ship's island has them stopped at once. The same holds of
+ * whatever is held on the body and does not wake. Craft nearer to each other in mass are solved together, which is the server's alone
+ * (./pairs.ts).
+ *
+ * LEGS AND WHEELS STAND ON ANY DECK that is not too light for them, on the server and on the page, whatever the hulls do. Up to half the
+ * mass of the carrier, what they lay down in a tick is felt by it in its next (it may have been stepped already); nearer to it in mass that
+ * would be late enough to throw both about, so there the two are stepped together and it is felt at once.
  *
  * REST IS REST AGAINST WHAT IS UNDER A CRAFT. Who sleeps on something under way is held on it (`Hold`), costs one product of two poses
  * and nothing on the wire, and lies there until the deck tips, falls away or speeds up by more than its grip can bear.
@@ -19,13 +24,13 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { PairMemory } from '../contact/memory';
 import type { Wall } from '../contact/pass';
-import type { StepOptions } from '../dynamics/integrator';
+import type { StepOptions, SubstepRun } from '../dynamics/integrator';
 import { Carriers, onto } from '../frames/carriers';
 import { CONTACT_SUBSTEPS, Track } from '../frames/track';
 import { channelsOf } from '../modules';
 import { frameOf } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
-import { type Burden, fallAsleep, holdOn, landed, ride, standsAt } from '../support/hold';
+import { type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt } from '../support/hold';
 import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
 import { partDryMass } from '../vessel/massProps';
@@ -57,9 +62,24 @@ const MORE_PULL = 1.3;
 /** However little it can bear: what it lies still under it goes on lying still under. */
 const SAME_PULL = 1.05;
 
+/** Up to this share of the mass of its carrier a craft is felt by it a tick late; beyond, at once. */
+const FELT_LATE = 0.5;
+/** Legs and wheels stand on what has at least this share of their craft's mass. */
+const LEAST_CARRIER = 0.5;
+
 export interface Deck {
   rec: Rec;
   wall: Wall;
+}
+
+/** How a member bears another: it feels nothing of it ('wall': its solids stop the other, its floors carry it), or its floors alone do, felt in its next tick or in the same instant. */
+type Way = 'wall' | 'next' | 'now';
+
+interface Under {
+  rec: Rec;
+  at: FrameState;
+  u: Vec3;
+  way: Way;
 }
 
 /** What an island knows of its carriers in the tick under way. Not state. */
@@ -68,10 +88,14 @@ export interface Carrying {
   bodyId: string;
   movers: readonly Rec[];
   frames: Carriers<Rec>;
-  /** The greatest mass with full tanks among the members. */
+  /** The greatest mass with full tanks among the members; Infinity: one of them is held for good. */
   most: number;
   /** What each member bears that is tied down on it and that it feels. */
   burdens: Map<Rec, Burden[]>;
+  /** What was laid on each member in the tick before by those who stand on it. */
+  laid: Map<Rec, Laid>;
+  /** What is laid down in the sub-step under way and felt in it. */
+  pushes: { on: Rec; at: Vec3; f: Vec3 }[];
   /** The pairs that are solved together: neither is a deck to the other. */
   both: Set<string>;
   /** Who has met each carrier since a page was last told of that: see `toldWith`. */
@@ -88,7 +112,7 @@ export function newCarrying(island: IslandImpl): Carrying {
     place: partPose,
     built: (ref: Extract<FrameRef, { kind: 'part' }>, sub: number) => built(island, ref, sub),
   };
-  return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), both: new Set<string>(), met: new Map<Rec, Set<Rec>>() });
+  return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), laid: new Map<Rec, Laid>(), pushes: [], both: new Set<string>(), met: new Map<Rec, Set<Rec>>() });
 }
 
 /** Where a part of a vessel, or a joint of the part, is in the vessel's axes. */
@@ -143,13 +167,28 @@ export function tiedTo(island: IslandImpl, v: Vessel, carrier: Rec): boolean {
  */
 const carries = (v: Vessel): boolean => !(v.crafts.length === 1 && v.crafts[0]!.parent !== null && isDebris(v));
 
+/** It is held on the body, and no blow wakes it. (What sleeps wakes, and is felt with the craft that woke it.) */
+export function firm(v: Vessel): boolean {
+  const at = standsAt(v);
+  return at !== null && at.kind !== 'asleep';
+}
+
+const outweighs = (island: IslandImpl, under: Vessel, rider: Vessel): boolean => nominalMass(rider) * island.deps.rules.support.heavyRatio < nominalMass(under);
+
+/** `under` feels nothing of a craft that is free. */
+const feelsNothing = (island: IslandImpl, rider: Vessel, under: Vessel): boolean => rider.hold === null && (firm(under) || (outweighs(island, under, rider) && carries(under)));
+
 /** Of two members the one that does not feel the other; null: they are solved together, or have nothing to do with each other. */
 export function unfeeling(island: IslandImpl, a: Rec, b: Rec): Rec | null {
   if (island.reference !== null || island.hook !== island.pass) return null;
-  const [ma, mb] = [nominalMass(a.vessel), nominalMass(b.vessel)];
-  const { heavyRatio } = island.deps.rules.support;
-  if (ma * heavyRatio < mb) return a.vessel.hold === null && carries(b.vessel) ? b : null;
-  return mb * heavyRatio < ma && b.vessel.hold === null && carries(a.vessel) ? a : null;
+  if (feelsNothing(island, a.vessel, b.vessel)) return b;
+  return feelsNothing(island, b.vessel, a.vessel) ? a : null;
+}
+
+/** It has legs or wheels: something of it asks for a floor. */
+function onLegs(v: Vessel): boolean {
+  const st = structureOf(v);
+  return st.feet.length > 0 || st.runs.contact.length > 0;
 }
 
 /** What is heavy lies on what is light: it bears it, so it is felt. */
@@ -192,11 +231,20 @@ export function layTracks(island: IslandImpl): void {
   c.bodyId = island.reference === null ? island.bodyId : '';
   c.most = 0;
   c.burdens.clear();
+  c.laid.clear();
+  c.pushes.length = 0;
   // (Alone it carries nobody.)
   if (island.active.length < 2) return;
   for (const rec of island.active) {
     beginTrack(island, rec);
-    c.most = Math.max(c.most, nominalMass(rec.vessel));
+    c.most = Math.max(c.most, firm(rec.vessel) ? Infinity : nominalMass(rec.vessel));
+    // (What is tied down weighs as one with its carrier: `burdens`.)
+    if (rec.vessel.hold === null && rec.tier === 'full') for (const { on, f, m } of rec.laid) {
+      const under = island.byVesselId.get(on);
+      if (under === undefined || under.vessel.hold !== null) continue;
+      const had = c.laid.get(under);
+      c.laid.set(under, had === undefined ? { f, m } : { f: v3.add(had.f, f), m: v3.add(had.m, m) });
+    }
   }
   for (const { vessel: v } of island.active) {
     if (v.hold === null || landed(v)) continue;
@@ -242,28 +290,41 @@ const radiusOf = (v: Vessel): number => Math.max(collidersOf(v).radius, structur
 /** Where a member starts the tick from: its state now, or, when it has been stepped, the one it had. */
 const startOf = (island: IslandImpl, rec: Rec): FrameState | null => island.carrying.frames.of(rec, 0);
 
-/** The members a craft may stand on in this tick without their feeling it, each with where it starts, by the balls about them. */
-function decksNear(island: IslandImpl, rec: Rec, twin: boolean): { rec: Rec; at: FrameState; u: Vec3 }[] {
-  const { most, both } = island.carrying;
+/** How `other` bears a craft in this tick; null: not at all, or as the pair pass finds. `twin`: as a page has it, which solves no two together. */
+function wayOf(island: IslandImpl, rec: Rec, other: Rec, onFeet: boolean, twin: boolean): Way | null {
+  const { both } = island.carrying;
+  const together = !twin && both.size > 0 && both.has(keyOf(rec, other));
+  if (!together && feelsNothing(island, rec.vessel, other.vessel)) return 'wall';
+  if (!onFeet || !carries(other.vessel)) return null;
+  const [m, on] = [nominalMass(rec.vessel), nominalMass(other.vessel)];
+  if (m <= FELT_LATE * on) return 'next';
+  return together && on >= LEAST_CARRIER * m ? 'now' : null;
+}
+
+/** The members a craft may stand on in this tick, each with where it starts, by the balls about them. */
+function decksNear(island: IslandImpl, rec: Rec, twin: boolean): Under[] {
+  const { most } = island.carrying;
   const v = rec.vessel;
   const { heavyRatio } = island.deps.rules.support;
-  if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.hook !== island.pass) return NONE;
-  if (!(most > 0) || !(nominalMass(v) * heavyRatio < most)) return NONE;
-  let out: { rec: Rec; at: FrameState; u: Vec3 }[] | null = null;
+  if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.hook !== island.pass || !(most > 0)) return NONE;
+  const onFeet = onLegs(v);
+  if (!onFeet && !(nominalMass(v) * heavyRatio < most)) return NONE;
+  let out: Under[] | null = null;
   for (const other of island.active) {
-    if (other === rec || other.tier !== 'full' || other.removed || other.vessel.id === v.id || other.vessel.parts.length === 0 || !(nominalMass(v) * heavyRatio < nominalMass(other.vessel)) || !carries(other.vessel)) continue;
+    if (other === rec || other.tier !== 'full' || other.removed || other.vessel.id === v.id || other.vessel.parts.length === 0) continue;
     const at = startOf(island, other);
     if (at === null) continue;
     const d = v3.sub(v.r, at.o);
     const u = v3.sub(v.v, v3.add(at.v, v3.cross(quat.rotate(at.r, at.w), d)));
     if (v3.len(d) > radiusOf(v) + radiusOf(other.vessel) + 2 * v3.len(u) * PHYSICS_DT + SIGHT) continue;
     const { a, b } = orderedPair(v.id, other.vessel.id);
-    if (exempt(island, a, b) || island.captures.some((c) => c.a === a && c.b === b) || (!twin && both.has(keyOf(rec, other)))) continue;
-    (out ??= []).push({ rec: other, at, u });
+    if (exempt(island, a, b) || island.captures.some((c) => c.a === a && c.b === b)) continue;
+    const way = wayOf(island, rec, other, onFeet, twin);
+    if (way !== null) (out ??= []).push({ rec: other, at, u, way });
   }
   return out ?? NONE;
 }
-const NONE: { rec: Rec; at: FrameState; u: Vec3 }[] = [];
+const NONE: Under[] = [];
 
 /** The members in the order they are stepped: whoever carries another before it, a group that is solved together as one, and else as they stood. */
 export function carriersFirst(island: IslandImpl, members: Rec[], groups: ReadonlyMap<Rec, Rec[]> | null): Rec[] {
@@ -302,7 +363,10 @@ const stands = new WeakMap<Rec, { st: object; stand: Stand }>();
 function standOf(island: IslandImpl, rec: Rec): Stand {
   const st = structureOf(rec.vessel);
   const had = stands.get(rec);
-  if (had !== undefined && had.st === st) return had.stand;
+  if (had !== undefined && had.st === st) {
+    had.stand.carrier = rec.slot;
+    return had.stand;
+  }
   const { crafts, parts } = rec.vessel;
   const { solid } = makersFor(island.deps.defs);
   const { frames } = island.carrying;
@@ -313,26 +377,117 @@ function standOf(island: IslandImpl, rec: Rec): Stand {
       return (sub) => frames.at(ref, sub);
     });
   });
-  const stand: Stand = { carrier: 0, at: (sub) => frames.of(rec, sub), placed, nominalMass: nominalMass(rec.vessel) };
+  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, nominalMass: nominalMass(rec.vessel) };
   stands.set(rec, { st, stand });
   return stand;
 }
 
-/** The floors about one craft, and which of them its feet found nearest under them. */
+/** The floors about one craft, which of them its feet found nearest under them, and what they laid on those that feel it. */
 class Floors extends StepSupport {
   nearest: { frame: FrameRef; gap: number; deck: boolean } | null = null;
+  /** Who feels it, by their slots, and how. */
+  readonly felt = new Map<number, { rec: Rec; way: Way; sum: Laid | null }>();
+  tick = NaN;
+  private sub = 0;
+
+  constructor(
+    private readonly island: IslandImpl,
+    /** What a twin lays down nobody feels: its member does it. */
+    private readonly twin: boolean,
+  ) {
+    super({ at: () => null }, island.deps.rules.support.heavyRatio);
+  }
+
+  tread(near: readonly Under[]): void {
+    this.nearest = null;
+    this.tick = this.island.tick;
+    this.felt.clear();
+    for (const { rec, way } of near) if (way !== 'wall') this.felt.set(rec.slot, { rec, way, sum: null });
+  }
+
+  override react(carrier: number, at: Vec3, force: Vec3): void {
+    const on = this.twin ? undefined : this.felt.get(carrier);
+    if (on === undefined) return;
+    if (on.way === 'now') {
+      this.island.carrying.pushes.push({ on: on.rec, at: v3.clone(at), f: v3.clone(force) });
+      return;
+    }
+    const s = this.island.carrying.frames.of(on.rec, this.sub);
+    if (s === null) return;
+    const f = quat.rotateInv(s.r, force);
+    const m = v3.cross(quat.rotateInv(s.r, v3.sub(at, s.o)), f);
+    on.sum = on.sum === null ? { f, m } : { f: v3.add(on.sum.f, f), m: v3.add(on.sum.m, m) };
+  }
+
+  /** What was laid down in the tick, over all of it. */
+  laid(): Rec['laid'] {
+    let out: (Laid & { on: string })[] | null = null;
+    for (const { rec, sum } of this.felt.values()) if (sum !== null) (out ??= []).push({ on: rec.vessel.id, f: v3.scale(sum.f, 1 / CONTACT_SUBSTEPS), m: v3.scale(sum.m, 1 / CONTACT_SUBSTEPS) });
+    return out ?? NOTHING_LAID;
+  }
 
   override cast(q: SupportQuery, out: SupportHit): boolean {
+    this.sub = q.sub;
     const met = super.cast(q, out);
     if (met && (this.nearest === null || out.gap < this.nearest.gap)) this.nearest = { frame: out.frame, gap: out.gap, deck: out.carrier >= 0 };
     return met;
   }
 }
 const floors = new WeakMap<Rec, Floors>();
+const NOTHING_LAID: Rec['laid'] = [];
+
+/** The floors a craft was given in the tick under way. */
+const floorsOf = (island: IslandImpl, rec: Rec): Floors | null => {
+  const f = floors.get(rec);
+  return f !== undefined && f.tick === island.tick ? f : null;
+};
+
+/** A leg of `rec` that has found its floor may be standing on `other`, which is solved with it: its pad carries it there, not its rod. */
+export const standsOn = (island: IslandImpl, rec: Rec, other: Rec): boolean => floorsOf(island, rec)?.felt.get(other.slot)?.rec === other;
+
+/** What was laid on each member of a group in the sub-step in hand and is felt in it: added to its forces. */
+export function feelNow(island: IslandImpl, group: readonly Rec[], runs: readonly (SubstepRun | null)[]): void {
+  const { pushes } = island.carrying;
+  for (const { on, at, f } of pushes) {
+    const run = runs[group.indexOf(on)];
+    if (!run) continue;
+    const { rx, ry, rz, m } = run.body;
+    const t = v3.cross({ x: at.x - rx, y: at.y - ry, z: at.z - rz }, f);
+    run.Fx += f.x;
+    run.Fy += f.y;
+    run.Fz += f.z;
+    run.Tx += m[0]! * t.x + m[3]! * t.y + m[6]! * t.z;
+    run.Ty += m[1]! * t.x + m[4]! * t.y + m[7]! * t.z;
+    run.Tz += m[2]! * t.x + m[5]! * t.y + m[8]! * t.z;
+  }
+  pushes.length = 0;
+}
+
+/**
+ * A member's own step is over: what it laid on others, and what bears it. (Who falls asleep keeps what it laid down last: when it is
+ * woken that is its weight until its legs say it again.)
+ */
+export function stood(island: IslandImpl, rec: Rec, on: Floor | null): void {
+  rec.laid = floorsOf(island, rec)?.laid() ?? NOTHING_LAID;
+  rec.on = on?.rec ?? null;
+}
+
+/** The member under way that a member goes with: what it is tied down on, stands or lies on, through all that is between; null: none. */
+export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
+  const next = (r: Rec): Rec | null => (r.vessel.hold !== null ? carrierOf(island, r.vessel) : r.on);
+  let on = next(rec);
+  for (let k = 0; on !== null && k < DEEPEST; k++) {
+    if (on.removed || landed(on.vessel)) return null;
+    const under = next(on);
+    if (under === null) return on;
+    on = under;
+  }
+  return on;
+}
 
 const pose = newRelPose();
 
-/** What a craft may touch in the step that begins, of what was built and of the members that do not feel it. `as`: see `meet`. */
+/** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
   const n = meet(island, rec, env, as);
   const near = env.origin === undefined ? decksNear(island, rec, as !== '') : NONE;
@@ -342,6 +497,7 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
   const m = mat3.fromQuat(v.q);
   const decks: Deck[] = [];
   const list: Stand[] = [];
+  const under: Under[] = [];
   for (const d of near) {
     const set = collidersOf(d.rec.vessel);
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
@@ -354,13 +510,16 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     });
     if (gap > most + SIGHT) continue;
     list.push(standOf(island, d.rec));
-    if (gap <= most) decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '', set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });
+    under.push(d);
+    if (gap > most) continue;
+    if (as === '' && island.recordOps && island.mode === 'authoritative') metOn(island, d.rec, rec);
+    // (What is a wall only because it is held is met as what was built is, from tick to tick anew: so a page has it to the bit.)
+    if (d.way === 'wall') decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '' && outweighs(island, d.rec.vessel, v), set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });
   }
-  if (as === '' && island.recordOps && island.mode === 'authoritative') for (const { rec: on } of decks) metOn(island, on, rec);
   if (list.length === 0) return n;
   let support = floors.get(rec);
-  if (support === undefined) floors.set(rec, (support = new Floors({ at: () => null }, island.deps.rules.support.heavyRatio)));
-  support.nearest = null;
+  if (support === undefined) floors.set(rec, (support = new Floors(island, as !== '')));
+  support.tread(under);
   support.begin(island.ut, null, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list]);
   return {
     walls: [...(n?.walls ?? []), ...decks.map((d) => d.wall)],
@@ -457,10 +616,12 @@ function placeOn(island: IslandImpl, v: Vessel, carrier: Rec): { p: Vec3; q: Qua
   return null;
 }
 
-/** What a member's step is told of what is tied down on it and heavy enough for it to feel. */
+/** What a member's step is told of what is tied down on it, and of what stands on it, as far as it is heavy enough for it to feel. */
 export function burdenOf(island: IslandImpl, rec: Rec): Partial<StepOptions> {
-  const burden = island.carrying.burdens.get(rec);
-  return burden === undefined ? {} : { burden };
+  const { burdens, laid: all } = island.carrying;
+  const burden = burdens.get(rec);
+  const laid = all.get(rec);
+  return { ...(burden && { burden }), ...(laid && { laid }) };
 }
 
 /** The same, and how it is followed for those who stand on it. */
@@ -514,6 +675,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
   /** Undefined: it touches neither the ground, nor what was built, nor a deck. */
   const direct = (k: number): Floor | null | undefined => {
     const v = group[k]!.vessel;
+    if (v.destroyed || v.parts.length === 0) return null;
     const n = nears[k];
     const st = structureOf(v);
     if (st.probes.some((p) => p.s.inContact) || st.feet.some((p) => p.s.inContact && !p.floor)) return null;
@@ -540,6 +702,8 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     const mover = frames.moverOf(under.frame)?.mover;
     return mover === undefined ? null : floor(mover, under.frame);
   };
+  /** Itself at rest on something, so that what lies on it rests on that, however light it is. */
+  const atRest = (k: number): boolean => group[k]!.vessel.hold !== null || rested[k]! > 0;
   const of = (k: number, way: readonly number[]): Floor | null => {
     const had = known[k];
     if (had !== undefined) return had;
@@ -551,16 +715,15 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     let best = -1;
     let most = 0;
     for (const { from, to, load } of loads) {
-      if (to !== k || !(load > most) || way.includes(from) || nominalMass(group[from]!.vessel) * 2 < nominalMass(v)) continue;
+      if (to !== k || !(load > most) || way.includes(from) || !(atRest(from) || nominalMass(group[from]!.vessel) >= LEAST_CARRIER * nominalMass(v))) continue;
       best = from;
       most = load;
     }
     if (best < 0) return null;
     const p = group[best]!;
     const under = of(best, [...way, k]);
-    const rests = p.vessel.hold !== null || rested[best]! > 0;
     // (Not remembered while the way there leads through others: they would have asked another way.)
-    const mine = rests || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
+    const mine = atRest(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
     if (way.length === 0) known[k] = mine;
     return mine;
   };
@@ -678,6 +841,8 @@ export function tieDown(island: IslandImpl, rec: Rec, on: Floor | null, near: Ne
     return true;
   }
   v.hold = tied(on.frame, on.state, v, n, limit);
+  // (To the bit where the hold puts it: a page that is told of the hold has it there.)
+  ride(v, v.hold, on.state);
   v.surface = 'landed';
   return true;
 }

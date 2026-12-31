@@ -848,6 +848,12 @@ export class ShardCore {
       this.dir.shipsDue(s.n);
       return this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
     }
+    if (ask.kind === 'thing' || ask.kind === 'crew' || ask.kind === 'claim') {
+      const done = this.dir.manage(s.accountId, ask);
+      this.host.settle();
+      this.dir.shipsDue(s.n);
+      return this.answer(s, m.cmdId, done.ok ? null : done.reason);
+    }
     if (ask.kind !== 'prepare') return this.answer(s, m.cmdId, 'The game cannot do that yet');
     if (ask.load?.length) return this.answer(s, m.cmdId, 'A vehicle is prepared with nothing in its bays for now');
     const answer = this.dir.prepare(s.accountId, { site: ask.site, pad: ask.pad, name: ask.name, access: ask.access }, this.factsOf(ask.vehicle, ask.site)!);
@@ -1016,6 +1022,7 @@ export class ShardCore {
         return;
       case 'view':
         this.stream.look(s.accountId, m.view);
+        this.dir.looks(s.n, m.view);
         return;
       case 'resync': {
         // The client's replica cannot be reconciled (protocol 7): the island is in the session's next frame. One
@@ -1377,6 +1384,10 @@ export class ShardCore {
           this.sweeps.inPass++;
         }
       }
+      const wanted = this.dir.tendThings();
+      if (wanted) this.host.settle();
+      // (It looks again in a few seconds: a ground that is refused is asked for then.)
+      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.ready.push(() => { throw e; }));
       this.totals.stepMs += this.deps.now() - tStep;
     }
     // AN INPUT THAT WAS QUEUED FOR ITS TICK AND WHOSE VESSEL LEFT ITS ISLAND BEFORE IT IS NEVER APPLIED (request

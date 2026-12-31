@@ -36,7 +36,7 @@ import { advanceTo, asFilled, carryOver, jointAt, makeTown, newState, openness, 
 import type { SettlementBody } from '@/sim/settlement/types';
 import { standsAt } from '@/sim/support/hold';
 import { putHeld, type Vessel } from '@/sim/vessel';
-import { accessOf, findCraft } from './access';
+import { accessOf, findCraft, ownersBehind } from './access';
 import { scheduleTick } from './clock';
 import type { PersonRec } from './core';
 import { readDocument, writeDocument } from './documents';
@@ -56,6 +56,7 @@ import { clockWith } from './persons';
 import type { PortVessel } from './port';
 import type { Principal } from './principal';
 import { TPS, type VesselRec } from './records';
+import { keptClear } from './stands';
 import { timerKind } from './timers';
 import type { Universe } from './universe';
 
@@ -519,6 +520,8 @@ export class Settlements implements Settled {
     const at = stood.p;
     // (A vessel in the way of a launch is towed off; a town cannot be.)
     if (this.byPad(rec.bodyId, at, rec.radius)) return no('Too near a launch pad: whatever stands here is in the way of every launch');
+    const clear = keptClear(u, rec.bodyId, at, rec.radius);
+    if (clear !== null) return no(clear);
     const stands = this.standsWith(rec);
     if (stands !== null) return no(stands);
 
@@ -821,7 +824,7 @@ export class Settlements implements Settled {
       if (change === null) continue;
       const { name, modules } = k.doc;
       this.commit(k, change);
-      for (const m of modules) if (m.owner !== null && change.remove?.includes(m.craft)) this.u.effect({ kind: 'notice', accountIds: [m.owner], notice: 'info', text: `${m.name} in ${name} is destroyed`, vesselIds: [], untilUpMs: null });
+      for (const m of modules) if (m.owner !== null && change.remove?.includes(m.craft)) this.u.effect({ kind: 'notice', accountIds: [...ownersBehind(this.u, m.owner)], notice: 'info', text: `${m.name} in ${name} is destroyed`, vesselIds: [], untilUpMs: null });
     }
     this.blows.clear();
   }
@@ -985,6 +988,16 @@ export class Settlements implements Settled {
 
   near(bodyId: string, at: Vec3, reach: number): (Placed & { name: string })[] {
     return this.modulesNear(bodyId, at, reach);
+  }
+
+  standsNear(bodyId: string, dir: Vec3, reach: number): boolean {
+    const near = (p: Vec3, radius: number): boolean => v3.dist(v3.scale(dir, v3.len(p)), p) < reach + radius;
+    for (const { doc } of this.all.values()) {
+      if (doc.body !== bodyId || doc.site === null || doc.modules.length === 0) continue;
+      const { centre, radius } = bodyOf(doc, this.make);
+      if (near(centre, radius) && doc.modules.some((m) => near(v3.fromTuple(m.p), reachOf(standing(m, this.make).box)))) return true;
+    }
+    return false;
   }
 
   hasRoom(bodyId: string, p: Vec3): boolean {

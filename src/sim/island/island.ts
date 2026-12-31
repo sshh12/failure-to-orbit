@@ -21,6 +21,7 @@
  * Nothing here reads a clock, a socket or storage. Time moves only through `step` and `advanceTo`.
  */
 import type { IslandOpChecksum } from '@/core/contracts/net';
+import type { Person } from '@/core/contracts/person';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -33,7 +34,7 @@ import { isControllable, type Vessel } from '../vessel';
 import { advanceTo, nextCutTick, nextEvent } from './advance';
 import type { AddOptions, AdvanceReport, AppliedOp, CaptureConstraint, ClearingPair, HeldStepCounters, InputCounters, InputReceipt, IntegrationCause, Island, IslandCounters, IslandDeps, IslandEvent, IslandInit, IslandInput, IslandMember, IslandOp, IslandShape, IslandState, MemberTier, NascentOrigin, NascentPair, PairHook, PairRef, PairWorkCounters, Reach, ReferenceOrbit, StepMode, ThresholdOutcome } from './api';
 import { ArmedTier } from './armed';
-import { type Carrying, groundsOf, newCarrying } from './carriers';
+import { type Carrying, goesWith, groundsOf, newCarrying } from './carriers';
 import { encodeIsland, encodeMember, islandHash } from './codec';
 import { BodyFrames } from './frames';
 import type { Ground } from './fixtures';
@@ -48,7 +49,9 @@ import { refreshMargins, setCapture, setClearing, setNascent } from './pairs';
 import { wakeUnsupported } from './rest';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
+import { type Somebody, putPeople, somebody } from './persons';
 import type { Seat } from './seats';
+import type { Surroundings } from './surroundings';
 import { inputOfWord, type SeatWord, type StationWord, wordOf } from './wire';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
 import { step } from './step';
@@ -88,6 +91,11 @@ export class IslandImpl implements Island {
   captures: CaptureConstraint[] = [];
   /** The settlements near it, by id. The list is replaced, never written into: a saved state holds it. */
   fixtures: readonly Fixture[] = [];
+  /** By their accounts. The list is replaced when somebody comes or goes. */
+  persons: readonly Somebody[] = [];
+  /** What they move among (./surroundings.ts), made when somebody first comes. Not state. */
+  around: Surroundings | null = null;
+  replays = false;
   /** Where they stand in the tick under way (./fixtures.ts). Not state. */
   standing: Ground | null = null;
   /** A rails advance is under way since the last step: attitudes were frozen or set to track once. */
@@ -226,6 +234,15 @@ export class IslandImpl implements Island {
 
   rec(vesselId: string): Rec | null {
     return this.byVesselId.get(vesselId) ?? null;
+  }
+
+  person(accountId: string): Somebody | null {
+    return somebody(this, accountId);
+  }
+
+  putPeople(records: Iterable<Omit<Person, 'values'>>): void {
+    this.replays = false;
+    putPeople(this, records);
   }
 
   seatOf(accountId: string): Seat | null {
@@ -374,6 +391,11 @@ export class IslandImpl implements Island {
 
   integrationCause(vesselId: string): IntegrationCause | null {
     return integrationCause(this, vesselId);
+  }
+
+  ridesOn(vesselId: string): string | null {
+    const rec = this.byVesselId.get(vesselId);
+    return rec === undefined ? null : (goesWith(this, rec)?.vessel.id ?? null);
   }
 
   mustIntegrate(): boolean {

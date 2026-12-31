@@ -4,14 +4,20 @@ import { v3 } from '@/core/math/vec3';
 import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
 import { quat } from '@/core/math/quat';
 import { holdHere } from '@/sim/support/hold';
-import { vesselClearance } from '@/sim/vessel';
-import { box, DECK_TOP, floatingHull, heldHull, seenFrom, setDown, stackOn, yardSetup } from '../docking/stacks';
-import { islandAt, loadLibrary, replicaAgrees, stepBoth, type Setup } from './helpers';
+import { utOfTick } from '@/sim/clock';
+import { applyPose, landedPose } from '@/sim/island/scenarioStart';
+import { assembleVessel, computeMassProps, seededCraftIds, type Vessel, vesselClearance } from '@/sim/vessel';
+import { FERRY } from '../docking/scenes';
+import type { DefLibrary } from '@/core/contracts/defs';
+import { box, DECK_TOP, floatingHull, heldHull, hullOf, seenFrom, setDown, stackOn, truck, yardSetup } from '../docking/stacks';
+import { islandAt, loadLibrary, replicaAgrees, setup, stepBoth, TICK0, type Setup } from './helpers';
 import { lander, siteOn } from './town';
 
+let lib: DefLibrary;
 let s: Setup;
 beforeAll(async () => {
-  s = yardSetup(await loadLibrary(), { crate: { mass: 1250, size: [2.5, 2.5, 1] }, engine: { mass: 4e6, size: [12, 12, 6] } });
+  lib = await loadLibrary();
+  s = yardSetup(lib, { truck: truck(lib), wall: { mass: 5e6, size: [20, 20, 10] }, half: { mass: 500, size: [2.5, 6, 0.5] }, crate: { mass: 1250, size: [2.5, 2.5, 1] }, engine: { mass: 4e6, size: [12, 12, 6] } });
 });
 
 const HULL = 'hull';
@@ -22,6 +28,21 @@ const run = (island: Island, seconds: number, each?: (report: ReturnType<Island[
   }
 };
 const holdOf = (island: Island, id: string) => island.member(id)!.vessel.hold;
+/** A lander over the hull's deck, its legs `gap` from it, coming down on it at `speed`. */
+function overDeck(d: Setup, island: Island, gap: number, speed = 0): Vessel {
+  const hull = island.member(HULL)!.vessel;
+  const v = lander(d, siteOn(s, 'moon'), 0, 0, 0, v3.zero());
+  v.q = quat.normalize(quat.mul(hull.q, quat.fromTo({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 })));
+  const put = (z: number): void => {
+    v.r = v3.add(hull.r, quat.rotate(hull.q, { x: 4, y: 0, z }));
+  };
+  put(DECK_TOP + 20);
+  put(DECK_TOP + 20 - vesselClearance(hull, v) + gap);
+  v.v = v3.add(v3.add(hull.v, v3.cross(quat.rotate(hull.q, hull.w), v3.sub(v.r, hull.r))), quat.rotate(hull.q, { x: 0, y: 0, z: -speed }));
+  v.w = quat.rotateInv(v.q, quat.rotate(hull.q, hull.w));
+  return v;
+}
+const legsOf = (v: Vessel): unknown => v.parts.flatMap((p) => p.modules).find((m) => m.type === 'legs')?.contact;
 /** The hull is pushed over about its long axis for four seconds and let go: it rolls to some thirty degrees and back. */
 function tip(island: Island): void {
   for (let i = 0; i < 4 * 120; i++) {
@@ -87,17 +108,7 @@ describe('craft at rest on a raft that turns in the swell', () => {
 
   it('a lander comes down on its legs, on the page as on the server, stands on them and sleeps', () => {
     const server = floatingHull(s, 20);
-    const hull = server.member(HULL)!.vessel;
-    const v = lander(s, siteOn(s, 'moon'), 0, 0, 0, v3.zero());
-    v.q = quat.normalize(quat.mul(hull.q, quat.fromTo({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 })));
-    const put = (z: number): void => {
-      v.r = v3.add(hull.r, quat.rotate(hull.q, { x: 4, y: 30, z }));
-    };
-    put(DECK_TOP + 20);
-    put(DECK_TOP + 20 - vesselClearance(hull, v) + 0.1);
-    v.v = v3.add(hull.v, v3.cross(quat.rotate(hull.q, hull.w), v3.sub(v.r, hull.r)));
-    v.w = quat.rotateInv(v.q, quat.rotate(hull.q, hull.w));
-    server.add(v);
+    server.add(overDeck(s, server, 0.1));
     server.recordOps = true;
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const pending: AppliedOp[] = [];
@@ -109,9 +120,38 @@ describe('craft at rest on a raft that turns in the swell', () => {
     const { vessel } = server.member('lander')!;
     expect(told.filter((x) => x !== 'touchdown')).toEqual(['asleep']);
     expect(vessel.hold?.frame).toMatchObject({ kind: 'part', craft: HULL });
-    const legs = vessel.parts.flatMap((p) => p.modules).find((m) => m.type === 'legs')!;
-    expect(legs.contact).toEqual([true, true, true, true]);
+    expect(legsOf(vessel)).toEqual([true, true, true, true]);
     expect(vessel.surface).toBe('landed');
+  });
+
+  it.each([[12_000, 3], [60, 1.5], [35, 1.5]])('a lander of 22 t comes down on its legs on a raft of %d t at %d m/s, which bears it and is not thrown about', (tonnes, speed) => {
+    const d = yardSetup(lib, { hull: hullOf(tonnes * 1000) });
+    const island = floatingHull(d, 40);
+    const v = overDeck(d, island, 0.05, speed);
+    const parts = v.parts.length;
+    island.add(v);
+    const seen = new Set<string>();
+    let most = 0;
+    run(island, 8, (r) => {
+      for (const e of r.events) seen.add(e.type);
+      most = Math.max(most, v3.len(island.member(HULL)!.vessel.w));
+    });
+    expect([...seen]).toEqual(['touchdown']);
+    expect(v.parts.length).toBe(parts);
+    expect(legsOf(v)).toEqual([true, true, true, true]);
+    expect(v.hold).toMatchObject({ kind: 'asleep', frame: { kind: 'part', craft: HULL } });
+    expect(most).toBeLessThan(0.1);
+  });
+
+  it('containers on pallets that weigh next to nothing sleep on it, and send nothing', () => {
+    const island = floatingHull(s, 20);
+    const ids = stackOn(s, 'earth', island, ['half', 'container', 'half', 'container']);
+    run(island, 6);
+    expect(ids.map((id) => holdOf(island, id)?.kind)).toEqual(ids.map(() => 'asleep'));
+    island.recordOps = true;
+    let ops = 0;
+    run(island, 10, (r) => (ops += r.ops.length));
+    expect(ops).toBe(0);
   });
 
   it('when the lowest of a pile is taken away the others come down on the deck and sleep again', () => {
@@ -224,7 +264,89 @@ describe('craft at rest on a raft that turns in the swell', () => {
   });
 });
 
+describe('what is held on the ground', () => {
+  it('stops a truck that runs into it, light or heavy, on a page that hears nothing as on the server', () => {
+    for (const kind of ['wall', 'crate']) {
+      const server = islandAt(s, 'moon');
+      const wall = box(s, 'moon', kind, 'wall', kind === 'wall' ? 5.05 : 0.55);
+      wall.hold = holdHere('fixed');
+      wall.surface = 'landed';
+      server.add(wall);
+      const t = box(s, 'moon', 'truck', 'truck', 1.42);
+      const meets = kind === 'wall' ? 11.25 : 2.5;
+      t.r = v3.add(t.r, { x: 0, y: 0, z: meets + 2 });
+      t.v = v3.add(t.v, { x: 0, y: 0, z: -6 });
+      server.add(t);
+      const page = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
+      let least = Infinity;
+      for (let i = 0; i < 6 * 120; i++) {
+        server.step();
+        page.step();
+        least = Math.min(least, t.r.z);
+        expect(v3.dist(t.r, page.member('truck')!.vessel.r), `${kind} +${i}`).toBeLessThan(1e-6);
+      }
+      expect(least, kind).toBeGreaterThan(meets - 0.1);
+      expect(least, kind).toBeLessThan(meets + 1);
+    }
+  });
+});
+
+describe('a rocket on its clamps that something heavy runs into', () => {
+  it('loses parts and its crew, on the page as on the server, and goes on standing there', () => {
+    const d = yardSetup(lib, { ram: { mass: 1e6, size: [4, 4, 4], part: { crashTolerance: 1000 } } });
+    const land = { ...d, deps: { ...d.deps, terrain: setup(d.defs).deps.terrain } };
+    const rocket = assembleVessel(land.defs, FERRY, { stagesAlreadyFired: 0, craft: { craftId: 'rocket', ownerId: 'ann', joinedTick: TICK0, ids: seededCraftIds() } });
+    applyPose(rocket, landedPose(land.system, 'earth', 0, 0, rocket, utOfTick(TICK0), 0, 0));
+    computeMassProps(rocket);
+    rocket.hold = holdHere('clamps');
+    rocket.surface = 'landed';
+    const server = islandAt(land, 'earth');
+    server.add(rocket);
+    const up = v3.normalize(rocket.r);
+    const side = v3.normalize(v3.cross(up, { x: 0, y: 0, z: 1 }));
+    const ram = box(land, 'earth', 'ram', 'ram', 0, rocket);
+    ram.r = v3.addScaled(v3.addScaled(rocket.r, up, 3), side, 12);
+    ram.v = v3.addScaled(v3.cross(land.system.body('earth').spin, ram.r), side, -16);
+    server.add(ram);
+    server.recordOps = true;
+    const parts = rocket.parts.length;
+    expect(rocket.crewAlive).toBe(true);
+    const page = decodeIsland(land.deps, server.encode(), { mode: 'predict' });
+    const pending: AppliedOp[] = [];
+    for (let i = 0; i < 2 * 120; i++) stepBoth(server, page, pending);
+    const [here, there] = [server, page].map((x) => x.member('rocket')!.vessel) as [Vessel, Vessel];
+    expect(here.parts.length).toBeLessThan(parts);
+    expect(here.crewAlive).toBe(false);
+    expect(here.hold?.kind).toBe('clamps');
+    expect([there.parts.length, there.crewAlive, there.hold?.kind]).toEqual([here.parts.length, here.crewAlive, here.hold?.kind]);
+  });
+});
+
 describe('ships that touch in orbit', () => {
+  it.each([200, 35])('a lander whose legs meet a hull of %d t pushes it as hard as it is pushed', (tonnes) => {
+    const d = yardSetup(lib, { hull: hullOf(tonnes * 1000) });
+    const orbiting = (): { island: Island; hull: Vessel } => {
+      const island = islandAt(d, 'earth');
+      const hull = box(d, 'earth', 'hull', HULL, 400_000);
+      hull.v = { x: 0, y: Math.sqrt(d.system.body('earth').mu / hull.r.x), z: 0 };
+      hull.w = v3.zero();
+      island.add(hull);
+      return { island, hull };
+    };
+    const [alone, met] = [orbiting(), orbiting()];
+    const v = overDeck(d, met.island, 0.05, 0.5);
+    met.island.add(v);
+    const [m, M] = [v.mp.mass, met.hull.mp.mass];
+    const brought = v3.scale(v3.sub(v.v, met.hull.v), m);
+    run(met.island, 4);
+    run(alone.island, 4);
+    const [still, hull, craft] = [alone.island.stateOf(HULL)!.v, met.island.stateOf(HULL)!.v, met.island.stateOf('lander')!.v];
+    const got = v3.sub(hull, still);
+    expect(v3.len(got) * M, 'the hull was pushed').toBeGreaterThan(0.5 * v3.len(brought));
+    const now = v3.addScaled(v3.scale(got, M), v3.sub(craft, still), m);
+    expect(v3.dist(now, brought)).toBeLessThan(0.05 * v3.len(brought));
+  });
+
   it.each(['container', 'crate'])('a %s that drifts against a hull and leans on it has not landed, nor has the hull', (kind) => {
     const island = islandAt(s, 'earth');
     const hull = box(s, 'earth', 'hull', HULL, 400_000);

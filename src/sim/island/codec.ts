@@ -8,7 +8,8 @@
  * U5 pairs with their clearing timers; capture constraints with their timers; what the pair pass remembers of the contacts; admitted copies with their
  * old heads and reservation state; the pending merge tick; per pilot the latched controls, the hold
  * direction, the velocity reference, the craft she sits in and her control point; the jump in force; and the inputs queued for ticks
- * the island has not reached; the settlements near it by id, revision and the joints under way. It carries NO clock base and no phase of the control tick
+ * the island has not reached; the settlements near it by id, revision and the joints under way; the people in it, each with where their
+ * frame was when they were last stepped. It carries NO clock base and no phase of the control tick
  * or of the sun sample: those are fixed functions of the tick (src/sim/clock.ts).
  *
  * Layout: `FSPI`, u16 version, the defsHash it was written under, the island's id, the BODY as one length-prefixed block,
@@ -32,6 +33,7 @@ import { deckContacts } from './carriers';
 import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
 import type { Fixture } from '../settlement/types';
 import { decodeVessel, encodeVessel, hashBytes, libraryResolver, rebuildStructure, VesselDecodeError, type DefResolver, type Vessel } from '../vessel';
+import { readPerson, rQuat, wQuat, writePerson } from '../person/codec';
 import { Reader, Writer } from '../vessel/codec';
 import { poseLeaves, sameLeaf, setVesselLeaves, vesselLeaves } from '../vessel/leaves';
 import type { IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, NascentOrigin, ReservationState, StepMode } from './api';
@@ -41,6 +43,7 @@ import type { IslandImpl } from './island';
 import { fresh, relist, restoreMember, wake, type Rec } from './members';
 import { IslandOpError } from './ops';
 import { setReference } from './reference';
+import { seenNow, type Somebody } from './persons';
 import { Seat } from './seats';
 import type { RailsEvent, RailsEventKind } from './rails';
 import { orbitOf } from './rails';
@@ -50,7 +53,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 16;
+export const ISLAND_CODEC_VERSION = 17;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -515,6 +518,23 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
     b.uint(f.drives.length);
     for (const d of f.drives) wDrive(b, d);
   }
+  // People, by their accounts. A replica is told what they do and not how they walk: of that nothing is compared.
+  b.uint(island.persons.length);
+  for (const s of island.persons) {
+    if (form !== 'authoritative') {
+      wStr(b, s.person.account);
+      continue;
+    }
+    writePerson(b, s.person);
+    const seen = seenNow(island, s);
+    b.bool(seen !== null);
+    if (seen === null) continue;
+    b.f64(seen.tick);
+    wVec(b, seen.state.o);
+    wQuat(b, seen.state.r);
+    wVec(b, seen.state.v);
+    wVec(b, seen.state.w);
+  }
 
   const out = new Writer();
   for (const m of MAGIC) out.u8(m);
@@ -610,6 +630,12 @@ function wMemberItems(b: Writer, rec: Rec, form: IslandForm = 'authoritative'): 
     wOptStr(b, ev.nextBodyId);
   }
   b.bool(rec.protected);
+  b.uint(rec.laid.length);
+  for (const { on, f, m } of rec.laid) {
+    wStr(b, on);
+    wVec(b, f);
+    wVec(b, m);
+  }
 }
 
 /** What `wMember` wrote. */
@@ -631,6 +657,7 @@ interface MemberState {
   orbit: Rec['orbit'];
   railsEvent: RailsEvent | null;
   protected: boolean;
+  laid: Rec['laid'];
 }
 
 function rMember(island: IslandImpl, r: Reader, resolver: DefResolver): MemberState {
@@ -665,7 +692,9 @@ function rMemberItems(island: IslandImpl, r: Reader): Omit<MemberState, 'vessel'
     railsEvent.nextBodyId = rOptStr(r);
   }
   const prot = r.bool();
-  return { mode, attended, pilot, bornTick, revision, thresholdWatch, terrainRegime, trackHold, coastTime, forceIntegrate, nearOther, admittedFromHead, reservation, orbit, railsEvent, protected: prot };
+  const laid: Rec['laid'][number][] = [];
+  for (let n = r.uint(); n > 0; n--) laid.push({ on: rStr(r), f: rVec(r), m: rVec(r) });
+  return { mode, attended, pilot, bornTick, revision, thresholdWatch, terrainRegime, trackHold, coastTime, forceIntegrate, nearOther, admittedFromHead, reservation, orbit, railsEvent, protected: prot, laid };
 }
 
 /** Put what the codec carries of a member into its record (the vessel is set by the caller). */
@@ -684,6 +713,7 @@ function setMember(rec: Rec, m: Omit<MemberState, 'vessel'>): void {
   rec.orbit = m.orbit;
   rec.railsEvent = m.railsEvent;
   rec.protected = m.protected;
+  rec.laid = m.laid;
 }
 
 /**
@@ -702,7 +732,7 @@ export function encodeMember(island: IslandImpl, rec: Rec, form: IslandForm = 'a
 // ------------------------------------------------------------------------ the state-only outcome
 
 /** The layout of a state outcome, its second byte: raised with any change of it, and any other is refused. */
-const STATE_FORM = 3;
+const STATE_FORM = 4;
 /** The surface states in the order the form's byte counts them (the form's own list: the vessel codec's is its own). */
 const FORM_SURFACES: readonly Vessel['surface'][] = ['none', 'prelaunch', 'landed', 'splashed'];
 
@@ -951,7 +981,14 @@ export function decodeIslandInto(make: (init: IslandInit) => IslandImpl, deps: I
       fixtures.push({ id, revision, seq, drives, body, made: body === null ? -1 : revision });
     }
     island.fixtures = fixtures;
-    if (r.left !== 0) throw new IslandOpError('format', `the body has ${r.left} bytes after the settlements near it`);
+    const persons: Somebody[] = [];
+    for (let n = r.uint(); n > 0; n--) {
+      const person = readPerson(r);
+      const seen = r.bool() ? { tick: r.f64(), bodyId: island.bodyId, reference: island.reference?.tick ?? null, state: { o: rVec(r), r: rQuat(r), v: rVec(r), w: rVec(r) } } : null;
+      persons.push({ person, seen });
+    }
+    island.persons = persons;
+    if (r.left !== 0) throw new IslandOpError('format', `the body has ${r.left} bytes after its people`);
     if (o.names) {
       const nr = o.names;
       for (const rec of island.recs) {

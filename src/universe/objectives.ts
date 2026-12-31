@@ -189,8 +189,10 @@ export class ObjectivesObserver implements MilestoneHost {
       dynamicPressure: v.aero.q,
       engineBurning: anyEngineBurning(v),
       prelaunch: v.hold?.kind === 'clamps',
-      // (What sleeps on a deck under way is not on land.)
-      restingOnLand: (landed(v) && (v.hold!.kind === 'asleep' || v.hold!.kind === 'fixed')) || (v.surface === 'landed' && v.contact.anyContact && v.contact.waterSubmersion === 0),
+      // (What stands or sleeps on a deck under way is not on land.)
+      restingOnLand:
+        (landed(v) && (v.hold!.kind === 'asleep' || v.hold!.kind === 'fixed')) ||
+        (v.surface === 'landed' && v.contact.anyContact && v.contact.waterSubmersion === 0 && !(this.source.islandOf(v.id)?.ridesOn(v.id) ?? null)),
       restingOnWater: v.surface === 'splashed',
       touching,
       nextStage: helmCraft(v).nextStage,

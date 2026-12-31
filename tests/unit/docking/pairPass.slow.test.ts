@@ -379,17 +379,15 @@ describe('state', () => {
     };
     let before = 0;
     let after = 0;
-    let bytesBefore = 0;
     let asleepAt = -1;
-    let sunk = 0;
+    let sunk = Infinity;
     for (let i = 0; i < 20 * 120; i++) {
       const both = stepBoth(server, replica, pending);
       const written = both.server.ops.filter((o) => o.body.op === 'outcome');
       if (asleepAt < 0) {
         before += written.length;
-        for (const o of written) if (o.body.op === 'outcome') bytesBefore += o.body.member.length;
         if (server.member('piece')!.vessel.hold?.kind === 'asleep') asleepAt = i;
-        // Resting but still awake (1.5 s in): a replica 150 ms ahead has let it fall through its support.
+        // Resting but still awake (1.5 s in): a replica 150 ms ahead has it on its support, which is as solid there.
         if (i === 180) sunk = drawn(18);
       } else if (i > asleepAt + 4) after += written.length;
       // (The control tick after it fell asleep carries its last outcome, the one that says 'asleep'.)
@@ -398,11 +396,9 @@ describe('state', () => {
     // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps a second and a half later.
     expect(asleepAt).toBeGreaterThan(180);
     expect(asleepAt).toBeLessThan(8 * 120);
-    // While it settles: one outcome per control tick for the piece (the held base is never sent), 12 cm sunk at 150 ms.
-    expect(before).toBeLessThanOrEqual(Math.ceil((asleepAt + 1) / 4) + 2);
-    expect(bytesBefore).toBeGreaterThan(0);
-    expect(sunk).toBeGreaterThan(0.08);
-    expect(sunk).toBeLessThan(0.2);
+    // While it settles there is nothing to tell: what is held on the ground is a wall to a replica too.
+    expect(before).toBeLessThanOrEqual(1);
+    expect(sunk).toBe(0);
     // Asleep: nothing more on the wire, nothing sub-stepped, and the replica holds it where the server put it.
     expect(after).toBe(0);
     expect(drawn(0)).toBe(0);

@@ -302,7 +302,7 @@ const place = frameRef(handle);
 const key = partKey(handle);
 const personOp: Codec<PersonOp> = union<PersonOp, 'op'>('op', {
   frame: { frame: place, p: milli, v: milli },
-  station: { key, item: handle, station: uint, from: tick },
+  station: { key, item: handle, path: handle, station: uint, from: tick },
   leave: { frame: place, p: milli },
   take: { carries: handleOrNull },
   hurt: { hurt: f32, cause: id },

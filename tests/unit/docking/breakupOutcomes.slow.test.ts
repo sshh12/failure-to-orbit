@@ -123,9 +123,10 @@ describe('the first burst of a break-up', () => {
     console.log(`the staging scene, whole members: ${text(whole)}\nthe staging scene, with the state form: ${text(compact)}`);
     expect(whole.wrong).toEqual([]);
     expect(compact.wrong).toEqual([]);
-    // The scene is the break-up the client's line flies: eighteen pieces, some thirty outcomes in the first second.
+    // The scene is the break-up the client's line flies: eighteen pieces and their outcomes in the first second (what lies on the
+    // clamps that are held on the pad needs none: a replica has them as solid).
     expect(whole.members).toBeGreaterThan(15);
-    expect(whole.whole.length).toBeGreaterThan(20);
+    expect(whole.whole.length).toBeGreaterThan(10);
     expect(whole.state).toBe(0);
     // The form is no input of the flight: one server, and both replicas end as it.
     expect(compact.serverHash).toBe(whole.serverHash);
@@ -137,7 +138,7 @@ describe('the first burst of a break-up', () => {
     // (the pair pass tells its step it stands on the ground through its support), a replica's copy, stepped alone,
     // has 'none', and the form states the surface state with the leaves. (Form 1 stated none, and every such piece
     // was whole, 835 B, at each control tick at which it was due: four of them in this scene.)
-    expect(compact.state).toBeGreaterThan(20);
+    expect(compact.state).toBeGreaterThan(10);
     // (A member the replica still follows after a cut is told whole without the form, and with it only when it differs.)
     expect(compact.state + compact.whole.length).toBeLessThanOrEqual(whole.whole.length);
     for (const w of compact.whole) expect(w.id.includes('~clamp-'), `${w.id} [${w.kinds}]: ${text(compact)}`).toBe(true);
@@ -160,7 +161,7 @@ describe('the first burst of a break-up', () => {
       console.log(`seed ${seed} (separation at +${first}): ${text(b)}`);
     }
     expect(failures).toEqual([]);
-    expect(state).toBeGreaterThan(75);
+    expect(state).toBeGreaterThan(60);
   }, 600_000);
 
   it('a crash at 12 m/s in orbit: every outcome of the break is a state form; a parent whose state form a sender did not deliver (`replicaLost`) is told whole with the pieces cut from it', () => {

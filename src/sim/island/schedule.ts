@@ -141,6 +141,12 @@ export function nextGridTick(tick: number, rate: number): number {
   return (Math.floor(tick / stride) + 1) * stride;
 }
 
+/** How many ticks of that grid lie after `from`, up to `to`. */
+export function gridTicksIn(from: number, to: number, rate: number): number {
+  const stride = cutStride(rate);
+  return Math.floor(to / stride) - Math.floor(from / stride);
+}
+
 /**
  * THE LANDINGS BETWEEN TWO TICKS BY THE CANONICAL CUT (this file's top): every tick in (`from`, `to`] that is a tick of the
  * grid of the rate in force there (`rate` at `from`, then each of the log's `rates` from its tick: a multiple of

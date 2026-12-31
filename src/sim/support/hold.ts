@@ -108,6 +108,12 @@ export interface Burden {
   q: Quat;
 }
 
+/** What stands on a vessel by its legs or wheels lays on it: force and moment about the vessel's origin, in the vessel's axes, N and N m. */
+export interface Laid {
+  f: Vec3;
+  m: Vec3;
+}
+
 const inertiaOf = ({ i }: Pick<MassProps, 'i'>, q: Quat): Mat3 => mat3.rotateTensor(mat3.fromQuat(q), [i[0], i[3], i[4], i[3], i[1], i[5], i[4], i[5], i[2]]);
 
 /** The mass properties of a vessel with what is tied down on it: the two move as one. */

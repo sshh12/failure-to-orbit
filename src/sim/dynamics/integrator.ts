@@ -31,7 +31,7 @@ import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, push
 import type { ModuleStep } from '../modules/kind';
 import { dampRate, moveWithWater, reaction } from '../modules/reaction';
 import { CONTACT_SUBSTEPS, type Track } from '../frames/track';
-import { type Burden, fallAsleep, holdHere, laden, landed, letGo, placeHold, rideBody } from '../support/hold';
+import { type Burden, fallAsleep, holdHere, laden, type Laid, landed, letGo, placeHold, rideBody } from '../support/hold';
 import type { SupportWorld } from '../support/types';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
@@ -103,6 +103,8 @@ export interface StepOptions {
   track?: Track;
   /** What is tied down on the vessel and heavy enough to be felt: it moves with it as one. */
   burden?: readonly Burden[];
+  /** What stands on the vessel and is felt laid on it in the tick before: force and moment about its origin, in its own axes, held over the step. */
+  laid?: Laid;
   /**
    * The island's lockstep: called once, when the vessel is ready for its sub-steps, with the run that holds
    * them. The callee runs `substepForces` and `substepIntegrate` for every sub-step of this run (and of the
@@ -816,6 +818,16 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     dx = single.dx;
     dy = single.dy;
     dz = single.dz;
+  }
+  const laid = opts?.laid;
+  if (laid !== undefined) {
+    const { f, m: about } = laid;
+    bfx += f.x;
+    bfy += f.y;
+    bfz += f.z;
+    btx += about.x - (com.y * f.z - com.z * f.y);
+    bty += about.y - (com.z * f.x - com.x * f.z);
+    btz += about.z - (com.x * f.y - com.y * f.x);
   }
   const invMass = 1 / mp.mass;
   const gLocal = env.mu / (rLen * rLen);

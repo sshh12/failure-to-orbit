@@ -31,8 +31,12 @@ export const DECK: Size = [40, 300, 20];
 /** Height of the deck over the hull's origin, m. */
 export const DECK_TOP = 15;
 
-const FLOATS: { pos: Size; radius: number }[] = [];
-for (let i = 0; i < 12; i++) for (const side of [-1, 1]) FLOATS.push({ pos: [12.5 * side, -137.5 + 25 * i, -2], radius: 12.47 });
+/** A hull of the deck's size that floats, whatever it weighs. */
+export function hullOf(mass: number): BoxKind {
+  const buoyancy: { pos: Size; radius: number }[] = [];
+  for (let i = 0; i < 12; i++) for (const side of [-1, 1]) buoyancy.push({ pos: [12.5 * side, -137.5 + 25 * i, -2], radius: 12.47 * Math.cbrt(mass / 1e8) });
+  return { mass, size: DECK, buoyancy };
+}
 
 export function withBoxes(base: DefLibrary, kinds: Record<string, BoxKind>): DefLibrary {
   const parts: Record<string, PartDef> = { ...base.parts };
@@ -88,7 +92,7 @@ export function rocketTruck(base: DefLibrary): BoxKind {
 }
 
 export const yardSetup = (base: DefLibrary, kinds: Record<string, BoxKind> = {}): Setup => {
-  const defs = withBoxes(base, { container: CONTAINER, hull: { mass: 1e8, size: DECK, buoyancy: FLOATS }, ...kinds });
+  const defs = withBoxes(base, { container: CONTAINER, hull: hullOf(1e8), ...kinds });
   const s = setup(defs);
   return { ...s, deps: { ...s.deps, terrain: flatTerrain(defs, { earth: -4000 }) } };
 };

@@ -4,14 +4,14 @@
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
-import { BLOW_LEVER, motionBound } from '../contact/pass';
+import { BLOW_LEVER, motionBound, type PairGroup } from '../contact/pass';
 import { substepForces, substepIntegrate, type SubstepRun } from '../dynamics/integrator';
 import { type StepResult, stepVessel, structureOf, type Vessel, vesselClearance } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
 import { type CaptureConstraint, type ClearingPair, ISLAND_CALL_ACCOUNT, type NascentOrigin, type NascentPair, type PairRef } from './api';
 import { afterCollisions, collide } from './breakage';
-import { asCarrier, blowsOnDecks, carryAlong, floorsUnder, leftBehind, liesOn, meetAll, nominalMass, solveBoth, tiedTo, unfeeling } from './carriers';
-import { blows, touched } from './fixtures';
+import { asCarrier, blowsOnDecks, carryAlong, feelNow, firm, floorsUnder, leftBehind, liesOn, meetAll, nominalMass, solveBoth, standsOn, stood, tiedTo, unfeeling } from './carriers';
+import { blows, onItsPad, touched } from './fixtures';
 import { encodeMember } from './codec';
 import { aboveGate } from './conics';
 import { softSpecOf } from './docking';
@@ -85,6 +85,8 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
       // (What is tied down on the other moves with it.)
       if (tiedTo(island, a.vessel, b) || tiedTo(island, b.vessel, a)) continue;
       const under = unfeeling(island, a, b);
+      // (What is held for good is met as a wall by all who meet it: nothing is ever solved with it.)
+      if (!born && under !== null && firm(under.vessel)) continue;
       // A pair in soft capture takes the sub-stepped path whatever its colliders say: the pass holds the constraint there.
       const soft = island.captures.length > 0 && island.hook === island.pass ? softSpecOf(island, a, b) : null;
       if (soft !== null) {
@@ -261,12 +263,18 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   const pairFree = walls.length === 0 && group.every((rec) => rec.vessel.hold === null && !(rec.vessel.groundClearance < 10 + 2 * structureOf(rec.vessel).boundingRadius));
   const indexed: [number, number][] = [];
   for (const [a, b] of pairs) if (group.includes(a)) indexed.push([group.indexOf(a), group.indexOf(b)]);
+  const rides: PairGroup['rides'] = (k, sub) => (landed(group[k]!.vessel) ? null : island.carrying.frames.of(group[k]!, sub));
+  const spares: PairGroup['spares'] = (k, other, part, p, nx, ny, nz) => {
+    const run = runs[k];
+    return run != null && standsOn(island, group[k]!, group[other]!) && onItsPad(run, part, p, nx, ny, nz);
+  };
   const lockstep = (): void => {
     let count = 0;
     for (const run of runs) if (run) count = run.count;
     for (let i = 0; i < count; i++) {
       for (const run of runs) if (run) substepForces(run, i);
-      island.hook.solve({ members: group, runs, pairs: indexed, walls, rides: (k, sub) => (landed(group[k]!.vessel) ? null : island.carrying.frames.of(group[k]!, sub)) }, island.tick, i);
+      feelNow(island, group, runs);
+      island.hook.solve({ members: group, runs, pairs: indexed, walls, rides, spares }, island.tick, i);
       for (const run of runs) if (run) substepIntegrate(run, i);
     }
   };
@@ -308,6 +316,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   enter(0);
   for (const rec of group) rec.track?.end(island.tick, rec.vessel);
   for (const rec of group) carryAlong(island, rec);
+  group.forEach((rec, k) => pres[k]!.hold === null && stood(island, rec, floor(k)));
   if (island.mode === 'authoritative') restGroup(island, group, pres, near, floor);
   // What the tick's impacts destroy and break, decided when every vessel of the group has finished its step and
   // made on the vessels before their steps are closed: the parts, the pieces and the operations are the step's.
