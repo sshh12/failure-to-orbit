@@ -723,7 +723,8 @@ export class ShardCore {
     this.records = new RecordsOut(this.port, stream);
     this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
     this.towns.onChange = (change) => this.wantedOut.changed(change);
-    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new SlowOut(stream), this.records];
+    this.towns.onState = (id) => this.wantedOut.stirred(id);
+    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits, this.wantedOut), new SlowOut(stream), this.records];
     return stream;
   }
 

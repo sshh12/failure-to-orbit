@@ -2,7 +2,7 @@
  * DOCUMENTS OF THE SERVER: how a settlement, a craft or a thing is built. Something names an id and a revision; what is not here is asked
  * for, all of it in one message a control tick, and kept a while. A settlement then goes from revision to revision by its changes.
  */
-import type { SettlementChange, SettlementDoc } from '@/core/contracts/settlement';
+import type { SettlementChange, SettlementDoc, SettlementState } from '@/core/contracts/settlement';
 import type { DocumentMessage, WantMessage } from '@/core/contracts/wire';
 import { bodyOf, type Makers } from '@/sim/settlement/build';
 import { applyChange, follows } from '@/sim/settlement/change';
@@ -32,6 +32,8 @@ interface Held {
   doc: unknown;
   /** Of the messages that brought them, the later one is the later document. */
   order: number;
+  /** It may be of a time the server has gone back behind: whatever comes next takes its place, whichever its revision is. */
+  doubted?: boolean;
 }
 
 /** What is asked for and not here. */
@@ -52,6 +54,8 @@ export interface DocumentsOptions {
   makers: Makers;
   /** The settlements that need no document: those of the world, as the definitions have them. */
   defined?(id: string): SettlementDoc | null;
+  /** Settlements that are in use now: they are none of those that go for want of room. */
+  inUse?(id: string): boolean;
   small?: boolean;
 }
 
@@ -100,13 +104,17 @@ export class Documents {
       if (known !== null) return known;
     }
     const newest = this.held.get(keyOf('settlement', id));
+    if (newest?.doubted) return null;
     if (newest !== undefined && newest.revision > revision) return this.earlier.get(id)?.find((d) => d.revision === revision) ?? null;
     return this.at('settlement', id, revision) as SettlementDoc | null;
   }
 
-  /** The solids of a settlement at a revision, made once for everybody; null while its document is on its way. */
+  /**
+   * The solids of a settlement at a revision, made once for everybody; null while its document is on its way. For a revision that
+   * cannot be had any more the newest that is here: whoever waited for the other would wait for ever.
+   */
   body(id: string, revision: number): SettlementBody | null {
-    const doc = this.settlement(id, revision);
+    const doc = this.settlement(id, revision) ?? (this.beyond({ id, revision }) ? this.newest(id) : null);
     return doc === null ? null : bodyOf(doc, this.o.makers);
   }
 
@@ -122,12 +130,18 @@ export class Documents {
 
   /** A later revision is here and the one asked for was never: it cannot be had any more, and the newest is nearest to it. */
   private beyond(f: { id: string; revision: number }): boolean {
-    return (this.held.get(keyOf('settlement', f.id))?.revision ?? -1) > f.revision;
+    const newest = this.held.get(keyOf('settlement', f.id));
+    return newest !== undefined && !newest.doubted && newest.revision > f.revision;
   }
 
   /** The newest revision that is here of a settlement: what one goes on with while a later one is on its way. */
   newest(id: string): SettlementDoc | null {
     return (this.held.get(keyOf('settlement', id))?.doc as SettlementDoc | undefined) ?? this.o.defined?.(id) ?? null;
+  }
+
+  /** What can be used or read in a settlement, as the server said it last; null: it has not come. It is not asked for. */
+  state(id: string): SettlementState | null {
+    return (this.held.get(keyOf('settlementState', id))?.doc as SettlementState | undefined) ?? null;
   }
 
   // ----------------------------------------------------------------------------------------------- asking
@@ -142,6 +156,40 @@ export class Documents {
   /** Nobody looks at it any more: it is not asked for again. What is here of it stays. */
   forget(kind: Kept, id: string): void {
     this.missing.delete(keyOf(kind, id));
+  }
+
+  /** A settlement is out of sight, and nothing more is said of it: what is here of it would soon be wrong. */
+  letGo(id: string): void {
+    for (const kind of ['settlement', 'settlementState'] as const) {
+      this.held.delete(keyOf(kind, id));
+      this.missing.delete(keyOf(kind, id));
+    }
+    this.earlier.delete(id);
+    this.changes.delete(id);
+  }
+
+  /**
+   * The server may have gone back behind what is here of a settlement, and count on from there: the same revision can be another one.
+   * It is asked for again, and stays to be looked at until the answer is here; nothing new is built on it.
+   */
+  doubt(id: string): void {
+    for (const kind of ['settlement', 'settlementState'] as const) {
+      const key = keyOf(kind, id);
+      const h = this.held.get(key);
+      if (h === undefined) continue;
+      this.held.set(key, { ...h, doubted: true });
+      this.missing.delete(key);
+      this.need(kind, id, 0);
+    }
+    this.earlier.delete(id);
+    this.changes.delete(id);
+  }
+
+  /** The server was started anew, from what it had written down. What the one before it sent and is still being unpacked is no word of this one. */
+  serverAnew(): void {
+    this.session++;
+    this.coming.clear();
+    for (const id of new Set([...this.held.values()].flatMap((h) => (h.kind === 'settlement' || h.kind === 'settlementState' ? [h.id] : [])))) this.doubt(id);
   }
 
   /** Once a control tick: ask for all that is missing and due. */
@@ -186,14 +234,14 @@ export class Documents {
     const key = keyOf(h.kind, h.id);
     const old = this.held.get(key);
     // (One that took longer to unpack than its successor. Revisions of a vessel are no count.)
-    if (old !== undefined && (h.kind === 'structure' ? old.order > h.order : old.revision > h.revision)) return false;
-    if (h.kind === 'settlement' && old !== undefined && old.revision !== h.revision) this.earlier.set(h.id, [...(this.earlier.get(h.id) ?? []), old.doc as SettlementDoc].slice(-REVISIONS));
+    if (old !== undefined && !old.doubted && (h.kind === 'structure' ? old.order > h.order : old.revision > h.revision)) return false;
+    if (h.kind === 'settlement' && old !== undefined && !old.doubted && old.revision !== h.revision) this.earlier.set(h.id, [...(this.earlier.get(h.id) ?? []), old.doc as SettlementDoc].slice(-REVISIONS));
     this.held.delete(key);
     this.held.set(key, h);
     const wanted = this.missing.get(key)?.revision;
     if (wanted === h.revision || (h.kind !== 'structure' && wanted !== undefined && wanted < h.revision)) this.missing.delete(key);
     const most = this.o.small ? KEPT[h.kind] / 2 : KEPT[h.kind];
-    const alike = [...this.held.values()].filter((x) => x.kind === h.kind);
+    const alike = [...this.held.values()].filter((x) => x.kind === h.kind && !((x.kind === 'settlement' || x.kind === 'settlementState') && this.o.inUse?.(x.id) === true));
     for (const x of alike.slice(0, Math.max(0, alike.length - most))) {
       this.held.delete(keyOf(x.kind, x.id));
       if (x.kind === 'settlement') this.earlier.delete(x.id);
@@ -205,7 +253,7 @@ export class Documents {
   private goOn(id: string): void {
     const waiting = this.changes.get(id);
     let doc = this.newest(id);
-    if (waiting === undefined || doc === null) return;
+    if (waiting === undefined || doc === null || this.held.get(keyOf('settlement', id))?.doubted) return;
     for (let change = waiting.get(doc.revision + 1); change !== undefined && follows(doc, change); change = waiting.get(doc.revision + 1)) {
       doc = applyChange(doc, change);
       this.store({ kind: 'settlement', id, revision: doc.revision, doc, order: ++this.order });

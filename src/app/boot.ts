@@ -185,7 +185,11 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   window.__deliveryRead = () => delivery.readStats();
 
   // (A device that draws nothing after all leaves the menu standing, which the program would take over.)
-  if (menu) await gpu;
+  if (menu) {
+    const { shell } = menu;
+    installMenuTestHooks({ shell, hooks: () => shell.hooks(), endFlight: (end) => shell.flightEnded(end) });
+    await gpu;
+  }
   const sound = menu?.sound ?? createSoundSettings(pageStorage(), settings.mute);
   const game = await createGame({
     canvas,
