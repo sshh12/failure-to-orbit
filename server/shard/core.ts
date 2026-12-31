@@ -413,10 +413,15 @@ export class ShardCore {
         }),
       (e: unknown) =>
         settle(() => {
-          this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
+          this.groundFault(e);
           if (this.sessions.get(s.n) === s) this.refuseEnter(s, m.reqId, NO_GROUND);
         }),
     );
+  }
+
+  /** Ground that cannot be read is its asker's to do without: everybody else flies on. */
+  private groundFault(e: unknown): void {
+    this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }
 
   /** Nobody waits for ground for ever. */
@@ -1498,7 +1503,7 @@ export class ShardCore {
       const wanted = this.dir.tendThings();
       if (wanted) this.host.settle();
       // (It looks again in a few seconds: a ground that is refused, or cannot be read, is asked for then.)
-      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) }));
+      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.groundFault(e));
       this.totals.stepMs += this.deps.now() - tStep;
     }
     // AN INPUT THAT WAS QUEUED FOR ITS TICK AND WHOSE VESSEL LEFT ITS ISLAND BEFORE IT IS NEVER APPLIED (request

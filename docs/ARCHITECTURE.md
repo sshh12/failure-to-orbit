@@ -163,8 +163,9 @@ used, and go home when nobody can see either end of it (W3). They are never anyb
 How long a thing is kept is worked out from when its owners were last seen, never written down: one visit keeps everything an account and
 its crews own. A structure nobody came back to for a year, a vehicle for 180 days, is **anybody's**: the first to take it owns it, and
 until then it is its owner's again as soon as they are seen. Age removes only wrecks and debris. A universe that runs full takes what was
-left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. Whoever
-gives a ship up scraps it for good; one that is docked, or that somebody else sits in, stays and is nobody's.
+left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. What a crew
+owns counts for the member who gave it, and for the crew's lead once that member is out. Whoever gives a ship up scraps it for good;
+one that is docked, or that somebody else sits in, stays and is nobody's.
 
 ## 9. Time in a shared universe
 
