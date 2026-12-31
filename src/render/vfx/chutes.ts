@@ -36,6 +36,7 @@ import {
   PROFILE_LEVELS,
   PROFILE_SAMPLES,
   seaUnder,
+  shore,
   stepLoose,
   surfaceHeight,
   SURFACE_ROWS,
@@ -50,7 +51,7 @@ import { applyRebase, EffectDomain, type DomainFrame, type DomainRebase } from '
 import type { EmitterDesc } from './particles';
 
 export const MAX_CANOPIES = 12;
-const INST_FLOATS = 44 + 4 * SURFACE_ROWS;
+const INST_FLOATS = 48 + 4 * SURFACE_ROWS;
 const STYLE_FLOATS = 32;
 const MAX_LINES = 2048;
 const LINE_FLOATS = 12;
@@ -78,6 +79,7 @@ struct CanopyInst {
   foot: vec4f,        // xyz = a point of the level it comes to rest on, relative to the camera, w = how full of air its folds are
   up: vec4f,          // xyz = local vertical, w = 1: 'waves' holds the relief of the ground (groundHeight)
   prevFoot: vec4f,    // xyz = the same point relative to the previous eye, w = 1; 0: nothing is under it
+  before: vec4f,      // a frame ago: time, inflation, flutter gain, height over the surface
   waves: array<vec4f, ${SURFACE_ROWS}>, // two each: wave vector (rad/m), phase over the foot; amplitude (m), phase a frame ago
 }
 @group(${group}) @binding(0) var<uniform> style: CanopyStyle;
@@ -87,13 +89,14 @@ struct CanopyInst {
 /// How far down the meridian a vertex is: the air that streams out holds the slots between the rings open.
 fn clothS(ii: u32, a: vec3f) -> f32 { return mix(a.x, a.z / style.params.y, canopies[ii].axisZ.w); }
 /// Point of the cloth in the canopy frame (y along the axis from the skirt, m): s = 0 at the vent .. 1 at the
-/// skirt, gc = gore coordinate (gore index + position across the gore).
-fn canopyPoint(ii: u32, s: f32, gc: f32) -> vec3f {
+/// skirt, gc = gore coordinate (gore index + position across the gore); prev: where it was a frame ago.
+fn canopyPoint(ii: u32, s: f32, gc: f32, prev: bool) -> vec3f {
   let R = canopies[ii].origin.w;
-  let infl = canopies[ii].axisX.w;
-  let time = canopies[ii].prevX.w;
+  let shape = select(vec3f(canopies[ii].prevX.w, canopies[ii].axisX.w, canopies[ii].prevY.w), canopies[ii].before.xyz, prev);
+  let time = shape.x;
+  let infl = shape.y;
+  let gain = shape.z;
   let seed = canopies[ii].prevOrigin.w;
-  let gain = canopies[ii].prevY.w;
   let uv = vec2f((s * ${PROFILE_SAMPLES - 1}.0 + 0.5) / ${PROFILE_SAMPLES}.0, (sqrt(saturate(infl)) * ${PROFILE_LEVELS - 1}.0 + 0.5) / ${PROFILE_LEVELS}.0);
   let pr = loadLinear(profileTex, uv).rg;
   let theta = gc / style.params.x * TWO_PI;
@@ -146,16 +149,17 @@ struct VOut {
 }
 @vertex fn vs(@location(0) a: vec3f, @builtin(instance_index) ii: u32) -> VOut {
   let s = clothS(ii, a);
-  let p = canopyPoint(ii, s, a.y);
+  let p = canopyPoint(ii, s, a.y, false);
   let ds = select(0.02, -0.02, s > 0.97);
   let world = canopyWorld(ii, p);
   // (The normal of the cloth as it lies: of the points the surface has lifted.)
-  let n = cross(canopyWorld(ii, canopyPoint(ii, s, a.y + 0.1)) - world, (canopyWorld(ii, canopyPoint(ii, s + ds, a.y)) - world) * sign(ds));
-  let before = canopies[ii].prevOrigin.xyz + canopies[ii].prevX.xyz * p.x + canopies[ii].prevY.xyz * p.y + canopies[ii].prevZ.xyz * p.z;
+  let n = cross(canopyWorld(ii, canopyPoint(ii, s, a.y + 0.1, false)) - world, (canopyWorld(ii, canopyPoint(ii, s + ds, a.y, false)) - world) * sign(ds));
+  let was = canopyPoint(ii, s, a.y, true);
+  let before = canopies[ii].prevOrigin.xyz + canopies[ii].prevX.xyz * was.x + canopies[ii].prevY.xyz * was.y + canopies[ii].prevZ.xyz * was.z;
   var o: VOut;
   o.clip = frame.viewProj * vec4f(world, 1.0);
   o.currClip = frame.viewProjUnjittered * vec4f(world, 1.0);
-  o.prevClip = frame.prevViewProj * vec4f(drape(ii, before, canopies[ii].prevFoot.xyz, p.y / canopies[ii].origin.w, true), 1.0);
+  o.prevClip = frame.prevViewProj * vec4f(drape(ii, before, canopies[ii].prevFoot.xyz, was.y / canopies[ii].origin.w, true), 1.0);
   o.n = n / max(length(n), 1e-9);
   o.coord = a;
   o.inst = ii;
@@ -230,7 +234,7 @@ const SHADOW_WGSL = /* wgsl */ `
 #include "shadow_pass"
 ${canopyWgsl(2)}
 @vertex fn vs(@location(0) a: vec3f, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {
-  return shadowPass.viewProj * vec4f(canopyWorld(ii, canopyPoint(ii, clothS(ii, a), a.y)), 1.0);
+  return shadowPass.viewProj * vec4f(canopyWorld(ii, canopyPoint(ii, clothS(ii, a), a.y, false)), 1.0);
 }
 `;
 
@@ -326,8 +330,23 @@ export interface CanopyPlacement {
   lineFade: number;
   shred: number;
   seed: number;
+  /** What moves the cloth in itself: the time, s, and how much. */
+  time: number;
   flutter: number;
+  /** The same a frame ago, with what filled it and how high it was. */
+  before: Moved;
 }
+
+/** The centre of the skirt and the axes, relative to an eye, ROOT axes. */
+interface Axes {
+  origin: Vec3;
+  X: Vec3;
+  Y: Vec3;
+  Z: Vec3;
+}
+
+/** What gives the cloth its shape, beside its axes. */
+type Moved = Pick<CanopyPlacement, 'time' | 'inflation' | 'flutter' | 'high'>;
 
 /** The key a canopy's state is kept under: its vessel, the part key of the part that carries it, the parachute module and the canopy's index in the cluster. */
 export const canopyKey = (vesselId: string, ownerPartKey: string, module: number, canopy: number): string => `${vesselId}|${ownerPartKey}|${module}|${canopy}`;
@@ -347,12 +366,13 @@ interface Canopy extends LooseCanopy {
   ground: Surface | null;
   landed: boolean;
   /** The ground there by the terrain's own heights, and when it was last looked at. */
-  own: Surface | null;
+  own: (Surface & { relief: { ground: Lattice } }) | null;
   looked: number;
   /** Whether its craft touches the ground or the sea, and what it stands on, dry. */
   touches: boolean;
   stand: Surface | null;
-  before: { pos: Vec3; X: Vec3; Y: Vec3; Z: Vec3 };
+  /** How it was drawn last. */
+  drawn: Moved | null;
   /** The last frame its craft had it. */
   frame: number;
 }
@@ -427,7 +447,10 @@ export class CanopyField {
     const dirRoot = (d: Vec3): Vec3 => quat.rotate(dom.q, d);
     /** What stands still in the domain was here a frame ago, seen from the eye of then. */
     const passed = v3.addScaled(frame.prevEyeOffset, dom.velocityRoot, dt);
+    /** Where a canopy was then (its state is still that of then). */
+    const wasAt = (c: Canopy): Axes => ({ origin: v3.sub(toEye(c.pos), passed), X: dirRoot(c.X), Y: dirRoot(c.Y), Z: dirRoot(c.Z) });
     const land = this.land(frame, dom, floor, toDom);
+    const time = frame.animate ? effectTime : 0;
     const world = (c: Canopy): LooseWorld => ({
       surface: this.under(c, dom, snap.ut),
       gravity: dom.gravity,
@@ -523,7 +546,7 @@ export class CanopyField {
             // by their radius plus what the cloth moves (pillowing, breathing, and the flutter of a slack skirt).
             const slack = 1 - 0.75 * smoothstep(0.02, 0.4, inflation);
             const alpha = clusterAngle(style, md.count, R * canopyRadius(style, inflation) * (1.22 + 0.25 * slack), L) * (1 + 0.03 * Math.sin(effectTime * 0.5 + k * 1.3));
-            const place = (from: Vec3, q: Quat, line: Vec3): { origin: Vec3; X: Vec3; Y: Vec3; Z: Vec3 } => {
+            const place = (from: Vec3, q: Quat, line: Vec3): Axes => {
               const c = v3.normalize(line);
               let ref = quat.rotate(q, v3.unitX());
               if (Math.abs(v3.dot(ref, c)) > 0.9) ref = quat.rotate(q, v3.unitZ());
@@ -535,7 +558,7 @@ export class CanopyField {
               return { origin: v3.addScaled(from, Y, L), X, Y, Z: v3.cross(X, Y) };
             };
             const load = { pos: toDom(attach), radius: vessel.boundingRadius, tied: true };
-            const hang = (c: Canopy, at: ReturnType<typeof place>): void => {
+            const hang = (c: Canopy, at: Axes): void => {
               const pos = toDom(at.origin);
               // (The speed it has when its lines go slack is its own: what the craft does to a touch is not in it.)
               if (dt > 0 && !touches && old) c.vel = v3.lerp(c.vel, v3.scale(v3.sub(pos, c.pos), 1 / dt), 1 - Math.exp(-dt / 0.1));
@@ -554,7 +577,7 @@ export class CanopyField {
               style, styleName: md.mode, radius: R, lineLength: L, seed, failed: false, loose: false, released: -1, frame: this.frame,
               pos: v3.zero(), vel, X: v3.unitX(), Y: v3.unitY(), Z: v3.unitZ(), knot: v3.zero(), knotVel: vel, end: v3.zero(), endVel: vel,
               inflation: state.inflation, filled: state.inflation, flutter: 1, age: 0, lain: 0, depth: 0,
-              load, fell: 0, air: vessel.aero.airDensity, ground, landed: false, own: null, looked: 0, touches, stand, before: { pos: v3.zero(), X: v3.unitX(), Y: v3.unitY(), Z: v3.unitZ() },
+              load, fell: 0, air: vessel.aero.airDensity, ground, landed: false, own: null, looked: 0, touches, stand, drawn: null,
             };
             this.canopies.set(key, c);
             c.load = load;
@@ -567,9 +590,9 @@ export class CanopyField {
               c.depth = 0;
             } else if (!c.loose && slackens && old) loosen(c);
             if (c.loose) continue;
+            const was = old ? wasAt(c) : place(attachAt(pose.prevOriginRelCam, pose.prevQ), pose.prevQ, quat.rotate(pose.prevQ, state.lineDir));
             hang(c, place(attach, pose.q, quat.rotate(pose.q, state.lineDir)));
-            const was = place(attachAt(pose.prevOriginRelCam, pose.prevQ), pose.prevQ, quat.rotate(pose.prevQ, state.lineDir));
-            drawn.push(this.placed(c, dom, snap.ut, toEye, dirRoot, passed, { origin: was.origin, X: was.X, Y: was.Y, Z: was.Z }));
+            drawn.push(this.placed(c, dom, snap.ut, time, toEye, dirRoot, passed, was));
           }
         }
       }
@@ -586,7 +609,7 @@ export class CanopyField {
         if (c.released < 0) c.released = 0;
       }
       if (!c.loose) continue;
-      c.before = { pos: c.pos, X: c.X, Y: c.Y, Z: c.Z };
+      const was = wasAt(c);
       goOn(c, dt);
       if (c.released >= 0) c.released += dt;
       const at = toEye(c.pos);
@@ -594,14 +617,7 @@ export class CanopyField {
         this.canopies.delete(key);
         continue;
       }
-      drawn.push(
-        this.placed(c, dom, snap.ut, toEye, dirRoot, passed, {
-          origin: v3.sub(toEye(c.before.pos), passed),
-          X: dirRoot(c.before.X),
-          Y: dirRoot(c.before.Y),
-          Z: dirRoot(c.before.Z),
-        }),
-      );
+      drawn.push(this.placed(c, dom, snap.ut, time, toEye, dirRoot, passed, was));
     }
     // Room for new ones: the one that was let go of first makes it.
     const free = [...this.canopies].filter(([, c]) => c.released >= 0).sort((a, b) => b[1].released - a[1].released);
@@ -609,7 +625,7 @@ export class CanopyField {
     return { drawn, scraps };
   }
 
-  private placed(c: Canopy, dom: DomainFrame, ut: number, toEye: (p: Vec3) => Vec3, dirRoot: (d: Vec3) => Vec3, passed: Vec3, was: { origin: Vec3; X: Vec3; Y: Vec3; Z: Vec3 }): CanopyPlacement {
+  private placed(c: Canopy, dom: DomainFrame, ut: number, time: number, toEye: (p: Vec3) => Vec3, dirRoot: (d: Vec3) => Vec3, passed: Vec3, was: Axes): CanopyPlacement {
     const { shred } = this.data.parachutes;
     const s = this.under(c, dom, ut);
     const relief = s?.relief ?? null;
@@ -632,10 +648,14 @@ export class CanopyField {
       foot = toEye(v3.add(s.foot, corner));
     }
     const riser = c.lineLength * (1 - c.style.suspensionFraction);
+    const now: Moved = { time, inflation: c.inflation, flutter: c.flutter, high: s ? clearance(c.pos, s) : FAR_BELOW };
+    const before = c.drawn ?? now;
+    c.drawn = now;
     return {
+      ...now,
+      before,
       style: c.styleName,
       radius: c.radius,
-      inflation: c.inflation,
       origin: toEye(c.pos),
       X: dirRoot(c.X),
       Y: dirRoot(c.Y),
@@ -645,7 +665,6 @@ export class CanopyField {
       prevY: was.Y,
       prevZ: was.Z,
       surface,
-      high: s ? clearance(c.pos, s) : 0,
       foot,
       prevFoot: v3.sub(foot, passed),
       heights,
@@ -659,7 +678,6 @@ export class CanopyField {
       lineFade: s?.water ? 1 - smoothstep(0, 8, c.lain) : 1,
       shred: c.failed ? Math.min(0.92, 0.25 + 0.7 * (c.released / shred.time)) : 0,
       seed: c.seed,
-      flutter: c.flutter,
     };
   }
 
@@ -672,20 +690,23 @@ export class CanopyField {
     if (kind !== 'surface' || !(c.loose || c.touches)) return null;
     const body = this.defs.bodies[bodyId]!;
     const p = v3.add(origin, c.pos);
-    let ground = c.own ?? c.ground;
-    if (c.own && this.waterOver(c.own, dom, c.pos) > 0) {
-      // (Its craft is dry over water: it stands on something the terrain does not know, a deck.)
-      ground = c.stand && c.load && this.waterOver(c.own, dom, c.load.pos) > 0 ? c.stand : null;
+    const deep = c.own ? this.waterOver(c.own, dom, c.pos) : Infinity;
+    // (Its craft is dry over water: it stands on something the terrain does not know, a deck.)
+    const deck = c.own && deep > 0 && c.stand && c.load && this.waterOver(c.own, dom, c.load.pos) > 0 ? c.stand : null;
+    let s = deck ?? c.own ?? c.ground;
+    if (!s && !body.ocean) s = level(p, v3.normalize(p), -FAR_BELOW);
+    if (!s || (!deck && c.own && body.ocean)) {
+      const sea = seaUnder(body.ocean!, body.mu, body.radius, p, ut, c.depth, deep);
+      s = s ? shore(s, sea, p, deep > 0) : sea;
     }
-    if (!ground && !body.ocean) ground = level(p, v3.normalize(p), -FAR_BELOW);
-    const s = ground ?? seaUnder(body.ocean!, body.mu, body.radius, p, ut, c.depth, c.own ? this.waterOver(c.own, dom, c.pos) : Infinity);
     return { ...s, foot: v3.sub(s.foot, origin) };
   }
 
   /** Depth of the calm sea at a point, m: over the ground `s` that stands on the body. */
   private waterOver(s: Surface, dom: DomainFrame, p: Vec3): number {
     const { ocean, radius } = this.defs.bodies[dom.state.bodyId]!;
-    return ocean ? radius + ocean.seaLevel - v3.len(s.foot) - surfaceHeight(s, v3.sub(v3.add(dom.state.origin, p), s.foot)) : 0;
+    const at = v3.add(dom.state.origin, p);
+    return ocean ? radius + ocean.seaLevel - v3.len(at) + clearance(at, s) : 0;
   }
 
   /** Has the terrain tell the ground a loose canopy comes down on: its own, not its craft's. */
@@ -696,7 +717,7 @@ export class CanopyField {
     c.looked = ut;
     const p = v3.add(origin, c.pos);
     if (c.own) {
-      const { i, j, ground } = c.own.relief!;
+      const { i, j, ground } = c.own.relief;
       const d = v3.sub(p, c.own.foot);
       return ground.check(Math.round(v3.dot(d, i)), Math.round(v3.dot(d, j)), SAME);
     }
@@ -907,22 +928,23 @@ export class ChuteSystem {
       put(8, p.Y, p.shred);
       put(12, p.Z, p.lies);
       put(16, p.prevOrigin, p.seed);
-      put(20, p.prevX, frame.animate ? effectTime : 0);
+      put(20, p.prevX, p.time);
       put(24, p.prevY, p.flutter);
       put(28, p.prevZ, p.high);
       const { surface } = p;
       put(32, p.foot, p.puff);
       put(36, surface?.up ?? v3.zero(), p.heights ? 1 : 0);
       put(40, p.prevFoot, surface ? 1 : 0);
+      D.set([p.before.time, p.before.inflation, p.before.flutter, p.before.high], o + 44);
       if (surface?.relief && p.heights) {
-        put(44, surface.relief.i, 0);
-        put(48, surface.relief.j, 0);
-        D.set(p.heights, o + 52);
+        put(48, surface.relief.i, 0);
+        put(52, surface.relief.j, 0);
+        D.set(p.heights, o + 56);
       } else {
         for (let i = 0; i < MAX_WAVES; i++) {
           const w = surface?.waves[i];
-          put(44 + 8 * i, w?.k ?? v3.zero(), w?.phase ?? 0);
-          put(48 + 8 * i, v3.new(w?.amplitude ?? 0, w ? w.phase + w.omega * dt : 0, 0), 0);
+          put(48 + 8 * i, w?.k ?? v3.zero(), w?.phase ?? 0);
+          put(52 + 8 * i, v3.new(w?.amplitude ?? 0, w ? w.phase + w.omega * dt : 0, 0), 0);
         }
       }
       s.count++;

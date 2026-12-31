@@ -412,6 +412,8 @@ describe('on a phone', () => {
     expect(panel()).toBe('');
     expect(step()).toMatch(/AUTO Coasting/);
     expect(t.has('auto', 'on')).toBe(true);
+    // (A tap right behind the one that gave it to Auto would still be that one's.)
+    await page.frames(40);
     await t.tap('auto');
     expect(step()).toContain('You have the ship.');
     expect(t.has('auto', 'on')).toBe(false);

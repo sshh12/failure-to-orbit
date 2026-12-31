@@ -1,0 +1,39 @@
+{
+  "name": "launch",
+  "recordings": { "a": "out/film/recordings/launch" },
+  "length": [120, 180],
+  "title": { "lines": ["Failure to Orbit", "One launch, filmed by the pilot's page and by the page of somebody who watches", "Real frames of the running game"], "for": 7 },
+  "end": { "lines": ["Failure to Orbit", "Flown on a server of the game, and filmed as it ran"], "for": 5 },
+  "chapters": [
+    {
+      "title": "To the pad",
+      "shots": [
+        { "camera": "pilot", "from": "the pilot enters", "to": "on the pad", "in": 13, "silent": "the menus have no sound of their own", "captions": [{ "text": "The pilot chooses a rocket and a launch pad.", "at": 5 }] },
+        { "camera": "pilot", "from": "on the pad", "to": "on the pad + 6", "captions": [{ "text": "The rocket stands in a world that everybody shares.", "place": "top" }] },
+        { "camera": "tower", "from": "autopilot - 12", "to": "autopilot - 3", "captions": [{ "text": "Another player's page watches from the grass, 620 metres away.", "at": 3 }] }
+      ]
+    },
+    {
+      "title": "Lift-off",
+      "shots": [
+        { "camera": "pilot", "from": "autopilot - 3", "to": "engines on + 2", "hitch": "the game holds its picture when the first engine lights", "captions": [{ "text": "One key, and the autopilot takes the ship.", "place": "top" }] },
+        { "camera": "tower", "from": "engines on + 2", "to": "situation flying + 16", "captions": [{ "text": "Lift-off, seen by the one who watches.", "at": 1.5 }, { "text": "Their camera turns to where the server says the ship is.", "at": 8 }] }
+      ]
+    },
+    {
+      "title": "The way up",
+      "shots": [
+        { "camera": "pilot", "from": "situation flying + 16", "to": "stage 2 - 4", "speed": 8, "captions": [{ "text": "The next second, on the pilot's own page.", "place": "top" }, { "text": "The first stage burns for almost three minutes.", "place": "top", "at": 6 }] },
+        { "camera": "pilot", "from": "stage 2 - 4", "to": "stage 2 + 9", "captions": [{ "text": "It is empty, drops away, and the second stage lights.", "place": "top", "at": 4 }] },
+        { "camera": "pilot", "from": "stage 2 + 9", "to": "in orbit - 7", "in": 20, "silent": "the ship coasts with its engine off", "captions": [{ "text": "Above the air it burns, coasts and burns again for four minutes.", "place": "top", "at": 4 }] }
+      ]
+    },
+    {
+      "title": "In orbit",
+      "shots": [
+        { "camera": "pilot", "from": "in orbit - 7", "to": "in orbit + 7", "silent": "the engine is off, and there is no air", "captions": [{ "text": "212 kilometres up, the engine stops: it is in orbit.", "place": "top", "at": 7 }] },
+        { "camera": "pilot", "from": "map + 0.5", "to": "map + 11", "still": "the map moves only as its clock ticks", "silent": "the engine is off, and there is no air", "captions": [{ "text": "The map shows the path it now follows.", "place": "top", "at": 4 }] }
+      ]
+    }
+  ]
+}

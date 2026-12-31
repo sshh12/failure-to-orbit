@@ -81,7 +81,7 @@ fn foamConv(c: u32, uv: vec2f, lod: f32, sigma: f32) -> f32 {
 /// The breaking criterion (criterion sigmas) at plane point p, for a level of texel 'texel' and index 'level'.
 fn foamCriterion(p: vec2f, texel: f32, level: u32) -> f32 {
   let lam = oceanU.wind.w;
-  // No chop, no breaking: around a vessel the criterion fades with the chop (the waterline follows the swell).
+  // No chop, no breaking: around a craft in quiet water the criterion fades with the chop (the waterline follows the swell).
   let amp = oceanAmplitudes(p, 1e4);
   var c = 0.0;
   // The long-wave layer, as the surface pass shades it: two copies rotated apart, half the variance each.
