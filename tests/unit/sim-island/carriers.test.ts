@@ -5,8 +5,8 @@ import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
 import { quat } from '@/core/math/quat';
 import { holdHere } from '@/sim/support/hold';
 import { vesselClearance } from '@/sim/vessel';
-import { DECK_TOP, floatingHull, heldHull, seenFrom, setDown, stackOn, yardSetup } from '../docking/stacks';
-import { loadLibrary, replicaAgrees, stepBoth, type Setup } from './helpers';
+import { box, DECK_TOP, floatingHull, heldHull, seenFrom, setDown, stackOn, yardSetup } from '../docking/stacks';
+import { islandAt, loadLibrary, replicaAgrees, stepBoth, type Setup } from './helpers';
 import { lander, siteOn } from './town';
 
 let s: Setup;
@@ -221,5 +221,23 @@ describe('craft at rest on a raft that turns in the swell', () => {
     island.remove('engine', 'removed');
     run(island, 20);
     expect(draught() - laden).toBeGreaterThan(0.2);
+  });
+});
+
+describe('ships that touch in orbit', () => {
+  it.each(['container', 'crate'])('a %s that drifts against a hull and leans on it has not landed, nor has the hull', (kind) => {
+    const island = islandAt(s, 'earth');
+    const hull = box(s, 'earth', 'hull', HULL, 400_000);
+    hull.v = { x: 0, y: Math.sqrt(s.system.body('earth').mu / hull.r.x), z: 0 };
+    hull.w = v3.zero();
+    island.add(hull);
+    const other = box(s, 'earth', kind, 'other', DECK_TOP + 1.5, hull);
+    other.v = v3.add(other.v, { x: -0.3, y: 0, z: 0 });
+    island.add(other);
+    const said = new Set<string>();
+    run(island, 8, () => [hull, other].forEach((v) => said.add(v.surface)));
+    expect(v3.dist(other.v, hull.v), 'it was stopped').toBeLessThan(0.25);
+    expect([...said]).toEqual(['none']);
+    expect(other.hold).toBeNull();
   });
 });

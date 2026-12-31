@@ -113,15 +113,14 @@ function built(island: IslandImpl, ref: Extract<FrameRef, { kind: 'part' }>, sub
 }
 
 const full = new WeakMap<object, number>();
-/** What a vessel weighs with full tanks, kg: a number of its build alone. */
+/** What a vessel weighs with full tanks, kg: a number of its build alone. (It builds no structure: an island that is only written down stays as it was.) */
 export function nominalMass(v: Vessel): number {
-  const st = structureOf(v);
-  let m = full.get(st);
-  if (m === undefined) {
-    m = 0;
-    for (const p of v.parts) m += partDryMass(p) + (p.def.resources ?? []).reduce((sum, r) => sum + r.capacity, 0);
-    full.set(st, m);
-  }
+  const st = v.struct as object | null;
+  const known = st === null ? undefined : full.get(st);
+  if (known !== undefined) return known;
+  let m = 0;
+  for (const p of v.parts) m += partDryMass(p) + (p.def.resources ?? []).reduce((sum, r) => sum + r.capacity, 0);
+  if (st !== null) full.set(st, m);
   return m;
 }
 
@@ -488,6 +487,15 @@ export interface Floor {
 
 const refOf = (v: Vessel, part: number): Floor['frame'] => ({ kind: 'part', craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
 
+/** Nothing that acts on it alone bears it up: no water, no ground, no engine, no air. What touches it falls with it, and does not rest on it. */
+function falls(island: IslandImpl, v: Vessel): boolean {
+  if (v.hold !== null || v.contact.waterSubmersion > 0) return false;
+  const st = structureOf(v);
+  if (st.probes.some((p) => p.s.inContact) || st.feet.some((p) => p.s.inContact)) return false;
+  const weight = (v.mp.mass * island.frames.base(island.bodyId).info.mu) / v3.lenSq(v.r);
+  return !(v.thrust + v3.len(v.aero.force) > LEAST_PRESS * weight);
+}
+
 /**
  * What each of some craft that touch each other rests on at the end of the step under way; null: the body, what stands on it, or
  * nothing. Asked when their sub-steps are over. What stands on something at rest rests on what that rests on.
@@ -518,6 +526,8 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     let most = 0;
     let on: Floor | null | undefined;
     for (const { rec, wall } of n?.decks ?? []) {
+      // (A deck has been stepped: it says itself whether it stands on another.)
+      if (rec.vessel.surface === 'none' && falls(island, rec.vessel)) continue;
       for (const [piece, ln] of load(wall.name)) {
         if (!(ln > most)) continue;
         most = ln;
@@ -550,7 +560,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     const under = of(best, [...way, k]);
     const rests = p.vessel.hold !== null || rested[best]! > 0;
     // (Not remembered while the way there leads through others: they would have asked another way.)
-    const mine = rests ? under : floor(p, refOf(p.vessel, 0));
+    const mine = rests || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
     if (way.length === 0) known[k] = mine;
     return mine;
   };
