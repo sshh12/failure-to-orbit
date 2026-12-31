@@ -215,8 +215,9 @@ function sumPropellant(vessel: Vessel): void {
     const res = def.resources;
     if (res) {
       if (vessel.hold === 'clamps' && isGroundFixed(p)) continue;
-      const R = partRot(p).rm;
-      const rad = (def.inertiaShape.kind === 'tensor' ? undefined : def.inertiaShape.r) ?? def.bounds.radius;
+      const rc = partRot(p);
+      const R = rc.rm;
+      const shape = def.inertiaShape;
       for (let k = 0; k < res.length; k++) {
         const amount = p.resources[k]!;
         if (amount <= 0) continue;
@@ -233,6 +234,12 @@ function sumPropellant(vessel: Vessel): void {
           ty = p.pos.y + R[4] * y;
           tz = p.pos.z + R[7] * y;
         }
+        if (shape.kind === 'tensor' || shape.r === undefined) {
+          // Nothing says how wide its tanks are: the fuel is spread as the part is.
+          addBody(amount, tx, ty, tz, rc.unit[0], rc.unit[1], rc.unit[2], rc.im);
+          continue;
+        }
+        const rad = shape.r;
         const t = (3 * rad * rad + hf * hf) / 12;
         addBody(amount, tx, ty, tz, t, (rad * rad) / 2, t, R);
       }
