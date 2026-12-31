@@ -104,6 +104,8 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
     if (landing >= grid) landing = grid;
     else if (island.mode === 'authoritative' && landing === tick && (next === null || next.tick > tick) && (merge === null || merge > tick)) return end(island);
   }
+  // Whoever walks is stepped at the ticks of the grid, whoever asks for the advance.
+  if (!island.canonicalCut && island.persons.some((s) => s.person.mode !== 'station')) landing = Math.min(landing, nextCutTick(island));
   if (!(landing > island.tick) || mustIntegrate(island)) return end(island);
   terrainWork(island);
   if (!island.railsWarp) enterRailsWarp(island);

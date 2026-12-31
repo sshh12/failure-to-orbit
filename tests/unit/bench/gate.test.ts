@@ -13,7 +13,7 @@ import type { CapabilityReport } from '@/core/contracts/net';
 import { classifyAdapter, MIN_LIMITS, REQUIRED_FEATURES } from '@/core/gpu/device';
 import { GATE_TIMEOUT_MS, runGate, type GateAdapter, type GateEnv } from '@/gate/checks';
 import { copyFor, dualGpuStep, loadFailedCopy, safeUrl } from '@/gate/page';
-import { adapterKeyOf, browserOf, contextOf, GATE_MIN_LIMITS, GATE_REQUIRED_FEATURES, gateClassify, isMobile, needsKeyboard, osOf, type GateOs, type GateReport, type MobileSignals } from '@/gate/report';
+import { adapterKeyOf, browserOf, contextOf, GATE_MIN_LIMITS, GATE_REQUIRED_FEATURES, gateClassify, isMobile, osOf, type GateOs, type GateReport, type MobileSignals } from '@/gate/report';
 
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 const LINUX_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
@@ -215,18 +215,15 @@ describe('the mobile rule', () => {
     expect(isMobile(desktop)).toBe(false);
     expect(isMobile({ ...desktop, userAgent: IPADOS, platform: 'MacIntel', maxTouchPoints: 0, uaDataMobile: undefined })).toBe(false);
     expect(isMobile({ ...desktop, maxTouchPoints: 10, coarsePointer: true, anyFinePointer: true })).toBe(false);
-    expect(needsKeyboard({ ...desktop, maxTouchPoints: 10, coarsePointer: true, anyFinePointer: true })).toBe(false);
   });
-  it('a Windows 2-in-1 with its keyboard detached and a Chromebook in tablet mode are computers without a keyboard, not phones (finding 16)', async () => {
+  it('a Windows 2-in-1 with its keyboard detached and a Chromebook in tablet mode are computers, not phones (finding 16)', async () => {
     const twoInOne: MobileSignals = { ...desktop, maxTouchPoints: 10, coarsePointer: true, anyFinePointer: false };
     const chromebook: MobileSignals = { ...desktop, userAgent: CROS_UA, platform: 'Linux x86_64', maxTouchPoints: 10, coarsePointer: true, anyFinePointer: false };
-    for (const s of [twoInOne, chromebook]) {
-      expect(isMobile(s)).toBe(false);
-      expect(needsKeyboard(s)).toBe(true);
-    }
+    for (const s of [twoInOne, chromebook]) expect(isMobile(s)).toBe(false);
     const r = await runGate(env(fakeAdapter(), { mobile: twoInOne }));
     expect(r.report.pass).toBe(true);
-    expect(r.warnings.join(' ')).toMatch(/keyboard and a mouse/);
+    // (They are flown with thumbs: nobody is sent for a keyboard.)
+    expect(r.warnings).toEqual([]);
   });
 });
 

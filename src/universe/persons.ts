@@ -16,7 +16,7 @@ import { sameFrame } from '@/sim/person/frames';
 import { faceAlong } from '@/sim/person/heading';
 import { samePart } from '@/sim/vessel/ids';
 import type { PersonRec, UniverseCore } from './core';
-import { sessionOf } from './principal';
+import { sessionId, sessionOf } from './principal';
 import type { PilotRec } from './records';
 
 /** They are written down again when they have moved this far, m, and never more often than this, ms of up-time. */
@@ -169,10 +169,23 @@ export function personMoved(u: UniverseCore, id: PersonId, tick: number, now: Pe
   const { doc } = rec;
   const turned = !sameFrame(doc.frame, now.frame);
   if (!turned && (u.up - doc.upMs < EVERY_MS || v3.dist(doc.p, now.p) <= MOVED)) return false;
-  const { values: _hands, ...seen } = now;
-  rec.doc = structuredClone({ ...doc, ...seen, tick, upMs: u.up });
-  u.touch('person', id);
+  personIs(u, id, tick, now);
   return true;
+}
+
+/** The same, kept whatever was kept last: after a deed. */
+export function personIs(u: UniverseCore, id: PersonId, tick: number, now: Person): void {
+  const rec = u.persons.get(id);
+  if (!rec) return;
+  const { values: _hands, ...seen } = now;
+  rec.doc = structuredClone({ ...rec.doc, ...seen, tick, upMs: u.up });
+  u.touch('person', id);
+}
+
+/** The clock somebody is on. Who is here is at their pilot's time: the ship they sit in, or they themselves, may have gone elsewhere in time since it was written down. */
+export function clockWith<Clock>(u: { readonly pilots: ReadonlyMap<string, { readonly clockId: string | null }>; readonly clocks: ReadonlyMap<string, Clock> }, { doc, goneUpMs }: PersonRec): Clock | undefined {
+  const clockId = (goneUpMs === null ? u.pilots.get(sessionId(doc.account))?.clockId : null) ?? doc.clockId;
+  return clockId === null ? undefined : u.clocks.get(clockId);
 }
 
 /** Whoever takes up room: those with a player, and those an island has. Who has logged out stands in nobody's way. */
@@ -235,14 +248,17 @@ export function seatsIn(u: UniverseCore, craft: CraftId): SeatPlace[] {
   return [...all.filter((x) => x.first), ...all.filter((x) => !x.first)].map((x) => x.at);
 }
 
-/** Somebody else sits there. */
-export function seatTaken(u: UniverseCore, at: Pick<SeatPlace, 'key' | 'item'>, who: PrincipalId): boolean {
-  for (const p of u.pilots.values()) if (p.principal !== who && p.vesselId !== null && p.seatAt?.item === at.item && samePart(p.seatAt.key, at.key)) return true;
+/** Another person sits there, or for a goal another goal: a person and a goal share a station. */
+export function seatTaken(u: UniverseCore, at: Pick<SeatPlace, 'key' | 'item'>, who: PrincipalId, kind = u.pilots.get(who)?.kind ?? 'session'): boolean {
+  for (const p of u.pilots.values()) if (p.principal !== who && p.kind === kind && p.vesselId !== null && p.seatAt?.item === at.item && samePart(p.seatAt.key, at.key)) return true;
   return false;
 }
 
-/** Where an island puts who names no place: the first free one the craft is flown from. */
-export const seatGiven = (u: UniverseCore, craft: CraftId, who: PrincipalId): SeatPlace | null => seatsIn(u, craft).find((s) => s.helm && !seatTaken(u, s, who)) ?? null;
+/** Where an island puts who names no place: the first free one the craft is flown from; a goal goes to where somebody flies it already. */
+export function seatGiven(u: UniverseCore, craft: CraftId, who: PrincipalId): SeatPlace | null {
+  const free = seatsIn(u, craft).filter((s) => s.helm && !seatTaken(u, s, who));
+  return (u.pilots.get(who)?.kind === 'goal' ? free.find((s) => seatTaken(u, s, who, 'session')) : undefined) ?? free[0] ?? null;
+}
 
 /** Where the hips are of who sits there, and how they look; a part without a shape says nothing but that they are in it. */
 export function hipsAt(u: UniverseCore, key: PartKey, item: string | null): Omit<Standing, 'frame'> {

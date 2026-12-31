@@ -29,7 +29,7 @@ import { adopt, depart, type Rec } from './members';
 import { applyOp } from './ops';
 import { contactOutcomes, legCollapsed, OUTCOME_ORDER, thresholdOutcomes, TOLD_AT_TICK, writeOutcome } from './outcomes';
 import { clearNascent, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
-import { stepPersons } from './persons';
+import { seePersons, stepPersons } from './persons';
 import { settleAllPumps } from './pumps';
 import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './reference';
 import { begin, end, reportRecords } from './report';
@@ -143,9 +143,7 @@ export function step(island: IslandImpl): AdvanceReport {
   // Docking, on the states of the new tick: the items' timers, the hard dock, the strength of docked links (./docking.ts).
   if (island.captures.length > 0) dockingTail(island, (a, b) => island.hook === island.pass && island.pass.softClamped(a, b));
   for (const rec of island.active.slice()) if (!rec.removed && rec.vessel.links.length > 0) strainOf(island, rec);
-  // People go by what every vessel has done since the last control tick.
   if (island.tick % CONTROL_TICKS === 0) {
-    stepPersons(island);
     upkeep(island);
     keepForRewind(island);
   }
@@ -379,8 +377,9 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
   return false;
 }
 
-/** Control-tick cadence, after the step: the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
+/** Control-tick cadence, after the step: people, who go by what every vessel has done since; the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
 export function upkeep(island: IslandImpl): void {
+  stepPersons(island);
   checkFloor(island);
   fixturesNear(island);
   checkSoiIntegrated(island);
@@ -397,6 +396,7 @@ export function upkeep(island: IslandImpl): void {
   island.nascentBefore = island.mode === 'predict' ? { tick: island.tick, pairs: island.nascentPairs.slice(), born: [] } : null;
   clearNascent(island);
   watchThresholds(island);
+  seePersons(island);
 }
 
 /**

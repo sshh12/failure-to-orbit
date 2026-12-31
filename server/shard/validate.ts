@@ -130,8 +130,21 @@ function loadRefusal(load: readonly LoadRequest[], defs: DefLibrary): string | n
 
 /** What somebody asks of the directory, by the names in it (`refusalOf`). */
 function manageRefusal(ask: ManageMessage['ask'], defs: DefLibrary): string | null {
-  if (ask.kind === 'thing') return ask.name === undefined ? null : shipNameRefusal(ask.name);
-  if (ask.kind !== 'prepare') return null;
+  switch (ask.kind) {
+    case 'settlement':
+      return null;
+    case 'thing':
+      if (!isName(ask.craft) || (ask.owner !== undefined && !isName(ask.owner))) return 'The request names no craft';
+      return ask.name === undefined ? null : shipNameRefusal(ask.name);
+    case 'claim':
+    case 'scrap':
+      return isName(ask.craft) ? null : 'The request names no craft';
+    case 'crew':
+      if (ask.crew !== null && !isName(ask.crew)) return 'The request names no crew';
+      if ([ask.invite, ask.remove, ask.lead].some((a) => a !== undefined && !isName(a))) return 'The request names nobody';
+      return ask.name === undefined ? null : shipNameRefusal(ask.name);
+    case 'prepare':
+  }
   if (!own(defs.vehicles, ask.vehicle)) return `No such vehicle: ${ask.vehicle}`;
   const site = own(defs.sites, ask.site);
   if (!site) return `No such site: ${ask.site}`;

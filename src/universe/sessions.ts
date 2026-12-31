@@ -28,11 +28,12 @@
  * input, paced by its pacing clock. A vessel is never taken from an island during contact.
  */
 import type { AccountId, CraftId, PrincipalId } from '@/core/contracts/ids';
+import { controlProfiles } from '@/sim/control/stations';
 import type { IslandInput, IslandTimer } from '@/sim/island';
 import { samePart } from '@/sim/vessel/ids';
 import { makeOrbit, nextRadiusCrossing } from '@/sim/orbit';
 import { chainHorizon } from '@/sim/orbit/conjunction';
-import { craftToFly, linked, may, partyOf } from './access';
+import { craftToFly, linked, may, partyOf, staysInThePresent } from './access';
 import { secondsText } from './behind';
 import { commit, dropCopies, islandParty, releaseCopy } from './claims';
 import { reanchor, scheduleTick } from './clock';
@@ -41,7 +42,7 @@ import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './keep';
 import { cancelSpawn, padGivenUp, padHolds, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { boarded, claim, isBoardable } from './prepared';
-import { backAgain, goneFrom, personId, personOf, seatGiven, sitAt, type SeatPlace } from './persons';
+import { backAgain, goneFrom, personId, personOf, seatGiven, seatsIn, seatTaken, sitAt, type SeatPlace } from './persons';
 import { newPilot, sessionId } from './principal';
 import { repaceFrom } from './fates';
 import { sendHome } from './homecoming';
@@ -490,6 +491,14 @@ function seatInput(at: { tick: number; accountId: string; seq: number }, pilot: 
   return { ...at, accountId: who, kind: 'station', account: who, vesselId: rec.id, craftId: pilot.seatCraft ?? null, key: named?.key ?? null, item: named?.item ?? null, number: pilot.station };
 }
 
+/** The island's `engage` input by which a goal has its station before it is there: with every lever of it, or with none while somebody's hands are on them. */
+function stationOfGoal(u: UniverseCore, at: { tick: number; accountId: string; seq: number }, pilot: PilotRec, seat: NonNullable<PilotRec['seatAt']>): IslandInput {
+  const { key, item } = seat;
+  const profile = seatsIn(u, key.craft).find((s) => s.item === item && samePart(s.key, key))?.profile;
+  const groups = profile && !seatTaken(u, seat, pilot.principal, 'session') ? 2 ** (controlProfiles(u.defs).get(profile)?.groups.length ?? 0) - 1 : 0;
+  return { ...at, accountId: pilot.principal, kind: 'engage', key: { ...key }, item, goal: pilot.principal, groups, confirm: false };
+}
+
 /** The station a pilot has from here, and with it the number everything said there is told by. */
 function sitDown(u: UniverseCore, pilot: PilotRec, asked: SeatAsked | null, clockId: string, tick: number): void {
   const account = u.account(pilot.accountId);
@@ -499,7 +508,8 @@ function sitDown(u: UniverseCore, pilot: PilotRec, asked: SeatAsked | null, cloc
   if (asked) pilot.seatCraft = asked.craft;
   else delete pilot.seatCraft;
   const place = asked && (asked.place ?? seatGiven(u, asked.craft, pilot.principal));
-  if (place) pilot.seatAt = { key: { ...place.key }, item: place.item, named: asked.place !== null };
+  // (A goal has its station by name: nobody is put there instead of it.)
+  if (place) pilot.seatAt = { key: { ...place.key }, item: place.item, named: asked.place !== null || pilot.kind === 'goal' };
   else delete pilot.seatAt;
   sitAt(u, pilot, place, asked?.craft, clockId, tick);
   u.touch('session', pilot.principal);
@@ -569,7 +579,9 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   // written by the next call that happened to read the pilot: a kill between the two lost it.
   u.touch('input', pilot.principal);
   const island = islandOf(u, rec);
-  if (island) islandInput(u, island, seatInput(stamp(island, Math.max(island.tick, tick)), pilot, rec));
+  const at = Math.max(island?.tick ?? tick, tick);
+  if (island && pilot.kind === 'goal' && pilot.seatAt) islandInput(u, island, stationOfGoal(u, stamp(island, at), pilot, pilot.seatAt));
+  if (island) islandInput(u, island, seatInput(stamp(island, at), pilot, rec));
   if (pilot.kind === 'session') renew(u, pilot.accountId);
   u.writeRow(rec);
   u.effect({ kind: 'seat', accountId: pilot.principal, vesselId: rec.id, clockId: clock.id });
@@ -624,7 +636,7 @@ export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, aske
   if (!answer.ok || (before.vesselId === answer.vesselId && before.clockId === answer.clockId && !before.holding)) return answer;
   const clock = u.clocks.get(answer.clockId);
   const ahead = clock ? u.tickOf(clock) - u.liveTick() : 0;
-  if (ahead >= TPS) u.effect({ kind: 'notice', accountIds: [pilot.accountId], notice: 'info', text: `You are seated ${aheadText(ahead / TPS)} ahead of the live clock: nobody on it can meet you until it gets there, or you go home to it`, vesselIds: [answer.vesselId], untilUpMs: null });
+  if (ahead >= TPS && pilot.kind === 'session') u.effect({ kind: 'notice', accountIds: [pilot.accountId], notice: 'info', text: `You are seated ${aheadText(ahead / TPS)} ahead of the live clock: nobody on it can meet you until it gets there, or you go home to it`, vesselIds: [answer.vesselId], untilUpMs: null });
   return answer;
 }
 
@@ -721,7 +733,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
       }
     }
     // (ii) The clock the pilot asked for, when the vessel is already solid to it.
-    if (askedClockId !== null) {
+    if (askedClockId !== null && staysInThePresent(rec) === null) {
       const theirs = u.clockOf(askedClockId);
       if (theirs) {
         const tick = u.tickOf(theirs);

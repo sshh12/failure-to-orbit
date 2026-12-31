@@ -18,9 +18,9 @@ import { newPiece, SEGMENT } from '@/sim/vessel/collide/convex';
 import type { Present } from '../core';
 import { restsAs } from '../footprint';
 import type { HostImpl } from '../host';
+import { clockWith } from '../persons';
 import { craftText } from '../pilotList';
 import type { PortVessel } from '../port';
-import { sessionId } from '../principal';
 import { TPS } from '../records';
 import { islandOfMember } from './world';
 
@@ -58,7 +58,7 @@ export interface Settled {
 }
 
 /** An upright capsule of radius `r` about a line of length `l`, its middle `up` above the origin. */
-function capsule(r: number, l: number, up = 0): Solid {
+export function capsule(r: number, l: number, up = 0): Solid {
   const piece = newPiece();
   Object.assign(piece, { kind: SEGMENT, cy: up, hh: l / 2, margin: r, bound: l / 2 + r, thin: 2 * r });
   const box = new Float64Array(6);
@@ -157,10 +157,9 @@ function personsAt(host: HostImpl, bodyId: string, at: Vec3, reach: number, ever
   const size = u.rules.person?.size;
   const out: Persons[] = [];
   if (!size) return out;
-  for (const [id, { doc, island, goneUpMs }] of u.persons) {
-    // (Who is here is at their pilot's time: the ship they sit in, or they themselves, may have gone elsewhere in time since it was written down.)
-    const clockId = (goneUpMs === null ? u.pilots.get(sessionId(doc.account))?.clockId : null) ?? doc.clockId;
-    const clock = clockId !== null ? u.clocks.get(clockId) : undefined;
+  for (const [id, person] of u.persons) {
+    const { doc, island, goneUpMs } = person;
+    const clock = clockWith(u, person);
     // (Who has gone, once their island has let go of them, and whose clock has ended is a document and stands nowhere until they
     // are back: nobody keeps a place by logging out on it.)
     if (but.has(id) || !clock || (goneUpMs !== null && island === null) || (!everywhere && clock.id !== u.live.id)) continue;
