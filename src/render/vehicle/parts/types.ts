@@ -8,10 +8,12 @@
  * the feature, the lab and the unit tests all assemble a part the same way.
  */
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
+import type { PartChannels } from '@/core/contracts/form';
 import type { ModelData } from '@/core/contracts/render';
 import type { ModuleState } from '@/core/contracts/sim';
 import type { NozzleWall } from '../nozzleHeat';
-import type { QuatTuple, Vec3Tuple } from '@/core/math';
+import { jointPose } from '@/core/form/pose';
+import { quat, v3, type QuatTuple, type Vec3Tuple } from '@/core/math';
 import type { BuiltMesh } from '../geom/builder';
 
 export type VisualParams = Record<string, number | string | boolean>;
@@ -88,6 +90,33 @@ export interface PoseInput {
   /** Fairing debris: the petal's sector (`PartSnapshot.panel.index`); null for a whole part. */
   panel: number | null;
   anim: Readonly<PartAnim>;
+  /** Where the joints of the part's form stand, as published; absent: at rest. */
+  channels?: PartChannels | null;
+}
+
+/** Whether every joint stands where it did, to what can be seen. */
+export function channelsAlike(a: readonly number[], b: PartChannels | null | undefined): boolean {
+  const { values } = b ?? { values: [] };
+  if (a.length !== values.length) return false;
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - values[i]!) >= 1e-4) return false;
+  return true;
+}
+
+/**
+ * What takes a model that is drawn in its place in the part, a door that is shut, to where the joint it hangs on has carried it.
+ * Null: the part has no such joint.
+ */
+export function carriedBy(def: PartDef, joint: string): ((input: PoseInput) => { p: Vec3Tuple; q: QuatTuple; moved: boolean }) | null {
+  const { form } = def;
+  if (!form?.joints.some((j) => j.id === joint)) return null;
+  const rest = jointPose(form, joint, null, { p: v3.zero(), q: quat.identity() });
+  const now = { p: v3.zero(), q: quat.identity() };
+  return ({ channels }) => {
+    jointPose(form, joint, channels ?? null, now);
+    const q = quat.mul(now.q, quat.conj(rest.q));
+    const p = v3.sub(now.p, quat.rotate(q, rest.p));
+    return { p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w], moved: Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z) > 1e-4 || Math.abs(q.w) < 1 - 1e-9 };
+  };
 }
 
 export interface PoseOpts {

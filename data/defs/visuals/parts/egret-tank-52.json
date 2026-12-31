@@ -1,0 +1,16 @@
+{
+  "generator": "lander.descent",
+  "params": {
+    "tankRadius": 1,
+    "tankDistance": 1.9,
+    "coreRadius": 2.1,
+    "lobes": 4,
+    "wellRadius": 0.96,
+    "foil": "mli-silver",
+    "foilAlt": "mli-gold",
+    "ladderAzimuthDeg": 164,
+    "outriggerRadius": 2.78,
+    "outriggerY": 1.8,
+    "rcsExitRadius": 0.05
+  }
+}

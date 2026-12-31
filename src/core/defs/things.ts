@@ -11,7 +11,7 @@
  * What a loaded library holds is hashed on the server and on every page, and the last digit of a sine is not the same in all
  * browsers: every length, direction and turn worked out here is rounded.
  */
-import type { CollisionShapeDef, ContactPointDef, MaterialLibrary, ModuleDef, PartDef, SurfaceLibrary } from '../contracts/defs';
+import type { CollisionShapeDef, ContactPointDef, MaterialLibrary, ModuleDef, PartDef, PartVisualDef, SurfaceLibrary } from '../contracts/defs';
 import type { DoorDef, DriveDef, FormDef, FormSource, JointDef, JointSource, KitDef, KitUse, LookDef, LookPiece, LookPieceSource, LookSource, PaneDef, PhysicsDef, SolidDef, StationDef, StationSource, WallDef } from '../contracts/form';
 import type { QuatTuple } from '../math/quat';
 import type { Vec3Tuple } from '../math/vec3';
@@ -740,7 +740,8 @@ export function composeThing(id: string, files: ThingFiles, kits: Readonly<Recor
     ...(collision.length > 0 ? { collision } : {}),
     contactPoints: form.contactPoints ?? cornersOf(collision, physics.crashTolerance!),
     thermal: thermal ?? { surfaces: [] },
-    visual: null,
+    // A look that a generator of parts makes is made and posed like every other part's.
+    visual: look && 'generator' in look.model ? (look.model as PartVisualDef) : null,
     form,
     look,
   };

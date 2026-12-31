@@ -1,5 +1,5 @@
 /** Tanks and spheres. A tank's cylinder stands from the origin along +y, `length` long; its ends bulge beyond by `dome` radii. */
-import { ball, bottle, ringSolid } from '../geom/prims';
+import { ball, bottle, lathe, Profile, ringSolid } from '../geom/prims';
 import type { MeshBuilder } from '../geom/builder';
 import type { PieceContext, PieceDef } from './schema';
 import { byLevel, tooFine } from './shapes';
@@ -16,10 +16,13 @@ export const tankPieces: readonly PieceDef[] = [
     args: { radius: { is: 'number', over: 0 }, length: { is: 'number', over: 0 }, dome: { is: 'number', or: 0.7 } },
     make(args, { level, face }, b) {
       const [r, l] = [args['radius'], args['length']] as [number, number];
-      const segs = byLevel(level, 40, 24, 12, 8);
+      // Tanks stand in groups: a level has to pay for six of them.
+      const segs = byLevel(level, 32, 14, 8, 4);
+      const dome = r * Math.max(args['dome'] as number, 0.05);
       face('skin');
-      bottle(b, r, l, r * Math.max(args['dome'] as number, 0.05), segs, 'tank');
-      if (level > 1) return;
+      if (level > 1) return lathe(b, Profile.at(0, -dome).to(r, 0).to(r, l).to(0, l + dome), { segs, tag: 'tank' });
+      bottle(b, r, l, dome, segs, 'tank');
+      if (level > 0) return;
       face('strap');
       for (const t of [0.18, 0.82]) strap(b, r, l * t, level, segs);
     },

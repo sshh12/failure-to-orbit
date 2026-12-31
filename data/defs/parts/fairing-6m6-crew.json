@@ -1,0 +1,235 @@
+{
+  "id": "fairing-6m6-crew",
+  "name": "6.6 m payload fairing with a crew door",
+  "category": "aero",
+  "dryMass": 5000,
+  "comOffset": [
+    0,
+    7.5,
+    0
+  ],
+  "inertiaShape": {
+    "kind": "shellCylinder",
+    "r": 3.3,
+    "h": 18
+  },
+  "bounds": {
+    "radius": 3.3,
+    "yMin": 0,
+    "yMax": 18
+  },
+  "attachNodes": [
+    {
+      "id": "bottom",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "dir": [
+        0,
+        -1,
+        0
+      ],
+      "size": 6.6
+    }
+  ],
+  "collision": [
+    {
+      "kind": "cylinder",
+      "radius": 3.25,
+      "yMin": 0,
+      "yMax": 13
+    },
+    {
+      "kind": "frustum",
+      "r0": 3.25,
+      "y0": 13,
+      "r1": 0.3,
+      "y1": 18
+    }
+  ],
+  "crossfeed": false,
+  "aero": [
+    {
+      "kind": "axisymBody",
+      "refArea": 34.211944,
+      "length": 18,
+      "diameter": 6.6,
+      "cdAxialFwd": [
+        [
+          0,
+          0.3
+        ],
+        [
+          0.6,
+          0.3
+        ],
+        [
+          0.9,
+          0.42
+        ],
+        [
+          1.1,
+          0.55
+        ],
+        [
+          1.3,
+          0.52
+        ],
+        [
+          2,
+          0.4
+        ],
+        [
+          3,
+          0.32
+        ],
+        [
+          5,
+          0.27
+        ],
+        [
+          10,
+          0.25
+        ]
+      ],
+      "cdAxialAft": [
+        [
+          0,
+          0.85
+        ],
+        [
+          0.6,
+          0.85
+        ],
+        [
+          0.9,
+          1
+        ],
+        [
+          1.1,
+          1.25
+        ],
+        [
+          1.3,
+          1.35
+        ],
+        [
+          2,
+          1.45
+        ],
+        [
+          3,
+          1.5
+        ],
+        [
+          5,
+          1.55
+        ],
+        [
+          10,
+          1.6
+        ]
+      ],
+      "cdCross": 1.1,
+      "cpFraction": 0.45
+    }
+  ],
+  "thermal": {
+    "surfaces": [
+      {
+        "area": 407.433151,
+        "normal": "axisym",
+        "noseRadius": 3.3,
+        "emissivity": 0.8,
+        "arealHeatCapacity": 6000,
+        "maxTemp": 900
+      }
+    ]
+  },
+  "contactPoints": [
+    {
+      "pos": [
+        0,
+        0,
+        3.3
+      ],
+      "radius": 0.05,
+      "crashTolerance": 6
+    },
+    {
+      "pos": [
+        2.857884,
+        0,
+        1.65
+      ],
+      "radius": 0.05,
+      "crashTolerance": 6
+    },
+    {
+      "pos": [
+        2.857884,
+        0,
+        -1.65
+      ],
+      "radius": 0.05,
+      "crashTolerance": 6
+    },
+    {
+      "pos": [
+        0,
+        0,
+        -3.3
+      ],
+      "radius": 0.05,
+      "crashTolerance": 6
+    },
+    {
+      "pos": [
+        -2.857884,
+        0,
+        -1.65
+      ],
+      "radius": 0.05,
+      "crashTolerance": 6
+    },
+    {
+      "pos": [
+        -2.857884,
+        0,
+        1.65
+      ],
+      "radius": 0.05,
+      "crashTolerance": 6
+    }
+  ],
+  "buoyancy": [],
+  "joint": {
+    "maxAccelG": 12,
+    "maxQAlpha": 5000
+  },
+  "modules": [
+    {
+      "type": "fairing",
+      "panels": 2,
+      "impulse": 9000
+    },
+    {
+      "type": "drive",
+      "id": "door",
+      "joint": "door",
+      "rate": 0.5,
+      "soft": 0.2,
+      "stop": "person",
+      "presets": {
+        "shut": 0,
+        "open": 2.05
+      }
+    }
+  ],
+  "visual": {
+    "$ref": "../visuals/parts/fairing-6m6-crew.json",
+    "optional": true
+  }
+}
