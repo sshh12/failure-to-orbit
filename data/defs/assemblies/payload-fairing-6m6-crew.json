@@ -1,0 +1,37 @@
+{
+  "id": "payload-fairing-6m6-crew",
+  "name": "6.6 m payload fairing with a crew door",
+  "parts": [
+    {
+      "id": "fairing",
+      "def": "fairing-6m6-crew",
+      "parent": null,
+      "rotationDeg": [
+        0,
+        90,
+        0
+      ],
+      "stageGroup": "fairing"
+    }
+  ],
+  "stageGroups": [
+    {
+      "id": "fairing",
+      "label": "Payload fairing"
+    }
+  ],
+  "stages": [
+    {
+      "label": "Fairing jettison",
+      "icon": "fairing",
+      "actions": [
+        {
+          "kind": "jettisonFairing",
+          "part": "fairing"
+        }
+      ]
+    }
+  ],
+  "abort": [],
+  "actionGroups": {}
+}

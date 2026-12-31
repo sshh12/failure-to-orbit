@@ -76,7 +76,7 @@ describe('the vehicles fit the pads they launch from (EXACT limits: a spawn comp
 
 describe('validateVehicle: the fleet', () => {
   it('reports nothing for the vehicles that fly from a pad under the class limits proposed from the fleet table', () => {
-    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'heavy-lander', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'solstice-atoll', 'solstice-kestrel', 'solstice-pelican', 'tug-medium']);
+    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'heavy-lander', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'pelican-45', 'solstice-atoll', 'solstice-egret', 'solstice-kestrel', 'solstice-pelican', 'tug-medium']);
     for (const v of Object.values(lib.vehicles)) expect(validateVehicle(lib, v, { rules: PROPOSED }), v.id).toEqual([]);
   });
 

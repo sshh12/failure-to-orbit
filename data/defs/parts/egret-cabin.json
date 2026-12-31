@@ -332,6 +332,11 @@
       "type": "light",
       "params": {
         "intensity": 1
+      },
+      "bind": {
+        "on": {
+          "channel": "lights"
+        }
       }
     },
     {
@@ -339,6 +344,45 @@
       "params": {
         "gainDb": 12
       }
+    },
+    {
+      "type": "drive",
+      "id": "hatch",
+      "joint": "hatch",
+      "rate": 0.6,
+      "soft": 0.5,
+      "stop": "person",
+      "presets": {
+        "shut": 0,
+        "open": 110
+      },
+      "waits": {
+        "equal": [
+          "",
+          "cabin"
+        ]
+      }
+    },
+    {
+      "type": "drive",
+      "id": "vent",
+      "joint": "vent",
+      "rate": 1.5,
+      "soft": 0.2,
+      "presets": {
+        "shut": 0,
+        "open": 90
+      }
+    },
+    {
+      "type": "valve",
+      "joint": "vent"
+    },
+    {
+      "type": "stand",
+      "id": "suits",
+      "gear": "suit-moon",
+      "count": 2
     }
   ],
   "visual": {

@@ -93,6 +93,9 @@ export function placesOf(def: PartDef): readonly Place[] {
   return known;
 }
 
+/** Somebody sits in the part itself: who flies a craft without a seat does it from elsewhere. */
+export const isAboard = (part: PartRuntime): boolean => part.stations?.some((s) => s.manned && s.station !== REMOTE) === true;
+
 /** The profile a station is flown by; null for a passenger's place, or none of that name. */
 export function profileAt(part: PartRuntime, item: string, profiles: Profiles): Profile | null {
   const id = placesOf(part.def).find((p) => p.item === item)?.profile ?? null;

@@ -11,7 +11,7 @@
       "node": "top"
     },
     {
-      "assembly": "payload-fairing-6m6",
+      "assembly": "payload-fairing-6m6-crew",
       "prefix": "fr",
       "parent": "us-m3",
       "parentNode": "top",
