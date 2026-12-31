@@ -117,7 +117,8 @@ function shotOf(ctx: ActionContext, bar: Bar): { on: DeviceHit; vEnd: number } |
   const most = mostSpeed(def, length, v.mp.mass);
   const flies = flyingSpeed(v, ctx.gravity(), v.aero.density);
   if (flies === null) return 'It has no wings to fly with';
-  const wind = v3.dot(v.aero.airVelocity, way);
+  // (By how the deck goes: a craft at rest on it is in still air by its own account.)
+  const wind = v3.dot(v3.sub(on.v, ctx.air()), way);
   const least = LEAST * flies - wind;
   if (least > most) return `Too heavy for this wind: it needs ${Math.ceil(least)} m/s off the deck, the catapult gives ${Math.floor(most)}`;
   return { on, vEnd: Math.min(most, Math.max(def.endSpeed[0], WITH_ROOM * flies - wind)) };

@@ -24,8 +24,9 @@ export interface ActionContext {
   shield(on: DeviceHit, up: boolean): void;
   /** Somebody on foot is within `reach` of the line from `a` to `b`. */
   someoneNear(a: Vec3, b: Vec3, reach: number): boolean;
-  /** Where the vessel is, m/s^2. */
+  /** Where the vessel is: its weight, m/s^2, and how the air goes there, m/s, in the axes the vessel is stepped in. */
   gravity(): number;
+  air(): Vec3;
   /** Acts that divide the vessel or turn it over. Each answers null when it was done, else why not. */
   stage(): string | null;
   abort(): string | null;

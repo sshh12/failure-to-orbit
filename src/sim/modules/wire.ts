@@ -9,8 +9,8 @@ export interface Puller {
 }
 
 /**
- * By the state of what is pulled. It follows from the state of others, for the picture and the sound alone: whoever steps the island
- * says it as a tick begins, and nothing that is stepped goes by it.
+ * By the state of what is pulled. It follows from the state of others: whoever steps the island says it as a tick begins. It is for
+ * the picture and the sound, and for the solids of a deck that move with what is shown: the shuttle under the bar is one.
  */
 export const pulled = new WeakMap<object, Puller>();
 

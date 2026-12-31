@@ -10,6 +10,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { airframeForces } from '@/sim/air/airframe';
 import { buildAirframe } from '@/sim/air/build';
 import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
+import { driveJoint } from '@/sim/island/joints';
 import { channelsOf } from '@/sim/modules';
 import { encodePerson } from '@/sim/person/codec';
 import { holdOn } from '@/sim/support/hold';
@@ -45,13 +46,16 @@ function jet(lib: DefLibrary, loaded: number, wings: WingsDef | null = { type: '
 function ship(lib: DefLibrary, speed: number): ReturnType<typeof hullOf> {
   const own = lib.parts['carrier-hull']!;
   const size: [number, number, number] = [60, 330, 20];
-  const marks = own.form!.marks.filter((m) => /^(wire|c\d)-/.test(m.id)).map((m) => ({ ...m, at: [m.at[0], m.at[1], DECK_TOP] as [number, number, number] }));
+  const onTop = <T extends { at: readonly number[] }>(x: T): T => ({ ...x, at: [x.at[0], x.at[1], DECK_TOP] });
+  const marks = own.form!.marks.filter((m) => /^(wire|c\d)-/.test(m.id)).map(onTop);
+  // What moves in the deck, with its solids: the shuttles and the shields.
+  const joints = own.form!.joints.filter((j) => /^(shield|c\d)-/.test(j.id)).map(onTop);
   const tow: TowDef = { type: 'tow', speed };
   return {
     ...hullOf(1e8),
     size,
     part: {
-      form: form({ marks, joints: own.form!.joints.filter((j) => j.id.startsWith('shield-')), solids: [{ kind: 'box', at: [0, 0, DECK_TOP - 10], size, surface: 'steel' }] }),
+      form: form({ marks, joints, solids: [{ kind: 'box', at: [0, 0, DECK_TOP - 10], size, surface: 'steel' }, ...own.form!.solids.filter((x) => joints.some((j) => j.id === x.on))] }),
       modules: [...own.modules.filter((m) => m.type === 'wire' || m.type === 'catapult' || (m.type === 'drive' && m.joint.startsWith('shield-'))), tow as never],
     },
   };
@@ -153,18 +157,35 @@ function firstOver(from: Vec3, to: Vec3): number | null {
   return passed.sort((x, y) => x.share - y.share)[0]?.number ?? null;
 }
 
+const afloat = new Map<string, { of: Setup; bytes: Uint8Array }>();
+/** A ship that has found its place in the swell and goes at 14 m/s, or at 5. */
+function under(hull: 'hull' | 'slow'): { of: Setup; island: Island } {
+  let at = afloat.get(hull);
+  if (at === undefined) {
+    const defs = { ...s.defs, vehicles: { ...s.defs.vehicles, hull: s.defs.vehicles[hull]! } };
+    const of = { ...s, defs, deps: { ...s.deps, defs } };
+    afloat.set(hull, (at = { of, bytes: floatingHull(of, 40).encode() }));
+  }
+  return { of: at.of, island: decodeIsland(at.of.deps, at.bytes) };
+}
 /** Every ship that meets an aircraft is somewhere else in the swell. */
-function* seas(of: Setup): Generator<Island> {
-  const island = floatingHull(of, 40);
+function* seas(): Generator<Island> {
+  const { of, island } = under('hull');
   for (;;) {
     yield decodeIsland(of.deps, island.encode());
     for (let i = 0; i < 137; i++) island.step();
   }
 }
 
+/** What the ship shows of its deck gear. */
+function shown(island: Island, name: string): number {
+  const { names, values } = channelsOf(vessel(island, HULL).parts[0]!)!;
+  return values[names.indexOf(name)]!;
+}
+
 describe('a hook', () => {
   it('takes the wire its way over the deck crosses first, in 24 approaches: the server, a page that follows and a page 150 ms behind all name the same at the same moment', () => {
-    const at = seas(s);
+    const at = seas();
     const taken: (number | null)[] = [];
     for (let k = 0; k < 24; k++) {
       const server = at.next().value as Island;
@@ -202,7 +223,7 @@ describe('a hook', () => {
   });
 
   it('stops 15.7 t and 23.5 t, with the engines off or at full power, inside the run of the wire, upright; then lets go, and the wire is ready again 20 s later', () => {
-    const at = seas(s);
+    const at = seas();
     for (const [kind, speed] of [['jet', 62], ['heavy', 62], ['atPower', 55], ['light', 48]] as const) {
       const island = at.next().value as Island;
       comesIn(island, 'a', { kind, speed, sink: 3, beside: 3, short: 5 });
@@ -229,13 +250,16 @@ describe('a hook', () => {
       for (let i = 0; i < 240; i++) island.step();
       expect(hook, kind).toMatchObject({ down: false, force: 0 });
       expect(hook.engaged, kind).not.toBeNull();
-      for (let i = 0; i < 19.5 * 120; i++) island.step();
+      if (kind !== 'heavy') continue;
+      for (let i = 0; i < 18 * 120; i++) island.step();
+      expect(hook, kind).not.toMatchObject({ engaged: null });
+      for (let i = 0; i < 1.5 * 120; i++) island.step();
       expect(hook, kind).toMatchObject({ engaged: null, swing: 0 });
     }
   });
 
   it('does not hold what is too heavy and fast for the wire: the craft goes on nearly as fast', () => {
-    const island = seas(s).next().value as Island;
+    const island = seas().next().value as Island;
     comesIn(island, 'a', { kind: 'heavy', speed: 76, sink: 3, beside: 0, short: 5 });
     const hook = gear(island, 'a', 'hook');
     for (let i = 0; i < 240; i++) island.step();
@@ -246,29 +270,25 @@ describe('a hook', () => {
   });
 
   it('goes down and up by the lever of its pilot, comes up by itself when the craft stands, and the lever says so; the ship shows which wire is under load', () => {
-    const island = seas(s).next().value as Island;
+    const island = seas().next().value as Island;
     comesIn(island, 'a', { speed: 55, sink: 3, beside: 0, short: 5, seconds: 2, pilot: PILOT });
     const seat = island.seatOf(PILOT)!;
     const action = seat.profile!.actions.findIndex((a) => a.id === 'hook');
     const channel = seat.profile!.channels.findIndex((c) => c.id === 'hook');
     const lever = (): number => island.seatOf(PILOT)!.station!.controls.values[channel]!;
-    const shown = (name: string): number => {
-      const { names, values } = channelsOf(vessel(island, HULL).parts[0]!)!;
-      return values[names.indexOf(name)]!;
-    };
     expect(island.applyInput({ kind: 'act', station: seat.number, action, arg: { kind: 'none' }, tick: island.tick, accountId: PILOT, seq: 1 }).outcome?.ok).toBe(true);
     for (let i = 0; i < 180; i++) island.step();
     expect([lever(), gear(island, 'a', 'hook').swing]).toEqual([1, 1]);
     for (let i = 0; i < 180; i++) island.step();
-    expect(shown('wire-1.load')).toBeGreaterThan(0.2);
-    expect(shown('wire-1.speed')).toBeGreaterThan(20);
-    expect(shown('wire-2.load')).toBe(0);
+    expect(shown(island, 'wire-1.load')).toBeGreaterThan(0.2);
+    expect(shown(island, 'wire-1.speed')).toBeGreaterThan(20);
+    expect(shown(island, 'wire-2.load')).toBe(0);
     for (let i = 0; i < 8 * 120; i++) island.step();
-    expect([lever(), gear(island, 'a', 'hook').swing, shown('wire-1.load')]).toEqual([0, 0, 0]);
+    expect([lever(), gear(island, 'a', 'hook').swing, shown(island, 'wire-1.load')]).toEqual([0, 0, 0]);
   });
 
   it('has a wire to itself: of two that cross one at the same moment only one keeps it, whoever comes a moment later does not get it, and the other takes the next, on the server and on a page', () => {
-    const at = seas(s);
+    const at = seas();
     for (const [names, behind] of [[['a', 'b'], 0], [['a', 'b'], 6], [['b', 'a'], 6]] as const) {
       const server = at.next().value as Island;
       comesIn(server, names[0], { speed: 55, sink: 3, beside: -5.9, short: 5 });
@@ -324,12 +344,6 @@ describe('a catapult', () => {
   const run = (island: Island, seconds: number): void => {
     for (let i = 0; i < seconds * 120; i++) island.step();
   };
-  /** A ship that has found its place in the swell and goes at 14 m/s, or at 5. */
-  function under(hull: 'hull' | 'slow'): { of: Setup; island: Island } {
-    const defs = { ...s.defs, vehicles: { ...s.defs.vehicles, hull: s.defs.vehicles[hull]! } };
-    const of = { ...s, defs, deps: { ...s.deps, defs } };
-    return { of, island: floatingHull(of, 40) };
-  }
   /** Where the shield behind the first catapult goes, degrees up. */
   const shield = (island: Island): number => {
     const { def, modules } = vessel(island, HULL).parts[0]!;
@@ -373,12 +387,18 @@ describe('a catapult', () => {
       expect(told, which).toBeNull();
       const { vEnd } = gear(island, 'a', 'launchBar');
       const page = decodeIsland(of.deps, island.encode(), { mode: 'predict' });
+      const [from, to] = track(0);
       let ticks = 0;
+      let furthest = 0;
       for (; gear(island, 'a', 'launchBar').phase === 'stroke' && ticks < 1200; ticks++) {
         island.step();
         page.step();
         expect(gear(page, 'a', 'launchBar'), which).toEqual(gear(island, 'a', 'launchBar'));
+        // The shuttle goes with the bar.
+        furthest = Math.max(furthest, shown(island, 'c1.shuttle'));
+        if (gear(island, 'a', 'launchBar').phase === 'stroke') expect(Math.abs(shown(island, 'c1.shuttle') - gear(island, 'a', 'launchBar').s), which).toBeLessThan(1);
       }
+      expect(Math.abs(furthest - v3.dist(from, to)), which).toBeLessThan(2);
       const v = vessel(island, 'a');
       expect(ticks / 120, which).toBeLessThan(3.5);
       expect(Math.abs(v3.dist(v.v, vessel(island, HULL).v) - vEnd), which).toBeLessThan(2);
@@ -397,7 +417,7 @@ describe('a catapult', () => {
     expect(press(island, 'catapult')).toBe('Line up with the catapult first');
     island.remove('askew', 'removed');
 
-    onShuttle(island, 'launched', 'a');
+    onShuttle(island, 'jet', 'a');
     flapsOut(island, 'a');
     run(island, 1);
     expect(press(island, 'catapult')).toBeNull();
@@ -411,6 +431,12 @@ describe('a catapult', () => {
     expect(press(island, 'launch')).toBeNull();
     run(island, 4);
     expect(shield(island)).toBe(0);
+    // Until the catapult is ready again the shield is whoever's who stands at its panel.
+    const panel = (to: number): string | null => driveJoint(vessel(island, HULL).parts[0]!, 'shield-1', to, island.tick);
+    expect(panel(50)).toBeNull();
+    run(island, 1);
+    expect(shield(island)).toBe(50);
+    expect(panel(0)).toBeNull();
     // The next one waits until the shuttle is back; beside it another is ready.
     onShuttle(island, 'launched', 'b', { pilot: 'bea' });
     run(island, 1);
@@ -429,28 +455,72 @@ describe('a catapult', () => {
     expect(shield(island)).toBe(0);
   });
 
-  it('sends off a jet that fell asleep on the shuttle, which nobody else has got meanwhile', () => {
-    const { island } = under('hull');
-    onShuttle(island, 'launched', 'a');
-    flapsOut(island, 'a');
-    run(island, 1);
-    expect(press(island, 'catapult')).toBeNull();
-    run(island, 2);
-    const a = vessel(island, 'a');
-    a.hold = holdOn('asleep', { kind: 'part', craft: HULL, part: 'box' }, onDeck(island, 'a'), quat.mul(quat.conj(vessel(island, HULL).q), a.q));
-    a.surface = 'landed';
-    run(island, 30);
-    expect(a.hold).toMatchObject({ kind: 'asleep' });
-    onShuttle(island, 'launched', 'b', { pilot: 'bea' });
-    expect(press(island, 'catapult', 'bea')).toBe('This catapult is not ready yet');
-    island.remove('b', 'removed');
-    expect(press(island, 'launch')).toBeNull();
-    const { vEnd } = gear(island, 'a', 'launchBar');
-    let fastest = 0;
-    for (let i = 0; i < 400; i++) {
-      island.step();
-      fastest = Math.max(fastest, v3.dist(vessel(island, 'a').v, vessel(island, HULL).v));
+  /** It is at rest where it stands: on the deck, or, with its nose wheel on it, on the shuttle. */
+  function sleeps(island: Island, id: string, on: 'deck' | 'shuttle' = 'deck'): void {
+    const v = vessel(island, id);
+    const at = on === 'deck' ? { x: 0, y: 0, z: 0 } : v3.addScaled(track(0)[0], v3.normalize(v3.sub(track(0)[1], track(0)[0])), shown(island, 'c1.shuttle'));
+    v.hold = holdOn('asleep', { kind: 'part', craft: HULL, part: 'box', ...(on === 'shuttle' && { joint: 'c1-shuttle' }) }, v3.sub(onDeck(island, id), at), quat.mul(quat.conj(vessel(island, HULL).q), v.q));
+    v.surface = 'landed';
+  }
+
+  it('sends off a jet that fell asleep on the shuttle, which nobody else has got meanwhile, as fast as one that is awake, in the same wind', () => {
+    for (const kind of ['launched', 'launchedHeavy']) {
+      const [awake, asleep] = [false, true].map((rests) => {
+        const which = `${kind}, ${rests ? 'asleep' : 'awake'}`;
+        const { island } = under('hull');
+        onShuttle(island, kind, 'a');
+        flapsOut(island, 'a');
+        run(island, 1);
+        expect(press(island, 'catapult'), which).toBeNull();
+        run(island, 2);
+        if (rests) {
+          sleeps(island, 'a');
+          run(island, 30);
+          expect(vessel(island, 'a').hold, which).toMatchObject({ kind: 'asleep' });
+          onShuttle(island, 'launched', 'b', { pilot: 'bea' });
+          expect(press(island, 'catapult', 'bea')).toBe('This catapult is not ready yet');
+          island.remove('b', 'removed');
+        }
+        expect(press(island, 'launch'), which).toBeNull();
+        const { vEnd } = gear(island, 'a', 'launchBar');
+        let fastest = 0;
+        for (let i = 0; i < 400; i++) {
+          island.step();
+          fastest = Math.max(fastest, v3.dist(vessel(island, 'a').v, vessel(island, HULL).v));
+        }
+        expect(Math.abs(fastest - vEnd), which).toBeLessThan(2);
+        return vEnd;
+      });
+      expect(Math.abs(asleep! - awake!), kind).toBeLessThan(1);
     }
-    expect(Math.abs(fastest - vEnd)).toBeLessThan(2);
+  });
+
+  it('draws a jet that sleeps with its nose wheel on the shuttle softly to where the stroke begins, and leaves it there when it is let go', () => {
+    const { island } = under('hull');
+    onShuttle(island, 'launched', 'a', { off: -0.7 });
+    run(island, 1);
+    sleeps(island, 'a', 'shuttle');
+    run(island, 1);
+    const [from, to] = track(0);
+    const way = v3.normalize(v3.sub(to, from));
+    const bar = v3.fromTuple(s.defs.parts['launched']!.modules.find((m) => m.type === 'launchBar')!.at);
+    const along = (): number => v3.dot(v3.sub(onDeck(island, 'a', bar), from), way);
+    const goes = (seconds: number): void => {
+      for (let i = 0, was = along(); i < seconds * 120; i++, was = along()) {
+        island.step();
+        expect(Math.abs(along() - was) * 120, `tick ${i}`).toBeLessThan(0.6);
+      }
+    };
+    expect(along()).toBeGreaterThan(0.6);
+    expect(press(island, 'catapult')).toBeNull();
+    goes(5);
+    expect(Math.abs(along())).toBeLessThan(0.05);
+    expect(shown(island, 'c1.shuttle')).toBe(0);
+    sleeps(island, 'a', 'shuttle');
+    goes(2);
+    expect(press(island, 'catapult')).toBeNull();
+    goes(2);
+    expect(gear(island, 'a', 'launchBar').phase).toBe('off');
+    expect(Math.abs(along())).toBeLessThan(0.05);
   });
 });

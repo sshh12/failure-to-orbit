@@ -24,6 +24,7 @@ import { mat3 } from '@/core/math/mat';
 import { clamp } from '@/core/math/scalar';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { TICKS_PER_SECOND } from '../clock';
 import type { PairMemory } from '../contact/memory';
 import type { Wall } from '../contact/pass';
 import type { StepOptions, SubstepRun } from '../dynamics/integrator';
@@ -281,8 +282,9 @@ export function settleHolds(island: IslandImpl): void {
       const p = on.parts[findPartByKey(on, part)];
       const own = p?.modules[module];
       if (own === undefined) continue;
-      // (Whoever it was up for has been shot off.)
-      if (state.type === 'launchBar' && state.phase === 'off') moveShield(island, { key: { craft: on.crafts[p!.craft]!.craftId, part: p!.instanceId }, def: p!.def.modules[module]! }, false);
+      const def = p!.def.modules[module]!;
+      // (Whoever it was up for has been shot off in the last tick. From then on it is anybody's again.)
+      if (state.type === 'launchBar' && def.type === 'catapult' && state.phase === 'off' && state.resetUntil === island.tick - 1 + def.reset * TICKS_PER_SECOND) moveShield(island, { key: { craft: on.crafts[p!.craft]!.craftId, part: p!.instanceId }, def }, false);
       pulled.set(own, { state, speed: v3.dist(by.v, v3.add(on.v, quat.rotate(on.q, v3.cross(on.w, quat.rotateInv(on.q, v3.sub(by.r, on.r)))))) });
       carrying.pulled.push(own);
       break;
