@@ -294,6 +294,8 @@ export type IslandInput =
   | (InputBase & { kind: 'fixtureState'; id: SettlementId; stateSeq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
   /** A pump between two craft begins, or ends. */
   | (InputBase & { kind: 'flow'; start: FlowAsk } | (InputBase & { kind: 'flow'; stop: number }))
+  /** One that went to or from a settlement is booked there, or there is nothing left to book: it is forgotten. */
+  | (InputBase & { kind: 'flow'; drop: number })
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
   | (InputBase & { kind: 'person'; account: string; op: PersonOp })
   /** The same of a joint of a craft: it moves to `to`. */

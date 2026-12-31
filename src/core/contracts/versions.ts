@@ -5,6 +5,7 @@
  * versions stand with their codecs, and the wire protocol's with its messages (./net.ts). What rests is stored as a document that names everything it holds, so a later build
  * reads it: every kind has a format number and one function a step, and that is the only place where an old form is read.
  */
+import type { Flow } from './assembly';
 import type { StationState } from './control';
 import type { SasMode } from './controls';
 import type { PartKey } from './ids';
@@ -45,6 +46,8 @@ export interface VesselDoc {
   crewLost?: true;
   /** What its pilot left switched, where it is not neutral. */
   switches?: { from?: PartKey; sas?: SasMode; toward?: Vec3Tuple; rcs?: true; fine?: true; lights?: true; throttle?: number };
+  /** Its pumps to or from a settlement, which end where it is written down: `left` is what was not pumped, and is true with what is in the tanks above. */
+  pumps?: Omit<Flow, 'rate' | 'settled'>[];
   /** Number of the write batch it was part of: when two documents hold one craft, the later one has it. */
   batch: number;
   /** Levels, switches and set-points of its stations: what a hand left. Neutral ones are not written. */

@@ -226,7 +226,7 @@ export const HUD_CSS = /* css */ `
 .hud .warp-limit { font-size: 0.78em; color: var(--caution); margin-top: calc(var(--u) * 0.3); white-space: normal; line-height: 1.2; }
 
 /* ---------------------------------------------------------------- altitude */
-.hud .alt { min-width: calc(var(--u) * 24); width: max-content; text-align: center; padding: calc(var(--u) * 0.4) calc(var(--u) * 1); cursor: pointer; }
+.hud .alt { display: block; min-width: calc(var(--u) * 24); width: max-content; text-align: center; padding: calc(var(--u) * 0.4) calc(var(--u) * 1); cursor: pointer; }
 .hud .alt .ptitle { letter-spacing: 0.06em; white-space: nowrap; }
 .hud .alt .val.big { display: block; text-align: center; height: 1.22em; contain: size layout style; }
 .hud .alt .vs { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 0.9em; font-size: 0.84em; color: var(--label); height: 1.3em; contain: size layout style; }

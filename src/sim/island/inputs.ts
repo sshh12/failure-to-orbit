@@ -168,7 +168,7 @@ function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
       return island.recs.find((r) => findPart(r.vessel, input.key) >= 0) ?? null;
     case 'flow': {
       // (Between two crafts of one vessel; one that ends in a town's tank has one end here.)
-      const has = (r: Rec): boolean => ('start' in input ? r.vessel.crafts.some((c) => c.craftId === input.start.to || c.craftId === input.start.from) : r.vessel.flows.some((f) => f.id === input.stop));
+      const has = (r: Rec): boolean => ('start' in input ? r.vessel.crafts.some((c) => c.craftId === input.start.to || c.craftId === input.start.from) : r.vessel.flows.some((f) => f.id === ('stop' in input ? input.stop : input.drop)));
       return island.recs.find(has) ?? null;
     }
     case 'helm':
