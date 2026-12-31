@@ -7,7 +7,7 @@ import { composeLaunch, type LaunchBuild } from '@/core/defs/loads';
 import { v3 } from '@/core/math/vec3';
 import { undock } from '@/sim/vessel/dock';
 import { craftCommandsIn } from '@/sim/island/seats';
-import { seededCraftIds, structureOf, type Vessel } from '@/sim/vessel';
+import { decodeVessel, encodeVessel, libraryResolver, seededCraftIds, structureOf, type Vessel } from '@/sim/vessel';
 import { buildLaunch } from '@/sim/vessel/assemble';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { validateVehicle } from '@/sim/vessel/validate';
@@ -77,7 +77,7 @@ describe('a launch with loads', () => {
   it('a rocket with a room is two crafts, joined at their ports; the room goes on by itself', () => {
     const { launch, v } = built([{ bay: 'nose', vehicle: 'module-hab', name: 'Hope' }]);
     expect(v.crafts.map((c) => c.name)).toEqual(['Mule', 'Hope']);
-    expect(v.links.map((l) => l.join)).toEqual(['mated']);
+    expect(v.links.map((l) => l.join)).toEqual(['stowed']);
     expect(new Set(v.crafts.map((c) => c.craftId)).size).toBe(2);
     expect(v.crafts.every((c) => c.ownerId === 'ann')).toBe(true);
     const rocket = analyzeVehicle(defs, defs.vehicles['rocket']!);
@@ -117,11 +117,14 @@ describe('a launch with loads', () => {
   });
 
   it('whoever sees them go by, and whoever finds them put away, has every load held as it is', () => {
-    const { v } = built([LADEN]);
-    const flown = free(v, 2e6, 1600);
-    for (const other of [builtOf(v.id, seenOf(flown, defs), defs), again(flown, 'moon', defs).vessel]) {
-      expect(other.links).toEqual(v.links);
-      expect(structureOf(other).fitted.reactionWheel).toHaveLength(0);
+    for (const load of [LADEN, { bay: 'nose', vehicle: 'module-hab' }]) {
+      const { v } = built([load]);
+      const flown = free(v, 2e6, 1600);
+      const refs = libraryResolver(defs);
+      for (const other of [builtOf(v.id, seenOf(flown, defs), defs), again(flown, 'moon', defs).vessel, decodeVessel(encodeVessel(flown, { defsHash: '', refs }), { resolver: refs }).vessel]) {
+        expect(other.links).toEqual(v.links);
+        expect(structureOf(other).fitted.reactionWheel).toHaveLength(0);
+      }
     }
   });
 

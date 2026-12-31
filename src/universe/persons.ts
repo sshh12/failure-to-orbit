@@ -16,6 +16,7 @@ import { sameFrame } from '@/sim/person/frames';
 import { faceAlong } from '@/sim/person/heading';
 import { samePart } from '@/sim/vessel/ids';
 import type { PersonRec, UniverseCore } from './core';
+import { outOfIsland } from './islands';
 import { sessionId, sessionOf } from './principal';
 import type { PilotRec } from './records';
 
@@ -91,7 +92,8 @@ function putDown(u: UniverseCore, pilot: PilotRec, at: Standing, clockId: string
   faceAlong(turned, at.ahead);
   Object.assign(doc, { frame: { ...at.frame }, mode: 'stand', p: v3.clone(at.p), v: v3.zero(), base: turned.base, k: 0, q: null, up: v3.clone(at.up), hold: null, name: u.callsignOf(pilot.accountId), clockId, tick, upMs: u.up });
   doc.timers = { coyote: 0, hurt: doc.timers.hurt, water: 0, still: 0, tip: 0 };
-  const rec: PersonRec = { doc, island: null, goneUpMs: null };
+  // (Who changes places in a ship is in its island all the while.)
+  const rec: PersonRec = { doc, island: known?.island ?? null, goneUpMs: null };
   u.persons.set(id, rec);
   return rec;
 }
@@ -99,8 +101,10 @@ function putDown(u: UniverseCore, pilot: PilotRec, at: Standing, clockId: string
 /** Somebody comes in on foot. Whatever seat they had is left before. */
 export function standAt(u: UniverseCore, pilot: PilotRec, at: Standing, clockId: string): void {
   const clock = u.clocks.get(clockId) ?? u.live;
+  outOfIsland(u, personId(pilot.accountId));
   putDown(u, pilot, at, clock.id, u.tickOf(clock));
   pilot.lastInputUpMs = u.up;
+  pilot.lastStampedTick = u.tickOf(clock);
   u.touch('input', pilot.principal);
   onClock(u, pilot, clock.id);
 }
@@ -154,6 +158,7 @@ export function clockEnds(u: UniverseCore, clockId: string): void {
 
 /** Somebody on foot is on this clock from here, and their page is told; null: in the menu. */
 export function onClock(u: UniverseCore, pilot: PilotRec, clockId: string | null): void {
+  if (clockId === null) outOfIsland(u, personId(pilot.accountId));
   pilot.clockId = clockId;
   u.touch('session', pilot.principal);
   u.effect({ kind: 'seat', accountId: pilot.principal, vesselId: null, clockId });

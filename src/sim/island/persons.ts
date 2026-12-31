@@ -449,6 +449,10 @@ export function swing(island: IslandImpl, account: string, to: NonNullable<Way['
     return;
   }
   const door: Extract<IslandInput, { kind: 'joint' }> = { kind: 'joint', tick: island.tick, accountId: account, seq: 0, ...to };
+  if (f !== null && f.home !== null) {
+    (island.report.atHome ??= []).push(door);
+    return;
+  }
   if (moveJoint(island, f?.rec ?? null, door) === null) (island.report.deeds ??= []).push(door);
 }
 

@@ -3,7 +3,9 @@ import type { AdvanceReport, IslandInput } from '@/sim/island';
 import type { HostImpl } from '../host';
 import { personId } from '../persons';
 import type { HostedIsland, HostListener } from './api';
-import { epochOf, writeRow } from './journal';
+import { epochOf, giveInput, writeRow } from './journal';
+import { absorb } from './absorb';
+import { seatsAgree, takeUp } from './walkers';
 
 /** How somebody walks is nowhere written: their record says where they are, once a second. */
 export const walked = (h: HostedIsland, input: IslandInput): boolean =>
@@ -20,11 +22,23 @@ export function deedsDone(host: HostImpl, h: HostedIsland, report: AdvanceReport
     if (here !== null) host.u.holder.personAt(h.id, here.person, h.island.tick, true, epochOf(host, h.id));
   }
   h.carries = carries;
+  // (A thing at home has no levers and no doors that move: it is a ship of the island before anybody is at them.)
+  for (const { op, account } of (report.deeds ?? []).flatMap((d) => (d.kind === 'person' ? [d] : []))) {
+    if (op.op === 'station' && host.u.carriers.of(op.key.craft) === null) takeUp(host, h, op.key.craft, account, null);
+  }
+  for (const joint of report.atHome ?? []) {
+    takeUp(host, h, joint.key.craft, joint.accountId, () => {
+      const receipt = giveInput(host, h, { ...joint, tick: h.island.tick });
+      if (receipt.report) absorb(host, h, receipt.report);
+    });
+  }
+  seatsAgree(host, h);
   for (const { person } of h.island.persons) host.u.holder.personAt(h.id, person, h.island.tick, false, epochOf(host, h.id));
 }
 
 /** An island made again from its journal has its people where their records have them. */
 export function peopleBack(host: HostImpl, h: HostedIsland): void {
+  host.u.peopleBack(h.id, h.island.persons.map(({ person }) => person.id));
   if (!h.island.replays) return;
   h.island.putPeople(
     h.island.persons.flatMap(({ person }) => {

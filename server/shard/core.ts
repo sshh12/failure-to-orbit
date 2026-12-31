@@ -308,8 +308,8 @@ export class ShardCore {
   private inputsRefused = 0;
   private refusalLoggedUp = -Infinity;
   private readonly inputCounts = { applied: 0, noSession: 0, noSeat: 0, acksTold: 0, droppedQueued: 0, ackedThenDropped: 0, droppedCommands: 0 };
-  /** Per account, the host's number of each command the island queued for its stamp -> the client's `cmdId` (the newest). */
-  private readonly hostCmds = new Map<string, Map<number, number>>();
+  /** Per account, the host's number of each command the island queued for its stamp -> the client's `cmdId`, and whether it still waits for its answer (the newest). */
+  private readonly hostCmds = new Map<string, Map<number, { cmdId: number; awaited: boolean }>>();
   /** Per account, the host's number of each lever sample the island took -> the client's own number of it (the newest `HOST_SEQS_KEPT`). */
   private readonly hostSeqs = new Map<string, Map<number, number>>();
   /**
@@ -723,7 +723,8 @@ export class ShardCore {
     this.records = new RecordsOut(this.port, stream);
     this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
     this.towns.onChange = (change) => this.wantedOut.changed(change);
-    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new SlowOut(stream), this.records];
+    this.towns.onState = (id) => this.wantedOut.stirred(id);
+    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits, this.wantedOut), new SlowOut(stream), this.records];
     return stream;
   }
 
@@ -1015,19 +1016,23 @@ export class ShardCore {
     this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
   }
 
-  /** A button of the station the session says it is at: the island judges at the tick whether it is. */
+  /** A button of the station the session says it is at, or of a body on foot: the island judges at the tick whether it is. */
   private act(s: ShardSession, m: Extract<ClientMessage, { type: 'act' }>): void {
-    const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? null;
-    if (vesselId === null) return this.answer(s, m.cmdId, 'Not aboard a vessel');
+    const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? '';
+    if (vesselId === '' && !this.host.walks(s.accountId)) return this.answer(s, m.cmdId, 'You are not in the world yet');
+    let cmds = this.hostCmds.get(s.accountId);
+    // (Sent again over a new socket while it still waits for its tick.)
+    if (cmds && [...cmds.values()].some((c) => c.cmdId === m.cmdId && c.awaited)) return;
     this.flown(s);
     const answer = this.host.input(s.accountId, { kind: 'act', vesselId, station: m.station, action: m.action, arg: m.arg }, m.tick);
     const r = commandResultOf(m.cmdId, answer);
-    this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: r.ok, appliedTick: r.appliedTick, reason: r.reason, alternative: r.alternative });
-    // (One the island queued for its stamp: the host's number of it, for a drop the universe may still tell.)
+    const awaited = r.ok && answer.awaited;
+    // (What is only judged at its tick is answered then: nobody is told that it was done before it was.)
+    if (!awaited) this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: r.ok, appliedTick: r.appliedTick, reason: r.reason, alternative: r.alternative });
+    // (One the island queued for its stamp: the host's number of it, for what the universe may still tell of it.)
     if (r.ok && answer.fate === 'queued') {
-      let cmds = this.hostCmds.get(s.accountId);
       if (!cmds) this.hostCmds.set(s.accountId, (cmds = new Map()));
-      cmds.set(answer.seq, m.cmdId);
+      cmds.set(answer.seq, { cmdId: m.cmdId, awaited });
       if (cmds.size > HOST_SEQS_KEPT) cmds.delete(cmds.keys().next().value!);
     }
   }
@@ -1097,14 +1102,14 @@ export class ShardCore {
     switch (m.type) {
       case 'input': {
         const pilot = u.pilots.get(s.accountId);
-        if (!pilot || pilot.vesselId === null) {
+        if (!pilot || (pilot.vesselId === null && !this.host.walks(s.accountId))) {
           this.inputCounts.noSeat += m.samples.length;
           for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq, reason: 'refused' });
           return;
         }
         this.flown(s);
         for (const sample of m.samples) {
-          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId, station: sample.station, controls: sample.controls }, sample.applyTick);
+          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId ?? '', station: sample.station, controls: sample.controls }, sample.applyTick);
           // WRITTEN, THEN TOLD: the acknowledgement promises an applied tick, so it waits for the batch that holds
           // the input's journal row (`Told`: the batch still to be made counts). It is told in the CLIENT's
           // number of the input: the host numbers an account's inputs itself, commands included.
@@ -1575,12 +1580,18 @@ export class ShardCore {
     // number; one whose acknowledgement has left already is told dropped all the same (the later word is the
     // truth; counted: `ackedThenDropped`). A COMMAND: its `commandResult` is said again, not ok.
     for (const s of this.sessions.values()) {
+      for (const c of this.stream.outcomes(s.accountId)) {
+        const cmds = this.hostCmds.get(s.accountId);
+        const cmd = cmds?.get(c.seq);
+        cmds?.delete(c.seq);
+        if (cmd?.awaited) this.gate.hold({ t: 'cmd', session: s.n, cmdId: cmd.cmdId, ok: c.ok, appliedTick: c.ok ? c.tick : null, reason: c.ok ? null : (c.reason ?? 'Refused'), alternative: null });
+      }
       const dropped = this.stream.dropped(s.accountId);
       if (dropped.length === 0) continue;
       const seqs = this.hostSeqs.get(s.accountId);
       const cmds = this.hostCmds.get(s.accountId);
       for (const d of dropped) {
-        const cmdId = cmds?.get(d.seq);
+        const cmdId = cmds?.get(d.seq)?.cmdId;
         if (cmdId !== undefined) {
           cmds!.delete(d.seq);
           this.inputCounts.droppedCommands++;

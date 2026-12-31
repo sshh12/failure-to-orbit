@@ -24,9 +24,10 @@ import type { InputAcceptance, IslandFacts, IslandPlan, Lane, StepBudget } from 
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { committedTick, scheduleTick } from './clock';
 import type { UniverseCore } from './core';
+import { peopleOf } from './islands';
 import { TPS, ticksOf, type ClockRec, type IslandRec } from './records';
 
-/** The accounts that own a craft aboard a vessel or a copy of an island. */
+/** The accounts that own a craft aboard a vessel or a copy of an island, or are there themselves. */
 export function ownersInIsland(u: UniverseCore, island: IslandRec): Set<string> {
   const owners = new Set<string>();
   for (const id of island.vessels) {
@@ -37,6 +38,7 @@ export function ownersInIsland(u: UniverseCore, island: IslandRec): Set<string> 
     const rec = u.vessels.get(id);
     if (rec) for (const o of u.ownersOf(rec)) owners.add(o);
   }
+  for (const { doc } of peopleOf(u, island.id)) owners.add(doc.account);
   return owners;
 }
 

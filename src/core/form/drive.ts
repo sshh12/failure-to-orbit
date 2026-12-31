@@ -3,8 +3,10 @@
  * stepped, so feet, wheels, picture and sound find the piece at the same place without telling each other. It starts and stops
  * over `soft` seconds with a velocity and an acceleration that have no jump: what stands on it is not thrown.
  */
+import type { JointDef } from '../contracts/form';
 import { TICKS_PER_SECOND } from '../contracts/net';
 import type { JointDrive } from '../contracts/settlement';
+import { DEG } from '../math/scalar';
 
 /** Where a joint is, in the joint's own unit; its rate and acceleration a second; whether it has arrived. */
 export interface DriveState {
@@ -16,6 +18,10 @@ export interface DriveState {
 
 /** What a drive asks: the units of its way and how it is driven. */
 export type DriveWay = Pick<JointDrive, 'from' | 'to' | 'rate'>;
+
+/** How fast a joint goes in the unit it stands at: a definition turns by radians a second, and a hinge stands at degrees; one with a curve is driven along that. */
+export const driveRate = (def: { rate: number }, joint: Pick<JointDef, 'type' | 'curve'> | undefined): number =>
+  joint === undefined || joint.type === 'slide' || joint.curve !== undefined ? def.rate : def.rate / DEG;
 
 /** The instant on both clocks a drive may have been started on; one of them may be missing where no drive runs on it. */
 export interface DriveClock {

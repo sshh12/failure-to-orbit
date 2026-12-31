@@ -7,6 +7,7 @@
  * WHAT RESTS IS NEVER SAMPLED: it is told once as a place on its body, and again only when it rests in another place.
  */
 import type { NearOriginMessage, UniverseRules } from '@/core/contracts/net';
+import type { PersonDoc } from '@/core/contracts/person';
 import { craftOfView, type View } from '@/core/contracts/view';
 import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage } from '@/core/contracts/wire';
 import { conicApsides } from '@/core/math/conic';
@@ -17,6 +18,7 @@ import type { Vessel } from '@/sim/vessel';
 import type { FrameTable } from './frameTable';
 import type { Still, UniverseHost } from './host';
 import type { Card, Interests, Moving, NearOrigin, Resting } from './interest';
+import { personId } from './persons';
 import { TPS } from './records';
 
 /** The wire's near-tier attitude (`toAttitude15` of src/net: the index of the largest component and the three others on its grid). */
@@ -51,7 +53,7 @@ export interface NearTier {
 }
 
 /** Where somebody looks from. */
-interface Eye {
+export interface Eye {
   clockId: string;
   bodyId: string;
   tick: number;
@@ -83,6 +85,12 @@ const CROSSING = 0.05;
 const FOLLOWED = 8;
 const OWN = 4;
 const PILOTED = 2;
+/** A town is told of this far off, m, and that it is gone from sight that much farther out, or whoever goes along the edge is told again and again. */
+const TOWN_REACH = 40_000;
+const TOWN_KEPT = 50_000;
+/** No more towns than a small device has room for. The nearest; one that was told of stays until another is nearer by more than this share. */
+const TOWNS = 8;
+const TOWN_STAYS = 0.8;
 /** A place on a body is told within this of its anchor on any axis, m: the wire's grid ends at 8.3 km. */
 const ANCHOR_REACH = 8000;
 
@@ -157,6 +165,10 @@ export class NearView {
   private aboardMs = 0;
   private readonly origins = new Map<number, NearOrigin>();
   private readonly told = new Map<string, Told>();
+  /** The towns it was told of. What changes in them it is told as a document. */
+  private readonly towns = new Set<string>();
+  /** Those near are to be said once more, also the ones it was told of. */
+  private townsAnew = false;
   /** Bytes saved, and when it was last counted. */
   private saved = NaN;
   private savedMs = 0;
@@ -188,12 +200,19 @@ export class NearView {
 
   /** Whether it looks at anything, or was told of something it does not see any more. */
   get looks(): boolean {
-    return this.view.mode !== 'ride' || this.pilotsVessel !== null || this.last !== null || this.told.size > 0;
+    return this.view.mode !== 'ride' || this.pilotsVessel !== null || this.last !== null || this.told.size > 0 || this.towns.size > 0 || this.onFoot() !== null;
+  }
+
+  /** Where it looks from; null: from nowhere. `pass`: as `NearOptions.pass`. */
+  place(pass: number | null): Eye | null {
+    this.interests.begin(pass);
+    return this.eye();
   }
 
   /** Its client was sent an island and holds nothing of the tier but orbits and numbers. */
   sayAnew(): void {
     this.told.clear();
+    this.townsAnew = true;
     this.anew = true;
   }
 
@@ -231,16 +250,48 @@ export class NearView {
     if (eye) this.fill(eye, sent, due, slow, o, here, entries, out);
     let tick = eye?.tick ?? 0;
     if (due) {
-      if (!eye && this.told.size > 0) tick = this.interests.tickOf(this.host.u.live.id);
+      if (!eye && this.told.size + this.towns.size > 0) tick = this.interests.tickOf(this.host.u.live.id);
       for (const id of [...this.told.keys()]) {
         if (here.has(id)) continue;
         this.told.delete(id);
         entries.push({ is: 'gone', id });
       }
+      this.tellTowns(eye, entries);
     }
     if (entries.length > 0) out.set = { type: 'nearSet', tick, entries };
     out.frames = this.frames.take();
     return out;
+  }
+
+  /** The towns and bases about the place it looks from: each once as it stands now, and that it is out of sight. */
+  private tellTowns(eye: Eye | null, entries: NearSetMessage['entries']): void {
+    const { u, frames } = this.host;
+    const about = eye === null || u.towns === null ? [] : this.townsAbout(eye.bodyId, quat.rotateInv(frames.orientAt(eye.bodyId, eye.tick / TPS), eye.r));
+    const here = new Set(about);
+    for (const id of [...this.towns]) {
+      if (here.has(id)) continue;
+      this.towns.delete(id);
+      entries.push({ is: 'gone', id });
+    }
+    for (const id of about) {
+      if (this.towns.has(id) && !this.townsAnew) continue;
+      this.towns.add(id);
+      entries.push({ is: 'came', what: 'settlement', id, vehicle: 0, revision: u.towns!.now(id)!.doc.revision, rights: null });
+    }
+    this.townsAnew = false;
+  }
+
+  /** `at`: in the axes of the body. */
+  private townsAbout(bodyId: string, at: Vec3): string[] {
+    const { resting, towns } = this.host.u;
+    const { fixtures } = resting;
+    const kept = fixtures.touching(bodyId, at, TOWN_KEPT);
+    if (kept.length === 0) return kept;
+    const close = new Set(fixtures.touching(bodyId, at, TOWN_REACH));
+    const about = kept.filter((id) => close.has(id) || this.towns.has(id));
+    if (about.length <= TOWNS) return about;
+    const far = new Map(about.map((id) => [id, v3.dist(v3.fromTuple(towns!.now(id)!.doc.modules[0]!.p), at) * (this.towns.has(id) ? TOWN_STAYS : 1)]));
+    return about.sort((a, b) => far.get(a)! - far.get(b)!).slice(0, TOWNS);
   }
 
   private fill(eye: Eye, sent: string | null, due: boolean, slow: boolean, o: NearOptions, here: Set<string>, entries: NearSetMessage['entries'], out: NearTier): void {
@@ -394,6 +445,11 @@ export class NearView {
       this.last = eye ?? this.last;
       return eye;
     }
+    const own = this.onFoot();
+    if (own !== null) {
+      this.last = null;
+      return this.standing(own, pilot!.clockId!, pilot!.target);
+    }
     const now = this.viewed(this.view);
     const rode = this.view.mode === 'ride';
     if (!rode && craftOfView(this.view) === null) return now;
@@ -414,6 +470,32 @@ export class NearView {
     if (conicApsides(way.conic).rp > radius) return { ...last, tick, ...propagate(way, tick / TPS), followed: new Set() };
     const at = quat.rotate(frames.orientAt(bodyId, tick / TPS), quat.rotateInv(frames.orientAt(bodyId, last.tick / TPS), r));
     return { ...last, tick, r: at, v: v3.cross(u.system.spin(bodyId), at), followed: new Set() };
+  }
+
+  /** Somebody of the session's own who is up and about, and in no seat; null: there is nobody. */
+  private onFoot(): Pick<PersonDoc, 'id' | 'frame' | 'p' | 'v' | 'tick'> | null {
+    const { pilots, persons } = this.host.u;
+    const pilot = pilots.get(this.accountId);
+    const rec = pilot?.clockId != null && pilot.vesselId === null ? persons.get(personId(this.accountId)) : undefined;
+    return rec !== undefined && rec.goneUpMs === null ? rec.doc : null;
+  }
+
+  /** Where they are, by what carries them. */
+  private standing({ id, frame, p, v, tick: at }: Pick<PersonDoc, 'id' | 'frame' | 'p' | 'v' | 'tick'>, clockId: string, target: string | null): Eye | null {
+    const { host, interests } = this;
+    const { u } = host;
+    const followed = new Set(target !== null ? [target] : []);
+    const vesselId = frame.kind === 'part' ? this.carrierOf(frame.craft) : null;
+    if (vesselId !== null) {
+      const on = interests.whereIs(vesselId);
+      return on && { ...on, followed };
+    }
+    const tick = interests.tickOf(clockId);
+    if (frame.kind === 'orbit') return { clockId, bodyId: frame.body, tick, ...propagate(makeOrbit(frame.body, u.system.body(frame.body).mu, p, v, at / TPS), tick / TPS), followed };
+    const place = u.present?.whereIs(id);
+    if (!place) return null;
+    const r = quat.rotate(host.frames.orientAt(place.bodyId, tick / TPS), place.p);
+    return { clockId, bodyId: place.bodyId, tick, r, v: v3.cross(u.system.spin(place.bodyId), r), followed };
   }
 
   private viewed(view: View): Eye | null {

@@ -123,9 +123,15 @@ export class ClientDriver {
           this.sender?.flush(true);
           this.dropTransport(a.code, a.reason);
           break;
-        case 'sign':
-          later(this.opts.scheduler, this.opts.sign(a.nonce, a.serverId, a.build), (sig) => this.enter((s) => s.signed(sig)));
+        case 'sign': {
+          // A signature answers the challenge of its own connection: on a line opened since then it would prove nothing, and
+          // the server would say that it does not know the player.
+          const asked = this.transport;
+          later(this.opts.scheduler, this.opts.sign(a.nonce, a.serverId, a.build), (sig) => {
+            if (this.transport === asked) this.enter((s) => s.signed(sig));
+          });
           break;
+        }
         case 'deliver':
           this.opts.onMessage?.(a.message);
           break;

@@ -8,6 +8,9 @@ const NO_PORT = 'No such docking port';
 /** Two crafts of one vessel that are the same owner's: what one carries it can bring onto a port. */
 const alike = ({ crafts }: Vessel, a: number, b: number): boolean => a === b || (crafts[a]!.ownerId !== null && crafts[a]!.ownerId === crafts[b]!.ownerId);
 
+/** What hangs in a latch of the craft: nobody sits at its controls, so its ports are let go of from here. */
+const holds = ({ links, parts }: Vessel, craft: number, load: number): boolean => links.some((l) => l.join === 'latch' && parts[l.a]!.craft === craft && parts[l.b]!.craft === load);
+
 /**
  * A port is its own craft's: whoever steers a ship with somebody's station docked to it neither arms the station's ports nor lets go of
  * another's craft.
@@ -27,9 +30,9 @@ export const undock: ActionHandler = {
   check(ctx, _def, arg) {
     const i = partOf(ctx, arg);
     if (typeof i === 'string') return NO_PORT;
-    const { links, parts } = ctx.vessel;
-    const link = links.find((l) => l.join !== 'latch' && (l.a === i || l.b === i));
-    return link && parts[link.a]!.craft !== ctx.craft && parts[link.b]!.craft !== ctx.craft ? 'Neither side of this link is your craft' : null;
+    const link = ctx.vessel.links.find((l) => l.join !== 'latch' && (l.a === i || l.b === i));
+    const isMine = (end: number): boolean => ctx.vessel.parts[end]!.craft === ctx.craft || holds(ctx.vessel, ctx.craft, ctx.vessel.parts[end]!.craft);
+    return link && !isMine(link.a) && !isMine(link.b) ? 'Neither side of this link is your craft' : null;
   },
   run: (ctx, _def, arg) => ctx.undock(partOf(ctx, arg) as number),
 };

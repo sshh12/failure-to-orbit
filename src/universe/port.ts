@@ -10,6 +10,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
+import type { WorldRoster } from '@/sim/world/roster';
 import type { Carriers } from './carriers';
 import type { PersonRec, Present } from './core';
 import type { ClockRec, IslandRec, PilotRec, VesselRec } from './records';
@@ -48,17 +49,20 @@ type PortCall =
   | 'goBack'
   | 'islandBody'
   | 'islandRec'
+  | 'leaveLoneClock'
   | 'liftedOff'
   | 'liveTick'
   | 'localState'
   | 'nextInputSeq'
   | 'noteInput'
   | 'ownersOf'
+  | 'openForPeople'
   | 'padAction'
   | 'padCleared'
   | 'padCounting'
   | 'padPoints'
   | 'padWarm'
+  | 'peopleBack'
   | 'pilotsAboard'
   | 'plan'
   | 'rangeSafety'
@@ -90,8 +94,12 @@ interface DirectoryPortFields {
   readonly clocks: ReadonlyMap<string, PortClock>;
   readonly pilots: ReadonlyMap<string, PortPilot>;
   readonly persons: ReadonlyMap<string, Seen<PersonRec>>;
+  /** The world's own things. */
+  readonly roster: WorldRoster;
   /** Where every craft is. */
   readonly carriers: Pick<Carriers, 'of'>;
+  /** The towns as they stand now; null: nobody keeps any. */
+  readonly towns: Pick<NonNullable<Universe['towns']>, 'now'> | null;
   /** The live clock. */
   readonly live: PortClock;
   /** The passive index a neighbour scan walks (7.3): by body the rows on an orbit that is clear for ever, the coasting rows that are not, the rows at rest, and the count of entries to the shells. */
