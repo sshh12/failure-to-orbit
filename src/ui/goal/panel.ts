@@ -66,7 +66,18 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   const state = new AttrSlot(panel, 'data-state');
   panel.hidden = flag.hidden = true;
 
-  const fit = (): void => root.setAttribute('data-form', goalForm(window));
+  /** The page without the keys on the glass, which take height from it. */
+  let whole = { width: 0, height: 0 };
+  const fit = (): void => {
+    const held = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const { innerWidth } = window;
+    let { innerHeight } = window;
+    // (Under the hand that types the sheet stays as it is; turned over, the page is as high as it was wide.)
+    if (held && document.activeElement instanceof HTMLInputElement && panel.contains(document.activeElement)) innerHeight = Math.max(innerHeight, Math.abs(innerWidth - whole.width) <= Math.abs(innerWidth - whole.height) ? whole.height : whole.width);
+    else whole = { width: innerWidth, height: innerHeight };
+    root.toggleAttribute('data-held', held);
+    root.setAttribute('data-form', goalForm({ innerWidth, innerHeight }, held));
+  };
   fit();
   window.addEventListener('resize', fit);
 
@@ -91,7 +102,7 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
     input.addEventListener('focus', () => input.select?.());
     heights.set(`${row.id} ${which}`, field);
     const step = (way: 1 | -1): HTMLButtonElement => button(way > 0 ? '+' : '−', '', `${words} ${way > 0 ? 'up' : 'down'}`, () => o.onHeight(row.id, which, { step: way }));
-    return el('div', 'goal-km', [step(-1), input, el('span', '', ['km']), step(1)]);
+    return el('div', 'goal-km', [step(-1), input, el('span', '', ['km']), step(1)], row.heights.length > 1 ? { 'data-name': words } : {});
   };
   const rowOf = (row: RowView): HTMLElement => {
     if (row.blocked !== null) return el('div', 'goal-row', [el('div', 'goal-no', [el('span', '', [row.label]), el('i', '', [row.blocked])])], { 'data-row': row.id, 'data-blocked': '' });
