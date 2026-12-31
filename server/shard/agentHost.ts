@@ -10,7 +10,7 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { AccountId, CraftId, GoalId } from '@/core/contracts/ids';
 import type { CraftRef, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import type { EnterRequest } from '@/core/contracts/things';
+import type { Booking, EnterRequest } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
 import type { GoalMessage, GoalsMessage, ServerMessage } from '@/core/contracts/wire';
 import type { StoredUniverse } from '@/core/contracts/universe';
@@ -31,13 +31,14 @@ import { readDocument, writeDocument } from '@/universe/documents';
 import type { HostedIsland, UniverseHost } from '@/universe/host';
 import { islandInput, stamp } from '@/universe/islands';
 import { loadsOf } from '@/universe/launch';
+import { padsOf } from '@/universe/pads';
 import { openGoal as actFor, sessionOf } from '@/universe/principal';
 import type { ClockRec, Effect, PilotRec, VesselRec } from '@/universe/records';
 import { hasHands } from '@/universe/sessions';
 import type { Settlements } from '@/universe/settlements';
 import { timerKind } from '@/universe/timers';
 import type { Universe } from '@/universe/universe';
-import { askPlan, BROKEN, type Bookings, type CraftAt, type CraftLook, type GoalFlight, type GroundLedger, noWay, openGoal, seenAs, type PilotDeps, type Planner, secondsOf, ticksOf, type WorldDeps, worldOf } from './agents';
+import { askLook, askPlan, BROKEN, type Bookings, type CraftAt, type CraftLook, type GoalFlight, type GroundLedger, NEWER, noWay, openGoal, seenAs, type PilotDeps, type Planner, secondsOf, ticksOf, type WorldDeps, worldOf } from './agents';
 import { Beat, type Out, type ShardSession } from './out/out';
 
 type Ask = GoalMessage['ask'];
@@ -92,6 +93,8 @@ const KEPT_MS = 7 * DAY_MS;
 /** Of one owner's goals that are over so many stay in the list, twice as many while others name them; and how often the list is cleared of old ones, ms. */
 const LISTED = 20;
 const CLEARED_EVERY_MS = 60_000;
+/** Answers kept for whoever has not heard them yet. */
+const NEWS = 8;
 const SAVED_EVERY_MS = 1000;
 const MOST_TASKS = 64;
 const ID_MAX = 200;
@@ -106,6 +109,7 @@ const NO_CONTROLS = 'Nobody can fly it: it has no controls.';
 const NOT_BEGUN = 'It has not begun yet: call it off instead.';
 const HAS_GOAL = 'Another goal has that ship.';
 const OVER = 'That goal is over.';
+const CALLED_OFF = 'It was called off.';
 const NO_GROUND = 'The ground there could not be loaded in time.';
 const TURN = 'Waits for its turn.';
 const UPDATE = 'The server is about to be updated: it goes on after that.';
@@ -146,8 +150,8 @@ export interface HouseDeps {
   launch(who: GoalId, request: Launch): string | null;
   /** It stands on its pad, or is to wait for none any more. */
   launchOver(who: GoalId): void;
-  /** The craft of a launch as it would stand on its pad; a sentence when it would not. */
-  stand(request: Launch): CraftLook | string;
+  /** What puts the craft of a launch on its pad to be looked at; a sentence when it would not stand there. */
+  stand(request: Launch): (() => CraftLook) | string;
   /** Somebody looks at what is at this clock's time. */
   viewed(clockId: string): boolean;
   /** The server is about to be replaced: no goal sets a ship going that stands. What is in the air or on a coast is flown as ever. */
@@ -182,6 +186,8 @@ interface Asked {
   instead: { tasks: Task[]; coast: GoalRecord['coast'] } | null;
   /** It has just been given: without a plan there is no such goal. */
   fresh?: boolean;
+  /** What was asked of it just before and has no answer yet: when there is no way to this, it is that one's turn again. */
+  before?: Asked | null;
 }
 
 /** The craft and the tasks a goal goes on with; what it waits for; or why it cannot. */
@@ -196,6 +202,8 @@ interface Run {
   asked: Asked | null;
   /** Counts what was asked of it: an answer to an older wish comes too late. */
   turn: number;
+  /** How it has come to its end while something else was asked of it: that is what counts if there is no way to the other. */
+  over: { state: 'done' | 'failed'; reason: string | null } | null;
   /** Clock tick of its next step; null: it waits for a plan. */
   dueTick: number | null;
   manned: boolean;
@@ -237,7 +245,8 @@ interface Owner {
   version: number;
   /** Of what changes all the time, the line of the step card. */
   line: number;
-  news: GoalsMessage['plan'];
+  /** The last answers, and with which version each came. */
+  news: { version: number; plan: GoalsMessage['plan'] }[];
 }
 
 const byId = (a: Run, b: Run): number => (a.record.id < b.record.id ? -1 : 1);
@@ -257,6 +266,12 @@ const finite = (x: unknown): boolean => (typeof x === 'number' ? Number.isFinite
 
 /** A craft of the vessel that is looked at, where it stands there. */
 const lookedAt = ({ vessel, env }: CraftLook, id: CraftId): CraftAt | null => (vessel.crafts.some((c) => c.craftId === id) ? indexed({ vessel, body: env.bodyId, r: vessel.r, v: vessel.v, q: vessel.q }, id) : null);
+
+/** The planner of a shard that has no thread for it. */
+export const atOnce: Planner = (from) => {
+  const made = from();
+  return Array.isArray(made) ? planned(...made) : made;
+};
 
 const NO_BOOKINGS: Bookings = { free: () => true, book: () => null, release: () => undefined };
 const NO_LEDGER: GroundLedger = { reserve: () => true, release: () => undefined };
@@ -291,7 +306,7 @@ export class AgentHost implements Out {
       town: (id) => towns.now(id)?.doc ?? null, empty: (...at) => this.empty(...at),
     };
     this.pilot = {
-      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id) }, by), plan: deps.plan ?? planned, bookings, ground: deps.ground ?? NO_LEDGER,
+      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id), bookings: { free: (at, span, who) => bookings.free(at, this.booked(at, span, look.tick), who) } }, by), plan: deps.plan ?? atOnce, bookings, booked: (...need) => this.booked(...need), ground: deps.ground ?? NO_LEDGER,
       enter: (by, { settlement, op }) => {
         const answer = towns.ask(by, settlement, op);
         return answer.ok ? null : answer.reason;
@@ -393,14 +408,13 @@ export class AgentHost implements Out {
 
   private ownerOf(id: AccountId): Owner {
     let o = this.owners.get(id);
-    if (o === undefined) this.owners.set(id, (o = { version: 0, line: 0, news: null }));
+    if (o === undefined) this.owners.set(id, (o = { version: 0, line: 0, news: [] }));
     return o;
   }
 
-  private say(owner: AccountId, news: GoalsMessage['plan']): void {
+  private say(owner: AccountId, plan: GoalsMessage['plan']): void {
     const o = this.ownerOf(owner);
-    o.news = news;
-    o.version++;
+    o.news = [...o.news.slice(1 - NEWS), { version: ++o.version, plan }];
   }
 
   // ---------------------------------------------------------------------------------------------- what an owner is told
@@ -414,8 +428,12 @@ export class AgentHost implements Out {
 
   push(s: ShardSession, out: ServerMessage[]): void {
     const { version, line, news } = this.owners.get(s.accountId)!;
+    const heard = this.told.get(s)?.version ?? version;
     this.told.set(s, { version, line });
-    out.push({ type: 'goals', goals: this.of(s.accountId).map((r) => r.record), plan: news });
+    const goals = this.of(s.accountId).map((r) => r.record);
+    // (Answers that came together are told one by one: somebody waits for each.)
+    const unheard = news.filter((n) => n.version > heard);
+    for (const plan of unheard.length > 0 ? unheard.map((n) => n.plan) : [news.at(-1)?.plan ?? null]) out.push({ type: 'goals', goals, plan });
   }
 
   private of(owner: AccountId): Run[] {
@@ -432,6 +450,7 @@ export class AgentHost implements Out {
     const run = this.runs.get(ask.id);
     if (run === undefined || run.record.owner !== owner) return NO_GOAL;
     if (ask.kind === 'cancel') {
+      this.forget(run, CALLED_OFF);
       this.leave(run);
       if (!isOver(run)) this.deps.log('goal-over', { goal: run.record.id, owner, craft: run.record.craft, state: 'cancelled', reason: null });
       this.drop(run);
@@ -474,7 +493,7 @@ export class AgentHost implements Out {
     if (has !== undefined) {
       if (enter?.kind === 'craft' || after.length > 0) return 'It is under way already: call it off first.';
       if (has.record.craft === null && launchOf(has) !== null) return NOT_BEGUN;
-      this.begin(has, { cmdId, instead: { tasks, coast: ask.coast } });
+      this.begin(has, { cmdId, instead: { tasks, coast: ask.coast }, fresh: has.asked?.fresh });
       return null;
     }
     if ([...this.going].filter((r) => r.record.owner === owner).length >= UNDER_WAY + WAITING) return `You have ${UNDER_WAY + WAITING} goals under way and waiting: call one off first.`;
@@ -542,42 +561,52 @@ export class AgentHost implements Out {
     const mine = this.mineOf(owner, enter);
     const no = this.refusal(owner, tasks, mine, enter);
     if (no !== null) return no;
-    const pad = enter?.kind === 'craft' ? this.asLaunched(owner, tasks, enter) : null;
-    if (typeof pad === 'string') return pad;
-    const look = pad?.look ?? null;
-    const settled = pad ?? this.firstOf(tasks, this.crafts(owner, mine, null));
+    const look = (by: GoalId | '', from: Parameters<typeof askLook>[2]): null => {
+      this.answered(null, askLook(this.pilot, { by, name: owner }, from, (e) => this.broke(null, e)), (answer) => this.say(owner, { goal: null, cmdId, answer }));
+      return null;
+    };
+    if (enter?.kind === 'craft') {
+      const stands = this.deps.stand(enter);
+      return typeof stands === 'string' ? stands : look('', () => this.asLaunched(owner, tasks, enter));
+    }
+    const settled = this.firstOf(tasks, this.crafts(owner, mine, null));
     if (typeof settled === 'string') return settled;
-    const first = settled.tasks[0]!;
-    const craft = idOf(first);
-    const barred = look !== null || craft === null ? null : this.no(owner, craft);
+    const craft = idOf(settled);
+    const barred = craft === null ? NO_CRAFT : this.no(owner, craft);
     if (barred !== null) return barred;
-    const at = look ?? this.lookAt(craft);
-    if (at === null) return NO_CRAFT;
     // (What the goal that has the craft now has booked is free for this one too: it would take its place.)
-    const by = this.of(owner).find((r) => !isOver(r) && look === null && shipOf(r) === craft)?.record.id ?? '';
-    this.answered(askPlan(this.pilot, { by, books: false }, at, first.goal, (e) => this.broke(null, e)), (answer) => this.say(owner, { goal: null, cmdId, answer }));
-    return null;
+    return look(this.of(owner).find((r) => !isOver(r) && shipOf(r) === craft)?.record.id ?? '', () => {
+      const at = this.lookAt(craft);
+      return at === null ? NO_CRAFT : { look: at, goal: settled.goal };
+    });
   }
 
   /** The first of these tasks with its craft by their ids; or what it waits for. */
-  private firstOf(tasks: readonly Task[], crafts: Crafts): { tasks: Task[] } | string {
+  private firstOf(tasks: readonly Task[], crafts: Crafts): Task | string {
     const entered = settleEntered(tasks, crafts);
     const { tasks: settled, waits } = entered.waits === null ? settleTask(entered.tasks, 0, crafts) : entered;
-    return waits ?? { tasks: settled };
+    return waits ?? settled[0]!;
   }
 
-  /** The same for a launch, and its ship as it will stand on its pad; or why it cannot. */
-  private asLaunched(owner: AccountId, tasks: readonly Task[], enter: Launch): { look: CraftLook; tasks: Task[] } | string {
-    const look = this.deps.stand(enter);
-    if (typeof look === 'string') return look;
+  /** The ship of a launch as it will stand on its pad, and where it is to go first; or why it cannot. */
+  private asLaunched(owner: AccountId, tasks: readonly Task[], enter: Launch): { look: CraftLook; goal: Goal } | string {
+    const stands = this.deps.stand(enter);
+    if (typeof stands === 'string') return stands;
+    const look = stands();
     const { crafts } = look.vessel;
-    const settled = this.firstOf(tasks, this.crafts(owner, crafts[look.craft]!.craftId, this.loadsIn(crafts.map((c) => ({ craftId: c.craftId, vehicleId: c.vehicle.id })), enter)));
-    return typeof settled === 'string' ? settled : { ...settled, look };
+    const first = this.firstOf(tasks, this.crafts(owner, crafts[look.craft]!.craftId, this.loadsIn(crafts.map((c) => ({ craftId: c.craftId, vehicleId: c.vehicle.id })), enter)));
+    return typeof first === 'string' ? first : { look, goal: first.goal };
   }
 
-  private answered(answer: PlanAnswer | Promise<PlanAnswer>, then: (answer: PlanAnswer) => void): void {
-    if (answer instanceof Promise) void answer.then(then);
-    else then(answer);
+  /** (What comes later comes between two passes, where nobody catches what breaks: it is that goal's trouble there too.) */
+  private answered(run: Run | null, answer: PlanAnswer | Promise<PlanAnswer>, then: (answer: PlanAnswer) => void): void {
+    if (!(answer instanceof Promise)) return then(answer);
+    const turn = run?.turn;
+    void answer.then(then).catch((e) => {
+      if (run === null || !this.going.has(run)) return this.broke(run, e);
+      if (run.turn === turn) this.forget(run, BROKEN.reason);
+      this.fault(run, e);
+    });
   }
 
   private broke(run: Run | null, e: unknown): void {
@@ -641,8 +670,14 @@ export class AgentHost implements Out {
     const { tasks: settled, waits } = settleTask(tasks, task, this.crafts(record.owner, record.craft, null));
     if (waits !== null) return { waits };
     const craft = idOf(settled[task]!);
-    const no = craft === null ? NO_CRAFT : this.no(record.owner, craft);
-    return no === null ? { tasks: settled, craft: craft! } : { no: no === NO_CRAFT ? LOST : no };
+    const no = craft === null ? LOST : this.barred(record.owner, craft);
+    return no === null ? { tasks: settled, craft: craft! } : { no };
+  }
+
+  /** What keeps a goal from a craft that was there when it was given. */
+  private barred(owner: AccountId, craft: CraftId): string | null {
+    const no = this.no(owner, craft);
+    return no === NO_CRAFT ? LOST : no;
   }
 
   /** What the first task of a launch needs of others, while its rocket is still in the hangar: a pad is not for waiting. */
@@ -719,6 +754,14 @@ export class AgentHost implements Out {
     }
   }
 
+  /** Everybody books a place in up-time, whatever clock they are on; a pad has its timetable in the ticks that all clocks share. */
+  private booked(place: Booking['place'], span: Booking['span'], tick: number): Booking['span'] {
+    const { u } = this.deps;
+    if ('upMs' in span || ('kind' in place && place.kind === 'slot' && padsOf(u).has(`${place.settlement}/${place.slot}`))) return span;
+    const [from, to] = span.ticks.map((t) => u.up + secondsOf(t - tick) * 1000) as [number, number];
+    return { upMs: [from, to] };
+  }
+
   private empty(body: string, lat: number, lon: number, distance: number): boolean {
     const { u, terrain } = this.deps;
     const dir = dirFromLatLon(lat, lon);
@@ -730,36 +773,61 @@ export class AgentHost implements Out {
 
   // ---------------------------------------------------------------------------------------------- a goal begins, and lets go
 
+  /** It will not be done, and whoever asked for it waits for the answer. */
+  private refuse({ record }: Run, asked: Asked | null | undefined, why: string): void {
+    for (let a = asked; a; a = a.before) if (a.cmdId !== null) this.say(record.owner, { goal: null, cmdId: a.cmdId, answer: noWay(why) });
+  }
+
+  /** Whatever is asked of it and has no plan yet is given up. */
+  private forget(run: Run, why: string): void {
+    this.refuse(run, run.asked, why);
+    run.asked = null;
+    run.turn++;
+  }
+
   /** Auto is pressed: a plan from here, and only with one is anything changed. Until then whoever flies the craft flies on. */
-  private begin(run: Run, asked: Asked): void {
+  private begin(run: Run, { cmdId, instead, fresh }: Asked): void {
     const { record } = run;
+    const { task } = record;
     const turn = ++run.turn;
-    run.asked = asked;
-    const { cmdId, instead } = asked;
+    // (One wish back is far enough: who presses ten times in a row has seen what became of the first.)
+    const before = run.asked && { ...run.asked, before: null };
+    this.refuse(run, run.asked?.before, NEWER);
+    const asked: Asked = (run.asked = { cmdId, instead, fresh, before });
+    const wanted = (): boolean => this.runs.get(record.id) === run && run.turn === turn;
     const refused = (answer: PlanAnswer & { ok: false }): void => {
       run.asked = null;
-      if (asked.fresh === true) this.drop(run);
-      this.say(record.owner, { goal: instead === null && asked.fresh !== true ? record.id : null, cmdId, answer });
-      if (asked.fresh === true) return;
-      if (instead !== null || record.state === 'flying') return;
-      if (record.state === 'held') {
-        record.reason = answer.reason;
-        // (It has tried by itself: from here on its owner says when.)
-        if (cmdId === null) record.heldBy = 'plan';
-        this.touch(run);
-      } else this.end(run, 'failed', answer.reason);
+      this.say(record.owner, { goal: instead === null && fresh !== true ? record.id : null, cmdId, answer });
+      if (asked.before) return this.begin(run, asked.before);
+      if (fresh === true) return this.drop(run);
+      if (run.over !== null) return this.end(run, run.over.state, run.over.reason);
+      if (instead !== null || record.state !== 'held') return;
+      record.reason = answer.reason;
+      // (It has tried by itself: from here on its owner says when.)
+      if (cmdId === null) record.heldBy = 'plan';
+      this.touch(run);
     };
-    const settled = this.settleOn(run, instead?.tasks, instead === null ? record.task : 0);
+    const settled = this.settleOn(run, instead?.tasks, instead === null ? task : 0);
     if (!('craft' in settled)) return refused(noWay('no' in settled ? settled.no : settled.waits));
     const { craft } = settled;
-    const task = settled.tasks[instead === null ? record.task : 0]!;
+    const { goal: next } = settled.tasks[instead === null ? task : 0]!;
     const look = this.lookAt(craft);
     if (look === null) return refused(noWay(LOST));
+    /** Until there was a plan much may have happened: what it goes on with is another task by now, or its ship is gone. */
+    const late = (): boolean => instead === null && record.task !== task;
+    const barred = (): string | null => this.barred(record.owner, craft);
     // (A goal that is replaced keeps what it has booked until the new one has its own: `book` takes the place of the last.)
-    this.answered(askPlan(this.pilot, { by: record.id, books: true }, look, instead === null && run.flight !== null ? run.flight.goal : task.goal, (e) => this.broke(run, e)), (answer) => {
-      if (this.runs.get(record.id) !== run || run.turn !== turn) return;
+    this.answered(run, askPlan(this.pilot, { by: record.id, books: () => wanted() && !late() && barred() === null, turn: { name: record.id, looks: false } }, look, instead === null && run.flight !== null ? run.flight.goal : next, (e) => this.broke(run, e)), (answer) => {
+      if (!wanted()) return;
+      if (late()) {
+        run.asked = asked.before ?? null;
+        return this.begin(run, asked);
+      }
+      const no = barred();
+      if (no !== null) return refused(noWay(no));
       if (!answer.ok) return refused(answer);
-      run.asked = null;
+      run.asked = run.over = null;
+      this.refuse(run, asked.before, NEWER);
       this.say(record.owner, { goal: record.id, cmdId, answer });
       const goal = run.flight?.goal;
       record.tasks = instead === null && goal !== undefined ? settled.tasks.map((t, i) => (i === record.task ? { ...t, goal } : t)) : settled.tasks;
@@ -767,6 +835,7 @@ export class AgentHost implements Out {
         record.task = 0;
         record.coast = instead.coast;
         record.after = [];
+        run.faults = 0;
         record.at = this.up;
         record.endsUpMs = this.up + (instead.coast === 'live' ? LIVE_MS : DAY_MS);
       }
@@ -792,19 +861,18 @@ export class AgentHost implements Out {
 
   /** Something flies it from here. */
   private fly(run: Run, first: PlanAnswer | null, engaged: Run['engaged']): void {
-    Object.assign(run, { flight: openGoal(run.record, this.pilot, first, (e) => this.broke(run, e)), first: null, dueTick: -Infinity, engaged, launch: false, wait: null, wishes: 0, groundSince: null, keptOut: null, lacks: false });
+    Object.assign(run, { flight: openGoal(run.record, this.pilot, first, (e) => this.broke(run, e), (flight) => run.flight === flight), first: null, dueTick: -Infinity, engaged, launch: false, wait: null, wishes: 0, groundSince: null, keptOut: null, lacks: false });
     run.record.state = 'flying';
     run.record.heldBy = null;
     run.record.dueUpMs = null;
   }
 
-  /** Its seat and its place among those that fly are free. The levers stay where the plan had them for whoever else sits there. */
+  /** Its seat and its place among those that fly are free. What is asked of it is asked still. The levers stay where the plan had them for whoever else sits there. */
   private leave(run: Run): void {
     const { u, host, launchOver } = this.deps;
     const { id } = run.record;
     if (run.launch || u.queue.some((q) => q.principal === id)) launchOver(id);
-    Object.assign(run, { flight: null, first: null, asked: null, launch: false, wait: null, engaged: 'no' });
-    run.turn++;
+    Object.assign(run, { flight: null, first: null, launch: false, wait: null, engaged: 'no' });
     this.stir();
     this.pilot.bookings.release(id);
     this.pilot.ground.release(id);
@@ -829,18 +897,23 @@ export class AgentHost implements Out {
     return rec !== undefined && rec.pad !== null && rec.landed && u.pilots.get(id)?.vesselId === rec.id && this.aboard(rec.id).length === 0;
   }
 
+  /** Nothing flies it any more. On its pad it stays seated, as the ship would go with it. */
+  private rest(run: Run): void {
+    if (!this.keepsPad(run)) return this.leave(run);
+    run.flight = null;
+    this.stir();
+  }
+
   private hold(run: Run, by: 'hand' | 'owner', reason: string): void {
+    this.forget(run, reason);
+    if (run.over !== null) return this.end(run, run.over.state, run.over.reason);
     const { record, flight } = run;
     if (flight !== null) {
       run.left = this.leftOf(run);
       const { goal } = flight;
       record.tasks = record.tasks.map((task, i) => (i === record.task ? { ...task, goal } : task));
     }
-    if (this.keepsPad(run)) {
-      run.flight = null;
-      run.turn++;
-      this.stir();
-    } else this.leave(run);
+    this.rest(run);
     Object.assign(record, { state: 'held', heldBy: by, dueUpMs: null, leg: null, reason } satisfies Partial<GoalRecord>);
     this.arm(run);
     this.touch(run);
@@ -857,8 +930,22 @@ export class AgentHost implements Out {
   }
 
   private end(run: Run, state: 'done' | 'failed', reason: string | null): void {
+    const { record, asked } = run;
+    if (asked?.instead) {
+      // (Something else has been asked of it: with a way to that it goes on, and only without one it is over.)
+      if (run.over !== null) return;
+      run.over = { state, reason };
+      if (asked.before?.instead === null) {
+        this.refuse(run, asked.before, reason ?? OVER);
+        asked.before = null;
+      }
+      this.rest(run);
+      Object.assign(record, { state: 'waiting', reason: null, heldBy: null, dueUpMs: null, leg: null } satisfies Partial<GoalRecord>);
+      this.arm(run);
+      return this.touch(run);
+    }
+    this.forget(run, reason ?? OVER);
     this.leave(run);
-    const { record } = run;
     Object.assign(record, { state, reason, heldBy: null, dueUpMs: null, leg: null, endsUpMs: this.up } satisfies Partial<GoalRecord>);
     this.arm(run);
     this.touch(run);
@@ -1107,7 +1194,7 @@ export class AgentHost implements Out {
     const at = enter.slot.kind === 'live' ? this.asLaunched(record.owner, record.tasks, enter) : null;
     if (at === null || typeof at === 'string') return goes();
     run.asked = { cmdId: null, instead: null };
-    this.answered(askPlan(this.pilot, { by: record.id, books: false }, at.look, at.tasks[0]!.goal, (e) => this.broke(run, e)), (answer) => {
+    this.answered(run, askPlan(this.pilot, { by: record.id, books: false, turn: { name: record.id, looks: false } }, at.look, at.goal, (e) => this.broke(run, e)), (answer) => {
       if (this.runs.get(record.id) !== run || run.turn !== turn) return;
       run.asked = null;
       const first = answer.ok ? answer.plan.legs[0] : undefined;
@@ -1394,7 +1481,7 @@ export class AgentHost implements Out {
 
 function newRun(record: GoalRecord): Run {
   return {
-    record, flight: null, first: null, asked: null, turn: 0, dueTick: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, turnSince: null, muteSince: null, noted: '', loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
+    record, flight: null, first: null, asked: null, turn: 0, over: null, dueTick: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, turnSince: null, muteSince: null, noted: '', loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
     wishes: 0, partedUntil: -Infinity, parts: 0, wait: null, left: null, change: null, savedUp: -Infinity, dirty: false,
   };
 }

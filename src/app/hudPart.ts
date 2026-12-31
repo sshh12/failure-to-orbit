@@ -64,10 +64,10 @@ export function createHudPart(g: GameScene): HudPart {
     const s = g.snapshot();
     return s.vessels.find((v) => v.id === s.activeVesselId)?.name ?? null;
   };
+  const ownBall = g.picture ? null : createNavballRenderer(g.gpu);
   const hud = createHud({
     defs,
-    gpu: g.gpu,
-    navball: g.picture?.navball ?? createNavballRenderer(g.gpu),
+    ball: () => ({ gpu: g.gpu, navball: g.picture?.navball ?? ownBall! }),
     friends: friendsHud,
     dispatch: (a) => input.trigger(a),
     requestKeyboardCapture: () => void input.requestKeyboardCapture(),

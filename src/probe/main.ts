@@ -84,7 +84,7 @@ async function start(): Promise<void> {
         return { defs, build: delivery.endpoints?.build ?? null, tileSource: delivery.spec, makeSource: createTileSource, readerReady: delivery.begin() };
       },
       craft: async (renderer, defs) => (await craft).createLiteCraft(renderer, defs, { painter: { pages: ['flight', 'orbit', 'systems'], paint: () => undefined }, groundHeight: () => null }),
-      openGpu: (onError) => acquireGpu({ tier: 'lite', onError }),
+      openGpu: (onError) => acquireGpu({ want: 'lite', onError }),
       who: (gpu, why) => whoIs(gpu, why, level(), part('edges')),
       now: () => performance.now(),
       frame: () => new Promise((resolve) => requestAnimationFrame(resolve)),

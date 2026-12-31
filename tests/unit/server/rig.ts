@@ -14,6 +14,7 @@ import { applyBatch, emptyStored } from '@/universe/stored';
 import type { SessionInput } from '../../../server/db/store';
 import type { FromShard, IslandLine, Seed, SeedAnswer, ToShard } from '../../../server/link/messages';
 import { pack, unpack } from '../../../server/pack';
+import type { Planner } from '../../../server/shard/agents';
 import { ShardCore, type ShardSettings } from '../../../server/shard/core';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 
@@ -31,6 +32,8 @@ export interface RigOptions {
   /** The universe slept until now, and its up-time went on to this (`ToShard` `start`). */
   upMs?: number;
   terrain?: TerrainProvider;
+  /** Who makes the plans of goals (absent: the shard itself, within the pass). */
+  plan?: Planner;
   cadence?: CheckpointCadence;
   /** The monotonic clock at the start, ms, and how far the wall clock is ahead of `RIG_WALL0 + now`, ms. */
   startAtMs?: number;
@@ -157,7 +160,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
       } else if (m.t === 'fatal') throw new Error(m.error);
     }
   };
-  const core = new ShardCore({ defs, terrain: o.terrain ?? flatTerrain(defs), settings, now: () => now, wall: () => RIG_WALL0 + now + skew, log, send });
+  const core = new ShardCore({ defs, terrain: o.terrain ?? flatTerrain(defs), settings, plan: o.plan, now: () => now, wall: () => RIG_WALL0 + now + skew, log, send });
   const answered = async <T>(id: number): Promise<T> => {
     await core.pass();
     const a = said.find((m) => m.t === 'answer' && m.id === id) as Extract<FromShard, { t: 'answer' }> | undefined;
