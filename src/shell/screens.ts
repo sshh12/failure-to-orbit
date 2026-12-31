@@ -12,6 +12,7 @@ import type { LaunchSiteDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type BoardAccess, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { flyableShips } from '@/core/crews';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { spanText } from '@/core/spans';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl, withUnit } from './dom/kit';
@@ -482,7 +483,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
   const offered = new Set(deps.defs.shown);
   const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
   /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
-  const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
+  const aboard = () => flyableShips(deps.lobby.stores).find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);
   const mine = closed === null ? aboard() : null;
   const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. ${/^(landed|splashed|prelaunch)/i.test(mine.situation) ? 'It waits for you.' : 'It flies on without you.'}`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
@@ -500,7 +501,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx))) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx)), deps.crews ? button('crews', 'Crews', () => deps.crews!.open()) : null) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();

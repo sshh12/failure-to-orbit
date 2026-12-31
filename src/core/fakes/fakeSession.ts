@@ -659,6 +659,8 @@ export class FakeSession implements LocalSession {
       rename: () => Promise.resolve(refused('rename a craft')),
       abandon: () => Promise.resolve(refused('abandon a craft')),
       prepare: () => Promise.resolve(refused('stand a vehicle ready')),
+      crew: () => Promise.resolve(refused('have a crew')),
+      give: () => Promise.resolve(refused('give a craft away')),
       quick: () => undefined,
     });
   }

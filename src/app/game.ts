@@ -209,6 +209,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     };
     g.embodiment?.input(f);
     g.hud?.input(f);
+    g.goalDesk?.input(f);
     // Esc / P: on the menu path the shell's flight menu, over the live flight (nothing pauses in a universe); on the direct
     // path the local pause, which holds this session's simulation.
     f.flightMenuPressed = f.input.pressed.has('flightMenu');
@@ -228,7 +229,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     f.advancing = !g.paused && !held && (g.watching?.stoppedAt ?? null) === null;
     g.begin?.join(f);
     if (f.advancing) {
-      sim.advance(f.realDt, g.goalDesk?.pilot.onControlTick ?? g.embodiment?.assist.onControlTick);
+      sim.advance(f.realDt, g.goalDesk?.onControlTick ?? g.embodiment?.assist.onControlTick);
       // (The menu's scene keeps the live hour while the pilot is away.)
       if (sim.active !== home) home.advance(f.realDt);
     }
