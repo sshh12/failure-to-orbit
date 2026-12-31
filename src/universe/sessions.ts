@@ -32,7 +32,7 @@ import type { IslandInput, IslandTimer } from '@/sim/island';
 import { samePart } from '@/sim/vessel/ids';
 import { makeOrbit, nextRadiusCrossing } from '@/sim/orbit';
 import { chainHorizon } from '@/sim/orbit/conjunction';
-import { craftToFly, linked, may, partyOf } from './access';
+import { craftToFly, linked, may, partyOf, staysInThePresent } from './access';
 import { secondsText } from './behind';
 import { commit, dropCopies, islandParty, releaseCopy } from './claims';
 import { reanchor, scheduleTick } from './clock';
@@ -721,7 +721,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
       }
     }
     // (ii) The clock the pilot asked for, when the vessel is already solid to it.
-    if (askedClockId !== null) {
+    if (askedClockId !== null && staysInThePresent(rec) === null) {
       const theirs = u.clockOf(askedClockId);
       if (theirs) {
         const tick = u.tickOf(theirs);
