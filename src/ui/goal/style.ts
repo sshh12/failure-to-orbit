@@ -46,9 +46,9 @@ export const GOAL_CSS = /* css */ `
 .goal-km input { width: calc(48 * var(--g)); min-height: calc(44 * var(--g)); padding: 0; font: inherit; font-size: max(1em, 16px); text-align: center; color: inherit; background: none; border: 0; user-select: text; -webkit-user-select: text; pointer-events: auto; }
 .goal-km span { font-size: 0.86em; color: ${C.label}; padding-right: calc(4 * var(--g)); }
 /* (A phone has no pointer that asks what a field is.) */
-.goal:not([data-form="desk"]) .goal-km[data-name] { position: relative; }
-.goal:not([data-form="desk"]) .goal-km[data-name]::before { content: attr(data-name); position: absolute; top: calc(3 * var(--g)); left: 0; right: 0; text-align: center; font-size: 0.8em; line-height: 1.1; color: ${C.label}; pointer-events: none; }
-.goal:not([data-form="desk"]) .goal-km[data-name] :is(input, span) { padding-top: calc(13 * var(--g)); }
+.goal:is([data-held], :not([data-form="desk"])) .goal-km[data-name] { position: relative; }
+.goal:is([data-held], :not([data-form="desk"])) .goal-km[data-name]::before { content: attr(data-name); position: absolute; top: calc(3 * var(--g)); left: 0; right: 0; text-align: center; font-size: 0.8em; line-height: 1.1; color: ${C.label}; pointer-events: none; }
+.goal:is([data-held], :not([data-form="desk"])) .goal-km[data-name] :is(input, span) { padding-top: calc(13 * var(--g)); }
 .goal-heights { display: flex; flex-wrap: wrap; gap: calc(6 * var(--g)); }
 .goal-row:has(.goal-heights) { flex-wrap: wrap; }
 /* (What the row does is read before its numbers: they go to the next line where there is no room for both.) */
@@ -94,6 +94,7 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep-line { min-height: 44px; align-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hud[data-form] .gstep-line::after { content: ''; flex: none; width: calc(7 * var(--g)); height: calc(7 * var(--g)); margin: 0 calc(3 * var(--g)) calc(4 * var(--g)) 0; border: solid ${C.accent}; border-width: 0 calc(2 * var(--g)) calc(2 * var(--g)) 0; transform: rotate(45deg); }
 .hud[data-form] .gstep-now { overflow-wrap: anywhere; }
+.hud[data-form] .gstep-mode { font-size: max(11px, 0.78em); }
 /* (In a narrow column the words have the whole width under the rest of the line.) */
 @container (max-width: 250px) {
   .hud[data-form] .gstep-line { flex-wrap: wrap; row-gap: 0; padding: calc(4 * var(--g)) 0; }
@@ -120,8 +121,8 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form="tall"][data-short] .gstep:where(:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden]))) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]):has([data-act="skip"]:not([hidden])) :is(.gstep-mode, .gstep-next) { display: none; }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]) .gstep-line { flex: 1; min-width: 0; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.ggoal[aria-expanded="true"]) .gstep:not([data-all]) .gstep-note { display: none; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]), .ggoal[aria-expanded="true"])) .guide,
+.hud[data-form="tall"][data-short] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]) .gstep:not([data-all]) .gstep-note { display: none; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]), .gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide,
 .hud[data-form="tall"][data-short] .gstep[data-tone="led"]:not([data-all]):not(:has([data-act="skip"]:not([hidden]))),
 .hud[data-form="tall"][data-short] .ph-cards:has(.dock:not([hidden])) .gstep:not([data-all]) { display: none; }
 

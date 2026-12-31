@@ -7,7 +7,7 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] :is(.lcol, .rcol, .bottom, .tr, .tc .alt, .helpbtn, .kbcap, .gpilot, .gkeys .hint) { display: none; }
 .hud[data-form] button { min-height: var(--hit); min-width: var(--hit); touch-action: manipulation; }
 /* (No key is named to somebody who has none. What is left names a control on the glass.) */
-.hud[data-form] .kbd { display: none; font-size: 0.95em; }
+.hud[data-form] .kbd { display: none; font-size: max(11px, 0.95em); }
 .hud[data-form] :is(.gkeys, .ggoals li) .kbd { display: inline-block; }
 .hud .ph { display: none; }
 .hud[data-form] .ph { display: contents; }
@@ -69,15 +69,15 @@ export const PHONE_CSS = /* css */ `
 .hud[data-short] .gcard:has(.ggoals:not([hidden]) .ggoal):not(:has(.ggoal[aria-expanded="true"])) > .gtext { display: none; }
 .hud[data-tight] .ggoals:not(:has([aria-expanded="true"])) { flex-direction: row; gap: calc(6 * var(--pt)); margin-top: calc(4 * var(--pt)); }
 .hud[data-tight] .ggoals:not(:has([aria-expanded="true"])) > * { flex: 1 1 0; min-width: 0; display: flex; }
-.hud[data-tight] .ggoals .ggoal[aria-expanded="false"] { min-width: 0; padding: 2px calc(5 * var(--pt)); font-size: 0.86em; line-height: 1.12; text-align: center; overflow: hidden; }
+.hud[data-tight] .ggoals .ggoal[aria-expanded="false"] { min-width: 0; padding: 2px calc(5 * var(--pt)); font-size: max(11px, 0.86em); line-height: 1.12; text-align: center; overflow: hidden; }
 /* (How one of them is done: held across, as far as the sheet reaches while no news stands there; upright, down to the controls, under the news. Whoever reads it works them at the same time.) */
 .hud[data-tight] .gcard:has(.ggoal[aria-expanded="true"]) { padding-right: calc(10 * var(--pt)); }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) { margin: 0; }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) ol { margin-top: 2px; line-height: 1.3; }
-.hud[data-form="wide"][data-tight] .ph-cards:has(.ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))):not(:has(~ .ph-notes :is(.gstep, .toast, .notice, .fr-line, .fr-prompt):not([hidden]))) { width: calc(var(--sx) - 18 * var(--pt) - env(safe-area-inset-left, 0px)) !important; }
+.hud[data-form="wide"][data-tight] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))):not(:has(~ .ph-notes :is(.gstep, .toast, .notice, .fr-line, .fr-prompt):not([hidden]))) { width: calc(var(--sx) - 18 * var(--pt) - env(safe-area-inset-left, 0px)) !important; }
 .hud[data-tight]:is([data-form="wide"], [data-short]) .ggoals:has([aria-expanded="true"]) > div { display: grid; grid-template-columns: calc(92 * var(--pt)) minmax(0, 1fr); gap: calc(8 * var(--pt)); }
 .hud[data-tight]:is([data-form="wide"], [data-short]) .ggoals .ggoal[aria-expanded="true"] { position: sticky; top: 0; align-self: start; flex-direction: column; align-items: flex-start; gap: 2px; padding: calc(5 * var(--pt)) calc(7 * var(--pt)); line-height: 1.15; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))) { z-index: 7; height: calc(var(--sh) - 78 * var(--pt)) !important; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]):not(:has(.dock:not([hidden]))) { z-index: 7; height: calc(var(--sh) - 78 * var(--pt)) !important; }
 /* (While one says where to go nobody is shown what to do next.) */
 .hud[data-form]:has(~ .goal .goal-panel:not([hidden])) .guide { display: none; }
 /* (Without the room for it all: what to do, the dot, and the numbers one line has. Use on the glass is the button, and stands here only while there is no dot.) */
@@ -91,7 +91,7 @@ export const PHONE_CSS = /* css */ `
 .hud[data-tight] .gcard.dock :is(.dk-row:nth-child(3), .dk-row:nth-child(4), .dk-row:first-child > span) { display: none; }
 .hud[data-tight] .gcard.dock .dk-do { grid-area: 1 / 2 / 3; align-self: center; margin: 0; }
 .hud[data-tight] .gcard.dock .dk-scope:not([hidden]) + .gtext + .dk-do { display: none; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.toast, .fr-prompt:not([hidden])):not(:has(.ggoal[aria-expanded="true"])) .guide, .hud[data-short] .notice { display: none; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.toast, .fr-prompt:not([hidden])):not(:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide, .hud[data-short] .notice { display: none; }
 .hud .ph-notes { display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--pt)); }
 /* (The app's own line has its places for a desk in its style.) */
 .hud .ph [data-app-status] { position: static !important; transform: none !important; flex: none !important; white-space: normal !important; max-width: 100%; }
@@ -115,7 +115,7 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form="tall"]:has(~ .goal[data-form="tall"] .goal-panel[data-kind="plan"]:not([hidden])) .ph-sheet { max-height: calc(38dvh - var(--sy) - 6px); }
 /* (With a large text a word needs a wider key, and a row has fewer.) */
 .hud .ph-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(58 * var(--pt) * max(1, 0.66 * var(--text, 1))), 1fr)); gap: calc(6 * var(--pt)); }
-.hud .ph-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: max(var(--hit), calc(48 * var(--pt))); padding: 3px 1px; font-weight: 600; font-size: 0.86em; }
+.hud .ph-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: max(var(--hit), calc(48 * var(--pt))); padding: 3px 1px; font-weight: 600; font-size: max(11px, 0.86em); }
 .hud .ph-act svg { width: calc(20 * var(--pt)); height: calc(20 * var(--pt)); }
 .hud .ph-act.on { background: var(--good); border-color: var(--good); color: #04121a; text-shadow: none; }
 .hud .ph-act.lead { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(85, 212, 255, 0.6); }
@@ -126,6 +126,8 @@ export const PHONE_CSS = /* css */ `
 .hud .ph-panels { display: flex; flex-direction: column; gap: calc(7 * var(--pt)); }
 .hud[data-form] .ph-panels :is(.lcol, .rcol, .tr) { display: flex; position: static; width: 100%; max-height: none; }
 .hud[data-form] .ph-panels .tr { flex-wrap: wrap; }
+.hud[data-form] .ph-panels .ptitle { font-size: max(11px, 0.78em); }
+.hud[data-form] .ph-panels :is(.ut, .sn, .meta) { font-size: max(11px, 0.82em); }
 .hud[data-form] .ph-panels :is(.orbit, .warp button) { display: none; }
 .hud[data-form] .ph-panels .stages { overflow: visible; }
 .hud[data-form] .ph-panels .tile.next { min-height: var(--hit); }

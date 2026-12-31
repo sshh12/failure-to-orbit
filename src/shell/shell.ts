@@ -303,7 +303,13 @@ export function createShell(deps: ShellDeps): Shell {
   const linkUp = (): boolean => linkReachable(deps.lobby.stores.link.get().state);
 
   const send = (e: ShellEvent): void => {
+    const practised = practiceOn();
     if (!machine.send(e)) return;
+    // (A pad that was picked in the one universe is none of the other's.)
+    if (byHand() && practiceOn() !== practised) {
+      Object.assign(sel, { siteId: null, padId: null, padTaken: false });
+      start.before = null;
+    }
     dirty = true;
     byScreen = true;
     // A change of screen is drawn AT ONCE: the next key acts on what the player sees.

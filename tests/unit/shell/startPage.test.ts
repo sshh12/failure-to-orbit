@@ -362,6 +362,19 @@ describe('the way back to a ship on a phone', () => {
     expect(p.launches.map((r) => r.site)).toEqual([site]);
   });
 
+  it('starts in the one universe from the pad it offers, whatever was picked in the other', async () => {
+    const p = await phone({ callsign: 'PLOVER-7' });
+    await p.press('title-fly');
+    await p.press('practice');
+    await p.press('pad-change');
+    const picked = p.all('pad-').filter((f) => f !== 'pad-change').pop()!;
+    await p.press(picked);
+    await p.press('leave-practice');
+    await p.press('launch-commit');
+    expect(p.launches).toHaveLength(1);
+    expect(p.launches.map((r) => `pad-${r.site}-${r.pad}`)).not.toEqual([picked]);
+  });
+
   it('is there beside the friend whose link was opened', async () => {
     const p = await phone({ callsign: 'PLOVER-7', friend: 'MIRA', ships: ships() });
     await p.press('title-fly');

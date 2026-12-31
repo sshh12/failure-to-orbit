@@ -98,9 +98,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let laid: readonly PlacedItem[] | null = null;
   let showsBall = true;
   let clock = 0;
-  /** When the hands last worked the ship that Auto flies, and when they took it; -Infinity: not yet. */
+  /** When the hands last worked the ship that Auto flies, and when it was theirs again; -Infinity: not yet. */
   let handsAt = -Infinity;
   let tookAt = -Infinity;
+  let flew = false;
   let alone = false;
   let aloneSince = -Infinity;
   /** When Auto asked something that a second tap answers. */
@@ -186,7 +187,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
     else if (name === 'auto') {
       if (clock - Math.max(tookAt, aloneSince) < HURRIED) return;
-      if (planned()) tookAt = clock;
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
       input.trigger(ACTIONS['auto']!);
@@ -348,6 +348,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
       clock = f.now / 1000;
+      if (flew && !plan) tookAt = clock;
+      flew = plan;
       if (!plan) handsAt = askedAt = -Infinity;
       else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
       const had = alone;

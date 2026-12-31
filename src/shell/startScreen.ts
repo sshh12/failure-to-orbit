@@ -196,9 +196,12 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   // ---- the callsign of a pilot who has none
   const choice = unnamed && deps.identity ? callsignChoice(ctx, deps.identity, x.flow, () => paint(), x.named) : null;
   if (choice && x.flow.name === '' && x.flow.typedAt === 0) x.flow.name = deps.identity!.generate();
-  const typed = choice ? callsignField(x.flow, choice) : null;
-  // (No account is made of half a name: Launch is pressed again when it stands.)
-  typed?.field.addEventListener('input', () => (memory.asked = false), { capture: true });
+  /** (No account is made of half a name, nor of another one than stood there when Launch was pressed.) */
+  const rename = choice && ((name: string, byLetter?: boolean): void => {
+    memory.asked = false;
+    choice.set(name, byLetter);
+  });
+  const typed = choice && rename ? callsignField(x.flow, { ...choice, set: rename }) : null;
   const naming = el('div', 'sh-fieldset');
   const callsign = choice
     ? S.row('callsign-change', 'sh-none', '', 'Your callsign: others see it', 'Change', null, () => {
@@ -209,9 +212,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
         typed!.field.select();
       })
     : null;
-  // (Another name than the one that stood there when Launch was pressed.)
-  naming.addEventListener('click', (e) => void ((e.target as HTMLElement).closest('button') && (memory.asked = false)), { capture: true });
-  if (typed && choice) naming.append(el('div', 'sh-label', 'Your callsign'), typed.field, typed.verdict, el('div', 'sh-btns', S.button('callsign-generate', 'Suggest another', () => choice.set(deps.identity!.generate()))));
+  if (typed && rename) naming.append(el('div', 'sh-label', 'Your callsign'), typed.field, typed.verdict, el('div', 'sh-btns', S.button('callsign-generate', 'Suggest another', () => rename(deps.identity!.generate()))));
   /** (A name nobody typed is not the player's to defend: when it is taken, another is suggested.) */
   const paint = (): void => {
     if (!choice || !typed || !callsign) return;
@@ -248,12 +249,17 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   const gone = !ctx.practice ? newestFirst(deps.lobby.stores.removedShips?.get() ?? [])[0] : undefined;
   const lost = gone ? S.row('ship-lost', 'sh-none', playerText(gone.name, S.NAME_MAX), '', 'Why', null, () => ((sel.shipId = null), ctx.send({ type: 'tab', tab: 'ships' }))) : null;
 
+  /** Whoever looks at something else first presses Launch again. */
+  const instead = (run: () => void) => (): void => {
+    memory.asked = false;
+    run();
+  };
   const goBack = (s: ShipRecord): void => {
     const why = closed();
     if (why !== null) ctx.note(why);
     else ctx.resume(s.vesselId, s.name);
   };
-  const back = own && !ship ? S.row('return', 'sh-none', playerText(own.name, S.NAME_MAX), '', 'Return', null, () => goBack(own)) : null;
+  const back = own && !ship ? S.row('return', 'sh-none', playerText(own.name, S.NAME_MAX), '', 'Return', null, instead(() => goBack(own))) : null;
 
   let title: HTMLElement;
   const where_ = el('span', '', '');
@@ -264,17 +270,11 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   else if (unnamed) title = head('Your first flight', 'All is chosen for you. Launch, or change it.');
   else title = head('A new flight', null);
 
-  /** Whoever looks at something else first presses Launch again. */
-  const instead = (run: () => void) => (): void => {
-    memory.asked = false;
-    run();
-  };
-  // (A pad of the one universe is none of the other's.)
-  const practise = instead(() => ((sel.padTaken = false), ctx.startPractice()));
+  const practise = instead(ctx.startPractice);
   const newOne = S.button('launch-commit', '', fly);
   const links = el('div', 'sh-btns sh-links');
   if (ready) links.append(S.button('pad-give-up', 'Give the pad up', () => x.ready()?.giveUp()));
-  if (ctx.practice) links.append(S.button('leave-practice', 'Back to the shared universe', instead(() => ((sel.padTaken = false), x.live()))));
+  if (ctx.practice) links.append(S.button('leave-practice', 'Back to the shared universe', instead(x.live)));
   else {
     const invites = deps.friends?.join ?? null;
     if (friend !== null) links.append(S.button('fly-alone', 'Fly on your own', instead(() => ((sel.friend = null), (sel.slot = { kind: 'live' }), ctx.rebuild()))));
