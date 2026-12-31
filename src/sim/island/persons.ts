@@ -13,6 +13,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { Profile } from '../control/stations';
+import { onFeet } from '../person/afloat';
 import { decodePerson } from '../person/codec';
 import { handOver, sameFrame } from '../person/frames';
 import { handsOf, heldTo, letGoOf, newHands } from '../person/hands';
@@ -507,6 +508,7 @@ export function applyDeed(island: IslandImpl, account: string, op: PersonOp): st
       if (way !== null) begin(p, way);
       else {
         into(p, op.frame, at);
+        onFeet(p);
         p.p = v3.clone(op.p);
         p.v = v3.zero();
         p.mode = 'stand';
@@ -531,6 +533,8 @@ export function applyDeed(island: IslandImpl, account: string, op: PersonOp): st
       if (at.now(op.frame) === null) return 'There is no such place here';
       getUp(island, s);
       into(p, op.frame, at);
+      // (They are put there by their soles.)
+      onFeet(p);
       p.p = v3.clone(op.p);
       p.body.hurt = p.timers.hurt = p.k = 0;
       const up = op.frame.kind === 'body' ? v3.normalize(op.p) : at.room(op.frame, op.p)?.up;

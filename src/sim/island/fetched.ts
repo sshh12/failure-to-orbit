@@ -1,9 +1,9 @@
 /** WHERE SOMEBODY IS FETCHED TO who is in the water or drifts: judged from everything that is here, once, when they ask or their time is up. */
 import type { PartKey } from '@/core/contracts/ids';
 import { v3 } from '@/core/math/vec3';
-import { placeIn } from '../person/frames';
+import { falling, placeIn } from '../person/frames';
 import { partFrame } from '../person/hold';
-import { astray, type Berth, FETCHED_WITHIN, nearest, shoreNear } from '../person/rescue';
+import { type Berth, FETCHED_WITHIN, nearest, shoreNear } from '../person/rescue';
 import type { PartRuntime } from '../vessel/types';
 import type { Way } from './boarding';
 import type { IslandImpl } from './island';
@@ -31,11 +31,20 @@ function berths(island: IslandImpl, at: Surroundings, { person: p }: Somebody, m
   return out;
 }
 
+/**
+ * They swim, or drift outside of everything. Whoever is in the air over ground or sea is not astray: they come down, and being fetched
+ * would save them from the fall, or carry them where they like for a jump.
+ */
+function astray({ person: p }: Somebody, at: Surroundings): boolean {
+  if (p.body.hurt >= 1) return false;
+  return p.mode === 'swim' || (p.mode === 'float' && p.frame.kind !== 'body' && at.room(p.frame, p.p) === null && !falling(at.height(p.frame, p.p)));
+}
+
 /** What comes of it, or one sentence. */
 export function fetchedTo(island: IslandImpl, s: Somebody): Way | string {
   const { person: p } = s;
-  if (!astray(p.mode) || p.body.hurt >= 1) return 'Only for whoever is adrift';
   const at = around(island);
+  if (!astray(s, at)) return 'Only for whoever is adrift';
   const berth = nearest(berths(island, at, s, island.deps.rules.person!.rescue.mark));
   if (berth !== null) return { op: { op: 'woke', frame: berth.frame, p: berth.p }, door: null };
   const base = island.frames.base(island.bodyId);

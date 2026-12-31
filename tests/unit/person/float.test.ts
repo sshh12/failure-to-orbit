@@ -18,7 +18,7 @@ import { stepPerson } from '@/sim/person/step';
 import type { BodyInput, PersonEvents, PersonWorld } from '@/sim/person/stride';
 import { assembleVessel, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { flatTerrain } from '../session/fixtures';
-import { input, islandAt, loadLibrary, setup, TICK0, type Setup } from '../sim-island/helpers';
+import { input, islandAt, loadLibrary, orbiter, setup, TICK0, type Setup } from '../sim-island/helpers';
 
 const DT = 1 / 30;
 const DEG = Math.PI / 180;
@@ -215,10 +215,10 @@ describe('outside', () => {
     return Infinity;
   }
 
-  it('a pack brings somebody forty metres out and back to the hatch, and a hand let go stands still beside the ship', () => {
+  it('a pack brings somebody twenty-five metres out and back to the hatch, and a hand let go stands still beside the ship', () => {
     const w = ship(coasting, HULL);
     const p = atTheHatch();
-    expect(goTo(w, p, v3.new(44, 0, 0), 90)).toBeLessThan(60);
+    expect(goTo(w, p, v3.new(29, 0, 0), 90)).toBeLessThan(45);
     expect(p.frame).toEqual(SHIP);
     const out = v3.clone(p.p);
     run(w, p, {}, 60);
@@ -233,12 +233,36 @@ describe('outside', () => {
     expect(spent).toBeLessThan(SUIT.pack / 2);
   });
 
+  it('forty metres out the line is taut: a pack goes there, and let go they are brought back to where it is slack for nothing', () => {
+    const w = ship(coasting, HULL);
+    const p = atTheHatch();
+    for (let t = 0; t < 90 && p.p.x < 44; t++) run(w, p, { moveY: 1 }, 1);
+    expect(p.p.x).toBeGreaterThan(44);
+    run(w, p, {}, 5);
+    const pack = p.body.pack;
+    run(w, p, {}, 60);
+    // (Slack again, the pack stops them.)
+    expect(pack - p.body.pack).toBeLessThan(1.2);
+    expect(p.p.x).toBeLessThan(3.2 + RULES.tether.length);
+    expect(v3.len(p.v)).toBeLessThan(0.01);
+    expect(goTo(w, p, HATCH, 90)).toBeLessThan(60);
+  });
+
+  it('no pack flies off the line', () => {
+    const w = ship(coasting, HULL);
+    const p = atTheHatch();
+    run(w, p, { moveY: 1, run: true }, 200, () => expect(p.frame).toEqual(SHIP));
+    expect(p.body.pack).toBe(0);
+    run(w, p, {}, 200);
+    expect(p.p.x).toBeLessThan(3.2 + RULES.tether.length + 0.1);
+  });
+
   it('is as good beside a ship that turns', () => {
     const w = ship((t) => ({ p: v3.new(7500 * t, 0, 0), q: quat.fromAxisAngle(v3.unitZ(), 0.3 * DEG * t) }), HULL);
     const p = atTheHatch();
-    expect(goTo(w, p, v3.new(44, 0, 0), 90)).toBeLessThan(60);
+    expect(goTo(w, p, v3.new(29, 0, 0), 90)).toBeLessThan(45);
     run(w, p, {}, 30);
-    expect(v3.dist(p.p, v3.new(44, 0, 0))).toBeLessThan(0.6);
+    expect(v3.dist(p.p, v3.new(29, 0, 0))).toBeLessThan(0.6);
     expect(goTo(w, p, HATCH, 90)).toBeLessThan(60);
   });
 
@@ -251,6 +275,20 @@ describe('outside', () => {
     expect(far).toBeGreaterThan(RULES.tether.length);
     expect(far).toBeLessThan(RULES.tether.length + 20);
     expect(p.p.x).toBeLessThan(20);
+  });
+
+  it('the line holds whoever left as fast as a pack flies, and does not throw them at the ship', () => {
+    const w = ship(coasting, HULL);
+    const p = atTheHatch({ body: { ...suited(), pack: 0 }, v: v3.new(5, 0, 0) });
+    let [far, back] = [0, 0];
+    run(w, p, {}, 240, () => {
+      far = Math.max(far, p.p.x);
+      back = Math.max(back, -p.v.x);
+    });
+    expect(p.frame).toEqual(SHIP);
+    expect(far).toBeLessThan(150);
+    expect(back).toBeLessThan(1.1);
+    expect(p.p.x).toBeLessThan(RULES.tether.length);
   });
 
   it('a craft that comes near is what one is beside, and stays it until another is nearer', () => {
@@ -267,6 +305,87 @@ describe('outside', () => {
     w.outside = (ref, x) => (ref.kind === 'part' ? Math.max(0, x.x - 3.2) : Infinity);
     run(w, p, {}, DT);
     expect(p.frame).toEqual(SHIP);
+  });
+});
+
+describe('in orbit', () => {
+  const R = 6.371e6 + 400e3;
+  /** An island 400 km up with a ship in it, and somebody `off` metres from her in her axes, in the frame given. */
+  function space(off: Vec3, frame: 'ship' | 'free', more: Partial<Person> = {}): { island: Island; ship: Vessel; ann: () => Person; hands: (v: Record<string, number>) => void; go: (seconds: number, v?: Record<string, number>) => void } {
+    const { mu } = s.system.body('earth');
+    const island = islandAt(s, 'earth');
+    const it = orbiter(s.defs, 'ship', 2, mu, R);
+    island.add(it, { pilot: 'x', attended: true });
+    const place: Partial<Person> = frame === 'ship'
+      ? { frame: { kind: 'part', craft: it.crafts[0]!.craftId, part: it.parts[0]!.instanceId }, p: off }
+      : { frame: { kind: 'orbit', body: 'earth' }, p: v3.add(it.r, off), v: v3.clone(it.v) };
+    expect(island.applyInput(input(island.tick, { kind: 'enter', person: encodePerson(newPerson({ id: 'ann', account: 'ann', mode: 'air', body: suited(), ...place, ...more })) } as never, 'ann'))).toMatchObject({ accepted: true });
+    const { def, number } = controlProfiles(s.defs).get('body')!;
+    const hands = (v: Record<string, number>): void => void island.applyInput(input(island.tick, { kind: 'controls', station: 0, controls: { profile: number, values: def.channels.map((c) => v[c.id] ?? 0) } } as never, 'ann'));
+    const go = (seconds: number, v?: Record<string, number>): void => {
+      for (let k = 0; k < seconds * 120; k++) {
+        if (v !== undefined && k % 12 === 0) hands(v);
+        island.step();
+      }
+    };
+    return { island, ship: it, ann: () => island.person('ann')!.person as Person, hands, go };
+  }
+
+  it('with no craft near one floats, looks over the head and stays so', () => {
+    const { ann, hands, go } = space(v3.new(0, 0, 1000), 'free');
+    go(1);
+    expect(ann()).toMatchObject({ mode: 'float', frame: { kind: 'orbit' } });
+    const up = v3.clone(ann().up);
+    for (let n = 1; n <= 12; n++) {
+      hands({ tilt: 2048 * n });
+      go(0.1);
+    }
+    expect(v3.angle(ann().up, up) / DEG).toBeCloseTo(135, 0);
+    go(5, { tilt: 2048 * 12 });
+    expect(v3.angle(ann().up, up) / DEG).toBeCloseTo(135, 0);
+  });
+
+  it('a pack pushes there as long as it lasts, and nothing else does', () => {
+    const { ship: craft, ann, go } = space(v3.new(0, 0, 1000), 'free');
+    go(1);
+    const speed = (): number => v3.dist(ann().v, craft.v);
+    const [still, full] = [speed(), ann().body.pack];
+    go(10, { moveY: 127 });
+    const spent = full - ann().body.pack;
+    expect(spent).toBeCloseTo(10 * SUIT.packAccel, 0);
+    expect(Math.abs(speed() - still - spent)).toBeLessThan(0.1);
+    const empty = space(v3.new(0, 0, 1000), 'free', { body: { ...suited(), pack: 0 } });
+    empty.go(1);
+    const before = v3.dist(empty.ann().v, empty.ship.v);
+    empty.go(10, { moveY: 127 });
+    expect(Math.abs(v3.dist(empty.ann().v, empty.ship.v) - before)).toBeLessThan(0.05);
+  });
+
+  it('whoever loses the craft beside them floats on, and has their pack', () => {
+    const { island, ship: craft, ann, go } = space(v3.new(20, 0, 0), 'ship');
+    go(1);
+    expect(ann()).toMatchObject({ mode: 'float', frame: { kind: 'part' } });
+    expect(island.applyInput(input(island.tick, { kind: 'remove', vesselId: craft.id } as never, 'host')).accepted).toBe(true);
+    go(1);
+    expect(ann()).toMatchObject({ mode: 'float', frame: { kind: 'orbit' } });
+    const full = ann().body.pack;
+    go(5, { moveY: 127 });
+    expect(full - ann().body.pack).toBeCloseTo(5 * SUIT.packAccel, 0);
+  });
+
+  it('whoever is fetched while afloat is put on their feet on the mark, and not in the deck', () => {
+    const { island, ann, go } = space(v3.new(0, 0, 1000), 'free');
+    const boat = assembleVessel(s.defs, 'rescue-boat', { craft: { craftId: 'boat', joinedTick: TICK0, ids: seededCraftIds() } });
+    boat.r = v3.new(R, 0, 1300);
+    boat.v = v3.new(0, Math.sqrt(s.system.body('earth').mu / R), 0);
+    island.add(boat, { pilot: 'y', attended: true });
+    go(1);
+    expect(ann().mode).toBe('float');
+    const action = controlProfiles(s.defs).get('body')!.def.actions.findIndex((a) => a.does === 'rescue');
+    expect(island.applyInput(input(island.tick, { kind: 'act', station: 0, action, arg: { kind: 'none' } } as never, 'ann'))).toMatchObject({ outcome: { ok: true } });
+    const mark = boat.parts.flatMap((p) => p.def.form?.marks ?? []).find((m) => m.id === RULES.rescue.mark)!;
+    expect(v3.dist(ann().p, v3.fromTuple(mark.at))).toBeLessThan(1e-6);
+    expect(ann().q).toBeNull();
   });
 });
 
@@ -302,6 +421,15 @@ describe('in the water', () => {
     expect(v3.len(p.v)).toBeCloseTo(RULES.swim.speed, 2);
   });
 
+  it('somebody who comes down floating swims, and does not sink', () => {
+    const w = sea();
+    const p = swimmer();
+    goAfloat(p);
+    run(w, p, {}, 8);
+    expect(p.mode).toBe('swim');
+    expect(p.p.z + RULES.size.eye).toBeGreaterThan(10);
+  });
+
   it('in shallow water they stand up and walk ashore', () => {
     // A beach from 3 m under the water to 1 m over it.
     const w = sea([{ frame: HALL, at: v3.new(12, 0, 8), half: v3.new(10, 5, 1), turn: quat.fromAxisAngle(v3.unitY(), -14 * DEG), surface: 0 }]);
@@ -319,8 +447,8 @@ describe('overboard', () => {
   });
   const north = (metres: number): Vec3 => v3.normalize(v3.new(Math.cos(0.4 + metres / 6.371e6), 0, Math.sin(0.4 + metres / 6.371e6)));
 
-  function island(boatAt: number | null): { sea: Island; boat: Vessel | null } {
-    const i = islandAt(sea, 'earth');
+  function island(boatAt: number | null, of: Setup = sea, ground = 0): { sea: Island; boat: Vessel | null } {
+    const i = islandAt(of, 'earth');
     const ut = i.ut;
     const { radius } = sea.system.body('earth');
     const turn = sea.system.orientation('earth', ut);
@@ -338,7 +466,7 @@ describe('overboard', () => {
       i.add(boat, { pilot: 'skipper', attended: true });
     }
     const up = north(0);
-    const p = newPerson({ id: 'ann', account: 'ann', frame: { kind: 'body', body: 'earth' }, mode: 'air', p: v3.scale(up, radius + 1), up });
+    const p = newPerson({ id: 'ann', account: 'ann', frame: { kind: 'body', body: 'earth' }, mode: 'air', p: v3.scale(up, radius + ground + 1), up });
     expect(i.applyInput(input(i.tick, { kind: 'enter', person: encodePerson(p) } as never, 'ann'))).toMatchObject({ accepted: true });
     return { sea: i, boat };
   }
@@ -380,6 +508,19 @@ describe('overboard', () => {
     both(2);
     expect(ann(i)).toMatchObject({ mode: 'stand', frame: { kind: 'part', craft: 'boat' } });
     expect(JSON.stringify(ann(twin))).toBe(JSON.stringify(ann(i)));
+  });
+
+  it('nobody is fetched off dry land, not in a jump either', () => {
+    const dry: Setup = { ...s, deps: { ...s.deps, terrain: flatTerrain(s.defs, { earth: 3 }) } };
+    const { sea: i } = island(1800, dry, 3);
+    for (let k = 0; k < 240; k++) i.step();
+    expect(ann(i).mode).toBe('stand');
+    expect(help(i)).toMatchObject({ outcome: { ok: false, reason: 'Only for whoever is adrift' } });
+    const { def, number } = controlProfiles(s.defs).get('body')!;
+    i.applyInput(input(i.tick, { kind: 'controls', station: 0, controls: { profile: number, values: def.channels.map((c) => (c.id === 'buttons' ? 1 : 0)) } } as never, 'ann'));
+    for (let k = 0; k < 24; k++) i.step();
+    expect(ann(i).mode).toBe('air');
+    expect(help(i)).toMatchObject({ outcome: { ok: false, reason: 'Only for whoever is adrift' } });
   });
 
   it('with nobody near is told so, and swims on', () => {

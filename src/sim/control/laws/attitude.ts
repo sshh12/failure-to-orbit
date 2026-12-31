@@ -7,14 +7,15 @@ import { HOVER_MEMORY, hovers, tooLight } from './hover';
 import { plain } from './levers';
 import { slides } from './slide';
 
-/** The level at which hands ask for speeds. */
+/** The levels at which the nose is only held, and at which hands ask for speeds. */
+const HELD = 'hold';
 export const BY_SPEED = 'velocity';
 
 export const attitude: AssistLaw = {
   id: 'attitude',
   setPoints: ['near', 'cutAtKg'],
   memory: HOVER_MEMORY,
-  plain: ['direct', 'hold'],
+  plain: ['direct', HELD],
   needs: [],
   refuses: (level, view) => (level === BY_SPEED ? tooLight(view) : null),
   step: (state, view, applied) => {
@@ -22,6 +23,8 @@ export const attitude: AssistLaw = {
     if (state.level !== BY_SPEED || state.drivers.includes('plan')) {
       if (state.memory['over'] || state.memory['high'] || state.memory['down']) state.memory['over'] = state.memory['high'] = state.memory['down'] = 0;
     } else if (slides(state, view, applied) || hovers(state, view, applied)) return;
+    // (It may have been asked for high up, where it is still good for thrusters: over the ground the station says what is so.)
+    else if (tooLight(view) !== null) state.level = HELD;
     plain(state, applied);
   },
 };

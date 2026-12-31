@@ -85,6 +85,8 @@ describe('a lander by thumb', () => {
       };
       stick(island, ship.id, { throttle: 0.5 });
       expect(level(island, VELOCITY)).toMatchObject({ outcome: { ok: true } });
+      // (22 t. Under 12.3 t its engine lifts it at the least it burns, and by speed it is refused.)
+      expect(ship.mp.mass).toBeGreaterThan(12_500);
       const seenThen: ReturnType<typeof at>[] = [];
       let down: ReturnType<typeof at> | null = null;
       let last = at();
@@ -142,6 +144,21 @@ describe('a lander by thumb', () => {
     expect(ship.throttle).toBe(0);
   });
 
+  it('asked for high up, such a craft is held as before when it comes near the ground, and the station says so', () => {
+    const defs = structuredClone(s.defs);
+    for (const part of Object.values(defs.parts)) for (const m of part.modules) if (m.type === 'engine' && m.throttleable) m.minThrottle = 0.9;
+    const { island, ship } = flying(600, v3.new(0, 0, -20), 0, 0, setup(defs));
+    stick(island, ship.id, { throttle: 0 });
+    run(island, 0.1);
+    expect(level(island, VELOCITY)).toMatchObject({ outcome: { ok: true } });
+    run(island, 1);
+    expect(island.seatOf(PILOT)!.station!.level).toBe('velocity');
+    run(island, 8);
+    expect(island.seatOf(PILOT)!.station!.level).toBe('hold');
+    expect(ship.throttle).toBe(0);
+    expect(level(island, VELOCITY).outcome?.reason).toMatch(/^Too light for its engine/);
+  });
+
   it('a page that is told of the station flies it as the server does', () => {
     const { island, ship } = flying(100, v3.new(4, 0, -2));
     stick(island, ship.id, { throttle: 0.5 });
@@ -158,8 +175,8 @@ describe('a lander by thumb', () => {
 });
 
 describe('a ferry by thumb', () => {
-  const out = (gap: number, lateral: number) => {
-    const sc = dockScene(s, 'c', (pa, pb) => ({ ...middle(pa, pb), gap, lateral, closing: 0 }));
+  const out = (gap: number, lateral: number, type: 'c' | 'h' = 'c') => {
+    const sc = dockScene(s, type, (pa, pb) => ({ ...middle(pa, pb), gap, lateral, closing: 0 }));
     give(sc.island, { kind: 'seat', vesselId: sc.b.id, aboard: true });
     expect(give(sc.island, { kind: 'command', vesselId: sc.b.id, command: { kind: 'rcs', on: true } }).outcome?.ok).toBe(true);
     const action = sc.island.seatOf(PILOT)!.profile!.actions.findIndex((a) => a.id === 'near');
@@ -175,8 +192,8 @@ describe('a ferry by thumb', () => {
     return { ...sc, way };
   };
 
-  it('docks from 50 m with the stick alone, seen a fifth of a second late', () => {
-    const { island, b, way } = out(50, 4);
+  it.each([['small', 'c'], ['large', 'h']] as const)('docks from 50 m at a %s port with the stick alone, seen a fifth of a second late', (_size, type) => {
+    const { island, b, way } = out(50, 4, type);
     const looks: Vec3[] = [];
     const quickest = { v: 0 };
     let last = way();

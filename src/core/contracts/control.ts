@@ -102,7 +102,10 @@ export interface AssistLaw {
   refuses?(level: string, view: AssistView): string | null;
   /** Names it needs in `VehicleDef.handling`; the loader checks them. */
   readonly needs: readonly string[];
-  /** 30 Hz. Reads the vessel and the set-points, writes `applied`. Pure over state + memory. It uses only forces the craft has. */
+  /**
+   * 30 Hz. Reads the vessel and the set-points, writes `applied`. Pure over state + memory. It uses only forces the craft has. A level it
+   * would refuse here it gives up by itself: `state.level` is another one then.
+   */
   step(state: StationState, view: AssistView, applied: number[]): void;
 }
 

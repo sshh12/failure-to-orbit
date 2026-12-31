@@ -3,7 +3,6 @@
  * by the authoritative island, from what is near then.
  */
 import type { FrameRef } from '@/core/contracts/frames';
-import type { PersonMode } from '@/core/contracts/person';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { sinCos, TURN } from './turns';
 
@@ -14,9 +13,6 @@ const RINGS = [15, 30, 60, 120, 250, 500, 1000, 1500, FETCHED_WITHIN];
 const PLACES = 24;
 /** Height of a shore over the highest water, m. */
 const DRY = 0.5;
-
-/** Those who may ask for it: everybody else has their feet, their hands or their seat. */
-export const astray = (mode: PersonMode): boolean => mode === 'swim' || mode === 'float' || mode === 'air' || mode === 'down';
 
 /** A mark somebody can be put at: where, and how far that is from them. */
 export interface Berth {

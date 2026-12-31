@@ -69,7 +69,8 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
   }
 
   const g = meanGravity(p, f0, world, dt);
-  let pull = v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
+  // (Whoever is in free space falls with it: its axes do not, and nothing of what they show is weight.)
+  let pull = p.frame.kind === 'orbit' ? v3.zero() : v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
 
   if (p.mode !== 'float') sway(p, pull, rules, dt);
   const carry = CARRIED[p.mode];

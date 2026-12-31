@@ -76,6 +76,9 @@ const CLEAR = 5;
 /** Under this height over ground without air a person belongs to the ground, m. */
 const LOW = 300;
 
+/** So near to ground, sea or air that whoever has no floor falls there. */
+export const falling = (h: ReturnType<Neighbourhood['height']>): boolean => h.air || h.ground < LOW;
+
 /** The frame of somebody without a floor: their old craft while they are about it, then the craft they are at, else the ground or free space. */
 export function frameOfTheLoose(p: Person, near: Neighbourhood, body: string): FrameRef {
   if (p.frame.kind === 'part' && near.outside(p.frame, p.p) <= CLEAR) return p.frame;
