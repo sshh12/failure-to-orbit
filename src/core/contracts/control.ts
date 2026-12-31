@@ -75,6 +75,8 @@ export type SetPoint =
 export interface StationState {
   key: PartKey;
   station: string;
+  /** Somebody sits there. */
+  manned: boolean;
   /** What is asked. */
   controls: Controls;
   /** What the modules get, integers of the same widths: the law's answer, held for its 4 ticks. */

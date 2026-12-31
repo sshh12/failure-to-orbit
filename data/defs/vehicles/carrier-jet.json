@@ -39,9 +39,9 @@
     "climb": 83.8,
     "ceiling": 12300,
     "glide": 6.94,
-    "bank": 0.519,
+    "bank": 0.52,
     "takeoffRun": 536,
     "rotateSpeed": 92.2,
-    "landingRun": 551
+    "landingRun": 539
   }
 }

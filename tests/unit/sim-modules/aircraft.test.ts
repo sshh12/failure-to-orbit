@@ -6,8 +6,10 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { decodeIsland, type AppliedOp } from '@/sim/island';
+import type { IslandImpl } from '@/sim/island/island';
+import { standUp } from '@/sim/island/seats';
 import { stepVessel } from '@/sim/vessel';
-import type { Flown } from '../../../tools/plan/flying';
+import { CRAFT, type Flown } from '../../../tools/plan/flying';
 import { replicaAgrees, stepBoth } from '../sim-island/helpers';
 import { controls, DT, loadLibrary, makeEnv } from '../sim-vessel/helpers';
 import { craft } from './craft';
@@ -31,6 +33,12 @@ const engineOf = (f: ReturnType<typeof flight>) => f.vessel.parts[0]!.modules.fi
 const attack = (f: ReturnType<typeof flight>): number => {
   const v = quat.rotateInv(f.vessel.q, f.vessel.aero.airVelocity);
   return Math.atan2(-v.z, v.y);
+};
+/** The pilot leaves their seat and stays about: every lever stands as it was left. */
+const getUp = (f: ReturnType<typeof flight>): void => {
+  const island = f.island as IslandImpl;
+  standUp(island, island.seats.get('pilot')!, false);
+  island.seats.delete('pilot');
 };
 const pathOf = (s: Flown): number => Math.asin(s.climb / s.speed);
 
@@ -127,6 +135,37 @@ describe('a light plane', () => {
     expect(Math.abs(f.read().bank)).toBeLessThan(5 * DEG);
   });
 
+  it.each([
+    [PLANE, 'gets out'],
+    [PLANE, 'leaves for good'],
+    [JET, 'gets out'],
+    [JET, 'leaves for good'],
+  ])('stops its engine and sleeps when whoever flew the %s %s and forgot it, a heading still held', (id, how) => {
+    const f = parked(id, 1);
+    f.hands({ power: 0 });
+    f.press('park');
+    f.keep('holdHeading', 1);
+    f.fly(8);
+    expect(engineOf(f)).toMatchObject({ lit: true });
+    if (how === 'gets out') getUp(f);
+    else expect(f.say({ kind: 'exit', account: 'pilot', vesselId: CRAFT }).accepted).toBe(true);
+    f.fly(60);
+    expect(engineOf(f)).toMatchObject({ lit: false, n1: 0 });
+    expect(f.vessel.hold?.kind).toBe('asleep');
+  });
+
+  it('flies on when nobody is at the stick any more in the air', () => {
+    const f = aloft(PLANE, 62);
+    f.hands({ power: 0.6 });
+    f.keep('holdHeading', 1);
+    f.fly(1);
+    getUp(f);
+    f.fly(60);
+    expect(engineOf(f)).toMatchObject({ lit: true });
+    expect(f.read().heading).toBeCloseTo(1, 2);
+    expect(Math.abs(f.read().height - 1500)).toBeLessThan(50);
+  });
+
   it('sleeps where it was parked, its engine off', () => {
     const f = parked(PLANE, 1);
     f.hands({ brake: 1 });
@@ -195,6 +234,51 @@ describe('whoever has the stick', () => {
     f.hands({ power: 0.5, pitch: 0.25, roll: -0.5 });
     f.fly(0.2);
     expect([f.given('pitch'), f.given('roll'), f.given('power')].map((x) => Number(x.toFixed(2)))).toEqual([0.25, -0.5, 0.5]);
+  });
+});
+
+describe('the quick flaps of the jet', () => {
+  /** On its way down to a runway, and how it flies then. */
+  const comingDown = (defsOf: DefLibrary) => {
+    const f = flight(defsOf, JET, { height: 900, speed: 72, pitch: 0.08, fuel: 0.6, levers: { engine: 1, flaps: 1, gear: 0, power: 0.4 } });
+    f.hands({ power: 0.4 });
+    f.keep('holdSpeed', 70);
+    f.keep('holdPath', -3 * DEG);
+    f.fly(30);
+    return f;
+  };
+  /** Seconds until nine tenths of the way from 3 degrees down to `to` are done. */
+  const answers = (f: ReturnType<typeof comingDown>, to: number): number => {
+    const from = pathOf(f.read());
+    f.keep('holdPath', to);
+    const start = f.read().time;
+    expect(f.fly(10, (s) => (pathOf(s) - from) / (to - from) > 0.9)).toBe(true);
+    return f.read().time - start;
+  };
+
+  it('bring it to another way down much sooner than its elevator alone, and rest again there', () => {
+    const jet = rolling[JET]!;
+    const part = jet.parts[JET]!;
+    const without = { ...jet, parts: { ...jet.parts, [JET]: { ...part, modules: part.modules.filter((m) => !(m.type === 'surface' && m.channel === 'dlc')) } } } as DefLibrary;
+    for (const to of [0, -6 * DEG]) {
+      const f = comingDown(jet);
+      expect(answers(f, to)).toBeLessThan(0.75 * answers(comingDown(without), to));
+      f.fly(10);
+      expect(Math.abs(pathOf(f.read()) - to)).toBeLessThan(0.1 * DEG);
+      expect(Math.abs(f.given('lift'))).toBeLessThan(0.05);
+    }
+  });
+
+  it('follow the stick at the lowest level, and stay in without the others', () => {
+    const f = comingDown(rolling[JET]!);
+    f.press('assist', { kind: 'number', value: 0 });
+    f.hands({ power: 0.4, pitch: 0.5 });
+    f.fly(0.1);
+    expect(f.given('lift')).toBeCloseTo(0.5, 1);
+    const fast = aloft(JET, 250);
+    fast.hands({ power: 0.6, pitch: 1 });
+    fast.fly(1);
+    expect(fast.given('lift')).toBe(0);
   });
 });
 

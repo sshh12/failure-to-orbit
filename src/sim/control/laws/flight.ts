@@ -40,6 +40,8 @@ const APPROACH = 1.3;
 const SLATS_OUT = [0.06, 0.2] as const;
 /** A hand off the middle by this much ends what was to be kept. */
 const MOVED = 0.05;
+/** Slower than this over what carries her she stands, m/s. */
+const STANDS = 0.5;
 
 /** What a hand on each stick takes from the assist. */
 const TAKES: readonly (readonly [stick: string, ids: readonly string[]])[] = [
@@ -95,6 +97,14 @@ function handTakes(state: StationState, levers: Levers): void {
   if (gone.length > 0 && state.setPoints.some((p) => gone.includes(p.id))) state.setPoints = state.setPoints.filter((p) => !gone.includes(p.id));
 }
 
+/** Nobody is at the stick, nor a plan, and she stands: her engine is stopped and nothing is kept any more, or it would idle for nobody until its tanks are dry. */
+function leftStanding(state: StationState, view: AssistView): void {
+  if (state.manned || state.goal !== null || !((view.support?.speed ?? Infinity) < STANDS)) return;
+  const engine = placesOf(view.profile).get('engine');
+  if (engine !== undefined) state.controls.values[engine.at] = 0;
+  if (state.setPoints.length > 0) state.setPoints = [];
+}
+
 const wayDown = (state: StationState): SetPoint | undefined => state.setPoints.find((p) => p.id === 'final');
 
 /** On the wheels: power and brakes as they are asked, the nose kept where it points while nobody turns it. */
@@ -120,8 +130,8 @@ function roll(state: StationState, view: AssistView, air: AirView | null, m: Mem
   levers.set('yaw', got.yaw);
 }
 
-/** Aloft: flown to what is asked. */
-function fly(view: AssistView, air: AirView, m: Memory, hands: Hands, levers: Levers, state: StationState, stall: number): void {
+/** Aloft: flown to what is asked. `flaps`: as far as they are let out. The quick ones are of use with them, and too much at speed. */
+function fly(view: AssistView, air: AirView, m: Memory, hands: Hands, levers: Levers, state: StationState, stall: number, flaps: number): void {
   const wish = handsMean(state, view, air, m, hands, stall);
   if (m.idle === 1) {
     wish.speed = null;
@@ -133,11 +143,13 @@ function fly(view: AssistView, air: AirView, m: Memory, hands: Hands, levers: Le
   levers.set('pitch', got.pitch);
   levers.set('roll', got.roll);
   levers.set('yaw', got.yaw);
+  levers.set('lift', flaps * got.lift);
   levers.set('power', m.idle === 1 ? 0 : (got.lever ?? Math.max(0, hands.power)));
   levers.set('airbrake', Math.max(got.brake, levers.asked('airbrake')));
 }
 
 function step(state: StationState, view: AssistView, applied: number[]): void {
+  leftStanding(state, view);
   state.controls.values.forEach((asked, i) => void (applied[i] = asked));
   const m = state.memory as Memory;
   const levers = leversOf(state, view, applied);
@@ -182,17 +194,20 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
   }
   const approach = view.handling['approachSpeed'];
   const stall = air === null ? 0 : stallSpeed(view, air);
-  const flaps = levers.asked('flaps');
+  let flaps = levers.asked('flaps');
   levers.set('slats', slats(air, flaps));
   if (state.level === view.profile.assist?.levels[0]) {
+    // (The stick has the quick flaps too, as if they were part of the elevator.)
+    levers.set('lift', flaps * hands.pitch);
     if (!aloft) levers.set('steer', steered(clamp(hands.roll + hands.yaw, -1, 1), speed));
   } else {
     if (flaps > 0) {
       const design = approach ?? APPROACH * stall;
-      levers.set('flaps', design > 0 ? flaps * (1 - clamp((speed / design - FLAPS_IN[0]) / (FLAPS_IN[1] - FLAPS_IN[0]), 0, 1)) : flaps);
+      if (design > 0) flaps *= 1 - clamp((speed / design - FLAPS_IN[0]) / (FLAPS_IN[1] - FLAPS_IN[0]), 0, 1);
+      levers.set('flaps', flaps);
     }
     if (wayDown(state) !== undefined && final.memory.length > 0) final.step(state, view, applied);
-    else if (aloft && air !== null) fly(view, air, m, hands, levers, state, stall);
+    else if (aloft && air !== null) fly(view, air, m, hands, levers, state, stall, flaps);
     else {
       const wish = air === null || !(speed > 1) ? 0 : handsMean(state, view, air, m, hands, stall).path;
       roll(state, view, air, m, hands, levers, wish, stall);

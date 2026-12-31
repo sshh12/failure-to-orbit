@@ -30,7 +30,7 @@ const PLAIN = { gMax: 3.8, gMin: -1.5 };
 const motion: AirMotion = { density: 0, sound: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, cx: 0, cy: 0, cz: 0, height: Infinity, ux: 0, uy: 0, uz: 1 };
 const force = new Float64Array(AIR_OUT);
 
-const STICKS: readonly string[] = ['pitch', 'roll', 'yaw'];
+const STICKS: readonly string[] = ['pitch', 'roll', 'yaw', 'dlc'];
 
 /** The largest angle of attack at which the flow holds and she still rolls, with her flaps as they stand and the sticks let go, in slow air. */
 const angles = new WeakMap<Airframe, Map<string, number>>();

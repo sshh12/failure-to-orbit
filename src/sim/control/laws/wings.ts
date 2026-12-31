@@ -26,11 +26,12 @@ export interface Wish {
 export const WINGS_MEMORY = ['load', 'rolling', 'busy', 'sag'] as const;
 export type WingsMemory = Record<(typeof WINGS_MEMORY)[number], number>;
 
-/** What the controls get, -1..1; `lever` 0..1, null when no speed was asked; `brake` 0..1: into the wind. */
+/** What the controls get, -1..1; `lever` 0..1, null when no speed was asked; `brake` 0..1: into the wind. `lift`: flaps that move at once, down above 0. */
 export interface Answer {
   pitch: number;
   roll: number;
   yaw: number;
+  lift: number;
   lever: number | null;
   brake: number;
   /** The path that can be flown now, rad: `Wish.path` as far as the craft can. */
@@ -50,6 +51,8 @@ const TRIED = 0.3;
 const LEAST_ANGLE = -0.12;
 /** Of the lift there is at most, what a level turn may use. */
 const TURN_LIFT = 0.85;
+/** A path wrong by this much, rad, has the quick flaps at their end: they mend it before the nose has come round. */
+const LIFTS_AT_ONCE = 0.04;
 /** Load may change by so much a second, g. */
 const LOAD_RATE = 4;
 /** Speeds over that of the stall: slower than the first is asked for by nobody, and under the second she goes down whatever is asked. */
@@ -90,6 +93,8 @@ function inverse(a: readonly number[], b: readonly number[], c: readonly number[
 
 export const carried = (air: AirView): boolean => air.q * air.refArea > CARRIED * air.weight;
 
+/** The quick flaps at rest: what the wing does without them is what she is flown by, and they come on top. */
+const AT_REST = { dlc: 0 };
 const o = new Float64Array(6);
 const p = new Float64Array(6);
 
@@ -102,7 +107,7 @@ export function loadNow(view: AssistView, air: AirView): number {
 /** Speed at which the wing as it stands carries the weight and no more, m/s. */
 export function stallSpeed(view: AssistView, air: AirView): number {
   const speed = Math.hypot(view.velocity.x, view.velocity.y, view.velocity.z);
-  air.trial({}, air.limits.alpha, 0, o);
+  air.trial(AT_REST, air.limits.alpha, 0, o);
   return speed * Math.sqrt(air.weight / Math.max(1, o[2]!));
 }
 
@@ -211,12 +216,14 @@ export function flyWings(view: AssistView, air: AirView, wish: Wish, m: WingsMem
   const cosPitch = Math.cos(attitude.pitch);
 
   // What the wings give now, for a little more angle, and at most.
-  air.trial({}, alpha + 0.02, beta, o);
+  air.trial(AT_REST, alpha + 0.02, beta, o);
   const more = o[2]!;
-  air.trial({}, alpha - 0.02, beta, o);
+  air.trial(AT_REST, alpha - 0.02, beta, o);
   const perAngle = Math.max(0.2 * air.q * air.refArea, (more - o[2]!) / 0.04);
-  air.trial({}, limits.alpha, beta, o);
+  air.trial(AT_REST, limits.alpha, beta, o);
   const most = Math.max(1, o[2]!);
+  air.trial(AT_REST, alpha, beta, o);
+  const wing = o[2]!;
   air.trial({}, alpha, beta, o);
   const lift = o[2]!;
   /** The air's force along the way flown, N: under 0, it brakes. */
@@ -234,7 +241,7 @@ export function flyWings(view: AssistView, air: AirView, wish: Wish, m: WingsMem
   if (Math.abs(off) < 0.02 && way === wish.path) m.sag = clamp(m.sag + SAG_RATE * off * dt, -SAG_MOST, SAG_MOST);
 
   const grip = gripOf(view, air);
-  if (grip === null) return { pitch: 0, roll: 0, yaw: 0, lever: wish.speed === null ? null : 1, brake: 0, path: way };
+  if (grip === null) return { pitch: 0, roll: 0, yaw: 0, lift: 0, lever: wish.speed === null ? null : 1, brake: 0, path: way };
   const [nod, lean, swing] = grip.quick as [number, number, number];
   const [pushPitch, pushRoll] = grip.push as [number, number, number];
 
@@ -243,7 +250,7 @@ export function flyWings(view: AssistView, air: AirView, wish: Wish, m: WingsMem
   m.load += clamp(wanted - m.load, -LOAD_RATE * g * dt, LOAD_RATE * g * dt);
   // (Ailerons and rudder at their end get their hold back with less of it: she lets go a little before she is rolled over.)
   const steep = limits.alpha * (1 - EASED * smooth(0.7, 1, m.busy));
-  const angle = clamp(alpha + (clamp(m.load, limits.gMin * g, limits.gMax * g) * mass - lift) / perAngle, LEAST_ANGLE, steep);
+  const angle = clamp(alpha + (clamp(m.load, limits.gMin * g, limits.gMax * g) * mass - wing) / perAngle, LEAST_ANGLE, steep);
 
   // BANK by a turn about the way flown, slower near the greatest angle and while ailerons and rudder have their hands full.
   const greatest = Math.acos(clamp(weight / (TURN_LIFT * most), 0.17, 1));
@@ -274,5 +281,7 @@ export function flyWings(view: AssistView, air: AirView, wish: Wish, m: WingsMem
     // (More than a little too fast with the engines at idle: the brakes of the airframe, if it has any.)
     if (lever < 0.01) brake = clamp(((air.thrustAt(0) - need) / weight - 0.03) * 4, 0, 1);
   }
-  return { pitch: nose, roll: wings, yaw: tail, lever, brake, path: way };
+  // (Down, they make the wing let go sooner.)
+  const quick = clamp(off / LIFTS_AT_ONCE, -1, 1 - smooth(0.7, 1, alpha / limits.alpha));
+  return { pitch: nose, roll: wings, yaw: tail, lift: quick, lever, brake, path: way };
 }
