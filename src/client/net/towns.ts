@@ -221,7 +221,7 @@ export class Towns {
       const { key } = body.modules[i]!;
       const was = before?.shown[before.at.get(module.craft) ?? -1];
       if (was?.module === module && was.entry.revision === key) return [was];
-      const kind = this.kindOf(own);
+      const kind = this.kindOf(own, doc.body);
       const turn = quat.fromTuple(module.q);
       const { origin } = kind;
       const tunnels = doc.links.flatMap((l) => {
@@ -242,13 +242,13 @@ export class Towns {
     return seen;
   }
 
-  private kindOf(own: Standing): Kind {
+  private kindOf(own: Standing, body: string): Kind {
     const { module, parts, sets } = own;
     const name = JSON.stringify([module.vehicle, module.design ?? null, module.parts]);
     let kind = this.kinds.get(name);
     if (kind === undefined) {
       if (this.kinds.size >= KINDS) this.kinds.clear();
-      const vessel = vesselOf(module, this.host.makers);
+      const vessel = vesselOf(module, body, this.host.makers);
       const [first] = parts;
       const rest: number[][] = [];
       const snapshots = vesselPartSnapshots(vessel).map((s, i) => {

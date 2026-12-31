@@ -1,12 +1,11 @@
 /**
- * `Island.outcomePending` MEANS WHAT IT SAYS (the lead's order of 2026-12-03, after the universe's F11 found it
- * true for a member that rests on another and is never told): an `outcome` operation of the member is due, not
- * yet reported, and a pose would not do meanwhile. Three states, on a real pair: TOUCHED THIS TICK (true), THE
- * OUTCOME TAKEN (the step that ended on the control tick has reported it: false), AT REST AFTER THE TELL (two
- * craft lying against each other in free fall; a piece lying awake on a vessel held on the ground, told at every
- * control tick; the same piece asleep; and that held vessel: false). `Island.inContact` says which members are
- * followed through a contact meanwhile.
+ * `Island.outcomePending`: an `outcome` operation of the member is due, not yet reported, and a pose would not do meanwhile. On real
+ * pairs: touched this tick (true), the outcome taken (the step that ended on the control tick has reported it: false), at rest after the
+ * tell (two craft lying against each other in free fall; a piece awake on another that stands on the ground; the same piece
+ * asleep: false), and on one that is held on the ground (never). `Island.inContact` says which members are followed
+ * through a contact meanwhile.
  */
+import { holdHere } from '@/sim/support/hold';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { utOfTick } from '@/sim/clock';
@@ -14,6 +13,7 @@ import type { AppliedOp } from '@/sim/island';
 import { applyPose, landedPose } from '@/sim/island/scenarioStart';
 import { assembleVessel, computeMassProps, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { approach, FERRY, STATION } from '../docking/scenes';
+import { box, yardSetup } from '../docking/stacks';
 import { islandAt, loadLibrary, setup, TICK0, type Setup } from './helpers';
 
 let defs: DefLibrary;
@@ -81,7 +81,7 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
     expect(outcomesAtRest).toBeLessThanOrEqual(2);
   });
 
-  it('on the ground: the held vessel is never due; the piece that lands on it is due while it settles and never again once it sleeps and has been told so', () => {
+  it('on a vessel held on the ground: nothing of the piece that lands on it is due or told, as a page has the same wall, but that it sleeps', () => {
     const stand = (vehicle: string, id: string, fired: number, clearance: number): Vessel => {
       const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: fired, craft: { craftId: id, ownerId: id, joinedTick: TICK0, ids: seededCraftIds() } });
       applyPose(v, landedPose(s.system, 'earth', 5, -52, v, utOfTick(TICK0), 0, clearance));
@@ -89,63 +89,63 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
       return v;
     };
     const base = stand(STATION, 'base', 4, 0);
-    base.hold = 'ground';
+    base.hold = holdHere('fixed');
     base.surface = 'landed';
-    base.anchor = null;
     const piece = stand(FERRY, 'piece', 6, 12.1 + 0.2);
     piece.hold = null;
     piece.surface = 'none';
-    piece.anchor = null;
     const island = islandAt(s, 'earth');
     island.recordOps = true;
     island.add(base);
     island.add(piece);
+    const told: string[] = [];
     let asleepAt = -1;
-    let toldAsleepAt = -1;
-    let pendingWhileSettling = 0;
-    let toldWhileSettling = 0;
-    let lyingTicks = 0;
-    let pendingWhileLying = 0;
-    let pendingAfter = 0;
-    let outcomesAfter = 0;
-    const before = island.counters.pairSubsteps;
-    let touchedAt = -1;
     for (let i = 0; i < 12 * 120; i++) {
-      const report = island.step();
-      // THE HELD VESSEL: the pass does not move it, no outcome is ever written of it for contact, and none is due.
-      expect(island.outcomePending('base'), `tick +${i}`).toBe(false);
-      expect(outcomesOf(report.ops)).not.toContain('base');
-      const sleeping = island.member('piece')!.vessel.hold === 'asleep';
-      if (touchedAt < 0 && island.counters.pairSubsteps > before) touchedAt = i;
-      if (!sleeping && touchedAt >= 0) {
-        if (island.outcomePending('piece')) pendingWhileSettling++;
-        if (outcomesOf(report.ops).includes('piece')) toldWhileSettling++;
-        // LYING AWAKE ON ITS SUPPORT (from a second after the touch until it sleeps): told at every control tick
-        // (a replica alone lets it fall), and NOT pending: its pose is a correction a replica takes meanwhile.
-        if (i > touchedAt + 120) {
-          lyingTicks++;
-          if (island.outcomePending('piece')) pendingWhileLying++;
-        }
-      }
-      if (sleeping && asleepAt < 0) asleepAt = i;
-      if (asleepAt >= 0 && toldAsleepAt < 0) {
-        for (const o of report.ops) if (o.body.op === 'outcome' && o.vesselId === 'piece' && o.body.outcomes.includes('asleep')) toldAsleepAt = i;
-      } else if (toldAsleepAt >= 0) {
-        // ASLEEP AND TOLD SO: not due, not told again, though it lies on the other vessel for good.
-        if (island.outcomePending('piece')) pendingAfter++;
-        outcomesAfter += outcomesOf(report.ops).length;
+      for (const o of island.step().ops) told.push(`${o.vesselId} ${o.body.op === 'outcome' ? o.body.outcomes.join() : o.body.op}`);
+      expect(['base', 'piece'].map((id) => island.outcomePending(id)), `tick +${i}`).toEqual([false, false]);
+      if (asleepAt < 0 && piece.hold !== null) asleepAt = i;
+    }
+    expect(asleepAt).toBeGreaterThan(120);
+    expect(told).toEqual(['piece asleep']);
+    expect(base.hold?.kind).toBe('fixed');
+  });
+
+  it('on one that stands there free: the piece that lands on it is told as it touches, no pose of it is withheld while it lies awake, and nothing is due once it sleeps', () => {
+    const yard = yardSetup(defs);
+    const land = { ...yard, deps: { ...yard.deps, terrain: s.deps.terrain } };
+    const island = islandAt(land, 'earth');
+    island.recordOps = true;
+    island.add(box(land, 'earth', 'container', 'base', 1.42));
+    for (let i = 0; i < 60; i++) island.step();
+    const piece = box(land, 'earth', 'container', 'piece', 1.42 + 2.5 + 0.2);
+    island.add(piece);
+    let touchedAt = -1;
+    let asleepAt = -1;
+    let toldSettling = 0;
+    let dueSettling = 0;
+    let pendingLying = 0;
+    let pendingAsleep = 0;
+    let toldAsleep = 0;
+    for (let i = 0; i < 12 * 120; i++) {
+      const told = outcomesOf(island.step().ops).includes('piece');
+      const due = island.outcomePending('piece');
+      if (touchedAt < 0 && piece.contact.anyContact) touchedAt = i;
+      if (asleepAt < 0 && piece.hold !== null) asleepAt = i;
+      if (touchedAt < 0) {
+        expect([told, due], `tick +${i}`).toEqual([false, false]);
+      } else if (asleepAt < 0) {
+        if (told) toldSettling++;
+        if (due) dueSettling++;
+        if (i > touchedAt + 60 && due) pendingLying++;
+      } else if (i > asleepAt + 4) {
+        if (due) pendingAsleep++;
+        if (told) toldAsleep++;
       }
     }
-    // The touch itself was pending (nothing a replica holds of the piece was known), the settling was told at the
-    // control ticks, and while it lay there awake no pose was withheld.
-    expect(pendingWhileSettling).toBeGreaterThanOrEqual(1);
-    expect(toldWhileSettling).toBeGreaterThan(30);
-    expect(lyingTicks).toBeGreaterThan(60);
-    expect(pendingWhileLying).toBe(0);
-    expect(asleepAt).toBeGreaterThan(120);
-    expect(toldAsleepAt).toBeGreaterThanOrEqual(asleepAt);
-    expect(toldAsleepAt - asleepAt).toBeLessThan(4);
-    expect(pendingAfter).toBe(0);
-    expect(outcomesAfter).toBe(0);
+    // (Told of the touch at the control tick, or due until it.)
+    expect(toldSettling).toBeGreaterThanOrEqual(1);
+    expect(dueSettling).toBeLessThan(4);
+    expect(asleepAt).toBeGreaterThan(touchedAt + 120);
+    expect([pendingLying, pendingAsleep, toldAsleep]).toEqual([0, 0, 0]);
   });
 });

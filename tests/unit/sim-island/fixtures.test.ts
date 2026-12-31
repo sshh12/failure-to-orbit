@@ -88,7 +88,7 @@ describe('a wall', () => {
 // ----------------------------------------------------------------------------------------------------------- roofs
 
 /** The legs' compression, m, and the hold of a lander that has come to rest. */
-const rest = (v: Vessel): { legs: number[]; hold: string | null; parts: number } => ({ legs: structureOf(v).fitted.legs.flatMap((l) => l.state.compression.slice()), hold: v.hold, parts: v.parts.length });
+const rest = (v: Vessel): { legs: number[]; hold: string | null; parts: number } => ({ legs: structureOf(v).fitted.legs.flatMap((l) => l.state.compression.slice()), hold: v.hold?.kind ?? null, parts: v.parts.length });
 
 async function settled(island: Island): Promise<Vessel> {
   // (An away body: its ground is asked for, and is there a moment later.)
@@ -127,7 +127,7 @@ describe('a roof', () => {
     server.add(lander(s, site, 0, 0, 1.1, { x: 0, y: 0, z: -0.5 }));
     const v = await settled(server);
     const low = seen(s, site, server, v).z;
-    expect(v.hold).toBe('asleep');
+    expect(v.hold?.kind).toBe('asleep');
     const page = decodeIsland(w.deps, server.encode(), { mode: 'predict' });
     // (It sets off a while after the word of it: a craft that wakes too early lies down again.)
     for (const island of [server, page]) setOff(island, 3, 0.5, server.tick + 600);
@@ -183,7 +183,7 @@ describe('what moves on its way to a craft that sleeps', () => {
     server.recordOps = server.compactOutcomes = true;
     near(server, 1);
     server.add(lander(s, site, 0, 0, height, v3.zero()));
-    expect((await settled(server)).hold).toBe('asleep');
+    expect((await settled(server)).hold?.kind).toBe('asleep');
     return { site, server, page: decodeIsland(w.deps, server.encode(), { mode: 'predict' }) };
   }
 
@@ -196,7 +196,7 @@ describe('what moves on its way to a craft that sleeps', () => {
     let slept = false;
     for (let k = 0; k < 120 * 26; k++) {
       stepBoth(server, page, pending);
-      slept ||= k < 960 && server.members[0]!.vessel.hold === 'asleep';
+      slept ||= k < 960 && server.members[0]!.vessel.hold?.kind === 'asleep';
       if (server.tick % 4 === 0) expect(replicaAgrees(server, page), `tick ${k}`).toBeNull();
     }
     const v = server.members[0]!.vessel;
@@ -205,7 +205,7 @@ describe('what moves on its way to a craft that sleeps', () => {
     // The gate's face ends 1.5 m west of where the middle was, and the feet stand out about 5 m.
     expect(seen(s, site, server, v).x - from.x).toBeGreaterThan(3);
     expect(v.parts).toHaveLength(parts);
-    expect(v.hold).toBe('asleep');
+    expect(v.hold?.kind).toBe('asleep');
   });
 
   it('takes it up however slowly it rises', async () => {
@@ -218,7 +218,7 @@ describe('what moves on its way to a craft that sleeps', () => {
     }
     fly(server, 120 * 5);
     expect(seen(s, site, server, server.members[0]!.vessel).z - from).toBeCloseTo(0.4, 1);
-    expect(server.members[0]!.vessel.hold).toBe('asleep');
+    expect(server.members[0]!.vessel.hold?.kind).toBe('asleep');
   });
 
   /** So fast that the whole way of the deck lies between two landings of the island. */
@@ -340,7 +340,7 @@ describe('a town near an island', () => {
     island.add(lander(s, site, 12, 0, 0.05, v3.zero(), 'beside'));
     island.add(lander(s, site, 60, 0, 0.05, v3.zero(), 'away'));
     for (let k = 0; k < 7200 && island.members.some((m) => m.vessel.hold === null); k++) island.step();
-    const holds = (): (string | null)[] => island.members.map((m) => m.vessel.hold);
+    const holds = (): (string | null)[] => island.members.map((m) => m.vessel.hold?.kind ?? null);
     expect(island.members.map((m) => m.vessel.id)).toEqual(['away', 'beside']);
     expect(holds()).toEqual(['asleep', 'asleep']);
     docs.put({ ...first, revision: 2, name: 'Second Light' });

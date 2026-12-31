@@ -318,7 +318,6 @@ describe('ships of several pilots', () => {
     pair.w = v3.zero();
     pair.hold = null;
     pair.surface = 'none';
-    pair.anchor = null;
     rg.u.account('ann');
     rg.u.account('bob');
     rg.host.enter(pair, 'earth', H);

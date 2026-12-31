@@ -27,7 +27,7 @@ describe('launch clamps', () => {
     const env = makeEnv({ atmosphere: earthAir, spinRate: 7.2921159e-5 });
     const v = assembleVessel(defs, VEHICLE);
     placeUpright(v, env, 120);
-    expect(v.hold).toBe('clamps');
+    expect(v.hold?.kind).toBe('clamps');
     expect(needsIntegration(v, env)).toBe(false);
     const r0 = quat.rotateInv(env.qFixedToInertial, v.r);
     run(v, env, 5, controls());
@@ -46,7 +46,7 @@ describe('launch clamps', () => {
     expect(count(low.events, 'engineIgnition')).toBe(9);
     expect(count(low.events, 'clampsReleased')).toBe(0);
     expect(low.spawned).toHaveLength(0);
-    expect(v.hold).toBe('clamps');
+    expect(v.hold?.kind).toBe('clamps');
     expect(v.crafts[0]!.nextStage).toBe(0);
     const down = run(v, env, 3, controls({ throttle: 0.5 }));
     expect(count(down.events, 'engineShutdown')).toBe(9);
@@ -58,14 +58,14 @@ describe('launch clamps', () => {
     expect(res.events.map((e) => e.type)).toEqual(['stageFired']);
     const early = run(v, env, 2.9, controls({ throttle: 1 }));
     expect(count(early.events, 'clampsReleased')).toBe(0);
-    expect(v.hold).toBe('clamps');
+    expect(v.hold?.kind).toBe('clamps');
     const go = run(v, env, 0.2, controls({ throttle: 1 }));
     expect(count(go.events, 'clampsReleased')).toBe(1);
     expect(v.hold).toBeNull();
     expect(go.spawned).toHaveLength(1);
     const clamps = go.spawned[0]!;
     expect(ids(clamps)).toEqual(['clamp-1', 'clamp-2', 'clamp-3', 'clamp-4']);
-    expect(clamps.hold).toBe('ground');
+    expect(clamps.hold?.kind).toBe('fixed');
     expect(clamps.surface).toBe('landed');
     expect(needsIntegration(clamps, env)).toBe(false);
     const vessels = [v, clamps];
@@ -172,7 +172,7 @@ describe('the ten stages', () => {
         expect(count(ev, 'partDestroyed')).toBe(0);
         expect(main.thrust).toBeGreaterThan(59000);
         // The descent stage stays behind, intact and asleep on its legs.
-        expect(all[1]!.hold).toBe('asleep');
+        expect(all[1]!.hold?.kind).toBe('asleep');
         expect(all[1]!.parts.find((p) => p.instanceId === 'landing-legs')!.modules[0]).toMatchObject({ broken: [false, false, false, false] });
       },
     },

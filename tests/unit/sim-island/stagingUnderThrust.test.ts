@@ -48,7 +48,7 @@ describe('staging with the lever up', () => {
         v.r = { x: r, y: 0, z: 0 };
         v.v = { x: 0, y: Math.sqrt(earth.mu / r), z: 0 };
         v.q = quat.identity();
-        v.hold = v.anchor = null;
+        v.hold = null;
         v.surface = 'none';
         v.sas.enabled = true;
         const island = islandAt(s, 'earth');

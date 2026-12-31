@@ -177,7 +177,7 @@ function sumDry(vessel: Vessel): void {
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]!;
     const def = p.def;
-    if (vessel.hold === 'clamps' && isGroundFixed(p)) continue;
+    if (vessel.hold?.kind === 'clamps' && isGroundFixed(p)) continue;
     const rc = partRot(p);
     const R = rc.rm;
     const dry = partDryMass(p);
@@ -214,7 +214,7 @@ function sumPropellant(vessel: Vessel): void {
     const def = p.def;
     const res = def.resources;
     if (res) {
-      if (vessel.hold === 'clamps' && isGroundFixed(p)) continue;
+      if (vessel.hold?.kind === 'clamps' && isGroundFixed(p)) continue;
       const rc = partRot(p);
       const R = rc.rm;
       const shape = def.inertiaShape;
@@ -323,7 +323,7 @@ const sameMassProps = (a: MassProps, b: MassProps): boolean => {
  */
 export function keepMassProps(vessel: Vessel, st: object): void {
   const parts = vessel.parts;
-  const clamped = vessel.hold === 'clamps';
+  const clamped = vessel.hold?.kind === 'clamps';
   let c = massCache.get(st);
   const dryKept = c !== undefined && c.clamped === clamped;
   let same = c !== undefined && dryKept && sameMassProps(c.made, vessel.mp);
@@ -377,7 +377,7 @@ export function keepMassProps(vessel: Vessel, st: object): void {
 export function vesselMass(vessel: Vessel): number {
   let m = 0;
   for (const p of vessel.parts) {
-    if (vessel.hold === 'clamps' && isGroundFixed(p)) continue;
+    if (vessel.hold?.kind === 'clamps' && isGroundFixed(p)) continue;
     m += partMass(p);
   }
   return m;

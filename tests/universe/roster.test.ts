@@ -167,10 +167,10 @@ function built(g: Game, who: string, id: string, at: { lat: number; lon: number 
   const doc = { ...craftDocOf(defs, v, 0), slot: null };
   const up = dirFromLatLon(at.lat, at.lon);
   const p = v3.scale(up, g.u.system.body(body).radius + LEVEL - shapeOf({ ...doc, p: [0, 0, 0], q: [0, 0, 0, 1] }, make).box[2]!);
-  const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, make);
+  const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, body, make);
   vessel.id = id;
   delete vessel.crafts[0]!.solo;
-  vessel.r = quat.rotate(g.host.frames.orientAt(body, g.u.liveTick() / TPS), vessel.anchor!.rFixed);
+  vessel.r = quat.rotate(g.host.frames.orientAt(body, g.u.liveTick() / TPS), vessel.hold!.p);
   g.host.enter(vessel, body, g.u.liveTick());
   const { towns } = g.a.core as unknown as { towns: Settlements };
   const answer = towns.ask(who, null, { op: 'anchor', vesselId: id, settlement: null, slot: null });

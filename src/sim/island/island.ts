@@ -35,6 +35,7 @@ import { isControllable, type Vessel } from '../vessel';
 import { advanceTo, nextCutTick, nextEvent } from './advance';
 import type { AddOptions, AdvanceReport, AppliedOp, CaptureConstraint, ClearingPair, HeldStepCounters, InputCounters, InputReceipt, IntegrationCause, Island, IslandCounters, IslandDeps, IslandEvent, IslandInit, IslandInput, IslandMember, IslandOp, IslandShape, IslandState, MemberTier, NascentOrigin, NascentPair, PairHook, PairRef, PairWorkCounters, Reach, ReferenceOrbit, StepMode, ThresholdOutcome } from './api';
 import { ArmedTier } from './armed';
+import { type Carrying, goesWith, groundsOf, newCarrying } from './carriers';
 import { encodeIsland, encodeMember, islandHash } from './codec';
 import { BodyFrames } from './frames';
 import type { Ground } from './fixtures';
@@ -119,8 +120,10 @@ export class IslandImpl implements Island {
   readonly debrisTolerance: Readonly<DebrisOutcomeTolerance>;
   hook: PairHook;
   /** What rests on what among the held members, and the sleepers whose support has gone, to be woken by `wakeUnsupported` (./rest.ts). Not state. */
-  readonly supports = new Supports<Rec>();
+  readonly supports = new Supports<Rec>(groundsOf(this));
   readonly unsupported = new Set<Rec>();
+  /** What moves under others (./carriers.ts). Not state. */
+  readonly carrying: Carrying = newCarrying(this);
   report: AdvanceReport = emptyReport();
   refOrbit: Orbit | null = null;
   refCacheUt = NaN;
@@ -410,6 +413,11 @@ export class IslandImpl implements Island {
 
   integrationCause(vesselId: string): IntegrationCause | null {
     return integrationCause(this, vesselId);
+  }
+
+  ridesOn(vesselId: string): string | null {
+    const rec = this.byVesselId.get(vesselId);
+    return rec === undefined ? null : (goesWith(this, rec)?.vessel.id ?? null);
   }
 
   mustIntegrate(): boolean {

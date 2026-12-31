@@ -9,11 +9,14 @@
  *   coasting                  a row on its orbit, like every other
  *   still in the air          a row where it is, whose flight goes on when somebody is there (`fates.fatesGoOn`): it is never
  *                             held on the ground it does not touch
+ *
+ * WHAT STANDS ON A DECK UNDER WAY goes where that goes, and is put to rest with it and never alone: held on the ground by itself it
+ * would hang there in the air while the ship moves on.
  */
 import type { Island } from '@/sim/island';
 import { moduleMoving } from '@/sim/modules';
 import { anyEngineBurning } from '@/sim/modules/engine';
-import { structureOf, type Vessel } from '@/sim/vessel';
+import { landed, structureOf, type Vessel } from '@/sim/vessel';
 import type { HostedIsland, UniverseHost } from '../host';
 
 /** A vessel that was put to rest, and what had kept it moving: for the operator. */
@@ -51,11 +54,13 @@ export function restlessBy(island: Island, v: Vessel): Pick<ForcedRest, 'cause' 
   return { cause: cause ?? 'none of its own', module, parts: module === null ? [] : carriers(v, module) };
 }
 
-const onGround = (v: Vessel): boolean => v.hold !== null || v.contact.anyContact || v.contact.waterSubmersion > 0;
+const onGround = (v: Vessel): boolean => landed(v) || v.contact.anyContact || v.contact.waterSubmersion > 0;
+
+const burns = (v: Vessel): boolean => v.thrust > 0 || anyEngineBurning(v);
 
 /** Its flight ends by itself: it burns, or it is on its way through the air or down to the ground. */
 function inFlight(host: UniverseHost, h: HostedIsland, v: Vessel): boolean {
-  if (v.thrust > 0 || anyEngineBurning(v)) return true;
+  if (burns(v)) return true;
   if (onGround(v)) return false;
   const cause = h.island.integrationCause(v.id);
   return cause === 'terrain' || cause === 'entry' || host.inAir(h.island.bodyId, h.island.stateOf(v.id)!.r, h.island.ut);
@@ -83,23 +88,33 @@ export class Restless {
     const out: ForcedRest[] = [];
     for (const h of [...host.islands.values()].sort((a, b) => byId(a.id, b.id))) {
       const all: { v: Vessel; down: boolean; why: Omit<ForcedRest, 'now'> }[] = [];
+      // (A copy stands elsewhere and goes back there with its island.)
+      const isHere = (v: Vessel): boolean => u.islands.get(h.id)?.vessels.has(v.id) === true;
+      const aboard = new Map<string, Vessel[]>();
+      for (const { vessel } of h.island.members) {
+        const on = h.island.ridesOn(vessel.id);
+        if (on !== null) aboard.set(on, [...(aboard.get(on) ?? []), vessel]);
+      }
+      const riders = new Set([...aboard.values()].flat());
       for (const m of h.island.members) {
         const v = m.vessel;
-        // (A copy stands elsewhere and goes back there with its island.)
-        if (!u.islands.get(h.id)?.vessels.has(v.id)) continue;
-        const flying = inFlight(host, h, v);
+        if (riders.has(v)) continue;
+        const goers = (aboard.get(v.id) ?? []).filter(isHere);
+        if (!isHere(v)) continue;
+        const flying = inFlight(host, h, v) || goers.some(burns);
         const w = this.seen(v.id, u.up);
         if (!flying) {
           w.downSince ??= u.up;
           w.downAt = u.up;
         } else if (u.up - w.downAt > HOP_MS) w.downSince = null;
         // (A pilot whose link is lost still has their grace.)
-        if (u.pilotsAboard(v.id).length > 0) continue;
+        if ([v, ...goers].some((x) => u.pilotsAboard(x.id).length > 0)) continue;
         // (One that has just come down after a long flight has its time to come to rest, but no more than that.)
         const over = (u.up - w.since) / 1000 - limits.allS;
         const due = over >= limits.restS || (w.downSince === null ? over >= 0 : !flying && u.up - w.downSince >= limits.restS * 1000);
         if (!due) continue;
-        all.push({ v, down: onGround(v), why: { vesselId: v.id, name: v.name, ...restlessBy(h.island, v), movedS: Math.round((u.up - w.since) / 1000) } });
+        const down = onGround(v);
+        for (const x of [v, ...goers]) all.push({ v: x, down, why: { vesselId: x.id, name: x.name, ...restlessBy(h.island, x), movedS: Math.round((u.up - w.since) / 1000) } });
       }
       if (all.length === 0) continue;
       host.still(h, all.filter((x) => x.down).map((x) => x.v.id));

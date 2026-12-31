@@ -189,7 +189,7 @@ function fireThrusters(vessel: Vessel, st: Structure, u: Vec3, translate: Vec3, 
 
 /** True when an RCS translation command would actually fire a thruster. */
 export function rcsTranslationActive(vessel: Vessel, translate: Vec3): boolean {
-  if (!vessel.rcsEnabled || vessel.hold === 'clamps' || vessel.hold === 'ground') return false;
+  if (!vessel.rcsEnabled || vessel.hold?.kind === 'clamps' || vessel.hold?.kind === 'fixed') return false;
   if (translate.x === 0 && translate.y === 0 && translate.z === 0) return false;
   for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'rcs' && m.enabled) return true;
   return false;

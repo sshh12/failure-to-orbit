@@ -10,6 +10,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { CraftAt } from '@/plan/universe';
 import { createBodySystem } from '@/sim/bodies';
+import { holdOn } from '@/sim/support/hold';
 import { assembleVessel } from '@/sim/vessel';
 import { stripsOfSite } from '@/sim/world/strips';
 import { wallsOfSite } from '@/sim/world/walls';
@@ -340,13 +341,16 @@ describe('a thing that is named', () => {
 
     // The same ship, held where it stands: in the axes of its body it is where it was, whatever that has turned.
     const p = port.at(100, 100);
-    const held = { ...before, vessel: { ...before.vessel, hold: 'pad' as never }, r: quat.rotate(s.system.orientation('earth', before.tick / TICKS_PER_SECOND), p) };
+    const held = { ...before, vessel: { ...before.vessel, hold: holdOn('fixed', { kind: 'body', body: 'earth' }, p, quat.identity()) }, r: quat.rotate(s.system.orientation('earth', before.tick / TICKS_PER_SECOND), p) };
     held.v = v3.cross(s.system.body('earth').spin, held.r);
     const stands = find({ kind: 'craft', craft: 'flier' }, before.tick + LATER, worldIn(defs, { system: s.system, craftAt: () => held }));
     const turned = s.system.orientation('earth', before.tick / TICKS_PER_SECOND);
     near(stands.p, v3.add(p, quat.rotateInv(turned, quat.rotate(before.q, root.pos))));
     expect(stands).toMatchObject({ frame: { kind: 'body', body: 'earth' }, moving: false });
     expect(v3.len(stands.v)).toBeLessThan(1e-3);
+    // Tied down on a ship under way it does not stand, however slowly that drifts.
+    const rides = { ...held, vessel: { ...held.vessel, hold: holdOn('asleep', { kind: 'part', craft: 'ship', part: 'deck' }, v3.zero(), quat.identity()) } };
+    expect(find({ kind: 'craft', craft: 'flier' }, before.tick + LATER, worldIn(defs, { system: s.system, craftAt: () => rides }))?.moving).toBe(true);
   });
 });
 

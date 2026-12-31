@@ -109,7 +109,7 @@ describe('public facade (no VesselEnvironment)', () => {
       expect(v.parts.length, `after ${n} stages`).toBe(counts[n]);
       expect(v.crafts[0]!.nextStage).toBe(n);
       expect(v.parts[0]!.instanceId).toBe('capsule');
-      expect(v.hold).toBe(n === 0 ? 'clamps' : null);
+      expect(v.hold?.kind ?? null).toBe(n === 0 ? 'clamps' : null);
     }
     const eng = (v: Vessel, id: string) => v.parts.find((p) => p.instanceId === id)!.modules.find((m) => m.type === 'engine');
     expect(eng(assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 }), 'atlas-3')).toMatchObject({ active: true, throttleActual: 0 });
@@ -232,7 +232,7 @@ describe('public facade (no VesselEnvironment)', () => {
     const pad = splitForStage(defs, assembleVessel(defs, VEHICLE), 0);
     const clamps = pad.spawned[0]!;
     expect(clamps.parts.map((p) => p.instanceId)).toEqual(['clamp-1', 'clamp-2', 'clamp-3', 'clamp-4']);
-    expect(clamps.hold).toBe('ground');
+    expect(clamps.hold?.kind).toBe('fixed');
     for (const p of clamps.parts) expect(p.modules[0]).toEqual({ type: 'launchClamp', released: true });
     expect(pad.vessel.hold).toBeNull();
   });

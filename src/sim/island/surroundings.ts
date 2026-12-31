@@ -201,7 +201,7 @@ export class Surroundings implements PersonWorld {
       .flatMap((craft) => (homes!.built(craft)?.parts ?? []).map((part) => ({ key: { craft, part: part.instanceId }, part })));
   }
 
-  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with their body, free ones fall. */
+  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with what holds them, free ones fall. */
   earlier(ref: FrameRef, tick: number): FrameState | null {
     if (ref.kind !== 'part') return this.free(ref, tick);
     const f = this.find(ref);
@@ -214,7 +214,12 @@ export class Surroundings implements PersonWorld {
       const was = this.homeAt(f.home, tick);
       return was === null ? null : carried(was, asMotion(at));
     }
-    if (f.rec === null || f.rec.vessel.hold !== null) {
+    const hold = f.rec?.vessel.hold ?? null;
+    if (hold !== null && hold.frame.kind === 'part') {
+      const under = this.earlier(hold.frame, tick);
+      return under === null ? null : carried(carried(under, { p: hold.p, q: hold.q, v: v3.zero(), w: v3.zero() }), asMotion(at));
+    }
+    if (f.rec === null || hold !== null) {
       const body = { kind: 'body', body: this.island.bodyId } as const;
       const [a, b] = [this.free(body, tick)!, this.now(body)!];
       const back = quat.conj(b.r);

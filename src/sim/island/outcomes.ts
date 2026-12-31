@@ -44,8 +44,8 @@ export function thresholdOutcomes(events: readonly SimEvent[], pre: PreStep, v: 
     if (e.type === 'partDestroyed' || e.type === 'jointBroken' || e.type === 'crewLost' || e.type === 'chuteFailed' || e.type === 'touchdown' || e.type === 'splash') seen.add(e.type);
   }
   if (v.surface === 'splashed' && pre.surface !== 'splashed') seen.add('splashed');
-  if (v.hold === 'asleep' && pre.hold !== 'asleep') seen.add('asleep');
-  if (pre.hold === 'asleep' && v.hold !== 'asleep') seen.add('awake');
+  if (v.hold?.kind === 'asleep' && pre.hold?.kind !== 'asleep') seen.add('asleep');
+  if (pre.hold?.kind === 'asleep' && v.hold?.kind !== 'asleep') seen.add('awake');
   return OUTCOME_ORDER.filter((o) => seen.has(o));
 }
 

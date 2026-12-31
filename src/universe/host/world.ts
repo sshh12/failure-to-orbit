@@ -6,6 +6,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { type FarObject, FarSet, IslandEnv, railsStateAt, setFromCom } from '@/sim/island';
 import { orbitClearForEver } from '@/sim/orbit/conjunction';
+import { standsAt } from '@/sim/support/hold';
 import { holdOnGround, structureOf, type Vessel } from '@/sim/vessel';
 import { restsAs } from '../footprint';
 import type { HostImpl } from '../host';
@@ -317,7 +318,8 @@ function pointUnder({ x, y, z }: Vec3): { latitude: number; longitude: number } 
 
 export function fateOf(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3, reason: HostFate['reason'], ut: number): HostFate {
   // (Held on its body: the point is under its anchor, whatever the instant.)
-  const fixed = vessel.hold !== null && vessel.anchor !== null ? v3.normalize(vessel.anchor.rFixed) : quat.rotateInv(host.frames.orientAt(bodyId, ut), v3.normalize(r));
+  const h = standsAt(vessel);
+  const fixed = h !== null ? v3.normalize(h.p) : quat.rotateInv(host.frames.orientAt(bodyId, ut), v3.normalize(r));
   return { vesselId: vessel.id, name: vessel.name, vessel, crafts: vessel.crafts, bodyId, ut, reason, ...pointUnder(fixed), from: 'outside' };
 }
 

@@ -8,6 +8,7 @@ import { v3 } from '@/core/math/vec3';
 import { settleFlows, startFlow, type ReachInput } from '@/sim/assembly';
 import { BodyFrames } from '@/sim/island';
 import { modulesOf, vesselOf as lifted } from '@/sim/settlement/anchor';
+import { holdOn } from '@/sim/support/hold';
 import type { Makers } from '@/sim/settlement/build';
 import { buildCraft, craftDocOf } from '@/sim/settlement/craft';
 import { computeMassProps, dockFace, dockMerge, originOf, separateVessel, snapPose, undock, type PartRuntime, type StepContext, type Vessel } from '@/sim/vessel';
@@ -219,7 +220,7 @@ class Night {
     if (!a) return;
     const { vessel } = a;
     const up = v3.normalize({ x: this.rnd() - 0.5, y: this.rnd() - 0.5, z: this.rnd() - 0.5 });
-    Object.assign(vessel, { hold: 'asleep', anchor: { rFixed: v3.scale(up, 6.4e6), qFixed: quat.fromTo({ x: 0, y: 1, z: 0 }, up) } });
+    Object.assign(vessel, { hold: holdOn('asleep', { kind: 'body', body: 'moon' }, v3.scale(up, 6.4e6), quat.fromTo({ x: 0, y: 1, z: 0 }, up)) });
     const { modules, links } = modulesOf(vessel, this.documentOf, this.make);
     this.town.modules.push(...modules);
     this.town.links.push(...links);
@@ -237,7 +238,7 @@ class Night {
   lift(): void {
     const m = this.pick(this.town.modules);
     if (!m || this.defs.vehicles[m.vehicle] === undefined) return;
-    const vessel = lifted(m, this.make);
+    const vessel = lifted(m, 'moon', this.make);
     expect(this.vessels.has(vessel.id), `two vessels "${vessel.id}"`).toBe(false);
     this.town.modules = this.town.modules.filter((x) => x !== m);
     this.town.links = this.town.links.filter((l) => l.a.craft !== m.craft && l.b.craft !== m.craft);

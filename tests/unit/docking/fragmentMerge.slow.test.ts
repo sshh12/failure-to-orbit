@@ -12,6 +12,7 @@
  *    server's hash.
  *  - 200 MEMBERS: what the island does at the first control tick, and the cost of a step before and after.
  */
+import { holdHere } from '@/sim/support/hold';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { Prng } from '@/core/math/hash';
@@ -69,7 +70,6 @@ function debris(piece: Vessel, wreck: string, at: Vec3, dv: Vec3 = v3.zero(), sp
   v.v = v3.add({ x: 0, y: SPEED, z: 0 }, dv);
   v.w = v3.clone(spin);
   v.hold = null;
-  v.anchor = null;
   v.surface = 'none';
   computeMassProps(v);
   return v;
@@ -120,7 +120,7 @@ describe('the weld of free debris', () => {
   it('refuses what is not free debris of one craft each', () => {
     const a = debris(pieces[0]!, 'wreck-a', v3.zero());
     const b = debris(pieces[0]!, 'wreck-b', { x: 3, y: 0, z: 0 });
-    b.hold = 'asleep';
+    b.hold = holdHere('asleep');
     expect(() => weldDebris(a, b)).toThrow(/free debris/);
     expect(() => weldDebris(a, a)).toThrow(/itself/);
   });

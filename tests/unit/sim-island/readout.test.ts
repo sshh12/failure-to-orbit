@@ -41,7 +41,6 @@ describe('the altitude read-out', () => {
     vessel.v = { x: 0, y: Math.sqrt(moonMu / r), z: 0 };
     vessel.hold = null;
     vessel.surface = 'none';
-    vessel.anchor = null;
     island.add(vessel, { pilot: 'p', attended: true });
     const radar = radarAltitude(island.member('alpha')!.vessel, island.environmentOf('alpha')!);
     // The read-out is the lowest point's height over the surface it measures to: the surface is what is left of the origin's altitude.

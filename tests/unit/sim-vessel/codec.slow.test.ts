@@ -34,6 +34,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { assembleVessel, cloneVessel, stepVessel } from '@/sim/vessel';
+import { holdHere } from '@/sim/support/hold';
 import { vesselLeaves } from '@/sim/vessel/leaves';
 import { controls, DT, loadLibrary, makeEnv, STANDARD_DENSITY, VEHICLE } from './helpers';
 
@@ -597,7 +598,7 @@ describe('what a blob may not say', () => {
 
   it('a member of an enumeration this build does not have is refused, not read as a neutral value', () => {
     const hold = coasting();
-    (hold as { hold: unknown }).hold = 'tethered';
+    (hold as { hold: unknown }).hold = { ...holdHere('asleep'), kind: 'tethered' };
     expect(() => decode(encode(hold))).toThrow(/unknown hold 255/);
     const surface = coasting();
     (surface as { surface: unknown }).surface = 'adrift';

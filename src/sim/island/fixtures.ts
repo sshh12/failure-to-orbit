@@ -22,6 +22,7 @@ import { structureOf, type StepResult, type Vessel } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
 import type { AdvanceReport, IslandInput } from './api';
 import { struckFixed, type Collided } from './breakage';
+import type { Deck } from './carriers';
 import type { IslandEnv } from './environment';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -124,7 +125,7 @@ export function fixturesNear(island: IslandImpl): void {
   if (island.mode !== 'authoritative') return;
   const [from, to] = [island.tick, island.tick + CONTROL_TICKS];
   besideRuns(island, from, to, (rec, block, at, q) => {
-    if (rec.vessel.hold === 'asleep' && mayBeMet(block, collidersOf(rec.vessel), at, quat.mul(quat.conj(q), rec.vessel.q), from, to, STIR)) wakeNow(island, rec);
+    if (rec.vessel.hold?.kind === 'asleep' && mayBeMet(block, collidersOf(rec.vessel), at, quat.mul(quat.conj(q), rec.vessel.q), from, to, STIR)) wakeNow(island, rec);
   });
 }
 
@@ -152,7 +153,7 @@ function besideRuns(island: IslandImpl, from: number, to: number, each: (rec: Re
     if (blocks.length === 0) continue;
     const q = island.frames.orientAt(island.bodyId, island.ut);
     for (const rec of island.active) {
-      if (rec.vessel.hold !== 'asleep') continue;
+      if (rec.vessel.hold?.kind !== 'asleep') continue;
       const at = quat.rotateInv(q, posOf(island, rec, island.ut));
       const reach = radiusOf(rec.vessel) + STIR;
       for (const b of blocks) if (distanceTo(b, at) <= reach) each(rec, b, at, q);
@@ -184,7 +185,7 @@ function wakeBeside(island: IslandImpl, blocks: readonly Block[]): void {
   if (blocks.length === 0 || island.mode !== 'authoritative') return;
   const q = island.frames.orientAt(island.bodyId, island.ut);
   for (const rec of island.active) {
-    if (rec.vessel.hold !== 'asleep') continue;
+    if (rec.vessel.hold?.kind !== 'asleep') continue;
     const at = quat.rotateInv(q, posOf(island, rec, island.ut));
     const reach = radiusOf(rec.vessel) + WAKE_WITHIN;
     if (blocks.some((b) => distanceTo(b, at) <= reach)) wakeNow(island, rec);
@@ -207,6 +208,8 @@ export interface Near {
   walls: Wall[];
   /** The shell each wall is of. */
   shells: Shell[];
+  /** The members it may touch that do not feel it; their walls follow those of the shells. */
+  decks?: readonly Deck[];
   options: Partial<StepOptions>;
   /** The craft as its walls met it: its run, its name and its parts (an impact names one by its place among them). */
   run: SubstepRun | null;
@@ -317,7 +320,7 @@ export function touched(n: Near, rec: Rec, run: SubstepRun): void {
  * up stiffly where the strut should give: it is spared the floor the pad has found, near the pad. Against a wall it is as hard as
  * the rest of the craft.
  */
-function onItsPad(run: SubstepRun, part: number, p: readonly [number, number, number], nx: number, ny: number, nz: number): boolean {
+export function onItsPad(run: SubstepRun, part: number, p: readonly [number, number, number], nx: number, ny: number, nz: number): boolean {
   const { body, st } = run;
   const r = Math.sqrt(body.rx * body.rx + body.ry * body.ry + body.rz * body.rz);
   if (-(nx * body.rx + ny * body.ry + nz * body.rz) < FLOOR_LEAN * r) return false;

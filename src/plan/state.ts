@@ -264,7 +264,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
       legs: legsDeployed(vessel, craft) === true,
       rcs: thrustersAnswer(vessel),
       chutes,
-      clamped: vessel.hold === 'clamps',
+      clamped: vessel.hold?.kind === 'clamps',
       carried: host?.carries ?? false,
       // (Whoever walks about in it is known to the host alone, and added there.)
       manned: vessel.parts.some((p) => p.craft === craft && isAboard(p)),

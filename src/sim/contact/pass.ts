@@ -111,9 +111,10 @@ export interface PassMember {
 }
 
 /**
- * WHAT STOPS A VESSEL AND FEELS NOTHING OF IT: a module of a settlement, a door of one that moves. The vessel takes the whole
+ * WHAT STOPS A VESSEL AND FEELS NOTHING OF IT: a module of a settlement, a door of one that moves, a ship a thousand times its mass. The vessel takes the whole
  * impulse, so the contact needs to know nothing of anybody else, and a replica solves it as the server does. NOTHING OF IT IS
- * KEPT FROM TICK TO TICK: what a replica could not be told of would part the two.
+ * KEPT FROM TICK TO TICK (what a replica could not be told of would part the two), unless it is `kept`: a pile on a deck stands on
+ * what it stood on, and a replica that begins without that knowledge has found it again in a few ticks.
  */
 export interface Wall {
   /** Its name in the record of the tick's impacts, never one a vessel can have. */
@@ -122,6 +123,8 @@ export interface Wall {
   set: ColliderSet;
   /** Where it is at the start of a sub-step, and how it moves. Null: gone. */
   at(sub: number): FrameState | null;
+  /** It is a member, by its own name: what is remembered of a pair from tick to tick is remembered of it. */
+  kept?: boolean;
   /** The point (of `part`, in the vessel's VES) that would meet it with the normal n, frame axes, out of the vessel: something else carries the vessel there. */
   spares?(run: SubstepRun, part: number, point: readonly [number, number, number], nx: number, ny: number, nz: number): boolean;
 }
@@ -132,6 +135,10 @@ export interface PairGroup {
   runs: readonly (SubstepRun | null)[];
   pairs: readonly (readonly [number, number])[];
   walls?: readonly { member: number; wall: Wall }[];
+  /** Where a member that is held on something under way is at a sub-step; null: it is held on the body. */
+  rides?: (member: number, subStep: number) => FrameState | null;
+  /** As `Wall.spares`, between two members: the point of `member`, by its run, that would meet `other`. */
+  spares?: (member: number, other: number, part: number, point: readonly [number, number, number], nx: number, ny: number, nz: number) => boolean;
 }
 
 /**
@@ -219,6 +226,8 @@ export interface PairPass {
    * is then an older tick's).
    */
   solved(tick: number): readonly SolvedPair[];
+  /** The points at which two vessels, or a vessel and a wall, met in the last sub-step of the tick under way, each with what it carried (`ln`); null: they did not. */
+  bearing(a: string, b: string): Bearing | null;
   /**
    * A collision of the two at `speed` is to be told (true), or is the same meeting going on: what grinds, bounces to rest
    * or shifts under a load strikes many times a second, and is told once an interval (the rules'
@@ -332,6 +341,9 @@ interface Point extends HeldPoint {
   ny: number;
   nz: number;
 }
+
+/** `a` and `b` as they were met: points and normals (from `a` toward `b`) in the axes of `a`, the points of `b` in its own. */
+export type Bearing = Pick<PairMemory<Point>, 'a' | 'b' | 'points'>;
 
 interface PairState extends PairMemory<Point> {
   /** Tick the points were last found in, and last solved in. */
@@ -1047,7 +1059,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
   const turning = (b: Body, c: ColliderSet): number => Math.hypot(b.bx, b.by, b.bz) * (c.radius + Math.hypot(b.cx, b.cy, b.cz));
 
   /** The rows of one pair in a sub-step of length `h`. */
-  const gather = (w: Work, tick: number, h: number): void => {
+  const gather = (w: Work, tick: number, h: number, spares: PairGroup['spares']): void => {
     const { A, B, ca, cb, born } = w;
     const from = count;
     // The pair's origin is A's centre of mass; B's is given relative to it (a difference of two states of one frame).
@@ -1071,7 +1083,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     // (The pieces of the two port parts do not collide with each other while the capture lasts; nor do those of two other ports,
     // which a craft that comes into a corner brings face to face at the same time.)
     const off = (c: Contact): boolean => soft !== undefined && w.vb !== null && isPort(w.va.parts[c.partA]!) && isPort(w.vb.parts[c.partB]!);
-    const state = stateOf(w.na, w.nb, w.wall === null ? states : passing);
+    const state = stateOf(w.na, w.nb, w.wall === null || w.wall.kept === true ? states : passing);
     const reach = fast ? CONTACT_REACH : C * h + CONTACT_REACH;
     let att: Float64Array = attitude;
     relPoseAt(motionA, motionB, 0, pose, att);
@@ -1100,7 +1112,10 @@ export function makePairPass(rules: UniverseRules): PairPass {
       c.gap -= short;
       // (A nascent pair is held `born` inside: its gap is (gap + depth).)
       if (born !== undefined) c.gap += born;
-      const spare = w.wall?.spares?.(A.run!, c.partA, c.pa, c.nx, c.ny, c.nz) === true;
+      const spare =
+        w.wall !== null
+          ? w.wall.spares?.(A.run!, c.partA, c.pa, c.nx, c.ny, c.nz) === true
+          : spares !== undefined && (spares(w.ia, w.ib, c.partA, c.pa, c.nx, c.ny, c.nz) || spares(w.ib, w.ia, c.partB, c.pb, -c.nx, -c.ny, -c.nz));
       if (spare) spared++;
       if (c.gap > reach || off(c) || spare) {
         p.ln = p.fx = p.fy = p.fz = 0;
@@ -1165,7 +1180,9 @@ export function makePairPass(rules: UniverseRules): PairPass {
       const run = runs[k]!;
       const v = members[k]!.vessel;
       grounded[k] = run === null || run.any;
+      const rides = run === null && v.hold !== null ? (group.rides?.(k, subStep) ?? null) : null;
       if (run !== null) bodyOfRun(run, body);
+      else if (rides !== null) bodyOfFrame(rides, h, body);
       else if (v.hold !== null) bodyOfHeldAt(v, lead.env.spin, (lead.count - subStep) * h, h, body);
       else bodyOfHeld(v, body);
     }
@@ -1215,7 +1232,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     }
     for (const w of works) {
       w.speed = Math.hypot(w.B.vx - w.A.vx, w.B.vy - w.A.vy, w.B.vz - w.A.vz);
-      gather(w, tick, h);
+      gather(w, tick, h, group.spares);
     }
     // (In free fall nothing lies on anything, and two alone have nothing between them.)
     const uneven = works.length > 1 && pairs.length > 0 && !lead.pair && weighRows(rows, count);
@@ -1355,6 +1372,11 @@ export function makePairPass(rules: UniverseRules): PairPass {
 
   const solved = (tick: number): readonly SolvedPair[] => (tick === logTick ? Array.from(taken.values()) : []);
 
+  const bearing = (a: string, b: string): Bearing | null => {
+    const s = passing.get(pairKey(a, b)) ?? states.get(pairKey(a, b)) ?? states.get(pairKey(b, a));
+    return s !== undefined && s.solvedAt === logTick ? s : null;
+  };
+
   const forget = (): void => {
     logTick = NaN;
     passing.clear();
@@ -1378,5 +1400,5 @@ export function makePairPass(rules: UniverseRules): PairPass {
     return fastestClosing(collidersOf(va), collidersOf(vb), motionA, motionB, closingPose, closingAtt, SPECULATIVE_MARGIN);
   };
 
-  return { regime, closing, nascent, solve, take, soft, softClamped, solved, tells, settle, memory: () => sortedMemory(states.values()), remember, forget, counters };
+  return { regime, closing, nascent, solve, take, soft, softClamped, solved, bearing, tells, settle, memory: () => sortedMemory(states.values()), remember, forget, counters };
 }

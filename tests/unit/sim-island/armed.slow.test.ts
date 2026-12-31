@@ -195,7 +195,6 @@ describe('the Armed tier', () => {
     piece.v = { x: 0, y: 0.9 * Math.sqrt(moon.mu / r0), z: 0 };
     piece.hold = null;
     piece.surface = 'none';
-    piece.anchor = null;
     island.add(piece);
     arm(island, ['piece']);
     expect(island.member('piece')!.mode).toBe('armed');

@@ -22,6 +22,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { hashLibrary } from '@/core/defs/hash';
 import { Prng } from '@/core/math/hash';
 import { v3 } from '@/core/math/vec3';
+import { holdOn } from '@/sim/support/hold';
 import { decodeIsland, IslandStateError, sameIslandShape, type AppliedOp, type Island } from '@/sim/island';
 import { assembleVessel, decodeVessel, encodeVessel, hasVesselShape, libraryResolver, readVesselState, seededCraftIds, StateBuffer, vesselShapeOf, writeVesselState, type Vessel } from '@/sim/vessel';
 import { vesselLeaves } from '@/sim/vessel/leaves';
@@ -81,9 +82,8 @@ function scramble(v: Vessel): number {
   // (The helm's account left the vessel's state with review 4's finding N4: who is at the helm is the island's.)
   v.sas.mode = v.sas.mode === 'prograde' ? 'stability' : 'prograde';
   v.sas.holdDir = v.sas.holdDir === null ? { x: 0.6, y: 0, z: 0.8 } : null;
-  v.anchor = v.anchor === null ? { rFixed: { x: 1, y: 2, z: 3 }, qFixed: { x: 0, y: 0, z: 0, w: 1 } } : null;
   v.aero.liftDirVes = v.aero.liftDirVes === null ? { x: 0, y: 0, z: 1 } : null;
-  v.hold = v.hold === 'asleep' ? null : 'asleep';
+  v.hold = v.hold?.kind === 'asleep' ? null : holdOn('asleep', { kind: 'part', craft: 'another', part: 'deck' }, { x: 1, y: 2, z: 3 }, { x: 0, y: 0, z: 0, w: 1 }, { n: { x: 0, y: 1, z: 0 }, limit: 0.4 });
   v.surface = v.surface === 'landed' ? 'none' : 'landed';
   for (const c of v.crafts) {
     c.ownerId = c.ownerId === null ? 'another' : null;

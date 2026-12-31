@@ -36,6 +36,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { comStateOf, createIsland, orbitOf, railsEventOf, type AddOptions, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { propagate } from '@/sim/orbit';
+import { holdHere, landed } from '@/sim/support/hold';
 import { isControllable, rideBody, type Vessel } from '@/sim/vessel';
 import type { HostedIsland, UniverseHost } from './host';
 import { appeared, emptied, handOver, stamp } from './islands';
@@ -100,7 +101,7 @@ const again = (m: Left): { vessel: Vessel; options: AddOptions } => ({ vessel: m
 
 /** The state of a vessel whose origin is at `r`, `v` in BCI of `bodyId` at `tick`, as a row holds it: at rest (latitude, longitude, altitude) or the centre of mass on its coast. */
 function rowStateOf(host: UniverseHost, vessel: Vessel, bodyId: string, r: Vec3, v: Vec3, tick: number): { landed: boolean; r: Vec3; v: Vec3 } {
-  if (vessel.hold !== null) {
+  if (landed(vessel)) {
     const fixed = quat.rotateInv(host.frames.orientAt(bodyId, tick / TPS), r);
     const radius = v3.len(fixed);
     return { landed: true, r: { x: Math.asin(fixed.z / radius), y: Math.atan2(fixed.y, fixed.x), z: radius - host.frames.info(bodyId).radius }, v: v3.zero() };
@@ -257,11 +258,12 @@ export function settleOutside(host: UniverseHost, vesselId: string, tick: number
 function place(vessel: Vessel, r: Vec3, v: Vec3): void {
   vessel.r = v3.clone(r);
   vessel.v = v3.clone(v);
-  if (vessel.hold !== 'clamps' && vessel.hold !== 'ground') {
+  const { hold } = vessel;
+  if (hold?.kind === 'clamps' || hold?.kind === 'fixed') vessel.hold = holdHere(hold.kind);
+  else {
     vessel.hold = null;
     vessel.surface = 'none';
   }
-  vessel.anchor = null;
 }
 
 /**
@@ -393,7 +395,7 @@ export function debugSetTick(host: UniverseHost, time: unknown, fromTick: number
     });
     const made = remake(host, t.h, toTick, t.bodyId, members, t.seats);
     // What is held on its body rides it: it stands where the body has carried it at the new instant.
-    for (const m of made.island.members) if (m.vessel.hold !== null) rideBody(m.vessel, made.island.environmentOf(m.vessel.id)!, 0);
+    for (const m of made.island.members) if (landed(m.vessel)) rideBody(m.vessel, made.island.environmentOf(m.vessel.id)!, 0);
     host.report(made);
   }
   host.settle();

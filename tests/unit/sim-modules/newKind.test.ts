@@ -90,7 +90,7 @@ describe('a kind of module added by one file', () => {
     const env = makeEnv();
     placeUpright(v, env, 0.05);
     for (let k = 0; k < 600 && v.hold === null; k++) stepVessel(v, env, controls({}), DT);
-    expect(v.hold).toBe('asleep');
+    expect(v.hold?.kind).toBe('asleep');
     for (let k = 0; k < 10; k++) stepVessel(v, env, controls({ throttle: 1 }), DT);
     expect(v.hold).toBeNull();
     expect(fanOf(v).speed).toBeGreaterThan(0);

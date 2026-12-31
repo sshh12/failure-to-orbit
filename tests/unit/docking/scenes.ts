@@ -42,7 +42,6 @@ export function craft(defs: DefLibrary, vehicle: string, id: string, orbit: Orbi
   v.q = q;
   v.hold = null;
   v.surface = 'none';
-  v.anchor = null;
   computeMassProps(v);
   return v;
 }

@@ -14,7 +14,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { craftDocOf, type Holding } from '@/sim/settlement/craft';
 import { joined, partAt } from '@/sim/settlement/structure';
-import { computeMassProps, crewAliveOf, defaultControlPart, gDoseOf, settleStored, structureOf, type HoldKind, type Vessel } from '@/sim/vessel';
+import { computeMassProps, crewAliveOf, defaultControlPart, gDoseOf, settleStored, standsAt, structureOf, type Vessel } from '@/sim/vessel';
 import { ruinIn } from '@/sim/vessel/ruin';
 
 export type Read<T> = { ok: true; doc: T; upgraded: boolean } | { ok: false; error: string };
@@ -89,12 +89,9 @@ export interface Writing {
   held?: (vesselId: string, craftId: string) => Holding | undefined;
 }
 
-const HELD = { clamps: 'clamps', ground: 'fixed', asleep: 'asleep' } as const satisfies Record<HoldKind, string>;
-const HOLDS: Record<string, HoldKind> = { clamps: 'clamps', fixed: 'ground', asleep: 'asleep', moored: 'asleep', berth: 'asleep' };
-
-/** Nothing burns, nothing is about to happen by itself, and nothing but its hold touches it: it can be written down whole and put away. */
+/** Nothing burns, nothing is about to happen by itself, and nothing but its hold touches it, which is on what stands still: it can be written down whole and put away. */
 export function mayBeParked(v: Vessel): boolean {
-  if (v.destroyed || v.parts.length === 0 || (v.hold === null && v.contact.anyContact) || (v.hold !== null && v.anchor === null)) return false;
+  if (v.destroyed || v.parts.length === 0 || (v.hold === null ? v.contact.anyContact : standsAt(v) === null)) return false;
   if (v.crafts.some((c) => c.pending.length > 0)) return false;
   for (const p of v.parts) for (const m of p.modules) if (m.type === 'engine' && (m.throttleActual > 0 || m.thrust > 0)) return false;
   return true;
@@ -105,7 +102,7 @@ export function parkedOf(v: Vessel, w: Writing): VesselDoc | null {
   if (!mayBeParked(v)) return null;
   const at: VesselDoc['at'] =
     v.hold !== null
-      ? { hold: { kind: HELD[v.hold], frame: { kind: 'body', body: w.body }, p: plain(v.anchor!.rFixed), q: plainTurn(v.anchor!.qFixed), grip: null, berth: null } }
+      ? { hold: { ...v.hold, p: plain(v.hold.p), q: plainTurn(v.hold.q) } }
       : { body: w.body, r: v3.toTuple(plain(v.r)), v: v3.toTuple(plain(v.v)), q: quat.toTuple(plainTurn(v.q)), w: v3.toTuple(plain(v.w)) };
   return documentOf(v, w, at, w.tick);
 }
@@ -229,9 +226,8 @@ export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; d
   const { vessel: v, dropped } = joined(doc.vesselId, doc.name, doc, defs);
   if ('hold' in doc.at) {
     const { hold } = doc.at;
-    v.hold = HOLDS[hold.kind] ?? 'asleep';
-    v.anchor = { rFixed: { ...hold.p }, qFixed: { ...hold.q } };
-    v.surface = doc.afloat ? 'splashed' : v.hold === 'clamps' ? 'prelaunch' : 'landed';
+    v.hold = hold;
+    v.surface = doc.afloat ? 'splashed' : hold.kind === 'clamps' ? 'prelaunch' : 'landed';
   } else {
     v.r = v3.fromTuple(doc.at.r);
     v.v = v3.fromTuple(doc.at.v);

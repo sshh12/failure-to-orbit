@@ -162,20 +162,20 @@ async function site(which: 'moon' | 'air' = 'moon', ships: readonly string[] = [
       const v = made(id, vehicle, full);
       const doc: SettlementModule = { ...craftDocOf(defs, v, 0), name: id, p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
       const at = spot(east, north, -standing(doc, make).box[2]!);
-      const vessel = vesselOf({ ...doc, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, make);
+      const vessel = vesselOf({ ...doc, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, body, make);
       vessel.id = id;
       delete vessel.crafts[0]!.solo;
       const tick = rg.u.liveTick() + days * DAY;
-      vessel.r = quat.rotate(rg.host.frames.orientAt(body, tick / TPS), vessel.anchor!.rFixed);
+      vessel.r = quat.rotate(rg.host.frames.orientAt(body, tick / TPS), vessel.hold!.p);
       if (onNose !== undefined) {
         const load = made(onNose, 'tanks', 0);
-        const { hold, anchor: at, surface, v: speed, w } = vessel;
+        const { hold, surface, v: speed, w } = vessel;
         const nose = portsOf(vessel.parts, id)[0]!;
         const ring = portsOf(load.parts, onNose).find((f) => f.key.part === 'b')!;
         const rot = quat.fromTo(ring.out, v3.scale(nose.out, -1));
         const part = (x: Vessel, name: string): number => x.parts.findIndex((p) => p.instanceId === name);
         dockMerge(vessel, load, part(vessel, nose.key.part), part(load, 'b'), tick, { pos: v3.sub(nose.at, quat.rotate(rot, ring.at)), rot });
-        Object.assign(vessel, { id, hold, anchor: at, surface, v: speed, w });
+        Object.assign(vessel, { id, hold, surface, v: speed, w });
       }
       rg.host.enter(vessel, body, tick);
     },
@@ -348,8 +348,8 @@ describe('a line to a town', () => {
     started(s.line('ann-ship', 'ann'));
     await s.go(2);
     const v = s.ship('ann-ship');
-    const { rFixed, qFixed } = v.anchor!;
-    v.anchor = { rFixed: v3.add(rFixed, quat.rotate(qFixed, v3.new(0, -40, 0))), qFixed };
+    const on = v.hold!;
+    v.hold = { ...on, p: v3.add(on.p, quat.rotate(on.q, v3.new(0, -40, 0))) };
     s.towns().pass();
     expect(s.underWay()).toBe(0);
     const at = s.aboard('ann-ship');

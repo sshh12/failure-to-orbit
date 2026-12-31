@@ -6,6 +6,7 @@ import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { nextRadiusCrossing } from '../orbit/events';
 import { type Orbit, propagate } from '../orbit/kepler';
+import { holdHere, landed } from '../support/hold';
 import { groundGate } from './environment';
 import { setFromCom } from './frames';
 import { askGround, awayGround, dropGround, gateAltitude } from './ground';
@@ -174,7 +175,7 @@ function handOver(island: IslandImpl, ev: { ut: number; kind: 'soiEnter' | 'soiE
       const t = shifted({ r: rec.vessel.r, v: rec.vessel.v }, x);
       rec.vessel.r = t.r;
       rec.vessel.v = t.v;
-      if (rec.vessel.hold !== null) rec.vessel.anchor = null;
+      if (landed(rec.vessel)) rec.vessel.hold = holdHere(rec.vessel.hold!.kind);
     }
     rec.previous = null;
     island.report.events.push({ type: 'soiChange', ut: ev.ut, vesselId: rec.vessel.id, fromBodyId: from, toBodyId: x.to });
