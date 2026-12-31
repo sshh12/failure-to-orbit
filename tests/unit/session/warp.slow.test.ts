@@ -111,7 +111,7 @@ describe('warp never passes an event', () => {
     }
     const rails = seen.filter((i) => i > MAX_PHYSICS_WARP_INDEX);
     expect(rails).toEqual([HIGH, HIGH - 1, HIGH - 2, HIGH - 3, HIGH - 4, HIGH - 5]);
-    // Each step down waits out its four seconds of look-ahead at the level above: 65 hours in about two minutes.
+    // Each step down waits out its four seconds of look-ahead at the level above: two days in about two minutes.
     expect(frames).toBeLessThan(8000);
     // A player who comes down at 100x keeps it through the shells of the levels above (30 000 km and 6 000 km).
     const held = await makeSim(defs, 'qa-trans-earth', terrain);
