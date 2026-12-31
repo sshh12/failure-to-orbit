@@ -3,7 +3,7 @@
  * The checks of a commit on GitHub's machines instead of this one:
  *
  *   node tools/dev/remote.mjs                                 `npm run check` for HEAD, about four minutes
- *   node tools/dev/remote.mjs --suite=slow [<commit>]         the slow tests
+ *   node tools/dev/remote.mjs --suite=slow [<commit>]         the slow tests, an hour or two
  *   node tools/dev/remote.mjs --files=<a.test.ts>,<b.test.ts> [<commit>]
  *
  * Prints what failed, with its message, and which tests did not run there (no planet data, no graphics); exits 0 when
@@ -196,6 +196,7 @@ function tell(run) {
     if (j.conclusion === 'cancelled' || (j.name.startsWith('tests') && failed.length > 0)) console.log(`job "${j.name}": ${j.conclusion}`);
     else console.log(`job "${j.name}": ${j.conclusion}, and the end of its log:\n${indent(logOf(run.id, j.id))}`);
   }
+  if (suite !== 'fast' && failed.length > 0) console.log('A slow test that measures speed, or holds a flight to its recording bit for bit (made on Windows), may fail there alone: run its file here before you believe it.');
   if (skipped.size > 0) {
     console.log(`NOT RUN there, so neither passed nor failed (no planet data, no graphics, or a switch of their own):`);
     for (const [file, list] of skipped) console.log(`    ${file}: ${list.length}`);
