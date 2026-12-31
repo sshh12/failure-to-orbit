@@ -10,7 +10,7 @@ import type { Binding } from '@/input';
 import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
-import { createAwake, createGlass, createHolding, type DockingCardView, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
+import { createGlass, createHolding, type DockingCardView, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
 import { showTrueSize } from './smallScreen';
 import { ACTIONS, AXES, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
@@ -63,7 +63,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const touch = createTouch();
   const hands = createHands({ touch }, 'touch');
   const glass = createGlass();
-  const awake = createAwake();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
   // (Who fills the screen with a phone held across keeps it so when the hands tip it. Few browsers can.)
@@ -271,7 +270,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       look();
       const active = byHand === true && flying && !f.inMenu && !(g.menu?.flightMenuOpen ?? false);
       showTrueSize(active);
-      awake.set(active);
       const usable = active && !f.held;
       glass.setVisible(usable);
       if (!usable) {
@@ -349,7 +347,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     },
     stop() {
       showTrueSize(false);
-      awake.set(false);
       unwatch();
       unlisten();
       holding.dispose();

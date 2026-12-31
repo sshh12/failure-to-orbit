@@ -16,7 +16,7 @@ const SCREENS = [
 type Screen = Record<'width' | 'height' | 'scale', number>;
 const held = ({ width, height, scale }: Screen): Parameters<import('@playwright/test').Browser['newContext']>[0] => ({ userAgent: devices['iPhone 14 Pro'].userAgent, viewport: { width, height }, screen: { width, height }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });
 
-/** `errors`: what the page complains of by itself, not for want of what the machine did not serve. */
+/** `errors`: what the page complains of by itself. */
 async function openFlight(context: BrowserContext, query: string): Promise<{ page: Page; errors: () => Promise<string[]> }> {
   const page = await context.newPage();
   const open = new Set<string>();
@@ -30,28 +30,21 @@ async function openFlight(context: BrowserContext, query: string): Promise<{ pag
   });
   page.on('console', (m) => void (m.type() === 'error' && said.push(m.text())));
   page.on('pageerror', (e) => void said.push(e.message));
-  // (A busy machine runs out of sockets: a part of the program that was not served leaves the page at its first words.)
-  for (let tries = 1; ; tries++) {
-    lost.length = 0;
-    await page.goto(appUrl(query));
-    const opened = await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 60_000 }).catch((e: unknown) => String(e));
-    if (typeof opened !== 'string') break;
-    if (tries === 3 || lost.length === 0) throw new Error(`the flight did not open (${opened}); still asked for: ${[...open].slice(0, 12).join(', ') || 'nothing'}; not fetched: ${lost.join(', ') || 'nothing'}; said: ${said.join(' | ') || 'nothing'}`);
-  }
+  await page.goto(appUrl(query));
+  await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 90_000 }).catch((e: unknown) => {
+    const list = (all: Iterable<string>): string => [...all].slice(0, 12).join(', ') || 'nothing';
+    throw new Error(`the flight did not open (${String(e)}); still asked for: ${list(open)}; not fetched: ${list(lost)}; said: ${list(said)}`);
+  });
   await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 60_000 });
-  return {
-    page,
-    errors: async () => {
-      const all = await page.evaluate(() => window.__test!.errors);
-      return lost.some((l) => l.includes('ERR_NO_BUFFER_SPACE')) ? all.filter((e) => !/Failed to fetch|worker failed/.test(e)) : all;
-    },
-  };
+  return { page, errors: () => page.evaluate(() => window.__test!.errors) };
 }
 
 interface Found {
   overlaps: string[];
   outside: string[];
   small: string[];
+  /** Buttons whose word runs over their edge. */
+  spilled: string[];
   text: string;
   width: number;
 }
@@ -87,7 +80,13 @@ const look = (page: Page): Promise<Found> =>
       .filter(seen)
       .filter((e) => ((r) => r.width < 43.5 || r.height < 43.5)(e.getBoundingClientRect()))
       .map((e) => `${name(e)} ${e.textContent} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`);
-    return { overlaps, outside, small, text: document.getElementById('ui-root')!.innerText, width: W };
+    const words = document.createRange();
+    const spilled = [...document.querySelectorAll('.hud:not(.hud-warm) button')].filter(seen).filter((e) => {
+      words.selectNodeContents(e);
+      const [w, b] = [words.getBoundingClientRect(), e.getBoundingClientRect()];
+      return w.left < b.left || w.right > b.right;
+    }).map((e) => e.textContent!);
+    return { overlaps, outside, small, spilled, text: document.getElementById('ui-root')!.innerText, width: W };
   });
 
 /** Words that only somebody with a keyboard understands. */
@@ -157,7 +156,7 @@ test.describe('on the screens people hold', () => {
         await saveScreenshot(page, 'touch', `${screen.name}-${what}`);
         const found = await look(page);
         expect(found.width, 'the page is laid out at the size of the glass').toBe(screen.width);
-        expect({ what, overlaps: found.overlaps, outside: found.outside, small: found.small }).toEqual({ what, overlaps: [], outside: [], small: [] });
+        expect({ what, overlaps: found.overlaps, outside: found.outside, small: found.small, spilled: found.spilled }).toEqual({ what, overlaps: [], outside: [], small: [], spilled: [] });
         expect(found.text, what).not.toMatch(KEYS);
       };
       await check('pad');
@@ -216,8 +215,8 @@ for (const screen of [...SCREENS, { name: '734x343', width: 734, height: 343, sc
           return module.mountCard(name);
         }, card);
         await saveScreenshot(page, 'touch', `${screen.name}-${card}-${percent}`);
-        const { overlaps, outside, small } = await look(page);
-        expect({ card, hidden, overlaps, outside, small }).toEqual({ card, hidden: [], overlaps: [], outside: [], small: [] });
+        const { overlaps, outside, small, spilled } = await look(page);
+        expect({ card, hidden, overlaps, outside, small, spilled }).toEqual({ card, hidden: [], overlaps: [], outside: [], small: [], spilled: [] });
         if (percent > 100) expect(text, `${card}: larger than for somebody who asked for nothing`).toBeGreaterThan(1);
       }
       await context.close();

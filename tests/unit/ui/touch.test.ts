@@ -8,7 +8,6 @@ import type { ThumbScreen } from '@/core/defs/controlsSlots';
 import { CONDITIONS } from '@/input/hands';
 import { glassOf, joinScheme } from '@/input/schemes';
 import { phoneBoxes } from '@/ui/hud/layouts/boxes';
-import { createAwake } from '@/ui/touch/awake';
 import { meets, placeGlass, touchBox, type Box, type PlacedItem } from '@/ui/touch/place';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import type { HeadlessGame } from '../../support/headlessGame';
@@ -317,50 +316,5 @@ describe('the words for thumbs', () => {
     const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] });
     expect(card.text).not.toMatch(/key/);
     expect(card.key).toEqual({ verb: 'Push', caps: ['Turn ↓'] });
-  });
-});
-
-describe('the screen of a phone in flight', () => {
-  afterEach(() => void vi.unstubAllGlobals());
-
-  it('stays on while somebody flies, also after the page was away, and goes dark again when they stop', async () => {
-    let lit = 0;
-    let drop = (): void => undefined;
-    const request = (): Promise<unknown> => {
-      const lock = new EventTarget();
-      let held = true;
-      lit++;
-      drop = () => {
-        if (!held) return;
-        held = false;
-        lit--;
-        lock.dispatchEvent(new Event('release'));
-      };
-      return Promise.resolve(Object.assign(lock, { release: async () => drop() }));
-    };
-    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-    vi.stubGlobal('document', doc);
-    vi.stubGlobal('navigator', { wakeLock: { request } });
-    const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
-    const awake = createAwake();
-    awake.set(true);
-    await settle();
-    expect(lit).toBe(1);
-    drop();
-    doc.dispatchEvent(new Event('visibilitychange'));
-    await settle();
-    expect(lit).toBe(1);
-    awake.set(false);
-    await settle();
-    expect(lit).toBe(0);
-  });
-
-  it('is left as its owner has set it where the browser refuses', async () => {
-    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
-    vi.stubGlobal('navigator', { wakeLock: { request: () => Promise.reject(new Error('the battery is low')) } });
-    const awake = createAwake();
-    awake.set(true);
-    await new Promise((done) => setTimeout(done));
-    expect(() => awake.set(false)).not.toThrow();
   });
 });

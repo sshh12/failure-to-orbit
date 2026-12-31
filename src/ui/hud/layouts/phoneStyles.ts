@@ -86,7 +86,8 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] :is(.fr-list, .fr-say) { position: fixed; z-index: 7; }
 .hud .ph-sheet { display: none; }
 .hud[data-form].ph-open .ph-sheet { display: block; }
-.hud .ph-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(58 * var(--pt)), 1fr)); gap: calc(6 * var(--pt)); }
+/* (With a large text a word needs a wider key, and a row has fewer.) */
+.hud .ph-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(58 * var(--pt) * max(1, 0.66 * var(--text, 1))), 1fr)); gap: calc(6 * var(--pt)); }
 .hud .ph-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: max(var(--hit), calc(48 * var(--pt))); padding: 3px 1px; font-weight: 600; font-size: 0.86em; }
 .hud .ph-act svg { width: calc(20 * var(--pt)); height: calc(20 * var(--pt)); }
 .hud .ph-act.on { background: var(--good); border-color: var(--good); color: #04121a; text-shadow: none; }
