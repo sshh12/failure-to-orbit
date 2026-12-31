@@ -171,7 +171,7 @@ export interface NodeBurnInfo {
   dvRemainingMag: number;
   /** Estimated burn duration with the current/next engines, s; null when no engine is available. */
   burnTime: number | null;
-  /** node.ut - burnTime/2 - ut: seconds until the burn should start. */
+  /** Seconds until the burn should start: the middle of its push then falls on the node. */
   timeToBurnStart: number | null;
   timeToNode: number;
   insufficientDeltaV: boolean;
