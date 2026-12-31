@@ -12,7 +12,7 @@ import { loadDefs } from '@/core/defs/loader';
 import { createFakeSim } from '@/core/fakes/fakeSim';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { chaseDistanceLimits, createChaseRig, createMapRig, MAP_MAX_DISTANCE, vesselComRoot, viewForward, type ChaseCinema, type MapCinema } from '@/camera';
+import { chaseDistanceLimits, createChaseRig, createMapRig, vesselComRoot, viewForward, type ChaseCinema, type MapCinema } from '@/camera';
 import { createCinema } from '@/app/cinema';
 import { readSettings } from '@/app/settings';
 import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
@@ -127,20 +127,21 @@ describe('the rigs under a footage take', () => {
     rig.activate(null, s);
     rig.setOrbit(0.3, 1.2, 1e13);
     let c = rig.update(s, IDLE, DT);
-    expect(rig.distance / MAP_MAX_DISTANCE).toBeCloseTo(1, 9);
+    const own = rig.maxDistance;
+    expect(rig.distance / own).toBeCloseTo(1, 9);
     expect(c.fovY).toBeCloseTo(50 * DEG, 12);
     rig.setCinema({ maxDistance: 1e13, fovY: 20 * DEG });
     rig.setOrbit(0.3, 1.2, 1e13);
     c = rig.update(s, IDLE, DT);
     expect(Math.abs(v3.dist(c.positionRoot, earth.rRoot) - (R + 1e13))).toBeLessThan(0.1);
     expect(c.fovY).toBeCloseTo(20 * DEG, 12);
-    // Back to the game's own: the lens at once, the distance eased (no cut) to 2e9 m.
+    // Back to the game's own: the lens at once, the distance eased (no cut).
     rig.setCinema({ maxDistance: null, fovY: null });
     c = rig.update(s, IDLE, DT);
     expect(c.fovY).toBeCloseTo(50 * DEG, 12);
-    expect(rig.distance).toBeGreaterThan(MAP_MAX_DISTANCE);
+    expect(rig.distance).toBeGreaterThan(own);
     for (let i = 0; i < 600; i++) rig.update(s, IDLE, DT);
-    expect(rig.distance / MAP_MAX_DISTANCE).toBeCloseTo(1, 6);
+    expect(rig.distance / own).toBeCloseTo(1, 6);
   });
 
   it('chase: goes out to the asked distance with the asked field of view; without it the craft limits hold', () => {

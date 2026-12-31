@@ -2,14 +2,14 @@
  * Map rig (mode 'map', kind 'map'): detaches from the vessel and orbits a focus body or vessel.
  *
  * - Distance is measured from the focus SURFACE (the body radius, 0 for a vessel) and spans
- *   MAP_MIN_DISTANCE (100 km) .. MAP_MAX_DISTANCE (2e9 m; a footage take may set another, `setCinema`) with exponential zoom (each wheel step multiplies it)
- *   smoothed in log space. Everything is float64 in the ROOT frame: at 2e9 m the eye still resolves
- *   sub-millimetre offsets from the focus.
+ *   MAP_MIN_DISTANCE (100 km) .. the distance that shows every orbit of the bodies in view and the craft's own, and MAP_MAX_DISTANCE (2e9 m) at
+ *   least (a footage take may set another, `setCinema`), with exponential zoom (each wheel step multiplies it) smoothed in log
+ *   space. Everything is float64 in the ROOT frame: at 2e9 m the eye still resolves sub-millimetre offsets from the focus.
  * - Orientation: azimuth about ROOT +Z (the root body's pole), elevation above the ROOT equator plane.
  * - Focus changes arrive through CameraInput.focusBodyId / focusVesselId (the app fills them from
- *   MapUpdateResult.focus). The pivot glides from the old focus to the new one over FOCUS_SECONDS with the
- *   C-infinity smooth step (both ends tracked live, so a moving Moon or vessel is followed throughout) and the
- *   distance eases to the new focus's default.
+ *   MapUpdateResult.focus). The pivot glides over FOCUS_SECONDS with the C-infinity smooth step from where the eye
+ *   looks now - a focus, or a place on the way of a glide not yet done - to the new focus, wherever that moves
+ *   meanwhile, and the distance eases to the new focus's default.
  * - THE MAP OPENS ON WHERE THE CRAFT IS (flight-view round, 2026-12-08; until then the rig kept the focus of its
  *   first opening for the rest of the flight - the Earth on the pad - and the map showed the Earth while the
  *   craft orbited or stood on the Moon). At every opening the rig takes `mapFraming` (mapFraming.ts): the body
@@ -36,6 +36,7 @@ import { approach, fallbackBodyId, lookRotation, slerpDir, smoothBlend, vesselCo
 import { mapFraming, type MapFraming } from './mapFraming';
 
 export const MAP_MIN_DISTANCE = 1e5;
+/** The farthest distance in a system that is no larger. */
 export const MAP_MAX_DISTANCE = 2e9;
 export const MAP_FILL_LIGHT = 0.005;
 export const MAP_MIN_EV100 = 9;
@@ -95,6 +96,8 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
   /** What the pilot chose herself and still holds (null: nothing; the map frames where the craft is). */
   readonly ownChoice: MapOwnChoice | null;
   setOrbit(azimuth: number, elevation: number, distance: number): void;
+  /** Let go of all she chose: the map glides back to the view it opens with. */
+  resetView(): void;
   /** Footage: change the field of view and the farthest distance during a take (a zoom-out past the limit eases back inside it). */
   setCinema(c: MapCinema): void;
   readonly fovY: number;
@@ -104,6 +107,8 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
   const fovDefault = opts.fovY ?? 50 * DEG;
   let fovY = fovDefault;
   let maxDistance = MAP_MAX_DISTANCE;
+  /** Footage's own limit (setCinema), or null: `farthest`. */
+  let cineMax: number | null = null;
   const minEv100 = opts.minEv100 ?? MAP_MIN_EV100;
   // Footage exposure (setCinema): absent, the map's own floor and no compensation.
   let cineMinEv: number | null = null;
@@ -114,7 +119,8 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
   let logDistTarget = logDist;
   let azimuth = -90 * DEG;
   let elevation = 25 * DEG;
-  let glide: { from: MapFocus; fromEyeDistance: number; fromDir: Vec3; t: number } | null = null;
+  /** On the way to `focus`: what was presented when it began, the pivot counted from the focus. */
+  let glide: { fromPivot: Vec3; fromEyeDistance: number; fromDir: Vec3; t: number } | null = null;
   let pendingOrbit: { azimuth: number; elevation: number; distance: number } | null = null;
   /** The sphere (`sphereKey`) of the last activation or update. */
   let sphereSeen: string | null = null;
@@ -140,6 +146,25 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
     return v ? vesselComRoot(v) : null;
   };
 
+  /** From where the orbits of all bodies and the craft's own fit the picture, whichever body is in focus. */
+  const farthest = (s: SimSnapshot, f: MapFocus): number => {
+    const orbits = new Map(s.bodies.map((b) => [b.id, b.orbit]));
+    const reach = (id: string): number => {
+      let sum = 0;
+      for (let b: string | null = id, guard = 0; b !== null && guard < 16; b = defs.bodies[b]?.parent ?? null, guard++) {
+        const o = orbits.get(b);
+        if (o && o.period !== null) sum += o.p / (1 - o.e);
+      }
+      return sum;
+    };
+    const at = f.kind === 'body' ? f.id : s.vessels.find((v) => v.id === f.id)?.bodyId;
+    let most = 0;
+    for (const b of s.bodies) most = Math.max(most, reach(b.id));
+    const craft = mapFraming(defs, s, fovY);
+    if (craft) most = Math.max(most, reach(craft.bodyId) + craft.reach);
+    return Math.max(MAP_MAX_DISTANCE, (1.1 * (most + (at ? reach(at) : 0))) / Math.tan(fovY / 2));
+  };
+
   /**
    * A distance that frames the focus: the craft's sphere's body by its framing (`mapFraming`), another body
    * with 1.6 radii about it, a vessel with its surroundings.
@@ -152,18 +177,27 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
     return clamp(2.4 * 1.6 * R - R, MAP_MIN_DISTANCE, maxDistance);
   };
 
-  /** The direction the eye is presented from now (during a glide, on its way from where the glide began). */
-  const presentedDir = (): Vec3 => {
-    const d = dirOf(azimuth, elevation);
-    return glide ? slerpDir(glide.fromDir, d, smoothBlend(glide.t)) : d;
+  /** Where the eye looks, from which side and how far off (during a glide, on its way from where the glide began). */
+  const presented = (at: MapFocus, pos: Vec3): { pivot: Vec3; dir: Vec3; eyeDistance: number } => {
+    const dir = dirOf(azimuth, elevation);
+    const eyeDistance = surfaceRadius(at) + Math.exp(logDist);
+    if (!glide) return { pivot: pos, dir, eyeDistance };
+    const k = smoothBlend(glide.t);
+    return {
+      pivot: v3.addScaled(pos, glide.fromPivot, 1 - k),
+      dir: slerpDir(glide.fromDir, dir, k),
+      eyeDistance: glide.fromEyeDistance + (eyeDistance - glide.fromEyeDistance) * k,
+    };
   };
 
-  /** Glide from what is presented now to `next` (the eye's distance continuous, re-based on the new focus surface). */
+  /** Glide from what is presented now, itself perhaps on its way, to `next`. */
   const glideTo = (s: SimSnapshot, next: MapFocus): void => {
-    if (focus && focusPos(s, focus) !== null) {
-      const eyeDist = Math.exp(logDist) + surfaceRadius(focus);
-      logDist = Math.log(clamp(eyeDist - surfaceRadius(next), MAP_MIN_DISTANCE, maxDistance));
-      glide = { from: focus, fromEyeDistance: eyeDist, fromDir: presentedDir(), t: 0 };
+    const pos = focus && focusPos(s, focus);
+    const to = focusPos(s, next);
+    if (focus && pos && to) {
+      const now = presented(focus, pos);
+      logDist = Math.log(clamp(now.eyeDistance - surfaceRadius(next), MAP_MIN_DISTANCE, maxDistance));
+      glide = { fromPivot: v3.sub(now.pivot, to), fromEyeDistance: now.eyeDistance, fromDir: now.dir, t: 0 };
     }
     focus = next;
   };
@@ -202,12 +236,19 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
       return maxDistance;
     },
     isAvailable: () => true,
+    resetView() {
+      own = null;
+      sphereSeen = '';
+    },
     setOrbit(az, el, dist) {
       pendingOrbit = { azimuth: az, elevation: el, distance: dist };
     },
     setCinema(c) {
       if (c.fovY !== undefined) fovY = c.fovY !== null && Number.isFinite(c.fovY) && c.fovY > 0 && c.fovY < Math.PI ? c.fovY : fovDefault;
-      if (c.maxDistance !== undefined) maxDistance = c.maxDistance !== null && Number.isFinite(c.maxDistance) && c.maxDistance > MAP_MIN_DISTANCE ? c.maxDistance : MAP_MAX_DISTANCE;
+      if (c.maxDistance !== undefined) {
+        cineMax = c.maxDistance !== null && Number.isFinite(c.maxDistance) && c.maxDistance > MAP_MIN_DISTANCE ? c.maxDistance : null;
+        maxDistance = cineMax ?? MAP_MAX_DISTANCE;
+      }
       if (c.minEv100 !== undefined) cineMinEv = c.minEv100 !== null && Number.isFinite(c.minEv100) ? c.minEv100 : null;
       if (c.exposureCompensation !== undefined) cineComp = c.exposureCompensation !== null && Number.isFinite(c.exposureCompensation) ? c.exposureCompensation : 0;
     },
@@ -221,6 +262,7 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
       const framing = mapFraming(defs, s, fovY);
       // Without a craft in view (the menu, a spectator) the map opens on the body at the render root.
       focus = ownFocus ?? (framing ? { kind: 'body', id: framing.bodyId } : { kind: 'body', id: fallbackBodyId(defs, s) });
+      maxDistance = cineMax ?? farthest(s, focus);
       const fr = framingOf(s, focus);
       logDistTarget = own?.logDistance != null ? clamp(own.logDistance, Math.log(MAP_MIN_DISTANCE), Math.log(maxDistance)) : Math.log(defaultDistance(s, focus));
       // The view manager's blend carries the eye from the previous view to this one (log-polar about the craft).
@@ -253,6 +295,7 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
         if (fr) setDir(fr.dir);
         glide = null;
       }
+      maxDistance = cineMax ?? farthest(s, focus);
       const askedFocus: MapFocus | null = input.focusVesselId ? { kind: 'vessel', id: input.focusVesselId } : input.focusBodyId ? { kind: 'body', id: input.focusBodyId } : null;
       if (askedFocus && setFocus(s, askedFocus)) {
         // Her focus; the zoom she chose was for the one before.
@@ -278,18 +321,9 @@ export function createMapRig(opts: MapRigOptions): FlightCameraRig & {
       if (zoomed || placed) ownChoice(s).logDistance = logDistTarget;
       logDist += (logDistTarget - logDist) * approach(realDt, glide ? 0.35 : 0.14);
 
-      let pivot = focusPos(s, focus)!;
-      let eyeDistance = surfaceRadius(focus) + Math.exp(logDist);
-      let dir = dirOf(azimuth, elevation);
-      if (glide) {
-        glide.t = Math.min(1, glide.t + Math.max(0, realDt) / MAP_FOCUS_SECONDS);
-        const k = smoothBlend(glide.t);
-        const fromPos = focusPos(s, glide.from);
-        if (fromPos) pivot = v3.lerp(fromPos, pivot, k);
-        eyeDistance = glide.fromEyeDistance + (eyeDistance - glide.fromEyeDistance) * k;
-        dir = slerpDir(glide.fromDir, dir, k);
-        if (glide.t >= 1) glide = null;
-      }
+      if (glide) glide.t += Math.max(0, realDt) / MAP_FOCUS_SECONDS;
+      if (glide && glide.t >= 1) glide = null;
+      const { pivot, dir, eyeDistance } = presented(focus, focusPos(s, focus)!);
 
       const eye = v3.addScaled(pivot, dir, eyeDistance);
       const qViewToRoot = lookRotation(v3.neg(dir), v3.unitZ());

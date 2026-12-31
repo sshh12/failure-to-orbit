@@ -203,7 +203,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const s = g.snapshot();
       if (!f.inMenu) f.input = friends.input(f.input, s, f.now / 1000);
       const { ui } = f.input;
-      if (ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
+      if (ui.has('ui:resetCamera')) {
+        if (views.mode === 'chase') chase.resetView();
+        else if (views.mode === 'map') map.resetView();
+      }
       if (ui.has('ui:nextSeat') && views.mode === 'cockpit') {
         const seat = cockpit.cycleSeat();
         const vessel = s.vessels.find((v) => v.id === s.activeVesselId);

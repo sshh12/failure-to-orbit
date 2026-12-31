@@ -9,6 +9,7 @@ import { loadDefs } from '@/core/defs/loader';
 import { createFakeSession, FAKE_VESSEL_ID } from '@/core/fakes/fakeSession';
 import { createFakeSim, type FakeScene } from '@/core/fakes/fakeSim';
 import { quat } from '@/core/math/quat';
+import { conicFromState } from '@/core/math/conic';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import {
@@ -590,7 +591,61 @@ describe('map rig', () => {
     for (let i = 0; i < 400; i++) rig.update(s, { yaw: 0, pitch: 0, zoom: 0.8 }, DT);
     expect(rig.distance).toBeCloseTo(MAP_MIN_DISTANCE, 3);
     for (let i = 0; i < 600; i++) rig.update(s, { yaw: 0, pitch: 0, zoom: 1.25 }, DT);
-    expect(rig.distance / MAP_MAX_DISTANCE).toBeCloseTo(1, 6);
+    expect(rig.distance / rig.maxDistance).toBeCloseTo(1, 6);
+  });
+
+  it('zooms out until every orbit of the system is in the picture, and the reset glides back to the view it opened with', () => {
+    const s = sim('lowOrbit').snap();
+    const rig = createMapRig({ defs });
+    rig.activate(null, s);
+    const opened = rig.update(s, IDLE, DT);
+    for (let i = 0; i < 900; i++) rig.update(s, { yaw: 0.01, pitch: 0, zoom: 1.25 }, DT);
+    const c = rig.update(s, IDLE, DT);
+    const widest = Math.max(...s.bodies.map((b) => v3.dist(b.rRoot, s.bodies.find((x) => x.id === c.focusBodyId)!.rRoot)));
+    expect(rig.distance * Math.tan(c.fovY / 2)).toBeGreaterThan(widest);
+    rig.resetView();
+    let back = c;
+    for (let i = 0; i < 600; i++) back = rig.update(s, IDLE, DT);
+    expect(back.focusBodyId).toBe(opened.focusBodyId);
+    expect(v3.dist(back.positionRoot, opened.positionRoot)).toBeLessThan(1e-3 * v3.len(opened.positionRoot));
+  });
+
+  it('zooms out until the whole orbit of a craft far beyond the outermost body is in the picture', () => {
+    const s = sim('lowOrbit').snap();
+    const v = s.vessels.find((x) => x.id === s.activeVesselId)!;
+    const patch = s.patches.current[0]!;
+    const mu = defs.bodies[v.bodyId]!.mu;
+    const rp = v3.len(v.r);
+    const ra = 4e3 * Math.max(...s.bodies.map((b) => v3.len(b.rRoot)), rp);
+    const speed = Math.sqrt(2 * mu * (1 / rp - 1 / (rp + ra)));
+    const conic = conicFromState(mu, v.r, v3.scale(v3.normalize(v.v), speed), s.ut);
+    const far: SimSnapshot = { ...s, patches: { ...s.patches, current: [{ ...patch, conic, nuStart: 0, nuEnd: 2 * Math.PI, endReason: 'closed' }] } };
+    const rig = createMapRig({ defs });
+    rig.activate(null, far);
+    for (let i = 0; i < 900; i++) rig.update(far, { yaw: 0, pitch: 0, zoom: 1.25 }, DT);
+    expect(rig.distance * Math.tan(rig.fovY / 2)).toBeGreaterThan(conic.a * (1 + conic.e));
+  });
+
+  it('a new focus chosen in the middle of a glide begins where the eye is', () => {
+    const s = sim('lowOrbit').snap();
+    const bodies = s.bodies.map((b) => b.id);
+    const rig = createMapRig({ defs });
+    rig.activate(null, s);
+    let last = rig.update(s, IDLE, DT);
+    const first = last.focusBodyId!;
+    const away = bodies.find((b) => b !== first)!;
+    let largest = 0;
+    let atSwitch = 0;
+    for (let i = 0; i < 80; i++) {
+      // Off to another body, and back again a quarter of a second later.
+      const c = rig.update(s, { ...IDLE, focusBodyId: i === 0 ? away : i === 15 ? first : null }, DT);
+      const step = v3.dist(c.positionRoot, last.positionRoot);
+      if (i === 15) atSwitch = step;
+      largest = Math.max(largest, step);
+      last = c;
+    }
+    expect(largest).toBeGreaterThan(0);
+    expect(atSwitch).toBeLessThan(0.01 * largest);
   });
 
   it('moves smoothly to a new focus', () => {
