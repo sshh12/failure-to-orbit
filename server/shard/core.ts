@@ -935,15 +935,10 @@ export class ShardCore {
     this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null });
   }
 
-  /** A goal is given, held, taken up again or called off; how its plan went is told with the goals. */
-  private goal(s: ShardSession, { ask, cmdId }: Extract<ClientMessage, { type: 'goal' }>): void {
-    const enter = ask.kind === 'set' || ask.kind === 'preview' ? ask.enter : null;
-    // (A launch is judged as if its owner had asked for it themselves.)
-    const no = enter === null ? null : refusalOf({ type: 'enter', reqId: 0, request: enter }, this.deps.defs, this.port.clocks);
+  /** No player's goal is taken: a way is worked out in the thread that steps every ship, and one asker would hold them all up. */
+  private goal(s: ShardSession, { cmdId }: Extract<ClientMessage, { type: 'goal' }>): void {
     this.carried.add('goal');
-    this.answer(s, cmdId, no ?? this.house.ask(s.accountId, ask, cmdId));
-    this.host.settle();
-    this.dir.shipsDue(s.n);
+    this.answer(s, cmdId, 'The server flies no goals for players yet');
   }
 
   /** What concerns the directory and no tick. */
@@ -1502,8 +1497,8 @@ export class ShardCore {
       }
       const wanted = this.dir.tendThings();
       if (wanted) this.host.settle();
-      // (It looks again in a few seconds: a ground that is refused is asked for then.)
-      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.ready.push(() => { throw e; }));
+      // (It looks again in a few seconds: a ground that is refused, or cannot be read, is asked for then.)
+      for (const { body, dir } of wanted ?? []) this.ground.spot(body, dir, this.system.body(body).radius).catch((e: unknown) => this.deps.log('ground-fault', { error: e instanceof Error ? (e.stack ?? e.message) : String(e) }));
       this.totals.stepMs += this.deps.now() - tStep;
     }
     // AN INPUT THAT WAS QUEUED FOR ITS TICK AND WHOSE VESSEL LEFT ITS ISLAND BEFORE IT IS NEVER APPLIED (request
