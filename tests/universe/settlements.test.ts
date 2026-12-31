@@ -16,6 +16,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
+import { HIPS } from '@/sim/person/afloat';
 import { encodePerson } from '@/sim/person/codec';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { standing } from '@/sim/settlement/build';
@@ -716,14 +717,17 @@ describe('blows', () => {
     expect(s.rg.seen.flatMap((e) => (e.kind === 'notice' && /is destroyed$/.test(e.text) ? e.accountIds : [])).sort()).toEqual(['ann', 'ben']);
   });
 
-  it('put whoever is in a room that is lost on the ground where it was', async () => {
+  it.each([
+    ['is', { mode: 'stand', q: null }],
+    ['floats', { mode: 'float', q: quat.identity() }],
+  ] as const)('put whoever %s in a room that is lost on the ground where it was', async (_, how) => {
     const s = await site('moon');
     const { rg } = s;
     s.put('hab', HAB, 'ann', 0, 0);
     expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
     s.walks('bob', 0, 30, 'live');
     const bob = rg.u.persons.get('p-bob')!;
-    rg.u.persons.set('p-bob', { ...bob, doc: { ...bob.doc, frame: { kind: 'part', craft: 'hab', part: 'hull' }, p: v3.new(1, 0, 0.5) } });
+    rg.u.persons.set('p-bob', { ...bob, doc: { ...bob.doc, ...how, frame: { kind: 'part', craft: 'hab', part: 'hull' }, p: v3.new(1, 0, 0.5) } });
     const was = rg.u.present!.whereIs('p-bob')!.p;
     s.towns().report(townOf(s).id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 2, by: 'car' });
     s.towns().pass();
@@ -731,6 +735,27 @@ describe('blows', () => {
     expect(now.bodyId).toBe(s.body);
     expect(v3.dist(v3.normalize(now.p), v3.normalize(was)) * v3.len(was)).toBeLessThan(0.01);
     expect(v3.len(now.p) - rg.u.system.body(s.body).radius).toBeCloseTo(0, 3);
+    expect(rg.u.persons.get('p-bob')!.doc).toMatchObject({ mode: 'stand', q: null });
+  });
+
+  it('do not put whoever floats there among others into the ground', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('hab', HAB, 'ann', 0, 0);
+    s.put('car-ann', 'truck', 'ann', 40, 0);
+    rg.seat('ann', 'car-ann');
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    await s.go(1);
+    const { id } = rg.island('car-ann')!;
+    s.walks('bob', 0, 30, 'live');
+    const bob = rg.u.persons.get('p-bob')!;
+    rg.u.persons.set('p-bob', { ...bob, island: id, doc: { ...bob.doc, mode: 'float', q: quat.identity(), frame: { kind: 'part', craft: 'hab', part: 'hull' }, p: v3.new(1, 0, 0.5) } });
+    s.towns().report(townOf(s).id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 2, by: 'car' });
+    s.towns().pass();
+    const put = rg.journal(id).flatMap((row) => (row.kind === 'input' && (row.input as IslandInput).kind === 'person' ? [(row.input as { op: { op: string; p: Vec3 } }).op] : [])).filter((op) => op.op === 'frame');
+    expect(put).toHaveLength(1);
+    // Their hips are where the island has them, and their feet on the ground.
+    expect(v3.len(put[0]!.p) - rg.u.system.body(s.body).radius).toBeCloseTo(HIPS, 3);
   });
 
   it('are told to an island once, however often it is looked at', async () => {
