@@ -12,7 +12,9 @@
     { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
     { "id": "heading", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "heading" } },
     { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
-    { "id": "berth", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "berth" } }
+    { "id": "follow", "does": "setPath", "arg": "path", "optional": true, "authority": "station", "predict": "now", "params": { "set": "path" } },
+    { "id": "moor", "does": "setPath", "arg": "path", "optional": true, "authority": "station", "predict": "now", "params": { "set": "berth" } },
+    { "id": "berth", "does": "aim", "arg": "part", "optional": true, "authority": "station", "predict": "now", "params": { "set": "berth" } }
   ],
   "assist": { "law": "sail", "levels": ["direct", "assisted"], "default": "assisted",
     "params": { "harbour": 3000, "harbourSpeed": 3.1, "castOff": 2 } } }

@@ -52,7 +52,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 16;
+export const ISLAND_CODEC_VERSION = 18;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -68,7 +68,8 @@ const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter',
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
-const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use'];
+type PathArg = Extract<ActionArg, { kind: 'path' }>;
+const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use', 'path'];
 
 const indexIn = <T>(list: readonly T[], x: T, what: string): number => {
   const i = list.indexOf(x);
@@ -160,11 +161,16 @@ function wArg(w: Writer, a: ActionArg): void {
     wStr(w, a.verb);
     wStr(w, a.item);
   }
+  if (a.kind === 'path') wPlain(w, [a.frame, a.points, a.speeds]);
 }
 function rArg(r: Reader): ActionArg {
   const kind = fromIndex(ARG_KINDS, r.u8(), 'argument');
   if (kind === 'none') return { kind };
   if (kind === 'use') return { kind, key: rKey(r), verb: rStr(r), item: rStr(r) };
+  if (kind === 'path') {
+    const [frame, points, speeds] = rPlain(r) as [PathArg['frame'], PathArg['points'], PathArg['speeds']];
+    return { kind, frame, points, speeds };
+  }
   const value = kind === 'number' || kind === 'partNumber' ? r.num() : 0;
   if (kind === 'number') return { kind, value };
   const key = rKey(r);
