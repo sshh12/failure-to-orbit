@@ -20,7 +20,7 @@
   ]
  },
  "fleet-solstice-kestrel": {
-  "hash": "89a7d09dcd18f3e8",
+  "hash": "8faeedad3cda3140",
   "reason": "done",
   "ticks": 16099,
   "steps": 64395,
@@ -139,10 +139,10 @@
   ]
  },
  "fleet-kestrel-entry": {
-  "hash": "f354e3ec385fa20d",
+  "hash": "8f65523c7ee91686",
   "reason": "done",
-  "ticks": 86257,
-  "steps": 345027,
+  "ticks": 86273,
+  "steps": 345091,
   "railsAdvances": 0,
   "vessels": [
    "solstice-kestrel splashed full"
@@ -150,7 +150,7 @@
   "milestones": [
    "DROGUES@938243207.0333333",
    "MAINS@938243301.9333333",
-   "SPLASHDOWN@938243691.0166667"
+   "SPLASHDOWN@938243691.5666667"
   ]
  },
  "fleet-egret-lunar": {

@@ -268,15 +268,15 @@ describe('landing legs', () => {
 
 describe('water', () => {
   const sea = (height?: (dir: { x: number; y: number; z: number }, ut: number) => number): FakeEnv => makeEnv({ atmosphere: earthAir, terrain: () => -500, ocean: { density: 1025, height } });
-  const floating = (env: FakeEnv, tiltDeg: number): Vessel => {
+  const floating = (env: FakeEnv, tiltDeg: number, about = { x: 1, y: 0, z: 0 }): Vessel => {
     const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 10 });
     for (const m of v.parts[0]!.modules) if (m.type === 'parachute') m.state = 'cut';
     v.r = { x: 0, y: env.radius + 0.3, z: 0 };
-    v.q = quat.fromAxisAngle({ x: 1, y: 0, z: 0 }, tiltDeg * DEG);
+    v.q = quat.fromAxisAngle(about, tiltDeg * DEG);
     return v;
   };
 
-  it('the capsule floats upright with about 55 % reserve buoyancy', () => {
+  it('the capsule floats upright, the rim of its heat shield just under the water, with about 70 % reserve buoyancy', () => {
     const env = sea();
     const v = floating(env, 0);
     const res = run(v, env, 40, controls());
@@ -286,9 +286,12 @@ describe('water', () => {
     // Archimedes: the submerged fraction equals mass / (rho V).
     expect(v.contact.waterSubmersion).toBeCloseTo(v.mp.mass / (1025 * volume), 2);
     const reserve = 1 - v.contact.waterSubmersion;
-    expect(reserve).toBeGreaterThan(0.5);
-    expect(reserve).toBeLessThan(0.6);
-    expect(tiltFrom(v, UP)).toBeLessThan(12);
+    expect(reserve).toBeGreaterThan(0.65);
+    expect(reserve).toBeLessThan(0.75);
+    const rim = env.radius - v3.len(v.r);
+    expect(rim).toBeGreaterThan(0.1);
+    expect(rim).toBeLessThan(0.25);
+    expect(tiltFrom(v, UP)).toBeLessThan(8);
     expect(v3.len(v.v)).toBeLessThan(0.01);
     expect(v.surface).toBe('splashed');
     expect(v.hold).toBeNull();
@@ -307,10 +310,20 @@ describe('water', () => {
     }
   });
 
+  const swell = (dir: { x: number; y: number; z: number }, ut: number): number => oceanSwellHeight(defs.bodies['earth']!.ocean!.swell, 9.81, 6371000, dir, ut);
+
+  it('back from an entry, light and on its side, the swell rights it whichever side that is', () => {
+    for (const side of [0, 60, 120, 180, 240, 300]) {
+      const env = sea(swell);
+      const v = floating(env, 110, { x: Math.cos(side * DEG), y: 0, z: Math.sin(side * DEG) });
+      for (const p of v.parts) p.resources = p.resources.map((x) => 0.35 * x);
+      run(v, env, 40, controls());
+      expect(tiltFrom(v, UP), `on side ${side}`).toBeLessThan(25);
+    }
+  });
+
   it('rides the shared swell', () => {
-    const swell = defs.bodies['earth']!.ocean!.swell;
-    const g = 9.81;
-    const env = sea((dir, ut) => oceanSwellHeight(swell, g, 6371000, dir, ut));
+    const env = sea(swell);
     const v = floating(env, 0);
     let minAlt = Infinity;
     let maxAlt = -Infinity;
@@ -321,7 +334,7 @@ describe('water', () => {
       minAlt = Math.min(minAlt, alt);
       maxAlt = Math.max(maxAlt, alt);
       const dir = quat.rotateInv(env.qFixedToInertial, v3.normalize(v.r));
-      maxError = Math.max(maxError, Math.abs(alt + 0.64 - env.ocean!.waterHeight(dir)));
+      maxError = Math.max(maxError, Math.abs(alt + 0.17 - env.ocean!.waterHeight(dir)));
     });
     // The capsule heaves with the waves (several decimetres) and follows the local surface closely.
     expect(maxAlt - minAlt).toBeGreaterThan(0.4);
