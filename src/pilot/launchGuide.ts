@@ -169,15 +169,17 @@ const DRY = 0.02;
  * A path whose lowest point is under this share of the air's height ends on the ground; under the second it soon will, and
  * from the third on it holds for days.
  */
-export const ENTRY_SHARE = 0.57;
+const ENTRY_SHARE = 0.57;
 const GRAZE_SHARE = 0.75;
 const CLEAR_SHARE = 0.85;
-/** The order to cut comes this long before the path is as low as it is to be, s: a hand is slow, and a strong engine is not. */
-const CUT_LEAD = 3;
 /** The engines may slow a fall down to this share of the air's height. */
 const SOFTEN_SHARE = 0.68;
 /** A ship higher than this, m, is not told to get ready for the air yet. */
-const FAR = 1_000_000;
+export const FAR = 1_000_000;
+/** The lowest point of a path into the air from far out, as a share of the air's height: gentle for the crew, and yet it does not come out again as fast. */
+export const GENTLE_SHARE = 0.54;
+/** Where a burn home is over, as a share of the air's height: from an orbit that reaches far out a path that only just touches the air takes days to come down. */
+export const entryShare = (apoapsisAltitude: number): number => (apoapsisAltitude > FAR ? GENTLE_SHARE : ENTRY_SHARE);
 /** A canopy is out this long after its stage was fired, s. */
 const CANOPY_TIME = 2;
 /** A fall faster than this, m/s, needs the heat shield. */
@@ -220,9 +222,7 @@ export class LaunchGuide {
   private holding = false;
   private held = false;
   private steering = false;
-  private last = { ut: Infinity, rate: 0, periapsis: 0 };
-  /** Rate at which the lowest point of the path comes down, m/s (never positive). */
-  private sinking = 0;
+  private last = { ut: Infinity, rate: 0 };
   private firedStages = 0;
   private lastStageUt = -Infinity;
   /** When a stage was last fired that lights an engine. */
@@ -261,9 +261,7 @@ export class LaunchGuide {
       this.stick.gained += Math.max(0, rate - this.last.rate);
       if (this.stick.time > 8 * STICK_TIME) this.stick = { time: 0.5 * this.stick.time, gained: 0.5 * this.stick.gained };
     }
-    const { periapsisAltitude: periapsis } = s.readouts;
-    if (s.simUt > this.last.ut) this.sinking = Math.min(0, (periapsis - this.last.periapsis) / (s.simUt - this.last.ut));
-    this.last = { ut: s.simUt, rate, periapsis };
+    this.last = { ut: s.simUt, rate };
     const advice = this.advise(s, v);
     if (!this.steering) this.holding = this.held = false;
     return advice;
@@ -369,7 +367,8 @@ export class LaunchGuide {
     if (air === undefined || !(hangs || stages.slice(this.firedStages).some(deploysCanopy))) return null;
     const powered = engineReady(v) || laterPropulsive(stages, this.firedStages - 1);
     const burnsDown = r.throttle > 0 && enginesThrust(v) > 0;
-    const low = r.periapsisAltitude + (burnsDown ? CUT_LEAD * this.sinking : 0) < ENTRY_SHARE * air;
+    // (The order to cut is one to obey at once: it comes when the path is as low as it is to be, and not before.)
+    const low = r.periapsisAltitude < (burnsDown ? entryShare(r.apoapsisAltitude) : ENTRY_SHARE) * air;
     // (From far out the path is still being aimed: only the burn that lowers it is judged there.)
     const comesDown = hangs || (this.arrived || this.hopeless ? low && (r.altitudeAsl < FAR || (burnsDown && r.sasMode === 'retrograde')) : !powered);
     if (!comesDown) return null;
@@ -397,9 +396,11 @@ export class LaunchGuide {
     if (hot && lift !== null && r.dynamicPressure > 0 && Math.PI - Math.abs(r.angleOfAttack) > LIFT_TRIM && r.rcsEnabled) {
       const up = quat.rotateInv(v.q, v3.normalize(v.r));
       const off = Math.atan2(lift.z * up.x - lift.x * up.z, lift.x * up.x + lift.z * up.z);
-      if (this.rolling === null && Math.abs(off) > LIFT_ASK) this.rolling = off > 0 ? 1 : -1;
+      // (The roll already under way counts, or the card would ask again for what it has just been given.)
+      const ends = off - HOLD_LEAD * v.w.y;
+      if (this.rolling === null && Math.abs(off) > LIFT_ASK && Math.abs(ends) > LIFT_ASK) this.rolling = off > 0 ? 1 : -1;
       // (Over the far side the other way round is as short, and the way that was asked for goes on.)
-      else if (this.rolling !== null && Math.abs(off) < Math.PI / 2 && (off - HOLD_LEAD * v.w.y) * this.rolling < LIFT_DONE) this.rolling = null;
+      else if (this.rolling !== null && Math.abs(off) < Math.PI / 2 && ends * this.rolling < LIFT_DONE) this.rolling = null;
       if (this.rolling !== null && v.w.y * this.rolling < LIFT_SPIN) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Hold the key until this card changes.', { kind: 'roll', way: this.rolling });
     } else this.rolling = null;
     return say('fall', ORBIT, 'wait', 'Hands off', `The air slows you down. Leave the stage key alone: this ${r.altitudeAsl > air ? 'high' : 'fast'} the parachutes would tear. This card says when.`);

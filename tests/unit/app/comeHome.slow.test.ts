@@ -39,6 +39,9 @@ describe('the way home', () => {
     }
     // (A way home that is withdrawn and offered again and again leads round in a circle.)
     expect(offers, 'times the card came back to the way home').toBeLessThanOrEqual(6);
+    // (Nor can anybody follow a card that takes back what it asked for and asks again within the second.)
+    const asked = page.story.filter((x) => x.card.title === 'Roll the capsule over').map((x) => x.t);
+    expect(Math.min(...asked.slice(1).map((t, i) => t - asked[i]!)), 's between two orders to roll').toBeGreaterThan(1);
   }
   /** The ship at the same place with this share of its speed. */
   function slowed(page: Page, share: number): void {
@@ -60,6 +63,23 @@ describe('the way home', () => {
       comesHome(page, HANDS[hand]);
       expectDown(page);
     }, 240_000);
+
+  it.each([
+    ['meridian-lunar', 4, [200, 210], {}],
+    ['solstice-kestrel', 3, [200, 210], LEFT],
+    ['solstice-kestrel', 4, [200, 5000], {}],
+  ] as const)('%s, %i stages gone, on an orbit of %j km: who cuts the engines the moment the card says so is on the way down', async (vehicle, fired, orbit, resources) => {
+    const page = await onOrbit(vehicle, fired, orbit, 180, resources);
+    const saysCut = ({ assist: { card } }: Page): boolean => card?.title === 'Cut the engines' || (card?.goals.find((g) => g.id === 'home')?.steps[0]?.text ?? '').startsWith('Cut the engines');
+    for (let i = 0; i < 3000 && !page.until(saysCut, 0.3); i++) page.pursue('home', 1500, { hand: HANDS.tidy, stop: saysCut });
+    expect(saysCut(page)).toBe(true);
+    page.frame(['throttleCut']);
+    page.run(20);
+    expect(page.snapshot.readouts.throttle).toBe(0);
+    // (Back to the menu of what could be done next would be back to the way home from its start.)
+    page.follow(9000, { hand: HANDS.tidy, stop: (p) => over(p) || p.assist.card?.heading === 'Way down' || (p.assist.card?.goals[0]?.steps[0]?.keys.length ?? 0) > 0 });
+    expect(page.assist.card?.heading).toBe('Way down');
+  }, 120_000);
 
   it('while the engine above a dropped stage starts, nothing orders the key that would drop that one too', async () => {
     const page = await onOrbit('meridian-lunar', 3, [230, 235], 0);
