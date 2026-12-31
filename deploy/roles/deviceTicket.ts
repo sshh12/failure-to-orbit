@@ -15,7 +15,7 @@ const COOKIE = '__Secure-fto_device';
 /** 32 random bytes as base64url. */
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 const MOST_BYTES = 200;
-/** 180 days, as long as the API honours a ticket. */
+/** 180 days: a ticket that has lapsed is good again when the browser it came from vouches for it (server/gate/identity.ts). */
 const MAX_AGE_S = 15_552_000;
 
 const cookie = (value: string, maxAge: number): string => `${COOKIE}=${value}; Path=/device; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`;

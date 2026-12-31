@@ -15,13 +15,13 @@
  * cascade texture coordinates are plane coordinates / L plus the float64-reduced fraction of the reference.
  */
 import { MAX_SWELL } from '../swell';
-import { FOAM_LEVELS } from '../foamMap';
+import { FOAM_LEVELS } from '../foamCriterion';
 import { CASCADE_COUNT, CASCADE_MIPS, LONG_LAYER } from '../spectrum';
 
 export const MAX_VESSELS = 8;
 export const MAX_RIPPLES = 8;
 /** Number of vec4 in OceanUniforms (see packOceanUniforms). */
-export const OCEAN_UNIFORM_VEC4 = 92;
+export const OCEAN_UNIFORM_VEC4 = 94;
 /**
  * Period (m) along and across the wind of the foam's wind streaks (surfaceWgsl.ts `oceanFoamStreaks`): a whole
  * number of the cells of each octave, so the reference point's coordinates are handed in modulo it without a seam.
@@ -60,7 +60,7 @@ struct OceanUniforms {
   wind: vec4f,          // x = U10 (m/s), y = Cox-Munk mean square slope, z = slope variance below the finest cascade, w = choppiness (already in the textures)
   time: vec4f,          // x = tau = frac(t / T), y = tau of the previous frame, z = T (s), w = dt (s)
   glint: vec4f,         // x = reactive-mask value inside the sun's glitter path, y = slope variance left to the lobe below every wave layer, z = factor on the wave detail from the camera's height (1 low .. 0 high), w = profiling: terms of the near pass switched off (bits; 0 normally)
-  shore: vec4f,         // x = shore foam depth (m), y = refraction distortion, z = chromatic offset, w = statistical whitecap coverage
+  shore: vec4f,         // x = shore foam depth (m), y = refraction distortion, z = chromatic offset, w = threshold of the whitecaps' criterion for a pixel without the foam map
   counts: vec4u,        // x = swell components, y = vessels, z = ripples, w = flags (bit 0 = wake texture valid, bits 8..11 = debug view, bits 16..20 = wave layers updated this frame)
   wake: vec4f,          // xy = plane offset of the wake texture centre from the reference point, z = extent (m), w = 1 / extent
   swellDirK: array<vec4f, ${MAX_SWELL}>,    // xyz = unit body-fixed direction, w = wavenumber k
@@ -87,6 +87,11 @@ struct OceanUniforms {
   // trail takes it; plane axes x = east, y = north), z / w = the reference point's coordinates along / across it
   // modulo FOAM_STREAK_PERIOD (m).
   streak: vec4f,
+  // Whitecaps read off the waves (foamCriterion.ts foamRead): xy = 1 / standard deviation of the criterion and of the slope
+  // along the wind, z = threshold, w = the roller's life (rad of the wave); capFoam xy = decay of the breaker's foam and of
+  // what it leaves (1/rad), z = breaking per standard deviation over the threshold.
+  cap: vec4f,
+  capFoam: vec4f,
 }
 
 fn oceanRot(v: vec3f) -> vec3f { return oceanU.rot0.xyz * v.x + oceanU.rot1.xyz * v.y + oceanU.rot2.xyz * v.z; }

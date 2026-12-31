@@ -14,7 +14,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 2. A first-time player reaches orbit by following on-screen guidance, or by *Auto* (in practice a goal; on a server the climb to orbit until W2).
 3. A reload, a lost connection and a server redeploy all give people back their ship, and later their place and their town (W2).
 4. A destroyed ship is one click away from another launch.
-5. A device that cannot draw the world says why; it still opens the menu (W1).
+5. A device that cannot draw the world says why; it still opens the menu.
 6. With nobody online and nothing due the server sleeps. It costs what an empty process costs.
 
 ## 2. Decisions that hold everything together
@@ -97,6 +97,8 @@ craft with its own id from the pad on, in a rocket's bay, on a truck, in a town 
 
 People ask a town for something (`SettlementAsk`); what has happened is a `SettlementChange`, which server and client apply with
 the same function. Orders to a door or a crane come only from the server's own code, after it has judged who stands where.
+A page is told once which towns are near, takes their documents, and from then on hears only what changes: its own island stands
+against the same walls, and its doors move by the same law of time.
 A town follows a **plan**, which is data: slots, and sites that were measured on the real ground. It belongs to no world: what a
 module meets (pressure, air, heat, weight, ground) comes from the body at that point. A station is a vessel; its project is a
 settlement without a site, whose slots are filled by docking, the first one by reaching the plan's orbit.
@@ -164,8 +166,9 @@ used, and go home when nobody can see either end of it (W3). They are never anyb
 How long a thing is kept is worked out from when its owners were last seen, never written down: one visit keeps everything an account and
 its crews own. A structure nobody came back to for a year, a vehicle for 180 days, is **anybody's**: the first to take it owns it, and
 until then it is its owner's again as soon as they are seen. Age removes only wrecks and debris. A universe that runs full takes what was
-left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. Whoever
-gives a ship up scraps it for good; one that is docked, or that somebody else sits in, stays and is nobody's.
+left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. What a crew
+owns counts for the member who gave it, and for the crew's lead once that member is out. Whoever gives a ship up scraps it for good;
+one that is docked, or that somebody else sits in, stays and is nobody's.
 
 ## 9. Time in a shared universe
 
@@ -264,20 +267,32 @@ so it runs while the page loads. A timer that somebody has to be there for says 
 `src/universe/timers.ts`). A ship that has been in the air for hours with nobody there is a row that no clock paces: its flight goes on
 when somebody connects (`src/universe/fates.ts`).
 
-Identity is an anonymous device credential with a recovery code. An account record is separate from the credential.
+Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, and may have several.
+Safari gives a page on the home screen a storage of its own, so its first start knows no key. While the game is in view in the browser, a
+**ticket** lies in a cookie that no script reads (`deploy/roles/deviceTicket.ts`); the phone copies it when the page is installed, and
+the page joins the account with it and a key of its own (`src/client/identity/handover.ts`). A ticket works once and lapses in thirty days unless
+the browser it came from vouches for it, which it does each time the game comes into view there and every few minutes after. So a page
+first opened months later has its pilot once the game was looked at in the browser again.
 
 ## 12. Pictures
 
 Two renderers draw the same snapshot through one interface (`src/app/picture.ts`). **Lite** (`src/render/lite`) is small, needs no optional
 feature of the GPU, and is what a phone or a small graphics chip gets, or whoever chooses it in the settings. **Full** (raw WebGPU,
-deferred, camera-relative, one continuous scene from pad to deep space) is what a machine gets that can carry it. That lite comes first on
-every device and full takes over by a cross-fade is W1; full learns the new things in W6. What both must decide alike (exposure, looks,
+deferred, camera-relative, one continuous scene from pad to deep space) is what a machine gets that can carry it. A page that opens in the
+menu draws lite first on every device; full is made behind it on a canvas of its own and takes over by a cross-fade, in a calm moment, and
+goes back the same way when it is too much or the player says so (`src/app/device/pictures.ts`). Whoever asks the picture for a renderer or a
+feature asks each time. Full learns the new things in W6. What both must decide alike (exposure, looks,
 people, where things stand) is plain TypeScript in `src/render/shared`; they differ in shaders only. See [RENDER_API.md](RENDER_API.md).
 Rendering never feeds back into the simulation. The ground that is drawn is the ground that is hit, because both read `src/terrain`.
 
-No page repairs a lost graphics device or a frame that threw: it is loaded anew, back into its flight (`src/app/comeBack.ts`), by itself for
-a lost device, else at the press of the last screen's button. A **device class** that sets megapixels, triangles, memory and workers and is
-corrected by what the device does, and lite once more before the page loads anew, are W1; one owner of memory that takes it back is W2.
+The gate (`src/gate`) says what a device can draw: `none`, `lite` or `full`. A **device class** (`src/app/device/tier.ts`, one table) then sets
+megapixels, frames a second, triangles, shadows and workers of lite, and the page's memory. A phone starts in the lowest class and climbs one
+after a visit that held its pace; within a visit a governor takes pixels, lamps and frames away and gives them back.
+Frames are drawn on an even share of the display's own beats (`src/app/device/pacer.ts`): 45 a second at most on one of 90 Hz. What was too
+much for a device is forgotten after a week.
+
+A lost graphics device is got over on the page: the game goes on, and lite draws it on another device. Lost again within a minute, or when a
+frame threw, the page is loaded anew, back into its flight (`src/app/comeBack.ts`). One owner of memory that takes it back is W2.
 
 ## 13. Start, assets and ground
 
@@ -312,7 +327,7 @@ journey is loaded in the same way before one gets there (W5).
 
 | Suite | Command | When |
 |---|---|---|
-| Types, boundaries, fast units | `npm run check` | every commit, and CI |
+| Types, boundaries, fast units | `npm run check`, or `node tools/dev/remote.mjs` for a commit | every commit, and CI |
 | All units, including slow ones | `npm run test:slow` | before a deploy |
 | Real server processes and Postgres | `npm run test:net` | changes to server, net or client |
 | Two browsers against the stack | `npm run e2e:multiplayer` | changes to the player's path |

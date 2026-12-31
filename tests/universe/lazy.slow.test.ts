@@ -13,6 +13,7 @@ import type { Seed } from '../../server/link/messages';
 import { makeRig, type Rig as Shard } from '../unit/server/rig';
 import { flatTerrain } from '../unit/session/fixtures';
 import { EPOCH, rig } from './fixtures';
+import { timed } from '../support/speed';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
 import { craft, stand } from './parked';
 
@@ -85,7 +86,7 @@ describe('a universe full of parked craft', () => {
     expect((up as Awaited<ReturnType<typeof started>>).u.vessels.size).toBe(10_000);
   }, 300_000);
 
-  it('three thousand of them hold a start up by less than a fifth of a second', async () => {
+  timed('three thousand of them hold a start up by less than a fifth of a second', async () => {
     const rg = await hostRig();
     town(rg, 3_000);
     rg.u.flush(true);
@@ -101,7 +102,7 @@ describe('a universe full of parked craft', () => {
   }, 120_000);
 
   for (const [where, fill] of [['on the ground', town], ['on orbits', fleet]] as const) {
-    it(`three thousand of them ${where} leave a second of powered flight to one pilot under ten milliseconds`, async () => {
+    timed(`three thousand of them ${where} leave a second of powered flight to one pilot under ten milliseconds`, async () => {
       const rg = await hostRig();
       fill(rg, 3_000);
       await rg.restore();
@@ -119,7 +120,7 @@ describe('a universe full of parked craft', () => {
     }, 120_000);
   }
 
-  it('one who comes down among forty of three thousand has the forty about them, where they were left, and the server does not notice the others', async () => {
+  describe('one who comes down among forty of three thousand', () => {
     /** What a second of the descent takes with `others` parked further off, ms. */
     const comesDown = async (others: number): Promise<number> => {
       const rg = await hostRig();
@@ -140,11 +141,18 @@ expect(rg.island('visitor')!.members).toHaveLength(41);
       expect(places()).toEqual(left);
       return took;
     };
-    await comesDown(0);
-    const few = Math.min(await comesDown(0), await comesDown(0));
-    const many = Math.min(await comesDown(2_960), await comesDown(2_960));
-    expect(many - few).toBeLessThan(10);
-  }, 120_000);
+
+    it('has the forty about them, where they were left', async () => {
+      await comesDown(2_960);
+    }, 120_000);
+
+    timed('is no more work for the server than among forty alone', async () => {
+      await comesDown(0);
+      const few = Math.min(await comesDown(0), await comesDown(0));
+      const many = Math.min(await comesDown(2_960), await comesDown(2_960));
+      expect(many - few).toBeLessThan(10);
+    }, 120_000);
+  });
 });
 
 describe('an owner with their list of ships open', () => {
@@ -161,16 +169,31 @@ describe('an owner with their list of ships open', () => {
     return told.map((x) => [x.name, x.crew, x.deltaVRemaining]).sort();
   };
 
-  it('reads the same of what is parked for a while, and after a restart, and the server does not notice that they look', async () => {
+  const looks = async (): Promise<Shard> => {
     const a = await makeRig(null, { rules: 'default' });
     comes(a);
     await a.run(0.2);
     expect((await a.seed(...theirs)).made.every((m) => m.ok)).toBe(true);
     await a.run(11);
+    return a;
+  };
+
+  it('reads the same of what is parked for a while, and after a restart', async () => {
+    const a = await looks();
     const fresh = list(a);
     expect(fresh).toHaveLength(60);
     expect(fresh.filter(([, crew, deltaV]) => Number(crew) > 0 && Number(deltaV) > 1_000).length).toBeGreaterThan(20);
+    await a.run(60);
+    expect(list(a)).toEqual(fresh);
 
+    const b = await a.restart(60);
+    comes(b);
+    await b.run(2);
+    expect(list(b)).toEqual(fresh);
+  }, 120_000);
+
+  timed('is not noticed by the server', async () => {
+    const a = await looks();
     // (The list is sent every ten seconds: the pass that does it is the longest of its ten.)
     let least = Infinity;
     for (let k = 0; k < 6; k++) {
@@ -182,13 +205,7 @@ describe('an owner with their list of ships open', () => {
       }
       least = Math.min(least, longest);
     }
-    expect(list(a)).toEqual(fresh);
     expect(least).toBeLessThan(12);
-
-    const b = await a.restart(60);
-    comes(b);
-    await b.run(2);
-    expect(list(b)).toEqual(fresh);
   }, 120_000);
 });
 
@@ -209,11 +226,10 @@ describe('debris past its date', () => {
   };
   const gone = (rg: HostRig) => rg.fates.map(({ vesselId, name, crafts, bodyId, ut, reason, latitude, longitude }) => ({ vesselId, name, owners: crafts.map((c) => c.ownerId), bodyId, ut, reason, latitude, longitude }));
 
-  it('goes in one sweep without holding the server up, and each owner is told where theirs was', async () => {
+  timed('does not hold the server up when it goes', async () => {
     let least = Infinity;
-    let rg = await litter();
     for (let k = 0; k < 3; k++) {
-      if (k > 0) rg = await litter();
+      const rg = await litter();
       rg.u.sweep();
       const from = performance.now();
       rg.host.settle();
@@ -221,6 +237,13 @@ describe('debris past its date', () => {
       expect(rg.fates).toHaveLength(1_000);
     }
     expect(least).toBeLessThan(100);
+  }, 120_000);
+
+  it('goes in one sweep, and each owner is told where theirs was', async () => {
+    const rg = await litter();
+    rg.u.sweep();
+    rg.host.settle();
+    expect(rg.fates).toHaveLength(1_000);
 
     // The same of pieces that somebody was near.
     const seen = await litter();

@@ -99,7 +99,7 @@ class Phone {
     this.now = now;
     while (this.going.length > 0 && this.going[0]!.atMs <= now) this.town.wanted.want(this.session, this.going.shift()!.docs);
     const out: ServerMessage[] = [];
-    if (this.town.wanted.due(this.session)) this.town.wanted.push(this.session, out);
+    if (this.town.wanted.due(this.session, now)) this.town.wanted.push(this.session, out);
     const messages = new Map<Uint8Array, ServerMessage>();
     const offer = (m: ServerMessage): void => {
       const record = encodeMessage(m, this.told);

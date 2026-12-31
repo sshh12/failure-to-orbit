@@ -65,6 +65,8 @@ export function rigPlatform(world: World<ShardRig>, service: AccountService, lin
   };
 }
 
+/** What a step leaves for work outside the virtual clock, ms: stated, since a timer of 0 is 1 ms on one system and 15 on another. */
+const REAL_MS = 10;
 /**
  * Time passes until `done`; the seconds it took. Keys and signatures are made outside the virtual clock: it stands still
  * for them between two steps, and with the short step no time that counts passes while they are made.
@@ -73,7 +75,7 @@ export async function until(world: World<ShardRig>, done: () => boolean, most: n
   const from = world.scheduler.now();
   while (!done()) {
     if (world.scheduler.now() - from > most * 1000) throw new Error(`it did not come within ${most} s`);
-    for (let k = 0; k < (step < 0.01 ? 4 : 1); k++) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let k = 0; k < (step < 0.01 ? 4 : 1); k++) await new Promise((resolve) => setTimeout(resolve, REAL_MS));
     await world.run(step);
     each?.();
   }

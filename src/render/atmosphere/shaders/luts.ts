@@ -232,10 +232,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var a = dot(path.T, vec3f(1.0 / 3.0));
   let h0 = frame.bodies[bi].sunDir.w;
   let mu = dot(d, up);
-  if (atmo.bodies.z == i32(bi) && atmo.cloudShell.x > 0.0 && h0 < atmo.cloudShell.z && mu > 0.0) {
+  if (atmo.bodies.z == i32(bi) && atmo.cloudShell.x > 0.0 && h0 < atmo.cloudShell.z + atmo.cloudLow.x && mu > 0.0) {
     let rb = frame.bodies[bi].center.w;
-    let tc = atmoRaySphere(frame.bodies[bi].cameraUp.w, h0 - atmo.cloudShell.z, mu, atmo.cloudShell.x).y;
-    if (tc > 0.0) {
+    var tc = 0.0;
+    if (h0 < atmo.cloudShell.z) { tc = atmoRaySphere(frame.bodies[bi].cameraUp.w, h0 - atmo.cloudShell.z, mu, atmo.cloudShell.x).y; }
+    if (tc >= 0.0) {
       let pos = d * tc;
       let upC = normalize(pos - frame.bodies[bi].center.xyz);
       let dfix = normalize(rootToFixed(bi, pos - frame.bodies[bi].center.xyz));
@@ -246,7 +247,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let c = textureSampleLevel(atmoCoverageTex, linearRepeat, uvC, log2(max(0.05 * tc / texel, 1.0))).r;
       // The low layer's cover as the density model has it on average (fair-weather fields included).
       let cover = saturate(c * atmo.cloudLow.w + atmo.cloudLow2.x * 0.375 * (1.0 - smoothstep(0.0, 0.3, c)));
-      let share = 1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, upC), 0.2));
+      let share = (1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, upC), 0.2))) * (1.0 - smoothstep(0.0, atmo.cloudLow.x, h0 - atmo.cloudShell.z));
       // A cloud base: what the column passes of the sun's light, and half the sky's from its sides.
       let muS = dot(upC, sunDir);
       let tau = atmo.cloudLow.y * 0.6 * atmo.cloudLow.x * mix(0.45, 1.0, cover);
