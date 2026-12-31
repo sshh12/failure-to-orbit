@@ -10,9 +10,12 @@ import { PHYSICS_DT } from '@/core/contracts/defs';
 import type { TargetRef } from '@/core/contracts/net';
 import type { ManeuverNode, NodeBurnInfo, OrderedBurn, Patch, SimEvent, StageInfo } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
+import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import type { BodyFrames } from '../island/frames';
+import { throttleTarget } from '../modules/engine';
 import { planBurn, type BurnStage } from '../nav/burn';
 import { flightPath, type FlownNode } from '../nav/flightPath';
 import { defaultNavballMode, NAVBALL_SWITCH_HYSTERESIS, navballModeAfter } from '../nav/navball';
@@ -34,8 +37,25 @@ export const NODE_COMPLETE_DV = 0.1;
 export const NODE_MOST_DV = 1e7;
 /** A burn that is late, or cut short, can still be made good for as long as it would have taken, and at least so long, s; then its node is over. */
 export const NODE_GRACE = 60;
+/** So much less left than ever before is work on a burn, m/s, and so much nearer to its direction, rad: a node is not over while it goes on. */
+const NODE_WORK_DV = 0.05;
+const NODE_WORK_TURN = 1 * DEG;
+/** More than this left at the end of a burn that ends without the pilot is made good, m/s: the nose is turned to it first, so near, rad, and stands, rad/s. */
+const REST_DV = 1;
+const ON_REST = 3 * DEG;
+const STANDS = 1 * DEG;
+/** Under power a craft swings round about so fast, rad/s, and the hold has it steady so long after, s: for a rest that burns out sooner the nose is turned first. */
+const SWING = 15 * DEG;
+const STEADY = 3;
+/** An engine that pushes so nearly where it is to push has the nose on it (cosine). */
+const AIMED = 0.9;
+const NOSE: Vec3 = { x: 0, y: 1, z: 0 };
+/** A burn whose light was missed is reckoned anew so often, s. */
+const LATE_REFRESH = 1;
 /** A lever that has stood for so long and is moved is a pilot who takes the burn in hand, s: until then it is on its way to where it is wanted. */
 export const LEVER_STANDS = 1;
+/** A lever on its way down that comes up by so much is opened. */
+const LEVER_OPENED = 0.05;
 /** The closest approaches to a vessel target that are shown, and what the search for them is asked: its samples per period of the faster conic, and the most samples it may take. */
 export const APPROACHES_SHOWN = 3;
 export const APPROACH_SAMPLES_PER_PERIOD = 64;
@@ -47,14 +67,22 @@ export interface BurnState {
   dvRemaining: Vec3;
   /** The directions the node's three figures were read in when the burn was fixed. */
   frame: NodeFrame;
-  /** When the engine is to be lit, and how long the whole burn takes, s. */
+  /** When the engine is lit, or is to be, and how long the whole burn takes, s. `due`: when it was to be lit, whatever the pilot does. */
   lit: number;
+  due: number;
   seconds: number;
   /** Something has pushed: how hard and which way at last, m/s² in inertial axes. */
   begun: boolean;
   push: Vec3;
+  /** The least that was ever left of it, m/s, and when. */
+  worked: { left: number; ut: number };
   /** The lever was closed at its end. */
   shut: boolean;
+  /** The nose has been on what is left: an engine that then only adds to it has run past the end. */
+  aimed: boolean;
+  /** The engine is out until the craft has turned to what is left: how far that was at the nearest, rad. Null: it does not wait. `rest`: what was left when it last did, m/s. */
+  turns: number | null;
+  rest: number;
   /** The plan as it stood when the burn began: what it is flown for. */
   kept: Patch[] | null;
 }
@@ -92,7 +120,7 @@ export class Planning {
   /** The nodes whose burn ends without the pilot. */
   private readonly cutting = new Set<string>();
   /** The pilot's lever: where it stands and since when; `shut`: it was closed for the pilot, and counts as closed until it is opened again. */
-  private lever = { at: 0, since: 0, shut: false };
+  private lever = { at: 0, since: 0, shut: false, least: 0 };
   targetBodyId: string | null = null;
   /** The selected target when it is a vessel or a port of one (a body target is `targetBodyId`). */
   targetCraft: TargetCraft | null = null;
@@ -110,6 +138,7 @@ export class Planning {
   private flown: FlownNode[] = [];
   patchesDirty = true;
   patchRefreshes = 0;
+  private predictedAt = -Infinity;
   /** The SOI change predicted when the vessel last went on rails (for the "predicted vs actual" record). */
   soiPrediction: { from: string; to: string; ut: number } | null = null;
 
@@ -119,6 +148,8 @@ export class Planning {
   private stageAcceleration: number[] = [];
   /** The engines aboard as a burn goes through them, first the one in use; refreshed with the stage figures. */
   private burnStages: BurnStage[] = [];
+  /** The parts with the engines of the one in use. */
+  private burning: readonly number[] = [];
 
   /** Called whenever a prediction ran (the host's warp limits look at the patches). */
   onPatches: () => void = () => undefined;
@@ -218,6 +249,7 @@ export class Planning {
   ensurePatches(s: PlanSubject): boolean {
     if (!this.patchesDirty) return false;
     this.patchesDirty = false;
+    this.predictedAt = s.ut;
     // (A state that is not finite has no trajectory: nothing is predicted from it.)
     if (!s.present || s.vessel.hold !== null || !v3.isFinite(s.com.r) || !v3.isFinite(s.com.v)) {
       this.patchItems = { current: [], planned: [] };
@@ -226,22 +258,28 @@ export class Planning {
       return false;
     }
     const b = this.burn;
-    const hand = b && { nodeId: b.nodeId, left: b.dvRemaining, begun: b.begun, running: running(s.vessel) };
+    const runs = running(s.vessel);
+    const stages = this.stagesNow(s);
+    const { up } = this.throttleNow(s.vessel);
+    const inHand = b !== null && (b.shut || b.turns !== null);
+    const hand = b && { nodeId: b.nodeId, left: b.dvRemaining, begun: b.begun, up: runs || inHand ? up : null };
     // (What is still to come of a burn that another hand flies nobody here knows: until it is said to be done the plan stands as it stood.)
     const lit = this.ordered ? undefined : this.orders.find((o) => s.ut >= (this.flown.find((f) => f.nodeId === o.id)?.lit ?? o.ut));
     if (lit) this.ordered = { id: lit.id, kept: this.patches.planned };
     const ahead = [...this.nodes, ...this.orders.filter((o) => o.id !== this.ordered?.id)];
-    const p = flightPath(this.frames.system, { bodyId: s.bodyId, r: s.com.r, v: s.com.v }, s.ut, ahead, this.stagesNow(s), hand, { targetBodyId: this.targetBodyId, terrainHeight: s.ground === null ? this.frames.coarseHeight : this.frames.surfaceFor(s.ground), encounterRevolutions: THREE_PERIOD_ENCOUNTER_SEARCH, ...this.lost() });
+    const p = flightPath(this.frames.system, { bodyId: s.bodyId, r: s.com.r, v: s.com.v }, s.ut, ahead, stages, hand, { targetBodyId: this.targetBodyId, terrainHeight: s.ground === null ? this.frames.coarseHeight : this.frames.surfaceFor(s.ground), encounterRevolutions: THREE_PERIOD_ENCOUNTER_SEARCH, ...this.lost() });
     this.patchItems = p;
     this.flown = p.nodes;
     const f = b && p.nodes.find((x) => x.nodeId === b.nodeId);
-    if (b && f && !(b.begun && b.kept)) {
+    // (A push before the time of a burn that is still to come has made it smaller, and nothing more: what is planned before it comes first.)
+    if (b?.begun && f && !runs && !inHand && up === 0 && f.lit > s.ut) this.putOff(b, s.ut);
+    else if (b && f && !(b.begun && b.kept)) {
       // (A light that was missed stays where it was.)
-      if (!b.begun && Math.max(b.lit, f.lit) > s.ut) b.lit = f.lit;
+      if (!b.begun && b.lit > s.ut) b.lit = f.lit;
       b.seconds = f.cut - (b.begun ? b.lit : f.lit);
     }
     this.patches = { current: p.current.map((x) => x.patch), planned: p.planned.map((x) => x.patch) };
-    if (b?.begun) this.patches.kept = b.kept ??= this.patches.planned;
+    if (this.burn?.begun) this.patches.kept = this.burn.kept ??= this.patches.planned;
     else if (this.ordered) this.patches.kept = this.ordered.kept;
     this.patchRefreshes++;
     this.approachTarget(s, p);
@@ -307,11 +345,13 @@ export class Planning {
     const bucket = s.stepCount - (s.stepCount % PATCH_REFRESH_STEPS);
     if (this.stageInfoDirty || this.stageInfoStep !== bucket) {
       const engines: BurnStage[] = [];
+      this.burning = [];
       this.stageInfo = s.present
         ? stagingInfo(s.vessel, s.env(), undefined, (_, b) => {
             if (!(b.dvVac > 0) || !(b.burnTime > 0)) return;
             const left = b.mass0 - b.mass1;
             const exhaust = b.dvVac / Math.log(b.mass0 / b.mass1);
+            if (engines.length === 0) this.burning = b.engines.slice();
             engines.push({ kg: b.mass0, thrust: (exhaust * left) / b.burnTime, exhaust, left, ...lagOf(s.vessel, b.engines) });
           })
         : [];
@@ -351,10 +391,38 @@ export class Planning {
     return [{ ...first, kg: first.kg - burnt, left: first.left - burnt }, ...rest];
   }
 
-  nodeDv(node: ManeuverNode): Vec3 | null {
-    const pre = stateOnPatches(this.patchItems.current, node.ut);
-    if (!pre) return null;
-    return nodeDeltaVInertial(node.dv, pre.r, pre.v);
+  /** The engines in use: the share of their thrust they give, and the one the lever asks for. */
+  private throttleNow(v: Vessel): { up: number; to: number } {
+    let [thrust, up, to] = [0, 0, 0];
+    for (const i of this.burning) {
+      v.parts[i]?.def.modules.forEach((m, k) => {
+        const state = v.parts[i]!.modules[k];
+        if (m.type !== 'engine' || m.fixedBurn || state?.type !== 'engine') return;
+        thrust += m.thrustVac;
+        up += m.thrustVac * state.throttleActual;
+        to += m.thrustVac * throttleTarget(m, v.throttle);
+      });
+    }
+    return thrust > 0 ? { up: up / thrust, to: to / thrust } : { up: 0, to: 0 };
+  }
+
+  /** The state a node's directions are read in: at its moment, or now, when that has passed. */
+  private at(node: ManeuverNode, ut: number): { r: Vec3; v: Vec3 } | null {
+    return stateOnPatches(this.patchItems.current, Math.max(node.ut, ut));
+  }
+
+  nodeDv(node: ManeuverNode, ut = node.ut): Vec3 | null {
+    const pre = this.at(node, ut);
+    return pre && nodeDeltaVInertial(node.dv, pre.r, pre.v);
+  }
+
+  /** The burn in hand is a plan again, for what is left of it. */
+  private putOff(b: BurnState, ut: number): void {
+    const node = this.nodes.find((n) => n.id === b.nodeId);
+    const pre = node && this.at(node, ut);
+    if (!pre) return;
+    node.dv = along(nodeFrame(pre.r, pre.v), b.dvRemaining);
+    this.burn = null;
   }
 
   /** How long before the node its burn begins, s; 0 without an engine. */
@@ -369,7 +437,7 @@ export class Planning {
   remainingDv(): Vec3 | null {
     const node = this.sortedNodes()[0];
     if (!node) return null;
-    return this.burn && this.burn.nodeId === node.id ? this.burn.dvRemaining : this.nodeDv(node);
+    return this.burn && this.burn.nodeId === node.id ? this.burn.dvRemaining : this.nodeDv(node, this.predictedAt);
   }
 
   /** The direction the 'maneuver' SAS mode holds (unit, inertial axes), or null. */
@@ -392,24 +460,43 @@ export class Planning {
     }
     if (this.burn && this.burn.nodeId !== node.id) this.burn = null;
     const runs = running(s.vessel);
-    if (this.burn?.shut && s.vessel.thrust === 0) return { id: node.id, completed: true };
+    if (this.burn?.shut && this.throttleNow(s.vessel).up === 0) {
+      if (!this.lever.shut || !this.holdsBurn(s) || !goesOn(this.burn)) return { id: node.id, completed: true };
+      waitForNose(this.burn);
+    }
     if (!this.burn && sizeOf(node) >= NODE_COMPLETE_DV) {
       const lead = this.burnLeadFor(s, node);
       const near = s.ut >= node.ut - lead - NODE_LOCK_LEAD;
       if (near || (runs && Math.abs(node.ut - s.ut) < NODE_THROTTLE_WINDOW)) {
         this.ensurePatches(s);
-        const pre = stateOnPatches(this.patchItems.current, node.ut);
+        const pre = this.at(node, s.ut);
         if (pre) {
           const dv = nodeDeltaVInertial(node.dv, pre.r, pre.v);
           const whole = planBurn(this.stagesNow(s), v3.len(dv));
-          this.burn = { nodeId: node.id, dv0: v3.clone(dv), dvRemaining: dv, frame: nodeFrame(pre.r, pre.v), lit: Math.max(s.ut, node.ut - lead), seconds: whole?.cut ?? 0, begun: false, push: v3.zero(), shut: false, kept: null };
+          this.burn = { nodeId: node.id, dv0: v3.clone(dv), dvRemaining: dv, frame: nodeFrame(pre.r, pre.v), lit: Math.max(s.ut, node.ut - lead), due: node.ut - lead, seconds: whole?.cut ?? 0, begun: false, push: v3.zero(), worked: { left: v3.len(dv), ut: -Infinity }, shut: false, aimed: false, turns: null, rest: Infinity, kept: null };
         }
       }
     }
     const b = this.burn;
+    if (b && runs && split(b).ahead > AIMED * v3.len(b.dvRemaining)) b.aimed = true;
+    if (b && b.turns !== null) {
+      const off = v3.angle(quat.rotate(s.vessel.q, NOSE), b.dvRemaining);
+      const swings = v3.len(s.vessel.w) > STANDS;
+      if (swings || off < b.turns - NODE_WORK_TURN) [b.turns, b.worked.ut] = [Math.min(off, b.turns), s.ut];
+      if (!this.holdsBurn(s)) {
+        if (runs) b.turns = null;
+      } else if (off < ON_REST && !swings) {
+        b.turns = null;
+        b.dv0 = v3.clone(b.dvRemaining);
+        this.lever.shut = false;
+      }
+    }
     if (b?.begun && isMade(b) && !this.cutsBurn(s)) return { id: node.id, completed: true };
+    if (b && v3.len(b.dvRemaining) < b.worked.left - NODE_WORK_DV) b.worked = { left: v3.len(b.dvRemaining), ut: s.ut };
     if (runs) return null;
-    const end = b ? Math.max(node.ut, b.lit + b.seconds) : node.ut;
+    // (The craft falls on along its way while its light is late: where the burn leads from there is another place every moment.)
+    if (b && s.ut > b.lit && s.ut - this.predictedAt >= LATE_REFRESH) this.patchesDirty = true;
+    const end = b ? Math.max(node.ut, b.lit + b.seconds, b.worked.ut) : node.ut;
     let wait = Math.max(NODE_GRACE, b?.seconds ?? 0);
     // (The hold and the figures go to the next burn when that one comes near.)
     if (next) wait = Math.min(wait, Math.max(0, next.ut - this.burnLeadFor(s, next) - NODE_LOCK_LEAD - end));
@@ -439,39 +526,51 @@ export class Planning {
   cutIn(s: PlanSubject, within: number): number | null {
     const b = this.burn;
     if (!b?.begun || !this.cutsBurn(s)) return null;
-    if (isMade(b)) return 0;
-    const push = v3.len(b.push);
-    const fade = this.stagesNow(s)[0]?.fade ?? 0;
-    // (Far from the end the nose may still be on its way to the burn, and what is left lie across it.)
-    if (!(push > 0) || v3.len(b.dvRemaining) > push * (fade + within * PHYSICS_DT + 1)) return null;
-    const cut = Math.max(0, (v3.dot(b.dvRemaining, b.push) / (push * push) - fade) / PHYSICS_DT);
+    if (v3.len(b.dvRemaining) < NODE_COMPLETE_DV || b.turns !== null || isPast(b)) return 0;
+    const [stage, ...rest] = this.stagesNow(s);
+    const { up, to } = this.throttleNow(s.vessel);
+    if (!stage || !(to > 0)) return null;
+    const { ahead, across } = split(b);
+    // (Far from the end, and in a burn that was lit too early, the nose is still on its way, and what is left lies across it.)
+    if (v3.len(b.dvRemaining) > ((to * stage.thrust) / stage.kg) * (stage.fade + within * PHYSICS_DT + 1) || across > Math.max(1, 0.1 * v3.len(b.dv0))) return null;
+    const burn = planBurn([{ ...stage, thrust: to * stage.thrust }, ...rest], ahead, up / to);
+    const cut = burn ? burn.cut / PHYSICS_DT : Infinity;
     return cut < within ? cut : null;
   }
 
-  /** Whether the burn in hand ends without the pilot, and so has to be followed. */
+  /** Whether the burn in hand ends without the pilot, and so has to be followed: from before its light, for nobody may look a moment later. */
   get endsItself(): boolean {
-    return this.burn !== null && this.burn.begun && !this.burn.shut && this.cutting.has(this.burn.nodeId);
+    return this.burn !== null && this.cutting.has(this.burn.nodeId);
   }
 
   /** Whether the engine that runs is to be stopped for the pilot at the end of the burn in hand. */
   private cutsBurn(s: PlanSubject): boolean {
-    const { sas } = s.vessel;
-    return this.burn !== null && this.cutting.has(this.burn.nodeId) && running(s.vessel) && sas.enabled && sas.mode === 'maneuver';
+    return running(s.vessel) && this.holdsBurn(s);
   }
 
-  /** The craft flew on unseen, and weighed `kg` before: what its engine has burnt since went into the burn in hand. */
+  /** Whether the burn in hand is flown on the hold, and ends without the pilot. */
+  private holdsBurn(s: PlanSubject): boolean {
+    const { sas } = s.vessel;
+    return this.endsItself && sas.enabled && sas.mode === 'maneuver';
+  }
+
+  /** The craft flew on unseen, or otherwise than was shown, and weighed `kg` before: what its engine has burnt since went into the burn in hand, and what it has again did not. */
   flewUnseen(s: PlanSubject, kg: number): void {
     const b = this.burn;
     const push = b ? v3.len(b.push) : 0;
     const exhaust = this.stagesNow(s)[0]?.exhaust ?? 0;
-    if (!b?.begun || !(push > 0) || !(kg > s.vessel.mp.mass)) return;
+    if (!b?.begun || !(push > 0) || !(kg > 0)) return;
     b.dvRemaining = v3.addScaled(b.dvRemaining, b.push, (-exhaust * Math.log(kg / s.vessel.mp.mass)) / push);
   }
 
-  /** The lever was closed for the pilot, at the end of the burn in hand. */
+  /** The lever was closed for the pilot: the burn in hand is at its end, or the craft has to turn to what is left of it. */
   shutLever(): void {
+    if (this.lever.shut) return;
     this.lever.shut = true;
-    if (this.burn) this.burn.shut = true;
+    this.lever.least = this.lever.at;
+    if (!this.burn) return;
+    if (this.burn.turns !== null || (isPast(this.burn) && goesOn(this.burn))) waitForNose(this.burn);
+    else this.burn.shut = true;
   }
 
   /**
@@ -482,12 +581,17 @@ export class Planning {
     const l = this.lever;
     if (at !== l.at) {
       const b = this.burn;
-      const byHand = l.shut ? at > l.at : at > 0 && l.at > 0 && ut - l.since > LEVER_STANDS;
+      const least = Math.min(at, l.shut ? l.least : at);
+      const opened = l.shut && at > least + LEVER_OPENED;
+      // (Before the time of the burn the lever is moved for another push.)
+      const byHand = l.shut ? opened : at > 0 && l.at > 0 && ut - l.since > LEVER_STANDS && b !== null && ut >= b.due;
       if (b?.begun && byHand) {
         this.cutting.delete(b.nodeId);
         b.shut = false;
       }
-      this.lever = { at, since: ut, shut: l.shut && at > 0 && at < l.at };
+      this.lever = { at, since: ut, shut: l.shut && at > 0 && !opened, least };
+      // (Opened again it lights the engine wherever the nose is.)
+      if (b && b.turns !== null && at > 0 && !this.lever.shut) [b.turns, b.aimed] = [null, false];
     }
     return this.lever.shut ? 0 : at;
   }
@@ -509,16 +613,19 @@ export class Planning {
     const dv = this.remainingDv();
     if (!dv) return null;
     const left = v3.len(dv);
-    const rest = planBurn(this.stagesNow(s), left, this.burn !== null && running(s.vessel));
+    const stages = this.stagesNow(s);
+    const b = this.burn;
+    const rest = planBurn(stages, left, b !== null && (b.shut || running(s.vessel)) ? this.throttleNow(s.vessel).up : null);
     return {
       nodeId: node.id,
       dvRemaining: v3.clone(dv),
       dvRemainingMag: left,
-      burnTime: rest && rest.cut,
-      timeToBurnStart: rest && (this.burn ? this.burn.lit : node.ut - rest.middle) - s.ut,
+      burnTime: rest && (b?.shut ? 0 : rest.cut),
+      timeToBurnStart: rest && (b ? b.lit : node.ut - rest.middle) - s.ut,
       timeToNode: node.ut - s.ut,
       insufficientDeltaV: rest ? rest.short > 0 : left > 0,
       ...(this.cutting.has(node.id) ? { cuts: true } : {}),
+      ...(b && b.turns !== null ? { turns: true } : {}),
     };
   }
 
@@ -575,16 +682,21 @@ export class Planning {
     const b = this.burn?.nodeId === id ? this.burn : null;
     if (b) {
       const change = inFrame(b.frame, { prograde: dv.prograde - node.dv.prograde, normal: dv.normal - node.dv.normal, radial: dv.radial - node.dv.radial });
-      b.dv0 = v3.add(b.dv0, change);
       b.dvRemaining = v3.add(b.dvRemaining, change);
+      b.dv0 = v3.clone(b.dvRemaining);
+      b.worked = { left: v3.len(b.dvRemaining), ut: b.worked.ut };
       b.kept = null;
-      b.shut = false;
+      b.rest = Infinity;
+      b.turns = null;
+      const [stage] = this.burnStages;
+      const brief = stage !== undefined && v3.len(b.dvRemaining) < (STEADY + v3.angle(b.push, b.dvRemaining) / SWING) * (stage.thrust / stage.kg);
+      if (b.shut || (b.begun && brief && this.cutting.has(id) && split(b).across > REST_DV)) waitForNose(b);
     }
     node.dv = dv;
     if (edit.ut !== undefined && edit.ut !== node.ut) {
       node.ut = edit.ut;
       // Put off to another moment, it is a burn of its own for what is left.
-      if (b?.begun) node.dv = { prograde: v3.dot(b.dvRemaining, b.frame.prograde), normal: v3.dot(b.dvRemaining, b.frame.normal), radial: v3.dot(b.dvRemaining, b.frame.radial) };
+      if (b?.begun) node.dv = along(b.frame, b.dvRemaining);
       if (b) this.burn = null;
     }
     this.patchesDirty = true;
@@ -609,8 +721,20 @@ export class Planning {
 }
 
 const sizeOf = (n: ManeuverNode): number => Math.hypot(n.dv.prograde, n.dv.normal, n.dv.radial);
-const isMade = (b: BurnState): boolean => v3.len(b.dvRemaining) < NODE_COMPLETE_DV || v3.dot(b.dvRemaining, b.dv0) < 0;
+/** The push is made, or what is left points back. One whose lever was closed for the pilot is over when the engine is out. */
+const isMade = (b: BurnState): boolean => !b.shut && (v3.len(b.dvRemaining) < NODE_COMPLETE_DV || (b.turns === null && v3.dot(b.dvRemaining, b.dv0) < 0));
+/** What is left of a burn, m/s: along the way it is pushed last, and across it. */
+const split = (b: BurnState): { ahead: number; across: number } => {
+  const ahead = v3.dot(b.dvRemaining, b.push) / (v3.len(b.push) || 1);
+  return { ahead, across: Math.sqrt(Math.max(0, v3.lenSq(b.dvRemaining) - ahead * ahead)) };
+};
+/** The engine only adds to what is left: it is at the end, or the plan was changed under way and the craft has to turn round. */
+const isPast = (b: BurnState): boolean => b.aimed && split(b).ahead < 0;
+/** Too much is left to call it the end. (An engine that does not get nearer by half each time is let be.) */
+const goesOn = (b: BurnState): boolean => v3.len(b.dvRemaining) > REST_DV && v3.len(b.dvRemaining) < b.rest / 2;
+const waitForNose = (b: BurnState): void => void Object.assign(b, { shut: false, turns: Math.PI, rest: v3.len(b.dvRemaining) });
 const running = (v: Vessel): boolean => v.throttle > 0 && v.thrust > 0;
+const along = (f: NodeFrame, dv: Vec3): ManeuverNode['dv'] => ({ prograde: v3.dot(dv, f.prograde), normal: v3.dot(dv, f.normal), radial: v3.dot(dv, f.radial) });
 const inFrame = (f: NodeFrame, dv: ManeuverNode['dv']): Vec3 => v3.addScaled(v3.addScaled(v3.scale(f.prograde, dv.prograde), f.normal, dv.normal), f.radial, dv.radial);
 
 /** How the thrust of the engines on these parts comes and goes, s: the mean by their thrust. */

@@ -298,6 +298,9 @@ const BURN_STOP_MS = 2000;
 const BURN_AHEAD = 'Maneuver node ahead';
 /** A burn that ends by itself is flown on when no frame has come for so long: a tab that is hidden has none. */
 const UNSEEN_MS = 250;
+/** How far inside the server's allowance an input is stamped, ms of its clock and ticks: the way there is not known better. */
+const STAMP_SPARE_MS = 10;
+const STAMP_SPARE_TICKS = 2;
 /** Most ticks one `advance` steps (a frame that came very late catches up over several). */
 const MAX_TICKS_PER_ADVANCE = 2 * TICKS_PER_SECOND;
 
@@ -845,14 +848,16 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     else if (this.timeRequest(ms > 0 ? { kind: 'warpTo', tick: stop } : { kind: 'setRate', warpIndex: 0 }).ok) b.asked = ms > 0 ? stop : this.replica.tick - 1;
   }
 
-  /** While a burn is under way that ends by itself, the session goes on without frames. */
+  /** While a burn is under way that ends by itself, the session goes on without frames, and has its turn when the end can be told to the server. */
   private flyUnseen(): void {
-    if (this.unseen !== null || !this.plan.endsItself) return;
-    this.unseen = this.scheduler.setTimer(UNSEEN_MS, () => {
-      this.unseen = null;
-      if (this.disposed || this.ended !== null) return;
-      if (this.scheduler.now() - (this.lastAdvanceMs ?? 0) >= UNSEEN_MS) this.advance(0);
-      else this.flyUnseen();
+    this.scheduler.clearTimer(this.unseen);
+    this.unseen = null;
+    if (this.disposed || this.ended !== null || !this.plan.endsItself || this.view.empty) return;
+    const cut = this.plan.cutIn(this.view.subject(), Infinity) ?? Infinity;
+    const ms = ((cut - this.stampRoom() + 1) * 1000) / (Math.max(1, this.clockNow()?.rate ?? 1) * TICKS_PER_SECOND);
+    this.unseen = this.scheduler.setTimer(ms > 0 ? Math.min(ms, UNSEEN_MS) : UNSEEN_MS, () => {
+      this.advance(0);
+      this.flyUnseen();
     });
   }
 
@@ -1218,6 +1223,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return 1 + Math.ceil((this.drainMs * (c ? c.rate : 1) * TICKS_PER_SECOND) / 1000);
   }
 
+  /** The most ticks after the tick the replica stands at that the server still takes an input for, when it arrives there: its allowance counts in ticks, whatever the rate. */
+  private stampRoom(): number {
+    const { clock } = this.client;
+    const way = ((clock ? clock.rttMs / 2 - STAMP_SPARE_MS : 0) * TICKS_PER_SECOND * (this.clockNow()?.rate ?? 1)) / 1000;
+    return Math.floor(this.serverTick() + way + this.rules.time.roundTripAllowance * TICKS_PER_SECOND) - STAMP_SPARE_TICKS - this.replica.tick;
+  }
+
   // ------------------------------------------------------------------------------------ the frame
 
   advance(realDt: number, onControlTick?: () => void): void {
@@ -1250,7 +1262,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     }
     // (The picture stands before a foreseen outcome only while the server can say what became of it.)
     this.replica.foresee = this.holdForeseen && this.client.phase === 'online';
+    const was = this.weighed();
     this.took(this.replica.advance(this.replica.tick, this.scheduler.now()));
+    this.countUnseen(was);
     if (this.replica.needsResync) this.askResync();
     if (this.cruiseLost === 'stated' && this.client.phase === 'online') this.standBack();
     if (this.near.prune(this.scheduler.now())) this.touch();
@@ -1379,7 +1393,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   private controlTick(onControlTick?: () => void): void {
     const tick = this.replica.tick;
     if (this.lastControlTick === tick) return;
-    const sinceLast = tick - this.lastControlTick;
+    const turn = this.lastControlTick < 0 ? CONTROL_TICK_STEPS : Math.max(CONTROL_TICK_STEPS, tick - this.lastControlTick);
     this.lastControlTick = tick;
     this.syncRoster();
     if (this.client.phase !== 'online') return;
@@ -1396,9 +1410,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (!seat || seat.vesselId !== this.activeId) return;
     // (A ship that is taken up again flies with her engines as they run, until her pilot has said otherwise.)
     if (this.firstLevers === 'awaited') this.latched = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate }, throttle: seat.controls.throttle };
-    // (A planned burn that is over before the next turn: the lever is closed in this one, stamped with the tick it ends at.)
-    const cut = this.plan.cutIn(this.view.subject(), this.stampAhead() - 1 + Math.max(CONTROL_TICK_STEPS, sinceLast));
-    if (cut !== null) {
+    // (The end of a planned burn is told to the server as soon as it takes it, stamped with the tick it is due at. One that lies further
+    // ahead and before the next turn is given now for as late as it goes, when that is nearer to it than the next turn.)
+    const ahead = this.stampAhead();
+    const room = Math.max(ahead, this.stampRoom());
+    const due = this.plan.cutIn(this.view.subject(), Math.max(room + 1, (room + ahead + turn) / 2));
+    const stampAt = due === null ? ahead : Math.max(ahead, Math.min(room, Math.round(due)));
+    if (due !== null) {
       this.plan.shutLever();
       this.latched.throttle = 0;
     }
@@ -1411,7 +1429,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const seq = this.client.inputs.next;
     const own = `i${++this.ownSeq}`;
     // Queued in the replica's island for the next tick, as the server's island will hold it: that tick is its stamp.
-    const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: this.activeId, station: hand.station, controls: hand.controls }, Math.max(this.stampAhead(), Math.round(cut ?? 0)));
+    const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: this.activeId, station: hand.station, controls: hand.controls }, stampAt);
     if (stamp === null) return;
     this.firstLevers = 'said';
     this.queuedAt = tick;
@@ -1792,6 +1810,15 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   }
 
   // --------------------------------------------------------------------------------- corrections
+
+  /** What the craft weighs before the server's word is taken, and what the burn in hand makes of it afterwards: a lever that came late or not at all there burnt otherwise than was shown. */
+  private weighed(): { id: string; kg: number; parts: number } | null {
+    return this.active && { id: this.active.id, kg: this.active.mp.mass, parts: this.active.parts.length };
+  }
+
+  private countUnseen(was: { id: string; kg: number; parts: number } | null): void {
+    if (was && this.view.present && this.active?.id === was.id && this.active.parts.length === was.parts) this.plan.flewUnseen(this.view.subject(), was.kg);
+  }
 
   private took(c: Correction | null): void {
     // (A restore makes a new island of new vessel objects, whether or not what was drawn moved.)
@@ -2302,15 +2329,15 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (The hold of a lost link ends with the server's island.)
     if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
     const stoodAt = this.replica.tick;
-    const kg = this.active?.mp.mass ?? 0;
+    const was = this.weighed();
     const correction = this.replica.enter(m, bytes, this.aimOf(m));
-    if (this.view.present) this.plan.flewUnseen(this.view.subject(), kg);
     if (this.replica.tick < stoodAt) this.wentBack();
     this.took(correction);
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
     this.tellRate();
     this.sentHand = null;
     this.syncRoster();
+    this.countUnseen(was);
     // (A seat asked for before this island, which holds neither it nor its input: refused before the bytes were written.)
     this.seatInFreshIsland();
     // (The server held the craft of an absent pilot steady: who flew without the SAS is told that it is on.)
@@ -2792,6 +2819,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // display HOLDS there until the server's clock says how it runs on: the old schedule would carry it a round
     // trip further (at 10,000,000x: seventeen days), past the tick the warp stops at.
     if (c && ((request.kind === 'setRate' && WARP_LEVELS[request.warpIndex]! < c.rate) || (request.kind === 'hold' && request.on && c.rate > 0))) this.stopAt = { ...asked, tick };
+    // (Nor is it carried past the tick a warp is asked to end at.)
+    if (request.kind === 'warpTo') this.stopAt = { ...asked, tick: Math.max(tick, request.tick) };
     return { ok: true, pending: true, cmdId };
   }
 
@@ -2880,7 +2909,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
           warpIndex = most;
         }
         this.burnStop.asked = Infinity;
-        return this.timeRequest({ kind: 'setRate', warpIndex });
+        const answer = this.timeRequest({ kind: 'setRate', warpIndex });
+        // (Time runs faster then, but not as was asked: said as offline.)
+        return answer.ok && warpIndex === most && most === MAX_PHYSICS_WARP_INDEX ? refused(BURN_AHEAD) : answer;
       },
       addNode: (ut) => {
         const id = this.plan.addNode(ut, this.replica.island ? this.replica.island.ut : 0);

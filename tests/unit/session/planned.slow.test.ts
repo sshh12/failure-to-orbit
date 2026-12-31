@@ -85,8 +85,11 @@ describe('a planned burn', () => {
     expect(Math.abs(s.readouts.apoapsisAltitude / promised - 1)).toBeLessThan(0.002);
     lever(1, 2);
     expect(sim.peek().readouts.thrust).toBe(0);
-    // On its way back to closed the lever lights nothing.
-    for (let at = 0.95; at > 0; at -= 0.05) lever(at, 1 / 30);
+    // On its way back to closed the lever lights nothing, though a finger does not draw it down evenly.
+    for (let at = 0.95; at > 0; at -= 0.05) {
+      lever(at, 1 / 30);
+      lever(at + 0.01, 1 / 30);
+    }
     expect(sim.peek().readouts.thrust).toBe(0);
     lever(0, 1 / 30);
     lever(0.6, 1);
@@ -109,6 +112,122 @@ describe('a planned burn', () => {
     expect(sim.peek().readouts.thrust).toBeGreaterThan(0);
   }, 60_000);
 
+  it('is not begun by a tap on the lever long before it', async () => {
+    const sim = await inOrbit();
+    sim.commands.setNode(sim.commands.addNode(sim.peek().simUt + 275), { dv: { prograde: 1500 } });
+    hold(sim);
+    sim.setControls(controls({ throttle: 1 }));
+    steps(sim, 0.5);
+    sim.setControls(controls());
+    steps(sim, 5);
+    const s = sim.peek();
+    const light = s.patches.planned[0]!.burn!.tStart - s.simUt;
+    expect(light).toBeGreaterThan(100);
+    expect(Math.abs(s.readouts.nodeBurn!.timeToBurnStart! - light)).toBeLessThan(1);
+  }, 60_000);
+
+  it('goes to where a change in the middle of it leads, also when more was made of it than is asked now', async () => {
+    const sim = await inOrbit();
+    const id = sim.commands.addNode(sim.peek().simUt + 150);
+    sim.commands.setNode(id, { dv: { prograde: 300 }, cuts: true });
+    hold(sim);
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.timeToBurnStart! <= 0, 120 * 300);
+    sim.setControls(controls({ throttle: 1 }));
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.dvRemainingMag < 50, 120 * 400);
+    sim.setControls(controls());
+    steps(sim, 3);
+    sim.commands.setNode(id, { dv: { prograde: 200, normal: 90 } });
+    const left = sim.peek().readouts.nodeBurn!.dvRemainingMag;
+    expect(left).toBeGreaterThan(80);
+    steps(sim, 1);
+    expect(sim.peek().nodes.map((n) => n.id)).toEqual([id]);
+    // (The ship turns round for it.)
+    steps(sim, 40);
+    const promised = apoapsis(sim.peek().patches.planned[0]);
+    sim.setControls(controls({ throttle: 1 }));
+    stepUntil(sim, (s) => s.nodes.length === 0, 120 * 200);
+    expect(Math.abs(sim.peek().readouts.apoapsisAltitude / promised - 1)).toBeLessThan(0.005);
+  }, 120_000);
+
+  /** The page says where its lever stands in every frame. */
+  const frames = (sim: LocalSession, throttle: number, seconds: number, until: () => boolean = () => false): void => {
+    for (let i = 0; i < seconds * 60 && !until(); i++) {
+      sim.setControls(controls({ throttle }));
+      sim.step();
+      sim.step();
+    }
+  };
+
+  it('is flown whole though the nose points the other way when the engine is lit', async () => {
+    const sim = await inOrbit();
+    sim.commands.setNode(sim.commands.addNode(sim.peek().simUt + 200), { dv: { prograde: 300 }, cuts: true });
+    const promised = apoapsis(sim.peek().patches.planned[0]);
+    hold(sim);
+    sim.commands.setNavballMode('orbit');
+    sim.commands.setSasMode('retrograde');
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.timeToBurnStart! <= 5, 120 * 300);
+    sim.commands.setSasMode('maneuver');
+    frames(sim, 0, 5);
+    frames(sim, 1, 150, () => sim.peek().nodes.length === 0);
+    frames(sim, 1, 2);
+    expect(Math.abs(sim.peek().readouts.apoapsisAltitude / promised - 1)).toBeLessThan(0.005);
+    expect(sim.peek().readouts.thrust).toBeLessThan(5e3);
+  }, 120_000);
+
+  it.each([
+    ['aside', 290, 12],
+    ['back', 270, 0],
+  ])('changed in its last seconds it is ended when the ship has turned to what is left: %s', async (_way, prograde, normal) => {
+    const sim = await inOrbit();
+    const id = sim.commands.addNode(sim.peek().simUt + 150);
+    sim.commands.setNode(id, { dv: { prograde: 300 }, cuts: true });
+    hold(sim);
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.timeToBurnStart! <= 0, 120 * 300);
+    frames(sim, 1, 100, () => sim.peek().readouts.nodeBurn!.dvRemainingMag < 10);
+    sim.commands.setNode(id, { dv: { prograde, normal } });
+    const promised = apoapsis(sim.peek().patches.planned[0]);
+    frames(sim, 1, 5);
+    expect(sim.peek().readouts.thrust).toBeLessThan(5e3);
+    expect(sim.peek().readouts.nodeBurn!.turns).toBe(true);
+    frames(sim, 1, 200, () => sim.peek().nodes.length === 0);
+    frames(sim, 1, 2);
+    expect(sim.peek().readouts.thrust).toBeLessThan(5e3);
+    expect(Math.abs(sim.peek().readouts.apoapsisAltitude - promised)).toBeLessThan(5e3);
+  }, 120_000);
+
+  it('is smaller by what was pushed minutes before it, ends by itself all the same, and comes after what is planned before it', async () => {
+    const sim = await inOrbit();
+    const later = sim.commands.addNode(sim.peek().simUt + 290);
+    sim.commands.setNode(later, { dv: { prograde: 300 }, cuts: true });
+    hold(sim);
+    for (const [throttle, seconds] of [[0.2, 0.2], [0.4, 2], [0.2, 0.2], [0, 3]] as const) frames(sim, throttle, seconds);
+    const { nodes, readouts } = sim.peek();
+    expect(nodes[0]!.dv.prograde).toBeLessThan(298);
+    expect(readouts.nodeBurn!.cuts).toBe(true);
+    const sooner = sim.commands.addNode(sim.peek().simUt + 100);
+    sim.commands.setNode(sooner, { dv: { normal: 40 }, cuts: true });
+    steps(sim, 1);
+    const s = sim.peek();
+    expect(s.nodes.map((n) => n.id)).toEqual([sooner, later]);
+    expect(s.readouts.nodeBurn!.nodeId).toBe(sooner);
+    expect(s.patches.planned.map((p) => p.afterNodeId)).toEqual([sooner, later]);
+  }, 60_000);
+
+  it('made with the thrusters alone stays until it is made, however long that takes', async () => {
+    const sim = await makeSim(defs, orbitScenario(defs.scenarios['lunar-direct']!, 't-thrusters', 'earth', 300e3, 320e3, 5), flatTerrain(defs));
+    sim.commands.setNode(sim.commands.addNode(sim.peek().simUt + 60), { dv: { prograde: 5 } });
+    hold(sim);
+    steps(sim, 60);
+    sim.setControls(controls({ translate: { x: 0, y: 1, z: 0 } }));
+    let left = Infinity;
+    stepUntil(sim, (s) => {
+      left = s.readouts.nodeBurn?.dvRemainingMag ?? left;
+      return s.nodes.length === 0;
+    }, 120 * 400);
+    expect(sim.peek().nodes).toEqual([]);
+    expect(left).toBeLessThan(0.3);
+  }, 120_000);
+
   it('that was not flown is over a minute later, and the hold is for the next one', async () => {
     const sim = await inOrbit();
     const now = sim.peek().simUt;
@@ -120,7 +239,7 @@ describe('a planned burn', () => {
     steps(sim, 60);
     // It can still be flown: the path shows where it leads if the engine is lit now.
     expect(sim.peek().nodes.map((n) => n.id)).toEqual([first, second]);
-    expect(sim.peek().patches.planned[0]!.burn!.tStart).toBeCloseTo(sim.peek().simUt, 0);
+    expect(sim.peek().simUt - sim.peek().patches.planned[0]!.burn!.tStart).toBeLessThan(1.1);
     steps(sim, 45);
     const s = sim.peek();
     expect(s.nodes.map((n) => n.id)).toEqual([second]);

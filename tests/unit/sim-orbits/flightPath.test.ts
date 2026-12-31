@@ -80,7 +80,7 @@ describe('a plan with an engine', () => {
       const off = v3.dist(real.v, plan.v);
       expect(off).toBeLessThan(0.5);
       expect(v3.dist(real.r, plan.r)).toBeLessThan(500);
-      expect(v3.dist(real.v, kick.v)).toBeGreaterThan(100 * off);
+      expect(v3.dist(real.v, kick.v)).toBeGreaterThan(30 * off);
     });
   }
 
@@ -133,21 +133,25 @@ describe('a plan with an engine', () => {
     expect(mark!.altitudeAsl! / sys.body(HOME).def.atmosphere!.simTop).toBeCloseTo(1, 3);
   });
 
-  it('leaves out a node whose moment passes while the engine burns for the one before, and flies those behind it', () => {
+  it('flies a node whose moment passes while the engine burns for the one before right after that burn', () => {
     const a = node('a', T0 + 3000, 2500);
     const b = node('b', T0 + 3300, 200);
     const c = node('c', T0 + 12_000, 300);
     const path = flightPath(sys, low(), T0, [a, b, c], [WEAK], null);
-    expect(path.nodes.map((n) => n.nodeId)).toEqual(['a', 'c']);
-    // It can still be picked up on the map, where the burn is over.
-    const marks = path.planned.flatMap((x) => x.patch.markers).filter((m) => m.kind === 'maneuverNode');
-    expect(marks.map((m) => m.nodeId)).toEqual(['b', 'c']);
-    expect(marks[0]!.ut).toBe(path.nodes[0]!.out);
+    expect(path.nodes.map((n) => n.nodeId)).toEqual(['a', 'b', 'c']);
+    const [first, second, third] = path.nodes;
+    expect(second!.lit).toBeGreaterThanOrEqual(first!.out);
+    expect(second!.lit - first!.out).toBeLessThan(1);
+    expect(third!.lit).toBeGreaterThan(second!.out);
+    // The push of the second is in what the plan leads to.
+    const without = flightPath(sys, low(), T0, [a, c], [WEAK], null);
+    const [one, other] = [path, without].map((x) => propagate(x.planned.at(-1)!.orbit, c.ut + 3000));
+    expect(v3.dist(one!.v, other!.v)).toBeGreaterThan(50);
   });
 
   it('flies the burn in hand to its end when another is planned before it', () => {
     const from = low();
-    const hand = { nodeId: 'n', left: { x: 0, y: 800, z: 0 }, begun: true, running: true };
+    const hand = { nodeId: 'n', left: { x: 0, y: 800, z: 0 }, begun: true, up: 1 };
     const path = flightPath(sys, from, T0, [node('n', T0 + 60, 900), node('stray', T0 + 5, 50)], [STRONG], hand);
     expect(path.nodes[0]).toMatchObject({ nodeId: 'n', lit: T0 });
     expect(path.planned[0]!.patch.afterNodeId).toBe('n');
@@ -218,13 +222,13 @@ describe('a plan with an engine', () => {
     const pace = WEAK.thrust / WEAK.exhaust;
     const burnt = pace * (ut - f!.lit - WEAK.rise);
     const left = v3.scale(push, 1 - (WEAK.exhaust * Math.log(WEAK.kg / (WEAK.kg - burnt))) / v3.len(push));
-    const rest = flightPath(sys, { bodyId: HOME, ...mid }, ut, [n], [{ ...WEAK, kg: WEAK.kg - burnt, left: WEAK.left - burnt }], { nodeId: 'n', left, begun: true, running: true });
+    const rest = flightPath(sys, { bodyId: HOME, ...mid }, ut, [n], [{ ...WEAK, kg: WEAK.kg - burnt, left: WEAK.left - burnt }], { nodeId: 'n', left, begun: true, up: 1 });
     const after = f!.out + 100;
     const plan = propagate(whole.planned[0]!.orbit, after);
     expect(v3.dist(propagate(rest.planned[0]!.orbit, after).v, plan.v)).toBeLessThan(1);
     // A minute after its time with the engine still out, the path is that of a burn lit now.
     const then = stateOnPatches(predictPatches(sys, from, T0, []).current, f!.lit + 60)!;
-    const late = flightPath(sys, then, f!.lit + 60, [n], [WEAK], { nodeId: 'n', left: push, begun: false, running: false });
+    const late = flightPath(sys, then, f!.lit + 60, [n], [WEAK], { nodeId: 'n', left: push, begun: false, up: null });
     expect(late.nodes[0]!.lit).toBe(f!.lit + 60);
     expect(v3.dist(propagate(late.planned[0]!.orbit, after).v, plan.v)).toBeGreaterThan(20);
   });

@@ -3,12 +3,12 @@
  * over. A plan that counts a push as one kick promises an orbit that a burn of minutes does not reach: the craft falls round the body
  * while it pushes, and what it gains goes ever further aside of its way.
  *
- * The rise and the fade of an engine are a first-order lag. Of such a lag the sum is what counts: the thrust lost at the start is that of
- * `rise` seconds, the thrust given after the cut that of `fade` seconds. So a burn is full thrust from `rise` after the light until
- * `fade` after the cut.
+ * The thrust of an engine comes and goes as a first-order lag. Two things of it count, how much it gives in all and around which moment:
+ * so every stage is flown at full thrust for a while, as long and around the same moment as the engine gives as much (`pulseOf`).
  *
  * Pure, and of a known worst cost: STEPS steps for each stage it goes through, whatever is asked.
  */
+import { PHYSICS_DT } from '@/core/contracts/defs';
 import { v3, type Vec3 } from '@/core/math/vec3';
 
 /** One stage of a craft as a burn sees it. */
@@ -49,26 +49,63 @@ export interface Burn {
 
 /** Most steps for one stage: a burn of three revolutions is still reckoned finely enough. */
 const STEPS = 400;
-/** Steps while the craft goes round by one radian, and while it burns one e-th of its mass: an error of some mm/s and a metre in the end. */
+/** Steps while the craft goes round by one radian, or flies by one radius, and while it burns one e-th of its mass: an error of some mm/s and a metre in the end. */
 const PER_RADIAN = 24;
 const PER_LIGHTENING = 16;
 /** Between the last thrust of a stage and the light of the next, s: a hand sees the engine die and fires. */
 const STAGING = 2;
+/** An engine that is closed goes out at this share of its thrust (src/sim/modules/engine.ts). */
+const SHUTDOWN_THRESHOLD = 0.01;
 /** Less than this is rounding, m/s. */
 const NOTHING = 1e-9;
 
 /** m/s a stage has in it. */
 export const pushOf = (s: BurnStage): number => (s.left > 0 && s.left < s.kg ? s.exhaust * Math.log(s.kg / (s.kg - s.left)) : 0);
 
-/** The push of `dv` m/s with these stages, one after the other; null when none of them has an engine. `lit`: the first one burns already. */
-export function planBurn(stages: readonly BurnStage[], dv: number, lit = false): Burn | null {
+/**
+ * An engine that is to give as much as `seconds` of its full thrust: how long after the light it is cut, and around which moment it pushes.
+ * `up`: the share of its thrust it has already. It follows the lever as the simulation lets it: a step ahead of a smooth lag, and out
+ * altogether at a small share.
+ */
+function pulseOf(seconds: number, rise: number, fade: number, up: number): { cut: number; middle: number } {
+  const half = PHYSICS_DT / 2;
+  const low = rise > 0 ? (1 - Math.min(1, up)) * Math.exp(-half / rise) : 0;
+  const lack = (c: number): number => (rise > 0 ? low * Math.exp(-c / rise) : 0);
+  // (The share it dies away from, and for how long it does.)
+  const last = (c: number): number => (fade > 0 ? (1 - lack(c)) * Math.exp(-half / fade) : 0);
+  const given = (c: number): number => c - rise * (low - lack(c)) + fade * Math.max(0, last(c) - SHUTDOWN_THRESHOLD);
+  let [least, most] = [0, seconds + rise + fade];
+  const long = seconds + rise * low - fade;
+  let cut = given(0) >= seconds ? 0 : long > 0 ? long : seconds;
+  for (let i = 0; i < 40 && cut > 0; i++) {
+    const over = given(cut) - seconds;
+    if (Math.abs(over) < 1e-6) break;
+    if (over > 0) most = cut;
+    else least = cut;
+    const next = cut - over / (1 - lack(cut) + (rise > 0 ? (fade * lack(cut)) / rise : 0));
+    cut = next > least && next < most ? next : (least + most) / 2;
+  }
+  const from = last(cut);
+  const dying = from > SHUTDOWN_THRESHOLD ? fade * Math.log(from / SHUTDOWN_THRESHOLD) : 0;
+  const moment = (cut * cut) / 2 - rise * (rise * low - (cut + rise) * lack(cut)) + (dying > 0 ? cut * fade * (from - SHUTDOWN_THRESHOLD) + fade * (fade * from - (dying + fade) * SHUTDOWN_THRESHOLD) : 0);
+  const sum = given(cut);
+  return { cut, middle: sum > 0 ? moment / sum : cut };
+}
+
+/**
+ * The push of `dv` m/s with these stages, one after the other; null when none of them has an engine. `up`: the share of its thrust that the
+ * first one has already, null when it is still to be lit.
+ */
+export function planBurn(stages: readonly BurnStage[], dv: number, up: number | null = null): Burn | null {
   const able = stages.filter((s) => s.thrust > 0 && s.exhaust > 0 && s.kg > 0);
   if (able.length === 0) return null;
   const full = able.filter((s) => s.left > 0);
   const use = full.length > 0 ? full : able.slice(0, 1);
   const pieces: Piece[] = [];
   let want = Math.max(0, dv);
-  let t = lit && use[0] === able[0] ? 0 : use[0]!.rise;
+  /** The light of the stage. */
+  let t = 0;
+  let cut = 0;
   let sum = 0;
   for (let i = 0; i < use.length; i++) {
     const stage = use[i]!;
@@ -76,18 +113,22 @@ export function planBurn(stages: readonly BurnStage[], dv: number, lit = false):
     const x = part / stage.exhaust;
     const pace = (stage.kg * stage.exhaust) / stage.thrust;
     const seconds = -pace * Math.expm1(-x);
-    pieces.push({ stage, from: t, seconds, dv: part });
-    // (A craft grows lighter as it burns and gains most at the end: the middle of the push is later than that of the time.)
-    sum += part * t + (x > 1e-6 ? pace * stage.exhaust * (x + Math.expm1(-x)) : (part * seconds) / 2);
-    t += seconds;
     want -= part;
-    if (want <= NOTHING) break;
-    if (i < use.length - 1) t += STAGING + use[i + 1]!.rise;
+    const done = want <= NOTHING || i === use.length - 1;
+    // (A stage that runs dry is cut by that.)
+    const pulse = pulseOf(seconds, stage.rise, done ? stage.fade : 0, i === 0 && stage === able[0] ? (up ?? 0) : 0);
+    const from = Math.max(t, t + pulse.middle - seconds / 2);
+    pieces.push({ stage, from, seconds, dv: part });
+    // (A craft grows lighter as it burns and gains most at the end: the middle of the push is later than that of the time.)
+    sum += part * from + (x > 1e-6 ? pace * stage.exhaust * (x + Math.expm1(-x)) : (part * seconds) / 2);
+    cut = t + pulse.cut;
+    t = from + seconds;
+    if (done) break;
+    t = Math.max(t, cut) + STAGING;
   }
   const short = want > 1e-6 ? want : 0;
   sum += short * t;
-  const fade = pieces[pieces.length - 1]!.stage.fade;
-  return { pieces, dv: Math.max(0, dv), cut: Math.max(0, t - fade), out: t, middle: dv > NOTHING ? sum / dv : t, short };
+  return { pieces, dv: Math.max(0, dv), cut, out: t, middle: dv > NOTHING ? sum / dv : t, short };
 }
 
 /** The stages as a burn leaves them. */
@@ -116,6 +157,8 @@ export interface Surroundings {
   about(s: PushState): PushState;
   /** What ended the way between two states that follow each other closely: it went into the air, or to the ground. */
   met(from: PushState, to: PushState): 'atmosphere' | 'impact' | null;
+  /** In how many pieces the way between two states is looked at for that. */
+  looks(from: PushState, to: PushState): number;
 }
 
 /** Halvings of a step to find where in it the way ended: to a thousandth of a second. */
@@ -138,21 +181,27 @@ export function flyBurn(around: Surroundings, from: PushState, dir: Vec3, b: Bur
       const mu = around.mu(s.bodyId);
       const radius = v3.len(s.r);
       const kg = stage ? stage.kg - flow * (t - begin) : 1;
-      const h = Math.min(Math.sqrt((radius * radius * radius) / mu) / PER_RADIAN, stage ? kg / flow / PER_LIGHTENING : Infinity, around.clear(s));
+      const h = Math.min(Math.sqrt((radius * radius * radius) / mu) / PER_RADIAN, radius / v3.len(s.v) / PER_RADIAN, stage ? kg / flow / PER_LIGHTENING : Infinity, around.clear(s));
       // (No last step that is a mere remainder, and no more steps than there are.)
       const span = n <= 1 || rest <= h ? rest : Math.max(rest < 2 * h ? rest / 2 : h, rest / n);
       const was = s;
       const after = (x: number): PushState => ({ bodyId: was.bodyId, ...step(mu, was.r, was.v, dir, stage ? stage.thrust : 0, kg, flow, x), ut: was.ut + x });
       s = after(span);
-      met = around.met(was, s);
-      if (met) {
-        let [low, high] = [0, span];
-        for (let i = 0; i < HALVINGS; i++) {
-          const half = (low + high) / 2;
-          if (around.met(was, after(half))) high = half;
-          else low = half;
+      const looks = around.looks(was, s);
+      let before = was;
+      for (let k = 1; k <= looks && !met; k++) {
+        const here = k === looks ? s : after((span * k) / looks);
+        met = around.met(before, here);
+        if (met) {
+          let [low, high] = [(span * (k - 1)) / looks, (span * k) / looks];
+          for (let i = 0; i < HALVINGS; i++) {
+            const half = (low + high) / 2;
+            if (around.met(before, after(half))) high = half;
+            else low = half;
+          }
+          s = after(high);
         }
-        s = after(high);
+        before = here;
       }
       t = span === rest ? until : t + span;
       if (!met) s = around.about({ ...s, ut: from.ut + t });

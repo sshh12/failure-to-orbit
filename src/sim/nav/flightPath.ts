@@ -8,7 +8,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import { floorAltitude, surfaceRadiusRange } from '../bodies/shape';
-import { surfaceRadiusInertial } from '../orbit/events';
+import { surfaceRadiusInertial, TERRAIN_MARCH_STEP } from '../orbit/events';
 import { nodeDeltaVInertial } from '../orbit/maneuver';
 import { chainUpTo, pathEnd, predictChain, stateOnPatches, type PatchWithOrbit, type PredictOptions, type TrajectoryState } from '../orbit/patches';
 import { flyBurn, planBurn, stagesAfter, type Burn, type BurnStage, type PushState, type Surroundings } from './burn';
@@ -27,28 +27,24 @@ export interface FlownNode {
 export interface FlightPath {
   current: PatchWithOrbit[];
   planned: PatchWithOrbit[];
-  /** In the order they are flown, no further than the path leads; without those whose moment passes while the engine still burns for another. */
+  /** In the order they are flown, no further than the path leads. */
   nodes: FlownNode[];
 }
 
-/** The burn in hand: what is left of the push (inertial axes, m/s), whether some of it is made, and whether the engine runs. */
+/** The burn in hand: what is left of the push (inertial axes, m/s), whether some of it is made, and the share of its thrust the engine gives (null: it is not lit). */
 export interface BurnInHand {
   nodeId: string;
   left: Vec3;
   begun: boolean;
-  running: boolean;
+  up: number | null;
 }
 
 const ordered = (n: ManeuverNode | OrderedBurn): n is OrderedBurn => 'by' in n;
 
-/** The coast from `from` at `ut`, with the place of the push `next` marked on it, and at its start the pushes that the one before left no time for. */
-function coastTo(system: BodySystem, from: TrajectoryState, ut: number, next: ManeuverNode | OrderedBurn | undefined, passed: readonly (ManeuverNode | OrderedBurn)[], opts: PredictOptions): PatchWithOrbit[] {
+/** The coast from `from` at `ut`, with the place of the push `next` marked on it: at its start, when the burn before left no time for it. */
+function coastTo(system: BodySystem, from: TrajectoryState, ut: number, next: ManeuverNode | OrderedBurn | undefined, opts: PredictOptions): PatchWithOrbit[] {
   const chain = predictChain(system, from, ut, next ? { id: next.id, ut: Math.max(ut, next.ut) } : null, opts);
-  const first = chain[0]?.patch;
-  if (first) for (const n of passed) first.markers.unshift({ kind: 'maneuverNode', ut, bodyId: first.bodyId, r: v3.clone(from.r), nodeId: n.id });
-  for (const n of next ? [next, ...passed] : passed) {
-    if (ordered(n)) for (const { patch } of chain) for (const m of patch.markers) if (m.nodeId === n.id) Object.assign(m, { by: n.by, value: v3.len(n.dv) });
-  }
+  if (next && ordered(next)) for (const { patch } of chain) for (const m of patch.markers) if (m.nodeId === next.id) Object.assign(m, { by: next.by, value: v3.len(next.dv) });
   return chain;
 }
 
@@ -56,6 +52,8 @@ function coastTo(system: BodySystem, from: TrajectoryState, ut: number, next: Ma
 const RELIGHT = 0.1;
 /** The edge of a sphere is found within this part of the sphere. */
 const EDGE = 1 / 50;
+/** The ground under a burn is looked at as often as that under a coast, but not oftener than so many times in one step. */
+const GROUND_LOOKS = 64;
 
 /** The body whose sphere of influence holds the place, out of its own, the one round it and those of `children`. */
 function inSphere(system: BodySystem, s: PushState, children: (s: PushState) => readonly string[]): PushState {
@@ -137,29 +135,39 @@ function surroundings(system: BodySystem, until: number, dv: number, opts: Predi
       if (inAir(to) && !inAir(from)) return 'atmosphere';
       return inGround(to) && !inGround(from) ? 'impact' : null;
     },
+    looks(from, to) {
+      const { shell } = about(to);
+      const way = v3.dist(from.r, to.r);
+      const least = Math.min(v3.len(from.r), v3.len(to.r));
+      // (Between its ends the way lies lower by the sag of its chord.)
+      return least - (way * way) / (8 * least) >= shell ? 1 : Math.min(GROUND_LOOKS, Math.max(1, Math.ceil(way / TERRAIN_MARCH_STEP)));
+    },
   };
 }
 
-/** The path of a craft at `state` at `ut` that flies `nodes`, the pilot's and those of whoever flies for the pilot (those behind it are left out, but for the one in hand), with `stages`. */
+/**
+ * The path of a craft at `state` at `ut` that flies `nodes`, the pilot's and those of whoever flies for the pilot, with `stages`. Those behind
+ * it are left out, but for the one in hand and those that wait for its end: a burn is made as soon as the one before it is.
+ */
 export function flightPath(system: BodySystem, state: TrajectoryState, ut: number, nodes: readonly (ManeuverNode | OrderedBurn)[], stages: readonly BurnStage[], hand: BurnInHand | null, opts: PredictOptions = {}): FlightPath {
   // (A burn that has begun is flown to its end, whatever is planned before it.)
   const first = (n: ManeuverNode | OrderedBurn): number => (hand?.begun && n.id === hand.nodeId ? 0 : 1);
-  const ahead = nodes.filter((n) => n.ut >= ut || n.id === hand?.nodeId).sort((a, b) => first(a) - first(b) || a.ut - b.ut || (a.id < b.id ? -1 : 1));
-  const current = coastTo(system, state, ut, ahead[0], [], opts);
+  const ahead = nodes.filter((n) => n.ut >= ut || hand?.begun || n.id === hand?.nodeId).sort((a, b) => first(a) - first(b) || a.ut - b.ut || (a.id < b.id ? -1 : 1));
+  const current = coastTo(system, state, ut, ahead[0], opts);
   const planned: PatchWithOrbit[] = [];
   const flown: FlownNode[] = [];
   let coast = current;
   let since = ut;
   let tanks = stages;
-  for (let i = 0; i < ahead.length; ) {
-    const node = ahead[i]!;
+  for (const [i, node] of ahead.entries()) {
     const mine = hand?.nodeId === node.id ? hand : null;
-    const at = stateOnPatches(coast, node.ut) ?? (mine ? stateOnPatches(coast, since) : null);
+    const at = stateOnPatches(coast, Math.max(node.ut, since)) ?? (mine ? stateOnPatches(coast, since) : null);
     if (!at) break;
     const push = mine ? mine.left : ordered(node) ? node.dv : nodeDeltaVInertial(node.dv, at.r, at.v);
     const dv = v3.len(push);
-    const burn: Burn | null = dv > 0 ? planBurn(tanks, dv, mine?.running === true) : null;
-    const lit = burn && !mine?.running ? Math.max(since, node.ut - burn.middle) : burn ? since : Math.max(since, node.ut);
+    const burn: Burn | null = dv > 0 ? planBurn(tanks, dv, mine?.up ?? null) : null;
+    const runs = mine !== null && mine.up !== null;
+    const lit = burn && runs ? since : Math.max(since, node.ut - (burn?.middle ?? 0));
     const from = stateOnPatches(coast, lit);
     if (!from) break;
     let after: PushState = { bodyId: from.bodyId, r: from.r, v: v3.add(from.v, push), ut: lit };
@@ -175,14 +183,11 @@ export function flightPath(system: BodySystem, state: TrajectoryState, ut: numbe
     const out = after.ut;
     if (i > 0) planned.push(...chainUpTo(system, coast, lit));
     flown.push({ nodeId: node.id, lit, cut: burn ? Math.min(out, lit + burn.cut) : lit, out, short: burn?.short ?? 0 });
-    // (No engine is lit for a node whose moment passes while it still burns for this one: that one is not flown.)
-    let next = i + 1;
-    while (next < ahead.length && ahead[next]!.ut < out) next++;
-    coast = met ? [pathEnd(system, after, out, met)] : coastTo(system, after, out, ahead[next], ahead.slice(i + 1, next), opts);
+    coast = met ? [pathEnd(system, after, out, met)] : coastTo(system, after, out, ahead[i + 1], opts);
     if (arc && coast[0]) coast[0].patch.burn = arc;
     for (const x of coast) x.patch.afterNodeId = node.id;
     since = out + RELIGHT;
-    i = met ? ahead.length : next;
+    if (met) break;
   }
   if (flown.length > 0) planned.push(...coast);
   return { current, planned, nodes: flown };
