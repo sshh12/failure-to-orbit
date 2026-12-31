@@ -224,3 +224,48 @@ it('whatever a page asks for, another\'s things stay another\'s and nothing is m
   // Names that every object has are nobody's either.
   for (const invite of ['constructor', '__proto__', 'toString']) expect(await manage(a, 'ann', { kind: 'crew', crew, invite })).toBe('Nobody here is called that');
 });
+
+const ships = (a: Rig, who: string) => told(a, who, 'ships').at(-1)!;
+const lent = (a: Rig, who: string): string[] => (ships(a, who).shared ?? []).map((s) => `${s.ship.name.replace(' (seeded)', '')} of ${s.ownerId}`);
+
+it('Bob reads of the ships he may fly once he is in the crew, and no more of them once he is out', async () => {
+  const { a, crew } = await crewed();
+  await ship(a, 'ann', 'Hopper');
+  await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' });
+  await a.run(12);
+  // Asked is not in, and what is one's own is not lent to one.
+  expect(lent(a, 'bob')).toEqual([]);
+  expect(lent(a, 'ann')).toEqual([`Lander of ${crew}`]);
+  await manage(a, 'bob', { kind: 'crew', crew, answer: true });
+  // (At once, as a player sees it: well before the interval at which ships are told anyway.)
+  await a.run(1);
+  expect(lent(a, 'bob')).toEqual([`Lander of ${crew}`, 'Hopper of ann']);
+  expect(ships(a, 'bob').ships).toEqual([]);
+  expect(lent(a, 'cid')).toEqual([]);
+  // What is said of a crew's ship names no pilot who is none.
+  expect(JSON.stringify(ships(a, 'bob').shared!.map((s) => s.ship))).not.toContain(crew);
+  await manage(a, 'ann', { kind: 'crew', crew, remove: 'bob' });
+  await a.run(12);
+  expect(lent(a, 'bob')).toEqual([]);
+});
+
+it('a ship that its owner keeps to themselves is not among those the others may fly; given to the crew it is', async () => {
+  const { a, crew } = await crewed();
+  const own = await ship(a, 'ann', 'Hopper');
+  await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' });
+  await manage(a, 'bob', { kind: 'crew', crew, answer: true });
+  await manage(a, 'ann', { kind: 'thing', craft: own, access: { use: 'owner', take: 'owner', edit: 'owner' } });
+  await a.run(12);
+  expect(lent(a, 'bob')).toEqual([`Lander of ${crew}`]);
+  expect(await manage(a, 'ann', { kind: 'thing', craft: own, owner: crew })).toBeNull();
+  await a.run(12);
+  expect(lent(a, 'bob').sort()).toEqual([`Hopper of ${crew}`, `Lander of ${crew}`]);
+  expect(await take(a, 'bob', own)).toBeNull();
+});
+
+it('somebody is asked in by the callsign that is read of them, however it is written', async () => {
+  const { a, crew } = await crewed();
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'Bob' })).toBeNull();
+  expect(crews(a, 'bob').invited).toMatchObject([{ crew }]);
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'ZEBRA' })).toBe('Nobody here is called that');
+});

@@ -1,4 +1,5 @@
 /** An island made again from its checkpoint: the rows of its journal applied in order, the landings the rule implies between them. */
+import type { Person } from '@/core/contracts/person';
 import type { JournalRow, StoredValue } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
@@ -8,14 +9,16 @@ import { addOptionsOf } from './journal';
 
 /**
  * Replay a journal on the island of a checkpoint: the calls of the rows, in order. Throws when a rails advance does not land on its
- * recorded tick. Returns the island; compare `hash()` with the live island's.
+ * recorded tick. Returns the island; compare `hash()` with the live island's. `people`: their records, which say where they walked.
  */
-export function replayJournal(deps: IslandDeps, checkpoint: Uint8Array, rows: readonly JournalRow[], options: { canonicalCut?: boolean } = {}): Island {
+export function replayJournal(deps: IslandDeps, checkpoint: Uint8Array, rows: readonly JournalRow[], options: { canonicalCut?: boolean; people?: Iterable<Omit<Person, 'values'>> } = {}): Island {
   const island = decodeIsland(deps, checkpoint);
   // (The cut is the host's setting, not state: the journal of a shared host's island is replayed on it, `UniverseHost.cut`.)
   island.canonicalCut = options.canonicalCut ?? false;
+  island.replays = true;
   const resolver = deps.resolver ?? libraryResolver(deps.defs);
   for (const row of rows) if (!replayRow(island, row, resolver, null)) throw new Error(`replay: the island is held for the ground of its body at tick ${island.tick} (a replay that may meet one awaits it: \`restoreHost\`)`);
+  island.putPeople(options.people ?? []);
   return island;
 }
 
@@ -68,7 +71,7 @@ export function replayRow(island: Island, row: JournalRow, resolver: DefResolver
         if (waits?.(island)) return false;
         if (island.step().held) return false;
       }
-      island.applyInput(row.input as IslandInput);
+      island.applyInput((row.bytes ? { ...(row.input as object), person: row.bytes } : row.input) as IslandInput);
       return true;
     case 'step':
       while (island.tick < row.tick) {

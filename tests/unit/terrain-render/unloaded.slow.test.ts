@@ -245,44 +245,46 @@ describe('the ground cover of a body the authority does not hold', () => {
     expect(gpu.errors).toEqual([]);
   });
 
-  // Request terrain-render-13 (second-site builder 3): a chunk's scatter is walked in parts within the build budget. A
+  /** The cover worked through until it rests, on a clock that is `step` ms later at every look. */
+  const run = async (planted: CoverDef, step: number): Promise<{ chunks: Map<number, Float32Array>; partial: number }> => {
+    let now = 0;
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => (now += step));
+    try {
+      const gpu = recordingContext();
+      const a = authority();
+      a.hold(true);
+      const info: CoverBodyInfo = { id: BODY, def: DEF, cover: planted, tileset: 'set', landcover, works: new GroundWorks(DEF, []), seaLevel: null, leaves: {} as GPUTextureView };
+      const renderer = new CoverRenderer(gpu.ctx, a.provider, source, {} as GPUTextureView, [info]);
+      const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, PLACE));
+      const north = v3.cross(PLACE, east);
+      type Inner = { bodies: { tiers: { chunks: Map<number, { built: boolean; data: Float32Array; scatter: unknown }> }[] }[] };
+      const chunksOf = () => (renderer as unknown as Inner).bodies[0]!.tiers[0]!.chunks;
+      let partial = 0;
+      let rested = false;
+      for (let i = 1; i <= 3000 && !rested; i++) {
+        const o = observerAt(RADIUS, PLACE, groundAt(PLACE) + 1.7);
+        renderer.prepare(frameOf(i, BODY, o.pos, RADIUS), [{ id: BODY, bodyIndex: 0, eye: o.pos, r: o.r, dir: o.dir, frustum: levelFrustum(o.pos, PLACE, north) }]);
+        await settle();
+        for (const c of chunksOf().values()) if (c.scatter !== null) partial++;
+        rested = renderer.isIdle() && renderer.stats().instances > 0;
+      }
+      expect(rested).toBe(true);
+      expect(gpu.errors).toEqual([]);
+      const chunks = new Map<number, Float32Array>();
+      for (const [id, c] of chunksOf()) if (c.built) chunks.set(id, c.data);
+      return { chunks, partial };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  // A chunk's scatter is walked in parts within the build budget. A
   // clock that runs fast (every look at it 0.05 ms later) cuts every dense chunk into parts; a clock that stands builds
   // each chunk at once. The chunks of the two are the same, instance for instance, to the bit.
   it('a chunk scattered in parts is the chunk scattered at once, to the bit', async () => {
     const dense: CoverDef = { ...cover, classDensity: { grass: { tussock: 2 } } };
-    const run = async (step: number): Promise<{ chunks: Map<number, Float32Array>; partial: number }> => {
-      let now = 0;
-      const spy = vi.spyOn(performance, 'now').mockImplementation(() => (now += step));
-      try {
-        const gpu = recordingContext();
-        const a = authority();
-        a.hold(true);
-        const info: CoverBodyInfo = { id: BODY, def: DEF, cover: dense, tileset: 'set', landcover, works: new GroundWorks(DEF, []), seaLevel: null, leaves: {} as GPUTextureView };
-        const renderer = new CoverRenderer(gpu.ctx, a.provider, source, {} as GPUTextureView, [info]);
-        const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, PLACE));
-        const north = v3.cross(PLACE, east);
-        type Inner = { bodies: { tiers: { chunks: Map<number, { built: boolean; data: Float32Array; scatter: unknown }> }[] }[] };
-        const chunksOf = () => (renderer as unknown as Inner).bodies[0]!.tiers[0]!.chunks;
-        let partial = 0;
-        let rested = false;
-        for (let i = 1; i <= 3000 && !rested; i++) {
-          const o = observerAt(RADIUS, PLACE, groundAt(PLACE) + 1.7);
-          renderer.prepare(frameOf(i, BODY, o.pos, RADIUS), [{ id: BODY, bodyIndex: 0, eye: o.pos, r: o.r, dir: o.dir, frustum: levelFrustum(o.pos, PLACE, north) }]);
-          await settle();
-          for (const c of chunksOf().values()) if (c.scatter !== null) partial++;
-          rested = renderer.isIdle() && renderer.stats().instances > 0;
-        }
-        expect(rested).toBe(true);
-        expect(gpu.errors).toEqual([]);
-        const chunks = new Map<number, Float32Array>();
-        for (const [id, c] of chunksOf()) if (c.built) chunks.set(id, c.data);
-        return { chunks, partial };
-      } finally {
-        spy.mockRestore();
-      }
-    };
-    const once = await run(0);
-    const parts = await run(0.05);
+    const once = await run(dense, 0);
+    const parts = await run(dense, 0.05);
     expect(once.partial).toBe(0);
     expect(parts.partial).toBeGreaterThan(10);
     expect([...parts.chunks.keys()].sort()).toEqual([...once.chunks.keys()].sort());
@@ -292,5 +294,15 @@ describe('the ground cover of a body the authority does not hold', () => {
       instances += data.length;
     }
     expect(instances).toBeGreaterThan(1000);
+  });
+
+  // The loading screen waits for the plants: on a machine where a frame has spent its time before the first is begun
+  // (every look at this clock is later than the whole budget), they must still all come in.
+  it('comes in on a machine too slow for its time budget, and is the same cover', async () => {
+    const quick = await run(cover, 0);
+    const slow = await run(cover, 5);
+    expect(slow.chunks.size).toBeGreaterThan(10);
+    expect([...slow.chunks.keys()].sort()).toEqual([...quick.chunks.keys()].sort());
+    for (const [id, data] of quick.chunks) expect(Array.from(slow.chunks.get(id)!)).toEqual(Array.from(data));
   });
 });

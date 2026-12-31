@@ -15,11 +15,12 @@ import type { Vec3 } from '../math/vec3';
 import type { Access } from './assembly';
 import type { ControlInputs, CommandResult, PlayerCommands } from './controls';
 import type { BodyId, DefLibrary, ScenarioDef, SiteId, VehicleId } from './defs';
-import type { OwnerId } from './ids';
-import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, ShipRecord, TargetRef, UniverseRules } from './net';
+import type { AccountId, OwnerId } from './ids';
+import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, SharedShip, ShipRecord, TargetRef, UniverseRules } from './net';
 import type { Marker, Patch, SimSnapshot } from './sim';
 import type { TerrainRefusal } from './terrain';
-import type { LoadRequest } from './things';
+import type { Crew, LoadRequest } from './things';
+import type { CrewsMessage, ManageMessage } from './wire';
 
 // ------------------------------------------------------------------------------------------------ stores
 
@@ -32,6 +33,15 @@ export interface Store<T> {
   readonly version: number;
   /** Calls `listener` after every change; returns the function that removes it. */
   subscribe(listener: () => void): () => void;
+}
+
+/** The crews the player is in and those that ask them in, as the server last said it. */
+export interface CrewsState {
+  me: AccountId;
+  mine: readonly Crew[];
+  invited: CrewsMessage['invited'];
+  /** What the people in them are called, as far as it is known yet. */
+  names: ReadonlyMap<AccountId, string>;
 }
 
 /**
@@ -70,6 +80,10 @@ export interface ClientStores {
    * next session is told only what was moved after that.
    */
   movedShips?: Store<readonly MovedShip[]>;
+  /** What the account may fly through its crews; absent: a session without crews. */
+  sharedShips?: Store<readonly SharedShip[]>;
+  /** Null until the server has said it; absent: a session without crews. */
+  crews?: Store<CrewsState | null>;
   /** The assembly the pilot is aboard; null when the vessel is a single craft. */
   assembly: Store<AssemblyView | null>;
   /** The other pilots who are online. */
@@ -216,6 +230,9 @@ export interface PrepareVehicleRequest {
   access: BoardAccess;
 }
 
+/** One act on a crew; `crew` null with a name: a new one. */
+export type CrewAsk = Omit<Extract<ManageMessage['ask'], { kind: 'crew' }>, 'kind'>;
+
 /**
  * Everything a player does to the universe from outside the seat: spawn, attach,
  * detach, subscriptions, rename, abandon. What a pilot does from the seat is `PlayerCommands`.
@@ -268,6 +285,9 @@ export interface UniverseCommands {
    * the `prepared…` values.
    */
   prepare(request: PrepareVehicleRequest): Promise<CommandResult>;
+  crew(ask: CrewAsk): Promise<CommandResult>;
+  /** Give a craft to a crew the player is in, or keep it for themselves again. */
+  give(craftId: string, owner: OwnerId): Promise<CommandResult>;
   /** Say one of `QUICK_PHRASES` to a pilot, or to everybody (null). The sender hears it too, as a line of the feed: that is how it knows it was said. */
   quick(phrase: string, toAccountId: string | null): void;
 }

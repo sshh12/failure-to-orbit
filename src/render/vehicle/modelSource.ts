@@ -4,6 +4,7 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { ModelData } from '@/core/contracts/render';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { buildFarModel, type FarItem } from './farModel';
 import { buildModels, type BuiltModels, type ModelAnswer, type ModelMessage, type ModelRequest } from './modelBuild';
 
@@ -68,15 +69,15 @@ export function directModelSource(defs: DefLibrary): ModelSource {
  * a few milliseconds), ended when nothing is outstanding, started again by the next request.
  */
 export function workerModelSource(defs: DefLibrary): ModelSource {
-  let worker: Worker | null = null;
+  let worker: PageWorker | null = null;
   let next = 0;
   const waiting = new Map<number, { resolve(answer: Extract<ModelAnswer, { ok: true }>): void; reject(e: Error): void }>();
   const end = (): void => {
     worker?.terminate();
     worker = null;
   };
-  const start = (): Worker => {
-    const w = new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module', name: 'vehicle-models' });
+  const start = (): PageWorker => {
+    const w = startWorker((Worker) => new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module', name: 'vehicle-models' }));
     w.onmessage = (ev: MessageEvent<ModelAnswer>): void => {
       const a = ev.data;
       const asked = waiting.get(a.id);

@@ -1223,7 +1223,7 @@ export class UniverseCore {
   shipEnded(rec: VesselRec, craft: Craft, reason: ShipEnd, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
     // (One of the world's things that is put away has gone home.)
     if (!isCraft(this, craft) || (craft.ownerId === WORLD_OWNER && reason === 'recovered')) return;
-    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
+    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null && !this.crews.has(craft.ownerId) ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
     if (craft.ownerId === null) return;
     for (const owner of ownersBehind(this, craft.ownerId)) {
       // (A pad's roll-back is told at once to whoever has a session.)

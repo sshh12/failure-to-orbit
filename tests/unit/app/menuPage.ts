@@ -34,6 +34,12 @@ class PageNode extends Heard {
   set textContent(t: string) {
     this.own = t;
   }
+  get data(): string {
+    return this.own;
+  }
+  set data(t: string) {
+    this.own = t;
+  }
   remove(): void {
     const at = this.parentElement?.childNodes.indexOf(this) ?? -1;
     if (at >= 0) this.parentElement!.childNodes.splice(at, 1);

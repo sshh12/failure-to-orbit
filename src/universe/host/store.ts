@@ -10,6 +10,7 @@ import { TPS } from '../records';
 import { byId, type HostedIsland } from './api';
 import { bytesOfText, type FarKind, type FarRow, type Figures, textOfBytes } from './documents';
 import { addDoc, addOptionsOf, epochOf, eventDoc, eventOfDoc, flushRun, orbitDoc, orbitOfDoc, rowBytes } from './journal';
+import { peopleBack } from './people';
 import { fillByRule, ReplayLanding, replayRow } from './replay';
 import { seatDoc, seatOfDoc } from './seats';
 import { figuresOf } from './states';
@@ -606,6 +607,7 @@ export function recloned(host: HostImpl, h: HostedIsland): void {
 export function replayTail(host: HostImpl, h: HostedIsland): boolean {
   const tail = h.tail;
   if (!tail) return true;
+  h.island.replays = true;
   // (The rule `runPass` steps by. Asking is the request.)
   const waits = (island: Island): boolean => island.terrainHeld();
   let done = 0;
@@ -652,6 +654,7 @@ export function settleRestored(host: HostImpl, h: HostedIsland): void {
   }
   if (!host.unlisted.delete(h.id) && h.upkeepTick >= 0 && !host.neighbours.has(h.id)) host.neighbours.set(h.id, { tick: h.upkeepTick, bodyId: h.island.bodyId, ids: [] });
   recloned(host, h);
+  peopleBack(host, h);
 }
 
 /**

@@ -130,7 +130,9 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 **Pages that are open during a deploy.** The image of `shell` takes the hashed files of the builds before it along for 48 hours, at
 most 80 MB, so a page opened earlier still loads what it had not asked for yet. The build fetches them from the page that is up
 (`/build.json` lists them) and says in its log `keep-previous: <n> of <m> files`. It never stops a deploy: with `no page is named` or
-`there is no page to ask` in that log nothing was kept, and an open page that misses a file has to be loaded anew.
+`there is no page to ask` in that log nothing was kept, and an open page that misses a file has to be loaded anew. That goes
+for the files of workers too: the page's console then says `the worker's file answered HTTP 404`, and what that worker makes (a cabin, ship
+models, ground) is missing until then.
 Railway's edge may hand out the page itself for five minutes (`s-maxage`); it forgets it at a deploy.
 
 **The kept page.** A browser that has played keeps the menu of its build (a service worker, `/sw.js`), so a visit without a network

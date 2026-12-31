@@ -32,6 +32,7 @@ import { fetchDefSource } from '@/core/defs/fetchSource';
 import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { startWorker } from '@/core/pageWorker';
 import { installTestApi } from '@/core/testing/testApi';
 import { ClientLink } from '@/client/link';
 import { createNetStores, KEEP_ALIVE_WORKER_SOURCE, NetSession, workerScheduler, type NetStats } from '@/client/net';
@@ -258,7 +259,7 @@ async function boot(): Promise<void> {
       }),
   };
   const sockets: PortTransport[] = [];
-  const planner = workerProvider(new Worker(new URL('../../src/client/planning/worker.ts', import.meta.url), { type: 'module' }), planBodiesOf(defs));
+  const planner = workerProvider(startWorker((Worker) => new Worker(new URL('../../src/client/planning/worker.ts', import.meta.url), { type: 'module' })), planBodiesOf(defs));
   const link = new ClientLink({
     scheduler,
     connect: () => {

@@ -35,7 +35,7 @@ beforeAll(() => {
   write('index.html', '<!doctype html><meta name="fto-main" content="/assets/main-AAAA.js" /><script data-fto-gate>/* the gate */</script>');
   write('assets/main-AAAA.js', 'import{g}from"./gate-CCCC.js";g();import(`./boot-BBBB.js`);'.padEnd(700, ' '));
   write('assets/gate-CCCC.js', 'export const g=()=>{};'.padEnd(300, ' '));
-  write('assets/boot-BBBB.js', 'import{a}from"./vendor-DDDD.js";import(`./needs-EEEE.js`);new Worker(new URL(`/assets/tileWorker-FFFF.js`,``+import.meta.url),{type:`module`});'.padEnd(5000, ' '));
+  write('assets/boot-BBBB.js', 'import{a}from"./vendor-DDDD.js";import(`./needs-EEEE.js`);w(e=>new e(new URL(`/assets/tileWorker-FFFF.js`,``+import.meta.url),{type:`module`}));'.padEnd(5000, ' '));
   write('assets/vendor-DDDD.js', 'export const a=1;'.padEnd(2000, ' '));
   write('assets/needs-EEEE.js', 'export default 1;'.padEnd(9000, ' '));
   write('assets/tileWorker-FFFF.js', 'self.onmessage=()=>{};'.padEnd(4000, ' '));
