@@ -399,6 +399,8 @@ export interface MeshInstance {
   /** How far a moving one comes over the body in a frame, m (absent: not known). */
   moved?: number;
   castShadow?: boolean;
+  /** It is in no picture and only casts its shadow, for which its place is all that counts. */
+  casterOnly?: boolean;
   /** Kelvin; above 500 K the surface glows as a black body. */
   temperature?: number;
   soot?: number;
@@ -860,23 +862,23 @@ export function createMeshSystem(args: {
         if (g.count === g.flags.length) g.grow();
         const o = g.count * INSTANCE_FLOATS;
         const d = g.data;
-        for (let i = 0; i < 12; i++) {
-          d[o + i] = rows[i]!;
-          d[o + 12 + i] = prevRows[i]!;
+        for (let i = 0; i < 12; i++) d[o + i] = rows[i]!;
+        if (inst.casterOnly !== true) {
+          for (let i = 0; i < 12; i++) d[o + 12 + i] = prevRows[i]!;
+          d[o + 24] = inst.temperature ?? 0;
+          d[o + 25] = inst.soot ?? 0;
+          d[o + 26] = inst.frost ?? 0;
+          d[o + 27] = inst.wetness ?? 0;
+          d[o + 28] = fade;
+          d[o + 29] = invert;
+          d[o + 30] = inst.emissiveScale ?? 1;
+          d[o + 31] = inst.displayBrightness ?? 1;
+          const tint = inst.tint;
+          d[o + 32] = tint ? tint[0] : 1;
+          d[o + 33] = tint ? tint[1] : 1;
+          d[o + 34] = tint ? tint[2] : 1;
+          d[o + 35] = tint ? tint[3] : 0;
         }
-        d[o + 24] = inst.temperature ?? 0;
-        d[o + 25] = inst.soot ?? 0;
-        d[o + 26] = inst.frost ?? 0;
-        d[o + 27] = inst.wetness ?? 0;
-        d[o + 28] = fade;
-        d[o + 29] = invert;
-        d[o + 30] = inst.emissiveScale ?? 1;
-        d[o + 31] = inst.displayBrightness ?? 1;
-        const tint = inst.tint;
-        d[o + 32] = tint ? tint[0] : 1;
-        d[o + 33] = tint ? tint[1] : 1;
-        d[o + 34] = tint ? tint[2] : 1;
-        d[o + 35] = tint ? tint[3] : 0;
         const s = g.count * 4;
         g.spheres[s] = cx;
         g.spheres[s + 1] = cy;
@@ -885,6 +887,15 @@ export function createMeshSystem(args: {
         g.flags[g.count] = (inView ? 1 : 0) | (inst.castShadow !== false && fade >= 0.5 ? 2 : 0);
         g.moved[g.count] = inst.bodyFixed ? 0 : (inst.moved ?? Infinity);
         g.count++;
+      };
+
+      /** View-space sphere test against the four side planes and the eye plane (infinite far). */
+      const inFrustum = (cx: number, cy: number, cz: number, radius: number): boolean => {
+        const m = frame!.view;
+        const vx = m[0]! * cx + m[4]! * cy + m[8]! * cz;
+        const vy = m[1]! * cx + m[5]! * cy + m[9]! * cz;
+        const depth = -(m[2]! * cx + m[6]! * cy + m[10]! * cz);
+        return depth > -radius && vx < depth * side.right + radius * kr && -vx < depth * side.left + radius * kl && vy < depth * side.top + radius * kt && -vy < depth * side.bottom + radius * kb;
       };
 
       const rowsOf = instanceRows;
@@ -930,21 +941,15 @@ export function createMeshSystem(args: {
           const cy = rows[4]! * c[0] + rows[5]! * c[1] + rows[6]! * c[2] + rows[7]!;
           const cz = rows[8]! * c[0] + rows[9]! * c[1] + rows[10]! * c[2] + rows[11]!;
           const radius = model.boundsRadius * scale;
-          // View-space sphere test against the four side planes and the eye plane (infinite far).
-          const m = frame.view;
-          const vx = m[0]! * cx + m[4]! * cy + m[8]! * cz;
-          const vy = m[1]! * cx + m[5]! * cy + m[9]! * cz;
-          const depth = -(m[2]! * cx + m[6]! * cy + m[10]! * cz);
-          const inView =
-            depth > -radius &&
-            vx < depth * side.right + radius * kr &&
-            -vx < depth * side.left + radius * kl &&
-            vy < depth * side.top + radius * kt &&
-            -vy < depth * side.bottom + radius * kb;
+          const inView = inst.casterOnly !== true && inFrustum(cx, cy, cz, radius);
           if (!inView && inst.castShadow === false) return;
-          const dist = Math.max(Math.hypot(cx, cy, cz), 1e-3);
-          const sizePx = (radius / dist) * pxScale;
           const fade = inst.fade ?? 1;
+          if (model.lodCount === 1) {
+            push(groupOf(model, 0, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade, 0);
+            return;
+          }
+          const dist = Math.max(Math.sqrt(cx * cx + cy * cy + cz * cz), 1e-3);
+          const sizePx = (radius / dist) * pxScale;
 
           let lod = 0;
           while (lod < model.lodCount - 1 && sizePx < (model.lodPixels[lod] ?? 0) * (1 - LOD_FADE_BAND)) lod++;

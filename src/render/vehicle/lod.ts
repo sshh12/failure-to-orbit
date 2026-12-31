@@ -78,7 +78,7 @@ export class LodSelector {
 
   /** The same for a sphere of radius `radius` whose centre is at (x, y, z), camera-relative. */
   sizePxAt(x: number, y: number, z: number, radius: number): number {
-    return (radius / Math.max(Math.hypot(x, y, z), 1e-3)) * this.pxScale;
+    return (radius / Math.max(Math.sqrt(x * x + y * y + z * z), 1e-3)) * this.pxScale;
   }
 
   /**

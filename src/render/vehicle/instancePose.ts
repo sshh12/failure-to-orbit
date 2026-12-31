@@ -37,12 +37,19 @@ export interface ItemState extends LodState {
   frame: number;
   now: Float64Array;
   before: Float64Array;
+  /** The two are not the same place. */
+  moved: boolean;
 }
 
-export const newItemState = (): ItemState => ({ ...newLodState(), model: '', frame: -2, now: new Float64Array(12), before: new Float64Array(12) });
+export const newItemState = (): ItemState => ({ ...newLodState(), model: '', frame: -2, now: new Float64Array(12), before: new Float64Array(12), moved: false });
 
 /** Nothing on a thing moves this far (m) in a picture: what stands farther off than that is another item of the same model (a second broken leg). */
 const ANOTHER_ITEM_M = 3;
+
+const sameRows = (a: Float64Array, b: Float64Array): boolean => {
+  for (let i = 0; i < 12; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 
 /**
  * Notes that an item stands at `rows` in its thing in picture `frame`, and says where it stood in the picture before: an arm, a
@@ -51,12 +58,19 @@ const ANOTHER_ITEM_M = 3;
  */
 export function stoodBefore(s: ItemState, frame: number, model: string, rows: Float64Array): Float64Array {
   if (s.frame === frame && s.model === model) return s.before;
-  const known = s.frame === frame - 1 && s.model === model && Math.hypot(rows[3]! - s.now[3]!, rows[7]! - s.now[7]!, rows[11]! - s.now[11]!) < ANOTHER_ITEM_M;
-  const spare = s.before;
-  s.before = s.now;
-  s.now = spare;
-  s.now.set(rows);
-  if (!known) s.before.set(rows);
+  const wasDrawn = s.frame === frame - 1 && s.model === model;
+  if (wasDrawn && sameRows(s.now, rows)) {
+    // (A town is thousands of items that stand still: nothing is written for them.)
+    if (s.moved) s.before.set(rows);
+    s.moved = false;
+  } else {
+    const spare = s.before;
+    s.before = s.now;
+    s.now = spare;
+    s.now.set(rows);
+    s.moved = wasDrawn && Math.hypot(rows[3]! - s.before[3]!, rows[7]! - s.before[7]!, rows[11]! - s.before[11]!) < ANOTHER_ITEM_M;
+    if (!s.moved) s.before.set(rows);
+  }
   s.frame = frame;
   s.model = model;
   return s.before;

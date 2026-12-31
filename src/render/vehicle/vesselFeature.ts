@@ -155,16 +155,23 @@ export interface VesselVisualFeature extends RenderFeature, TemporalFeature {
   anim(craftId: string, instanceId: string): PartAnim;
 }
 
-/** The models of one part visual: what the camera sees, and the two shadow casters of each model. */
+/** One model of a part: what the camera sees of it, and what casts its shadow. */
+interface DrawnModel {
+  /** Every LOD as a single-LOD model (index = LOD). */
+  lods: ModelHandle[];
+  /** Switch sizes (projected diameter, px); one more than there are switches: nothing is drawn below the last. */
+  pixels: readonly number[];
+  /** What is drawn into the fine and into the coarse shadow cascades: LOD 1 and the last LOD. */
+  fine: ModelHandle;
+  coarse: ModelHandle;
+  /** It stands in a room with doors. */
+  inRoom: boolean;
+}
+
+/** The models of one part visual. */
 interface PartModels {
   visual: PartVisual;
-  /** Every LOD of each model as a single-LOD model (index = LOD). */
-  lods: Record<string, ModelHandle[]>;
-  /** Switch sizes of each model (projected diameter, px); one more than there are switches: nothing is drawn below the last. */
-  lodPixels: Record<string, readonly number[]>;
-  /** The models drawn into the fine and into the coarse shadow cascades: LOD 1 and the last LOD. */
-  fineCasters: Record<string, ModelHandle>;
-  coarseCasters: Record<string, ModelHandle>;
+  models: Record<string, DrawnModel>;
   /** The textures of the part's materials have been asked for (a vessel with this part is in the scene): when each is seen. */
   texturesSeen: Promise<unknown> | null;
   /** They were asked for what stands about, and nobody waits for them. */
@@ -176,7 +183,7 @@ interface BuildingPart {
   visual: PartVisual | null;
   built: BuiltModels | null;
   /** The models whose buffers are written. */
-  done: Omit<PartModels, 'visual' | 'texturesSeen' | 'behind'>;
+  done: PartModels['models'];
   /** Its textures are to be asked for when it is in. */
   textures: boolean;
   /** Only what stands about has asked for it. */
@@ -193,6 +200,9 @@ interface BuildingPart {
 const FINE_CASTER_TEXEL = 0.1;
 /** Nothing further than this from the line of sunlight through the eye casts into those cascades, m (the corner of the largest, and its drift). */
 const FINE_CASTER_REACH = CASCADE_RADII[1]! * 1.6;
+
+/** What is less there than this casts no shadow. */
+const CASTS_FROM = 0.5;
 
 /** One step of writing models into buffers ends after this, ms: a jet is some two hundred meshes. */
 const WRITE_MS = 2;
@@ -255,8 +265,6 @@ interface PartEntry {
   tint: Tint | null;
   /** The part poses something that shines or glows by itself, or that a joint has moved: drawn beside the far model. */
   beside: boolean;
-  /** Its models that stand in a room with doors. */
-  inRooms: ReadonlySet<string>;
   /** Where the joints of it stand on a thing of the world, where that has them otherwise than its list of parts. */
   joints: readonly number[] | null;
 }
@@ -265,6 +273,7 @@ interface PartEntry {
 interface RestItem {
   entry: PartEntry;
   model: string;
+  drawn: DrawnModel;
   state: ItemState;
   /** Model -> vessel, 3x4 row by row, and the largest scale in it. */
   rows: Float64Array;
@@ -532,7 +541,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     if (known && !forStanding) known.behind = false;
     if (known || unbuilt.has(defId)) return null;
     let over: () => void = () => undefined;
-    const part: BuildingPart = { visual: null, built: null, done: { lods: {}, lodPixels: {}, fineCasters: {}, coarseCasters: {} }, textures: false, behind: forStanding, over: new Promise((resolve) => (over = resolve)), end: () => over() };
+    const part: BuildingPart = { visual: null, built: null, done: {}, textures: false, behind: forStanding, over: new Promise((resolve) => (over = resolve)), end: () => over() };
     building.set(defId, part);
     source.build({ kind: 'part', defId }).then(
       (models) => {
@@ -574,7 +583,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const hollow = part.visual;
       if (!built || !hollow) continue;
       const { done } = part;
-      const left = Object.entries(built).filter(([name]) => !done.lods[name]);
+      const left = Object.entries(built).filter(([name]) => !done[name]);
+      const inRooms = modelsInRooms(defs.parts[defId]!.form, built);
       const write = (): void => {
         const from = performance.now();
         do {
@@ -586,16 +596,14 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
             return handle;
           });
           const [fine, coarse] = model.casters ?? [Math.min(1, list.length - 1), list.length - 1];
-          done.lods[name] = list;
-          done.lodPixels[name] = [...(model.lodPixels ?? DEFAULT_LOD_PIXELS).slice(0, list.length - 1), model.leastPixels ?? 0];
-          done.fineCasters[name] = list[fine]!;
-          done.coarseCasters[name] = list[coarse]!;
+          const pixels = [...(model.lodPixels ?? DEFAULT_LOD_PIXELS).slice(0, list.length - 1), model.leastPixels ?? 0];
+          done[name] = { lods: list, pixels, fine: list[fine]!, coarse: list[coarse]!, inRoom: inRooms.has(name) };
         } while (left.length > 0 && performance.now() - from < WRITE_MS);
       };
       while (left.length > 0) if (!source.step(frameIndex, write)) return;
       // (The part's visual whole again: the functions of the hollow run with the models of the worker's.)
       hollow.models = built;
-      const entry: PartModels = { visual: hollow, ...done, texturesSeen: null, behind: false };
+      const entry: PartModels = { visual: hollow, models: done, texturesSeen: null, behind: false };
       visuals.set(defId, entry);
       building.delete(defId);
       if (part.textures) void askTextures(entry, part.behind);
@@ -623,7 +631,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     // (What nobody waits for is asked for again when a craft has the part.)
     if (!models.texturesSeen || (models.behind && !forStanding)) {
       models.behind = forStanding;
-      models.texturesSeen = Promise.all(Object.values(models.lods).flatMap((list) => list.map((h) => h.requestTextures(forStanding))));
+      models.texturesSeen = Promise.all(Object.values(models.models).flatMap(({ lods }) => lods.map((h) => h.requestTextures(forStanding))));
     }
     return models.texturesSeen;
   };
@@ -672,7 +680,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const anim = animOf(i);
       const engineAnims = (mounts.get(i) ?? []).map(animOf);
       const panel = fairingPanelOf(part);
-      entries.push({ craftId: part.craftId, instanceId: part.instanceId, def, models: v, visual: v.visual, anim, lodStates: [], engineAnims, panel, input: { def, modules: part.modules, panel, anim }, seen: false, part: null, tint: null, beside: false, inRooms: modelsInRooms(def.form, v.visual.models), joints: null });
+      entries.push({ craftId: part.craftId, instanceId: part.instanceId, def, models: v, visual: v.visual, anim, lodStates: [], engineAnims, panel, input: { def, modules: part.modules, panel, anim }, seen: false, part: null, tint: null, beside: false, joints: null });
     }
     return { key, entries, shown: entries.length > 0, centre: v3.zero(), radius: -1, stirred: false, tint: null, mixedTint: false, broken: isBroken(vessel), seenAt: -Infinity, rest: null, far: { model: null, next: null, from: null, lod: newLodState(), checkAt: 0 } };
   };
@@ -751,7 +759,9 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   const ownRows = new Float64Array(12);
   const vesselRows = new Float64Array(12);
   const prevVesselRows = new Float64Array(12);
-  const look: InstanceLook & { fade: number } = { bodyFixed: false, fade: 1 };
+  /** (The camera's copy casts nothing: the caster batches have their own.) */
+  const look: InstanceLook & { fade: number } = { bodyFixed: false, fade: 1, castShadow: false };
+  const shade: InstanceLook = { bodyFixed: false, moved: undefined, casterOnly: true };
   const lodSelector = new LodSelector();
   let frameIndex = 0;
   /** The eye is in a room of the craft at hand: the windows of all of it are looked out of, and none is drawn. */
@@ -788,6 +798,13 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     plan.tint = plan.mixedTint ? null : (plan.entries[0]?.tint ?? null);
   };
 
+  /** What a part draws under a name its pose has given. */
+  const drawnOf = (e: PartEntry, model: string): DrawnModel => {
+    const drawn = e.models.models[model];
+    if (!drawn) throw new Error(`vehicle: part "${e.def.id}" posed an unknown model "${model}"`);
+    return drawn;
+  };
+
   type ItemSink = (e: PartEntry, part: PartSnapshot, item: number, ...posed: Parameters<PoseSink>) => void;
   /** Every item a part, or the whole craft, poses now. */
   const posePart = (e: PartEntry, sink: ItemSink): void => {
@@ -818,7 +835,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const spheres: { c: Vec3; r: number }[] = [];
     poseItems(plan, (e, part, _item, model, pos, rot, opts = NO_OPTS) => {
       placeInVessel(part, pos, rot, opts);
-      const h = e.models.lods[model]![0]!;
+      const h = drawnOf(e, model).lods[0]!;
       const [x, y, z] = h.boundsCenter;
       spheres.push({ c: { x: rows[0]! * x + rows[1]! * y + rows[2]! * z + rows[3]!, y: rows[4]! * x + rows[5]! * y + rows[6]! * z + rows[7]!, z: rows[8]! * x + rows[9]! * y + rows[10]! * z + rows[11]! }, r: h.boundsRadius * largest(opts.scale) });
     });
@@ -853,7 +870,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   const widenToAll = (plan: VesselPlan): void => {
     poseItems(plan, (e, part, _item, model, pos, rot, opts = NO_OPTS) => {
       placeInVessel(part, pos, rot, opts);
-      widen(plan, e.models.lods[model]![0]!, rows, largest(opts.scale));
+      widen(plan, drawnOf(e, model).lods[0]!, rows, largest(opts.scale));
     });
     plan.stirred = false;
   };
@@ -876,45 +893,45 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** What the lamps of the craft at hand get of what they ask for; undefined: nobody said. */
   let power: number | undefined;
 
+  /** Add what casts the shadow of the item whose place `rows` holds. */
+  const addCaster = (casters: MeshBatch, handle: ModelHandle, scale: number): void => {
+    shade.bodyFixed = look.bodyFixed;
+    shade.moved = look.moved;
+    casters.addRows(handle, rows, rows, scale, shade);
+  };
+
   /**
    * Add the item whose place `rows` and `prevRows` hold (camera-relative) to the batches: the LOD the camera sees, and its casters.
    */
-  const addItem = (e: PartEntry, part: PartSnapshot, model: string, state: LodState, scale: number, opts: PoseOpts, fade: number, casts: boolean, fineCasts: boolean): void => {
-    const lods = e.models.lods[model];
-    if (!lods) throw new Error(`vehicle: part "${e.def.id}" posed an unknown model "${model}"`);
-    const inRoom = e.inRooms.has(model);
+  const addItem = (e: PartEntry, part: PartSnapshot, { lods, pixels, fine, coarse, inRoom }: DrawnModel, state: LodState, scale: number, opts: PoseOpts, fade: number, casts: boolean, fineCasts: boolean): void => {
     if (inRoom && !roomsShown) return;
     const itemFade = opts.fade === undefined ? fade : fade * opts.fade;
     if (itemFade <= 0.01) return;
-    look.temperature = opts.cold ? 0 : Math.max(part.tempSkin, opts.temperature ?? 0);
-    look.soot = opts.soot ?? e.anim.soot;
-    look.frost = opts.frost ?? Math.max(0, e.anim.frost);
-    look.fade = itemFade;
-    look.emissiveScale = opts.emissive ?? power;
-    look.tint = e.tint;
-    // The camera's copy casts nothing; the same instance is added to the caster batches.
-    look.castShadow = false;
-    const [x, y, z] = lods[0]!.boundsCenter;
-    const size = lodSelector.sizePxAt(rows[0]! * x + rows[1]! * y + rows[2]! * z + rows[3]!, rows[4]! * x + rows[5]! * y + rows[6]! * z + rows[7]!, rows[8]! * x + rows[9]! * y + rows[10]! * z + rows[11]!, lods[0]!.boundsRadius * scale);
-    const sizes = e.models.lodPixels[model]!;
+    const { boundsCenter, boundsRadius } = lods[0]!;
+    const [x, y, z] = boundsCenter;
+    const size = lodSelector.sizePxAt(rows[0]! * x + rows[1]! * y + rows[2]! * z + rows[3]!, rows[4]! * x + rows[5]! * y + rows[6]! * z + rows[7]!, rows[8]! * x + rows[9]! * y + rows[10]! * z + rows[11]!, boundsRadius * scale);
     if (inView) {
-      const draw = lodSelector.pick(state, size, sizes, sizes.length + 1);
+      const draw = lodSelector.pick(state, size, pixels, pixels.length + 1);
       const solid = lods[draw.solid];
       // (Too small to be seen, and nothing is left of the fade it went with.)
       if (!solid && draw.fading < 0) return;
+      look.temperature = opts.cold ? 0 : Math.max(part.tempSkin, opts.temperature ?? 0);
+      look.soot = opts.soot ?? e.anim.soot;
+      look.frost = opts.frost ?? Math.max(0, e.anim.frost);
+      look.fade = itemFade;
+      look.emissiveScale = opts.emissive ?? power;
+      look.tint = e.tint;
       if (solid) batch.addRows(solid, rows, prevRows, scale, look);
       if (itemFade < 1 || draw.fading >= 0) stats.fading++;
       if (draw.fading >= 0 && draw.fade > 0.01) {
         look.fade = itemFade * draw.fade;
         batch.addRows(lods[draw.fading]!, rows, prevRows, scale, look);
-        look.fade = itemFade;
       }
-    } else if (size < sizes[sizes.length - 1]!) return;
-    if (casts && opts.castShadow !== false) {
-      look.castShadow = true;
-      if (fineCasts) fineBatch.addRows(e.models.fineCasters[model]!, rows, prevRows, scale, look);
+    } else if (size < pixels[pixels.length - 1]!) return;
+    if (casts && opts.castShadow !== false && itemFade >= CASTS_FROM) {
+      if (fineCasts) addCaster(fineBatch, fine, scale);
       // (The hull round a room casts its shadow at that scale.)
-      if (!inRoom) coarseBatch.addRows(e.models.coarseCasters[model]!, rows, prevRows, scale, look);
+      if (!inRoom) addCaster(coarseBatch, coarse, scale);
     }
     stats.instances++;
   };
@@ -925,7 +942,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
    * Whether an item is drawn beside a far model: what shines, and what a joint has moved. Craft of one design have such pieces where
    * each has put them, and one far model between them.
    */
-  const isBeside = (e: PartEntry, model: string, opts: PoseOpts): boolean => shining(opts) || (opts.moved === true && e.models.lods[model]![0]!.boundsRadius * largest(opts.scale) * pixelsPerMetre >= BESIDE_PIXELS);
+  const isBeside = (e: PartEntry, model: string, opts: PoseOpts): boolean => shining(opts) || (opts.moved === true && drawnOf(e, model).lods[0]!.boundsRadius * largest(opts.scale) * pixelsPerMetre >= BESIDE_PIXELS);
 
   /** The craft from its parts, posed now; `beside`: what is drawn beside a far model. */
   const drawPosed = (plan: VesselPlan, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, beside: boolean): void => {
@@ -934,10 +951,11 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       posePart(entry, (e, part, item, model, pos, rot, opts = NO_OPTS) => {
         const state = (e.lodStates[item] ??= newItemState());
         if ((model === 'glass' && !glass) || (opts.pane && eyeIn) || (beside && !isBeside(e, model, opts))) return;
+        const drawn = drawnOf(e, model);
         placeInVessel(part, pos, rot, opts, ownRows);
-        widen(plan, e.models.lods[model]![0]!, ownRows, largest(opts.scale));
+        widen(plan, drawn.lods[0]!, ownRows, largest(opts.scale));
         placeItem(ownRows, state, model);
-        addItem(e, part, model, state, largest(opts.scale), opts, fade, casts && (!beside || opts.moved === true), fineCasts);
+        addItem(e, part, drawn, state, largest(opts.scale), opts, fade, casts && (!beside || opts.moved === true), fineCasts);
       });
     }
   };
@@ -966,7 +984,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         return;
       }
       placeInVessel(part, pos, rot, opts, ownRows);
-      const mesh = e.models.lods[model]![0]!;
+      const mesh = it.drawn.lods[0]!;
       const came = cameBy(it.rows, ownRows, Math.hypot(...mesh.boundsCenter) + mesh.boundsRadius);
       if (came > 0) {
         widen(plan, mesh, ownRows, largest(opts.scale));
@@ -993,9 +1011,10 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       posePart(entry, (e, part, item, model, pos, rot, opts = NO_OPTS) => {
         const state = (e.lodStates[item] ??= newItemState());
         if (model === 'glass' && !glass) return;
+        const drawn = drawnOf(e, model);
         placeInVessel(part, pos, rot, opts);
-        widen(plan, e.models.lods[model]![0]!, rows, largest(opts.scale));
-        items.push({ entry: e, model, state, rows: rows.slice(), scale: largest(opts.scale), opts: { ...opts }, movedAt: -Infinity, step: 0 });
+        widen(plan, drawn.lods[0]!, rows, largest(opts.scale));
+        items.push({ entry: e, model, drawn, state, rows: rows.slice(), scale: largest(opts.scale), opts: { ...opts }, movedAt: -Infinity, step: 0 });
       });
       return start;
     });
@@ -1026,7 +1045,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       }
       if (inView) placeItem(it.rows, it.state, model);
       else rowsMul(rows, vesselRows, it.rows);
-      addItem(entry, part, model, it.state, it.scale, opts, fade, casts && (!beside || opts.moved === true), fineCasts);
+      addItem(entry, part, it.drawn, it.state, it.scale, opts, fade, casts && (!beside || opts.moved === true), fineCasts);
       look.bodyFixed = bodyFixed;
       look.moved = moved;
     }
@@ -1121,13 +1140,11 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     look.fade = fade;
     look.emissiveScale = undefined;
     look.tint = plan.tint;
-    look.castShadow = false;
     if (inView) batch.addRows(handle, rows, prevRows, 1, look);
     if (fade < 1) stats.fading++;
-    if (casts) {
-      look.castShadow = true;
-      if (fineCasts) fineBatch.addRows(handle, rows, prevRows, 1, look);
-      coarseBatch.addRows(handle, rows, prevRows, 1, look);
+    if (casts && fade >= CASTS_FROM) {
+      if (fineCasts) addCaster(fineBatch, handle, 1);
+      addCaster(coarseBatch, handle, 1);
     }
     stats.instances++;
     stats.far++;
@@ -1267,7 +1284,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         rowsMul(rows, vesselRows, ownRows);
         rowsMul(prevRows, prevVesselRows, ownRows);
         batch.addRows(model.handle, rows, prevRows, 1, { ...still, castShadow: false });
-        for (const casters of [fineBatch, coarseBatch]) casters.addRows(model.handle, rows, prevRows, 1, still);
+        for (const casters of [fineBatch, coarseBatch]) casters.addRows(model.handle, rows, rows, 1, { ...still, casterOnly: true });
       }
     }
     for (const [key, { handle, usedAt }] of tunnelModels) {
@@ -1561,7 +1578,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       batch.destroy();
       fineBatch.destroy();
       coarseBatch.destroy();
-      for (const h of new Set([...visuals.values()].flatMap((v) => Object.values(v.lods).flat()))) h.destroy();
+      for (const h of new Set([...visuals.values()].flatMap((v) => Object.values(v.models).flatMap((m) => m.lods)))) h.destroy();
       visuals.clear();
       shared.clear();
       for (const f of farModels.values()) f.handle?.destroy();
