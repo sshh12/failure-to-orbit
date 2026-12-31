@@ -231,11 +231,10 @@ fn oceanRipples(p: vec2f, prev: bool) -> vec3f {
   return o;
 }
 
-/// THE REBOUND (round terrain-sea 5): the water the hull pushed aside rushes back as the cavity closes and rises in a
-/// RING AGAINST THE HULL - its crest OCEAN_REBOUND_HEIGHT R x strength high (between 0.35 and 1 s), standing just
-/// outside the hull and moving out as it falls, OCEAN_REBOUND_WIDTH R wide. (Until then a Gaussian dome 0.5 R high OVER
-/// the centre: over a capsule sunk in its cavity a hemisphere that swallowed it from +0.5 to +0.8 s, white with the
-/// impact's thick foam.) x = the crest's height over R x strength, y = its distance from the centre over R.
+/// THE REBOUND: the water the hull pushed aside rushes back as the cavity closes and rises in a RING AGAINST THE HULL - its
+/// crest OCEAN_REBOUND_HEIGHT R x strength high (between 0.35 and 1 s), standing just outside the hull and moving out as it
+/// falls, OCEAN_REBOUND_WIDTH R wide. Never a dome over the centre, which would swallow a capsule sunk in its cavity. x =
+/// the crest's height over R x strength, y = its distance from the centre over R.
 const OCEAN_REBOUND_HEIGHT = 0.35;
 const OCEAN_REBOUND_WIDTH = 0.45;
 fn oceanReboundShape(age: f32) -> vec2f {
