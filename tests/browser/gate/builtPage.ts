@@ -6,10 +6,8 @@
  * (the built page in Chrome).
  */
 import path from 'node:path';
+import type { BrowserContext } from '@playwright/test';
 import { build, type Plugin } from 'vite';
-
-/** Requests a blocked visitor must never make beside a built page's own early ones (`earlyOf`): the app's modules (dev) or chunks (build), tiles, sky, packs. */
-export const FORBIDDEN = /\/src\/(app|render|sim|session|terrain|shell|ui|map|audio|camera|input|bench|client|net|universe)\/|\/assets\/|\/tiles\/|\/sky\/|\/packs\//;
 
 export interface BuiltFile {
   body: string | Uint8Array;
@@ -52,4 +50,28 @@ export function contentTypeOf(fileName: string): string {
   if (ext === '.css') return 'text/css; charset=utf-8';
   if (ext === '.wasm') return 'application/wasm';
   return 'application/octet-stream';
+}
+
+/** What the server puts on every file. */
+const ISOLATION = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' };
+
+export interface ServeOptions {
+  headers?: Record<string, string>;
+  body?: (file: string) => string | null;
+}
+
+/** Serve the build to this context, from memory: its files take no socket; `fail` names files of the build that do not arrive; `o.headers` go on every file of the build, `o.body` replaces a file's content. Returns the paths asked for, in order. */
+export async function serveBuild(context: BrowserContext, built: BuiltClient, origin: string, fail: (file: string) => boolean = () => false, o: ServeOptions = {}): Promise<string[]> {
+  const asked: string[] = [];
+  await context.route(`${origin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.pathname);
+    const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    const file = built.files.get(name);
+    if (!file) return route.continue();
+    if (fail(name)) return route.abort('failed');
+    const replaced = o.body ? o.body(name) : null;
+    return route.fulfill({ status: 200, headers: { ...ISOLATION, ...o.headers, 'Content-Type': contentTypeOf(name), 'Cache-Control': 'no-store' }, body: replaced !== null ? replaced : typeof file.body === 'string' ? file.body : Buffer.from(file.body) });
+  });
+  return asked;
 }

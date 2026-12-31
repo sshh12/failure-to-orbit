@@ -80,6 +80,29 @@ export async function pgRestart(mode: 'fast' | 'immediate', downMs: number): Pro
   return body;
 }
 
+export interface ProcessLine {
+  name: string;
+  pid: number;
+  running: boolean;
+  exitCode: number | null;
+}
+
+/**
+ * A DEPLOY (the control port's `rollout`): the next game process is started beside the one that serves, which is told to go with
+ * `drainS` to do it in; `vesselCodec`: the next flies that version of the vessel's format, absent the stack's own. The endpoint
+ * document names the next from then on; the one before is `game-before` in `status`, for as long as it stays.
+ */
+export async function rollout(drainS: number, vesselCodec?: number): Promise<void> {
+  const c = stackState().control!;
+  const res = await fetch(`${c.url}/rollout?name=game&drainS=${drainS}${vesselCodec === undefined ? '' : `&vesselCodec=${vesselCodec}`}`, { method: 'POST', headers: { 'x-stack-token': c.token } });
+  if (!res.ok) throw new Error(`stack control rollout: ${res.status} ${await res.text()}`);
+}
+
+/** Whether the process that a rollout replaces still runs. */
+export async function stillThere(): Promise<boolean> {
+  return ((await control('status')).processes as ProcessLine[]).some((p) => p.name === 'game-before' && p.running);
+}
+
 let counter = 0;
 
 /**

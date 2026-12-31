@@ -105,9 +105,23 @@ class Player {
     return this.kept[0]!;
   }
 
+  private get u(): Universe {
+    return (this.rig.core as unknown as { dir: { u: Universe } }).dir.u;
+  }
+
+  /** Up-time now, ms. */
+  get up(): number {
+    return this.u.up;
+  }
+
+  /** A new version is there: the server goes when nothing is under way, in ten minutes at the latest. */
+  isUpdated(): void {
+    this.rig.tell({ t: 'leave', untilUpMs: this.up + 600_000 });
+  }
+
   /** The owner of a ship says who may take it. */
   lends(craft: string, take: 'anyone' | 'owner'): void {
-    const { u } = (this.rig.core as unknown as { dir: { u: Universe } }).dir;
+    const { u } = this;
     const access: Record<Use, 'anyone' | 'owner'> = { use: take, take, edit: 'owner' };
     expect(editCraft(u, `acc-${this.who}`, craft, { access })).toEqual({ ok: true });
   }
@@ -527,6 +541,43 @@ describe('a goal on its pad', () => {
   }, 300_000);
 });
 
+describe('goals of a server that is about to be updated', () => {
+  const UPDATE = 'The server is about to be updated: it goes on after that.';
+
+  it('a burn that falls due on a coast is flown, though the server stays for it', async () => {
+    const ann = await Player.in();
+    ann.launches('lc-1', { kind: 'orbit', body: 'earth', pe: 800e3, ap: 820e3, plane: 'any' }, { coast: 'live' });
+    await ann.rig.run(1);
+    await ann.closes();
+    await ann.plays(1500, () => ann.kept[0]?.dueUpMs != null);
+    await ann.rig.run((ann.kept[0]!.dueUpMs! - ann.up) / 1000 - 30);
+    expect(ann.kept[0]).toMatchObject({ state: 'waiting', reason: 'Waits for its time.' });
+    ann.isUpdated();
+    await ann.plays(550, () => over(ann.kept[0]));
+    expect(ann.kept[0]).toMatchObject({ state: 'done', reason: null });
+    await ann.rig.run(5);
+    expect(ann.rig.last('underWay')!.vessels).toEqual([]);
+  }, 600_000);
+
+  it('what stands on its pad and what is not launched yet is left to the next server, which goes on with both', async () => {
+    const ann = await Player.in();
+    ann.launches('lc-1', LOW, { tasks: [{ craft: 'mine', goal: { kind: 'hold', seconds: 20 } }, { craft: 'mine', goal: LOW }] });
+    await ann.plays(60, () => ann.told?.goals[0]?.state === 'flying');
+    ann.isUpdated();
+    ann.launches('lc-3');
+    await ann.rig.run(60);
+    expect(ann.told!.goals).toMatchObject([{ state: 'flying', reason: UPDATE }, { state: 'waiting', craft: null, reason: UPDATE }]);
+    expect(ann.rig.last('underWay')!.vessels).toEqual([]);
+    const { craft } = ann.told!.goals[0]!;
+    await ann.closes();
+    await ann.restarts();
+    await ann.opens();
+    expect(ann.told!.goals.map((g) => g.reason)).not.toContain(UPDATE);
+    await ann.plays(120, () => ann.told!.goals.every((g) => g.leg?.kind === 'ascend'));
+    expect(ann.told!.goals).toMatchObject([{ state: 'flying', craft }, { state: 'flying' }]);
+  }, 300_000);
+});
+
 describe('an owner aboard the ship of a goal', () => {
   /** In the seat of a ship that climbs, with the levers where the page finds them. */
   async function aboard(): Promise<{ ann: Player; hold: (seconds: number, throttle: number) => Promise<void>; goal: () => GoalRecord }> {
@@ -562,6 +613,20 @@ describe('an owner aboard the ship of a goal', () => {
     expect(ann.answer(cmd)).toEqual({ ok: true, reason: null });
     expect(goal()).toMatchObject({ state: 'flying', heldBy: null });
     await ann.plays(1500, () => over(goal()));
+    expect(goal()).toMatchObject({ state: 'done', reason: null });
+  }, 300_000);
+
+  it('gives the stick back while the server waits for the ship to be done: the goal flies it on at once', async () => {
+    const { ann, hold, goal } = await aboard();
+    await hold(1, 0);
+    await hold(1, 255);
+    expect(goal().state).toBe('held');
+    ann.isUpdated();
+    await ann.rig.run(0.5);
+    ann.ask({ kind: 'resume', id: goal().id });
+    await ann.rig.run(1);
+    expect(goal()).toMatchObject({ state: 'flying', heldBy: null, reason: null });
+    await ann.plays(590, () => over(goal()));
     expect(goal()).toMatchObject({ state: 'done', reason: null });
   }, 300_000);
 
