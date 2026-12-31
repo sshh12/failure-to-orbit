@@ -363,6 +363,14 @@ describe('craft and the sea', () => {
       expect(v3.dot(off, east)).toBeGreaterThan(2000);
     });
 
+    it('has her wake in the first picture of her where it is told how she came', () => {
+      const v = vessels();
+      const f = passing(0, UT);
+      f.snapshot.standing![0]!.sails!.came = [0, 10, 20].map((s) => ({ ut: UT - s, p: v3.scale(v3.normalize(v3.add(place, v3.scale(north, (-5 * s) / t.seaRadius))), t.seaRadius), q: lying }));
+      expect(see(v, f).wakes.size).toBeGreaterThan(0);
+      expect(trackOf(v, 'ship').ways[0]!.points[0]!.speed).toBeCloseTo(5, 2);
+    });
+
     it('nobody saw for a while has come the way she is told to have come, not straight from where she was seen', () => {
       const v = vessels();
       /** She sails round a place 400 m east of her first one, at 5 m/s. */

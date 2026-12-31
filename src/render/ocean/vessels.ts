@@ -4,9 +4,10 @@
  * splash ripples from 'splash' / water 'touchdown' events, and the 'ocean.wetness' slots for hull shading.
  *
  * A ship that is no vessel but one of the world's own things (`SimSnapshot.standing`) is in the water like any other. Nobody
- * says how fast such a thing goes: two pictures of it do.
+ * says how fast such a thing goes: two places it was at do.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { Pose } from '@/core/contracts/frames';
 import type { HullModuleDef } from '@/core/contracts/machines';
 import { OCEAN_WETNESS_BYTES, OCEAN_WETNESS_SLOTS, type FrameContext, type RenderContext } from '@/core/contracts/render';
 import type { BodySnapshot, PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
@@ -271,13 +272,15 @@ export class OceanVessels {
     const q = quat.mul(quat.conj(body.qFixedToRoot), thing.poseRoot.q);
     let was = this.seen.get(thing.craft);
     if (was && v3.dist(pos, was.pos) > NO_SHIP * Math.abs(ut - was.ut) + 1) was = undefined;
-    if (!was) this.seen.set(thing.craft, (was = { ut, pos, q, velocity: v3.zero(), spin: v3.zero(), known: false }));
+    if (!was) {
+      // (Where she was before is told with her: she has her wake in the first picture of her.)
+      const told = thing.sails?.came.find((c) => ut - c.ut >= PACE_OVER);
+      this.seen.set(thing.craft, (was = { ut, pos, q, ...(told ? paceOf(told, { ut, p: pos, q }) : { velocity: v3.zero(), spin: v3.zero(), known: false }) }));
+    }
     // (The clock was set back a little and she is where she was: she goes on as she did.)
     else if (ut < was.ut) this.seen.set(thing.craft, (was = { ...was, ut, pos, q }));
     else if (ut - was.ut >= PACE_OVER || (!was.known && ut > was.ut)) {
-      const per = 1 / (ut - was.ut);
-      const turn = quat.mul(q, quat.conj(was.q));
-      const next = { ut, pos, q, velocity: v3.scale(v3.sub(pos, was.pos), per), spin: v3.scale({ x: turn.x, y: turn.y, z: turn.z }, 2 * per * Math.sign(turn.w || 1)), known: true };
+      const next = { ut, pos, q, ...paceOf({ ut: was.ut, p: was.pos, q: was.q }, { ut, p: pos, q }) };
       this.seen.set(thing.craft, next);
       was = next;
     }
@@ -626,6 +629,14 @@ function wayCome(v: Craft, hull: PartSnapshot, seaRadius: number): ReturnType<No
     const at = v3.normalize(v3.add(p, quat.rotate(q, hull.localPos)));
     return { ut, at: v3.scale(at, seaRadius), ahead: v3.normalize(v3.reject(quat.rotate(q, quat.rotate(hull.localRot, { x: 0, y: 1, z: 0 })), at)) };
   });
+}
+
+type There = Pose & { ut: number };
+/** How a thing moves that was at one place and is at another. */
+function paceOf(from: There, to: There): { velocity: Vec3; spin: Vec3; known: boolean } {
+  const per = 1 / (to.ut - from.ut);
+  const turn = quat.mul(to.q, quat.conj(from.q));
+  return { velocity: v3.scale(v3.sub(to.p, from.p), per), spin: v3.scale({ x: turn.x, y: turn.y, z: turn.z }, 2 * per * Math.sign(turn.w || 1)), known: true };
 }
 
 /**
