@@ -23,6 +23,7 @@ import { stepPerson } from '../person/step';
 import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
+import { tendDoors } from './doorways';
 import { sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
 import { driveJoint } from './joints';
@@ -106,6 +107,7 @@ export function stepPersons(island: IslandImpl): void {
     s.seen = null;
   }
   at.own = null;
+  if (island.mode === 'authoritative' && !island.replays) tendDoors(island, at, profile);
 }
 
 /** When everything of the tick is done, for the next step: another origin or another body in between takes nobody along. */
@@ -372,14 +374,39 @@ export function decideFor(island: IslandImpl, s: Somebody, way: Way | string): I
   if (typeof way === 'string') return { appliedTick: island.tick, accepted: false, reason: way };
   const saved = island.report;
   const report = (island.report = emptyReport());
-  if (way.door !== null) {
-    const { account } = s.person;
-    const door: Extract<IslandInput, { kind: 'joint' }> = { kind: 'joint', tick: island.tick, accountId: account, seq: 0, ...way.door };
-    if (moveJoint(island, around(island).find(door.key)?.rec ?? null, door) === null) (report.deeds ??= []).push(door);
-  }
-  decide(island, s, way.op);
+  carryOut(island, s, way);
   island.report = saved;
   return { appliedTick: island.tick, accepted: true, report };
+}
+
+/** What was judged is so from now on. */
+export function carryOut(island: IslandImpl, s: Somebody, way: Way): void {
+  if (way.door !== null) swing(island, s.person.account, way.door);
+  decide(island, s, way.op);
+}
+
+/** Somebody sets a joint going: one of a craft at once, one of a settlement by whoever keeps it. */
+export function swing(island: IslandImpl, account: string, to: NonNullable<Way['door']>): void {
+  const f = around(island).find(to.key);
+  if (f?.settlement) {
+    (island.report.orders ??= []).push({ settlement: f.settlement.solid.id, deed: { op: 'drive', ...to, by: account } });
+    return;
+  }
+  const door: Extract<IslandInput, { kind: 'joint' }> = { kind: 'joint', tick: island.tick, accountId: account, seq: 0, ...to };
+  if (moveJoint(island, f?.rec ?? null, door) === null) (island.report.deeds ??= []).push(door);
+}
+
+/** Their own hands take hold of something in `frame`: a ladder, a rail, a timed way that leads to no seat. */
+export function takeHold(island: IslandImpl, s: Somebody, frame: FrameRef, change: (p: Person) => void): void {
+  const { person: p } = s;
+  const at = around(island);
+  const was = p.frame;
+  into(p, frame, at);
+  // (A journal has whose craft they are in, and nothing of how they climb.)
+  if (!sameFrame(was, p.frame) && island.mode === 'authoritative') tell(island, s, { op: 'frame', frame: { ...p.frame }, p: v3.clone(p.p), v: v3.clone(p.v) });
+  change(p);
+  see(island, s, at);
+  attend(island, at, was, p.frame);
 }
 
 /** The `person` input: what came of a deed is so. Null, or why it cannot be. */

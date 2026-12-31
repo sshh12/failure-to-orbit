@@ -6,7 +6,7 @@
  * Three ways lead here. `ask` is what players say, from anywhere: anything it does not know is refused. `order` and `report` are
  * for the server's own code, after it has judged reach, path and rights: nothing that reads a message may call them.
  */
-import type { Owned } from '@/core/contracts/assembly';
+import type { Access, Owned } from '@/core/contracts/assembly';
 import type { BodyId, VehicleDef } from '@/core/contracts/defs';
 import type { FrameRef } from '@/core/contracts/frames';
 import { WORLD_OWNER, type AccountId, type CraftId, type OwnerId, type PartKey, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
@@ -23,9 +23,11 @@ import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat, type Quat } from '@/core/math/quat';
 import { clamp, RAD } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { mayUse } from '@/core/rights';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
-import { IslandEnv } from '@/sim/island';
+import { type AdvanceReport, IslandEnv } from '@/sim/island';
 import { makeOrbit } from '@/sim/orbit';
+import { ROOM_AIR } from '@/sim/person/zones';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { assemblyOf, bodyOf, overlap, standing, type Makers, type Standing } from '@/sim/settlement/build';
 import { applyChange } from '@/sim/settlement/change';
@@ -35,7 +37,7 @@ import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RU
 import { advanceTo, asFilled, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { putHeld, type Vessel } from '@/sim/vessel';
-import { accessOf, findCraft, ownersBehind } from './access';
+import { accessOf, findCraft, ownersBehind, thingOf } from './access';
 import { scheduleTick } from './clock';
 import type { PersonRec } from './core';
 import { readDocument, writeDocument } from './documents';
@@ -64,7 +66,7 @@ export const TOWN_RULES = {
   /** What was founded and never built on, and is claimed by nobody, is forgotten, ms of up-time. */
   emptyMs: 30 * DAY_MS,
   /** One mixture and one pressure for every room, Pa. */
-  air: 56_500,
+  air: ROOM_AIR,
   /** How far round what is set down others are looked for, m: farther than any slot reaches. */
   round: 40,
   /** Somebody in the way is put no farther off than this, m, and looked for in steps of the second. */
@@ -161,6 +163,8 @@ export class Settlements implements Settled {
   private watch: FixtureWatch | null = null;
   /** Blows of this pass, by town, part and zone. */
   private readonly blows = new Map<SettlementId, Map<string, Strike>>();
+  /** What people did to doors and lifts since the last pass, judged where they stood. */
+  private readonly ordered: NonNullable<AdvanceReport['orders']> = [];
   private dockedAt = -Infinity;
   /** What ships pump out of the tanks of towns and into them. */
   readonly exchange: Exchange;
@@ -218,12 +222,14 @@ export class Settlements implements Settled {
   attach(host: UniverseHost): void {
     this.host = host;
     host.settled = this;
+    host.rights = (account, craft, act) => this.allows(account, craft, act);
     const watch = new FixtureWatch(this.u, host, this);
     this.watch = watch;
     watch.begin([...this.all.keys()]);
     this.exchange.attach(host);
     for (const k of this.all.values()) for (const p of k.past) for (const h of host.islands.values()) p.holders.set(h.id, h.checkpointTick);
     host.taps.push({
+      ordered: (orders) => void this.ordered.push(...orders),
       islandOpened: (id) => {
         const h = host.islands.get(id);
         if (h) watch.look(h);
@@ -431,6 +437,10 @@ export class Settlements implements Settled {
     const { u, host } = this;
     if (host === null || (this.all.size === 0 && this.blows.size === 0)) return;
     this.takeBlows();
+    for (const { settlement, deed } of this.ordered.splice(0)) {
+      const k = this.all.get(settlement);
+      if (k && deed.op === 'drive') this.drive(k, deed);
+    }
     this.exchange.pass();
     if (u.up - this.dockedAt >= TOWN_RULES.dockedEveryMs) {
       this.dockedAt = u.up;
@@ -781,6 +791,16 @@ export class Settlements implements Settled {
     this.watch!.pass();
     this.host!.settle();
     return answer;
+  }
+
+  /** Whether an account may do so with a craft, wherever it is. */
+  private allows(account: AccountId, craft: CraftId, act: keyof Access): boolean {
+    const { u } = this;
+    const at = findCraft(u, craft);
+    if (at) return mayUse(account, thingOf(u, at.rec, at.craft), act, u.crews);
+    const on = u.carriers.of(craft);
+    const m = on?.kind === 'settlement' ? this.all.get(on.settlement)?.doc.modules.find((x) => x.craft === craft) : undefined;
+    return m === undefined || mayUse(account, m, act, u.crews);
   }
 
   private drive(k: Kept, { key, joint, to }: Extract<SettlementDeed, { op: 'drive' }>): SettlementOpResult {

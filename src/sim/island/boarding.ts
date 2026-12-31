@@ -12,6 +12,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { passing, placeIn } from '../person/frames';
 import { handsOf, newHands } from '../person/hands';
 import { partFrame, pathsFrom, stationOf, wayIn } from '../person/hold';
+import { IN_THE_WAY, TOO_FAR } from '../person/uses/registry';
 import { nameOfPart, samePart } from '../vessel/ids';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -30,7 +31,6 @@ export interface Way {
 /** Over the soles, m: in the room they stand in, whatever its floor's height to the millimetre. */
 const KNEES = 0.5;
 
-const IN_THE_WAY = 'Something is in the way';
 const SHUT = 'The door is shut';
 
 const hands = newHands();
@@ -92,7 +92,7 @@ export function wayToStation(island: IslandImpl, s: Somebody, rec: Rec | null, a
   // (Every path begins out of doors and they are inside: straight into it.)
   const inside = def !== null && indoors(f, def, from, at, key) && !paths.some(({ path }) => indoors(f, def, beginning(path), at, key!));
   const straight = inside ? v3.dist(from, v3.fromTuple(def.at)) : 0;
-  if ((inside ? straight : paths[0]?.reach ?? Math.max(0, v3.len(from) - f.part.def.bounds.radius)) > within) return 'Too far away';
+  if ((inside ? straight : paths[0]?.reach ?? Math.max(0, v3.len(from) - f.part.def.bounds.radius)) > within) return TOO_FAR;
   if (v3.len(passing(part, me, p.p).w) > rules.path.turning * DEG) return 'It turns too fast';
   const op = (path: string, seconds: number): PersonOp => ({ op: 'station', key: key!, item: item!, path, station: asked.number, from: tickOfStep(island, timed(seconds)) });
   // (A part that states no way in has nothing that could be in it either.)

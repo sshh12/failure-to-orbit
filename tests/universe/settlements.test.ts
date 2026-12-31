@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
-import type { PersonDoc, PersonRules } from '@/core/contracts/person';
+import type { Person, PersonDoc, PersonRules } from '@/core/contracts/person';
 import type { SettlementAsk, SettlementDoc, SettlementModule, SettlementOpResult } from '@/core/contracts/settlement';
 import type { TownPlan } from '@/core/contracts/townPlan';
 import type { StoredUniverse } from '@/core/contracts/universe';
@@ -15,6 +15,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
+import { encodePerson } from '@/sim/person/codec';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { standing } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
@@ -24,6 +25,7 @@ import { crewsOf } from '@/universe/access';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { Settlements, TOWN_RULES } from '@/universe/settlements';
 import { applyBatch, copyStored, emptyStored } from '@/universe/stored';
+import { islandInput, stamp } from '@/universe/islands';
 import { padsOf } from '@/universe/pads';
 import { standAt } from '@/universe/persons';
 import { restoreUniverse } from '@/universe/universe';
@@ -463,6 +465,41 @@ describe('doors', () => {
     for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives).toMatchObject([{ key: open.key, joint: 'door', from: 0, to: 0.62 }]);
     expect(said(s.towns().order(id, { ...open, joint: 'nothing' }))).toBe('Nothing moves there');
     expect(said(s.towns().order(id, { ...open, to: 'half' }))).toBe('It does not go there');
+  }, 60_000);
+
+  it('a hand on one opens it for everybody, but only the hand of who may', async () => {
+    const s = await site('moon');
+    const { rg } = s;
+    s.put('hub', NODE, 'cat', 0, 0);
+    s.put('car-ann', 'truck', 'ann', 30, 0);
+    s.put('car-bob', 'truck', 'bob', -30, 0, 3);
+    rg.seat('ann', 'car-ann');
+    rg.seat('bob', 'car-bob');
+    expect(said(s.ask('cat', null, anchor('hub')))).toBe('done');
+    expect(said(s.ask('cat', townOf(s).id, { op: 'edit', craft: 'hub', access: { use: 'owner', take: 'owner', edit: 'owner' } }))).toBe('done');
+    await s.go(0.2);
+    const island = rg.island('car-ann')!;
+    const say = (accountId: string, what: object): void => {
+      const rec = rg.u.islands.get(island.id)!;
+      islandInput(rg.u, rec, { ...stamp(rec, island.tick), accountId, ...what } as IslandInput);
+      rg.host.settle();
+    };
+    const up = { x: 0, y: 0, z: 1 };
+    for (const [account, x] of [['cat', 0.3], ['dan', -0.3]] as const) {
+      const person = { id: account, account, frame: { kind: 'part', craft: 'hub', part: 'hull' }, mode: 'stand', p: { x, y: 2, z: -1.05 }, v: v3.zero(), base: 0, seenTurn: 0, seenTilt: 0, pitch: 0, k: 0, timers: { coyote: 0, hurt: 0, water: 0, still: 0, tip: 0 }, q: null, up, hold: null, body: { suit: null, helmet: false, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [] };
+      say(account, { kind: 'enter', person: encodePerson(person as unknown as Person) });
+    }
+    const open = (account: string): void => {
+      const offer = island.offers(account).find((o) => o.verb === 'open')!;
+      expect(offer.blocked, account).toBe(account === 'cat' ? null : 'Its owner lets nobody else do that');
+      say(account, { kind: 'act', station: 0, action: 0, arg: { kind: 'use', key: offer.key, verb: offer.verb, item: offer.item } });
+    };
+    open('dan');
+    await s.go(2);
+    expect(s.towns().now(townOf(s).id)!.state!.drives).toEqual([]);
+    open('cat');
+    await s.go(3);
+    for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives, car).toMatchObject([{ key: { craft: 'hub' }, joint: 'door', to: 0.62 }]);
   }, 60_000);
 
   it('two rooms are parted when both doors are shut', async () => {

@@ -56,6 +56,8 @@ export interface HostListener {
   events?(source: { islandId: string | null; clockId: string; bodyId: string; tick: number; wrecked?: ReadonlySet<string> }, events: readonly SimEvent[]): void;
   /** What one advance of an island did (after the host has told the directory about it). */
   advanced?(islandId: string, report: AdvanceReport, landedOnRails: boolean): void;
+  /** What people of an island did to the doors and lifts of settlements, judged there. */
+  ordered?(orders: NonNullable<AdvanceReport['orders']>): void;
   /** A vessel came into being inside an island. */
   born?(islandId: string, vesselId: string, fromVesselId: string): void;
   /** A vessel is gone for good. */

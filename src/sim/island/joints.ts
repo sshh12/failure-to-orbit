@@ -10,6 +10,7 @@ import { clamp, DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { channelsOf } from '../modules';
+import type { Driven } from '../person/uses';
 import type { PartRuntime } from '../vessel/types';
 
 const placeOf = (s: DriveModuleState, soft: number, tick: number): number => driveAfter(s, soft, (tick - s.since) / TICKS_PER_SECOND).q;
@@ -71,6 +72,20 @@ export function doorOf(p: PartRuntime, id: string, told?: { craft: string; drive
   const to = told?.drives.find((x) => x.joint === joint.id && x.key.part === p.instanceId && x.key.craft === told.craft)?.to ?? s.to;
   // (What waits for something, an airlock's hatch, is opened by a hand on its own lever, which is told what it waits for.)
   return { joint: joint.id, open, wide: Math.abs(to - from) >= WIDE * Math.abs(open - from), opens: told === undefined && def.waits === undefined };
+}
+
+/** The drive of a joint of a part: where the joint is at `tick` and where it was last sent. Null: nothing moves it. */
+export function drivenAt(p: PartRuntime, joint: string, tick: number, told?: { craft: string; drives: readonly JointDrive[] }): Driven | null {
+  const form = p.def.form ?? null;
+  const hung = form?.joints.find((j) => j.id === joint);
+  const i = p.def.modules.findIndex((m) => m.type === 'drive' && m.joint === joint);
+  const [def, s] = [p.def.modules[i], p.modules[i]];
+  if (form === null || hung === undefined || def?.type !== 'drive' || s?.type !== 'drive') return null;
+  const d = told?.drives.find((x) => x.joint === joint && x.key.part === p.instanceId && x.key.craft === told.craft);
+  const q = d !== undefined ? drivePose(d, def.soft, { tick }).q : told !== undefined ? s.to : placeOf(s, def.soft, tick);
+  const shut = def.presets?.['shut'] ?? form.rest[hung.channel] ?? 0;
+  const [a, b] = hung.range ?? [shut, shut];
+  return { def, q, to: d?.to ?? s.to, shut, open: def.presets?.['open'] ?? (Math.abs(a - shut) > Math.abs(b - shut) ? a : b) };
 }
 
 /** Send a joint of a part of a craft on its way from where it is. Null, or why not. */

@@ -15,4 +15,4 @@ const HANDLERS: ReadonlyMap<string, ActionHandler> = new Map([use, switchOver, s
 /** The handler of a name. One the game does not have yet answers so when it is pressed. */
 export const actionOf = (does: string): ActionHandler => HANDLERS.get(does) ?? notYet(does);
 
-export { type ActionContext, type ActionHandler, NOT_YET } from './types';
+export { type ActionContext, type ActionHandler, NOT_YET, type OwnHands } from './types';
