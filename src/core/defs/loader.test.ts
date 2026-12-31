@@ -310,8 +310,10 @@ describe('definition loader', () => {
     it('the three files of the repository: production, staging with lifetimes of minutes, local where nothing expires', async () => {
       const lib = await loadDefs(fsDefSource());
       expect(Object.keys(lib.rules!).sort()).toEqual(['default', 'local', 'staging']);
-      // (What it says of people stands in a file of its own, the same for all three.)
-      expect(lib.rules!['default']).toEqual({ ...(plain(DEFAULT_UNIVERSE_RULES) as object), person: personRulesOf(lib) });
+      // (What it says of people and of how they come in stands in files of its own, the same for all three.)
+      const { enter } = lib.rules!['local']!;
+      expect(lib.world!.places[enter!.start]).toBeDefined();
+      expect(lib.rules!['default']).toEqual({ ...(plain(DEFAULT_UNIVERSE_RULES) as object), person: personRulesOf(lib), enter });
       const wall = Object.keys(UNIVERSE_RULE_TIMERS).filter((p) => UNIVERSE_RULE_TIMERS[p] === 'wall');
       expect(wall.length).toBe(9);
       const differing = (id: string): string[] => {

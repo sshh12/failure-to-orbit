@@ -23,6 +23,7 @@ import type { BodyId, VehicleId } from './defs';
 import type { DocumentKind } from './versions';
 import type { CensusKind, ClockKind, ClockState, PadClass, ShipDamage } from './net';
 import { TICKS_PER_SECOND } from './net';
+import type { LoadRequest } from './things';
 import type { Vec3 } from '../math/vec3';
 
 // ------------------------------------------------------------------------------------------------ time
@@ -104,11 +105,11 @@ export function clockUpMsAt(clock: Pick<ClockState, 'tick0' | 'anchorUpMs' | 'ra
 /** Who has authority over a vessel: the directory itself or one island. */
 export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: string };
 
-/** Why a vessel was removed. 'burnedUp', 'impact' and 'destroyed' are the ends of a flight, 'lost' the edge of the system; the others are rules. */
-export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable';
+/** Why a vessel was removed. 'burnedUp', 'impact' and 'destroyed' are the ends of a flight, 'lost' the edge of the system; 'anchored': it stands in a town from here on, and nothing has ended; the others are rules. */
+export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable' | 'anchored';
 
 /** Why a ship ended: its vessel was removed, or nobody can command what is left of it (`RemovedShip.reason`). */
-export type ShipEnd = RemovalReason | 'collision' | 'crewLost';
+export type ShipEnd = Exclude<RemovalReason, 'anchored'> | 'collision' | 'crewLost';
 
 /** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline. */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';
@@ -137,6 +138,10 @@ export interface CraftRow {
   access?: Access;
   /** The account whose quota it counts for, where that is not its owner: what is given to a crew. */
   placedBy?: string;
+  /** Who has been with it ahead of the live clock, aboard or on the clock it was put down on: there it is solid to them. Absent: it is in the present, or was when it was last touched. */
+  broughtBy?: readonly string[];
+  /** The craft and the bay it is to ride in, and what is in its parts, until its host has built the vessel. */
+  stowed?: Pick<LoadRequest, 'bay' | 'resources'> & { by: string };
 }
 
 /** The state of a row at its head: on a conic about a body, or at rest on one. */

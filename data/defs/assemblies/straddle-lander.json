@@ -1,0 +1,27 @@
+{
+  "id": "straddle-lander",
+  "name": "Straddle cargo lander",
+  "parts": [
+    { "id": "frame", "def": "straddle-lander", "parent": null, "stageGroup": "lander" },
+    { "id": "eng-1", "def": "lyra-b", "parent": "frame", "parentNode": "engine-1", "node": "top", "stageGroup": "lander" },
+    { "id": "eng-2", "def": "lyra-b", "parent": "frame", "parentNode": "engine-2", "node": "top", "stageGroup": "lander" },
+    { "id": "eng-3", "def": "lyra-b", "parent": "frame", "parentNode": "engine-3", "node": "top", "stageGroup": "lander" },
+    { "id": "eng-4", "def": "lyra-b", "parent": "frame", "parentNode": "engine-4", "node": "top", "stageGroup": "lander" },
+    { "id": "legs", "def": "straddle-legs", "parent": "frame", "position": [0, 0, 0], "stageGroup": "lander" },
+    { "id": "quad-1", "def": "rcs-quad-440", "parent": "frame", "position": [3.7, 7, 1.72], "rotationDeg": [-90, 225, 0], "symmetry": { "group": "quad", "index": 0, "count": 4, "mode": "radial" }, "stageGroup": "lander" },
+    { "id": "quad-2", "def": "rcs-quad-440", "parent": "frame", "position": [3.7, 7, -1.72], "rotationDeg": [-90, 315, 0], "symmetry": { "group": "quad", "index": 1, "count": 4, "mode": "radial" }, "stageGroup": "lander" },
+    { "id": "quad-3", "def": "rcs-quad-440", "parent": "frame", "position": [-3.7, 7, -1.72], "rotationDeg": [-90, 45, 0], "symmetry": { "group": "quad", "index": 2, "count": 4, "mode": "radial" }, "stageGroup": "lander" },
+    { "id": "quad-4", "def": "rcs-quad-440", "parent": "frame", "position": [-3.7, 7, 1.72], "rotationDeg": [-90, 135, 0], "symmetry": { "group": "quad", "index": 3, "count": 4, "mode": "radial" }, "stageGroup": "lander" },
+    { "id": "adapter", "def": "meridian-interstage-2", "parent": "frame", "parentNode": "bottom", "node": "bottom", "stageGroup": "adapter" }
+  ],
+  "stageGroups": [
+    { "id": "lander", "label": "Lander" },
+    { "id": "adapter", "label": "Lander adapter" }
+  ],
+  "stages": [
+    { "label": "Lander separation", "icon": "decoupler", "actions": [{ "kind": "decouple", "part": "adapter" }, { "kind": "enableRcs", "parts": ["quad-1", "quad-2", "quad-3", "quad-4"], "delay": 0.5 }, { "kind": "igniteEngines", "parts": ["eng-1", "eng-2", "eng-3", "eng-4"], "delay": 2 }] },
+    { "label": "Landing gear", "icon": "legs", "actions": [{ "kind": "deployLegs", "parts": ["legs"] }] }
+  ],
+  "abort": [],
+  "actionGroups": {}
+}

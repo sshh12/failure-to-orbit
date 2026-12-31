@@ -55,6 +55,19 @@ describe('the link alone', () => {
     expect(link.sitsIn).toBe((seat as unknown as { vesselId: string }).vesselId);
   });
 
+  it('launches with who owns the craft and who may take it, and what does not go up is refused with why', async () => {
+    const { world, link, until } = await page();
+    await until(() => link.stores.link.get().state === 'online');
+    const site = Object.values(world.defs.sites)[0]!.id;
+    const answers: SeatResult[] = [];
+    void link.universe.spawn({ ...launch, site, pad: '', load: [{ bay: 'nowhere', vehicle: 'pickup' }] }).then((r) => answers.push(r));
+    await until(() => answers.length === 1);
+    expect(answers[0]).toMatchObject({ ok: false, reason: expect.stringContaining('nowhere') });
+    void link.universe.spawn({ ...launch, site, pad: '', owner: 'bob' }).then((r) => answers.push(r));
+    await until(() => answers.length === 2);
+    expect(answers[1]).toMatchObject({ ok: false, reason: 'It can be yours or belong to a crew you are in' });
+  });
+
   it('refuses what is asked of it after the end, with why', async () => {
     const { link, until } = await page();
     await until(() => link.stores.link.get().state === 'online');

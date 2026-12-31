@@ -24,6 +24,7 @@ import type { ConicElements } from '../math/conic';
 import type { BodyId, SiteId, VehicleId } from './defs';
 import type { PersonRules } from './person';
 import { SUPPORT_RULES, type SupportRules } from './support';
+import type { EnterRules } from './things';
 
 /** Ticks per second of universe time (1 / PHYSICS_DT). */
 export const TICKS_PER_SECOND = 120;
@@ -668,6 +669,9 @@ export interface UniverseRules {
 
   /** How people move. Absent in a library that has no rules of people. Not carried by the `rules` message either: it is a definition, and both ends hold the same. */
   person?: PersonRules;
+
+  /** How people come in. Absent in a library without places to come in at. Not carried by the `rules` message either. */
+  enter?: EnterRules;
 }
 
 /**
@@ -1219,7 +1223,7 @@ export interface CensusEntry {
   clockId: string | null;
   /** Clock whose island holds the reservation (U4), null when unreserved. */
   reservedBy: string | null;
-  /** Latest tick a visitor may take it to (`liveTick + advanceLimit`); null = no limit (unowned objects: unowned ships, debris). */
+  /** Latest tick the viewer may take it to (`liveTick + advanceLimit`); null = no limit: theirs, or they took it there. */
   limitTick: number | null;
   /** Bounding radius about the centre of mass, m. */
   radius: number;

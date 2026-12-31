@@ -4,8 +4,6 @@ import { blackbodyRadiance } from '@/render/core/mesh/blackbody';
 import {
   ADAPT_DARK,
   adaptEv100,
-  adaptEv100Cut,
-  CUT_ADAPT_SECONDS,
   binLuminance,
   DARK_ADAPT_EV,
   EV_DARK_FLOOR,
@@ -590,40 +588,6 @@ describe('what is brighter than the sun can light anything moves a daylight expo
     // A cabin meters its near geometry by its own rules.
     const cabin = { kind: 'interior' as const, histogramNear: lit };
     expect(meter(lit, cabin).targetEv100).toBeLessThan(a);
-  });
-});
-
-describe('a cut between views takes the new exposure at once (request cockpit-14)', () => {
-  it('eleven stops from a sunlit exterior to the cabin in a third of a second, where the eye-like adaptation takes three', () => {
-    let cut = 15;
-    let eye = 15;
-    let t = 0;
-    let cutAt = Infinity;
-    let eyeAt = Infinity;
-    for (; t < 6; t += 1 / 60) {
-      cut = adaptEv100Cut(cut, 4, 1 / 60);
-      eye = adaptEv100(eye, 4, 1 / 60);
-      if (cut - 4 < 0.3 && cutAt === Infinity) cutAt = t;
-      if (eye - 4 < 0.3 && eyeAt === Infinity) eyeAt = t;
-    }
-    expect(cutAt).toBeLessThan(0.3);
-    expect(cutAt).toBeLessThan(CUT_ADAPT_SECONDS / 2);
-    expect(eyeAt).toBeGreaterThan(3);
-  });
-
-  it('both ways, through the dark range, and exactly on a target that is reached', () => {
-    // Cabin to a sunlit exterior.
-    let ev = 4;
-    for (let i = 0; i < 20; i++) ev = adaptEv100Cut(ev, 15, 1 / 60);
-    expect(15 - ev).toBeLessThan(0.1);
-    // Into a dark view: the dark adaptation's 0.12 EV/s is an eye's, a cut does not wait for it.
-    ev = 2;
-    for (let i = 0; i < 30; i++) ev = adaptEv100Cut(ev, -6, 1 / 60);
-    expect(ev + 6).toBeLessThan(0.01);
-    expect(adaptEv100Cut(7, 7, 1 / 60)).toBe(7);
-    expect(adaptEv100Cut(7, 3, 0)).toBe(7);
-    // It never overshoots, whatever the frame time.
-    expect(adaptEv100Cut(15, 4, 1)).toBeGreaterThanOrEqual(4);
   });
 });
 

@@ -10,6 +10,6 @@ export const launchBar: KindOf<'launchBar'> = {
     fast('phase', 'text', { words: ['off', 'on', 'stroke'], save: true }),
     fast('s', 'f32', { quantum: 0.01 }),
     slow('vEnd', 'f32', { quantum: 0.1 }),
-    inner('resetUntil', 'f64'),
+    inner('resetUntil', 'f64', { dated: true }),
   ],
 };

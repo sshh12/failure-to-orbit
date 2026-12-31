@@ -1,0 +1,21 @@
+{
+  "id": "tug-medium",
+  "name": "Solstice / Short tug",
+  "kind": "launcher",
+  "uses": [
+    { "assembly": "solstice", "prefix": "lv", "parent": "sc-adapter", "parentNode": "bottom", "node": "top" },
+    { "assembly": "short-tug", "prefix": "sc", "parent": null }
+  ],
+  "bays": [
+    { "id": "nose", "port": "sc-port", "join": "mated", "takes": { "slotClass": null, "maxKg": 14000, "box": { "min": [-2.45, -0.1, -2.45], "max": [2.45, 6.7, 2.45] } } }
+  ],
+  "padInterface": { "class": "medium", "umbilicals": [{ "y": -9, "radius": 3.3 }, { "y": -28, "radius": 3.3 }] },
+  "parts": [],
+  "stageGroups": [],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cockpit": null,
+  "cameras": { "chase": { "defaultDistance": 90, "minDistance": 6, "maxDistance": 3000 } }
+}

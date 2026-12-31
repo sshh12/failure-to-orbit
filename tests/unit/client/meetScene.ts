@@ -4,8 +4,10 @@
  * person at the keyboard does: arms the own port, turns the nose to the other, flies in by the docking instrument.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, type UniverseRules } from '@/core/contracts/net';
 import { DEG } from '@/core/math/scalar';
+import { goneFrom, personId, seatGiven, sitAt } from '@/universe/persons';
+import { newPilot } from '@/universe/principal';
 import { makeShardRig, type ShardRig } from '../../net/client/harness/shard';
 import { profileOf, World, type Bot, type ProfileName } from '../../net/client/harness/world';
 
@@ -51,7 +53,7 @@ export interface MeetOptions {
 }
 
 export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKind }, o: MeetOptions = {}): Promise<Meeting> {
-  const world = await World.on({ scenario: 'qa-leo', defs, ...(o.rules ? { rules: o.rules } : {}) }, makeShardRig);
+  const world = await World.on({ scenario: 'qa-leo', defs, rules: { ...(o.rules ?? DEFAULT_UNIVERSE_RULES), enter: defs.rules!['default']!.enter! } }, makeShardRig);
   await world.server.start();
   const home = defs.bodies[HOME]!;
   const radius = home.radius + ALTITUDE;
@@ -70,6 +72,14 @@ export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKi
     if (!m.ok) throw new Error(m.error);
     return { vesselId: m.vesselId, craftId: m.craftIds[0]!, port: `${m.craftIds[0]!}/${(i === 0 ? ships.ann : ships.bob).nose}` };
   });
+  // They sat in them when they were last here: into a cabin that one can walk to nobody gets from afar.
+  const { u } = world.server;
+  for (const [i, id] of (o.annsBoth ? ['ann'] : ['ann', 'bob']).entries()) {
+    const pilot = newPilot(u, { principal: id, accountId: id, kind: 'session', person: personId(id) }, '');
+    const { craftId } = friends[i]!;
+    sitAt(u, pilot, seatGiven(u, craftId, id), craftId, u.live.id, u.liveTick());
+    goneFrom(u, pilot);
+  }
   const ann = { bot: world.addBot('ann', profileOf(o.link ?? 'rtt150', 3)), ...friends[0]! };
   const bob = { bot: world.addBot('bob', profileOf(o.link ?? 'rtt150', 4)), ...friends[1]! };
   await world.seat(ann.bot, ann.vesselId);

@@ -7,6 +7,7 @@
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import { PHYSICS_DT, type DefLibrary, type ScenarioDef } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type UniverseRules } from '@/core/contracts/net';
+import type { LaunchBuild } from '@/core/defs/loads';
 import { padLocationOf, padOf } from '@/core/defs/sites';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
@@ -17,6 +18,7 @@ import { resolvePadElevation } from '../frames/padState';
 import { finalHeight, IslandEnv, stableHeight } from './environment';
 import { IMPACT_PREDICTION_LAMBDA, type BodyFrames } from './frames';
 import { refusalText, VESSEL_DISC_RADIUS, type TerrainPolicy } from './terrainPolicy';
+import { buildLaunch } from '../vessel/assemble';
 import { assembleVessel, holdOnGround, rideBody, stepVessel, structureOf, type CraftIdSource, type Vessel } from '../vessel';
 import { applyPose, applyStartResources, landedPose, orbitPose, padPose, statePose } from './scenarioStart';
 
@@ -29,12 +31,13 @@ const LANDED_DROP_HEIGHT = 0.25;
  * (the pad elevation and the surface under a landed vessel are the collision surface's; before that the
  * band-limited one, and of a body that is not in memory yet the top of its range: an unloaded body has no
  * heights, and the placing before `ready` is replaced by the final one). A vessel that stands on the ground is
- * held there; its sun sample is taken.
+ * held there; its sun sample is taken. `craft.launch`: the vehicle with what it carries.
  */
-export function placeStart(defs: DefLibrary, frames: BodyFrames, sc: ScenarioDef, startPad: string, craft: { craftId: string; ids: CraftIdSource }, tick: number, final: boolean): { vessel: Vessel; bodyId: string; env: IslandEnv } {
+export function placeStart(defs: DefLibrary, frames: BodyFrames, sc: ScenarioDef, startPad: string, craft: { craftId: string; ids: CraftIdSource; launch?: LaunchBuild }, tick: number, final: boolean): { vessel: Vessel; bodyId: string; env: IslandEnv } {
   const system = frames.system;
   const terrain = frames.terrain;
-  const vessel = assembleVessel(defs, sc.vehicle, { stagesAlreadyFired: sc.stagesAlreadyFired, craft: { craftId: craft.craftId, joinedTick: tick, ids: craft.ids } });
+  const identity = { craftId: craft.craftId, joinedTick: tick, ids: craft.ids };
+  const vessel = craft.launch ? buildLaunch(defs, craft.launch, identity) : assembleVessel(defs, sc.vehicle, { stagesAlreadyFired: sc.stagesAlreadyFired, craft: identity });
   if (sc.resources) applyStartResources(vessel, sc.resources);
   const start = sc.start;
   const ut = sc.startUt;

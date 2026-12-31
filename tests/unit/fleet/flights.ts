@@ -9,6 +9,7 @@
  */
 import type { Pilot } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { LocalSession } from '@/core/contracts/session';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { createSession, diagnosticsOf } from '@/session';
@@ -50,9 +51,13 @@ export function fleetTerrain(defs: DefLibrary): TerrainProvider {
   return flatTerrain(defs, { earth: -100, moon: 0 });
 }
 
-/** Fly `pilot` on the scenario and watch every separation for CLEARANCE_WINDOW seconds. */
-export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, opts: { maxSimTime: number; until?: (s: SimSnapshot) => boolean; terrain?: TerrainProvider }): Promise<FlightRecord> {
+/** Fly `pilot` on the scenario and watch every separation for CLEARANCE_WINDOW seconds. `placed`: told of the session when the craft is in its place, before it moves. */
+export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, opts: { maxSimTime: number; until?: (s: SimSnapshot) => boolean; terrain?: TerrainProvider; placed?: (session: LocalSession) => void }): Promise<FlightRecord> {
   const session = createSession(defs, scenarioId, { terrain: opts.terrain ?? fleetTerrain(defs) });
+  if (opts.placed) {
+    await session.ready;
+    opts.placed(session);
+  }
   const diag = diagnosticsOf(session);
   const separations: SeparationRecord[] = [];
   let maxQ = 0;

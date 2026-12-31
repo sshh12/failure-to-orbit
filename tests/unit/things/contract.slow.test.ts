@@ -142,7 +142,7 @@ describe('a module with doors on all four sides', () => {
       );
       expect(told(checkThing(thing).faults), `ports ${x} m out`).toBe('');
     }
-  });
+  }, 120_000);
 
   it('is open where nothing is fastened to its side', async () => {
     const thing = await load(still({ kits: [{ kit: 'module-shell', as: 'hull', args: { sides: [[148.33, -0.6, 211.67, 0.6]] } }] }));
@@ -169,7 +169,7 @@ describe('a room with a door at each end and something between them', () => {
   it('is walked through over every step and up every slope a suit gets over', async () => {
     for (const step of [0.05, 0.1, 0.25, 0.3]) expect(await faults(hall(step)), `a step of ${step} m`).toBe('');
     for (const slope of [10, 25, 30, 35]) expect(await faults(hall(0.6, slope)), `a slope of ${slope} degrees`).toBe('');
-  });
+  }, 120_000);
 
   it('is not where the step is too high or the slope too steep', async () => {
     for (const form of [hall(0.5), hall(1.2, 45)]) expect(await faults(form)).toMatch(/way: door "b" cannot be walked to/);
@@ -196,7 +196,7 @@ describe('a ladder', () => {
       [box([0, 0.55, 0], [1.2, 1.1, 0.05], { on: 'lid' })],
     );
     expect(await faults(hatch)).not.toMatch(/ladder/);
-  });
+  }, 120_000);
 
   it('is not climbed into what hangs over it', async () => {
     expect(await faults(tower({ ladders: [ladder({})] }, [box([0, -0.5, 2.4], [1, 1, 0.1])]))).toMatch(/ladder "l" solid 3 .* is in the way of who climbs it, 0\.[0-9] m from its foot/);

@@ -21,8 +21,9 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { QUICK_PHRASES } from '@/core/contracts/net';
-import type { EnterRequest } from '@/core/contracts/things';
+import type { EnterRequest, LoadRequest } from '@/core/contracts/things';
 import type { ClientMessage, ManageMessage } from '@/core/contracts/wire';
+
 import { padsOf } from '@/core/defs/sites';
 import { shipNameRefusal } from '../gate/callsign';
 
@@ -94,9 +95,19 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
   }
 }
 
-/** Where somebody asks to be, by the names in it (`refusalOf`). */
+/** Longer than any id or name of the directory: what is looked up by it is a name, not a flood. */
+const NAME_MAX = 200;
+const isName = (x: unknown): boolean => typeof x === 'string' && x !== '' && x.length <= NAME_MAX;
+
+
+/** Where somebody asks to be, by the names in it (`refusalOf`). What a person or a craft is called is asked of the directory, which looks it up in a Map. */
 function enterRefusal(r: EnterRequest, defs: DefLibrary, clocks: ReadonlyMap<string, unknown>): string | null {
-  if (r.kind !== 'craft') return null;
+  if (r.kind === 'last') return null;
+  // (One that waits for its ship is known all the same: another stands in for it.)
+  if (r.kind === 'place') return defs.world && (own(defs.world.places, r.place) ?? own(defs.world.waiting, r.place)) !== undefined ? null : `No such place: ${r.place}`;
+  if (r.kind === 'beside') return isName(r.account) ? null : 'The request names nobody';
+  if (r.kind === 'station') return isName(r.craft) && (r.station === undefined || isName(r.station)) ? null : 'The request names no station';
+  if (r.owner !== undefined && !isName(r.owner)) return 'The launch names no owner';
   const site = own(defs.sites, r.site);
   if (!site) return `No such site: ${r.site}`;
   if (r.pad !== null && !padsOf(site).some((p) => p.id === r.pad)) return `No such pad at ${site.id}: ${r.pad}`;
@@ -104,13 +115,36 @@ function enterRefusal(r: EnterRequest, defs: DefLibrary, clocks: ReadonlyMap<str
   if (r.slot.kind === 'cohort' && !whole(r.slot.tick)) return 'The launch slot names no tick';
   if (r.slot.kind === 'clock' && !clocks.has(r.slot.clockId)) return `No such clock: ${r.slot.clockId}`;
   // (Every player reads it: in the list of pilots, over the ship, in the news.)
-  return shipNameRefusal(r.name);
+  return shipNameRefusal(r.name) ?? loadRefusal(r.load ?? [], defs);
+}
+
+/** What rides in a launch, by the names in it. (Whether there is such a bay, and whether it all fits, is the launch's own question: `composeLaunch`.) */
+function loadRefusal(load: readonly LoadRequest[], defs: DefLibrary): string | null {
+  for (const l of load) {
+    if (!own(defs.vehicles, l.vehicle)) return `No such vehicle: ${l.vehicle}`;
+    const no = (l.name === undefined ? null : shipNameRefusal(l.name)) ?? loadRefusal(l.load ?? [], defs);
+    if (no !== null) return no;
+  }
+  return null;
 }
 
 /** What somebody asks of the directory, by the names in it (`refusalOf`). */
 function manageRefusal(ask: ManageMessage['ask'], defs: DefLibrary): string | null {
-  if (ask.kind === 'thing') return ask.name === undefined ? null : shipNameRefusal(ask.name);
-  if (ask.kind !== 'prepare') return null;
+  switch (ask.kind) {
+    case 'settlement':
+      return null;
+    case 'thing':
+      if (!isName(ask.craft) || (ask.owner !== undefined && !isName(ask.owner))) return 'The request names no craft';
+      return ask.name === undefined ? null : shipNameRefusal(ask.name);
+    case 'claim':
+    case 'scrap':
+      return isName(ask.craft) ? null : 'The request names no craft';
+    case 'crew':
+      if (ask.crew !== null && !isName(ask.crew)) return 'The request names no crew';
+      if ([ask.invite, ask.remove, ask.lead].some((a) => a !== undefined && !isName(a))) return 'The request names nobody';
+      return ask.name === undefined ? null : shipNameRefusal(ask.name);
+    case 'prepare':
+  }
   if (!own(defs.vehicles, ask.vehicle)) return `No such vehicle: ${ask.vehicle}`;
   const site = own(defs.sites, ask.site);
   if (!site) return `No such site: ${ask.site}`;
