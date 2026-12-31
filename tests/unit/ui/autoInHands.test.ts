@@ -45,9 +45,28 @@ function turn(width: number, height: number): void {
   page.send(window as unknown as Box, 'resize');
 }
 
+/** The first touch of a screen that keys were used with brings the glass. */
+async function touched(t: Thumbs): Promise<void> {
+  t.down(1, { x: 200, y: 300 });
+  await page.frames(2);
+  t.up(1);
+  await page.frames(3);
+}
+
+/** Two taps so close that the second finger comes down in the frame after the first. */
+async function twice(t: Thumbs, at: { x: number; y: number }): Promise<void> {
+  t.down(1, at);
+  await page.frames(1, 80);
+  t.up(1).down(2, at);
+  await page.frames(1, 80);
+  t.up(2);
+  await page.frames(30);
+}
+
 /** On the pad, with Auto told to fly to orbit; what the glass had before. */
-async function toOrbit(size = UPRIGHT): Promise<{ t: Thumbs; before: string[]; errors: string[] }> {
-  const { t, errors } = await flyInHands(defs, PAD, size);
+async function toOrbit(size = UPRIGHT, phone = true): Promise<{ t: Thumbs; before: string[]; errors: string[] }> {
+  const { t, errors } = await flyInHands(defs, PAD, size, phone);
+  if (!phone) await touched(t);
   const before = glass(t);
   expect(before).toEqual(expect.arrayContaining(HANDS));
   await t.tap('auto');
@@ -88,6 +107,14 @@ describe('Auto flies a phone that is held upright', () => {
     expect(glass(t)).toEqual(before);
     expect(t.game.snapshot().staging.nextStage).toBe(nextStage);
     expect(errors).toEqual([]);
+    t.game.stop();
+  });
+
+  it('and gives it back for good also where two taps come in frames that follow each other', async () => {
+    const { t } = await toOrbit();
+    expect(await page.until(() => t.readouts.altitudeAsl > 250, 4000)).toBe(true);
+    await twice(t, t.control('auto')!);
+    expect(flies()).toBe(false);
     t.game.stop();
   });
 
@@ -184,6 +211,47 @@ describe('Auto flies a phone that is held upright', () => {
     await page.frames(30);
     expect(flies()).toBe(false);
     expect(glass(t)).toEqual(expect.arrayContaining(HANDS));
+    t.game.stop();
+  });
+
+  it('in a landing two taps that come in frames that follow each other are a yes as well', async () => {
+    const { t } = await flyInHands(low(), DESCENT, UPRIGHT);
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    expect(await page.until(() => /AUTO (Braking to land|Setting down)/.test(step()), 3000), step()).toBe(true);
+    await page.frames(60);
+    await twice(t, t.control('auto')!);
+    expect(flies()).toBe(false);
+    t.game.stop();
+  });
+
+  it('the first tap on Auto counts, also on a glass that was away while Auto let go', async () => {
+    const { t } = await toOrbit(UPRIGHT, false);
+    expect(await page.until(() => t.readouts.altitudeAsl > 250, 4000)).toBe(true);
+    // A key takes the ship.
+    page.send(window as unknown as Box, 'keydown', { code: 'F4', key: 'F4' });
+    page.send(window as unknown as Box, 'keyup', { code: 'F4', key: 'F4' });
+    await page.frames(300);
+    expect(flies()).toBe(false);
+    await touched(t);
+    await t.tap('auto');
+    await page.frames(10);
+    expect(flies(), step()).toBe(true);
+    t.game.stop();
+  });
+
+  it('the sheet that asks where to stays where it is while the keyboard is open', async () => {
+    const { t } = await flyInHands(defs, PAD, { width: 800, height: 1220 });
+    await t.tap('auto');
+    const form = (): string | null => find('.goal')!.getAttribute('data-form');
+    expect(form()).toBe('tall');
+    const field = find('.goal-km input')!;
+    field.focus();
+    turn(800, 780);
+    expect(form()).toBe('tall');
+    turn(1220, 500);
+    expect(form()).not.toBe('tall');
     t.game.stop();
   });
 

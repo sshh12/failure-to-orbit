@@ -364,13 +364,16 @@ describe('the way back to a ship on a phone', () => {
 
   it('starts in the one universe from the pad it offers, whatever was picked in the other', async () => {
     const p = await phone({ callsign: 'PLOVER-7' });
-    await p.press('title-fly');
-    await p.press('practice');
-    await p.press('pad-change');
+    await p.tap('title-fly');
+    await p.tap('practice');
+    await p.tap('pad-change');
     const picked = p.all('pad-').filter((f) => f !== 'pad-change').pop()!;
-    await p.press(picked);
-    await p.press('leave-practice');
-    await p.press('launch-commit');
+    await p.tap(picked);
+    await p.tap('leave-practice');
+    // (Looking at the pads again picks none.)
+    await p.tap('pad-change');
+    await p.tap('to-briefing');
+    await p.tap('launch-commit');
     expect(p.launches).toHaveLength(1);
     expect(p.launches.map((r) => `pad-${r.site}-${r.pad}`)).not.toEqual([picked]);
   });

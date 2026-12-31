@@ -309,6 +309,8 @@ export function createShell(deps: ShellDeps): Shell {
     if (byHand() && practiceOn() !== practised) {
       Object.assign(sel, { siteId: null, padId: null, padTaken: false });
       start.before = null;
+      focusMemory.delete('deploy/pad');
+      if (lastName === 'deploy/pad') focusId = null;
     }
     dirty = true;
     byScreen = true;

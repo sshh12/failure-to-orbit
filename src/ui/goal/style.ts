@@ -46,9 +46,9 @@ export const GOAL_CSS = /* css */ `
 .goal-km input { width: calc(48 * var(--g)); min-height: calc(44 * var(--g)); padding: 0; font: inherit; font-size: max(1em, 16px); text-align: center; color: inherit; background: none; border: 0; user-select: text; -webkit-user-select: text; pointer-events: auto; }
 .goal-km span { font-size: 0.86em; color: ${C.label}; padding-right: calc(4 * var(--g)); }
 /* (A phone has no pointer that asks what a field is.) */
-.goal:is([data-held], :not([data-form="desk"])) .goal-km[data-name] { position: relative; }
-.goal:is([data-held], :not([data-form="desk"])) .goal-km[data-name]::before { content: attr(data-name); position: absolute; top: calc(3 * var(--g)); left: 0; right: 0; text-align: center; font-size: 0.8em; line-height: 1.1; color: ${C.label}; pointer-events: none; }
-.goal:is([data-held], :not([data-form="desk"])) .goal-km[data-name] :is(input, span) { padding-top: calc(13 * var(--g)); }
+.goal[data-held] .goal-km[data-name] { position: relative; }
+.goal[data-held] .goal-km[data-name]::before { content: attr(data-name); position: absolute; top: calc(3 * var(--g)); left: 0; right: 0; text-align: center; font-size: 0.8em; line-height: 1.1; color: ${C.label}; pointer-events: none; }
+.goal[data-held] .goal-km[data-name] :is(input, span) { padding-top: calc(13 * var(--g)); }
 .goal-heights { display: flex; flex-wrap: wrap; gap: calc(6 * var(--g)); }
 .goal-row:has(.goal-heights) { flex-wrap: wrap; }
 /* (What the row does is read before its numbers: they go to the next line where there is no room for both.) */

@@ -104,6 +104,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let flew = false;
   let alone = false;
   let aloneSince = -Infinity;
+  /** Whose the ship is by a press of Auto shows two frames later: a second tap that comes before that waits for it. */
+  let frames = 0;
+  let pressedIn = -Infinity;
+  let again = false;
   /** When Auto asked something that a second tap answers. */
   let askedAt = -Infinity;
   /** The act that was being held down. */
@@ -187,6 +191,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
     else if (name === 'auto') {
       if (clock - Math.max(tookAt, aloneSince) < HURRIED) return;
+      if ((again = frames - pressedIn < 2)) return;
+      pressedIn = frames;
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
       input.trigger(ACTIONS['auto']!);
@@ -339,6 +345,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if (!usable) {
         if (now) hands.update(f.now / 1000, null, null);
         now = null;
+        flew = again = false;
         return;
       }
       const plan = planned();
@@ -373,6 +380,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const { pointer } = h;
       const pointing = pointer.buttons !== 0 || pointer.pressed || pointer.released || pointer.doubleClick || pointer.wheel !== 0;
       f.input = { ...f.input, pointer: pointing ? pointer : { ...pointer, x: -1, y: -1, overUi: true } };
+      frames++;
+      if (again) act('auto');
       for (const a of h.acts) act(a.action, a.arg?.kind === 'number' ? a.arg.value : undefined);
       for (const word of h.page) act(word);
       // (Whoever only taps what has to be held is told what it waits for.)
