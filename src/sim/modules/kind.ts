@@ -217,12 +217,22 @@ export interface Effect {
   min: number;
 }
 
+/** How far the weight a vessel feels may lean until it goes over what it stands on, as tangents of the angle. */
+export interface Tips {
+  side: number;
+  ahead: number;
+  astern: number;
+}
+
 /** What a module's vessel stands on by it. */
 export interface Stance {
   /** The share of a load that holds sideways there. */
   grip: number;
-  /** Of the vessel over the surface, in the axes of the part, m/s. */
+  /** How its part goes over the surface, level with the vessel's centre of mass, in the axes of the part, m/s. */
   over: Vec3;
+  /** Which way it goes when nobody steers, rad to starboard of the nose; and `Tips` to either side of that way, along it and against it. */
+  way: number;
+  tips: Tips;
 }
 
 /** All modules of a kind on a vessel at once. */
@@ -318,7 +328,7 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
   /** The step had no surface near: what is left to do of the contact phase, for all of it at once. */
   readonly aloft?: (c: ModuleContext<F>, def: D, state: S) => void;
   /** For the laws: what the vessel stood on by this module at the end of its last step; false = on nothing that it knows of. */
-  readonly stance?: (def: D, state: S, out: Stance) => boolean;
+  readonly stance?: (vessel: Vessel, fit: F, def: D, state: S, out: Stance) => boolean;
   /** For the laws: numbers of its build, by name (`AssistView.handling`). */
   readonly handling?: (def: D) => Readonly<Record<string, number>>;
   /**

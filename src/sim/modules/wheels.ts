@@ -11,13 +11,14 @@ import type { SupportHit, SupportQuery } from '@/core/contracts/support';
 import { channelValue, jointPosition } from '@/core/form/pose';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import type { BodyState } from '../dynamics/contact';
 import { type Ground, groundOf } from '../ground/tyre';
 import { type Footing, newWheelForce, stepWheel, type WheelAsk, type WheelMotion, type WheelPlace } from '../ground/wheel';
 import { newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from '../vessel/geometry';
 import { eventPartId } from '../vessel/ids';
 import type { Probe } from '../vessel/structure';
 import type { PartRuntime } from '../vessel/types';
-import { fast, inner, type KindOf, type ModuleContext } from './kind';
+import { fast, type ForceSink, inner, type KindOf, type ModuleContext } from './kind';
 import { channelsOf } from './registry';
 
 type Drive = NonNullable<WheelsModuleDef['drive']>;
@@ -40,6 +41,11 @@ export interface WheelsRef {
   down: boolean[];
   /** How many of them the motor drives. */
   driven: number;
+  /** N all their brakes hold together; and of its own what each is given in this sub-step. */
+  brakes: number;
+  eased: number[];
+  /** What lifts it over an edge of itself when it is rolled over, and when it is stood up from its nose or its tail, m. */
+  lever: { roll: number; pitch: number };
   // What the hands ask in this step.
   /** Of the motor, -1..1; 0 while it cannot run. */
   throttle: number;
@@ -79,6 +85,20 @@ const GEARS = [0.22, 0.4, 0.63, 1];
 const CHANGE_UP = 3000;
 /** Who was off the ground longer than this lands, s. */
 const LANDED_AFTER = 0.5;
+/**
+ * Turned over by hands, rad/s, and the most they do it for, s. They push with so much of what holds its weight over its edge, and the
+ * less the nearer it comes to that speed. (Straight on end by more than this it is stood up, else it is rolled.) From where it falls
+ * onto its wheels by itself, the cosine of the lean, they only hold it back, and once it stands they steady it until it turns no faster than STEADY.
+ */
+const RIGHTED = 40 * DEG;
+const RIGHTED_FOR = 8;
+const RIGHTED_WITH = 1.5;
+const RIGHTED_BAND = 0.3;
+const ON_END = 0.8;
+const FALLS = 0.87;
+const STEADY = 2 * DEG;
+/** The cosine of the lean from which on a vehicle has fallen over, 60 degrees. */
+export const OVER_AT = 0.5;
 /** A wheel in a step of its vessel: one that rolls, and one with nothing under it. */
 const WORK = 2.7;
 const WORK_ALOFT = 0.2;
@@ -154,8 +174,25 @@ function revsAt(d: Drive, r: number, spin: number, load: number): number {
 /** The most a wheel can be braked with, N m. */
 const brakeOf = (f: WheelsRef, i: number): number => {
   const w = f.def.wheels[i]!;
-  return Math.max(f.brake, w.park ? f.park : 0) * w.brake * f.def.tread.radius;
+  return Math.max(f.brake * f.eased[i]!, w.park ? f.park : 0) * w.brake * f.def.tread.radius;
 };
+
+/**
+ * What the brake pedal asks is shared out by what each wheel carries, as its strut stands. Else the axle that is let up would slide
+ * before the other one holds, and the vehicle turn its tail to the front: a touch of the pedal does that where it weighs little.
+ */
+function shareBrakes(f: WheelsRef): void {
+  const { wheels: list } = f.def;
+  const { travel } = f.state;
+  let all = 0;
+  for (let i = 0; i < list.length; i++) {
+    const { spring, antiRoll = 0, brake } = list[i]!;
+    const lean = f.pair[i]! < 0 ? 0 : travel[i]! - travel[f.pair[i]!]!;
+    f.eased[i] = brake > 0 && f.aid ? Math.max(0, spring * travel[i]! + antiRoll * lean) : 0;
+    all += f.eased[i]!;
+  }
+  for (let i = 0; i < list.length; i++) f.eased[i] = all > 0 && list[i]!.brake > 0 ? Math.min(1, ((f.eased[i]! / all) * f.brakes) / list[i]!.brake) : 1;
+}
 
 /** N m the motor gives wheel `i`; `mean`: the spin of all that it drives. */
 function driveOf(f: WheelsRef, i: number, mean: number): number {
@@ -193,6 +230,13 @@ function round(s: WheelsModuleState): void {
 /** `value` on its way to `to`, no faster than `rate`. */
 const toward = (value: number, to: number, rate: number, dt: number): number => Math.fround(Math.abs(to - value) <= rate * dt ? to : value + Math.sign(to - value) * rate * dt);
 
+const TURN = 2 * Math.PI;
+/** Wheel `i` is so much farther round after `h` s. */
+function roll(s: WheelsModuleState, i: number, h: number): void {
+  const at = s.turn[i]! + s.spin[i]! * h;
+  s.turn[i] = at - TURN * Math.floor(at / TURN);
+}
+
 /** Clear of everything, wheel `i` for `h` s. */
 function hang(f: WheelsRef, i: number, pairTravel: number, mean: number, h: number): void {
   place.hub = f.hub[i]!;
@@ -202,6 +246,56 @@ function hang(f: WheelsRef, i: number, pairTravel: number, mean: number, h: numb
   ask.limit = f.aid;
   ask.pairTravel = pairTravel;
   stepWheel(f.def.tread, f.def.wheels[i]!, place, motion, null, ask, f.state, i, h, force);
+  roll(f.state, i, h);
+}
+
+function leverOf({ def: { form, bounds } }: PartRuntime): WheelsRef['lever'] {
+  if (!form) return { roll: bounds.radius, pitch: bounds.radius };
+  const [x, y, z] = form.envelope.max.map((most, i) => (most - form.envelope.min[i]!) / 2) as [number, number, number];
+  return { roll: Math.hypot(x, z), pitch: Math.hypot(y, z) };
+}
+
+/** Its vehicle is what drives on these wheels. */
+export const drives = ({ def }: WheelsRef): boolean => def.drive !== undefined;
+
+/** From now on it is turned onto its wheels. The server's to say. */
+export function turnOver({ state }: WheelsRef): void {
+  state.righted = RIGHTED_FOR;
+}
+
+const axis = v3.zero();
+const push = v3.zero();
+/** Hands on a vehicle that lies on its side, its roof or an end: over its lowest edge and, held back once it falls, onto its wheels. */
+function turnUp({ state: s, lever }: WheelsRef, b: BodyState, mu: number, mass: number, stands: boolean, out: ForceSink): void {
+  const { m } = b;
+  const r = Math.hypot(b.rx, b.ry, b.rz);
+  // The way up, in the vessel's axes.
+  const x = (m[0]! * b.rx + m[3]! * b.ry + m[6]! * b.rz) / r;
+  const y = (m[1]! * b.rx + m[4]! * b.ry + m[7]! * b.rz) / r;
+  const z = (m[2]! * b.rx + m[5]! * b.ry + m[8]! * b.rz) / r;
+  const steadied = stands && z > OVER_AT;
+  if (steadied && Math.hypot(b.wx, b.wy, b.wz) < STEADY) {
+    s.righted = 0;
+    return;
+  }
+  const side = Math.hypot(x, y);
+  const onEnd = Math.abs(y) > ON_END;
+  const level = z > 0 || onEnd;
+  axis.x = level && side > 0 ? -y / side : 0;
+  axis.y = level && side > 0 ? x / side : x < 0 ? -1 : 1;
+  if (!steadied && z > FALLS && b.wx * axis.x + b.wy * axis.y < RIGHTED) return;
+  const rate = steadied ? 0 : RIGHTED;
+  push.x = rate * axis.x - b.wx;
+  push.y = rate * axis.y - b.wy;
+  push.z = -b.wz;
+  const wanting = v3.len(push);
+  if (wanting === 0) return;
+  const most = ((RIGHTED_WITH * mass * mu) / (r * r)) * (onEnd ? lever.pitch : lever.roll);
+  const by = (most * Math.min(1, wanting / (RIGHTED_BAND * RIGHTED))) / wanting;
+  push.x *= by;
+  push.y *= by;
+  push.z *= by;
+  out.torque(push);
 }
 
 const wheelCount = (all: readonly WheelsRef[]): number => {
@@ -209,9 +303,6 @@ const wheelCount = (all: readonly WheelsRef[]): number => {
   for (let k = 0; k < all.length; k++) n += all[k]!.hub.length;
   return n;
 };
-
-const TURN = 2 * Math.PI;
-const round1 = (x: number): number => x - TURN * Math.floor(x / TURN);
 
 export const wheels: KindOf<'wheels', WheelsRef> = {
   type: 'wheels',
@@ -238,6 +329,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       rpm: 0,
       held: 0,
       busy: false,
+      righted: 0,
     };
   },
   fields: () => [
@@ -260,6 +352,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     fast('rpm', 'f32', { quantum: 50 }),
     inner('held', 'f32'),
     inner('busy', 'bool'),
+    inner('righted', 'f32'),
   ],
   channels: (def) => {
     const name = def.id ?? def.type;
@@ -312,6 +405,9 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       probes: list.map(() => newProbe(part, v3.zero(), 0, NaN, NaN, NaN, STRUCTURAL_CRASH_TOLERANCE, STRUCTURAL_CRASH_TOLERANCE)),
       down: [],
       driven: list.filter((w) => w.drive).length,
+      brakes: list.reduce((sum, w) => sum + w.brake, 0),
+      eased: list.map(() => 1),
+      lever: leverOf(p),
       throttle: 0,
       brake: 0,
       park: 0,
@@ -329,7 +425,8 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     const asked = drive === undefined ? 0 : clamp(c.input('throttle'), -1, 1);
     f.throttle = drive !== undefined && Math.abs(asked) > ASKED && canRun(c, drive) ? asked : 0;
     f.brake = clamp(c.input('brake'), 0, 1);
-    f.park = clamp(c.input('park'), 0, 1);
+    // (A switch that is on stands at one step of its channel, and at all of them where nobody is.)
+    f.park = c.input('park') > 0 ? 1 : 0;
     f.aid = def.bind?.['aid'] === undefined || c.input('aid') > 0;
 
     let turning = false;
@@ -347,9 +444,11 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
 
     // Who sleeps on its brakes wakes when they are let go: if nothing pulls at it, it is asleep again in a moment.
     let held = 0;
+    f.eased.fill(1);
     for (let i = 0; i < f.hub.length; i++) held += brakeOf(f, i);
     const asleep = vessel.hold !== null;
-    s.busy = f.throttle !== 0 || turning || (asleep && held < s.held * (1 - LET_GO));
+    s.righted = Math.fround(Math.max(0, s.righted - dt));
+    s.busy = f.throttle !== 0 || turning || s.righted > 0 || (asleep && held < s.held * (1 - LET_GO));
     s.held = asleep ? Math.max(s.held, Math.fround(held)) : Math.fround(held);
 
     // Left to itself it has both brakes on, and nobody leaves the motor running.
@@ -386,8 +485,10 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     beside.reach = r * (1 - EDGE_LIFT);
     // (The axle's other wheel is taken as the sub-step found it.)
     for (let i = 0; i < f.hub.length; i++) before[i] = s.travel[i]!;
+    shareBrakes(f);
 
     let most = 0;
+    let loaded = 0;
     s.surface = 0;
     s.slip = 0;
     for (let i = 0; i < f.hub.length; i++) {
@@ -434,7 +535,6 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       if (!(distance < r)) {
         hang(f, i, pairTravel, mean, h);
         touch.inContact = false;
-        s.turn[i] = round1(s.turn[i]! + s.spin[i]! * h);
         continue;
       }
 
@@ -457,7 +557,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       ask.brake = brakeOf(f, i);
       ask.pairTravel = pairTravel;
       stepWheel(tread, def.wheels[i]!, place, motion, footing, ask, s, i, h, force);
-      s.turn[i] = round1(s.turn[i]! + s.spin[i]! * h);
+      roll(s, i, h);
       f.probes[i]!.floor = hit.frame.kind === 'part';
       const { load } = force;
       if (!(load > 0)) {
@@ -470,6 +570,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
         vessel.airborneTime = 0;
       }
       touch.inContact = true;
+      loaded++;
       // (At a creep a tread that only bends slips without end.)
       s.slip = Math.max(s.slip, force.slip * Math.min(1, force.slide / FADE));
       if (load > most) {
@@ -497,6 +598,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       p.z += com.z;
       out.force(p, g);
     }
+    if (s.righted > 0) turnUp(f, b, c.env.mu, mass, 2 * loaded > f.hub.length, out);
     burns(f, mean, out);
     round(s);
     s.slip = Math.fround(s.slip);
@@ -518,12 +620,32 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
 
   busy: { words: 'is being driven', now: (_def, s) => s.busy },
   work: ({ wheels: { length } }, s) => length * (s.surface > 0 ? WORK : WORK_ALOFT),
-  stance(_def, s, out) {
+  stance({ mp: { com }, w }, { p, hub, up: [up], fore: [fore], side: [side] }, { tread: { radius } }, s, out) {
+    if (s.surface === 0) return false;
     out.grip = s.grip;
-    out.over.x = s.aside;
-    out.over.y = s.ahead;
+    // (Kept is how the centre of mass goes. Its rolling is none of it: it is told level with that.)
+    const own = v3.scale(v3.cross(up!, v3.sub(partPoint(p, [0, 0, 0]), com)), v3.dot(w, up!));
+    out.over.x = s.aside + v3.dot(own, side!);
+    out.over.y = s.ahead + v3.dot(own, fore!);
     out.over.z = 0;
-    return s.surface > 0;
+    out.way = s.crab;
+    const [c, d] = [Math.cos(s.crab), Math.sin(s.crab)];
+    const along = v3.addScaled(v3.scale(fore!, c), side!, d);
+    const across = v3.addScaled(v3.scale(side!, c), fore!, -d);
+    let [height, port, starboard, astern, ahead] = [0, 0, 0, 0, 0];
+    hub.forEach((h, i) => {
+      const at = v3.sub(h, com);
+      height += (radius - s.travel[i]! - v3.dot(at, up!)) / hub.length;
+      port = Math.max(port, -v3.dot(at, across));
+      starboard = Math.max(starboard, v3.dot(at, across));
+      astern = Math.max(astern, -v3.dot(at, along));
+      ahead = Math.max(ahead, v3.dot(at, along));
+    });
+    height = Math.max(height, radius);
+    out.tips.side = Math.min(port, starboard) / height;
+    out.tips.ahead = ahead / height;
+    out.tips.astern = astern / height;
+    return true;
   },
   handling({ wheels: list, steer, lateral }): Record<string, number> {
     const mean = (of: (w: WheelsModuleDef['wheels'][number]) => number): number => list.reduce((sum, w) => sum + of(w), 0) / list.length;
@@ -531,14 +653,15 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     // By how much of the lock more a wheel turns, the farther ahead it is: over one whole lock lies the length it turns on, and where
     // none of it is left, the axle it turns about.
     const [spread, more] = [mean((w) => (w.at[1] - y) ** 2), mean((w) => (w.at[1] - y) * (w.steer - share))];
-    return steer === undefined || !(more > 0) ? { lateral } : { lateral, steerMax: steer.max, steerBase: spread / more, steerPivot: y - (share * spread) / more };
+    const brakes = list.reduce((sum, w) => sum + w.brake, 0);
+    return steer === undefined || !(more > 0) ? { lateral, brakes } : { lateral, brakes, steerMax: steer.max, steerBase: spread / more, steerPivot: y - (share * spread) / more };
   },
   // (Steering is no push: it says where the wheels go.)
   effect(vessel, f, { drive, tread: { radius } }, s, input, out) {
     const weight = vessel.mp.mass * v3.len(vessel.properAccel);
     let push = 0;
     if (input === 'throttle' && drive !== undefined) push = Math.min(torqueAt(drive, radius, 1, s.ahead / radius) / radius, s.grip * weight);
-    if (input === 'brake') push = -Math.sign(s.ahead) * Math.min(f.def.wheels.reduce((sum, w) => sum + w.brake, 0), s.grip * weight);
+    if (input === 'brake') push = -Math.sign(s.ahead) * Math.min(f.brakes, s.grip * weight);
     v3.addScaledTo(out.force, out.force, f.fore[0]!, push);
   },
 };

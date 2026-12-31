@@ -1,5 +1,5 @@
 /** Cars on made ground and on decks, and hands at the wheel. */
-import type { ActionArg, SetPoint } from '@/core/contracts/control';
+import type { ActionArg, ControlProfile, SetPoint } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { WheelsModuleState } from '@/core/contracts/machines';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
@@ -38,9 +38,10 @@ interface Hands {
   steer?: number;
   drive?: number;
   brake?: number;
+  crab?: number;
 }
 
-/** Somebody at the wheel of a car on an island of its own, or one put on another's. */
+/** Somebody at the wheel of a car, or at the yoke of an aircraft, on an island of its own or one put on another's. */
 export class Driver {
   constructor(
     readonly s: Setup,
@@ -60,18 +61,27 @@ export class Driver {
     if (!got.accepted) throw new Error(got.reason);
     return this;
   }
+  /** The first place it is driven or flown from. */
+  private get seat(): { part: string; item: string; profile: { number: number; def: ControlProfile } } {
+    for (const { def, instanceId } of this.vessel.parts) {
+      const at = def.form?.stations?.find((s) => s.helm);
+      if (at?.profile) return { part: instanceId, item: at.id, profile: controlProfiles(this.s.defs).get(at.profile)! };
+    }
+    throw new Error('nobody can drive it');
+  }
   sit(): this {
-    return this.say({ kind: 'station', account: this.account, vesselId: this.id, craftId: null, key: { craft: this.id, part: this.vessel.parts[0]!.instanceId }, item: 'driver', number: 1 });
+    const { part, item } = this.seat;
+    return this.say({ kind: 'station', account: this.account, vesselId: this.id, craftId: null, key: { craft: this.id, part }, item, number: 1 });
   }
   leave(): this {
     return this.say({ kind: 'exit', account: this.account });
   }
   hands(h: Hands): this {
-    const { number, def } = controlProfiles(this.s.defs).get('road')!;
-    return this.say({ kind: 'controls', station: 1, controls: { profile: number, values: def.channels.filter((c) => c.by === undefined).map((c) => stepsOf(c, h[c.id as keyof Hands] ?? 0)) } });
+    const { number, def } = this.seat.profile;
+    return this.say({ kind: 'controls', station: 1, controls: { profile: number, values: def.channels.map((c) => (c.by === undefined ? stepsOf(c, h[c.id as keyof Hands] ?? 0) : 0)) } });
   }
   act(action: string, arg: ActionArg = { kind: 'none' }): this {
-    return this.say({ kind: 'act', station: 1, action: controlProfiles(this.s.defs).get('road')!.def.actions.findIndex((a) => a.id === action), arg });
+    return this.say({ kind: 'act', station: 1, action: this.seat.profile.def.actions.findIndex((a) => a.id === action), arg });
   }
   /** A road laid before them, as a plan would. */
   follow(road: SetPoint): this {

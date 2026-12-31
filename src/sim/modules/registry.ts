@@ -578,9 +578,9 @@ export function channelEffect(vessel: Vessel, st: Structure, craft: number, chan
 }
 
 /** What a craft's vessel stood on by the first of its modules that did, `over` in the vessel's axes; null = on nothing they know of. */
-export function stanceOf(st: Structure, craft: number): Stance | null {
-  const out: Stance = { grip: 0, over: { x: 0, y: 0, z: 0 } };
-  for (const run of st.runs.stance) if (run.p.craft === craft && run.kind.stance!(run.def, run.state, out)) return { ...out, over: quat.rotate(run.p.rot, out.over) };
+export function stanceOf(vessel: Vessel, st: Structure, craft: number): Stance | null {
+  const out: Stance = { grip: 0, over: { x: 0, y: 0, z: 0 }, way: 0, tips: { side: 0, ahead: 0, astern: 0 } };
+  for (const run of st.runs.stance) if (run.p.craft === craft && run.kind.stance!(vessel, run.fit, run.def, run.state, out)) return { ...out, over: quat.rotate(run.p.rot, out.over) };
   return null;
 }
 

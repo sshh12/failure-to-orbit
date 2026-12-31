@@ -122,7 +122,15 @@ export interface AssistView {
   /** What one full throw of a channel gives now, N and N m in vessel axes, how fast it comes, s, and its least. Null: nothing is bound. */
   effect(channel: string): { force: Vec3; torque: Vec3; lag: number; min: number } | null;
   /** Wheels, legs, hull: what carries it, the share of a load that holds sideways there, and how fast it goes over that. Null in the air. */
-  support: { mu: number; frame: FrameRef; speed: number } | null;
+  support: {
+    mu: number;
+    frame: FrameRef;
+    speed: number;
+    /** Which way it goes when nobody steers, rad to starboard of the nose. */
+    way: number;
+    /** Tangents of how far the felt weight may lean to either side of that way, along it and against it, until the craft goes over. Null: nobody knows. */
+    tips: { side: number; ahead: number; astern: number } | null;
+  } | null;
   /**
    * A frame as it will be `ahead` seconds from now: exact for a formula and for swell, straight on for a steered craft. In the craft's
    * axes of now, from where its origin will be if it goes straight on; `v` against it.

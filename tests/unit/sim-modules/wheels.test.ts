@@ -1,10 +1,13 @@
 /** Cars as they are driven: parked on a slope and on a deck, stopped, thrown into a bend, up a ramp and onto a ship, on the server and on a page. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { PartKey } from '@/core/contracts/ids';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
+import type { IslandImpl } from '@/sim/island/island';
+import { upsetOf } from '@/sim/island/upset';
 import { holdHere } from '@/sim/support/hold';
 import { box, DECK, DECK_TOP, floatingHull, hullOf, seenFrom, withBoxes, yardSetup } from '../docking/stacks';
 import { islandAt, loadLibrary, replicaAgrees, type Setup, stepBoth } from '../sim-island/helpers';
@@ -40,6 +43,20 @@ describe('left standing', () => {
     d.run(60);
     expect(d.vessel.hold).toBeNull();
     expect(v3.dist(d.place, at)).toBeLessThan(1e-3);
+  });
+
+  it.each([['jeep', 12], ['utility-plane', 4]] as const)('a %s that somebody sits in rolls off a slope of %d degrees, and stands as soon as they put the parking brake on', (vehicle, deg) => {
+    // (By hand alone: a car that helps its driver holds itself.)
+    const rolls = (park: boolean): number => {
+      const d = carOn(lib, 'earth', vehicle, slope(deg)).run(5).sit().act('assist', { kind: 'number', value: 0 }).run(0.2);
+      if (park) d.act('park').run(0.1);
+      const at = d.place;
+      d.run(5);
+      if (park) expect(d.vessel.hold?.kind).toBe('asleep');
+      return v3.dist(d.place, at);
+    };
+    expect(rolls(false)).toBeGreaterThan(5);
+    expect(rolls(true)).toBeLessThan(0.02);
   });
 
   it('it falls asleep there', () => {
@@ -140,25 +157,62 @@ describe('driven', () => {
     }
   });
 
-  it('one that is loaded high goes over when its driver steers it by hand alone, and not when it helps them, hard over or from side to side', () => {
-    const tall = structuredClone(lib);
-    const pickup = tall.parts['pickup']!;
-    const wheels = pickup.modules.find((m) => m.type === 'wheels')!;
-    const high = 1.3;
+  /** A pickup with a load that has its centre of mass so high over the ground, m. */
+  function loaded(high: number): DefLibrary {
+    const defs = structuredClone(onCharge);
+    const pickup = defs.parts['pickup']!;
     Object.assign(pickup, { comOffset: [0, pickup.comOffset![1], high] });
     // (The share of what tips it that is written with every vehicle.)
-    Object.assign(wheels, { lateral: (0.7 * 0.815) / (high + 0.05) });
-    const goesOver = (level: number, speed: number, side: number): boolean => {
-      const d = carOn(tall, 'earth', 'pickup', { surface: 'asphalt' }, { speed }).sit().act('assist', { kind: 'number', value: level });
-      for (let k = 0; k < 5; k++) {
-        d.hands({ steer: k % 2 === 0 ? 1 : side, drive: 0.5 });
-        for (let i = 0; i < 96; i++) if (d.run(1 / 120).island.member('car') === null || d.lean > 45 * DEG) return true;
+    Object.assign(pickup.modules.find((m) => m.type === 'wheels')!, { lateral: (0.7 * 0.815) / (high + 0.05) });
+    return defs;
+  }
+  /** Whether it goes over within so many seconds; `h`: the hands at each second. */
+  function goesOver(d: Driver, seconds: number, h: (t: number) => Parameters<Driver['hands']>[0]): boolean {
+    for (let t = 0; t < seconds; t += 0.8) {
+      d.hands(h(t));
+      for (let i = 0; i < 96; i++) if (d.run(1 / 120).island.member('car') === null || d.lean > 45 * DEG) return true;
+    }
+    return false;
+  }
+
+  it.each([
+    ['earth', 'asphalt'],
+    ['earth', 'regolith'],
+    ['moon', 'concrete'],
+    ['moon', 'regolith'],
+  ])('on %s, on %s, a loaded pickup keeps its wheels down with the wheel hard over at any speed, whatever its pedals do, and backwards too', (bodyId, surface) => {
+    const defs = loaded(1.3);
+    for (const steer of [1, -1]) {
+      for (const pedals of [{ drive: 1 }, { drive: 0.5 }, {}, { drive: -1 }, { brake: 1 }]) {
+        for (const speed of [6, 14, 20, 28, 40]) {
+          const d = carOn(defs, bodyId, 'pickup', { surface }, { speed }).sit();
+          expect(goesOver(d, 4, () => ({ steer, ...pedals })), `${speed} m/s, wheel ${steer}, ${JSON.stringify(pedals)}`).toBe(false);
+        }
       }
-      return false;
-    };
-    for (const side of [1, -1]) {
-      for (const speed of [6, 10, 14, 20, 28, 40]) expect(goesOver(1, speed, side), `${speed} m/s, then ${side}`).toBe(false);
-      expect(goesOver(0, 14, side)).toBe(true);
+      for (const speed of [0, -4, -8]) {
+        const d = carOn(defs, bodyId, 'pickup', { surface }, { speed }).sit();
+        expect(goesOver(d, 5, () => ({ steer, drive: -1 })), `back at ${-speed} m/s, wheel ${steer}`).toBe(false);
+      }
+    }
+  });
+
+  it('steered by hand alone the loaded pickup goes over where it does not when it helps its driver, from side to side too', () => {
+    const weave = (level: number, speed: number): boolean =>
+      goesOver(carOn(loaded(1.3), 'earth', 'pickup', { surface: 'asphalt' }, { speed }).sit().act('assist', { kind: 'number', value: level }), 4, (t) => ({ steer: Math.round(t / 0.8) % 2 === 0 ? 1 : -1, drive: 0.5 }));
+    for (const speed of [6, 10, 14, 20, 28, 40]) expect(weave(1, speed), `${speed} m/s`).toBe(false);
+    expect(weave(0, 14)).toBe(true);
+  });
+
+  it('braked on the Moon it stops along its way, however hard, and does not turn its tail to the front', () => {
+    for (const surface of ['asphalt', 'regolith']) {
+      for (const drive of [-0.06, -0.14, -0.3, -1]) {
+        const what = `${surface}, pedal ${drive}`;
+        const d = carOn(onCharge, 'moon', 'jeep', { surface }, { speed: 30 }).sit().hands({ drive });
+        let turned = 0;
+        for (let i = 0; i < 40 * 120 && v3.len(d.over) > 1; i++) turned -= d.run(1 / 120).vessel.w.z / 120;
+        expect(Math.abs(turned), what).toBeLessThan(20 * DEG);
+        expect(d.lean, what).toBeLessThan(10 * DEG);
+      }
     }
   });
 
@@ -254,6 +308,65 @@ describe('driven', () => {
     expect(carOn(lib, 'moon', 'jeep', { surface: 'regolith' }).run(3).sit().hands({ drive: 1 }).run(4).over.y).toBeLessThan(0.01);
   });
 
+  /** The jeep with other wheels. */
+  function jeepWith(drive: object, steer: object = {}): DefLibrary {
+    const defs = structuredClone(onCharge);
+    const wheels = defs.parts['jeep']!.modules.find((m) => m.type === 'wheels')!;
+    Object.assign(wheels.drive!, drive);
+    Object.assign(wheels.steer!, steer);
+    return defs;
+  }
+
+  it('up a hill of humps that let two wheels at a time hang in the air one motor for all wheels gets nowhere; with locked wheels, or a motor in each, it goes up', () => {
+    const humps: Country = { surface: 'packed-soil', height: (e, n) => n * Math.tan(12 * DEG) + 0.25 * Math.sin((Math.PI * e) / 1.61) * Math.sin((Math.PI * n) / 2.46) };
+    const climbs = (mode: string): { way: number; apart: number } => {
+      const d = carOn(jeepWith({ mode }), 'earth', 'jeep', humps, { over: 0.3 }).run(3).sit();
+      const from = d.north;
+      let apart = 0;
+      d.hands({ drive: 1 }).run(4, () => void (apart = Math.max(apart, Math.max(...d.wheels.spin) - Math.min(...d.wheels.spin))));
+      return { way: d.north - from, apart };
+    };
+    expect(climbs('open').way).toBeLessThan(1);
+    const [locked, hub] = [climbs('locked'), climbs('hub')];
+    expect(locked.way).toBeGreaterThan(6);
+    expect(hub.way).toBeGreaterThan(6);
+    // Those that turn as one do so, but for what the shaft gives.
+    expect(locked.apart).toBeLessThan(hub.apart / 2);
+  });
+
+  it.each([30, 90, 180])('with all wheels turned by %d degrees it drives off that way, keeps its nose where it was, and is held to its speed and braked there', (deg) => {
+    const defs = jeepWith({ mode: 'hub' }, { crab: true });
+    defs.parts['jeep']!.modules.find((m) => m.type === 'wheels')!.bind!['crab'] = { channel: 'crab' };
+    (defs.controls!['road']!.channels as object[]).push({ id: 'crab', range: 'angle', bits: 16, rest: 'latched', unmanned: 'hold', group: 'crab' });
+    const crab = deg * DEG;
+    const d = carOn(defs, 'earth', 'jeep').run(2).sit().hands({}).run(0.1).hands({ crab }).run(6);
+    const along = (): { ahead: number; aside: number } => {
+      const { x, y } = d.over;
+      return { ahead: x * Math.sin(crab) + y * Math.cos(crab), aside: x * Math.cos(crab) - y * Math.sin(crab) };
+    };
+    d.hands({ crab, drive: 0.5 });
+    let turned = 0;
+    d.run(3, () => void (turned -= d.vessel.w.z / 120));
+    const { ahead, aside } = along();
+    expect(ahead).toBeGreaterThan(8);
+    expect(Math.abs(aside)).toBeLessThan(0.3);
+    expect(Math.abs(turned)).toBeLessThan(5 * DEG);
+    // Let go it rolls on; it is not taken for one that stands.
+    d.hands({ crab }).run(1);
+    expect(along().ahead).toBeGreaterThan(0.8 * ahead);
+    d.hands({ crab, drive: -1 }).run(4);
+    expect(v3.len(d.over)).toBeLessThan(0.05);
+  });
+
+  it('a wheel in the air turns on as fast as it runs', () => {
+    const d = carOn(lib, 'earth', 'jeep', {}, { over: 40, speed: 20 }).sit().act('assist', { kind: 'number', value: 0 }).hands({}).run(0.2);
+    const [spin, from] = [d.wheels.spin[0]!, d.wheels.turn[0]!];
+    expect(spin).toBeGreaterThan(10);
+    d.run(0.05);
+    const turned = d.wheels.turn[0]! - from;
+    expect(turned - 2 * Math.PI * Math.floor(turned / (2 * Math.PI))).toBeCloseTo(0.05 * spin, 1);
+  });
+
   it('climbs ten degrees of loose dust on the Moon, and digs itself in on thirty', () => {
     const climb = (deg: number): number => carOn(onCharge, 'moon', 'jeep', { ...slope(deg), surface: 'regolith' }).run(3).sit().hands({ drive: 1 }).run(10).over.y;
     expect(climb(10)).toBeGreaterThan(0.5);
@@ -346,5 +459,78 @@ describe('up a ramp and onto a deck, for a page as for the server', () => {
     const { y, z } = seenFrom(server, 'hull', 'car');
     expect(y).toBeGreaterThan(-40);
     expect(Math.abs(z - DECK_TOP)).toBeLessThan(0.1);
+  });
+});
+
+describe('set upright', () => {
+  /** A car let fall on its side or its roof, `turn` degrees about its length, and asleep there; and what somebody beside it asks. */
+  function lying(defs: DefLibrary, bodyId: string, car: string, turn: number, country: Country = { surface: 'grass' }, beside?: Spot): { d: Driver; key: PartKey; upset: ReturnType<typeof upsetOf> } {
+    const d = carOn(defs, bodyId, car, country, { over: turn === 180 ? 2.1 : 1.3 });
+    if (beside) d.island.add(parked(d.s, bodyId, 'pickup', beside, 'other'));
+    d.vessel.q = quat.normalize(quat.mul(d.vessel.q, quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, turn * DEG)));
+    d.run(30);
+    return { d, key: { craft: 'car', part: d.vessel.parts[0]!.instanceId }, upset: upsetOf(d.island as IslandImpl) };
+  }
+
+  it.each(CARS.flatMap((car) => ['earth', 'moon'].flatMap((bodyId) => [90, -90, 180].map((turn) => [car, bodyId, turn] as const))))('a %s on %s that lies turned over by %d degrees comes over its edge within seconds, stands and sleeps', (car, bodyId, turn) => {
+    const { d, key, upset } = lying(onCharge, bodyId, car, turn);
+    expect(d.vessel.hold?.kind).toBe('asleep');
+    expect(d.lean).toBeGreaterThan(80 * DEG);
+    expect(upset.is(key)).toBe(true);
+    expect(upset.why(key)).toBeNull();
+    upset.right(key);
+    let up = 0;
+    while (d.lean > 20 * DEG && up < 10) up += d.run(0.05) ? 0.05 : 0;
+    expect(up).toBeGreaterThan(1.5);
+    expect(up).toBeLessThan(turn === 180 ? 5 : 3);
+    d.run(10);
+    expect(d.lean).toBeLessThan(3 * DEG);
+    expect(d.vessel.hold?.kind).toBe('asleep');
+    expect(d.wheels.broken).not.toContain(true);
+    expect(upset.is(key)).toBe(false);
+    expect(upset.why(key)).not.toBeNull();
+  });
+
+  it('on the side of a hill it stays where it was set down, and does not go over again', () => {
+    const { d, key, upset } = lying(lib, 'earth', 'jeep', 90, { surface: 'grass', height: (east) => east * Math.tan(12 * DEG) });
+    expect(upset.is(key)).toBe(true);
+    upset.right(key);
+    d.run(12);
+    expect(d.lean).toBeLessThan(20 * DEG);
+    expect(d.vessel.hold?.kind).toBe('asleep');
+  });
+
+  it('not while it moves', () => {
+    const { d, key, upset } = lying(lib, 'earth', 'jeep', 90);
+    d.vessel.hold = null;
+    expect(upset.why(key)).toMatch(/moving/);
+    d.run(5);
+    expect(upset.why(key)).toBeNull();
+  });
+
+  it('not where another car stands in its way, which is the side its wheels are on', () => {
+    const why = (east: number): string | null => {
+      const { key, upset } = lying(lib, 'earth', 'jeep', 90, {}, { east });
+      expect(upset.is(key)).toBe(true);
+      return upset.why(key);
+    };
+    expect(why(-2.4)).toMatch(/in the way/);
+    expect(why(4)).toBeNull();
+  });
+
+  it('a page is told that it is done and sees it come over as the server does', () => {
+    const { d: { s, island: server }, key } = lying(lib, 'earth', 'jeep', 90);
+    server.recordOps = true;
+    const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
+    // (A page cannot do it by itself.)
+    upsetOf(replica as IslandImpl).right(key);
+    expect(replica.member('car')!.vessel.hold?.kind).toBe('asleep');
+    const pending: AppliedOp[] = [];
+    upsetOf(server as IslandImpl).right(key);
+    for (let i = 0; i < 10 * 120; i++) {
+      stepBoth(server, replica, pending);
+      if (i % 4 === 3) expect(replicaAgrees(server, replica), `+${i}`).toBeNull();
+    }
+    expect(new Driver(s, replica).lean).toBeLessThan(3 * DEG);
   });
 });

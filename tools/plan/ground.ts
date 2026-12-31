@@ -157,7 +157,7 @@ export function groundRig(defs: DefLibrary, vehicle: string): GroundRig {
   const levers = (throttle: number, brake: number, steer: number): void => {
     const { number, def } = station().profile;
     const asked: Record<string, number> = { drive: throttle, brake, steer };
-    say({ kind: 'controls', station: 1, controls: { profile: number, values: def.channels.filter((c) => c.by === undefined).map((c) => stepsOf(c, asked[c.id] ?? 0)) } });
+    say({ kind: 'controls', station: 1, controls: { profile: number, values: def.channels.map((c) => (c.by === undefined ? stepsOf(c, asked[c.id] ?? 0) : 0)) } });
   };
   const step = (): void => {
     island.step();

@@ -25,7 +25,7 @@ export function assistView(vessel: Vessel, env: () => VesselEnvironment, dt: num
   const axis = (x: number, y: number, z: number): Vec3 => quat.rotate(vessel.q, { x, y, z });
   const inAxes = (x: Vec3): Vec3 => quat.rotateInv(vessel.q, x);
   let stood: Stance | null | undefined;
-  const stance = (): Stance | null => (stood === undefined ? (stood = stanceOf(structureOf(vessel), craft)) : stood);
+  const stance = (): Stance | null => (stood === undefined ? (stood = stanceOf(vessel, structureOf(vessel), craft)) : stood);
   return {
     dt,
     profile,
@@ -62,7 +62,7 @@ export function assistView(vessel: Vessel, env: () => VesselEnvironment, dt: num
       if (on === null && !vessel.contact.anyContact && vessel.hold === null) return null;
       const { surfaceFriction, bodyId } = env();
       // (What it rolls over is known by its frame once it rests on it.)
-      return { mu: on?.grip ?? surfaceFriction, frame: vessel.hold?.frame ?? { kind: 'body', body: bodyId }, speed: v3.len(on?.over ?? vessel.aero.airVelocity) };
+      return { mu: on?.grip ?? surfaceFriction, frame: vessel.hold?.frame ?? { kind: 'body', body: bodyId }, speed: v3.len(on?.over ?? vessel.aero.airVelocity), way: on?.way ?? 0, tips: on?.tips ?? null };
     },
     frame(ref, ahead = 0) {
       const f = frames(ref, ahead);

@@ -80,6 +80,8 @@ export interface WheelsModuleState {
   /** What the brakes held with when it last was free, N m; and whether the wheels are about something: their vessel does not sleep. */
   held: number;
   busy: boolean;
+  /** Seconds left in which hands turn their vehicle over onto its wheels; 0 = nobody does. */
+  righted: number;
 }
 
 // ------------------------------------------------------------------------------------------------ afloat
