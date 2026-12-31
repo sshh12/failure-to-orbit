@@ -12,7 +12,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { mayUse } from '@/core/rights';
 import { spanText } from '@/core/spans';
 import { facing } from '@/sim/person/heading';
-import { findCraft, linked, may } from './access';
+import { craftToFly, findCraft, linked, may } from './access';
 import type { UniverseCore } from './core';
 import { crowded, hipsAt, partOf, personOf, seatsIn, seatTaken, standAt, vehicleOf, type SeatPlace, type Standing } from './persons';
 import { arriveAt } from './places';
@@ -276,7 +276,7 @@ function nearestPlace(u: UniverseCore, who: AccountId, frame: FrameRef, p: Vec3)
 
 /**
  * A place in a craft, by its name or the first that is free. A part that has a shape is sat down in by whoever is near it, wherever
- * their player is; one without a shape is flown from anywhere by whoever may take the craft.
+ * their player is, but for the helm of a ship that is theirs; one without a shape is flown from anywhere by whoever may take the craft.
  */
 function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: string | undefined): Entry {
   const who = pilot.accountId;
@@ -293,7 +293,9 @@ function atStation(u: UniverseCore, pilot: PilotRec, craft: CraftId, item: strin
   if (free.length === 0) return refuse(item === undefined ? `Every seat of ${found.name} is taken` : 'Somebody sits there');
   // Whoever names no place flies it, if they can.
   const order = item === undefined ? [...free.filter((s) => s.helm), ...free.filter((s) => !s.helm)] : free;
-  const near = order.find((s) => !hasShape(u, s.key) || withinReach(u, who, s));
+  // (A ship of their own, or one that is lent to them, is flown from the menu wherever it is.)
+  const flies = lent?.ok || craftToFly(u, row.rec, who)?.ownerId === who;
+  const near = order.find((s) => !hasShape(u, s.key) || (flies && s.helm) || withinReach(u, who, s));
   if (!near) return refuse('You are too far away: go there first');
   // (Which one is free where it is flown from the ship itself knows best.)
   const place = item === undefined && near.helm && !hasShape(u, near.key) ? null : near;
