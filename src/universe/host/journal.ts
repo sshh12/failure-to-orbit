@@ -125,8 +125,10 @@ export function journalAdd(host: HostImpl, h: HostedIsland, vessel: Vessel, opti
 export function addMember(host: HostImpl, h: HostedIsland, vessel: Vessel, options: AddOptions): IslandMember {
   journalAdd(host, h, vessel, options);
   // (A copy made for an island of another clock leaves the vessel itself where it is.)
-  if (!host.clones.has(vessel)) host.home.delete(vessel.id);
-  else markCopy(host, h.id, vessel.id, true);
+  if (!host.clones.has(vessel)) {
+    // (What was done to it out there since the last batch goes into its document all the same.)
+    if (host.home.delete(vessel.id) && host.farWritten.get(vessel.id)?.object.vessel !== vessel) host.deeds.add(vessel.id);
+  } else markCopy(host, h.id, vessel.id, true);
   return h.island.add(vessel, options);
 }
 

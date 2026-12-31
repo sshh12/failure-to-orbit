@@ -4,7 +4,7 @@
  */
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
-import { type FlowAsk, type FlowEnd, flowEnds, routeFlows, settleFlows, startFlow } from '../assembly/flow';
+import { endFlow, type FlowAsk, type FlowEnd, flowEnds, routeFlows, settleFlows, startFlow } from '../assembly/flow';
 import type { ReachInput } from '../assembly/types';
 import type { Flow } from '@/core/contracts/assembly';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -13,7 +13,7 @@ import { applyTensor, computeMassProps } from './massProps';
 import type { Vessel } from './types';
 
 /** (No port of a vessel has a valve somebody could have shut.) */
-const pipesOf = (v: Vessel): ReachInput => ({ assemblies: [v], berths: [], shut: () => false });
+export const pipesOf = (v: Vessel): ReachInput => ({ assemblies: [v], berths: [], shut: () => false });
 
 /** What the pilots are told of a pump that has ended, or was stopped. */
 export const flowEnded = (v: Vessel, ut: number, flow: Flow, why: FlowEnd['why'] | 'stopped', resource: ResourceId | null): SimEvent => ({ type: 'flowEnded', ut, vesselId: v.id, from: flow.from, to: flow.to, why, resource });
@@ -24,7 +24,7 @@ export function pump(v: Vessel, tick: number): FlowEnd[] {
   if (flows.length === 0) return [];
   // (A vessel that has come to a clock that is behind its last goes on from here.)
   for (const f of flows) f.settled = Math.min(f.settled, tick);
-  const runs = flows.some((f) => f.settled < tick);
+  const runs = flows.some((f) => f.settled < tick && f.rate > 0);
   if (!runs) return settleFlows(pipesOf(v), flows, tick);
   computeMassProps(v);
   const { com } = v.mp;
@@ -54,9 +54,16 @@ export function startPump(v: Vessel, ask: FlowAsk, tick: number, name: (r: Resou
 /** Stop one at `tick`; null = it runs no more. */
 export function stopPump(v: Vessel, id: number, tick: number): Flow | null {
   pump(v, tick);
-  const flow = v.flows.find((f) => f.id === id);
+  const flow = v.flows.find((f) => f.id === id && f.rate > 0);
   if (flow === undefined) return null;
-  v.flows.splice(v.flows.indexOf(flow), 1);
+  endFlow(v.flows, flow);
   routeFlows(pipesOf(v), v.flows);
   return flow;
+}
+
+/** The tank at the other end of its line is booked, or there is none any more: nothing is left of the pump. Null = there was none; else whether it still ran. */
+export function dropPump(v: Vessel, id: number, tick: number): { flow: Flow; ran: boolean } | null {
+  const ran = stopPump(v, id, tick) !== null;
+  const at = v.flows.findIndex((f) => f.id === id);
+  return at < 0 ? null : { flow: v.flows.splice(at, 1)[0]!, ran };
 }

@@ -54,12 +54,22 @@ export interface Flow {
   to: CraftId;
   /** Shares of the mass, sum 1: a ship is given what its engines burn, in one pump. */
   mix: { resource: ResourceId; share: number }[];
-  /** kg/s of all together: the least of the ports on the way. */
+  /** kg/s of all together: the least of the ports on the way. 0 = it has ended, and `left` is what was not pumped. */
   rate: number;
   /** kg still wanted; null = until full. */
   left: number | null;
   settled: number;
   by: PrincipalId;
+  /** It ends in a settlement's tank. Such a pump stays when it has ended, until whoever keeps the tank has booked it. */
+  line?: TankLine;
+}
+
+/** The line of a ship to a settlement, whatever clock the ship is on: from its port to the settlement's. */
+export interface TankLine {
+  own: PartKey;
+  host: PartKey;
+  /** kg/s the ports of the settlement let through. */
+  rate: number;
 }
 
 /** One connected electrical network: charge moves on a line between events, so it needs no step. */
