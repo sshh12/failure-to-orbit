@@ -196,12 +196,17 @@ describe('inputs, backoff', () => {
   });
 
   it('an acknowledged range of six million inputs is done at once, and late applications are not kept for ever', () => {
-    const w = new InputWindow();
-    for (let i = 0; i < 100; i++) w.add(1, new Uint8Array([0]), i);
-    const t0 = performance.now();
-    w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
-    expect(performance.now() - t0).toBeLessThan(20);
-    expect(w.message()).toBeNull();
+    // (The least of several: a pause of the machine is no walk over the range, which every one of them would pay for.)
+    let least = Infinity;
+    for (let k = 0; k < 5; k++) {
+      const w = new InputWindow();
+      for (let i = 0; i < 100; i++) w.add(1, new Uint8Array([0]), i);
+      const t0 = performance.now();
+      w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
+      least = Math.min(least, performance.now() - t0);
+      expect(w.message()).toBeNull();
+    }
+    expect(least).toBeLessThan(20);
     const v = new InputWindow();
     for (let i = 0; i < 1000; i++) v.add(1, new Uint8Array([0]), i);
     v.acknowledge({ type: 'inputAck', marginMs: null, stamped: [], late: Array.from({ length: 1000 }, (_, i) => ({ seq: i + 1, appliedTick: i + 5 })) });

@@ -12,6 +12,7 @@ import { FarSet } from '@/sim/island';
 import { structureOf } from '@/sim/vessel';
 import { CensusBook, HostMessages, relevantIdsOf } from '@/universe/messages';
 import type { NearTier } from '@/universe/near';
+import { timed } from '../support/speed';
 import { circular, rig, rulesWith, TPS, type Rig } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { place, stand } from './parked';
@@ -134,7 +135,7 @@ describe('a field of parked ships', () => {
     expect(await lag(500_000)).toBe(2 * TPS);
   });
 
-  it('three thousand of them take less than ten milliseconds of a second of flight from the host of the one who flies among them', async () => {
+  timed('three thousand of them take less than ten milliseconds of a second of flight from the host of the one who flies among them', async () => {
     /** What a second of a powered hover over the middle of the field takes, ms: the least of several, whatever else the machine does. */
     const second = async (side: number): Promise<number> => {
       const rg = await hostRig();

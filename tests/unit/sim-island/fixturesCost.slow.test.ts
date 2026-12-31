@@ -1,10 +1,11 @@
 /** Whoever stands in a town asks for this 120 times a second, on the server and on the page. */
-import { expect, it } from 'vitest';
+import { expect } from 'vitest';
 import { v3 } from '@/core/math/vec3';
+import { timed } from '../../support/speed';
 import { islandAt, loadLibrary, setup } from './helpers';
 import { block, Documents, fly, lander, near, ROOF, siteOn, withTown } from './town';
 
-it('a town of twelve modules costs a craft that stands on it less than 80 us a tick', async () => {
+timed('a town of twelve modules costs a craft that stands on it less than 80 us a tick', async () => {
   const s = setup(await loadLibrary());
   const site = siteOn(s, 'moon');
   // The least of many short runs: what else the machine does only adds to it.
