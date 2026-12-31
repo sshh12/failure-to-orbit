@@ -36,6 +36,7 @@ import {
   PROFILE_LEVELS,
   PROFILE_SAMPLES,
   seaUnder,
+  shore,
   stepLoose,
   surfaceHeight,
   SURFACE_ROWS,
@@ -347,7 +348,7 @@ interface Canopy extends LooseCanopy {
   ground: Surface | null;
   landed: boolean;
   /** The ground there by the terrain's own heights, and when it was last looked at. */
-  own: Surface | null;
+  own: (Surface & { relief: { ground: Lattice } }) | null;
   looked: number;
   /** Whether its craft touches the ground or the sea, and what it stands on, dry. */
   touches: boolean;
@@ -672,20 +673,23 @@ export class CanopyField {
     if (kind !== 'surface' || !(c.loose || c.touches)) return null;
     const body = this.defs.bodies[bodyId]!;
     const p = v3.add(origin, c.pos);
-    let ground = c.own ?? c.ground;
-    if (c.own && this.waterOver(c.own, dom, c.pos) > 0) {
-      // (Its craft is dry over water: it stands on something the terrain does not know, a deck.)
-      ground = c.stand && c.load && this.waterOver(c.own, dom, c.load.pos) > 0 ? c.stand : null;
+    const deep = c.own ? this.waterOver(c.own, dom, c.pos) : Infinity;
+    // (Its craft is dry over water: it stands on something the terrain does not know, a deck.)
+    const deck = c.own && deep > 0 && c.stand && c.load && this.waterOver(c.own, dom, c.load.pos) > 0 ? c.stand : null;
+    let s = deck ?? c.own ?? c.ground;
+    if (!s && !body.ocean) s = level(p, v3.normalize(p), -FAR_BELOW);
+    if (!s || (!deck && c.own && body.ocean)) {
+      const sea = seaUnder(body.ocean!, body.mu, body.radius, p, ut, c.depth, deep);
+      s = s ? shore(s, sea, p, deep > 0) : sea;
     }
-    if (!ground && !body.ocean) ground = level(p, v3.normalize(p), -FAR_BELOW);
-    const s = ground ?? seaUnder(body.ocean!, body.mu, body.radius, p, ut, c.depth, c.own ? this.waterOver(c.own, dom, c.pos) : Infinity);
     return { ...s, foot: v3.sub(s.foot, origin) };
   }
 
   /** Depth of the calm sea at a point, m: over the ground `s` that stands on the body. */
   private waterOver(s: Surface, dom: DomainFrame, p: Vec3): number {
     const { ocean, radius } = this.defs.bodies[dom.state.bodyId]!;
-    return ocean ? radius + ocean.seaLevel - v3.len(s.foot) - surfaceHeight(s, v3.sub(v3.add(dom.state.origin, p), s.foot)) : 0;
+    const at = v3.add(dom.state.origin, p);
+    return ocean ? radius + ocean.seaLevel - v3.len(at) + clearance(at, s) : 0;
   }
 
   /** Has the terrain tell the ground a loose canopy comes down on: its own, not its craft's. */
@@ -696,7 +700,7 @@ export class CanopyField {
     c.looked = ut;
     const p = v3.add(origin, c.pos);
     if (c.own) {
-      const { i, j, ground } = c.own.relief!;
+      const { i, j, ground } = c.own.relief;
       const d = v3.sub(p, c.own.foot);
       return ground.check(Math.round(v3.dot(d, i)), Math.round(v3.dot(d, j)), SAME);
     }
