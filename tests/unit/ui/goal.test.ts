@@ -30,7 +30,7 @@ afterEach(() => page.close());
 
 const panel = (): string => sees('.goal-panel');
 const step = (): string => sees('.gstep');
-/** Knows a way to everything, as likely as it is told: down to the ground it only waits. */
+/** Knows a way to everything, as likely as it is told: it only waits. */
 const waysEverywhere = (p: number): Plan => (state, caps, world, goal, now) => {
   const answer = plan(state, caps, world, { kind: 'hold', seconds: 600 }, now);
   if (!answer.ok) return answer;
@@ -39,15 +39,15 @@ const waysEverywhere = (p: number): Plan => (state, caps, world, goal, now) => {
 
 describe('where to', () => {
   it('is three taps from a flight to Auto that lands there', async () => {
-    const { errors } = await fly(defs, LANDER, { planner: waysEverywhere(0.9), size: PHONE });
+    const { errors } = await fly(defs, LANDER, { size: PHONE });
     expect(panel()).toBe('');
     await tap(AUTO);
     expect(panel()).toContain('Moon, below you');
     await tap(row('below reach'));
-    expect(panel()).toContain('About 9 in 10');
+    expect(panel()).toMatch(/About \d+ in \d+.*Brake to land.*Set down.*Uses [\d,]+ m\/s of/);
     await tap(on('auto'));
     expect(panel()).toBe('');
-    expect(step()).toContain('AUTO');
+    expect(step()).toMatch(/AUTO Coasting.*Then: +Brake out of orbit/);
     expect(sees(AUTO)).toContain('Take over');
     expect(errors).toEqual([]);
   });

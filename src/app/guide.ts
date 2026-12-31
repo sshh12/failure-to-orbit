@@ -3,9 +3,12 @@
  * it would do becomes one instruction at a time, a bracket on the ball and a mark at the throttle. Nothing is sent. It goes by what the
  * craft does and never by what was asked for, so a slow hand, a late press or a way of the player's own leads on as well.
  */
+import type { ActionArg } from '@/core/contracts/control';
 import type { ButtonAction, SasMode } from '@/core/contracts/controls';
+import type { PartKey } from '@/core/contracts/ids';
+import type { DockingPortState } from '@/core/contracts/modules';
 import type { FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
-import type { SimSnapshot } from '@/core/contracts/sim';
+import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -86,6 +89,10 @@ interface Wants {
   /** Number of the stage that is fired now. */
   stage: number | null;
   undock: boolean;
+  /** Its legs down. */
+  legs: boolean;
+  /** Its docking port open. */
+  port: PartKey | null;
   steady: boolean;
   hold: SasMode | null;
   /** On, or off again; null: as they are. */
@@ -107,7 +114,7 @@ export class Guide {
   private readonly record: GoalRecord;
   private readonly flyer: Flyer;
   private channels: Readonly<Record<string, number>> = {};
-  private wants: Wants = { stage: null, undock: false, steady: false, hold: null, thrusters: null };
+  private wants: Wants = { stage: null, undock: false, legs: false, port: null, steady: false, hold: null, thrusters: null };
   private firedAt = -Infinity;
   /** Where a hand is to have the lever. */
   private wanted = 0;
@@ -175,12 +182,12 @@ export class Guide {
     }
     if (this.skip !== null && tick >= this.skip) this.skip = null;
     const { leg } = this.record;
-    for (const wish of this.flyer.step(ghostly(seen))) {
+    for (const wish of this.flyer.step(ghostly(seen, leg?.kind === 'ascend'))) {
       switch (wish.kind) {
         case 'fly':
           this.channels = wish.out.channels;
           for (const p of wish.out.setPoints) if (p.kind === 'value' && p.id === 'cutAtKg') this.cutAt = p.value;
-          for (const { action, arg } of wish.out.acts) this.ask(action, arg.kind === 'number' ? arg.value : 0, seen);
+          for (const { action, arg } of wish.out.acts) this.ask(action, arg, seen);
           break;
         case 'plan':
           this.burnt();
@@ -207,7 +214,8 @@ export class Guide {
     if (this.record.leg?.kind !== leg?.kind) {
       this.skip = null;
       this.burnt();
-      wants.thrusters = null;
+      wants.thrusters = wants.port = null;
+      wants.legs = false;
     }
     this.wanted = this.byHand();
     this.aims = this.flyer.aims;
@@ -231,12 +239,15 @@ export class Guide {
     return (this.low = Math.max(LEVER, Math.min(1, (left / BY_HAND - least) / Math.max(0.01, 1 - least))));
   }
 
-  private ask(action: string, value: number, { state, tick, value: of }: FlyerView): void {
+  private ask(action: string, arg: ActionArg, { state, tick, value: of }: FlyerView): void {
     const { wants } = this;
+    const value = arg.kind === 'number' ? arg.value : 0;
     // (An engine that nobody lights, because the burn is not for a hand, is not a dead one.)
     if (action === 'stage' && this.cutAt !== null && this.channels['throttle']! > 0 && this.have <= SHUT) return;
     if (action === 'stage' && tick - Math.max(this.firedAt, this.openedAt) > FIRES * TICKS_PER_SECOND) wants.stage = of('stage');
     else if (action === 'undock') wants.undock = true;
+    else if (action === 'gear') wants.legs = true;
+    else if (action === 'armPort' && arg.kind === 'partNumber') wants.port = arg.key;
     else if (action === 'assist') wants.steady = value > 0;
     else if (action === 'holdMode') wants.hold = HOLD_MODES[value] ?? null;
     else if (action === 'rcs') wants.thrusters = state.configuration['rcs'] === false;
@@ -255,10 +266,12 @@ export class Guide {
     }
     // (Done once, it is the player's to do otherwise.)
     const { wants } = this;
-    const { sasEnabled, sasMode, sasModesAvailable, rcsEnabled } = s.readouts;
+    const { sasEnabled, sasMode, sasModesAvailable, rcsEnabled, legsDeployed } = s.readouts;
     if (sasEnabled) wants.steady = false;
     if (sasMode === wants.hold || !sasModesAvailable.some((m) => m === wants.hold)) wants.hold = null;
     if (rcsEnabled === wants.thrusters) wants.thrusters = null;
+    if (legsDeployed !== false) wants.legs = false;
+    if (wants.port !== null && !(ship && isShut(ship, wants.port))) wants.port = null;
     const { throttle } = s.appliedControls;
     if (throttle > SHUT && this.have <= SHUT) this.openedAt = this.seenAt;
     this.have = throttle;
@@ -297,6 +310,8 @@ export class Guide {
       return card('do', full ? 'Open the throttle' : `Throttle to ${Math.max(1, Math.round(want * 100))} %`, full ? 'All the way: the mark at the throttle shows where.' : 'To the mark at the throttle.', o.keyOf(act));
     }
     if (wants.stage !== null) return card('do', 'Stage now', doing, o.keyOf({ kind: 'stage' }));
+    if (wants.legs) return card('do', 'Let down the legs', 'The ship is to stand on them.', o.buttonOf('toggleLegs'));
+    if (wants.port !== null) return card('do', 'Open the docking port', 'A closed one takes hold of nothing.', o.buttonOf('ui:dock'));
     if (wants.undock) return card('do', 'Undock', 'Let go of the port, and it slides away.', o.buttonOf('ui:dock'));
     if (wants.thrusters !== null) return card('do', `Switch the thrusters ${wants.thrusters ? 'on' : 'off'}`, wants.thrusters ? 'They turn and slide the ship where its engines do not.' : 'The ship drifts now, and each push of theirs would change its way.', o.keyOf({ kind: 'rcsOn' }));
     if (turn !== null) {
@@ -354,8 +369,16 @@ export class Guide {
   }
 }
 
-/** What the ghost sees: every lever is its own, but the nose is led by a hand, and what that presses is no word against it. */
-function ghostly(view: FlyerView): FlyerView {
-  const own: Readonly<Record<string, number>> = { stage: 0, lock: 0, fine: 0, 'hands:attitude': 1 };
+function isShut(ship: VesselSnapshot, { craft, part }: PartKey): boolean {
+  const port = ship.parts.find((p) => p.craftId === craft && p.instanceId === part)?.modules.find((m): m is DockingPortState => m.type === 'dockingPort');
+  return port?.armed === false;
+}
+
+/**
+ * What the ghost sees: every lever is its own, and what a hand presses is no word against it. `led`: that the nose is led by a hand, for a
+ * climb, which would else take a late turn for a stage that has failed; a landing would take it for the choice of another place.
+ */
+function ghostly(view: FlyerView, led: boolean): FlyerView {
+  const own: Readonly<Record<string, number>> = { stage: 0, lock: 0, fine: 0, 'hands:attitude': led ? 1 : 0 };
   return { ...view, value: (name) => own[name] ?? view.value(name) };
 }

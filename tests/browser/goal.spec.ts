@@ -70,7 +70,7 @@ const small = (page: Page): Promise<string[]> =>
       .map(({ e, r }) => `${e.textContent || e.tagName} ${Math.round(r.width * scale)}x${Math.round(r.height * scale)}`);
   });
 
-test('an order in three taps, a refusal that names what is missing, and the ship back with one', async ({ browser }) => {
+test('Auto, land there: three taps, and the ship back with one', async ({ browser }) => {
   test.setTimeout(300_000);
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
@@ -84,16 +84,12 @@ test('an order in three taps, a refusal that names what is missing, and the ship
   await saveScreenshot(page, SHOTS, 'sheet');
 
   await tap(page, '[data-row="below reach"] .pick', 'Land here');
-  await expect(panel).toHaveAttribute('data-state', /ready|refused/);
-  await saveScreenshot(page, SHOTS, 'land');
-  // (Where the autopilot has no way down yet it says so, and offers the next best thing under the same thumb.)
-  if ((await panel.getAttribute('data-state')) === 'refused') await expect(panel).toContainText('Not possible. ');
+  await expect(panel).toHaveAttribute('data-state', 'ready');
+  await expect(panel).toContainText('Brake to land');
+  await expect(panel).toContainText('Set down');
   expect(await small(page)).toEqual([]);
-  if ((await panel.getAttribute('data-state')) === 'refused') {
-    await tap(page, '[data-focus="goal-instead"]');
-    await expect(panel).toHaveAttribute('data-state', 'ready');
-  }
   await saveScreenshot(page, SHOTS, 'plan');
+
   await tap(page, '[data-focus="goal-auto"]');
   const step = page.getByTestId('goal-step');
   await expect(step).toContainText('AUTO');
@@ -104,6 +100,24 @@ test('an order in three taps, a refusal that names what is missing, and the ship
   await tap(page, '[data-focus="goal-step-takeOver"]');
   await expect(step).toContainText('You have the ship.');
   await saveScreenshot(page, SHOTS, 'yours');
+  expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+  await context.close();
+});
+
+test('what cannot be done says on the phone what is missing', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  await open(page, '/?scenario=fleet-solstice-kestrel');
+  const panel = page.getByTestId('goal-panel');
+  await tap(page, '.gpilot', 'Auto');
+  await expect(page.locator('[data-row="body moon reach"]')).toContainText('No landing legs.');
+  await tap(page, '[data-row="body moon orbit"] .pick');
+  await expect(panel).toHaveAttribute('data-state', 'refused');
+  await expect(panel).toContainText(/Not possible\. .*m\/s short/);
+  await expect(page.locator('[data-focus="goal-auto"]')).toHaveCount(0);
+  expect(await small(page)).toEqual([]);
+  await saveScreenshot(page, SHOTS, 'refused');
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   await context.close();
 });
