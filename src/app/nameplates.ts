@@ -56,9 +56,11 @@ const CHAR = 0.56 * FONT;
 const PLATE_H = 2 * 1.26 * FONT + 0.4;
 const PAD_X = 1.4;
 const CLEAR = 1.2;
-/** On a phone the arrow stands at least so far from the middle, where the own ship is, to have its words; and it stays as it is so long, s. */
+/** On a phone the arrow stands at least so far from the middle, where the own ship is, to have its words. It says more, or stands nearer, when there has been room for that so long, s, and some to spare. */
 const ASIDE = 4;
-const STAYS = 1;
+const ROOM_FOR = 0.3;
+const GAP = 0.4;
+const TO_SPARE = 3;
 /** On a phone no word is smaller, px (phoneStyles.ts). */
 const LEAST_PX = 11;
 
@@ -114,10 +116,13 @@ function hidden(eye: Vec3, to: Vec3, s: SimSnapshot, defs: DefLibrary): boolean 
 
 export function createNameplates(o: { defs: DefLibrary }): Nameplates {
   const words = new Map<string, Words>();
-  /** The side of the ship each plate stood on: it stays there while there is room. */
+  /** The side of the ship each plate stood on: it stays there while there is room. And whether it had fewer words, on a phone. */
   const sides = new Map<string, number>();
-  /** How the arrow to the target stands on a phone, since when, s, and which way round it keeps off the controls. */
-  let form = { is: 0, at: -Infinity };
+  const brief = new Set<string>();
+  /** How the arrow to the target stands on a phone, when it was last there, s, and the better way there has been room for since. */
+  let form = { is: 0, seen: -Infinity, better: -1, since: 0 };
+  /** On which side of a ship in sight it stands, and which way round the rim it keeps off the controls. */
+  let next = 0;
   let lean: 1 | -1 = 1;
 
   const wordsOf = (v: VesselSnapshot, me: VesselSnapshot, now: number): Words => {
@@ -145,7 +150,7 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         .filter((x) => x.isTarget || (camera.kind !== 'interior' && (x.piloted || x.range < PARKED_RANGE)))
         .sort((a, b) => Number(b.isTarget) - Number(a.isTarget) || Number(b.piloted) - Number(a.piloted) || a.range - b.range)
         .slice(0, MOST);
-      for (const id of words.keys()) if (!others.some((x) => x.v.id === id)) (words.delete(id), sides.delete(id));
+      for (const id of words.keys()) if (!others.some((x) => x.v.id === id)) (words.delete(id), sides.delete(id), brief.delete(id));
 
       const view = new Projector(camera, { width, height, pxScale: 1, cssScale: 1 });
       const rectOf = (b: { x0: number; y0: number; x1: number; y1: number }): Rect => ({ x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
@@ -154,8 +159,18 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
       const area = rectOf(glass ? { x0: Math.max(all.x0, glass.x0), y0: Math.max(all.y0, glass.y0), x1: Math.min(all.x1, glass.x1), y1: Math.min(all.y1, glass.y1) } : all);
       const frame: Rect = { x: u, y: u, width: width - 2 * u, height: height - 2 * u };
       const inside = (r: Rect): boolean => r.x >= frame.x && r.y >= frame.y && r.x + r.width <= frame.x + frame.width && r.y + r.height <= frame.y + frame.height;
-      const clear = (r: Rect, placed: readonly Rect[]): boolean => !obstacles.some((x) => overlaps(r, x, 0.4 * u)) && !placed.some((x) => overlaps(r, x, 0.4 * u));
+      /** What is taken anew has to have more room than what stands already: at the edge of a control it would come and go with every breath. */
+      let gap = GAP;
+      const roomy = <T>(look: () => T): T => {
+        gap = TO_SPARE;
+        const found = look();
+        gap = GAP;
+        return found;
+      };
+      const clear = (r: Rect, placed: readonly Rect[]): boolean => !obstacles.some((x) => overlaps(r, x, gap * u)) && !placed.some((x) => overlaps(r, x, gap * u));
 
+      /** The arrow stood there a moment ago. */
+      const pointing = now >= form.seen && now - form.seen < ROOM_FOR;
       const placed: Rect[] = [];
       const plates: PlateView[] = [];
       let arrow: EdgeArrowView | null = null;
@@ -172,19 +187,22 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         if (seen && (isTarget || !hidden(camera.positionRoot, at, s, o.defs))) {
           const half = (v.boundingRadius * view.focal) / p.depth;
           const off = Math.min(half, 14 * u) + CLEAR * u;
-          const spots: readonly Rect[] = [
-            { x: p.x - w / 2, y: p.y - off - h, width: w, height: h },
-            { x: p.x + off, y: p.y - h / 2, width: w, height: h },
-            { x: p.x - off - w, y: p.y - h / 2, width: w, height: h },
-            { x: p.x - w / 2, y: p.y + off, width: w, height: h },
-          ];
-          const first = sides.get(v.id) ?? 0;
-          const side = [first, 0, 1, 2, 3].find((i) => inside(spots[i]!) && clear(spots[i]!, placed));
-          if (side !== undefined) {
-            const spot = spots[side]!;
+          const spotAt = (side: number, w: number): Rect => ({ x: side === 1 ? p.x + off : side === 2 ? p.x - off - w : p.x - w / 2, y: side === 0 ? p.y - off - h : side === 3 ? p.y + off : p.y - h / 2, width: w, height: h });
+          const at = (side: number, said: string): { side: number; spot: Rect; said: string } | null => {
+            const spot = spotAt(side, widthOf(said));
+            return inside(spot) && clear(spot, placed) ? { side, spot, said } : null;
+          };
+          // (On a phone a name with fewer words is better than none, and the arrow gives way to it.)
+          const on = (side: number): ReturnType<typeof at> => (phone ? ((brief.has(v.id) ? roomy(() => at(side, detail)) : at(side, detail)) ?? at(side, short)) : at(side, detail));
+          const any = (): ReturnType<typeof at> => [sides.get(v.id) ?? 0, 0, 1, 2, 3].reduce<ReturnType<typeof at>>((has, side) => has ?? on(side), null);
+          const has = phone && isTarget && pointing ? roomy(any) : any();
+          if (has) {
+            const { side, spot } = has;
             sides.set(v.id, side);
+            if (has.said === detail) brief.delete(v.id);
+            else brief.add(v.id);
             placed.push(spot);
-            plates.push({ id: v.id, at: { x: p.x, y: p.y }, x: spot.x, y: spot.y, mark: half < SMALL_PX, name, detail, tone: isTarget ? 'target' : piloted ? 'pilot' : 'parked' });
+            plates.push({ id: v.id, at: { x: p.x, y: p.y }, x: spot.x, y: spot.y, mark: half < SMALL_PX, name, detail: has.said, tone: isTarget ? 'target' : piloted ? 'pilot' : 'parked' });
             continue;
           }
         }
@@ -218,6 +236,8 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         type Stand = { x: number; y: number; name: string; detail: string };
         const alone = (x: number, y: number): Stand => ({ x, y, name: '', detail: '' });
         const bare = (x: number, y: number): Stand | null => (clear(label(x, y, 3.2 * u, 0), placed) ? alone(x, y) : null);
+        /** Its head alone, up against what stands there. */
+        const tight = (x: number, y: number): Stand | null => (obstacles.some((o) => overlaps({ x: x - 1.2 * u, y: y - 1.2 * u, width: 2.4 * u, height: 2.4 * u }, o, 0)) ? null : alone(x, y));
         const said = (detail: string): Stand | null => {
           const w = widthOf(detail);
           const { x, y, reach, spot } = withWords(w);
@@ -229,19 +249,21 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         const beside = (): Stand | null => {
           if (!seen) return null;
           const off = Math.min(half, 14 * u) + 2.4 * u;
-          for (let i = 0; i < 8; i++) {
+          for (const i of [next, 0, 1, 2, 3, 4, 5, 6, 7]) {
             const stand = bare(p.x + off * Math.sin((i * Math.PI) / 4), p.y - off * Math.cos((i * Math.PI) / 4));
-            if (stand && Math.abs(stand.x - (rim.x + rim.w / 2)) <= rim.w / 2 && Math.abs(stand.y - (rim.y + rim.h / 2)) <= rim.h / 2) return stand;
+            if (!stand || Math.abs(stand.x - (rim.x + rim.w / 2)) > rim.w / 2 || Math.abs(stand.y - (rim.y + rim.h / 2)) > rim.h / 2) continue;
+            next = i;
+            return stand;
           }
           return null;
         };
-        const along = (rim: Rim): Stand | null => {
+        const along = (rim: Rim, free = bare): Stand | null => {
           // (Always the same places: a gap between two controls is there or not, wherever one looks from.)
           const from = Math.round(onRim(rim, dx, dy) / (0.5 * u)) * 0.5 * u;
           const round = 2 * (rim.w + rim.h);
           const first = (way: 1 | -1): { off: number; stand: Stand } | null => {
             for (let off = 0; off <= round / 2; off += 0.5 * u) {
-              const stand = bare(...rimAt(rim, from + way * off));
+              const stand = free(...rimAt(rim, from + way * off));
               if (stand) return { off, stand };
             }
             return null;
@@ -251,17 +273,24 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
           lean = lean === 1 ? -1 : 1;
           return other.stand;
         };
-        const forms = [beside, () => said(detail), () => said(short), () => along(rimOf(area)), () => along(rim)];
-        // (What it is like stays for a while: at the edge of a control it would change with every breath.)
-        const order = now - form.at < STAYS && now >= form.at ? [form.is, ...forms.keys()] : [...forms.keys()];
-        let stand: Stand | null = null;
-        for (const i of order) {
-          stand = forms[i]!();
-          if (!stand) continue;
-          if (i !== form.is) form = { is: i, at: now };
-          break;
-        }
-        stand ??= alone(...rimAt(rim, onRim(rim, dx, dy)));
+        /** With large words the controls leave no place at the edge: the outermost one there is, up against them if need be. */
+        const amid = (): Stand | null => {
+          for (const free of [bare, tight]) {
+            for (let by = 0; by < Math.min(rim.w, rim.h) / 2; by += u) {
+              const stand = along({ x: rim.x + by, y: rim.y + by, w: rim.w - 2 * by, h: rim.h - 2 * by }, free);
+              if (stand) return stand;
+            }
+          }
+          return null;
+        };
+        const forms = [beside, () => said(detail), () => said(short), () => along(rimOf(area)), () => along(rim), amid];
+        let is = pointing && forms[form.is]!() ? form.is : forms.findIndex((f) => f() !== null);
+        const better = is === form.is && pointing ? roomy(() => forms.slice(0, is).findIndex((f) => f() !== null)) : -1;
+        if (better !== form.better) (form.better = better), (form.since = now);
+        if (better >= 0 && now - form.since >= ROOM_FOR) is = better;
+        const stand = forms[is]?.() ?? alone(...rimAt(rim, onRim(rim, dx, dy)));
+        form.seen = now;
+        if (is >= 0) form.is = is;
         placed.push(stand.name === '' ? label(stand.x, stand.y, 3.2 * u, 0) : label(stand.x, stand.y, widthOf(stand.detail), h));
         arrow = { ...stand, angleDeg: (Math.atan2(p.front ? p.y - stand.y : dy, p.front ? p.x - stand.x : dx) * 180) / Math.PI };
       }

@@ -474,7 +474,7 @@ describe('nameplates', () => {
     expect(place(input(ships, d, { obstacles: [panel] })).plates).toEqual([]);
   });
 
-  it.each([[375, 559, 1, true], [375, 559, 1.18, false], [667, 331, 1, false], [734, 343, 1.18, true], [812, 331, 1, false]])('on a phone of %i x %i, text %d, card %s: no name lies over a control, and the target is still pointed at', (width, height, text, shown) => {
+  it.each([[375, 559, 1, true], [375, 559, 1.18, false], [667, 331, 1, false], [734, 343, 1.18, true], [812, 331, 1, false], [320, 568, 2, true]])('on a phone of %i x %i, text %d, card %s: no name lies over a control, and the target is still pointed at', (width, height, text, shown) => {
     const inset = width > 800 ? 47 : 0;
     const screen = { width, height, left: inset, right: inset, top: 0, bottom: 0 };
     const phone = phoneBoxes(screen, text);
@@ -498,13 +498,42 @@ describe('nameplates', () => {
             expect(Math.cos(to - (arrow.angleDeg * Math.PI) / 180)).toBeGreaterThan(0.99);
           }
           // (Two lines of eleven points, and a letter is about half as wide as it is high. Where they have no room the arrow stands alone.)
-          const w = said!.name === '' ? unit * 2.4 : Math.max(said!.name.length, said!.detail.length) * 5.3;
-          const box = said!.name === '' ? { x: said!.x - w / 2, y: said!.y - w / 2, width: w, height: w } : { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 };
+          const large = Math.max(1, (unit * 1.56) / 11);
+          const w = said!.name === '' ? unit * 2.4 : Math.max(said!.name.length, said!.detail.length) * 5.3 * large;
+          const box = said!.name === '' ? { x: said!.x - w / 2, y: said!.y - w / 2, width: w, height: w } : { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 * large };
           if (arrow) expect(box.x > all.x0 - 1 && box.x + box.width < all.x1 + 1 && box.y > all.y0 - 1 && box.y + box.height < all.y1 + 1, `on the glass: ${JSON.stringify(box)}`).toBe(true);
           const hit = controls.find((c) => box.x < c.x + c.width && c.x < box.x + box.width && box.y < c.y + c.height && c.y < box.y + box.height);
           expect(hit, `${mode.id} ${JSON.stringify(box)}`).toBeUndefined();
         }
     }
+  });
+
+  it('what stands for the target on a phone does not come and go while the ship hangs still', () => {
+    const [width, height] = [667, 375];
+    const screen = { width, height, left: 0, right: 0, top: 0, bottom: 0 };
+    const phone = phoneBoxes(screen, 1);
+    const scheme = joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!);
+    const controls = [...[phone.strip, phone.dial, phone.card].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h })), ...placeGlass(glassOf(scheme.modes[0]!, new Set(CONDITIONS)), screen).map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h }))];
+    const d = along();
+    const side = v3.cross(d, out());
+    let blinks = 0;
+    for (let x = -0.75; x < 0.76; x += 0.05)
+      for (let y = -0.45; y < 0.46; y += 0.05) {
+        const plates = createNameplates({ defs });
+        let changes = 0;
+        let was: { is: string; x: number; y: number } | null = null;
+        for (let i = 0; i < 120; i++) {
+          // (A hand that rests is never quite at rest.)
+          const mira = ship('MIRA', v3.scale(v3.normalize(v3.addScaled(v3.addScaled(d, side, x + 0.001 * Math.sin(0.31 * i)), out(), y + 0.001 * Math.cos(0.23 * i))), 2400));
+          const { plates: names, arrow } = plates.place(input([mira], d, { width, height, free: phone.arrow, phone, obstacles: controls, target: mira.id, now: i / 60 }))!;
+          const at = names[0] ?? arrow!;
+          const is = `${names.length} ${at.name}`;
+          if (was && (is !== was.is || Math.hypot(at.x - was.x, at.y - was.y) > 40)) changes++;
+          was = { is, x: at.x, y: at.y };
+        }
+        if (changes > 2) blinks++;
+      }
+    expect(blinks).toBe(0);
   });
 
   it('a target out of the picture is an arrow at the edge of the free area, on its side', () => {
