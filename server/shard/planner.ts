@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import type { Capabilities, Goal, PlanAnswer, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { answerTo, type WorldQuestion } from '@/plan/world';
-import { noWay, type Planner, type PlanTurn } from './agents';
+import { NEWER, noWay, type PlanFrom, type Planner, type PlanTurn, type Refusal } from './agents';
 import { PLANNER_KIND } from './entry';
 
 /** Without anything to do the thread stays for so long, ms. */
@@ -23,7 +23,6 @@ const MOST_LOOKS = 8;
 /** It works with 60 MB; the small young generation keeps it from taking twice as much. */
 const HEAP = { maxOldGenerationSizeMb: 160, maxYoungGenerationSizeMb: 16 };
 
-const NEWER = 'Something else was asked for since.';
 const CROWDED = 'Too many ask for a way at once: ask again in a moment.';
 
 export interface PlannerInit {
@@ -43,11 +42,10 @@ export type ToPlanner = { t: 'ask'; ask: PlanAsk } | { t: 'told'; told: unknown 
 export type FromPlanner = { t: 'ready'; ms: number } | { t: 'question'; question: WorldQuestion } | { t: 'answer'; answer: PlanAnswer } | { t: 'broke'; error: string };
 
 interface Asked {
-  ask: PlanAsk;
-  world: PlanWorld;
+  from: () => PlanFrom | Refusal;
   turn: PlanTurn;
   answer(answer: PlanAnswer): void;
-  broke(error: Error): void;
+  broke(error: unknown): void;
 }
 
 const textOf = (e: unknown): string => (e instanceof Error ? (e.stack ?? e.message) : String(e));
@@ -56,7 +54,7 @@ export class PlannerThread {
   private worker: Worker | null = null;
   /** In the order in which they were asked for. */
   private readonly waiting: Asked[] = [];
-  private at: Asked | null = null;
+  private at: { asked: Asked; world: PlanWorld } | null = null;
   private lookedLast = false;
   /** When somebody's last look began, by name. */
   private readonly looked = new Map<string, number>();
@@ -70,9 +68,9 @@ export class PlannerThread {
     return this.worker !== null;
   }
 
-  readonly plan: Planner = (state, caps, world, goal, now, turn) =>
+  readonly plan: Planner = (from, turn) =>
     new Promise((answer, broke) => {
-      const asked: Asked = { ask: { state, caps, goal, now, liveTick: world.liveTick }, world, turn, answer, broke };
+      const asked: Asked = { from, turn, answer, broke };
       const older = this.waiting.findIndex((x) => x.turn.name === turn.name);
       if (older >= 0) this.waiting.splice(older, 1, asked)[0]!.answer(noWay(NEWER));
       else if (turn.looks && this.waiting.filter((x) => x.turn.looks).length >= MOST_LOOKS) return answer(noWay(CROWDED));
@@ -83,13 +81,13 @@ export class PlannerThread {
   private next(): void {
     if (this.at !== null) return;
     const now = performance.now();
-    const from = ({ turn }: Asked): number => (turn.looks ? (this.looked.get(turn.name) ?? -Infinity) + LOOKS_MS : -Infinity);
-    const may = (looks: boolean): Asked | undefined => this.waiting.find((x) => x.turn.looks === looks && from(x) <= now);
+    const since = ({ turn }: Asked): number => (turn.looks ? (this.looked.get(turn.name) ?? -Infinity) + LOOKS_MS : -Infinity);
+    const may = (looks: boolean): Asked | undefined => this.waiting.find((x) => x.turn.looks === looks && since(x) <= now);
     // (They take turns: who looks waits for one that flies and not for twelve, and nobody keeps those from flying by looking.)
     const [flies, looks] = [may(false), may(true)];
     const next = this.lookedLast ? (flies ?? looks) : (looks ?? flies);
     if (next === undefined) {
-      if (this.waiting.length > 0) this.after(Math.min(...this.waiting.map(from)) - now, () => this.next());
+      if (this.waiting.length > 0) this.after(Math.min(...this.waiting.map(since)) - now, () => this.next());
       else this.after(IDLE_MS, () => this.end('nobody asks for a plan'));
       return;
     }
@@ -99,10 +97,30 @@ export class PlannerThread {
       for (const [name, at] of this.looked) if (now - at >= LOOKS_MS) this.looked.delete(name);
       this.looked.set(next.turn.name, now);
     }
-    this.at = next;
+    const from = this.fromOf(next);
+    // (There is nothing to plan. The one after it may take its time to look at as well, and does so on its own.)
+    if (from === null) return this.after(0, () => this.next());
+    const [state, caps, world, goal, tick] = from;
+    this.at = { asked: next, world };
     this.after(MOST_MS, () => this.end('a plan came to no end'));
-    this.worker ??= this.start();
-    this.worker.postMessage({ t: 'ask', ask: next.ask } satisfies ToPlanner);
+    try {
+      this.worker ??= this.start();
+      this.worker.postMessage({ t: 'ask', ask: { state, caps, goal, now: tick, liveTick: world.liveTick } } satisfies ToPlanner);
+    } catch (e) {
+      this.end(textOf(e));
+    }
+  }
+
+  /** What it is made from; null: it has had its answer. */
+  private fromOf({ from, answer, broke }: Asked): PlanFrom | null {
+    try {
+      const made = from();
+      if (Array.isArray(made)) return made;
+      answer(made);
+    } catch (e) {
+      broke(e);
+    }
+    return null;
   }
 
   private after(ms: number, then: () => void): void {
@@ -142,8 +160,8 @@ export class PlannerThread {
         return;
       }
       this.at = null;
-      if (m.t === 'answer') at.answer(m.answer);
-      else at.broke(new Error(m.error));
+      if (m.t === 'answer') at.asked.answer(m.answer);
+      else at.asked.broke(new Error(m.error));
       this.next();
     });
     return worker;
@@ -154,10 +172,11 @@ export class PlannerThread {
     const { worker, at } = this;
     clearTimeout(this.timer);
     this.worker = this.at = null;
-    if (worker === null) return;
-    void worker.terminate();
-    this.deps.log('planner-ended', { why });
-    at?.broke(new Error(`the planner's thread has ended: ${why}`));
+    if (worker !== null) {
+      void worker.terminate();
+      this.deps.log('planner-ended', { why });
+    }
+    at?.asked.broke(new Error(`the planner's thread has ended: ${why}`));
     if (this.waiting.length > 0) this.next();
   }
 }

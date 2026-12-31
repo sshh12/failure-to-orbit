@@ -9,7 +9,8 @@ import { v3 } from '@/core/math/vec3';
 import { plan as here } from '@/plan/plan';
 import { groundOf } from '@/plan/world';
 import type { Seed } from '../../server/link/messages';
-import type { Planner, PlanTurn } from '../../server/shard/agents';
+import { atOnce } from '../../server/shard/agentHost';
+import type { PlanFrom, Planner, PlanTurn } from '../../server/shard/agents';
 import { PlannerThread } from '../../server/shard/planner';
 import { flatTerrain, loadLibrary } from '../unit/session/fixtures';
 import { makeRig, type Rig } from '../unit/server/rig';
@@ -49,8 +50,8 @@ class Universe {
     return this.ask(session, { kind: 'preview', enter: { kind: 'craft', vehicle: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Lander' }, tasks: [{ craft: 'mine', goal: TO_THE_MOON }] });
   }
 
-  sends(session: number, craft: string, goal: Goal): number {
-    return this.ask(session, { kind: 'set', id: null, enter: null, tasks: [{ craft, goal }], after: [], coast: 'live' });
+  sends(session: number, craft: string, ...goals: Goal[]): number {
+    return this.ask(session, { kind: 'set', id: null, enter: null, tasks: goals.map((goal) => ({ craft, goal })), after: [], coast: 'live' });
   }
 
   /** Ships in a round orbit that nobody flies, one after the other round it, each the next player's. `fired`: stages they have used up. */
@@ -74,10 +75,14 @@ class Universe {
     return this.rig.messages.get(session)?.filter((m): m is GoalsMessage => m.type === 'goals').at(-1);
   }
 
+  /** All that the page was told of the way that was asked for. */
+  told(session: number, cmdId: number): PlanAnswer[] {
+    return (this.rig.messages.get(session) ?? []).flatMap((m) => (m.type === 'goals' && m.plan?.cmdId === cmdId ? m.plan.answer : []));
+  }
+
   /** The way that was asked for, as soon as the page has it. */
   way(session: number, cmdId: number): PlanAnswer | null {
-    for (const m of this.rig.messages.get(session) ?? []) if (m.type === 'goals' && m.plan?.cmdId === cmdId) return m.plan.answer;
-    return null;
+    return this.told(session, cmdId)[0] ?? null;
   }
 
   get flying(): number {
@@ -101,10 +106,10 @@ const middle = (xs: number[]): number => xs.sort((a, b) => a - b)[xs.length >> 1
 
 /** What a shard asks its planner when somebody looks at a way to the Moon. */
 const [state, caps, world, goal, now] = await (async () => {
-  let asked: Parameters<Planner> | undefined;
-  const u = await Universe.with((...ask) => {
-    asked = ask;
-    return here(ask[0], ask[1], ask[2], ask[3], ask[4]);
+  let asked: PlanFrom | undefined;
+  const u = await Universe.with((from) => {
+    asked = from() as PlanFrom;
+    return here(...asked);
   });
   u.looks(1);
   await u.rig.run(0.1);
@@ -112,7 +117,7 @@ const [state, caps, world, goal, now] = await (async () => {
 })();
 const EASY: Extract<Goal, { kind: 'orbit' }> = { kind: 'orbit', body: 'earth', pe: 200e3, ap: 200e3, plane: 'any' };
 /** The same asked of a planner by hand. */
-const asks = (thread: PlannerThread, turn: PlanTurn, to: Goal = EASY, where = world): Promise<PlanAnswer> => Promise.resolve(thread.plan(state, caps, where, to, now, turn));
+const asks = (thread: PlannerThread, turn: PlanTurn, to: Goal = EASY, where = world): Promise<PlanAnswer> => Promise.resolve(thread.plan(() => [state, caps, where, to, now], turn));
 const flight = (name: string): PlanTurn => ({ name, looks: false });
 const look = (name: string): PlanTurn => ({ name, looks: true });
 
@@ -207,11 +212,154 @@ describe('the planner beside the shard', () => {
 
   it('makes only the last of the ways that somebody looks at in a row', async () => {
     holdClocks();
-    const [first, second, third] = [1, 2, 3].map(() => asks(shared, look('bob')));
+    // (Only then is there a ship put on its pad for it.)
+    let stood = 0;
+    const [first, second, third] = [1, 2, 3].map(() => Promise.resolve(shared.plan(() => (stood++, [state, caps, world, EASY, now]), look('bob'))));
     expect(await second).toMatchObject({ ok: false });
     expect(await first).toMatchObject({ ok: true });
+    expect(stood).toBe(1);
     vi.advanceTimersByTime(2000);
     expect(await third).toMatchObject({ ok: true });
+    expect(stood).toBe(2);
+  });
+
+  it('goes on to the next look after one that has nothing to look at', async () => {
+    const [lost, broken, next] = [
+      shared.plan(() => ({ ok: false, reason: 'The ship is lost.', missing: [], instead: null }), look('cas')),
+      shared.plan(() => { throw new Error('no such pad'); }, look('dan')),
+      asks(shared, look('eve')),
+    ];
+    expect(await lost).toMatchObject({ reason: 'The ship is lost.' });
+    await expect(broken).rejects.toThrow('no such pad');
+    expect(await next).toMatchObject({ ok: true });
+  });
+});
+
+describe('a wish that has no plan yet', () => {
+  const HOLDS: Goal = { kind: 'hold', seconds: 5 };
+  const IMPOSSIBLE: Goal = { ...EASY, pe: 50e3, ap: 60e3 };
+  const HIGHER: Goal = { ...EASY, pe: 500e3, ap: 500e3 };
+
+  /** A ship on its first goal, and a planner that from now on answers when it is told to. */
+  async function under(first: Goal, ...then: Goal[]) {
+    const waiting: (() => void)[] = [];
+    let slow = false;
+    const u = await Universe.with((from, turn) => (slow ? new Promise((answer) => waiting.push(() => answer(atOnce(from, turn)))) : atOnce(from, turn)));
+    const [ship] = await u.ships(1, 'solstice-kestrel', 1, 'earth', 300e3);
+    u.sends(1, ship!, first, ...then);
+    await u.rig.run(1);
+    slow = true;
+    return {
+      u, ship: ship!, waiting,
+      goals: () => u.page(1)!.goals,
+      /** The oldest plan is there, `most` times, and the server has made something of it. */
+      answers: async (most = 1): Promise<void> => {
+        for (let i = 0; i < most && waiting.length > 0; i++) {
+          waiting.shift()!();
+          await u.rig.run(0.1);
+        }
+      },
+    };
+  }
+
+  /** The goal has asked whether it is there, and then something else is asked of its ship. */
+  async function asItEnds(wish: Goal) {
+    const s = await under(HOLDS);
+    for (let i = 0; i < 40 && s.waiting.length === 0; i++) await s.u.rig.run(0.25);
+    expect(s.waiting).toHaveLength(1);
+    const cmd = s.u.sends(1, s.ship, wish);
+    await s.u.rig.run(0.1);
+    // (The answer to the goal's own question: it is there.)
+    await s.answers();
+    expect(s.u.told(1, cmd)).toEqual([]);
+    return { ...s, cmd };
+  }
+
+  it('is flown though the goal it was to replace has come to its end', async () => {
+    const { u, ship, cmd, goals, answers } = await asItEnds(HIGHER);
+    await answers(5);
+    expect(u.told(1, cmd)).toMatchObject([{ ok: true }]);
+    await u.rig.run(4);
+    await answers(5);
+    expect(goals()).toMatchObject([{ craft: ship, state: 'flying', tasks: [{ goal: HIGHER }] }]);
+  });
+
+  it('leaves that goal done when there is no way to it', async () => {
+    const { u, cmd, goals, answers } = await asItEnds(IMPOSSIBLE);
+    expect(goals()).not.toMatchObject([{ state: 'done' }]);
+    await answers(5);
+    expect(u.told(1, cmd)).toMatchObject([{ ok: false }]);
+    expect(goals()).toMatchObject([{ state: 'done', tasks: [{ goal: HOLDS }] }]);
+  });
+
+  it('is given up with a word when the ship is held or the goal called off', async () => {
+    for (const kind of ['hold', 'cancel'] as const) {
+      const { u, ship, goals, answers } = await under(HIGHER);
+      const cmd = u.sends(1, ship, EASY);
+      await u.rig.run(0.1);
+      u.ask(1, { kind, id: goals()[0]!.id });
+      await u.rig.run(0.1);
+      await answers(5);
+      expect(u.told(1, cmd)).toMatchObject([{ ok: false }]);
+      expect(goals()).toMatchObject(kind === 'hold' ? [{ state: 'held', tasks: [{ goal: HIGHER }] }] : []);
+    }
+  });
+
+  it('is flown when the one after it cannot be, and gives way when that can: each has one answer', async () => {
+    for (const [after, flown] of [[IMPOSSIBLE, EASY], [HIGHER, HIGHER]] as const) {
+      const { u, ship, goals, answers } = await under({ ...EASY, pe: 400e3, ap: 400e3 });
+      const [first, second] = [u.sends(1, ship, EASY), u.sends(1, ship, after)];
+      await u.rig.run(0.1);
+      await answers(5);
+      expect(u.told(1, first)).toMatchObject([{ ok: flown === EASY }]);
+      expect(u.told(1, second)).toMatchObject([{ ok: flown === after }]);
+      expect(goals()).toMatchObject([{ state: 'flying', tasks: [{ goal: flown }] }]);
+    }
+  });
+
+  it('is for the task the goal is at when the plan comes', async () => {
+    const { u, goals, answers, waiting } = await under(HOLDS, HIGHER);
+    for (let i = 0; i < 40 && waiting.length === 0; i++) await u.rig.run(0.25);
+    const cmd = u.ask(1, { kind: 'resume', id: goals()[0]!.id });
+    await u.rig.run(0.1);
+    // (It has stayed for as long as it was to, and goes on to its orbit.)
+    await answers();
+    expect(goals()).toMatchObject([{ task: 1 }]);
+    await answers(5);
+    expect(u.told(1, cmd)).toMatchObject([{ ok: true, plan: { goal: HIGHER } }]);
+  });
+
+  it('harms nobody when its plan breaks what takes it up', async () => {
+    const { u, goals, waiting } = await under(HIGHER);
+    const { id } = goals()[0]!;
+    u.ask(1, { kind: 'hold', id });
+    await u.rig.run(0.1);
+    waiting.length = 0;
+    const house = (u.rig.core as unknown as { house: { pilot: { plan: Planner } } }).house;
+    const { plan } = house.pilot;
+    house.pilot.plan = () => Promise.resolve({ ok: true, plan: { legs: [], books: [] } } as unknown as PlanAnswer);
+    u.ask(1, { kind: 'resume', id });
+    await u.rig.run(1);
+    expect(u.page(1)!.goals).toMatchObject([{ state: 'held' }]);
+    house.pilot.plan = plan;
+    const cmd = u.ask(1, { kind: 'resume', id });
+    await u.rig.run(3);
+    waiting.shift()!();
+    await u.rig.run(1);
+    expect(u.told(1, cmd)).toMatchObject([{ ok: true }]);
+  });
+});
+
+describe('a look at a launch', () => {
+  it('of what no pad takes says so', async () => {
+    const u = await Universe.with(atOnce);
+    const said = async (vehicle: string): Promise<unknown> => {
+      const cmdId = u.ask(1, { kind: 'preview', enter: { kind: 'craft', vehicle, site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'It' }, tasks: [{ craft: 'mine', goal: EASY }] });
+      await u.rig.run(0.1);
+      return u.way(1, cmdId) ?? u.rig.said.find((m) => m.t === 'cmd' && m.session === 1 && m.cmdId === cmdId);
+    };
+    for (const vehicle of ['jeep', 'utility-plane', 'harbour-tug', 'module-hab']) expect(await said(vehicle)).toMatchObject({ ok: false, reason: 'This vehicle does not fly from a launch pad' });
+    expect(await said('solstice-kestrel')).toMatchObject({ ok: true });
   });
 });
 
@@ -234,8 +382,8 @@ describe('the world of a plan', () => {
 
   it('keeps the place of a landing for when the ship is to come down, by the time that all clocks share', async () => {
     const made: FlightPlan[] = [];
-    const u = await Universe.with((...ask) => {
-      const answer = here(ask[0], ask[1], ask[2], ask[3], ask[4]);
+    const u = await Universe.with((from, turn) => {
+      const answer = atOnce(from, turn) as PlanAnswer;
       if (answer.ok) made.push(answer.plan);
       return answer;
     });

@@ -45,6 +45,7 @@ import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/ves
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import type { AwaitGround } from '@/universe/enter';
 import { ladenFacts, launchOfRows } from '@/universe/launch';
+import { unfitForPads } from '@/universe/pads';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions } from '@/universe/host';
 import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, islandNumber, IslandStream, shipFiguresOf } from '@/universe/messages';
@@ -734,8 +735,8 @@ export class ShardCore {
     });
   }
 
-  /** The craft of a launch as it would stand on its pad now, for a look at what it could do from there; or why it would not. */
-  private stand(r: LaunchRequest): CraftLook | string {
+  /** Puts the craft of a launch on its pad as it would stand there now, for a look at what it could do from there; or why it would not. */
+  private stand(r: LaunchRequest): (() => CraftLook) | string {
     const { defs } = this.deps;
     const vehicle = own(defs.vehicles, r.vehicle);
     const site = own(defs.sites, r.site);
@@ -745,13 +746,19 @@ export class ShardCore {
       this.askSite(site.id);
       return 'The ground there is being loaded: ask again in a moment.';
     }
+    const asked = this.askedOf(r);
+    if (typeof asked === 'string') return asked;
+    const no = unfitForPads(this.dir.u, asked.facts);
+    if (no !== null) return no;
     const launch = r.load?.length ? composeLaunch(vehicle, r.load, defs) : undefined;
     if (typeof launch === 'string') return launch;
     launch?.crafts.forEach((c, i) => (c.craftId = `asked-${i}`));
-    const tick = Math.ceil(this.port.liveTick());
-    const sc: ScenarioDef = { id: `asked:${vehicle.id}`, name: r.name, vehicle: vehicle.id, site: site.id, pad: padId, startUt: utOfTick(tick), start: { kind: 'pad' }, stagesAlreadyFired: 0, target: null, suggestedLanding: null, milestones: [] };
-    const { vessel, env } = placeStart(defs, this.host.frames, sc, padId, { craftId: 'asked-0', ids: { next: (v: string) => `asked~${v}` }, ...(launch ? { launch } : {}) }, tick, true);
-    return { vessel, craft: 0, env, tick };
+    return () => {
+      const tick = Math.ceil(this.port.liveTick());
+      const sc: ScenarioDef = { id: `asked:${vehicle.id}`, name: r.name, vehicle: vehicle.id, site: site.id, pad: padId, startUt: utOfTick(tick), start: { kind: 'pad' }, stagesAlreadyFired: 0, target: null, suggestedLanding: null, milestones: [] };
+      const { vessel, env } = placeStart(defs, this.host.frames, sc, padId, { craftId: 'asked-0', ids: { next: (v: string) => `asked~${v}` }, ...(launch ? { launch } : {}) }, tick, true);
+      return { vessel, craft: 0, env, tick };
+    };
   }
 
   /**

@@ -34,8 +34,10 @@ export interface PlanTurn {
   looks: boolean;
 }
 
-/** The planner. Whoever has a thread to spare for it answers later: the plan is taken when it comes. */
-export type Planner = (...ask: [...Parameters<Plan>, turn: PlanTurn]) => PlanAnswer | Promise<PlanAnswer>;
+/** What a plan is made from. */
+export type PlanFrom = Parameters<Plan>;
+/** The planner. It asks for what a plan is made from when its turn has come. Whoever has a thread to spare for it answers later: the plan is taken when it comes. */
+export type Planner = (from: () => PlanFrom | Refusal, turn: PlanTurn) => PlanAnswer | Promise<PlanAnswer>;
 
 /** Who holds which pad, port, slot or stretch of ground, and when. */
 export interface Bookings {
@@ -119,6 +121,8 @@ export interface GoalFlight {
 export type Refusal = Extract<PlanAnswer, { ok: false }>;
 export const noWay = (reason: string): Refusal => ({ ok: false, reason, missing: [], instead: null });
 export const BROKEN = noWay('The way there could not be worked out.');
+/** To whoever is not answered any more, for they have asked again. */
+export const NEWER = 'Something else was asked for since.';
 
 /** Who asks for a plan. `books`: all it needs is booked for them, if they still want it once it is made; false: it is only looked at. */
 export interface Asker {
@@ -127,7 +131,25 @@ export interface Asker {
   turn: PlanTurn;
 }
 
-/** A plan for `goal` from the craft as it is. A planner that breaks says no; `broke` hears of it. */
+const fromOf = (deps: PilotDeps, by: PrincipalId, look: CraftLook, goal: Goal, caps?: Capabilities): PlanFrom => [
+  stateOf(look.vessel, look.env, look.tick, look.craft), caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world(by, look), goal, look.tick,
+];
+
+/** A planner that breaks says no; `broke` hears of it. */
+function unbroken(ask: () => PlanAnswer | Promise<PlanAnswer>, broke: (e: unknown) => void): PlanAnswer | Promise<PlanAnswer> {
+  const failed = (e: unknown): PlanAnswer => {
+    broke(e);
+    return BROKEN;
+  };
+  try {
+    const answer = ask();
+    return answer instanceof Promise ? answer.catch(failed) : answer;
+  } catch (e) {
+    return failed(e);
+  }
+}
+
+/** A plan for `goal` from the craft as it is. */
 export function askPlan(deps: PilotDeps, { by, books: wanted, turn }: Asker, look: CraftLook, goal: Goal, broke: (e: unknown) => void, caps?: Capabilities): PlanAnswer | Promise<PlanAnswer> {
   const take = (answer: PlanAnswer): PlanAnswer => {
     if (!answer.ok || !wanted || !wanted()) return answer;
@@ -136,18 +158,20 @@ export function askPlan(deps: PilotDeps, { by, books: wanted, turn }: Asker, loo
     if (taken !== null) return noWay(taken);
     return deps.ground.reserve(by, legs.flatMap((l) => l.at ?? [])) ? answer : noWay('There is no room to load the ground there now.');
   };
-  const failed = (e: unknown): PlanAnswer => {
-    broke(e);
-    return BROKEN;
-  };
-  try {
-    const state = stateOf(look.vessel, look.env, look.tick, look.craft);
-    const answer = deps.plan(state, caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world(by, look), goal, look.tick, turn);
-    return answer instanceof Promise ? answer.then(take).catch(failed) : take(answer);
-  } catch (e) {
-    return failed(e);
-  }
+  return unbroken(() => {
+    // (Read at once: until its turn comes the craft flies on.)
+    const from = fromOf(deps, by, look, goal, caps);
+    const answer = deps.plan(() => from, turn);
+    return answer instanceof Promise ? answer.then(take) : take(answer);
+  }, broke);
 }
+
+/** What a way would be like, for somebody who only looks. To put a ship on its pad takes a third of a pass: it is done when the turn of this look has come, and for the many that are never made not at all. */
+export const askLook = (deps: PilotDeps, { by, name }: { by: PrincipalId; name: string }, from: () => { look: CraftLook; goal: Goal } | string, broke: (e: unknown) => void): PlanAnswer | Promise<PlanAnswer> =>
+  unbroken(() => deps.plan(() => {
+    const at = from();
+    return typeof at === 'string' ? noWay(at) : fromOf(deps, by, at.look, at.goal);
+  }, { name, looks: true }), broke);
 
 /**
  * Takes a goal up from its record, with the plan it was engaged with or, null, none yet: it asks for one from wherever the craft is.
