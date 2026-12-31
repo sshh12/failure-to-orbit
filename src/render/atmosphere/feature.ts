@@ -61,7 +61,7 @@ export type AtmosphereTableName = 'transmittance' | 'multiScatter' | 'irradiance
 export interface AtmosphereDebug {
   /** Read a table back: rgba float32, layer by layer (aerial: slice by slice), row 0 first. */
   readTable(name: AtmosphereTableName): Promise<{ width: number; height: number; layers: number; data: Float32Array }>;
-  /** What the last frame marched; `fine` = at full resolution in the tile (a small shell) instead of at half resolution. */
+  /** What the last frame selected; `fine` = at full resolution in the tile (a small shell) instead of at half resolution. */
   selection(): { bodies: { bodyId: string; bodyIndex: number; layer: number; steps: number }[]; cloudBodyId: string | null; scissor: [number, number, number, number] | null; fine: boolean };
   /** The cloud system (null when clouds are off or no frame body has clouds). */
   clouds(): CloudSystem | null;
