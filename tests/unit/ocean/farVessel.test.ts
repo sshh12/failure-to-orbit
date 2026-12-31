@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FrameContext, RenderContext } from '@/core/contracts/render';
 import type { PartSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { Pose } from '@/core/contracts/frames';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { latLonToDir } from '@/core/geo/cubeSphere';
@@ -360,6 +361,27 @@ describe('craft and the sea', () => {
       expect(UT - points.at(-1)!.ut).toBeGreaterThan(500);
       const off = v3.sub(points.at(-1)!.at, points[0]!.at);
       expect(v3.dot(off, east)).toBeGreaterThan(2000);
+    });
+
+    it('nobody saw for a while has come the way she is told to have come, not straight from where she was seen', () => {
+      const v = vessels();
+      /** She sails round a place 400 m east of her first one, at 5 m/s. */
+      const at = (ut: number): Pose => {
+        const a = (5 * (ut - UT)) / 400;
+        return { p: v3.scale(v3.normalize(v3.addScaled(v3.addScaled(place, east, (400 * (1 - Math.cos(a))) / t.seaRadius), north, (400 * Math.sin(a)) / t.seaRadius)), t.seaRadius), q: quat.mul(quat.fromAxisAngle(place, -a), lying) };
+      };
+      for (const s of [0, 0.3, 0.6, 180, 180.3, 180.6]) {
+        const f = passing(0, UT + s);
+        const thing = f.snapshot.standing![0]!;
+        thing.poseRoot = at(UT + s);
+        thing.sails = { ut: UT + s, came: Array.from({ length: 60 }, (_, i) => ({ ut: UT + s - 10 * i, ...at(UT + s - 10 * i) })) };
+        see(v, f);
+      }
+      const middle = v3.scale(v3.normalize(v3.addScaled(place, east, 400 / t.seaRadius)), t.seaRadius);
+      const { points } = trackOf(v, 'ship').ways[0]!;
+      expect(UT + 180 - points.at(-1)!.ut).toBeGreaterThan(300);
+      const away = v3.dist(points[0]!.at, middle);
+      points.slice(1).forEach((p, i) => expect(Math.abs(v3.dist(v3.lerp(p.at, points[i]!.at, 0.5), middle) - away)).toBeLessThan(5));
     });
 
     it('has her wake in a picture that is taken anew while time stands', () => {

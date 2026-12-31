@@ -29,6 +29,8 @@ const STAYS = 1.3;
 /** The speed of a thing of the world is taken over this time at least, s; a ship that would be faster than this, m/s, has been put elsewhere. */
 const PACE_OVER = 0.25;
 const NO_SHIP = 100;
+/** A ship that nobody has looked at for so long is met anew: how she has come is told, and it was no straight line, s. */
+const UNSEEN = 10;
 /** Canopies are still coming down so long after they were let go or their craft has touched down, s. */
 const CANOPIES_FALL = 15;
 
@@ -253,6 +255,10 @@ export class OceanVessels {
       // (What is no ship stands on the ground or on a deck, out of the sea's reach.)
       if (thing.body !== body.id || !hullOf(thing, parts)) continue;
       const ut = thing.sails?.ut ?? s.ut;
+      if (thing.sails && Math.abs(ut - (this.seen.get(thing.craft)?.ut ?? ut)) > UNSEEN) {
+        this.seen.delete(thing.craft);
+        this.tracks.delete(thing.craft);
+      }
       out.push({ id: thing.craft, craft: thing.craft, ut, parts: thing.parts, q: thing.poseRoot.q, boundingRadius: thing.radius, submersion: 0, splashed: false, grounded: false, sails: thing.sails, ...this.pace(thing, body, ut) });
     }
     for (const id of this.seen.keys()) if (!s.standing?.some((t) => t.craft === id)) this.seen.delete(id);
