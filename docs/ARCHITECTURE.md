@@ -11,7 +11,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 ## 1. What must always work
 
 1. Two browsers on different machines see each other's named ships launch, stage and orbit.
-2. A first-time player reaches orbit by following on-screen guidance, or by pressing *Autopilot to orbit*.
+2. A first-time player reaches orbit by following on-screen guidance, or by *Auto* (in practice a goal; on a server the climb to orbit until W2).
 3. A reload, a lost connection and a server redeploy all give people back their ship, and later their place and their town (W2).
 4. A destroyed ship is one click away from another launch.
 5. A device that cannot draw the world says why; it still opens the menu (W1).
@@ -42,7 +42,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 |---|---|
 | `src/core` | Contracts, maths, geodesy, definition loading, forms and joints, `rights.ts` |
 | `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. Beside them, not stepped yet: `assembly`, `settlement`, `person`, wheels, hulls and wings |
-| `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; nothing in the game asks it yet (W1) |
+| `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; practice flies by it |
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync, both ends of a session |
@@ -145,9 +145,9 @@ input whose work is still to come have their bytes and answer "Not yet".
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
 is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
 thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`). A plan is a list of
-**legs**; one file a leg predicts, flies and shows it. In practice it flies from W1 on; a goal is a row on the server and flies with
-the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
-mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers.
+**legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
+key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
+mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
 
 ## 8. Whose it is
 
@@ -155,7 +155,8 @@ Whoever acts is a **principal** (`src/universe/principal.ts`): an account's sess
 notices go by its account. A thing has an owner (an account, a crew, the world, nobody) and three levels: who may **use** it, **take**
 it, **edit** it; what it does not say is usual for its kind. `mayUse` in `src/core/rights.ts` is the only place where owners are
 compared, and one table in `src/universe/access.ts` says which deed asks for which. An owner named in a message is a wish: the server
-takes the asker or one of the asker's crews, never another. Crews are made and joined on the page (W3).
+takes the asker or one of the asker's crews, never another. Crews are made and joined on the page, in the menu and in a flight, and the
+server tells each player the ships of others that they may fly beside their own.
 
 **World things** (carriers, jets, jeeps at their stands) are formulas until somebody touches them, are vessels while they are
 used, and go home when nobody can see either end of it (W3). They are never anybody's.
@@ -288,8 +289,9 @@ its size, and a browser opens six connections to it. So six requests are out at 
 pack, and ranges are read past the browser's HTTP cache, which would answer those of one pack one after another. What a pilot waits for
 leaves first: the ground the craft is simulated on, and on the way down to it the tiles by the craft. A long file goes in pieces, so nothing
 waits for the whole of it. What it has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only
-what is new. A read the network failed is asked again for as long as it takes. An island waits for ground late, and alone: nobody else
-stands still for it.
+what is new. A read the network failed is asked again for as long as it takes, and so is the file of a worker, which a browser asks for
+only once (`src/core/pageWorker.ts`). A worker's file that the server does not have, or that does not run, is an error its asker hears of
+within seconds. An island waits for ground late, and alone: nobody else stands still for it.
 
 The page is small and holds the endpoint document, so its first script wakes the server before any other file is there. What it asks
 for ahead is listed in `src/app/start/early.json`; the build turns the list into the page's preloads. Names of files are hashes, so

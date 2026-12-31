@@ -82,7 +82,9 @@ function alive(pid) {
 }
 
 /** The session goes on when only this wrapper is killed. */
-const working = (state) => state.endedAt === undefined && (alive(state.pid) || alive(state.child));
+// (A number from before the machine last started belongs to another program by now.)
+const thisStart = (at) => at > Date.now() - os.uptime() * 1000;
+const working = (state) => state.endedAt === undefined && thisStart(state.workingSince ?? state.startedAt) && (alive(state.pid) || alive(state.child));
 
 function git(args, cwd) {
   const res = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
@@ -161,7 +163,7 @@ function work(n, state, prompt, sessionArgs) {
   const child = spawn('claude', args, { cwd: treeOf(n), env, windowsHide: true, stdio: ['pipe', log, errors] });
   child.on('error', (e) => fail(`claude did not start: ${e.message}`));
   child.stdin.end(prompt);
-  writeState(n, { ...state, pid: process.pid, child: child.pid, endedAt: undefined, failed: undefined });
+  writeState(n, { ...state, pid: process.pid, child: child.pid, workingSince: Date.now(), endedAt: undefined, failed: undefined });
   child.on('exit', (code) => {
     const result = events(n).filter((e) => e.type === 'result').at(-1);
     const failed = code !== 0 || !result || result.is_error === true;

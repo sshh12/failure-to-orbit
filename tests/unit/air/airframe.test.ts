@@ -109,36 +109,61 @@ describe('flying', () => {
     }
   });
 
+  /** Lets go of a craft, controls at rest, in the air 500 m up; `each` step tells its speed over the ground and its body rate. */
+  const letGo = (c: Pick<Craft, 'parts' | 'mass' | 'inertia'>, v: Vec3, w: [number, number, number], steps: number, each: (step: number, speed: number, rate: readonly number[]) => void): void => {
+    const frame = buildAirframe(c.parts)!;
+    const controls = setControls(frame, {});
+    const out = new Float64Array(AIR_OUT);
+    const dt = 1 / 120;
+    let q = quat.identity();
+    for (let i = 0; i < steps; i++) {
+      const b = quat.rotate(quat.conj(q), v);
+      const up = quat.rotate(quat.conj(q), { x: 0, y: 0, z: 1 });
+      airframeForces(frame, { ...still, ...standardAir(500), vx: b.x, vy: b.y, vz: b.z, wx: w[0], wy: w[1], wz: w[2], ux: up.x, uy: up.y, uz: up.z }, controls, new Float64Array(0), out);
+      const a = quat.rotate(q, { x: out[0]! / c.mass, y: out[1]! / c.mass, z: out[2]! / c.mass });
+      v = { x: v.x + a.x * dt, y: v.y + a.y * dt, z: v.z + (a.z - G0) * dt };
+      const [Ix, Iy, Iz] = c.inertia;
+      const spin = [(Iy - Iz) * w[1] * w[2], (Iz - Ix) * w[2] * w[0], (Ix - Iy) * w[0] * w[1]];
+      for (let k = 0; k < 3; k++) {
+        const D = out[AIR_DAMPING + k]!;
+        w[k] = (w[k]! + (dt * (out[AIR_TORQUE + k]! + spin[k]! + D * w[k]!)) / c.inertia[k]!) / (1 + (dt * D) / c.inertia[k]!);
+      }
+      q = quat.normalize(quat.mul(q, quat.fromRotVec({ x: w[0] * dt, y: w[1] * dt, z: w[2] * dt })));
+      each(i, Math.hypot(v.x, v.y, v.z), w);
+    }
+  };
+
   it('a model of two metres at 200 m/s stops rolling and flies on', () => {
     for (const V of [60, 200, 300]) {
-      const c = model(utilityPlane(), 0.15, 5);
-      const frame = buildAirframe(c.parts)!;
-      const controls = setControls(frame, {});
-      const out = new Float64Array(AIR_OUT);
-      const dt = 1 / 120;
-      let q = quat.identity();
-      const v = { x: 0, y: V, z: 0 };
-      const w = [0, 0.5, 0];
       let rolled = 0;
-      for (let i = 0; i < 240; i++) {
-        const b = quat.rotate(quat.conj(q), v);
-        const up = quat.rotate(quat.conj(q), { x: 0, y: 0, z: 1 });
-        airframeForces(frame, { ...still, ...standardAir(500), vx: b.x, vy: b.y, vz: b.z, wx: w[0]!, wy: w[1]!, wz: w[2]!, ux: up.x, uy: up.y, uz: up.z }, controls, new Float64Array(0), out);
-        const a = quat.rotate(q, { x: out[0]! / c.mass, y: out[1]! / c.mass, z: out[2]! / c.mass });
-        v.x += a.x * dt;
-        v.y += a.y * dt;
-        v.z += (a.z - G0) * dt;
-        const [Ix, Iy, Iz] = c.inertia;
-        const spin = [(Iy - Iz) * w[1]! * w[2]!, (Iz - Ix) * w[2]! * w[0]!, (Ix - Iy) * w[0]! * w[1]!];
-        for (let k = 0; k < 3; k++) {
-          const D = out[AIR_DAMPING + k]!;
-          w[k] = (w[k]! + (dt * (out[AIR_TORQUE + k]! + spin[k]! + D * w[k]!)) / c.inertia[k]!) / (1 + (dt * D) / c.inertia[k]!);
-        }
-        q = quat.normalize(quat.mul(q, quat.fromRotVec({ x: w[0]! * dt, y: w[1]! * dt, z: w[2]! * dt })));
+      letGo(model(utilityPlane(), 0.15, 5), { x: 0, y: V, z: 0 }, [0, 0.5, 0], 240, (i, speed, w) => {
         if (i > 12 && i < 24) rolled = Math.max(rolled, Math.abs(w[1]!));
-        expect(Math.hypot(v.x, v.y, v.z), `${V} m/s, tick ${i}`).toBeLessThan(V + G0 * 2);
-      }
+        expect(speed, `${V} m/s, tick ${i}`).toBeLessThan(V + G0 * 2);
+      });
       expect(rolled, `${V} m/s`).toBeLessThan(0.05);
+    }
+  });
+
+  it('a wing that has come off tumbles down across its span, its edges never much faster than it falls', () => {
+    const whole = utilityPlane().parts[0]!.def.aero![0] as AeroSurfaceDef;
+    const [mass, span, chord] = [160, 6.86, 1.62];
+    const inertia: Craft['inertia'] = [(mass * chord ** 2) / 12, (mass * span ** 2) / 12, (mass * (span ** 2 + chord ** 2)) / 12];
+    // Its mass stands at mid chord: the line it is stated by runs a quarter of the chord before that.
+    const off: AirPart = part([{ ...whole, root: [-span / 2, chord / 4, 0], tip: [span / 2, chord / 4, 0], mirror: false }]);
+    for (const [v, w] of [
+      [{ x: 0, y: 60, z: 0 }, [0.5, 0.2, 0]],
+      [{ x: 0, y: 0, z: -5 }, [3, 0, 0.1]],
+      [{ x: 40, y: 20, z: 0 }, [-2, 1, 1]],
+      [{ x: 60, y: 0, z: 0 }, [0, 0, 0.1]],
+    ] as [Vec3, [number, number, number]][]) {
+      let turned = 0;
+      letGo({ parts: [off], mass, inertia }, v, w, 40 * 120, (i, speed, rate) => {
+        expect((Math.abs(rate[0]!) * chord) / 2, `edges, tick ${i}`).toBeLessThan(1.5 * speed + 5);
+        if (i < 20 * 120) return;
+        turned += rate[0]! / 120 / (2 * Math.PI);
+        expect(speed, `tick ${i}`).toBeLessThan(40);
+      });
+      expect(Math.abs(turned), 'turns in twenty seconds').toBeGreaterThan(20);
     }
   });
 });

@@ -3,7 +3,7 @@
  * here is what it is asked about - the access of a craft now, who is in a party, which deed asks for which act - and the one
  * way an owner changes what is theirs. No other module of the directory compares an owner with somebody who acts.
  */
-import type { Access, Owned, Use } from '@/core/contracts/assembly';
+import type { Access, AccessLevel, Owned, Use } from '@/core/contracts/assembly';
 import { WORLD_OWNER, type AccountId, type CraftId, type OwnerId } from '@/core/contracts/ids';
 import type { LendPolicy } from '@/core/contracts/net';
 import { DEFAULT_ACCESS, WORLD_ACCESS, type Crew, type CrewView, type Keep } from '@/core/contracts/things';
@@ -165,6 +165,9 @@ export function editCraft(u: UniverseCore, accountId: AccountId, craftId: CraftI
         u.unindexOwners(rec);
         craft.placedBy = counts;
         u.indexOwners(rec);
+        // (What was its owner's alone is not the lead's alone now: it was given to all of them.)
+        const all = (level: AccessLevel): AccessLevel => (level === 'owner' ? 'crew' : level);
+        if (craft.access) craft.access = { ...craft.access, use: all(craft.access.use), take: all(craft.access.take) };
       }
     }
   }

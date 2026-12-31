@@ -10,6 +10,7 @@ import type { TileLayerManifest, TileManifest, TileSource, TileSourceSpec } from
 import { dirToTile, tileKeyString } from '@/core/geo/cubeSphere';
 import { mat3, quat, v3, type Vec3 } from '@/core/math';
 import { calmsOf, type Calm } from '@/core/geo/oceanSwell';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { bodyStrips } from '@/terrain/earthworks';
 import { frustumTangents, lensShiftOf } from '../../core/frame/math';
 import { fitLodScale, FADE_IN_SECONDS, GroundSpeed, capMorph, capRise, levelRange, lodK, morphWindow, smooth01, warpLevelCap } from '../../terrain/lod';
@@ -235,7 +236,7 @@ export class LiteGround {
   private draws: Drawn[] = [];
   /** The tiles of the frame that was prepared whose rocks are near enough to be drawn. */
   rocky: Rocky[] = [];
-  private workers: { worker: Worker; ready: boolean; jobs: Map<number, { land: Land; node: TileNode }>; family: string | null }[] = [];
+  private workers: { worker: PageWorker; ready: boolean; jobs: Map<number, { land: Land; node: TileNode }>; family: string | null }[] = [];
   /** Of each slot: the rocks on its tile. */
   private readonly stones: (Float32Array | null)[] = Array.from({ length: TILE_SLOTS }, () => null);
   /** Of each slot: the vertices, where wheels and feet are seen on the tile. */
@@ -507,10 +508,10 @@ export class LiteGround {
     };
     const reader = init.source.kind === 'pack' ? sharedPackReader(init.source) : null;
     this.workers = Array.from({ length: this.workerCount }, (_, i) => {
-      const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: `lite-ground-${i}` });
+      const worker = startWorker((Worker) => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: `lite-ground-${i}` }));
       const slot: LiteGround['workers'][number] = { worker, ready: false, jobs: new Map(), family: null };
       worker.onmessage = (ev: MessageEvent<GroundAnswer>) => this.answer(slot, ev.data);
-      worker.onerror = (ev) => this.report(`lite ground: a tile worker: ${ev.message || 'did not start'}`);
+      worker.onerror = (ev) => this.report(`lite ground: a tile worker: ${ev.message}`);
       const port = reader?.connect();
       if (port) worker.postMessage({ ...init, port }, [port]);
       else worker.postMessage(init);

@@ -146,4 +146,18 @@ describe('universal-variable Kepler propagation', () => {
     expect(s.r.x).toBeGreaterThan(7e6);
     expect(Math.abs(s.r.y) + Math.abs(s.r.z)).toBeLessThan(1e-6);
   });
+
+  it('has a place for the craft at every instant of a fast fall from far away, aimed near the middle of the body', () => {
+    const from = 4e8;
+    const speed = 12000;
+    for (const miss of [0, 2e4, 1.3e5, 6e5, 2e6]) {
+      const o = makeOrbit('earth', MU, { x: from, y: 0, z: 0 }, { x: -speed, y: (speed * miss) / from, z: 0 }, T0);
+      const energy = 0.5 * v3.dot(o.v0, o.v0) - MU / from;
+      for (let i = 1; i <= 20000; i++) {
+        const s = propagate(o, T0 + (i * 0.98 * (from - 6.4e6)) / speed / 20000);
+        const off = Math.abs((0.5 * v3.dot(s.v, s.v) - MU / v3.len(s.r)) / energy - 1);
+        if (!(off < 1e-6)) throw new Error(`aimed ${miss} m off, instant ${i}: energy off by ${off}`);
+      }
+    }
+  });
 });

@@ -10,8 +10,7 @@ describe('the way home', () => {
     for (const hand of ['slow', 'rough'] as const)
       it(`"Come home" brings ${vehicle} down from the orbit of its climb with a ${hand} hand`, async () => {
         const page = await launched(vehicle);
-        for (let i = 0; i < 6 && inOrbit(page); i++) page.pursue('home', 1500, { hand: HANDS[hand], stop: (p) => !inOrbit(p) });
-        page.follow(9000, { hand: HANDS[hand], stop: over });
+        comesHome(page, HANDS[hand]);
         expectDown(page);
       }, 240_000);
 
@@ -25,11 +24,21 @@ describe('the way home', () => {
   }
   /** The steps of the way home, and what the card says where it leads itself, until the ship is down. */
   function comesHome(page: Page, hand: Hand): void {
+    let offers = 0;
+    let before = false;
+    /** Whether the card offers the way home. Asked in every frame, so that each time it comes back is counted. */
+    const offered = (p: Page): boolean => {
+      const now = inOrbit(p);
+      if (now && !before) offers++;
+      return (before = now);
+    };
     for (let i = 0; i < 3000 && !over(page); i++) {
-      if (inOrbit(page)) page.pursue('home', 1500, { hand, stop: (p) => !inOrbit(p) || over(p) });
-      else page.follow(9000, { hand, stop: (p) => inOrbit(p) || over(p) });
-      page.run(0.3);
+      if (offered(page)) page.pursue('home', 1500, { hand, stop: (p) => !offered(p) || over(p) });
+      else page.follow(9000, { hand, stop: (p) => offered(p) || over(p) });
+      page.until((p) => offered(p) && false, 0.3);
     }
+    // (A way home that is withdrawn and offered again and again leads round in a circle.)
+    expect(offers, 'times the card came back to the way home').toBeLessThanOrEqual(6);
   }
   /** The ship at the same place with this share of its speed. */
   function slowed(page: Page, share: number): void {

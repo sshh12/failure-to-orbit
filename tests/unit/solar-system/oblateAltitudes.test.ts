@@ -239,6 +239,33 @@ describe('altitudes on an oblate body are above its spheroid', () => {
     expect(Math.abs(tEq! - nextRadiusCrossing(eq, shape.equatorialRadius + top, -1, ut)!)).toBeLessThan(2e-3);
   });
 
+  it('the next entry into the air is found from anywhere on the pass before it, over the poles and along the equator', () => {
+    const flattened = Object.values(system.defs.bodies).filter((b) => b.shape && b.atmosphere);
+    expect(flattened.length).toBeGreaterThan(0);
+    for (const { id, shape, atmosphere } of flattened) {
+      const { mu } = system.body(id);
+      const top = atmosphere!.simTop;
+      const { pole, ex, ey } = axes(id);
+      for (const [where, at, along, ground] of [
+        ['over the pole', pole, ex, shape!.polarRadius],
+        ['along the equator', ex, ey, shape!.equatorialRadius],
+      ] as const) {
+        // At the periapsis, half way down into the air; the entry is as long before it as the way out is after it.
+        const rp = ground + 0.5 * top;
+        const r = v3.scale(at, rp);
+        const o = makeOrbit(id, mu, r, v3.scale(along, Math.sqrt((mu / rp) * 1.7)), ut);
+        const entry = atmosphereEntryTime(system, o, ut + o.period! / 2)!;
+        const inAir = ut + o.period! - entry;
+        expect(inAir, `${id} ${where}`).toBeGreaterThan(0);
+        for (const after of [0, 0.5 * inAir, 1.001 * inAir, 1.1 * inAir, 1.5 * inAir, 4 * inAir]) {
+          const next = atmosphereEntryTime(system, o, ut + after);
+          expect(next, `${id} ${where}, ${after.toFixed(0)} s past the periapsis`).not.toBeNull();
+          expect(Math.abs(next! - entry), `${id} ${where}, ${after.toFixed(0)} s past the periapsis`).toBeLessThan(0.01);
+        }
+      }
+    }
+  });
+
   it('the rails warp limit is an altitude above the spheroid: the level 774 km over the equator does not allow is an event now', () => {
     const jup = system.body('jupiter');
     const { ex, ey } = axes('jupiter');

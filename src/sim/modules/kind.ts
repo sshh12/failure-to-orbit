@@ -92,6 +92,10 @@ export interface ModuleStep {
 export interface Authority {
   /** Of the actuators that always answer (gimbals, wheels), summed. */
   main: [number, number, number];
+  /** Of the engines with their gimbals in the middle: what they push the craft round by when nobody asks for anything. */
+  push: [number, number, number];
+  /** Seconds the slowest of them takes to swing from the middle to its stop: a craft it turns answers that much later. */
+  swing: number;
   /** Of those that join an axis only where the others are weak (thrusters). */
   reserve: [number, number, number];
   /** Whether the reserve joins the axis in this step (decided when every kind has said what it has). */

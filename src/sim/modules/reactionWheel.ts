@@ -2,8 +2,9 @@
 import type { Vec3 } from '@/core/math/vec3';
 import { partDir } from '../vessel/geometry';
 import type { Structure } from '../vessel/structure';
-import type { ReactionWheelDef, ReactionWheelState } from '../vessel/types';
+import type { ReactionWheelDef, ReactionWheelState, Vessel } from '../vessel/types';
 import { type KindOf, slow } from './kind';
+import { stickTips } from './tip';
 
 declare module '../vessel/structure' {
   interface ModuleRefs {
@@ -14,7 +15,7 @@ declare module '../vessel/structure' {
 
 /** Summed |torque| of all reaction wheels per VES axis, N m. */
 const sum = { x: 0, y: 0, z: 0 };
-function sumTorque(st: Structure): Vec3 {
+function sumTorque(_vessel: Vessel, st: Structure): Vec3 {
   sum.x = sum.y = sum.z = 0;
   for (const { axes } of st.fitted.reactionWheel) {
     sum.x += Math.abs(axes.x);
@@ -35,7 +36,7 @@ export const reactionWheel: KindOf<'reactionWheel'> = {
   set: {
     authority(vessel, st, out) {
       if (vessel.hold !== null) return;
-      const t = sumTorque(st);
+      const t = sumTorque(vessel, st);
       out.main[0] += t.x;
       out.main[1] += t.y;
       out.main[2] += t.z;
@@ -43,7 +44,7 @@ export const reactionWheel: KindOf<'reactionWheel'> = {
     actuate(vessel, st, u, _translate, _authority, _step, out) {
       const free = vessel.hold === null;
       if (free) {
-        const t = sumTorque(st);
+        const t = sumTorque(vessel, st);
         out.tx += u.x * t.x;
         out.ty += u.y * t.y;
         out.tz += u.z * t.z;
@@ -54,6 +55,7 @@ export const reactionWheel: KindOf<'reactionWheel'> = {
         state.torque.z = free ? u.z * def.torque[2] : 0;
       }
     },
+    wakes: (vessel, st, controls) => stickTips(vessel, st, controls, sumTorque),
     idle(_vessel, st) {
       for (const { state } of st.fitted.reactionWheel) if (state.torque.x !== 0 || state.torque.y !== 0 || state.torque.z !== 0) return false;
       return true;

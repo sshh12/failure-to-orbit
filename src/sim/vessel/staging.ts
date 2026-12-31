@@ -98,6 +98,24 @@ function fixHold(v: Vessel, previous: Vessel['hold']): void {
   }
 }
 
+/**
+ * The engines of the side that is dropped stop at the cut (but a solid motor, which cannot be put out): a stage that thrusts on while its
+ * engines run down drives through the craft that leaves it. They stay armed, for whoever flies that side on by a lever of its own.
+ */
+function cutEngines(vessel: Vessel, at: number): void {
+  for (let i = at; i < vessel.parts.length; i++) {
+    let up = i;
+    while (up > at) up = vessel.parts[up]!.parent;
+    if (up !== at) continue;
+    const p = vessel.parts[i]!;
+    for (let m = 0; m < p.modules.length; m++) {
+      const s = p.modules[m]!;
+      const d = p.def.modules[m]!;
+      if (s.type === 'engine' && d.type === 'engine' && !d.fixedBurn) s.throttleActual = 0;
+    }
+  }
+}
+
 function currentThrust(vessel: Vessel): number {
   let t = 0;
   for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'engine') t += m.thrust;
@@ -183,6 +201,7 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
         if (action.kind === 'jettisonLES' && ms.type === 'les') ms.jettisoned = true;
       }
       if (already || part.parent < 0) break;
+      if (!ctx.instant && action.kind === 'decouple') cutEngines(vessel, i);
       const vesselId = vessel.id;
       const partId = eventPartId(vessel, part);
       const created = decouplePart(vessel, i, impulse, sepY, ctx);
