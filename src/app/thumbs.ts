@@ -5,6 +5,8 @@
  */
 import type { AxisAction } from '@/core/contracts/controls';
 import type { Driver } from '@/core/contracts/control';
+import { portPose } from '@/camera';
+import { quat } from '@/core/math/quat';
 import { profileOf, schemeOf, sheetActs } from '@/core/defs/controls';
 import { whyNoHold, type Binding } from '@/input';
 import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
@@ -146,6 +148,14 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (near) return reach(thumb.namedIn(near.text));
     const cap = g.embodiment?.assist.card?.key?.caps[0];
     return cap ? reach(thumb.placeOf(cap)) : null;
+  };
+
+  /** What the docking ship is to roll, degrees; null: a port that does not look along the nose is not turned about itself by a roll. */
+  const rollToGo = (): number | null => {
+    const s = g.snapshot();
+    const v = s.vessels.find((x) => x.id === s.activeVesselId);
+    const port = v && s.readouts.docking && portPose(defs, v, s.readouts.docking.ownPort);
+    return port && quat.rotateInv(v.q, port.axis).y > 0.9 ? s.readouts.docking!.rollDeg : null;
   };
 
   const planned = (): boolean => (g.embodiment?.assist.autopilot?.on ?? false) || (g.goalDesk?.pilot.engaged ?? false);
@@ -335,7 +345,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const card = cardForThumbs(v, called, firstOf);
       return alone ? { ...card, text: card.text.replace('Touch the stick to take over', `${TAKE_OVER.label} gives you the ship`) } : card;
     },
-    docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null, g.snapshot().readouts.docking?.rollDeg) : v),
+    docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null, rollToGo()) : v),
     get places() {
       return now ? glass.placed.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h })) : [];
     },

@@ -176,8 +176,8 @@ export function forThumbs(text: string, called: Called): string {
  * `first`: the control that has to be tapped before the one the text names is on the glass. `roll`: how far the ship is to roll, right
  * positive: of all that the card asks for it is the one thing whose way its numbers do not show.
  */
-export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, roll = 0): DockingCardView {
-  const text = forThumbs(v.text, called).replace(/\bRoll with (\w+) ← →/, (_, name: string) => `Twist the ${name.toLowerCase()} to the ${roll < 0 ? 'left' : 'right'}`);
+export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, roll: number | null = null): DockingCardView {
+  const text = forThumbs(v.text, called).replace(/\bRoll with (\w+) ← →/, (as, name: string) => (roll === null ? as : `Twist the ${name.toLowerCase()} to the ${roll < 0 ? 'left' : 'right'}`));
   return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${text}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
 }
 

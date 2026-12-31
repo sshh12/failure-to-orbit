@@ -363,6 +363,8 @@ describe('the words for thumbs', () => {
     const roll = { ...card, text: 'Roll with Ball ← Ball → until the roll reads zero.' };
     expect(dockingForThumbs(roll, called, null, -30).text).toBe('Twist the ball to the left until the roll reads zero.');
     expect(dockingForThumbs(roll, called, null, 30).text).toBe('Twist the ball to the right until the roll reads zero.');
+    // (With a port on the ship's side a twist of the ball turns the two apart.)
+    expect(dockingForThumbs(roll, called).text).not.toMatch(/Twist|left|right/);
   });
 
   it('never speak of a key', () => {
