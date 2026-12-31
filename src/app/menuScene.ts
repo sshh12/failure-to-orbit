@@ -53,7 +53,6 @@ import {
   transitPose,
   transitSample,
   transitTurnIn,
-  turntableDrifts,
   type ExposureAsk,
   type EyePose,
   type TransitPlan,
@@ -879,17 +878,20 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   };
 
   // The scrim rectangles of the menu's panels: one buffer, published once, written through the core's writer.
-  let scrimBuffer: GPUBuffer | null = null;
+  // (Another renderer is told of them as it takes the picture over, on another device in a buffer of its own.)
+  let scrimBuffer: { buffer: GPUBuffer; device: GPUDevice } | null = null;
+  let scrim: { rects: readonly ScrimRect[]; to: PictureRenderer } | null = null;
   const publishScrim = (rects: readonly ScrimRect[]): void => {
     const renderer = core();
+    scrim = { rects, to: renderer };
     if (rects.length === 0) {
       renderer.resources.reset('ui.scrimRects');
       return;
     }
     const { device } = renderer.context;
-    scrimBuffer ??= device.createBuffer({ label: 'menu.scrimRects', size: UI_SCRIM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    writeScrimRects(device, scrimBuffer, rects);
-    renderer.resources.publish('ui.scrimRects', scrimBuffer);
+    if (scrimBuffer?.device !== device) scrimBuffer = { device, buffer: device.createBuffer({ label: 'menu.scrimRects', size: UI_SCRIM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) };
+    writeScrimRects(device, scrimBuffer.buffer, rects);
+    renderer.resources.publish('ui.scrimRects', scrimBuffer.buffer);
   };
 
   const intent = (i: ShellIntent): void => {
@@ -1288,6 +1290,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       return { vehicleId: vehicle.id, site: site.id, pad: mission.pad ?? homePad.id, slot: { kind: 'live' }, name: vehicle.name, mission: mission.id };
     },
     present(snapshot, realDt) {
+      if (scrim && scrim.to !== deps.renderer()) publishScrim(scrim.rects);
       // (No display craft in the boot's frames: run a3 named what is made at the first turntable, and it is not
       // the craft's - the ocean's four shader modules and pipelines, made when the sea is first seen from low
       // down. A craft in the scene during the boot reached none of them.)
@@ -1332,8 +1335,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         opening.k = reduced ? 0 : Math.max(0, opening.k - realDt / OPENING_S);
         if (opening.k === 0) opening.phase = 'done';
       }
-      // The turntable turns by itself by day only (by night the lamps bloom while the camera moves).
-      if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += realDt * 3 * DEG;
+      // The turntable turns by itself, but for players who asked for less motion.
+      if (hero.subject === 'turntable' && !reduced) turntable.drift += realDt * 3 * DEG;
       if (resuming !== null && deps.seated(resuming)) resumed(resuming);
       else if (transit) transitFrame(transit, realDt, frameMs);
       else {
@@ -1388,7 +1391,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     dispose() {
       offRules();
       entry.dispose();
-      scrimBuffer?.destroy();
+      scrimBuffer?.buffer.destroy();
     },
   };
 }

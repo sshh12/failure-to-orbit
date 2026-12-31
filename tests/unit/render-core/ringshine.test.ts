@@ -62,15 +62,13 @@ describe('ringshine (request core-18): the rings light their own body\'s night s
     expect(luma(ringshineAt(t, rad(60), rad(120)))).toBeLessThan(luma(ringshineAt(t, rad(20), rad(120))));
   });
 
-  it('the lighting\'s shader: the block in each form once, behind a ringed body\'s deck; the table bound at 9', () => {
-    for (const form of ['sites', 'loop', 'sun-loop'] as const) {
-      const text = lightingSource('', form);
-      expect(text.split('let rs = ringshineLight(u32(bi), pos, muS);').length - 1, form).toBe(1);
-      expect(text, form).toContain('if (bi >= 0 && frame.bodies[bi].rings.w > 0.0 && s.altitude < 0.02 * bodyRadius) {');
-      expect(text, form).toContain('@group(2) @binding(9) var ringshineTex: texture_2d_array<f32>;');
-      // (Never in what the sun's beam alone gives the pixel: the meter's sunlit share.)
-      const sun = text.indexOf('sunLight = lit;') >= 0 ? text.indexOf('sunLight = lit;') : text.indexOf('let sunLight = lit;');
-      expect(text.indexOf('let rs = ringshineLight'), form).toBeGreaterThan(sun);
-    }
+  it('the lighting\'s shader: the block once, behind a ringed body\'s deck; the table bound at 9', () => {
+    const text = lightingSource('');
+    expect(text.split('let rs = ringshineLight(u32(bi), pos, muS);').length - 1).toBe(1);
+    expect(text).toContain('if (bi >= 0 && frame.bodies[bi].rings.w > 0.0 && s.altitude < 0.02 * bodyRadius) {');
+    expect(text).toContain('@group(2) @binding(9) var ringshineTex: texture_2d_array<f32>;');
+    // (Never in what the sun's beam alone gives the pixel: the meter's sunlit share.)
+    const sun = text.indexOf('sunLight = lit;');
+    expect(text.indexOf('let rs = ringshineLight')).toBeGreaterThan(sun);
   });
 });

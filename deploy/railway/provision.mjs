@@ -2,10 +2,11 @@
 /**
  * The deployment on Railway (Hobby plan), with the logged-in CLI. Idempotent; the procedure is docs/OPERATIONS.md.
  *
- *   node deploy/railway/provision.mjs services [--dry-run]   postgres, game, shell and dump with their settings, volume,
- *                                   domains and variables, then the packs bucket's CORS rule. What follows from the
+ *   node deploy/railway/provision.mjs services [--retune] [--dry-run]   postgres, game, shell and dump with their settings,
+ *                                   volume, domains and variables, then the packs bucket's CORS rule. What follows from the
  *                                   deployment is set every time; what an operator tunes (limits, the admission cap, the
- *                                   operator's token, credentials...) is set once and kept. --dry-run changes nothing and
+ *                                   operator's token, credentials...) is set once and kept. --retune sets the game's limits
+ *                                   and its admission cap to what this file says all the same. --dry-run changes nothing and
  *                                   prints names, never values
  *   node deploy/railway/provision.mjs cors [--dry-run]       let the pages of the shell's domains read the packs bucket
  *   node deploy/railway/provision.mjs deploy <service> [<commit>]   upload a clean export of the commit (HEAD; tracked
@@ -67,6 +68,9 @@ export function services() {
 }
 
 const DRY = process.argv.includes('--dry-run');
+const RETUNE = process.argv.includes('--retune');
+/** Of what is set once and kept, what `--retune` sets again. */
+const TUNED = ['ADMISSION_CAP'];
 /** Carry out a change and say its name; in a dry run only say it. */
 function change(what, carryOut) {
   console.log(`${DRY ? 'would: ' : ''}${what}`);
@@ -83,9 +87,9 @@ function update(name, serviceId, input) {
   change(`${name}: settings ${Object.keys(input).join(', ')}`, () => gql(`mutation($s:String!,$e:String!,$i:ServiceInstanceUpdateInput!){ serviceInstanceUpdate(serviceId:$s, environmentId:$e, input:$i) }`, { s: serviceId, e: ENVIRONMENT, i: input }));
 }
 
-/** CPU and memory limits, where the service has none of its own yet. */
+/** CPU and memory limits, where the service has none of its own yet; the game's with `--retune` too. */
 function limits(name, serviceId, vCPUs, memoryGB) {
-  if (serviceId !== null && gql('query($e:String!,$s:String!){ serviceInstanceLimitOverride(environmentId:$e, serviceId:$s) }', { e: ENVIRONMENT, s: serviceId }).serviceInstanceLimitOverride) return;
+  if (!(RETUNE && name === 'game') && serviceId !== null && gql('query($e:String!,$s:String!){ serviceInstanceLimitOverride(environmentId:$e, serviceId:$s) }', { e: ENVIRONMENT, s: serviceId }).serviceInstanceLimitOverride) return;
   change(`${name}: limits ${vCPUs} vCPU, ${memoryGB} GB`, () => gql(`mutation($i:ServiceInstanceLimitsUpdateInput!){ serviceInstanceLimitsUpdate(input:$i) }`, { i: { environmentId: ENVIRONMENT, serviceId, vCPUs, memoryGB } }));
 }
 
@@ -101,10 +105,10 @@ function variableNames() {
 /** Set what follows from the deployment, and of what is set once whatever the service does not have. */
 function provisionVariables(name, serviceId, { always, once }) {
   const have = new Set(variableNames().filter((v) => serviceId !== null && v.serviceId === serviceId).map((v) => v.name));
-  const missing = Object.fromEntries(Object.entries(once).filter(([k]) => !have.has(k)));
-  const kept = Object.keys(once).filter((k) => have.has(k));
+  const missing = Object.fromEntries(Object.entries(once).filter(([k]) => !have.has(k) || (RETUNE && TUNED.includes(k))));
+  const kept = Object.keys(once).filter((k) => !(k in missing));
   if (kept.length > 0) console.log(`${name}: kept as they are: ${kept.join(', ')}`);
-  change(`${name}: variables ${[...Object.keys(always), ...Object.keys(missing).map((k) => `${k} (new)`)].join(', ')}`, () => setVars(serviceId, { ...always, ...missing }));
+  change(`${name}: variables ${[...Object.keys(always), ...Object.keys(missing).map((k) => `${k} (${have.has(k) ? 'anew' : 'new'})`)].join(', ')}`, () => setVars(serviceId, { ...always, ...missing }));
 }
 
 export function bucketCreds(name) {
@@ -150,7 +154,7 @@ export function gameVariables({ shellDomain, opsToken = randomBytes(24).toString
       TRUSTED_PROXIES: 'edge',
       ...bucket.always,
     },
-    once: { ADMISSION_CAP: '20', LOBBY_NAME: 'Public', LOBBY_REGION: 'us-east', LOBBY_EPOCH_TICK, OPS_TOKEN: opsToken, ...bucket.once },
+    once: { ADMISSION_CAP: '60', LOBBY_NAME: 'Public', LOBBY_REGION: 'us-east', LOBBY_EPOCH_TICK, OPS_TOKEN: opsToken, ...bucket.once },
   };
 }
 
@@ -163,8 +167,11 @@ export function shellVariables({ gameDomain, packs }) {
   };
 }
 
-/** Seconds the game has from SIGTERM to freeze the flights and write them. */
-const GAME_DRAIN_S = 45;
+/**
+ * Seconds the game has from SIGTERM. A server whose successor flies another version goes on for up to ten minutes (`DRAIN_MAX_S`,
+ * server/roles/leaving.ts) for the flights that one could not take up, and has the rest to freeze and write; any other is gone in seconds.
+ */
+const GAME_DRAIN_S = 620;
 
 function provisionServices() {
   const given = process.env.OPS_TOKEN;
@@ -195,10 +202,11 @@ function provisionServices() {
   // The three roles of the one image, built by Railway from the Dockerfile. A new game process is healthy when it has its
   // ground and waits for the lease (server/health.ts), not when it serves: the old one gives the lease up only when it is
   // told to stop, which Railway does once the new one is healthy. A check of /readyz would wait for ever.
-  const image = { ...region, dockerfilePath: 'deploy/Dockerfile' };
+  // (Nothing is watched: a deploy that Railway skips, since no file of its list changed, is one that went missing.)
+  const image = { ...region, dockerfilePath: 'deploy/Dockerfile', watchPatterns: [] };
   const gameId = ensureService('game');
   update('game', gameId, { ...image, healthcheckPath: '/healthz', healthcheckTimeout: 300, drainingSeconds: GAME_DRAIN_S, restartPolicyType: 'ALWAYS' });
-  limits('game', gameId, 4, 4);
+  limits('game', gameId, 8, 8);
   const shellId = ensureService('shell');
   update('shell', shellId, { ...image, healthcheckPath: '/healthz', healthcheckTimeout: 120, restartPolicyType: 'ALWAYS' });
   limits('shell', shellId, 1, 0.5);

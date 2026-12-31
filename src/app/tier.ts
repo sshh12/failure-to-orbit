@@ -1,7 +1,8 @@
 /**
- * Which of the two renderers this page draws with: the full one (src/render/core and its features) or the lite one
- * (src/render/lite). The gate says what the device can do at best; a player whose device can run both chooses in Settings, where
- * lite is the lowest of the presets. A change takes a new page: a renderer owns its canvas and its device.
+ * Which of the two renderers this page draws with: the lite one (src/render/lite) or the full one (src/render/core and its
+ * features). The gate says what the device can do at best. A page that opens in the menu draws its first picture with the lite
+ * one, which is there soonest, and goes on to the full one behind it (device/pictures.ts); a player whose device can run both
+ * chooses in Settings, where lite is the lowest of the presets.
  */
 import type { GraphicsTier } from '@/core/gpu/device';
 
@@ -9,15 +10,42 @@ const KEY = 'fto.graphics.tier';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-/** `asked`: the page's address; `best`: what the gate found (null on a page without a gate). */
-export function graphicsTier(asked: GraphicsTier | null, best: GraphicsTier | null, store: Store | null): GraphicsTier {
-  if (asked) return asked;
-  if (best === 'lite') return 'lite';
+export interface PictureChoice {
+  first: GraphicsTier;
+  /** The page goes on to the full renderer by itself. */
+  goesOn: boolean;
+  /** The best the player can have on this page. */
+  best: GraphicsTier;
+  /** It would, but the full one was too much for the device not long ago: the player may ask for it all the same. */
+  heldBack: boolean;
+}
+
+export interface ChoiceInput {
+  /** The page's address names one: that one and no other. */
+  asked: GraphicsTier | null;
+  /** What the gate found. */
+  best: GraphicsTier;
+  /** The page is flown at once, or its picture is measured: one renderer from the first frame to the last. */
+  fixed: boolean;
+  /** An earlier visit had the full renderer, not long ago, and it was too much. */
+  fullFell: boolean;
+  store: Store | null;
+}
+
+export function pictureChoice({ asked, best, fixed, fullFell, store }: ChoiceInput): PictureChoice {
+  const only = (first: GraphicsTier): PictureChoice => ({ first, goesOn: false, best, heldBack: false });
+  if (asked) return { ...only(asked), best: asked };
+  if (best === 'lite') return only('lite');
+  let kept: string | null = null;
   try {
-    return store?.getItem(KEY) === 'lite' ? 'lite' : 'full';
+    kept = store?.getItem(KEY) ?? null;
   } catch {
-    return 'full';
+    // A browser that keeps nothing.
   }
+  if (kept === 'lite') return only('lite');
+  if (fixed) return only('full');
+  const goesOn = kept === 'full' || !fullFell;
+  return { ...only('lite'), goesOn, heldBack: !goesOn };
 }
 
 export function storeTier(tier: GraphicsTier, store: Store | null): void {
@@ -26,11 +54,4 @@ export function storeTier(tier: GraphicsTier, store: Store | null): void {
   } catch {
     // A browser that keeps nothing: the next page starts as this one did.
   }
-}
-
-/** This page's address without a renderer it names: the player's stored choice is what the next page follows. */
-export function withoutTier(href: string): string {
-  const url = new URL(href);
-  url.searchParams.delete('graphics');
-  return url.href;
 }

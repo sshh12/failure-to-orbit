@@ -885,6 +885,7 @@ export const landerLegs: PartGenerator = ({ def, params }) => {
     emit('body', null, null);
     const m = input.modules[legsIndex];
     const state = m && m.type === 'legs' ? m : null;
+    const crushedAt: Parameters<PoseSink>[] = [];
     legs.forEach((leg, i) => {
       const lp = legPose(leg, state ? state.deploy : 0, state ? (state.compression[i] ?? 0) : 0);
       const phi = Math.atan2(lp.hinge[0], lp.hinge[2]);
@@ -897,7 +898,7 @@ export const landerLegs: PartGenerator = ({ def, params }) => {
         const br = brokenLegPose(lp, upperLen, lowerLen);
         upperDir = br.upperDir;
         emit('upper', lp.hinge, quatAlong(br.upperDir, tan));
-        emit('crushed', br.knee, quatAlong(br.lowerDir, tan));
+        crushedAt.push(['crushed', br.knee, quatAlong(br.lowerDir, tan)]);
         emit('lower', br.foot, quatAlong(scale3(br.lowerDir, -1), tan));
         emit('pad', br.foot, quatAlong(br.padUp, tan));
       } else {
@@ -912,6 +913,7 @@ export const landerLegs: PartGenerator = ({ def, params }) => {
         emit('braceLower', c, quatAlong(scale3(d, -1), tan));
       }
     });
+    for (const at of crushedAt) emit(...at);
   };
   return { models: { body, upper, lower, pad, crushed, braceUpper, braceLower }, pose };
 };

@@ -69,6 +69,23 @@
       "trail": { "smoke": 1, "contrail": 0.3 },
       "ground": { "smoke": 1, "dust": 1 }
     },
+    "plume.jet-reheat": {
+      "gamma": 1.3,
+      "nozzleHalfAngleDeg": 5,
+      "maxExpansionDeg": 40,
+      "core": { "color": [0.55, 0.6, 1], "luminance": 20000, "lengthRe": 10, "radius": 0.6, "densityExponent": 1, "vacuumLengthRe": 40, "vacuumGain": 0.1, "vacuumCoreRe": 4 },
+      "diamonds": { "color": [1, 0.72, 0.5], "gain": 10, "cells": 8 },
+      "shear": { "color": [0.6, 0.5, 1], "luminance": 9000, "lengthRe": 18 },
+      "afterburn": { "color": [1, 0.62, 0.36], "luminance": 60000, "lengthRe": 14 },
+      "smoke": { "extinction": 0.0005, "albedo": [0.7, 0.68, 0.66], "sunScatter": 0.0005, "halo": 0.2, "lengthRe": 200, "glow": 0, "glowColor": [1, 0.8, 0.5], "glowLengthRe": 60, "dilution": 2 },
+      "farField": { "exponent": 6, "scatter": 0.3, "striation": 0.2 },
+      "noise": { "scaleRe": 2.6, "speed": 220, "amount": 0.4 },
+      "ignition": { "frontSpeed": 400, "flash": 1.5, "flashColor": [1, 0.75, 0.5], "flashTime": 0.12, "reachRe": [2, 20] },
+      "shutdown": { "fadeTime": 0.2 },
+      "light": { "efficacy": 1.5, "color": [1, 0.66, 0.42], "vacuum": 0.25 },
+      "trail": { "smoke": 0, "contrail": 1 },
+      "ground": { "smoke": 0, "dust": 1 }
+    },
     "plume.rcs": {
       "gamma": 1.25,
       "nozzleHalfAngleDeg": 12,

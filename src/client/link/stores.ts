@@ -44,6 +44,7 @@ export interface NetStores extends ClientStores {
   removedShips: MutableStore<readonly RemovedShip[]>;
   movedShips: MutableStore<readonly MovedShip[]>;
   sharedShips: MutableStore<readonly SharedShip[]>;
+  shipSlots: MutableStore<number>;
   crews: MutableStore<CrewsState | null>;
   assembly: MutableStore<AssemblyView | null>;
   roster: MutableStore<readonly RosterEntry[]>;
@@ -65,6 +66,7 @@ export function createNetStores(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, p
     removedShips: new MutableStore<readonly RemovedShip[]>([]),
     movedShips: new MutableStore<readonly MovedShip[]>([]),
     sharedShips: new MutableStore<readonly SharedShip[]>([]),
+    shipSlots: new MutableStore<number>(0),
     crews: new MutableStore<CrewsState | null>(null),
     assembly: new MutableStore<AssemblyView | null>(null),
     roster: new MutableStore<readonly RosterEntry[]>([]),
@@ -90,6 +92,7 @@ export function applyStoreMessage(stores: NetStores, m: ServerMessage): boolean 
     case 'ships':
       stores.ships.set(m.ships);
       stores.sharedShips.set(m.shared ?? []);
+      stores.shipSlots.set(m.slots);
       if (m.removed) stores.removedShips.set(m.removed);
       if (m.moved) stores.movedShips.set(m.moved);
       return true;

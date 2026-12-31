@@ -30,7 +30,7 @@ import type { HudPart } from './hudPart';
 import type { LoadingScreen } from './loading';
 import type { PageMemory } from './load';
 import type { MenuHost } from './menuScene';
-import type { PictureModule, PicturePart } from './picture';
+import type { PicturePart, PictureSource } from './picture';
 import type { AppSettings } from './settings';
 import type { SoundSettings } from './sound';
 import type { Begin } from './start/begin';
@@ -49,8 +49,8 @@ export interface GameDeps {
   arrivals: Arrivals;
   /** What the page may hold, and the line it loads over (load/pageMemory.ts). */
   memory: PageMemory;
-  /** The renderer's chunk (picture.ts), asked for by the page's entry. */
-  picture: Promise<PictureModule>;
+  /** What the page draws with (picture.ts). */
+  picture: PictureSource;
   defs: DefLibrary;
   scenarioId: string;
   settings: AppSettings;
@@ -164,7 +164,8 @@ export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'inpu
 /** The game with its scene: the universe of this page, the sound, and what flies. */
 export interface GameScene extends GameCore {
   readonly terrain: TerrainAuthority;
-  readonly gpu: GpuHandle;
+  /** The device the picture is drawn on: another one after a loss. */
+  gpu: GpuHandle;
   /** The page's own universe: the menu's scene, Practice, the direct path's flight. */
   readonly home: LocalUniverse;
   /** What flies now, whichever session it is. */

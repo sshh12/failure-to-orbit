@@ -20,6 +20,7 @@
  *   ModuleDef    command: `cockpit`, `sensorCamera`, and of each seat `lookDir` and `upDir` (where the camera
  *                looks). A seat's `id` and `pos` stay in: the crew's g dose is taken at the seat.
  *                engine: `plume` and `sound` (references to a visual and to audio).
+ *                airEngine: `nozzle` (what the jet's flame is drawn at).
  * (A module's are named beside what its file must state: ./moduleKinds.ts.)
  * Everything else is IN, also a field added later: a new field is frozen until it is named there, which is
  * the safe side. (A part's `name`, `visual`, `form`, `look`, `zones`, bounds and aerodynamics are not in its fingerprint.)

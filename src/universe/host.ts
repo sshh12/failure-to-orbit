@@ -48,7 +48,7 @@ import { type ShellGrid, type Still, type StillAsked, outside, stillNear } from 
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
 import type { Carried } from './host/seats';
 import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
-import { checkpointAll, codecOf, deedDone, type FarWritten, restoreFrom, writeAhead } from './host/store';
+import { checkpointAll, codecOf, deedDone, type FarWritten, restoreFrom, underWay, writeAhead } from './host/store';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
 import { everywhereIn, presentOf, type Settled } from './host/present';
@@ -204,6 +204,8 @@ export class HostImpl {
   readonly awake = new Map<string, number>();
   /** The modules of the towns, for whoever has to stand clear of them; null: there are none. */
   settled: Settled | null = null;
+  /** What an account may do with a craft or a module (`IslandDeps.rights`): said by whoever knows whose it is. */
+  rights: NonNullable<IslandDeps['rights']> = () => true;
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
   restoring = false;
   /** Restored islands formation had looked at without ever making a neighbour list of them (`putNear`, `settleRestored`). */
@@ -245,7 +247,7 @@ export class HostImpl {
   }
 
   get islandDeps(): IslandDeps {
-    return { defs: this.u.defs, system: this.u.system, terrain: this.terrain, rules: this.u.rules, policy: this.policy, ...(this.settlements ? { settlements: this.settlements } : {}) };
+    return { defs: this.u.defs, system: this.u.system, terrain: this.terrain, rules: this.u.rules, policy: this.policy, rights: (account, craft, act) => this.rights(account, craft, act), ...(this.settlements ? { settlements: this.settlements } : {}) };
   }
 
   /** Tell the listener and every tap. */
@@ -455,6 +457,10 @@ export class HostImpl {
     return checkpointAll(this);
   }
 
+  underWay(): { vessel: Vessel; island: Island }[] {
+    return underWay(this);
+  }
+
   // ------------------------------------------------------------------------------------ the ground
 
   /** Null when no terrain request of the host's islands is outstanding; otherwise a promise that resolves when all are in. */
@@ -486,11 +492,11 @@ export type UniverseHost = Pick<
   | 'listener' | 'taps' | 'clockDriver' | 'protect' | 'retainJournal'
   | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
-  | 'settle' | 'settled' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
+  | 'settle' | 'settled' | 'rights' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input' | 'rouse'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'everywhereIn' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
-  | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'deed'
+  | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'underWay' | 'deed'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
 >;
 export const UniverseHost: new (options: HostOptions) => UniverseHost = HostImpl;

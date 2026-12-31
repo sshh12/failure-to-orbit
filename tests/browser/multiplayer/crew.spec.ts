@@ -1,5 +1,5 @@
 /**
- * Two people share a ship, one of them with a phone in the hands: ANN makes a crew and asks BOB in, BOB answers the card that
+ * Two people share a ship, one of them with a phone in the hands: WANDA makes a crew and asks DIGBY in, DIGBY answers the card that
  * comes up, finds her lander among his ships and flies it.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
@@ -49,14 +49,14 @@ const small = (page: Page): Promise<string[]> =>
 /** How far the panel or a button of it runs over the edge of the glass, CSS pixels. */
 const over = (page: Page): Promise<number> => page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('.crew-card, .crew-panel, .crew button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => Math.max(-r.left, r.right - innerWidth))));
 
-test('ANN asks BOB into her crew, and on his phone he flies her lander', async ({ browser }) => {
+test('WANDA asks DIGBY into her crew, and on his phone he flies her lander', async ({ browser }) => {
   if (!process.env['STACK_URL']) throw new Error('This needs the local stack: npm run e2e:multiplayer');
-  const ann = await arrive(browser, 'ANN');
+  const ann = await arrive(browser, 'WANDA');
   await named(ann);
-  const bob = await arrive(browser, 'BOB', { device: PHONE });
+  const bob = await arrive(browser, 'DIGBY', { device: PHONE });
   await flown(bob);
 
-  const idOfAnn = (): Promise<string | null> => bob.page.evaluate(() => window.__test!.stores!()!.roster.find((e) => e.callsign === 'ANN')?.accountId ?? null);
+  const idOfAnn = (): Promise<string | null> => bob.page.evaluate(() => window.__test!.stores!()!.roster.find((e) => e.callsign === 'WANDA')?.accountId ?? null);
   await expect.poll(idOfAnn, { timeout: 30_000 }).not.toBeNull();
   const orbit = { bodyId: 'earth', periapsisAltitude: 420_000, apoapsisAltitude: 440_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
   const { made } = await ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds: [{ form: 'vehicles', orbit, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: await idOfAnn(), name: 'Curlew' }] }] });
@@ -68,13 +68,13 @@ test('ANN asks BOB into her crew, and on his phone he flies her lander', async (
   await expect(crew(ann.page, 'crew-panel')).toContainText('fly each other\'s ships');
   await ann.page.locator('[data-focus="crew-name"]').fill('The Diggers');
   await press(ann.page, 'crew-new');
-  await expect(crew(ann.page, 'crew-panel')).toContainText('ANN');
-  await crew(ann.page, 'crew-panel').getByRole('button', { name: 'Invite BOB' }).click();
-  await expect(ann.page.locator('[data-asked="BOB"]')).toBeVisible();
+  await expect(crew(ann.page, 'crew-panel')).toContainText('WANDA');
+  await crew(ann.page, 'crew-panel').getByRole('button', { name: 'Invite DIGBY' }).click();
+  await expect(ann.page.locator('[data-asked="DIGBY"]')).toBeVisible();
   await picture(ann, 'crew-ann-asks');
 
   await bob.page.bringToFront();
-  await expect(crew(bob.page, 'crew-card')).toContainText('ANN asks you into the crew The Diggers');
+  await expect(crew(bob.page, 'crew-card')).toContainText('WANDA asks you into the crew The Diggers');
   expect(await small(bob.page)).toEqual([]);
   expect(await over(bob.page)).toBeLessThan(1);
   await picture(bob, 'crew-bob-card');
@@ -87,7 +87,7 @@ test('ANN asks BOB into her crew, and on his phone he flies her lander', async (
   await expect(crew(bob.page, 'crew-card')).toBeHidden();
   const row = bob.page.locator(`[data-focus="${lander}"]`);
   await expect(row).toContainText('Curlew');
-  await expect(row).toContainText('ANN\'s');
+  await expect(row).toContainText('WANDA\'s');
   await row.tap();
   const fly = bob.page.locator('[data-focus="ship-resume"]');
   await expect(fly).toContainText('Fly this ship');
@@ -98,7 +98,7 @@ test('ANN asks BOB into her crew, and on his phone he flies her lander', async (
   await bob.page.locator('[data-focus="tab-play"]').tap();
   await waitState(bob.page, 'hub/play');
   await bob.page.locator('[data-focus="crews"]').tap();
-  await expect(crew(bob.page, 'crew-panel')).toContainText('ANN says who is in it.');
+  await expect(crew(bob.page, 'crew-panel')).toContainText('WANDA says who is in it.');
   expect(await small(bob.page)).toEqual([]);
   expect(await over(bob.page)).toBeLessThan(1);
   await picture(bob, 'crew-bob-panel');
@@ -110,12 +110,12 @@ test('ANN asks BOB into her crew, and on his phone he flies her lander', async (
   await fly.tap();
   await inFlight(bob);
   expect(`ship-${bob.vesselId}`).toBe(lander);
-  expect((await flight(bob.page)).vessels.find((v) => v.id === bob.vesselId)?.owner).toBe('ANN');
+  expect((await flight(bob.page)).vessels.find((v) => v.id === bob.vesselId)?.owner).toBe('WANDA');
   await picture(bob, 'crew-bob-flies');
 
   // She reads that he is in it, and where he is.
   await ann.page.bringToFront();
-  await expect(ann.page.locator('[data-person="BOB"]')).toContainText('in orbit around Earth', { timeout: 30_000 });
+  await expect(ann.page.locator('[data-person="DIGBY"]')).toContainText('in orbit around Earth', { timeout: 30_000 });
   await picture(ann, 'crew-ann-panel');
   expect((await hooks(ann.page)).main).toBe('hub');
   await ann.page.keyboard.press('Escape');

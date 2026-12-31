@@ -12,6 +12,7 @@ import { setOfForm } from '@/sim/support/set';
 import { checkThing, type Fault, type Rule } from '@/render/vehicle/kit/check';
 import { loadThings, type Loaded } from '../../../tools/things/load';
 import { sheetOf } from '../../../tools/things/sheet';
+import { timed } from '../../support/speed';
 
 type Json = Record<string, unknown>;
 
@@ -68,10 +69,15 @@ describe('the things of the game', () => {
     for (const thing of await loadThings()) expect(told(checkThing(thing).faults), thing.id).toBe('');
   }, 180_000);
 
-  it('are drawn on one sheet while one waits', async () => {
+  it('are drawn on one sheet', async () => {
+    const [car] = await loadThings(undefined, ['jeep']);
+    expect(sheetOf(car!).subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  timed('are drawn while one waits', async () => {
     const [car] = await loadThings(undefined, ['jeep']);
     const from = performance.now();
-    expect(sheetOf(car!).subarray(1, 4).toString()).toBe('PNG');
+    sheetOf(car!);
     expect(performance.now() - from).toBeLessThan(2000);
   });
 });

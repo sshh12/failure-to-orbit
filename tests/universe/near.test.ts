@@ -90,6 +90,51 @@ describe('the place a session looks at', () => {
     expect(feed.near('ann', options)).toEqual({ frames: null, set: null, origins: [], near: null, far: null });
   });
 
+  it.each(['on the ground', 'in orbit'])('stays where the pilot\'s own ship ended, %s, until they go or some minutes have passed', async (where) => {
+    const rg = await hostRig();
+    const begin = (own: string, beside: string, k: number): void => {
+      if (where === 'in orbit') {
+        rg.ship(own, 'ann', { x: 0, y: 0, z: 20_000 * k });
+        rg.ship(beside, 'owner', { x: 0, y: 3_000, z: 20_000 * k });
+      } else {
+        stand(rg, own, 'ann', 20_000 * k, 0, 0, FERRY);
+        stand(rg, beside, 'owner', 20_000 * k, 3_000);
+      }
+    };
+    const feed = new HostMessages(rg.host);
+    // (Less than the ground turns away under a place that does not turn with it.)
+    const near = { ...options, reach: 3_500 };
+    const here = new Set<string>();
+    const listen = (): void => {
+      for (const e of feed.near('ann', near).set?.entries ?? []) if (e.is === 'gone') here.delete(e.id);
+        else here.add(e.id);
+    };
+    const end = async (own: string): Promise<void> => {
+      rg.u.remove(own, 'destroyed', true);
+      rg.host.settle();
+      await rg.fly(1, listen);
+    };
+    begin('first', 'neighbour', 0);
+    rg.seat('ann', 'first');
+    await rg.fly(1, listen);
+    expect([...here]).toEqual(['neighbour']);
+    await end('first');
+    await rg.fly(240, listen);
+    expect([...here]).toEqual(['neighbour']);
+    await rg.fly(90, listen);
+    expect([...here]).toEqual([]);
+    expect(feed.stream.looks('ann')).toBe(false);
+
+    begin('second', 'other', 1);
+    rg.seat('ann', 'second');
+    await rg.fly(1, listen);
+    await end('second');
+    expect([...here]).toEqual(['other']);
+    feed.leaves('ann');
+    await rg.fly(1, listen);
+    expect([...here]).toEqual([]);
+  });
+
   it('says how a ship is built once, again when it has parted, and the same of what came off it', async () => {
     const rg = await hostRig();
     rg.ship('s', 'bob', undefined, undefined, FERRY);

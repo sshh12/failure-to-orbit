@@ -10,7 +10,7 @@ import type { VesselSnapshot } from '@/core/contracts/sim';
 import { isPresentableVessel } from '@/core/access/presentable';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { quat, v3, type Vec3, type Vec3Tuple } from '@/core/math';
-import { coreOf, sunVisibilityAt } from '@/render/core';
+import { atmosphereTransmittanceAlong, coreOf, sunThroughAir } from '@/render/core';
 import { StableLightChoice } from './lightChoice';
 import { VFX_QUALITY } from './quality';
 import { ChuteSystem } from './chutes';
@@ -45,6 +45,8 @@ export interface VfxOptions {
    * the test that proves the default atmosphere inputs leave the output bit-identical.
    */
   debugSkipAtmosphere?: boolean;
+  /** m above the body's reference radius, by a unit direction in the axes of the turning body; null = not known now. */
+  groundHeight?: (bodyId: string, dir: Vec3) => number | null;
 }
 
 export interface VfxClusterInfo {
@@ -246,8 +248,11 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
   let domainVelocity: Vec3 | null = null;
   const stats: Record<string, number> = {};
 
-  /** Illuminance of the star at the camera (lux): what is left of it behind the bodies (the core's own measure). */
-  const sunAtCamera = (frame: FrameContext): number => frame.sun.illuminance * sunVisibilityAt(frame.camera.positionRoot, frame.snapshot, ctx.defs);
+  /** Illuminance of the star at the camera (lux): what bodies, far ground and the air on the way leave of it, as the exposure takes it. */
+  const sunAtCamera = (frame: FrameContext): number => {
+    const air = atmosphereTransmittanceAlong(frame.camera.positionRoot, frame.sun.dirRoot, frame.snapshot, ctx.defs);
+    return sunThroughAir(frame.sun.illuminance, 0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2], false) * frame.sunShare;
+  };
 
   /**
    * How much of daylight there is at the camera, 0 (night) .. 1 (the sun lights the scene), and the largest
@@ -481,7 +486,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       plasma = new PlasmaRenderer(c, common, data);
       fireballs = new FireballRenderer(c, common, data);
       dust = new DustSheetRenderer(c, common, data);
-      chutes = new ChuteSystem(c, common, data);
+      chutes = new ChuteSystem(c, common, data, options.groundHeight);
       foam = new FoamRenderer(c, common, data);
       // The longest life anything of the effects has, in seconds of the scene's clock: the pad's cloud lingers
       // longest, then the trails (the particles, fireballs and foam live seconds).
@@ -598,7 +603,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
         for (const sp of out.splashes) foam.spawn(sp, effectTime);
         foam.update(frame, d, effectTime);
         const floorLevel = out.water !== null || out.ground !== null ? Math.max(out.water ?? -1e30, out.ground ?? -1e30) : null;
-        for (const e of chutes.update(frame, d, effectTime, simDt, floorLevel)) particles.emit(e);
+        for (const e of chutes.update(frame, d, effectTime, floorLevel)) particles.emit(e);
         for (const e of fireballs.update(emitFrame, d, effectTime, simDt, density, floorLevel)) particles.emit(e);
         particles.prepare(frame, effectTime, d.rebase, depthUsable);
 

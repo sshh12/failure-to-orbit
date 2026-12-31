@@ -20,8 +20,8 @@ describe('far_atmosphere (request core-19): the shell between the eye and a poin
     expect(FAR_ATMOSPHERE_WGSL).toContain('if (closest <= 0.0 || closest >= len || dot(eye, eye) - closest * closest >= rt * rt) { return vec3f(1.0); }');
   });
 
-  it('nothing of the game includes it: the deferred lighting\'s forms, the transparency chunk', () => {
-    for (const form of ['sites', 'loop', 'sun-loop'] as const) expect(lightingSource('', form)).not.toContain('far_atmosphere');
+  it('nothing of the game includes it: the deferred lighting, the transparency chunk', () => {
+    expect(lightingSource('')).not.toContain('far_atmosphere');
     expect(TRANSPARENCY_WGSL).not.toContain('far_atmosphere');
     expect(ATMOSPHERE_COMMON_WGSL).not.toContain('farShellTransmittance');
   });

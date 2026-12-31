@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as linkEntry from '@/app/start/linkEntry';
 import { openMenu, type MenuEntry, type MenuOptions, type MenuProgram, type MenuStage } from '@/app/start/menuEntry';
 import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
-import { memoryStorage } from '@/client/identity';
+import { memoryStorage, pageCookie } from '@/client/identity';
 import type { ShipRecord } from '@/core/contracts/net';
 import type { MenuFacts } from '@/shell/facts';
 import { menuFacts } from '../../../tools/server/menuFacts';
+import { TICKET_LIFE_S } from '../../../server/gate/identity';
 import { AccountService } from '../client/accountService';
+import { cookieHost, Jar, PAGE } from '../client/cookieHost';
 import { rigPlatform, until } from '../../net/client/harness/page';
 import { ShardRig } from '../../net/client/harness/shard';
 import { library, World } from '../../net/client/harness/world';
@@ -101,6 +103,8 @@ describe('the menu on a device that cannot draw the world', { timeout: 60_000 },
     page.press('join-friend');
     await reads('Before your first launch');
     page.type('callsign', 'heron-1');
+    // (The menu waits 0.3 s for another letter before it asks for the name, by a real clock, which the world's outruns.)
+    await new Promise((resolve) => setTimeout(resolve, 400));
     await reads('Fly as HERON-1');
     page.press('callsign-confirm');
     await reads('To fly with MIRA-1', 'Azimuth 1 / Pathfinder', 'Solstice / Kestrel');
@@ -121,6 +125,57 @@ describe('the menu on a device that cannot draw the world', { timeout: 60_000 },
     page.press('tab-ships');
     await reads('1 of 30 ships', 'In orbit · Earth');
     friend.dispose();
+  });
+});
+
+describe('the first start of a page installed from the browser', { timeout: 60_000 }, () => {
+  const storage = memoryStorage();
+  const pageOf = (installed: boolean, jar: Jar, keys = memoryStorage()) => (reload: () => void) => ({ ...rigPlatform(world, service, null, keys, reload), apart: { installed, cookie: pageCookie(cookieHost(jar), PAGE) } });
+  /** (A card that came by itself hears nobody for 0.4 s, by the clock on the wall.) */
+  const cardListens = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    page.frame(33);
+  };
+  const cardGone = () => until(world, () => page.root.querySelector('.sh-dialog') === null, 5, { each: () => page.frame(33) });
+
+  it('asks a player whose pilot is still in the browser to look in there, and the card goes when the pilot comes', async () => {
+    const jar = new Jar();
+    const browser = createUniverseLink({ defs: { hash: facts.defsHash, rules: facts.library.rules }, platform: pageOf(false, jar, storage)(() => undefined), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+    await until(world, () => browser.stores.link.get().state === 'online', 5);
+    const created = browser.identity.create('heron-1');
+    await until(world, () => jar.header !== '', 5);
+    await created;
+    const taken = jar.copy();
+    service.now += TICKET_LIFE_S * 1000;
+
+    const menu = await open({ platform: pageOf(true, taken) });
+    await reads('Your pilot is in the browser', 'Look again', 'New pilot');
+    await cardListens();
+    page.press('modal-primary');
+    await reads('Not here yet');
+    // The game is looked at in the browser, and the player comes back.
+    browser.dispose();
+    const again = createUniverseLink({ defs: { hash: facts.defsHash, rules: facts.library.rules }, platform: pageOf(false, jar, storage)(() => undefined), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+    await until(world, () => service.tables.device_ticket.some((t) => t.expires > service.now), 5);
+    again.dispose();
+    menu.link!.setHidden(false);
+    await cardGone();
+    expect(menu.link!.identity.callsign()).toBe('HERON-1');
+    page.key('Enter');
+    await reads('HERON-1');
+  });
+
+  it('asks a page that brought no ticket for a recovery code, and leaves whoever is new alone', async () => {
+    const menu = await open({ platform: pageOf(true, new Jar()) });
+    await reads('Have you flown before?', 'Recovery code', 'New pilot');
+    await cardListens();
+    page.press('modal-secondary');
+    await cardGone();
+    page.key('Enter');
+    await reads('Pick a craft and a pad');
+    await signIn(menu, 'heron-1');
+    await until(world, () => false, 3, { each: () => page.frame(33) }).catch(() => undefined);
+    expect(page.root.querySelector('.sh-dialog')).toBeNull();
   });
 });
 
@@ -165,17 +220,29 @@ describe('ships that are shared, in the menu', { timeout: 60_000 }, () => {
     expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
     expect(focused('ship-rename')!.closest('[hidden]')).not.toBeNull();
 
-    // The player's own: it can belong to the crew, and only who leads that can give it back.
+    // A mate flies the player's own: it is said as it is, and it is not docked to anything.
+    let seat: boolean | null = null;
+    void friend.universe.attach(own).then((a) => (seat = a.ok));
+    await until(world, () => seat !== null && menu.lobby.stores.ships.get()[0]!.sessionState === 'flownByOther', 15, { each: () => page.frame(33) });
     page.press(`ship-${own}`);
+    await reads('flies it now. You can come aboard.');
+    expect(page.text()).not.toContain('It is docked');
+    await did(friend.universe.detach());
+
+    // The player's own: it can belong to the crew, and only who leads that can give it back.
     expect(focused('ship-rename')!.closest('[hidden]')).toBeNull();
     page.press(`owner-${crew}`);
     await reads('Give it to', 'Only the one who leads the crew can give it back');
     page.press('modal-primary');
     await until(world, () => rowOf(own).includes('The Diggers'), 15, { each: () => page.frame(33) });
     expect(rowOf(own)).toContain('The Diggers');
-    expect(page.text()).toContain('0 of 30 ships');
+    // It still takes a slot, and the way back to it stays open.
+    expect(page.text()).toContain('1 of 30 ships');
     expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
     expect(focused(`owner-${account}`)!.closest('[hidden]')).not.toBeNull();
+    page.press('tab-play');
+    await reads('1 ship waiting');
+    expect(focused('resume')!.getAttribute('aria-disabled')).not.toBe('true');
     // Whoever leads the crew reads of it too.
     await until(world, () => (friend.stores.sharedShips!.get() ?? []).some((x) => x.ship.vesselId === own && x.ownerId === crew), 15);
     friend.dispose();
@@ -224,6 +291,18 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     page.key('Escape');
     await until(world, () => menu.waiting === null && menu.lobby.stores.ships.get().every((s) => s.sessionState !== 'flownHere'), 10, { each: () => page.frame(33) });
     expect(menu.enter(scene()).launch).toBeNull();
+  });
+
+  it('gives the pad back and lives on when the device turns out to draw nothing', async () => {
+    const menu = await open({ trouble: null });
+    await signIn(menu, 'heron-1');
+    await toThePad();
+    await until(world, () => menu.lobby.stores.ships.get().some((s) => s.sessionState === 'flownHere'), 15, { each: () => page.frame(33) });
+    expect(menu.cannotDraw(TROUBLE)).toBe(true);
+    await reads(TROUBLE);
+    await until(world, () => menu.lobby.stores.ships.get().every((s) => s.sessionState !== 'flownHere'), 10, { each: () => page.frame(33) });
+    expect(menu.waiting).toBeNull();
+    expect(await menu.lobby.universe.attach('any')).toMatchObject({ ok: false, reason: TROUBLE });
   });
 
   it('takes the seat of a ship at once, and hands the scene the ship', async () => {

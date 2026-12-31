@@ -232,6 +232,7 @@ describe('presentation fields are free', () => {
         ...p,
         modules: p.modules.map((m) => {
           if (m.type === 'engine') return { ...m, plume: `${m.plume}-other`, sound: `${m.sound}-other` };
+          if (m.type === 'airEngine' && m.nozzle) return { ...m, nozzle: { ...m.nozzle, exitDiameter: 2 * m.nozzle.exitDiameter, look: `${m.nozzle.look}-other` } };
           if (m.type === 'command') return { ...m, cockpit: 'another-cabin', sensorCamera: { pos: [1, 2, 3], lookDir: [0, 0, 1], upDir: [0, 1, 0] }, seats: m.seats.map((x) => ({ ...x, lookDir: [0, 0, -1], upDir: [1, 0, 0] })) };
           return m;
         }),

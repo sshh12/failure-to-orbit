@@ -1489,12 +1489,12 @@ export interface LinkState {
 
 /** What the capability gate found. Only vendor, architecture, browser and the reason may leave the client. */
 export interface CapabilityReport {
-  pass: boolean;
-  /** Machine-readable reason of a block and the sentence shown; null when it passed. */
-  reason: 'noWebGpu' | 'noAdapter' | 'fallbackAdapter' | 'deviceFailed' | 'missingApi' | null;
+  /** What the device can draw the world with at best: nothing, the lite renderer, or the full one. */
+  result: 'none' | 'lite' | 'full';
+  /** Machine-readable reason of `none` and the player's sentence; null when something can be drawn. */
+  reason: 'noWebGpu' | 'insecure' | 'noAdapter' | 'noAnswer' | 'missingApi' | 'checkFailed' | null;
   reasonText: string | null;
-  /** The renderer this device can run at best; null when it is blocked. `lacks`: what keeps it from the full one (features, limits, 'mobile', 'core'). */
-  tier: 'full' | 'lite' | null;
+  /** What keeps the device from the full renderer: features and limits by their names, 'mobile', 'software', 'core', 'safe'. */
   lacks: string[];
   vendor: string;
   architecture: string;
@@ -1502,9 +1502,8 @@ export interface CapabilityReport {
   adapterClass: 'discrete' | 'integrated' | 'unknown';
   features: string[];
   limits: Record<string, number>;
-  /** Browser family and major version; true when it is not Chromium desktop ("not tested on this browser"). */
+  /** Browser family and major version. */
   browser: string;
-  untestedBrowser: boolean;
   mobile: boolean;
   /** Display size in device pixels, device pixel ratio, and the refresh rate once measured. */
   displayPx: [number, number];
@@ -2235,6 +2234,8 @@ export interface SharedShip {
 export interface ShipsMessage {
   type: 'ships';
   ships: ShipRecord[];
+  /** Of `UniverseRules.expiry.shipSlots` so many are taken, as a launch is judged: a ship given to a crew still takes one of whoever launched it. */
+  slots: number;
   /** Its crews' first; absent: none, and at most `WIRE_CONSTANTS.sharedShipsMax`. */
   shared?: SharedShip[];
   /**

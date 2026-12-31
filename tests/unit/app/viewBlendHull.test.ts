@@ -15,13 +15,18 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { createFakeSim } from '@/core/fakes/fakeSim';
 import { v3 } from '@/core/math/vec3';
+import { parseAudioConfig } from '@/audio/config';
+import { SoundModel } from '@/audio/model';
 import { createChaseRig, createCockpitRig, createMapRig, createViewManager, type ViewFrame } from '@/camera';
 import { presentedEnd, VIEW_BLEND_AT_SEAT } from '@/camera/viewManager';
+import { compose, SEA_LEVEL, steadyEngines } from '../../../tests/support/audio/scenes';
 import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
+let game: DefLibrary;
 let defs: DefLibrary;
 beforeAll(async () => {
-  defs = withLabVehicle(await loadDefs(fsDefSource()));
+  game = await loadDefs(fsDefSource());
+  defs = withLabVehicle(game);
 });
 
 const IDLE: CameraInput = { yaw: 0, pitch: 0, zoom: 1 };
@@ -67,6 +72,49 @@ describe('the blend between the cockpit and the chase view (B22): the eye counts
     for (const f of away) expect(f.camera.kind, `${v3.dist(f.camera.positionRoot, seat).toFixed(2)} m from the seat`).toBe('external');
     expect(frames[frames.length - 1]!.camera.kind).toBe('interior');
     expect(frames[frames.length - 1]!.camera.insideVesselId).not.toBeNull();
+  });
+
+  it('cockpit to the map: the eye counts as inside only at its seat there too, and the map begins far from the hull', () => {
+    const { seat, frames } = switchOnPad('cockpit', 'toggleMap');
+    // (The way to the map is the longer one: at the weight where the eye counts as out of its seat it has gone a little farther.)
+    const away = frames.filter((f) => v3.dist(f.camera.positionRoot, seat) > 2 * OUT_OF_THE_SEAT_M);
+    expect(away.length).toBeGreaterThan(25);
+    for (const f of away) {
+      const d = v3.dist(f.camera.positionRoot, seat);
+      expect(f.camera.kind, `${d.toFixed(2)} m from the seat`).not.toBe('interior');
+      if (d < 1000) expect(f.camera.kind, `${d.toFixed(2)} m from the seat`).toBe('external');
+    }
+    expect(frames[0]!.camera.kind).toBe('interior');
+    expect(frames[frames.length - 1]!.camera.kind).toBe('map');
+    expect(presentedEnd('map', 'interior', 1 - VIEW_BLEND_AT_SEAT * 1.01)).toBe('from');
+    expect(presentedEnd('map', 'interior', 1 - VIEW_BLEND_AT_SEAT)).toBe('to');
+  });
+
+  it.each([
+    ['opened from the cockpit', 'cockpit', { 0: 'toggleMap' }, 'map'],
+    ['opened from the view outside', 'chase', { 0: 'toggleMap' }, 'map'],
+    ['opened, closed and opened in a hurry', 'chase', { 0: 'toggleMap', 16: 'toggleMap', 24: 'toggleMap' }, 'map'],
+    ['closed, and on into the cockpit before the craft is reached', 'chase', { 0: 'toggleMap', 45: 'toggleMap', 60: 'cycleCamera' }, 'interior'],
+  ] as const)('the map %s: the engines are heard on the way and for as long as it is open', (_, start, keys: Record<number, 'toggleMap' | 'cycleCamera'>, end) => {
+    const snap: SimSnapshot = tagLabVehicle(createFakeSim(defs, { scene: 'pad', parts: labVehicleParts(defs), renderRoot: 'rootBody' }).snapshot());
+    const v = snap.vessels[0]!;
+    const vm = createViewManager([createChaseRig({ defs }), createCockpitRig({ defs }), createMapRig({ defs })], { defs, initialMode: start });
+    const engines = steadyEngines(game, 'booster', 1).parts(SEA_LEVEL);
+    const model = new SoundModel(parseAudioConfig(game), game);
+    const heard: number[] = [];
+    let kind = '';
+    for (let i = -30; i < 110; i++) {
+      const key = keys[i];
+      const f = vm.update(snap, IDLE, DT, key ? new Set([key]) : undefined);
+      const snapshot = compose(snap, { parts: engines, aero: { pressure: SEA_LEVEL }, airVelocityVes: v3.zero(), boundingRadius: v.boundingRadius, comLocal: v.comLocal }, i / 60, i);
+      const gain = model.update({ snapshot, listener: f.listener, realDt: DT, warpFactor: 1, paused: false }).engines.find((e) => e.running > 0)!.paths.air.gain;
+      kind = f.camera.kind;
+      // (In the seat they come through the hull.)
+      if (kind !== 'interior') heard.push(gain);
+    }
+    expect(kind).toBe(end);
+    expect(heard.length).toBeGreaterThan(50);
+    expect(Math.min(...heard)).toBeGreaterThan(0.5);
   });
 
   it('red before the cure: switched at the midpoint, frames metres out of the cabin were presented as interior', () => {

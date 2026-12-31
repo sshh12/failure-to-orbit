@@ -22,19 +22,21 @@ function save(name, img) {
 const toLine = (x, n) => Math.abs(((x * n + 0.5) % 1) - 0.5);
 
 const recipes = {
-  // Tile 2.4 m: grit in dark resin, laid with a roller in ridges across the deck; tyres have polished some of it.
+  // Tile 2.4 m: grit in dark resin, laid with a roller in ridges across the deck. Nothing in it is larger than a hand: a deck is a
+  // hundred tiles long, and a stain that comes back in each of them is a weave from the air. The ridges are low: under a low Sun
+  // they would be stripes from one end of the deck to the other.
   nonskid() {
     const grit = Field.from(S, S, (u, v) => smooth(0.55, 0.1, worley(u, v, 170, 170, 11, 1).f1));
     const ridge = (u, v) => 0.5 + 0.5 * Math.sin(2 * Math.PI * (v * 60 + 1.2 * fbm(u, v, 6, 6, 3, 12)));
-    const height = Field.from(S, S, (u, v, x, y) => 0.0016 * ridge(u, v) * (0.5 + 0.5 * fbm(u, v, 24, 24, 2, 13)) + 0.0014 * grit.at(x, y));
+    const height = Field.from(S, S, (u, v, x, y) => 0.0003 * ridge(u, v) * fbm(u, v, 24, 24, 2, 13) + 0.0007 * grit.at(x, y));
     const ao = cavity(height, 2, 90);
-    const worn = (u, v) => smooth(0.55, 0.8, fbm(u, v, 5, 3, 4, 14));
+    const mottle = (u, v) => fbm(u, v, 32, 32, 3, 15);
     save('nonskid_n', normalMap(height, 2.4, 0.7));
     save('nonskid_albedo', Image.from(S, S, (u, v, x, y) => {
-      const k = mix(0.055, 0.07, worn(u, v)) * (0.75 + 0.4 * fbm(u, v, 9, 9, 4, 15)) * (0.8 + 0.35 * grit.at(x, y)) * (0.7 + 0.3 * ao.at(x, y));
+      const k = 0.0575 * (0.75 + 0.4 * mottle(u, v)) * (0.8 + 0.35 * grit.at(x, y)) * (0.7 + 0.3 * ao.at(x, y));
       return [srgb(k), srgb(k * 1.02), srgb(k * 1.06)];
     }));
-    save('nonskid_orm', Image.from(S, S, (u, v, x, y) => [0.6 + 0.4 * ao.at(x, y), 0.95 - 0.2 * worn(u, v), 1]));
+    save('nonskid_orm', Image.from(S, S, (u, v, x, y) => [0.6 + 0.4 * ao.at(x, y), 0.962 - 0.1 * mottle(u, v), 1]));
   },
   // Tile 0.6 m, one floor tile: round studs 25 mm across every 50 mm, a seam round the tile.
   floor() {

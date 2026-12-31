@@ -215,7 +215,7 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
     expect(entries.find((e) => e.text === 'Reset camera')).toMatchObject({ group: 'Views', keys: ['Home'] });
     expect(entries.find((e) => e.text === 'Next couch (cockpit view)')).toMatchObject({ group: 'Views', keys: ['V'] });
     expect(entries.find((e) => e.text === 'Launch guide')).toMatchObject({ keys: ['F1'] });
-    expect(entries.find((e) => e.text === 'Autopilot to orbit')).toMatchObject({ keys: ['F4'] });
+    expect(entries.find((e) => e.text === 'Autopilot')).toMatchObject({ keys: ['F4'] });
     expect(validateBindings(DEFAULT_BINDINGS)).toEqual([]);
   });
 });

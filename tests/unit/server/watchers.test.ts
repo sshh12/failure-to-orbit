@@ -71,18 +71,18 @@ describe('watching', () => {
     const { gate, play, watch } = lobby();
     for (let i = 0; i < 40; i++) expect((await watch(`w-${i}`, `203.0.113.${i}`)).welcome).not.toBeNull();
     expect((await watch('late', '203.0.113.99')).refused).toMatchObject({ reason: 'full', text: '40 people are watching already, as many as may be at once. The game keeps trying.' });
-    for (let i = 0; i < 20; i++) expect((await play(`p-${i}`, `198.51.100.${i}`)).welcome).not.toBeNull();
-    expect((await play('p-20', '198.51.100.20')).refused).toMatchObject({ reason: 'full', queue: { position: 1 } });
-    expect(gate.stats).toMatchObject({ online: 20, watching: 40, refusedWatching: 1, refusedFull: 1 });
+    for (let i = 0; i < 60; i++) expect((await play(`p-${i}`, `198.51.100.${i}`)).welcome).not.toBeNull();
+    expect((await play('p-60', '198.51.100.60')).refused).toMatchObject({ reason: 'full', queue: { position: 1 } });
+    expect(gate.stats).toMatchObject({ online: 60, watching: 40, refusedWatching: 1, refusedFull: 1 });
   });
 
-  it('a house where many watch has room for its eight pilots, and one address cannot take every place to watch', async () => {
+  it('a house where many watch has room for its twelve pilots, and one address cannot take every place to watch', async () => {
     const { play, watch } = lobby();
     const here = '203.0.113.5';
     for (let i = 0; i < 12; i++) expect((await watch(`w-${i}`, here)).welcome).not.toBeNull();
     expect((await watch('w-12', here)).refused).toMatchObject({ reason: 'full' });
     expect((await watch('w-12', '203.0.113.6')).welcome).not.toBeNull();
-    for (let i = 0; i < 8; i++) expect((await play(`p-${i}`, here)).welcome).not.toBeNull();
+    for (let i = 0; i < 12; i++) expect((await play(`p-${i}`, here)).welcome).not.toBeNull();
   });
 
   it('one who comes back over a new line has their place again, though the old one still seems to stand', async () => {

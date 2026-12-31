@@ -4,8 +4,11 @@
  * that covers more than the emitter's hint says. The frames below are made like the sunlit entry's: a daylight scene
  * (sunlit cloud), the sheath told with the ellipse of the body (3 % of the frame).
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DRAWN_RANGE_STOPS, HISTOGRAM_BINS, binLuminance, drawnEmitter, luminanceBin, meterExposure, type MeterInput } from '@/render/core/post/exposure';
+import { DRAWN_RANGE_STOPS, EXPOSURE_K, HISTOGRAM_BINS, binLuminance, drawnEmitter, interiorFarGain, luminanceBin, meterExposure, panesHints, type MeterInput } from '@/render/core/post/exposure';
 
 const N = 100000;
 const SUN = 128000;
@@ -66,5 +69,42 @@ describe('the drawn emitter', () => {
   it('a drawing that covers no more than the hint changes nothing (the same result to the bit); without a hint the drawing is not read', () => {
     expect(meterExposure(day({ histogramDrawn: drawn(0.02, 8e5) }))).toEqual(meterExposure(day()));
     expect(meterExposure(day({ emissive: [], histogramDrawn: drawn(0.2, 8e5) }))).toEqual(meterExposure(day({ emissive: [] })));
+  });
+});
+
+describe('an entry\'s glow in a cabin\'s windows, on a cabin recorded in the game', () => {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cabinRecords.json');
+  const recorded = (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, { input: Record<string, unknown> }>)['sweep-cockpit-leo']!.input;
+  const dense = (pairs: unknown): number[] => {
+    const h = new Array<number>(HISTOGRAM_BINS).fill(0);
+    for (const [bin, count] of pairs as [number, number][]) h[bin] = count;
+    return h;
+  };
+  const cabin = { ...recorded, histogram: dense(recorded['histogram']), histogramNear: dense(recorded['histogramNear']), histogramSky: dense(recorded['histogramSky']), cabinTenth: true } as unknown as MeterInput;
+  const night: MeterInput = { ...cabin, sunIlluminance: 0, sunVisibility: 0, sunDirectShare: 0, sunLitFraction: 0, sunElevationSin: -0.2 };
+  /** The panes, 9 % of the frame, their glow a stop from its dimmest part to its brightest about `level`. */
+  const panes = (level: number): number[] => {
+    const h = new Array<number>(HISTOGRAM_BINS).fill(0);
+    for (let i = 0; i < 20; i++) h[luminanceBin(level * 2 ** ((i - 9.5) / 20))]! += (0.09 * cabin.sampleCount) / 20;
+    return h;
+  };
+
+  it('stands near white however bright the entry is, by day and by night: neither burnt out nor dull', () => {
+    for (const [name, seat] of [['day', cabin], ['night', night]] as const) {
+      for (let level = 200; level <= 6400; level *= 2 ** 0.5) {
+        const r = meterExposure({ ...seat, emissive: panesHints(panes(level), seat.sampleCount) });
+        const shown = (level * interiorFarGain(r.farLevel, r.targetEv100, r.farWeight)) / (EXPOSURE_K * 2 ** r.targetEv100);
+        expect(Math.log2(shown), `${name}, ${level.toFixed(0)} cd/m^2`).toBeGreaterThan(-0.5);
+        expect(Math.log2(shown), `${name}, ${level.toFixed(0)} cd/m^2`).toBeLessThan(0.6);
+      }
+    }
+  });
+
+  it('leaves the cabin as it was while it is fainter than the sunlit cabin, and where nothing glows', () => {
+    for (const drawn of [panes(20), new Array<number>(HISTOGRAM_BINS).fill(0)]) {
+      const r = meterExposure({ ...cabin, emissive: panesHints(drawn, cabin.sampleCount) });
+      expect(r.targetEv100).toBe(meterExposure(cabin).targetEv100);
+      expect(interiorFarGain(r.farLevel, r.targetEv100, r.farWeight)).toBe(1);
+    }
   });
 });

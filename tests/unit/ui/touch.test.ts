@@ -353,6 +353,7 @@ describe('the words for thumbs', () => {
   it('never speak of a key', () => {
     expect(forThumbs('Leave the stage key alone: another press would drop it.', called)).toBe('Leave Stage alone: another tap would drop it.');
     expect(forThumbs('Switch the SAS on', called)).toBe('Switch Steady on');
+    expect(forThumbs('The SAS is off', called)).toBe('Steady is off');
     expect(forThumbs('Set the SAS to prograde: the nose then stays in the airflow.', called)).toBe('Set Hold to prograde: the nose then stays in the airflow.');
     // Another craft's controls have names of their own.
     expect(forThumbs('Leave the stage key alone.', Object.assign((act: string) => (act === 'stage' ? 'Next' : null), { held: new Set<string>() }))).toBe('Leave Next alone.');
