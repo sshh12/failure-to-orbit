@@ -11,12 +11,14 @@ import type { UniverseRules } from '@/core/contracts/net';
 import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { flyableShips } from '@/core/crews';
 import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel } from '@/input/bindings';
 import { MENU_BINDINGS, TRANSIT_BINDINGS, type InputContextName } from '@/input/contexts';
 import { createShell, loadShellFonts, pageStorage, type BootStep, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession } from '@/shell';
 import type { MenuFacts } from '@/shell/facts';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
 import type { ComeBack, FlightBefore } from '../comeBack';
+import { createCrewDesk, type CrewDesk } from '../crews';
 import { joinLink } from '../joinLink';
 import { createPendingSession, type PendingSession } from '../pendingSession';
 import { leaveSeat } from '../seatLeaving';
@@ -93,6 +95,8 @@ export interface MenuEntry {
   readonly practice: PendingSession;
   readonly settings: SettingsHost;
   readonly sound: SoundSettings;
+  /** Null on a page without a game server. */
+  readonly crews: CrewDesk | null;
   /** The menu's type faces are in, or given up. */
   readonly type: Promise<void>;
   /** The page is on its way to a newer version of itself: the browser's question before leaving is not asked. */
@@ -202,7 +206,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   const letGo = (): void => (program ? program.leaveSeat() : link?.fly(null));
 
   const takeUp = (vesselId: string): void => {
-    const name = [...lobby.stores.ships.get(), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...flyableShips(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     const ship: AskedShip = { vesselId, name, seat: lobby.universe.attach(vesselId), seated: false };
     meanwhile.ship = ship;
     const refused = (reason: string): void => {
@@ -281,6 +285,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     }
   };
 
+  const crews = link ? createCrewDesk({ host: o.uiRoot, stores: link.stores, universe: link.universe, defs: facts.library, callsign: () => link.identity.callsign() }) : null;
   const nothing = { vehicleId: null, siteId: null, padId: null };
   const shell: Shell = createShell({
     root: o.uiRoot,
@@ -298,6 +303,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     lobby,
     practice: seatsOf(practice),
     ...(link ? { friends: { join: o.invitedBy, link: (name: string) => joinLink(location, name), copy: (text: string) => navigator.clipboard.writeText(text) } } : {}),
+    ...(crews ? { crews } : {}),
     publishScrim(rects) {
       if (stage) stage.publishScrim(rects);
       else meanwhile.scrim = rects;
@@ -338,7 +344,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     } else if (main === 'deploy' || main === 'transit' || main === 'flight' || soughtFor > SHIP_SOUGHT_S) o.comeBack.taken();
     else if (lobby.stores.link.get().state === 'online') {
       soughtFor += realDt;
-      if (lobby.stores.ships.get().some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
+      if (flyableShips(lobby.stores).some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
     }
   };
   const update = (realDt: number): void => {
@@ -348,6 +354,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       shell.transitStatus(launch?.autopilot ? `${words} · The autopilot flies from the pad` : words, true);
     }
     shell.update(realDt);
+    const { main } = shell.machine.state();
+    crews?.update(main === 'hub' || main === 'deploy' ? 'menu' : main === 'flight' || main === 'flightMenu' ? 'flight' : 'elsewhere');
     if (o.comeBack.flight !== null && trouble === null) takeUpAgain(o.comeBack.flight, realDt);
   };
 
@@ -369,6 +377,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     practice,
     settings,
     sound,
+    crews,
     type,
     get leaving() {
       return leaving;
@@ -405,6 +414,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     dispose() {
       disposed = true;
       document.removeEventListener('visibilitychange', hidden);
+      crews?.dispose();
       shell.dispose();
     },
   };

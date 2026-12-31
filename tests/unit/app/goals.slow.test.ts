@@ -139,8 +139,11 @@ describe('in orbit', () => {
     page.run(10);
     const { commands } = page.session;
     commands.setNode(commands.addNode(page.snapshot.simUt + 400), { dv: { prograde: 300, normal: 0, radial: 0 } });
+    // (The ship can be pointed at a burn once it has it.)
+    page.run(1);
     page.frame(['sas:maneuver']);
-    page.run(390);
+    page.run(389);
+    expect(page.snapshot.navball.markers.maneuver!.y).toBeGreaterThan(0.99);
     const before = page.snapshot.readouts.speedOrbital;
     page.frame(['throttleFull']);
     expect(page.until((p) => p.assist.card?.title === 'Cut the engines', 60)).toBe(true);
@@ -148,7 +151,7 @@ describe('in orbit', () => {
     page.run(5);
     expect(page.snapshot.nodes).toEqual([]);
     expect(page.snapshot.readouts.speedOrbital).toBeGreaterThan(before + 250);
-    expect(page.snapshot.navball.markers.prograde.y).toBeGreaterThan(0.95);
+    expect(page.snapshot.navball.markers.prograde.y).toBeGreaterThan(0.99);
     page.frame(['throttleCut']);
     page.run(1);
     expect(page.assist.card?.title).not.toBe('Cut the engines');

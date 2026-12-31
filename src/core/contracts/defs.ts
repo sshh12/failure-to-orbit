@@ -909,8 +909,9 @@ export interface PartDef {
   contactPoints?: ContactPointDef[];
   buoyancy?: { pos: Vec3Tuple; radius: number }[];
   /**
-   * Strength of the joint to the parent: `maxAccelG` in g; `maxQAlpha` = dynamic pressure x angle of attack
-   * the joint survives, in Pa rad (the launch stack's weakest joint carries about 3 500: 6 deg at 33 kPa).
+   * Strength of the joint to the parent: `maxAccelG` in g; `maxQAlpha` = dynamic pressure x the angle of the
+   * wind to the stack, from its nose or its tail, that the joint survives, in Pa rad (the launch stack's weakest
+   * joint carries about 3 500: 6 deg at 33 kPa).
    */
   joint: { maxAccelG: number; maxQAlpha?: number };
   modules: ModuleDef[];

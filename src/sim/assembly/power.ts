@@ -20,7 +20,7 @@ export const SHED: readonly LoadGroup[] = ['garden', 'work', 'comfort', 'locks',
 /** kJ in a kWh. */
 export const KWH = 3600;
 
-/** What hangs on one network. kW; `sun` in full light. */
+/** What hangs on one network. kW; `sun` in full light at one astronomical unit. */
 export interface PowerPlan {
   /** Zones by index in `reach(input, 'power')`. */
   zones: number[];
@@ -89,7 +89,7 @@ export function served(n: PowerPlan, stored: number, light: number): Record<Load
   return out;
 }
 
-/** How much of the full light falls on the panels, and until when that holds (Infinity = for good). `t` on the clock of the network. */
+/** What light falls on the panels, as a share of the full light at one astronomical unit, and until when that holds (Infinity = for good). `t` on the clock of the network. */
 export interface Light {
   share: number;
   /** Always later than the moment asked for. */
@@ -136,10 +136,11 @@ const DAYS_AHEAD = 64;
 
 /**
  * Day and night on the ground: full light while the sun's middle stands over the horizon, none else (panels follow it). `height`:
- * anything that is positive while it does; `day`: about one day of the site, on the clock's scale. Sunrise and sunset are whole
- * numbers of the clock, and the same ones from wherever they are looked for.
+ * anything that is positive while it does; `day`: about one day of the site, on the clock's scale; `strength`: of the sun, 1 at one
+ * astronomical unit. Sunrise and sunset are whole numbers of the clock, and the same ones from wherever they are looked for; so is
+ * the strength, which holds from one to the other as it is at sunset.
  */
-export function groundDaylight(height: (t: number) => number, day: number): Daylight {
+export function groundDaylight(height: (t: number) => number, day: number, strength: (t: number) => number = () => 1): Daylight {
   const cell = Math.max(1, Math.round(day / CELLS));
   const up = (k: number): boolean => height(k * cell) > 0;
   /** The instant in cell k at which day and night change, or null. */
@@ -160,12 +161,13 @@ export function groundDaylight(height: (t: number) => number, day: number): Dayl
     if (t >= last.from && t < last.until) return last;
     let k = Math.floor(t / cell);
     const here = change(k);
-    const share = up(here === null || t < here ? k : k + 1) ? 1 : 0;
+    const shines = up(here === null || t < here ? k : k + 1);
     let until = here !== null && t < here ? here : null;
     // Where the sun stays up or down for months the search is broken off at a line all searches share.
     const line = (Math.floor(k / (CELLS * DAYS_AHEAD)) + 1) * CELLS * DAYS_AHEAD;
     while (until === null && ++k < line) until = change(k);
-    last = { share, from: t, until: until ?? line * cell };
+    const end = until ?? line * cell;
+    last = { share: shines ? strength(end) : 0, from: t, until: end };
     return last;
   };
 }

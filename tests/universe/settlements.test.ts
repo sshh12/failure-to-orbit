@@ -591,6 +591,16 @@ describe('blows', () => {
     expect(s.rg.u.carriers.of('hub')).toBeNull();
   });
 
+  it('that take a crew\'s module are told to everybody in the crew', async () => {
+    const s = await site('moon');
+    s.rg.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Moon Crew', members: { ann: 'lead', ben: 'member' }, invited: {} }]);
+    s.put('hab', HAB, 'crew', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
+    s.towns().report(townOf(s).id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 1.2, by: 'car' });
+    await s.go(1);
+    expect(s.rg.seen.flatMap((e) => (e.kind === 'notice' && /is destroyed$/.test(e.text) ? e.accountIds : [])).sort()).toEqual(['ann', 'ben']);
+  });
+
   it('put whoever is in a room that is lost on the ground where it was', async () => {
     const s = await site('moon');
     const { rg } = s;

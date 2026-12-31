@@ -17,7 +17,7 @@ import type { BodySystem } from '../bodies/bodySystem';
 import type { BodyFrames } from '../island/frames';
 import { defaultNavballMode, NAVBALL_SWITCH_HYSTERESIS, navballModeAfter } from '../nav/navball';
 import { chainClosestApproaches, chainOf, ownChain, targetApproachMarkers, type ChainApproach, type ChainEval } from '../orbit/chainApproach';
-import { nodeBurnInfo, nodeDeltaVInertial, type BurnEngine } from '../orbit/maneuver';
+import { burnLead, nodeBurnInfo, nodeDeltaVInertial, type BurnEngine } from '../orbit/maneuver';
 import { predictPatchesWithOrbits, stateOnPatches, THREE_PERIOD_ENCOUNTER_SEARCH, type PatchWithOrbit } from '../orbit/patches';
 import type { WarpEvent } from '../orbit/warp';
 import { helmCraft, nextLiveStage, stagingInfo, type Vessel } from '../vessel';
@@ -326,12 +326,12 @@ export class Planning {
     return nodeDeltaVInertial(node.dv, pre.r, pre.v);
   }
 
-  burnTimeFor(s: PlanSubject, node: ManeuverNode): number | null {
+  /** How long before the node its burn begins, s; 0 without an engine. */
+  burnLeadFor(s: PlanSubject, node: ManeuverNode): number {
     const engine = this.burnEngine(s);
-    if (!engine) return null;
+    if (!engine) return 0;
     const dv = this.burn && this.burn.nodeId === node.id ? v3.len(this.burn.dvRemaining) : Math.hypot(node.dv.prograde, node.dv.normal, node.dv.radial);
-    const ve = engine.isp * G0;
-    return ((engine.mass - engine.mass * Math.exp(-dv / ve)) * ve) / engine.thrust;
+    return burnLead(dv, engine.mass, engine.thrust, engine.isp);
   }
 
   /** The remaining delta-v of the first node (the burn's own once it is locked), or null. */
@@ -362,8 +362,7 @@ export class Planning {
     const v = s.vessel;
     if (this.burn && this.burn.nodeId !== node.id) this.burn = null;
     if (!this.burn) {
-      const burnTime = this.burnTimeFor(s, node) ?? 0;
-      const near = s.ut >= node.ut - burnTime / 2 - NODE_LOCK_LEAD;
+      const near = s.ut >= node.ut - this.burnLeadFor(s, node) - NODE_LOCK_LEAD;
       const throttled = v.throttle > 0 && v.thrust > 0 && Math.abs(node.ut - s.ut) < NODE_THROTTLE_WINDOW;
       if (!(near || throttled)) return null;
       this.ensurePatches(s);
@@ -409,7 +408,7 @@ export class Planning {
     let best: WarpEvent | null = null;
     for (const node of this.nodes) {
       if (node.ut <= s.ut) continue;
-      const t = Math.max(s.ut, node.ut - (this.burnTimeFor(s, node) ?? 0) / 2 - 30);
+      const t = Math.max(s.ut, node.ut - this.burnLeadFor(s, node) - 30);
       if (!best || t < best.ut) best = { ut: t, kind: 'node', nodeId: node.id };
     }
     return best;

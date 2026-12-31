@@ -124,6 +124,64 @@ describe('the menu on a device that cannot draw the world', { timeout: 60_000 },
   });
 });
 
+describe('ships that are shared, in the menu', { timeout: 60_000 }, () => {
+  const focused = (id: string) => page.root.querySelector(`[data-focus="${id}"]`);
+  const rowOf = (vesselId: string): string => focused(`ship-${vesselId}`)?.textContent ?? '';
+
+  it('a friend asks the player into their crew: once in, the friend\'s ship is theirs to fly, and one of their own can belong to both', async () => {
+    const friend = await friendOnline('mira-1');
+    const friendId = service.tables.account.at(-1)!.id;
+    const menu = await open({ trouble: null });
+    page.key('Enter');
+    const account = await signIn(menu, 'heron-1');
+    const { vesselId: hers } = await world.server.addScenarioCraft('qa-leo', friendId, { seated: false });
+    const { vesselId: own } = await world.server.addScenarioCraft('qa-leo', account, { seated: false });
+    const did = async (answer: Promise<{ ok: boolean }>): Promise<void> => {
+      let ok: boolean | null = null;
+      void answer.then((a) => (ok = a.ok));
+      await until(world, () => ok !== null, 5, { each: () => page.frame(33) });
+      expect(ok).toBe(true);
+    };
+    await did(friend.universe.crew({ crew: null, name: 'The Diggers' }));
+    await until(world, () => (friend.stores.crews!.get()?.mine.length ?? 0) === 1, 5);
+    const crew = friend.stores.crews!.get()!.mine[0]!.id;
+    await did(friend.universe.crew({ crew, invite: 'heron-1' }));
+    await reads('MIRA-1 asks you into the crew The Diggers');
+
+    await until(world, () => menu.lobby.stores.ships.get().length > 0, 60, { each: () => page.frame(33) });
+    page.press('tab-ships');
+    await reads('1 of 30 ships');
+    // Asked is not in.
+    expect(focused(`ship-${hers}`)).toBeNull();
+    expect(page.root.querySelector('[data-testid="ship-owner"]')!.hasAttribute('hidden')).toBe(true);
+    page.press('crew-card-yes');
+    await reads('Ships you share');
+    expect(page.text()).not.toContain('asks you into');
+    expect(rowOf(hers)).toContain('MIRA-1\'s');
+
+    // It is flown like one's own, and is neither renamed nor given up by who only flies it.
+    page.press(`ship-${hers}`);
+    expect(focused('ship-resume')!.textContent).toContain('Fly this ship');
+    expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
+    expect(focused('ship-rename')!.closest('[hidden]')).not.toBeNull();
+
+    // The player's own: it can belong to the crew, and only who leads that can give it back.
+    page.press(`ship-${own}`);
+    expect(focused('ship-rename')!.closest('[hidden]')).toBeNull();
+    page.press(`owner-${crew}`);
+    await reads('Give it to', 'Only the one who leads the crew can give it back');
+    page.press('modal-primary');
+    await until(world, () => rowOf(own).includes('The Diggers'), 15, { each: () => page.frame(33) });
+    expect(rowOf(own)).toContain('The Diggers');
+    expect(page.text()).toContain('0 of 30 ships');
+    expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
+    expect(focused(`owner-${account}`)!.closest('[hidden]')).not.toBeNull();
+    // Whoever leads the crew reads of it too.
+    await until(world, () => (friend.stores.sharedShips!.get() ?? []).some((x) => x.ship.vesselId === own && x.ownerId === crew), 15);
+    friend.dispose();
+  });
+});
+
 /** The first launch the menu offers, with nothing but Enter from the title on, to the craft on its pad. */
 async function toThePad(): Promise<void> {
   page.key('Enter');

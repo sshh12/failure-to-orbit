@@ -6,7 +6,7 @@ import type { AccountId } from '@/core/contracts/ids';
 import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
-import { ownersBehind, partyOf, spokenFor } from './access';
+import { ownersBehind, partyOf, spokenFor, staysInThePresent } from './access';
 import { islandParty } from './claims';
 import type { UniverseCore } from './core';
 import { joinDistance } from './islands';
@@ -223,6 +223,8 @@ const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: reado
  */
 export function carryText(u: UniverseCore, limit: { vesselIds: readonly string[]; accountIds: readonly string[] }): string {
   const recs = limit.vesselIds.map((id) => u.vessels.get(id));
+  const thing = limit.accountIds.length === 0 ? recs.find((rec) => rec !== undefined && staysInThePresent(rec) !== null) : undefined;
+  if (thing) return staysInThePresent(thing)!;
   const names = recs.flatMap((rec) => craftsOf(u, rec, limit.accountIds));
   const docked = recs.some((rec) => rec !== undefined && u.pilotsAboard(rec.id).length > 0);
   const what = names.length > 0 ? names.join(' and ') : 'Another ship';

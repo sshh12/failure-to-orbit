@@ -80,7 +80,7 @@ function cells(into: HTMLElement): (list: readonly Shown[]) => void {
 }
 
 /** What the cards say; the numbers of an approach change all the time and take no more room for it. */
-const SAID = '.gtitle, .gtext, .gkeys, .ggoals, .dk-scope, .toast, .fr-prompt, .fr-line';
+const SAID = '.gtitle, .gtext, .gkeys, .ggoals, .gstep-now, .gstep-note, .dk-scope, .toast, .fr-prompt, .fr-line';
 const FIT_STEP = 0.05;
 
 const put = (e: HTMLElement, b: { x: number; y: number; w: number; h: number }): void => void Object.assign(e.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });

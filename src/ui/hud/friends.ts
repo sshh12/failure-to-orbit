@@ -102,6 +102,7 @@ export interface FriendsHudOptions {
   onMeet(id: string): void;
   onHome(): void;
   onInviteLink(): void;
+  onCrews(): void;
   onAnswer(id: string, accept: boolean): void;
   onPhrase(index: number): void;
   onPhraseTo(): void;
@@ -195,8 +196,10 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   const linkShow = hiddenFlag(link);
   const invite = hudButton([el('b', '', ['Invite friends'])], 'fr-invite', 'Copy a link: whoever opens it launches next to you', () => o.onInviteLink());
   invite.dataset['testid'] = 'invite-friends';
+  const crews = hudButton([el('b', '', ['Crews'])], 'fr-invite', 'Who you share ships with', () => o.onCrews());
+  crews.dataset['testid'] = 'crews';
   const close = hudButton(['Close', ...cap(o.keys.list)], 'gclose', 'Close the list', () => o.onList(false));
-  const list = el('div', 'panel fr-list', [el('div', 'ghead', [el('span', 'gname', ['Pilots online']), close]), rows, el('div', 'fr-foot', [invite, link])], { [INTERACTIVE_ATTR]: '' });
+  const list = el('div', 'panel fr-list', [el('div', 'ghead', [el('span', 'gname', ['Pilots online']), close]), rows, el('div', 'fr-foot', [invite, crews, link])], { [INTERACTIVE_ATTR]: '' });
   list.dataset['testid'] = 'pilot-list';
   const listShow = hiddenFlag(list);
 

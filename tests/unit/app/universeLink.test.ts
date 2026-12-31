@@ -30,6 +30,8 @@ class Site {
   up = true;
   /** The page the shell serves now. */
   shellBuild = 'page-build';
+  /** What the status document states beyond a whole tick. */
+  partOfTick = 0;
   /** What the limits of the server or of the page answer to a request for an address; empty: nothing is turned away. */
   readonly limits = new Map<string, string>();
   /** Why live.json is refused to a reader without a session; null: it is not. */
@@ -57,11 +59,8 @@ class Site {
     return new Site(await World.create({ scenario: SCENARIO, defs: await library() }));
   }
 
-  /** The live clock as the server states it, this far past a tick. */
-  pastTick = 0;
-
   private status(): StatusDocument {
-    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick() + this.pastTick, online: 0, softCap: 20, tiles: this.ground };
+    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick() + this.partOfTick, online: 0, softCap: 20, tiles: this.ground };
   }
 
   private fetch = (url: string, init?: { body?: string | Uint8Array; headers?: Record<string, string> }): Promise<HttpResponse> => {
@@ -162,9 +161,9 @@ async function inFlight(storage: IdentityStorage = memoryStorage()): Promise<Ret
 }
 
 describe('a server that answers or does not', () => {
-  it.each([0, 0.398])('THE PAGE STARTS AT THE HOUR THE SERVER STATES, %s of a tick past a whole one, whatever moment after the answer its own session is made', async (pastTick) => {
+  it.each([0, 0.87])('THE PAGE STARTS AT THE HOUR THE SERVER STATES, whatever moment after the answer its own session is made (the hour and %f of a tick)', async (partOfTick) => {
     site = await Site.open();
-    site.pastTick = pastTick;
+    site.partOfTick = partOfTick;
     const { link } = site.page();
     expect(await site.run(5, () => state(link) === 'online')).toBe(true);
     const defs = await loadLibrary();

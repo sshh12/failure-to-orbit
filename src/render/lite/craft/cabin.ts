@@ -9,6 +9,7 @@ import type { FrameContext, RenderFeature } from '@/core/contracts/render';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { CockpitControls, MfdPage, MfdPainter } from '@/core/contracts/ui';
 import { quat, v3, type Vec3 } from '@/core/math';
+import { startWorker } from '@/core/pageWorker';
 import { createCockpitControls } from '../../cockpit/controls';
 import { bindingState, instrumentSource } from '../../cockpit/instruments';
 import { cockpitLayouts, loadCockpitLayout, type CockpitLayoutDef } from '../../cockpit/layout';
@@ -31,7 +32,7 @@ export type CabinSource = (layoutId: string, defs: DefLibrary) => Promise<LiteCa
 
 const fromWorker: CabinSource = (layoutId, defs) =>
   new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cabin-${layoutId}` });
+    const worker = startWorker((Worker) => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cabin-${layoutId}` }));
     worker.onmessage = (ev: MessageEvent<CabinAnswer>) => {
       worker.terminate();
       if (ev.data.ok) resolve(ev.data.cabin);

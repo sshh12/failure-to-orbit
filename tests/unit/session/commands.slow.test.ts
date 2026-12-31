@@ -48,7 +48,8 @@ describe('maneuver nodes', () => {
     const ve = 452 * G0;
     const expected = ((s.readouts.mass - s.readouts.mass * Math.exp(-nb.dvRemainingMag / ve)) * ve) / 1e6;
     expect(nb.burnTime!).toBeCloseTo(expected, 3);
-    expect(nb.timeToBurnStart!).toBeCloseTo(400 - expected / 2, 3);
+    // The middle of the push on the node, not the middle of the time.
+    expect(nb.timeToBurnStart!).toBeCloseTo(400 - ((s.readouts.mass * ve) / 1e6 - (expected * ve) / nb.dvRemainingMag), 3);
     expect(nb.insufficientDeltaV).toBe(false);
     expect(s.navball.markers.maneuver).not.toBeNull();
     // Hold the maneuver marker and fly the burn by hand.

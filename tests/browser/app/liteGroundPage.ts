@@ -47,7 +47,7 @@ export async function open(): Promise<{
       busy.set(this, { jobs: 0, since: 0, sum: 0 });
       this.addEventListener('message', (e: MessageEvent<{ type: string }>) => {
         const b = busy.get(this)!;
-        if (e.data.type !== 'ready' && --b.jobs === 0) b.sum += performance.now() - b.since;
+        if ((e.data.type === 'tile' || e.data.type === 'error') && --b.jobs === 0) b.sum += performance.now() - b.since;
       });
     }
     override postMessage(m: unknown, t?: unknown): void {

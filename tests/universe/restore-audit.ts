@@ -41,6 +41,7 @@ const TRANSIENT: Record<string, string> = {
   restoredAt: 'that this directory was restored, and from which batch: until `restarted` is said',
   rowWatch: 'the sets of `changed`',
   roster: 'read of the library; what it keeps is worked out again',
+  strips: 'since when something stands on a strip: it stands there a minute more after a restart',
 };
 
 /** Members of the records that are not state, wherever they are. */

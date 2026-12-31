@@ -26,6 +26,8 @@ export interface HudPart extends GamePart {
   readonly bindings: readonly Binding[];
   /** The boxes of the HUD's panels on the picture, CSS px. */
   obstacles(): Rect[];
+  /** A card of another part: over the guide's, or on a phone where its news stands. */
+  card(root: HTMLElement): void;
   /** The frame's keys of the HUD's own: its help, and whether it is shown. */
   input(f: GameFrame): void;
   /** The flight begins: the HUD comes with it. */
@@ -51,6 +53,7 @@ export function createHudPart(g: GameScene): HudPart {
     onMeet: (id) => g.embodiment?.friends.meet(id),
     onHome: () => g.embodiment?.friends.goHome(),
     onInviteLink: () => g.embodiment?.friends.copyLink(),
+    onCrews: () => g.embodiment?.friends.openCrews(),
     onAnswer: (id, accept) => g.embodiment?.friends.answer(id, accept),
     onPhrase: (index) => g.embodiment?.friends.say(index),
     onPhraseTo: () => g.embodiment?.friends.sayTo(),
@@ -100,6 +103,7 @@ export function createHudPart(g: GameScene): HudPart {
   const flightNotice = createFlightNotice();
   thumbs.attach(hud);
 
+  const cards: HTMLElement[] = [];
   /** Whether the HUD was shown when the flight menu opened over the flight (it comes back as it was); null while none is open. */
   let underMenu: boolean | null = null;
   let platesClearOf: Rect[] = [];
@@ -119,6 +123,7 @@ export function createHudPart(g: GameScene): HudPart {
     hud,
     bindings: thumbs.bindings,
     obstacles,
+    card: (root) => void cards.push(root),
     input(frame) {
       thumbs.input(frame);
       const { input: f } = frame;
@@ -150,6 +155,8 @@ export function createHudPart(g: GameScene): HudPart {
         guideCard.autopilot(assist.autopilot);
       }
       thumbs.frame();
+      const over = hud.phone.news ?? guideCard.root;
+      for (const card of cards) if (card.parentElement !== over) over.prepend(card);
       hud.update(s, camera, f.realDt);
       const notice = link !== null && inShared() ? flightNotice(sim, link.stores.link.get(), s.time, f.realDt) : flightNotice(sim, NO_LINK, null, f.realDt);
       const pilot = g.goalDesk?.pilot;

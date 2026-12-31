@@ -1,8 +1,8 @@
 {
- "what": "Island blobs of codec version 14 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
+ "what": "Island blobs of codec version 16 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
  "scenes": {
   "inputs": {
-   "bytes": 16073,
+   "bytes": 16074,
    "at": {
     "tick": 112588900035,
     "members": {
@@ -46,9 +46,9 @@
      "vesselRemoved@+17"
     ],
     "members": {
-     "alpha": "8dd376fbaac70ede",
-     "beta": "cba7bdef8c3811ce",
-     "delta": "e868c835a3553a8e",
+     "alpha": "0963e192f7143117",
+     "beta": "906c9f09d5e0a438",
+     "delta": "e47ea773a52427b4",
      "wreck-0~apex-cover": "802b435ae6c0ce32",
      "wreck-1~apex-cover": "4734113b03e839a1",
      "wreck-2~apex-cover": "94f29f1e632dc763",
@@ -61,7 +61,7 @@
    }
   },
   "identity": {
-   "bytes": 3404,
+   "bytes": 3405,
    "at": {
     "tick": 112588900014,
     "members": {
@@ -81,13 +81,13 @@
      "vesselRemoved@+11"
     ],
     "members": {
-     "alpha~les": "5a9d82713fa4e21a",
-     "delta~les": "bfa87b315f457721"
+     "alpha~les": "89f87d0df84f7211",
+     "delta~les": "48f2e2198dd53b9a"
     }
    }
   },
   "seats": {
-   "bytes": 3381,
+   "bytes": 3382,
    "at": {
     "tick": 112588900017,
     "members": {
@@ -109,13 +109,13 @@
     "tick": 112588900257,
     "events": [],
     "members": {
-     "alpha": "21f465b8299bed4f",
-     "bravo": "1ea8a807bc7b91b6"
+     "alpha": "284a15e8121ba293",
+     "bravo": "e9aff6b41718bd31"
     }
    }
   },
   "jump": {
-   "bytes": 3106,
+   "bytes": 3107,
    "at": {
     "tick": 112588904000,
     "members": {
@@ -134,7 +134,7 @@
     "tick": 112589556020,
     "events": [],
     "members": {
-     "alpha": "ac66fe9d458db8cd",
+     "alpha": "588cd069c30c1e8a",
      "beta": "bafd511b283dcdbb"
     }
    }

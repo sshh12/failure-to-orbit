@@ -8,7 +8,9 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { aeroOut, evalAero, machLookup, refreshAeroCoefficients } from '@/sim/dynamics/aero';
-import { assembleVessel, computeMassProps, structureOf, type Vessel } from '@/sim/vessel';
+import { assembleVessel, computeMassProps, createCraft, structureOf, vesselMass, type Vessel } from '@/sim/vessel';
+import { createPart, emptyVessel } from '@/sim/vessel/assemble';
+import { separateVessel } from '@/sim/vessel/split';
 import { controls, earthAir, eventKey, loadLibrary, makeEnv, run, runAll, VEHICLE } from './helpers';
 
 let defs: DefLibrary;
@@ -122,6 +124,15 @@ describe('lifting capsule', () => {
     const q = 0.5 * 0.01 * 3000 * 3000;
     expect(capsuleAt(v, 0).drag).toBeCloseTo(q * table.refArea * 1.45, -1);
   });
+
+  it('side on, the air stops it too: 0.4 to 0.9 on the area of its base, as the wind tunnel found', () => {
+    const v = entryCapsule(0.9);
+    const table = defs.parts['kestrel-capsule']!.aero!.find((e) => e.kind === 'bluntCapsule');
+    if (!table || table.kind !== 'bluntCapsule') throw new Error('no table');
+    const cd = capsuleAt(v, 90).drag / (0.5 * 0.01 * 3000 * 3000 * table.refArea);
+    expect(cd).toBeGreaterThan(0.4);
+    expect(cd).toBeLessThan(0.9);
+  });
 });
 
 describe('launch stack', () => {
@@ -146,6 +157,17 @@ describe('launch stack', () => {
     expect(st.aero.some((e) => shielded.includes(v.parts[e.part]!.instanceId))).toBe(false);
   });
 
+  it('a lander that falls on its engine has the drag of its base: neither its legs nor its engine hide it', () => {
+    const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 6 });
+    computeMassProps(v);
+    const st = structureOf(v);
+    const base = defs.parts['heron-descent-stage']!.aero!.find((e) => e.kind === 'axisymBody')!;
+    if (base.kind !== 'axisymBody') throw new Error('no body');
+    refreshAeroCoefficients(st, 0.2);
+    evalAero(v, st, 1.2, 0, -50, 0, 0, 0, 0, aeroOut);
+    expect(aeroOut.fy / (0.5 * 1.2 * 50 * 50)).toBeGreaterThan(0.9 * base.refArea * machLookup(base.cdAxialAft, 0.2));
+  });
+
   it('cross-flow gives a normal force and a moment at angle of attack; flying backwards uses the blunt table', () => {
     const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });
     computeMassProps(v);
@@ -163,17 +185,17 @@ describe('launch stack', () => {
   });
 
   it('breaks at the weakest joint when q-alpha exceeds the limit, but not in a gentle turn', () => {
-    const fly = (alphaDeg: number): { events: string[]; vessels: Vessel[]; qAlpha: number } => {
+    const fly = (alphaDeg: number, backwards = false): { events: string[]; vessels: Vessel[]; qAlpha: number } => {
       const env = makeEnv({ atmosphere: earthAir });
       const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });
       // Max-q: about 30 kPa at 11 km and 480 m/s.
       v.r = { x: 0, y: env.radius + 11000, z: 0 };
       v.q = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, -alphaDeg * DEG);
-      v.v = { x: 0, y: 480, z: 0 };
+      v.v = { x: 0, y: backwards ? -480 : 480, z: 0 };
       const vessels = [v];
       let qAlpha = 0;
-      const ev = runAll(vessels, env, 1.0, controls({ throttle: 1 }), () => {
-        qAlpha = Math.max(qAlpha, v.aero.q * v.aero.aoa);
+      const ev = runAll(vessels, env, 1.0, controls({ throttle: backwards ? 0 : 1 }), () => {
+        qAlpha = Math.max(qAlpha, v.aero.q * (backwards ? Math.PI - v.aero.aoa : v.aero.aoa));
       });
       return { events: ev.map((e) => (e.type === 'jointBroken' ? `jointBroken:${e.partId}` : e.type)), vessels, qAlpha };
     };
@@ -185,10 +207,48 @@ describe('launch stack', () => {
     expect(hard.qAlpha).toBeGreaterThan(3500);
     expect(hard.events).toContain(`jointBroken:${eventKey(hard.vessels[0]!, 'interstage-2')}`);
     expect(hard.vessels.length).toBeGreaterThan(1);
+    // Falling engines first the wind bends the stack no more than it does nose first.
+    const fall = fly(3, true);
+    expect(fall.qAlpha).toBeGreaterThan(1200);
+    expect(fall.events.some((e) => e.startsWith('jointBroken'))).toBe(false);
+    expect(fly(9, true).events.some((e) => e.startsWith('jointBroken'))).toBe(true);
     // The limit in the data: 6 degrees at 33 kPa (sim-design 8.2).
     const limit = defs.parts['meridian-interstage-2']!.joint.maxQAlpha!;
     expect(limit).toBeLessThan(33000 * 6 * DEG * 1.05);
     expect(limit).toBeGreaterThan(31000 * 4 * DEG * 1.3);
+  });
+});
+
+describe('wreckage', () => {
+  it('an empty tank let go turning end over end is brought to rest by the air', () => {
+    const env = makeEnv({ atmosphere: earthAir });
+    const tank = emptyVessel('tank', 'tank', createCraft(defs.vehicles[VEHICLE]!, { craftId: 'tank' }));
+    tank.parts.push(createPart('tank', defs.parts['tank-lh2-9m']!, 'debris'));
+    for (const p of tank.parts) p.resources = p.resources.map(() => 0);
+    computeMassProps(tank);
+    tank.r = { x: 0, y: env.radius + 6000, z: 0 };
+    tank.v = { x: 0, y: -60, z: 0 };
+    tank.w = { x: 0, y: 0, z: 1 };
+    run(tank, env, 20, controls());
+    expect(v3.len(tank.w)).toBeLessThan(0.1);
+  });
+
+  it('an engine that has come loose falls as fast as the air lets it, not as in a vacuum', () => {
+    const env = makeEnv({ atmosphere: earthAir });
+    const stack = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 1 });
+    const at = stack.parts.findIndex((p) => p.def.id === 'atlas-9m');
+    const engine = separateVessel(stack, [at], [], { ut: 0, env, instant: false, events: [], spawned: [] })[0]!;
+    engine.r = { x: 0, y: env.radius + 3000, z: 0 };
+    engine.v = v3.zero();
+    engine.w = { x: 0.3, y: 0.1, z: 0.2 };
+    const { radius, yMin, yMax } = engine.parts[0]!.def.bounds;
+    const terminal = Math.sqrt((2 * vesselMass(engine) * 9.81) / (1.225 * ((Math.PI * radius * (radius + yMax - yMin)) / 2)));
+    let speed = 0;
+    run(engine, env, 45, controls(), () => {
+      if (engine.r.y - env.radius > 300) speed = v3.len(engine.v);
+    });
+    expect(speed).toBeGreaterThan(0.9 * terminal);
+    expect(speed).toBeLessThan(1.15 * terminal);
   });
 });
 

@@ -293,7 +293,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         // (The device that pushes has the axis: a thumb and a key are never added.)
         for (const { axis, index } of axes) if (h.values[index]) moved[axis] = h.values[index]! / FULL.stick;
         const takes = plan && h.takes.includes(profile.channels[lever]!.group);
-        if (takes) moved.throttleRate ||= NUDGE;
+        if (takes) moved.throttleRate ||= (h.values[lever] ?? 0) / FULL.lever < (controller?.throttle ?? 0) ? -NUDGE : NUDGE;
         if (controller && !plan) {
           const asked = (h.values[lever] ?? 0) / FULL.lever;
           if (tookIt || Math.abs(asked - controller.throttle) > 0.75 / FULL.lever) controller.setThrottle(asked);
@@ -329,7 +329,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       glass.draw({
         grips: touch.grips,
         pushes,
-        levers: { lever: slides ? { asked: touch.pull('lever') ?? 0, applied: null, other: false } : { asked, applied: s.readouts.throttle, other: plan } },
+        levers: { lever: slides ? { asked: touch.pull('lever') ?? 0, applied: null, other: false } : { asked, applied: s.readouts.throttle, wanted: g.goalDesk?.goals?.lever ?? null, other: plan } },
         on,
         lead: lead?.slot ?? null,
         holding: holds && held ? { slot: held.slot, share: holds.share } : null,
