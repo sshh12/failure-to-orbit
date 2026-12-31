@@ -1880,6 +1880,9 @@ ${
     var sky = vec3f(0.0);
     var skyKnown = false;
     var left = array<f32, 7>(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);   // of each ray, behind the first hull
+    var rays: array<vec3f, 7>;
+    var share: array<f32, 7>;
+    var whole = 0.0;
     for (var i = 0u; i < 2u && near[i] > 0.0; i++) {
       let hull = hulls[i];
       // The water point from the middle of the vessel's box at sea level, and the box's axes (ROOT, level here).
@@ -1895,14 +1898,20 @@ ${
       md = md / max(length(md), 1e-4);
       let past = oceanBoxSpan(oh, md, box + 0.15 * hull.b.x + 2.0 * dot(s.v, upR) * (abs(ownA) + 1.7 * sigA) * max(-dot(oh, md), 0.0));
       let taps = select(0, 7, past.y > past.x);
-      for (var k = 0; k < taps; k++) {
-        // (Slopes at -1.5 .. 1.5 standard deviations, weights of the Gaussian, summing to one.)
+      let told = whole > 0.0;
+      // Slopes at -1.5 .. 1.5 standard deviations: each counts by the Gaussian, and by how far it turns towards the eye. (On the
+      // far side of a wave some mirror the eye's ray downwards: that meets the water once more and comes up from there.)
+      for (var k = 0; k < taps && !told; k++) {
         let dl = (f32(k) - 3.0) * 0.5 + jit.x;
-        let wk = exp(-0.5 * dl * dl) * 0.2161;
         let nk = normalize(nS + hv * (dl * sigV) + av * (ownA + (OCEAN_IMAGE_ACROSS[k] + jit.y) * sigA));
-        let m = reflect(-s.v, nk);
-        let mu = dot(m, upR);
-        if (mu <= 0.0) { continue; }
+        let once = reflect(-s.v, nk);
+        rays[k] = once - upR * (2.0 * min(dot(once, upR), 0.0));
+        share[k] = exp(-0.5 * dl * dl) * max(dot(s.v, nk), 0.0);
+        whole += share[k];
+      }
+      for (var k = 0; k < taps; k++) {
+        let m = rays[k];
+        let mu = max(dot(m, upR), 1e-4);
         // The ray's way through the box: from where it enters to where it leaves it, or rises above its top.
         let way = oceanBoxSpan(oh, vec2f(dot(m, ax), dot(m, ay)), box);
         let t0 = way.x;
@@ -1952,7 +1961,7 @@ ${
           sky = waterSkyRadiance(s, mw.xyz, alpha);
           skyKnown = true;
         }
-        sum += (col - sky) * (wk * near[i] * left[k]);
+        sum += (col - sky) * (share[k] / max(whole, 1e-6) * near[i] * left[k]);
         left[k] *= 1.0 - near[i];
       }
     }
