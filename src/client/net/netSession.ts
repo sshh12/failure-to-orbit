@@ -35,9 +35,10 @@ import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { flyableShips } from '@/core/crews';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, type ClientDriver, type ClientSession, type LeadParams, type Scheduler } from '@/net';
+import { deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, type ClientDriver, type ClientSession, type LeadParams, type Scheduler, type TimerHandle } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
+import { lookAheadWarpIndex, type WarpEvent } from '@/sim/orbit/warp';
 import { actOf, BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand, type SeatWord } from '@/sim/island';
 import { controlProfiles } from '@/sim/control/stations';
 import { makersFor } from '@/sim/settlement/makers';
@@ -291,6 +292,9 @@ const RESYNC_DEADLINE_MAX_MS = 8000;
 type ResyncReason = Extract<ClientMessage, { type: 'resync' }>['reason'];
 /** The highest rate at which a vessel is still integrated in an island (above it: rails, held by the directory). */
 const PHYSICS_WARP_RATE = WARP_LEVELS[MAX_PHYSICS_WARP_INDEX]!;
+/** The stop of a warp before a planned burn is asked for when it is so far ahead at the rate of now: time enough for the way to the server. */
+const BURN_STOP_MS = 2000;
+const BURN_AHEAD = 'Maneuver node ahead';
 /** Most ticks one `advance` steps (a frame that came very late catches up over several). */
 const MAX_TICKS_PER_ADVANCE = 2 * TICKS_PER_SECOND;
 
@@ -647,6 +651,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.ownBody = ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island });
     this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: this.ownBody });
     this.plan = new Planning(this.frames);
+    this.plan.onPatches = () => this.stopForBurn();
     this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), small: opts.small ?? false, want: (docs) => this.client.want(docs), arrived: (kind, id) => {
       if (kind === 'structure') this.near.arrived(id);
       this.touch();
@@ -731,6 +736,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (this.disposed) return;
     this.disposed = true;
     this.comeOff();
+    this.scheduler.clearTimer(this.burnStop.timer);
     this.eventsWaiting.length = 0;
     this.planning.dispose();
     this.replica.dispose();
@@ -804,6 +810,32 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
 
   relimit(): void {
     this.touch();
+  }
+
+  private burnStop: { timer: TimerHandle | null; asked: number } = { timer: null, asked: Infinity };
+
+  /** The next planned burn that a warp on the pilot's own clock ends for. Whoever shares the clock is not stopped by the plan of one. */
+  private burnAhead(): WarpEvent | null {
+    const c = this.clockNow();
+    if (!c || (c.kind !== 'private' && c.kind !== 'live') || (c.kind === 'private' && c.members.some((m) => m.accountId !== this.accountId)) || this.view.empty) return null;
+    return this.plan.nodeEvent(this.view.subject());
+  }
+
+  /** The server knows no plan: it is asked to stop the clock before the burn when that is near. By a timer: a tab that is hidden has no frames. */
+  private stopForBurn(): void {
+    const b = this.burnStop;
+    this.scheduler.clearTimer(b.timer);
+    b.timer = null;
+    const c = this.clockNow();
+    if (this.disposed || this.ended !== null || this.railsAsked || !c || c.rate <= PHYSICS_WARP_RATE) return;
+    const ahead = this.burnAhead();
+    if (!ahead) return;
+    const stop = Math.floor(ahead.ut * TICKS_PER_SECOND);
+    // (A clock that stops at something earlier is planned again there, and says so.)
+    if (c.untilTick !== null && c.untilTick <= stop) return;
+    const ms = ((stop - tickAt(c, this.upNow())) * 1000) / (c.rate * TICKS_PER_SECOND);
+    if (ms > BURN_STOP_MS) b.timer = this.scheduler.setTimer(ms - BURN_STOP_MS, () => this.stopForBurn());
+    else if (this.timeRequest(ms > 0 ? { kind: 'warpTo', tick: stop } : { kind: 'setRate', warpIndex: 0 }).ok) b.asked = ms > 0 ? stop : this.replica.tick - 1;
   }
 
   /**
@@ -2391,6 +2423,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
             this.cruiseLost = 'stated';
           }
           this.settleRate();
+          if (m.clock.rate <= 1 && m.clock.tick0 >= this.burnStop.asked) {
+            this.burnStop.asked = Infinity;
+            this.view.push({ type: 'warpChanged', ut: utOfTick(m.clock.tick0), vesselId: this.activeId ?? '', index: 0, factor: 1, reason: BURN_AHEAD });
+          }
+          this.stopForBurn();
         } else this.liveClock = m.clock;
         // (There is no seat to wait for: with the time there is a picture, and what is near comes into it.)
         if (this.onlooker && !this.isReady) {
@@ -2807,7 +2844,14 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       },
       setWarpLevel: (index) => {
         if (!Number.isFinite(index)) return refused('Invalid warp level');
-        return this.timeRequest({ kind: 'setRate', warpIndex: Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(index))) });
+        let warpIndex = Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(index)));
+        const most = warpIndex > MAX_PHYSICS_WARP_INDEX ? Math.max(MAX_PHYSICS_WARP_INDEX, lookAheadWarpIndex(utOfTick(this.replica.tick), this.burnAhead())) : Infinity;
+        if (warpIndex > most) {
+          if (WARP_LEVELS[most]! <= (this.clockNow()?.rate ?? 0)) return refused(BURN_AHEAD);
+          warpIndex = most;
+        }
+        this.burnStop.asked = Infinity;
+        return this.timeRequest({ kind: 'setRate', warpIndex });
       },
       addNode: (ut) => {
         const id = this.plan.addNode(ut, this.replica.island ? this.replica.island.ut : 0);

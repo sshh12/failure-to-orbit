@@ -84,6 +84,35 @@ describe('a cruise above the physics warp at 150 ms', () => {
     s.dispose();
   }, 120_000);
 
+  it.each([false, true])('ends half a minute before the next planned burn, says why, and is refused from there on until the plan is gone (tab hidden meanwhile: %s)', async (hidden) => {
+    const { world, bot } = await inOrbit();
+    const s = bot.session;
+    const said: string[] = [];
+    bot.onFrame = (snapshot) => {
+      for (const e of snapshot.events) if (e.type === 'warpChanged' && e.reason !== null) said.push(e.reason);
+    };
+    const id = s.commands.addNode(s.peek().simUt + 1800);
+    s.commands.setNode(id, { dv: { prograde: 50 } });
+    await world.run(0.2);
+    const begins = s.peek().simUt + s.peek().readouts.nodeBurn!.timeToBurnStart!;
+    s.commands.setWarpLevel(WARP_LEVELS.indexOf(50));
+    await world.run(1);
+    bot.hidden = hidden;
+    await world.run(45);
+    bot.hidden = false;
+    await world.run(5);
+    expect(s.peek().time!.rate).toBe(1);
+    expect(begins - s.peek().simUt).toBeLessThan(30.1);
+    expect(begins - s.peek().simUt).toBeGreaterThan(0);
+    expect(said).toEqual(['Maneuver node ahead']);
+    expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(50))).toEqual({ ok: false, reason: 'Maneuver node ahead' });
+    s.commands.removeNode(id);
+    expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(50)).ok).toBe(true);
+    await world.run(1);
+    expect(s.peek().time!.rate).toBeGreaterThan(PHYSICS);
+    s.dispose();
+  }, 120_000);
+
   it('what the session shows of a command given in the control tick of the warp request is what the craft of the cruise\'s end has', async () => {
     const { world, bot, vesselId } = await inOrbit();
     const s = bot.session;
