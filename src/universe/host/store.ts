@@ -177,11 +177,26 @@ export function writeCheckpoint(host: HostImpl, h: HostedIsland, bytes: Uint8Arr
 function writeDocuments(host: HostImpl, h: HostedIsland, again: boolean): void {
   if (host.cadence === null) return;
   for (const { vessel, bornTick } of h.island.members) {
-    // (One that nobody flies stands here as itself beside one that somebody does, and its row names no island.)
-    const holder = host.u.vessels.get(vessel.id)?.islandId;
-    if (host.clones.has(vessel) || (holder !== h.id && holder !== null)) continue;
+    if (!isItself(host, h, vessel)) continue;
     host.documents.flies(vessel, h.island.stateOf(vessel.id), h.island.bodyId, h.island.tick, bornTick, again, host.deeds.delete(vessel.id));
   }
+}
+
+/** Not a copy made for the island. (One that nobody flies stands there as itself beside one that somebody does, and its row names no island.) */
+function isItself(host: HostImpl, h: HostedIsland, vessel: Vessel): boolean {
+  const holder = host.u.vessels.get(vessel.id)?.islandId;
+  return !host.clones.has(vessel) && (holder === h.id || holder === null);
+}
+
+/** What a build that cannot read the islands would find somewhere else than where it is now: it is under thrust, in the air, or on a coast that is open or meets something. */
+export function underWay(host: HostImpl): { vessel: Vessel; island: Island }[] {
+  const out: { vessel: Vessel; island: Island }[] = [];
+  for (const h of host.islands.values()) {
+    for (const { vessel } of h.island.members) {
+      if (isItself(host, h, vessel) && !host.documents.mayStay(vessel, h.island.stateOf(vessel.id)!, h.island.bodyId, h.island.tick)) out.push({ vessel, island: h.island });
+    }
+  }
+  return out;
 }
 
 /**

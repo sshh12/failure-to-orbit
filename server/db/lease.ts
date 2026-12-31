@@ -4,7 +4,8 @@
  *
  *   the advisory lock   held by the LEASE session for as long as that connection lives. A second directory
  *                       process (a deploy overlaps two `game` processes) asks for it without waiting, does not
- *                       get it, and stays in standby: it loads nothing and writes nothing;
+ *                       get it, and stays in standby: it loads nothing and writes nothing but
+ *                       what it flies (./handover.ts);
  *   the token           a row of `lease` whose `token` goes up by one with every holder. Every write transaction
  *                       reads it under a share lock and refuses to write when it is not the writer's own
  *                       (`./store.ts`): a holder whose lock was lost without its knowing (its session died, a

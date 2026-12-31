@@ -5,7 +5,7 @@
  * that was just made remembers nothing, and then a sample counts from when it came.
  */
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
-import type { Person, PersonBody } from '@/core/contracts/person';
+import type { Person, PersonBody, PersonHold } from '@/core/contracts/person';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { handsOf, heldTo, newHands } from '../person/hands';
@@ -13,6 +13,7 @@ import { sameFrame } from '../person/frames';
 import { hurtBy } from '../person/modes/down';
 import { clonePerson } from '../person/codec';
 import { structureOf } from '../vessel';
+import { samePart } from '../vessel/ids';
 import type { InputReceipt, IslandInput, Island } from './api';
 import { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -97,7 +98,9 @@ export function goesIn(island: IslandImpl, { person }: Somebody, seen: Seen): (a
   };
 }
 
-const sameWay = (a: Person, b: Person): boolean => v3.dist(a.p, b.p) === 0 && v3.dist(a.v, b.v) === 0 && sameFrame(a.frame, b.frame) && a.mode === b.mode && a.body.hurt === b.body.hurt;
+const sameHold = (a: PersonHold | null, b: PersonHold | null): boolean => a === b || (a !== null && b !== null && a.item === b.item && samePart(a.key, b.key));
+const sameWay = (a: Person, b: Person): boolean =>
+  v3.dist(a.p, b.p) === 0 && v3.dist(a.v, b.v) === 0 && sameFrame(a.frame, b.frame) && a.mode === b.mode && sameHold(a.hold, b.hold) && a.body.hurt === b.body.hurt;
 
 /** The steps that end after `tick`; null: they are no longer all known, or something came in between that no hand of theirs did. */
 function stepsAfter(island: IslandImpl, s: Somebody, tick: number): Step[] | null {

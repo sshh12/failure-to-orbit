@@ -21,7 +21,7 @@ it('the game starts as production, stands on the packs, and names the shell as t
   const p = await load();
   const env = all(p.gameVariables({ shellDomain: 'shell.example', packs }));
   const s = settingsFromEnv(env);
-  expect(s).toMatchObject({ epochTick: Number(p.LOBBY_EPOCH_TICK), tilesDir: null, admissionCap: 20, operatorSwitch: false });
+  expect(s).toMatchObject({ epochTick: Number(p.LOBBY_EPOCH_TICK), tilesDir: null, admissionCap: 60, operatorSwitch: false });
   expect(s.trustedProxies).toHaveLength(1);
   expect(bucketFromEnv('PACKS', env)).toMatchObject({ bucket: 'b', accessKeyId: 'id' });
   expect(mirrorFromEnv(env)).toMatchObject({ base: 'https://shell.example/p/', mode: 'slices' });

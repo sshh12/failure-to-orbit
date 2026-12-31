@@ -26,7 +26,7 @@ export interface Watching extends GamePart {
 
 export function createWatching(g: GameScene): Watching {
   const { embodiment, picture } = g;
-  const cinema = embodiment && picture ? createCinema(g.deps.settings, { chase: embodiment.chase, map: embodiment.map, sky: picture.features.sky }) : null;
+  const cinema = embodiment && picture ? createCinema(g.deps.settings, { chase: embodiment.chase, map: embodiment.map, sky: { get parts() { return g.picture!.features.sky.parts; } } }) : null;
   const stops = createPictureStops();
   let stoppedAt: PictureStopHit | null = null;
   return {
