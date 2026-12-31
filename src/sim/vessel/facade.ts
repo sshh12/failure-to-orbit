@@ -17,7 +17,7 @@ import { computeMassProps, isGroundFixed, partDryMass } from './massProps';
 import { ispAt } from '../modules/engine';
 import { chuteEnvelope } from '../modules/parachute';
 import { channelsOf, moduleActing, moduleFeet, moduleViews } from '../modules';
-import { anyPending, helmCraft, legsDeployed, nextLiveStage } from './staging';
+import { anyPending, helmCraft, legsDeployed, nextLiveStage, thrustersAnswer } from './staging';
 import { structureOf } from './structure';
 import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
 
@@ -735,7 +735,7 @@ export function vesselReadouts(vessel: Vessel, env: VesselEnvironment, stages?: 
     maxTempFraction,
     sasEnabled: vessel.sas.enabled,
     sasMode: vessel.sas.mode,
-    rcsEnabled: vessel.rcsEnabled,
+    rcsEnabled: thrustersAnswer(vessel),
     fineControl: vessel.fineControl,
     legsDeployed: legsDeployed(vessel),
     lightsOn: vessel.lightsOn,
