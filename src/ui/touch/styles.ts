@@ -14,6 +14,9 @@ export const TOUCH_CSS = /* css */ `
 .g-c .g-w { font-weight: 600; white-space: nowrap; }
 .g-c.square:not(.lever):not(.slider) svg { width: auto; height: 46%; }
 .g-c.main { border-color: rgba(85, 212, 255, 0.85); background: rgba(10, 44, 62, 0.72); font-size: 1.2em; }
+/* (The one thing to press while somebody else flies.) */
+.g-c.alone.alone { flex-direction: row; gap: 9px; font-size: 1.45em; background: rgba(10, 44, 62, 0.92); border-color: ${UI_COLORS.accent}; color: ${UI_COLORS.text}; text-shadow: 0 1px 2px #000; }
+.g-c.alone.alone.held { background: ${UI_COLORS.accent}; color: #04121a; text-shadow: none; }
 .g-c.abort { border-color: ${UI_COLORS.warning}; color: #ffc9c9; }
 .g-c.on { background: ${UI_COLORS.good}; border-color: ${UI_COLORS.good}; color: #04121a; text-shadow: none; }
 .g-c.held { background: rgba(85, 212, 255, 0.5); border-color: #fff; color: #fff; }

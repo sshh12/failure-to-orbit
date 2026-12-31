@@ -18,6 +18,7 @@ import { CONTROL_TICKS } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { type BodyFrames, cutStride, frameIn, type Island } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
+import { hipsOver } from '@/sim/person/afloat';
 import { sameFrame } from '@/sim/person/frames';
 import { facing } from '@/sim/person/heading';
 import { stationOf } from '@/sim/person/hold';
@@ -32,6 +33,8 @@ const STEPS_PER_SECOND = 30;
 const SEATED_EVERY = TICKS_PER_SECOND / 4;
 /** Under this, m/s^2, nothing is felt that says where down is. */
 const FELT = 0.4;
+/** The chest over the soles, m. */
+const CHEST = 1;
 const NOBODY: readonly PersonSnapshot[] = [];
 
 export interface OneselfHost {
@@ -142,14 +145,14 @@ export class Oneself {
     const root = this.rootOf(person.frame, s);
     if (root === null) return null;
     const { p, ahead, up, heading, pitch } = this.stance(person, island, lag, own);
-    const pose: Pose = { p, q: person.q ?? quat.fromBasis(ahead, v3.cross(up, ahead), up) };
+    const pose: Pose = { p, q: quat.fromBasis(ahead, v3.cross(up, ahead), up) };
     const poseRoot = by(root, pose);
     const entry = this.h.entry(person.id);
     const { helmet, lamp, tool, hurt, suit } = person.body;
     const seat = person.mode === 'station' ? person.hold : null;
     return {
       id: person.id, name: entry?.name ?? this.h.callsignOf(person.account) ?? '', own, mode: person.mode, frame: person.frame, poseRoot, velocity: { ...person.v }, look: entry?.look ?? {}, suit, helmet, heading, pitch,
-      q: person.q && { ...person.q }, felt: quat.rotateInv(poseRoot.q, this.feltAt(person.frame, poseRoot.p, s)), hold: person.hold && { ...person.hold }, station: seat && { key: seat.key, station: seat.item }, lamp, tool, hurt,
+      q: person.q && { ...pose.q }, felt: quat.rotateInv(poseRoot.q, this.feltAt(person.frame, poseRoot.p, s)), hold: person.hold && { ...person.hold }, station: seat && { key: seat.key, station: seat.item }, lamp, tool, hurt,
     };
   }
 
@@ -225,10 +228,9 @@ export class Oneself {
     }
     const body: Pose = { p: quat.rotateInv(root.q, v3.sub(me.poseRoot.p, root.p)), q: quat.mul(quat.conj(root.q), me.poseRoot.q) };
     const [ahead, up] = [quat.rotate(body.q, v3.unitX()), quat.rotate(body.q, v3.unitZ())];
-    // (Afloat the place is that of the hips, and the head is as far over them as over the middle of who stands.)
-    const { size } = this.h.rules()!;
-    const over = person.mode === 'float' ? size.eye - size.h / 2 : size.eye;
-    const [s, c] = person.q === null ? [Math.sin(me.pitch), Math.cos(me.pitch)] : [0, 1];
+    const over = this.h.rules()!.size.eye - hipsOver(person);
+    // (Afloat the body comes after the head: what is left of the pitch is on its way.)
+    const [s, c] = [Math.sin(me.pitch), Math.cos(me.pitch)];
     return { p: v3.addScaled(body.p, up, over), q: looking(v3.addScaled(v3.scale(ahead, c), up, s), up) };
   }
 
@@ -267,8 +269,8 @@ export class Oneself {
     const vessel = s.vessels.find((v) => v.crafts.some((c) => c.id === frame.craft));
     const from = vessel === undefined ? null : this.rootOf(frame, s);
     if (vessel === undefined || from === null) return null;
-    // (At the height of the chest: the soles are on a sill as often as over it.)
-    const chest = by(from, { p: v3.addScaled(person.p, person.up, 1), q: quat.identity() }).p;
+    // (By the chest: the soles are on a sill as often as over it.)
+    const chest = by(from, { p: v3.addScaled(person.p, person.up, CHEST - hipsOver(person)), q: quat.identity() }).p;
     for (const part of vessel.parts) {
       const form = part.craftId === frame.craft ? this.h.defs.parts[part.def]?.form : undefined;
       if (!form || form.zones.length === 0) continue;

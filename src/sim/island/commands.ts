@@ -3,9 +3,12 @@
  * divides a vessel or turns its helm over, which only the island can carry out.
  */
 import type { ActionArg } from '@/core/contracts/control';
+import { CONTROL_TICKS, TICKS_PER_SECOND } from '../clock';
 import { type ActionContext, actionOf, NOT_YET } from '../control/actions';
+import { lawOf } from '../control/laws';
 import { needsHelm } from '../control/machine';
 import { showSwitches } from '../control/stations';
+import { assistView } from '../control/view';
 import { abort as abortVessel, fireNextStage } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
 import { findPart, partKeyOf } from '../vessel/ids';
@@ -13,6 +16,7 @@ import { issue, originOf } from './divisions';
 import { afterUndocked, undockPort } from './docking';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, type Rec } from './members';
+import { around } from './persons';
 import { envAt } from './reference';
 import { profilesOf, reseat, type Seat, seatFor } from './seats';
 
@@ -73,6 +77,10 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
     stage: () => fire(island, rec, craft, false),
     abort: () => fire(island, rec, craft, true),
     undock: (part) => undockPort(island, rec, part),
+    cannot: (level) => {
+      const law = profile.def.assist && lawOf(profile.def.assist.law);
+      return law?.refuses?.(level, assistView(v, craft, profile.def, () => envAt(island, rec, island.ut), (ref) => around(island).now(ref), CONTROL_TICKS / TICKS_PER_SECOND)) ?? null;
+    },
     controlPoint: (part) => {
       const at = part ?? defaultControlPart(v, craft);
       seat.controlPart = part === null ? null : partKeyOf(v, at);

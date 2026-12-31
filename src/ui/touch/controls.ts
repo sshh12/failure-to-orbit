@@ -65,7 +65,7 @@ const HOLD_STEPS = 24;
 
 function button(p: PlacedItem): Control {
   const way = el('i', 'g-hold');
-  const b = base(p, p.slot === 'main' ? 'main' : (p.act ?? ''), [...(p.icon ? [svgIcon(controlIcon(p.icon))] : []), ...(p.label ? [word(p.label)] : []), ...(p.round ? [way] : [])]);
+  const b = base(p, p.slot === 'main' ? 'main' : `${p.act ?? ''}${p.at === 'rudder' ? ' alone' : ''}`, [...(p.icon ? [svgIcon(controlIcon(p.icon))] : []), ...(p.label ? [word(p.label)] : []), ...(p.round ? [way] : [])]);
   const holding = classFlag(b.root, 'holding');
   const grow = styleSlot(way, 'transform');
   return {

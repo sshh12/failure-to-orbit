@@ -98,15 +98,27 @@ export interface AssistLaw {
   readonly id: string;
   readonly setPoints: readonly string[];
   readonly memory: readonly string[];
+  /** Levels at which it adds nothing: what is asked there is what the modules get, at once and not from the next control tick. */
+  readonly plain?: readonly string[];
+  /** Why it cannot fly this craft at a level, in one sentence; null, or left out: it can. */
+  refuses?(level: string, view: AssistView): string | null;
   /** Names it needs in `VehicleDef.handling`; the loader checks them. */
   readonly needs: readonly string[];
-  /** 30 Hz. Reads the vessel and the set-points, writes `applied`. Pure over state + memory. It uses only forces the craft has. */
+  /**
+   * 30 Hz. Reads the vessel and the set-points, writes `applied`. Pure over state + memory. It uses only forces the craft has. A level it
+   * would refuse here it gives up by itself: `state.level` is another one then.
+   */
   step(state: StationState, view: AssistView, applied: number[]): void;
 }
 
 /** What a law may know: its own vessel, no world but the frames its set-points name. */
 export interface AssistView {
   dt: number;
+  /** The channels `applied` is in the order of, and the numbers of the law. */
+  profile: Pick<ControlProfile, 'channels' | 'assist'>;
+  /** The turning body whose pull it is in; from vessel axes to those a `dir` channel is in. */
+  body: FrameRef;
+  axes: Quat;
   /** Relative to the support or the air, in vessel axes. */
   velocity: Vec3;
   attitude: { pitch: number; bank: number; heading: number };
@@ -117,13 +129,17 @@ export interface AssistView {
   authority: Vec3;
   mass: number;
   inertia: Vec3;
-  /** Apparent gravity at the craft, vessel axes, m/s^2. */
+  /** What pulls at something that rests on the turning body here, vessel axes, m/s^2: not what is felt aboard. */
   gravity: Vec3;
   /** What one full throw of a channel gives now, N and N m in vessel axes, how fast it comes, s, and its least. Null: nothing is bound. */
   effect(channel: string): { force: Vec3; torque: Vec3; lag: number; min: number } | null;
   /** Wheels, legs, hull: what carries it. Null in the air. */
   support: { mu: number; frame: FrameRef; speed: number } | null;
-  /** A frame as it will be `ahead` seconds from now: exact for a formula and for swell, straight on for a steered craft. */
+  /** Free docking ports of its own, vessel axes from the centre of mass. */
+  ports: readonly Vec3[];
+  /** One of its ports has caught another and draws it in by itself. */
+  caught: boolean;
+  /** A frame as it will be `ahead` seconds from now, straight on: from the centre of mass and against its speed, in vessel axes. */
   frame(ref: FrameRef, ahead?: number): { p: Vec3; v: Vec3; q: Quat; w: Vec3 } | null;
   handling: Readonly<Record<string, number>>;
   /** Null without air or without surfaces. The law asks the simulation's own model, so both halves get the same answer. */

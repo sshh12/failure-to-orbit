@@ -9,6 +9,7 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
+import { solesOf } from '@/sim/person/afloat';
 import { addBox, emptyBox, overlap, type Standing } from '@/sim/settlement/build';
 import { SETTLEMENT_RULES } from '@/sim/settlement/ops';
 import { pieceBox } from '@/sim/support/set';
@@ -158,7 +159,7 @@ function partAt(vessel: Vessel, ref: Extract<FrameRef, { kind: 'part' }>, { p, q
 function personAt(host: HostImpl, id: PersonId): { bodyId: string; p: Vec3; up: Vec3 } | null {
   const doc = host.u.persons.get(id)?.doc;
   const f = doc ? frameOf(host, doc.frame) : null;
-  return doc && f ? { bodyId: f.bodyId, p: v3.add(f.p, quat.rotate(f.q, doc.p)), up: quat.rotate(f.q, doc.up) } : null;
+  return doc && f ? { bodyId: f.bodyId, p: v3.add(f.p, quat.rotate(f.q, solesOf(doc))), up: quat.rotate(f.q, doc.up) } : null;
 }
 
 function personsAt(host: HostImpl, bodyId: string, at: Vec3, reach: number, everywhere: boolean, but: ReadonlySet<PersonId>): Persons[] {

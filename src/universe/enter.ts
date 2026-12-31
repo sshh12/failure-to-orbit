@@ -11,6 +11,7 @@ import type { ShipEnd } from '@/core/contracts/universe';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { mayUse } from '@/core/rights';
 import { spanText } from '@/core/spans';
+import { solesOf } from '@/sim/person/afloat';
 import { facing } from '@/sim/person/heading';
 import { craftToFly, findCraft, linked, may } from './access';
 import type { UniverseCore } from './core';
@@ -161,10 +162,11 @@ function wakeUp(u: UniverseCore, pilot: PilotRec): Entry | AwaitGround {
     if (typeof back !== 'string') return back;
     gone = back;
   } else if (frame.kind === 'body') {
-    const on = groundAt(u, frame.body, doc.p);
+    const soles = solesOf(doc);
+    const on = groundAt(u, frame.body, soles);
     if (on === null) return { wait: 'ground', body: frame.body, dir: v3.normalize(doc.p) };
     // (Nobody wakes up under the ground.)
-    const same: Standing = { frame, p: v3.len(doc.p) < v3.len(on) ? on : doc.p, up: doc.up, ahead: facing({ ...doc, values: [] }) };
+    const same: Standing = { frame, p: v3.len(soles) < v3.len(on) ? on : soles, up: doc.up, ahead: facing({ ...doc, values: [] }) };
     const spot = !crowded(u, who, same, SHOULDERS) && isClear(u, same) ? same : besideOf(u, who, same);
     if (spot === 'unloaded') return { wait: 'ground', body: frame.body, dir: v3.normalize(doc.p) };
     if (spot) return { ok: true, stand: spot, clockId: u.live.id, say: null };
@@ -202,7 +204,7 @@ function aboardAgain(u: UniverseCore, pilot: PilotRec): Entry | string {
   }
   if (clockId === null) return `${found.name} is at another time`;
   if (!sat) {
-    const same: Standing = { frame, p: doc.p, up: doc.up, ahead: facing({ ...doc, values: [] }) };
+    const same: Standing = { frame, p: solesOf(doc), up: doc.up, ahead: facing({ ...doc, values: [] }) };
     const spot = crowded(u, who, same, SHOULDERS) ? besideOf(u, who, same) : same;
     if (spot !== null && spot !== 'unloaded') return { ok: true, stand: spot, clockId, say: null };
   }
@@ -251,7 +253,7 @@ function beside(u: UniverseCore, pilot: PilotRec, account: AccountId): Entry | A
   else if (clockId === null) why = `${callsign} is at another time`;
   else {
     const sits = doc.mode === 'station' && doc.hold !== null ? besideSeat(u, doc.hold.key, doc.hold.item) : null;
-    const spot = besideOf(u, who, sits ?? { frame, p: doc.p, up: doc.up, ahead: facing({ ...doc, values: [] }) });
+    const spot = besideOf(u, who, sits ?? { frame, p: solesOf(doc), up: doc.up, ahead: facing({ ...doc, values: [] }) });
     if (spot === 'unloaded') return { wait: 'ground', body: (frame as { body: string }).body, dir: v3.normalize(doc.p) };
     if (spot) return { ok: true, stand: spot, clockId, say: null };
     const row = found?.row;

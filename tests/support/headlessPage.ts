@@ -363,6 +363,7 @@ export class Box extends Target {
     page.activeElement = this;
   }
   blur(): void {}
+  select(): void {}
   scrollIntoView(): void {}
   scrollTo(): void {}
   setPointerCapture(): void {}

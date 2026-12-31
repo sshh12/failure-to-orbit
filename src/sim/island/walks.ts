@@ -270,7 +270,7 @@ export function everybodyRests(island: IslandImpl): boolean {
   return island.persons.every(({ person: p }) => {
     if (p.mode === 'station') return true;
     const last = island.walks.of.get(p.account)?.steps.at(-1);
-    if (p.mode !== 'stand' || profile === null || last === undefined || gridTicksIn(last.tick, island.tick, island.rate) > 0) return false;
+    if ((p.mode !== 'stand' && p.mode !== 'float') || profile === null || last === undefined || gridTicksIn(last.tick, island.tick, island.rate) > 0) return false;
     if (!profile.def.channels.every((c, i) => c.rest === 'latched' || (p.values[i] ?? 0) === 0)) return false;
     return still(last.after, last.before) && still(p, last.after);
   });

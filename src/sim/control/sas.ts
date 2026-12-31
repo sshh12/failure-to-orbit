@@ -78,11 +78,12 @@ export function setSasMode(vessel: Vessel, mode: Vessel['sas']['mode']): void {
     vessel.sas.hold[0] = vessel.sas.hold[1] = vessel.sas.hold[2] = 1;
   }
   vessel.sas.mode = mode;
+  if (mode === 'stability') vessel.sas.holdDir = null;
 }
 
 /**
- * Direction (unit, BCI/ROOT axes) that the non-stability modes hold. The orchestrator sets it every step
- * from the navball frame; null makes a direction mode behave like stability.
+ * Direction (unit, BCI/ROOT axes) that the nose is held to: that of the mode, or of the law of a station. The orchestrator
+ * sets it every step; null holds the attitude it has.
  */
 export function setSasHoldDirection(vessel: Vessel, dir: { x: number; y: number; z: number } | null): void {
   vessel.sas.holdDir = dir ? { x: dir.x, y: dir.y, z: dir.z } : null;
@@ -118,7 +119,7 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
     sas.hasTarget = false;
     sas.hold[0] = sas.hold[1] = sas.hold[2] = 1;
   } else {
-    const direction = sas.mode !== 'stability' && sas.holdDir !== null;
+    const direction = sas.holdDir !== null;
     // Error rotation vector in VES.
     let rollFree = false;
     if (direction) {

@@ -20,6 +20,7 @@
  *    "more" cue while there is more below.
  *  - Only `transform` and `opacity` animate; no CSS backdrop-filter, filter blur or blend mode over the canvas.
  */
+import { byHand, HANDS_CSS } from './hands';
 
 /** Families of the shipped OFL type (public/assets/ui/fonts, credits.json): display, labels and body; codes in the system's mono face. */
 export const SHELL_FONTS = {
@@ -79,7 +80,7 @@ export function installShellStyles(doc: Document = document): void {
   if (doc.getElementById(STYLE_ID)) return;
   const style = doc.createElement('style');
   style.id = STYLE_ID;
-  style.textContent = SHELL_CSS;
+  style.textContent = SHELL_CSS + HANDS_CSS;
   doc.head.appendChild(style);
 }
 
@@ -395,8 +396,9 @@ const SHELL_CSS = `
 @media (max-width: 1023px), (max-height: 599px) { .sh-small-window { display: flex; } }
 `;
 
-/** Below this viewport the "make the window larger" overlay covers the menu and the menu takes no key (frontend-ux 4.4). */
-export const MIN_WINDOW = { width: 1024, height: 600 } as const;
+/** Below this viewport the "make the window larger" overlay covers a desk's menu, and the menu takes no key (frontend-ux 4.4). */
+const MIN_WINDOW = { width: 1024, height: 600 } as const;
+export const windowTooSmall = (): boolean => !byHand() && (window.innerWidth < MIN_WINDOW.width || window.innerHeight < MIN_WINDOW.height);
 
 /** Make an element: tag, class names, text or children. Strings become TEXT NODES, never markup. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, ...children: (Node | string | null | false | undefined)[]): HTMLElementTagNameMap[K] {

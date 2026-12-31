@@ -644,7 +644,7 @@ export class Settlements implements Settled {
 
   private move(id: PersonId, rec: PersonRec, p: Vec3, frame = rec.doc.frame): void {
     const { u } = this;
-    const doc: PersonDoc = { ...rec.doc, frame, mode: 'stand', p, v: v3.zero(), up: v3.normalize(p), hold: null };
+    const doc: PersonDoc = { ...rec.doc, frame, mode: 'stand', p, v: v3.zero(), q: null, up: v3.normalize(p), hold: null };
     u.persons.set(id, { ...rec, doc });
     const island = rec.island === null ? undefined : u.islands.get(rec.island);
     if (island) islandInput(u, island, { ...stamp(island, this.host!.islands.get(island.id)?.island.tick), kind: 'person', account: rec.doc.account, op: { op: 'frame', frame, p, v: v3.zero() } });

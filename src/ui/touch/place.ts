@@ -2,7 +2,7 @@
  * Where the controls of a scheme lie on this screen: the one table of slots (`placeSlot`), the ground on which a stick
  * appears under the thumb, and which of them give way to something that lies over them.
  */
-import { placeSlot, TOUCH_SLOTS, type ThumbScreen, type TouchSlot } from '@/core/defs/controlsSlots';
+import { placeSlot, TOUCH_SLOTS, type PlacedSlot, type ThumbScreen, type TouchSlot } from '@/core/defs/controlsSlots';
 
 export interface Box {
   x: number;
@@ -19,6 +19,8 @@ export interface GlassItem {
   icon: string | null;
   act: string | null;
   sectors: readonly string[];
+  /** It stands where the table has another control, for as long as that one is off the glass; 'head': in the middle of the row at the top of a glass held upright. */
+  at?: TouchSlot | 'head';
 }
 
 export interface PlacedItem extends GlassItem {
@@ -44,12 +46,18 @@ function stickZone(p: PlacedItem, on: ThumbScreen): Box {
   return { x: 0, y: top, w: right, h: on.height - top };
 }
 
+/** Between the pairs in the corners of an upright glass, as large as those on the right. */
+function headSlot(on: ThumbScreen, size: number): PlacedSlot {
+  const [left, right] = [placeSlot('auto', on, size), placeSlot('map', on, size)];
+  return { ...right, x: (left.x + left.touch.w / 2 + right.x - right.touch.w / 2) / 2 };
+}
+
 /** `over`: what lies on the glass and takes the fingers there; a control under it is off the glass as long as it does. */
 export function placeGlass(items: readonly GlassItem[], on: ThumbScreen, { size = 1, over = null }: { size?: number; over?: Box | null } = {}): PlacedItem[] {
   const out: PlacedItem[] = [];
   for (const item of items) {
     if (!(item.slot in TOUCH_SLOTS.wide)) continue;
-    const at = placeSlot(item.slot as TouchSlot, on, size);
+    const at = item.at === 'head' ? headSlot(on, size) : placeSlot(item.at ?? (item.slot as TouchSlot), on, size);
     const p: PlacedItem = { ...item, x: at.x, y: at.y, w: at.touch.w, h: at.touch.h, round: at.touch.round, drawn: { w: at.w, h: at.h } };
     if (over && meets(touchBox(p), over)) continue;
     if (item.kind === 'stick') p.zone = stickZone(p, on);
