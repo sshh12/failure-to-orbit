@@ -84,72 +84,72 @@
   "file": "fleet-pad-solstice-kestrel.v9.bin",
   "scene": "fleet-pad-solstice-kestrel",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 3481,
   "parts": 26,
-  "stateHash": "09cfe0cdd3408a14"
+  "stateHash": "d2ace7d570eb04d7"
  },
  {
   "file": "fleet-pad-solstice-atoll.v9.bin",
   "scene": "fleet-pad-solstice-atoll",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 3404,
   "parts": 27,
-  "stateHash": "f45975eaa51c54e7"
+  "stateHash": "04478ea539078ddc"
  },
  {
   "file": "fleet-pad-solstice-pelican.v9.bin",
   "scene": "fleet-pad-solstice-pelican",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 3009,
   "parts": 23,
-  "stateHash": "67a73c2b8146cb92"
- },
- {
-  "file": "fleet-pad-meridian-egret.v9.bin",
-  "scene": "fleet-pad-meridian-egret",
-  "version": 9,
-  "defsHash": "759dbef18af3b0d4",
-  "bytes": 4583,
-  "parts": 40,
-  "stateHash": "bd36b31ed1bbc25b"
+  "stateHash": "6b1681c7480ea7bb"
  },
  {
   "file": "fleet-pad-meridian-albatross.v9.bin",
   "scene": "fleet-pad-meridian-albatross",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 4651,
   "parts": 43,
-  "stateHash": "23ef2d47c426c078"
+  "stateHash": "b41aa066ab2a4b15"
  },
  {
   "file": "fleet-pad-meridian-pelican-heavy.v9.bin",
   "scene": "fleet-pad-meridian-pelican-heavy",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 4395,
   "parts": 38,
-  "stateHash": "da86d36a056295d6"
+  "stateHash": "a52c5f37a8066ab7"
  },
  {
   "file": "fleet-orbit-kestrel-lf.v9.bin",
   "scene": "fleet-orbit-kestrel-lf",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 1719,
   "parts": 10,
-  "stateHash": "a7b8094dba44a97a"
+  "stateHash": "a3dde791fc39c1cc"
  },
  {
   "file": "fleet-orbit-pelican.v9.bin",
   "scene": "fleet-orbit-pelican",
   "version": 9,
-  "defsHash": "759dbef18af3b0d4",
+  "defsHash": "9a4665c1d1238ebd",
   "bytes": 1564,
   "parts": 9,
-  "stateHash": "24f1afaeb0c64638"
+  "stateHash": "7a68bfe52d12b8ac"
+ },
+ {
+  "file": "fleet-pad-meridian-egret.v9.bin",
+  "scene": "fleet-pad-meridian-egret",
+  "version": 9,
+  "defsHash": "fc3c14699f44658e",
+  "bytes": 4627,
+  "parts": 40,
+  "stateHash": "e0557531f1ecf555"
  }
 ]

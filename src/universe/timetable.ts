@@ -10,7 +10,7 @@
  * ends with clearance plus safing; where another interval follows, the stay ends there (a roll-back,
  * never an overlap).
  */
-import type { AccountId, PrincipalId } from '@/core/contracts/ids';
+import type { AccountId, OwnerId, PrincipalId } from '@/core/contracts/ids';
 import type { BoardAccess } from '@/core/contracts/net';
 
 export interface PadInterval {
@@ -49,13 +49,13 @@ export interface PadInterval {
   hotTick: number | null;
   /**
    * A VEHICLE THAT STANDS READY (null: it was never prepared).
-   *   access      who may take its seat;
+   *   access      who may take its seat, and has it then; null: it stays its owner's, and its own access says who may;
    *   ownerId     whose it is while nobody has flown it; null: the site's;
    *   by          'order': asked for by its owner; 'site': the site keeps one there; 'pilot': its pilot stepped out;
    *   sinceUpMs   up-time it has stood ready since;
    *   yieldUpMs   up-time it goes back to the hangar at because a launch waits for the pad; null while nobody does.
    */
-  ready: { access: BoardAccess; ownerId: string | null; by: 'order' | 'site' | 'pilot'; sinceUpMs: number; yieldUpMs: number | null } | null;
+  ready: { access: BoardAccess | null; ownerId: OwnerId | null; by: 'order' | 'site' | 'pilot'; sinceUpMs: number; yieldUpMs: number | null } | null;
 }
 
 /**

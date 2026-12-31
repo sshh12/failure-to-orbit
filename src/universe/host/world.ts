@@ -128,7 +128,7 @@ export function enterVessel(host: HostImpl, vessel: Vessel, bodyId: string, tick
   const crafts = craftsOf(host, vessel);
   // (`seated`: the craft a session is about to be seated in is its pilot's whether or not it has authority yet.)
   if (options.seated && !crafts.some((c) => c.command)) crafts[0]!.command = true;
-  const s = rowState(host, vessel, bodyId, vessel.r, vessel.v, tick, carriersNear(host, vessel, bodyId));
+  const s = rowState(host, vessel, bodyId, vessel.r, vessel.v, tick, carriersNear(host, vessel, bodyId, tick));
   const rec = host.u.addPassive({ id: vessel.id, kind: vesselKind(host, vessel, crafts), crafts, tick, bodyId, landed: s.landed, r: s.r, v: s.v, radius: rowRadius(vessel), massKg: vessel.mp.mass, foot: s.foot }, clockId);
   orderOf(host, vessel.id);
   // `seated`: the vessel goes into the island of the seat exactly as it was given (no far set touches it between).

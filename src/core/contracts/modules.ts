@@ -49,6 +49,8 @@ export interface FieldDef {
    * one end or on its way.
    */
   shown?: boolean;
+  /** It is a tick of the clock the craft is on (0 = never): it moves with the craft that comes home in time. */
+  dated?: boolean;
 }
 
 /** A value a module publishes for drawing, sound and the near tier. `near`: one byte there, the range mapped to 0..255, for what others must see. */

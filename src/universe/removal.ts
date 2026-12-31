@@ -5,6 +5,7 @@ import type { UniverseCore } from './core';
 import { startFate, watchFate } from './fates';
 import { sendHome } from './homecoming';
 import { dissolveIsland, islandInput, stamp } from './islands';
+import { goneFrom, leftWithout } from './persons';
 import { byId, type VesselRec } from './records';
 
 /**
@@ -50,12 +51,14 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     }
   }
   const seen = new Set<string>();
+  leftWithout(u, rec.crafts);
   const unseated = new Set(u.pilotsAboard(rec.id, true).map((p) => p.accountId));
   for (const p of u.pilotsAboard(rec.id, true)) {
     // (A ship that cannot be read back goes while the server starts: who was connected when it stopped saw nothing of it.)
     if (p.connected && reason !== 'unreadable') seen.add(p.accountId);
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
     clock?.members.delete(p.principal);
+    goneFrom(u, p);
     p.vesselId = null;
     p.clockId = null;
     p.holding = false;

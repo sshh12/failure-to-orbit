@@ -13,7 +13,7 @@ import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { afterBurn } from '../state';
 
 /** What a burn is for: the word for the player, and the name its record stands under. */
-export type Why = 'raise' | 'lower' | 'turn' | 'transfer' | 'correct' | 'capture' | 'deorbit' | 'match';
+export type Why = 'raise' | 'lower' | 'turn' | 'transfer' | 'meet' | 'correct' | 'capture' | 'deorbit' | 'match';
 
 export interface BurnPlan {
   why: Why;
@@ -95,7 +95,7 @@ export function bestThrust(caps: Capabilities): { axis: Vec3; force: number } {
 }
 
 /** What the thrusters of this vehicle burn; null when it has none. */
-function thrusterResource(caps: Capabilities, w: PlanWorld): string | null {
+export function thrusterResource(caps: Capabilities, w: PlanWorld): string | null {
   const defs = (w.system as BodySystem | null)?.defs;
   for (const part of defs?.vehicles[caps.vehicle]?.parts ?? []) {
     for (const m of defs!.parts[part.def]!.modules) if (m.type === 'rcs') return m.resource;
@@ -261,7 +261,7 @@ function push(mu: number, r: Vec3, v: Vec3, dir: Vec3, force: number, m: number,
 }
 
 /** The tanks with `share` of the kilograms named gone; what it is joined to keeps its own. */
-function spendKg<T extends Pick<PlanState, 'kg' | 'resources' | 'apart'>>(s: T, kg: Record<string, number>, share: number): T {
+export function spendKg<T extends Pick<PlanState, 'kg' | 'resources' | 'apart'>>(s: T, kg: Record<string, number>, share: number): T {
   let gone = 0;
   const resources = { ...s.resources };
   for (const [name, n] of Object.entries(kg)) {

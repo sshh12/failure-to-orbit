@@ -1,0 +1,10 @@
+{
+  "vehicle": "heavy-lander",
+  "title": "Meridian / Straddle",
+  "tagline": "Sets heavy cargo down where you want it",
+  "description": "A cargo lander that stands over its load. The heavy launcher sends it out with up to 15 t on the hoist; nobody has to be aboard. It stands over the place on four long legs and lets the load down on to the ground or a truck.",
+  "role": "cargo lander",
+  "tags": ["uncrewed", "heavy", "landing"],
+  "difficulty": "advanced",
+  "firstOffer": false
+}

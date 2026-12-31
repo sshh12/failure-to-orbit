@@ -9,7 +9,7 @@ import type { CommandResult } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
 import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, GoalRecord, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Goal, GoalRecord, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenCraft, TimeWish } from '@/core/contracts/plan';
 import type { LocalSession } from '@/core/contracts/session';
 import type { GoalMessage, GoalsMessage } from '@/core/contracts/wire';
 import { stepsOf } from '@/core/controls/bind';
@@ -21,10 +21,9 @@ import { LEGS } from '@/plan/legs';
 import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { plan as planned } from '@/plan/plan';
 import { type Crafts, settleEntered, settleTask } from '@/plan/refs';
-import { capabilitiesOf } from '@/plan/state';
+import { capabilitiesOf, portsSeen } from '@/plan/state';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
@@ -197,6 +196,9 @@ export class PracticeGoals {
       case 'fly':
         this.fly(run, wish.out);
         return;
+      case 'ask':
+        flyer.told('Practice has no stations of a plan.');
+        return;
       case 'plan':
         this.make(flyer.goal, run, (answer) => {
           if (run.flyer !== flyer) return;
@@ -332,7 +334,7 @@ export class PracticeGoals {
   }
 
   private view({ vessel, profile }: Seat, state: PlanState, station: Parameters<typeof seen>[0]['station']): FlyerView {
-    return seen({ vessel, state, caps: this.capabilities(vessel, state), body: this.session.system.body(state.body), station, profile, ahead: 0 });
+    return seen({ vessel, state, caps: this.capabilities(vessel, state), body: this.session.system.body(state.body), station, profile, ahead: 0, others: (id) => this.world.craft(id, state.tick) });
   }
 
   private capabilities(vessel: Vessel, s: PlanState): Capabilities {
@@ -449,12 +451,10 @@ function stationOf(vessel: Vessel, goal: string): StationRuntime | null {
 
 // ------------------------------------------------------------------------------------------------ what a plan may ask of this universe
 
-type Craft = NonNullable<ReturnType<PlanWorld['craft']>>;
-
 function worldOf(session: LocalUniverseSession): PlanWorld {
   const { system, terrain } = session;
 
-  const craft = (id: CraftId, tick: number): Craft | null => {
+  const craft = (id: CraftId, tick: number): SeenCraft | null => {
     const vessel = session.roster.find((v) => v.crafts.some((c) => c.craftId === id));
     const seenAs = vessel ? session.view.entry(vessel) : null;
     if (vessel === undefined || seenAs === null) return null;
@@ -465,15 +465,8 @@ function worldOf(session: LocalUniverseSession): PlanWorld {
     const rests = vessel.hold !== null || vessel.surface !== 'none';
     const turn = quat.fromRotVec(v3.scale(body.spin, then - now));
     const at = then === now ? { r, v } : rests ? { r: quat.rotate(turn, r), v: quat.rotate(turn, v) } : propagate(makeOrbit(bodyId, body.mu, r, v, now), then);
-    const mine = vessel.crafts.findIndex((c) => c.craftId === id);
-    const ports = vessel.parts.flatMap((part, i) => {
-      if (part.craft !== mine) return [];
-      return portModulesOf(part).map(({ module, index }) => {
-        const { link, occupiedBy } = portConditions(vessel, i, index);
-        return { key: { craft: id, part: part.instanceId }, cls: module.portType, free: link === null && occupiedBy === null };
-      });
-    });
-    return { ...at, q: rests ? quat.normalize(quat.mul(turn, vessel.q)) : { ...vessel.q }, body: bodyId, radius: structureOf(vessel).boundingRadius, ports };
+    const ports = portsSeen(vessel, vessel.crafts.findIndex((c) => c.craftId === id));
+    return { ...at, q: rests ? quat.normalize(quat.mul(turn, vessel.q)) : { ...vessel.q }, w: { ...vessel.w }, body: bodyId, radius: structureOf(vessel).boundingRadius, ports };
   };
 
   const heightAt = (body: string, dir: Vec3): number => terrain.stableHeightAt(body, dir, 0);
@@ -501,8 +494,10 @@ function worldOf(session: LocalUniverseSession): PlanWorld {
     near: (s) => {
       let [nearest, id]: [number, CraftId | null] = [NEAR, null];
       for (const vessel of session.roster) {
-        const other = vessel.crafts[vessel.helm.craft]?.craftId;
-        if (other === undefined || vessel.crafts.some((c) => c.craftId === s.craft)) continue;
+        const joined = vessel.crafts.some((c) => c.craftId === s.craft);
+        const stays = (id: CraftId): boolean => id === s.craft || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === id));
+        const other = (joined ? vessel.crafts.find((c) => !stays(c.craftId)) : vessel.crafts[vessel.helm.craft])?.craftId;
+        if (other === undefined) continue;
         const there = craft(other, s.tick);
         const away = there?.body === s.body ? v3.dist(there.r, s.r) : Infinity;
         if (away < nearest) [nearest, id] = [away, other];
@@ -510,6 +505,13 @@ function worldOf(session: LocalUniverseSession): PlanWorld {
       return id;
     },
     craft,
+    empty: (body, lat, lon, distance) => {
+      const there = dirFromLatLon(lat, lon);
+      return session.roster.every((vessel) => {
+        const at = vessel.surface === 'none' && vessel.hold === null ? null : session.view.entry(vessel);
+        return at?.bodyId !== body || v3.angle(quat.rotateInv(system.orientation(body, session.ut), comOf(at).r), there) * system.body(body).radius > distance;
+      });
+    },
     free: () => true,
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
     route: () => ({ why: 'Practice knows no roads.' }),

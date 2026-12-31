@@ -1,8 +1,9 @@
 import type { ActionArg, Driver, SetPoint } from './control';
 import type { FrameRef } from './frames';
 import type { AccountId, CraftId, GoalId, PartKey, PlaceId, SettlementId } from './ids';
-import type { BodyId, ResourceId, SiteId, VehicleId } from './defs';
+import type { BodyId, DockingPortModuleDef, ResourceId, SiteId, VehicleId } from './defs';
 import type { DriveDef } from './form';
+import type { SettlementAsk } from './settlement';
 import type { Booking, EnterRequest, VehicleKind } from './things';
 import type { Quat } from '../math/quat';
 import type { Vec3, Vec3Tuple } from '../math/vec3';
@@ -185,12 +186,16 @@ export interface Capabilities {
   kind: VehicleKind;
   /** m. below: centre of mass to the lowest contact; radius: of the sphere round everything. */
   size: { radius: number; length: number; width: number; below: number };
-  ports: { key: PartKey; cls: string; out: Vec3Tuple; keyed: boolean; fuel: ResourceId[] }[];
+  ports: { key: PartKey; cls: string; mates: readonly string[]; out: Vec3Tuple; keyed: boolean; fuel: ResourceId[] }[];
   latches: { key: PartKey; item: string; accepts: string[]; carries: number }[];
   space: null | {
     /** N along +-x, +-y, +-z with all thrusters, and m/s of their exhaust. */
     rcs: [number, number, number, number, number, number];
+    /** The same of those that are switched on then, while they also keep the craft from turning: far less for thrusters that all sit behind a heavy load. */
+    held: [number, number, number, number, number, number];
     rcsExhaust: number;
+    /** kg in the tanks those of `held` draw from: a stage has its own, which go with it. */
+    rcsKg: number;
     /** rad/s^2 about x, y, z at the present mass; with the engine burning. */
     turn: Vec3Tuple;
     turnBurning: Vec3Tuple;
@@ -236,6 +241,42 @@ export interface Resolved {
   heading: number | null;
   strip: Strip | null;
   moving: boolean;
+  /** Of a slot in orbit. by: the craft that fills it. dock: the port there, and the part of what comes that goes on it. orbit: for the first piece, that has no port to come to; m, rad. */
+  slot?: { by: CraftId | null; dock: { host: PartKey; own: string } | null; orbit: { altitude: number; incl: number } | null };
+}
+
+/** A port as whoever comes to it sees it. Places and directions are in the axes of its vessel, m from the centre of mass of all of that. */
+export interface SeenPort {
+  key: PartKey;
+  /** Class of its face, and the others that one goes on. */
+  cls: string;
+  mates: readonly string[];
+  /** Nothing is docked to it or built on it. */
+  free: boolean;
+  armed: boolean;
+  /** Under a fairing, or of a load that is held in a latch. */
+  covered: boolean;
+  /** It has caught another and draws it in. */
+  soft: boolean;
+  /** The port that is docked to it. */
+  peer: PartKey | null;
+  at: Vec3Tuple;
+  out: Vec3Tuple;
+  /** What a turn about `out` is counted from, and of a port that fits one way only what goes beside the other's. */
+  side: Vec3Tuple;
+  up: Vec3Tuple | null;
+  capture: DockingPortModuleDef['capture'];
+}
+
+/** A craft as others see it, about its body. `r`, `v`: of the centre of mass of all it is joined to; `w`: rad/s in the axes `q`. */
+export interface SeenCraft {
+  r: Vec3;
+  v: Vec3;
+  q: Quat;
+  w: Vec3;
+  body: BodyId;
+  radius: number;
+  ports: SeenPort[];
 }
 
 /** The world as an argument. No session, no clock, no request inside. */
@@ -246,9 +287,14 @@ export interface PlanWorld {
   ground(body: BodyId, lat: number, lon: number): { height: number; slope: number; rough: number } | null;
   /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first. */
   resolve(at: PlaceRef, tick: number): Resolved | { wait: string } | null;
-  /** The other craft nearest to it, within 1 km and not joined to it: what it must keep clear of. */
+  /**
+   * The other craft nearest to it, within 1 km: what it must keep clear of. Not the one it is joined to by that state (`dockedTo`; with
+   * `apart` alone, all of them); but one it is to have let go of by then, though they are joined now.
+   */
   near(s: PlanState): CraftId | null;
-  craft(id: CraftId, tick: number): { r: Vec3; v: Vec3; q: Quat; body: BodyId; radius: number; ports: { key: PartKey; cls: string; free: boolean }[] } | null;
+  craft(id: CraftId, tick: number): SeenCraft | null;
+  /** Whether nothing stands, lies or is remembered within `distance`, m, of a place on the ground: no town, no craft, no footprints. */
+  empty(body: BodyId, lat: number, lon: number, distance: number): boolean;
   /** Pads, ports, slots, strips and landing places not held by somebody else. */
   free(at: PlaceRef, span: Booking['span']): boolean;
   record(leg: string, vehicle: string): { flown: number; succeeded: number; dvBias: number; dvSigma: number };
@@ -266,14 +312,19 @@ export interface PlanView {
   caps: Capabilities;
   drivers: readonly Driver[];
   value(name: string): number;
+  /** Any craft as it is at this tick, its own among them. */
+  craft(id: CraftId): SeenCraft | null;
 }
+
+/** `no`: it leads nowhere, and why in one sentence. The first time another way is looked for, the second time the goal fails with that. */
+export type LegEnd = 'going' | 'done' | { no: string };
 
 export interface LegModel {
   readonly kind: string;
   applies(s: PlanState, caps: Capabilities, w: PlanWorld): string | null;
   predict(s: PlanState, leg: Leg, w: PlanWorld, noise?: () => number): { after: PlanState; need: Leg['need'] };
   /** The 30 Hz law. Its memory is thrown away with the leg. */
-  fly(leg: Leg): { step(view: PlanView, out: LegOutput): 'going' | 'done' };
+  fly(leg: Leg): { step(view: PlanView, out: LegOutput): LegEnd };
 }
 
 /** A leg moves the craft exactly as a hand does: channels, set-points and actions of the station. */
@@ -284,6 +335,8 @@ export interface LegOutput {
   time: TimeWish | null;
   /** What it turns to: an axis of the craft, and where that is to point. For whoever shows the way; the sticks are in `channels`. */
   aims?: { axis: Vec3Tuple; dir: Vec3Tuple };
+  /** What only the books of a place can do, asked in the name of whoever gave the goal. */
+  ask?: { settlement: SettlementId; op: Extract<SettlementAsk, { op: 'fill' }> };
 }
 export type TimeWish = { kind: 'jump'; tick: number } | { kind: 'rate'; rate: number } | { kind: 'home' } | { kind: 'park'; untilUpMs: number | null };
 

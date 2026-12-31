@@ -5,18 +5,24 @@
  *   NET=1 npx vitest run tests/net/server/near.test.ts                                              the first two, in process
  *   npm run stack -- --fresh --rules=default -- npm run test:net -- tests/net/server/near.test.ts   all, over real sockets too
  */
+import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { ClientLink, createNetStores, WATCH_RATES } from '@/client/link';
+import { NetSession } from '@/client/net';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
+import type { SimSnapshot } from '@/core/contracts/sim';
 import type { SessionRates, View } from '@/core/contracts/view';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { homeMoonId } from '@/core/defs/home';
-import { ClientDriver, ClientSession, createLoopbackPair, ManualScheduler } from '@/net';
+import { ClientDriver, ClientSession, connectWebSocket, createLoopbackPair, ManualScheduler, RealScheduler } from '@/net';
+import { proofBytes } from '../../../server/gate/identity';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 import type { SeedOrbit } from '../../../server/link/messages';
 import { EPOCH } from '../../universe/fixtures';
 import type { HostRig } from '../../universe/hostRig';
 import { stand } from '../../universe/parked';
+import { flatTerrain } from '../../unit/session/fixtures';
 import { ShardRig } from '../client/harness/shard';
 import { WireClient } from './client';
 import { ops, SCENARIO, seed } from './script';
@@ -143,8 +149,84 @@ describe('what is near somebody who looks', () => {
   });
 });
 
-describe.skipIf(!process.env.STACK_ENDPOINTS)('the ship beside a pilot', () => {
-  it('is sampled at the rate of the rules, for both of them', async () => {
+/** Eve's page, which only looks on: the session of the game itself over a real socket, with an account and a key of its own. */
+async function watching(defs: DefLibrary, build: string, defsHash: string): Promise<{ session: NetSession; frame(): SimSnapshot; close(): void }> {
+  const key = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const publicKey = Buffer.from(await webcrypto.subtle.exportKey('raw', key.publicKey)).toString('base64');
+  const res = await fetch(`${endpoints().api[0]}/api/account`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ callsign: `EVE${Date.now() % 100000}`, publicKey }) });
+  const { accountId } = (await res.json()) as { accountId: string };
+  const link = new ClientLink({
+    scheduler: new RealScheduler(),
+    connect: () => connectWebSocket(endpoints().gate[0]!),
+    identity: { accountId, sign: async (nonce, serverId, signed) => new Uint8Array(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, proofBytes(nonce, serverId, signed))) },
+    build,
+    defsHash,
+    random: Math.random,
+    rates: WATCH_RATES,
+    stores: createNetStores(),
+  });
+  const session = new NetSession({ link, defs, terrain: flatTerrain(defs) });
+  link.start();
+  return {
+    session,
+    frame: () => {
+      session.advance(1 / 60);
+      return session.snapshot();
+    },
+    close: () => {
+      link.leave();
+      session.dispose();
+    },
+  };
+}
+
+describe.skipIf(!process.env.STACK_ENDPOINTS)('over real sockets', () => {
+  it('a page that only looks on sees the ship it follows fly, the last of those it steps through, and what is left when that one ends', async () => {
+    const defs = await loadLibrary();
+    const bodyId = siteBody(defs);
+    const { buildId } = (await (await fetch(`${endpoints().api[0]}/healthz`)).json()) as { buildId: string };
+    await until('the game process active', async () => (await ops()).state === 'active', 60_000, 200);
+    const { defsHash } = await ops();
+    const pilot = await WireClient.create(`SEEN${Date.now() % 100000}`, buildId, defsHash);
+    const page = await watching(defs, buildId, defsHash);
+    const watchers = async (): Promise<number> => ((await ops()) as unknown as { admission: { watching: number } }).admission.watching;
+    try {
+      pilot.connect();
+      await pilot.untilOnline(20_000);
+      // Six far apart, and one more close beside the last of them.
+      const degrees = [0, 40, 80, 120, 160, 200, 200 + along(defs, bodyId, APART_M)];
+      const ships = (await seed(degrees.map((at) => ({ form: 'vehicles', orbit: inOrbit(bodyId, at), crafts: [{ ...SHIP, ownerId: pilot.accountId, name: pilot.callsign }] })))).map((s) => s.vesselId);
+      const [last, beside] = ships.slice(-2) as [string, string];
+      const drawn = (): string[] => page.frame().vessels.map((v) => v.id).sort();
+      page.session.look({ mode: 'follow', craft: ships[0]! });
+      await until('the first ship in the picture', () => drawn().join() === ships[0], 20_000, 16);
+      expect(await watchers()).toBe(1);
+      expect((await ops()).gateway!.online).toBe(1);
+      for (const craft of ships.slice(1, -1)) {
+        page.session.look({ mode: 'follow', craft });
+        page.frame();
+        await sleep(30);
+      }
+      await until('the last ship in the picture, and the one beside it', () => drawn().join() === [last, beside].sort().join(), 10_000, 16);
+      let without = 0;
+      pilot.scrap(last);
+      await until('the last ship gone', () => {
+        const now = drawn();
+        if (!now.includes(beside)) without++;
+        return !now.includes(last);
+      }, 20_000, 16);
+      for (const end = Date.now() + 6000; Date.now() < end; await sleep(16)) if (!drawn().includes(beside)) without++;
+      expect(without).toBe(0);
+      page.session.away(true);
+      await until('the page let go', async () => (await watchers()) === 0, 40_000, 200);
+      expect(page.session.stores.link.get().state).not.toBe('online');
+    } finally {
+      pilot.stop();
+      page.close();
+    }
+  });
+
+  it('the ship beside a pilot is sampled at the rate of the rules, for both of them', async () => {
     const defs = await loadLibrary();
     const bodyId = siteBody(defs);
     const health = (await (await fetch(`${endpoints().api[0]}/healthz`)).json()) as { buildId: string };

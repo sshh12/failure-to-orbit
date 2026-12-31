@@ -19,6 +19,7 @@ import { countsFor, findCraft, may, ownersBehind } from './access';
 import type { UniverseCore } from './core';
 import { isCraft, isStructure, kindOf } from './kinds';
 import { scrappedOnPad } from './pads';
+import { personId } from './persons';
 import { sessionOf } from './principal';
 import type { Craft, VesselRec } from './records';
 import { isLost, removeVessel } from './removal';
@@ -258,18 +259,20 @@ function counted(u: UniverseCore, accountId: AccountId, structures: boolean): { 
   return out;
 }
 
-export const slotsUsed = (u: UniverseCore, accountId: AccountId, structures = false): number => counted(u, accountId, structures).length;
+/** (A module that stands in a town is on the quota of whoever placed it.) */
+export const slotsUsed = (u: UniverseCore, accountId: AccountId, structures = false): number => counted(u, accountId, structures).length + (structures ? (u.towns?.placedBy(accountId) ?? 0) : 0);
 
 /** How many of what stands unused longest a refusal names. */
 const NAMED = 3;
 
-/** Why an account may not have one more craft of this vehicle, with what it left longest ago; or null. Nothing is ever removed for it. */
-export function slotRefusal(u: UniverseCore, accountId: AccountId, vehicleId: string): string | null {
+/** Why an account may not have `more` crafts of the kind of this vehicle, with what it left longest ago; or null. Nothing is ever removed for it. */
+export function slotRefusal(u: UniverseCore, accountId: AccountId, vehicleId: string, more = 1): string | null {
   const structure = kindOf(u, vehicleId) === 'structure';
   const most = structure ? u.rules.expiry.structureSlots : u.rules.expiry.shipSlots;
-  const all = counted(u, accountId, structure);
-  if (all.length < most) return null;
-  const unused = all
+  const used = slotsUsed(u, accountId, structure);
+  if (used + more <= most) return null;
+  if (used < most) return `${more} ${structure ? 'structures' : 'craft'} go up with this launch, and only ${most - used} of your ${most} ${structure ? 'structure' : 'ship'} slots ${most - used === 1 ? 'is' : 'are'} free`;
+  const unused = counted(u, accountId, structure)
     .filter(({ rec, craft }) => rec.status === 'passive' && rec.pad === null && craft.abandonedBy === null)
     .sort((a, b) => a.rec.expiryBaseWallMs - b.rec.expiryBaseWallMs || (a.craft.craftId < b.craft.craftId ? -1 : 1))
     .slice(0, NAMED)
@@ -356,8 +359,9 @@ export function sweep(u: UniverseCore): SweepReport {
   // An account that has nothing, that nobody acts for and that was not here for `accountRetention`.
   const acting = new Set([...u.pilots.values()].map((p) => p.accountId));
   for (const a of [...u.accounts.values()].sort((x, y) => byText(x.id, y.id))) {
-    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0 || (after(a.lastSessionWallMs, e.accountRetention) ?? NEVER) > wall) continue;
+    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0 || (u.towns?.placedBy(a.id) ?? 0) > 0 || (after(a.lastSessionWallMs, e.accountRetention) ?? NEVER) > wall) continue;
     u.accounts.delete(a.id);
+    u.persons.delete(personId(a.id));
     report.accountsDeleted.push(a.id);
   }
   return report;

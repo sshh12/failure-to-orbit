@@ -3,6 +3,7 @@
  * of shape: a load of any kind is protected without being named.
  */
 import type { PartDef } from '@/core/contracts/defs';
+import { boxCorners } from '@/core/form/corners';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import type { PartRuntime } from '../vessel/types';
@@ -30,14 +31,12 @@ function spaceOf(def: PartDef): readonly Sleeve[] {
   return def.collision.flatMap((s) => (s.kind === 'cylinder' ? [cylinder(s)] : s.kind === 'frustum' ? [s] : []));
 }
 
-/** Points of a part that are inside where all of it is: the corners of its form, the feet and hinges of folded legs, else the rims of its shape. */
+/** Points of a part that are inside where all of it is: the feet and hinges of folded legs, the corners of a box, else the rims of its shape. */
 function outlineOf(def: PartDef): readonly Vec3[] {
   const legs = def.modules.find((m) => m.type === 'legs');
   if (legs) return legs.legs.flatMap((l, i) => [legFootLocal(legs, i, 0), l.hinge]).map((p) => v3.fromTuple(p));
-  if (def.form) {
-    const { min, max } = def.form.envelope;
-    return [min, max].flatMap((x) => [min, max].flatMap((y) => [min, max].map((z) => ({ x: x[0], y: y[1], z: z[2] }))));
-  }
+  const box = boxCorners(def);
+  if (box) return box;
   const rims: [number, number][] = [];
   for (const s of def.collision ?? []) {
     if (s.kind === 'cylinder') rims.push([s.radius, s.yMin], [s.radius, s.yMax]);

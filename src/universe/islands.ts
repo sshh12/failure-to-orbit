@@ -8,7 +8,7 @@
  */
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
-import { admitUnder, beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
+import { admitUnder, beginClearing, refreshHold, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { watchFate } from './fates';
@@ -18,6 +18,7 @@ import { hasCraft } from './kinds';
 import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
 import { isLost, removeVessel } from './removal';
 import { rescreenAgainst } from './screening';
+import { broughtAhead } from './solid';
 
 /** Nothing is faster, m/s. */
 const LIGHT_SPEED = 299_792_458;
@@ -292,6 +293,7 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   leftEveryIsland(u, rec);
   handOver(u, rec, null, island.tick);
   u.write({ kind: 'worldline', row: { vesselId: rec.id, kind: rec.landed ? 'landed' : 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: rec.headTick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
+  broughtAhead(u, rec, pacing !== null ? u.clocks.get(pacing) : null, rec.headTick);
   u.indexPassive(rec);
   u.writeRow(rec);
   // GOING PASSIVE COMMITS NOTHING ANEW (U5's order, the second review's finding N2): the vessel coasts on from
@@ -378,6 +380,7 @@ export function reportReduced(u: UniverseCore, vesselId: string, tick: number, s
   u.passiveCount++;
   leftEveryIsland(u, rec);
   u.write({ kind: 'worldline', row: { vesselId: rec.id, kind: rec.landed ? 'landed' : 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: rec.headTick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
+  broughtAhead(u, rec, pacing !== null ? u.clocks.get(pacing) : null, rec.headTick);
   u.indexPassive(rec);
   u.writeRow(rec);
   appeared(u, rec, pacing);
@@ -520,6 +523,8 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
     const [first, second] = [u.vessels.get(pair.a), u.vessels.get(pair.b)];
     if (first && second) beginClearing(u, keep, first, second);
   }
+  // (A copy it stood waiting for may have come with its grant: nothing else would ask again, and it would stand for good.)
+  refreshHold(u, keep);
   return keep;
 }
 
