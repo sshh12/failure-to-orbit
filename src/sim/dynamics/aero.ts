@@ -3,6 +3,10 @@
  *
  * Sign convention used throughout: `V` is the velocity of a point of the vessel RELATIVE TO THE AIR (the
  * atmosphere co-rotates with the body). Drag opposes V.
+ *
+ * Left out: the lift of a slender body at a small angle, (base / side) sin 2a (NASA TN D-6996), which pushes a stack aside at its
+ * nose. What that costs: a stack a few degrees off the wind bends and drifts less than a real one, and a dropped stage comes
+ * down engines first about twice as fast as it should.
  */
 import { PHYSICS_DT, type MachTable } from '@/core/contracts/defs';
 import type { ModuleAir } from '../modules/kind';
