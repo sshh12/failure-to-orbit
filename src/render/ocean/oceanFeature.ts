@@ -42,7 +42,6 @@ import { OCEAN_LOD_CUT, READBACK_WGSL, SURFACE_PIPELINE_WGSL } from './shaders/s
 import type { OceanTables, OceanTablesAnswer, OceanTablesRequest } from './tables';
 import { packOceanUniforms, type OceanFrameData } from './uniforms';
 import { OceanVessels, type OceanImpactInfo, type VesselFrame } from './vessels';
-import { WAKE_TEXELS } from './wakeMap';
 
 export const OCEAN_FEATURE_ID = 'ocean';
 /** Debug views of the near-field surface: one shading term each (lab diagnostics). */
@@ -1154,7 +1153,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
 
       // (On the lower levels the wakes are painted half as fine, without the waves the ships make.)
       const plain = ['low', 'medium'].includes(coreOf(ctx).quality.level('effects'));
-      const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref, plain ? WAKE_TEXELS / 2 : WAKE_TEXELS, !plain);
+      const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref, !plain);
       lastWetSlots = vessels.wetSlots;
       const rip = OceanVessels.rippleConstants(t);
       const cm = coxMunkVariance(t.windSpeed);

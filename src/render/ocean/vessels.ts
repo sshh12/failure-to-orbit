@@ -13,11 +13,11 @@ import { OCEAN_WETNESS_BYTES, OCEAN_WETNESS_SLOTS, type FrameContext, type Rende
 import type { BodySnapshot, PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { StandingSnapshot } from '@/core/contracts/viewer';
 import { oceanSwellHeight } from '@/core/geo/oceanSwell';
-import { quat, TWO_PI, v3, type Quat, type Vec3 } from '@/core/math';
+import { quat, saturate, smoothstep, TWO_PI, v3, type Quat, type Vec3 } from '@/core/math';
 import { outlineOf, Ribs, roundOutline, Track, TRACK_POINTS, UNDER_WAY, wakeRibs, type HullOutline, type HullPose } from '../shared/wake';
 import type { OceanTunables } from './params';
 import type { OceanPipelines } from './pipelines';
-import { chartCoords, chartDir, type ChartReference, type OceanChart } from './nearField';
+import { chartCoords, type ChartReference, type OceanChart } from './nearField';
 import { MAX_RIPPLES, MAX_VESSELS } from './shaders/waves';
 import type { OceanRippleSource, OceanVesselZone } from './uniforms';
 import { NO_WAKES, WAKE_STACKS, WAKE_TEXELS, WakeMap, wakeStack, type WakeWindows } from './wakeMap';
@@ -59,9 +59,8 @@ interface Craft extends Hulled {
  * of its parts (`PartDef.bounds`: a cylinder about the part's y axis, placed by the part's pose), which is how the
  * simulation derives `VesselSnapshot.boundingRadius` (src/sim/vessel/structure.ts). Never more than the snapshot's
  * radius, and that radius itself for a vessel without parts or with a part the library does not know. Why not the
- * snapshot's alone: a session may state a stand-in there (the FakeSim of the labs: 55 m for every vessel), and
- * every length of the water's answer to a hull is a multiple of this one: a capsule of 2 m then stood in a calm
- * pond 165 m wide, its mirror image was sought in a column 68 m across, and its impact threw a ring of that size.
+ * snapshot's alone: a session may state a stand-in there, and every length of the water's answer to a hull is a multiple
+ * of this one.
  */
 export function hullRadius(v: Hulled, parts: DefLibrary['parts']): number {
   const stated = Math.max(v.boundingRadius, 0.5);
@@ -81,9 +80,8 @@ export function hullRadius(v: Hulled, parts: DefLibrary['parts']): number {
  * The radius of the hull AT THE WATERLINE (m): how far its parts reach sideways from the vertical through the vessel's
  * origin, `upRoot` the local vertical (ROOT axes) - for each part's envelope (a cylinder about its y axis) the
  * horizontal distance of its centre, its radius and its half-length times how far its axis lies over. Never more than
- * `hullRadius` (the sphere), never under 0.5 m. What scales an impact (round terrain-sea 5): the sphere about the
- * origin of an upright capsule of 2 m radius and 3.3 m height is 3.8 m when its origin is at its base, and an impact
- * scaled by it threw its foam and its rebound nearly twice as far as the hull that met the water.
+ * `hullRadius` (the sphere), never under 0.5 m. What scales an impact: the sphere about the origin of an upright capsule
+ * is nearly twice as wide as the hull that meets the water.
  */
 export function waterlineRadius(v: Hulled, parts: DefLibrary['parts'], upRoot: Vec3): number {
   const sphere = hullRadius(v, parts);
@@ -181,8 +179,7 @@ interface CraftAtWater {
   v: Craft;
   /** By which its track is known: of a ship, whoever sails her. */
   key: string;
-  /** Radius of the sphere about its origin, and of what meets the water. */
-  hull: number;
+  /** Radius of what meets the water. */
   waterline: number;
   dirFixed: Vec3;
   /** Its origin, its lowest and its highest point over the water, and the water over the reference radius. */
@@ -190,11 +187,11 @@ interface CraftAtWater {
   low: number;
   top: number;
   water: number;
-  /** Its ship's hull; the outline of that at the water, or of the round hole any other craft lies in; whether it lies in the water. */
-  ship: boolean;
+  /** Of a ship's hull at the water, or of the round hole any other craft lies in. */
   outline: HullOutline;
-  /** Of a ship: a point of the still sea's line on her side, from her origin, and the way up her side (ROOT). */
+  /** Of a ship: a point of the still sea's line on her side, from her origin, and the way up her side (ROOT). Null: it is none. */
   side: { at: Vec3; up: Vec3 } | null;
+  /** It lies in the water. */
   afloat: boolean;
   pose: HullPose;
 }
@@ -313,14 +310,13 @@ export class OceanVessels {
       const dirFixed = v3.scale(v.pos, 1 / r);
       const water = physicsWaterHeight(t, seaLevel, dirFixed, now);
       const height = r - t.radius - water;
-      const hull = hullRadius(v, parts);
       if (v.submersion <= 0 && !v.grounded && v3.dist(v.pos, eye) < t.fadeEnd && v.parts.some((p) => p.modules.some((m) => m.type === 'parachute' && m.inflation > 0))) this.canopies = now;
-      if (height > hull * NEAR_RADII && v.submersion <= 0 && !v.splashed) {
+      if (height > hullRadius(v, parts) * NEAR_RADII && v.submersion <= 0 && !v.splashed) {
         if (!v.grounded && v3.dist(v.pos, eye) < t.fadeEnd) this.aloft = true;
         continue;
       }
       const waterline = waterlineRadius(v, parts, quat.rotate(body.qFixedToRoot, dirFixed));
-      out.push({ v, hull, waterline, dirFixed, height, water, ...this.lies(v, body, t, seaLevel, dirFixed, height, waterline, now) });
+      out.push({ v, waterline, dirFixed, height, water, ...this.lies(v, body, t, seaLevel, dirFixed, height, waterline, now) });
     }
     if (now - this.canopies < CANOPIES_FALL) this.aloft = true;
     // (The craft the viewer sits in, or the one it watches: `followedVesselId`.)
@@ -332,7 +328,7 @@ export class OceanVessels {
    * How a craft lies in the water and moves through it. A ship is in it while its keel is under water, anything else while it is
    * wet, and neither once the sea has closed over it.
    */
-  private lies(v: Craft, body: BodySnapshot, t: OceanTunables, seaLevel: number, dir: Vec3, height: number, waterline: number, ut: number): Pick<CraftAtWater, 'key' | 'low' | 'top' | 'ship' | 'outline' | 'side' | 'afloat' | 'pose'> {
+  private lies(v: Craft, body: BodySnapshot, t: OceanTunables, seaLevel: number, dir: Vec3, height: number, waterline: number, ut: number): Pick<CraftAtWater, 'key' | 'low' | 'top' | 'outline' | 'side' | 'afloat' | 'pose'> {
     const hull = hullOf(v, this.ctx.defs.parts);
     const own = hull && this.outlineOfPart(hull.part.def, hull.module);
     const fixed = (a: Vec3): Vec3 => quat.rotateInv(body.qFixedToRoot, a);
@@ -358,8 +354,7 @@ export class OceanVessels {
       key: v.craft ?? (hull && own ? hull.part.craftId : v.id),
       low: height + low,
       top: height + high,
-      ship: own !== null,
-      outline: own ?? roundOutline(waterline, waterline),
+      outline: own ?? roundOutline(waterline),
       side: hull && own ? { at: quat.rotate(v.q, hull.part.localPos), up: quat.rotate(v.q, quat.rotate(hull.part.localRot, { x: 0, y: 0, z: 1 })) } : null,
       afloat: afloat && height + high > 0 && Number.isFinite(through + turning),
       pose: { at: v3.scale(v3.normalize(at), t.seaRadius), up: dir, ahead: v3.normalize(ahead), velocity, turning: own ? turning : 0, through, ut: v.ut },
@@ -370,7 +365,7 @@ export class OceanVessels {
     let o = this.outlines.get(id);
     if (o === undefined) {
       const solids = (this.ctx.defs.parts[id]?.form?.solids ?? []).flatMap((s) => (s.kind === 'hull' && !s.on && !s.when ? [s] : []));
-      o = outlineOf(solids, 0, module.waterline.draught);
+      o = outlineOf(solids, module.waterline.draught);
       this.outlines.set(id, o);
     }
     return o;
@@ -383,7 +378,7 @@ export class OceanVessels {
       if (!w.afloat || !w.v.known) continue;
       afloat.add(w.key);
       let track = this.tracks.get(w.key);
-      if (!track) this.tracks.set(w.key, (track = new Track(w.outline, w.ship)));
+      if (!track) this.tracks.set(w.key, (track = new Track(w.outline, w.side !== null)));
       track.outline = w.outline;
       track.move(w.pose);
     }
@@ -400,8 +395,9 @@ export class OceanVessels {
    * The wakes that show: of the craft the view follows, then of those that fill most of the view from `eye` (body-fixed); and the
    * windows they are painted in, about the place of them all and those of the first two hulls that are next to the eye.
    */
-  private wakes(frame: FrameContext, t: OceanTunables, eye: Vec3, chart: OceanChart, ref: ChartReference, texels: number, arms: boolean): WakeWindows {
+  private wakes(frame: FrameContext, t: OceanTunables, eye: Vec3, chart: OceanChart, ref: ChartReference, fine: boolean): WakeWindows {
     const { ribs } = this;
+    const texels = fine ? WAKE_TEXELS : WAKE_TEXELS / 2;
     ribs.clear();
     const { followedVesselId, vessels } = frame.snapshot;
     const own = vessels.find((v) => v.id === followedVesselId);
@@ -410,11 +406,11 @@ export class OceanVessels {
       const hull = track.ways[0]?.points[0];
       if (!hull) continue;
       const along = v3.sub(hull.lead, hull.at);
-      const next = v3.addScaled(hull.at, along, Math.min(1, Math.max(0, v3.dot(v3.sub(eye, hull.at), along) / v3.lenSq(along))));
+      const next = v3.addScaled(hull.at, along, saturate(v3.dot(v3.sub(eye, hull.at), along) / v3.lenSq(along)));
       const away = Math.max(v3.dist(eye, next), 1);
       const rank = this.leading.indexOf(id);
       // (Beyond the near sea nothing of it would show, however far back its track reaches.)
-      if (away < t.fadeEnd + track.spacing * TRACK_POINTS) shown.push({ track, next, away, id, size: own && (id === own.id || own.parts.some((p) => p.craftId === id)) ? Infinity : (v3.len(along) / away) * STAYS ** (this.leading.length - (rank < 0 ? this.leading.length : rank)) });
+      if (away < t.fadeEnd + track.spacing * TRACK_POINTS) shown.push({ track, next, away, id, size: own && (id === own.id || own.parts.some((p) => p.craftId === id)) ? Infinity : (v3.len(along) / away) * (rank < 0 ? 1 : STAYS ** (this.leading.length - rank)) });
     }
     shown.sort((a, b) => b.size - a.size);
     const on = (p: Vec3): { x: number; y: number } | null => {
@@ -426,7 +422,7 @@ export class OceanVessels {
     const painted: typeof shown = [];
     for (const w of shown) {
       const before = ribs.count;
-      wakeRibs(ribs, w.track, on, t.gravity, arms);
+      wakeRibs(ribs, w.track, on, t.gravity, fine);
       if (ribs.count > before) painted.push(w);
       if (painted.length === MAX_WAKES) break;
     }
@@ -439,15 +435,15 @@ export class OceanVessels {
       if (stacks[0] && Math.hypot(middle.x - ref.x - stacks[0].x, middle.y - ref.y - stacks[0].y) < (texels / 8) * stacks[0].texel) continue;
       stacks.push(wakeStack(middle.x, middle.y, away * pixel, texels, WAKE_STACKS[stacks.length]!, ref));
     }
-    return stacks.length > 0 ? { size: texels, arms, stacks } : NO_WAKES;
+    return stacks.length > 0 ? { size: texels, arms: fine, stacks } : NO_WAKES;
   }
 
   /**
    * Per-frame CPU work. `chart` / `ref` describe the near field (null when it is inactive: wetness is still
    * published for vessels at the water, which the mesh system applies at any distance, and every craft's track goes on).
-   * `texels`: along a side of a window of the wakes' map; `arms`: with the waves ships make.
+   * `fine`: the wakes as finely as they are ever painted, and with the waves ships make.
    */
-  update(frame: FrameContext, t: OceanTunables, seaLevel: number, bodyId: string, chart: OceanChart | null, ref: ChartReference | null, texels = WAKE_TEXELS, arms = true): VesselFrame {
+  update(frame: FrameContext, t: OceanTunables, seaLevel: number, bodyId: string, chart: OceanChart | null, ref: ChartReference | null, fine = true): VesselFrame {
     const s = frame.snapshot;
     const dt = Math.max(0, s.ut - frame.prevSnapshot.ut);
     const list = this.atWater(frame, t, seaLevel, bodyId);
@@ -465,16 +461,15 @@ export class OceanVessels {
         const xy = chartCoords(chart, v3.normalize(quat.rotateInv(bodyPose.qFixedToRoot, rel)));
         if (!xy) continue;
         const speed = e.speed;
-        // What the shaders need of an impact, in one number: the hull's radius at the waterline R0 to the centimetre
-        // (round terrain-sea 5; was the sphere about the vessel's origin), and above it (in the third and fourth decimal)
-        // the strength of the impact, entry speed / 6 m/s up to 1.
+        // What the shaders need of an impact, in one number: the hull's radius at the waterline R0 to the centimetre, and
+        // above it (in the third and fourth decimal) the strength of the impact, entry speed / 6 m/s up to 1.
         const hull = hullRadius(v, this.ctx.defs.parts);
         const r0 = Math.round(waterlineRadius(v, this.ctx.defs.parts, v3.normalize(rel)) * 100) / 100;
         // (An impact the shaders cannot draw is none: a number that is not finite here would be in every pixel's sum.)
         if (!Number.isFinite(r0) || !Number.isFinite(speed) || !Number.isFinite(e.ut) || !Number.isFinite(xy.x) || !Number.isFinite(xy.y)) continue;
         // Once: a snapshot that is drawn for several frames (time standing still) brings its events every frame.
         if (!this.ripples.some((r) => r.ut0 === e.ut && r.vesselId === e.vesselId)) {
-          this.ripples.push({ x: xy.x, y: xy.y, ut0: e.ut, vesselId: e.vesselId, amplitude: r0 + 0.0099 * Math.min(1, Math.max(0, speed / 6)), speed });
+          this.ripples.push({ x: xy.x, y: xy.y, ut0: e.ut, vesselId: e.vesselId, amplitude: r0 + 0.0099 * saturate(speed / 6), speed });
         }
         const w = this.wet.get(v.id) ?? { maxLevel: -Infinity, lastSplashUt: e.ut };
         w.lastSplashUt = e.ut;
@@ -535,10 +530,7 @@ export class OceanVessels {
 
     const zones: OceanVesselZone[] = [];
     const ripples: OceanRippleSource[] = [];
-    if (!chart || !ref) {
-      this.wakeMap.update(this.ribs, NO_WAKES);
-      return { zones, ripples, wakes: NO_WAKES, aloft: this.aloft };
-    }
+    if (!chart || !ref) return { zones, ripples, wakes: NO_WAKES, aloft: this.aloft };
     const standing = (w: CraftAtWater): boolean => !w.afloat && w.v.grounded;
     const away = (w: CraftAtWater): number => v3.dist(w.v.pos, bodyPose.cameraFixed);
     const near = list.filter((w) => !standing(w) && away(w) < t.fadeEnd).sort((a, b) => away(a) - away(b));
@@ -559,7 +551,7 @@ export class OceanVessels {
       }
     }
     for (const r of this.ripples) ripples.push({ x: r.x - ref.x, y: r.y - ref.y, age: s.ut - r.ut0, amplitude: r.amplitude });
-    const wakes = this.wakes(frame, t, bodyPose.cameraFixed, chart, ref, texels, arms);
+    const wakes = this.wakes(frame, t, bodyPose.cameraFixed, chart, ref, fine);
     this.wakeMap.update(this.ribs, wakes);
     return { zones, ripples, wakes, aloft: this.aloft };
   }
@@ -567,12 +559,12 @@ export class OceanVessels {
   /** The box of a craft over the water, and the quiet water about one that is no ship. */
   private zoneOf(w: CraftAtWater, seaLevel: number, chart: OceanChart, ref: ChartReference, qFixedToRoot: Quat): OceanVesselZone | null {
     // It is so quiet as the craft is near the surface, from above or from below.
-    const strength = 1 - smooth(0, w.waterline, Math.max(w.low, -w.top));
+    const strength = 1 - smoothstep(0, w.waterline, Math.max(w.low, -w.top));
     if (w.top <= 0 && strength === 0) return null;
     const up = quat.rotate(qFixedToRoot, w.pose.up);
     // A ship lies along its keel; anything else along its own axis, or across that where it stands upright.
     const level = (a: Vec3): Vec3 => v3.reject(quat.rotate(w.v.q, a), up);
-    let ahead = w.ship ? quat.rotate(qFixedToRoot, w.pose.ahead) : level({ x: 0, y: 1, z: 0 });
+    let ahead = w.side ? quat.rotate(qFixedToRoot, w.pose.ahead) : level({ x: 0, y: 1, z: 0 });
     if (v3.len(ahead) < 0.5) ahead = level({ x: 1, y: 0, z: 0 });
     ahead = v3.normalize(ahead);
     const side = v3.cross(ahead, up);
@@ -592,7 +584,7 @@ export class OceanVessels {
       halfBreadth: (starboard - port) / 2,
       top: Math.max(w.top + w.water - seaLevel, 0.1),
       // The drawn chop would lift the waterline of a small craft up and down it: the water is quiet as far as that line needs.
-      quiet: w.ship ? 0 : w.waterline,
+      quiet: w.side ? 0 : w.waterline,
       strength,
     };
   }
@@ -602,7 +594,7 @@ export class OceanVessels {
     return this.ripples.map((r) => {
       const c = r.amplitude * 100;
       const r0 = Math.floor(c + 0.004);
-      return { vesselId: r.vesselId, ageS: ut - r.ut0, hullRadius: r0 / 100, strength: Math.min(1, Math.max(0, (c - r0) / 0.99)), speed: r.speed };
+      return { vesselId: r.vesselId, ageS: ut - r.ut0, hullRadius: r0 / 100, strength: saturate((c - r0) / 0.99), speed: r.speed };
     });
   }
 
@@ -634,11 +626,6 @@ export class OceanVessels {
     return { k, lifetime: t.rippleLifetime, groupSpeed: (0.5 * omega) / k, omega };
   }
 
-  /** Body-fixed direction of chart coordinates (for tests and tools). */
-  static dirOf(chart: OceanChart, x: number, y: number): Vec3 {
-    return chartDir(chart, x, y);
-  }
-
   dispose(): void {
     this.wakeMap.dispose();
     this.wetness.destroy();
@@ -667,9 +654,4 @@ function nextTo(eye: Vec3, tracks: readonly Track[]): { next: Vec3; away: number
     for (const way of ways) for (const p of way.points) count(p.at);
   }
   return { next: v3.scale(sum, 1 / all), away };
-}
-
-function smooth(e0: number, e1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
 }

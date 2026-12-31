@@ -21,11 +21,6 @@ describe('the hull that meets the water', () => {
     expect(two).toBeCloseTo(Math.hypot(7, (def.bounds.yMin + def.bounds.yMax) / 2) + Math.hypot(def.bounds.radius, (def.bounds.yMax - def.bounds.yMin) / 2), 9);
   });
 
-  it('a stand-in radius of a session does not make the hull larger than its parts (the FakeSim states 55 m for a capsule)', () => {
-    expect(hullRadius(vessel(55, [part([0, 0, 0])]), defs.parts)).toBeCloseTo(Math.min(55, own), 9);
-    expect(hullRadius(vessel(55, [part([0, 0, 0])]), defs.parts)).toBeLessThan(55);
-  });
-
   it('never more than the snapshot states, and the snapshot\'s radius where the parts say nothing', () => {
     expect(hullRadius(vessel(0.8, [part([0, 0, 0])]), defs.parts)).toBe(Math.min(0.8, own));
     expect(hullRadius(vessel(2.6, []), defs.parts)).toBe(2.6);

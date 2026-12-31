@@ -6,11 +6,11 @@
  * Lengths in m, times in s, angles in rad. A track is kept on the turning body, so that what a ship leaves stays where it
  * left it; it is drawn on a plane of metres, x east and y north.
  */
-import { v3, type Vec3 } from '@/core/math';
+import { saturate, v3, type Vec3 } from '@/core/math';
 
 /** Points of a track, and how long its water is told from the sea: three times what the calm takes to fade by 1/e. */
 export const TRACK_POINTS = 256;
-export const CALM_LIFE = 300;
+const CALM_LIFE = 300;
 const TRACK_LIFE = 3 * CALM_LIFE;
 /** A hull that is met under way is taken to have kept its course for so long, s: what it did before nobody can say. */
 const KEPT_COURSE = 120;
@@ -39,6 +39,9 @@ const KELVIN_COS2 = 2 / 3;
 
 // ------------------------------------------------------------------------------------------------ the hull at the water
 
+/** An outline is told at so many stations. */
+const STATIONS = 33;
+
 /** A craft at still water, in its own axes: +x starboard, +y ahead. */
 export interface HullOutline {
   /** The half breadth at even steps from the stern (first) to the bow (last), about `centre`. */
@@ -53,19 +56,16 @@ export interface HullOutline {
   entrance: { bow: number; stern: number };
 }
 
-/**
- * The outline of the convex solids a hull is made of, cut by the plane z = `level`, at `steps` stations. Null: nothing of it
- * reaches that plane.
- */
-export function outlineOf(solids: readonly { points: readonly (readonly [number, number, number])[] }[], level: number, draught: number, steps = 33): HullOutline | null {
+/** The outline of the convex solids a hull is made of, cut by the plane z = 0. Null: nothing of it reaches that plane. */
+export function outlineOf(solids: readonly { points: readonly (readonly [number, number, number])[] }[], draught: number, steps = STATIONS): HullOutline | null {
   // Where the edges of a convex solid pass the plane are the corners of its cut; every pair of points on both sides will do,
   // for a point between two others adds nothing to the breadth.
   const cuts = solids.map((s) => {
-    const low = s.points.filter((p) => p[2] < level);
-    const high = s.points.filter((p) => p[2] >= level);
+    const low = s.points.filter((p) => p[2] < 0);
+    const high = s.points.filter((p) => p[2] >= 0);
     return low.flatMap((a) =>
       high.map((b): [number, number] => {
-        const t = (level - a[2]) / (b[2] - a[2]);
+        const t = -a[2] / (b[2] - a[2]);
         return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
       }),
     );
@@ -95,10 +95,10 @@ export function outlineOf(solids: readonly { points: readonly (readonly [number,
   return finish(half, centre, stern, bow, draught);
 }
 
-/** A craft that is no hull lies in a round hole of the sea. */
-export function roundOutline(radius: number, draught: number, steps = 33): HullOutline {
-  const half = Array.from({ length: steps }, (_, i) => radius * Math.sqrt(Math.max(0, 1 - ((2 * i) / (steps - 1) - 1) ** 2)));
-  return finish(half, half.map(() => 0), -radius, radius, draught);
+/** A craft that is no hull lies in a round hole of the sea, half a ball deep. */
+export function roundOutline(radius: number): HullOutline {
+  const half = Array.from({ length: STATIONS }, (_, i) => radius * Math.sqrt(Math.max(0, 1 - ((2 * i) / (STATIONS - 1) - 1) ** 2)));
+  return finish(half, half.map(() => 0), -radius, radius, radius);
 }
 
 function finish(half: number[], centre: number[], stern: number, bow: number, draught: number): HullOutline {
@@ -227,8 +227,8 @@ export class Track {
       if (ww === 0 || (!far && turned < TURN)) return;
       const before = heading(from, last);
       const t = Math.min(
-        far ? Math.min(1, Math.max(0, (Math.sqrt(uw * uw + ww * Math.max(0, this.spacing ** 2 - v3.dot(u, u))) - uw) / ww)) : 1,
-        turned >= TURN ? Math.min(1, Math.max(0, (TURN - before) / Math.max(turned - before, 1e-9))) : 1,
+        far ? saturate((Math.sqrt(uw * uw + ww * Math.max(0, this.spacing ** 2 - v3.dot(u, u))) - uw) / ww) : 1,
+        turned >= TURN ? saturate((TURN - before) / Math.max(turned - before, 1e-9)) : 1,
       );
       from = { at: v3.lerp(from.at, p.at, t), lead: v3.lerp(from.lead, p.lead, t), speed: from.speed + (p.speed - from.speed) * t, ut: from.ut + (p.ut - from.ut) * t, left: 1 };
       points.splice(1, 0, from);
@@ -281,12 +281,12 @@ function heading(a: TrackPoint, b: TrackPoint): number {
 // ------------------------------------------------------------------------------------------------ what the water does
 
 /** How white water is, 0..1, that something moving through it at `speed` throws up: as high as that speed carries it. */
-export function whiteness(speed: number, gravity: number): number {
+function whiteness(speed: number, gravity: number): number {
   return Math.min(1, (speed * speed) / (2 * gravity * WHITE_HEIGHT));
 }
 
 /** Time in which the white water behind a hull is gone by 1/e: its bubbles come up from half the depth of the hull. */
-export function whiteLife(draught: number, gravity: number): number {
+function whiteLife(draught: number, gravity: number): number {
   return draught / 2 / (0.71 * Math.sqrt(gravity * BUBBLE));
 }
 
@@ -295,7 +295,7 @@ export function whiteLife(draught: number, gravity: number): number {
  * white there, to two and a half beams a length behind it, then ever slower wider; `white`: of the white water in its middle.
  * `calm`, 0..1: the share of the short waves' variance the churned water has taken: what one sees of a wake for minutes.
  */
-export function band(o: HullOutline, stern: number, speed: number, age: number): { width: number; white: number; calm: number } {
+function band(o: HullOutline, stern: number, speed: number, age: number): { width: number; white: number; calm: number } {
   const lengths = (speed * age) / (o.bow - o.stern);
   const near = Math.min(1, lengths);
   const width = Math.max(stern, 2.5 * o.beam * Math.max(1, lengths) ** 0.15);
@@ -321,7 +321,7 @@ export function arms(speed: number, length: number, gravity: number, age: number
 }
 
 /** Height of the wave a hull pushes up where it goes first (Noblesse and others 2008), never over the head of its speed. */
-export function bowWave(entrance: number, draught: number, speed: number, gravity: number): number {
+function bowWave(entrance: number, draught: number, speed: number, gravity: number): number {
   const head = (speed * speed) / gravity;
   return Math.min(head / 2, ((2.2 * head) / (1 + speed / Math.sqrt(gravity * Math.max(draught, 0.1)))) * (Math.tan(entrance) / Math.cos(entrance)));
 }
@@ -331,7 +331,7 @@ export function bowWave(entrance: number, draught: number, speed: number, gravit
  * it is fresh, 0..1. A roll twice as wide as its wave is high, which a sharp bow throws up behind the stem only and a blunt
  * one in front of itself, then the thin layer the plating drags along (turbulent, on a flat plate).
  */
-export function sideWater(entrance: number, draught: number, speed: number, gravity: number, way: number): { reach: number; fresh: number } {
+function sideWater(entrance: number, draught: number, speed: number, gravity: number, way: number): { reach: number; fresh: number } {
   const fresh = Math.exp(-way / (speed * FOAM_LIFE));
   const crest = (1.1 * speed * speed) / gravity / (1 + speed / Math.sqrt(gravity * Math.max(draught, 0.1)));
   const blunt = Math.sin(entrance) ** 2;
@@ -409,7 +409,7 @@ class Line {
   readonly white = this.column();
   readonly calm = this.column();
   readonly phase = this.column();
-  /** The waves' way (unit), their number, rad/m, and their steepness. */
+  /** The waves' way (unit), their number, rad/m, and their steepness: of an arm, 0 along any other line. */
   readonly rx = this.column();
   readonly ry = this.column();
   readonly k = this.column();
@@ -467,9 +467,9 @@ class Line {
       const ny = tx[i]!;
       const h = (port[i]! + starboard[i]!) / 2;
       const shift = (port[i]! - starboard[i]!) / 2;
-      const lean = waves ? this.k[i]! * (this.rx[i]! * nx + this.ry[i]! * ny) : 0;
-      const s = waves ? this.steep[i]! : 0;
-      out.add(x[i]! + nx * shift, y[i]! + ny * shift, nx * h, ny * h, this.foam[i]!, this.faded[i]!, Math.min(h, this.white[i]!), waves ? 0 : this.calm[i]!, waves ? this.phase[i]! + lean * shift : 0, lean * h, s * (waves ? this.rx[i]! : 0), s * (waves ? this.ry[i]! : 0), waves ? 1 : 0);
+      const lean = this.k[i]! * (this.rx[i]! * nx + this.ry[i]! * ny);
+      const s = this.steep[i]!;
+      out.add(x[i]! + nx * shift, y[i]! + ny * shift, nx * h, ny * h, this.foam[i]!, this.faded[i]!, Math.min(h, this.white[i]!), this.calm[i]!, this.phase[i]! + lean * shift, lean * h, s * this.rx[i]!, s * this.ry[i]!, waves ? 1 : 0);
     }
   }
 }
@@ -524,7 +524,7 @@ export function wakeRibs(out: Ribs, track: Track, place: Place, gravity: number,
       }
       const age = ut - p.ut;
       const behind = (whole - along) / track.spacing;
-      const left = p.left * (1 - over * Math.max(0, 1 - along / track.spacing)) * Math.min(1, Math.max(0, behind)) * Math.max(0, Math.min(1, 4 * (1 - gone / longest), 4 * (1 - age / TRACK_LIFE), 4 * (1 - ++laid / TRACK_POINTS)));
+      const left = p.left * (1 - over * Math.max(0, 1 - along / track.spacing)) * saturate(behind) * saturate(4 * Math.min(1 - gone / longest, 1 - age / TRACK_LIFE, 1 - ++laid / TRACK_POINTS));
       const white = whiteness(p.speed, gravity);
       const beside = p.speed < UNDER_WAY ? 0 : sideWater(entrance, o.draught, p.speed, gravity, length).reach;
       const f = band(o, stern + 2 * beside, p.speed, age);
@@ -539,7 +539,7 @@ export function wakeRibs(out: Ribs, track: Track, place: Place, gravity: number,
       stem.x[n] = b.x;
       stem.y[n] = b.y;
       // (Of an arm: how much of it is left, its hull's speed, its age. A hull that sets off makes waves too short to draw at first.)
-      stem.foam[n] = left * Math.min(1, Math.max(0, behind - 1));
+      stem.foam[n] = left * saturate(behind - 1);
       stem.k[n] = p.speed;
       stem.faded[n] = age;
       n++;
@@ -607,7 +607,7 @@ function armOf(out: Ribs, side: number, length: number, entrance: number, draugh
       // that one could tell apart.
       const on = (arm.x[i - 1]! - arm.x[i]!) * dx + (arm.y[i - 1]! - arm.y[i]!) * dy;
       const whole = Math.hypot(stem.x[i]! - stem.x[i - 1]!, stem.y[i]! - stem.y[i - 1]!);
-      const clear = whole > 1e-3 ? Math.min(1, Math.max(0, (3 * on) / whole - 0.5)) : 1;
+      const clear = whole > 1e-3 ? saturate((3 * on) / whole - 0.5) : 1;
       arm.steep[i] = arm.steep[i]! * clear;
       arm.foam[i] = arm.foam[i]! * clear;
     }

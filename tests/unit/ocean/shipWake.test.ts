@@ -12,7 +12,7 @@ const hulls = Object.entries(defs.parts).flatMap(([id, part]) => {
   const module = part.modules.find((m): m is HullModuleDef => m.type === 'hull');
   if (!module) return [];
   const solids = (part.form?.solids ?? []).flatMap((s) => (s.kind === 'hull' && !s.on && !s.when ? [s] : []));
-  return [{ id, module, solids, outline: outlineOf(solids, 0, module.waterline.draught)! }];
+  return [{ id, module, solids, outline: outlineOf(solids, module.waterline.draught)! }];
 });
 
 interface Course {
@@ -76,7 +76,7 @@ describe.each(hulls)('the wake of $id', ({ module, solids, outline }) => {
     expect(length / module.waterline.length).toBeCloseTo(1, 1);
     expect(outline.beam / module.waterline.beam).toBeCloseTo(1, 1);
     // (The same solids, cut so finely that every corner of the plating is met.)
-    const plating = outlineOf(solids, 0, module.waterline.draught, 2001)!;
+    const plating = outlineOf(solids, module.waterline.draught, 2001)!;
     plating.half.forEach((half, i) => {
       const at = (i / 2000) * (outline.half.length - 1);
       const k = Math.min(Math.floor(at), outline.half.length - 2);
@@ -223,7 +223,7 @@ describe('the arms of a wake', () => {
 });
 
 describe('a craft that is no ship', () => {
-  const outline = roundOutline(2, 2);
+  const outline = roundOutline(2);
 
   it('has a ring of foam while it moves through the water, none while it floats still', () => {
     const s = sail(outline, () => [0, 0], 5, 60, false);

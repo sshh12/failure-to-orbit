@@ -24,9 +24,8 @@ export const WAKE_WINDOWS = WAKE_STACKS.reduce((n, levels) => n + levels, 0);
 export const WAKE_TEXELS = 512;
 /** So far from its middle, in shares of its side, a window begins to run into the next, and has ended. */
 export const WAKE_RIM: readonly [number, number] = [0.36, 0.48];
-/** The finest texel is no finer than this, m, nor than so many pixels. */
+/** The finest texel is no finer than this, m, nor than a pixel. */
 export const WAKE_FINEST = 0.25;
-const PIXELS = 1;
 const FORMAT = 'rg16float';
 
 /** One stack: its middle and those of its windows as offsets from the plane's reference point, m, the finest first. */
@@ -54,7 +53,7 @@ export const NO_WAKES: WakeWindows = { size: 0, arms: false, stacks: [] };
  */
 export function wakeStack(x: number, y: number, pixel: number, size: number, levels: number, ref: { x: number; y: number }): WakeStack {
   const finest = WAKE_FINEST * (WAKE_TEXELS / size);
-  const wanted = Math.log2((PIXELS * pixel) / finest);
+  const wanted = Math.log2(pixel / finest);
   const level = Math.max(0, Math.ceil(wanted));
   const texel = finest * 2 ** level;
   return {
@@ -130,7 +129,6 @@ export class WakeMap {
   /** Both layers, for the sea's shaders. */
   view!: GPUTextureView;
   private layers: GPUTextureView[] = [];
-  private size = 0;
   private readonly pipeline: Tracked<GPURenderPipeline>;
   private readonly layout: GPUBindGroupLayout;
   private readonly uniforms: GPUBuffer;
@@ -174,7 +172,6 @@ export class WakeMap {
   }
 
   private make(size: number): void {
-    this.size = size;
     this.texture = this.ctx.device.createTexture({ label: 'ocean.wake', format: FORMAT, size: [size * WAKE_WINDOWS, size, 2], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
     this.view = this.texture.createView({ dimension: '2d-array' });
     this.layers = [0, 1].map((baseArrayLayer) => this.texture.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 }));
@@ -185,7 +182,7 @@ export class WakeMap {
     this.windows = windows;
     this.strips = ribs.strips;
     if (windows.size === 0) return;
-    if (windows.size !== this.size) {
+    if (windows.size !== this.texture.width / WAKE_WINDOWS) {
       this.texture.destroy();
       this.make(windows.size);
     }

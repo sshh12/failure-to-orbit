@@ -17,7 +17,7 @@ export interface OceanVesselZone {
   y: number;
   bow: [number, number];
   halfBreadth: number;
-  /** Its highest point over the physics water, m. */
+  /** Its highest point over the still sea, m. */
   top: number;
   /** The water is quiet about the box's middle to 1.3 of this radius (m) and as rough as elsewhere from 2 on; 0 = nowhere. How quiet, 0..1. */
   quiet: number;
