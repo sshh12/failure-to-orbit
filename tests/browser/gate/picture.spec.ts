@@ -47,7 +47,7 @@ const watched = async (context: BrowserContext): Promise<void> => {
   });
 };
 /** How long each step of the renderers' changes took, for the log. */
-const steps = (page: Page): Promise<string> => page.evaluate(() => performance.getEntriesByType('measure').filter((m) => m.name.startsWith('app.picture.')).map((m) => `${m.name.slice(12)} ${(m.duration / 1000).toFixed(1)} s`).join('; '));
+const steps = (page: Page): Promise<string> => page.evaluate(() => performance.getEntriesByType('measure').filter((m) => m.name.startsWith('app.picture.')).map((m) => `${m.name.slice(12)} ${(m.duration / 1000).toFixed(2)} s`).join('; '));
 const height = (page: Page): Promise<number> => page.evaluate(() => window.__test!.state()!.readouts!.altitudeAsl);
 const flying = async (page: Page): Promise<void> => {
   await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 180_000 });
@@ -166,7 +166,7 @@ for (const [name, query, device] of [
       while (window.__app!.frames() < frames + 2) await new Promise((r) => requestAnimationFrame(r));
       return performance.now() - at;
     });
-    console.log(`[picture] ${name}: the card lost, the picture back after ${back.toFixed(0)} ms`);
+    console.log(`[picture] ${name}: the card lost, the picture back after ${back.toFixed(0)} ms (${await steps(page)})`);
     expect(back).toBeLessThan(2000);
     // (The sky and the craft are there at once; the ground and the pad are read again.)
     await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 30_000, polling: 'raf' });
@@ -181,3 +181,26 @@ for (const [name, query, device] of [
     await context.close();
   });
 }
+
+test("the browser's graphics process ends in flight, as after a reset of the driver: the picture comes back on the page", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const context = await browser.newContext(devices['iPhone 14 Pro landscape']);
+  await watched(context);
+  const page = await context.newPage();
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.goto(appUrl('/?scenario=lunar-direct&mute=1'));
+  await flying(page);
+  const before = await height(page);
+  await page.evaluate(() => (document.documentElement.dataset['graphics'] = 'lost'));
+  const cdp = await browser.newBrowserCDPSession();
+  const at = Date.now();
+  await cdp.send('Browser.crashGpuProcess' as never).catch(() => undefined);
+  await page.waitForFunction(() => document.documentElement.dataset['graphics'] === 'lite', undefined, { timeout: 15_000 });
+  console.log(`[picture] the graphics process ended, the picture back after ${Date.now() - at} ms (${await steps(page)})`);
+  await page.waitForFunction((h) => window.__test!.state()!.readouts!.altitudeAsl > h + 50, before, { timeout: 30_000 });
+  await saveScreenshot(page, 'gate', 'loss-process-after');
+  await expect(page.locator('#fatal')).toBeHidden();
+  expect(loads).toBe(1);
+  await context.close();
+});

@@ -36,6 +36,10 @@ function arriving<T extends RenderFeature>(id: string, order: number, load: () =
   };
 }
 
+const craftProgram = () => import('@/render/lite/craft');
+/** The second chunk too, for a page that may need this renderer at once. */
+export const ahead = craftProgram;
+
 export async function createPicture({ canvas, gpu, defs, settings, tileSource, readerReady, memory, budget, reportError }: PictureDeps): Promise<Picture> {
   const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory, scenePixels: budget.megapixels * 1e6, triangles: budget.triangles, shadowSize: budget.shadow, tileWorkers: budget.tileWorkers });
   const governor = createLiteGovernor(budget);
@@ -50,7 +54,7 @@ export async function createPicture({ canvas, gpu, defs, settings, tileSource, r
   const features = (deps: PictureFeatureDeps): PictureFeatures => {
     let made: Promise<LiteCraft> | null = null;
     const craft = (): Promise<LiteCraft> =>
-      (made ??= import('@/render/lite/craft').then((m) =>
+      (made ??= craftProgram().then((m) =>
         m.createLiteCraft(lite, defs, {
           painter: deps.mfdPainter,
           groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null),

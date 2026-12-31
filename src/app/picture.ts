@@ -179,6 +179,8 @@ export interface FullPicture {
 /** A renderer's chunk. */
 export interface PictureModule {
   createPicture(deps: PictureDeps): Promise<Picture>;
+  /** Asks for what of its program comes later than the module. */
+  ahead?(): Promise<unknown>;
 }
 
 /** What the page can draw with (tier.ts), on what kind of device. */

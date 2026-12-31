@@ -70,12 +70,24 @@ const AGAIN_MS = 60_000;
 /** How long another device is asked for, and how often, ms. */
 const REGAIN_MS = 5000;
 const REGAIN_EVERY_MS = 250;
+/** The new picture is seen without the features that have not started after so long: they join it, ms. */
+const REGAIN_PARTS_MS = 700;
 /** A frame over a lost card may throw this long before the browser says so, ms. */
 const LOSS_HEARD_MS = 300;
 /** A device that held its pace so long is of a class that suits it, s. */
 const HELD_S = 180;
 
 const after = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Leaves how long each step of a change took among the page's measures. */
+function stepClock(of: string): (name: string) => void {
+  let since = performance.now();
+  return (name) => {
+    const at = performance.now();
+    performance.measure(`app.picture.${of}: ${name}`, { start: since, end: at });
+    since = at;
+  };
+}
 
 /** Thrown inside a change that another one, or a lost card, has taken the place of. */
 class Overtaken extends Error {}
@@ -106,6 +118,7 @@ export function createPictures(o: PicturesOptions): Pictures {
   let lostAt: number | null = null;
   let controlFor = 0;
   let floorFor = 0;
+  let liteAsked = false;
   let heldFor = 0;
   let goesOn = source.goesOn;
   let stopped = false;
@@ -188,11 +201,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     };
     let stage: PictureStage | null = null;
     const asked = performance.now();
-    let since = asked;
-    const step = (name: string): void => {
-      performance.measure(`app.picture.${to}: ${name}`, { start: since, end: performance.now() });
-      since = performance.now();
-    };
+    const step = stepClock(to);
     try {
       await still(Promise.resolve());
       const module = await still(source.load(to));
@@ -286,6 +295,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     // (What was under way puts its renderer away first: it has the canvas.)
     if (changing) await Promise.race([changing.catch(() => undefined), after(REGAIN_EVERY_MS)]);
     const until = performance.now() + REGAIN_MS;
+    const step = stepClock('after a loss');
     let gpu: GpuHandle | null = null;
     while (!gpu) {
       try {
@@ -296,11 +306,21 @@ export function createPictures(o: PicturesOptions): Pictures {
       }
     }
     const dead = now;
-    const stage = await o.make(await source.load('lite'), gpu, freeCanvas());
+    step('another device');
+    const module = await source.load('lite');
+    step('the program of lite');
+    const stage = await o.make(module, gpu, freeCanvas());
+    step('made');
     stage.furnish(scene!);
     // (Nothing is drawn meanwhile: they start side by side.)
-    await Promise.all(stage.features.list.map((f) => stage.add(f)));
+    const started = Promise.all(stage.features.list.map((f) => stage.add(f)));
+    started.catch((e: unknown) => {
+      if (now === stage && !blind) deps.reportError(`the lite renderer is not whole: ${e instanceof Error ? e.message : String(e)}`);
+    });
+    await Promise.race([started, after(REGAIN_PARTS_MS)]);
+    step('its features started');
     await stage.picture.renderer.warm();
+    step('its pipelines');
     if (stopped) {
       dropQuietly(stage);
       return;
@@ -343,6 +363,14 @@ export function createPictures(o: PicturesOptions): Pictures {
 
   /** What this visit says of the device, and whether the full renderer is begun or given up. */
   const judge = (f: GameFrame): void => {
+    if (now.kind === 'full' && !liteAsked && !deps.loading.active) {
+      // (Its program is here before the card can be lost: that is no moment to wait for the network.)
+      liteAsked = true;
+      source
+        .load('lite')
+        .then((m) => m.ahead?.())
+        .catch(() => undefined);
+    }
     const { pace } = now.picture;
     const slow = pace.atFloor() && now.graphics?.calibration.running() !== true;
     floorFor = slow ? floorFor + f.realDt : 0;
