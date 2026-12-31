@@ -35,6 +35,8 @@ export interface FlightRecord {
   separations: SeparationRecord[];
   maxQ: number;
   maxQAlpha: number;
+  /** What the crew feels at the most, g. */
+  maxG: number;
   /** Destructive events of the flight (a part destroyed, a joint broken, a chute failed), with when and why. */
   damage: { type: string; ut: number; detail: string }[];
   final: SimSnapshot;
@@ -55,6 +57,7 @@ export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, op
   const separations: SeparationRecord[] = [];
   let maxQ = 0;
   let maxQAlpha = 0;
+  let maxG = 0;
   let known = new Set<string>();
   let activeId: string | null = null;
   const damage: FlightRecord['damage'] = [];
@@ -76,6 +79,7 @@ export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, op
       if (!active) return;
       maxQ = Math.max(maxQ, s.readouts.dynamicPressure);
       maxQAlpha = Math.max(maxQAlpha, s.readouts.dynamicPressure * Math.abs(s.readouts.angleOfAttack));
+      maxG = Math.max(maxG, s.readouts.gLoad);
       const ids = new Set(s.vessels.map((v) => v.id));
       if (activeId === null) {
         activeId = active.id;
@@ -106,5 +110,5 @@ export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, op
     },
   });
   const final = session.peek();
-  return { result, separations, maxQ, maxQAlpha, damage, final, active: final.vessels.find((v) => v.id === final.activeVesselId) };
+  return { result, separations, maxQ, maxQAlpha, maxG, damage, final, active: final.vessels.find((v) => v.id === final.activeVesselId) };
 }

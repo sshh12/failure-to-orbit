@@ -1,9 +1,9 @@
 {
  "fleet-azimuth-pathfinder": {
-  "hash": "441b397de9f79ddf",
+  "hash": "8f8f3ae4c90f1d33",
   "reason": "done",
-  "ticks": 13166,
-  "steps": 52663,
+  "ticks": 13272,
+  "steps": 53087,
   "railsAdvances": 0,
   "vessels": [
    "azimuth-pathfinder orbiting full",
@@ -16,14 +16,14 @@
   "milestones": [
    "LIFTOFF@938240821.3666667",
    "MAX_Q@938240896.1416667",
-   "ORBIT@938241220.9333333"
+   "ORBIT@938241224.4333333"
   ]
  },
  "fleet-solstice-kestrel": {
-  "hash": "e0739c59de54ccdd",
+  "hash": "89a7d09dcd18f3e8",
   "reason": "done",
-  "ticks": 16029,
-  "steps": 64115,
+  "ticks": 16099,
+  "steps": 64395,
   "railsAdvances": 0,
   "vessels": [
    "solstice-kestrel orbiting full",
@@ -38,14 +38,14 @@
   "milestones": [
    "LIFTOFF@938240821.8666667",
    "MAX_Q@938240901.35",
-   "ORBIT@938241316.4"
+   "ORBIT@938241318.7333333"
   ]
  },
  "fleet-solstice-atoll": {
-  "hash": "93b3e15894528c91",
+  "hash": "5f69d0a4b98206c7",
   "reason": "done",
-  "ticks": 17128,
-  "steps": 68511,
+  "ticks": 17175,
+  "steps": 68699,
   "railsAdvances": 0,
   "vessels": [
    "solstice-atoll orbiting full",
@@ -58,14 +58,14 @@
   "milestones": [
    "LIFTOFF@938240821.8666667",
    "MAX_Q@938240902.4",
-   "ORBIT@938241353.0333333"
+   "ORBIT@938241354.6"
   ]
  },
  "fleet-solstice-pelican": {
-  "hash": "2025716aa71c081e",
+  "hash": "85036cc45edefc3b",
   "reason": "done",
-  "ticks": 17219,
-  "steps": 68875,
+  "ticks": 17259,
+  "steps": 69035,
   "railsAdvances": 0,
   "vessels": [
    "solstice-pelican orbiting full",
@@ -78,7 +78,7 @@
   "milestones": [
    "LIFTOFF@938240821.8666667",
    "MAX_Q@938240902.5666667",
-   "ORBIT@938241356.0666667"
+   "ORBIT@938241357.4"
   ]
  },
  "fleet-meridian-egret": {
