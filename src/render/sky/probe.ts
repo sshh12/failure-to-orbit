@@ -93,11 +93,11 @@ export class EnvironmentProbe {
   private readonly faceLayout: GPUBindGroupLayout;
   private readonly sceneLayout: GPUBindGroupLayout;
   private readonly facePipeline: Tracked<GPUComputePipeline>;
-  private readonly downPipeline: GPUComputePipeline;
-  private readonly shPipeline: GPUComputePipeline;
-  private readonly prefilterPipelines: GPUComputePipeline[];
-  private readonly blendPipelines: GPUComputePipeline[];
-  private readonly shBlendPipeline: GPUComputePipeline;
+  private readonly downPipeline: Tracked<GPUComputePipeline>;
+  private readonly shPipeline: Tracked<GPUComputePipeline>;
+  private readonly prefilterPipelines: Tracked<GPUComputePipeline>[];
+  private readonly blendPipelines: Tracked<GPUComputePipeline>[];
+  private readonly shBlendPipeline: Tracked<GPUComputePipeline>;
   private readonly downGroups: GPUBindGroup[] = [];
   private readonly shGroup: GPUBindGroup;
   private readonly prefilterGroups: GPUBindGroup[] = [];
@@ -172,7 +172,6 @@ export class EnvironmentProbe {
         compute: { module: core.shaders.createModule(`${featureId}.probeFace`, PROBE_FACE_CS(this.sceneBindings.wgsl)), entryPoint: 'main' },
       }),
     );
-    this.facePipeline.get();
 
     const tex = (binding: number, viewDimension: GPUTextureViewDimension = '2d-array'): GPUBindGroupLayoutEntry => ({ binding, visibility: C, texture: { sampleType: 'float', viewDimension } });
     const store = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '2d-array' } });
@@ -182,17 +181,22 @@ export class EnvironmentProbe {
     const prefilterLayout = device.createBindGroupLayout({ label: `${featureId}.probePrefilter`, entries: [tex(0, 'cube'), tex(1), store(2), ubo(3), { binding: 4, visibility: C, sampler: { type: 'filtering' } }] });
     const blendLayout = device.createBindGroupLayout({ label: `${featureId}.probeBlend`, entries: [tex(0), store(1), ubo(2)] });
     const shBlendLayout = device.createBindGroupLayout({ label: `${featureId}.probeShBlend`, entries: [{ binding: 0, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 1, visibility: C, buffer: { type: 'storage' } }, ubo(2)] });
-    const pipe = (label: string, code: string, layout: GPUBindGroupLayout, constants?: Record<string, number>): GPUComputePipeline =>
-      device.createComputePipeline({
-        label: `${featureId}.${label}`,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-        compute: { module: core.shaders.createModule(`${featureId}.${label}`, code), entryPoint: 'main', constants },
-      });
+    const pipe = (label: string, code: string, layout: GPUBindGroupLayout, constants?: Record<string, number>): Tracked<GPUComputePipeline> =>
+      core.shaders.tracked(() =>
+        device.createComputePipeline({
+          label: `${featureId}.${label}`,
+          layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+          compute: { module: core.shaders.createModule(`${featureId}.${label}`, code), entryPoint: 'main', constants },
+        }),
+      );
     this.downPipeline = pipe('probeDown', PROBE_DOWN_CS, downLayout);
     this.shPipeline = pipe('probeSh', PROBE_SH_CS, shLayout);
     this.prefilterPipelines = Array.from({ length: PROBE_MIPS }, (_, m) => pipe(`probePrefilter${m}`, PROBE_PREFILTER_CS, prefilterLayout, { MIP: m, MIPS: PROBE_MIPS }));
     this.blendPipelines = Array.from({ length: PROBE_MIPS }, (_, m) => pipe(`probeBlend${m}`, PROBE_BLEND_CS, blendLayout, { MIP: m }));
     this.shBlendPipeline = pipe('probeShBlend', PROBE_SH_BLEND_CS, shBlendLayout);
+    core.shaders
+      .warm([this.facePipeline, this.downPipeline, this.shPipeline, ...this.prefilterPipelines, ...this.blendPipelines, this.shBlendPipeline])
+      .catch((e: unknown) => core.reportError(`${featureId}: the probe's pipelines: ${e instanceof Error ? e.message : String(e)}`));
 
     const mipView = (t: GPUTexture, m: number): GPUTextureView => t.createView({ dimension: '2d-array', baseMipLevel: m, mipLevelCount: 1 });
     for (let m = 1; m < RAW_MIPS; m++) {
@@ -429,27 +433,27 @@ export class EnvironmentProbe {
       pass.setBindGroup(2, this.faceGroup);
       pass.dispatchWorkgroups(groups(PROBE_SIZE), groups(PROBE_SIZE));
     } else if (st === 6) {
-      pass.setPipeline(this.downPipeline);
+      pass.setPipeline(this.downPipeline.get());
       for (let m = 1; m < RAW_MIPS; m++) {
         pass.setBindGroup(0, this.downGroups[m]!);
         pass.dispatchWorkgroups(groups(PROBE_SIZE >> m), groups(PROBE_SIZE >> m), 6);
       }
-      pass.setPipeline(this.shPipeline);
+      pass.setPipeline(this.shPipeline.get());
       pass.setBindGroup(0, this.shGroup);
       pass.dispatchWorkgroups(1);
     } else {
       const m = st - 7;
-      pass.setPipeline(this.prefilterPipelines[m]!);
+      pass.setPipeline(this.prefilterPipelines[m]!.get());
       pass.setBindGroup(0, this.prefilterGroups[m]!);
       pass.dispatchWorkgroups(groups(PROBE_SIZE >> m), groups(PROBE_SIZE >> m), 6);
     }
     if (this.state.completed > 0) {
       for (let m = 0; m < PROBE_MIPS; m++) {
-        pass.setPipeline(this.blendPipelines[m]!);
+        pass.setPipeline(this.blendPipelines[m]!.get());
         pass.setBindGroup(0, this.blendGroups[m]!);
         pass.dispatchWorkgroups(groups(PROBE_SIZE >> m), groups(PROBE_SIZE >> m), 6);
       }
-      pass.setPipeline(this.shBlendPipeline);
+      pass.setPipeline(this.shBlendPipeline.get());
       pass.setBindGroup(0, this.shBlendGroup);
       pass.dispatchWorkgroups(1);
     }
