@@ -5,11 +5,12 @@
  * Whoever steps it gives what it flies to the station, makes a plan for `goal` from the craft as it is then whenever it asks for one and
  * brings it back with `take`, once for each ask, and carries what it wants of the clock there. `seen` is what it looks at.
  */
-import type { ActionDef, StationState } from '@/core/contracts/control';
+import type { ActionArg, ActionDef, SetPoint, StationState } from '@/core/contracts/control';
 import type { CraftId, PartKey } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, Envelope, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, SeenCraft, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
+import { stepsOf } from '@/core/controls/bind';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
 import type { Profile } from '@/sim/control/stations';
@@ -18,12 +19,14 @@ import { findPart, nameOfPart } from '@/sim/vessel/ids';
 import { apsidesOf } from './body';
 import type { LegTable } from './legs';
 import { list, span, speed } from './say';
-import { dvLeft, planStateOf } from './state';
+import { dvLeft, jointsOf, planStateOf } from './state';
 
 export interface FlyerView extends PlanView {
   /** Of the station: its channels, and their groups in the order of `drivers`. */
   profile: Profile;
   level: string;
+  /** Names of the set-points it has. */
+  kept: readonly string[];
   /** Somebody sits at controls of the craft: a hand may come at any moment. */
   manned: boolean;
   /** A hand has pressed once where taking over asks for a second press. */
@@ -31,7 +34,7 @@ export interface FlyerView extends PlanView {
 }
 
 export type FlyerWish =
-  /** Only when something of it is new. Channels that are not named stay as they are. */
+  /** Only when something of it is new. Channels and set-points that are not named stay as they are; a value of NaN takes a set-point away. */
   | { kind: 'fly'; out: LegOutput }
   /** For the books of a place, in the name of whoever gave the goal: their answer comes back with `told`. */
   | { kind: 'ask'; ask: NonNullable<LegOutput['ask']> }
@@ -142,6 +145,8 @@ export class Flyer {
   private sent: LegOutput = nothing();
   private timed = -Infinity;
   private settled = false;
+  /** Set-points it found: whoever set them does not fly any more. */
+  private found: readonly string[] = [];
   private stack: { stage: number; lock: number } | null = null;
   private presses: { action: string; tick: number }[] = [];
   /** Tick of the next look at what a hand does, while one has a group of the leg; whether a way leads on from there; when it is let go. */
@@ -268,11 +273,12 @@ export class Flyer {
   }
 
   /** A craft is not as whoever flew it before left it: sticks the leg does not name are at rest, the assist is on, without which no hand is seen to let go, and keeps to no direction of theirs. */
-  private settle({ profile: { def }, level }: FlyerView, out: LegOutput): void {
+  private settle({ profile: { def }, level, kept }: FlyerView, out: LegOutput): void {
     const { channels, actions, assist } = def;
     for (const c of channels) if (c.rest === 'spring' && c.by === undefined) out.channels[c.id] ??= 0;
     if (this.settled) return;
     this.settled = true;
+    this.found = kept;
     const press = (button: ActionDef | undefined, value: number): void => {
       if (button !== undefined && !out.acts.some((a) => a.action === button.id)) out.acts.push({ action: button.id, arg: { kind: 'number', value } });
     };
@@ -367,7 +373,15 @@ export class Flyer {
 
   private watch(view: FlyerView, { leg, past }: Flight): void {
     for (const guard of leg.guards) {
-      if (!broken(guard, view)) {
+      const x = view.value(guard.of);
+      if (Number.isNaN(x)) {
+        // (Nothing could ever break it. So nobody flies on by it, not even to where the craft can be left.)
+        this.note = `Nobody here can watch "${guard.of}".`;
+        if (this.giving !== null) this.end = { kind: 'failed', why: this.giving };
+        else this.giveUp(this.note);
+        return;
+      }
+      if (!broken(guard, x)) {
         past.delete(guard.id);
         continue;
       }
@@ -433,12 +447,15 @@ export class Flyer {
     return now.stage === was.stage && now.lock > was.lock && !mine('abort') ? 'abort' : null;
   }
 
-  /** Only what is new of what a leg wants. A lever the last leg moved and this one does not name goes to rest. */
+  /** Only what is new of what a leg wants. A lever it moved and does not name any more goes to rest, and what the assist was to keep is taken away. */
   private send(out: LegOutput, wishes: FlyerWish[]): void {
     const { sent } = this;
     const channels: Record<string, number> = Object.fromEntries(Object.keys(sent.channels).map((id) => [id, 0]));
     for (const [id, x] of Object.entries(out.channels)) channels[id] = Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
-    const setPoints = out.setPoints.filter((p) => !sent.setPoints.some((was) => samePoint(was, p)));
+    const wanted = new Set(out.setPoints.map((p) => p.id));
+    const stale = [...new Set([...this.found, ...sent.setPoints.map((p) => p.id)])].filter((id) => !wanted.has(id));
+    this.found = [];
+    const setPoints = [...stale.map((id): SetPoint => ({ kind: 'value', id, value: NaN })), ...out.setPoints.filter((p) => !sent.setPoints.some((was) => samePoint(was, p)))];
     const isNew = (id: string): boolean => {
       const was = sent.channels[id];
       return was === undefined || Math.abs(channels[id]! - was) > SAME || (was === 0) !== (channels[id] === 0);
@@ -448,7 +465,7 @@ export class Flyer {
     if (moved || out.acts.length > 0) this.rests = null;
     this.busy = moved || out.acts.length > 0 || this.shared !== null || this.flight?.leg.primitive === 'powered' || this.flight?.leg.primitive === 'path' || this.flight?.leg.primitive === 'contact';
     if (!moved && setPoints.length === 0 && out.acts.length === 0) return;
-    this.sent = { channels: moved ? channels : sent.channels, setPoints: [...sent.setPoints.filter((was) => !setPoints.some((p) => p.id === was.id)), ...setPoints], acts: [], time: null };
+    this.sent = { channels: moved ? channels : sent.channels, setPoints: [...sent.setPoints, ...setPoints].filter((p, i, all) => wanted.has(p.id) && !all.some((later, j) => j > i && later.id === p.id)), acts: [], time: null };
     wishes.push({ kind: 'fly', out: { channels: { ...this.sent.channels }, setPoints, acts: out.acts, time: null } });
   }
 
@@ -476,11 +493,7 @@ type Line = NonNullable<GoalRecord['leg']>;
 /** The same line is the same object: whoever sends records looks no further. */
 const lineOf = (was: Line | null, now: Line): Line => (was !== null && was.kind === now.kind && was.say === now.say && was.endsAt === now.endsAt ? was : now);
 
-/** (A quantity nobody measures here breaks no guard.) */
-const broken = ({ of, over, under }: Guard, view: PlanView): boolean => {
-  const x = view.value(of);
-  return (over !== undefined && x > over) || (under !== undefined && x < under);
-};
+const broken = ({ over, under }: Guard, x: number): boolean => (over !== undefined && x > over) || (under !== undefined && x < under);
 
 const within = (x: number, [low, high]: readonly [number, number]): boolean => {
   const room = ROOM * Math.max(...[low, high].map((n) => (Number.isFinite(n) ? Math.abs(n) : 0)));
@@ -543,7 +556,7 @@ export interface Seen {
   state: PlanState;
   caps: Capabilities;
   body: BodyInfo;
-  station: Pick<StationState, 'drivers' | 'level'> & { warned: number };
+  station: Pick<StationState, 'drivers' | 'level' | 'setPoints'> & { warned: number };
   profile: Profile;
   /** Seconds its clock is ahead of everybody's. */
   ahead: number;
@@ -589,7 +602,7 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
     }
   };
   const manned = vessel.parts.some((p) => p.craft === craft && p.stations?.some((s) => s.manned) === true);
-  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, manned, warned: station.warned > 0, value, craft: others };
+  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, kept: station.setPoints.map((p) => p.id), manned, warned: station.warned > 0, value, craft: others };
 }
 
 /** (In air an engine gives a little less than its number: what guards this looks for less than half.) */
@@ -597,18 +610,59 @@ function thrustShare(vessel: Vessel, { stages: [engine] }: PlanState): number {
   const lever = vessel.throttle;
   if (!(lever > 0)) return 1;
   if (!engine?.lit) return 0;
-  return vessel.thrust / (engine.thrust * (engine.minThrottle + (1 - engine.minThrottle) * lever));
+  return engine.thrust > 0 ? vessel.thrust / (engine.thrust * (engine.minThrottle + (1 - engine.minThrottle) * lever)) : 0;
 }
 
-/** The port `key` names, of craft `own`; where it names none, the one that joins the two. Null: nothing is docked there. */
+/** What hands at a station do for a step of a plan. */
+export interface Hands {
+  /** A sample of its channels; null: they stand as they are asked to already. */
+  values: number[] | null;
+  /** A lever the step names is off its rest by it. */
+  opens: boolean;
+  /** Its buttons, in order: the number of the action, and whether it moves something of the craft. */
+  presses: { action: number; arg: ActionArg; moves: boolean }[];
+}
+
+/** By kind of set-point, what does the button that puts one there; a way is taken back like it was given, and a number too. */
+const PUTS: Readonly<Partial<Record<SetPoint['kind'], string>>> = { value: 'setPoint', path: 'setPath' };
+
+/** The button of a profile for a set-point. (The hard stop of a rocket engine has none: its leg closes the lever.) */
+function buttonFor({ actions }: Profile['def'], p: SetPoint): { action: string; arg: ActionArg } | null {
+  const gone = p.kind === 'value' && Number.isNaN(p.value);
+  const button = actions.find((a) => a.params?.['set'] === p.id && (gone ? a.does === 'setPoint' || a.optional === true : a.does === PUTS[p.kind]));
+  if (button === undefined || p.kind === 'dir') return null;
+  if (p.kind === 'value') return { action: button.id, arg: button.does === 'setPoint' ? { kind: 'number', value: p.value } : { kind: 'none' } };
+  return { action: button.id, arg: { kind: 'path', frame: p.frame, points: p.points, speeds: p.speeds } };
+}
+
+/** A step of a plan in the words of a station: the same from a server and in practice. */
+export function handsFor({ channels, setPoints, acts }: LegOutput, vessel: Vessel, own: CraftId, station: Pick<StationState, 'controls' | 'drivers'>, { def, groupOf }: Profile): Hands {
+  const asked = station.controls.values;
+  const values = def.channels.map((c, i) => {
+    const x = channels[c.id];
+    return x === undefined || c.by !== undefined || c.range === 'dir' || station.drivers[groupOf[i]!] !== 'plan' ? asked[i]! : stepsOf(c, x);
+  });
+  const presses = [...setPoints.flatMap((p) => buttonFor(def, p) ?? []), ...acts].flatMap(({ action: id, arg }) => {
+    const action = def.actions.findIndex((a) => a.id === id);
+    if (action < 0) return [];
+    const { does, authority } = def.actions[action]!;
+    const key = does === 'undock' && arg.kind === 'part' ? linkedPort(vessel, own, arg.key) : undefined;
+    return key === null ? [] : [{ action, arg: key === undefined ? arg : { kind: 'part' as const, key }, moves: authority === 'craft' }];
+  });
+  return { values: values.some((x, i) => x !== asked[i]) ? values : null, opens: def.channels.some((c, i) => channels[c.id] !== undefined && values[i] !== 0), presses };
+}
+
+/** The port `key` names, of craft `own`; where it names none, the one that joins the two, of the craft or else of its load. Null: nothing is docked there. */
 export function linkedPort(vessel: Vessel, own: CraftId, key: PartKey): PartKey | null {
-  const named = key.part === '' ? -1 : findPart(vessel, key);
-  for (const { a, b } of vessel.links) {
-    if (named >= 0 && (a === named || b === named)) return key;
-    const [ka, kb] = [nameOfPart(vessel, a), nameOfPart(vessel, b)];
-    const other = key.craft === own ? null : key.craft;
-    if (named < 0 && ka.craft === own && (other === null || kb.craft === other)) return ka;
-    if (named < 0 && kb.craft === own && (other === null || ka.craft === other)) return kb;
+  if (key.part !== '') {
+    const named = findPart(vessel, key);
+    return vessel.links.some(({ a, b }) => a === named || b === named) ? key : null;
+  }
+  const other = key.craft === own ? null : key.craft;
+  const ends = vessel.links.filter((l) => l.join !== 'latch').flatMap(({ a, b }) => [[nameOfPart(vessel, a), nameOfPart(vessel, b)] as const, [nameOfPart(vessel, b), nameOfPart(vessel, a)] as const]);
+  for (const of of [own, ...jointsOf(vessel, vessel.crafts.findIndex((c) => c.craftId === own)).loads]) {
+    const joint = ends.find(([mine, theirs]) => mine.craft === of && theirs.craft !== of && (other === null || theirs.craft === other));
+    if (joint) return joint[0];
   }
   return null;
 }

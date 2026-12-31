@@ -1,4 +1,4 @@
-import type { SetPoint } from '@/core/contracts/control';
+import type { ActionArg, SetPoint } from '@/core/contracts/control';
 import type { StationRuntime } from '../../vessel/types';
 import type { Profile } from '../stations';
 import type { ActionHandler } from './types';
@@ -13,6 +13,22 @@ export function put(station: StationRuntime, profile: Profile, id: string, point
     if (station.drivers[g] === 'hand' && !held) station.drivers[g] = 'assist';
   });
 }
+
+const MOST_POINTS = 8;
+
+const isWay = ({ points, speeds }: Extract<ActionArg, { kind: 'path' }>): boolean =>
+  points.length >= 2 && points.length <= MOST_POINTS && speeds.length === points.length && speeds.every(Number.isFinite) && points.every((p) => p.length === 3 && p.every(Number.isFinite));
+
+/** A way to follow, in whatever frame it is stated: a road, a glide path, a berth. None: nothing any more. */
+export const setPath: ActionHandler = {
+  does: 'setPath',
+  check: (_ctx, def, arg) => (typeof def.params?.['set'] === 'string' && (arg.kind === 'none' || (arg.kind === 'path' && isWay(arg))) ? null : 'Not a way to follow'),
+  run(ctx, def, arg) {
+    const id = String(def.params!['set']);
+    put(ctx.station, ctx.profile, id, arg.kind === 'path' ? { kind: 'path', id, frame: { ...arg.frame }, points: arg.points.map(([x, y, z]) => [x, y, z]), speeds: arg.speeds.slice() } : null);
+    return null;
+  },
+};
 
 /** What the assist shall keep: a heading, a height, a speed. No number: nothing any more. */
 export const setPoint: ActionHandler = {

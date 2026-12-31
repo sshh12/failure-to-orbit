@@ -43,10 +43,10 @@ function pointAt(ctx: ActionContext, set: string, arg: ActionArg): SetPoint | nu
   return { kind: 'path', id: set, frame: { kind: 'part', craft: arg.key.craft, part: arg.key.part }, points, speeds: [speed, 0] };
 }
 
-/** A port, a strip or a berth becomes the way the assist follows to it, in the frame of the thing it belongs to. */
+/** A port, a strip or a berth becomes the way the assist follows to it, in the frame of the thing it belongs to. No part: it follows none any more. */
 export const aim: ActionHandler = {
   does: 'aim',
-  check: (ctx, def, arg) => (pointAt(ctx, String(def.params?.['set']), arg) === null ? 'Nothing there to aim at' : null),
+  check: (ctx, def, arg) => (arg.kind !== 'none' && pointAt(ctx, String(def.params?.['set']), arg) === null ? 'Nothing there to aim at' : null),
   run(ctx, def, arg) {
     const set = String(def.params!['set']);
     put(ctx.station, ctx.profile, set, pointAt(ctx, set, arg));

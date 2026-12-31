@@ -9,25 +9,24 @@ import type { CommandResult } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
 import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, GoalRecord, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenCraft, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Goal, GoalRecord, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, TimeWish } from '@/core/contracts/plan';
 import type { LocalSession } from '@/core/contracts/session';
 import type { GoalMessage, GoalsMessage } from '@/core/contracts/wire';
-import { stepsOf } from '@/core/controls/bind';
 import { quat } from '@/core/math/quat';
-import { v3, type Vec3 } from '@/core/math/vec3';
-import { difference, Flyer, type FlyerView, type FlyerWish, linkedPort, seen, stateOf } from '@/plan/flyer';
+import { v3 } from '@/core/math/vec3';
+import { difference, Flyer, type FlyerView, type FlyerWish, handsFor, linkedPort, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
 import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { plan as planned } from '@/plan/plan';
 import { type Crafts, settleEntered, settleTask } from '@/plan/refs';
-import { capabilitiesOf, portsSeen } from '@/plan/state';
-import { groundOf } from '@/plan/world';
+import { capabilitiesOf } from '@/plan/state';
+import { type CraftAt, worldOf } from '@/plan/universe';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import { makeOrbit, propagate } from '@/sim/orbit';
-import { structureOf, type Vessel } from '@/sim/vessel';
+import type { Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { comOf } from '@/sim/view/snapshot';
+import { WorldRoster } from '@/sim/world/roster';
 import { PILOT_ACCOUNT } from './api';
 import { LocalUniverseSession } from './local';
 
@@ -45,8 +44,6 @@ type Refusal = Extract<PlanAnswer, { ok: false }>;
 const noWay = (reason: string): Refusal => ({ ok: false, reason, missing: [], instead: null });
 const BROKEN = noWay('The way there could not be worked out.');
 
-/** Craft further away than this, m, are in nobody's way. */
-const NEAR = 1000;
 /** A goal is given up after this many times what its plan takes, and s on top. */
 const PATIENCE = 3;
 const SPARE = 3600;
@@ -87,7 +84,7 @@ export class PracticeGoals {
     private readonly session: LocalUniverseSession,
     private readonly planner: Planner = planned,
   ) {
-    this.world = worldOf(session);
+    this.world = universeOf(session);
   }
 
   get goals(): readonly GoalRecord[] {
@@ -146,9 +143,9 @@ export class PracticeGoals {
     if (at === null) return [];
     const { craft, vessel } = at;
     const state = this.state(vessel);
-    const { body, landed, dockedTo } = state;
-    const heldBy = dockedTo === null ? null : linkedPort(vessel, craft, { craft: dockedTo, part: '' });
-    return offersFor(target, { craft, body, landed, dockedTo, heldBy, carries: null }, this.capabilities(vessel, state), this.session.defs.bodies);
+    const { body, landed, loads } = state;
+    const heldBy = target.kind === 'craft' && target.craft !== craft ? linkedPort(vessel, craft, { craft: target.craft, part: '' }) : null;
+    return offersFor(target, { craft, body, landed, loads, heldBy, carries: loads[0] ?? null }, this.capabilities(vessel, state), this.session.defs.bodies);
   }
 
   /** What a pilot who had every lever of the ship would see now: for whoever shows the player what to do with them. */
@@ -373,40 +370,23 @@ export class PracticeGoals {
     this.session.touch();
   }
 
-  private fly(run: Run, { channels, setPoints, acts }: LegOutput): void {
+  private fly(run: Run, wants: LegOutput): void {
     const { session } = this;
     const at = this.seat();
     if (at === null) return;
-    const { station, profile, vessel } = at;
+    const { station, profile, vessel, craft } = at;
     const principal = { station: 0, tick: session.tick, accountId: run.record.id };
-    const values = profile.def.channels.map((c, i) => {
-      const x = channels[c.id];
-      return x === undefined || c.by !== undefined || c.range === 'dir' || station.drivers[profile.groupOf[i]!] !== 'plan' ? station.controls.values[i]! : stepsOf(c, x);
-    });
-    if (values.some((x, i) => x !== station.controls.values[i])) {
-      if (profile.def.channels.some((c, i) => channels[c.id] !== undefined && values[i] !== 0)) this.atOnce(run);
+    const { values, opens, presses } = handsFor(wants, vessel, craft, station, profile);
+    if (values !== null) {
+      if (opens) this.atOnce(run);
       session.inputs.applyInput({ ...principal, kind: 'controls', controls: { profile: profile.number, values }, seq: ++this.seq });
       session.touch();
     }
-    // (What the assist is to keep has a button of its own. The hard stop of a rocket engine has none: its leg closes the lever.)
-    const kept = setPoints.flatMap((p) => {
-      const button = p.kind === 'value' ? profile.def.actions.find((a) => a.does === 'setPoint' && a.params?.['set'] === p.id) : undefined;
-      return button === undefined || p.kind !== 'value' ? [] : [{ action: button.id, arg: { kind: 'number' as const, value: p.value } }];
-    });
-    for (const act of [...kept, ...acts]) {
-      const action = profile.def.actions.findIndex((a) => a.id === act.action);
-      if (action < 0) continue;
-      const parts = profile.def.actions[action]!.authority === 'craft';
-      let { arg } = act;
-      if (act.action === 'undock' && arg.kind === 'part') {
-        const key = linkedPort(vessel, at.craft, arg.key);
-        if (key === null) continue;
-        arg = { kind: 'part', key };
-      }
-      if (parts) this.atOnce(run);
+    for (const { action, arg, moves } of presses) {
+      if (moves) this.atOnce(run);
       const receipt = session.inputs.applyInput({ ...principal, kind: 'act', action, arg, seq: ++this.seq });
       if (receipt.report) session.absorb(receipt.report, session.ut);
-      if (parts) session.plan.stageInfoDirty = session.plan.patchesDirty = true;
+      if (moves) session.plan.stageInfoDirty = session.plan.patchesDirty = true;
       session.relimit();
       session.touch();
     }
@@ -449,61 +429,38 @@ function stationOf(vessel: Vessel, goal: string): StationRuntime | null {
 
 // ------------------------------------------------------------------------------------------------ what a plan may ask of this universe
 
-function worldOf(session: LocalUniverseSession): PlanWorld {
-  const { system, terrain } = session;
-
-  const craft = (id: CraftId, tick: number): SeenCraft | null => {
-    const vessel = session.roster.find((v) => v.crafts.some((c) => c.craftId === id));
-    const seenAs = vessel ? session.view.entry(vessel) : null;
-    if (vessel === undefined || seenAs === null) return null;
-    const { bodyId } = seenAs;
-    const { r, v } = comOf(seenAs);
-    const [now, then] = [session.ut, tick / TICKS_PER_SECOND];
-    const body = system.body(bodyId);
-    const rests = vessel.hold !== null || vessel.surface !== 'none';
-    const turn = quat.fromRotVec(v3.scale(body.spin, then - now));
-    const at = then === now ? { r, v } : rests ? { r: quat.rotate(turn, r), v: quat.rotate(turn, v) } : propagate(makeOrbit(bodyId, body.mu, r, v, now), then);
-    const ports = portsSeen(vessel, vessel.crafts.findIndex((c) => c.craftId === id));
-    return { ...at, q: rests ? quat.normalize(quat.mul(turn, vessel.q)) : { ...vessel.q }, w: { ...vessel.w }, body: bodyId, radius: structureOf(vessel).boundingRadius, ports };
+function universeOf(session: LocalUniverseSession): PlanWorld {
+  const { system, terrain, defs } = session;
+  /** Those that are in a view of the session, where they are there. */
+  const entryOf = (vessel: Vessel): CraftAt | null => {
+    const e = session.view.entry(vessel);
+    return e && { vessel, craft: vessel.helm.craft, body: e.bodyId, r: e.r, v: e.v, q: vessel.q, tick: session.tick };
   };
-
-  return {
-    get liveTick() {
-      return session.tick;
+  const roster = new WorldRoster(defs, {
+    slot: (entry, k) => ({ entry, k, n: k, state: 'away', sinceUpMs: 0 }),
+    ground: (body, dir) => (terrain.bodyLoaded(body) && terrain.residency(body, dir).complete ? terrain.heightAt(body, dir) : null),
+    settlement: () => null,
+  });
+  return worldOf({
+    defs, system, terrain, roster,
+    liveTick: () => session.tick,
+    craftAt: (id) => {
+      const vessel = session.roster.find((v) => v.crafts.some((c) => c.craftId === id));
+      const at = vessel ? entryOf(vessel) : null;
+      return at && { ...at, craft: at.vessel.crafts.findIndex((c) => c.craftId === id) };
     },
-    system,
-    ground: groundOf(session.defs, terrain),
-    resolve: (at, tick) => {
-      // (Only what flies has a place here: practice has no towns, and where a site lies its scenario says, not the universe.)
-      const id = at.kind === 'craft' ? at.craft : at.kind === 'port' ? at.key.craft : null;
-      const there = typeof id === 'string' ? craft(id, tick) : null;
-      if (there === null) return null;
-      return { frame: { kind: 'orbit', body: there.body }, p: there.r, v: there.v, up: v3.normalize(there.r), heading: null, strip: null, moving: true };
-    },
-    near: (s) => {
-      let [nearest, id]: [number, CraftId | null] = [NEAR, null];
-      for (const vessel of session.roster) {
-        const joined = vessel.crafts.some((c) => c.craftId === s.craft);
-        const stays = (id: CraftId): boolean => id === s.craft || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === id));
-        const other = (joined ? vessel.crafts.find((c) => !stays(c.craftId)) : vessel.crafts[vessel.helm.craft])?.craftId;
-        if (other === undefined) continue;
-        const there = craft(other, s.tick);
-        const away = there?.body === s.body ? v3.dist(there.r, s.r) : Infinity;
-        if (away < nearest) [nearest, id] = [away, other];
-      }
-      return id;
-    },
-    craft,
+    about: (_body, _r, _tick, _reach, but) => session.roster.filter((v) => !v.crafts.some((c) => c.craftId === but)).map((v) => v.crafts[v.helm.craft]!.craftId),
+    // (Practice has no towns, and nothing of the world's own stands in it: there are its places only.)
+    town: () => null,
+    towns: () => [],
+    upMs: () => session.time.upMs(),
     empty: (body, lat, lon, distance) => {
       const there = dirFromLatLon(lat, lon);
       return session.roster.every((vessel) => {
         const at = vessel.surface === 'none' && vessel.hold === null ? null : session.view.entry(vessel);
-        return at?.bodyId !== body || v3.angle(quat.rotateInv(system.orientation(body, session.ut), comOf(at).r), there) * system.body(body).radius > distance;
+        return at === null || at.bodyId !== body || v3.angle(quat.rotateInv(system.orientation(body, session.ut), comOf(at).r), there) * system.body(body).radius > distance;
       });
     },
     free: () => true,
-    record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
-    route: () => ({ why: 'Practice knows no roads.' }),
-  };
+  });
 }
-

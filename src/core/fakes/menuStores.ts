@@ -373,6 +373,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
       return Promise.resolve({ ok: true });
     },
     attach: (vesselId) => Promise.resolve({ ok: true, vesselId, clockId: null }),
+    enter: () => Promise.resolve({ ok: false, reason: 'There is nowhere to stand here.', instead: null }),
     // Leaving the seat gives a held pad up at once: nothing is rolled back later.
     detach: () => {
       held = null;

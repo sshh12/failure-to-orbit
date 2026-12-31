@@ -25,7 +25,7 @@ import { capsFrom, combinations, dvLeft } from '../state';
 import { cannotPush, ORBIT } from './orbit';
 import { INBOUND, reachOf, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No, type Rung } from './rung';
-import { UNDOCK } from './stay';
+import { loose } from './stay';
 
 type Reach = GoalOf<'reach'>;
 type Chutes = NonNullable<NonNullable<Capabilities['space']>['chutes']>;
@@ -388,14 +388,6 @@ const barred: Rung<Reach> = (s, caps, w, goal) => {
   return to.def.entry ? null : noWayThrough(to);
 };
 
-/** Off whatever it is joined to, and clear of it where there is time for that. */
-const loose: Rung<Reach> = (s, caps, w, _goal, began) => {
-  if (s.dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: s.dockedTo }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } });
-  if (s.landed || apsidesOf(s, bodyOf(w, s.body)!).pe < floorOf(bodyOf(w, s.body)!.def)) return null;
-  const clear = climb(UNDOCK, s, caps, w, { kind: 'undock', own: { craft: s.craft, part: '' } }, began);
-  return clear === 'done' ? null : clear;
-};
-
 const elsewhere: Rung<Reach> = (s, caps, w, goal, began) => (bodyAt(w, goal.at, s.tick) === s.body ? null : climb(ROUTE, s, caps, w, goal, began));
 
 /** Round this body and no other: it can wait here for as long as it likes. */
@@ -533,7 +525,8 @@ const down: Rung<Reach> = (s, caps, w, goal, began) => {
 /** For a craft that comes from another body, or falls from far out: its path is kept right until it is near. */
 const inbound: Rung<Reach> = (s, caps, w, goal, began) => INBOUND(s, caps, w, goal, began);
 
-export const RETURN: Ladder<Reach> = [begins, landed, barred, loose, elsewhere, out, inbound, caught, down];
+// (The ladders import each other: what another one gives is there only once all are loaded.)
+export const RETURN: Ladder<Reach> = [begins, landed, barred, (...at) => loose(...at), elsewhere, out, inbound, caught, down];
 
 /**
  * Whoever falls toward air without a place to go to comes down where its path leads. Null: that is not its case, or it can still go up to

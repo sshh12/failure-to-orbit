@@ -682,7 +682,7 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
     const pa = ports[l.a];
     const pb = ports[l.b];
     let over = false;
-    if (pa && pb && l.join === 'mated') {
+    if (pa && pb && (l.join === 'mated' || l.join === 'stowed')) {
       const side = sides[k]!;
       if (side !== null) over = side.mass * accel > Math.min(pa.def.hard.maxForce, pb.def.hard.maxForce) || side.inertia * alpha > Math.min(pa.def.hard.maxTorque, pb.def.hard.maxTorque);
     }

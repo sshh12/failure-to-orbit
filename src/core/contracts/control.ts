@@ -44,14 +44,16 @@ export type ActionArg =
   | { kind: 'number'; value: number }
   | { kind: 'part'; key: PartKey; item?: string }
   | { kind: 'partNumber'; key: PartKey; item?: string; value: number }
-  | { kind: 'use'; key: PartKey; verb: string; item: string };
+  | { kind: 'use'; key: PartKey; verb: string; item: string }
+  /** A way as set-points have it: 2 to 8 points in a frame, and the speed at each. */
+  | { kind: 'path'; frame: FrameRef; points: Vec3Tuple[]; speeds: number[] };
 
 export interface ActionDef {
   id: string;
   /** Handler of src/sim/control/actions; several profiles may share one. */
   does: string;
   arg: ActionArg['kind'];
-  /** The argument may be left out: a switch is turned over, a control point goes back to the craft's own. */
+  /** The argument may be left out: a switch is turned over, a control point goes back to the craft's own, what the assist aims at or follows is taken away. */
   optional?: boolean;
   /** station: whoever sits here. craft: anyone seated in the craft who has `use` (standing in it is not enough). take: needs `take`. */
   authority: 'station' | 'craft' | 'take';

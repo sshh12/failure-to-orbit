@@ -1,4 +1,4 @@
-/** A ship: helm and screws to a heading, a speed, a berth. */
+/** A ship: helm and screws to a heading, a speed, a berth, along a way. */
 import { direct } from './direct';
 
-export const sail = direct('sail', ['heading', 'speed', 'berth']);
+export const sail = direct('sail', ['heading', 'speed', 'berth', 'path']);
