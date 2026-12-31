@@ -47,3 +47,30 @@ describe('My Ships across the seam: the two figures of a ship where the host sta
     rg.host.dispose();
   }, 120_000);
 });
+
+describe('when a ship was last flown', () => {
+  it('is told ship by ship: the one that was left last comes first, and the one that is flown is flown now', async () => {
+    const rg = await scene();
+    const flown = (): Record<string, number> => Object.fromEntries(shipsOf(rg.host, 'ann').ships.map((s) => [s.vesselId, s.lastFlownWallMs]));
+    expect(flown()['ferry']).toBe(rg.u.wall);
+    expect(flown()['capsule']).toBeLessThan(rg.u.wall);
+    rg.host.input('ann', { kind: 'controls', vesselId: 'ferry', controls: controls({ throttle: 0 }), sasHold: null });
+    await rg.fly(1);
+    rg.u.leave('ann');
+    await rg.fly(5);
+    const left = flown()['ferry']!;
+    expect(rg.u.vessel('ferry')!.status).toBe('passive');
+    expect(left).toBeGreaterThan(flown()['capsule']!);
+    rg.seat('ann', 'capsule');
+    await rg.fly(2);
+    rg.u.leave('ann');
+    await rg.fly(60);
+    // (Being there, or leaving the game, is no flight.)
+    rg.u.connect('ann', 'ANN');
+    expect(rg.u.vessel('capsule')!.status).toBe('passive');
+    expect(flown()['ferry']).toBe(left);
+    expect(flown()['capsule']).toBeGreaterThan(left);
+    expect(flown()['capsule']).toBeLessThan(rg.u.wall);
+    rg.host.dispose();
+  }, 120_000);
+});
