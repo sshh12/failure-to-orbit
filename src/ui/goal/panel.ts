@@ -91,7 +91,7 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
     input.addEventListener('focus', () => input.select?.());
     heights.set(`${row.id} ${which}`, field);
     const step = (way: 1 | -1): HTMLButtonElement => button(way > 0 ? '+' : '−', '', `${words} ${way > 0 ? 'up' : 'down'}`, () => o.onHeight(row.id, which, { step: way }));
-    return el('div', 'goal-km', [step(-1), input, el('span', '', ['km']), step(1)]);
+    return el('div', 'goal-km', [step(-1), input, el('span', '', ['km']), step(1)], row.heights.length > 1 ? { 'data-name': words } : {});
   };
   const rowOf = (row: RowView): HTMLElement => {
     if (row.blocked !== null) return el('div', 'goal-row', [el('div', 'goal-no', [el('span', '', [row.label]), el('i', '', [row.blocked])])], { 'data-row': row.id, 'data-blocked': '' });

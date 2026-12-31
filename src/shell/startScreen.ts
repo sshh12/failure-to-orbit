@@ -6,7 +6,7 @@
  */
 import type { ShipRecord } from '@/core/contracts/net';
 import type { ClientStores, SpawnRequest } from '@/core/contracts/session';
-import { flyableShips } from '@/core/crews';
+import { flyableShips, ownShips } from '@/core/crews';
 import { clipText, el, playerText, scrollBox, setText } from './dom/kit';
 import { findFriend, friendPad, friendSlot, friendWords, sitesIn } from './friend';
 import { callsignChoice, callsignField, callsignReady, needsIdentity, type IdentityFlow } from './identity';
@@ -122,7 +122,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   const shipNow = (): ShipRecord | null => {
     if (ctx.practice || isUnnamed() || (closed() !== null && !connecting())) return null;
     const all = flyableShips(deps.lobby.stores).filter((s) => offered.has(s.vehicleId));
-    const mine = new Set(deps.lobby.stores.ships.get());
+    const mine = new Set(ownShips(deps.lobby.stores));
     const last = (s: ShipRecord): number => (s.vesselId === memory.flown ? Infinity : s.lastFlownWallMs);
     return all.find((s) => s.sessionState === 'flownHere') ?? all.filter((s) => mine.has(s) && resumeBlock(s, true, true) === null).sort((a, b) => Math.sign(last(b) - last(a)) || 0)[0] ?? null;
   };

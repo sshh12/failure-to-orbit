@@ -79,6 +79,7 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
       check: () => Promise.resolve({ status: 'available' }),
       generate: () => NAMES[next++]!,
       rule: () => 'letters and digits',
+      recover: () => Promise.resolve({ ok: false, reason: 'No pilot has this code' }),
       create: async (wanted: string) => {
         asked.push(wanted);
         if (taken.includes(wanted)) throw new Error('That callsign is taken');
@@ -149,6 +150,17 @@ describe('the way to a flight on a phone', () => {
     p.link('online');
     await p.wait(0.5);
     expect(p.launches).toHaveLength(1);
+  });
+
+  it('takes a pilot who flew elsewhere to their recovery code, and launches nobody meanwhile', async () => {
+    const p = await phone({ link: 'connecting' });
+    await p.press('title-fly');
+    await p.press('launch-commit');
+    await p.press('have-pilot');
+    expect(page.uiRoot.written()).toContain('Use a recovery code');
+    p.link('online');
+    await p.wait(0.5);
+    expect(p.asked).toEqual([]);
   });
 
   it('is no longer when a suggested callsign turns out to be taken', async () => {

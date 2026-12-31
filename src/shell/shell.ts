@@ -36,7 +36,7 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { padLocationOf } from '@/core/defs/sites';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 import { pageStorage, readPrefs, writePrefs, type MenuPrefs } from './prefs';
-import { calibrateScreen, recoveryCodeCard, settingsScreen } from './settingsScreen';
+import { calibrateScreen, recoverCard, recoveryCodeCard, settingsScreen } from './settingsScreen';
 import { progressWords, type SettingsSection } from './settingsView';
 import { coastFor, mapPath, scaleBar, siteMapOf } from './siteMap';
 import { byHand, followHands, hasKeys } from './dom/hands';
@@ -1005,6 +1005,19 @@ export function createShell(deps: ShellDeps): Shell {
     byScreen = true;
   };
 
+  const { recover } = deps.identity ?? {};
+  /** The page that leads to a flight asks for the recovery code itself. */
+  const recoverHere = recover
+    ? (): void =>
+        openModal(
+          recoverCard((code) => recover.call(deps.identity, code), (code) => showNewCode(code, 'recovered'), {
+            name: 'recover',
+            title: 'Use a recovery code',
+            body: ['It brings your callsign and your ships here. The browser you have flown in shows it: Settings, under Callsign.'],
+          }),
+        )
+    : null;
+
   const screenFor = (st: ShellState): S.ScreenView | null => {
     const c = ctx();
     // (A launch that was asked for before it could be made is not made from another page.)
@@ -1034,7 +1047,7 @@ export function createShell(deps: ShellDeps): Shell {
         }
         switch (st.tab) {
           case 'play':
-            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, pilot: deps.identity?.recover ? () => (send({ type: 'tab', tab: 'settings' }), openSettingsPage('callsign')) : null, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
+            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, pilot: recoverHere, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
           case 'hangar':
             return S.vehicleScreen(c, false);
           case 'ships':
