@@ -35,13 +35,15 @@ export interface CarriedSeat {
   at?: { key: PartKey; item: string };
   /** The count of the stations they have had (`Seated.number`). */
   number: number;
+  /** Of a goal: the groups of its station it has (bits, in the profile's order). A vessel that was at rest meanwhile comes without its stations. */
+  groups?: number;
 }
 
-export const seatDoc = (s: CarriedSeat): StoredValue => ({ accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(s.craftId !== undefined ? { craftId: s.craftId } : {}), ...(s.at !== undefined ? { at: { key: { ...s.at.key }, item: s.at.item } } : {}), number: s.number });
+export const seatDoc = (s: CarriedSeat): StoredValue => ({ accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(s.craftId !== undefined ? { craftId: s.craftId } : {}), ...(s.at !== undefined ? { at: { key: { ...s.at.key }, item: s.at.item } } : {}), number: s.number, ...(s.groups !== undefined ? { groups: s.groups } : {}) });
 
 export function seatOfDoc(doc: StoredValue): CarriedSeat {
   const s = doc as unknown as CarriedSeat;
-  return { accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(typeof s.craftId === 'string' ? { craftId: s.craftId } : {}), ...(s.at !== undefined ? { at: { key: { ...s.at.key }, item: s.at.item } } : {}), number: s.number };
+  return { accountId: s.accountId, helm: s.helm, controls: { ...s.controls, translate: { ...s.controls.translate } }, sasHold: s.sasHold ? { ...s.sasHold } : null, reference: s.reference, ...(typeof s.craftId === 'string' ? { craftId: s.craftId } : {}), ...(s.at !== undefined ? { at: { key: { ...s.at.key }, item: s.at.item } } : {}), number: s.number, ...(typeof s.groups === 'number' ? { groups: s.groups } : {}) };
 }
 
 export function putCarried(host: HostImpl, vesselId: string): void {
@@ -80,7 +82,9 @@ export function seatsOf(host: HostImpl, island: Island, vesselId: string): Carri
     }
     if (seat.vesselId !== vesselId) continue;
     const own = seat.craftId !== null && seat.craftId !== helmCraft ? { craftId: seat.craftId } : {};
-    out.push({ accountId: p.principal, helm: p.principal === helm && p.kind === 'session', ...seat.hand, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number });
+    const { station } = seat;
+    const has = p.kind === 'goal' && station?.goal === p.principal ? { groups: station.drivers.reduce((bits, driver, g) => (driver === 'plan' ? bits + 2 ** g : bits), 0) } : {};
+    out.push({ accountId: p.principal, helm: p.principal === helm && p.kind === 'session', ...seat.hand, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number, ...has });
   }
   return out;
 }
@@ -111,11 +115,11 @@ export function reseat(host: HostImpl, h: HostedIsland, vesselId: string, seats:
     // (In the craft they sat in where it was not the helm's. The helm's seat was
     // made by the `add` in the helm's craft; one that sat elsewhere is put back in their own.)
     const now = h.island.seatOf(s.accountId);
-    // (What a goal has of its station came with the vessel, but where it took the seat while nobody held one.)
+    // (What a goal has of its station came with the vessel, but where that was at rest or the goal took the seat while nobody held one.)
     if (s.at !== undefined && host.u.pilots.get(s.accountId)?.kind === 'goal') {
       const vessel = h.island.member(vesselId)?.vessel;
       const part = vessel === undefined ? -1 : findPart(vessel, s.at.key);
-      if (part >= 0 && !vessel!.parts[part]!.stations?.some((x) => x.goal === s.accountId)) give({ ...at(), kind: 'engage', key: s.at.key, item: s.at.item, goal: s.accountId, groups: 0, confirm: false });
+      if (part >= 0 && !vessel!.parts[part]!.stations?.some((x) => x.goal === s.accountId)) give({ ...at(), kind: 'engage', key: s.at.key, item: s.at.item, goal: s.accountId, groups: s.groups ?? 0, confirm: false });
     }
     if (!s.helm || s.craftId !== undefined || now === null || now.number !== s.number || (s.at !== undefined && !(samePart(now.part, s.at.key) && now.item === s.at.item)))
       give({ ...at(), kind: 'station', account: s.accountId, vesselId, craftId: s.craftId ?? null, key: s.at?.key ?? null, item: s.at?.item ?? null, number: s.number });

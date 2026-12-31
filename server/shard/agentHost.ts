@@ -76,6 +76,8 @@ const SAME_WAIT_S = 30;
 /** A coast on everybody's clock that lasts longer than this, s, is waited out on rails; and it is back at the controls so long before its end. */
 const PARK_S = 180;
 const BACK_S = 60;
+/** It asks for its pad so long before it is to lift off, s: the ground there is made ready first. */
+const PAD_S = 120;
 /** With somebody aboard an input is stamped so many ticks ahead: their page has it before it is flown. */
 const STAMPED_AHEAD = 8;
 /** An owner away from the controls this long, ms, leaves the ship to its goal again. */
@@ -193,6 +195,8 @@ interface Run {
   engaged: 'no' | 'due' | 'yes';
   /** The pad it has asked for. */
   launch: boolean;
+  /** It has nothing to wait for on its pad. */
+  timely: boolean;
   refused: string | null;
   /** What it waits for is not there, and nothing here is under way to it: nobody stays awake for that. */
   lacks: boolean;
@@ -237,6 +241,9 @@ const goalOf = (ref: CraftRef): GoalId | null => (typeof ref === 'string' ? (ref
 const goalsIn = ({ after, tasks }: GoalRecord): GoalId[] => [...after, ...tasks.flatMap((t) => craftsOf(t).flatMap((ref) => goalOf(ref) ?? []))];
 const finite = (x: unknown): boolean => (typeof x === 'number' ? Number.isFinite(x) : Array.isArray(x) ? x.every(finite) : isRecord(x) ? Object.values(x).every(finite) : true);
 
+/** A craft of the vessel that is looked at, where it stands there. */
+const lookedAt = ({ vessel, env }: CraftLook, id: CraftId): CraftAt | null => (vessel.crafts.some((c) => c.craftId === id) ? indexed({ vessel, body: env.bodyId, r: vessel.r, v: vessel.v, q: vessel.q }, id) : null);
+
 const NO_BOOKINGS: Bookings = { free: () => true, book: () => null, release: () => undefined };
 const NO_LEDGER: GroundLedger = { reserve: () => true, release: () => undefined };
 
@@ -270,7 +277,7 @@ export class AgentHost implements Out {
       town: (id) => towns.now(id)?.doc ?? null, empty: (...at) => this.empty(...at),
     };
     this.pilot = {
-      defs, system, world: (by) => worldOf(world, by), plan: deps.plan ?? planned, bookings, ground: deps.ground ?? NO_LEDGER,
+      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id) }, by), plan: deps.plan ?? planned, bookings, ground: deps.ground ?? NO_LEDGER,
       enter: (by, { settlement, op }) => {
         const answer = towns.ask(by, settlement, op);
         return answer.ok ? null : answer.reason;
@@ -509,13 +516,11 @@ export class AgentHost implements Out {
     const mine = this.mineOf(owner, enter);
     const no = this.refusal(owner, tasks, mine, enter);
     if (no !== null) return no;
-    const look = enter?.kind === 'craft' ? this.deps.stand(enter) : null;
-    if (typeof look === 'string') return look;
-    const launched = look === null || enter?.kind !== 'craft' ? null : this.loadsIn(look.vessel.crafts.map((c) => ({ craftId: c.craftId, vehicleId: c.vehicle.id })), enter);
-    const crafts = this.crafts(owner, look?.vessel.crafts[look.craft]!.craftId ?? mine, launched);
-    const entered = settleEntered(tasks, crafts);
-    const settled = entered.waits === null ? settleTask(entered.tasks, 0, crafts) : entered;
-    if (settled.waits !== null) return settled.waits;
+    const pad = enter?.kind === 'craft' ? this.asLaunched(owner, tasks, enter) : null;
+    if (typeof pad === 'string') return pad;
+    const look = pad?.look ?? null;
+    const settled = pad ?? this.firstOf(tasks, this.crafts(owner, mine, null));
+    if (typeof settled === 'string') return settled;
     const first = settled.tasks[0]!;
     const craft = idOf(first);
     const barred = look !== null || craft === null ? null : this.no(owner, craft);
@@ -526,6 +531,22 @@ export class AgentHost implements Out {
     const by = this.of(owner).find((r) => !isOver(r) && look === null && shipOf(r) === craft)?.record.id ?? '';
     this.answered(askPlan(this.pilot, { by, books: false }, at, first.goal, (e) => this.broke(null, e)), (answer) => this.say(owner, { goal: null, cmdId, answer }));
     return null;
+  }
+
+  /** The first of these tasks with its craft by their ids; or what it waits for. */
+  private firstOf(tasks: readonly Task[], crafts: Crafts): { tasks: Task[] } | string {
+    const entered = settleEntered(tasks, crafts);
+    const { tasks: settled, waits } = entered.waits === null ? settleTask(entered.tasks, 0, crafts) : entered;
+    return waits ?? { tasks: settled };
+  }
+
+  /** The same for a launch, and its ship as it will stand on its pad; or why it cannot. */
+  private asLaunched(owner: AccountId, tasks: readonly Task[], enter: Launch): { look: CraftLook; tasks: Task[] } | string {
+    const look = this.deps.stand(enter);
+    if (typeof look === 'string') return look;
+    const { crafts } = look.vessel;
+    const settled = this.firstOf(tasks, this.crafts(owner, crafts[look.craft]!.craftId, this.loadsIn(crafts.map((c) => ({ craftId: c.craftId, vehicleId: c.vehicle.id })), enter)));
+    return typeof settled === 'string' ? settled : { ...settled, look };
   }
 
   private answered(answer: PlanAnswer | Promise<PlanAnswer>, then: (answer: PlanAnswer) => void): void {
@@ -933,7 +954,7 @@ export class AgentHost implements Out {
       return this.because(run, first === undefined ? 'It waits for a goal that was called off.' : first.record.state === 'failed' ? 'It waits for a goal that has failed.' : 'It waits for another goal to be done.');
     }
     run.lacks = false;
-    if (isParked(run) && this.up < record.dueUpMs! && this.aboard(findCraft(u, record.craft!)!.rec.id).length === 0) return;
+    if (isParked(run) && this.up < record.dueUpMs! && (record.craft === null || this.aboard(findCraft(u, record.craft)!.rec.id).length === 0)) return;
     if (launch !== null) {
       const lacked = this.lackedAtLaunch(run);
       if (lacked !== null) return this.lacking(run, lacked);
@@ -943,7 +964,8 @@ export class AgentHost implements Out {
     if ('no' in settled) return this.end(run, 'failed', settled.no);
     if ('waits' in settled) return this.lacking(run, settled.waits);
     if ([...this.going].some((r) => r !== run && shipOf(r) === settled.craft && (r.flight !== null || (r.record.owner === record.owner && isParked(r))))) return this.lacking(run, HAS_GOAL);
-    if (!this.turnFor(run)) return this.queues(run);
+    // (On its pad it is in the way of those that wait for one: they may be the very goals whose turn it is.)
+    if (!this.keepsPad(run) && !this.turnFor(run)) return this.queues(run);
     this.board(run, settled);
   }
 
@@ -1018,12 +1040,39 @@ export class AgentHost implements Out {
       return;
     }
     run.groundSince = null;
+    if (!run.timely) return this.timed(run, enter);
     actFor(u, record.id, record.owner);
     run.refused = null;
     const no = launch(record.id, enter);
     if (no !== null) return this.end(run, 'failed', no);
     this.took(run);
     run.launch = true;
+  }
+
+  /** Until the ground has turned under its orbit it waits without a rocket: no pad is lent for that long. */
+  private timed(run: Run, enter: Launch): void {
+    const { record } = run;
+    const turn = ++run.turn;
+    const goes = (): void => {
+      run.timely = true;
+      record.dueUpMs = null;
+      this.arm(run);
+    };
+    // (Who has chosen the time of the launch has it; and what stands in its way is told by the launch itself.)
+    const at = enter.slot.kind === 'live' ? this.asLaunched(record.owner, record.tasks, enter) : null;
+    if (at === null || typeof at === 'string') return goes();
+    run.asked = { cmdId: null, instead: null };
+    this.answered(askPlan(this.pilot, { by: record.id, books: false }, at.look, at.tasks[0]!.goal, (e) => this.broke(run, e)), (answer) => {
+      if (this.runs.get(record.id) !== run || run.turn !== turn) return;
+      run.asked = null;
+      const first = answer.ok ? answer.plan.legs[0] : undefined;
+      const wait = first?.exit.landed === true && first.clock.until !== null ? secondsOf(first.clock.until - at.look.tick) : 0;
+      if (wait < PARK_S) return goes();
+      record.dueUpMs = this.up + (wait - PAD_S) * 1000;
+      this.because(run, 'Waits for its time.');
+      this.arm(run);
+      this.touch(run);
+    });
   }
 
   /** What the directory says to a goal that asked for a pad. */
@@ -1295,7 +1344,7 @@ export class AgentHost implements Out {
 
 function newRun(record: GoalRecord): Run {
   return {
-    record, flight: null, first: null, asked: null, turn: 0, dueTick: null, manned: false, engaged: 'no', launch: false, refused: null, lacks: false, keptOut: null, loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
+    record, flight: null, first: null, asked: null, turn: 0, dueTick: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
     wishes: 0, partedUntil: -Infinity, parts: 0, wait: null, left: null, change: null, savedUp: -Infinity, dirty: false,
   };
 }

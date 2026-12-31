@@ -47,8 +47,8 @@ export interface GroundLedger {
 
 export interface PilotDeps {
   defs: DefLibrary;
-  /** The universe as somebody sees it: what they have booked themselves is free for them. */
-  world: (by: PrincipalId) => PlanWorld;
+  /** The universe as somebody sees it: what they have booked themselves is free for them, and what they look at is there, though it stands in a hangar yet. */
+  world: (by: PrincipalId, look: CraftLook) => PlanWorld;
   system: BodySystem;
   plan: Planner;
   bookings: Bookings;
@@ -132,7 +132,7 @@ export function askPlan(deps: PilotDeps, { by, books: takes }: Asker, look: Craf
   };
   try {
     const state = stateOf(look.vessel, look.env, look.tick, look.craft);
-    const answer = deps.plan(state, caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world(by), goal, look.tick);
+    const answer = deps.plan(state, caps ?? capabilitiesOf(deps.defs, look.vessel, look.craft), deps.world(by, look), goal, look.tick);
     return answer instanceof Promise ? answer.then(take).catch(failed) : take(answer);
   } catch (e) {
     return failed(e);
