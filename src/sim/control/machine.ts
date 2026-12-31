@@ -5,7 +5,7 @@
 import type { ActionDef, ControlProfile } from '@/core/contracts/control';
 import { SAS_MODES, SAS_TARGET_MODES, type SasMode } from '@/core/contracts/controls';
 import type { SimEvent } from '@/core/contracts/sim';
-import { legsDeployed, setFineControl, setRcsEnabled, toggleLegs, toggleLights } from '../vessel/staging';
+import { legsDeployed, setFineControl, setRcsEnabled, thrustersAnswer, toggleLegs, toggleLights } from '../vessel/staging';
 import { structureOf } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 import { attitude } from './laws/attitude';
@@ -49,7 +49,7 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   },
   rcs: {
     whole: true,
-    read: (vessel) => (vessel.rcsEnabled ? 1 : 0),
+    read: (vessel) => (thrustersAnswer(vessel) ? 1 : 0),
     write: (vessel, _craft, value) => (setRcsEnabled(vessel, value !== 0), null),
   },
   fine: {
