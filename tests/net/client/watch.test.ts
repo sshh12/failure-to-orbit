@@ -13,8 +13,8 @@ import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { fliesIn, toOrbit, waits } from '../../../bots/pilots';
 import { KESTREL, PELICAN, STILL } from '../../unit/client/meetScene';
-import { makeShardRig, type ShardRig } from '../client/harness/shard';
-import { library, profileOf, World, type Bot } from '../client/harness/world';
+import { makeShardRig, type ShardRig } from './harness/shard';
+import { library, profileOf, World, type Bot } from './harness/world';
 
 const LAUNCH = 'fleet-solstice-kestrel';
 const HOME = 'earth';

@@ -20,7 +20,7 @@ const shard = option('shard');
 const deadline = Date.now() + Number(option('minutes')) * 60_000;
 const files = (process.env.FILES ?? '').split(/[\s,]+/).filter(Boolean);
 
-/** Of a test that names no limit of its own: these machines take a few times as long as the one the limits were set on. */
+/** For a unit test that names no limit of its own: these machines take a few times as long as the one the limits were set on. */
 const PATIENT = '--testTimeout=180000';
 const NET = { NET: '1', NET_WITHOUT_STACK: '1' };
 /** `[name, arguments, environment]` of each vitest run: files of different suites need runs of their own (vitest.config.ts). */
@@ -30,10 +30,10 @@ const runs = {
   files: () => {
     const isNet = (f) => f.startsWith('tests/net/');
     const parts = [
-      ['units', files.filter((f) => !isNet(f)), {}],
+      ['units', files.filter((f) => !isNet(f)), {}, PATIENT],
       ['net', files.filter(isNet), NET],
     ];
-    return parts.filter(([, list]) => list.length > 0).map(([name, list, env]) => [name, [...list, PATIENT], env]);
+    return parts.filter(([, list]) => list.length > 0).map(([name, list, env, ...more]) => [name, [...list, ...more], env]);
   },
 }[suite]?.();
 if (!runs || runs.length === 0) {
@@ -65,7 +65,7 @@ for (const r of runs) {
   ok &&= passed;
   const lines = [`### ${name} ${shard ?? ''}: ${passed ? 'passed' : 'FAILED'}`];
   if (report) {
-    lines.push(`${report.passed} passed, ${report.failed.length} failed, ${report.skipped.length} NOT RUN here (no planet data, no graphics)`);
+    lines.push(`${report.passed} passed, ${report.failed.length} failed, ${report.skipped.length} NOT RUN here (no planet data, no graphics, or a limit of speed)`);
     if (!report.done) lines.push('', 'Stopped before its end, while these ran:', ...report.running.map((f) => `- ${f}`));
     if (report.skipped.length > 0) lines.push('', 'Not run:', ...report.skipped.map((s) => `- ${s.file}: ${s.name}`));
     if (report.passed === 0) {

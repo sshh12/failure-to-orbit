@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fails if any secret value from .env appears in a file that is tracked by git, is about to be tracked
+ * Fails if any secret value from .env appears in the name or contents of a file that is tracked by git, is about to be tracked
  * (untracked and not ignored), or is shipped to the browser (public/**, dist/**). Lead-owned.
  *
  *   node tools/dev/check-secrets.mjs        (also part of `npm run check`)
@@ -68,18 +68,29 @@ if (secrets.length === 0) {
 const hits = [];
 let scanned = 0;
 
-function scan(name, data) {
+const isIn = (file) => secrets.filter((s) => file.includes(s.needle.toString('utf8')));
+
+/** (A name that holds a value is not printed.) */
+function scanName(file) {
+  for (const s of isIn(file)) hits.push(`the name of a file contains the value of ${s.name}`);
+}
+
+function scan(told, file, data) {
   scanned++;
+  const name = isIn(file).length === 0 ? told : '(a file whose name holds one too)';
   for (const s of secrets) if (data.includes(s.needle)) hits.push(`${name}: contains the value of ${s.name}`);
 }
 
 const commit = process.argv.find((a) => a.startsWith('--unpublished='))?.slice('--unpublished='.length);
 if (commit) {
-  for (const o of unpublished(repoRoot, commit).objects) scan(o.name, o.data);
+  const { names, objects } = unpublished(repoRoot, commit);
+  names.forEach(scanName);
+  for (const o of objects) scan(o.name, o.path, o.data);
 } else {
   const candidates = new Set([...gitFiles(), ...walk(path.join(repoRoot, 'public'), []), ...walk(path.join(repoRoot, 'dist'), [])]);
   candidates.delete('.env');
   for (const rel of candidates) {
+    scanName(rel);
     const file = path.join(repoRoot, rel);
     let st;
     try {
@@ -87,12 +98,12 @@ if (commit) {
     } catch {
       continue;
     }
-    if (st.isFile() && st.size <= MAX_BYTES) scan(rel, fs.readFileSync(file));
+    if (st.isFile() && st.size <= MAX_BYTES) scan(rel, rel, fs.readFileSync(file));
   }
 }
 
 if (hits.length > 0) {
-  console.error(`check-secrets: FAILED - ${hits.length} file(s) contain a secret from .env:`);
+  console.error(`check-secrets: FAILED - ${hits.length} finding(s) of a secret from .env:`);
   for (const h of hits) console.error(`  ${h}`);
   console.error('Remove the value (and rotate the key if the file was ever committed or shipped).');
   process.exit(1);

@@ -6,11 +6,13 @@
  *   node tools/dev/remote.mjs --suite=slow [<commit>]         the slow tests, an hour or two
  *   node tools/dev/remote.mjs --files=<a.test.ts>,<b.test.ts> [<commit>]
  *
- * Prints what failed, with its message, and which tests did not run there (no planet data, no graphics); exits 0 when
- * all passed, 1 when not, 2 when nothing was started. The commit goes up as the branch check/<sha>, deleted afterwards.
+ * HEAD is that of the worktree this file lies in, wherever the caller stands.
+ *
+ * Prints what failed, with its message, and which tests did not run there (no planet data, no graphics, limits of speed); exits 0 when
+ * all passed, 1 when not, 2 when there was no run. The commit goes up as the branch check/<sha>, deleted afterwards.
  *
  * THE REPOSITORY IS PUBLIC: what is pushed is published for good, whatever is deleted later. So everything the push would
- * add, each version of each file, is searched for secrets first.
+ * add, each version of each file and its name, is searched for secrets first.
  *
  * Whoever asks for the same tests of the same commit gets the same run, also one that has ended; `--again` starts another.
  * The mission and the suites that need a stack or a browser cannot run there at all, and are refused.
@@ -23,6 +25,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repoRoot } from './mainCheckout.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WORKFLOW = '.github/workflows/ci.yml';
@@ -47,7 +50,7 @@ function refuse(message) {
 const safe = (text) => text.replace(/https?:\/\/(?!127\.|localhost)\S+/g, '<address>').replace(/\b(gh[pousr]|github_pat)_\w+/g, '<token>').trim();
 
 function call(command, args, input) {
-  const res = spawnSync(command, args, { encoding: 'utf8', input, maxBuffer: 1 << 28, windowsHide: true });
+  const res = spawnSync(command, args, { cwd: repoRoot, encoding: 'utf8', input, maxBuffer: 1 << 28, windowsHide: true });
   return { ok: res.status === 0, out: res.stdout ?? '', err: safe(res.stderr || res.error?.message || '') };
 }
 
@@ -93,7 +96,9 @@ const NO_PLANETS = 'every mission test flies over the baked planets, which GitHu
 if (suite === 'mission' || files.some((f) => f.startsWith('tests/mission/'))) refuse(NO_PLANETS);
 if (!['fast', 'slow', 'files'].includes(suite)) refuse(`no suite ${suite}`);
 
-const dirty = must('git', ['status', '--porcelain']).trimEnd();
+const status = call('git', ['status', '--porcelain']);
+if (!status.ok) refuse(status.err);
+const dirty = status.out.trimEnd();
 if (dirty !== '') refuse(`uncommitted work would not be tested; commit it first:\n${dirty.split('\n').slice(0, 10).join('\n')}`);
 const rev = call('git', ['rev-parse', '--verify', '-q', `${named[0] ?? 'HEAD'}^{commit}`]);
 if (!rev.ok) refuse(`${named[0]} names no commit`);
@@ -196,9 +201,9 @@ function tell(run) {
     if (j.conclusion === 'cancelled' || (j.name.startsWith('tests') && failed.length > 0)) console.log(`job "${j.name}": ${j.conclusion}`);
     else console.log(`job "${j.name}": ${j.conclusion}, and the end of its log:\n${indent(logOf(run.id, j.id))}`);
   }
-  if (suite !== 'fast' && failed.length > 0) console.log('A slow test that measures speed, or holds a flight to its recording bit for bit (made on Windows), may fail there alone: run its file here before you believe it.');
+  if (failed.length > 0) console.log('A test that failed over a time in real milliseconds, or in the last digits of a number recorded on Windows, may fail there alone: run its file here before you believe it.');
   if (skipped.size > 0) {
-    console.log(`NOT RUN there, so neither passed nor failed (no planet data, no graphics, or a switch of their own):`);
+    console.log(`NOT RUN there, so neither passed nor failed (no planet data, no graphics, a limit of speed, or a switch of their own):`);
     for (const [file, list] of skipped) console.log(`    ${file}: ${list.length}`);
   }
   const count = (of) => told.reduce((n, r) => n + of(r), 0);
@@ -209,14 +214,16 @@ function tell(run) {
 
 // -----------------------------------------------------------------------------------------------------------------
 
+say(`${short} ${git('log', '-1', '--format=%s', sha)} (${named[0] ?? `HEAD of ${git('branch', '--show-current') || 'no branch'} in ${path.basename(repoRoot)}`})`);
 for (const scan of ['check-secrets.mjs', '../../deploy/ci/secret-patterns.mjs']) {
   const res = call(process.execPath, [path.join(here, scan), `--unpublished=${sha}`]);
   if (!res.ok) refuse(`${short} must not be published:\n${res.err}`);
   say(res.out.trim());
 }
 
+let run = null;
 try {
-  const run = await alone(async () => {
+  run = await alone(async () => {
     const same = runsOfCommit().filter((r) => r.display_title === title);
     const going = same.find((r) => !over(r));
     if (going) return say(`joining run ${going.id}, which is under way`), going;
@@ -230,5 +237,10 @@ try {
   await alone(removeBranch);
 } catch (e) {
   console.error(`remote: ${safe(e.message)}`);
-  process.exitCode ??= 1;
+  process.exitCode ??= run ? 1 : 2;
+  if (!run) {
+    // (It may have failed after the push.)
+    await alone(removeBranch).catch((again) => console.error(`remote: ${branch} may still be there: ${safe(again.message)}`));
+    console.error('remote: there is no run to wait for');
+  }
 }
