@@ -2,10 +2,10 @@
  * Many craft in one scene: what of each the vessel feature hands to the mesh batches - nothing of a craft out of
  * the picture, body-fixed items of one at rest, one model of one that is far away.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { firstPresentableVehicleId } from '@/core/access/presentable';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { CameraState, FrameContext, LocalLight, ModelData, RenderContext } from '@/core/contracts/render';
+import type { CameraState, FrameContext, LocalLight, ModelData, PbrMaterialDef, RenderContext } from '@/core/contracts/render';
 import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
@@ -15,6 +15,7 @@ import { registerCore, type CoreApi } from '@/render/core/coreApi';
 import { buildBodyPoses, buildProjection, buildVesselPoses } from '@/render/core/frame/math';
 import type { InstanceLook } from '@/render/core';
 import { directModelSource } from '@/render/vehicle/modelSource';
+import { canBeDrawn } from '@/render/vehicle/parts';
 import { createVesselVisualFeature, type VesselVisualOptions } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
 
@@ -27,6 +28,7 @@ interface Drawn {
   tipBefore: Vec3;
   bodyFixed: boolean;
   tint: InstanceLook['tint'];
+  materials: readonly PbrMaterialDef[];
 }
 
 let defs: DefLibrary;
@@ -39,6 +41,8 @@ beforeAll(async () => {
   parts = vesselPartSnapshots(assembleVessel(defs, firstPresentableVehicleId(defs)!, { craft: { craftId: 'craft-1', ownerId: null, name: 'one', joinedTick: 0 } }));
 });
 
+const partsOf = (vehicle: string): PartSnapshot[] => vesselPartSnapshots(assembleVessel(defs, vehicle, { craft: { craftId: 'craft-1', ownerId: null, name: 'one', joinedTick: 0 } }));
+
 /** The feature over a store that writes down what each batch is given. */
 function crowd(options: VesselVisualOptions = {}) {
   let drawn: Drawn[] = [];
@@ -46,15 +50,15 @@ function crowd(options: VesselVisualOptions = {}) {
     createModel: (data: ModelData) => {
       const { min, max } = data.lods[0]!.bounds;
       const boundsCenter = min.map((v, i) => (v + max[i]!) / 2);
-      return { name: data.name, lodCount: data.lods.length, boundsCenter, boundsRadius: Math.hypot(...max.map((v, i) => v - min[i]!)) / 2, triangles: data.lods.map((l) => l.indices.length / 3), requestTextures() {}, destroy() {} };
+      return { name: data.name, materials: data.materials, lodCount: data.lods.length, boundsCenter, boundsRadius: Math.hypot(...max.map((v, i) => v - min[i]!)) / 2, triangles: data.lods.map((l) => l.indices.length / 3), requestTextures() {}, destroy() {} };
     },
     createBatch: (batch: string) => ({
       begin() {
         drawn = drawn.filter((d) => d.batch !== batch);
       },
-      addRows(model: { name: string }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook) {
+      addRows(model: { name: string; materials: readonly PbrMaterialDef[] }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook) {
         const tip = (m: Float64Array): Vec3 => ({ x: m[1]! + m[3]!, y: m[5]! + m[7]!, z: m[9]! + m[11]! });
-        drawn.push({ batch, model: model.name, at: { x: rows[3]!, y: rows[7]!, z: rows[11]! }, tip: tip(rows), tipBefore: tip(prev), bodyFixed: look.bodyFixed, tint: look.tint });
+        drawn.push({ batch, model: model.name, at: { x: rows[3]!, y: rows[7]!, z: rows[11]! }, tip: tip(rows), tipBefore: tip(prev), bodyFixed: look.bodyFixed, tint: look.tint, materials: model.materials });
       },
       finish() {},
       destroy() {},
@@ -229,5 +233,124 @@ describe('a crowd of craft', () => {
     expect(new Set(c.of('vehicle').map((d) => d.tint))).toEqual(new Set([red]));
     await c.settle({ distance: 8000 });
     expect(c.of('vehicle').map((d) => [d.model, d.tint])).toEqual([['far', red]]);
+  });
+});
+
+describe('a craft drawn from the looks of its parts', () => {
+  it('nothing is built for a craft that is too far away to be seen; nearer by, all of it is', async () => {
+    const c = crowd();
+    for (let i = 0; i < 5; i++) c.frame({ distance: 2e5 });
+    expect([c.feature.stats.building, c.feature.stats.culled]).toEqual([0, 1]);
+    await c.settle({ distance: 400 });
+    expect(c.of('vehicle').length).toBeGreaterThan(0);
+  });
+
+  it('every vehicle of the library has something to draw for each of its parts', () => {
+    for (const v of Object.values(defs.vehicles)) for (const p of v.parts) expect(canBeDrawn(defs.parts[p.def]), `${v.id}: ${p.def}`).toBe(true);
+  });
+
+  it('a craft is drawn without a part nobody can draw, and the page says so once', async () => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const c = crowd();
+    const odd = [...parts, { ...parts[0]!, instanceId: 'odd', def: 'a-part-of-tomorrow' }];
+    await c.settle({ distance: 100, parts: odd });
+    const drawn = c.of('vehicle').length;
+    await c.settle({ distance: 100 });
+    expect(drawn).toBe(c.of('vehicle').length);
+    await c.settle({ distance: 100, parts: odd });
+    expect(said.mock.calls.map((call) => String(call[0])).filter((text) => text.includes('a-part-of-tomorrow'))).toHaveLength(1);
+    said.mockRestore();
+  });
+
+  it('a jet stands in the colours its look names, near and far, and not in white', async () => {
+    const jet = partsOf('carrier-jet');
+    const c = crowd();
+    const { paint } = defs.parts[jet[0]!.def]!.look!;
+    const colours = Object.values(paint).map((slot) => defs.materials!.paints[slot.default]!.color);
+    await c.settle({ distance: 25, parts: jet });
+    const near = c.of('vehicle').flatMap((d) => d.materials.map((m) => m.baseColor));
+    for (const colour of colours) expect(near).toContainEqual(colour);
+    expect(near).not.toContainEqual([1, 1, 1]);
+    await c.settle({ distance: 3000, parts: jet });
+    expect(c.of('vehicle').map((d) => d.model)).toEqual(['far']);
+    expect(c.of('vehicle')[0]!.materials.map((m) => m.baseColor.map((x) => x.toFixed(3)))).toContainEqual(colours[0]!.map((x) => x.toFixed(3)));
+  });
+
+  it('what moves on a jet is drawn as long as the jet is large enough for its level, however small it is by itself', async () => {
+    const jet = partsOf('carrier-jet');
+    const c = crowd();
+    const joints = (): Set<string> => new Set(c.of('vehicle').map((d) => /\.([^|]+)\|/.exec(d.model)?.[1]).filter((j) => j !== undefined));
+    await c.settle({ distance: 25, parts: jet });
+    const all = joints();
+    expect(all.size).toBeGreaterThan(15);
+    // (The jet is some 150 pixels long here and the smallest of its pieces two. The rods of its ladder are finer than a pixel.)
+    await c.settle({ distance: 110, parts: jet });
+    expect([...all].filter((j) => !joints().has(j))).toEqual(['ladder']);
+  });
+
+  it('whoever sits in a jeep looks out: its panes are drawn to an eye outside and not to one inside', async () => {
+    const jeep = partsOf('jeep');
+    const c = crowd();
+    const panes = (): number => c.of('vehicle').filter((d) => d.model.includes('|pane')).length;
+    for (const atRest of [false, true]) {
+      await c.settle({ distance: 8, parts: jeep, atRest });
+      expect(panes()).toBeGreaterThan(0);
+      const others = c.of('vehicle').length - panes();
+      await c.settle({ distance: 0.4, parts: jeep, atRest });
+      expect([panes(), c.of('vehicle').length]).toEqual([0, others]);
+    }
+  });
+
+  it('whoever stands beside a jet sees its canopy, and whoever is in a room of a craft looks out of every window of it', async () => {
+    /** The craft moved so that the eye, at the craft's origin, is at a point of its first part. */
+    const seenFrom = (craft: PartSnapshot[], [x, y, z]: readonly number[]): PartSnapshot[] => {
+      const { localPos, localRot } = craft[0]!;
+      const eye = v3.add(localPos, quat.rotate(localRot, { x: x!, y: y!, z: z! }));
+      return craft.map((p) => ({ ...p, localPos: v3.sub(p.localPos, eye) }));
+    };
+    const c = crowd();
+    const panes = async (parts: PartSnapshot[]): Promise<number> => {
+      await c.settle({ distance: 0.001, parts });
+      return c.of('vehicle').filter((d) => d.model.includes('|pane')).length;
+    };
+    const formOf = (craft: PartSnapshot[]) => defs.parts[craft[0]!.def]!.form!;
+    const roomOf = (craft: PartSnapshot[]) => formOf(craft).zones[0]!.pieces[0]!.at;
+    const jet = partsOf('carrier-jet');
+    expect(await panes(seenFrom(jet, [3, 4.75, -0.4]))).toBeGreaterThan(0);
+    expect(await panes(seenFrom(jet, roomOf(jet)))).toBe(0);
+    // (Nor is the sight before the pilot's eyes a dark plate.)
+    const clear = () => c.of('vehicle').filter((d) => d.materials.some((m) => m.name.endsWith('glass-clear')));
+    expect(clear()).toEqual([]);
+    // (Its doors are parts of their own.)
+    const home = partsOf('module-hab');
+    expect(await panes(seenFrom(home, [0, 0, 20]))).toBeGreaterThan(1);
+    expect(await panes(seenFrom(home, roomOf(home)))).toBe(0);
+    // Who steers a boat from her open bridge looks over the foredeck and through no dark glass; who is below has the lamps of the cabin.
+    const boat = partsOf('rescue-boat');
+    expect(await panes(seenFrom(boat, formOf(boat).stations.find((s) => s.id.startsWith('bridge'))!.eye))).toBe(0);
+    expect(await panes(seenFrom(boat, roomOf(boat)))).toBe(0);
+    expect(clear().filter((d) => d.model.includes('|cabin'))).not.toEqual([]);
+    // Who lands the jets stands in the open at the edge of the deck and sees the windows of the ship.
+    const ship = partsOf('fleet-carrier');
+    expect(await panes(seenFrom(ship, formOf(ship).stations.find((s) => s.id === 'lso')!.eye))).toBeGreaterThan(1);
+    // On the ladder of a lander one stands between its legs, and in no room of it.
+    const lander = partsOf('heavy-lander').filter((p) => p.def.startsWith('straddle')).sort((a) => (a.def === 'straddle-legs' ? -1 : 1));
+    expect(await panes(seenFrom(lander, [3.15, 3, 2.4]))).toBeGreaterThan(0);
+  });
+
+  it('a round plate no larger than a table is round for as long as one can see that it is', async () => {
+    const c = crowd();
+    const plate = partsOf('module-hab').filter((p) => p.def === 'cargo-top');
+    expect(plate).toHaveLength(1);
+    await c.settle({ distance: 10, parts: plate });
+    expect(c.of('vehicle').map((d) => d.model)).toEqual(['cargo-top.|.lod0']);
+  });
+
+  it('a pane casts no shadow, and the shadow of a ship as long as a street is that of the ship drawn', async () => {
+    const c = crowd();
+    await c.settle({ distance: 300, parts: partsOf('fleet-carrier') });
+    const cast = c.of('vehicle-casters-coarse').map((d) => d.model);
+    expect(cast.filter((m) => m.includes('|pane'))).toEqual([]);
+    expect(cast.filter((m) => m.startsWith('carrier-hull.|.'))).toEqual(['carrier-hull.|.lod0']);
   });
 });

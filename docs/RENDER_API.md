@@ -69,9 +69,12 @@ A ship is data too: `data/defs/vehicles/<id>.json` names an assembly of parts, a
   until somebody makes it.
 - A generator builds the part's meshes from its parameters. Register one with `registerGenerator` and import it from
   `src/render/vehicle/parts/index.ts`. Reuse an existing one if you can (`engine.liquid`, the stage and tank builders).
-- **A vehicle is presentable only when every one of its parts has a look.** `src/core/access/presentable.ts` decides this
-  and nothing else does. The menu offers only presentable vehicles, and a vessel that is not presentable is not drawn at
-  all: no hull, plume or cabin. `VesselVisualFeature.status()` names the parts that are missing.
+- A part of `data/defs/things` needs no generator: `parts/kit.ts` makes its models from its `look.json` in four levels of
+  detail, one model for each joint and room, and poses them by the joints of its form. A form without a look is drawn as
+  its solids, in grey.
+- **A craft is drawn from the parts that have a visual or a form.** A part with neither is left out and named in the page's
+  log, once, and in `VesselVisualFeature.status()`. What the menu offers is another question: a vehicle is *presentable*
+  when every part has a `visual`, and `src/core/access/presentable.ts` alone decides that.
 
 A generator (`PartGenerator` in `parts/types.ts`) returns:
 

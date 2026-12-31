@@ -29,6 +29,13 @@ export interface PartModel extends ModelData {
   lods: BuiltMesh[];
   /** Projected-size thresholds for the LOD switches (render core default when absent). */
   lodPixels?: readonly number[];
+  /** Smaller than this, px, it is not drawn, and is no part of the far model. Absent: it always is. */
+  leastPixels?: number;
+  /** Which LODs are drawn into the fine and into the coarse shadow cascades. Absent: the second and the last. */
+  casters?: readonly [fine: number, coarse: number];
+  /** Of a part made from its look (./kit.ts): the level each LOD was made at, and what of the look it is. */
+  levels?: readonly number[];
+  piece?: { joint: string | null; zone: string | null; pane: boolean };
 }
 
 /** Presentation state the feature keeps per part instance (history the snapshot does not carry). */
@@ -133,6 +140,8 @@ export interface PoseOpts {
   soot?: number;
   frost?: number;
   scale?: Vec3Tuple;
+  /** Glass one looks out through: not drawn while the eye is within the part. */
+  pane?: boolean;
 }
 
 /** Receives one draw item: model name, position and rotation in the part frame (null = identity). */

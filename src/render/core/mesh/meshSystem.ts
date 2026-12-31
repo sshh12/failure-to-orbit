@@ -493,8 +493,10 @@ interface GpuMaterial {
 }
 
 interface GpuLod {
-  buffers: GPUBuffer[];
-  index: GPUBuffer;
+  /** All of the mesh in one buffer: its attributes one after the other (`at`, by vertex slot), then its indices. */
+  buffer: GPUBuffer;
+  at: readonly number[];
+  indexAt: number;
   indexCount: number;
   groups: MeshData['groups'];
 }
@@ -631,10 +633,16 @@ export function createMeshSystem(args: {
     });
   });
 
-  const vertexBuffer = (label: string, data: ArrayBufferView<ArrayBuffer>, usage: GPUBufferUsageFlags): GPUBuffer => {
-    const b = createBufferChecked(device, { label, size: Math.max(16, Math.ceil(data.byteLength / 4) * 4), usage: usage | GPUBufferUsage.COPY_DST }, reportError);
-    device.queue.writeBuffer(b, 0, data);
-    return b;
+  const meshBuffer = (label: string, arrays: readonly ArrayBufferView<ArrayBuffer>[]): { buffer: GPUBuffer; at: number[] } => {
+    let size = 0;
+    const at = arrays.map((a) => {
+      const start = size;
+      size += Math.ceil(a.byteLength / 4) * 4;
+      return start;
+    });
+    const buffer = createBufferChecked(device, { label, size: Math.max(16, size), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST }, reportError);
+    arrays.forEach((a, i) => device.queue.writeBuffer(buffer, at[i]!, a));
+    return { buffer, at };
   };
 
   const textureRefs = (m: GpuMaterial): TextureRef[] => {
@@ -682,19 +690,8 @@ export function createMeshSystem(args: {
       const lods: GpuLod[] = data.lods.map((mesh, li) => {
         const vcount = mesh.positions.length / 3;
         const masks = mesh.masks ?? new Uint8Array(vcount * 4).fill(255).map((x, i) => (i % 4 === 0 ? 0 : x));
-        const label = `mesh.${data.name}.lod${li}`;
-        return {
-          buffers: [
-            vertexBuffer(`${label}.pos`, mesh.positions as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.nrm`, mesh.normals as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.tan`, mesh.tangents as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.uv`, mesh.uvs as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.mask`, masks as Uint8Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-          ],
-          index: vertexBuffer(`${label}.idx`, mesh.indices as Uint32Array<ArrayBuffer>, GPUBufferUsage.INDEX),
-          indexCount: mesh.indices.length,
-          groups: mesh.groups,
-        };
+        const { buffer, at } = meshBuffer(`mesh.${data.name}.lod${li}`, [mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, masks, mesh.indices] as ArrayBufferView<ArrayBuffer>[]);
+        return { buffer, at, indexAt: at[5]!, indexCount: mesh.indices.length, groups: mesh.groups };
       });
       const materials: GpuMaterial[] = data.materials.map((def) => {
         const u = new Float32Array(20);
@@ -728,10 +725,7 @@ export function createMeshSystem(args: {
           return (model.texturesSeen ??= Promise.all(materials.flatMap((m) => textureRefs(m).map((r) => r.seen))).then(() => undefined));
         },
         destroy() {
-          for (const l of lods) {
-            for (const buf of l.buffers) buf.destroy();
-            l.index.destroy();
-          }
+          for (const l of lods) l.buffer.destroy();
           for (const m of materials) m.buffer.destroy();
         },
       };
@@ -922,8 +916,8 @@ export function createMeshSystem(args: {
               let j = i + 1;
               while (j < g.count && g.flags[j]! & 1) j++;
               if (!bound) {
-                for (let b = 0; b < lod.buffers.length; b++) pass.setVertexBuffer(b, lod.buffers[b]!);
-                pass.setIndexBuffer(lod.index, 'uint32');
+                for (let b = 0; b < VERTEX_LAYOUT.length; b++) pass.setVertexBuffer(b, lod.buffer, lod.at[b]!);
+                pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
                 bound = true;
               }
               for (const mg of lod.groups) {
@@ -1022,9 +1016,9 @@ export function createMeshSystem(args: {
                   pass.setPipeline(cut ? shadowCutoutPipeline.get() : shadowPipeline.get());
                   pass.setBindGroup(2, bindGroup);
                   if (cut) pass.setBindGroup(3, materialBindGroup(mat));
-                  pass.setVertexBuffer(0, lod.buffers[0]!);
-                  if (cut) pass.setVertexBuffer(1, lod.buffers[3]!);
-                  pass.setIndexBuffer(lod.index, 'uint32');
+                  pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
+                  if (cut) pass.setVertexBuffer(1, lod.buffer, lod.at[3]!);
+                  pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
                   pass.drawIndexed(mg.count, j - i, mg.start, 0, g.first + i);
                 }
                 // The next opaque model rebinds the plain pipeline.
@@ -1037,8 +1031,8 @@ export function createMeshSystem(args: {
                   pipelineSet = true;
                 }
                 if (!bound) {
-                  pass.setVertexBuffer(0, lod.buffers[0]!);
-                  pass.setIndexBuffer(lod.index, 'uint32');
+                  pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
+                  pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
                   bound = true;
                 }
                 pass.drawIndexed(lod.indexCount, j - i, 0, 0, g.first + i);
