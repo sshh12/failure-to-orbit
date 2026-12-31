@@ -33,6 +33,6 @@ registerGenerator('probe.bus', probeBus);
 registerGenerator('structure.thrust', structureThrust);
 registerGenerator('structure.truss', structureTruss);
 
-export { generatePart, generatorIds, hasGenerator, registerGenerator } from './registry';
+export { canBeDrawn, generatePart, generatorIds, hasGenerator, registerGenerator } from './registry';
 export type { GenContext, PartAnim, PartGenerator, PartLight, PartModel, PartVisual, PoseInput, PoseOpts, PoseSink } from './types';
 export { NEUTRAL_ANIM } from './types';

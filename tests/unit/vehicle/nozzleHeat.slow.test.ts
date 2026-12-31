@@ -180,7 +180,7 @@ describe('the vessel feature keeps the law by the universe time', () => {
   const ready = async (ut0: number, throttle: number) => {
     const feature = createVesselVisualFeature({ models: directModelSource(defs) });
     const ctx = { defs, perf: { cpuBegin() {}, cpuEnd() {}, counter() {} } } as unknown as RenderContext;
-    registerCore(ctx, { meshes: emptyStore().meshes } as unknown as CoreApi);
+    registerCore(ctx, { meshes: emptyStore().meshes, completeWhen() {} } as unknown as CoreApi);
     feature.init!(ctx);
     let i = 0;
     for (; i < 400 && feature.stats.vessels === 0; i++) {

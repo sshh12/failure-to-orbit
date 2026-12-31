@@ -47,9 +47,10 @@ export async function createPicture({ canvas, gpu, defs, tileSource, readerReady
   const features = (deps: PictureFeatureDeps): PictureFeatures => {
     let made: Promise<LiteCraft> | null = null;
     const craft = (): Promise<LiteCraft> =>
-      (made ??= import('@/render/lite/craft').then((m) =>
+      (made ??= Promise.all([import('@/render/lite/craft'), import('@/render/shared/placePacks')]).then(([m, packs]) =>
         m.createLiteCraft(lite, defs, {
           painter: deps.mfdPainter,
+          looks: packs.placePackLooks(defs),
           groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null),
         }),
       ));

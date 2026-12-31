@@ -2,6 +2,7 @@ import type { Controls, Driver, Offer, SetPoint } from './control';
 import type { FrameRef, Pose } from './frames';
 import type { PartKey, PersonId } from './ids';
 import type { PersonBody, PersonHold, PersonMode } from './person';
+import type { PartSnapshot } from './sim';
 import type { Quat } from '../math/quat';
 import type { Vec3 } from '../math/vec3';
 
@@ -52,8 +53,14 @@ export interface StandingSnapshot {
   craft: string;
   settlement: string | null;
   vehicleId: string;
+  /** The body it stands, floats or sails on; null: it is in orbit. */
+  body: string | null;
   poseRoot: Pose;
-  /** By part, then published channel, in the part's order. */
+  /** All of it is within this of its origin, m. */
+  radius: number;
+  /** As its vehicle's file builds it. All things of a vehicle share one list. */
+  parts: readonly PartSnapshot[];
+  /** By part, then published channel, in the part's order: what is otherwise than `parts` has it. */
   channels: Record<string, readonly number[]>;
   /** Document revision: meshes are kept while it stands. */
   revision: number;

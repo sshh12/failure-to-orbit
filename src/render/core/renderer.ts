@@ -29,7 +29,7 @@ import { registerCore, type CoreApi, type FullscreenPipelineDesc, type ManagedTa
 import { frameBodyIds } from './frame/bodies';
 import { chooseLights, LIGHT_GRID_FLOATS, packLightGrid } from './frame/lightGrid';
 import { RestTracker } from './frame/rest';
-import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, shineAtCamera, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
+import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildStandingPoses, buildVesselPoses, cameraBasis, frameShine, shineAtCamera, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
 import { FRAME_UNIFORM_FLOATS, packFrameUniforms, type CloudShadowParams } from './frame/uniforms';
 import { AmbientOcclusion, type ContactShader, type ContactShadowParams } from './lighting/ao';
 import { DeferredLighting, RINGS_WGSL, SUN_LIT_FORMAT } from './lighting/deferred';
@@ -713,7 +713,16 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       });
     });
 
+  /** What features bring in behind the first picture (`CoreApi.completeWhen`). */
+  const whole: (() => boolean)[] = [];
   const core: CoreApi = {
+    completeWhen: (all) => void whole.push(all),
+    isIdle() {
+      // (Pipelines that are being created ahead count as compilations: shaders.warm.) A quality change that
+      // has not finished (queued, fading out or in, rebuilding) is work in progress too.
+      if (shaders.pendingCompilations() > 0 || !meshes.isIdle() || qualityPending > 0) return false;
+      return features.every((f) => (f.isIdle ? f.isIdle() : true));
+    },
     meshes,
     shaders,
     mips,
@@ -991,7 +1000,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let exactRun = 0;
   let exactBusy: ExactInfo | null = null;
   /** Who is not idle: feature ids, and 'core' for the core's own compilations and texture loads. */
-  const busy = (): string[] => [...(shaders.pendingCompilations() > 0 || !meshes.isIdle() ? ['core'] : []), ...(qualityPending > 0 ? ['core.quality'] : []), ...features.filter((f) => f.isIdle !== undefined && !f.isIdle()).map((f) => f.id)];
+  const busy = (): string[] => [...(shaders.pendingCompilations() > 0 || !meshes.isIdle() ? ['core'] : []), ...(qualityPending > 0 ? ['core.quality'] : []), ...features.filter((f) => f.isIdle !== undefined && !f.isIdle()).map((f) => f.id), ...(whole.every((all) => all()) ? [] : ['behind'])];
 
   const runCpu = <T>(name: string, fn: () => T): T => {
     perf.cpuBegin(name);
@@ -1221,6 +1230,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     const vessels = buildVesselPoses(snapshot, prevSnapshot, camera, prevCamera);
     const resting = rest.update(snapshot);
     for (const v of vessels) v.atRest = resting.has(v.id);
+    const standing = buildStandingPoses(snapshot, prevSnapshot, camera, prevCamera, rest, resting);
     const sun = sunAt(camera.positionRoot, snapshot, defs);
     const sunVisibility = sunVisibilityAt(camera.positionRoot, snapshot, defs, sun);
 
@@ -1324,7 +1334,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     const exposure = exposureFromEv100(ev100);
     const cabinExposure = twoNow ? exposureFromEv100(cabinEv100) : exposure;
 
-    const vesselById = new Map(vessels.map((v) => [v.id, v]));
+    const vesselById = new Map([...standing, ...vessels].map((v) => [v.id, v]));
     const frame: FrameContext = {
       frameIndex,
       realTime,
@@ -1763,12 +1773,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       return { ...g, atFloor: g.on && atFloor({ ...g, qualityMin: governorCfg.qualityMin }) };
     },
     render,
-    isIdle() {
-      // (Pipelines that are being created ahead count as compilations: shaders.warm.) A quality change that
-      // has not finished (queued, fading out or in, rebuilding) is work in progress too.
-      if (shaders.pendingCompilations() > 0 || !meshes.isIdle() || qualityPending > 0) return false;
-      return features.every((f) => (f.isIdle ? f.isIdle() : true));
-    },
+    isIdle: () => core.isIdle() && whole.every((all) => all()),
     perfSnapshot,
     readHdrPixels,
     async readHdrStats(target = 'hdr') {

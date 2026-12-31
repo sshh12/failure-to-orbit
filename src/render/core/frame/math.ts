@@ -10,6 +10,7 @@ import type { BodySnapshot, SimSnapshot } from '@/core/contracts/sim';
 import { clamp, mat4, quat, smoothstep, v3, type Mat4, type Vec3, type Vec3Tuple } from '@/core/math';
 import { MAX_BODIES, SHINE_RECEIVERS } from './limits';
 import { focusSystem } from './bodies';
+import type { RestTracker } from './rest';
 
 /** Radical inverse of `index` (1-based) in `base`. */
 export function halton(index: number, base: number): number {
@@ -139,6 +140,27 @@ export function buildVesselPoses(snapshot: SimSnapshot, prevSnapshot: SimSnapsho
       prevOriginRelCam: p ? v3.sub(p.rRoot, prevCamera.positionRoot) : originRelCam,
       prevQ: p ? p.q : v.q,
     };
+  });
+}
+
+/**
+ * Where the things that stand about are. In the picture before, each was where it was on its body, and the body where it was then:
+ * so what stands on the ground moves with the ground to the last bit. `rest` has seen the snapshot.
+ */
+export function buildStandingPoses(snapshot: SimSnapshot, prevSnapshot: SimSnapshot, camera: CameraState, prevCamera: CameraState, rest: RestTracker, resting: ReadonlySet<string>): VesselPose[] {
+  return (snapshot.standing ?? []).map(({ craft, body, poseRoot }) => {
+    const originRelCam = v3.sub(poseRoot.p, camera.positionRoot);
+    const was = rest.before(craft);
+    const then = prevSnapshot.bodies.find((b) => b.id === body);
+    const now = snapshot.bodies.find((b) => b.id === body);
+    const pose: VesselPose = { id: craft, originRelCam, q: poseRoot.q, prevOriginRelCam: originRelCam, prevQ: poseRoot.q, atRest: resting.has(craft), moved: rest.moved(craft) };
+    if (!then || !now) return pose;
+    // (One that was not there stood where it stands.)
+    const r = was?.bodyId === body ? was!.r : quat.rotateInv(now.qFixedToRoot, v3.sub(poseRoot.p, now.rRoot));
+    const q = was?.bodyId === body ? was!.q : quat.mul(quat.conj(now.qFixedToRoot), poseRoot.q);
+    pose.prevOriginRelCam = v3.sub(v3.add(then.rRoot, quat.rotate(then.qFixedToRoot, r)), prevCamera.positionRoot);
+    pose.prevQ = quat.mul(then.qFixedToRoot, q);
+    return pose;
   });
 }
 
