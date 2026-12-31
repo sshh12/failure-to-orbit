@@ -573,6 +573,7 @@ interface ModelImpl extends ModelHandle {
   uid: number;
   /** The materials' textures have been asked for: when each is seen (`requestTextures`). */
   texturesSeen: Promise<void> | null;
+  destroyed: boolean;
 }
 
 const VERTEX_LAYOUT: GPUVertexBufferLayout[] = [
@@ -803,12 +804,14 @@ export function createMeshSystem(args: {
         cutout: materials.some((m) => (m.def.alphaCutoff ?? 0) > 0),
         lodPixels: options.lodPixels ?? DEFAULT_LOD_PIXELS,
         texturesSeen: null,
+        destroyed: false,
         requestTextures(behind = false) {
           const refs = materials.flatMap((m) => textureRefs(m, behind));
           if (!behind) for (const r of refs) r.wanted?.();
           return (model.texturesSeen ??= Promise.all(refs.map((r) => r.seen)).then(() => undefined));
         },
         destroy() {
+          model.destroyed = true;
           for (const l of lods) l.buffer.destroy();
           for (const m of materials) m.buffer.destroy();
         },
@@ -892,7 +895,10 @@ export function createMeshSystem(args: {
         stats,
         begin(f) {
           frame = f;
-          for (const g of groups.values()) g.count = 0;
+          for (const [key, g] of groups) {
+            if (g.model.destroyed) groups.delete(key);
+            else g.count = 0;
+          }
           stats.shadowTriangles = 0;
           tanX = 1 / f.projUnjittered[0]!;
           tanY = 1 / f.projUnjittered[5]!;
@@ -935,6 +941,7 @@ export function createMeshSystem(args: {
             -vx < depth * side.left + radius * kl &&
             vy < depth * side.top + radius * kt &&
             -vy < depth * side.bottom + radius * kb;
+          if (!inView && inst.castShadow === false) return;
           const dist = Math.max(Math.hypot(cx, cy, cz), 1e-3);
           const sizePx = (radius / dist) * pxScale;
           const fade = inst.fade ?? 1;

@@ -15,7 +15,7 @@ import type { DefLibrary, LaunchSiteDef, PadDef } from '@/core/contracts/defs';
 import type { ModelData } from '@/core/contracts/render';
 import { padsOf } from '@/core/defs/sites';
 import type { FarItem } from './farModel';
-import { withoutGeometry } from './geom/builder';
+import { withoutGeometry, type BuiltMesh } from './geom/builder';
 import { generatePart, type PartModel, type PartVisual } from './parts';
 import { generateStructure, type SiteVisual } from './site';
 import { LEVEL_GROUND } from './site/survey';
@@ -56,9 +56,29 @@ function structureVisual(defs: DefLibrary, req: Extract<ModelRequest, { kind: 's
   return generateStructure(defs, site, structure.model, structure.params ?? {}, structure, req.levelGround ? LEVEL_GROUND : undefined, pad);
 }
 
+/** A word for all that a mesh is: two hashes of its arrays, their sizes, and which faces have which material. */
+function wordOf({ positions, normals, tangents, uvs, masks, indices, groups, materialIds }: BuiltMesh): string {
+  let [a, b] = [0x811c9dc5, 0x9e3779b9];
+  for (const array of [positions, normals, tangents, uvs, masks, indices]) {
+    if (!array) continue;
+    const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+    const words = new Uint32Array(array.byteOffset % 4 === 0 ? array.buffer : bytes.slice().buffer, array.byteOffset % 4 === 0 ? array.byteOffset : 0, array.byteLength >> 2);
+    for (const w of words) {
+      a = Math.imul(a ^ w, 0x01000193);
+      b = Math.imul(b ^ (w >>> 15) ^ w, 0x85ebca6b) + 0x27d4eb2f;
+      b ^= b >>> 13;
+    }
+  }
+  return [a >>> 0, b >>> 0, positions.length, indices.length, ...groups.map((g) => `${materialIds[g.material]}*${g.count}`)].join('/');
+}
+
 /** The whole generator, for its models (the worker's side; also what a page without a worker runs). */
 export function buildModels(defs: DefLibrary, request: ModelRequest): BuiltModels {
-  return request.kind === 'part' ? partVisual(defs, request.defId).models : structureVisual(defs, request).models;
+  if (request.kind === 'structure') return structureVisual(defs, request).models;
+  const { models } = partVisual(defs, request.defId);
+  // (Looks are made of the same few pieces, and what is on a joint is often one of them alone.)
+  for (const model of Object.values(models)) if (model.piece) model.same = model.lods.map(wordOf);
+  return models;
 }
 
 /** Every array of a generator's models, once each, for the message's transfer list: they move, none is copied. */

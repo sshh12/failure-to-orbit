@@ -100,8 +100,9 @@ draws something on a vessel asks `isPresentableVessel(ctx.defs, vessel)` first.
 
 **What stands about and is no vessel** (`SimSnapshot.standing`: ships on their routes, jets on a deck, jeeps on their stands) is
 drawn by the vessel feature too, and `frame.vesselPose(craft)` has its pose. No message tells of it: `src/sim/world/standing.ts`
-works out where the world's things at home are, as the server does. Hundreds may stand about, so all of one vehicle
-that look alike are posed once between them. They come in behind the first picture of a flight, which never waits for them.
+works out where the world's things at home are, as the server does; the modules of a town are in the list too. Hundreds may stand
+about, so all that share one list of `parts` are planned once between them, and a joint that moves is told by `channels`: only the
+parts it says something new of are posed again. A room with every door shut gets a tenth of the sky's light until it has its own. They come in behind the first picture of a flight, which never waits for them.
 A feature that brings something in that way leaves it out of its `isIdle()`, asks for its textures with `requestTextures(true)`, and
 says with `coreOf(ctx).completeWhen(...)` how to ask whether all of it is in. Whoever takes a picture of the whole scene waits for both
 (`CoreRenderer.isIdle`).
