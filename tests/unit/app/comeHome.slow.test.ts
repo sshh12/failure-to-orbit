@@ -10,8 +10,7 @@ describe('the way home', () => {
     for (const hand of ['slow', 'rough'] as const)
       it(`"Come home" brings ${vehicle} down from the orbit of its climb with a ${hand} hand`, async () => {
         const page = await launched(vehicle);
-        for (let i = 0; i < 6 && inOrbit(page); i++) page.pursue('home', 1500, { hand: HANDS[hand], stop: (p) => !inOrbit(p) });
-        page.follow(9000, { hand: HANDS[hand], stop: over });
+        comesHome(page, HANDS[hand]);
         expectDown(page);
       }, 240_000);
 
