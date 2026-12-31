@@ -22,7 +22,7 @@ import { metres, span, speed } from '../say';
 import { cannotPush, ORBIT } from './orbit';
 import { INBOUND, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No, type Rung } from './rung';
-import { UNDOCK } from './stay';
+import { loose } from './stay';
 
 type Reach = GoalOf<'reach'>;
 
@@ -361,14 +361,6 @@ const landed: Rung<Reach> = (s, caps, w, goal, began) => {
   return climbTo(s, caps, w, { height: lowOf(body.def), normal: v3.toTuple(v3.normalize(over)), incl: null });
 };
 
-/** Off whatever it is joined to, and clear of it. */
-const loose: Rung<Reach> = (s, caps, w, _goal, began) => {
-  if (s.dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: s.dockedTo }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } });
-  if (s.landed || apsidesOf(s, bodyOf(w, s.body)!).pe < floorOf(bodyOf(w, s.body)!.def)) return null;
-  const clear = climb(UNDOCK, s, caps, w, { kind: 'undock', own: { craft: s.craft, part: '' } }, began);
-  return clear === 'done' ? null : clear;
-};
-
 const elsewhere: Rung<Reach> = (s, caps, w, goal, began) => (bodyAt(w, goal.at, s.tick) === s.body ? null : climb(ROUTE, s, caps, w, goal, began));
 
 const lowOrbit: Rung<Reach> = (s, caps, w, _goal, began) => {
@@ -498,7 +490,7 @@ function clear(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, s
 
 export const LAND: Ladder<Reach> = [
   (s, caps, w, goal, began) => (bodyAt(w, goal.at, s.tick) === s.body ? landed(s, caps, w, goal, began) : null),
-  loose,
+  (...at) => loose(...at),
   elsewhere,
   // (The ladders import each other: what another one gives is there only once all are loaded.)
   (...at) => INBOUND(...at),

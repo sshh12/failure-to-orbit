@@ -86,7 +86,8 @@ their forms by `npm run things`; the game steps none of them yet (W3). Rockets a
 A **part** does what its **modules** do. A module kind declares its fields, its channels and its phases in one file of
 `src/sim/modules`; codec, wire, documents and snapshot read that table. No switch knows the kinds.
 
-Crafts that are joined are one **assembly**: parts, crafts and the links between them. A link is a dock; a latch or a weld (W1). What
+Crafts that are joined are one **assembly**: parts, crafts and the links between them. A link is a dock; a latch or a weld (W1);
+a load stowed in a bay by its port, which its carrier takes along where it would leave a ship that docked there. What
 walks, flows, conducts or breathes through an assembly is one question, `reach`, with another word for what passes. A cargo is a
 craft with its own id from the pad on, in a rocket's bay, on a truck, in a town (W1). An assembly has one of two carriers:
 

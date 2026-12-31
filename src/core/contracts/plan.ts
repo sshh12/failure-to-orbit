@@ -160,7 +160,10 @@ export interface PlanState {
   /** Over the local ground or sea, m. */
   alt: number;
   landed: boolean;
+  /** The craft it hangs on, by a port or in the latch of that one; without such a one the first of `loads`. */
   dockedTo: CraftId | null;
+  /** Its own load: what it holds in its latches and its bays, with all that hangs on that. It is flown as a part of the craft until it is told to put it down. */
+  loads: CraftId[];
   kg: number;
   /**
    * One entry per burn, [0] burns now or would burn next. propellant: kg of its full tanks; left: kg in them now; dry: kg thrown away
@@ -172,11 +175,11 @@ export interface PlanState {
   resources: Record<string, number>;
   configuration: Record<string, boolean>;
   /**
-   * Set while it is joined to `dockedTo`: kg, stages and resources above are then those of everything joined, and these are what it has
+   * Set while it is joined to `dockedTo` and that is no load in its own latch, which it cannot let go of by itself: kg, stages and resources above are then those of everything joined, and these are what it has
    * once it has let go. It may still be joined to others. share: of what each entry of `stages` burns, the part out of its own tanks;
    * at, turned: its centre of mass and its axes, from those of the whole and in them.
    */
-  apart?: Pick<PlanState, 'dockedTo' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
+  apart?: Pick<PlanState, 'dockedTo' | 'loads' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
   /** Set while its engines burn on through the next press of the stage key: kg that press throws away (a tower, a fairing), counted in the dry of `stages[0]`. */
   shell?: number;
 }
@@ -228,7 +231,7 @@ export interface Capabilities {
   sea: null | { draught: number; length: number; beam: number; max: number; stop: number; turnRadius: number; sideForce: number };
   /** What is left of it when `PlanState.stages[0]` has been dropped. Absent: nothing more comes off. */
   next?: Capabilities;
-  /** What it can do once it has let go of the craft it is joined to: `PlanState.apart`. Absent: it is joined to none. */
+  /** What it can do once it has let go of the craft it is joined to: `PlanState.apart`. Absent when that is. */
   apart?: Capabilities;
 }
 
@@ -308,7 +311,7 @@ export interface PlanWorld {
   /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first. */
   resolve(at: PlaceRef, tick: number): Resolved | { wait: string } | null;
   /**
-   * The other craft nearest to it, within 1 km: what it must keep clear of. Not the one it is joined to by that state (`dockedTo`; with
+   * The other craft nearest to it, within 1 km: what it must keep clear of. Not what it is joined to by that state (`dockedTo`, `loads`; with
    * `apart` alone, all of them); but one it is to have let go of by then, though they are joined now.
    */
   near(s: PlanState): CraftId | null;

@@ -143,9 +143,9 @@ export class PracticeGoals {
     if (at === null) return [];
     const { craft, vessel } = at;
     const state = this.state(vessel);
-    const { body, landed, dockedTo } = state;
-    const heldBy = dockedTo === null ? null : linkedPort(vessel, craft, { craft: dockedTo, part: '' });
-    return offersFor(target, { craft, body, landed, dockedTo, heldBy, carries: null }, this.capabilities(vessel, state), this.session.defs.bodies);
+    const { body, landed, loads } = state;
+    const heldBy = target.kind === 'craft' && target.craft !== craft ? linkedPort(vessel, craft, { craft: target.craft, part: '' }) : null;
+    return offersFor(target, { craft, body, landed, loads, heldBy, carries: loads[0] ?? null }, this.capabilities(vessel, state), this.session.defs.bodies);
   }
 
   /** What a pilot who had every lever of the ship would see now: for whoever shows the player what to do with them. */
