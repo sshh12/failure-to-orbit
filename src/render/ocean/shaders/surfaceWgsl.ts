@@ -776,7 +776,7 @@ struct FsOut {
       slowVar += rv;
       let unit = a * OCEAN_BREAKING[c] / sqrt(max(cs.stats.x, 1e-12));
       crest -= (der.z + der.w) * unit / oceanU.wind.w;
-      crestPast -= dot(der.xy, oceanU.streak.xy) * unit;
+      crestPast += dot(der.xy, oceanU.streak.xy) * unit;
       crestSeen += sq(oceanFilteredFraction(c, lod + square) * a * OCEAN_BREAKING[c]);
     }
   }
@@ -822,7 +822,7 @@ struct FsOut {
         slowVar += ff * lw.stats.x * sq(aL * keep);
         let unit = OCEAN_BREAKING.z / sqrt(max(lw.stats.x, 1e-12));
         crest -= (der.z + der.w) * aL * keep * unit / oceanU.wind.w;
-        crestPast -= dot(sl, oceanU.streak.xy) * unit;
+        crestPast += dot(sl, oceanU.streak.xy) * unit;
         crestSeen += sq(oceanFilteredFractionOf(lw, lod + square) * aL * keep * OCEAN_BREAKING.z);
       }
     }
