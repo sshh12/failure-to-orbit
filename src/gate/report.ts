@@ -148,7 +148,7 @@ function desktopSystem(s: MobileSignals): boolean {
  * operating system. WebGPU being present says nothing: Chrome on Android and iPadOS Safari 26 have it.
  *
  * A Windows 2-in-1 with its keyboard detached, and a Chromebook folded into tablet mode, are desktop
- * computers without their keyboard, not phones.
+ * computers without their keyboard, not phones: thumbs fly there too.
  */
 export function isMobile(s: MobileSignals): boolean {
   if (s.uaDataMobile === true) return true;

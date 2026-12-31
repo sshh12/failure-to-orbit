@@ -6,7 +6,7 @@
  * (the built page in Chrome).
  */
 import path from 'node:path';
-import type { BrowserContext, Route } from '@playwright/test';
+import type { BrowserContext } from '@playwright/test';
 import { build, type Plugin } from 'vite';
 
 export interface BuiltFile {
@@ -58,21 +58,6 @@ const ISOLATION = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-E
 export interface ServeOptions {
   headers?: Record<string, string>;
   body?: (file: string) => string | null;
-  /** What is not of the build is asked for again when this machine has no socket for it: for a test that is not about the network. */
-  patient?: boolean;
-}
-
-/** The page server's answer; a connection this machine could not open is tried again. */
-async function askAgain(route: Route): Promise<void> {
-  for (let i = 0; i < 8; i++) {
-    try {
-      return await route.fulfill({ response: await route.fetch() });
-    } catch {
-      await new Promise((r) => setTimeout(r, 250));
-    }
-  }
-  // (The page is gone, or there is no server.)
-  await route.abort('failed').catch(() => undefined);
 }
 
 /** Serve the build to this context, from memory: its files take no socket; `fail` names files of the build that do not arrive; `o.headers` go on every file of the build, `o.body` replaces a file's content. Returns the paths asked for, in order. */
@@ -83,7 +68,7 @@ export async function serveBuild(context: BrowserContext, built: BuiltClient, or
     asked.push(url.pathname);
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
     const file = built.files.get(name);
-    if (!file) return o.patient ? askAgain(route) : route.continue();
+    if (!file) return route.continue();
     if (fail(name)) return route.abort('failed');
     const replaced = o.body ? o.body(name) : null;
     return route.fulfill({ status: 200, headers: { ...ISOLATION, ...o.headers, 'Content-Type': contentTypeOf(name), 'Cache-Control': 'no-store' }, body: replaced !== null ? replaced : typeof file.body === 'string' ? file.body : Buffer.from(file.body) });

@@ -149,11 +149,13 @@ describe('the mobile rule', () => {
     expect(isMobile({ ...desktop, userAgent: IPADOS, platform: 'MacIntel', maxTouchPoints: 0, uaDataMobile: undefined })).toBe(false);
     expect(isMobile({ ...desktop, maxTouchPoints: 10, coarsePointer: true, anyFinePointer: true })).toBe(false);
   });
-  it('a Windows 2-in-1 with its keyboard detached and a Chromebook in tablet mode are computers, not phones', async () => {
+  it('a Windows 2-in-1 with its keyboard detached and a Chromebook in tablet mode are computers, not phones, and nobody is sent for a keyboard', async () => {
     const twoInOne: MobileSignals = { ...desktop, maxTouchPoints: 10, coarsePointer: true, anyFinePointer: false };
     const chromebook: MobileSignals = { ...desktop, userAgent: CROS_UA, platform: 'Linux x86_64', maxTouchPoints: 10, coarsePointer: true, anyFinePointer: false };
     for (const s of [twoInOne, chromebook]) expect(isMobile(s)).toBe(false);
-    expect((await runGate(env(fakeAdapter(), { mobile: twoInOne }))).report.result).toBe('full');
+    const r = await runGate(env(fakeAdapter(), { mobile: twoInOne }));
+    expect(r.report.result).toBe('full');
+    expect(r.warnings).toEqual([]);
   });
 });
 

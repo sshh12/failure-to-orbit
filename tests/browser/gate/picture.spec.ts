@@ -25,7 +25,7 @@ test.beforeAll(async () => {
 
 /** From the page's first moment on: its graphics devices, its frames, and which renderer is on the screen. */
 const watched = async (context: BrowserContext): Promise<void> => {
-  await serveBuild(context, built, new URL(appUrl('/')).origin, undefined, { patient: true });
+  await serveBuild(context, built, new URL(appUrl('/')).origin);
   await context.addInitScript(() => {
     const w: Watched = { devices: [], frames: [], changes: [] };
     (window as unknown as { __watched: Watched }).__watched = w;
