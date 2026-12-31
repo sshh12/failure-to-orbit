@@ -27,7 +27,7 @@ import { findPart } from '../vessel/ids';
 import type { PartRuntime } from '../vessel/types';
 import { surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
-import { channelsAt, doorOf, hasJoint, jointAt, underWay } from './joints';
+import { channelsAt, doorOf, drivenAt, hasJoint, jointAt, underWay } from './joints';
 import { fresh, type Rec } from './members';
 import { refAt } from './reference';
 
@@ -43,6 +43,10 @@ const FOOT = 4;
 const HIGH = 5000;
 /** Somebody finds room where a body is only so far in a wall, m. */
 const SQUEEZE = 0.05;
+
+/** A line of sight is so thick, and what is so near to its end is the thing itself, m. */
+const SIGHT = 0.01;
+const THE_THING = 0.2;
 
 const trunk = newPiece();
 trunk.kind = SEGMENT;
@@ -337,6 +341,11 @@ export class Surroundings implements PersonWorld {
     return id === null ? null : doorOf(f.part, id, f.settlement === null ? undefined : { craft: f.settlement.craft, drives: this.drivesOf(f.settlement) });
   }
 
+  /** The drive of a joint of a part (./joints.ts); null = nothing moves it. */
+  drive(f: Found, joint: string): ReturnType<typeof drivenAt> {
+    return drivenAt(f.part, joint, this.tick, f.settlement === null ? undefined : { craft: f.settlement.craft, drives: this.drivesOf(f.settlement) });
+  }
+
   private drivesOf(s: NonNullable<Found['settlement']>): readonly JointDrive[] {
     return this.island.fixtures.find((x) => x.id === s.solid.id)?.drives ?? [];
   }
@@ -423,6 +432,43 @@ export class Surroundings implements PersonWorld {
     return (best as { frame: FrameRef; far: number } | null)?.frame ?? null;
   }
 
+  /** Every part with a form that a place is in or no farther from than `reach`, m; `wanted`: only those. */
+  formsNear(ref: FrameRef, at: Vec3, reach: number, wanted: (form: FormDef) => boolean = () => true): PartKey[] {
+    const out: PartKey[] = [];
+    const look = (craft: string, thing: FrameState, parts: Iterable<{ part: PartRuntime; at: Pose }>): void => {
+      const x = this.inThing(ref, at, thing);
+      if (x === null) return;
+      for (const { part, at: here } of parts) {
+        const { form } = part.def;
+        if (form && wanted(form) && outsideOf(part, quat.rotateInv(here.q, v3.sub(x, here.p))) <= reach) out.push({ craft, part: part.instanceId });
+      }
+    };
+    for (const rec of this.island.recs) {
+      const { vessel } = rec;
+      if (!vessel.parts.some((p) => p.def.form && wanted(p.def.form))) continue;
+      fresh(this.island, rec);
+      const thing: FrameState = { o: vessel.r, r: vessel.q, v: vessel.v, w: vessel.w };
+      const x = this.inThing(ref, at, thing);
+      if (x === null || v3.len(x) > structureOf(vessel).boundingRadius + reach) continue;
+      vessel.crafts.forEach((c, k) => look(c.craftId, thing, vessel.parts.filter((p) => p.craft === k).map((part) => ({ part, at: { p: part.pos, q: part.rot } }))));
+    }
+    const p = this.solids.length === 0 ? null : this.onBody(ref, at);
+    for (const { blocks } of p === null ? [] : this.solids) {
+      for (const { module, box } of blocks) {
+        const x = quat.rotateInv(module.q, v3.sub(p!, module.p));
+        if (x.x < box[0]! - reach || x.y < box[1]! - reach || x.z < box[2]! - reach || x.x > box[3]! + reach || x.y > box[4]! + reach || x.z > box[5]! + reach) continue;
+        const thing = carried(this.now({ kind: 'body', body: this.body })!, { p: module.p, q: module.q, v: v3.zero(), w: v3.zero() });
+        look(module.craft, thing, module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })));
+      }
+    }
+    return out;
+  }
+
+  /** The channels of a part's joints now. */
+  channelsNow(f: Found): PartChannels | null {
+    return this.channels(f, f.part, this.tick);
+  }
+
   height(ref: FrameRef, at: Vec3): { ground: number; air: boolean } {
     const base = this.island.frames.base(this.body);
     const p = this.onBody(ref, at);
@@ -439,6 +485,22 @@ export class Surroundings implements PersonWorld {
   /** Somebody of this size has room to stand there. */
   fits(ref: FrameRef, at: Vec3, up: Vec3, size: { r: number; h: number; step: number }): boolean {
     return this.walk(ref, at, at, up, size, () => false) === 'free';
+  }
+
+  /** Nothing solid lies between two places, but for what is about the second one. */
+  sees(ref: FrameRef, from: Vec3, to: Vec3): boolean {
+    const way = v3.sub(to, from);
+    const long = v3.len(way) - THE_THING;
+    if (long <= 0) return true;
+    const u = v3.normalize(way);
+    const mid = v3.addScaled(from, u, long / 2);
+    const side = v3.anyOrthogonal(u);
+    const other = v3.cross(u, side);
+    Object.assign(trunk, { cx: mid.x, cy: mid.y, cz: mid.z, ax: u.x, ay: u.y, az: u.z, ux: side.x, uy: side.y, uz: side.z, wx: other.x, wy: other.y, wz: other.z, hh: long / 2, margin: SIGHT, bound: long / 2 + SIGHT });
+    const half = (k: number): number => (Math.abs(k) * long) / 2 + SIGHT;
+    const n = this.step.gather(ref, mid, { x: half(u.x), y: half(u.y), z: half(u.z) }, 4, met);
+    for (let i = 0; i < n; i++) if (pieceDistance(met[i]!.piece, trunk, closest) < 0) return false;
+    return true;
   }
 
   /** Whether somebody of this size gets from one place to another upright and in a line. 'leaf': all that is in the way is what `leaf` says is a door. */
