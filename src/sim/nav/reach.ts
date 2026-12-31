@@ -16,7 +16,7 @@
  *  - a moon of such a body: the cheaper of (A) a flyby with periapsis at the moon's orbit and the capture at the
  *    moon, and (B) a capture at the planet into an ellipse whose apoapsis touches the moon's orbit, then the
  *    capture at the moon (solar-system.md 6.2); the moon's orbit is a low circular one;
- *  - aerobraking where an atmosphere allows it (a body with a solid surface and an atmosphere): the capture burn
+ *  - aerobraking, when it is asked for and an atmosphere allows it (a body with a solid surface and an atmosphere): the capture burn
  *    becomes the periapsis raise out of the atmosphere at the first apoapsis;
  *  - the refuel point (optional): a high elliptical orbit about the origin (periapsis at the parking orbit,
  *    apoapsis REFUEL_HIGH_ORBIT_SOI_SHARE of the origin's sphere) or a low orbit about the origin's largest moon;
@@ -60,7 +60,7 @@ export interface ReachOptions {
   parkingAltitude?: number;
   /** Where the craft takes on propellant before it departs (default 'none'). */
   refuel?: RefuelPoint;
-  /** Aerobrake where the atmosphere allows (default true). */
+  /** Brake in the air of the bodies that have some: for a craft that lives through it. Default: with the engine, as every craft can. */
   aerobrake?: boolean;
   /** The heliocentric leg: 'lambert' (default) or 'hohmann' (circular coplanar mean orbits). */
   method?: 'lambert' | 'hohmann';
@@ -251,7 +251,7 @@ export function deltaVToOrbit(defs: DefLibrary, bodyId: string, options: ReachOp
   const target = system.body(bodyId);
   const rPark = origin.radius + (options.parkingAltitude ?? DEFAULT_PARKING_ALTITUDE);
   const refuel = options.refuel ?? 'none';
-  const aerobrake = options.aerobrake ?? true;
+  const aerobrake = options.aerobrake ?? false;
   const fromUt = options.fromUt ?? defaultFromUt(defs);
   const dep = departure(system, originId, rPark, refuel, fromUt);
   const legs: ReachLeg[] = [...dep.before];
