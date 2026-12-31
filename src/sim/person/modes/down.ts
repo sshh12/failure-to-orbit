@@ -26,11 +26,11 @@ export function hurtBy(speed: number, { fall }: PersonRules): number {
 }
 const fallsAt = ({ fall }: PersonRules): number => (fall.hurt - fall.fine) / (fall.down - fall.fine);
 
-/** They are hurt so much. Whoever sits stays in their seat. */
+/** They are hurt so much. Whoever sits stays in their seat, and nobody lies down in deep water: it bears them. */
 export function hurt(p: Person, much: number, rules: PersonRules): void {
   p.body.hurt = Math.max(p.body.hurt, much);
   p.timers.hurt = HURT_FOR;
-  if (much > fallsAt(rules) && p.mode !== 'station') fallDown(p);
+  if (much > fallsAt(rules) && p.mode !== 'station' && p.mode !== 'swim') fallDown(p);
 }
 
 export function down(s: Stride): void {
