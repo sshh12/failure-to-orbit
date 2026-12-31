@@ -164,11 +164,14 @@ it('Space with the throttle closed says that the clamps held, and the stage can 
   for (const b of p.world.bots) b.session.dispose();
 }, 60_000);
 
-it('a second press while the stage is locked out fires nothing and says why, also when it had been taken for its tick', async () => {
-  const p = await onThePad(2);
-  p.press(25, ...THROTTLE_AND_STAGE, 'stage');
+it('a stage that is locked out when the moment of its press comes is refused in words, though it had been taken', async () => {
+  const p = await onThePad(1);
+  p.press(4, ...THROTTLE_AND_STAGE);
+  await p.world.run(0.5);
+  const again = p.bot.session.commands.stage();
   await p.world.run(8);
   expect(p.now()).toEqual({ away: true, next: 1 });
-  expect(p.notes).toEqual(['Staging locked out']);
+  const answers = p.events.filter((e) => e.type === 'commandResult' && e.cmdId === again.cmdId);
+  expect(answers.at(-1)).toMatchObject({ ok: false, reason: 'Staging locked out' });
   for (const b of p.world.bots) b.session.dispose();
 }, 60_000);
