@@ -136,18 +136,22 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
     const said = [...cards.querySelectorAll(SAID)].map((e) => (e.closest('[hidden]') ? '' : e.matches('.dk-scope') ? 'scope' : e.textContent)).join('|');
     if (said === fitted) return;
     fitted = said;
+    // (On a low card what others say lies below it, and is not part of what has to fit.)
+    cards.classList.add('fitting');
     const fits = (step: number): boolean => {
       cards.style.setProperty('--text', String(1 + step * FIT_STEP));
       return [cards, ...cards.querySelectorAll('.gcard')].every((e) => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1);
     };
     let most = Math.round((size - 1) / FIT_STEP);
-    if (fits(most)) return;
-    for (let least = 0; most - least > 1; ) {
-      const step = (least + most) >> 1;
-      if (fits(step)) least = step;
-      else most = step;
+    if (!fits(most)) {
+      for (let least = 0; most - least > 1; ) {
+        const step = (least + most) >> 1;
+        if (fits(step)) least = step;
+        else most = step;
+      }
+      fits(most - 1);
     }
-    fits(most - 1);
+    cards.classList.remove('fitting');
   };
   const setOpen = (on: boolean): void => {
     open = on && boxes !== null;
