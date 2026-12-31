@@ -178,7 +178,7 @@ const lightsSum = (): string => /* wgsl */ `
   var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
   // Clouds: x = share of the sun's illuminance in the direct beam, y = share
   // that arrives at all. The beam is the sun term; y - x comes from the cloud base and is ambient light.
-  // (Looked up as long as the sky has anything of the sun, so that nothing jumps at sunset; after that see below.)
+  // (Looked up as long as the sky has anything of the sun; the night's clouds are below.)
   var cl = vec2f(1.0);
   if (bi >= 0 && muS > SKY_ENDS) { cl = cloudLight(pos, bi, s.up, r, sunDir); }
   var cloudBase = vec3f(0.0);
@@ -201,6 +201,10 @@ ${AMBIENT_INPUT}
   var receiver = MAX_BODIES;
   if (bi >= 0 && s.altitude < 0.5 * bodyRadius) { receiver = u32(bi); }
 
+  // (Under a day's sky they count for nothing, and come in without a step: a highlight shows long before the light does.
+  // Beside the beam they do count: the beam leaves shadows. Water takes them by the rule of the near sheet of the sea.)
+  let isWater = s.materialId == MATERIAL_WATER;
+  let shineCounts = select(LIGHT_COUNTS * luminance(skyHorizontal), 1e-5 * luminance(sunE), isWater);
   var near = lightsNear(pos);
   // (What the sun's beam alone gives the pixel, slot 0's product: the meter's share of sunlit geometry, SUN_LIT_TARGET.)
   var sunLight = vec3f(0.0);
@@ -219,12 +223,8 @@ ${AMBIENT_INPUT}
       }
     } else if (slot < 3u) {
       let sh = frame.shine[receiver * 2u + (slot - 1u)];
-      // (Under a day's sky it counts for nothing, and comes in without a step: a highlight shows long before the light does.
-      // Beside the beam it does count: the beam leaves shadows. Water takes it by the rule of the near sheet of the sea.)
       let shE = luminance(sh.illuminance.rgb);
-      let isWater = s.materialId == MATERIAL_WATER;
-      let counts = select(LIGHT_COUNTS * luminance(skyHorizontal), 1e-5 * luminance(sunE), isWater);
-      if (shE > counts) {
+      if (shE > shineCounts) {
         // The other bodies hide the shining one by the overlap of their discs (the Moon
         // under a low orbit's horizon lights nothing).
         let shVis = shineVisibility(pos, sh);
@@ -232,7 +232,7 @@ ${AMBIENT_INPUT}
           lightOn = true;
           lightDir = sh.dir.xyz;
           lightE = sh.illuminance.rgb;
-          if (!isWater) { lightE *= saturate((shE - counts) / max(3.0 * counts, 1e-12)); }
+          if (!isWater) { lightE *= saturate((shE - shineCounts) / max(3.0 * shineCounts, 1e-12)); }
           if (receiver < MAX_BODIES && !isWater) { lightE *= atmosphereSunTransmittance(transmittanceLut, receiver, r, dot(upA, shineDirOn(receiver, sh))); }
           // The shadow of a beam: under a cloud what arrives has no direction. The baked occlusion (RT0.a) stands in for
           // the vessel's own parts where no cascade holds them, as it does for the probe; a closed cabin writes 0 and
@@ -244,7 +244,7 @@ ${AMBIENT_INPUT}
             let nShade = shadowNormal(s, sh.dir.xyz);
             shade = sampleShineShadow(sh.dir.w, pos, nShade, pix, soft, select(1.0, min(dot(s.up, sh.dir.xyz), dot(nShade, sh.dir.xyz)), isGround), shVis);
           }
-          if (all(sh.dir.xyz == shineDir)) { shade = mix(1.0, shade, shineOpen); }
+          if (slot == shineSlot) { shade = mix(1.0, shade, shineOpen); }
           lightK = min(g.ao, shade) * shVis;
         }
       }
@@ -280,8 +280,9 @@ const AMBIENT_INPUT = /* wgsl */ `
   // has one and the probe on an airless body.
   var amb: AmbientInput;
   var skyShare = mix(0.35, 1.0, cl.x);
-  // The body that gives most of the light by night, once that counts beside the star's, and what the clouds leave open to it.
-  var shineDir = vec3f(0.0);
+  // The slot of the body that gives most of the light by night, once that counts beside the star's, and what the clouds leave
+  // open to it.
+  var shineSlot = 0u;
   var shineOpen = 1.0;
   amb.skyIrradiance = vec3f(0.0);
   var skyHorizontal = vec3f(0.0);
@@ -295,19 +296,20 @@ const AMBIENT_INPUT = /* wgsl */ `
       skyHorizontal = textureSampleLevel(skyIrradianceLut, linearClamp, uv, layer, 0.0).rgb;
       if (s.materialId != MATERIAL_WATER) {
         let shine = skyShineIrradiance(skyIrradianceLut, u32(bi), r, upA, skyHorizontal);
-        let e = luminance(shine.e);
-        if (e > 0.0) {
-          skyHorizontal += shine.e;
-          shineDir = shine.dir;
-          shineOpen = cloudBeamShare(pos, bi, r, max(dot(s.up, shineDir), 0.05), shineDir);
-          skyShare = mix(0.35, 1.0, mix(cl.x, shineOpen, e / luminance(skyHorizontal)));
+        let night = luminance(shine.e) + STARLIGHT;
+        skyHorizontal += shine.e;
+        let share = night / (luminance(skyHorizontal) + STARLIGHT);
+        if (share > LIGHT_COUNTS) {
+          // (Without a moon, the clouds overhead.)
+          var to = s.up;
+          if (night > STARLIGHT) {
+            shineSlot = 1u + shine.most;
+            to = frame.shine[2u * u32(bi) + shine.most].dir.xyz;
+          }
+          shineOpen = cloudBeamShare(pos, bi, r, max(dot(s.up, to), 0.05), to);
+          skyShare = mix(0.35, 1.0, mix(cl.x, shineOpen, share));
         }
       }
-    }
-    // (In a night that no body lights, what is left of a sky is seen through the clouds as by day.)
-    if (muS <= SKY_ENDS && all(shineDir == vec3f(0.0))) {
-      cl = cloudLight(pos, bi, s.up, r, sunDir);
-      skyShare = mix(0.35, 1.0, cl.x);
     }
     // Under cloud about a third of the blue sky is still seen (between and beside the clouds), and the
     // cloud base adds its white light. Both are diffuse: no cast shadows, ambient occlusion applies.

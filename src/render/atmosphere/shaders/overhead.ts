@@ -28,11 +28,12 @@ fn atmoOverhead(bi: u32, d: vec3f, ray: AtmoRay, sEnd: f32) -> AtmoOverhead {
 }
 /// What the air at the distance s of that path scatters towards the eye. 'sj' = where the sun's cloud shadow is looked up.
 fn atmoOverheadSource(over: AtmoOverhead, bi: u32, d: vec3f, ray: AtmoRay, sj: f32, s: f32, sEnd: f32, o: AtmoSample) -> vec3f {
+  if (max(over.down.x, over.down.y) <= 0.0) { return atmoCloudedSource(o.direct, o.multi, atmoCloudPassOnRay(bi, d, ray, sj)); }
   let f = saturate(s / sEnd);
   let under = saturate((atmo.far.x - frame.bodies[bi].center.w - atmoRayAltitude(ray, s)) / 600.0);
   let passed = vec2f(mix(1.0, mix(over.passed.x, over.passed.y, f), under));
-  var sun = passed;
-  if (min(over.down.x, over.down.y) < 1.0) { sun = mix(atmoCloudPassOnRay(bi, d, ray, sj), passed, mix(over.down.x, over.down.y, f)); }
-  return atmoCloudedSource(o.direct, o.multi, sun) + atmoCloudedSource(o.shine, o.shineMulti, passed);
+  let down = mix(over.down.x, over.down.y, f);
+  if (down >= 1.0) { return atmoCloudedSource(o.direct, o.multi, passed); }
+  return atmoCloudedSource(o.direct, o.multi, mix(atmoCloudPassOnRay(bi, d, ray, sj), passed, down));
 }
 `;

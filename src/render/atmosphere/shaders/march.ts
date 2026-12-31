@@ -354,7 +354,7 @@ ${
       // stratum (a different one for every sample: golden-ratio sequence), so shafts dither instead of band.
       let sm = atmoInvCdf(&cdf, (f32(i) + 0.5) / f32(n), kHere);
       let o = atmoSampleAt(transLut, msLut, bi, atmo.layers[a], d, ray, sm, phase, mix(othersA, othersB, sm / sEnd));
-      var src = o.direct + o.multi + o.shine + o.shineMulti;
+      var src = o.direct + o.multi;
       if (bix == atmo.bodies.z) {
         let sj = atmoInvCdf(&cdf, (f32(i) + fract(0.5 + (xi - 0.5) * frame.time.w + f32(i) * 0.61803398875)) / f32(n), kHere);
         src = atmoOverheadSource(overhead, bi, d, ray, sj, sm, sEnd, o);

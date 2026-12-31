@@ -553,19 +553,21 @@ fn atmosphereSunTransmittance(lut: texture_2d_array<f32>, bodyIndex: u32, r: f32
 
 /// A light beside another counts from this share of it on: half a step of an 8-bit picture.
 const LIGHT_COUNTS = 1.0 / 512.0;
+/// What the stars give level ground, lux: the light of a night that has no other.
+const STARLIGHT = 1e-3;
 /// Direction to a body that shines on body 'i', in the sphere space of 'i': what its tables are parameterised by.
 fn shineDirOn(i: u32, sh: ShineLight) -> vec3f {
   if (!bodyShaped(i)) { return sh.dir.xyz; }
   return normalize(bodyToSphere(i, sh.dir.xyz));
 }
-/// What the air of a body scatters down of the light of the bodies that shine on it: 'e' = lux on level ground, 'dir' = unit
-/// direction (ROOT axes) to the one that most of it comes from.
-struct SkyShine { e: vec3f, dir: vec3f }
+/// What the air of a body scatters down of the light of the bodies that shine on it: 'e' = lux on level ground, 'most' = which of
+/// its two lights most of that comes from.
+struct SkyShine { e: vec3f, most: u32 }
 /// ... of body 'i' at the radius r under the local vertical 'up' (both in its sphere space). The table of the star's sky
 /// ('atmosphere.skyIrradianceLut') read at the height of each: air scatters every light alike. 'star' = the star's own sky
 /// there, beside which a moon may count for nothing.
 fn skyShineIrradiance(lut: texture_2d_array<f32>, i: u32, r: f32, up: vec3f, star: vec3f) -> SkyShine {
-  var o = SkyShine(vec3f(0.0), vec3f(0.0));
+  var o = SkyShine(vec3f(0.0), 0u);
   let b = frame.bodies[i];
   if (i32(b.fixedX.w) < 0 || r >= b.prevCenter.w) { return o; }
   var most = 0.0;
@@ -575,7 +577,7 @@ fn skyShineIrradiance(lut: texture_2d_array<f32>, i: u32, r: f32, up: vec3f, sta
     let uv = skyIrradianceUvFromRMuS(max(r, b.center.w), dot(up, shineDirOn(i, sh)), b.center.w, b.prevCenter.w);
     let e = textureSampleLevel(lut, linearClamp, uv, i32(b.fixedX.w), 0.0).rgb * sh.illuminance.rgb / max(frame.sunIlluminance.rgb, vec3f(1e-6));
     o.e += e;
-    if (luminance(e) > most) { most = luminance(e); o.dir = sh.dir.xyz; }
+    if (luminance(e) > most) { most = luminance(e); o.most = k; }
   }
   return o;
 }

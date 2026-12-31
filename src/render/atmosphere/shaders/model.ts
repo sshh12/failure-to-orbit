@@ -96,6 +96,7 @@ struct AtmoRay {
   m: f32,        // metres of the body's sphere space per metre of the ray (1 for a sphere; see atmoRayShaped)
   shineR: vec2f, // Rayleigh phase towards the eye of the light of the two bodies that shine on this one (frame.shine)
   shineM: vec2f, // ... and Mie
+  shine: f32,    // more than the light of either can come to in this ray, over the scattering coefficient; 0: nothing shines
 }
 
 /// Frame body bi as an ellipsoid (uniform fields shape0..3): x = R / a, y = R / c, z = 1 when it has a shape.
@@ -134,6 +135,9 @@ fn atmoRay(bi: u32, d: vec3f) -> AtmoRay {
     let c = dot(d, frame.shine[2u * bi + k].dir.xyz);
     ray.shineR[k] = atmoPhaseR(c);
     ray.shineM[k] = atmoPhaseM(c, frame.bodies[bi].mie.w);
+    // (More than any air scatters twice and over is half of what falls on it.)
+    let e = frame.shine[2u * bi + k].illuminance.rgb;
+    ray.shine = max(ray.shine, max(e.r, max(e.g, e.b)) * (max(ray.shineR[k], ray.shineM[k]) + 0.5));
   }
   return ray;
 }
@@ -252,10 +256,9 @@ fn atmoMultiScatter(ms: texture_2d_array<f32>, layer: i32, h: f32, muS: f32, top
 }
 
 struct AtmoSample {
-  direct: vec3f,   // singly scattered sunlight towards the eye per metre, cd / m^2 / m (no cloud shadow)
-  multi: vec3f,    // multiply scattered light per metre
-  shine: vec3f,    // the light of the bodies that shine on this one, scattered once, per metre (no cloud shadow)
-  shineMulti: vec3f,   // ... and more than once
+  // The light of the sun and of the bodies that shine on this one, cd / m^2 / m (no cloud shadow):
+  direct: vec3f,   // scattered once towards the eye
+  multi: vec3f,    // ... and more than once
   ext: vec3f,      // extinction, 1 / m
 }
 
@@ -286,23 +289,22 @@ fn atmoSampleAt(trans: texture_2d_array<f32>, ms: texture_2d_array<f32>, bi: u32
   let scat = m.scatR + vec3f(m.scatM);
   o.multi = frame.sunIlluminance.rgb * psi * scat;
   o.ext = m.ext;
-  o.shine = vec3f(0.0);
-  o.shineMulti = vec3f(0.0);
-  let r = rb + max(h, 0.0);
+  // (By day no moon counts: one question for both.)
   let counts = LIGHT_COUNTS * luminance(o.direct + o.multi);
+  if (ray.shine * luminance(scat) <= counts) { return o; }
+  let r = rb + max(h, 0.0);
   for (var k = 0u; k < 2u; k++) {
     let sh = frame.shine[2u * bi + k];
-    if (luminance(sh.illuminance.rgb) <= 0.0) { continue; }
     let once = m.scatR * ray.shineR[k] + vec3f(m.scatM * ray.shineM[k]);
-    // (The most it can be: no air on the way there, and more than any air scatters twice and over. By day no moon counts.)
+    // (The most it can be: no air on the way there, and as much again as the bound of the ray has.)
     if (luminance(sh.illuminance.rgb * (once + 0.5 * scat)) <= counts) { continue; }
     let mu = dot(up, shineDirOn(bi, sh));
     // The part of its disc over the horizon, in proportion to its height.
     let horizon = rb / r;
     let dip = sqrt(max(1.0 - horizon * horizon, 0.0));
     let seen = saturate(0.5 + 0.5 * (mu + dip) / max(sh.illuminance.a * horizon, 1e-5));
-    if (seen > 0.0) { o.shine += sh.illuminance.rgb * once * atmosphereSunTransmittance(trans, bi, r, mu) * seen; }
-    o.shineMulti += sh.illuminance.rgb * scat * atmoMultiScatter(ms, layer, h, mu, frame.bodies[bi].prevCenter.w - rb);
+    if (seen > 0.0) { o.direct += sh.illuminance.rgb * once * atmosphereSunTransmittance(trans, bi, r, mu) * seen; }
+    o.multi += sh.illuminance.rgb * scat * atmoMultiScatter(ms, layer, h, mu, frame.bodies[bi].prevCenter.w - rb);
   }
   return o;
 }
@@ -398,7 +400,7 @@ fn atmoIntegrate(trans: texture_2d_array<f32>, ms: texture_2d_array<f32>, bi: u3
     }
     let o = atmoSampleAt(trans, ms, bi, layer, d, ray, sm, phase, mix(othersA, othersB, sm / ray.len));
     let dt = sNext - sPrev;
-    path.L += path.T * (o.direct + o.multi + o.shine + o.shineMulti) * atmoSegment(o.ext, dt);
+    path.L += path.T * (o.direct + o.multi) * atmoSegment(o.ext, dt);
     path.T *= exp(-o.ext * dt);
     sPrev = sNext;
   }
