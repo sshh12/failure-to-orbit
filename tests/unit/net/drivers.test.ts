@@ -365,6 +365,63 @@ describe('names are static metadata, asked for on demand within the rules', () =
 
 // ------------------------------------------------------------------------------------- the fuzz
 
+describe('a line that is cut while the device key signs', () => {
+  it('the player is known on the next line, though the signature for the first one is ready only then', async () => {
+    const sch = new ManualScheduler();
+    const asked: { nonce: number; done: (signature: Uint8Array) => void }[] = [];
+    const lines: LoopbackTransport[] = [];
+    let nonce = 0;
+    let strangers = 0;
+    const session = new ClientSession({ build: 'b', defsHash: 'd', cpuScore: null, accountId: 'a', rules, random: () => 0.5 });
+    const client = new ClientDriver({
+      session,
+      scheduler: sch,
+      connect: () => {
+        const [c, s] = createLoopbackPair(sch);
+        lines.push(s);
+        new ServerDriver({
+          transport: s,
+          scheduler: sch,
+          upMs: () => sch.now(),
+          config: { build: 'b', defsHash: 'd', serverId: 'gw', rules, nonce: () => new Uint8Array(16).fill(++nonce) },
+          host: {
+            verifyAuth: (proof, d) => {
+              if (proof.signature[0] === proof.nonce[0]) d.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 't', liveTick: 0, serverMs: sch.now(), upMs: sch.now() });
+              else {
+                strangers++;
+                d.authResult({ ok: false, reason: 'auth', text: 'This device key is not known.' });
+              }
+            },
+            resume: (_r, d) => d.resumeResult({ ok: false, text: 'no' }),
+            forward: () => undefined,
+          },
+        });
+        return c;
+      },
+      sign: (n) => new Promise((done) => asked.push({ nonce: n[0]!, done })),
+    });
+    const until = (met: () => boolean): void => {
+      for (let ms = 0; ms < 20_000 && !met(); ms += 10) sch.advanceBy(10);
+      expect(met()).toBe(true);
+    };
+    const signs = async (n: number): Promise<void> => {
+      asked[n]!.done(new Uint8Array(64).fill(asked[n]!.nonce));
+      await Promise.resolve();
+      sch.advanceBy(50);
+    };
+    client.start();
+    until(() => asked.length === 1);
+    lines[0]!.close(CLOSE.goingAway, 'the network changed');
+    until(() => asked.length === 2);
+    await signs(0);
+    expect(session.phase).toBe('signing');
+    await signs(1);
+    expect(session.phase).toBe('online');
+    expect(strangers).toBe(0);
+    client.stop();
+  });
+});
+
 const EXTREMES = [0, -0, 1, -1, 0.5, 2 ** 31, -(2 ** 31), 2 ** 32, 2 ** 53 - 1, -(2 ** 53 - 1), 1e15, 1e300, -1e300, 5e-324];
 
 /** A copy of `v` with some numeric fields replaced by extreme values (the codec decides what may be encoded). */
