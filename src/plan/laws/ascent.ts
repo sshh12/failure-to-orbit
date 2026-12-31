@@ -437,6 +437,9 @@ interface Seen extends Look {
   path: Path;
 }
 
+/** Tail first: the engines push against the fall. */
+const fallsBackwards = (s: Seen): boolean => s.climb < 0 && v3.dot(s.nose, s.wind) < 0;
+
 export class Climb {
   private readonly layers: Layers;
   private readonly speed: number;
@@ -573,7 +576,7 @@ export class Climb {
     const want = raised(pitch, s.heading, s.up);
     const nose = this.fliesInto(want, s);
     // (A dive is not to be made faster; a fall on the engines is stopped by nothing else.)
-    const slows = v3.dot(nose, s.wind) < 0;
+    const slows = climb < 0 && v3.dot(nose, s.wind) < 0;
     const dives = nose !== want && climb < -0.7 * speed;
     return this.order(phase, nose, { dorsal: raised(pitch + 90 * DEG, s.heading, s.up), lever: slows ? lever : dives ? 0 : lever * clamp((LEAST_Q - q) / (LEAST_Q - EASE_Q), 0.3, 1) });
   }
@@ -582,7 +585,7 @@ export class Climb {
   private fliesInto(want: Vec3, s: Seen): Vec3 {
     const ahead = s.q * Math.exp((LOAD_AHEAD * Math.max(0, -s.climb)) / SCALE_HEIGHT);
     const room = (LOAD_SHARE * s.load) / Math.max(1, ahead);
-    const along = v3.dot(s.nose, s.wind) < 0 ? v3.neg(s.wind) : s.wind;
+    const along = fallsBackwards(s) ? v3.neg(s.wind) : s.wind;
     if (v3.len(s.wind) < 1 || v3.angle(want, along) <= room || (s.climb < 0 && this.brakes(s))) return want;
     return withinAirflow(want, along, room);
   }
@@ -753,8 +756,8 @@ export class Climb {
       this.look.bad = Infinity;
       return false;
     }
-    // (The outlook knows one elevation up to the end: a fall that the engines are braking is judged once they have stopped it.)
-    if (s.climb < 0 && s.lit && v3.dot(s.nose, s.wind) < 0) {
+    // (The outlook knows one elevation up to the end: a fall that the engines can stop is judged once they have.)
+    if (s.lit && (s.burns[0]?.accel ?? 0) > this.globe.mu / v3.dot(s.r, s.r) && (fallsBackwards(s) || (s.climb < 0 && this.brakes(s)))) {
       this.look.bad = Infinity;
       return false;
     }
