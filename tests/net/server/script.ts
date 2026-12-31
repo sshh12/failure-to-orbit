@@ -19,7 +19,7 @@ import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { PILOT_ACCOUNT } from '@/session/api';
 import type { UniverseHost } from '@/universe/host';
 import type { Seed, SeedAnswer, ShardMetrics } from '../../../server/link/messages';
-import { createRealTerrain, loadLibrary, openSession, repoRoot } from '../../../tools/sim/realWorld';
+import { createRealTerrain, loadLibrary, openSession } from '../../../tools/sim/realWorld';
 import { withScenario } from '../../unit/session/fixtures';
 import type { WireClient } from './client';
 import { endpoints, stackState } from './stack';
@@ -116,17 +116,7 @@ export interface Reference {
  */
 export async function recordScript(startTick: number, seconds?: number): Promise<Reference> {
   const t0 = performance.now();
-  // A SCRIPT OF THE ASCENT'S FIRST SECONDS IS KEPT (out/scratch, not tracked) and played from any start: its entries
-  // are offsets from lift-off, and what plays it compares nothing with the reference flight. The reference is
-  // flown on the WORKING TREE's src/session and src/universe, which another builder may have half edited at this
-  // minute (run of 2026-12-03 07:08Z: `w.heldFor is not a function`); the server processes are HEAD's either way.
-  // `SCRIPT_CACHE=0` records anew.
-  // (`SP_SCRATCH_DIR`: a run through the at-head tool reads the repository's kept script, not an empty export's.)
-  const kept = path.join(process.env.SP_SCRATCH_DIR ?? path.join(repoRoot, 'out', 'scratch', 'server-persistence'), 'script-cache.json');
-  if (seconds !== undefined && process.env.SCRIPT_CACHE !== '0' && fs.existsSync(kept)) {
-    const c = JSON.parse(fs.readFileSync(kept, 'utf8')) as { seconds: number; script: ScriptEntry[]; periapsis: number; apoapsis: number };
-    if (c.seconds >= seconds) return { script: c.script.filter((e) => e.offset <= seconds * TICKS_PER_SECOND), orbitOffset: null, simSeconds: seconds, periapsis: c.periapsis, apoapsis: c.apoapsis, cpuSeconds: 0 };
-  }
+  // (Flown anew every time: a replay cannot correct, so a script of another build's physics breaks the craft it is played to.)
   const defs = await loadLibrary();
   const base = defs.scenarios[SCENARIO]!;
   const lib = withScenario(defs, { ...base, id: 'slice', startUt: utOfTick(startTick), milestones: [] });
@@ -156,8 +146,6 @@ export async function recordScript(startTick: number, seconds?: number): Promise
   const readouts = result.last.readouts;
   if (seconds !== undefined) {
     if (result.reason !== 'simTimeLimit') throw new Error(`the reference flight ended in its first ${seconds} s: ${result.reason} ${result.failure ?? ''}`);
-    fs.mkdirSync(path.dirname(kept), { recursive: true });
-    fs.writeFileSync(kept, JSON.stringify({ seconds, startTick, script, periapsis: readouts.periapsisAltitude, apoapsis: readouts.apoapsisAltitude }));
     return { script, orbitOffset: null, simSeconds: result.simTime, periapsis: readouts.periapsisAltitude, apoapsis: readouts.apoapsisAltitude, cpuSeconds: (performance.now() - t0) / 1000 };
   }
   if (result.reason !== 'done' || inner.orbitUt === null) throw new Error(`the reference flight did not reach orbit: ${result.reason} ${result.failure ?? ''}`);
