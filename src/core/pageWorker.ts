@@ -49,8 +49,8 @@ export function startWorker(make: () => Worker): PageWorker {
       if (ev.data !== ARRIVED) its.onmessage?.(ev);
     };
     worker.onerror = (ev) => {
-      // (An error that was thrown has a message; the event of a file that did not come has none.)
-      if (!kept || ev.message) return its.onerror?.(ev);
+      // (What was thrown comes with a message, be it an empty one; the event of a file that did not come has none, in every browser.)
+      if (!kept || ev.message !== undefined) return its.onerror?.(ev);
       end();
       next = setTimeout(start, pause);
       pause = Math.min(RETRY_MOST_MS, pause * 2);
