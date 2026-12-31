@@ -91,7 +91,7 @@ export function setSasHoldDirection(vessel: Vessel, dir: { x: number; y: number;
 /**
  * Compute the torque command for this step into sasOut and vessel.appliedControls.
  * (vax, vay, vaz): air-relative velocity of the CoM in VES; rho: air density; qDyn: dynamic pressure.
- * computeAuthority() must have run for this craft in this step.
+ * computeAuthority() must have run for this craft in this step, unless it is held: then the hold lets go.
  */
 export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs, rho: number, qDyn: number, vax: number, vay: number, vaz: number, dt: number): void {
   const sas = vessel.sas;

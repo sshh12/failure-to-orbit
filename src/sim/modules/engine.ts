@@ -343,6 +343,7 @@ function gimbalAuthority(vessel: Vessel, st: Structure, out: Authority): void {
   }
   // The weights of a command about one axis are the least deflections that turn the craft about that axis ALONE: the torques'
   // normal matrix, inverted. (Weights taken axis by axis let a roll command swing the nose of a craft with one engine.)
+  // The millionth keeps it invertible where the engines have nothing to turn the craft by about one of the axes.
   const damp = 1e-6 * (xx + yy + zz);
   const dx = xx + damp;
   const dy = yy + damp;

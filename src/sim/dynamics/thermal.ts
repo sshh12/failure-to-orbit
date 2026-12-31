@@ -136,6 +136,7 @@ export function stepThermal(
         const d = s.nx * hx + s.ny * hy + s.nz * hz;
         let e = s.axisym ? 0.15 + 0.85 * (d > 0 ? d : 0) : d > 0 ? d : 0;
         e *= st.carried.wake[i]!;
+        // (The side of a part lies in the wake of its own face within 37 degrees of the wind, and is out of it at 78.)
         if (s.axisym) e *= 1 - (1 - WAKE_FACTOR) * smoothstep(0.2, 0.8, flatExposure);
         if (e > 0) {
           let q = base / Math.sqrt(s.noseRadius);

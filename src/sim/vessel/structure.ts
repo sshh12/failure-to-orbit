@@ -558,7 +558,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
       }
     }
   }
-  // Wreckage none of whose parts states a shape (loose engines, struts) falls as a lump, not as in a vacuum. (A hull and an airframe have laws of their own.)
+  // Wreckage none of whose parts states a shape (loose engines, struts) falls as a lump, not as in a vacuum. (A hull and an airframe have laws of their own, which the step does not ask yet.)
   if (parts.every((p) => !p.def.aero?.length && !p.def.modules.some((m) => m.type === 'hull'))) {
     for (let i = 0; i < n; i++) if (!parts[i]!.shielded) s.aero.push(lump(i, parts[i]!));
     for (const e of s.aero) s.cdAAverage += e.area;

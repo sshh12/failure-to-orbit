@@ -215,7 +215,7 @@ export const rcs: KindOf<'rcs'> = {
       for (const { rt } of st.fitted.rcs) if (rt.firing || rt.pulseCooldown > 0) return false;
       return true;
     },
-    wakes: (vessel, st, controls) => rcsTranslationActive(vessel, controls.translate) || (vessel.rcsEnabled && stickTips(vessel, st, controls, thrusterTorque(vessel, st))),
+    wakes: (vessel, st, controls) => rcsTranslationActive(vessel, controls.translate) || (vessel.rcsEnabled && stickTips(vessel, st, controls, thrusterTorque)),
     drives: {
       words: 'is firing its thrusters',
       asked: 'free',
