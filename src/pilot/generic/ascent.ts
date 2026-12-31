@@ -18,7 +18,7 @@
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
+import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, SCALE_HEIGHT, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
 import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb, type Outlook } from '../guidance';
 import { LaunchGuide } from '../launchGuide';
 import { besidePlane, headingFor, launchWindow, turnDeltaV } from '../launchPlane';
@@ -87,8 +87,6 @@ const PAD_TIME = 60;
 const LOAD_SHARE = 0.45;
 /** The load that is in sight this long ahead counts, s: a ship that falls meets thicker air every second. */
 const LOAD_AHEAD = 4;
-/** The air's height in which it thins by e is taken as no more than this, m. */
-const SCALE_HEIGHT = 7500;
 /** From this dynamic pressure the throttle is eased, and at the second it is at its least, Pa. */
 const EASE_Q = 40_000;
 const LEAST_Q = 50_000;

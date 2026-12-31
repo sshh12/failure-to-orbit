@@ -15,6 +15,7 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import { createSession, diagnosticsOf } from '@/session';
 import { runHeadless, type RunResult } from '@/pilot/runner';
 import { flatTerrain } from '../session/fixtures';
+import { bendingAngle } from '@/core/math/scalar';
 
 export interface SeparationRecord {
   /** When pieces left the active vessel, and their vessel ids (the root part of a piece names what it is). */
@@ -83,7 +84,7 @@ export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, op
       const active = s.vessels.find((v) => v.id === s.activeVesselId);
       if (!active) return;
       maxQ = Math.max(maxQ, s.readouts.dynamicPressure);
-      maxQAlpha = Math.max(maxQAlpha, s.readouts.dynamicPressure * Math.abs(s.readouts.angleOfAttack));
+      maxQAlpha = Math.max(maxQAlpha, s.readouts.dynamicPressure * bendingAngle(s.readouts.angleOfAttack));
       maxG = Math.max(maxG, s.readouts.gLoad);
       const ids = new Set(s.vessels.map((v) => v.id));
       if (activeId === null) {

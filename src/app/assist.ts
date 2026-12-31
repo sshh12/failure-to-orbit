@@ -7,11 +7,12 @@ import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { ClientStores, FlightSession } from '@/core/contracts/session';
 import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { keyLabel, type AxisBinding, type Binding, type FlightInputFrame, type UiAction } from '@/input';
 import { quat } from '@/core/math/quat';
-import { crewOf, DOUBT, fallIsSurvivable, fallNow } from '@/pilot/ascentLaw';
+import { crewOf, DOUBT, fallIsSurvivable, fallNow, SCALE_HEIGHT } from '@/pilot/ascentLaw';
 import { LOW_ORBIT } from '@/pilot/generic/ascent';
 import { GUIDE_STAGES, isReturn, LaunchGuide, type GuideAct, type GuideAdvice, type StickKey } from '@/pilot/launchGuide';
 import { besidePlane, launchWindow } from '@/pilot/launchPlane';
@@ -163,18 +164,23 @@ function fallsBack(s: SimSnapshot, gravity: number): boolean {
 /** Air of this pressure, Pa, breaks a ship that gathers speed across it. */
 const THICK_AIR = 1000;
 
-/** The nose turns out of the airflow, to where the air breaks the ship (`limit`: what its weakest joint takes, Pa rad). */
+/** A nose has come round across the airflow after about this long, s. */
+const COMES_ROUND = 8;
+
+/** The nose turns out of the airflow, or through it to its other end, where the air breaks the ship (`limit`: what its weakest joint takes, Pa rad). */
 function tearsApart(mode: string, s: SimSnapshot, limit: number): boolean {
-  const { dynamicPressure, angleOfAttack } = s.readouts;
+  const { dynamicPressure, angleOfAttack: now, verticalSpeed } = s.readouts;
   const { markers } = s.navball;
   const to = mode in markers ? markers[mode as keyof typeof markers] : null;
   const ship = s.vessels.find((v) => v.id === s.activeVesselId);
   if (!to || !ship || limit === Infinity) return false;
-  const now = Math.abs(angleOfAttack);
   const off = v3.angle(markers.prograde, to);
   // (A ship that has just lifted off is slow, but not for long.)
   const starts = (ship.situation === 'prelaunch' || ship.situation === 'flying') && ship.aero.pressure > THICK_AIR && off > Math.PI / 4;
-  return now < Math.PI / 2 && off > now && (starts || dynamicPressure * off > limit);
+  // (A turn from one end of the airflow to the other meets it from the side on its way, and a ship that falls meets thicker air every second.)
+  const most = now < Math.PI / 2 !== off < Math.PI / 2 ? Math.PI / 2 : Math.max(bendingAngle(now), bendingAngle(off));
+  const ahead = dynamicPressure * Math.exp((COMES_ROUND * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
+  return most > bendingAngle(now) && (starts || ahead * most > limit);
 }
 
 /** A nose that turns further than this, rad, pushes a climbing ship somewhere else than on to orbit. */

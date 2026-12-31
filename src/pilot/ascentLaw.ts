@@ -14,6 +14,8 @@ export const DEFAULT_AIR_LOAD = 3000;
 /** Under this dynamic pressure, Pa, and above this altitude, m, shells may be dropped. */
 export const THIN_AIR_Q = 400;
 export const THIN_AIR_ALTITUDE = 55_000;
+/** The air's height in which it thins by e is taken as no more than this, m. */
+export const SCALE_HEIGHT = 7500;
 /** From this altitude, m, and under this dynamic pressure, Pa, the climb is steered to its orbit; under it, by the airflow. */
 export const STEER_ALTITUDE = 30_000;
 export const STEER_Q = 4000;

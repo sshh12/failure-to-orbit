@@ -15,7 +15,7 @@
 import type { SasMode } from '@/core/contracts/controls';
 import type { SimSnapshot, StageInfo, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
-import { DEG } from '@/core/math/scalar';
+import { bendingAngle, DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { above, engineReady, enginesThrust, horizon, horizontalOf } from './generic/common';
 import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, fallIsSurvivable, fallNow, laterPropulsive, mayPart, propulsive, stagesLeft, steersToOrbit, thinAir, THIN_AIR_ALTITUDE, THIN_AIR_Q } from './ascentLaw';
@@ -198,6 +198,9 @@ const G0 = 9.80665;
 
 const km = (m: number): string => `${Math.round(m / 1000)} km`;
 const degrees = (rad: number): string => `${Math.round(rad / DEG)}°`;
+
+/** Tail first through air that is too thick to steer in: the nose is up, and the engines push against the fall. */
+const fallsBackwards = (s: SimSnapshot): boolean => s.readouts.verticalSpeed < 0 && s.readouts.angleOfAttack > Math.PI / 2 && !steersToOrbit(s);
 
 export class LaunchGuide {
   private readonly target: number;
@@ -441,12 +444,18 @@ export class LaunchGuide {
   private danger(s: SimSnapshot, v: VesselSnapshot, stage: number, height: number): GuideAdvice | null {
     const r = s.readouts;
     const q = r.dynamicPressure;
-    // (Where the nose will be a second from now: a warning at the breaking point is too late.)
-    if (q * Math.abs(r.angleOfAttack + this.leavesFlow(s, v)) > WARN_LOAD_SHARE * this.loadLimit) {
+    if (fallsBackwards(s)) {
+      if (r.sasMode === 'stability') return null;
+      return say('hold', stage, 'warn', 'Hold the attitude', 'The rocket falls tail first, and that is how its engines can stop it. Turned round now, the air would break it.', { kind: 'sas', mode: 'stability' });
+    }
+    // (Where the nose will be a second from now: a warning at the breaking point is too late. One that swings from one end to the other meets the wind across on its way.)
+    const then = r.angleOfAttack + this.leavesFlow(s, v);
+    const bend = r.angleOfAttack < Math.PI / 2 !== then < Math.PI / 2 ? Math.PI / 2 : bendingAngle(wrapPi(then));
+    if (q * bend > WARN_LOAD_SHARE * this.loadLimit) {
       const held = r.sasMode === 'prograde';
       return say('airload', stage, 'warn', 'Nose into the airflow', `The rocket is flying sideways through thick air and will break. ${held ? 'Hands off the stick: the SAS is turning it back.' : 'Follow the prograde marker.'}`, held ? null : { kind: 'sas', mode: 'prograde' });
     }
-    if (q > OVERSPEED_Q) return say('overspeed', stage, 'warn', 'Too fast, too low', 'The air is tearing at the rocket. Ease the throttle until it has climbed higher.', { kind: 'throttleDown' });
+    if (q > OVERSPEED_Q && enginesThrust(v) > 0) return say('overspeed', stage, 'warn', 'Too fast, too low', 'The air is tearing at the rocket. Ease the throttle until it has climbed higher.', { kind: 'throttleDown' });
     if (height > 200 && r.verticalSpeed < 0 && q > THIN_AIR_Q && enginesThrust(v) > 0) {
       return this.steered(s, stage, 'raise the nose', () => say('tooFlat', stage, 'warn', 'You are losing height', 'The tilt was too much too early. Raise the nose gently, in short taps.', this.steer(s, this.frame(s).up, WIDE_TURN)));
     }
@@ -516,6 +525,7 @@ export class LaunchGuide {
   private boost(s: SimSnapshot, v: VesselSnapshot, height: number): GuideAdvice {
     const r = s.readouts;
     if (height < TILT_HEIGHT) return say('climb', LIFT_OFF, 'wait', 'Straight up', `At ${TILT_HEIGHT} m you will tilt the rocket a little to the east. Leave the stage key alone while the engines burn.`, null, height / TILT_HEIGHT);
+    if (fallsBackwards(s)) return say('turn', CLIMB, 'wait', 'Hands off', 'The engines stop the fall. Then the climb goes on.');
     const flowTilt = Math.atan2(r.horizontalSpeed, Math.max(1, r.verticalSpeed));
     if (r.sasMode === 'prograde') {
       if (!this.tilted && flowTilt > 0.3 * TILT_ANGLE) this.tilted = true;

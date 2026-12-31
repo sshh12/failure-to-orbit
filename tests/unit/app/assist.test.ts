@@ -3,7 +3,7 @@
  * full tank not dropped by one stray press, the autopilot's button, and what is offered in orbit.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
+import { breaks, GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
 import { captureDeltaV, nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type ShipRecord } from '@/core/contracts/net';
@@ -12,7 +12,7 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { DEFAULT_BINDINGS, type Binding } from '@/input';
 import { planeOver } from '@/pilot/launchPlane';
 import { memory, Page } from './page';
@@ -127,6 +127,43 @@ describe('the guide card', () => {
     expect(page.snapshot.mission.failed).toBe(false);
     expect(page.assist.card).toMatchObject({ tone: 'warn', again: true, text: expect.stringMatching(/^Broke up: aerodynamic load.*cannot reach orbit\.$/), key: null });
     expect(page.assist.autopilot).toBeNull();
+  });
+
+  it('warns a player whose rocket flies sideways through thick air, and has one that falls straight back on its engines left as it is', async () => {
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    page.liftOff(40);
+    page.frame(['sas:prograde']);
+    const { id, bodyId, r, v, q } = page.ship!;
+    const wind = v3.cross(page.snapshot.bodies.find((b) => b.id === bodyId)!.spinRoot, r);
+    const nose = quat.rotate(q, v3.unitY());
+    const speed = v3.len(v3.sub(v, wind));
+    const flies = (way: Vec3): string | undefined => {
+      page.session.debug.setVesselState(id, bodyId, r, v3.add(wind, v3.scale(way, speed)));
+      page.run(0.2);
+      return page.assist.card?.title;
+    };
+    expect(flies(v3.neg(nose))).toBe('Hold the attitude');
+    expect(page.damage).toEqual([]);
+    expect(flies(v3.normalize(v3.anyOrthogonal(nose)))).toBe('Nose into the airflow');
+  });
+
+  it('holds a turn back that the air would break the rocket in: through the airflow, and on the way down before it is thick', async () => {
+    const { snapshot: s } = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    const LIMIT = 3000;
+    const flies = (nose: 'ahead' | 'behind', dynamicPressure: number, verticalSpeed: number): SimSnapshot => {
+      const flow = v3.new(0, nose === 'ahead' ? 1 : -1, 0);
+      return {
+        ...s,
+        readouts: { ...s.readouts, dynamicPressure, verticalSpeed, angleOfAttack: nose === 'ahead' ? 0 : Math.PI },
+        navball: { ...s.navball, markers: { ...s.navball.markers, prograde: flow, retrograde: v3.neg(flow) } },
+        vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const, aero: { ...v.aero, pressure: 0 } })),
+      };
+    };
+    expect(breaks('sas:retrograde', flies('ahead', 1500, 400), LIMIT)).toBeNull();
+    expect(breaks('sas:retrograde', flies('ahead', 2500, 400), LIMIT)).toMatch(/too thick to turn/);
+    expect(breaks('sas:retrograde', flies('ahead', 1500, -400), LIMIT)).toMatch(/too thick to turn/);
+    expect(breaks('sas:prograde', flies('behind', 2500, -400), LIMIT)).toMatch(/too thick to turn/);
+    expect(breaks('sas:prograde', flies('ahead', 2500, 400), LIMIT)).toBeNull();
   });
 
   it('asks before the upper stage goes as it asks before the first one', async () => {
