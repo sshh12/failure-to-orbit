@@ -4,6 +4,7 @@
  * (untracked and not ignored), or is shipped to the browser (public/**, dist/**). Lead-owned.
  *
  *   node tools/dev/check-secrets.mjs        (also part of `npm run check`)
+ *   node tools/dev/check-secrets.mjs --unpublished=<commit>    instead: all that a push of the commit would publish
  *
  * Every package whose tools read .env (audio, terrain-render, vehicle-pad, cockpit) runs this before each
  * commit. The secret values themselves are never printed: only the variable name and the offending path.
@@ -11,6 +12,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unpublished } from '../../deploy/ci/unpublished.mjs';
 import { mainCheckout, repoRoot } from './mainCheckout.mjs';
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -63,23 +65,30 @@ if (secrets.length === 0) {
   process.exit(0);
 }
 
-const candidates = new Set([...gitFiles(), ...walk(path.join(repoRoot, 'public'), []), ...walk(path.join(repoRoot, 'dist'), [])]);
-candidates.delete('.env');
-
 const hits = [];
 let scanned = 0;
-for (const rel of candidates) {
-  const file = path.join(repoRoot, rel);
-  let st;
-  try {
-    st = fs.statSync(file);
-  } catch {
-    continue;
-  }
-  if (!st.isFile() || st.size > MAX_BYTES) continue;
-  const data = fs.readFileSync(file);
+
+function scan(name, data) {
   scanned++;
-  for (const s of secrets) if (data.includes(s.needle)) hits.push(`${rel}: contains the value of ${s.name}`);
+  for (const s of secrets) if (data.includes(s.needle)) hits.push(`${name}: contains the value of ${s.name}`);
+}
+
+const commit = process.argv.find((a) => a.startsWith('--unpublished='))?.slice('--unpublished='.length);
+if (commit) {
+  for (const o of unpublished(repoRoot, commit).objects) scan(o.name, o.data);
+} else {
+  const candidates = new Set([...gitFiles(), ...walk(path.join(repoRoot, 'public'), []), ...walk(path.join(repoRoot, 'dist'), [])]);
+  candidates.delete('.env');
+  for (const rel of candidates) {
+    const file = path.join(repoRoot, rel);
+    let st;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    if (st.isFile() && st.size <= MAX_BYTES) scan(rel, fs.readFileSync(file));
+  }
 }
 
 if (hits.length > 0) {
@@ -88,4 +97,4 @@ if (hits.length > 0) {
   console.error('Remove the value (and rotate the key if the file was ever committed or shipped).');
   process.exit(1);
 }
-console.log(`check-secrets: OK (${secrets.length} secret(s) checked against ${scanned} tracked, untracked and shipped files)`);
+console.log(`check-secrets: OK (${secrets.length} secret(s) checked against ${scanned} ${commit ? 'unpublished file versions and messages' : 'tracked, untracked and shipped files'})`);

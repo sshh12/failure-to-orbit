@@ -20,7 +20,9 @@ structural; `docs/ROADMAP.md` says what must stay possible; `docs/OPERATIONS.md`
 ## Commands
 
 - `npm run dev`: the game with offline practice. `npm run stack`: the whole game with server and Postgres.
-- `npm run check`: types, boundaries and fast tests. Run it before every commit.
+- `npm run check`: types, boundaries and fast tests. Every commit passes it, on GitHub's machines: commit, then
+  `node tools/dev/remote.mjs` (`--suite=slow`, `--files=...`) runs it there and prints what failed. Single test files stay local.
+  The repository is public: what it pushes is published for good.
 - Heavy jobs go through `node tools/dev/heavy.mjs --class=cpu|gpu|stack -- <command>`. **One WebGPU browser at a time**:
   the development machine has crashed under parallel GPU load.
 - Browser tests need installed Chrome (`channel: 'chrome'`); Playwright's own shell has no WebGPU.

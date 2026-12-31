@@ -10,11 +10,13 @@
  * Prints the file and line and the kind of finding, never the value. Exit 1 on any finding.
  *
  *   node deploy/ci/secret-patterns.mjs
+ *   node deploy/ci/secret-patterns.mjs --unpublished=<commit>    instead: all that a push of the commit would publish
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unpublished } from './unpublished.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const KNOWN = [
@@ -36,33 +38,42 @@ function entropy(s) {
   return h;
 }
 
-const files = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: repoRoot, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 })
-  .stdout.toString('utf8')
-  .split('\0')
-  .filter((f) => f && !/\.(png|jpe?g|webp|ktx2|ogg|opus|webm|mp3|wav|bin|hgt|u8|f32|rgb9e5|pack|idx|woff2?|ico|glb)$/i.test(f) && !/(^|\/)package-lock\.json$/.test(f));
+const MEDIA = /\.(png|jpe?g|webp|ktx2|ogg|opus|webm|mp3|wav|bin|hgt|u8|f32|rgb9e5|pack|idx|woff2?|ico|glb)$/i;
+const isText = (f) => !MEDIA.test(f) && !/(^|\/)package-lock\.json$/.test(f);
 const findings = [];
-for (const f of files) {
-  const abs = path.join(repoRoot, f);
-  let st;
-  try {
-    st = fs.statSync(abs);
-  } catch {
-    continue;
-  }
-  if (!st.isFile() || st.size > 8 * 1024 * 1024) continue;
-  const lines = fs.readFileSync(abs, 'utf8').split(/\r?\n/);
-  lines.forEach((line, i) => {
-    for (const [kind, re] of KNOWN) if (re.test(line)) findings.push(`${f}:${i + 1} ${kind}`);
+let scanned = 0;
+
+function scan(name, text) {
+  scanned++;
+  text.split(/\r?\n/).forEach((line, i) => {
+    for (const [kind, re] of KNOWN) if (re.test(line)) findings.push(`${name}:${i + 1} ${kind}`);
     const m = NAMED.exec(line);
     if (m) {
       const value = m[3];
       // A value with the spread of a random key: long and high-entropy, not an identifier or a sentence.
-      if (value.length >= 24 && entropy(value) >= 4.0 && /[0-9]/.test(value) && /[A-Za-z]/.test(value)) findings.push(`${f}:${i + 1} ${m[1]} holds a high-entropy value`);
+      if (value.length >= 24 && entropy(value) >= 4.0 && /[0-9]/.test(value) && /[A-Za-z]/.test(value)) findings.push(`${name}:${i + 1} ${m[1]} holds a high-entropy value`);
     }
   });
+}
+
+const commit = process.argv.find((a) => a.startsWith('--unpublished='))?.slice('--unpublished='.length);
+if (commit) {
+  for (const o of unpublished(repoRoot, commit).objects) if (isText(o.path)) scan(o.name, o.data.toString('utf8'));
+} else {
+  const listed = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: repoRoot, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 }).stdout.toString('utf8').split('\0');
+  for (const f of listed.filter((l) => l && isText(l))) {
+    const abs = path.join(repoRoot, f);
+    let st;
+    try {
+      st = fs.statSync(abs);
+    } catch {
+      continue;
+    }
+    if (st.isFile() && st.size <= 8 * 1024 * 1024) scan(f, fs.readFileSync(abs, 'utf8'));
+  }
 }
 if (findings.length > 0) {
   console.error(`secret-patterns: ${findings.length} finding(s) (values not printed):\n  ${findings.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`secret-patterns: OK (${files.length} files scanned)`);
+console.log(`secret-patterns: OK (${scanned} ${commit ? 'unpublished file versions and messages' : 'files'} scanned)`);
