@@ -1,22 +1,26 @@
 /**
- * The goals' panel and card. Lengths are in --g: a point as a finger measures it, whatever width the page is laid out at (--gp, set by
- * screen.ts), and on a desk as large as the HUD beside it. Nothing that is pressed is lower than 44 of them.
+ * The goals' panel and card. Lengths are in --g: a point as a finger measures it, and on a desk as large as the HUD beside it. Nothing
+ * that is pressed is lower than 44 of them.
  */
 import { UI_COLORS as C, UI_FONT_FAMILY } from '@/core/ui/theme';
 
 export const GOAL_STYLE_ID = 'fto-goal-style';
+/** Where the guide wants the nose and the lever, on every instrument that shows it. */
+export const GUIDE_COLOR = '#ff9df0';
 
 export const GOAL_CSS = /* css */ `
-.goal, .gstep { --g: max(calc(1px * var(--gp, 1)), min(0.139vh, 0.0781vw)); font-size: calc(14 * var(--g)); line-height: 1.3; color: ${C.text}; font-variant-numeric: tabular-nums; }
+.goal, .gstep { --g: max(1px, min(0.139vh, 0.0781vw)); font-size: calc(14 * var(--g)); line-height: 1.3; color: ${C.text}; font-variant-numeric: tabular-nums; }
 .goal { position: absolute; inset: 0; pointer-events: none; z-index: 8; font-family: ${UI_FONT_FAMILY}; user-select: none; -webkit-user-select: none; }
 .goal *, .gstep * { box-sizing: border-box; }
+/* (As large as the player's own size of text.) */
+.goal:not([data-form="desk"]) { font-size: max(calc(14 * var(--g)), 0.875rem); }
 .goal [hidden], .gstep [hidden], .gstep[hidden] { display: none !important; }
 .goal-panel { position: absolute; display: flex; flex-direction: column; pointer-events: auto; background: ${C.panelStrong}; border: 1px solid ${C.line}; box-shadow: 0 0 calc(18 * var(--g)) rgba(0, 0, 0, 0.45); touch-action: pan-y; }
 .goal[data-form="desk"] .goal-panel { left: calc(14 * var(--g)); top: calc(14 * var(--g)); width: calc(340 * var(--g)); max-height: calc(100% - 28 * var(--g)); border-radius: calc(10 * var(--g)); }
 .goal[data-form="tall"] .goal-panel { left: 0; right: 0; bottom: 0; height: 45%; border-width: 1px 0 0; border-radius: calc(14 * var(--g)) calc(14 * var(--g)) 0 0; padding-bottom: env(safe-area-inset-bottom); }
 .goal[data-form="tall"] .goal-panel[data-kind="plan"] { height: auto; min-height: 45%; max-height: 62%; }
 .goal[data-form="wide"] .goal-panel { left: 0; top: 0; bottom: 0; width: 50%; border-width: 0 1px 0 0; padding-left: env(safe-area-inset-left); }
-.goal-head { display: flex; align-items: center; gap: calc(8 * var(--g)); padding-left: calc(14 * var(--g)); min-height: calc(46 * var(--g)); border-bottom: 1px solid ${C.line}; }
+.goal-head { flex: none; display: flex; align-items: center; gap: calc(8 * var(--g)); padding-left: calc(14 * var(--g)); min-height: calc(46 * var(--g)); border-bottom: 1px solid ${C.line}; }
 .goal-head h2 { flex: 1; margin: 0; font-size: 1.05em; font-weight: 700; line-height: 1.2; }
 .goal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: calc(4 * var(--g)) calc(10 * var(--g)) calc(10 * var(--g)); }
 .goal button, .gstep button { appearance: none; pointer-events: auto; min-height: calc(46 * var(--g)); min-width: calc(46 * var(--g)); padding: 0 calc(14 * var(--g)); font: inherit; font-weight: 600; color: ${C.text}; background: rgba(150, 180, 220, 0.12); border: 1px solid ${C.line}; border-radius: calc(8 * var(--g)); cursor: pointer; touch-action: manipulation; }
@@ -55,7 +59,7 @@ export const GOAL_CSS = /* css */ `
 .goal-lines { margin: calc(4 * var(--g)); display: grid; gap: calc(4 * var(--g)); font-size: 0.94em; }
 .goal-panel[data-state="refused"] .goal-lines p { font-weight: 600; }
 .goal-lines p { margin: 0; }
-.goal-foot { display: flex; flex-wrap: wrap; gap: calc(8 * var(--g)); padding: calc(8 * var(--g)) calc(10 * var(--g)); border-top: 1px solid ${C.line}; }
+.goal-foot { flex: none; display: flex; flex-wrap: wrap; gap: calc(8 * var(--g)); padding: calc(8 * var(--g)) calc(10 * var(--g)); border-top: 1px solid ${C.line}; }
 .goal-foot .main { flex: 1 1 40%; min-height: calc(50 * var(--g)); }
 .goal-foot button { flex: 1 1 auto; }
 .goal-flag { position: absolute; left: 0; top: 0; width: 0; height: 0; }
@@ -67,8 +71,6 @@ export const GOAL_CSS = /* css */ `
 .hud .gstep[data-tone="yours"] { --tone: ${C.caution}; }
 .hud .gstep[data-tone="done"] { --tone: ${C.good}; }
 .hud .gstep[data-tone="failed"] { --tone: ${C.warning}; }
-/* (A page that is laid out wider than its glass shows a desk's HUD in miniature: the card is read there too, along the top.) */
-.hud .gstep[data-narrow="true"] { position: fixed; left: calc(6 * var(--g)); right: calc(6 * var(--g)); top: calc(6 * var(--g)); width: auto; z-index: 5; }
 .gstep-line { display: flex; align-items: baseline; gap: calc(8 * var(--g)); }
 .gstep-mode { flex: none; font-size: 0.78em; font-weight: 700; letter-spacing: 0.08em; color: var(--tone); }
 .gstep-now { flex: 1; min-width: 0; font-weight: 700; }
@@ -78,10 +80,43 @@ export const GOAL_CSS = /* css */ `
 .gstep-acts { display: flex; flex-wrap: wrap; gap: calc(6 * var(--g)); margin-top: calc(6 * var(--g)); }
 .gstep-acts button { flex: 1 1 auto; padding: 0 calc(10 * var(--g)); }
 .gstep-all { max-height: 34vh; overflow-y: auto; }
+.gstep:not([data-all]) .gstep-all { display: none; }
+/* On a phone one line says it, and a tap opens the rest: what flies the ship and takes it back is the Auto on the glass. */
+.hud[data-form] .gstep { --g: calc(1px * var(--k, 1) * min(var(--text, 1), 1.3)); flex: none; max-height: 100%; padding: 0 calc(10 * var(--g)); container-type: inline-size; }
+.hud[data-form] .gstep-line { min-height: 44px; align-items: center; cursor: pointer; }
+.hud[data-form] .gstep-line::after { content: ''; flex: none; width: calc(7 * var(--g)); height: calc(7 * var(--g)); margin: 0 calc(3 * var(--g)) calc(4 * var(--g)) 0; border: solid ${C.accent}; border-width: 0 calc(2 * var(--g)) calc(2 * var(--g)) 0; transform: rotate(45deg); }
+.hud[data-form] .gstep-now { overflow-wrap: anywhere; }
+/* (In a narrow column the words have the whole width under the rest of the line.) */
+@container (max-width: 250px) {
+  .hud[data-form] .gstep-line { flex-wrap: wrap; row-gap: 0; padding: calc(4 * var(--g)) 0; }
+  .hud[data-form] .gstep-mode { flex: 1; }
+  .hud[data-form] .gstep-now { order: 1; flex: 1 0 100%; }
+}
+.hud[data-form] .gstep-note { padding-bottom: calc(6 * var(--g)); }
+.hud[data-form] .gstep-acts { margin: 0; }
+.hud[data-form] .gstep-acts button { margin-bottom: calc(6 * var(--g)); }
+.hud[data-form] .gstep-more, .hud[data-form] .gstep:not([data-all]) :is(.gstep-next, [data-act="takeOver"], [data-act="alone"]), .hud[data-form] .gstep:not([data-all]):not([data-tone="failed"]) [data-act="auto"] { display: none; }
+.hud[data-form] .gstep[data-all] { flex: 0 1 auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: calc(4 * var(--g)); }
+.hud[data-form] .gstep[data-all] .gstep-line::after { transform: rotate(-135deg); margin-bottom: calc(-4 * var(--g)); }
+.hud[data-form] .gstep[data-all] .gstep-all { max-height: none; }
+.hud[data-form="tall"] .ph-cards:has(.gstep[data-all]:not([hidden])) .guide { display: none; }
+/* (News keeps its room beside the open card, and stands over it where that has the sheet's place.) */
+.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) > .tc { flex: none; }
+.hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) > .tc { position: relative; inset: 0; z-index: 8; }
+/* (Where the cards have little room it opens in the place of the sheet, and closed it keeps its line and the way to skip a wait.) */
+.hud[data-short] .gstep[data-all] { position: fixed; z-index: 7; left: var(--sx); top: var(--sy); width: var(--sw); max-height: var(--sh); }
+.hud[data-short] .gstep:not([data-all]) .gstep-acts:not(:has([data-act="skip"]:not([hidden]))), .hud[data-short] .gstep:not([data-all]) .gstep-acts > :not([data-act="skip"]) { display: none; }
+/* (Upright there is then room for one card only: docking, or else what to do, or else the step.) */
+.hud[data-form="tall"][data-short] .gstep:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden])) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
+.hud[data-form="tall"][data-short] .gstep:not([data-all]):has([data-act="skip"]:not([hidden])) :is(.gstep-mode, .gstep-next) { display: none; }
+.hud[data-form="tall"][data-short] .gstep:not([data-all]) .gstep-line { flex: 1; min-width: 0; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]))) .guide,
+.hud[data-form="tall"][data-short] .gstep[data-tone="led"]:not([data-all]):not(:has([data-act="skip"]:not([hidden]))),
+.hud[data-form="tall"][data-short] .ph-cards:has(.dock:not([hidden])) .gstep:not([data-all]) { display: none; }
 
 /* Where the nose and the lever belong. */
-.hud .gmark { position: absolute; z-index: 2; width: 17%; height: 17%; margin: -8.5% 0 0 -8.5%; pointer-events: none; border: max(2px, calc(var(--u) * 0.28)) solid #ff9df0; border-color: #ff9df0 transparent; border-radius: 22%; filter: drop-shadow(0 0 2px #000); }
-.hud .gmark.far { border-radius: 50%; border-style: dashed; border-color: #ff9df0; }
+.hud .gmark { position: absolute; z-index: 2; width: 17%; height: 17%; margin: -8.5% 0 0 -8.5%; pointer-events: none; border: max(2px, calc(var(--u) * 0.28)) solid ${GUIDE_COLOR}; border-color: ${GUIDE_COLOR} transparent; border-radius: 22%; filter: drop-shadow(0 0 2px #000); }
+.hud .gmark.far { border-radius: 50%; border-style: dashed; border-color: ${GUIDE_COLOR}; }
 .hud .gmark.there { border-color: ${C.good} transparent; }
-.hud .gauge .glever { position: absolute; left: -1px; right: -1px; height: max(3px, calc(var(--u) * 0.35)); margin-bottom: calc(var(--u) * -0.17); background: #ff9df0; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
+.hud .gauge .glever { position: absolute; left: -1px; right: -1px; height: max(3px, calc(var(--u) * 0.35)); margin-bottom: calc(var(--u) * -0.17); background: ${GUIDE_COLOR}; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
 `;

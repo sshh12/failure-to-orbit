@@ -11,7 +11,8 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { plan } from '@/plan/plan';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
-import { AUTO, find, fly, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
+import type { Box } from '../../support/headlessPage';
+import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
 
 /** A hill on the flat ground of a world. */
 const hill = vi.hoisted((): { is: null | ((body: string, dir: Vec3) => number) } => ({ is: null }));
@@ -137,17 +138,40 @@ describe('where to', () => {
   });
 
   it('takes the place on the ground under a finger', async () => {
-    const { game } = await fly(defs, LANDER, { planner: waysEverywhere(0.9), size: PHONE });
-    await page.key('KeyM');
+    const { t } = await flyInHands(defs, LANDER, PHONE);
+    await t.tap('map');
     await page.frames(240);
-    const middle = { offsetX: 195, offsetY: 300, clientX: 195, clientY: 300, button: 0, buttons: 1, pointerId: 1, pointerType: 'touch', movementX: 0, movementY: 0 };
-    page.send(page.canvas, 'pointermove', { ...middle, buttons: 0 });
-    page.send(page.canvas, 'pointerdown', middle);
-    await page.frames(2);
-    page.send(page.canvas, 'pointerup', { ...middle, buttons: 0 });
+    await t.tap({ x: 195, y: 300 });
     await page.frames(60);
     expect(panel()).toContain('Moon, where you pointed');
     expect(sees(row('spot reach'))).toContain('Land here');
+    t.game.stop();
+  });
+
+  it('leaves a click on a line of the map to the map, and takes one on the ground beside it for a place', async () => {
+    const { game } = await fly(defs, 'qa-lunar-orbit');
+    await page.key('KeyM');
+    await page.frames(240);
+    const click = async (x: number, y: number): Promise<void> => {
+      const at = { offsetX: x, offsetY: y, clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', movementX: 0, movementY: 0 };
+      page.send(page.canvas, 'pointermove', { ...at, buttons: 0 });
+      await page.frames(1);
+      page.send(page.canvas, 'pointerdown', at);
+      await page.frames(2);
+      page.send(page.canvas, 'pointerup', { ...at, buttons: 0 });
+      await page.frames(60);
+    };
+    const nodes = (): number => game.snapshot().nodes.length;
+    // Up the picture over the disc, until the orbit is hit where it is drawn over the ground.
+    const opened: boolean[] = [];
+    for (let y = 390; y > 250 && nodes() === 0; y -= 6) {
+      await click(580, y);
+      opened.push(panel() !== '');
+      if (opened.at(-1)) await tap(on('close'));
+    }
+    expect(nodes()).toBe(1);
+    expect(opened.slice(0, -1)).toContain(true);
+    expect(opened.at(-1)).toBe(false);
     game.stop();
   });
 
@@ -254,6 +278,24 @@ describe('Guide me', () => {
     expect(says()).not.toBe('Stage now');
   });
 
+  it('has Auto fly to the place that was chosen also when it knows no way there itself', async () => {
+    let lost = false;
+    await fly(defs, PAD, { planner: (...ask) => (lost && ask[3].kind === 'orbit' ? { ok: false, reason: 'It is 90 m/s short.', missing: [], instead: null } : plan(...ask)) });
+    await tap(AUTO);
+    await tap(orbit('earth'));
+    lost = true;
+    await tap(on('guide'));
+    expect(await page.until(() => says() === 'The way is lost', 1200)).toBe(true);
+    // Still no way: it says so.
+    await tap(AUTO);
+    expect(panel()).toMatch(/Orbit Earth.*It is 90 m\/s short/);
+    await tap(on('close'));
+    lost = false;
+    await tap(AUTO);
+    await page.frames(30);
+    expect(step()).toMatch(/AUTO .*Climb/);
+  });
+
   it('hands over to Auto at any step', async () => {
     const { game } = await led();
     await page.key('ShiftLeft', 90);
@@ -267,5 +309,63 @@ describe('Guide me', () => {
     await tap(`${GUIDE} .gclose`);
     expect(step()).toBe('');
     expect(find('[data-testid="guide-lever"]')!.hidden).toBe(true);
+  });
+});
+
+describe('on a phone', () => {
+  /** Said of keys only. */
+  const KEYS = /\bkeys?\b|\bShift\b|\bF4\b/;
+
+  it('is three taps to Auto as well, one line while it flies, and the ship is back with one tap', async () => {
+    const { t, errors } = await flyInHands(defs, LANDER, PHONE);
+    await t.tap('auto');
+    expect(panel()).toContain('Moon, below you');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    expect(panel()).toBe('');
+    expect(step()).toMatch(/AUTO Coasting/);
+    expect(t.has('auto', 'on')).toBe(true);
+    await t.tap('auto');
+    expect(step()).toContain('You have the ship.');
+    expect(t.has('auto', 'on')).toBe(false);
+    expect(errors).toEqual([]);
+    t.game.stop();
+  });
+
+  it('gives the ship to a thumb that pulls the lever down from full thrust', async () => {
+    const { t } = await flyInHands(defs, PAD);
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    await tap(on('auto'));
+    expect(await page.until(() => t.readouts.altitudeAsl > 250, 4000)).toBe(true);
+    expect(t.readouts.throttle).toBe(1);
+    t.down(1, 'lever');
+    for (let i = 0; i < 8; i++) {
+      t.by(1, 0, 8);
+      await page.frames(1);
+    }
+    t.up(1);
+    await page.frames(10);
+    expect(step()).toContain('You have the ship.');
+    expect(t.readouts.throttle).toBeLessThan(0.9);
+    expect(t.readouts.throttle).toBeGreaterThan(0.3);
+    t.game.stop();
+  });
+
+  it('shows on its own lever where the guide wants it, and speaks of nothing a phone does not have', async () => {
+    const { t } = await flyInHands(defs, PAD);
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    await tap(on('guide'));
+    expect(sees(`${GUIDE} .gtitle`)).toBe('Open the throttle');
+    expect(sees(`${GUIDE} .gkeys`)).toBe('Pull Thr ↑');
+    expect(t.has('lever', 'lead')).toBe(true);
+    const mark = (): Box => t.glass.querySelector('[data-testid="glass-want"]')!;
+    expect(mark().hidden).toBe(false);
+    expect(mark().style['transform']).toBe('translateY(0.0%)');
+    for (const words of [step(), sees(GUIDE)]) expect(words).not.toMatch(KEYS);
+    await tap(`${GUIDE} .gclose`);
+    expect(mark().hidden).toBe(true);
+    t.game.stop();
   });
 });

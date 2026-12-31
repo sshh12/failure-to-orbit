@@ -47,6 +47,8 @@ export interface GoalAssist {
   press(): void;
   /** The card is put away. */
   putAway(): void;
+  /** The assist's own pilot has the ship now: no goal is flown or shown beside it. */
+  giveWay(): void;
 }
 
 export interface FlightAssist {
@@ -325,6 +327,12 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     o.notify(end.text, end.kind === 'gaveUp' ? 'caution' : 'info');
   }, (text) => o.notify(text));
 
+  const engage: OrbitAutopilot['engage'] = (caps, options) => {
+    const refusal = pilot.engage(caps, options);
+    if (refusal === null) o.goals?.giveWay();
+    return refusal;
+  };
+
   /** What is known of a vehicle from its parts; null for one that no definition states. */
   const analysis = (vehicleId: string | undefined): VehicleCapabilities | null => {
     const vehicle = vehicleId !== undefined ? defs.vehicles[vehicleId] : undefined;
@@ -404,7 +412,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     const caps = analysis(v?.vehicleId);
     if (!v || !caps) return;
     aim = aimOf(defs, s, v, now ? 0 : padStay(s) - PAD_MARGIN);
-    const refusal = pilot.engage(caps, { air, ...(aim?.normal ? { orbit: { ...LOW_ORBIT, normal: aim.normal }, keeps: aim.keeps, ...(aim.wait !== null ? { awaitPlane: aim.wait + 1 } : {}) } : {}) });
+    const refusal = engage(caps, { air, ...(aim?.normal ? { orbit: { ...LOW_ORBIT, normal: aim.normal }, keeps: aim.keeps, ...(aim.wait !== null ? { awaitPlane: aim.wait + 1 } : {}) } : {}) });
     if (refusal !== null) o.notify(refusal);
     else if (aim && !now) o.notify(aim.says);
   };
@@ -427,7 +435,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     if (pilot.bringsHome) {
       // (A key hit twice in a fright is one press.)
       if (warnedAt !== null) return clock - warnedAt < SAME_PRESS;
-    } else if (pilot.engage(caps, { air, comeHome: 'The climb was broken off' }) !== null) return false;
+    } else if (engage(caps, { air, comeHome: 'The climb was broken off' }) !== null) return false;
     warnedAt = clock;
     o.notify(`The fall from here is too hard for the crew. The autopilot slows the ship with its engines first, then lets the capsule go. Press ${keyOf(bindings, 'abort') ?? 'it'} once more to let it go at once.`);
     return true;

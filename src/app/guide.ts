@@ -112,6 +112,8 @@ export class Guide {
   /** Where the nose belongs, in the axes of the ship, and the lever, 0..1; null: they may stand as they do. */
   nose: Vec3 | null = null;
   lever: number | null = null;
+  /** What is left of the goal, also once the way to it is lost: Auto goes on from here. */
+  goal: Goal;
 
   private readonly record: GoalRecord;
   private readonly flyer: Flyer;
@@ -143,16 +145,12 @@ export class Guide {
   private aims: Flyer['aims'] = null;
 
   constructor(private readonly o: GuideOptions) {
+    this.goal = o.goal;
     this.record = {
       format: 1, id: 'guide', owner: '', enter: null, craft: null, tasks: [{ craft: 'mine', goal: o.goal }], task: 0, after: [], at: 0,
       state: 'flying', heldBy: null, dueUpMs: null, reason: null, leg: null, coast: 'soon', learned: {}, failures: 0, endsUpMs: Infinity, version: 1,
     };
     this.flyer = new Flyer(LEGS, this.record);
-  }
-
-  /** What is left of the goal: Auto goes on from here. */
-  get goal(): Goal {
-    return this.flyer.goal;
   }
 
   get leg(): GoalRecord['leg'] {
@@ -224,6 +222,8 @@ export class Guide {
     }
     this.wanted = this.byHand();
     this.aims = this.flyer.aims;
+    // (A pilot that gives up only wants the ship at rest.)
+    if (this.flyer.stopping === null) this.goal = this.flyer.goal;
   }
 
   private burnt(): void {

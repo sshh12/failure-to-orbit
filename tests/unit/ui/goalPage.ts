@@ -5,6 +5,7 @@ import { createGoalDesk } from '@/app/goalDesk';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { Plan } from '@/core/contracts/plan';
 import { gameDeps } from '../../support/headlessGame';
+import { openInHands, type Thumbs } from '../../support/headlessThumbs';
 import { openPage, type Box, type HeadlessPage } from '../../support/headlessPage';
 
 export interface Flight {
@@ -27,6 +28,15 @@ export async function fly(defs: DefLibrary, scenario: string, { planner, size }:
   expect(await page.until(() => !game.loading && find('.goal-panel') !== null, 4000)).toBe(true);
   await page.frames(5);
   return { game, page, errors };
+}
+
+/** The same on a phone, held in the hands. */
+export async function flyInHands(defs: DefLibrary, scenario: string, size?: { width: number; height: number }): Promise<Flight & { t: Thumbs }> {
+  const opened = await openInHands(defs, `scenario=${scenario}`, size);
+  ({ page } = opened);
+  expect(await page.until(() => find('.goal-panel') !== null, 4000)).toBe(true);
+  await page.frames(5);
+  return { game: opened.t.game, page, errors: opened.h.errors, t: opened.t };
 }
 
 export const find = (selector: string): Box | null => page.uiRoot.querySelector(selector);

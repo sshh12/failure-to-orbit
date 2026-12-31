@@ -8,14 +8,13 @@ import { appUrl, expect, saveScreenshot, test } from './harness';
 const PHONE = { viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const SHOTS = 'ui-goals';
 
-/** The box of the first of these that is seen, in points of the glass: a page laid out wider than the phone is drawn small on it. */
-async function boxOf(page: Page, selector: string, text?: string): Promise<{ x: number; y: number; width: number; height: number } | null> {
+/** The middle of the first of these that is seen, in points of the glass. */
+async function middleOf(page: Page, selector: string, text?: string): Promise<{ x: number; y: number } | null> {
   return page.evaluate(
     ([sel, words]) => {
-      const scale = visualViewport?.scale ?? 1;
       for (const e of document.querySelectorAll(sel!)) {
         const r = e.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && (!words || e.textContent!.includes(words))) return { x: r.x * scale, y: r.y * scale, width: r.width * scale, height: r.height * scale };
+        if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && (!words || e.textContent!.includes(words))) return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
       }
       return null;
     },
@@ -39,35 +38,49 @@ async function open(page: Page, query: string): Promise<void> {
   if (await said.isVisible()) await said.click();
 }
 
-/** One tap of a thumb, where a control is really seen: on the glass, and large enough. */
+/** One tap of a thumb where a control is really seen: on the glass, and nothing else over it. */
 async function tap(page: Page, selector: string, text?: string): Promise<void> {
-  await expect.poll(() => boxOf(page, selector, text), { message: `${selector} ${text ?? ''} is on the glass` }).not.toBeNull();
-  const b = (await boxOf(page, selector, text))!;
-  const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  expect(at.x, `${selector} within the glass`).toBeLessThan(390);
-  expect(at.y, `${selector} within the glass`).toBeLessThan(844);
+  await expect.poll(() => middleOf(page, selector, text), { message: `${selector} ${text ?? ''} is on the glass` }).not.toBeNull();
+  const at = (await middleOf(page, selector, text))!;
   const over = await page.evaluate(
     ([sel, x, y]) => {
-      const scale = visualViewport?.scale ?? 1;
-      const top = document.elementFromPoint(x / scale, y / scale);
-      return top?.closest(sel) ? null : `${top?.tagName} ${top?.className} ${top?.textContent?.slice(0, 80)}`;
+      const top = document.elementFromPoint(x, y);
+      // (The glass takes the finger for the controls that are drawn on it.)
+      return top?.closest(sel) || (top?.matches('.glass') && document.querySelector(sel)?.closest('.glass') === top) ? null : `${top?.tagName} ${top?.className} ${top?.textContent?.slice(0, 80)}`;
     },
     [selector, at.x, at.y] as const,
   );
   expect(over, `nothing lies over ${selector}`).toBeNull();
-  // (The browser takes a tap in the page's own pixels.)
-  const scale = await page.evaluate(() => visualViewport?.scale ?? 1);
-  await page.touchscreen.tap(at.x / scale, at.y / scale);
+  await page.touchscreen.tap(at.x, at.y);
 }
+const AUTO = '.glass [data-slot="auto"]';
 
-/** Every control of the goals that is seen and lower or narrower than 44 points. */
-const small = (page: Page): Promise<string[]> =>
+/** What a hand would stumble over: controls of the goals lower or narrower than a fingertip, and cards that lie over controls or beyond the glass. */
+const faults = (page: Page): Promise<string[]> =>
   page.evaluate(() => {
-    const scale = visualViewport?.scale ?? 1;
-    return [...document.querySelectorAll('.goal button, .gstep button, .goal input')]
-      .map((e) => ({ e, r: e.getBoundingClientRect() }))
-      .filter(({ r }) => r.width > 0 && r.height > 0 && Math.min(r.width, r.height) * scale < 43.5)
-      .map(({ e, r }) => `${e.textContent || e.tagName} ${Math.round(r.width * scale)}x${Math.round(r.height * scale)}`);
+    const seen = (e: Element): boolean => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+    };
+    const name = (e: Element): string => `${e.getAttribute('data-slot') ?? e.className} "${e.textContent!.slice(0, 40)}"`;
+    const out = visualViewport!.scale === 1 ? [] : [`the page is drawn at ${visualViewport!.scale} of its size`];
+    for (const e of [...document.querySelectorAll('.goal button, .gstep button, .goal input, .gstep-line')].filter(seen)) {
+      const r = e.getBoundingClientRect();
+      if (Math.min(r.width, r.height) < 43.5) out.push(`${name(e)} is ${Math.round(r.width)} x ${Math.round(r.height)}`);
+    }
+    const cards = [...document.querySelectorAll('.hud:not(.hud-warm) :is(.gstep, .gcard, .toast)')].filter(seen);
+    const controls = [...document.querySelectorAll('.glass .g-c')].filter((e) => seen(e) && e.getAttribute('data-slot') !== 'strip');
+    cards.forEach((e, i) => {
+      const r = e.getBoundingClientRect();
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`${name(e)} is not all on the glass`);
+      for (const other of [...controls, ...cards.slice(i + 1)]) {
+        const q = other.getBoundingClientRect();
+        if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) out.push(`${name(e)} lies over ${name(other)}`);
+      }
+      const box = e.parentElement!.closest('.ph-cards, .ph-notes')?.getBoundingClientRect();
+      if (box && r.bottom > box.bottom + 1) out.push(`${name(e)} is cut off`);
+    });
+    return out;
   });
 
 test('Auto, land there: three taps, and the ship back with one', async ({ browser }) => {
@@ -77,29 +90,36 @@ test('Auto, land there: three taps, and the ship back with one', async ({ browse
   await open(page, '/?scenario=qa-lunar-orbit');
   const panel = page.getByTestId('goal-panel');
 
-  await tap(page, '.gpilot', 'Auto');
+  await tap(page, AUTO);
   await expect(panel).toContainText('Where to?');
   await expect(panel).toContainText('Mare Tranquillitatis');
   await expect(panel).toContainText('Moon, below you');
-  expect(await small(page)).toEqual([]);
+  expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'sheet');
 
   await tap(page, '[data-row="below reach"] .pick', 'Land here');
   await expect(panel).toHaveAttribute('data-state', 'ready');
   await expect(panel).toContainText('Brake to land');
   await expect(panel).toContainText('Set down');
-  expect(await small(page)).toEqual([]);
+  expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'plan');
 
   await tap(page, '[data-focus="goal-auto"]');
   const step = page.getByTestId('goal-step');
   await expect(step).toContainText('AUTO');
   await expect(panel).toBeHidden();
-  expect(await small(page)).toEqual([]);
+  expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'flies');
 
-  await tap(page, '[data-focus="goal-step-takeOver"]');
+  await tap(page, '.gstep-line');
+  await expect(page.locator('.gstep .goal-legs')).toContainText('Set down');
+  expect(await faults(page)).toEqual([]);
+  await saveScreenshot(page, SHOTS, 'steps');
+  await tap(page, '.gstep-line');
+
+  await tap(page, AUTO);
   await expect(step).toContainText('You have the ship.');
+  expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'yours');
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   await context.close();
@@ -109,19 +129,44 @@ test('what cannot be done says on the phone what is missing', async ({ browser }
   test.setTimeout(300_000);
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
-  await open(page, '/?scenario=fleet-solstice-kestrel');
+  await open(page, '/?scenario=fleet-kestrel-entry');
   const panel = page.getByTestId('goal-panel');
-  await tap(page, '.gpilot', 'Auto');
+  await tap(page, AUTO);
   await expect(page.locator('[data-row="body moon reach"]')).toContainText('No landing legs.');
   await tap(page, '[data-row="body moon orbit"] .pick');
   await expect(panel).toHaveAttribute('data-state', 'refused');
   await expect(panel).toContainText(/Not possible\. .*m\/s short/);
   await expect(page.locator('[data-focus="goal-auto"]')).toHaveCount(0);
-  expect(await small(page)).toEqual([]);
+  expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'refused');
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   await context.close();
 });
+
+for (const [name, size] of [['upright', { width: 390, height: 844 }], ['across', { width: 844, height: 390 }], ['small', { width: 320, height: 480 }]] as const)
+  test(`the way shown to two thumbs, ${name}`, async ({ browser }) => {
+    test.setTimeout(300_000);
+    const context = await browser.newContext({ ...PHONE, viewport: size, screen: size });
+    const page = await context.newPage();
+    await open(page, '/?scenario=qa-lunar-orbit');
+    await tap(page, AUTO);
+    await expect(page.getByTestId('goal-panel')).toContainText('Where to?');
+    await saveScreenshot(page, SHOTS, `${name}-sheet`);
+    await tap(page, '[data-row="body moon orbit"] .pick');
+    await expect(page.locator('[data-focus="goal-guide"]')).toBeVisible();
+    await saveScreenshot(page, SHOTS, `${name}-plan`);
+    await tap(page, '[data-focus="goal-guide"]');
+    const card = page.getByTestId('guide');
+    await expect(card).toContainText('Switch the SAS on');
+    await expect(page.getByTestId('guide-nose')).toBeVisible();
+    await expect(page.getByTestId('glass-want')).toBeVisible();
+    expect(await faults(page)).toEqual([]);
+    await saveScreenshot(page, SHOTS, `${name}-guide`);
+    await tap(page, '.glass [data-slot="steady"]');
+    await expect(card).not.toContainText('Switch the SAS on');
+    expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+    await context.close();
+  });
 
 test('the way shown to a player at a desk', async ({ page, pageLog }) => {
   test.setTimeout(300_000);

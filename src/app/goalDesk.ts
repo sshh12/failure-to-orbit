@@ -97,4 +97,5 @@ export const goalAssist = (g: GameScene): GoalAssist => ({
   },
   press: () => g.goalDesk?.goals?.press(),
   putAway: () => g.goalDesk?.goals?.putAway(),
+  giveWay: () => g.goalDesk?.goals?.giveWay(),
 });

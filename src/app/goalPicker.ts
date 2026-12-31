@@ -25,8 +25,12 @@ export interface GoalPicker {
   readonly card: GuideCardView | null | undefined;
   readonly onControlTick: (() => void) | undefined;
   press(): void;
+  /** Where the lever belongs while the player is led, 0..1; null: it may stand as it does. */
+  readonly lever: number | null;
   /** The guide's card is put away: its lead ends. */
   putAway(): void;
+  /** Another pilot has taken the ship: nothing is flown or shown any more. */
+  giveWay(): void;
   input(f: GameFrame): void;
   hands(controls: ControlInputs): ControlInputs;
   /** `here`: the flight on the page is the one the goals are of. */
@@ -51,10 +55,8 @@ const HARDLY = 0.05;
 /** A second press counts for this long, and what was done stands this long, ms. */
 const SURE_MS = 5000;
 const DONE_MS = 12_000;
-/** A lever that a hand moved, by this much. */
-const TOUCHED = 1e-6;
 /** What still is a tap: px, ms; and how long the map waits for a second one. */
-const TAP = { px: 8, ms: 500, second: 500 };
+const TAP = { px: 12, ms: 500, second: 500 };
 const BUZZ_MS = 60;
 
 const text = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -67,7 +69,7 @@ function stepOf(km: number): number {
 
 export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPicker | null {
   const { defs, canvas, uiRoot } = g.deps;
-  const { bindings } = g.input;
+  const bindings = g.hud?.bindings ?? g.input.bindings;
   let frames = 0;
   let now = 0;
 
@@ -262,6 +264,8 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
   let sent = 0;
   let put: number | null = null;
   let warnedAt = -Infinity;
+  /** A hand is moving the lever: one touch, from when it starts to move until it has rested. */
+  let touching = false;
 
   /** The pilot that a launch from the menu may have brought along steps aside for a goal. */
   const alone = (): void => {
@@ -402,7 +406,7 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
 
   // ---------------------------------------------------------------------------------------------- the pointer
   let down: { x: number; y: number; at: number } | null = null;
-  /** A tap on the map that may still become a double one. */
+  /** A tap on the ground: of this frame, or on the map one that may still become a double one. */
   let tapped: { spot: Spot; at: number } | null = null;
   const point = (f: GameFrame): void => {
     const { pointer } = f.input;
@@ -413,10 +417,15 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
       const tap = Math.hypot(pointer.x - down.x, pointer.y - down.y) < TAP.px && now - down.at < TAP.ms;
       const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
       down = null;
-      if (at !== null && open) aim(at);
-      else if (at !== null && !flies()) tapped = { spot: at, at: now };
+      if (at !== null && (open || !flies())) tapped = { spot: at, at: now };
     }
-    if (tapped !== null && now - tapped.at > TAP.second) {
+  };
+  /** Once the map has had its look at the frame's pointer. */
+  const landed = (): void => {
+    if (tapped === null) return;
+    // (What is drawn over the ground was meant, not the ground.)
+    if (g.embodiment?.pointed.took) tapped = null;
+    else if (open || now - tapped.at > TAP.second) {
       aim(tapped.spot);
       tapped = null;
     }
@@ -441,25 +450,42 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
       if (flies()) return () => port.tick();
       return guide === null ? undefined : () => guide?.tick();
     },
+    get lever() {
+      return guide?.lever ?? null;
+    },
     press,
     putAway: endGuide,
+    giveWay() {
+      endGuide();
+      const at = record();
+      if (at !== null) port.ask({ kind: 'cancel', id: at.id });
+      show(false);
+    },
     input(f) {
       now = f.now;
       settle();
       if (f.inMenu || f.held) return;
       if (open && f.input.pressed.has('flightMenu')) {
-        f.input = { ...f.input, pressed: new Set<ButtonAction>([...f.input.pressed].filter((a) => a !== 'flightMenu')) };
-        if (choice === null) show(false);
-        else back();
+        // (A key that shuts what is open; on the glass it is the menu's own button.)
+        if (g.hud?.hud.phone.boxes) show(false);
+        else {
+          f.input = { ...f.input, pressed: new Set<ButtonAction>([...f.input.pressed].filter((a) => a !== 'flightMenu')) };
+          if (choice === null) show(false);
+          else back();
+        }
       }
       point(f);
     },
     hands(controls) {
       if (!flies()) {
+        // (A key that is down already when Auto begins was not meant for it.)
+        touching = true;
         sent = controls.throttle;
         return controls;
       }
-      if (put !== null && Math.abs(controls.throttle - put) > TOUCHED && takeOver()) {
+      const touched = touching;
+      if (put !== null) touching = controls.throttle !== put;
+      if (touching && !touched && takeOver()) {
         put = null;
         sent = controls.throttle;
         return controls;
@@ -485,6 +511,7 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
         heights.clear();
       }
       settle();
+      landed();
       const was = put;
       if (was !== null && !flies()) {
         put = null;

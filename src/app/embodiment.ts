@@ -48,6 +48,8 @@ export interface Embodiment extends GamePart {
   readonly chase: ChaseRig;
   readonly cockpit: CockpitRig;
   readonly map: ReturnType<typeof createMapRig>;
+  /** What the map made of the pointer in this frame. */
+  readonly pointed: MapUpdateResult;
   /** The first view, before the first frame. */
   look(): ViewFrame;
   /** The frame's keys: friends take theirs, then the views' and the port's. */
@@ -74,7 +76,7 @@ export interface Embodiment extends GamePart {
 export function createEmbodiment(g: GameScene): Embodiment {
   const { canvas, defs, settings } = g.deps;
   const { input, link, sim, home, terrain } = g;
-  const { bindings } = input;
+  const bindings = g.hud?.bindings ?? input.bindings;
   const commands = (): GameScene['sim']['commands'] => sim.commands;
   const inShared = (): boolean => sim.active !== home;
   const pilotFlies = (): boolean => g.goalDesk?.pilot.engaged ?? false;
@@ -106,12 +108,23 @@ export function createEmbodiment(g: GameScene): Embodiment {
       if (alongPort && views.mode !== 'docking') lookedFrom = views.mode;
       if (alongPort || views.mode === 'docking') views.setMode(alongPort ? 'docking' : lookedFrom, g.snapshot());
     },
+    // (Asked each time: the words change with what is in the pilot's hands.)
     keys: {
-      dock: keyOf(bindings, 'ui:dock'),
-      sas: keyOf(bindings, 'toggleSas'),
-      slide: axisKeys(['translateX', -1], ['translateX', 1], ['translateZ', 1], ['translateZ', -1]),
-      along: axisKeys(['translateY', 1], ['translateY', -1]),
-      roll: axisKeys(['roll', -1], ['roll', 1]),
+      get dock() {
+        return keyOf(bindings, 'ui:dock');
+      },
+      get sas() {
+        return keyOf(bindings, 'toggleSas');
+      },
+      get slide() {
+        return axisKeys(['translateX', -1], ['translateX', 1], ['translateZ', 1], ['translateZ', -1]);
+      },
+      get along() {
+        return axisKeys(['translateY', 1], ['translateY', -1]);
+      },
+      get roll() {
+        return axisKeys(['roll', -1], ['roll', 1]);
+      },
     },
   });
 
@@ -181,6 +194,9 @@ export function createEmbodiment(g: GameScene): Embodiment {
     chase,
     cockpit,
     map,
+    get pointed() {
+      return pointed;
+    },
     look: () => views.update(g.snapshot(), NEUTRAL_CAMERA_INPUT, 0),
     input(f) {
       const s = g.snapshot();

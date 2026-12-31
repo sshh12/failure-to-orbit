@@ -3,7 +3,7 @@
  * it is given and says what was pressed; it knows no flight and no planner.
  */
 import { AttrSlot, el, hudButton, INTERACTIVE_ATTR, TextSlot } from '../hud/dom';
-import { goalScreen } from './screen';
+import { goalForm } from './screen';
 import { GOAL_CSS, GOAL_STYLE_ID } from './style';
 import type { AskView, GroupView, LegView, PlanView, RowView } from './view';
 
@@ -57,11 +57,7 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   const state = new AttrSlot(panel, 'data-state');
   panel.hidden = flag.hidden = true;
 
-  const fit = (): void => {
-    const { form, point } = goalScreen(window);
-    root.setAttribute('data-form', form);
-    root.style.setProperty('--gp', String(point));
-  };
+  const fit = (): void => root.setAttribute('data-form', goalForm(window));
   fit();
   window.addEventListener('resize', fit);
 
