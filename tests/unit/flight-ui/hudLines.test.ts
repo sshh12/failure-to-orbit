@@ -61,7 +61,10 @@ describe('the burn panel says what the burn is doing', () => {
     const tli = describeNodeBurn(withBurn({ left: 0.4, toStart: -176, thrust: 0 }, 3100))!;
     expect(tli).toMatchObject({ phase: 'done', word: 'Burn done', startIn: '' });
     expect(nodeBurnPhase(withBurn({ left: 0.3, toStart: -115, thrust: 0 }, 900))).toBe('done');
-    expect(nodeBurnPhase(withBurn({ left: NODE_BURN_DONE_SHARE * 1000, toStart: -10, thrust: 0 }))).toBe('done');
+    expect(nodeBurnPhase(withBurn({ left: 0.9, toStart: -10, thrust: 0 }))).toBe('done');
+    expect(nodeBurnPhase(withBurn({ left: NODE_BURN_DONE_SHARE * 10, toStart: -10, thrust: 0 }, 10))).toBe('done');
+    // A hundredth of a long burn is still to be flown.
+    expect(nodeBurnPhase(withBurn({ left: 9, toStart: -10, thrust: 0 }))).toBe('overdue');
     // A burn flown a little early and finished before its planned start is done too.
     expect(nodeBurnPhase(withBurn({ left: 0.2, toStart: 2, thrust: 0 }))).toBe('done');
   });

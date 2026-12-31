@@ -45,6 +45,7 @@ describe('panel field parsing', () => {
   it('abbreviates a long site name for a label with no room for it', () => {
     expect(shortSiteName('Ka Lae Pacific Spaceport, Launch Complex 1')).toBe('Ka Lae LC-1');
     expect(shortSiteName('Cape Canaveral Space Force Station, Space Launch Complex 40')).toBe('Cape Canaveral SLC-40');
+    expect(shortSiteName('Ka Lae Pacific Spaceport, Launch Complex 2 (heavy)')).toBe('Ka Lae LC-2');
     expect(shortSiteName('Somewhere Spaceport, Kennedy Space Center')).toBe('Somewhere Spaceport KSC');
     expect(shortSiteName('Central Pacific')).toBe('Central Pacific');
     expect(shortSiteName('Tranquility Base')).toBe('Tranquility Base');

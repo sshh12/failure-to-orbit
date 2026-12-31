@@ -543,7 +543,12 @@ export const ORBIT_COUNTDOWN_MIN_REAL_SECONDS = 4;
 export function describeOrbit(s: SimSnapshot): OrbitView {
   const r = s.readouts;
   const { apoapsis, periapsis } = shownApsides(s);
-  const closed = r.eccentricity < 1 && Number.isFinite(apoapsis) && apoapsis > -1e30;
+  // (A ship that leaves the body's sphere, or comes into another, before she is there does not come to that point: without a highest one
+  // there is no way round either.)
+  const first = s.patches.current[0];
+  const gone = (time: number | null): boolean => (first?.endReason === 'soiExit' || first?.endReason === 'soiEnter') && time !== null && s.simUt + time > first.tEnd;
+  const leaves = first?.endReason === 'soiExit' && gone(r.timeToApoapsis);
+  const closed = r.eccentricity < 1 && Number.isFinite(apoapsis) && apoapsis > -1e30 && !leaves;
   const meetsSurface = periapsis < 0;
   // Past its apoapsis on this pass (falling, or more than half a period from the next one: the time from periapsis
   // to apoapsis is half the period on every ellipse), the vessel meets the surface first.
@@ -553,12 +558,12 @@ export function describeOrbit(s: SimSnapshot): OrbitView {
   const racing = r.period !== null && s.warp.factor > 1 && r.period / s.warp.factor < ORBIT_COUNTDOWN_MIN_REAL_SECONDS;
   return {
     apoapsis: closed ? formatApsis(apoapsis) : 'escape',
-    apoapsisTime: r.timeToApoapsis !== null && !comingDown && !racing ? formatCountdown(r.timeToApoapsis) : '—',
+    apoapsisTime: r.timeToApoapsis !== null && !comingDown && !racing && !gone(r.timeToApoapsis) ? formatCountdown(r.timeToApoapsis) : '—',
     periapsis: formatApsis(periapsis),
-    periapsisTime: r.timeToPeriapsis !== null && !meetsSurface && !racing ? formatCountdown(r.timeToPeriapsis) : '—',
+    periapsisTime: r.timeToPeriapsis !== null && !meetsSurface && !racing && !gone(r.timeToPeriapsis) ? formatCountdown(r.timeToPeriapsis) : '—',
     inclination: formatRadAsDeg(r.inclination, 2),
     eccentricity: formatNumber(r.eccentricity, 4),
-    period: r.period !== null && !meetsSurface ? formatDuration(r.period) : '—',
+    period: r.period !== null && !meetsSurface && !leaves ? formatDuration(r.period) : '—',
     closed,
     meetsSurface,
   };
@@ -1212,15 +1217,17 @@ export function terrainPendingFor(prev: number, pending: boolean, realDt: number
  *  - 'coasting': its start is still ahead (the panel: "Burn in T- mm:ss");
  *  - 'burning': thrust is on and the node's burn is under way - its start has come, or some of its delta-v is
  *    delivered (an early ignition) ("Burning T+ mm:ss", from the planned start);
- *  - 'done': thrust is off and what remains is no more than NODE_BURN_DONE_SHARE of the node's planned delta-v
- *    (the residual a burn leaves; "Burn done");
- *  - 'overdue': thrust is off, its start has passed and more than that share remains - not started, or stopped
+ *  - 'done': thrust is off and what remains is no more than NODE_BURN_DONE_SHARE of the node's planned delta-v and
+ *    NODE_BURN_DONE_MAX (the residual a burn leaves; "Burn done");
+ *  - 'overdue': thrust is off, its start has passed and more than that remains - not started, or stopped
  *    short ("Overdue T+ mm:ss").
  * Without an engine (no burn time) the node's own time stands for the start.
  */
 export type NodeBurnPhase = 'coasting' | 'burning' | 'done' | 'overdue';
 /** A node's burn is done once what remains of it is at most this share of its planned delta-v. */
 export const NODE_BURN_DONE_SHARE = 0.01;
+/** ...and no more than this, m/s: a hundredth of a burn to another world is what decides where the ship passes it. */
+export const NODE_BURN_DONE_MAX = 1;
 
 /** The burn panel's word for each phase. */
 export const NODE_BURN_WORD: Readonly<Record<NodeBurnPhase, string>> = { coasting: 'Burn in', burning: 'Burning', done: 'Burn done', overdue: 'Overdue' };
@@ -1248,7 +1255,7 @@ export function nodeBurnPhase(s: SimSnapshot): NodeBurnPhase | null {
   const due = nb.timeToBurnStart ?? nb.timeToNode;
   const delivered = planned > 0 ? 1 - left / planned : 0;
   if (s.readouts.thrust > 0 && (due <= 0 || delivered >= NODE_BURN_DONE_SHARE)) return 'burning';
-  if (planned > 0 && left <= NODE_BURN_DONE_SHARE * planned) return 'done';
+  if (planned > 0 && left <= Math.min(NODE_BURN_DONE_SHARE * planned, NODE_BURN_DONE_MAX)) return 'done';
   return due < 0 ? 'overdue' : 'coasting';
 }
 

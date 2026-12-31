@@ -300,8 +300,8 @@ export function createFriends(o: FriendsOptions): Friends {
     } else {
       rows.push({ label: t.rangeRate <= 0 ? 'Closing' : 'Opening', value: formatSpeed(Math.abs(t.rangeRate)) });
       if (t.relSpeed !== null) rows.push({ label: 'Relative speed', value: formatSpeed(t.relSpeed) });
-      const next = t.closestApproaches.find((a) => a.ut > s.ut);
-      if (next) rows.push({ label: 'Closest', value: `${formatDistance(next.distance)} in ${formatDuration(next.ut - s.ut)}` });
+      const nearest = t.closestApproaches.filter((a) => a.ut > s.ut).sort((a, b) => a.distance - b.distance)[0];
+      if (nearest) rows.push({ label: 'Closest', value: `${formatDistance(nearest.distance)} in ${formatDuration(nearest.ut - s.ut)}` });
       if (t.relativeInclination !== null && t.range > PORT_RANGE) rows.push({ label: 'Plane angle', value: formatDeg((t.relativeInclination * 180) / Math.PI) });
     }
     const me = activeVesselOf(s);

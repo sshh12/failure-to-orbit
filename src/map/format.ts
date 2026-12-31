@@ -82,7 +82,8 @@ export function shortSiteName(name: string): string {
     return w.length > 3 ? w.slice(0, 2).join(' ') : name;
   }
   const place = parts[0]!.split(/\s+/).filter((x) => x.length > 0).slice(0, 2).join(' ');
-  const words = parts[parts.length - 1]!.split(/\s+/).filter((x) => x.length > 0);
+  // (What a pad is for stands in brackets behind its number.)
+  const words = parts[parts.length - 1]!.replace(/\s*\([^)]*\)\s*$/, '').split(/\s+/).filter((x) => x.length > 0);
   const last = words[words.length - 1] ?? '';
   const num = words.length > 1 && /\d/.test(last) ? words.pop()! : null;
   const initials = words.map((w) => w[0]!.toUpperCase()).join('');

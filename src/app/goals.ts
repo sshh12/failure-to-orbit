@@ -275,7 +275,8 @@ function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, a
   const flat = t.relativeInclination * radius < BESIDE;
   if (r.throttle > 0 && /normal/.test(r.sasMode) && (flat || tilt < late(r.throttle))) return [step('Cut the engines.', 'throttleCut')];
   if (meeting ? t.relativeInclination > SAME_PLANE : !flat) {
-    if (tilt > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${Math.round(t.relativeInclination / DEG)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
+    const degrees = t.relativeInclination / DEG;
+    if (tilt > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${degrees < 10 ? Number(degrees.toPrecision(2)) : Math.round(degrees)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
     // (The ship rises through the other plane on the far side of this line. A crossing just behind is still the one to burn at.)
     const down = turn(v3.cross(own, v3.normalize(v3.cross(it.r, it.v))));
     const sinks = down > -Math.PI / 4 && down < (3 * Math.PI) / 4;
