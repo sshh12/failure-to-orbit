@@ -78,12 +78,18 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   await openShips(p);
   await fliesShip(p, ship);
 
-  // THE GRAPHICS CARD IS LOST: the page is loaded anew and she sits in her ship again.
+  // THE GRAPHICS CARD IS LOST: she stays in her ship, and the picture comes back on the page she is on.
   let loads = 0;
   page.on('load', () => loads++);
-  await loseTheCard(page);
-  await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(1);
-  await backInShip(p, ship);
+  const lostAndBack = async (): Promise<void> => {
+    await page.evaluate(() => (document.documentElement.dataset['graphics'] = 'lost'));
+    await loseTheCard(page);
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['graphics']), { timeout: 15_000 }).toBe('lite');
+    await settle(page, 30);
+  };
+  await lostAndBack();
+  expect(loads).toBe(0);
+  expect(await page.evaluate(() => window.__test!.state()!.activeVesselId)).toBe(ship);
   await saveScreenshot(page, SHOTS, 'card-lost-back-in-ship');
 
   // A FAULT IN A FRAME, an hour after that: she reads that the ship flies on, and one key takes her back.
@@ -98,17 +104,22 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   await expect(last(page)).not.toContainText('a fault of the test');
   await saveScreenshot(page, SHOTS, 'fault-in-a-frame');
   await page.keyboard.press('Enter');
-  await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(2);
+  await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(1);
   await backInShip(p, ship);
 
-  // THE CARD IS LOST SOON AFTER: no reload by itself, a word and a button instead. (What the next page is given is the
-  // browser's to say: it may keep the card from every page until it is started again.)
+  // THE CARD IS LOST FOR GOOD: no reload by itself, a word and a button instead. (Whether a page is given the card once more is
+  // the browser's to say: it may keep it from every page until it is started again. Given and lost again within the minute, it
+  // ends in the same words.)
+  await page.evaluate(() => (document.documentElement.dataset['graphics'] = 'lost'));
   await loseTheCard(page);
+  const picture = (): Promise<string | undefined> => page.evaluate(() => document.documentElement.dataset['graphics']);
+  await expect.poll(async () => (await last(page).count()) > 0 || (await picture()) === 'lite', { timeout: 30_000 }).toBe(true);
+  if ((await last(page).count()) === 0) await loseTheCard(page);
   await expect(last(page)).toContainText('The graphics card stopped answering');
   await saveScreenshot(page, SHOTS, 'card-lost-again');
   await page.waitForTimeout(3000);
-  expect(loads).toBe(2);
+  expect(loads).toBe(1);
   await last(page).getByRole('button').click();
-  await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(3);
+  await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(2);
   expect(p.errors).toEqual([]);
 });

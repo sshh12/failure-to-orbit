@@ -145,6 +145,8 @@ interface Drawn {
 }
 
 export interface GroundStats {
+  /** The finest level drawn. */
+  level: number;
   drawn: number;
   /** Of these, tiles with paving, roads or markings on them. */
   paved: number;
@@ -221,7 +223,7 @@ export class LiteGround {
   /** What of the earthworks shows on each tile: a row of texels a slot. */
   readonly paint: GPUTexture;
   private readonly painted = new Uint8Array(TILE_SLOTS);
-  readonly stats: GroundStats = { drawn: 0, paved: 0, ready: 0, waiting: 0, loading: 0, scale: 1 };
+  readonly stats: GroundStats = { drawn: 0, level: 0, paved: 0, ready: 0, waiting: 0, loading: 0, scale: 1 };
   /** Indices of a whole tile, and of a quadrant alone. */
   private readonly whole: number;
   private readonly quadrant: number;
@@ -404,6 +406,7 @@ export class LiteGround {
       this.memory.device.queue.writeBuffer(this.instances, 0, sorted);
     }
     this.stats.drawn = this.draws.length;
+    this.stats.level = this.draws.reduce((most, d) => Math.max(most, d.node.level), 0);
     this.stats.paved = this.draws.reduce((n, d) => n + this.painted[d.slot]!, 0);
     this.stats.waiting = this.queue.size + this.arrived.length;
     this.stats.loading = this.workers.reduce((n, w) => n + w.jobs.size, 0);

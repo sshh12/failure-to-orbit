@@ -10,7 +10,7 @@
  * sheet with the radiance brdf_water gave the sheet's own G-buffer inputs in the deferred pass (read from
  * 'scene.colorCopy'), opacity falling from 1 to 0.
  */
-import { FOAM_LEVELS, FOAM_SIZE } from '../foamMap';
+import { FOAM_LEVELS, FOAM_MAP_DISTANCE, FOAM_MAP_PIXEL, FOAM_PAST, FOAM_READ_PIXEL, FOAM_SEEN, FOAM_SEEN_WEIGHTS, FOAM_SIZE } from '../foamCriterion';
 import { LACE_SIZE } from '../foamLace';
 import { LOD_RANGE, MORPH_FRACTION, PATCH_CELLS } from '../nearField';
 import { FOAM_STREAK_PERIOD } from './waves';
@@ -101,9 +101,9 @@ const OCEAN_SURF_DRIFT_MPS = 1.2;
 const OCEAN_SURF_FILMY = 0.7;
 // - the mean of what a bore leaves (boreLeft below, over its phase): what a pixel that does not resolve the bores sees.
 const OCEAN_BORE_MEAN = 0.255;
-// THE WHITECAPS' ROLLER (round terrain-sea 4; foamMap.ts FOAM_ROLLER_SIGMA): a band of about a metre on the crest line,
-// its thickness faded to the lace's mean where the pixel's footprint grows from the first to the second of these (m).
-const OCEAN_ROLLER_SEEN_M = vec2f(0.5, 2.0);
+// THE WHITECAPS' LACE: tiles of it per metre along and across the wind (whole numbers in the streaks' period), three
+// times longer than wide: the wind draws what a breaker leaves out into tails.
+const OCEAN_TAIL_LACE = vec2f(118.0, 341.0) / ${FOAM_STREAK_PERIOD}.0;
 // THE SWELL AGAINST A STEEP ROCK FACE over deep water (round terrain-sea 4): the band (m of horizontal way from the face)
 // where the run-up's foam lies, the width next to the face where it is thick when a crest arrives, and the height (m)
 // over sea level the face lets the run-up carry before it breaks into white.
@@ -134,6 +134,38 @@ const OCEAN_IMPACT_FILMY = 0.5;
 // - the share of the light entering it that the bubbles under the surface send back out (green-white: the red is
 //   absorbed on the way): the pale water a capsule sits in, which the lace's holes show (not dark water).
 const OCEAN_AERATED_SHARE = 0.25;
+
+// The slopes across the view that go with the seven along it in a hull's image: with their weights they have a mean of
+// zero, a variance of one and nothing in common with the slopes along.
+const OCEAN_IMAGE_ACROSS = array<f32, 7>(-0.41, -0.74, 1.48, 0.0, -1.48, 0.74, 0.41);
+
+// THE WHITECAPS' CRITERION as a pixel sees it (foamCriterion.ts foamSeen): weights of its three layers.
+const OCEAN_BREAKING = vec3f(${FOAM_SEEN_WEIGHTS.map((x) => x.toFixed(6)).join(', ')});
+/// Share of a pixel that breaking crests make white: 'c' = the criterion's mean over it, 'seen' = the share of the
+/// criterion's variance that is in that mean.
+fn oceanBreaking(c: f32, seen: f32) -> f32 {
+  let x = (oceanU.shore.w - c) / sqrt(max(1.0 - seen, 0.0) + ${(FOAM_SEEN.soft ** 2).toFixed(6)});
+  let t = 1.0 / (1.0 + 0.33267 * abs(x));
+  let q = ((0.937298 * t - 0.1201676) * t + 0.4361836) * t * exp(-0.5 * x * x) * 0.39894228;
+  return ${FOAM_SEEN.white.toFixed(4)} * select(q, 1.0 - q, x < 0.0);
+}
+/// What the foam map would hold here (breaker, what it left, roller), read off the waves of this moment
+/// (foamCriterion.ts foamRead): 'c' = the criterion, 'q' = what it was a quarter of a wave ago.
+fn oceanCapRead(c: f32, q: f32) -> vec3f {
+  let s = oceanU.cap.z;
+  let r = length(vec2f(c, q));
+  if (r <= s) { return vec3f(0.0); }
+  let phase = atan2(q, c);
+  let since = select(phase, phase + TWO_PI, phase < 0.0);
+  let until = min(phase, 0.0);
+  let past = max(until - oceanU.cap.w * vec2f(${FOAM_PAST.map(([turn]) => turn.toFixed(6)).join(', ')}), vec2f(-PI));
+  // (Now, at the crest or as it stands before it, and twice in the roller's past.)
+  let over = saturate((vec4f(c, r * cos(until), r * cos(past)) - s) * oceanU.capFoam.z);
+  let crown = saturate((r - s) * oceanU.capFoam.z);
+  let before = max(dot(over.zw, vec2f(${FOAM_PAST.map(([, share]) => share.toFixed(6)).join(', ')})), crown * exp(-oceanU.capFoam.x * (TWO_PI + until)));
+  let covered = max(vec2f(over.x), crown * exp(-oceanU.capFoam.xy * since));
+  return vec3f(covered, max(over.y - before, 0.0) * exp(-max(phase, 0.0) / oceanU.cap.w));
+}
 
 /// Vertical water depth (m, below sea level) of the opaque surface seen at screen uv 'uv' with reversed depth
 /// 'd' along the ray of a water point at eye distance 'waterDist'; OCEAN_DEEP where it says nothing (sky,
@@ -599,8 +631,6 @@ struct FsOut {
   let lr = mat2x2f(oceanU.longRot.x, oceanU.longRot.y, -oceanU.longRot.y, oceanU.longRot.x);
   let g3 = oceanU.long.geom.y * OCEAN_LACE_TILES;
   let laceUv = (oceanU.longOrigin.xy + (lr * in.plane0) * oceanU.long.geom.y) * OCEAN_LACE_TILES;
-  let ldx = lr * dpx;
-  let ldy = lr * dpy;
 
   let pix = vec2u(in.position.xy);
   let uv = in.position.xy * frame.renderSize.zw;
@@ -719,6 +749,15 @@ struct FsOut {
   // the surface a reflection or the bed's image wobbles on as a shape; what is finer breaks it up.
   var slowSlope = vec2f(0.0);
   var slowVar = 0.0;
+  // The whitecaps' criterion here (the waves' convergence), and the share of its variance that this pixel resolves: what
+  // the mips keep, and as much again lost in the tap's own blend between their texels. (A long footprint averages as the
+  // square of its area does: that many mips up.)
+  var crest = 0.0;
+  var crestSeen = 0.0;
+  // What the criterion was a quarter of a wave ago: the slope along the wind. (Its sign goes with that of the chop's
+  // horizontal displacement, fftWgsl.ts, as the criterion's own does.)
+  var crestPast = 0.0;
+  let square = 0.5 * log2(fpMaj / fpTex);
   for (var c = 0u; c < OCEAN_CASCADES; c++) {
     let cs = oceanU.cascades[c];
     // A cascade filtered beyond OCEAN_LOD_CUT is not sampled at all; it fades out over the mip before.
@@ -735,6 +774,10 @@ struct FsOut {
     if (c < 2u) {
       slowSlope += der.xy * a;
       slowVar += rv;
+      let unit = a * OCEAN_BREAKING[c] / sqrt(max(cs.stats.x, 1e-12));
+      crest -= (der.z + der.w) * unit / oceanU.wind.w;
+      crestPast += dot(der.xy, oceanU.streak.xy) * unit;
+      crestSeen += sq(oceanFilteredFraction(c, lod + square) * a * OCEAN_BREAKING[c]);
     }
   }
   // Capillary detail: the finest cascade again, compressed and rotated, carrying the slope variance that the
@@ -772,10 +815,15 @@ struct FsOut {
         let rot = mat2x2f(cr.x, cr.y, -cr.y, cr.x);
         let uvl = select(oceanU.longOrigin.xy, oceanU.longOrigin.zw, k == 1u) + (rot * in.plane0) * g;
         let der = textureSampleGrad(oceanDeriv, oceanSampler, uvl, OCEAN_LONG_LAYER, (rot * dqx) * g, (rot * dqy) * g);
-        extra += transpose(rot) * der.xy * (aL * keep);
-        slowSlope += transpose(rot) * der.xy * (aL * keep);
+        let sl = transpose(rot) * der.xy * (aL * keep);
+        extra += sl;
+        slowSlope += sl;
         resolved += ff * lw.stats.x * sq(aL * keep);
         slowVar += ff * lw.stats.x * sq(aL * keep);
+        let unit = OCEAN_BREAKING.z / sqrt(max(lw.stats.x, 1e-12));
+        crest -= (der.z + der.w) * aL * keep * unit / oceanU.wind.w;
+        crestPast += dot(sl, oceanU.streak.xy) * unit;
+        crestSeen += sq(oceanFilteredFractionOf(lw, lod + square) * aL * keep * OCEAN_BREAKING.z);
       }
     }
   }
@@ -1012,17 +1060,21 @@ struct FsOut {
   var washFoam = 0.0;      // the wash against a rock face: fresh foam made at every wave (no film of old bubbles)
   var laceShift = vec2f(0.0);   // the lace's drift with the water (lace uv), surf foam only
   var density = 0.0;   // share of the surface covered around the point
-  var mapped = 0.0;    // how far the whitecaps are those of the foam map (the rest: the statistical coverage)
-  var wcFilm = 0.0;    // the whitecaps' share of the surface covered that is not their roller: lace, a film of bubbles
+  var mapped = 0.0;    // how far the whitecaps are those of the foam map (the rest: read off the pixel's own waves)
+  var drawn = 0.0;     // how far the whitecaps are drawn one by one (the rest: their mean, waterWhite)
+  var whitecap = 0.0;  // the share of it that is a whitecap's
+  var tailFilm = 0.0;  // opacity of the film of bubbles behind its crest
   let foamOn = (prof & 2u) == 0u;
   // (The foam's terms one by one, OCEAN_PROFILE_SKIP whitecaps .. aerated: the splashdown's terms spec.)
   let whitecapsOn = (prof & 8192u) == 0u;
+  if (!whitecapsOn) { waterWhite = 0.0; }
   if (detail > 0.0 && foamOn && whitecapsOn) {
     var wc = vec3f(0.0);
     // Finest level first: a finer level overrides the coarser ones by its weight, so once one covers the pixel
-    // fully the coarser are not read.
-    var rest = 1.0;
-    for (var l = 0; l < OCEAN_FOAM_LEVELS; l++) {
+    // fully the coarser are not read. (A coarse or far pixel reads the caps off the waves themselves: the same ones, over a
+    // belt so wide and round that neither the map's windows nor their way with the camera show.)
+    var rest = 1.0 - max(smoothstep(${FOAM_MAP_PIXEL[0].toFixed(2)}, ${FOAM_MAP_PIXEL[1].toFixed(2)}, fpTex), smoothstep(${FOAM_MAP_DISTANCE[0].toFixed(1)}, ${FOAM_MAP_DISTANCE[1].toFixed(1)}, dist));
+    for (var l = 0; l < OCEAN_FOAM_LEVELS && rest > 0.0; l++) {
       let lv = oceanU.foamLevel[l];
       if (lv.w < 0.5) { continue; }
       let fuv = (in.plane0 - lv.xy) / (lv.z * OCEAN_FOAM_SIZE) + 0.5 / OCEAN_FOAM_SIZE;
@@ -1038,21 +1090,21 @@ struct FsOut {
       wc += fs * (w * rest);
       mapped += w * rest;
       rest *= 1.0 - w;
-      if (rest <= 0.0) { break; }
     }
-    mapped *= detail;
+    drawn = 1.0 - smoothstep(${FOAM_READ_PIXEL[0].toFixed(2)}, ${FOAM_READ_PIXEL[1].toFixed(2)}, fpTex);
+    if (mapped < 1.0 && drawn > 0.0) { wc += oceanCapRead(crest * oceanU.cap.x, crestPast * oceanU.cap.y) * (1.0 - mapped); }
     // Shallow water damps the chop that breaks.
-    wc *= oceanTma(1u, seaDepth) * mapped;
-    // THE WHITECAPS BY THE SURF'S LAW (the lead's verdict, round terrain-sea 4: from 100 m and 600 m they were flat
-    // white ovals with a hard outline - the whole breaker, a plateau of the map's r, drawn thick at a density of 0.95).
-    // Thick, opaque foam is the ROLLER alone (foamMap.ts FOAM_ROLLER_SIGMA: the crest line where it breaks now, gone a
-    // quarter second after the crest has passed), faded to its mean where the pixel is wider than such a band
-    // (OCEAN_ROLLER_SEEN_M); what the breaker covers and leaves is lace that keeps its holes (OCEAN_SURF_DENSITY, the
-    // surf's) and is a film of bubbles past the roller (wcFilm, counted into filmy below as the surf's old foam is).
-    breaker = wc.z * (1.0 - smoothstep(OCEAN_ROLLER_SEEN_M.x, OCEAN_ROLLER_SEEN_M.y, fpTex));
-    // What a breaker left stays dense and loses AREA as it ages (it tears and shrinks; it does not thin to dust).
-    density = min(saturate(wc.x + oceanU.foam.x * smoothstep(0.25, 0.6, wc.y) * (1.0 - wc.x)), OCEAN_SURF_DENSITY);
-    wcFilm = density * (1.0 - saturate(1.6 * breaker));
+    let chopped = oceanTma(1u, seaDepth);
+    wc *= chopped;
+    drawn *= detail;
+    waterWhite = (1.0 - drawn) * chopped * oceanBreaking(crest, crestSeen);
+    // Thick, opaque foam is the ROLLER alone, a thin line on the front of the crest where it breaks now; behind it what
+    // the breaker covered and left is a film of bubbles that keeps its holes, and loses AREA as it ages (it tears and
+    // shrinks; it does not thin to dust).
+    breaker = smoothstep(0.15, 0.6, wc.z) / 1.6;
+    density = max(min(max(0.9 * wc.x, oceanU.foam.x * smoothstep(0.15, 0.75, wc.y)), 0.75), 0.92 * saturate(1.5 * wc.z));
+    whitecap = density;
+    tailFilm = 0.05 + 0.13 * wc.x;
   }
   // Surf, where the water is shallower than the swell can stand in:
   //  - bores run shoreward at sqrt(g h) (lines of equal travel time to the shore, a sharp front with the foam it
@@ -1082,8 +1134,8 @@ struct FsOut {
   // from far its band was a pixel or less, which a pixel's centre seldom fell in. NOW ALSO ROCK AT THE WATERLINE: where
   // the depth copy holds rock at a point OCEAN_WALL_PROBE_UP_M over the sea a short way shoreward (up the bed's slope) -
   // probes at 1.5, 3 and 6 m, or at a half, one and two of the pixel's footprints where that is wider - the swell meets a
-  // face there, wallX the way to it; in water under OCEAN_WALL_DEPTH_M only. FROM FAR THE BAND FADES TO ITS MEAN, as the
-  // roller does: it is taken from the near edge of the pixel's footprint along the view, and where that footprint is
+  // face there, wallX the way to it; in water under OCEAN_WALL_DEPTH_M only. FROM FAR THE BAND FADES TO ITS MEAN:
+  // it is taken from the near edge of the pixel's footprint along the view, and where that footprint is
   // wider than the band the band covers band / footprint of the pixel next to the rock (wallCover).
   var wall = 0.0;
   var wallX = OCEAN_DEEP;
@@ -1317,7 +1369,7 @@ struct FsOut {
   // (Before the lap and the dissolve below: how far the foam here is an impact's old foam, or the surf's - whose thick
   // part, its fresh band, comes in by surfBreaker - and how far it is the surf's, which brdf_water lights as a layer
   // that takes no more light than falls on it.)
-  let filmy = saturate((splashOld + OCEAN_SURF_FILMY * (max(surfFoam - washFoam, 0.0) + wcFilm)) / max(density, 1e-4));
+  let filmy = saturate((splashOld + OCEAN_SURF_FILMY * max(surfFoam - washFoam, 0.0)) / max(density, 1e-4));
   let surfShare = saturate((surfFoam + impactFoam) / max(density, 1e-4));
   // (And how far it is an impact's: its film thins to nothing at the lace's edge, below.)
   let impactShare = saturate(impactFoam / max(density, 1e-4));
@@ -1329,6 +1381,8 @@ struct FsOut {
     breaker = max(breaker, 0.8 * (1.0 - smoothstep(0.02, 0.16, thin)) * detail);
     density = 1.0 - (1.0 - density) * (1.0 - 0.9 * lap);
   }
+  // Where no other foam lies on it, the foam here is a whitecap's.
+  let tail = select(0.0, 1.0, density - whitecap < 0.02);
   // The thinnest foam dissolves instead of leaving single specks.
   density = saturate((density - 0.08) / 0.92);
   // Foam is a layer with thickness: fresh foam is thick, opaque and white; what it leaves is thick only well inside
@@ -1341,52 +1395,86 @@ struct FsOut {
   var foamSlope = vec2f(0.0);
   if (density > 0.0) {
     // The lace: mean, second moment and gradient of T over the footprint, and T again much finer for the bubbles.
-    let laceM = textureSampleGrad(oceanLace, oceanSampler, laceUv - laceShift, ldx * g3, ldy * g3);
-    let bubbles = 1.0 - smoothstep(0.0, 1.5, log2(max(fpTex * g3 * OCEAN_LACE_FINE * OCEAN_LACE_SIZE, 1e-6)));
+    // (Its place, and its change per metre of the plane: a whitecap's lies along the wind.)
+    var lp = laceUv - laceShift;
+    var lj = lr * g3;
+    if (tail > 0.5) {
+      let w = oceanU.streak.xy;
+      lj = mat2x2f(OCEAN_TAIL_LACE * w, OCEAN_TAIL_LACE * vec2f(w.y, -w.x));
+      lp = oceanU.streak.zw * OCEAN_TAIL_LACE + lj * in.plane0;
+    }
+    let laceM = textureSampleGrad(oceanLace, oceanSampler, lp, lj * dpx, lj * dpy);
+    // (A whitecap's film lives on them: they stay for as long as the mips hold any of them, which is until a pixel is as
+    // wide as the largest hole of the fine lace.)
+    let fineLod = log2(max(fpTex * select(g3, OCEAN_TAIL_LACE.y, tail > 0.5) * OCEAN_LACE_FINE * OCEAN_LACE_SIZE, 1e-6));
+    let bubbles = 1.0 - select(smoothstep(0.0, 1.5, fineLod), smoothstep(5.0, 7.0, fineLod), tail > 0.5);
     var laceFine = 0.5;
     var gT = laceM.ba;
     if (bubbles > 0.0) {
-      let lf = textureSampleGrad(oceanLace, oceanSampler, (laceUv - laceShift) * OCEAN_LACE_FINE, ldx * (g3 * OCEAN_LACE_FINE), ldy * (g3 * OCEAN_LACE_FINE));
+      let lf = textureSampleGrad(oceanLace, oceanSampler, lp * OCEAN_LACE_FINE, lj * dpx * OCEAN_LACE_FINE, lj * dpy * OCEAN_LACE_FINE);
       laceFine = mix(0.5, lf.r, bubbles);
       gT += lf.ba * (0.15 * OCEAN_LACE_FINE * bubbles);
     }
-    let laceT = laceM.x + 0.15 * (laceFine - 0.5);
+    let laceT = saturate(laceM.x + 0.15 * (laceFine - 0.5));
+    let slopeT = transpose(lj) * gT;
     // Half-width of the foam edge: T's spread inside the footprint, at least the change of T across a pixel.
-    let laceHalf = max(1.7320508 * sqrt(max(laceM.y - laceM.x * laceM.x, 0.0)), max(0.75 * length(gT) * fpTex * g3, 0.004));
-    // Covered fraction of the pixel: T inside its footprint is uniform about its mean with the measured spread
-    // (within [0, 1], the range of T), and foam is where T > 1 - density.
-    let laceLo = max(laceT - laceHalf, 0.0);
-    let laceHi = min(laceT + laceHalf, 1.0);
-    let cover = saturate((laceHi - (1.0 - density)) / max(laceHi - laceLo, 1e-4));
-    // (An impact's old foam is a film of bubbles, never a thick layer: no solid cores, and half the film's opacity.)
-    // (The surf's fresh foam is thick where the lace is well inside it, and thins at its edges and around its holes
-    // like any foam: drawn solid, a front or a swash's edge read as paper laid on the water, request ocean-24.)
-    // (Every fresh, thick foam likewise - the whitecaps' roller, the wake's churn, an impact's throw, the lap at a hull:
-    // the law of round terrain-sea 4, no white thing on the water is a flat area with a hard outline.)
-    let inLace = smoothstep(0.0, 0.15, laceT - (1.0 - density));
-    thick = max(saturate(1.6 * max(breaker, surfBreaker)) * inLace, saturate((laceT - (1.0 - density)) / 0.3) * (1.0 - 0.85 * filmy));
-    // AN IMPACT's FILM THINS TO NOTHING AT ITS EDGE (round terrain-sea 6): the film's opacity stood at its full value
-    // from the lace's contour in, so as the patch aged and its coverage fell, what was left were the lace's largest
-    // rafts as islands of flat pale film with crisp outlines (the game's chase camera at +10 s, 8 m from the hull: job
-    // b6-t3, impactPatch alone). Now it rises over the first 0.12 of T past the threshold (a few decimetres of the
-    // lace): every island's edge is a fade, as a film of bubbles thins at its rim. (The surf's and the whitecaps' lace
-    // as before: judged and accepted.)
-    // (Where the footprint holds a spread of T wider than the fade, the covered fraction above already averages the
-    // edges: no fade of its own there.)
-    let filmEdge = mix(1.0, smoothstep(0.0, 0.12, laceT - (1.0 - density)), impactShare * (1.0 - smoothstep(0.06, 0.2, laceHalf)));
-    foamOpaque = cover * mix(0.32 * (0.75 + 0.5 * (laceFine - 0.5)) / 0.75 * (1.0 - 0.45 * filmy) * filmEdge, 1.0, thick);
-    foamShade = 0.9 + 0.2 * (laceFine - 0.5);
+    let laceHalf = max(1.7320508 * sqrt(max(laceM.y - laceM.x * laceM.x, 0.0)), max(0.75 * length(slopeT) * fpTex, 0.004));
+    var lump = 0.0;
+    if (tail > 0.5) {
+      // A WHITECAP: its solid white is a share of the lace too, the highest part of it: solid on the crest's front, torn
+      // behind it. The rest is a film whose thickness grows with the square of how far T stands over the foam's edge: so it
+      // varies at every size the lace has, from bubbles to rafts, and runs out to nothing at its edges and its old end.
+      // Both are integrals over the T of the footprint: what a pixel does not resolve is in its mean, and the mean over
+      // the lace is that of foamCriterion.ts foamDrawn at every distance. (A coarse footprint holds a few high T that its
+      // spread alone does not tell: the interval grows to the whole range.)
+      let edge = 1.0 - density;
+      let solid = saturate(1.6 * breaker) * max(density - 0.075, 0.0);
+      let width = min(laceHalf * (2.0 + 1.2 * laceHalf), 1.0);
+      let low = clamp(laceT - laceHalf, 0.0, 1.0 - width);
+      let high = low + width;
+      let under = max(min(vec2f(low, high), vec2f(1.0 - solid)) - edge, vec2f(0.0));
+      let film = tailFilm * saturate(1.0 - 0.09 / density) * 2.0 * laceFine * (under.y * under.y * under.y - under.x * under.x * under.x) / (width * density * density);
+      let white = saturate((high - (1.0 - solid)) / width);
+      foamOpaque = (white + film) * drawn;
+      thick = white / max(white + film, 1e-4);
+      // (The white is thickest, and palest, where the lace is highest; the mean over all of it stays.)
+      lump = 0.4 * thick * (0.5 * (max(low, 1.0 - solid) + high) - (1.0 - 0.5 * solid));
+    } else {
+      // Covered fraction of the pixel: T inside its footprint is uniform about its mean with the measured spread
+      // (within [0, 1], the range of T), and foam is where T > 1 - density.
+      let laceLo = max(laceT - laceHalf, 0.0);
+      let laceHi = min(laceT + laceHalf, 1.0);
+      let cover = saturate((laceHi - (1.0 - density)) / max(laceHi - laceLo, 1e-4));
+      // (An impact's old foam is a film of bubbles, never a thick layer: no solid cores, and half the film's opacity.)
+      // (The surf's fresh foam is thick where the lace is well inside it, and thins at its edges and around its holes
+      // like any foam: drawn solid, a front or a swash's edge read as paper laid on the water, request ocean-24.)
+      // (Every fresh, thick foam likewise - the whitecaps' roller, the wake's churn, an impact's throw, the lap at a hull:
+      // the law of round terrain-sea 4, no white thing on the water is a flat area with a hard outline.)
+      let seen = 1.0 - smoothstep(0.06, 0.2, laceHalf);
+      let inLace = smoothstep(0.0, 0.15, laceT - (1.0 - density));
+      thick = max(saturate(1.6 * max(breaker, surfBreaker)) * inLace, saturate((laceT - (1.0 - density)) / 0.3) * (1.0 - 0.85 * filmy));
+      // AN IMPACT's FILM THINS TO NOTHING AT ITS EDGE (round terrain-sea 6): the film's opacity stood at its full value
+      // from the lace's contour in, so as the patch aged and its coverage fell, what was left were the lace's largest
+      // rafts as islands of flat pale film with crisp outlines (the game's chase camera at +10 s, 8 m from the hull: job
+      // b6-t3, impactPatch alone). Now it rises over the first 0.12 of T past the threshold (a few decimetres of the
+      // lace): every island's edge is a fade, as a film of bubbles thins at its rim. (The surf's lace keeps its edge.)
+      // (Where the footprint holds a spread of T wider than the fade, the covered fraction above already averages the
+      // edges: no fade of its own there.)
+      let filmEdge = mix(1.0, smoothstep(0.0, 0.12, laceT - (1.0 - density)), impactShare * seen);
+      let film = 0.32 / 0.75 * (1.0 - 0.45 * filmy) * filmEdge;
+      foamOpaque = cover * mix(film * (0.5 + 0.5 * laceFine), 1.0, thick);
+    }
+    foamShade = 0.9 + 0.2 * (laceFine - 0.5) + lump;
     // (A foam 3 cm thick where T is 0.3 above the threshold; the solid core is flatter, bubbles only.)
-    foamSlope = (transpose(lr) * gT) * (g3 * 0.1 * mix(1.0, 0.4, thick));
+    foamSlope = slopeT * (0.1 * mix(1.0, 0.4, thick));
     let fl = length(foamSlope);
     if (fl > 0.9) { foamSlope *= 0.9 / fl; }
   }
-  let statistical = select(0.0, oceanU.shore.w * (1.0 - mapped), whitecapsOn);
-  s.metallic = 1.0 - (1.0 - foamOpaque) * (1.0 - statistical);
+  s.metallic = foamOpaque;
   // (1 = the forward pass's resolved foam; above 1 by the surf's share of it: brdf_water's waterFoamCos.)
   s.clearcoatRoughness = 1.0 + surfShare;
   // Albedo relative to fresh foam: the thinnest film a little greyer, and the bubbles' own shade.
-  s.clearcoat = mix(1.0, mix(oceanU.foam.y, 1.0, thick) * foamShade, foamOpaque / max(s.metallic, 1e-5));
+  s.clearcoat = select(1.0, mix(oceanU.foam.y, 1.0, thick) * foamShade, foamOpaque > 0.0);
   // The foam's own normal: the wave's, flattened (foam fills the hollows), tilted by the foam's relief.
   s.t = oceanRot(normalize(normalize(nFixed + upF) - e * foamSlope.x - f * foamSlope.y));
 
@@ -1427,6 +1515,7 @@ struct FsOut {
     s.clearcoat = 0.0;
     s.clearcoatRoughness = 0.0;
     waterFarWeight = 1.0;
+    waterWhite = -1.0;
     waterAnchor = vec4f(0.0);
     waterFieldBaked = 0.0;
   } else {
@@ -1659,13 +1748,14 @@ ${
   }
 
   // ---- vessels in the water: their image in the surface. What a ruffled sea gives is not a mirror image but a
-  // smear, long up and down the view (the slopes towards and away from the eye turn the mirrored ray up and down),
-  // that wobbles with the waves the eye sees as shapes. So the eye ray is mirrored at the SMOOTH surface (swell,
-  // long waves, the long chop), turned by seven slopes of the finer waves' distribution along the view, and each
-  // of the seven rays is followed through the hull's outline (an upright cylinder about the vessel's axis, from the
-  // water to its top: where a hull can be): where the picture shows the hull at a place on that way, the hull's
-  // colour there; a ray that passes the hull, or whose way lies outside the frame, mirrors the sky like any other
-  // water. The same seven slopes for every pixel: an image, not a stipple.
+  // smear, long up and down the view (the slopes towards and away from the eye turn the mirrored ray up and down) and
+  // narrower across it (the slopes across are as steep, but turn the ray by the sine of the grazing angle only), that
+  // wobbles with the waves the eye sees as shapes. So the eye ray is mirrored at the SMOOTH surface (swell, long
+  // waves, the long chop), turned aside by the pixel's own ripples and both ways by seven slopes of the distribution
+  // of what is finer, and each of the seven rays is followed through the hull's outline (an upright cylinder about the
+  // vessel's axis, from the water to its top: where a hull can be): where the picture shows the hull at a place on that
+  // way, the hull's colour there; a ray that passes the hull, or whose way lies outside the frame, mirrors the sky like
+  // any other water. The same seven slopes for every pixel: an image, not a stipple.
   var near = 0.0;
   var hull = vec4f(0.0);
   for (var i = 0u; i < min(oceanU.counts.y, OCEAN_MAX_VESSELS); i++) {
@@ -1683,7 +1773,7 @@ ${
     let outward = in.planeF / max(length(in.planeF), 1e-3);
     let toHull = hull.xy - in.planeF;
     let ahead = dot(toHull, outward);
-    if (ahead < -0.7 * hull.z || length(toHull - outward * ahead) > 0.75 * hull.z + 0.2 * max(ahead, 0.0)) { near = 0.0; }
+    if (ahead < -0.7 * hull.z || length(toHull - outward * ahead) > 0.75 * hull.z + (0.2 + 0.4 * dot(s.v, upR)) * max(ahead, 0.0)) { near = 0.0; }
   }
   if (near > 0.0 && (prof & 8u) == 0u) {
     let pt = waterPoint(s);
@@ -1694,6 +1784,10 @@ ${
     var hv = s.v - upR * dot(s.v, upR);
     hv = hv / max(length(hv), 1e-4);
     let nS = oceanRot(nSlowFixed);
+    // Across the view: the slope of the ripples the pixel resolves, and the spread of those it does not.
+    let av = cross(upR, hv);
+    let ownA = dot(s.n - nS, av);
+    let sigA = sqrt(0.5 * max(oceanU.wind.y * pt.field - resolved, oceanU.glint.y));
     // The water point seen from the foot of the vessel's axis (at sea level under its origin).
     let ov = posRel - (oceanU.refRel.xyz + oceanRot(oceanSphereOffset(hull.xy)));
     let oh = ov - upR * dot(ov, upR);
@@ -1701,24 +1795,23 @@ ${
     let top = hull.w + 0.9 * hull.z;
     // Where the mirrored ray's way over the water does not pass the hull's outline, none of the seven meets it
     // (most of the water around a vessel).
-    // (The seven slopes turn the ray up and down, not sideways: the way of all seven over the water is one line.)
     var mh0 = reflect(-s.v, nS);
     mh0 = mh0 - upR * dot(mh0, upR);
     mh0 = mh0 / max(length(mh0), 1e-4);
     let toAxis = -dot(oh, mh0);
     var taps = 7;
-    if (toAxis <= 0.0 || length(oh + mh0 * toAxis) > 1.15 * rc) { taps = 0; }
+    if (toAxis <= 0.0 || length(oh + mh0 * toAxis) > 1.15 * rc + 2.0 * dot(s.v, upR) * (abs(ownA) + 1.7 * sigA) * toAxis) { taps = 0; }
     // (The seven slopes are shifted per pixel by up to half their spacing: the outlines of the seven images blur
     // into one another instead of standing as seven edges.)
-    let jit = (blueNoise(pix).x - 0.5) * 0.5;
+    let jit = (blueNoise(pix).xy - 0.5) * 0.5;
     var sum = vec3f(0.0);
     var sky = vec3f(0.0);
     var skyKnown = false;
     for (var k = 0; k < taps; k++) {
       // (Slopes at -1.5 .. 1.5 standard deviations, weights of the Gaussian, summing to one.)
-      let dl = (f32(k) - 3.0) * 0.5 + jit;
+      let dl = (f32(k) - 3.0) * 0.5 + jit.x;
       let wk = exp(-0.5 * dl * dl) * 0.2161;
-      let nk = normalize(nS + hv * (dl * sigV));
+      let nk = normalize(nS + hv * (dl * sigV) + av * (ownA + (OCEAN_IMAGE_ACROSS[k] + jit.y) * sigA));
       let m = reflect(-s.v, nk);
       let mu = dot(m, upR);
       if (mu <= 0.0) { continue; }
