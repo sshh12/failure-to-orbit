@@ -129,6 +129,30 @@ describe('Auto flies a phone that is held upright', () => {
     t.game.stop();
   });
 
+  it.each([4, 12, 30])('on the map a second tap is none on the ground that lies under the button, %i frames after the first', async (apart) => {
+    const { t } = await flyInHands(defs, LANDER, UPRIGHT);
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    await t.tap('map');
+    await page.frames(120);
+    // So near that there is ground all over the glass.
+    for (let i = 0; i < 12; i++) {
+      t.down(1, { x: 180, y: 420 }).down(2, { x: 210, y: 420 });
+      await page.frames(1);
+      for (let k = 1; k <= 10; k++) {
+        t.by(1, -15, 0).by(2, 15, 0);
+        await page.frames(1);
+      }
+      t.up(1).up(2);
+      await page.frames(2);
+    }
+    await twice(t, t.control('auto')!, apart);
+    expect(flies()).toBe(false);
+    expect(sees('.goal-panel')).toBe('');
+    t.game.stop();
+  });
+
   it('and the question where to stays open when Auto was tapped twice', async () => {
     const { t } = await flyInHands(defs, PAD, UPRIGHT);
     await twice(t, t.control('auto')!, 8);
@@ -277,12 +301,11 @@ describe('Auto flies a phone that is held upright', () => {
     await t.tap('auto');
     const form = (): string | null => find('.goal')!.getAttribute('data-form');
     expect(form()).toBe('tall');
-    Object.assign(window, { screen: { width: 800, height: 1280 } });
     find('.goal-km input')!.focus();
     turn(800, 780);
     expect(form()).toBe('tall');
     // Turned over with the keyboard open, and back.
-    turn(1280, 430);
+    turn(1220, 430);
     expect(form()).toBe('desk');
     turn(800, 780);
     expect(form()).toBe('tall');

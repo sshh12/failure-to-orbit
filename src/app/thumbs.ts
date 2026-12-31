@@ -98,9 +98,9 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let laid: readonly PlacedItem[] | null = null;
   let showsBall = true;
   let clock = 0;
-  /** When the hands last worked the ship that Auto flies, and when it was theirs again; -Infinity: not yet. */
+  /** When the hands last worked the ship that Auto flies, and when it was Auto's or theirs again; -Infinity: not yet. */
   let handsAt = -Infinity;
-  let tookAt = -Infinity;
+  let turnedAt = -Infinity;
   let flew = false;
   let alone = false;
   let aloneSince = -Infinity;
@@ -193,7 +193,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       if ((again = frames - pressed.in < 2)) return;
       const plan = planned();
       // (A second tap in a hurry is still the first one's. But where Auto has the ship before and after that one, it only asked.)
-      if (clock - Math.max(tookAt, aloneSince) < HURRIED || (clock - pressed.at < HURRIED && !(pressed.plan && plan))) return;
+      if (clock - Math.max(turnedAt, aloneSince) < HURRIED || (clock - pressed.at < HURRIED && !(pressed.plan && plan))) return;
       pressed = { in: frames, at: clock, plan };
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
@@ -358,7 +358,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
       clock = f.now / 1000;
-      if (flew && !plan && !wasAway) tookAt = clock;
+      if (flew !== plan && !wasAway) turnedAt = clock;
       flew = plan;
       if (!plan) handsAt = askedAt = -Infinity;
       else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
@@ -383,6 +383,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const { pointer } = h;
       const pointing = pointer.buttons !== 0 || pointer.pressed || pointer.released || pointer.doubleClick || pointer.wheel !== 0;
       f.input = { ...f.input, pointer: pointing ? pointer : { ...pointer, x: -1, y: -1, overUi: true } };
+      // (Nor is a second tap where "Take over" just was one on the ground that shows there now.)
+      if (pressed.plan && clock - pressed.at < HURRIED) f.input.pointer = { ...f.input.pointer, pressed: false, doubleClick: false };
       frames++;
       if (again) {
         again = false;
