@@ -19,7 +19,7 @@ import type { DeltaPose, LaunchDelay, PadClass, WireBlob, WireThresholdOutcome }
 import type { Subscriptions } from './session';
 
 /** The version of all these bytes: what `hello` states. Two ends of different versions refuse each other. */
-export const WIRE_PROTOCOL_VERSION = 25;
+export const WIRE_PROTOCOL_VERSION = 27;
 
 /** Most numbers of the frame table of a session (`FramesMessage`). */
 export const FRAME_NUMBERS = 64;
@@ -147,6 +147,7 @@ export interface ManageMessage {
   ask:
     | { kind: 'settlement'; settlement: SettlementId | null; op: SettlementAsk }
     | { kind: 'thing'; craft: CraftId; name?: string; access?: Access; owner?: OwnerId }
+    /** (`invite`: an account, or a callsign.) */
     | { kind: 'crew'; crew: CrewId | null; name?: string; invite?: AccountId; answer?: boolean; remove?: AccountId; lead?: AccountId }
     | { kind: 'claim'; craft: CraftId }
     | { kind: 'scrap'; craft: CraftId }

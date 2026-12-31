@@ -154,7 +154,8 @@ Whoever acts is a **principal** (`src/universe/principal.ts`): an account's sess
 notices go by its account. A thing has an owner (an account, a crew, the world, nobody) and three levels: who may **use** it, **take**
 it, **edit** it; what it does not say is usual for its kind. `mayUse` in `src/core/rights.ts` is the only place where owners are
 compared, and one table in `src/universe/access.ts` says which deed asks for which. An owner named in a message is a wish: the server
-takes the asker or one of the asker's crews, never another. Crews are made and joined on the page (W3).
+takes the asker or one of the asker's crews, never another. Crews are made and joined on the page, in the menu and in a flight, and the
+server tells each player the ships of others that they may fly beside their own.
 
 **World things** (carriers, jets, jeeps at their stands) are formulas until somebody touches them, are vessels while they are
 used, and go home when nobody can see either end of it (W3). They are never anybody's.
