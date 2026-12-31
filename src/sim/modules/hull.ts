@@ -13,6 +13,7 @@ import { assistAllowed, assistForces, followAssist, HARBOUR_ASSIST } from '../hu
 import { alongside, type Alongside, fenderForces, type FenderLine, mayMoor } from '../hull/berth';
 import { hullForces, windForces } from '../hull/forces';
 import { atStop, tooDeep } from '../support/moored';
+import type { SupportWorld } from '../support/types';
 import type { Structure } from '../vessel/structure';
 import { fast, type KindOf, type ModuleContext, SAVED, slow } from './kind';
 
@@ -93,14 +94,13 @@ function call(c: ModuleContext, ship: Ship): void {
 }
 
 /** The fenders within reach push her off; and where she lies still along some, her lines bring her on to them. */
-function fend(c: ModuleContext, ship: Ship): void {
-  ship.berthed = false;
+function fend(c: ModuleContext, ship: Ship, about: SupportWorld): void {
   const { state } = ship;
   for (const side of sides) side.fenders = side.gap = side.angle = side.from = side.to = 0;
   const { vessel } = c;
   const { hull, at } = ship;
   const middle = v3.add(vessel.r, quat.rotate(vessel.q, vessel.mp.com));
-  const n = c.support?.devices('fender', middle, hull.def.waterline.length, 0, hits) ?? 0;
+  const n = about.devices('fender', middle, hull.def.waterline.length, 0, hits);
   const seen = (p: Vec3): Vec3 => quat.rotateInv(vessel.q, v3.sub(p, middle));
   for (let i = 0; i < n; i++) {
     const hit = hits[i]!;
@@ -122,7 +122,8 @@ function fend(c: ModuleContext, ship: Ship): void {
     side.angle = Math.max(side.angle, Math.abs(lie.angle));
   }
   if (state.moor === 'free') {
-    if (sides.every((side) => side.fenders === 0)) state.moor = 'none';
+    // (Asked back on to it, she is not leaving any more.)
+    if (!sides.some((side, k) => side.fenders > 0 && c.input('sway') * (k === 0 ? -1 : 1) <= 0)) state.moor = 'none';
     return;
   }
   const half = hull.def.waterline.length / 2;
@@ -170,7 +171,9 @@ export const hull: KindOf<'hull', HullRef> = {
     const share = hullForces(h, ship.sea, at, wetStations(c, ship), force);
     windForces(h, at, c.step.density, NO_WIND, force);
     assistForces(h, at, state.assist, HARBOUR_ASSIST, force);
-    fend(c, ship);
+    // (While she is held, and in the step she is let go in, nobody has looked what stands about her.)
+    ship.berthed = false;
+    if (c.support !== null) fend(c, ship, c.support);
     out.force(c.vessel.mp.com, { x: force.fx, y: force.fy, z: force.fz });
     out.torque({ x: force.tx, y: force.ty, z: force.tz });
     structure.runs.afloat = share;

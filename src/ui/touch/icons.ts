@@ -48,6 +48,7 @@ const ICONS: Readonly<Record<string, IconDef>> = {
   focus: { stroke: `${ring(12, 12, 6)}`, fill: dot(12, 12, 2.2) },
   follow: { stroke: 'M4,12H16M11.5,7.5L16,12L11.5,16.5M20,5V19' },
   back: { stroke: 'M9.5,5L4,10.5L9.5,16M4,10.5H15c6.5,0 6.5,8.5 0,8.5H11' },
+  anchor: { stroke: `${ring(12, 5.2, 2.4)}M12,7.6V20.5M8,10.8H16M4,13.2c.6,9.6 15.4,9.6 16,0M2.6,15.4L4,13L6.4,14.4M21.4,15.4L20,13L17.6,14.4`, width: 1.8 },
   berth: { stroke: 'M3,18V7M3,14H21V18M21,14V12.5c0-1.5-1-2.5-2.5-2.5H9V14M6,10.5H6.1' },
 };
 

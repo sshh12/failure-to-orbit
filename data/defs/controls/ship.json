@@ -15,7 +15,7 @@
     { "id": "cruise", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "speed" } },
     { "id": "anchor", "does": "switch", "arg": "number", "optional": true, "authority": "station", "predict": "now", "params": { "channel": "anchor" } },
     { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
-    { "id": "berth", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "berth" } }
+    { "id": "berth", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "berth", "stop": "speed" } }
   ],
   "assist": { "law": "sail", "levels": ["direct", "assisted"], "default": "assisted",
     "params": { "harbour": 3000, "harbourSpeed": 3.1, "castOff": 2 } } }

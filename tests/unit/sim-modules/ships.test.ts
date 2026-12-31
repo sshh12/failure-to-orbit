@@ -4,7 +4,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { DEG } from '@/core/math/scalar';
 import { parkedOf, readDocument, VESSEL_DOCUMENT, vesselOf, writeDocument } from '@/universe/documents';
 import { loadLibrary, TICK0 } from '../sim-island/helpers';
-import { act, berthAndLeave, board, FACE, follow, hands, harbour, holdOf, run, SEA, seaAt, seen, ship, watch, way } from './harbour';
+import { act, berthAndLeave, board, FACE, follow, hands, harbour, holdOf, run, SEA, seaAt, seen, ship, spanAt, watch, way } from './harbour';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -104,6 +104,24 @@ describe('a ship and a pier', () => {
     expect(back).toBe(false);
     expect(seen(h, island, 'tug').p.y - 16).toBeGreaterThan(50);
   });
+
+  it('keeps no hold of one whose screws have only nudged her, until she is asked back on to it', () => {
+    const h = harbour(defs);
+    const island = seaAt(h);
+    island.add(ship(h, 'harbour-tug', 'tug', { x: FACE + beamOf('harbour-tug') / 2 + 0.3, y: 16 }));
+    run(island, 30);
+    board(island, 'tug', PILOT);
+    hands(h, island, PILOT, { bells: 0.2 });
+    run(island, 3);
+    hands(h, island, PILOT, {});
+    let held = false;
+    run(island, 30, () => (held ||= holdOf(island, 'tug') !== undefined));
+    expect(held).toBe(false);
+    expect(seen(h, island, 'tug').p.x - FACE - beamOf('harbour-tug') / 2, 'though she lies at it still').toBeLessThan(1);
+    act(h, island, PILOT, 'berth', spanAt(16));
+    run(island, 30);
+    expect(holdOf(island, 'tug')).toBe('moored');
+  });
 });
 
 describe('a ship under way', () => {
@@ -126,5 +144,18 @@ describe('a ship under way', () => {
     run(island, 120);
     expect(Math.abs(bow() - kept)).toBeLessThan(1);
     expect(Math.abs(way(h, island, 'boat').y - 10)).toBeLessThan(0.2);
+  });
+
+  it('comes to her heading while she is brought to a stop, though her drives push the other way then', () => {
+    const h = harbour(defs, 0.2, 4000, false);
+    const island = seaAt(h, 'authoritative', false);
+    island.add(ship(h, 'harbour-tug', 'tug', { x: 5000, y: 0, heading: 5 * DEG, speed: 6 }));
+    board(island, 'tug', PILOT);
+    act(h, island, PILOT, 'heading', 0);
+    act(h, island, PILOT, 'cruise', 0);
+    let off = 0;
+    run(island, 60, () => (off = Math.max(off, Math.abs(seen(h, island, 'tug').heading) / DEG)));
+    expect(Math.abs(way(h, island, 'tug').y)).toBeLessThan(0.3);
+    expect(off, 'no farther off than she was').toBeLessThan(6);
   });
 });

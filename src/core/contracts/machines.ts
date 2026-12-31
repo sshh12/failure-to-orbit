@@ -94,7 +94,7 @@ export interface HullModuleState {
   type: 'hull';
   /**
    * What holds it: its lines at a quay, or its anchor. 'anchor' under way = told to drop it. 'free' = let go of the quay it is still
-   * at, which makes it fast again only when it has been clear of it.
+   * at, which makes it fast again only when it has been clear of it or is asked back on to it.
    */
   moor: 'none' | 'berth' | 'anchor' | 'free';
   /** What its motion differed from the swell's answer when it was moored: heave, roll, pitch and their rates, and the tick then. It dies away by formula. */
