@@ -477,7 +477,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
   // The menu path: the shell's state, what the menu's camera frames, the transit (tests/browser/app/menu.spec.ts).
 }
 
-/** The menu's own hooks: the shell's as soon as the program is there, the host's when the game behind the menu is made. */
-export function installMenuTestHooks(menu: Pick<MenuHost, 'shell' | 'hooks' | 'endFlight'>): void {
+/** The menu's own hooks, from the moment the menu is on the page: long before the game behind it. */
+export function installMenuTestHooks(menu: MenuHost): void {
   window.__menu = { hooks: () => menu.hooks(), action: (action) => menu.shell.action(action), endFlight: (end) => menu.endFlight(end) };
 }
