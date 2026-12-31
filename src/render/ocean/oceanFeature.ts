@@ -42,6 +42,7 @@ import { OCEAN_LOD_CUT, READBACK_WGSL, SURFACE_PIPELINE_WGSL } from './shaders/s
 import type { OceanTables, OceanTablesAnswer, OceanTablesRequest } from './tables';
 import { packOceanUniforms, type OceanFrameData } from './uniforms';
 import { OceanVessels, type OceanImpactInfo, type VesselFrame } from './vessels';
+import { WAKE_TEXELS } from './wakeMap';
 
 export const OCEAN_FEATURE_ID = 'ocean';
 /** Debug views of the near-field surface: one shading term each (lab diagnostics). */
@@ -77,7 +78,7 @@ export const OCEAN_PROFILE_SKIP = {
   // THE FOAM's TERMS, one by one (round terrain-sea 6: the splashdown's sheet and blobs found by switching each term
   // of the coverage off, and on alone, on one commit's pages - never by reading frames). Each leaves out what that term
   // adds to the foam's density, its thick white and its film: the whitecaps of the foam map with those
-  // of the pixels beyond it; the surf (and the wash against rock); the wake texture (the ring a hull churns); an impact's
+  // of the pixels beyond it; the surf (and the wash against rock); the wakes' map (foam, calm and waves of ships); an impact's
   // patch, the rebound's rim (its line), the churn at the hull's foot; the lap at a hull; and the aerated water under an
   // impact (not coverage: the pale water the foam's holes show). (262144 was the lace the rim threw - the splash's five
   // white blobs, job b6-t3 - removed in the same round.)
@@ -296,6 +297,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   let oceanLayout: GPUBindGroupLayout;
   let oceanSampler: GPUSampler;
   const oceanGroups = new Map<string, GPUBindGroup>();
+  /** The wakes' map they hold: it is made anew where its size changes. */
+  let wakeView: GPUTextureView | null = null;
   /**
    * Every pipeline of the package (pipelines.ts): created ahead and asynchronously from `init` on, never in a frame.
    * A frame whose `pipes.ready()` does not hold draws the far form of the sea.
@@ -510,7 +513,11 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   };
 
   const oceanGroup = (fft: OceanFft, foam: OceanFoamMap): GPUBindGroup => {
-    const key = `${fft.disp.label}:${foam.current}:${vessels.wakeCurrent}`;
+    if (wakeView !== vessels.wakeMap.view) {
+      wakeView = vessels.wakeMap.view;
+      oceanGroups.clear();
+    }
+    const key = `${fft.disp.label}:${foam.current}`;
     let g = oceanGroups.get(key);
     if (!g) {
       g = device.createBindGroup({
@@ -523,7 +530,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
           { binding: 3, resource: fft.dispPrevView },
           { binding: 4, resource: fft.derivView },
           { binding: 5, resource: foam.views[foam.current]! },
-          { binding: 6, resource: vessels.wakeViews[vessels.wakeCurrent]! },
+          { binding: 6, resource: vessels.wakeMap.view },
           { binding: 7, resource: oceanSampler },
           { binding: 8, resource: fieldView },
           { binding: 9, resource: laceView },
@@ -647,7 +654,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       const fieldMips: string[] = [];
       for (let m = 1; m < FIELD_MIPS; m++) fieldMips.push((await fp.texture(fieldLevels[m]!.view, '2d', 0, false)).hash);
       out['ocean.field.mips'] = { hash: fieldMips.join(' '), size: [fieldMips.length] };
-      out['ocean.wake'] = await fp.texture(vessels.wakeViews[vessels.wakeCurrent]!, '2d', 0, withRows);
+      out['ocean.wake'] = await fp.texture(vessels.wakeMap.view, '2d-array', 0, withRows);
       out['ocean.lace'] = await fp.texture(laceView, '2d', 0, false);
       for (const input of FINGERPRINT_INPUTS) {
         const key = input.key as Parameters<typeof ctx.resources.get>[0];
@@ -909,7 +916,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
           arr(3, V | F),
           arr(4, F),
           arr(5, F),
-          { binding: 6, visibility: F, texture: { sampleType: 'float' } },
+          arr(6, V | F),
           { binding: 7, visibility: F, sampler: { type: 'filtering' } },
           { binding: 8, visibility: F, texture: { sampleType: 'float' } },
           { binding: 9, visibility: F, texture: { sampleType: 'float' } },
@@ -1104,7 +1111,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       device.queue.writeBuffer(nearFieldBuffer, 0, packNearField(nearField, nearFieldData));
 
       if (nearField.bodyIndex < 0 || !pose || !body || !t || !tablesOf) {
-        // Wetness is published for vessels at the water even without a near field (the mesh system applies it at any distance).
+        // Even without a near field wetness is published for vessels at the water (the mesh system applies it at any distance),
+        // and the ships' tracks go on.
         if (body && t && pose) vessels.update(frame, t, t.seaRadius - t.radius, pose.id, null, null);
         else vessels.clearWetness();
         lastWetSlots = vessels.wetSlots;
@@ -1144,7 +1152,9 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       prepareSwell(t.swell, t.gravity, t.seaRadius, ref.cHat, prevUt, swellPrev);
       for (let i = 0; i < MAX_SWELL; i++) swellPrevPhase[i] = swellPrev.ampPhase[i * 4 + 1]!;
 
-      const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref);
+      // (On the lower levels the wakes are painted half as fine, without the waves the ships make.)
+      const plain = ['low', 'medium'].includes(coreOf(ctx).quality.level('effects'));
+      const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref, plain ? WAKE_TEXELS / 2 : WAKE_TEXELS, !plain);
       lastWetSlots = vessels.wetSlots;
       const rip = OceanVessels.rippleConstants(t);
       const cm = coxMunkVariance(t.windSpeed);
@@ -1246,7 +1256,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         rippleAmplitude: t.rippleAmplitude,
         splashFoamTime: t.splashFoamTime,
         splashFoamSpread: t.splashFoamSpread,
-        wake: vf.wake,
+        wakes: vf.wakes,
+        aloft: vf.aloft,
         seaLevel: t.seaRadius - t.radius,
         waveBound,
         chopScale,
@@ -1321,9 +1332,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
     compute(_frame, encoder) {
       const a = active;
       if (!a) return;
-      // The splash wake accumulates whenever a vessel is at the water; the waves only when they are drawn.
-      vessels.updateWake(encoder, a.vf, a.dt, ctx.perf.gpuPass('ocean.wake') as GPUComputePassTimestampWrites | undefined);
       if (patchCount > 0) {
+        vessels.wakeMap.paint(encoder, ctx.perf.gpuPass('ocean.wake') as GPURenderPassTimestampWrites | undefined);
         // The mirror's cloud terms for this frame's view, per screen cell (the forward pass draws after this).
         const v = cloudGridScene.version();
         if (!cloudGridSceneGroup || v !== cloudGridSceneVersion) {
@@ -1410,7 +1420,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
      * the sea of the next frames is a function of the snapshot, the camera and the count of frames alone. Dropped:
      * the foam map's history (whitecaps and what they left: the next frame starts it from the wave field of the
      * snapshot, as a level that comes into view does), the FFT's previous frame, the impacts gathered from earlier
-     * snapshots, the wet lines and the wake's foam, the chart's anchor (kept by hysteresis while the camera moves:
+     * snapshots, the wet lines and the ships' tracks, the chart's anchor (kept by hysteresis while the camera moves:
      * re-anchored where the nadir is) and with it the baked roughness field's centre. The waves themselves need
      * nothing: the swell, the FFT, the ripples and the surf are functions of the snapshot's time. All of it is
      * rebuilt by the next frame; until that frame the feature reports busy.

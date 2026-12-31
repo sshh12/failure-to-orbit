@@ -13,6 +13,7 @@
 import { FOAM_LEVELS, FOAM_MAP_DISTANCE, FOAM_MAP_PIXEL, FOAM_PAST, FOAM_READ_PIXEL, FOAM_SEEN, FOAM_SEEN_WEIGHTS, FOAM_SIZE } from '../foamCriterion';
 import { LACE_SIZE } from '../foamLace';
 import { LOD_RANGE, MORPH_FRACTION, PATCH_CELLS } from '../nearField';
+import { WAKE_FINEST, WAKE_RIM, WAKE_STACKS, WAKE_TEXELS, WAKE_WINDOWS } from '../wakeMap';
 import { FOAM_STREAK_PERIOD } from './waves';
 
 /**
@@ -52,7 +53,7 @@ ${sceneBindings}
 @group(2) @binding(3) var oceanDispPrev: texture_2d_array<f32>;
 @group(2) @binding(4) var oceanDeriv: texture_2d_array<f32>;
 @group(2) @binding(5) var oceanFoam: texture_2d_array<f32>;   // the foam map (foamMap.ts): r = breaker, g = what it left, b = the roller
-@group(2) @binding(6) var oceanWake: texture_2d<f32>;
+@group(2) @binding(6) var oceanWake: texture_2d_array<f32>;   // the wakes' map (wakeMap.ts): white water, calm; slopes
 @group(2) @binding(7) var oceanSampler: sampler;   // trilinear, repeat, 4x anisotropic
 @group(2) @binding(8) var oceanField: texture_2d<f32>; // roughness field of brdf_water, baked over the near field (fieldWgsl.ts)
 @group(2) @binding(9) var oceanLace: texture_2d<f32>;  // the foam lace (foamLace.ts): r = E[T], g = E[T^2], ba = gradient of T per tile
@@ -134,6 +135,10 @@ const OCEAN_IMPACT_FILMY = 0.5;
 // - the share of the light entering it that the bubbles under the surface send back out (green-white: the red is
 //   absorbed on the way): the pale water a capsule sits in, which the lace's holes show (not dark water).
 const OCEAN_AERATED_SHARE = 0.25;
+
+// What the churned water behind a ship sends back out of the light that enters it, over what the water of an impact sends
+// (a few hundredths: its bubbles are fewer).
+const OCEAN_WAKE_AERATED = 0.17;
 
 // The slopes across the view that go with the seven along it in a hull's image: with their weights they have a mean of
 // zero, a variance of one and nothing in common with the slopes along.
@@ -547,6 +552,76 @@ fn oceanColumnDepthAt(posRel: vec3f, up: vec3f) -> f32 {
   return oceanDepthBelow(posRel, up, guess, select(2.0 * guess + 2.0, beside, beside < 0.5 * OCEAN_DEEP));
 }
 
+/// What ships do to the water at plane offset 'p', for a pixel 'fp' wide (m): x = white water 0..1, y = the share of the
+/// short waves' variance it has taken, zw = the slope of the ships' own waves. Each stack of the map's windows is read between
+/// two of its levels, as fine as the place in it and the pixel ask; of stacks that hold the point the finest counts.
+fn oceanWakeAt(p: vec2f, fp: f32, waves: bool) -> vec4f {
+  let side = oceanU.wake[0].w;
+  if (side == 0.0) { return vec4f(0.0); }
+  var levels = array<f32, ${WAKE_STACKS.length}>(${WAKE_STACKS.map((n) => `${n}.0`).join(', ')});
+  var firsts = array<u32, ${WAKE_STACKS.length}>(${WAKE_STACKS.map((_, i) => `${WAKE_STACKS.slice(0, i).reduce((n, l) => n + l, 0)}u`).join(', ')});
+  var level: array<f32, ${WAKE_STACKS.length}>;
+  var share: array<f32, ${WAKE_STACKS.length}>;
+  var texel = 0.0;   // log2 of what is read so far (m), and how much of the point that covers
+  var held = 0.0;
+  for (var i = 0u; i < ${WAKE_STACKS.length}u; i++) {
+    let st = oceanU.wakeStacks[i];
+    if (st.z == 0.0) { continue; }
+    let q = abs(p - st.xy) * st.z / side;
+    let r = max(max(q.x, q.y), 1e-6);
+    // (Its rim keeps its place when its windows become twice as large; the finest there are have never been smaller.)
+    let grown = select(st.w, 0.0, st.z * ${WAKE_FINEST * WAKE_TEXELS}.0 > 0.9 * side);
+    var inside = 1.0 - smoothstep(${WAKE_RIM[0]}, ${WAKE_RIM[1]}, r * exp2(1.0 + grown - levels[i]));
+    if (inside <= 0.0) { continue; }
+    let holds = max(ceil(log2(r / ${WAKE_RIM[1]})), 0.0);
+    let place = holds + smoothstep(${WAKE_RIM[0]}, ${WAKE_RIM[1]}, r * exp2(-holds));
+    let pixel = log2(max(fp * st.z, 1e-6));
+    level[i] = min(max(max(place, pixel), 1.0 - smoothstep(0.0, 0.4, st.w)), levels[i] - 1.0);
+    let own = level[i] - log2(st.z);
+    // (Where the pixel asks for less than a small stack has, the large one gives it.)
+    if (i > 0u) { inside *= max(1.0 - held, smoothstep(0.0, 1.0, texel - own) * (1.0 - smoothstep(0.0, 1.0, pixel + st.w - levels[i] + 1.0))); }
+    for (var j = 0u; j < i; j++) { share[j] *= 1.0 - inside; }
+    share[i] = inside;
+    texel = mix(select(texel, own, held == 0.0), own, inside);
+    held += (1.0 - held) * inside;
+  }
+  var o = vec4f(0.0);
+  for (var i = 0u; i < ${WAKE_STACKS.length}u; i++) { o += oceanWakeStack(p, firsts[i], level[i], share[i], waves); }
+  return o;
+}
+fn oceanWakeStack(p: vec2f, first: u32, level: f32, share: f32, waves: bool) -> vec4f {
+  if (share <= 0.0) { return vec4f(0.0); }
+  let l = floor(level);
+  let f = level - l;
+  var o = oceanWakeWindow(p, first + u32(l), waves) * (1.0 - f);
+  if (f > 0.004) { o += oceanWakeWindow(p, first + u32(l) + 1u, waves) * f; }
+  return o * share;
+}
+fn oceanWakeWindow(p: vec2f, w: u32, waves: bool) -> vec4f {
+  let win = oceanU.wake[w];
+  let uv = ((p - win.xy) * (win.z / win.w) + vec2f(f32(w) + 0.5, 0.5)) / vec2f(${WAKE_WINDOWS}.0, 1.0);
+  let cover = textureSampleLevel(oceanWake, linearClamp, uv, 0, 0.0).xy;
+  if (!waves || (oceanU.counts.w & 1u) == 0u) { return vec4f(cover, 0.0, 0.0); }
+  return vec4f(cover, textureSampleLevel(oceanWake, linearClamp, uv, 1, 0.0).xy);
+}
+
+/// A vessel's box: a direction or an offset 'q' of the plane along its axes (towards its bow, to port); its half sides.
+fn oceanBoxAxes(v: OceanVessel, q: vec2f) -> vec2f {
+  let u = v.a.zw / max(length(v.a.zw), 1e-3);
+  return vec2f(dot(q, u), dot(q, vec2f(-u.y, u.x)));
+}
+fn oceanBoxHalf(v: OceanVessel) -> vec2f { return vec2f(length(v.a.zw), v.b.x); }
+/// Where a way from 'o' along 'd' enters (x, not before its start) and leaves (y) a box 'half' wide to both sides of its
+/// middle; y <= x: it passes.
+fn oceanBoxSpan(o: vec2f, d: vec2f, half: vec2f) -> vec2f {
+  let inv = 1.0 / select(d, vec2f(1e-6), abs(d) < vec2f(1e-6));
+  let a = (-half - o) * inv;
+  let b = (half - o) * inv;
+  let near = min(a, b);
+  let far = max(a, b);
+  return vec2f(max(max(near.x, near.y), 0.0), min(far.x, far.y));
+}
+
 struct VsOut {
   @builtin(position) position: vec4f,
   @location(0) posRel: vec3f,
@@ -580,7 +655,7 @@ struct VsOut {
   let up0 = oceanUpAt(delta0);
   var h = OCEAN_DEEP;
   if (detail > 0.0 && (u32(oceanU.glint.w) & 4096u) == 0u) { h = oceanColumnDepthAt(oceanU.refRel.xyz + oceanRot(delta0), oceanRot(up0)); }
-  let amp = oceanAmplitudes(p, h);
+  let amp = oceanAmplitudes(p, h) * sqrt(1.0 - oceanWakeAt(p, fw, false).y);
   let sp = oceanSurfaceFrom(p, delta0, up0, fw, detail, amp, false);
   let lift = oceanU.fade.w * (1.0 - detail);
   let posRel = oceanU.refRel.xyz + oceanRot(sp.delta + sp.up * (sp.height + lift));
@@ -733,13 +808,16 @@ struct FsOut {
   }
 
   // Resolved wave slopes: FFT cascades (anisotropic, footprint-filtered), capillary and long-wave layers, swell, ripples.
-  // Around a vessel the chop's DISPLACEMENT is damped (the waterline follows the swell); the slopes of the short
-  // cascades stay: ripples of centimetres do not move the waterline, and they are what the hull's image breaks on.
+  // Around a craft that is no ship the chop's DISPLACEMENT is damped (the waterline follows the swell); the slopes of the
+  // short cascades stay: ripples of centimetres do not move the waterline, and they are what the hull's image breaks on.
   var amp = oceanAmplitudes(in.plane0, seaDepth) * detail;
   amp[2] = oceanTma(2u, seaDepth) * oceanU.misc.z * oceanLayerOn(2u) * detail;
   amp[3] = oceanTma(3u, seaDepth) * oceanU.misc.z * oceanLayerOn(3u) * detail;
   let layers = select(1.0, 0.0, (prof & 32u) != 0u);
   amp *= layers;
+  var wake = vec4f(0.0);
+  if (detail > 0.0 && (prof & 32768u) == 0u) { wake = oceanWakeAt(in.planeF, fpTex, true) * detail; }
+  let calm = 1.0 - wake.y;
   var chop = vec2f(0.0);    // slopes of the cascades in Lagrangian coordinates (their own displacement pinches them)
   var extra = vec2f(0.0);   // slopes of the layers that carry no displacement
   var jxx = 1.0;
@@ -799,6 +877,16 @@ struct FsOut {
       resolved += oceanFilteredFraction(3u, lod) * c3.stats.x * sq(a);
     }
   }
+  // Churned water has lost its short waves (all of these; the layer below is of waves longer than a ship is wide). The
+  // variance of their slopes goes by the same share, what is resolved of it (above, counted whole) as what is not: that is
+  // in the roughness field, which the lobe takes the rest from.
+  let left = sqrt(calm);
+  chop *= left;
+  extra *= left;
+  slowSlope *= left;
+  jxx = mix(1.0, jxx, left);
+  jyy = mix(1.0, jyy, left);
+  amp *= left;
   // Long-wave normals layer: the wind sea above the high-pass wavelength that the four-component physics swell does
   // not carry, slopes only (the drawn height stays the swell). Two copies of one FFT layer, rotated a little apart,
   // each with half its variance: their sum does not repeat.
@@ -827,6 +915,9 @@ struct FsOut {
       }
     }
   }
+  // The slopes of the waves a ship makes are long ones: the eye sees them as shapes.
+  extra += wake.zw;
+  slowSlope += wake.zw;
   let rp = oceanRipples(in.planeF, false) * detail;
   // The cascades' horizontal displacement pinches their own slopes at the crests (and only theirs); the summed
   // slope is limited softly, so no facet spikes out of the lobe along a crest.
@@ -890,6 +981,7 @@ struct FsOut {
   if (waterFieldBaked > 0.0) {
     waterFieldValue = textureSampleGrad(oceanField, oceanSampler, (in.planeF - oceanU.field.xy) * oceanU.field.w + 0.5, dpx * oceanU.field.w, dpy * oceanU.field.w).r;
   }
+  waterFieldValue *= calm;
   // The far waves take over as the near field's own waves fade; the planet-fixed lattices of brdf_water (glitter,
   // far waves, field) are anchored on the surface point while it carries waves and, as the detail fades, on the
   // point where the eye ray meets the sea-level sphere, which is the far sheet's.
@@ -1093,8 +1185,8 @@ struct FsOut {
     }
     drawn = 1.0 - smoothstep(${FOAM_READ_PIXEL[0].toFixed(2)}, ${FOAM_READ_PIXEL[1].toFixed(2)}, fpTex);
     if (mapped < 1.0 && drawn > 0.0) { wc += oceanCapRead(crest * oceanU.cap.x, crestPast * oceanU.cap.y) * (1.0 - mapped); }
-    // Shallow water damps the chop that breaks.
-    let chopped = oceanTma(1u, seaDepth);
+    // Shallow water damps the chop that breaks, and so does a wake.
+    let chopped = oceanTma(1u, seaDepth) * calm;
     wc *= chopped;
     drawn *= detail;
     waterWhite = (1.0 - drawn) * chopped * oceanBreaking(crest, crestSeen);
@@ -1290,14 +1382,12 @@ struct FsOut {
     surfBreaker = max(max(max(fresh * carried * freshSeen, wallThick * carried) * exposed, front * exposed), 0.8 * lipRun * lipSeen) * detail;
     density = 1.0 - (1.0 - density) * (1.0 - surfFoam);
   }
-  if ((oceanU.counts.w & 1u) != 0u && foamOn && (prof & 32768u) == 0u) {
-    let wuv =(in.planeF - oceanU.wake.xy) * oceanU.wake.w + 0.5;
-    let edge = saturate(min(min(wuv.x, wuv.y), min(1.0 - wuv.x, 1.0 - wuv.y)) * 12.0);
-    let w = textureSampleLevel(oceanWake, linearClamp, wuv, 0.0).r * edge * detail;
-    // Churned water is fresh, thick foam only where the hull keeps working it (the densest part of the ring); what
-    // spreads from there is old foam: lace with the water showing through, thinning outwards.
-    breaker = max(breaker, 0.6 * smoothstep(0.75, 0.98, w));
-    density = 1.0 - (1.0 - density) * (1.0 - 0.85 * w);
+  if (foamOn && wake.x > 0.0) {
+    // Churned water is fresh, thick foam only where a hull works it; what it leaves is old foam: lace with the water
+    // showing through, which gathers in the wind's streaks as it thins.
+    let fresh = smoothstep(0.75, 0.98, wake.x);
+    breaker = max(breaker, 0.6 * fresh);
+    density = 1.0 - (1.0 - density) * (1.0 - saturate(0.85 * wake.x * mix(0.2 + 1.6 * oceanFoamStreaks(in.planeF, fpTex), 1.0, fresh)));
   }
   // The foam of an impact (round terrain-sea 5: the lead's law for a splashdown, judged on the
   // integrated splash). Until then: a plateau of density 0.85 to 0.55 of its reach with a THICK disc to 0.8 of it in the
@@ -1317,7 +1407,7 @@ struct FsOut {
   //  - its light the surf's (surfShare: no more than falls on it).
   var splashOld = 0.0;   // density of impact foam that is a film of bubbles
   var impactFoam = 0.0;  // density of impact foam (all of it)
-  var aerated = 0.0;     // bubbles under the surface (0..1)
+  var aerated = select(0.0, OCEAN_WAKE_AERATED * wake.x, foamOn);     // bubbles under the surface (0..1)
   for (var i = 0u; i < min(oceanU.counts.z, OCEAN_MAX_RIPPLES) && foamOn; i++) {
     let r = oceanU.ripples[i];
     let life = oceanU.foam.w;
@@ -1574,13 +1664,17 @@ ${
     cloudBase = sunE * (max(muS, 0.0) * (cl.y - cl.x));
     sunE *= cl.x;
     // The sun's shadow on the sea: of the shore and what stands on it (looked up over the shelf), of a thing in
-    // the water (the pixel shows it), of a vessel at the water (within six of its radii). With a vessel at the
+    // the water (the pixel shows it), of a vessel at the water (where the way to the sun passes its box). With a vessel at the
     // water and deep water all round, the open sea beyond is in the sun: the lookup's eight taps are saved there
-    // (profile: 0.08 ms at the splashdown). With no vessel at the water it is looked up everywhere.
-    var shaded = objectPix || (seabedPix && column < 60.0) || oceanU.counts.y == 0u;
-    for (var i = 0u; i < min(oceanU.counts.y, OCEAN_MAX_VESSELS); i++) {
+    // (profile: 0.08 ms at the splashdown). With no vessel at the water, or something in the air, it is looked up everywhere.
+    var shaded = objectPix || (seabedPix && column < 60.0) || oceanU.counts.y == 0u || (oceanU.counts.w & 2u) != 0u;
+    let sunF = oceanRotInv(sunDir);
+    let toSun = vec2f(dot(sunF, e), dot(sunF, f));
+    for (var i = 0u; i < min(oceanU.counts.y, OCEAN_MAX_VESSELS) && !shaded; i++) {
       let v = oceanU.vessels[i];
-      if (distance(in.planeF, v.a.xy) < 6.0 * v.b.z) { shaded = true; }
+      // (With room for the swell the craft leans on, and for its parts that stand out.)
+      let way = oceanBoxSpan(oceanBoxAxes(v, in.planeF - v.a.xy), oceanBoxAxes(v, toSun), oceanBoxHalf(v) + 0.1 * v.b.y + 1.0);
+      shaded = way.y > way.x && way.x * muS < v.b.y + 1.0;
     }
     var shadow = 1.0;
     // (One comparison tap, request ocean-9: a shadow's edge on a sea with waves is broken by every ripple and seen
@@ -1752,112 +1846,131 @@ ${
   // narrower across it (the slopes across are as steep, but turn the ray by the sine of the grazing angle only), that
   // wobbles with the waves the eye sees as shapes. So the eye ray is mirrored at the SMOOTH surface (swell, long
   // waves, the long chop), turned aside by the pixel's own ripples and both ways by seven slopes of the distribution
-  // of what is finer, and each of the seven rays is followed through the hull's outline (an upright cylinder about the
-  // vessel's axis, from the water to its top: where a hull can be): where the picture shows the hull at a place on that
+  // of what is finer, and each of the seven rays is followed through the vessel's box (along its keel, from the water
+  // to its top: where a hull can be): where the picture shows the hull at a place on that
   // way, the hull's colour there; a ray that passes the hull, or whose way lies outside the frame, mirrors the sky like
   // any other water. The same seven slopes for every pixel: an image, not a stipple.
-  var near = 0.0;
-  var hull = vec4f(0.0);
-  for (var i = 0u; i < min(oceanU.counts.y, OCEAN_MAX_VESSELS); i++) {
-    let v = oceanU.vessels[i];
-    let w = (1.0 - smoothstep(4.0 * v.b.z, 9.0 * v.b.z, distance(in.planeF, v.a.xy))) * detail;
-    if (w > near) {
-      near = w;
-      hull = vec4f(v.a.xy, v.b.z, v.b.w);
-    }
-  }
+  var near = vec2f(0.0);
+  var hulls: array<OceanVessel, 2>;
   // The eye stands over the origin of the plane, and a ray mirrored at the water runs on over the water away from it:
   // where that line does not pass the hull (with room for the turn the long waves give it), there is no image, and
   // none of what follows is worked out (profile: 0.05 ms at the splashdown, most of it for water without an image).
-  if (near > 0.0) {
-    let outward = in.planeF / max(length(in.planeF), 1e-3);
-    let toHull = hull.xy - in.planeF;
-    let ahead = dot(toHull, outward);
-    if (ahead < -0.7 * hull.z || length(toHull - outward * ahead) > 0.75 * hull.z + (0.2 + 0.4 * dot(s.v, upR)) * max(ahead, 0.0)) { near = 0.0; }
+  // Of several on that line the first two are mirrored: what passes the first, or its image as it fades, shows the second. One
+  // that the line only passes close by comes after all those that it meets.
+  let outward = in.planeF / max(length(in.planeF), 1e-3);
+  var first = vec2f(1e9);
+  for (var i = 0u; i < min(oceanU.counts.y, OCEAN_MAX_VESSELS); i++) {
+    let v = oceanU.vessels[i];
+    let o = oceanBoxAxes(v, in.planeF - v.a.xy);
+    let box = oceanBoxHalf(v);
+    let far = max(v.b.y, length(box));
+    let w = (1.0 - smoothstep(4.0 * far, 9.0 * far, length(max(abs(o) - box, vec2f(0.0))))) * detail;
+    if (w <= 0.0) { continue; }
+    let d = oceanBoxAxes(v, outward);
+    let way = oceanBoxSpan(o, d, box + 0.15 * v.b.x + (0.2 + 0.4 * dot(s.v, upR)) * max(-dot(o, d), 0.0));
+    let met = oceanBoxSpan(o, d, box);
+    let at = select(1e8 + way.x, met.x, met.y > met.x);
+    if (way.y <= way.x || at >= first.y) { continue; }
+    if (at < first.x) {
+      first = vec2f(at, first.x);
+      near = vec2f(w, near.x);
+      hulls[1] = hulls[0];
+      hulls[0] = v;
+    } else {
+      first.y = at;
+      near.y = w;
+      hulls[1] = v;
+    }
   }
-  if (near > 0.0 && (prof & 8u) == 0u) {
+  if (near.x > 0.0 && (prof & 8u) == 0u) {
     let pt = waterPoint(s);
     let alpha = waterAlphaOf(s, pt);
     let mw = waterMirror(s, pt, alpha);
     // Spread (one axis) of the slopes finer than the smooth surface.
-    let sigV = sqrt(0.5 * max(oceanU.wind.y * pt.field - slowVar, oceanU.glint.y));
+    let sigV = sqrt(0.5 * max(oceanU.wind.y * pt.field - calm * slowVar, oceanU.glint.y));
     var hv = s.v - upR * dot(s.v, upR);
     hv = hv / max(length(hv), 1e-4);
     let nS = oceanRot(nSlowFixed);
     // Across the view: the slope of the ripples the pixel resolves, and the spread of those it does not.
     let av = cross(upR, hv);
     let ownA = dot(s.n - nS, av);
-    let sigA = sqrt(0.5 * max(oceanU.wind.y * pt.field - resolved, oceanU.glint.y));
-    // The water point seen from the foot of the vessel's axis (at sea level under its origin).
-    let ov = posRel - (oceanU.refRel.xyz + oceanRot(oceanSphereOffset(hull.xy)));
-    let oh = ov - upR * dot(ov, upR);
-    let rc = 0.62 * hull.z;
-    let top = hull.w + 0.9 * hull.z;
-    // Where the mirrored ray's way over the water does not pass the hull's outline, none of the seven meets it
-    // (most of the water around a vessel).
-    var mh0 = reflect(-s.v, nS);
-    mh0 = mh0 - upR * dot(mh0, upR);
-    mh0 = mh0 / max(length(mh0), 1e-4);
-    let toAxis = -dot(oh, mh0);
-    var taps = 7;
-    if (toAxis <= 0.0 || length(oh + mh0 * toAxis) > 1.15 * rc + 2.0 * dot(s.v, upR) * (abs(ownA) + 1.7 * sigA) * toAxis) { taps = 0; }
+    let sigA = sqrt(0.5 * max(oceanU.wind.y * pt.field - calm * resolved, oceanU.glint.y));
+    let mh0 = reflect(-s.v, nS);
     // (The seven slopes are shifted per pixel by up to half their spacing: the outlines of the seven images blur
     // into one another instead of standing as seven edges.)
     let jit = (blueNoise(pix).xy - 0.5) * 0.5;
     var sum = vec3f(0.0);
     var sky = vec3f(0.0);
     var skyKnown = false;
-    for (var k = 0; k < taps; k++) {
-      // (Slopes at -1.5 .. 1.5 standard deviations, weights of the Gaussian, summing to one.)
-      let dl = (f32(k) - 3.0) * 0.5 + jit.x;
-      let wk = exp(-0.5 * dl * dl) * 0.2161;
-      let nk = normalize(nS + hv * (dl * sigV) + av * (ownA + (OCEAN_IMAGE_ACROSS[k] + jit.y) * sigA));
-      let m = reflect(-s.v, nk);
-      let mu = dot(m, upR);
-      if (mu <= 0.0) { continue; }
-      let mh = m - upR * mu;
-      let qa = dot(mh, mh);
-      let qb = dot(oh, mh);
-      let disc = qb * qb - qa * (dot(oh, oh) - rc * rc);
-      if (qa < 1e-8 || disc <= 0.0) { continue; }
-      // The ray's way through the outline: from where it enters to where it leaves it, or rises above its top.
-      let root = sqrt(disc);
-      let t0 = max((-qb - root) / qa, 0.0);
-      let t1 = min((-qb + root) / qa, (top - dot(ov, upR)) / mu);
-      if (t1 <= t0) { continue; }
-      // The outline only says where a hull CAN be. The image is of the hull the picture shows: four places along
-      // that way, each looked up in the picture; the first that holds something standing in the air at the
-      // ray's own distance (not the bed, not the sheet, not the sky behind) is what the ray meets. A ray that
-      // meets nothing there goes on to the sky, which is what the water mirrors anyway: nothing is added. (Until
-      // this round such a ray took "the hull's shaded side", a quarter of the sky: every ray through the outline
-      // and past the hull, and all of them where the hull's place is outside the frame: a dark box under the
-      // capsule as wide as the outline, 0.62 bounding radii to each side and up to its top.)
-      var hit = false;
-      var col = vec3f(0.0);
-      for (var j = 0; j < 4 && !hit; j++) {
-        let t = mix(t0, t1, (f32(j) + 0.5) * 0.25);
-        let pu = projectToUv(posRel + m * t);
-        if (pu.w <= 0.0 || any(pu.xy <= vec2f(0.0)) || any(pu.xy >= vec2f(1.0))) { continue; }
-        let hp = vec2i(clamp(pu.xy * size, vec2f(0.0), size - 1.0));
-        let dq = textureLoad(sceneDepthOpaqueTex, hp, 0);
-        if (dq <= 0.0) { continue; }
-        let id = u32(textureLoad(gbufferMaterialTex, hp, 0).b * 255.0 + 0.5);
-        if (id == MATERIAL_TERRAIN || id == MATERIAL_REGOLITH || id == MATERIAL_WATER) { continue; }
-        // (The ray is at or behind the surface the picture shows there, by no more than the outline is deep.)
-        let behind = pu.w - viewZFromDepth(dq);
-        if (behind > -0.15 * rc && behind < 2.0 * rc) {
-          col = textureSampleLevel(sceneColorTex, linearClamp, pu.xy, 0.0).rgb / max(frame.exposure.x, 1e-30);
-          hit = true;
+    var left = array<f32, 7>(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);   // of each ray, behind the first hull
+    for (var i = 0u; i < 2u && near[i] > 0.0; i++) {
+      let hull = hulls[i];
+      // The water point from the middle of the vessel's box at sea level, and the box's axes (ROOT, level here).
+      let ov = posRel - (oceanU.refRel.xyz + oceanRot(oceanSphereOffset(hull.a.xy)));
+      var ax = oceanRot(e * hull.a.z + f * hull.a.w);
+      ax = normalize(ax - upR * dot(ax, upR));
+      let ay = cross(upR, ax);
+      let oh = vec2f(dot(ov, ax), dot(ov, ay));
+      let box = oceanBoxHalf(hull);
+      // Where the mirrored ray's way over the water does not pass the box, none of the seven meets it (most of the water
+      // around a vessel).
+      var md = vec2f(dot(mh0, ax), dot(mh0, ay));
+      md = md / max(length(md), 1e-4);
+      let past = oceanBoxSpan(oh, md, box + 0.15 * hull.b.x + 2.0 * dot(s.v, upR) * (abs(ownA) + 1.7 * sigA) * max(-dot(oh, md), 0.0));
+      let taps = select(0, 7, past.y > past.x);
+      for (var k = 0; k < taps; k++) {
+        // (Slopes at -1.5 .. 1.5 standard deviations, weights of the Gaussian, summing to one.)
+        let dl = (f32(k) - 3.0) * 0.5 + jit.x;
+        let wk = exp(-0.5 * dl * dl) * 0.2161;
+        let nk = normalize(nS + hv * (dl * sigV) + av * (ownA + (OCEAN_IMAGE_ACROSS[k] + jit.y) * sigA));
+        let m = reflect(-s.v, nk);
+        let mu = dot(m, upR);
+        if (mu <= 0.0) { continue; }
+        // The ray's way through the box: from where it enters to where it leaves it, or rises above its top.
+        let way = oceanBoxSpan(oh, vec2f(dot(m, ax), dot(m, ay)), box);
+        let t0 = way.x;
+        let t1 = min(way.y, (hull.b.y - dot(ov, upR)) / mu);
+        if (t1 <= t0) { continue; }
+        // The box only says where a hull CAN be. The image is of the hull the picture shows: four places along
+        // that way, closer together where it begins, for there most hulls do, each looked up in the picture; the first that
+        // holds something standing in the air at the ray's own distance (not the bed, not the sheet, not the sky behind) is
+        // what the ray meets. A ray that meets nothing there goes on to the sky, which is what the water mirrors anyway:
+        // nothing is added.
+        var hit = false;
+        var col = vec3f(0.0);
+        var before = t0;
+        for (var j = 0; j < 4 && !hit; j++) {
+          let t = mix(t0, t1, sq((f32(j) + 0.5) * 0.25));
+          let come = t - before;
+          before = t;
+          let pu = projectToUv(posRel + m * t);
+          if (pu.w <= 0.0 || any(pu.xy <= vec2f(0.0)) || any(pu.xy >= vec2f(1.0))) { continue; }
+          let hp = vec2i(clamp(pu.xy * size, vec2f(0.0), size - 1.0));
+          let dq = textureLoad(sceneDepthOpaqueTex, hp, 0);
+          if (dq <= 0.0) { continue; }
+          let id = u32(textureLoad(gbufferMaterialTex, hp, 0).b * 255.0 + 0.5);
+          if (id == MATERIAL_TERRAIN || id == MATERIAL_REGOLITH || id == MATERIAL_WATER) { continue; }
+          // (The ray is at the surface the picture shows there or behind it: by no more than half the hull's breadth, or
+          // than it has come since the last place, for then it went through that surface on the way.)
+          let behind = pu.w - viewZFromDepth(dq);
+          if (behind > -0.15 * hull.b.x && behind < max(hull.b.x, come)) {
+            // (No brighter than the screen's white: seven looks at a hull find the glint of the sun on it here and there, and it
+            // would stand in the water as single sparks.)
+            let seen = textureSampleLevel(sceneColorTex, linearClamp, pu.xy, 0.0).rgb;
+            col = seen / (max(luminance(seen), 1.0) * max(frame.exposure.x, 1e-30));
+            hit = true;
+          }
         }
+        if (!hit) { continue; }
+        if (!skyKnown) {
+          sky = waterSkyRadiance(s, mw.xyz, alpha);
+          skyKnown = true;
+        }
+        sum += (col - sky) * (wk * near[i] * left[k]);
+        left[k] *= 1.0 - near[i];
       }
-      if (!hit) { continue; }
-      if (!skyKnown) {
-        sky = waterSkyRadiance(s, mw.xyz, alpha);
-        skyKnown = true;
-      }
-      sum += (col - sky) * wk;
     }
-    lit += sum * (mw.w * (1.0 - cov) * near);
+    lit += sum * (mw.w * (1.0 - cov));
   }
 
   // Debug views (OCEAN_DEBUG_VIEWS): one term at a time, same exposure.

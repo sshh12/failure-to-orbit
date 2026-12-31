@@ -70,9 +70,6 @@ export interface OceanTunables {
   surfBedSlope: number;
   refractionDistortion: number;
   chromaticOffset: number;
-  vesselDampingHullRadii: number;
-  wakeExtent: number;
-  wakeFoamPerSplash: number;
   /**
    * The water's answer to a vessel entering it: ring waves of rippleWavelength (m) leave the hull's
    * radius R0, rippleAmplitude x R0 x strength high there (the parameter is that FRACTION of the radius; strength =
@@ -196,9 +193,6 @@ export function oceanTunables(body: BodyDef): OceanTunables | null {
     surfBedSlope: need(file, p, 'surfBedSlope', positive),
     refractionDistortion: need(file, p, 'refractionDistortion', (v) => v >= 0),
     chromaticOffset: need(file, p, 'chromaticOffset', (v) => v >= 0),
-    vesselDampingHullRadii: need(file, p, 'vesselDampingHullRadii', positive),
-    wakeExtent: need(file, p, 'wakeExtentM', positive),
-    wakeFoamPerSplash: need(file, p, 'wakeFoamPerSplash', (v) => v >= 0),
     rippleWavelength: need(file, p, 'rippleWavelengthM', positive),
     rippleAmplitude: need(file, p, 'rippleAmplitudeM', (v) => v >= 0),
     rippleLifetime: need(file, p, 'rippleLifetimeS', positive),
