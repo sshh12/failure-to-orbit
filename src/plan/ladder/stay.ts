@@ -1,5 +1,4 @@
 /** Goals that lead nowhere else: stay, let go of a port, come back to everybody's time. */
-import type { Goal } from '@/core/contracts/plan';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import { apsidesOf, bodyOf, inOrbit, lowOf, onWings } from '../body';
@@ -29,9 +28,9 @@ export const HOLD: Ladder<GoalOf<'hold'>> = [
     if (body === null || inOrbit(s, body)) return null;
     const low = lowOf(body.def);
     const { ap } = apsidesOf(s, body);
-    const orbit: Goal = { kind: 'orbit', body: s.body, pe: low, ap: Number.isFinite(ap) && body.radius + ap < (body.soiRadius ?? Infinity) / 2 ? Math.max(low, ap) : low, plane: 'any' };
+    const orbit: GoalOf<'orbit'> = { kind: 'orbit', body: s.body, pe: low, ap: Number.isFinite(ap) && body.radius + ap < (body.soiRadius ?? Infinity) / 2 ? Math.max(low, ap) : low, plane: 'any' };
     const up = climb(ORBIT, s, caps, w, orbit, began);
-    return comeDown(s, caps, w, up, began) ?? comeDownThrough(s, caps, w) ?? up;
+    return comeDown(s, caps, w, up, began) ?? comeDownThrough(s, caps, w, orbit) ?? up;
   },
   (s, _caps, _w, goal, began) => {
     const until = began + Math.round((goal.seconds ?? 0) * TICKS_PER_SECOND);

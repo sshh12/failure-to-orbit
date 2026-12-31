@@ -4,7 +4,7 @@
  * whatever anybody plans: from there on every plan leads to the ground, as near to the place as it can.
  */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
+import type { Capabilities, Leg, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { dirToLatLon, latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
 import { clamp, DEG, wrapPi, wrapTwoPi } from '@/core/math/scalar';
@@ -12,20 +12,23 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit, nextRadiusCrossing, propagate, type Orbit } from '@/sim/orbit';
 import { apsidesOf, bodyAt, bodyOf, floorOf, inOrbit, lowOf } from '../body';
-import { inTime } from '../laws/burn';
+import { inTime, turnTime } from '../laws/burn';
 import { aimAt, airIn, fall, flowAt, type Air, type AirOn, type Aimed, type Glide } from '../laws/entry';
+import { LEGS } from '../legs';
 import { toBurn } from '../legs/burn';
 import type { Hanging } from '../legs/chutes';
 import { coastTo } from '../legs/coast';
 import type { Falling } from '../legs/entry';
 import { metres, span, speed } from '../say';
-import { combinations, dvLeft } from '../state';
+import { reckon } from '../odds';
+import { capsFrom, combinations, dvLeft } from '../state';
 import { cannotPush, ORBIT } from './orbit';
 import { INBOUND, reachOf, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No, type Rung } from './rung';
 import { UNDOCK } from './stay';
 
 type Reach = GoalOf<'reach'>;
+type Chutes = NonNullable<NonNullable<Capabilities['space']>['chutes']>;
 
 /** Whoever comes down on canopies is there within this, m. */
 const THERE = 30e3;
@@ -58,9 +61,20 @@ const TURNS = 90;
 const SHORT = 60;
 /** So near below the top of the air what climbs is as good as out of it, m. */
 const EDGE = 5e3;
-/** With so long left before the air it can go up again, s, and with so much in its tanks over what takes it up, m/s. */
+/** What falls with its engines off is turned and lit in time with so long left before the air, s; and it goes up only with so much in its tanks over what that takes, m/s. */
 const ROOM = 300;
 const DOWN = 160;
+/** A stack that takes longer than this to be turned about, s, cannot be steered well enough to come down at a place, if what is over its first stage has so many times that much. */
+const UNWIELDY = 300;
+const ENOUGH = 4;
+/** Legs of the longest way up there is. */
+const MOST_UP = 8;
+/** Where ground its parachutes can bear is looked for around where it would come down, m, and in how many directions. */
+const RINGS = [25e3, 35e3, 50e3, 70e3, 95e3, 130e3, 175e3, 230e3, 300e3, 400e3, 520e3, 680e3, 880e3, 1150e3, 1500e3];
+const WAYS = 12;
+/** So far to each side it must be as low, for a craft that comes down a little beside, m; and one that misses by more cannot reach it. */
+const AROUND = 8e3;
+const REACHED = 10e3;
 
 /** Air at the ground of a body with much of it, kg/m^3: what the sink of a craft is stated for. */
 const DENSE = 1.225;
@@ -104,26 +118,31 @@ function airOf(body: BodyInfo): Air {
   return air;
 }
 
-/** The craft as it goes through the air: what is left of it once its shield is bare. */
+/** The craft as it goes through the air: what is left of it once its shield is bare, and how many stages are gone by then. */
 interface Faller {
   glide: Glide;
   kg: number;
-  /** m over the reference radius at which its first canopy opens. */
+  chutes: Chutes;
+  drops: number;
+  /** m over the reference radius at which its first canopy opens over the place. */
   down: number;
 }
 
+const opensOver = ({ opens: [first] }: Chutes, { height }: Site): number => Math.max(height, Number.isFinite(first?.under) ? first!.under : 0);
+
 function fallerOf(s: PlanState, caps: Capabilities, site: Site): Faller | null {
+  let drops = 0;
   for (const { space } of combinations(caps)) {
-    if (!space?.glide || !space.chutes) continue;
-    const bare = space.glide === caps.space?.glide;
-    const { under: opens = 0 } = space.chutes.opens[0] ?? {};
-    return { glide: space.glide, kg: bare ? s.kg : space.glide.kg, down: Math.max(site.height, Number.isFinite(opens) ? opens : 0) };
+    if (space?.glide && space.chutes) return { glide: space.glide, kg: drops === 0 ? s.kg : space.glide.kg, chutes: space.chutes, drops, down: opensOver(space.chutes, site) };
+    drops++;
   }
   return null;
 }
 
 /** m/s at the ground there under all canopies. */
 const sinkAt = (sink: number, air: Air, height: number): number => sink * Math.sqrt(DENSE / Math.max(1e-9, air.at(height).density));
+/** Whether the air over ground this high is too thin for them. */
+const tooHigh = ({ sink, bears }: Chutes, air: Air, height: number): boolean => sinkAt(sink, air, height) > bears;
 
 // ------------------------------------------------------------------------------------------------ where a fall leads
 
@@ -151,6 +170,56 @@ function lands(s: PlanState, w: PlanWorld, body: BodyInfo, site: Site, craft: Fa
   const { r, v } = propagate(own, enters);
   const to = quat.rotate(systemOf(w).orientation(body.id, enters), site.dir);
   return { ...aimAt(air, craft.glide, craft.kg, r, v, to, 1, craft.down), enters, wind: flowAt(air, r, v).wind };
+}
+
+interface Comes extends Lands {
+  /** What it is steered to, and as what. */
+  site: Site;
+  craft: Faller;
+  /** Where it comes down, axes of the body. */
+  ends: Vec3;
+  /** beside: the place lies too high for its parachutes, and it goes to the nearest in reach that is low enough; under: there is none, it comes down on ground too high for them. */
+  high: 'beside' | 'under' | null;
+}
+
+/** Where it is best steered to: the place, or else ground that it survives. Null: it does not come into the air. */
+function comes(s: PlanState, w: PlanWorld, body: BodyInfo, site: Site, craft: Faller): Comes | null {
+  const air = airOf(body);
+  const toward = (to: Site): Omit<Comes, 'high'> | null => {
+    const by = { ...craft, down: opensOver(craft.chutes, to) };
+    const way = lands(s, w, body, to, by);
+    return way && { ...way, site: to, craft: by, ends: quat.rotateInv(systemOf(w).orientation(body.id, way.enters + way.fall.t), v3.normalize(way.fall.r)) };
+  };
+  const high = (dir: Vec3): boolean => tooHigh(craft.chutes, air, heightAt(w, body, dir));
+  const first = toward(site);
+  if (first === null) return null;
+  if (first.fall.end !== 'down' || !high(first.ends)) return { ...first, high: null };
+  // (Outward from where it would come down; a direction in which it once fell short is out of reach further on as well.)
+  const { ends } = first;
+  const from = quat.rotateInv(systemOf(w).orientation(body.id, first.enters), v3.normalize(propagate(orbitOf(s, body), first.enters).r));
+  const back = v3.reject(from, ends);
+  const along = v3.len(back) > 1e-6 ? v3.neg(v3.normalize(back)) : v3.anyOrthogonal(ends);
+  const left = v3.cross(ends, along);
+  const beside = (dir: Vec3, to: Vec3, far: number): Vec3 => v3.addScaled(v3.scale(dir, Math.cos(far / body.radius)), to, Math.sin(far / body.radius));
+  const around = (dir: Vec3): Vec3[] => {
+    const one = v3.anyOrthogonal(dir);
+    const other = v3.cross(dir, one);
+    return [one, v3.neg(one), other, v3.neg(other)].map((to) => beside(dir, to, AROUND));
+  };
+  let ways = Array.from({ length: WAYS }, (_, i) => (2 * Math.PI * i) / WAYS).map((a) => v3.addScaled(v3.scale(along, Math.cos(a)), left, Math.sin(a)));
+  for (const ring of RINGS) {
+    const over = ways.map((to) => beside(ends, to, ring));
+    w.expect?.(body.id, over.flatMap((dir) => [dir, ...around(dir)]).map(dirToLatLon));
+    const short = new Set<Vec3>();
+    for (const [i, dir] of over.entries()) {
+      if (high(dir) || around(dir).some(high)) continue;
+      const next = toward({ dir, height: heightAt(w, body, dir) });
+      if (next === null || next.fall.end !== 'down' || next.miss > REACHED) short.add(ways[i]!);
+      else if (!high(next.ends)) return { ...next, high: 'beside' };
+    }
+    ways = ways.filter((to) => !short.has(to));
+  }
+  return { ...first, high: 'under' };
 }
 
 // ------------------------------------------------------------------------------------------------ out of an orbit
@@ -305,18 +374,17 @@ const landed: Rung<Reach> = (s, caps, w, goal, began) => {
 
 const noWayThrough = (body: BodyInfo): No => ({ no: `Nobody knows a way down through the air of ${body.def.name} yet.` });
 
-/** What nobody comes down through, said before it leaves. A craft that falls already has no choice. */
+/** What nobody comes down through, said before it leaves. A craft that falls has no choice, until it is in an orbit again. */
 const barred: Rung<Reach> = (s, caps, w, goal) => {
-  if (falls.get(goal)?.falls === true) return null;
+  if (falls.get(goal)?.falls === true && !stays(s, w, bodyOf(w, s.body)!)) return null;
   const to = bodyOf(w, bodyAt(w, goal.at, s.tick) ?? s.body)!;
   const site = siteOf(goal.at, s, w, to);
   if ('no' in site) return site;
   const { name } = to.def;
   const faller = fallerOf(s, caps, site);
   if (faller === null) return { no: `Nothing of it could fall through the air of ${name} on a bare shield and open parachutes.` };
-  const chutes = [...combinations(caps)].find((c) => c.space?.glide === faller.glide)!.space!.chutes!;
-  const sink = sinkAt(chutes.sink, airOf(to), site.height);
-  if (sink > chutes.bears) return { no: `The air is too thin there for its parachutes: it would hit the ground at ${speed(sink)} and bears ${speed(chutes.bears)}.` };
+  const { sink, bears } = faller.chutes;
+  if (tooHigh(faller.chutes, airOf(to), site.height)) return { no: `The air is too thin there for its parachutes: it would hit the ground at ${speed(sinkAt(sink, airOf(to), site.height))} and bears ${speed(bears)}.` };
   return to.def.entry ? null : noWayThrough(to);
 };
 
@@ -340,6 +408,12 @@ const out: Rung<Reach> = (s, caps, w, goal, began) => {
   if (!body.def.entry) return noWayThrough(body);
   const site = siteOf(goal.at, s, w, body);
   if ('no' in site) return site;
+  // (What pushes it out of the orbit stays behind the shield in any case.)
+  const [heavy, ...rest] = s.stages;
+  if (heavy && caps.next && turnTime(caps, Math.PI) > UNWIELDY && dvLeft({ kg: s.kg - heavy.left - heavy.dry, stages: rest }) > ENOUGH * DOWN) {
+    const frame = { kind: 'orbit', body: s.body } as const;
+    return leg('configure', 'Leaving the heavy stage behind', 'Leave the heavy stage behind', { primitive: 'powered', params: { stage: true }, entry: { frame }, exit: { frame, engines: 'off' } });
+  }
   const { best, past } = leaving(s, caps, w, body, site, fallerOf(s, caps, site)!);
   if (best !== null) {
     const next = toBurn(s, caps, w, { why: 'deorbit', ...best });
@@ -366,17 +440,41 @@ const caught: Rung<Reach> = (s, caps, w, _goal, began) => {
   return next === 'done' ? null : next;
 };
 
-/** Up again, where a fall leads far beside the place and the tanks hold a second way down. Asked only of the craft as it is now. */
-function again(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, way: Lands | null): LegDraft | null {
-  if (way !== null && (way.enters - secondsOf(s) < ROOM || (way.fall.end === 'down' && way.miss < ASTRAY))) return null;
+/** The first leg of the way up into an orbit, if it leads there in nineteen flights of twenty with `spare` m/s left in its tanks. */
+function wayUp(s: PlanState, caps: Capabilities, w: PlanWorld, orbit: GoalOf<'orbit'>, spare: number): LegDraft | null {
+  const legs: Leg[] = [];
+  let [at, are] = [s, caps];
+  for (let i = 0; i < MOST_UP; i++) {
+    const next = climb(ORBIT, at, are, w, orbit, s.tick);
+    if (next === 'done') {
+      const starts = s.stages.reduce((sum, x) => sum + (x.left > 0 ? (x.ignitions ?? Infinity) : 0), 0);
+      const { total } = reckon([{ from: s, legs }], w, caps.vehicle);
+      return legs.length > 0 && total.reserve > spare && legs.reduce((sum, x) => sum + x.need.ignitions, 0) <= starts ? legs[0]! : null;
+    }
+    const model = 'no' in next ? undefined : LEGS.get(next.kind);
+    if ('no' in next || model === undefined || model.applies(at, are, w) !== null) return null;
+    const draft: Leg = { ...next, need: { dv: { mean: 0, sigma: 0 }, time: 0, ignitions: 0, kg: {} }, odds: 0 };
+    const { after, need } = model.predict(at, draft, w);
+    legs.push({ ...draft, need });
+    are = capsFrom(are, at, after);
+    at = after;
+  }
+  return null;
+}
+
+/**
+ * Up again, where a fall leads far beside the place, or onto ground that nobody survives, and the tanks hold a second way down. A climb that
+ * is asked for the first time half way up looks no different. Asked only of the craft as it is now.
+ */
+function again(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo, way: Comes | null): LegDraft | null {
+  if (way !== null && way.high !== 'under' && way.fall.end === 'down' && (way.high === 'beside' || way.miss < ASTRAY)) return null;
   const low = lowOf(body.def);
-  const { ap } = apsidesOf(s, body);
+  const { pe, ap } = apsidesOf(s, body);
   if (body.radius + ap > reachOf(systemOf(w), body, secondsOf(s))) return null;
-  const next = climb(ORBIT, s, caps, w, { kind: 'orbit', body: body.id, pe: low, ap: Math.max(low, ap), plane: 'any' }, s.tick);
-  if (next === 'done' || 'no' in next) return null;
-  const burn = next.kind === 'burn' ? next : null;
-  if (burn === null) return next.kind === 'coast' && dvLeft(s) > 2 * DOWN ? next : null;
-  return Number(burn.params['dv']) + DOWN < dvLeft(s) ? next : null;
+  const up = wayUp(s, caps, w, { kind: 'orbit', body: body.id, pe: low, ap: Math.max(low, ap), plane: 'any' }, DOWN);
+  // (Who falls out of a climb needs all of the engine at once, and has been flown ahead so; who comes down from an orbit has let that go.)
+  const late = way !== null && way.enters - secondsOf(s) < ROOM && v3.dot(s.r, s.v) < 0 && s.stages[0]?.lit !== true;
+  return late && (pe > 0 || up?.kind !== 'ascend') ? null : up;
 }
 
 /** Down through the air, from wherever it is: what is behind the shield goes, then it is turned, steered and hung under its canopies. */
@@ -391,24 +489,35 @@ const down: Rung<Reach> = (s, caps, w, goal, began) => {
   const craft = fallerOf(s, caps, site);
   const chutes = caps.space?.chutes ?? [...combinations(caps)].find((c) => c.space?.chutes)?.space?.chutes ?? null;
   const first = chutes?.opens[0];
-  const opens = first === undefined || (caps.space?.glide && flow.height <= first.under && flow.mach < first.mach && flow.q < first.q && flow.speed < first.speed);
+  // (Under the height it opens at there is nothing left to steer for: until it may open, it falls as it is.)
+  const low = craft !== null && flow.height <= craft.down;
+  const opens = first === undefined || (caps.space?.glide && (low || (flow.height <= first.under && flow.mach < first.mach && flow.q < first.q && flow.speed < first.speed)));
   if (s.configuration['chutes'] === true || craft === null || opens) {
     if (chutes === null) return { no: 'It has no parachutes.' };
     const here = heightAt(w, body, under(s, w, body));
-    const params: Hanging = { air: airOn(body), sink: sinkAt(chutes.sink, air, here), ground: body.radius + here };
-    return leg('chutes', 'Coming down under its parachutes', 'Come down under its parachutes', { at: goal.at, params: { ...params }, entry: { frame: space, landed: false }, exit: { frame: ground, landed: true, engines: 'off' } });
+    const hard = tooHigh(chutes, air, here);
+    const params: Hanging = { air: airOn(body), sink: sinkAt(chutes.sink, air, here), ground: body.radius + here, ...(hard && { why: 'hard' }) };
+    const onto = hard ? ' onto ground too high for them' : '';
+    return leg('chutes', `Coming down under its parachutes${onto}`, `Come down under its parachutes${onto}`, { at: goal.at, params: { ...params }, entry: { frame: space, landed: false }, exit: { frame: ground, landed: true, engines: 'off' } });
   }
-  const way = lands(s, w, body, site, craft);
+  const way = comes(s, w, body, site, craft);
   if (s.tick === began) {
     const up = again(s, caps, w, body, way);
-    if (up !== null) return up;
+    if (up !== null) {
+      falls.set(goal, { began, falls: true, comes: false });
+      return up;
+    }
   }
   if (way === null) return { no: 'It does not come down by itself from here, and has nothing left to brake with.' };
-  const { enters, miss, fall: ends } = way;
-  const beside = miss > THERE || ends.end !== 'down' ? `, ${metres(miss)} from there` : '';
+  const { enters, miss, high } = way;
+  const beside =
+    high === 'beside' ? `, ${metres(v3.angle(way.ends, site.dir) * body.radius)} beside the place: too high there for its parachutes`
+    : high === 'under' ? ', onto ground too high for its parachutes'
+    : miss > THERE || way.fall.end !== 'down' ? `, ${metres(miss)} from there`
+    : '';
   const drops = caps.space?.glide ? null : enters - DROPS;
   if (drops !== null && drops - now <= SHORT)
-    return leg('configure', 'Dropping what is behind the shield', 'Drop what is behind the shield', { primitive: 'powered', params: { stage: true }, entry: { frame: space }, exit: { frame: space, engines: 'off' } });
+    return leg('configure', 'Dropping what is behind the shield', 'Drop what is behind the shield', { primitive: 'powered', params: { bare: craft.drops }, entry: { frame: space }, exit: { frame: space, engines: 'off' } });
   // (Thrown out of the air again it is over its high point before it is made ready once more.)
   const flung = flow.height > air.top - EDGE && v3.dot(s.r, s.v) > 0;
   const until = drops ?? Math.max(enters - TURNS, flung ? (now + enters) / 2 : 0);
@@ -417,7 +526,7 @@ const down: Rung<Reach> = (s, caps, w, goal, began) => {
     const wait = span(until - now);
     return { ...fallen, at: goal.at, say: { now: `Falling toward the air, ${wait}${beside}`, next: `Fall for ${wait} toward the air${beside}` } };
   }
-  const params: Falling = { to: v3.toTuple(quat.rotate(systemOf(w).orientation(body.id, now), site.dir)), at: s.tick, down: craft.down, air: airOn(body), glide: craft.glide, kg: craft.kg };
+  const params: Falling = { to: v3.toTuple(quat.rotate(systemOf(w).orientation(body.id, now), way.site.dir)), at: s.tick, down: way.craft.down, air: airOn(body), glide: craft.glide, kg: craft.kg };
   return leg('entry', `Gliding down through the air${beside}`, `Glide down through the air${beside}`, { needs: ['attitude'], at: goal.at, params: { ...params }, entry: { frame: space, landed: false }, exit: { frame: space } });
 };
 
@@ -426,17 +535,14 @@ const inbound: Rung<Reach> = (s, caps, w, goal, began) => INBOUND(s, caps, w, go
 
 export const RETURN: Ladder<Reach> = [begins, landed, barred, loose, elsewhere, out, inbound, caught, down];
 
-/** m/s into the lowest orbit, with what is lost on the way, in times what is missing to its speed. */
-const LIFTS = 1.2;
-
 /**
- * Whoever falls toward air without a place to go to comes down where its path leads. Null: that is not its case, or it has enough in its
- * tanks to go up again, or nothing to come down with.
+ * Whoever falls toward air without a place to go to comes down where its path leads. Null: that is not its case, or it can still go up to
+ * `orbit`, or it has nothing to come down with.
  */
-export function comeDownThrough(s: PlanState, caps: Capabilities, w: PlanWorld): LegDraft | null {
+export function comeDownThrough(s: PlanState, caps: Capabilities, w: PlanWorld, orbit: GoalOf<'orbit'>): LegDraft | null {
   const body = bodyOf(w, s.body)!;
   if (s.landed || body.def.atmosphere === null || apsidesOf(s, body).pe >= floorOf(body.def) || ![...combinations(caps)].some((c) => c.space?.chutes)) return null;
-  if (dvLeft(s) > DOWN + LIFTS * Math.abs(Math.sqrt(body.mu / body.radius) - v3.len(s.v))) return null;
+  if (wayUp(s, caps, w, orbit, 0) !== null) return null;
   const air = airOf(body);
   const craft = fallerOf(s, caps, { dir: v3.unitX(), height: 0 });
   const now = secondsOf(s);
@@ -444,7 +550,10 @@ export function comeDownThrough(s: PlanState, caps: Capabilities, w: PlanWorld):
   const top = propagate(orbitOf(s, body), enters);
   const ends = craft && fall(air, craft.glide, craft.kg, top.r, top.v, { up: PLANNED, side: 1, to: null }, craft.down);
   const ut = enters + (ends?.t ?? 0);
-  const at: PlaceRef = { kind: 'point', body: body.id, ...dirToLatLon(quat.rotateInv(systemOf(w).orientation(body.id, ut), v3.normalize(ends?.r ?? s.r))) };
+  const there = quat.rotateInv(systemOf(w).orientation(body.id, ut), v3.normalize(ends?.r ?? s.r));
+  // (Nobody asked for that place: where it lies too high another is as good.)
+  const better = craft && comes(s, w, body, { dir: there, height: heightAt(w, body, there) }, craft);
+  const at: PlaceRef = { kind: 'point', body: body.id, ...dirToLatLon(better?.high === 'beside' ? better.site.dir : there) };
   const next = down(s, caps, w, { kind: 'reach', at, arrive: 'stop' }, NaN);
   return next === null || next === 'done' || 'no' in next ? null : next;
 }

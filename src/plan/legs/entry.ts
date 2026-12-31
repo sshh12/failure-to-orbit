@@ -1,8 +1,8 @@
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { LegModel, PlanState } from '@/core/contracts/plan';
+import type { LegModel, PlanState, PlanView } from '@/core/contracts/plan';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
-import { aimAt, airIn, flowAt, liftFor, ride, sideFor, type Aimed, type AirOn, type Glide } from '../laws/entry';
+import { aimAt, aimOn, airIn, flowAt, liftFor, reaches, ride, sideFor, type Aimed, type AirOn, type Glide } from '../laws/entry';
 import { opensIn } from './chutes';
 
 /** All that a way down through air goes by. */
@@ -17,8 +17,9 @@ export interface Falling {
   kg: number;
 }
 
-/** Between two looks at where it comes down, s. */
+/** Between two looks at where it comes down, s; and between two that look over every bank there is, not only at those near its own. */
 const LOOKS = 1;
+const LOOKS_ANEW = 15;
 /** Pressure from which on the air holds it at its angle better than its thrusters do, Pa. */
 const THICK = 500;
 /** Between two presses of the same button, s. */
@@ -43,7 +44,13 @@ export const entry: LegModel = {
   fly: (l) => {
     const p = l.params as unknown as Falling;
     const air = airIn(p.air);
-    let aimed: { by: Aimed; tick: number } | null = null;
+    let aimed: { by: Aimed; tick: number; anew: number } | null = null;
+    /** A look over every bank takes many times as long as one near the last, and whoever steps this steps others too. */
+    const look = (was: typeof aimed, { tick, state: s }: PlanView, glide: Glide, side: 1 | -1, to: Vec3): NonNullable<typeof aimed> => {
+      const now = [air, glide, s.kg, s.r, s.v] as const;
+      const near = was !== null && tick - was.anew < LOOKS_ANEW * TICKS_PER_SECOND ? aimOn(...now, was.by, to, side, p.down) : null;
+      return near !== null && (reaches(near) || !reaches(was!.by)) ? { by: near, tick, anew: was!.anew } : { by: aimAt(...now, to, side, p.down), tick, anew: tick };
+    };
     let asked = -Infinity;
     return {
       step: (view, out) => {
@@ -56,7 +63,7 @@ export const entry: LegModel = {
         if (!glide) return { no: 'It has no bare heat shield to fall on.' };
         if (aimed === null || tick - aimed.tick >= LOOKS * TICKS_PER_SECOND) {
           const to = placeOf(p, tick);
-          aimed = { by: aimAt(air, glide, s.kg, s.r, s.v, to, sideFor(air, s.r, flow.wind, to, aimed?.by.steering.side ?? 1), p.down), tick };
+          aimed = look(aimed, view, glide, sideFor(air, s.r, flow.wind, to, aimed?.by.steering.side ?? 1), to);
         }
         const lift = liftFor(s.r, flow.wind, aimed.by.steering);
         Object.assign(out.channels, ride(s.q, s.w, glide, flow.wind, lift, caps.space!.turn, flow.q > THICK));

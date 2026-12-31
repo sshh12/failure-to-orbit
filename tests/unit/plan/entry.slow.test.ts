@@ -47,10 +47,13 @@ interface Trip {
   spot: Vec3;
 }
 
-/** A craft in the air of its body, over a sea or, `ground` m up, over land. */
-function trip(start: Omit<Start, 'body' | 'ground'>, lat: number, lon: number, ground: number | null): Trip {
+/** How high the ground is, m: everywhere, or along a direction in the axes of the body; null: it is all sea. */
+type Ground = number | null | ((dir: Vec3) => number);
+
+/** A craft in the air of its body. */
+function trip(start: Omit<Start, 'body' | 'ground'>, lat: number, lon: number, ground: Ground, goal = comeHome(lat, lon)): Trip {
   const info = system.body(HOME);
-  const ship = new Descent(defs, system, { ...start, body: HOME, ground: () => ground ?? -3000 }, comeHome(lat, lon));
+  const ship = new Descent(defs, system, { ...start, body: HOME, ground: typeof ground === 'function' ? ground : () => ground ?? -3000 }, goal);
   const { atmosphere, ocean } = info.def;
   Object.assign(ship.env, { atmosphereAt: atmosphereFunction(info.def), heating: atmosphere!.heating });
   if (ground === null) Object.assign(ship.env, { ocean: { density: ocean!.density, waterHeight: () => 0 }, surfaceKind: () => 'water' });
@@ -72,7 +75,7 @@ function fromOrbit(i: number, start: Pick<Start, 'vehicle' | 'fired'> = IN_ORBIT
 }
 
 /** On a way in from as far as the Moon, some hours before the air, its low point up to 15 km off and the place somewhere beyond it. */
-function fromTheMoon(i: number, hours: readonly [number, number] = [0.6, 40], fired = FROM_THE_MOON.fired): Trip {
+function fromTheMoon(i: number, hours: readonly [number, number] = [0.6, 40], fired = FROM_THE_MOON.fired, over?: (spot: Vec3) => Ground): Trip {
   const d = random(6101 * (i + 1));
   const info = system.body(HOME);
   const [lat, lon, ut] = [d(-0.9, 0.9), d(-Math.PI, Math.PI), EPOCH + d(0, 30 * 24) * HOUR];
@@ -83,8 +86,29 @@ function fromTheMoon(i: number, hours: readonly [number, number] = [0.6, 40], fi
   const P = quat.rotate(quat.fromAxisAngle(W, -d(...beyond) * DEG), place);
   const low = info.radius + periapsis + d(-15e3, 15e3);
   const orbit = makeOrbit(HOME, info.mu, v3.scale(P, low), v3.scale(v3.cross(W, P), Math.sqrt((info.mu * (1 + d(0.95, 0.972))) / low)), arrives);
-  return trip({ ...FROM_THE_MOON, fired, ...propagate(orbit, ut), ut }, lat, lon, i % 3 === 0 ? 700 : null);
+  return trip({ ...FROM_THE_MOON, fired, ...propagate(orbit, ut), ut }, lat, lon, over ? over(latLonToDir(lat, lon)) : i % 3 === 0 ? 700 : null);
 }
+
+/** Somewhere in a climb that has just lost its engine: m over the ground, m/s up and along it. */
+const FALLS = [
+  [60e3, 600, 1800],
+  [90e3, 300, 3000],
+  [120e3, -100, 4500],
+] as const;
+
+/** A stack that falls, all of it over what it has fired, on the way to a place some hundred kilometres ahead, or to none. */
+function fromAClimb(start: Pick<Start, 'vehicle' | 'fired'>, [height, up, along]: readonly [number, number, number], ahead: number, goal?: Goal): Trip {
+  const info = system.body(HOME);
+  const over = v3.unitX();
+  const r = v3.scale(over, info.radius + height);
+  const v = v3.add(v3.cross(info.spin, r), { x: up, y: along, z: 0 });
+  const { lat, lon } = dirToLatLon(quat.rotateInv(system.orientation(HOME, EPOCH), over));
+  const one = trip({ ...start, r, v, ut: EPOCH }, lat, lon + ahead, null, goal ?? comeHome(lat, lon + ahead));
+  one.ship.vessel.q = quat.fromTo(v3.unitY(), v3.normalize(v));
+  return one;
+}
+
+const HOLD: Goal = { kind: 'hold', seconds: null };
 
 /** (What has just met the ground may be a hand's breadth over it once more.) */
 const alive = ({ vessel, state }: Descent): boolean => !vessel.destroyed && vessel.crewAlive && (state.landed || state.alt < 5);
@@ -166,6 +190,63 @@ describe('home through the air', () => {
     const one = fromTheMoon(7, [5, 9], 8);
     one.ship.fly(24 * HOUR);
     expect(alive(one.ship), told(0, one)).toBe(true);
+  });
+
+  it('comes back from the Moon beside a highland too high for its parachutes when it is sent there, and says so', { timeout: 300e3 }, () => {
+    const HIGHLAND = 250e3;
+    for (const i of [1, 2, 5]) {
+      const one = fromTheMoon(i, [3, 8], undefined, (spot) => (dir) => (v3.angle(dir, spot) * system.body(HOME).radius < HIGHLAND ? 4000 : 100));
+      const said = new Set<string>();
+      one.ship.fly(24 * HOUR, ({ record }) => said.add(record.leg?.say ?? '') && false);
+      expect(alive(one.ship), told(i, one)).toBe(true);
+      expect(one.ship.from(one.spot)).toBeGreaterThan(HIGHLAND);
+      expect(one.ship.from(one.spot)).toBeLessThan(3 * HIGHLAND);
+      expect([...said].join('\n')).toMatch(/Gliding down through the air, [\d,]+ km beside the place: too high there for its parachutes/);
+    }
+  });
+
+  it('does not promise a landing where all the ground in reach is too high for its parachutes', () => {
+    const { ship } = fromTheMoon(1, [3, 8], undefined, () => 4800);
+    ship.fly(1);
+    expect(ship.plan!.odds.p).toBeLessThan(0.2);
+    expect(ship.plan!.legs.at(-1)!.say.next).toBe('Come down under its parachutes onto ground too high for them');
+  });
+
+  it('bares its shield of however many stages when a climb has failed, and brings its crew down', { timeout: 600e3 }, () => {
+    for (const start of [{ vehicle: 'meridian-lunar', fired: 1 }, { vehicle: 'meridian-lunar', fired: 2 }, { vehicle: 'solstice-kestrel', fired: 1 }]) {
+      for (const fall of FALLS) {
+        const one = fromAClimb(start, fall, 0.2);
+        // (Its engines give nothing and its tanks are empty: there is no way but down.)
+        for (const p of one.ship.vessel.parts) p.resources = p.resources.map((kg, k) => (/^(LOX|CH4|LH2)$/.test(p.def.resources![k]!.resource) ? 0 : kg));
+        one.ship.fly(2 * HOUR);
+        expect(alive(one.ship), told(start.fired, one)).toBe(true);
+        expect(one.ship.end?.why).not.toBe('It gets no further from here.');
+      }
+    }
+  });
+
+  it('comes down on its parachutes when it is to do nothing and its engines are too weak to take it up', { timeout: 600e3 }, () => {
+    for (const [fired, falls] of [[4, FALLS.slice(0, 1)], [5, FALLS], [6, FALLS]] as const) {
+      for (const fall of falls) {
+        const one = fromAClimb({ vehicle: 'meridian-lunar', fired }, fall, 0, HOLD);
+        one.ship.fly(2 * HOUR, ({ vessel }) => vessel.surface !== 'none');
+        expect(alive(one.ship), told(fired, one)).toBe(true);
+        expect(one.ship.end?.kind, told(fired, one)).not.toBe('failed');
+      }
+    }
+  });
+
+  it('goes on climbing when it is asked again half way up, and still comes to the place', { timeout: 900e3 }, () => {
+    for (const later of [0, 90, 200, 300]) {
+      const one = fromAClimb({ vehicle: 'solstice-kestrel', fired: 2 }, FALLS[0], -1);
+      const { ship, spot } = one;
+      ship.fly(later);
+      const { lat, lon } = dirToLatLon(spot);
+      ship.asks(comeHome(lat, lon)).fly(40 * 24 * HOUR);
+      expect(alive(ship), told(later, one)).toBe(true);
+      expect(['ascend', 'burn'], told(later, one)).toContain(ship.legs[0]);
+      expect(ship.from(spot), told(later, one)).toBeLessThan(NEAR);
+    }
   });
 
   it('refuses a craft without a heat shield while it is still in its orbit, and says why', () => {

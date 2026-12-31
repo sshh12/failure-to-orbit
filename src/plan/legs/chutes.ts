@@ -12,6 +12,8 @@ export interface Hanging {
   /** m/s at the ground there under all of them, and that ground, m from the middle of the body. */
   sink: number;
   ground: number;
+  /** The ground there is so high that it meets it faster than it bears: such landings have a record of their own. */
+  why?: 'hard';
 }
 
 /** Under this share of what a canopy is safe under it is opened. */

@@ -172,7 +172,8 @@ const DOWNMOST = -0.5;
 /** Most the crew is to bear, g; and what it bears rather than come down so far beyond the place, m, or be thrown out of the air again. */
 const BEARS = [7, 8.2, 9.4];
 const FAR_BEYOND = 15e3;
-const HALVINGS = 14;
+/** The bank is looked for in so many halvings: the last is worth about a kilometre from an orbit. */
+const HALVINGS = 11;
 /** So near is near enough, m: less than what the air is off by. */
 const EXACT = 500;
 /** An arc shorter than this has no direction worth reading, rad. */
@@ -184,36 +185,92 @@ export interface Aimed {
   /** m between where it comes down and the place, and how much further on the place lies; behind: less than nothing. */
   miss: number;
   far: number;
+  /** The most the crew is let bear on it, g. */
+  bears: number;
 }
+
+/** Everything a bank is looked for with. */
+interface Quest {
+  air: Air;
+  glide: Glide;
+  kg: number;
+  r: Vec3;
+  v: Vec3;
+  to: Vec3;
+  side: 1 | -1;
+  down: number;
+}
+
+/** `short`: it has to go further, also when the crew bears too much. */
+type Tried = Aimed & { short: boolean };
+
+function fly({ air, glide, kg, r, v, to, side, down }: Quest, bears: number, up: number): Tried {
+  const turn = v3.len(air.spin);
+  const steering = { up, side, to };
+  const way = fall(air, glide, kg, r, v, steering, down);
+  // (The place has gone on turning with its body.)
+  const place = turn > 0 ? quat.rotate(quat.fromAxisAngle(air.spin, turn * way.t), to) : to;
+  const from = v3.angle(r, way.r) > SHORT ? v3.neg(r) : v3.sub(way.v, v3.cross(air.spin, way.r));
+  const on = v3.reject(from, v3.normalize(way.r));
+  const far = v3.len(on) > 0 ? (v3.dot(place, on) / v3.len(on)) * air.radius : 0;
+  return { steering, fall: way, far, miss: v3.angle(way.r, place) * air.radius, bears, short: way.end === 'down' && (way.g > bears || far > 0) };
+}
+
+/** Whether it ends as good as over the place. */
+export const reaches = ({ fall: { end }, far }: Aimed): boolean => end === 'down' && far > -FAR_BEYOND;
 
 /** The bank that brings it down over `to`, a unit vector now, or as near as it can come. `down`: the height over the reference radius at which it is to be over it, m. */
 export function aimAt(air: Air, glide: Glide, kg: number, r: Vec3, v: Vec3, to: Vec3, side: 1 | -1, down: number): Aimed {
-  let best: Aimed | null = null;
-  for (const bears of BEARS) {
-    const next = aimWithin(bears, air, glide, kg, r, v, to, side, down);
-    if (best === null || (next.fall.end === 'down' && (best.fall.end !== 'down' || next.miss < best.miss))) best = next;
-    if (next.fall.end === 'down' && next.far > -FAR_BEYOND) break;
-  }
-  return best!;
+  const quest: Quest = { air, glide, kg, r, v, to, side, down };
+  const [least, between, most] = [BEARS[0]!, BEARS[1]!, BEARS[2]!];
+  const easy = aimWithin(quest, least);
+  if (reaches(easy)) return easy;
+  const hard = aimWithin(quest, most);
+  const better = hard.fall.end === 'down' && (easy.fall.end !== 'down' || hard.miss < easy.miss) ? hard : easy;
+  // (What the most a crew bears does not bring there, less does not either.)
+  if (!reaches(hard)) return better;
+  const middle = aimWithin(quest, between);
+  return reaches(middle) ? middle : better;
 }
 
-function aimWithin(bears: number, air: Air, glide: Glide, kg: number, r: Vec3, v: Vec3, to: Vec3, side: 1 | -1, down: number): Aimed {
-  const turn = v3.len(air.spin);
-  /** short: it has to go further, also when the crew bears too much. */
-  const fly = (up: number): Aimed & { short: boolean } => {
-    const steering = { up, side, to };
-    const way = fall(air, glide, kg, r, v, steering, down);
-    // (The place has gone on turning with its body.)
-    const place = turn > 0 ? quat.rotate(quat.fromAxisAngle(air.spin, turn * way.t), to) : to;
-    const from = v3.angle(r, way.r) > SHORT ? v3.neg(r) : v3.sub(way.v, v3.cross(air.spin, way.r));
-    const on = v3.reject(from, v3.normalize(way.r));
-    const far = v3.len(on) > 0 ? (v3.dot(place, on) / v3.len(on)) * air.radius : 0;
-    return { steering, fall: way, far, miss: v3.angle(way.r, place) * air.radius, short: way.end === 'down' && (way.g > bears || far > 0) };
-  };
+/** Two banks this near are one, as their cosine; the first step to each side of the last bank. */
+const SAME = 0.002;
+const NEARBY = 0.02;
+
+/** The same while it is under way: the bank it had last is still nearly the right one. Null: it is not, and has to be looked for anew. */
+export function aimOn(air: Air, glide: Glide, kg: number, r: Vec3, v: Vec3, was: Aimed, to: Vec3, side: 1 | -1, down: number): Aimed | null {
+  const quest: Quest = { air, glide, kg, r, v, to, side, down };
+  const { bears } = was;
+  const from = clamp(was.steering.up, DOWNMOST, UPMOST);
+  const good = (x: Tried): boolean => x.fall.end === 'down' && x.fall.g <= bears && Math.abs(x.far) < EXACT;
+  const first = fly(quest, bears, from);
+  if (good(first)) return first;
+  let [low, high]: [Tried | null, Tried | null] = first.short ? [first, null] : [null, first];
+  let step = NEARBY;
+  while (low === null || high === null) {
+    const edge = (low ?? high)!;
+    if (edge.steering.up === (low === null ? DOWNMOST : UPMOST)) return edge.fall.end === 'down' && edge.fall.g <= bears ? edge : null;
+    const next = fly(quest, bears, clamp(edge.steering.up + (low === null ? -step : step), DOWNMOST, UPMOST));
+    if (good(next)) return next;
+    if (next.short) low = next;
+    else high = next;
+    step *= 2;
+  }
+  while (high.steering.up - low.steering.up > SAME) {
+    const half = fly(quest, bears, (low.steering.up + high.steering.up) / 2);
+    if (good(half)) return half;
+    if (half.short) low = half;
+    else high = half;
+  }
+  const best = [low, high].filter((x) => x.fall.end === 'down' && x.fall.g <= bears).sort((a, b) => a.miss - b.miss)[0];
+  return best ?? null;
+}
+
+function aimWithin(quest: Quest, bears: number): Aimed {
   // (Between too short and thrown out of the air there may be nothing: then the nearest it can come.)
   let nearest: Aimed | null = null;
-  const tried = (up: number): ReturnType<typeof fly> => {
-    const way = fly(up);
+  const tried = (up: number): Tried => {
+    const way = fly(quest, bears, up);
     if (way.fall.end === 'down' && way.fall.g <= bears && way.miss < (nearest?.miss ?? Infinity)) nearest = way;
     return way;
   };
