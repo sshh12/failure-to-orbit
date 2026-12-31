@@ -1001,10 +1001,10 @@ export class ShardCore {
     this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
   }
 
-  /** A button of the station the session says it is at: the island judges at the tick whether it is. */
+  /** A button of the station the session says it is at, or of a body on foot: the island judges at the tick whether it is. */
   private act(s: ShardSession, m: Extract<ClientMessage, { type: 'act' }>): void {
-    const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? null;
-    if (vesselId === null) return this.answer(s, m.cmdId, 'Not aboard a vessel');
+    const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? '';
+    if (vesselId === '' && !this.host.walks(s.accountId)) return this.answer(s, m.cmdId, 'You are not in the world yet');
     this.flown(s);
     const answer = this.host.input(s.accountId, { kind: 'act', vesselId, station: m.station, action: m.action, arg: m.arg }, m.tick);
     const r = commandResultOf(m.cmdId, answer);
@@ -1083,14 +1083,14 @@ export class ShardCore {
     switch (m.type) {
       case 'input': {
         const pilot = u.pilots.get(s.accountId);
-        if (!pilot || pilot.vesselId === null) {
+        if (!pilot || (pilot.vesselId === null && !this.host.walks(s.accountId))) {
           this.inputCounts.noSeat += m.samples.length;
           for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq, reason: 'refused' });
           return;
         }
         this.flown(s);
         for (const sample of m.samples) {
-          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId, station: sample.station, controls: sample.controls }, sample.applyTick);
+          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId ?? '', station: sample.station, controls: sample.controls }, sample.applyTick);
           // WRITTEN, THEN TOLD: the acknowledgement promises an applied tick, so it waits for the batch that holds
           // the input's journal row (`Told`: the batch still to be made counts). It is told in the CLIENT's
           // number of the input: the host numbers an account's inputs itself, commands included.

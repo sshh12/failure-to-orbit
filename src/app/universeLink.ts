@@ -500,6 +500,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     spawn: (request) => seat(null, (s) => s.universe.spawn(request)),
     cancelSpawn: async () => live().universe.cancelSpawn(),
     attach: (vesselId, clockId) => seat(vesselId, (s) => s.universe.attach(vesselId, clockId)),
+    enter: async (request) => {
+      const s = live();
+      await vacated(s, request.kind === 'station' ? s.vesselOf(request.craft) : null);
+      return s.universe.enter(request);
+    },
     detach: async () => live().universe.detach(),
     subscribe(change) {
       const { censusBodies, padSites: _pads, ...rest } = change;
@@ -604,5 +609,5 @@ export function noUniverse(): { stores: ClientStores; universe: UniverseCommands
   const stores = createNetStores();
   stores.link.set({ ...OFFLINE_LINK, reason });
   const no = (): Promise<never> => Promise.reject(new Error(reason));
-  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, crew: no, give: no, quick: () => undefined } };
+  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, enter: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, crew: no, give: no, quick: () => undefined } };
 }

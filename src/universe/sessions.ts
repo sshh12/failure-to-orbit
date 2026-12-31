@@ -46,7 +46,7 @@ import { backAgain, goneFrom, personId, personOf, seatGiven, seatsIn, seatTaken,
 import { newPilot, sessionId } from './principal';
 import { repaceFrom } from './fates';
 import { sendHome } from './homecoming';
-import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
+import { appeared, islandInput, islandPilots, openIsland, outOfIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, byPrincipal, type ClockRec, type Craft, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { broughtAhead, inThePresent, isSolidFor, joinWait } from './solid';
@@ -236,6 +236,7 @@ function handsOff(u: UniverseCore, pilot: PilotRec, restart = false): void {
   const { principal: who } = pilot;
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
+  if (pilot.vesselId === null) return letGo(u, pilot);
   // She agrees to nothing (`strikeAcceptance`) until she is at the levers of the same seat again (`handsOn`).
   pilot.lostAccepted = clock && strikeAcceptance(u, clock, who) ? clock.id : null;
   if (!rec || !clock || pilot.holding) return;
@@ -254,6 +255,13 @@ function handsOff(u: UniverseCore, pilot: PilotRec, restart = false): void {
   clock.stopAtTick = null;
   planClock(u, clock, stands ? Math.min(now, Math.max(pilot.lastStampedTick, u.tickOf(clock))) : now);
   slowedFor(u, clock, [pilot]);
+}
+
+/** Whoever is on their feet stands still from here. */
+function letGo(u: UniverseCore, pilot: PilotRec): void {
+  const island = u.islandRec(personOf(u, pilot.accountId)?.island ?? '');
+  // (What they sent ahead comes first.)
+  if (island) islandInput(u, island, { ...stamp(island, Math.max(island.tick, pilot.lastStampedTick + 1)), accountId: pilot.principal, kind: 'timer', timer: 'handsOff', vesselId: '' });
 }
 
 /** Those who fly on at 1x because the pilots `away` are not at their controls are told so, and what they can do. */
@@ -354,6 +362,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: C
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   const release = (): void => {
     goneFrom(u, pilot);
+    if (pilot.kind !== 'goal') outOfIsland(u, personId(pilot.accountId));
     pilot.vesselId = null;
     pilot.clockId = null;
     pilot.holding = false;
@@ -500,9 +509,9 @@ function stationOfGoal(u: UniverseCore, at: { tick: number; accountId: string; s
 }
 
 /** The station a pilot has from here, and with it the number everything said there is told by. */
-function sitDown(u: UniverseCore, pilot: PilotRec, asked: SeatAsked | null, clockId: string, tick: number): void {
+function sitDown(u: UniverseCore, pilot: PilotRec, asked: SeatAsked | null, clockId: string, tick: number, byHand: number | null = null): void {
   const account = u.account(pilot.accountId);
-  pilot.station = account.station = ((account.station ?? 0) % LAST_NUMBER) + 1;
+  pilot.station = account.station = byHand ?? ((account.station ?? 0) % LAST_NUMBER) + 1;
   // THE CRAFT HER SEAT NAMES, KEPT WITH HER RECORD (`PilotRec.seatCraft`): an undock
   // before the island applies the seat puts her where the seat will (`lineage.undock`).
   if (asked) pilot.seatCraft = asked.craft;
@@ -511,12 +520,16 @@ function sitDown(u: UniverseCore, pilot: PilotRec, asked: SeatAsked | null, cloc
   // (A goal has its station by name: nobody is put there instead of it.)
   if (place) pilot.seatAt = { key: { ...place.key }, item: place.item, named: asked.place !== null || pilot.kind === 'goal' };
   else delete pilot.seatAt;
-  sitAt(u, pilot, place, asked?.craft, clockId, tick);
+  if (byHand === null) sitAt(u, pilot, place, asked?.craft, clockId, tick);
   u.touch('session', pilot.principal);
 }
 
-/** Put a pilot in a vessel on a clock at a tick, where they asked to sit if they did: the vessel is attended from here, in an island before a control input is accepted. */
-export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock: ClockRec, tick: number, asked: SeatAsked | null = null): void {
+/**
+ * Put a pilot in a vessel on a clock at a tick, where they asked to sit if they did: the vessel is attended from here, in an island
+ * before a control input is accepted. `byHand`: they have sat down there themselves, under this number, and the island has them.
+ */
+export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock: ClockRec, tick: number, asked: SeatAsked | null = null, byHand: number | null = null): void {
+  if (byHand === null && pilot.vesselId === null && pilot.kind === 'session') outOfIsland(u, personId(pilot.accountId));
   // A SEAT ENDS A FATE'S UNATTENDED RUN (the lead's decision of 2026-12-03). A craft with a pilot at its levers is
   // attended, and an attended craft has no fate (U13 is the rule of unattended runs; 15.5: attended vessels never
   // expire). The clock a fate was given to run on un-paced (`fates.startFate`, `repaceFrom`: nobody aboard, the
@@ -573,7 +586,7 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   pilot.lastStampedTick = tick;
   wake(u, clock);
   const craft = seatCraftOf(u, rec, pilot);
-  sitDown(u, pilot, asked ?? (craft === null ? null : { craft, place: null }), clock.id, tick);
+  sitDown(u, pilot, asked ?? (craft === null ? null : { craft, place: null }), clock.id, tick, byHand);
   // WRITTEN WITH THE DECISION THAT SETS THEM (the second review's finding N3): whoever seats a pilot may hold the
   // record without having asked for it through `UniverseCore.pilot` (`Universe.attach` does), and the row was then
   // written by the next call that happened to read the pilot: a kill between the two lost it.
@@ -581,7 +594,7 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   const island = islandOf(u, rec);
   const at = Math.max(island?.tick ?? tick, tick);
   if (island && pilot.kind === 'goal' && pilot.seatAt) islandInput(u, island, stationOfGoal(u, stamp(island, at), pilot, pilot.seatAt));
-  if (island) islandInput(u, island, seatInput(stamp(island, at), pilot, rec));
+  if (island && byHand === null) islandInput(u, island, seatInput(stamp(island, at), pilot, rec));
   if (pilot.kind === 'session') renew(u, pilot.accountId);
   u.writeRow(rec);
   u.effect({ kind: 'seat', accountId: pilot.principal, vesselId: rec.id, clockId: clock.id });

@@ -117,7 +117,7 @@ import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
-import { personOf, seatsIn } from './persons';
+import { personId, personOf, seatsIn } from './persons';
 import { TPS, type Craft, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, viewOf } from './solid';
@@ -1738,12 +1738,12 @@ export class IslandStream implements HostListener {
     return this.feed(accountId).enters;
   }
 
-  /** The sessions that follow an island: the pilots aboard its vessels, and those who watch it. */
+  /** The sessions that follow an island: the pilots aboard its vessels, whoever walks in it, and those who watch it. */
   private aboard(islandId: string): string[] {
     const rec = this.port.islands.get(islandId);
     if (!rec) return [];
     const out: string[] = [];
-    for (const p of this.port.pilots.values()) if (p.kind === 'session' && (p.vesselId !== null ? rec.vessels.has(p.vesselId) : this.watched(p.accountId) === islandId)) out.push(p.accountId);
+    for (const p of this.port.pilots.values()) if (p.kind === 'session' && (p.vesselId !== null ? rec.vessels.has(p.vesselId) : (this.walkedIn(p.accountId) ?? this.watched(p.accountId)) === islandId)) out.push(p.accountId);
     return out.sort();
   }
 
@@ -2220,12 +2220,18 @@ export class IslandStream implements HostListener {
     return op.body.op !== 'input' || this.commandAuthors.get(op) !== accountId;
   }
 
-  /** The island a session's pilot is in, as the host holds it, or watches (`watched`). */
+  /** The island a session's pilot is in, seated or on their feet, as the host holds it, or watches (`watched`). */
   islandOf(accountId: string): string | null {
     const pilot = this.port.pilots.get(accountId);
-    if (pilot?.vesselId == null) return this.watched(accountId);
+    if (pilot?.vesselId == null) return this.walkedIn(accountId) ?? this.watched(accountId);
     const rec = vesselOfRows(this.port.vessels, pilot.vesselId);
     return rec && rec.islandId !== null && this.host.islands.has(rec.islandId) ? rec.islandId : null;
+  }
+
+  /** The island that has somebody of the session's own on their feet. */
+  private walkedIn(accountId: string): string | null {
+    const id = this.port.persons.get(personId(accountId))?.island ?? null;
+    return id !== null && this.host.islands.get(id)?.island.person(accountId) != null ? id : null;
   }
 
   /**

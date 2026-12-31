@@ -116,12 +116,12 @@ export class ClientLink {
   /** The seat requests that wait for room in the window, in the order they were made. */
   private readonly seatTurns: { send: () => void; fail: (reason: string) => void; spawn: boolean }[] = [];
   private seatTurnTimer: TimerHandle | null = null;
-  private readonly seatWaits = new Map<number, (r: SeatResult) => void>();
+  private readonly seatWaits = new Map<number, (r: EnteredMessage['result']) => void>();
   private readonly resultWaits = new Map<number, (r: CommandResult) => void>();
   private spawnReq: { reqId: number; request: SpawnRequest; resolve: (r: SeatResult) => void } | null = null;
   /** The last answers nobody waited for yet: a session that cannot ask (over its own rate, taken over, refused) answers inside the call. */
   private earlyResult: { id: number; result: CommandResult } | null = null;
-  private earlySeat: { id: number; result: SeatResult } | null = null;
+  private earlySeat: { id: number; result: EnteredMessage['result'] } | null = null;
 
   constructor(o: ClientLinkOptions) {
     const rules = o.stores.rules.get();
@@ -322,9 +322,8 @@ export class ClientLink {
         if (this.spawnReq?.reqId === m.reqId) this.spawnReq = null;
         this.stores.launchQueue.set(null);
         if (m.result.ok) this.seat = m;
-        const result = seatOf(m.result, (craft) => this.vesselOf(craft));
-        if (wait) wait(result);
-        else this.earlySeat = { id: m.reqId, result };
+        if (wait) wait(m.result);
+        else this.earlySeat = { id: m.reqId, result: m.result };
         return;
       }
       case 'enterQueued':
@@ -342,7 +341,7 @@ export class ClientLink {
         // (Requests bunched up on the way can still be dropped: the player is told, nobody waits for an answer that never comes.)
         for (const id of m.ids) {
           const reason = 'The server was asked for too much at once. Try again.';
-          this.seatWaits.get(id)?.({ ok: false, reason, alternative: null });
+          this.seatWaits.get(id)?.({ ok: false, reason, instead: null });
           this.resultWaits.get(id)?.(refused(reason));
           this.seatWaits.delete(id);
           this.resultWaits.delete(id);
@@ -456,7 +455,7 @@ export class ClientLink {
     this.scheduler.clearTimer(this.seatTurnTimer);
     this.seatTurnTimer = null;
     for (const turn of this.seatTurns.splice(0)) turn.fail(reason);
-    for (const [, resolve] of this.seatWaits) resolve({ ok: false, reason, alternative: null });
+    for (const [, resolve] of this.seatWaits) resolve({ ok: false, reason, instead: null });
     this.seatWaits.clear();
     for (const [, resolve] of this.resultWaits) resolve(refused(reason));
     this.resultWaits.clear();
@@ -465,15 +464,16 @@ export class ClientLink {
   }
 
   private makeUniverse(): UniverseCommands {
-    const seat = (request: EnterRequest, resolve: (r: SeatResult) => void): number => {
+    const enter = (request: EnterRequest, resolve: (r: EnteredMessage['result']) => void): number => {
       let reqId = 0;
       this.sink?.asking();
       this.earlySeat = null;
       this.driver.enter((s) => (reqId = s.enter(request)));
-      if (this.earlySeat !== null && (this.earlySeat as { id: number }).id === reqId) resolve((this.earlySeat as { result: SeatResult }).result);
+      if (this.earlySeat !== null && (this.earlySeat as { id: number }).id === reqId) resolve((this.earlySeat as { result: EnteredMessage['result'] }).result);
       else this.seatWaits.set(reqId, resolve);
       return reqId;
     };
+    const seat = (request: EnterRequest, resolve: (r: SeatResult) => void): number => enter(request, (result) => resolve(seatOf(result, (craft) => this.vesselOf(craft))));
     const command = (ask: (s: ClientSession) => number, resolve: (r: CommandResult) => void): void => {
       if (this.over !== null) return resolve(refused(this.over));
       let cmdId = 0;
@@ -518,6 +518,13 @@ export class ClientLink {
           this.seatTurn(
             () => void seat({ kind: 'station', craft: this.craftOf(vesselId) }, resolve),
             (reason) => resolve({ ok: false, reason, alternative: null }),
+          );
+        }),
+      enter: (request) =>
+        new Promise((resolve) => {
+          this.seatTurn(
+            () => void enter(request, resolve),
+            (reason) => resolve({ ok: false, reason, instead: null }),
           );
         }),
       detach: () => {
