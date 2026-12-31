@@ -13,6 +13,7 @@ import { createLoopbackPair, type Transport } from '@/net';
 import { createSession } from '@/session';
 import type { FlightEnd } from '@/shell';
 import { library, seeded, World } from '../../net/client/harness/world';
+import { TICKET_LIFE_S } from '../../../server/gate/identity';
 import { AccountService } from '../client/accountService';
 import { cookieHost, Jar, PAGE } from '../client/cookieHost';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
@@ -301,6 +302,8 @@ describe('a page installed from a browser that keeps its storage to itself', () 
     expect(await site.run(5, () => browser.jar.header !== '')).toBe(true);
     return { link, ...browser };
   }
+  /** Longer than a ticket lasts. */
+  const LATE = TICKET_LIFE_S * 1000 + 3_600_000;
   /** The phone installs the page with the cookies of this moment, and the browser's page is closed. */
   async function installed(): Promise<{ browser: { storage: IdentityStorage; jar: Jar }; jar: Jar }> {
     const { link, ...browser } = await playedIn();
@@ -322,7 +325,7 @@ describe('a page installed from a browser that keeps its storage to itself', () 
   it('opened too late it says where the pilot is, and has them when the player comes back from the browser', async () => {
     site = await Site.open();
     const { browser, jar } = await installed();
-    site.service.now += 24 * 3_600_000;
+    site.service.now += LATE;
     const { link } = site.page(memoryStorage(), undefined, { installed: true, jar });
     expect(await site.run(5, () => link.arrival.get() === 'lapsed')).toBe(true);
     expect(await link.arrive()).toBe(false);
@@ -340,7 +343,7 @@ describe('a page installed from a browser that keeps its storage to itself', () 
     site = await Site.open();
     const { link: safari, jar } = await playedIn();
     safari.setHidden(true);
-    site.service.now += 3_600_000;
+    site.service.now += LATE;
     const { link: late } = site.page(memoryStorage(), undefined, { installed: true, jar: jar.copy() });
     expect(await site.atOnce(() => late.arrival.get() === 'lapsed')).toBe(true);
     late.setHidden(true);
@@ -358,9 +361,9 @@ describe('a page installed from a browser that keeps its storage to itself', () 
     safari.setHidden(true);
     site.service.now += 60_000;
     safari.setHidden(false);
-    expect(await site.atOnce(() => site.service.tables.device_ticket.some((t) => t.expires === site.service.now + 600_000))).toBe(true);
+    expect(await site.atOnce(() => site.service.tables.device_ticket.some((t) => t.expires === site.service.now + TICKET_LIFE_S * 1000))).toBe(true);
     safari.setHidden(true);
-    site.service.now += 3_600_000;
+    site.service.now += LATE;
     safari.setHidden(false);
     arrive();
     expect(await site.atOnce(ticketIsGood)).toBe(true);
@@ -385,7 +388,7 @@ describe('a page installed from a browser that keeps its storage to itself', () 
     site = await Site.open();
     const { link: safari } = await playedIn();
     safari.setHidden(true);
-    site.service.now += 3_600_000;
+    site.service.now += LATE;
     site.up = false;
     const { missed } = site;
     safari.setHidden(false);

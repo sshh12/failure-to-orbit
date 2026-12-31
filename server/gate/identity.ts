@@ -17,9 +17,9 @@
  *
  * THE TICKET: a page on a phone's home screen has a storage of its own, so it starts without the key of the browser it was
  * installed from. The browser leaves it a ticket (deploy/roles/deviceTicket.ts carries it): 256 random bits, kept here as
- * their hash alone, good for one key. A ticket nobody vouches for lapses in ten minutes. The browser it came from vouches
+ * their hash alone, good for one key. A ticket nobody vouches for lapses in thirty days. The browser it came from vouches
  * for it again while the game is looked at there, each time with a proof of its own key, so a page that is first opened
- * days after it was installed is let in once the game has been open in the browser again. What is spent is never revived.
+ * months after it was installed is let in once the game has been open in the browser again. What is spent is never revived.
  */
 import { createHash, randomBytes, randomUUID, scrypt, webcrypto } from 'node:crypto';
 import type pg from 'pg';
@@ -35,8 +35,8 @@ const CODE_CHARS = 20;
 const HASH_PREFIX = 'scrypt15$';
 const HASH_SALT = 'fto-recovery-v1';
 
-/** How long a ticket is honoured after the browser it came from vouched for it, s. */
-const TICKET_LIFE_S = 600;
+/** How long a ticket is honoured after the browser it came from vouched for it, s: whoever installs the page today and opens it next week is let in. */
+export const TICKET_LIFE_S = 30 * 86_400;
 /** Tickets of one account at a time, one for each browser it is played in; the one vouched for longest ago goes. */
 const TICKETS_PER_ACCOUNT = 5;
 /** What an account may ask for (a page that stays open asks every few minutes), and an address try, in an hour and at once. */
@@ -339,7 +339,7 @@ export class Accounts {
 
   /**
    * The ticket of the browser whose device key signed utf8('ticket:' + accountId + ':' + nonce), the nonce spent here:
-   * `held`, the one it has from before, honoured for another ten minutes, or a new one where that is none of this
+   * `held`, the one it has from before, honoured for another thirty days, or a new one where that is none of this
    * account's or was used.
    */
   async ticket(accountId: string, held: string | null, nonce: unknown, signature: Uint8Array, now: number): Promise<TicketResult> {

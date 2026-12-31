@@ -7,6 +7,7 @@ import { memoryStorage, pageCookie } from '@/client/identity';
 import type { ShipRecord } from '@/core/contracts/net';
 import type { MenuFacts } from '@/shell/facts';
 import { menuFacts } from '../../../tools/server/menuFacts';
+import { TICKET_LIFE_S } from '../../../server/gate/identity';
 import { AccountService } from '../client/accountService';
 import { cookieHost, Jar, PAGE } from '../client/cookieHost';
 import { rigPlatform, until } from '../../net/client/harness/page';
@@ -138,7 +139,7 @@ describe('the first start of a page installed from the browser', { timeout: 60_0
     await until(world, () => jar.header !== '', 5);
     await created;
     const taken = jar.copy();
-    service.now += 3_600_000;
+    service.now += TICKET_LIFE_S * 1000;
 
     const menu = await open({ platform: pageOf(true, taken) });
     await reads('Your pilot is in the browser', 'Look again', 'New pilot');

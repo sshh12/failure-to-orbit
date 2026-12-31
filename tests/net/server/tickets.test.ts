@@ -7,11 +7,12 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FieldReports } from '../../../server/api/fieldReports';
-import { Accounts } from '../../../server/gate/identity';
+import { Accounts, TICKET_LIFE_S } from '../../../server/gate/identity';
 import { scratchLobby } from './stack';
 
 const LIMITS = { createBurst: 50, createPerAddressHour: 50, recoverPerAddressHour: 10, renameDays: 30, slowHashesAtOnce: 1, slowHashesWaiting: 1 };
 const MIN = 60_000;
+const LIFE = TICKET_LIFE_S * 1000;
 type Write = (fn: (c: pg.Client) => Promise<void>) => Promise<void>;
 
 let lobby: Awaited<ReturnType<typeof scratchLobby>>;
@@ -82,20 +83,20 @@ describe('tickets in the database', () => {
     }
   });
 
-  it('a ticket lapses after ten minutes to the millisecond, is good again when its own browser vouches for it, and never once it was used', async () => {
+  it('a ticket lapses after its time to the millisecond, is good again when its own browser vouches for it, and never once it was used', async () => {
     const { accounts } = await server();
     const p = await player(accounts, 'Merlin');
     const other = await player(accounts, 'Heron');
     const now = Date.now();
     const ticket = await p.ticket(null, now);
     const key = newKey().publicKey;
-    expect(await accounts.join(ticket, key, '10.3.0.1', now + 10 * MIN)).toMatchObject({ ok: false, status: 409 });
-    expect(await other.ticket(ticket, now + 11 * MIN)).not.toBe(ticket);
-    expect(await accounts.join(ticket, key, '10.3.0.1', now + 11 * MIN)).toMatchObject({ ok: false, status: 409 });
-    expect(await p.ticket(ticket, now + 12 * MIN)).toBe(ticket);
-    expect(await accounts.join(ticket, key, '10.3.0.1', now + 22 * MIN - 1)).toMatchObject({ ok: true, callsign: 'MERLIN' });
-    expect(await p.ticket(ticket, now + 22 * MIN)).not.toBe(ticket);
-    expect(await accounts.join(ticket, newKey().publicKey, '10.3.0.1', now + 22 * MIN)).toMatchObject({ ok: false, status: 410 });
+    expect(await accounts.join(ticket, key, '10.3.0.1', now + LIFE)).toMatchObject({ ok: false, status: 409 });
+    expect(await other.ticket(ticket, now + LIFE + MIN)).not.toBe(ticket);
+    expect(await accounts.join(ticket, key, '10.3.0.1', now + LIFE + MIN)).toMatchObject({ ok: false, status: 409 });
+    expect(await p.ticket(ticket, now + LIFE + 2 * MIN)).toBe(ticket);
+    expect(await accounts.join(ticket, key, '10.3.0.1', now + 2 * LIFE + 2 * MIN - 1)).toMatchObject({ ok: true, callsign: 'MERLIN' });
+    expect(await p.ticket(ticket, now + 2 * LIFE + 2 * MIN)).not.toBe(ticket);
+    expect(await accounts.join(ticket, newKey().publicKey, '10.3.0.1', now + 2 * LIFE + 2 * MIN)).toMatchObject({ ok: false, status: 410 });
   });
 
   it('an account keeps its five newest, and takes them with it when it ends', async () => {

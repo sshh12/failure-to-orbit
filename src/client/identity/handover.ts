@@ -50,8 +50,9 @@ export type Arrival =
   /** No ticket came with this page, or it was used: a recovery code is the way, or a new pilot. */
   | 'absent';
 
-/** The browser vouches for its ticket again when this share of its time is over: a page installed at any moment has the rest. */
+/** The browser vouches for its ticket again when this share of its time is over, and after ten minutes at the latest: a ticket that was used is replaced for the next page. */
 const VOUCH_AFTER = 0.4;
+const VOUCH_MS = 600_000;
 /** Who was not answered asks again after this long (a phone that wakes has its network back in seconds); the browser then less and less often, up to the longest, ms. */
 const AGAIN_MS = 5_000;
 const LONGEST_MS = 60_000;
@@ -85,7 +86,7 @@ export class Handover {
       if (got.ok) {
         if (got.ticket !== held) await cookie.put(got.ticket);
         this.failed = 0;
-        return got.expiresInS * 1000 * VOUCH_AFTER;
+        return Math.min(VOUCH_MS, got.expiresInS * 1000 * VOUCH_AFTER);
       }
     } catch {
       // (The page's own host was not reached: as with a server that did not answer.)

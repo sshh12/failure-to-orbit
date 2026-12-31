@@ -9,6 +9,7 @@ import { cookieHost, Jar, PAGE } from '../client/cookieHost';
 
 const { subtle } = globalThis.crypto;
 const MIN = 60_000;
+const LIFE = 30 * 24 * 60 * MIN;
 
 let service: AccountService;
 beforeEach(() => (service = new AccountService()));
@@ -69,14 +70,21 @@ describe('a page installed from the browser', () => {
     expect(second.device.accountId).toBe(safari.device.accountId);
   });
 
-  it('OPENED ONLY DAYS LATER it says so, and has its pilot as soon as the game was looked at in the browser again', async () => {
+  it('opened only a week later it has its pilot, with the browser untouched since', async () => {
+    const app = await install(await playedIn('KESTREL'));
+    service.now += 7 * 24 * 60 * MIN;
+    await app.handover.look();
+    expect(app.device.callsign()).toBe('KESTREL');
+  });
+
+  it('OPENED WHEN ITS TIME IS OVER it says so, and has its pilot as soon as the game was looked at in the browser again', async () => {
     const storage = memoryStorage();
     const jar = new Jar();
     const safari = await open(false, jar, storage);
     await safari.device.create('KESTREL');
     await safari.handover.look();
     const app = await install(safari);
-    service.now += 3 * 24 * 60 * MIN;
+    service.now += LIFE;
     await app.handover.look();
     expect([app.handover.arrival, app.device.accountId]).toEqual(['lapsed', null]);
     await (await open(false, jar, storage)).handover.look();
@@ -144,11 +152,11 @@ describe('a ticket', () => {
     expect(service.tables.credential).toHaveLength(3);
   });
 
-  it('LASTS TEN MINUTES, and no longer unless the browser it came from vouches for it', async () => {
+  it('LASTS THIRTY DAYS, and no longer unless the browser it came from vouches for it', async () => {
     const safari = await playedIn('KESTREL');
     const ticket = await ticketIn(safari.jar);
     const thief = await playedIn('HERON');
-    service.now += 10 * MIN;
+    service.now += LIFE;
     expect(await thief.device.join(ticket)).toMatchObject({ ok: false, status: 409 });
     // Nobody else can vouch for it: another account that names it is given a ticket of its own.
     const theirs = await thief.device.ticket(ticket);
@@ -156,7 +164,7 @@ describe('a ticket', () => {
     expect(await thief.device.join(ticket)).toMatchObject({ ok: false, status: 409 });
     const fresh = await playedIn('MERLIN');
     const app = await install(fresh);
-    service.now += 10 * MIN - 1;
+    service.now += LIFE - 1;
     await app.handover.look();
     expect(app.device.callsign()).toBe('MERLIN');
   });
