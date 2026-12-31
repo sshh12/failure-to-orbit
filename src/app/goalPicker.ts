@@ -15,7 +15,7 @@ import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/u
 import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
 import { axisKeyOf, keyOf, keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
-import { goalText, onPicture, pointedAt, type Spot, spotUnder } from './goalTargets';
+import { goalText, onPicture, placeBelow, pointedAt, type Spot, spotUnder } from './goalTargets';
 import { Guide } from './guide';
 
 export interface GoalPicker {
@@ -130,6 +130,7 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
   // ---------------------------------------------------------------------------------------------- what is open
   let open = false;
   let spot: Spot | null = null;
+  let below: Spot | null = null;
   let choice: Choice | null = null;
   let asked: number | null = null;
   let guide: Guide | null = null;
@@ -166,7 +167,8 @@ export function createGoalPicker(g: GameScene, planner: Plan = planned): GoalPic
   const look = (): void => {
     const s = g.snapshot();
     rows = new Map();
-    const groups = pointedAt(s, defs, g.terrain, spot).map((p) => ({
+    below = placeBelow(s, defs, g.terrain, below);
+    const groups = pointedAt(s, defs, g.terrain, spot, below).map((p) => ({
       id: p.id,
       title: p.title,
       detail: p.detail,

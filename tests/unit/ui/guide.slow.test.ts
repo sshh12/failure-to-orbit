@@ -1,13 +1,13 @@
 /**
  * GUIDE ME, all the way: somebody who does nothing but what the card says, with the keys it shows and with the hands of a beginner, brings a
- * ship from its pad into orbit, whatever they are late with.
+ * ship from its pad into orbit, whatever they are late with, and one from its orbit down to the ground.
  */
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_BINDINGS, keyLabel } from '@/input';
 import { Fingers, HANDS } from '../pilot/novice';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
-import { AUTO, find, fly, GUIDE, on, orbit, page, sees, tap, type Flight } from './goalPage';
+import { AUTO, find, fly, GUIDE, on, orbit, page, row, sees, tap, type Flight } from './goalPage';
 
 vi.mock('@/terrain', async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -55,6 +55,8 @@ async function follow(hand: keyof typeof HANDS, seconds: number, until: () => bo
       if (holds) page.hold(holds, true);
       down = holds;
     }
+    const skip = '[data-focus="goal-step-skip"]';
+    if (sees(skip) !== '') find(skip)!.click();
     await page.frames(1, FRAME * 1000);
   }
   return until();
@@ -75,3 +77,22 @@ it.each(['slow', 'rough'] as const)('leads %s hands from the pad to orbit', asyn
   expect(find('.gstep')!.written()).toContain('GUIDE');
   expect(flight.errors).toEqual([]);
 }, 300_000);
+
+it('leads slow hands down to the ground, and has Auto catch the ship where a hand is too slow for the last of it', async () => {
+  const flight = await fly(defs, 'qa-powered-descent');
+  await tap(AUTO);
+  await tap(row('site reach'));
+  await tap(on('guide'));
+  const own = flight.game.snapshot().activeVesselId;
+  const height = (): number => flight.game.snapshot().readouts.altitudeRadar;
+  let byHand = Infinity;
+  const down = (): boolean => {
+    if (sees('.gstep').includes('GUIDE')) byHand = Math.min(byHand, height());
+    const s = flight.game.snapshot();
+    return s.activeVesselId !== own || s.vessels.find((v) => v.id === own)?.situation === 'landed';
+  };
+  expect(await follow('slow', 1800, down)).toBe(true);
+  expect(flight.game.snapshot().vessels.find((v) => v.id === own)?.situation).toBe('landed');
+  expect(byHand).toBeLessThan(2000);
+  expect(flight.errors).toEqual([]);
+}, 900_000);

@@ -79,6 +79,7 @@ test('Auto, land there: three taps, and the ship back with one', async ({ browse
 
   await tap(page, '.gpilot', 'Auto');
   await expect(panel).toContainText('Where to?');
+  await expect(panel).toContainText('Mare Tranquillitatis');
   await expect(panel).toContainText('Moon, below you');
   expect(await small(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'sheet');

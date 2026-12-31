@@ -6,14 +6,22 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGame } from '@/app/game';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { Plan } from '@/core/contracts/plan';
+import { quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { plan } from '@/plan/plan';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import { AUTO, find, fly, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
 
+/** A hill on the flat ground of a world. */
+const hill = vi.hoisted((): { is: null | ((body: string, dir: Vec3) => number) } => ({ is: null }));
 vi.mock('@/terrain', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  createTerrainProvider: async (d: DefLibrary) => ({ ...flatTerrain(d, { earth: 21.62, moon: -1900 }), diagnostics: () => ({ intake: null }) }),
+  createTerrainProvider: async (d: DefLibrary) => {
+    const flat = flatTerrain(d, { earth: 21.62, moon: -1900 });
+    const stableHeightAt = (body: string, dir: Vec3): number => flat.stableHeightAt(body, dir, 0) + (hill.is?.(body, dir) ?? 0);
+    return { ...flat, stableHeightAt, diagnostics: () => ({ intake: null }) };
+  },
 }));
 
 const PAD = 'fleet-azimuth-pathfinder';
@@ -26,7 +34,10 @@ let defs: DefLibrary;
 beforeAll(async () => {
   defs = await loadLibrary();
 });
-afterEach(() => page.close());
+afterEach(() => {
+  hill.is = null;
+  page.close();
+});
 
 const panel = (): string => sees('.goal-panel');
 const step = (): string => sees('.gstep');
@@ -50,6 +61,29 @@ describe('where to', () => {
     expect(step()).toMatch(/AUTO Coasting.*Then: +Brake out of orbit/);
     expect(sees(AUTO)).toContain('Take over');
     expect(errors).toEqual([]);
+  });
+
+  it('means ground a ship can stand on by the place below it, where that is the side of a mountain', async () => {
+    const { game } = await fly(defs, LANDER);
+    const s = game.snapshot();
+    const ship = s.vessels.find((v) => v.id === s.activeVesselId)!;
+    const world = s.bodies.find((b) => b.id === ship.bodyId)!;
+    const top = v3.normalize(quat.rotateInv(world.qFixedToRoot, ship.r));
+    const { radius } = defs.bodies[ship.bodyId]!;
+    hill.is = (body, dir) => (body === ship.bodyId ? Math.max(0, 6000 - v3.angle(dir, top) * radius) * 0.5 : 0);
+    await tap(AUTO);
+    expect(sees('.goal-panel')).toMatch(/Moon, below you.* 0° steep/);
+    await tap(row('below reach'));
+    expect(panel()).toMatch(/About \d+ in \d+.*Set down/);
+  });
+
+  it('has the place the instruments are set to land at, by its name', async () => {
+    await fly(defs, 'qa-lunar-orbit');
+    const { name } = defs.scenarios['qa-lunar-orbit']!.suggestedLanding!;
+    await tap(AUTO);
+    expect(panel()).toContain(name);
+    await tap(row('site reach'));
+    expect(panel()).toMatch(new RegExp(`To ${name}.*Set down`));
   });
 
   it('says what is missing beside what cannot be done, and in the plan for what turns out not to be', async () => {

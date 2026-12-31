@@ -14,7 +14,7 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { AxisBinding, UiAction } from '@/input';
 import type { GuideAct, StickKey } from '@/pilot/launchGuide';
-import { Flyer, type FlyerView } from '@/plan/flyer';
+import { Flyer, type FlyerView, NO_RETURN } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { HOLD_MODES } from '@/sim/control/machine';
@@ -62,6 +62,7 @@ const FULL_STICK = 0.9;
 const LEVER = 0.06;
 const LEVER_SHARE = 0.2;
 const SHUT = 0.005;
+const FULL = 0.98;
 /** A push of the thrusters that is worth a word. */
 const PUSH = 0.12;
 /** A stage that was just fired, or whose lever was just opened, is not asked for again before it shows what it does, s. */
@@ -74,6 +75,9 @@ const BY_HAND = 5;
 const LEFT = 2;
 /** A wait shorter than this, s, is waited for. */
 const WAIT = 60;
+/** Where there is no way back a ship is behind when for so long, s, its nose is `FAR` off, or its engines give less than this of the full thrust it needs: then Auto has to catch it. */
+const HALF = 0.5;
+const BEHIND = 3;
 
 const NOSE: Vec3 = { x: 0, y: 1, z: 0 };
 const SLIDES: readonly { channel: string; axis: AxisBinding['action']; words: readonly [more: string, less: string] }[] = [
@@ -135,6 +139,9 @@ export class Guide {
   /** How long the stick was held over lately, s, and the rate of turn this gained, rad/s. */
   private stick = { time: 0, gained: 0 };
   private was = { ut: Infinity, spin: 0 };
+  /** The engines have been lit in the leg under way, and since when the ship is far from what it should do there, s. */
+  private burns = false;
+  private behindSince: number | null = null;
   private aims: Flyer['aims'] = null;
 
   constructor(private readonly o: GuideOptions) {
@@ -174,14 +181,14 @@ export class Guide {
     const engine = s.stages[0];
     this.burn = this.cutAt === null || !engine || !(engine.thrust > 0) ? null : { left: (Math.max(0, s.kg - this.cutAt) * engine.exhaust) / engine.thrust, least: Math.max(0.01, engine.minThrottle) };
     this.wanted = this.byHand();
-    // (Engines whose lever is still shut are not dead ones.)
-    if (this.wanted > SHUT && this.have <= SHUT) return;
+    const { leg } = this.record;
+    // (Engines whose lever is still shut are not dead ones. But a ship that comes down does not wait for a hand, nor does what it needs.)
+    if (this.wanted > SHUT && this.have <= SHUT && !(leg !== null && NO_RETURN.has(leg.kind))) return;
     if (wants.undock) {
       if (s.dockedTo !== null) return;
       wants.undock = false;
     }
     if (this.skip !== null && tick >= this.skip) this.skip = null;
-    const { leg } = this.record;
     for (const wish of this.flyer.step(ghostly(seen, leg?.kind === 'ascend'))) {
       switch (wish.kind) {
         case 'fly':
@@ -215,7 +222,7 @@ export class Guide {
       this.skip = null;
       this.burnt();
       wants.thrusters = wants.port = null;
-      wants.legs = false;
+      wants.legs = this.burns = false;
     }
     this.wanted = this.byHand();
     this.aims = this.flyer.aims;
@@ -242,8 +249,8 @@ export class Guide {
   private ask(action: string, arg: ActionArg, { state, tick, value: of }: FlyerView): void {
     const { wants } = this;
     const value = arg.kind === 'number' ? arg.value : 0;
-    // (An engine that nobody lights, because the burn is not for a hand, is not a dead one.)
-    if (action === 'stage' && this.cutAt !== null && this.channels['throttle']! > 0 && this.have <= SHUT) return;
+    // (An engine that nobody has lit yet, or not at all because the burn is not for a hand, is not a dead one. On its pad a ship is let go by the press.)
+    if (action === 'stage' && this.channels['throttle']! > 0 && this.have <= SHUT && this.record.leg?.kind !== 'ascend') return;
     if (action === 'stage' && tick - Math.max(this.firedAt, this.openedAt) > FIRES * TICKS_PER_SECOND) wants.stage = of('stage');
     else if (action === 'undock') wants.undock = true;
     else if (action === 'gear') wants.legs = true;
@@ -275,8 +282,16 @@ export class Guide {
     const { throttle } = s.appliedControls;
     if (throttle > SHUT && this.have <= SHUT) this.openedAt = this.seenAt;
     this.have = throttle;
+    this.burns ||= throttle > SHUT;
     if (ship) this.steer(s, ship.w);
+    this.behindSince = this.isBehind() ? (this.behindSince ?? s.simUt) : null;
     this.card = this.say(s);
+  }
+
+  private isBehind(): boolean {
+    const { record, nose, lever, have } = this;
+    if (!this.burns || record.leg === null || !NO_RETURN.has(record.leg.kind)) return false;
+    return (nose !== null && nose.y < Math.cos(FAR)) || (lever !== null && lever > FULL && have < HALF);
   }
 
   private say(s: SimSnapshot): GuideCardView {
@@ -293,6 +308,8 @@ export class Guide {
     const want = this.lever ?? 0;
     const { o, have } = this;
 
+    if (this.behindSince !== null && s.simUt - this.behindSince > BEHIND) return card('warn', 'Let Auto catch it', 'The ship is far off its way, and there is little time to bring it back by hand.', o.buttonOf('ui:autopilot'));
+
     if (want < SHUT && have > SHUT) return card('do', 'Cut the engines', doing, o.keyOf({ kind: 'throttle', lever: 0 }));
     if (wants.steady) return card('do', 'Switch the SAS on', 'It keeps the nose where you leave it.', o.keyOf({ kind: 'sasOn' }));
     const { hold } = wants;
@@ -300,7 +317,7 @@ export class Guide {
       const to = HOLDS[hold];
       return card('do', to ? 'Let the SAS turn it' : 'Hold it steady', to ? `The SAS turns the nose ${to}, and keeps it there.` : 'The SAS stops the turn, and the stick is yours.', o.keyOf({ kind: 'sas', mode: hold }));
     }
-    const full = want > 0.98;
+    const full = want > FULL;
     const beside = want < SHUT ? 0 : want - have;
     const { turn } = this;
     const shut = want > SHUT && have <= SHUT;

@@ -8,7 +8,9 @@ import type { DockingPortModuleDef, DockingPortState } from '@/core/contracts/mo
 import type { Goal, PlaceRef } from '@/core/contracts/plan';
 import type { CameraState } from '@/core/contracts/render';
 import type { BodySnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import { dirToLatLon } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { Projector } from '@/map/projection';
 import { hasGround } from '@/plan/body';
@@ -40,6 +42,13 @@ const FEET = 20;
 const ON_GROUND: ReadonlySet<string> = new Set(['prelaunch', 'landed', 'splashed']);
 const IN_SPACE: ReadonlySet<string> = new Set(['orbiting', 'suborbital', 'escaping']);
 
+/** Ground that any ship with legs can stand on: rad, and m of bumps. The place below a ship is looked for in rings round it, m, and kept until the ship is this far from it, rad. */
+const LEVEL = 4 * DEG;
+const SMOOTH = 0.25;
+const RINGS = [500, 1e3, 2e3, 4e3, 8e3, 16e3, 32e3] as const;
+const WAYS = 8;
+const PASSED = 3 * DEG;
+
 const NO_GROUND = { height: null, slope: null, water: false } as const;
 
 /** How a place lies, as far as its ground is here. */
@@ -52,6 +61,45 @@ export function groundAt(terrain: TerrainAuthority, body: BodyDef, { lat, lon }:
   const aside = step / Math.max(0.01, Math.cos(lat));
   return { height, slope: Math.atan(Math.hypot(at(lat + step, lon) - at(lat - step, lon), at(lat, lon + aside) - at(lat, lon - aside)) / (2 * FEET)), water: false };
 }
+
+/**
+ * A place near the point under the ship where it could stand: whoever says "down here" means no crater's wall. `last`: the one of the last
+ * look, which stays while the ship is about there. Null: it flies over no ground.
+ */
+export function placeBelow(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuthority, last: Spot | null): Spot | null {
+  const me = s.vessels.find((v) => v.id === s.activeVesselId);
+  const body = me && defs.bodies[me.bodyId];
+  const b = me && s.bodies.find((x) => x.id === me.bodyId);
+  if (!me || !body || !b || !IN_SPACE.has(me.situation) || !hasGround(body)) return null;
+  const at = under(b, me.r, body.radius);
+  const dir = dirFromLatLon(at.lat, at.lon);
+  if (last?.body === body.id && v3.angle(dirFromLatLon(last.lat, last.lon), dir) < PASSED) return last;
+  if (!terrain.bodyLoaded(body.id)) return at;
+  const heightAt = (d: Vec3): number => terrain.stableHeightAt(body.id, d, 0);
+  const suits = (d: Vec3): boolean => {
+    const h = heightAt(d);
+    if (body.ocean !== null && h <= body.ocean.seaLevel) return false;
+    const [n, e] = acrossOf(d);
+    const [up, down, right, left] = [[n, 1], [n, -1], [e, 1], [e, -1]].map(([way, k]) => heightAt(aside(d, way as Vec3, ((k as number) * FEET) / body.radius))) as [number, number, number, number];
+    return Math.hypot(up - down, right - left) < 2 * FEET * Math.tan(LEVEL) && Math.max(Math.abs((up + down) / 2 - h), Math.abs((right + left) / 2 - h)) < SMOOTH;
+  };
+  if (suits(dir)) return at;
+  const [north, east] = acrossOf(dir);
+  for (const ring of RINGS)
+    for (let i = 0; i < WAYS; i++) {
+      const angle = (2 * Math.PI * i) / WAYS;
+      const d = aside(dir, v3.addScaled(v3.scale(north, Math.cos(angle)), east, Math.sin(angle)), ring / body.radius);
+      if (suits(d)) return { body: body.id, ...dirToLatLon(d) };
+    }
+  return at;
+}
+
+/** Two ways along the ground that stand square to each other; at a pole there is no north, and any will do. */
+function acrossOf(up: Vec3): [Vec3, Vec3] {
+  const a = v3.normalize(v3.reject(Math.abs(up.z) > 0.9999 ? v3.unitX() : v3.unitZ(), up));
+  return [a, v3.cross(a, up)];
+}
+const aside = (up: Vec3, way: Vec3, angle: number): Vec3 => v3.normalize(v3.addScaled(v3.scale(up, Math.cos(angle)), way, Math.sin(angle)));
 
 /** The place of a body's ground under a point of the picture, CSS px; null: nothing with ground is there. */
 export function spotUnder(s: SimSnapshot, defs: DefLibrary, camera: CameraState, x: number, y: number, width: number, height: number): Spot | null {
@@ -105,8 +153,8 @@ function craftTarget(v: VesselSnapshot, defs: DefLibrary, only: string | null, c
   return { kind: 'craft', craft: craftId, body: v.bodyId, ports, strips: [], moving };
 }
 
-/** Everything that is offered in this moment, best first. `spot`: a place the player has put their finger on. */
-export function pointedAt(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuthority, spot: Spot | null): Pointed[] {
+/** Everything that is offered in this moment, best first. `spot`: a place the player has put their finger on; `below`: `placeBelow`. */
+export function pointedAt(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuthority, spot: Spot | null, below: Spot | null): Pointed[] {
   const me = s.vessels.find((v) => v.id === s.activeVesselId);
   const here = me && defs.bodies[me.bodyId];
   if (!me || !here) return [];
@@ -130,7 +178,12 @@ export function pointedAt(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuth
   };
 
   if (spot) place('spot', `${defs.bodies[spot.body]!.name}, where you pointed`, spot);
-  const { target } = s.readouts;
+  const { target, landingTarget } = s.readouts;
+  // (The place the instruments are set to. A zone to come home to is one only from space.)
+  const site = s.surfaceTargets.find((x) => x.id === landingTarget?.targetId);
+  const flies = IN_SPACE.has(me.situation);
+  const toSite = (): void => void (site && place('site', site.name, { body: site.bodyId, lat: site.latitude, lon: site.longitude }));
+  if (flies && site?.kind === 'landing' && site.bodyId === me.bodyId) toSite();
   if (target?.ref.kind === 'body') body(target.ref.id);
   const targeted = s.vessels.find((v) => v.id === targetVesselOf(s.readouts));
   if (targeted && targeted.id !== me.id) ship(targeted, target?.ref.kind === 'port' ? target.ref.portId : null);
@@ -139,11 +192,11 @@ export function pointedAt(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuth
   for (const other of me.crafts) if (other.id !== own?.id && other.commandPart !== null) add({ id: `craft ${other.id}`, title: other.name, detail: 'docked', target: craftTarget(me, defs, null, other.id) });
   const away = (v: VesselSnapshot): number => v3.dist(v.rRoot, me.rRoot);
   for (const v of s.vessels.filter((x) => x.id !== me.id && x.bodyId === me.bodyId && isShip(x) && away(x) < NEAR).sort((a, b) => away(a) - away(b)).slice(0, SHIPS)) ship(v);
-  const down = s.bodies.find((b) => b.id === me.bodyId);
-  if (IN_SPACE.has(me.situation) && hasGround(here) && down) place('below', `${here.name}, below you`, under(down, me.r, here.radius));
+  if (below !== null) place('below', `${here.name}, below you`, below);
   body(me.bodyId);
   for (const b of Object.values(defs.bodies)) if (b.parent === me.bodyId) body(b.id);
   if (here.parent !== null) body(here.parent);
+  if (site?.kind === 'landing' || (flies && site?.kind === 'recovery')) toSite();
   add({ id: `craft ${me.id}`, title: me.name, detail: 'your ship', target: craftTarget(me, defs, null) });
   return out;
 }
@@ -155,7 +208,7 @@ export function goalText(goal: Goal, s: SimSnapshot, defs: DefLibrary): string {
     const v = typeof ref === 'string' ? s.vessels.find((x) => x.crafts.some((c) => c.id === ref)) : undefined;
     return v ? (v.crafts.find((c) => c.id === ref)?.name ?? v.name) : 'the other ship';
   };
-  const place = (at: PlaceRef): string => (at.kind === 'point' ? `${world(at.body)}, ${formatLatLon(at.lat, at.lon)}` : at.kind === 'craft' ? craft(at.craft) : at.kind === 'port' ? craft(at.key.craft) : 'the place you chose');
+  const place = (at: PlaceRef): string => (at.kind === 'point' ? (s.surfaceTargets.find((x) => x.bodyId === at.body && x.latitude === at.lat && x.longitude === at.lon)?.name ?? `${world(at.body)}, ${formatLatLon(at.lat, at.lon)}`) : at.kind === 'craft' ? craft(at.craft) : at.kind === 'port' ? craft(at.key.craft) : 'the place you chose');
   switch (goal.kind) {
     case 'orbit':
       return `Orbit ${world(goal.body)}, ${goal.pe === goal.ap ? metres(goal.pe) : `${metres(goal.pe)} x ${metres(goal.ap)}`}`;
