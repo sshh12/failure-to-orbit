@@ -115,6 +115,32 @@ describe('the climb to orbit', () => {
     ship.session.dispose();
   });
 
+  it('a rocket whose dying engines throw its nose round while it still climbs is not held there under thrust: it goes on to orbit', { timeout: 300_000 }, async () => {
+    const ship = await Ship.onPad(defs, 'azimuth-pathfinder');
+    const up = planOf(ship);
+    await ship.fly(up, 0.21 * up.legs[0]!.need.time);
+    ship.killEngines(0.8);
+    await ship.run(20, () => ({ controls: { ...NEUTRAL_CONTROLS, throttle: 1 } }));
+    const end = await ship.fly(up);
+    expect(end.damage).toEqual([]);
+    expect(end.path.pe).toBeGreaterThan(floorOf(defs.bodies[end.state.body]!));
+    ship.session.dispose();
+  });
+
+  it('a fall that is left with engines too weak to stop it is given up high, not burnt out on the way down', { timeout: 120_000 }, async () => {
+    const ship = await Ship.onPad(defs, 'meridian-albatross');
+    const up = planOf(ship);
+    await ship.fly(up, 0.07 * up.legs[0]!.need.time);
+    ship.killEngines(0.9);
+    await ship.run(17, () => ({ controls: { ...NEUTRAL_CONTROLS, throttle: 1 } }));
+    const from = ship.state().alt;
+    const end = await ship.fly(up);
+    expect(end.path.pe).toBeLessThan(0);
+    expect(end.damage).toEqual([]);
+    expect(end.state.alt).toBeGreaterThan(0.8 * from);
+    ship.session.dispose();
+  });
+
   it('takes a slow climb through thick air for no danger of burning', { timeout: 120_000 }, async () => {
     const ship = await Ship.onPad(defs, 'meridian-lunar');
     expect(await troubled(ship, troubles(94014, 18)[9]!)).toBe(true);

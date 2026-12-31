@@ -369,10 +369,12 @@ export class AscentPilot extends GenericPilot {
     const push = Math.min(this.maxAccel, burnsLeft(stagesLeft(this.s))[0]?.accel ?? 0) - gravity;
     if (push <= 0 || !engineReady(this.v)) return false;
     let speed = -this.rd.verticalSpeed;
+    // (What it flies along the ground the engines do not take away meanwhile.)
+    const level = v3.lenSq(this.surfaceVelocity()) - speed * speed;
     let density = aero.airDensity;
     let peak = 0;
     for (let t = 0; t < 200 && speed > 0; t++) {
-      peak = Math.max(peak, 0.5 * density * speed * speed);
+      peak = Math.max(peak, 0.5 * density * (level + speed * speed));
       density *= Math.exp(speed / SCALE_HEIGHT);
       speed -= push;
     }

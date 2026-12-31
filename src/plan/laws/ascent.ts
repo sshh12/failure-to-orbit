@@ -595,10 +595,12 @@ export class Climb {
     const push = Math.min(MOST_ACCEL, s.burns[0]?.accel ?? 0) - this.globe.mu / v3.dot(s.r, s.r);
     if (push <= 0 || s.empty) return false;
     let speed = -s.climb;
+    // (What it flies along the ground the engines do not take away meanwhile.)
+    const level = v3.lenSq(s.wind) - speed * speed;
     let density = densityAt(this.globe.air, s.height - this.globe.sea);
     let peak = 0;
     for (let t = 0; t < 200 && speed > 0; t++) {
-      peak = Math.max(peak, 0.5 * density * speed * speed);
+      peak = Math.max(peak, 0.5 * density * (level + speed * speed));
       density *= Math.exp(speed / SCALE_HEIGHT);
       speed -= push;
     }
