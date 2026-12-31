@@ -9,6 +9,7 @@ import type { DirectoryTable, StoredUniverse, StoredValue, VesselRow } from '@/c
 import type { BodyFrames } from '@/sim/island';
 import { readDocument, VESSEL_DOCUMENT, writeDocument } from '@/universe/documents';
 import { farAtRest, placeOf, type Return } from '@/universe/host/documents';
+import type { HostedDoc } from '@/universe/host/store';
 import type { DirectoryPort } from '@/universe/port';
 import { pack } from '../pack';
 import type { RefusedRow, UnreadDocument } from './decodeSweep';
@@ -29,7 +30,8 @@ export interface SetAsideRow extends RefusedRow {
 export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUniverse, row: RefusedRow, unread: readonly UnreadDocument[]): SetAsideRow {
   const island = row.table === 'island_ckpt' ? stored.islands.get(row.key) : undefined;
   const heldBy = (v: VesselRow): string | null => (v.holder.kind === 'island' ? v.holder.islandId : null);
-  const of = [...stored.vessels.values()].filter((v) => u.vessels.has(v.vesselId) && (island ? heldBy(v) === row.key : v.vesselId === row.key));
+  const guests = island ? guestsOf(u, stored, row.key) : new Set<string>();
+  const of = [...stored.vessels.values()].filter((v) => u.vessels.has(v.vesselId) && (island ? heldBy(v) === row.key || guests.has(v.vesselId) : v.vesselId === row.key));
   const ids = new Set(of.map((v) => v.vesselId));
   const documents: { table: DirectoryTable; key: string; doc: StoredValue }[] = [];
   const take = (table: DirectoryTable, has: (key: string) => boolean): void => {
@@ -68,7 +70,8 @@ export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUni
     const text = stored.parked.get(id);
     const back = text === undefined || row.table === 'parked' ? null : lastPlace(u, frames, id, text);
     if (back !== null) {
-      u.goBack(id, back);
+      // (A guest that stands on the ground is where its row says, and nobody was moved out of it.)
+      if (!guests.has(id) || !back.landed) u.goBack(id, back);
       // (Its row may have gone all the same: a craft that stood on its pad may be back in the hangar.)
       if (!u.vessels.has(id)) continue;
       const order = orders.get(`order/${id}`) ?? 0;
@@ -90,6 +93,12 @@ export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUni
     u.remove(id, back === null && text !== undefined && row.table !== 'parked' && !commands(u, id) ? 'expired' : 'unreadable', true);
   }
   return { ...row, vessels: lost, back: returned, data: pack({ vessels: of, parked, island: island ?? null, documents }) };
+}
+
+/** Vessels nobody flew that stood in the island as themselves, beside one that somebody did: no row of theirs names it, and the store has them nowhere else. */
+function guestsOf(u: DirectoryPort, stored: StoredUniverse, islandId: string): ReadonlySet<string> {
+  const copies = new Set((stored.rows.get('hosted')?.get(islandId) as HostedDoc | undefined)?.[8]);
+  return new Set([...(u.islands.get(islandId)?.copies.keys() ?? [])].filter((id) => !copies.has(id)));
 }
 
 const commands = (u: DirectoryPort, id: string): boolean => u.vessels.get(id)!.crafts.some((c) => c.command);

@@ -148,11 +148,12 @@ export class VesselDocuments {
    * A vessel an island flies, looked at for the next batch. Nothing is written unless it is new or something was done to it: a dock,
    * an undock, a break. Then it is what it is now, where it is if it could be put away there, else where it last could.
    * `at` says where it is. `again`: say where it is although nothing was done to it, if that is a place to go back to or none is known.
+   * `deed`: something was done to it that its crafts, parts and links do not show.
    */
-  flies(vessel: Vessel, at: { r: Vec3; v: Vec3 } | null, body: string, tick: number, born: number, again: boolean): void {
+  flies(vessel: Vessel, at: { r: Vec3; v: Vec3 } | null, body: string, tick: number, born: number, again: boolean, deed = false): void {
     const was = this.kept.get(vessel.id);
     let v = vessel;
-    const same = was !== undefined && !this.leaving.has(v.id) && was.parts === v.parts.length && was.links === v.links.length && was.crafts.length === v.crafts.length && v.crafts.every((c, i) => c.craftId === was.crafts[i]);
+    const same = !deed && was !== undefined && !this.leaving.has(v.id) && was.parts === v.parts.length && was.links === v.links.length && was.crafts.length === v.crafts.length && v.crafts.every((c, i) => c.craftId === was.crafts[i]);
     if (same && !again) return;
     if (at !== null) v = { ...v, r: at.r, v: at.v };
     const w = this.writing(body, tick, born);

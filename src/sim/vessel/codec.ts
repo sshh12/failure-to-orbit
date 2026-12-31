@@ -74,7 +74,7 @@ import { JOINS, type CarriedState, type CommandRuntime, type CraftRuntime, type 
  * (ascending), its join and its gap. It is written only when there is one. The FLOWS block (after JOINS) holds the pumps that run,
  * and is written only when one does.
  */
-export const CODEC_VERSION = 9;
+export const CODEC_VERSION = 11;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -867,6 +867,10 @@ function writeFlows(st: Strings, v: Vessel): Writer | null {
     if (f.left !== null) w.num(f.left);
     w.num(f.settled);
     w.uint(st.ref(f.by));
+    w.bool(f.line !== undefined);
+    if (f.line === undefined) continue;
+    for (const k of [f.line.own, f.line.host]) for (const s of [k.craft, k.part]) w.uint(st.ref(s));
+    w.num(f.line.rate);
   }
   return w;
 }
@@ -876,7 +880,10 @@ function readFlows(r: Reader, strings: readonly string[], v: Vessel): void {
     const [id, from, to] = [r.uint(), str(strings, r.uint()), str(strings, r.uint())];
     const mix: Flow['mix'] = [];
     for (let k = r.uint(); k > 0; k--) mix.push({ resource: str(strings, r.uint()), share: r.num() });
-    v.flows.push({ id, from, to, mix, rate: r.num(), left: r.bool() ? r.num() : null, settled: r.num(), by: str(strings, r.uint()) });
+    const flow: Flow = { id, from, to, mix, rate: r.num(), left: r.bool() ? r.num() : null, settled: r.num(), by: str(strings, r.uint()) };
+    const key = (): PartKey => ({ craft: str(strings, r.uint()), part: str(strings, r.uint()) });
+    if (r.bool()) flow.line = { own: key(), host: key(), rate: r.num() };
+    v.flows.push(flow);
   }
   if (r.left !== 0) throw new VesselDecodeError('block', `the flows block has ${r.left} bytes this version does not read`);
 }

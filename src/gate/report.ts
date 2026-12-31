@@ -160,18 +160,13 @@ function desktopSystem(s: MobileSignals): boolean {
  * operating system. WebGPU being present says nothing: Chrome on Android and iPadOS Safari 26 have it.
  *
  * A Windows 2-in-1 with its keyboard detached, and a Chromebook folded into tablet mode, are desktop
- * computers without their keyboard, not phones: they pass this rule and get the `needsKeyboard` notice.
+ * computers without their keyboard, not phones: they pass this rule, and thumbs fly there too.
  */
 export function isMobile(s: MobileSignals): boolean {
   if (s.uaDataMobile === true) return true;
   if (MOBILE_UA.test(s.userAgent)) return true;
   if (s.platform === 'MacIntel' && s.maxTouchPoints > 1) return true;
   return touchOnly(s) && !desktopSystem(s);
-}
-
-/** A desktop computer whose only pointer is its touch screen (a 2-in-1 without its keyboard): a notice, not a block. */
-export function needsKeyboard(s: MobileSignals): boolean {
-  return !isMobile(s) && touchOnly(s);
 }
 
 /** Browser family and major version from the client hints (or the user agent), and whether it is a tested one (desktop Chrome or Edge). */

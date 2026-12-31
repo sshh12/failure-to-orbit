@@ -71,7 +71,8 @@ export const VESSEL_DOCUMENT: DocumentFormat<VesselDoc> = {
   upgrade: {},
   check(doc): doc is VesselDoc {
     if (!isRecord(doc) || !isText(doc['vesselId']) || !isNumber(doc['tick']) || !isNumber(doc['born']) || !isNumber(doc['batch'])) return false;
-    const { crafts, links, place, at, last } = doc;
+    const { crafts, links, place, at, last, pumps } = doc;
+    if (pumps !== undefined && !(Array.isArray(pumps) && pumps.every((f) => isRecord(f) && isNumber(f['id']) && isNumber(f['left']) && isRecord(f['line'])))) return false;
     if (last !== undefined && last !== null && !(isRecord(last) && isPlace(last['at']) && isNumber(last['tick']))) return false;
     return Array.isArray(crafts) && crafts.length > 0 && crafts.every(isCraft) && Array.isArray(links) && links.every(isRecord) && Array.isArray(place) && place.length === crafts.length - 1 && isPlace(at);
   },
@@ -164,6 +165,7 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
   const firsts = v.crafts.map((_, i) => v.parts.find((p) => p.craft === i)!);
   const crafts = v.crafts.map((c, i) => craftDocOf(w.defs, v, i, w.held?.(v.id, c.craftId)));
   const switches = switchesOf(v);
+  const pumps = v.flows.flatMap(({ rate: _rate, settled: _settled, ...f }) => (f.line === undefined ? [] : [f]));
   return {
     format: 1,
     vesselId: v.id,
@@ -177,6 +179,7 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
     ...(v.surface === 'splashed' ? { afloat: true as const } : {}),
     ...(!v.crewAlive && crewAliveOf(v.parts) ? { crewLost: true as const } : {}),
     ...(switches ? { switches } : {}),
+    ...(pumps.length > 0 ? { pumps } : {}),
     batch: w.batch,
     stations: [],
   };
@@ -248,6 +251,7 @@ export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; d
   v.lightsOn = s.lights ?? false;
   v.throttle = s.throttle ?? 0;
   v.appliedControls.throttle = v.throttle;
+  v.flows = (doc.pumps ?? []).map((f) => ({ ...f, rate: 0, settled: doc.tick }));
 
   settleStored(v);
   computeMassProps(v);
