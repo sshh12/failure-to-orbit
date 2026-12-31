@@ -9,6 +9,7 @@
  * gets round to calling `run`, and nothing depends on how often it does.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { FrameRef } from '@/core/contracts/frames';
 import { WORLD_OWNER, type AccountId, type CrewId, type OwnerId, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
 import type { PersonDoc } from '@/core/contracts/person';
@@ -426,8 +427,17 @@ export class UniverseCore {
   effects: Effect[] = [];
   /** A host of real islands is attached (`UniverseHost`): it writes the islands' journals, in the order of its calls. */
   hostJournals = false;
-  /** Whoever keeps the towns (./settlements.ts); null: there are none. `hasRoom`: somebody can stand at `p`, in the axes of the body, with no module in their way. */
-  towns: { placedBy(accountId: AccountId): number; forget(id: SettlementId): void; hasRoom(bodyId: string, p: Vec3): boolean } | null = null;
+  /** Whoever keeps the towns (./settlements.ts); null: there are none. All places are in the axes of the body. */
+  towns: {
+    placedBy(accountId: AccountId): number;
+    forget(id: SettlementId): void;
+    /** Somebody can stand at `p` with no module in their way. */
+    hasRoom(bodyId: string, p: Vec3): boolean;
+    /** A module stands within `reach` of a point of the ground. The height there is not asked: it may not be known. */
+    standsNear(bodyId: string, dir: Vec3, reach: number): boolean;
+    /** Where a part of a module is now; null: there is no such module. */
+    frame(ref: Extract<FrameRef, { kind: 'part' }>): { bodyId: string; p: Vec3 } | null;
+  } | null = null;
   /** Set by that host. Null: rows are all there is, and a landed one is its footprint. */
   present: Present | null = null;
   /**

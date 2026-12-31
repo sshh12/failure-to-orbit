@@ -18,7 +18,7 @@ import { padsOf } from './pads';
 import { tow, type Tow } from './range';
 import { TPS, type VesselRec } from './records';
 import { removeVessel } from './removal';
-import { goHome, hasPeople, reachOf } from './rosterKeeper';
+import { goHome, hasPeople, reachOf, stallsOn } from './rosterKeeper';
 
 /** How long something may stand on a strip with nobody in it, ms. */
 const LEFT_MS = 60_000;
@@ -134,11 +134,19 @@ function roomAt(u: UniverseCore, body: string, p: Vec3, radius: number, but: rea
   const up = v3.normalize(p);
   for (const { body: on, strip } of stripsOf(u).all) if (on === body && offLine(strip.axis, p, up).side < strip.width / 2 + radius) return false;
   for (const pad of padsOf(u).values()) if (pad.bodyId === body && v3.dist(fixedPosition(pad.latitude, pad.longitude, v3.len(p)), p) < pad.mountRadius + radius) return false;
-  if (u.roster.near(body, p, radius, u.liveTick()).length > 0) return false;
+  if (u.roster.near(body, p, radius, u.liveTick()).length > 0 || u.towns?.standsNear(body, up, radius) === true) return false;
   return u.resting.nearFixed(body, p, radius + u.resting.widestOn(body)).every((id) => {
     const rec = u.vessels.get(id);
     return !rec || but.includes(rec) || v3.dist(standsAt(u, rec), p) > radius + reachOf(rec);
   });
+}
+
+/** Why nothing may be built that reaches `radius` about a point; null: it may. (What is left on a strip or on a stand is moved. A town cannot be.) */
+export function keptClear(u: UniverseCore, body: string, p: Vec3, radius: number): string | null {
+  const up = v3.normalize(p);
+  for (const { body: on, strip } of stripsOf(u).all) if (on === body && offLine(strip.axis, p, up).side < strip.width / 2 + radius) return `Too near a ${strip.role === 'landing' ? 'runway' : 'road'}: it has to stay clear`;
+  const home = stallsOn(u, body).find((h) => v3.dist(h.dir, up) * v3.len(p) < h.reach + radius);
+  return home ? `${home.name} has its place here` : null;
 }
 
 /** Somebody is on their way to a strip: it is cleared for them though nobody is connected, as for a goal that flies on alone. */

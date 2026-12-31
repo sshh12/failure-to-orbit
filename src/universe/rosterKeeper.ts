@@ -140,17 +140,24 @@ export function standsNear(u: UniverseCore, body: string, dir: Vec3, reach: numb
   });
 }
 
-/** The world's things that are at home on a body, whether the ground there is loaded or not. */
-export function homesOn(u: UniverseCore, body: string): { dir: Vec3; reach: number }[] {
-  return u.roster.entries.flatMap((e) =>
-    slotsOf(u, e).flatMap((s) => {
-      if (s.state !== 'home') return [];
-      const at = u.roster.homeInBody(e.id, s.k, u.liveTick());
-      const near = at ? { body: at.body, dir: v3.normalize(at.p) } : u.roster.groundDue(e.id, s.k);
-      return near?.body === body ? [{ dir: near.dir, reach: rowRadius(measureOf(u, e.vehicle)) }] : [];
-    }),
-  );
+interface Stall {
+  name: string;
+  dir: Vec3;
+  reach: number;
 }
+
+/** Where on a body place `k` of an entry is, whether the ground there is loaded or not: one, or none. */
+function stallOn(u: UniverseCore, body: string, e: RosterEntry, k: number): Stall[] {
+  const at = u.roster.homeInBody(e.id, k, u.liveTick());
+  const near = at ? { body: at.body, dir: v3.normalize(at.p) } : u.roster.groundDue(e.id, k);
+  return near?.body === body ? [{ name: nameOf(u, e), dir: near.dir, reach: rowRadius(measureOf(u, e.vehicle)) }] : [];
+}
+
+/** The world's things that are at home on a body. */
+export const homesOn = (u: UniverseCore, body: string): Stall[] => u.roster.entries.flatMap((e) => slotsOf(u, e).flatMap((s) => (s.state === 'home' ? stallOn(u, body, e, s.k) : [])));
+
+/** The places the world's things have on the ground of a body, also of those that are out. */
+export const stallsOn = (u: UniverseCore, body: string): Stall[] => u.roster.entries.flatMap((e) => ('at' in e.home ? slotsOf(u, e).flatMap((s) => stallOn(u, body, e, s.k)) : []));
 
 // -------------------------------------------------------------------------------------------------------- taken
 
@@ -223,6 +230,8 @@ export function eyeOfView(u: UniverseCore, view: View): Eye | null {
   if (craft !== null) {
     const row = findCraft(u, craft)?.rec;
     if (row) return placeOf(u, row);
+    const room = u.towns?.frame({ kind: 'part', craft, part: '' });
+    if (room) return { body: room.bodyId, p: room.p };
     const home = u.roster.find(craft);
     const at = home && u.roster.homeInBody(home.entry, home.k, u.liveTick());
     return at && { body: at.body, p: at.p };

@@ -9,12 +9,19 @@ import type { ServerMessage } from '@/core/contracts/wire';
 import { worldDefs, type WorldFiles } from '@/core/defs/world';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { vesselOf } from '@/sim/settlement/anchor';
+import { standing as shapeOf } from '@/sim/settlement/build';
+import { craftDocOf } from '@/sim/settlement/craft';
+import { makersFor } from '@/sim/settlement/makers';
+import { assembleVessel, seededCraftIds } from '@/sim/vessel';
 import { WorldRoster } from '@/sim/world/roster';
 import { bookFirst, bookingsOf, groundAbout, type Place } from '@/universe/bookings';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import type { UniverseHost } from '@/universe/host';
 import { padsOf } from '@/universe/pads';
 import { tow } from '@/universe/range';
+import { TPS } from '@/universe/records';
+import type { Settlements } from '@/universe/settlements';
 import type { Universe } from '@/universe/universe';
 import { makeRig, type Rig } from '../unit/server/rig';
 import { flatTerrain, loadLibrary } from '../unit/session/fixtures';
@@ -144,6 +151,27 @@ function standing(g: Game, id: string, on: string, at: { x: number; y: number; z
   const craft = { craftId: id, parent: null, ownerId: 'eve', vehicleId: 'pickup', name: id, command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0 };
   g.u.addPassive({ id, kind: 'ship', crafts: [craft], tick: g.u.liveTick(), bodyId: on, landed: true, r: at, v: v3.zero(), radius: 3, massKg: 2000, foot: { reach: new Array<number>(8).fill(2), on: [], by: [] } }, g.u.live.id);
 }
+/** A room of somebody's is set down there and made a town. What they read; null: it stands. */
+function built(g: Game, who: string, id: string, at: { lat: number; lon: number }): string | null {
+  const make = makersFor(defs);
+  const v = assembleVessel(defs, 'module-hab', { stagesAlreadyFired: 0, craft: { craftId: id, ownerId: who, joinedTick: 0, ids: seededCraftIds() } });
+  const doc = { ...craftDocOf(defs, v, 0), slot: null };
+  const up = dirFromLatLon(at.lat, at.lon);
+  const p = v3.scale(up, g.u.system.body(body).radius + LEVEL - shapeOf({ ...doc, p: [0, 0, 0], q: [0, 0, 0, 1] }, make).box[2]!);
+  const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, make);
+  vessel.id = id;
+  delete vessel.crafts[0]!.solo;
+  vessel.r = quat.rotate(g.host.frames.orientAt(body, g.u.liveTick() / TPS), vessel.anchor!.rFixed);
+  g.host.enter(vessel, body, g.u.liveTick());
+  const { towns } = g.a.core as unknown as { towns: Settlements };
+  const answer = towns.ask(who, null, { op: 'anchor', vesselId: id, settlement: null, slot: null });
+  return answer.ok ? null : answer.reason;
+}
+/** Metres from the port, east and north, as a place on its body. */
+const placeAt = (east: number, north: number): { lat: number; lon: number } => {
+  const { radius } = defs.bodies[body]!;
+  return { lat: AT.latDeg * DEG + north / radius, lon: AT.lonDeg * DEG + east / (radius * Math.cos(AT.latDeg * DEG)) };
+};
 const camera = (east: number, north: number): View => {
   const { radius } = defs.bodies[body]!;
   const lat = AT.latDeg * DEG + north / radius;
@@ -255,6 +283,22 @@ describe('one of the world\'s things', () => {
     await come(g, 'bob', { kind: 'place', place: 'quay' });
     expect(await come(g, 'bob', { kind: 'station', craft: 'carts#0' })).toMatchObject({ ok: true, craft: 'carts#0' });
     expect(v3.dist(pointOf(g, 'carts#0'), g.u.roster.homeInBody('carts', 0, g.u.liveTick())!.p)).toBeLessThan(0.1);
+  });
+
+  it('stays while somebody looks on from a room of a town near by', async () => {
+    const g = await game();
+    await come(g, 'ann', { kind: 'place', place: 'quay' });
+    expect(built(g, 'ann', 'hab', placeAt(3100, -1000))).toBeNull();
+    await come(g, 'ann', { kind: 'station', craft: 'carts#0' });
+    await gone(g, 'ann');
+    await come(g, 'bob', { kind: 'place', place: 'hangar' });
+    look(g, 'bob', { mode: 'follow', craft: 'hab' });
+    driven(g, 'carts#0', 3020, -1000);
+    await wait(g, 3 * IDLE);
+    expect(rowOf(g, 'carts#0')).toBeDefined();
+    look(g, 'bob', { mode: 'ride' });
+    await wait(g, 10);
+    expect(rowOf(g, 'carts#0')).toBeUndefined();
   });
 
   it('where something stands on its own place it goes to another empty one of the same kind, and what was at home there takes over its own', async () => {
@@ -408,6 +452,33 @@ describe('a strip', () => {
     expect(g.u.strips.wordOf('port', 'field')).toBeNull();
   });
 
+  it('what is left on it is put into nobody\'s town beside it', async () => {
+    const other = await left();
+    await come(other, 'bob', { kind: 'place', place: 'tower' });
+    await wait(other, 70);
+    const { x: lat, y: lon } = rowOf(other, 'planes#0')!;
+    const g = await left();
+    await come(g, 'bob', { kind: 'place', place: 'tower' });
+    expect(built(g, 'bob', 'hab', { lat, lon })).toBeNull();
+    await wait(g, 70);
+    const row = rowOf(g, 'planes#0')!;
+    expect(aside(g)).toBeGreaterThan(20);
+    expect(v3.dist(dirFromLatLon(row.x, row.y), dirFromLatLon(lat, lon)) * g.u.system.body(body).radius).toBeGreaterThan(row.radius);
+  });
+
+  it('no town is built on it, nor where a thing of the world has its place, whether that is there or out', async () => {
+    const g = await game();
+    await come(g, 'ann', { kind: 'place', place: 'hangar' });
+    expect(built(g, 'ann', 'hab-1', placeAt(20, 2000))).toMatch(/^Too near a runway/);
+    expect(built(g, 'ann', 'hab-2', placeAt(0, 1000))).toBe('Plane has its place here');
+    await come(g, 'ann', { kind: 'station', craft: 'planes#0' });
+    await gone(g, 'ann');
+    await come(g, 'bob', { kind: 'place', place: 'hangar' });
+    driven(g, 'planes#0', 0, 1500);
+    expect(built(g, 'bob', 'hab-3', placeAt(0, 1000))).toBe('Plane has its place here');
+    expect(built(g, 'bob', 'hab-4', placeAt(0, 1100))).toBeNull();
+  });
+
   it('nothing is taken from under somebody: they are asked for, and whoever comes reads why', async () => {
     const g = await game();
     await come(g, 'ann', { kind: 'place', place: 'hangar' });
@@ -451,6 +522,15 @@ describe('a place that is booked', () => {
     const stand = { body, lat: Math.asin(p.z / v3.len(p)), lon: Math.atan2(p.y, p.x) };
     expect(u.roster.homeInBody('planes', 0, u.liveTick())).toBeNull();
     expect(far(body, bookFirst(u, groundAbout(u, stand, 500), 'goal-2', span) as Extract<Place, { kind: 'point' }>, stand)).toBeGreaterThan(50);
+  });
+
+  it('nobody is sent down on the roofs of a town', async () => {
+    const g = await game();
+    await come(g, 'ann', { kind: 'place', place: 'hill' });
+    const about = placeAt(3300, -1000);
+    expect(built(g, 'ann', 'hab', about)).toBeNull();
+    const beside = bookFirst(g.u, groundAbout(g.u, { body, ...about }, 500), 'goal-1', { upMs: [g.u.up, g.u.up + 600_000] }) as Extract<Place, { kind: 'point' }>;
+    expect(v3.dist(dirFromLatLon(beside.lat, beside.lon), dirFromLatLon(about.lat, about.lon)) * g.u.system.body(body).radius).toBeGreaterThan(50);
   });
 
   it('of two who ask for later than a place can be held one has it, and is told until when', async () => {

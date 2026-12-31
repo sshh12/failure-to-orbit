@@ -196,7 +196,7 @@ export function* groundAbout(u: UniverseCore, { body, lat, lon }: { body: string
       const at = (c: number): [number, number] => [Math.cos((c * Math.PI) / 3) * ring * step, Math.sin((c * Math.PI) / 3) * ring * step];
       const [a, b] = [at(corner), at(corner + 1)];
       const dir = v3.normalize(v3.addScaled(v3.addScaled(v3.scale(middle, radius), east, a[0] + (b[0] - a[0]) * part), north, a[1] + (b[1] - a[1]) * part));
-      if (standsNear(u, body, dir, GROUND_NEEDED).length > 0 || homes.some((h) => v3.dist(h.dir, dir) * radius < GROUND_NEEDED + h.reach)) continue;
+      if (standsNear(u, body, dir, GROUND_NEEDED).length > 0 || u.towns?.standsNear(body, dir, GROUND_NEEDED) === true || homes.some((h) => v3.dist(h.dir, dir) * radius < GROUND_NEEDED + h.reach)) continue;
       yield { kind: 'point', body, lat: Math.asin(dir.z), lon: Math.atan2(dir.y, dir.x) };
     }
   }
