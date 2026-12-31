@@ -11,6 +11,7 @@ import { structureOf } from '../vessel';
 import { GROUND_GATE_MARGIN, groundGate, HAND_OVER_FROM, regimeAltitude, stableHeight, SURFACE_KIND_CEILING } from './environment';
 import { fixturesReady } from './fixtures';
 import type { IslandImpl } from './island';
+import { peopleNearGround, personSlot } from './persons';
 import type { Rec } from './members';
 import { posOf, velOf } from './reference';
 import { seatFor } from './seats';
@@ -78,7 +79,7 @@ function needsGround(island: IslandImpl, margin: number): boolean {
   const gate = gateAltitude(island) + margin;
   const ut = island.ut;
   for (const rec of island.active) if (memberNeedsGround(island, rec, ut, gate)) return true;
-  return false;
+  return peopleNearGround(island, gate);
 }
 
 /** The member has the ground of the island's body at `ut` (`IslandEnv.ground`): the body is home, or the member is within reach of it and the island has the ground for those that are. */
@@ -124,6 +125,8 @@ export function groundReady(island: IslandImpl): boolean {
   return terrainReady(island) && built;
 }
 
+const somethingHere = (island: IslandImpl): boolean => island.recs.length > 0 || island.persons.length > 0;
+
 function terrainReady(island: IslandImpl): boolean {
   const base = island.frames.base(island.bodyId);
   island.groundActive = false;
@@ -140,11 +143,11 @@ function terrainReady(island: IslandImpl): boolean {
       askGround(island);
       free = slotIn(island, bodySlot(island));
     }
-  } else if (island.recs.length > 0 && needsGround(island, 0)) {
+  } else if (somethingHere(island) && needsGround(island, 0)) {
     askGround(island);
     free = slotIn(island, bodySlot(island));
     island.groundActive = free;
-  } else if (island.groundBody !== null && (island.groundBody !== island.bodyId || island.recs.length === 0 || (island.tick % CONTROL_TICKS === 0 && !needsGround(island, island.deps.rules.terrain.requestRadarAltitude)))) {
+  } else if (island.groundBody !== null && (island.groundBody !== island.bodyId || !somethingHere(island) || (island.tick % CONTROL_TICKS === 0 && !needsGround(island, island.deps.rules.terrain.requestRadarAltitude)))) {
     dropGround(island);
   }
   // About an away body: a member that is not in the terrain regime is looked at at every look (`regimeLook`).
@@ -215,6 +218,7 @@ export function dispose(island: IslandImpl): void {
     island.policy.drop(`vessel:${rec.vessel.id}`);
     island.policy.drop(`impact:${rec.vessel.id}`);
   }
+  for (const { person } of island.persons) island.policy.drop(personSlot(person.account));
   island.impactHints.clear();
   dropGround(island);
 }

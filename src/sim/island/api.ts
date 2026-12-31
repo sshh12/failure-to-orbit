@@ -33,7 +33,7 @@ import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
 import type { IslandOpBody, IslandOpChecksum, UniverseRules } from '@/core/contracts/net';
-import type { PersonOp } from '@/core/contracts/person';
+import type { Person, PersonOp } from '@/core/contracts/person';
 import type { SettlementReport, SettlementState } from '@/core/contracts/settlement';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -385,7 +385,7 @@ export interface InputReceipt {
   reason?: string;
   /** The result of a command that was applied at once (an input stamped at or before the island's tick). */
   outcome?: CommandOutcome;
-  /** Events, operations and arrivals of an input that was applied at once (a staging command's, a destruct's). */
+  /** Events, operations, arrivals and deeds of an input that was applied at once (a staging command's, a destruct's). */
   report?: AdvanceReport;
   /** The vessel an account left by an `exit` applied at once: no seat says so any more. */
   left?: string;
@@ -615,6 +615,16 @@ export interface AdvanceReport {
    * second, unless it strikes harder. Absent in every other report, and in predict mode.
    */
   strikes?: ({ settlement: SettlementId } & Extract<SettlementReport, { report: 'strike' }>)[];
+  /**
+   * WHAT CAME OF WHAT PEOPLE DID, judged and done here already, each stamped with the tick it holds from: for the journal and for the
+   * replicas, who apply it and judge nothing. Absent when nobody did anything, and in predict mode.
+   */
+  deeds?: Extract<IslandInput, { kind: 'person' | 'joint' }>[];
+}
+
+/** Somebody in the island: on their feet, on a ladder, in a seat, falling. */
+export interface SomebodyHere {
+  readonly person: Readonly<Person>;
 }
 
 /** A run of ticks an island integrated: a `step()` from each of `first` ... `first + count - 1` (`AdvanceReport.stepped`). */
@@ -925,6 +935,13 @@ export interface Island {
    * always landed.
    */
   canonicalCut: boolean;
+  /**
+   * The island is made again from its journal, which has no word of how anybody walked: whoever moves by themselves is left alone,
+   * and nothing is judged. A setting of whoever replays, not state. `putPeople` ends it.
+   */
+  replays: boolean;
+  /** The replay is over: people are where their records have them, but who sits, or is on the way to a seat, is there already. */
+  putPeople(records: Iterable<Omit<Person, 'values'>>): void;
 
   member(vesselId: string): IslandMember | null;
 
@@ -1089,6 +1106,10 @@ export interface Island {
   stateOf(vesselId: string): { r: Vec3; v: Vec3 } | null;
   /** What carries a member at rest, by id in order: the members it stands on, and those it only leans on or touches from the side; none: the ground carries it. The authoritative island's to say. */
   carriersOf(vesselId: string): { on: string[]; by: string[] };
+  /** Who is in this island as a person, by their accounts. */
+  readonly persons: readonly SomebodyHere[];
+  /** The person of an account, or null: they are not here. */
+  person(accountId: string): SomebodyHere | null;
   /** Where an account sits in this island; null = nowhere. */
   seatOf(accountId: string): Seated | null;
   /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */

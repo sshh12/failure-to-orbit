@@ -115,8 +115,12 @@ function profileNumbered(island: IslandImpl, number: number): Profile | undefine
 /** Somebody else sits there. */
 const taken = (island: IslandImpl, vesselId: string, part: PartKey, item: string, account: string): boolean => {
   for (const s of island.seats.values()) if (s.accountId !== account && s.vesselId === vesselId && samePart(s.part, part) && s.item === item) return true;
-  return false;
+  return sitsThere(island, part, item, account);
 };
+
+/** Another person sits there, or is on their way: a station is theirs from the first step towards it. */
+export const sitsThere = (island: IslandImpl, part: PartKey, item: string, account: string): boolean =>
+  island.persons.some(({ person: { account: who, mode, hold } }) => who !== account && hold !== null && samePart(hold.key, part) && (mode === 'station' ? hold.item === item : hold.then?.do === 'station' && hold.then.item === item));
 
 /** Where an account sits down: the station named, or the first free one the craft is flown from, the crewed parts first. A string: why not. */
 export function freePlace(island: IslandImpl, rec: Rec, account: string, craft: number, key: PartKey | null, item: string | null): { part: number; item: string } | null | string {
@@ -278,10 +282,10 @@ export function channelsOf(island: IslandImpl, rec: Rec): ChannelSource | null {
   return channelsAt(v, profilesOf(island), seatFor(island, rec)?.station ?? null, (channel) => leverOf(v, channel));
 }
 
-/** Some account has a seat in the member's vessel. */
+/** Some account has a seat in the member's vessel, or walks in it. */
 export function seated(island: IslandImpl, rec: Rec): boolean {
   for (const seat of island.seats.values()) if (seat.vesselId === rec.vessel.id) return true;
-  return false;
+  return island.persons.some(({ person: { frame } }) => frame.kind === 'part' && rec.vessel.crafts.some((c) => c.craftId === frame.craft));
 }
 
 /** Who steers a member: the pilot at its helm, or, with nobody there, the goal that has a station it is flown from. */

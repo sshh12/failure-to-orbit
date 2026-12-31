@@ -232,7 +232,7 @@ function groundAt(island: IslandImpl, env: IslandEnv): Ground {
 
 const surfaceLists = new WeakMap<object, readonly SurfaceDef[]>();
 /** The surfaces in the order of their numbers. */
-function surfacesOf(island: IslandImpl): readonly SurfaceDef[] {
+export function surfacesOf(island: IslandImpl): readonly SurfaceDef[] {
   const library = island.deps.defs.surfaces;
   let list = surfaceLists.get(library);
   if (list === undefined) surfaceLists.set(library, (list = Object.values(library.classes)));
