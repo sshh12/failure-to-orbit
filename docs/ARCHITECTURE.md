@@ -313,7 +313,7 @@ journey is loaded in the same way before one gets there (W5).
 
 | Suite | Command | When |
 |---|---|---|
-| Types, boundaries, fast units | `npm run check` | every commit, and CI |
+| Types, boundaries, fast units | `npm run check`, or `node tools/dev/remote.mjs` for a commit | every commit, and CI |
 | All units, including slow ones | `npm run test:slow` | before a deploy |
 | Real server processes and Postgres | `npm run test:net` | changes to server, net or client |
 | Two browsers against the stack | `npm run e2e:multiplayer` | changes to the player's path |

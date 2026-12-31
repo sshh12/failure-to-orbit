@@ -101,6 +101,8 @@ describe('the menu on a device that cannot draw the world', { timeout: 60_000 },
     page.press('join-friend');
     await reads('Before your first launch');
     page.type('callsign', 'heron-1');
+    // (The menu waits 0.3 s for another letter before it asks for the name, by a real clock, which the world's outruns.)
+    await new Promise((resolve) => setTimeout(resolve, 400));
     await reads('Fly as HERON-1');
     page.press('callsign-confirm');
     await reads('To fly with MIRA-1', 'Azimuth 1 / Pathfinder', 'Solstice / Kestrel');

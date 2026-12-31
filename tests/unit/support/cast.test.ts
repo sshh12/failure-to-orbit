@@ -8,6 +8,7 @@ import { hullFaces, setOfForm } from '@/sim/support/set';
 import { placeSet, StepSupport, type Stand } from '@/sim/support/world';
 import { newClosest, newPiece, pieceDistance, SEGMENT, transformPiece, type Piece } from '@/sim/vessel/collide/convex';
 import { matrixOf } from '@/sim/support/set';
+import { timed } from '../../support/speed';
 import { form, newHit, part, query, sailing, surfaces, track, YARD } from './scene';
 
 const LIFT = 2.5;
@@ -117,7 +118,8 @@ describe('a line against the solids of a ship under way', () => {
     expect(down(-1.2)).toBe(false);
   });
 
-  it('costs less than a microsecond on a thing of 240 solids', () => {
+  /** A deck of 240 plates that lean every way, and 512 questions from just above it. */
+  const large = () => {
     const deck = form({ solids: Array.from({ length: 240 }, (_, i) => ({ kind: 'box' as const, at: [2 * (i % 16) - 15, 2 * Math.floor(i / 16) - 14, -0.1 - 0.02 * (i % 3)] as [number, number, number], size: [2, 2, 0.2] as [number, number, number], rotDeg: [i % 5, i % 7, 0] as [number, number, number], surface: 'steel' })) });
     const f = ship(0);
     const stand: Stand = { carrier: 0, at: () => f, placed: placeSet(setOfForm({ form: deck }, surfaces), 'deck', 'hull', [], v3.zero(), quat.identity(), () => () => null) };
@@ -125,14 +127,22 @@ describe('a line against the solids of a ship under way', () => {
     world.begin(0, null, [stand]);
     const hit = newHit();
     const asked = Array.from({ length: 512 }, (_, i) => query({ from: v3.add(f.o, quat.rotate(f.r, v3.new(14 * Math.sin(i), 13 * Math.cos(1.7 * i), 0.7))), dir: quat.rotate(f.r, v3.new(0, 0, -1)), reach: 1 }));
+    return { asked, meets: (q: (typeof asked)[number]) => world.cast(q, hit) };
+  };
+
+  it('meets a thing of 240 solids nearly everywhere over it', () => {
+    const { asked, meets } = large();
+    expect(asked.filter(meets).length).toBeGreaterThan(450);
+  });
+
+  timed('costs less than a microsecond on a thing of 240 solids', () => {
+    const { asked, meets } = large();
     let best = Infinity;
-    let met = 0;
     for (let round = 0; round < 60; round++) {
       const t0 = performance.now();
-      for (let k = 0; k < 4; k++) for (const q of asked) if (world.cast(q, hit)) met++;
+      for (let k = 0; k < 4; k++) for (const q of asked) meets(q);
       best = Math.min(best, (performance.now() - t0) / (4 * asked.length));
     }
-    expect(met).toBeGreaterThan(60 * 4 * 450);
     console.log(`a cast on 240 solids: ${(best * 1000).toFixed(3)} us`);
     expect(best * 1000).toBeLessThan(1);
   });
