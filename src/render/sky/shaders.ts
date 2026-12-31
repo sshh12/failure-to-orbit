@@ -789,7 +789,7 @@ fn sunDirect(bi: u32, selfIndex: u32, p: vec3f, n: vec3f, r: f32) -> vec3f {
 }
 
 /// Illuminance (lux, colour) on a horizontal surface element at radius r (normal n) of frame body bi from
-/// everything but the direct sun: sky irradiance table + planetshine.
+/// everything but the direct sun: sky irradiance table + planetshine, its beams and what the air scatters of them.
 fn surfaceAmbient(bi: u32, n: vec3f, r: f32) -> vec3f {
   let b = frame.bodies[bi];
   let muS = dot(n, b.sunDir.xyz);
@@ -799,11 +799,7 @@ fn surfaceAmbient(bi: u32, n: vec3f, r: f32) -> vec3f {
   if (layer >= 0 && rt > b.center.w) {
     e += textureSampleLevel(skyIrradianceLut, linearClamp, skyIrradianceUvFromRMuS(max(r, b.center.w), muS, b.center.w, rt), layer, 0.0).rgb;
   }
-  for (var k = 0u; k < 2u; k++) {
-    let sh = frame.shine[bi * 2u + k];
-    e += sh.illuminance.rgb * max(dot(n, sh.dir.xyz), 0.0);
-  }
-  return e;
+  return e + skyShineIrradiance(skyIrradianceLut, bi, r, n, e).e + shineOnLevel(transmittanceLut, bi, r, n, e);
 }
 
 /// Transmittance of the atmosphere of frame body bi between the probe and a point at radius rp with outward
@@ -971,7 +967,8 @@ fn missRadiance(d: vec3f, texelAngle: f32) -> vec3f {
         // In front of it lies the air of the way there, whose own light is the clear sky's.
         let muS = dot(nq, b.sunDir.xyz);
         let sky = textureSampleLevel(skyIrradianceLut, linearClamp, skyIrradianceUvFromRMuS(rLayer, muS, b.center.w, b.prevCenter.w), i32(b.fixedX.w), 0.0).rgb;
-        let base = sunDirect(bi, i, q, nq, rLayer) * (max(muS, 0.0) * exp(-frame.cloudFar.z)) + 0.5 * sky;
+        let beams = sunDirect(bi, i, q, nq, rLayer) * max(muS, 0.0) + shineOnLevel(transmittanceLut, bi, rLayer, nq, sky);
+        let base = beams * exp(-frame.cloudFar.z) + 0.5 * (sky + skyShineIrradiance(skyIrradianceLut, bi, rLayer, nq, sky).e);
         let front = min(air / max(atmosphereSunTransmittance(transmittanceLut, bi, rLayer, dot(d, nq)), vec3f(1e-6)), vec3f(1.0));
         L = mix(L, base / PI, (1.0 - open) * front);
       }

@@ -94,6 +94,8 @@ struct AtmoRay {
   mu: f32,       // cos(angle between the ray and the local vertical) at the start point
   ground: f32,   // 1 when the path ends on the reference sphere
   m: f32,        // metres of the body's sphere space per metre of the ray (1 for a sphere; see atmoRayShaped)
+  shineR: vec2f, // Rayleigh phase towards the eye of the light of the two bodies that shine on this one (frame.shine)
+  shineM: vec2f, // ... and Mie
 }
 
 /// Frame body bi as an ellipsoid (uniform fields shape0..3): x = R / a, y = R / c, z = 1 when it has a shape.
@@ -125,8 +127,15 @@ fn atmoToSphere(bi: u32, v: vec3f) -> vec3f {
 }
 
 fn atmoRay(bi: u32, d: vec3f) -> AtmoRay {
-  if (atmoShaped(bi)) { return atmoRayShaped(bi, d); }
-  return atmoRayFrom(bi, d, frame.bodies[bi].cameraUp.xyz, frame.bodies[bi].cameraUp.w, frame.bodies[bi].sunDir.w);
+  var ray: AtmoRay;
+  if (atmoShaped(bi)) { ray = atmoRayShaped(bi, d); } else { ray = atmoRayFrom(bi, d, frame.bodies[bi].cameraUp.xyz, frame.bodies[bi].cameraUp.w, frame.bodies[bi].sunDir.w); }
+  for (var k = 0u; k < 2u; k++) {
+    if (luminance(frame.shine[2u * bi + k].illuminance.rgb) <= 0.0) { continue; }
+    let c = dot(d, frame.shine[2u * bi + k].dir.xyz);
+    ray.shineR[k] = atmoPhaseR(c);
+    ray.shineM[k] = atmoPhaseM(c, frame.bodies[bi].mie.w);
+  }
+  return ray;
 }
 
 /// The ray of a body with a shape: traced in its sphere space (direction scaled and renormalised, the camera
@@ -245,6 +254,8 @@ fn atmoMultiScatter(ms: texture_2d_array<f32>, layer: i32, h: f32, muS: f32, top
 struct AtmoSample {
   direct: vec3f,   // singly scattered sunlight towards the eye per metre, cd / m^2 / m (no cloud shadow)
   multi: vec3f,    // multiply scattered light per metre
+  shine: vec3f,    // the light of the bodies that shine on this one, scattered once, per metre (no cloud shadow)
+  shineMulti: vec3f,   // ... and more than once
   ext: vec3f,      // extinction, 1 / m
 }
 
@@ -272,8 +283,27 @@ fn atmoSampleAt(trans: texture_2d_array<f32>, ms: texture_2d_array<f32>, bi: u32
   let psi = atmoMultiScatter(ms, layer, h, muS, frame.bodies[bi].prevCenter.w - rb) * others;
   var o: AtmoSample;
   o.direct = frame.sunIlluminance.rgb * sun * (m.scatR * phase.x + vec3f(m.scatM * phase.y));
-  o.multi = frame.sunIlluminance.rgb * psi * (m.scatR + vec3f(m.scatM));
+  let scat = m.scatR + vec3f(m.scatM);
+  o.multi = frame.sunIlluminance.rgb * psi * scat;
   o.ext = m.ext;
+  o.shine = vec3f(0.0);
+  o.shineMulti = vec3f(0.0);
+  let r = rb + max(h, 0.0);
+  let counts = LIGHT_COUNTS * luminance(o.direct + o.multi);
+  for (var k = 0u; k < 2u; k++) {
+    let sh = frame.shine[2u * bi + k];
+    if (luminance(sh.illuminance.rgb) <= 0.0) { continue; }
+    let once = m.scatR * ray.shineR[k] + vec3f(m.scatM * ray.shineM[k]);
+    // (The most it can be: no air on the way there, and more than any air scatters twice and over. By day no moon counts.)
+    if (luminance(sh.illuminance.rgb * (once + 0.5 * scat)) <= counts) { continue; }
+    let mu = dot(up, shineDirOn(bi, sh));
+    // The part of its disc over the horizon, in proportion to its height.
+    let horizon = rb / r;
+    let dip = sqrt(max(1.0 - horizon * horizon, 0.0));
+    let seen = saturate(0.5 + 0.5 * (mu + dip) / max(sh.illuminance.a * horizon, 1e-5));
+    if (seen > 0.0) { o.shine += sh.illuminance.rgb * once * atmosphereSunTransmittance(trans, bi, r, mu) * seen; }
+    o.shineMulti += sh.illuminance.rgb * scat * atmoMultiScatter(ms, layer, h, mu, frame.bodies[bi].prevCenter.w - rb);
+  }
   return o;
 }
 
@@ -368,7 +398,7 @@ fn atmoIntegrate(trans: texture_2d_array<f32>, ms: texture_2d_array<f32>, bi: u3
     }
     let o = atmoSampleAt(trans, ms, bi, layer, d, ray, sm, phase, mix(othersA, othersB, sm / ray.len));
     let dt = sNext - sPrev;
-    path.L += path.T * (o.direct + o.multi) * atmoSegment(o.ext, dt);
+    path.L += path.T * (o.direct + o.multi + o.shine + o.shineMulti) * atmoSegment(o.ext, dt);
     path.T *= exp(-o.ext * dt);
     sPrev = sNext;
   }

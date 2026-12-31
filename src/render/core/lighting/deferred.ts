@@ -219,7 +219,12 @@ ${AMBIENT_INPUT}
       }
     } else if (slot < 3u) {
       let sh = frame.shine[receiver * 2u + (slot - 1u)];
-      if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
+      // (Under a day's sky it counts for nothing, and comes in without a step: a highlight shows long before the light does.
+      // Beside the beam it does count: the beam leaves shadows. Water takes it by the rule of the near sheet of the sea.)
+      let shE = luminance(sh.illuminance.rgb);
+      let isWater = s.materialId == MATERIAL_WATER;
+      let counts = select(LIGHT_COUNTS * luminance(skyHorizontal), 1e-5 * luminance(sunE), isWater);
+      if (shE > counts) {
         // The other bodies hide the shining one by the overlap of their discs (the Moon
         // under a low orbit's horizon lights nothing).
         let shVis = shineVisibility(pos, sh);
@@ -227,18 +232,19 @@ ${AMBIENT_INPUT}
           lightOn = true;
           lightDir = sh.dir.xyz;
           lightE = sh.illuminance.rgb;
+          if (!isWater) { lightE *= saturate((shE - counts) / max(3.0 * counts, 1e-12)); }
+          if (receiver < MAX_BODIES && !isWater) { lightE *= atmosphereSunTransmittance(transmittanceLut, receiver, r, dot(upA, shineDirOn(receiver, sh))); }
           // The shadow of a beam: under a cloud what arrives has no direction. The baked occlusion (RT0.a) stands in for
           // the vessel's own parts where no cascade holds them, as it does for the probe; a closed cabin writes 0 and
           // receives none of the light.
-          // (Water has none: the near sheet of the sea, drawn forward, takes none either, and the two must meet.)
+          // (Water has none, and no air before its light: the near sheet of the sea, drawn forward, takes none either, and
+          // the two must meet.)
           var shade = 1.0;
-          if (s.materialId != MATERIAL_WATER) {
+          if (!isWater) {
             let nShade = shadowNormal(s, sh.dir.xyz);
             shade = sampleShineShadow(sh.dir.w, pos, nShade, pix, soft, select(1.0, min(dot(s.up, sh.dir.xyz), dot(nShade, sh.dir.xyz)), isGround), shVis);
           }
-          if (shade < 1.0 && bi >= 0) {
-            shade = mix(1.0, shade, cloudBeamShare(pos, bi, r, max(dot(s.up, sh.dir.xyz), 0.05), sh.dir.xyz));
-          }
+          if (all(sh.dir.xyz == shineDir)) { shade = mix(1.0, shade, shineOpen); }
           lightK = min(g.ao, shade) * shVis;
         }
       }
@@ -273,7 +279,10 @@ const AMBIENT_INPUT = /* wgsl */ `
   // terrain and water take the table, standard and cloth the probe, regolith the table on a body that
   // has one and the probe on an airless body.
   var amb: AmbientInput;
-  let skyShare = mix(0.35, 1.0, cl.x);
+  var skyShare = mix(0.35, 1.0, cl.x);
+  // The body that gives most of the light by night, once that counts beside the star's, and what the clouds leave open to it.
+  var shineDir = vec3f(0.0);
+  var shineOpen = 1.0;
   amb.skyIrradiance = vec3f(0.0);
   var skyHorizontal = vec3f(0.0);
   var hasSkyTable = false;
@@ -284,6 +293,16 @@ const AMBIENT_INPUT = /* wgsl */ `
     if (layer >= 0 && r < b.prevCenter.w) {
       let uv = skyIrradianceUvFromRMuS(max(r, bodyRadius), muS, bodyRadius, b.prevCenter.w);
       skyHorizontal = textureSampleLevel(skyIrradianceLut, linearClamp, uv, layer, 0.0).rgb;
+      if (s.materialId != MATERIAL_WATER) {
+        let shine = skyShineIrradiance(skyIrradianceLut, u32(bi), r, upA, skyHorizontal);
+        let e = luminance(shine.e);
+        if (e > 0.0) {
+          skyHorizontal += shine.e;
+          shineDir = shine.dir;
+          shineOpen = cloudBeamShare(pos, bi, r, max(dot(s.up, shineDir), 0.05), shineDir);
+          skyShare = mix(0.35, 1.0, mix(cl.x, shineOpen, e / luminance(skyHorizontal)));
+        }
+      }
     }
     // Under cloud about a third of the blue sky is still seen (between and beside the clouds), and the
     // cloud base adds its white light. Both are diffuse: no cast shadows, ambient occlusion applies.

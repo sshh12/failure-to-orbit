@@ -548,6 +548,47 @@ fn atmosphereSunTransmittance(lut: texture_2d_array<f32>, bodyIndex: u32, r: f32
   let uv = transmittanceUvFromRMu(rr, max(m, muHorizon), rb, rt);
   return textureSampleLevel(lut, linearClamp, uv, layer, 0.0).rgb;
 }
+
+/// A light beside another counts from this share of it on: half a step of an 8-bit picture.
+const LIGHT_COUNTS = 1.0 / 512.0;
+/// Direction to a body that shines on body 'i', in the sphere space of 'i': what its tables are parameterised by.
+fn shineDirOn(i: u32, sh: ShineLight) -> vec3f {
+  if (!bodyShaped(i)) { return sh.dir.xyz; }
+  return normalize(bodyToSphere(i, sh.dir.xyz));
+}
+/// What the air of a body scatters down of the light of the bodies that shine on it: 'e' = lux on level ground, 'dir' = unit
+/// direction (ROOT axes) to the one that most of it comes from.
+struct SkyShine { e: vec3f, dir: vec3f }
+/// ... of body 'i' at the radius r under the local vertical 'up' (both in its sphere space). The table of the star's sky
+/// ('atmosphere.skyIrradianceLut') read at the height of each: air scatters every light alike. 'star' = the star's own sky
+/// there, beside which a moon may count for nothing.
+fn skyShineIrradiance(lut: texture_2d_array<f32>, i: u32, r: f32, up: vec3f, star: vec3f) -> SkyShine {
+  var o = SkyShine(vec3f(0.0), vec3f(0.0));
+  let b = frame.bodies[i];
+  if (i32(b.fixedX.w) < 0 || r >= b.prevCenter.w) { return o; }
+  var most = 0.0;
+  for (var k = 0u; k < 2u; k++) {
+    let sh = frame.shine[2u * i + k];
+    if (luminance(sh.illuminance.rgb) <= LIGHT_COUNTS * luminance(star)) { continue; }
+    let uv = skyIrradianceUvFromRMuS(max(r, b.center.w), dot(up, shineDirOn(i, sh)), b.center.w, b.prevCenter.w);
+    let e = textureSampleLevel(lut, linearClamp, uv, i32(b.fixedX.w), 0.0).rgb * sh.illuminance.rgb / max(frame.sunIlluminance.rgb, vec3f(1e-6));
+    o.e += e;
+    if (luminance(e) > most) { most = luminance(e); o.dir = sh.dir.xyz; }
+  }
+  return o;
+}
+/// Lux on level ground of body 'i' from the beams of the bodies that shine on it, through its air ('lut' =
+/// 'atmosphere.transmittanceLut'; the rest as above).
+fn shineOnLevel(lut: texture_2d_array<f32>, i: u32, r: f32, up: vec3f, star: vec3f) -> vec3f {
+  var e = vec3f(0.0);
+  for (var k = 0u; k < 2u; k++) {
+    let sh = frame.shine[2u * i + k];
+    if (luminance(sh.illuminance.rgb) <= LIGHT_COUNTS * luminance(star)) { continue; }
+    let mu = dot(up, shineDirOn(i, sh));
+    if (mu > 0.0) { e += sh.illuminance.rgb * mu * atmosphereSunTransmittance(lut, i, r, mu); }
+  }
+  return e;
+}
 `;
 
 /**

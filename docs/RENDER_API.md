@@ -282,7 +282,7 @@ come from float64, and `altitudeAt()` of `atmosphere_common`. `length(center) - 
 | `brdf_terrain`, `brdf_regolith`, `brdf_water` | The surface models. A feature may replace them |
 | `eclipse` | `sunVisibility(pos, sunDir)`: every planet's shadow, night sides included |
 | `rings` | `ringSunTransmittance(pos, sunDir)` |
-| `atmosphere_common` | Table mappings, `altitudeAt`, `atmosphereSunTransmittance` |
+| `atmosphere_common` | Table mappings, `altitudeAt`, `atmosphereSunTransmittance`; `skyShineIrradiance`, `shineOnLevel` for what a moon or planet gives through the air |
 | `far_atmosphere` | `farShellTransmittance`, for something behind a planet's limb |
 | `shadows` | `sampleSunShadow`, `sampleSunShadowSoft`, `sampleSunShadowHard`; `sampleShineShadow` for the light of a moon or planet |
 | `shadow_pass` | `shadowPass.viewProj`, for casters |
@@ -399,6 +399,8 @@ let sun = frame.sunIlluminance.rgb * sunVisibility(pos, e)
   environment probe, which already contains the sky. Adding both lights the surface twice.
 - Planetshine: by night, where the star gives nothing, the cascades serve the brightest other body in the sky
   (`sampleShineShadow`; not on water). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
+  Where a body has air, that light passes it and the air scatters it as it does the star's: the beam is dimmed by the same
+  table, and what the sky gives of it (`skyShineIrradiance`) is ambient, so a shadow by moonlight is blue and not black.
 
 **Local lights.** Push a `LocalLight` in `prepare`: point, capsule (a line) or spot, intensity in candela. Push every
 lamp there is: the core drops the ones whose range is out of the picture and keeps 256, the brightest at the camera first,

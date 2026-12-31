@@ -29,7 +29,7 @@ import { registerCore, type CoreApi, type FullscreenPipelineDesc, type ManagedTa
 import { frameBodyIds } from './frame/bodies';
 import { chooseLights, LIGHT_GRID_FLOATS, packLightGrid } from './frame/lightGrid';
 import { RestTracker } from './frame/rest';
-import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildStandingPoses, buildVesselPoses, cameraBasis, frameShine, shineAtCamera, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
+import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildStandingPoses, buildVesselPoses, cameraBasis, frameShine, shineAtCamera, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, shineOnAir, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
 import { FRAME_UNIFORM_FLOATS, packFrameUniforms, type CloudShadowParams } from './frame/uniforms';
 import { AmbientOcclusion, type ContactShader, type ContactShadowParams } from './lighting/ao';
 import { DeferredLighting, RINGS_WGSL, SUN_LIT_FORMAT } from './lighting/deferred';
@@ -1259,6 +1259,10 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     const sunElevationSin = below ? v3.dot(v3.normalize(v3.sub(camera.positionRoot, below.body.rRoot)), sun.dirRoot) : undefined;
     // (Rule 12, round picture-stability 9: a sunlit body, the disc or a told surface - what is lit whichever side the camera sees.)
     const litBodyInView = litObjectInView(snapshot, camera, bodies, [], rh, rw / rh) || sunDiscInView || litHints.length > 0;
+    // What shines on this side of the bodies in place of the star, and on the air there.
+    const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
+    const skyInAir = inSpace ? 0 : depthInAir(camera.positionRoot, snapshot, defs);
+    const onAir = shineOnAir(shine, frameIds, snapshot, defs, camera, rw / rh);
     const metering = meter.evaluate({
       sunIlluminance: sunAtCamera,
       sunVisibility: meterSunVisibility,
@@ -1277,7 +1281,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       ...(sunInFrame !== undefined ? { sunInFrame } : {}),
       ...(sunElevationSin !== undefined ? { sunElevationSin } : {}),
       // Where the direct sun is nearly gone the sky is what lights the frame.
-      skyInAir: inSpace ? 0 : depthInAir(camera.positionRoot, snapshot, defs),
+      skyInAir,
+      ...(onAir ? { shine: onAir } : {}),
       sunDirectShare: meterSunVisibility * (0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2]),
       kind: camera.kind,
       exposureCompensation: camera.exposureCompensation,
@@ -1375,7 +1380,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     perf.cpuEnd('core.frame');
 
     // Shadow cascades are planned before prepare so features can cull against them.
-    const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
     const shadowTargets = runCpu('core.shadowPlan', () => shadows.update(frame, snapshot, camera, defs, shineAtCamera(shine, frameIds, snapshot, defs, camera.positionRoot)));
     if (shadows.nightLight) frame.shadowDirRoot = shadows.nightLight;
 
