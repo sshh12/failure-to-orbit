@@ -1,6 +1,6 @@
 {
  "description": "The milestones of lunar-direct observed by the session of createSession (the objectives observer of src/universe): ids, times and data as float64 bit patterns. Recorded by tests/unit/session/recordMilestones.ts.",
- "hash": "befae4d651b66e80",
+ "hash": "ca8608be0df39244",
  "steps": 585896,
  "milestones": [
   {
@@ -152,7 +152,7 @@
     "latitudeDeg": "4032cf9f86c1c585",
     "longitudeDeg": "c0635109792e515c",
     "mass": "41289669b5e3d02a",
-    "maxTempFraction": "3fdeedbe1e8ba4f7",
+    "maxTempFraction": "3fdeedbe272d0c1a",
     "met": "4066cc4444400000",
     "peakG": "400e86cc2790e396",
     "peakGDose": "0000000000000000",
@@ -437,7 +437,7 @@
     "latitudeDeg": "3fe52c03b6bef8ad",
     "longitudeDeg": "40376f9af0cd035f",
     "mass": "40d0c003b0586f5a",
-    "maxTempFraction": "3fd728d161b4b594",
+    "maxTempFraction": "3fd72a4b4bcaff77",
     "met": "4111f662eeeef000",
     "peakG": "400e86cc2790e396",
     "peakGDose": "0000000000000000",
@@ -471,7 +471,7 @@
     "latitudeDeg": "c03343eb0fc6583e",
     "longitudeDeg": "c04f030f558615c8",
     "mass": "40bdb54330df7551",
-    "maxTempFraction": "3fd72f23367b5354",
+    "maxTempFraction": "3fd7300a576bbe17",
     "met": "411b1e3ea2222000",
     "peakG": "400e86cc2790e396",
     "peakGDose": "0000000000000000",
@@ -511,7 +511,7 @@
     "latitudeDeg": "c0333ffd49b7cf50",
     "longitudeDeg": "c05012735f471d9c",
     "mass": "40bda2ea4c57530c",
-    "maxTempFraction": "3fd72faa825d3781",
+    "maxTempFraction": "3fd7308557d7a5ba",
     "met": "411b26bcd5555800",
     "peakG": "400e86cc2790e396",
     "peakGDose": "0000000000000000",

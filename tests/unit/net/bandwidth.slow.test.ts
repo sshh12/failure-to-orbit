@@ -556,6 +556,8 @@ describe('the budget against real frames, per scenario', () => {
       // this blob began with 0 and was carried as a state form since the sender's rule for that form: never replaced,
       // let go by the backlog rule, its "final outcome" delivered by the luck of the timing.)
       const whole: IslandOpMessage = { ...big, body: { op: 'outcome', slot: 0, outcomes: ['touchdown'], whole: true, member: blobOf(new Uint8Array(7656).map((_, i) => (1 + i * 31) & 0xff)) } };
+      // (Its size is stated, not a flight's: how even the turns of several members come out hangs on it.)
+      const piece: IslandOpMessage = { ...big, body: { op: 'outcome', slot: 0, outcomes: [], whole: true, member: blobOf(new Uint8Array(2120).map((_, i) => (1 + i * 31) & 0xff)) } };
       const lines: string[] = [];
       const SECONDS = 60;
       // (Beside ten vessels at 3 g the frames leave about 800 B a second: a loan filled to its cap is repaid in under a minute.)
@@ -564,7 +566,7 @@ describe('the budget against real frames, per scenario', () => {
       for (const [name, sample, members, island] of [
         ['the largest piece of the capsule', largestOf(capsule), 1, 0],
         ['the largest piece of the stack', big, 1, 0],
-        ['eight pieces of the stack', big, 8, 0],
+        ['eight pieces of 2.1 kB', piece, 8, 0],
         ['the stack of 42 parts whole', whole, 1, 0],
         ['the largest piece of the stack, beside ten vessels at 3 g', big, 1, 1],
       ] as const) {
