@@ -69,13 +69,8 @@ describe('with a load on the hoist', () => {
   /** What the hands do to it, by the seconds since they took it; null: they have let go. */
   const tumbled = (t: number): Descent['hand'] => (t < 4 ? { yaw: 0.8, pitch: -0.5 } : null);
   const nudged = (t: number): Descent['hand'] => (t < 3 ? { yaw: t < 1.5 ? 0.4 : -0.4 } : null);
-  it.each([
-    ['tumbles it 12 km up', 0, 12_000, tumbled],
-    ['tumbles it 6 km up', 2, 6000, tumbled],
-    ['tumbles it 3 km up, where it then flies far past the spot', 1, 3000, tumbled],
-    ['moves it 700 m up', 3, 700, nudged],
-    ['moves it 200 m up', 4, 200, nudged],
-  ] as const)('lands whole when somebody %s while it brakes, and gives it back', { timeout: 200e3 }, (_what, i, height, hands) => {
+  /** Start `i`, taken by `hands` once it brakes under `height` m, and given back 6 s later. */
+  function handedOver(i: number, height: number, hands: (t: number) => Descent['hand']): Descent {
     const { ship } = laden(i);
     let since = Infinity;
     let isBack = false;
@@ -89,9 +84,25 @@ describe('with a load on the hoist', () => {
       }
       return false;
     });
-    expect(isBack, flown(ship)).toBe(true);
-    expect(stands(ship), flown(ship)).toBe(true);
-    expect(inHoist(ship)).toBe(true);
+    expect(isBack, `${i} ${flown(ship)}`).toBe(true);
+    return ship;
+  }
+
+  // (This lander needs some 20 s to right itself after such a tumble, and falls more than a kilometre meanwhile: from much lower nothing saves it.)
+  it.each([12_000, 6000, 3000])('lands whole from ten starts out of ten when somebody tumbles it %i m up while it brakes, and gives it back', { timeout: 400e3 }, (height) => {
+    for (let i = 0; i < 10; i++) {
+      const ship = handedOver(i, height, tumbled);
+      expect(stands(ship), `${i} ${flown(ship)}`).toBe(true);
+      expect(inHoist(ship), String(i)).toBe(true);
+    }
+  });
+
+  it.each([700, 200])('lands whole when somebody only nudges it %i m up, where it could not right itself from a tumble', { timeout: 400e3 }, (height) => {
+    for (let i = 0; i < 10; i++) {
+      const ship = handedOver(i, height, nudged);
+      expect(stands(ship), `${i} ${flown(ship)}`).toBe(true);
+      expect(inHoist(ship), String(i)).toBe(true);
+    }
   });
 
   it('is delivered from the pad: one order, and it stands on the Moon with the load on the hoist', { timeout: 400e3 }, async () => {

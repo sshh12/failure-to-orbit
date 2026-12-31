@@ -3,10 +3,10 @@
  * and what it can do (`capabilitiesOf`, once per combination of parts). Burns come from the readout the player sees (`stagingInfo`): the
  * card and the staging panel cannot disagree.
  */
-import type { LinkJoin } from '@/core/contracts/assembly';
 import type { DefLibrary, DockingPortModuleDef, PartDef } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Capabilities, PlanState, SeenPort } from '@/core/contracts/plan';
+import type { LinkJoin } from '@/core/contracts/assembly';
 import { VACUUM, type VesselEnvironment } from '@/core/contracts/simInternal';
 import { G0 } from '@/core/math/scalar';
 import { hashU32 } from '@/core/math/hash';
