@@ -5,6 +5,8 @@
  * does the local stack (host processes), so both run the same artefact type.
  *
  *   node deploy/build/build-server.mjs --out=<dir>     writes <dir>/main.mjs and prints { out, bundleHash, bytes, built }
+ *     --vessel-codec=<n>   the same program flying another version of the vessel's format: what a local stack puts in the
+ *                          place of its game to rehearse a deploy that ends the flights of the one before it
  *
  * Deterministic: the same sources and lockfile give the same bytes (no timestamps, no absolute paths in the
  * output), which is what lets CI's buildId equal Railway's. A no-op when <dir>/main.mjs already holds the
@@ -22,6 +24,19 @@ if (!outArg) {
   console.error('usage: node deploy/build/build-server.mjs --out=<dir>');
   process.exit(2);
 }
+const codec = process.argv.slice(2).map((a) => /^--vessel-codec=(\d+)$/.exec(a)?.[1]).find((n) => n !== undefined);
+/** (The constant alone: everything else of the bundle is the commit's.) */
+const flyingAnother = {
+  name: 'flying-another',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]src[\\/]sim[\\/]vessel[\\/]codec\.ts$/ }, ({ path: file }) => {
+      const source = fs.readFileSync(file, 'utf8');
+      const contents = source.replace(/^export const CODEC_VERSION = \d+;$/m, `export const CODEC_VERSION = ${codec};`);
+      if (contents === source) throw new Error(`build-server: ${file} states no other CODEC_VERSION than ${codec}`);
+      return { contents, loader: 'ts' };
+    });
+  },
+};
 const outDir = path.resolve(repoRoot, outArg.slice('--out='.length));
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -39,6 +54,7 @@ const result = await build({
   logLevel: 'warning',
   // pg's optional native binding is never used (pure JavaScript client).
   external: ['pg-native', 'cloudflare:sockets'],
+  plugins: codec === undefined ? [] : [flyingAnother],
   // The bundled CommonJS dependencies call require() for Node built-ins.
   banner: { js: "import { createRequire as __ftoCreateRequire } from 'node:module'; const require = __ftoCreateRequire(import.meta.url);" },
 });

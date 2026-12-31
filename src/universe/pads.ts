@@ -434,7 +434,7 @@ function tellSite(u: UniverseCore, siteId: string, why: LaunchDelay['kind'] | nu
 export function serveQueue(u: UniverseCore, siteId: string, clockId: string): void {
   const clock = u.clockOf(clockId);
   if (!clock) return;
-  for (let guard = 0; guard < 1000; guard++) {
+  for (let guard = 0; guard < 1000 && !u.launchesHeld; guard++) {
     const tick = u.tickOf(clock);
     // (Who is there: a request whose session has lost its socket keeps its place and is passed over, N7.)
     const left = waiting(u, siteId, clockId).filter((q) => !absent(u, q));
@@ -613,6 +613,7 @@ function seatWarmed(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
   const pilot = entry ? u.pilot(entry.principal) : undefined;
   // (`dropQueued` frees the booking of the request it ends.)
   if (entry === null) return freeBooking(u, pad, interval);
+  if (u.launchesHeld) return;
   if (!clock || !pilot) return dropQueued(u, entry, 'The launch could not be seated');
   const tick = u.tickOf(clock);
   // (A clock that warps may have run past the ticks that were booked: the pad is booked anew where the clock is.)
@@ -649,12 +650,14 @@ export function admitLaunch(u: UniverseCore): { ok: true } | { ok: false; reason
   return capAllowsLaunch(u);
 }
 
-/** Why an account may not have this vehicle stood on any pad, or null: its kind, its class, the slots of the account. */
-export function padRefusal(u: UniverseCore, accountId: AccountId, facts: VehicleFacts, load?: SpawnRequest['load']): string | null {
+/** Why no pad takes this vehicle, whoever asks, or null: its kind, its class. */
+export function unfitForPads(u: UniverseCore, facts: VehicleFacts): string | null {
   if (!fliesFromPad(u.defs.vehicles[facts.vehicleId])) return 'This vehicle does not fly from a launch pad';
-  if (classOf(u, facts) === null) return 'No pad class takes this vehicle';
-  return launchRefusal(u, accountId, facts.vehicleId, load);
+  return classOf(u, facts) === null ? 'No pad class takes this vehicle' : null;
 }
+
+/** Why an account may not have this vehicle stood on any pad, or null: the vehicle itself, the slots of the account. */
+export const padRefusal = (u: UniverseCore, accountId: AccountId, facts: VehicleFacts, load?: SpawnRequest['load']): string | null => unfitForPads(u, facts) ?? launchRefusal(u, accountId, facts.vehicleId, load);
 
 /**
  * A pilot asks to launch (the wire's `spawn`). Seated at once when a pad of the class has a slot free

@@ -15,11 +15,12 @@
  *   report.ts       the report under way                             links.ts       reach and connectivity
  *   carriers.ts     what moves under others, and its load            fixtures.ts    settlements near the island
  *   persons.ts      people, stepped after the vessels                rewind.ts      a late input at its stamp
- *   watch.ts        who is close to an outcome of the server's
+ *   watch.ts        who is close to an outcome of the server's       walks.ts       people's last steps, to be taken again
  * beside armed.ts, docking.ts, far.ts, ops.ts, codec.ts and state.ts.
  *
  * Nothing here reads a clock, a socket or storage. Time moves only through `step` and `advanceTo`.
  */
+import type { Offer } from '@/core/contracts/control';
 import type { IslandOpChecksum } from '@/core/contracts/net';
 import type { Person } from '@/core/contracts/person';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -50,6 +51,9 @@ import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './refe
 import { emptyReport } from './report';
 import { type Somebody, putPeople, somebody } from './persons';
 import type { Seat } from './seats';
+import { offersFor } from './uses';
+import type { Doorway } from './doorways';
+import type { Shown } from '../person/offers';
 import type { Surroundings } from './surroundings';
 import { inputOfWord, type SeatWord, type StationWord, wordOf } from './wire';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
@@ -58,6 +62,7 @@ import { TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
 import { Supports } from './supports';
 import type { Shadow } from './twins';
 import { thresholdWatch } from './watch';
+import { Walks } from './walks';
 import { weldable } from './welds';
 
 /** What is not in `Island` is for the files of this directory: nobody else names this class (`createIsland`). */
@@ -94,6 +99,10 @@ export class IslandImpl implements Island {
   persons: readonly Somebody[] = [];
   /** What they move among (./surroundings.ts), made when somebody first comes. Not state. */
   around: Surroundings | null = null;
+  /** Their last steps (./walks.ts). Not state. */
+  readonly walks = new Walks();
+  /** The doors that shut behind people (./doorways.ts). Not state: after a restart one stands open until somebody comes by. */
+  readonly doorways = new Map<string, Doorway>();
   replays = false;
   /** Where they stand in the tick under way (./fixtures.ts). Not state. */
   standing: Ground | null = null;
@@ -240,6 +249,10 @@ export class IslandImpl implements Island {
   putPeople(records: Iterable<Omit<Person, 'values'>>): void {
     this.replays = false;
     putPeople(this, records);
+  }
+
+  offers(accountId: string, shown: Shown | null = null): Offer[] {
+    return offersFor(this, accountId, shown);
   }
 
   seatOf(accountId: string): Seat | null {

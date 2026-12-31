@@ -60,7 +60,7 @@ import { seatOf } from '../link/enter';
 import { handOver } from '../link/handlers';
 import { Documents } from './documents';
 import { partFrame, type Drawn } from './frames';
-import { ownBodyFor } from './personRing';
+import { ownBodyFor, type PersonRing } from './personRing';
 import { Onlooker } from './viewer';
 
 export interface NetSessionOptions {
@@ -374,6 +374,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** The relevant set and the public census, merged (`stores.census`), and the solid/echo rule (`classify` of ./census). */
   readonly census: ClientCensus;
   readonly replica: PredictingReplica;
+  /** The player's own body on foot, and what is drawn beside its place while a correction fades (`offset`). */
+  readonly ownBody: PersonRing;
   /** The link the session flies on, and its session layer. */
   readonly link: ClientLink;
   readonly client: ClientSession;
@@ -642,7 +644,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
-    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island }) });
+    this.ownBody = ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island });
+    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: this.ownBody });
     this.plan = new Planning(this.frames);
     this.documents = new Documents({ now: () => this.scheduler.now(), makers: makersFor(opts.defs), small: opts.small ?? false, want: (docs) => this.client.want(docs), arrived: (kind, id) => {
       if (kind === 'structure') this.near.arrived(id);
@@ -2531,7 +2534,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         if (m.what === 'resync' && this.resyncStanding !== null) this.resyncStanding.deadlineMs = Math.min(this.resyncStanding.deadlineMs, this.scheduler.now() + m.retryAfterMs);
         return;
       case 'personKey':
-        if (m.person.account === this.accountId) this.replica.bodyKey(m);
+        if (m.person.account === this.accountId) this.replica.bodyKey(m, new Set([...this.inputOwn].flatMap(([seq, { own }]) => (seq > m.heard ? [own] : []))));
         this.touch();
         return;
       case 'ships':

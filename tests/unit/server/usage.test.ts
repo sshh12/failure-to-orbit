@@ -98,7 +98,8 @@ describe('the cost numbers', () => {
       { route: 'documents', usedBytes: 1.2e9, budgetBytes: 2e9, refused: 0, spentDaysInWeek: 0, whenSpent: 'x' },
       { route: 'api', usedBytes: 1e9, budgetBytes: 1e9, refused: 12, spentDaysInWeek: 1, whenSpent: 'y' },
     ];
-    const t = triggersOf({ mainThreadUtilisation: 0.02, shardBusy: 0.61, online: 20, admissionCap: 20, refusedFull: 3, publisherStretchedS: 0, publisherReaders: 12, passive: 100, objectCap: 50_000, pressureStart: 0.7, databaseBytes: null, cost, budgets });
+    const unknown = { passP95Ms: null, load: { passMs: 16, memoryShare: 0.8 }, memory: null, isolateHeap: null, asleepBytes: null, aloneS: null, forcedRests: 0, groundWaits: null, goals: null, setAside: null, usdPerHourWithout: null };
+    const t = triggersOf({ ...unknown, mainThreadUtilisation: 0.02, shardBusy: 0.61, online: 20, admissionCap: 20, refusedFull: 3, publisherStretchedS: 0, publisherReaders: 12, passive: 100, objectCap: 50_000, pressureStart: 0.7, databaseBytes: null, cost, budgets });
     const by = Object.fromEntries(t.map((x) => [x.name, x]));
     expect(by.main_thread_utilisation).toMatchObject({ value: 0.02, threshold: 0.5, met: false });
     expect(by.shard_busy!.met).toBe(true);
@@ -110,9 +111,12 @@ describe('the cost numbers', () => {
     expect(by.egress_documents_today).toMatchObject({ value: 0.6, met: false });
     expect(by.egress_api_today!.met).toBe(true);
     // A lifted cap has no share to show.
-    expect(triggersOf({ mainThreadUtilisation: null, shardBusy: null, online: 3, admissionCap: null, refusedFull: 0, publisherStretchedS: 700, publisherReaders: 900, passive: null, objectCap: null, pressureStart: null, databaseBytes: 5e9, cost, budgets: [] }).filter((x) => x.met).map((x) => x.name)).toEqual(['publisher_stretched_s', 'database_bytes']);
+    expect(triggersOf({ ...unknown, mainThreadUtilisation: null, shardBusy: null, online: 3, admissionCap: null, refusedFull: 0, publisherStretchedS: 700, publisherReaders: 900, passive: null, objectCap: null, pressureStart: null, databaseBytes: 5e9, cost, budgets: [] }).filter((x) => x.met).map((x) => x.name)).toEqual(['publisher_stretched_s', 'database_bytes']);
+    // A server that sleeps with a gigabyte, or lies awake for nobody, is a fault each.
+    expect(triggersOf({ ...unknown, asleepBytes: 1e9, aloneS: 4000, usdPerHourWithout: 0.02, mainThreadUtilisation: null, shardBusy: null, online: 0, admissionCap: 60, refusedFull: 0, publisherStretchedS: 0, publisherReaders: 0, passive: null, objectCap: null, pressureStart: null, databaseBytes: null, cost, budgets: [] }).filter((x) => x.met).map((x) => x.name)).toEqual(['usd_per_hour_without_people', 'asleep_memory_bytes', 'awake_without_people_s']);
+    const quiet = { leaving: null, door: { online: 3, watching: 1, cap: 60, shut: null, waiting: 0, refused: 0, perAddress: 12 }, dayLines: [], universeLines: [] };
 
-    const text = opsText({ role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', idle: [], memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, held: null, setAside: { now: [], kept: 0 } });
+    const text = opsText({ ...quiet, role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', idle: [], memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, held: null, setAside: { now: [], kept: 0 } });
     expect(text).not.toMatch(/HELD|SET ASIDE/);
     for (const line of CANNOT_SEE) expect(text).toContain(line);
     expect(text).toContain('NOT a billed number');
@@ -121,9 +125,11 @@ describe('the cost numbers', () => {
     expect(CANNOT_SEE.join(' ')).toMatch(/Postgres.*shell.*dump.*volume.*buckets.*other project/);
 
     // What the operator must act on stands above the numbers: flights held for the database and why, ships the last start could not read.
-    const page = (o: Pick<Parameters<typeof opsText>[0], 'held' | 'setAside'>): string => opsText({ role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', idle: [], memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, ...o });
+    const page = (o: Pick<Parameters<typeof opsText>[0], 'held' | 'setAside'>): string => opsText({ ...quiet, role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', idle: [], memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, ...o });
     expect(page({ held: { why: 'a batch could not be written', attempts: 40, error: 'could not extend file: No space left on device', forS: 21.4 }, setAside: { now: [], kept: null } })).toContain('HELD FOR THE DATABASE for 21 s: a batch could not be written (attempt 40)\n  the database says: could not extend file: No space left on device');
     expect(page({ held: null, setAside: { now: [{ table: 'parked', key: 'v-7', error: 'cut short', vessels: ['v-7'], back: [] }], kept: 3 } })).toContain('ROWS SET ASIDE: 3 kept, 1 at this start\n  parked v-7, ships gone v-7, put back none: cut short');
+    // A server that waits for ships before it goes names them.
+    expect(opsText({ ...quiet, leaving: { wanted: '16.11', forS: 30, atMostS: 600, underWay: [{ vesselId: 'v-1', name: 'Ann', why: 'thrust' }] }, role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', idle: [], memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, held: null, setAside: { now: [], kept: 0 } })).toMatch(/IT LEAVES .* in 570 s at the latest.*\n {2}Ann \(v-1\): thrust/);
 
     const prom = metricsText([
       { name: 'fto_online', help: 'Sessions.', type: 'gauge', samples: [{ value: 3 }] },
@@ -138,7 +144,7 @@ describe('the settings', () => {
   it('a lifted admission cap is refused at the start unless the operator switch is on; the stage-0 numbers are the defaults', () => {
     const env = { DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '0' };
     const s = settingsFromEnv(env);
-    expect(s.admissionCap).toBe(20);
+    expect(s.admissionCap).toBe(60);
     expect(s.pub).toMatchObject({ pollS: 4, pollMaxS: 30, requestBudget: 50, refuseFactor: 4, bytesPerDay: 2e9 });
     expect(s.api.bytesPerDay).toBe(0.5e9);
     expect(s.prices).toEqual({ vcpuMonth: 20, gbMonth: 10, egressGb: 0.05, monthHours: 730 });

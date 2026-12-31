@@ -143,7 +143,8 @@ On foot there is one verb, **Use** (W3). Things offer what can be done with them
 input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
-is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. A plan is a list of
+is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
+thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`). A plan is a list of
 **legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
 key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
 mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
@@ -246,7 +247,7 @@ set aside and logged; it must never keep the universe from opening.
 |---|---|
 | protocol | pages load anew |
 | tables | wiped (from the day the live town stands: migrated step by step) |
-| island and vessel bytes | islands that cannot be read are dropped; each vessel goes back to its document |
+| island and vessel bytes | the server before waits up to ten minutes for ships under way; then islands that cannot be read are dropped, and each vessel goes back to its document |
 | each kind of document | read by the definitions of the day |
 
 What rests or coasts is a **document** (`src/universe/documents.ts`): JSON that names a ship's vehicle and says only what differs from it,
