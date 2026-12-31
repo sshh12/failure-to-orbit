@@ -50,7 +50,7 @@ import type { PartChannels } from './form';
 import type { ChuteEnvelope, ModuleState } from './modules';
 import type { LendPolicy, Presence, TargetRef, TimeOffer, TimeView } from './net';
 import type { LocalSession, SessionDebug } from './session';
-import type { ViewerSnapshot } from './viewer';
+import type { PersonSnapshot, ViewerSnapshot } from './viewer';
 
 // ------------------------------------------------------------------------------------------------ orbits
 
@@ -969,6 +969,8 @@ export interface SimSnapshot {
   followedVesselId: string | null;
   /** Who looks, and from where, when it is nobody who is there. Absent from the picture of a player: they sit in `activeVesselId`. */
   viewer?: ViewerSnapshot;
+  /** Whoever is about and can be seen, on foot or in a seat, oneself included; absent: a session that has no people. */
+  people?: readonly PersonSnapshot[];
   /** Controls actually applied this step (after SAS, fine-control scaling and clamping). */
   appliedControls: ControlInputs;
   navball: NavballState;

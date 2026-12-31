@@ -64,6 +64,7 @@ import { LaneExecutor } from './lanes';
 import { WantedOut } from './out/documents';
 import { IslandOut, SlowOut } from './out/island';
 import { NearOut } from './out/near';
+import { PersonsOut } from './out/persons';
 import { Beat, type Out, type ShardSession } from './out/out';
 import { RecordsOut } from './out/records';
 import { seedVessels } from './seed';
@@ -293,6 +294,8 @@ export class ShardCore {
   private readonly hostCmds = new Map<string, Map<number, number>>();
   /** Per account, the host's number of each lever sample the island took -> the client's own number of it (the newest `HOST_SEQS_KEPT`). */
   private readonly hostSeqs = new Map<string, Map<number, number>>();
+  /** The client's number of the newest sample of its hands that was dealt with, whatever came of it. */
+  private readonly heard = new WeakMap<ShardSession, number>();
   /**
    * THE ACCOUNTS WITH NO SESSION, by the up-time their last one ended (`lost`, not taken over): THEIR `hostSeqs` AND
    * `hostCmds` GO ONCE THE RECONNECT GRACE HAS PASSED WITH NONE BACK (`forgetGone`; review 2's finding 9: they were kept for
@@ -691,7 +694,7 @@ export class ShardCore {
     this.records = new RecordsOut(this.port, stream);
     this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
     this.towns.onChange = (change) => this.wantedOut.changed(change);
-    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new SlowOut(stream), this.records];
+    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits), new PersonsOut(stream, () => this.rules.limits, (s) => this.heard.get(s) ?? 0), new SlowOut(stream), this.records];
     return stream;
   }
 
@@ -1055,14 +1058,16 @@ export class ShardCore {
     switch (m.type) {
       case 'input': {
         const pilot = u.pilots.get(s.accountId);
-        if (!pilot || pilot.vesselId === null) {
+        const newest = m.samples.at(-1);
+        if (newest !== undefined) this.heard.set(s, newest.seq);
+        if (!pilot || (pilot.vesselId === null && !this.host.walks(s.accountId))) {
           this.inputCounts.noSeat += m.samples.length;
           for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq, reason: 'refused' });
           return;
         }
         this.flown(s);
         for (const sample of m.samples) {
-          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId, station: sample.station, controls: sample.controls }, sample.applyTick);
+          const r = this.host.input(s.accountId, { kind: 'sample', vesselId: pilot.vesselId ?? '', station: sample.station, controls: sample.controls }, sample.applyTick);
           // WRITTEN, THEN TOLD: the acknowledgement promises an applied tick, so it waits for the batch that holds
           // the input's journal row (`Told`: the batch still to be made counts). It is told in the CLIENT's
           // number of the input: the host numbers an account's inputs itself, commands included.

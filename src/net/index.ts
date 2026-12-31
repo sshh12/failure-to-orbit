@@ -45,6 +45,7 @@ export {
 export type { HotCodec } from './codec/hot';
 export { FRACTION_SCALE, InputAckFrame, InputFrame, IslandDeltaFrame, IslandKeyFrame, KELVIN_SCALE } from './codec/island';
 export { NearFrame } from './codec/near';
+export { PERSON_MODES } from './codec/people';
 export { Gen } from './codec/schema';
 
 // Transports.

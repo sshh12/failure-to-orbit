@@ -27,12 +27,13 @@ import { fixedPosition } from '@/sim/frames/bodyFrames';
 import { IslandEnv } from '@/sim/island';
 import { makeOrbit } from '@/sim/orbit';
 import { vesselOf } from '@/sim/settlement/anchor';
+import type { ReachInput } from '@/sim/assembly/types';
 import { assemblyOf, bodyOf, overlap, standing, type Makers, type Standing } from '@/sim/settlement/build';
 import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
-import { advanceTo, asFilled, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, type Town } from '@/sim/settlement/state';
+import { advanceTo, asFilled, carryOver, jointAt, makeTown, newState, openness, setDrive, siteDaylight, townReach, type Town } from '@/sim/settlement/state';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { accessOf, findCraft, ownersBehind } from './access';
@@ -1001,6 +1002,12 @@ export class Settlements implements Settled {
   hasRoom(bodyId: string, p: Vec3): boolean {
     const { person } = this.u.rules;
     return !person || !blocked(onFeet(person, p), this.modulesNear(bodyId, p, person.size.h));
+  }
+
+  rooms(craft: CraftId): ReachInput | null {
+    const on = this.u.carriers.of(craft);
+    const inside = on?.kind === 'settlement' ? this.inside(on.settlement) : null;
+    return inside && townReach(inside.town, inside.state, 'air', this.u.up);
   }
 
   /** Where a part of a module is, or one moving piece of it, now. */

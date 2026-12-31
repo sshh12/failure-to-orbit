@@ -28,12 +28,14 @@ export interface PersonSnapshot {
   own: boolean;
   mode: PersonMode;
   frame: FrameRef;
+  /** Of the soles (hips in a seat and afloat): x ahead, y left, z up. */
   poseRoot: Pose;
   /** In the frame, m/s: the gait. */
   velocity: { x: number; y: number; z: number };
   look: Record<string, string>;
   suit: string | null;
   helmet: boolean;
+  /** Rad: clockwise from above from the frame's zero direction, and up from level. */
   heading: number;
   pitch: number;
   /** Body axes in the frame while afloat. */

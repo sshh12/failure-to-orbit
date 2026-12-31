@@ -38,7 +38,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, type ClientDriver, type ClientSession, type LeadParams, type Scheduler } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
-import { actOf, BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand, type SeatWord } from '@/sim/island';
+import { actOf, BodyFrames, cutStride, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand, type SeatWord } from '@/sim/island';
 import { controlProfiles } from '@/sim/control/stations';
 import { makersFor } from '@/sim/settlement/makers';
 import type { Vessel } from '@/sim/vessel';
@@ -46,6 +46,7 @@ import { PATCH_REFRESH_STEPS, Planning } from '@/sim/view/planning';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { Presenter, type HostBlocks, type PresentedHost } from '@/sim/view/presenter';
 import { PilotSeat, type SeatHost } from '@/sim/view/seat';
+import { STEPS_PER_SECOND } from '@/sim/person/presence';
 import { comOf } from '@/sim/view/snapshot';
 import { padLocationOf } from '@/core/defs/sites';
 import { createClientPlanning, inProcessProvider, type ClientPlanning, type PlanningProvider, type PlanningSource } from '../planning';
@@ -54,6 +55,7 @@ import type { ClientCensus } from '../link/census';
 import { GroundRegions, REGION_CEILING } from './groundRegions';
 import { Offsets } from './offsets';
 import { NearSet, type NearStats } from './near';
+import { type PeopleHost, PeopleSeen } from './people';
 import { PredictingReplica, type Correction, type IslandCopier, type OwnInput } from './replica';
 import { FEED_LINES, type NetStores } from '../link/stores';
 import { seatOf } from '../link/enter';
@@ -315,7 +317,7 @@ const OWN_END_WORDS: Partial<Record<Extract<SimEvent, { type: 'vesselRemoved' }>
 };
 
 /** What the link keeps of the world itself (src/client/link): the picture is made anew with it. */
-const SEEN: ReadonlySet<ServerMessage['type']> = new Set<ServerMessage['type']>(['frames', 'persons', 'people', 'personOp', 'worldThings', 'relevantFull', 'relevantDelta', 'nameInfo']);
+const SEEN: ReadonlySet<ServerMessage['type']> = new Set<ServerMessage['type']>(['frames', 'worldThings', 'relevantFull', 'relevantDelta', 'nameInfo']);
 
 /** What every call of a session that was disposed throws. */
 const DISPOSED = 'the session was disposed';
@@ -371,6 +373,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** The vessels outside the pilot's island as the view reads them: the near tier (`NearSet`). */
   readonly far: FarSet;
   readonly near: NearSet;
+  /** Whoever is about, on foot or in a seat (./people.ts). */
+  private readonly people: PeopleSeen;
   /** The relevant set and the public census, merged (`stores.census`), and the solid/echo rule (`classify` of ./census). */
   readonly census: ClientCensus;
   readonly replica: PredictingReplica;
@@ -653,6 +657,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     } });
     this.near = new NearSet({ frames: this.frames, policy: this.policy, defs: opts.defs, census: this.census, now: () => this.scheduler.now(), limits: this.rules.limits, clock: () => ({ serverTick: this.serverTick(), rate: this.clockNow()?.rate ?? 1 }), table: opts.link.frames, documents: this.documents, own: (ref) => this.partPlace(ref) });
     this.far = this.near;
+    this.people = new PeopleSeen({
+      accountId: this.accountId, table: opts.link.frames, places: this.near.places, form: (id) => opts.defs.parts[id]?.form ?? null,
+      clock: () => this.clockNow(), upNow: () => this.upNow(), now: () => this.scheduler.now(), gravity: (id, r) => this.frames.info(id).mu / (r * r), own: () => this.ownPerson(),
+    });
     const onlooker = opts.link.watches ? new Onlooker({ near: this.near, frames: this.frames, view: () => this.link.viewing.at, now: () => this.scheduler.now(), clock: () => this.watchedClock() }) : null;
     this.onlooker = onlooker;
     if (onlooker) opts.link.viewing.from = (asked) => onlooker.from(asked);
@@ -1677,19 +1685,33 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.syncRoster();
     const s = this.seen(this.view.snapshot(this.lag));
     this.offsets.draw(s.vessels, this.scheduler.now());
+    // (On the ships as they are drawn.)
+    s.people = this.people.snapshot(s);
     return this.lockedWhileOnItsWay(this.follow(s));
   }
 
   peek(): SimSnapshot {
     this.live();
     this.syncRoster();
-    return this.lockedWhileOnItsWay(this.follow(this.seen(this.view.peek())));
+    const s = this.seen(this.view.peek());
+    s.people = this.people.last;
+    return this.lockedWhileOnItsWay(this.follow(s));
   }
 
   /** With who looks, when it is nobody who is there. */
   private seen(s: SimSnapshot): SimSnapshot {
     if (this.onlooker) s.viewer = this.onlooker.snapshot(s);
     return s;
+  }
+
+  /** One's own body on foot, on from its last step to the tick of the picture; null: it is in a seat, or in no island here. */
+  private ownPerson(): ReturnType<PeopleHost['own']> {
+    const island = this.replica.island;
+    const person = island?.seatOf(this.accountId) === null ? island.person(this.accountId)?.person : undefined;
+    if (!island || person === undefined) return null;
+    const { tick } = island;
+    const stride = cutStride(island.rate);
+    return { person: { ...person, p: v3.addScaled(person.p, person.v, (tick % stride) / stride / STEPS_PER_SECOND) }, aside: this.ownBody.offset(tick) };
   }
 
   /** The vessel of the island a craft is part of; null: of none here. */
@@ -2363,8 +2385,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
           this.railsAsked = null;
           // (A new session: the near tier of the last one is told again from nothing.)
           this.near.clear();
+          this.people.clear();
           this.onlooker?.clear();
-        } else this.near.saidAnew(this.scheduler.now());
+        } else {
+          this.near.saidAnew(this.scheduler.now());
+          this.people.anew();
+        }
         return;
       case 'near': {
         const island = this.replica.island;
@@ -2535,6 +2561,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         return;
       case 'personKey':
         if (m.person.account === this.accountId) this.replica.bodyKey(m, new Set([...this.inputOwn].flatMap(([seq, { own }]) => (seq > m.heard ? [own] : []))));
+        this.people.body(m);
         this.touch();
         return;
       case 'ships':
@@ -2542,7 +2569,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         this.touch();
         return;
       default:
-        if (handOver(this.near.handlers, m) || handOver(this.documents.handlers, m) || SEEN.has(m.type)) this.touch();
+        if (handOver(this.near.handlers, m) || handOver(this.people.handlers, m) || handOver(this.documents.handlers, m) || SEEN.has(m.type)) this.touch();
     }
   }
 

@@ -42,7 +42,7 @@ import type { IslandGrid } from './host/approach';
 import { holdingOf, VesselDocuments, type Away } from './host/documents';
 import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
-import { pilotInput, rouse, type QueuedInput } from './host/inputs';
+import { pilotInput, rouse, walksIn, type QueuedInput } from './host/inputs';
 import { adoptIsland, checkpointOf, epochOf, giveInput, journalAdd, journaledIsland, journalOf, writeRow } from './host/journal';
 import { type ShellGrid, type Still, type StillAsked, outside, stillNear } from './host/neighbours';
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
@@ -334,6 +334,11 @@ export class HostImpl {
     return pilotInput(this, accountId, input, stampTick);
   }
 
+  /** Whether somebody walks about in an island of this host. */
+  walks(accountId: string): boolean {
+    return walksIn(this, accountId) !== null;
+  }
+
   /** An island that rests, at its clock's tick: before anything is done to what runs in it. */
   rouse(h: HostedIsland): void {
     rouse(this, h);
@@ -487,8 +492,8 @@ export type UniverseHost = Pick<
   | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
   | 'settle' | 'settled' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
-  | 'input' | 'rouse'
-  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
+  | 'input' | 'walks' | 'rouse'
+  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'documents' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'everywhereIn' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'deed'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'

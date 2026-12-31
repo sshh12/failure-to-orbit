@@ -28,7 +28,7 @@ export { NOT_YET } from '../control/actions';
 export type { Seat } from './seats';
 export { underThresholdWatch } from './watch';
 export { bears } from './supports';
-export { frameIn, standPerson, walkPerson } from './walks';
+export { frameIn, lastStep, standPerson, walkPerson } from './walks';
 
 /** A new, empty island at a tick about a body. */
 export function createIsland(deps: IslandDeps, init: IslandInit): Island {
