@@ -1014,9 +1014,9 @@ struct FsOut {
     var tHit = reach;
     var hitUv = uv;
     var lastUv = uv;
-    var tLast = reach;
+    var tLast = 0.0;
     var found = false;
-    var hidden = false;
+    var past = false;    // the ray passes the object, behind or under it, and nothing behind it is in the picture
     var bedUv = vec2f(-1.0);   // the seabed seen beside the ray so far
     var tPrev = 0.0;
     for (var i = 1u; i <= 6u; i++) {
@@ -1027,7 +1027,10 @@ struct FsOut {
       if (pu.w <= 0.0 || any(pu.xy < vec2f(0.0)) || any(pu.xy > vec2f(1.0))) { break; }
       let px = vec2i(clamp(pu.xy * size, vec2f(0.0), size - 1.0));
       let d = textureLoad(sceneDepthOpaqueTex, px, 0);
-      if (d <= 0.0) { break; }
+      if (d <= 0.0) {
+        past = true;
+        break;
+      }
       let below = length(positionFromDepth(pu.xy, d)) >= dist - 0.05;
       if (below) { lastUv = pu.xy; tLast = t; }
       if (pu.z <= d) {
@@ -1051,7 +1054,7 @@ struct FsOut {
             hitUv = ph.xy;
             found = true;
           } else {
-            hidden = true;
+            past = true;
           }
         }
         break;
@@ -1078,7 +1081,8 @@ struct FsOut {
       // column of the water here (never the object's own image a second time, never a deep-water hole). Of the bed
       // the ray passed and the bed to the left and right of the pixel, the one closest to their mean without the
       // darkest: next to the object's outline lies the object's own shadow, and one sample of it spread over
-      // everything the ray cannot see is a dark slab under the object.
+      // everything the ray cannot see is a dark slab under the object. Over a bed too deep to see, a ray
+      // that passes the object ends in the open sea, whatever part of the bed the picture shows on its way.
       var standIn = vec2f(-1.0);
       if (seaDepth < 0.5 * OCEAN_DEEP) {
         var cuv: array<vec2f, 5>;
@@ -1120,9 +1124,16 @@ struct FsOut {
       if (standIn.x >= 0.0) {
         hitUv = standIn;
         tHit = clamp(seaDepth, 0.2, 60.0) / max(cosT, 0.15);
+      } else if (past || bedUv.x >= 0.0) {
+        tHit = select(60.0, clamp(seaDepth, 0.2, 60.0), beside.x < 0.5 * OCEAN_DEEP) / max(cosT, 0.15);
       } else {
+        // Out of the frame before it met the object: it meets the plane of the object's surface behind the pixel, or the open
+        // sea where it runs away from that.
         hitUv = lastUv;
-        tHit = tLast;
+        let face = octDecode(textureLoad(gbufferNormalTex, pix, 0).xy);
+        let towards = dot(tdir, face);
+        let meet = dot(positionFromDepth(uv, dOpaque) - posRel, face) / select(towards, 1e-4, abs(towards) < 1e-4);
+        tHit = select(60.0 / max(cosT, 0.15), max(tLast, meet), meet > 0.0);
       }
       conf = 1.0;
     }
@@ -1912,15 +1923,18 @@ ${
         // holds something standing in the air at the ray's own distance (not the bed, not the sheet, not the sky behind) is
         // what the ray meets. A ray that meets nothing there goes on to the sky, which is what the water mirrors anyway:
         // nothing is added.
+        // Out of the frame the hull goes on as the frame's edge shows it: where nothing in the frame is met, the place next to
+        // the surface seen there gives the colour (or the image would end ragged, some rays across the edge and some not).
         var hit = false;
-        var col = vec3f(0.0);
+        var at = vec2f(-1.0);
+        var off = 1e9;
         var before = t0;
         for (var j = 0; j < 4 && !hit; j++) {
           let t = mix(t0, t1, sq((f32(j) + 0.5) * 0.25));
           let come = t - before;
           before = t;
           let pu = projectToUv(posRel + m * t);
-          if (pu.w <= 0.0 || any(pu.xy <= vec2f(0.0)) || any(pu.xy >= vec2f(1.0))) { continue; }
+          if (pu.w <= 0.0) { continue; }
           let hp = vec2i(clamp(pu.xy * size, vec2f(0.0), size - 1.0));
           let dq = textureLoad(sceneDepthOpaqueTex, hp, 0);
           if (dq <= 0.0) { continue; }
@@ -1929,15 +1943,21 @@ ${
           // (The ray is at the surface the picture shows there or behind it: by no more than half the hull's breadth, or
           // than it has come since the last place, for then it went through that surface on the way.)
           let behind = pu.w - viewZFromDepth(dq);
-          if (behind > -0.15 * hull.b.x && behind < max(hull.b.x, come)) {
-            // (No brighter than the screen's white: seven looks at a hull find the glint of the sun on it here and there, and it
-            // would stand in the water as single sparks.)
-            let seen = textureSampleLevel(sceneColorTex, linearClamp, pu.xy, 0.0).rgb;
-            col = seen / (max(luminance(seen), 1.0) * max(frame.exposure.x, 1e-30));
-            hit = true;
+          let inFrame = all(pu.xy == saturate(pu.xy));
+          // (Out of the frame the way is only followed from the edge: what stands less than half as far off is something else.)
+          let front = select(pu.w, 0.15 * hull.b.x, inFrame);
+          let back = min(max(hull.b.x, come), select(0.5 * pu.w, 1e9, inFrame));
+          if (behind > -front && behind < back && (inFrame || abs(behind) < off)) {
+            at = saturate(pu.xy);
+            off = abs(behind);
+            hit = inFrame;
           }
         }
-        if (!hit) { continue; }
+        if (at.x < 0.0) { continue; }
+        // (No brighter than the screen's white: seven looks at a hull find the glint of the sun on it here and there, and it
+        // would stand in the water as single sparks.)
+        let seen = textureSampleLevel(sceneColorTex, linearClamp, at, 0.0).rgb;
+        let col = seen / (max(luminance(seen), 1.0) * max(frame.exposure.x, 1e-30));
         if (!skyKnown) {
           sky = waterSkyRadiance(s, mw.xyz, alpha);
           skyKnown = true;
