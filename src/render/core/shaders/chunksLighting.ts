@@ -736,6 +736,23 @@ fn shadowOfLight(light: f32, posRelCam: vec3f, n: vec3f, pixel: vec2u, softRadiu
   }
   return 1.0;
 }
+/// Half extent (m) from which a map is asked for ground far off. Its near plane, where all casters beyond it lie, stands twice
+/// as far from its centre; what stands nearer than that (a craft, a tower, a cabin) is not taken for ground.
+const SHADOW_GROUND_MAP = 1500.0;
+/// Whether ground far off keeps the star from a camera-relative point: a caster at any distance towards the light is in the
+/// map, at its near plane at the farthest. False where no map wide enough holds the point.
+fn starBehindGround(posRelCam: vec3f) -> bool {
+  for (var i = 0u; i < min(shadowU.count.x, SHADOW_MAX_CASCADES); i++) {
+    let cas = shadowU.cascades[i];
+    if (cas.light.x != 0.0 || cas.lightDir.w < SHADOW_GROUND_MAP) { continue; }
+    let c = cas.viewProj * vec4f(posRelCam, 1.0);
+    if (max(abs(c.x), abs(c.y)) >= 1.0 || c.z <= 0.0 || c.z >= 1.0) { continue; }
+    let texel = vec2i(vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) / shadowU.settings.x);
+    let blocker = textureLoad(shadowCascades, texel, i32(cas.axisU.w), 0);
+    return (c.z - blocker) * cas.params.y >= min(4000.0, 1.8 * cas.lightDir.w);
+  }
+  return false;
+}
 /// Sun visibility from the cascades that hold the sun's shadow.
 fn sampleSunShadow(posRelCam: vec3f, n: vec3f, pixel: vec2u) -> f32 {
   return sampleSunShadowSoft(posRelCam, n, pixel, 0.0);

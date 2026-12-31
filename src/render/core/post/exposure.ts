@@ -1680,3 +1680,8 @@ export function lightRises(slow: number | null, evPrior: number, dt: number): { 
   const kept = slow === null ? evPrior : slow + (evPrior - slow) * (1 - Math.exp(-Math.max(0, dt) / METER2_LIGHT_TAU));
   return { slow: kept, rising: evPrior - kept > METER2_LIGHT_RISE_EV };
 }
+
+/** `lightRises` for the star alone, by the illuminance (lux) it gives at the eye. */
+export function starRises(slow: number | null, lux: number, dt: number): { slow: number; rising: boolean } {
+  return lightRises(slow, Math.max(EV_DARK_FLOOR, sunny16Ev(lux)), dt);
+}

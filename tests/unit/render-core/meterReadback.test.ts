@@ -47,8 +47,9 @@ function harness(fill?: (words: Uint32Array) => void, size = 64): { meter: Expos
     createBindGroup: () => ({}),
     queue: { writeBuffer: () => undefined },
   };
+  const resources = { get: () => ({}), version: () => 0 };
   const shaders = { tracked: <T>(f: () => T) => ({ get: f }), createModule: () => ({}) };
-  const meter = new ExposureMeter({ device, frameBindGroupLayout: {} } as never, shaders as never);
+  const meter = new ExposureMeter({ device, resources, frameBindGroupLayout: {} } as never, shaders as never);
   const pass = { setPipeline: () => undefined, setBindGroup: () => undefined, dispatchWorkgroups: () => undefined, end: () => undefined };
   const encoder = { clearBuffer: () => undefined, beginComputePass: () => pass, copyBufferToBuffer: (_s: unknown, _o: number, dst: FakeBuffer) => copies.push(dst) };
   const perf = { gpuPass: () => undefined };
@@ -172,8 +173,8 @@ describe('the meter\'s readback: its cadence and the delay of its map in the liv
   });
 
   it('two exposures: the word after the sunlit share is the cabin\'s samples; an interior view evaluated with them states it, an exterior view and one exposure do not', async () => {
-    // The buffer: three histograms, the disc's two words, the sunlit share, THE CABIN's SAMPLES, the drawn histogram.
-    const at = HISTOGRAM_BINS * 3 + 2 + 1;
+    // The buffer: three histograms, the disc's three words, the sunlit share, THE CABIN's SAMPLES, the drawn histogram.
+    const at = HISTOGRAM_BINS * 3 + 3 + 1;
     const h = harness((w) => {
       w[10] = 7; // a lit sample in the geometry histogram
       w[at] = 1234;
@@ -195,7 +196,7 @@ describe('the meter\'s readback: its cadence and the delay of its map in the liv
   describe('a glow in a cabin\'s windows', () => {
     const SAMPLES = 128 * 128;
     const base = { sunIlluminance: 0, sunVisibility: 0, litObjectInView: false, exposureCompensation: 0, minEv100: null, kind: 'interior' as const };
-    const DRAWN = HISTOGRAM_BINS * 3 + 2 + 1 + 1;
+    const DRAWN = HISTOGRAM_BINS * 3 + 3 + 1 + 1;
     let glow = 0;
     let sparks = 0;
     let panes = 0.25;
@@ -342,6 +343,33 @@ describe('the meter\'s readback: its cadence and the delay of its map in the liv
       await shot(h, 5000);
       expect(Math.abs(Math.log2(h.meter.evaluate(base, 1 / 60).farLevel / 5000))).toBeLessThan(0.1);
     });
+  });
+});
+
+describe('a craft in orbit behind a mountain at the limb', () => {
+  it.each([0, 1, 2])('is exposed for the night it is in although the smooth body lets the star up, and stops down with the first counts that show its first sunlight (it comes %i pictures after a reading of every third)', async (after) => {
+    let hidden = 1;
+    const h = harness((w) => {
+      w[HISTOGRAM_BINS * 3 + 2] = hidden;
+    });
+    const dt = 1 / 60;
+    let ev = 5;
+    let target = 5;
+    const shot = async (): Promise<void> => {
+      h.meter.starShare(1);
+      h.frame();
+      await h.arrive();
+      const sunVisibility = h.meter.discVisibility(1);
+      target = h.meter.evaluate({ sunIlluminance: 130_000, sunVisibility, litObjectInView: true, exposureCompensation: 0, minEv100: null, kind: 'external' }, dt).targetEv100;
+      ev = h.meter.adapt(ev, target, dt);
+    };
+    for (let i = 0; i < 300 + after; i++) await shot();
+    const night = ev;
+    expect(night).toBeLessThan(0);
+    hidden = 0;
+    await shot();
+    expect(target).toBeGreaterThan(night + 12);
+    expect(ev).toBeGreaterThan(target - 3.01);
   });
 });
 

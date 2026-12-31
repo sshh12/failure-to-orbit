@@ -418,6 +418,9 @@ One set of maps: the star's by day, the brightest planet's or moon's by night (`
 it; choose casters by it). Up to 8 cascades, with radii from 12 m to 1500 km around the camera (`CASCADE_RADII`), and one for a whole distant body.
 Near ones are drawn every frame, far ones every few frames.
 
+`frame.sunShare` (`frame.misc.y` in WGSL) is how much of the star's disc lights what stands at the camera, behind bodies and
+behind far ground. Ask it whether it is day; multiply by it what is lit near the camera without a shadow lookup of its own.
+
 **To receive** in a forward shader: binding set `shadow`, `#include "shadows"`, then
 `sampleSunShadow(posRelCam, normal, vec2u(fragCoord.xy))`. `sampleSunShadowHard` is one tap, for surfaces whose own detail
 hides the edge.

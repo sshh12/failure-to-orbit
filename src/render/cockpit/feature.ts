@@ -862,7 +862,8 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
 
       // ---- cabin light
       const vesselPos = v3.add(vessel.rRoot, quat.rotate(vessel.q, part.localPos));
-      const sunVis = frame.sun.illuminance > 0 ? sunVisibilityAt(vesselPos, frame.snapshot, defs) : 0;
+      // (No sun in the cabin either while far ground keeps it from the craft.)
+      const sunVis = frame.sun.illuminance > 0 ? Math.min(sunVisibilityAt(vesselPos, frame.snapshot, defs), frame.sunShare) : 0;
       const sunPart = quat.rotateInv(q, frame.sun.dirRoot);
       // Windows another part of this vessel covers (the boost cover on the pad): they let nothing in.
       const covered = coveredWindows(

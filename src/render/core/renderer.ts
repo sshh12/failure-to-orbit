@@ -1230,8 +1230,10 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     // it up, a terrain higher than it hides the disc after), else, and where only something near stands before
     // it, by the spheres' exact fraction. (Not the larger of the two: where the terrain stands higher than the
     // sphere the sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar
-    // sunrise from orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
+    // sunrise from orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.) With the disc
+    // out of the frame, what lights a craft at the camera: the spheres' fraction less what far ground hides.
     const meterSunVisibility = stages.meterSunFromPicture ? meter.discVisibility(sunVisibility) : Math.max(sunVisibility, meter.discVisibility(sunVisibility));
+    const sunShare = meter.starShare(sunVisibility);
     const sunDiscInView = meterSunVisibility > 0 && sunInView(camera, sun.dirRoot, sun.angularRadius, rw / rh);
     // A camera in space meters with the sun's illuminance AFTER the air between it and the sun
     // (just over the limb that air leaves a few per cent; what is near the camera is lit by
@@ -1348,6 +1350,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       },
       vesselPose: (id) => vesselById.get(id),
       sun: { dirRoot: sun.dirRoot, illuminance: sun.illuminance, color: sun.color, angularRadius: sun.angularRadius, bodyId: sun.bodyId },
+      sunShare,
       exposure,
       ev100,
       cabinExposure,
@@ -1396,7 +1399,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       prevEyeOffset,
       basis,
       renderScale: governor.renderScale,
-      sunVisibility,
+      sunVisibility: sunShare,
       noiseOffset: animate ? [(frameIndex * 37) % BLUE_NOISE_SIZE, (frameIndex * 23) % BLUE_NOISE_SIZE] : cycleNoise ? [(jitterIndex * 37) % BLUE_NOISE_SIZE, (jitterIndex * 23) % BLUE_NOISE_SIZE] : [0, 0],
       cloudShadow,
       shine,

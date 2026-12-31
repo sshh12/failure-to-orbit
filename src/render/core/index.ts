@@ -20,6 +20,7 @@ export { BODY_UNIFORM_FLOATS, FRAME_UNIFORM_FLOATS, OFFSET as FRAME_UNIFORM_OFFS
 export { LIGHT_GRID_FLOATS, LIGHT_GRID_OFFSET, LIGHT_MASK_WORDS, LIGHT_UNIFORM_FLOATS, chooseLights, lightReach, lightScore, lightSlice, packLightGrid, type GridLight, type LightReach, type LightView } from './frame/lightGrid';
 export { focusSystem, frameBodyIds } from './frame/bodies';
 export {
+  atmosphereTransmittanceAlong,
   buildProjection,
   cameraBasis,
   discVisibleFraction,
@@ -57,7 +58,7 @@ export { TEXTURE_UPLOAD_BYTES_PER_FRAME } from './mesh/textureLoads';
 export { boxMesh, cylinderMesh, planeMesh, sphereMesh, triangleCount } from './mesh/primitives';
 export { CASCADE_RADII, MAX_CASCADES } from './shadows/cascadeMath';
 export { blackbodyRadiance } from './mesh/blackbody';
-export { EV_DARK_FLOOR, EV_MAX, EV_MIN, EXPOSURE_K, MID_GREY, exposureFromEv100, exposureHintOf, ev100ForMidGrey, followExposureHint, sunny16Ev } from './post/exposure';
+export { EV_DARK_FLOOR, EV_MAX, EV_MIN, EXPOSURE_K, MID_GREY, exposureFromEv100, exposureHintOf, ev100ForMidGrey, followExposureHint, sunny16Ev, sunThroughAir } from './post/exposure';
 export { BLOOM_CLIP, BLOOM_CLIP_STOPS } from './post/postProcess';
 export { DEFAULT_GOVERNOR, governorRetarget, governorRuleOf, governorStep, initialGovernorState, predictAtQuality, predictAtScale, type GovernorConfig, type GovernorRuleConfig, type GovernorState } from './post/governor';
 export { SCRIM_LEVELS, packScrimRects, scrimCoverage, scrimLevelIndices, scrimLevelOf, scrimScissors, writeScrimRects, type ScrimScissor, type UiScrimRect } from './post/scrim';

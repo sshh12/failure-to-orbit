@@ -120,6 +120,7 @@ export class LiteFrames {
       },
       vesselPose: (id) => vesselById.get(id),
       sun,
+      sunShare: snapshot.starId ? sunVisibilityAt(camera.positionRoot, snapshot, this.defs, sun) : 1,
       exposure: this.light.exposure,
       ev100: this.eye.ev,
       cabinExposure: this.light.exposure,
@@ -253,8 +254,7 @@ export class LiteFrames {
     F.set([u.x, u.y, u.z], OFFSET.upv);
     F.set([f.x, f.y, f.z], OFFSET.fwd);
     F.set([w, h, 1 / w, 1 / h], OFFSET.px);
-    const sunSeen = frame.snapshot.starId ? sunVisibilityAt(camera.positionRoot, frame.snapshot, this.defs) : 1;
-    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, sunSeen], OFFSET.page);
+    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, frame.sunShare], OFFSET.page);
     const pixel = (2 * tan) / h;
     F.set([frame.exposure, frame.exposure / (pixel * pixel * 0.9 * STAR_PIXELS * STAR_PIXELS), 0, 0.055], OFFSET.misc);
     this.view.forward = forward;
