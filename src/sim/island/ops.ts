@@ -22,6 +22,7 @@ import { blast } from './breakage';
 import { issue } from './divisions';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, depart, fresh, posed, wake, type Rec } from './members';
+import { takingAlong } from './persons';
 import { envAt, holdsReference, rebaseTo, sunToEnv } from './reference';
 import { pushEvents, pushOp } from './report';
 import { wakeUnsupported } from './rest';
@@ -257,7 +258,9 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
     case 'outcome': {
       const rec = memberAt(island, op.slot, vesselId);
       // The member as the sender has it after the step: its vessel and the island's items about it.
+      const taken = takingAlong(island, rec);
       restoreMemberBytes(island, rec, op.member);
+      taken();
       sunToEnv(island, rec);
       rec.controllable = isControllable(rec.vessel);
       const checksum = checksumOfVessel(rec.vessel);
@@ -275,11 +278,13 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
         throw new IslandOpError('bound', `the pose of "${v.id}" is ${v3.dist(op.r, v.r).toFixed(1)} m, ${v3.dist(op.v, v.v).toFixed(2)} m/s, ${turned.toFixed(3)} rad from the member's: beyond a correction (send the vessel)`);
       }
       const moved = v3.dist(op.r, v.r) !== 0 || v3.dist(op.v, v.v) !== 0;
+      const taken = takingAlong(island, rec);
       v.r = v3.clone(op.r);
       v.v = v3.clone(op.v);
       v.q = { x: op.q.x, y: op.q.y, z: op.q.z, w: op.q.w };
       v.w = v3.clone(op.w);
       posed(island, rec, moved);
+      taken();
       const checksum = checksumOfVessel(v);
       pushOp(island, { tick, vesselId: v.id, body: op, checksum });
       return checksum;
@@ -292,7 +297,9 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       wake(island, rec);
       // (The member's whole state is sent this way: its `outcome` operation is not written.)
       island.outcomes.delete(rec);
+      const taken = takingAlong(island, rec);
       rec.vessel = vessel;
+      taken();
       sunToEnv(island, rec);
       // (A weld is a `remove` and this `replace`: the welded vessel's bytes state its parts' origins and counts, and nothing
       // else of the weld is anyone's to remember - src/sim/vessel/ident.ts.)

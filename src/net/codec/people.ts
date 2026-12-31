@@ -417,4 +417,4 @@ const person: Codec<Person> = {
   },
   random: (g) => personOf(shown.random(g), g.int(0, 7), amounts.random(g)),
 };
-export const personKeyFields: Codec<Omit<PersonKeyMessage, 'type'>> = struct<Omit<PersonKeyMessage, 'type'>>({ tick: sint, presence: uint, person });
+export const personKeyFields: Codec<Omit<PersonKeyMessage, 'type'>> = struct<Omit<PersonKeyMessage, 'type'>>({ tick: sint, presence: uint, heard: uint, person });

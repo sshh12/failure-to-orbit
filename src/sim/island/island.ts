@@ -15,7 +15,7 @@
  *   report.ts       the report under way                             links.ts       reach and connectivity
  *   carriers.ts     what moves under others, and its load            fixtures.ts    settlements near the island
  *   persons.ts      people, stepped after the vessels                rewind.ts      a late input at its stamp
- *   watch.ts        who is close to an outcome of the server's
+ *   watch.ts        who is close to an outcome of the server's       walks.ts       people's last steps, to be taken again
  * beside armed.ts, docking.ts, far.ts, ops.ts, codec.ts and state.ts.
  *
  * Nothing here reads a clock, a socket or storage. Time moves only through `step` and `advanceTo`.
@@ -58,6 +58,7 @@ import { TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
 import { Supports } from './supports';
 import type { Shadow } from './twins';
 import { thresholdWatch } from './watch';
+import { Walks } from './walks';
 import { weldable } from './welds';
 
 /** What is not in `Island` is for the files of this directory: nobody else names this class (`createIsland`). */
@@ -94,6 +95,8 @@ export class IslandImpl implements Island {
   persons: readonly Somebody[] = [];
   /** What they move among (./surroundings.ts), made when somebody first comes. Not state. */
   around: Surroundings | null = null;
+  /** Their last steps (./walks.ts). Not state. */
+  readonly walks = new Walks();
   replays = false;
   /** Where they stand in the tick under way (./fixtures.ts). Not state. */
   standing: Ground | null = null;
