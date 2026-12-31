@@ -124,14 +124,33 @@ export interface FriendsHud {
 
 const cap = (label: string | null): HTMLElement[] => (label === null ? [] : [el('span', 'kbd', [label])]);
 
-/** Rebuilds `node` when what it says changes. */
+/** The click of a finger comes a moment after it has lifted, ms. */
+const CLICK_AFTER = 150;
+
+/** Rebuilds `node` when what it says changes, but not under a finger: a button that is replaced while it is pressed hears no click. */
 class Drawn<T> {
   private was = '';
+  private pressed = false;
+  private until = -Infinity;
   constructor(
     private readonly node: HTMLElement,
     private readonly draw: (v: T) => HTMLElement[],
-  ) {}
+  ) {
+    node.addEventListener('pointerdown', () => {
+      // (It may lift elsewhere.)
+      const lifts = ['pointerup', 'pointercancel'];
+      const over = (): void => {
+        for (const type of lifts) window.removeEventListener(type, over);
+        this.pressed = false;
+        this.until = performance.now() + CLICK_AFTER;
+      };
+      this.pressed = true;
+      for (const type of lifts) window.addEventListener(type, over);
+    });
+    node.addEventListener('click', () => (this.until = -Infinity));
+  }
   set(v: T): void {
+    if (this.pressed || performance.now() < this.until) return;
     const key = JSON.stringify(v);
     if (key === this.was) return;
     this.was = key;

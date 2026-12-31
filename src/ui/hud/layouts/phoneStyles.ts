@@ -116,11 +116,13 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .toast:nth-last-child(n + 3), .hud[data-form] .fr-line:nth-last-child(n + 3) { display: none; }
 .hud[data-form] .fr-prompt { max-width: 100%; padding: calc(6 * var(--pt)) calc(10 * var(--pt)); gap: calc(8 * var(--pt)); }
 .hud[data-form] .fr-feed { display: contents; }
-/* (Upright what others say stands under what to do, which stays where it is. Where the card is low it takes none of its room: the newest line lies below it, over the picture.) */
-.hud[data-form="tall"] .fr-line { order: 1; }
-.hud[data-form="tall"][data-short] .ph-cards { overflow: visible; }
-.hud[data-form="tall"][data-short] .fr-line { flex: none; margin-bottom: -4em; }
-.hud[data-form="tall"][data-short] :is(.fr-line:nth-last-child(n + 2), .fitting .fr-line) { display: none; }
+/* (Upright what others say lies under what to do, over the picture, and takes no room from it. On a low card there is place for the newest line alone.) */
+.hud[data-form="tall"] .ph-cards .fr-lines { order: 1; flex: none; display: flex; flex-direction: column; align-items: center; gap: calc(4 * var(--pt)); height: 0; margin-top: calc(-6 * var(--pt)); position: relative; top: calc(6 * var(--pt)); }
+.hud[data-form="tall"] .fr-line { flex: none; }
+.hud[data-form="tall"] .ph-cards:has(.fr-line) { overflow: visible; }
+.hud[data-form="tall"] :is(.ph-cards .fr-lines:empty, .ph-cards.fitting .fr-lines) { display: none; }
+.hud[data-form="tall"][data-short] .fr-line { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud[data-form="tall"][data-short] .fr-line:nth-last-child(n + 2) { display: none; }
 
 /* ---------------------------------------------------------------- the sheet, and lists of the same place */
 .hud[data-form] :is(.ph-sheet, .fr-list, .fr-say) { left: var(--sx); top: var(--sy); right: auto; width: var(--sw); height: var(--sh); max-height: none; pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: rgb(9, 13, 20); border: 1px solid rgba(120, 150, 190, 0.5); border-radius: calc(12 * var(--pt)); padding: calc(8 * var(--pt)); z-index: 6; }

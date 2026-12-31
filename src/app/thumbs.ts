@@ -84,8 +84,9 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   // what a tap would do is not meant.)
   const once = noSecondTap([uiRoot, g.deps.canvas], ({ target, clientX: x, clientY: y }) => {
     if (!flying) return true;
-    if (mapped() || (target !== glass.root && target !== g.deps.canvas)) return false;
-    return target !== glass.root || !glass.placed.some((p) => (p.kind === 'button' || p.kind === 'ring' || p.kind === 'strip') && Math.abs(x - p.x) <= p.w / 2 && Math.abs(y - p.y) <= p.h / 2);
+    if (target !== glass.root) return target === g.deps.canvas && !mapped();
+    const on = glass.placed.find((p) => Math.abs(x - p.x) <= p.w / 2 && Math.abs(y - p.y) <= p.h / 2);
+    return on ? on.kind !== 'button' && on.kind !== 'ring' && on.kind !== 'strip' : !mapped();
   });
   // (Who fills the screen with a phone held across keeps it so when the hands tip it. Few browsers can.)
   const unwatch = input.onKeyboardLockChange((_, full) => {
