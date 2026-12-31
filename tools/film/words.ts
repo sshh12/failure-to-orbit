@@ -34,6 +34,8 @@ const STYLE = `
 body{margin:0;background:transparent;color:#fff;font:500 56px/1.22 Barlow}
 .box{position:absolute;left:0;top:0;box-sizing:border-box;background:rgba(7,10,15,.8);border-radius:6px}
 .caption{max-width:1640px;width:max-content;padding:20px 38px 24px;text-align:center;text-wrap:balance}
+/* (Between the panels that a page with instruments has at its left and right.) */
+.caption.top{max-width:1330px}
 .chapter{width:max-content;padding:14px 34px 16px 0;display:flex;align-items:center;gap:26px;font:600 58px/1.1 Condensed;border-left:8px solid #ffb547}
 .chapter b{color:#ffb547;padding-left:26px;font-weight:600}
 .sign{width:max-content;padding:14px 28px 16px;display:flex;align-items:center;gap:22px;font:600 46px/1.1 Condensed;color:#10141a;background:rgba(255,181,71,.96)}
@@ -49,7 +51,7 @@ const escaped = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&
 
 function markup(w: Words): string {
   const lines = w.text.split('\n').map(escaped);
-  if (w.kind === 'caption') return `<div class="box caption"><span>${lines.join('<br>')}</span></div>`;
+  if (w.kind === 'caption') return `<div class="box caption ${w.place}"><span>${lines.join('<br>')}</span></div>`;
   if (w.kind === 'chapter') return `<div class="box chapter"><b>${lines[0]}</b><span>${lines.slice(1).join(' ')}</span></div>`;
   const body = lines.map((l) => `<div>${l}</div>`).join('');
   return w.kind === 'sign' ? `<div class="box sign">${w.fast ? '<i></i><i></i>' : ''}<div>${body}</div></div>` : `<div class="box card">${body}</div>`;
