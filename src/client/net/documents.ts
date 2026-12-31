@@ -32,6 +32,8 @@ interface Held {
   doc: unknown;
   /** Of the messages that brought them, the later one is the later document. */
   order: number;
+  /** It may be of a time the server has gone back behind: whatever comes next takes its place, whichever its revision is. */
+  doubted?: boolean;
 }
 
 /** What is asked for and not here. */
@@ -102,6 +104,7 @@ export class Documents {
       if (known !== null) return known;
     }
     const newest = this.held.get(keyOf('settlement', id));
+    if (newest?.doubted) return null;
     if (newest !== undefined && newest.revision > revision) return this.earlier.get(id)?.find((d) => d.revision === revision) ?? null;
     return this.at('settlement', id, revision) as SettlementDoc | null;
   }
@@ -127,7 +130,8 @@ export class Documents {
 
   /** A later revision is here and the one asked for was never: it cannot be had any more, and the newest is nearest to it. */
   private beyond(f: { id: string; revision: number }): boolean {
-    return (this.held.get(keyOf('settlement', f.id))?.revision ?? -1) > f.revision;
+    const newest = this.held.get(keyOf('settlement', f.id));
+    return newest !== undefined && !newest.doubted && newest.revision > f.revision;
   }
 
   /** The newest revision that is here of a settlement: what one goes on with while a later one is on its way. */
@@ -162,6 +166,30 @@ export class Documents {
     }
     this.earlier.delete(id);
     this.changes.delete(id);
+  }
+
+  /**
+   * The server may have gone back behind what is here of a settlement, and count on from there: the same revision can be another one.
+   * It is asked for again, and stays to be looked at until the answer is here; nothing new is built on it.
+   */
+  doubt(id: string): void {
+    for (const kind of ['settlement', 'settlementState'] as const) {
+      const key = keyOf(kind, id);
+      const h = this.held.get(key);
+      if (h === undefined) continue;
+      this.held.set(key, { ...h, doubted: true });
+      this.missing.delete(key);
+      this.need(kind, id, 0);
+    }
+    this.earlier.delete(id);
+    this.changes.delete(id);
+  }
+
+  /** The server was started anew, from what it had written down. What the one before it sent and is still being unpacked is no word of this one. */
+  serverAnew(): void {
+    this.session++;
+    this.coming.clear();
+    for (const id of new Set([...this.held.values()].flatMap((h) => (h.kind === 'settlement' || h.kind === 'settlementState' ? [h.id] : [])))) this.doubt(id);
   }
 
   /** Once a control tick: ask for all that is missing and due. */
@@ -206,8 +234,8 @@ export class Documents {
     const key = keyOf(h.kind, h.id);
     const old = this.held.get(key);
     // (One that took longer to unpack than its successor. Revisions of a vessel are no count.)
-    if (old !== undefined && (h.kind === 'structure' ? old.order > h.order : old.revision > h.revision)) return false;
-    if (h.kind === 'settlement' && old !== undefined && old.revision !== h.revision) this.earlier.set(h.id, [...(this.earlier.get(h.id) ?? []), old.doc as SettlementDoc].slice(-REVISIONS));
+    if (old !== undefined && !old.doubted && (h.kind === 'structure' ? old.order > h.order : old.revision > h.revision)) return false;
+    if (h.kind === 'settlement' && old !== undefined && !old.doubted && old.revision !== h.revision) this.earlier.set(h.id, [...(this.earlier.get(h.id) ?? []), old.doc as SettlementDoc].slice(-REVISIONS));
     this.held.delete(key);
     this.held.set(key, h);
     const wanted = this.missing.get(key)?.revision;
@@ -225,7 +253,7 @@ export class Documents {
   private goOn(id: string): void {
     const waiting = this.changes.get(id);
     let doc = this.newest(id);
-    if (waiting === undefined || doc === null) return;
+    if (waiting === undefined || doc === null || this.held.get(keyOf('settlement', id))?.doubted) return;
     for (let change = waiting.get(doc.revision + 1); change !== undefined && follows(doc, change); change = waiting.get(doc.revision + 1)) {
       doc = applyChange(doc, change);
       this.store({ kind: 'settlement', id, revision: doc.revision, doc, order: ++this.order });

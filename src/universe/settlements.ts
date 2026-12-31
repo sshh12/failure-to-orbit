@@ -41,7 +41,7 @@ import { accessOf, findCraft, ownersBehind, thingOf } from './access';
 import { scheduleTick } from './clock';
 import type { PersonRec } from './core';
 import { readDocument, writeDocument } from './documents';
-import type { DocumentSource } from './documentsOut';
+import type { Document, DocumentSource } from './documentsOut';
 import { Exchange, type Inside } from './exchange';
 import { startFate } from './fates';
 import { FixtureWatch } from './fixtures';
@@ -76,6 +76,13 @@ export const TOWN_RULES = {
 } as const;
 
 // -------------------------------------------------------------------------------------------------- the documents
+
+/** What was made of a thing, made at the first asking and kept as long as the thing is. */
+function once<K extends object, T>(kept: WeakMap<K, T>, of: K, make: () => T): T {
+  let x = kept.get(of);
+  if (x === undefined) kept.set(of, (x = make()));
+  return x;
+}
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const lists = (doc: unknown, ...names: string[]): doc is Record<string, unknown> => isRecord(doc) && names.every((n) => Array.isArray(doc[n]) && (doc[n] as unknown[]).every(isRecord));
@@ -157,6 +164,8 @@ type Strike = Extract<SettlementReport, { report: 'strike' }>;
 
 export class Settlements implements Settled {
   private readonly all = new Map<SettlementId, Kept>();
+  /** Documents and states as they are written down and sent: neither is ever written into, and a hundred may ask for one at once. */
+  private readonly texts = new WeakMap<SettlementDoc | SettlementState, Document>();
   private readonly make: Makers;
   private host: UniverseHost | null = null;
   private watch: FixtureWatch | null = null;
@@ -278,13 +287,21 @@ export class Settlements implements Settled {
   readonly sources: Record<'settlement' | 'settlementState', DocumentSource> = {
     settlement: (id) => {
       const k = this.all.get(id);
-      return k ? { revision: k.doc.revision, text: writeDocument(SETTLEMENT_DOCUMENT, k.doc) } : null;
+      return k ? this.asText(k.doc) : null;
     },
     settlementState: (id) => {
       const state = this.all.get(id)?.state;
-      return state ? { revision: state.seq, text: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) } : null;
+      return state ? this.stateAsText(state) : null;
     },
   };
+
+  private asText(doc: SettlementDoc): Document {
+    return once(this.texts, doc, () => ({ revision: doc.revision, text: writeDocument(SETTLEMENT_DOCUMENT, doc) }));
+  }
+
+  private stateAsText(state: SettlementState): Document {
+    return once(this.texts, state, () => ({ revision: state.seq, text: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) }));
+  }
 
   /** Modules on an account's quota: whoever placed one has it there, whoever owns it now. */
   placedBy(account: AccountId): number {
@@ -319,7 +336,7 @@ export class Settlements implements Settled {
   }
 
   private write({ doc, state }: Kept): void {
-    this.u.write({ kind: 'row', table: 'settlement', key: doc.id, row: writeDocument(SETTLEMENT_DOCUMENT, doc) });
+    this.u.write({ kind: 'row', table: 'settlement', key: doc.id, row: this.asText(doc).text });
     this.writeState(state);
   }
 
@@ -330,7 +347,7 @@ export class Settlements implements Settled {
 
   private writeState(state: SettlementState | null): void {
     if (!state) return;
-    this.u.write({ kind: 'row', table: 'settlementState', key: state.id, row: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) });
+    this.u.write({ kind: 'row', table: 'settlementState', key: state.id, row: this.stateAsText(state).text });
     this.onState(state.id);
   }
 

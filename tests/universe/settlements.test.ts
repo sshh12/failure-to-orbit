@@ -4,7 +4,7 @@
  * On the real modules, on a world without air and on one with it.
  */
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import type { DriveModuleDef } from '@/core/contracts/machines';
 import type { Person, PersonDoc, PersonRules } from '@/core/contracts/person';
@@ -39,6 +39,9 @@ import type { Universe } from '@/universe/universe';
 import type { UniverseHost } from '@/universe/host';
 import { board } from '../support/words';
 import { makeRig, type Rig } from '../unit/server/rig';
+import { WantedOut } from '../../server/shard/out/documents';
+import type { ShardSession } from '../../server/shard/out/out';
+import type { ServerMessage } from '@/core/contracts/wire';
 
 const PERSON = JSON.parse(readFileSync(new URL('../../data/defs/rules/persons.json', import.meta.url), 'utf8')) as PersonRules;
 const rules = rulesWith({ expiry: { craftRetention: 1e9 }, person: PERSON });
@@ -466,6 +469,40 @@ describe('doors', () => {
     for (const car of ['car-ann', 'car-bob']) expect(rg.island(car)!.fixtures[0]!.drives).toMatchObject([{ key: open.key, joint: 'door', from: 0, to: 0.62 }]);
     expect(said(s.towns().order(id, { ...open, joint: 'nothing' }))).toBe('Nothing moves there');
     expect(said(s.towns().order(id, { ...open, to: 'half' }))).toBe('It does not go there');
+  }, 60_000);
+
+  it('a hundred people who look at a town hear of a door that opens, and the server writes it down once', async () => {
+    const s = await site('moon');
+    s.put('hub', NODE, 'ann', 0, 0);
+    expect(said(s.ask('ann', null, anchor('hub')))).toBe('done');
+    await s.go(0.2);
+    const { id } = townOf(s);
+    const wanted = new WantedOut(s.towns().sources);
+    s.towns().onState = (town) => wanted.stirred(town);
+    const people = Array.from({ length: 100 }, () => ({}) as ShardSession);
+    const heard = (nowMs: number): ServerMessage[] =>
+      people.flatMap((p) => {
+        const out: ServerMessage[] = [];
+        if (wanted.due(p, nowMs)) wanted.push(p, out);
+        return out;
+      });
+    for (const p of people) {
+      wanted.holds(p, id);
+      wanted.want(p, [{ kind: 'settlement', id, revision: 0 }, { kind: 'settlementState', id, revision: 0 }]);
+    }
+    const written = vi.spyOn(JSON, 'stringify');
+    try {
+      expect(heard(0)).toHaveLength(200);
+      expect(written.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(said(s.towns().order(id, { op: 'drive', key: { craft: 'hub', part: 'a' }, joint: 'door', to: 'open', by: 'ann' }))).toBe('done');
+      written.mockClear();
+      const told = heard(2000);
+      expect(told).toHaveLength(100);
+      expect(told.every((m) => m.type === 'document' && m.kind === 'settlementState' && m.revision === s.towns().now(id)!.state!.seq)).toBe(true);
+      expect(written.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      written.mockRestore();
+    }
   }, 60_000);
 
   it('what turns in a town goes as fast as its maker says', async () => {

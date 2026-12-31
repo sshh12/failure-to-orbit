@@ -27,6 +27,7 @@ import { makersFor } from '@/sim/settlement/makers';
 import { placePose } from '@/sim/settlement/plan';
 import { readPower, type Town } from '@/sim/settlement/state';
 import type { Settlements } from '@/universe/settlements';
+import { copyStored } from '@/universe/stored';
 import { WantedOut } from '../../../server/shard/out/documents';
 import type { ShardSession } from '../../../server/shard/out/out';
 import { islandAt, loadLibrary, setup, TICK0, type Setup } from '../../unit/sim-island/helpers';
@@ -266,6 +267,60 @@ describe('what a page has of a town', () => {
     expect(ms - alone).toBeLessThan(2);
     expect(visit.documents(visit.world.scheduler.now() - 5000)).toEqual([]);
   }, 180_000);
+
+  it.each([
+    ['before they are back', 0],
+    ['after they are back', 6],
+  ])('is what the server has after it died and lost the last thing that was built, when somebody builds anew %s', async (_, later) => {
+    const visit = await Visit.at(25, 0, 1, v3.zero(), townOf(block(0, 0, 5, 2, 0.6)));
+    const { world, bot } = visit;
+    await world.run(2);
+    const kept = copyStored(world.server.store);
+    visit.change({ add: [moduleAt('lost', 0, 40)] });
+    await world.run(1);
+    expect(visit.standing.map((x) => x.craft)).toContain('lost');
+    world.server.store = kept;
+    await world.server.restart(4);
+    await world.run(later);
+    visit.change({ add: [moduleAt('real', 0, 60)] });
+    await world.run(8);
+    const there = visit.towns.now(TOWN)!.doc.modules.map((m) => m.craft).sort();
+    expect(there).toContain('real');
+    expect(visit.standing.map((x) => x.craft).sort()).toEqual(there);
+    // (And so are the walls.)
+    expect(bot.session.replica.island!.fixtures[0]!.body!.modules.map((m) => m.craft).sort()).toEqual(there);
+  }, 120_000);
+
+  it('is never seen beyond the room it says it takes, whatever its joints do', async () => {
+    const kinds = [HAB, 'module-store', 'module-ops', 'module-commons', 'module-node'];
+    const visit = await Visit.at(-20, 0, 1, v3.zero(), townOf(kinds.map((kind, i) => moduleAt(kind, 14 * i, 0, kind))));
+    await visit.world.run(2);
+    const make = makersFor(s.defs);
+    expect(visit.standing).toHaveLength(kinds.length);
+    for (const x of visit.standing) {
+      const own = standing(visit.towns.now(TOWN)!.doc.modules.find((m) => m.craft === x.craft)!, make);
+      let farthest = 0;
+      for (const { of, set, p, q } of own.sets) {
+        const form = of.def.form;
+        if (!form) continue;
+        const ends = form.joints.map((j) => (j.curve ? [j.curve[0]![0], j.curve[j.curve.length - 1]![0]] : (j.range ?? [0, 0])) as [number, number]);
+        for (let share = 0; share <= 1; share += 1 / 16) {
+          const channels = { names: form.joints.map((j) => j.channel), values: Float64Array.from(ends, ([a, b]) => a + (b - a) * share) };
+          for (const g of set.groups) {
+            if (g.pieces.length === 0) continue;
+            const at = g.joint === 0 ? { p: v3.zero(), q: quat.identity() } : jointPose(form, form.joints[g.joint - 1]!.id, channels, { p: v3.zero(), q: quat.identity() });
+            const b = g.tree.bounds;
+            for (let k = 0; k < 8; k++) {
+              const corner = v3.add(at.p, quat.rotate(at.q, { x: b[k & 1 ? 3 : 0]!, y: b[k & 2 ? 4 : 1]!, z: b[k & 4 ? 5 : 2]! }));
+              farthest = Math.max(farthest, v3.dist(v3.add(p, quat.rotate(q, corner)), own.sets[0]!.p));
+            }
+          }
+        }
+      }
+      expect(x.radius, x.craft).toBeGreaterThan(farthest);
+      expect(x.radius, x.craft).toBeLessThan(2 * farthest);
+    }
+  }, 120_000);
 
   it('is nothing far away from it, and nothing any more for whoever has gone', async () => {
     const visit = await Visit.at(25, 0, 1, v3.zero(), townOf(block(0, 0, 5, 2, 0.6)));

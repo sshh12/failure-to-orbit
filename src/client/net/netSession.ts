@@ -226,6 +226,8 @@ export type SeatState =
   | { kind: 'detached' }
   | { kind: 'ended' };
 
+/** A server whose up-time and wall time are further apart than before by more than this, ms, is another process. */
+const SERVER_ANEW_MS = 1000;
 /** No frame of the island for this long, ms: it is not sent any more. */
 const WATCH_SILENCE_MS = 2000;
 
@@ -416,6 +418,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** The pilot's clock and the live clock as the server last stated them. */
   private ownClock: ClockMessage | null = null;
   private liveClock: ClockState | null = null;
+  /** The wall time at which the server's up-time was 0, ms. Up-time stands still while the server is down: another one is a server started anew. */
+  private serverSince: number | null = null;
   private lag = 0;
   private activeId: string | null = null;
   /**
@@ -2364,6 +2368,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         this.marginSeen = false;
         // (What the old socket had not acknowledged is sent again by the session layer: its samples count from now.)
         for (const sent of this.inputOwn.values()) sent.atMs = this.scheduler.now();
+        if (this.serverSince !== null && Math.abs(m.serverMs - m.upMs - this.serverSince) > SERVER_ANEW_MS) this.documents.serverAnew();
+        this.serverSince = m.serverMs - m.upMs;
         this.documents.askAnew();
         if (m.resumed === null) {
           this.liveClock = null;

@@ -113,7 +113,9 @@ export class Towns {
     const { documents } = this.host;
     this.told.set(id, null);
     this.held.add(id);
-    if ((documents.newest(id)?.revision ?? -1) < revision) documents.need('settlement', id, revision);
+    const newest = documents.newest(id)?.revision ?? -1;
+    if (newest > revision) documents.doubt(id);
+    else if (newest < revision) documents.need('settlement', id, revision);
     documents.need('settlementState', id, 0);
   }
 
@@ -227,8 +229,9 @@ export class Towns {
         const rings = far === undefined ? null : tunnelRings(own, far, l);
         return rings === null ? [] : [rings.map((ring) => ring.map((x) => quat.rotateInv(origin.q, v3.sub(x, origin.p))))];
       });
+      const radius = Math.max(kind.radius, ...tunnels.flat(2).map(v3.len));
       const entry: Shown['entry'] = {
-        craft: module.craft, settlement: id, vehicleId: module.vehicle, body: doc.body, radius: kind.radius, parts: kind.parts, channels: NO_CHANNELS, revision: key,
+        craft: module.craft, settlement: id, vehicleId: module.vehicle, body: doc.body, radius, parts: kind.parts, channels: NO_CHANNELS, revision: key,
         name: module.name, owner: module.owner, ...(module.paint ? { paint: module.paint } : {}), ...(tunnels.length > 0 ? { tunnels } : {}),
         ...(was?.entry.power !== undefined ? { power: was.entry.power } : {}),
       };
@@ -240,7 +243,7 @@ export class Towns {
   }
 
   private kindOf(own: Standing): Kind {
-    const { module, parts, box } = own;
+    const { module, parts, sets } = own;
     const name = JSON.stringify([module.vehicle, module.design ?? null, module.parts]);
     let kind = this.kinds.get(name);
     if (kind === undefined) {
@@ -253,9 +256,7 @@ export class Towns {
         rest.push(channels === null ? [] : Array.from(channels.values));
         return channels === null ? s : { ...s, channels };
       });
-      const slides = parts.flatMap((p) => (p.def.form?.joints ?? []).map((j) => (j.type === 'slide' && j.range ? Math.max(Math.abs(j.range[0]), Math.abs(j.range[1])) : 0)));
-      const solid = Math.hypot(...[0, 1, 2].map((k) => Math.max(Math.abs(box[k]!), Math.abs(box[k + 3]!))));
-      const radius = Math.max(structureOf(vessel).boundingRadius, Number.isFinite(solid) ? solid + v3.len(first!.pos) : 0) + Math.max(0, ...slides);
+      const radius = Math.max(structureOf(vessel).boundingRadius, ...sets.map((x) => v3.dist(x.p, first!.pos) + reachOf(x)));
       this.kinds.set(name, (kind = { parts: snapshots, rest, radius, origin: { p: first!.pos, q: first!.rot } }));
     }
     return kind;
@@ -312,6 +313,24 @@ export class Towns {
     });
     return changed;
   }
+}
+
+/** How far from the origin of a part its solids can come, however its joints stand: all that lies between them end to end. */
+function reachOf({ of, set }: Standing['sets'][number]): number {
+  const joints = of.def.form?.joints ?? [];
+  let most = 0;
+  for (const g of set.groups) {
+    if (g.pieces.length === 0) continue;
+    const b = g.tree.bounds;
+    let far = Math.hypot(...[0, 1, 2].map((k) => Math.max(Math.abs(b[k]!), Math.abs(b[k + 3]!))));
+    for (let j = joints[g.joint - 1]; j !== undefined; ) {
+      const { at, type, range, parent } = j;
+      far += Math.hypot(...at) + (type === 'slide' && range ? Math.max(...range.map(Math.abs)) : 0);
+      j = joints.find((x) => x.id === parent);
+    }
+    most = Math.max(most, far);
+  }
+  return most;
 }
 
 /** The tick a joint has arrived at. */
