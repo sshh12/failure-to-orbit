@@ -3,7 +3,7 @@
  * full tank not dropped by one stray press, the autopilot's button, and what is offered in orbit.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { breaks, GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
+import { breaks, GUIDE_PREFS_KEY, ruins, wastedTank } from '@/app/assist';
 import { captureDeltaV, nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type ShipRecord } from '@/core/contracts/net';
@@ -167,23 +167,31 @@ describe('the guide card', () => {
     expect(page.assist.card?.title).toBe('Open the throttle');
   });
 
-  it('holds a turn back that the air would break the rocket in: through the airflow, and on the way down before it is thick', async () => {
+  it('holds a turn back that the air would break the rocket in, and in a fall, where waiting does not help, asks first', async () => {
     const { snapshot: s } = await Page.open(defs, 'fleet-azimuth-pathfinder');
     const LIMIT = 3000;
-    const flies = (nose: 'ahead' | 'behind', dynamicPressure: number, verticalSpeed: number): SimSnapshot => {
+    const flies = (nose: 'ahead' | 'behind', dynamicPressure: number, verticalSpeed: number, pressure = 0): SimSnapshot => {
       const flow = v3.new(0, nose === 'ahead' ? 1 : -1, 0);
       return {
         ...s,
-        readouts: { ...s.readouts, dynamicPressure, verticalSpeed, angleOfAttack: nose === 'ahead' ? 0 : Math.PI },
+        readouts: { ...s.readouts, throttle: 1, dynamicPressure, verticalSpeed, angleOfAttack: nose === 'ahead' ? 0 : Math.PI },
         navball: { ...s.navball, markers: { ...s.navball.markers, prograde: flow, retrograde: v3.neg(flow) } },
-        vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const, aero: { ...v.aero, pressure: 0 } })),
+        vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const, aero: { ...v.aero, pressure } })),
       };
     };
     expect(breaks('sas:retrograde', flies('ahead', 1500, 400), LIMIT)).toBeNull();
     expect(breaks('sas:retrograde', flies('ahead', 2500, 400), LIMIT)).toMatch(/too thick to turn/);
-    expect(breaks('sas:retrograde', flies('ahead', 1500, -400), LIMIT)).toMatch(/too thick to turn/);
-    expect(breaks('sas:prograde', flies('behind', 2500, -400), LIMIT)).toMatch(/too thick to turn/);
     expect(breaks('sas:prograde', flies('ahead', 2500, 400), LIMIT)).toBeNull();
+    // Hardly any wind yet: low down the engines soon make one, and so high up that nothing comes of it they do not.
+    expect(breaks('sas:retrograde', flies('ahead', 3, 5, 60_000), LIMIT)).toMatch(/too thick to turn/);
+    expect(breaks('sas:retrograde', flies('ahead', 3, 5, 1200), LIMIT)).toBeNull();
+    const asked = (mode: 'prograde' | 'retrograde', x: SimSnapshot): string | null => {
+      expect(breaks(`sas:${mode}`, x, LIMIT)).toBeNull();
+      return ruins(`sas:${mode}`, x, { climbs: false, abortTakes: null, keepsTanks: false, gravity: 9.8, airLoad: LIMIT });
+    };
+    expect(asked('retrograde', flies('ahead', 1500, -400))).toMatch(/can break/);
+    expect(asked('prograde', flies('behind', 2500, -400))).toMatch(/can break/);
+    expect(asked('prograde', flies('ahead', 2500, -400))).toBeNull();
   });
 
   it('asks before the upper stage goes as it asks before the first one', async () => {

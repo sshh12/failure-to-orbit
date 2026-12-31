@@ -164,26 +164,32 @@ function fallsBack(s: SimSnapshot, gravity: number): boolean {
   return ship?.situation === 'flying' && throttle > 0 && up > 1 && (up + Math.sqrt(up * up + 2 * gravity * Math.max(0, altitudeRadar))) / gravity < FALL_TIME;
 }
 
-/** Air of this pressure, Pa, breaks a ship that gathers speed across it. */
-const THICK_AIR = 1000;
+/** The load of the air on a ship across it at the speed of sound, Pa rad for each Pa of its pressure: engines seldom push one through that. */
+const SONIC_LOAD = (1.4 / 2) * (Math.PI / 2);
 
 /** A nose has come round across the airflow after about this long, s. */
 const COMES_ROUND = 8;
 
-/** The nose turns out of the airflow, or through it to its other end, where the air breaks the ship (`limit`: what its weakest joint takes, Pa rad). */
-function tearsApart(mode: string, s: SimSnapshot, limit: number): boolean {
-  const { dynamicPressure, angleOfAttack: now, verticalSpeed } = s.readouts;
+/**
+ * The nose turns out of the airflow, or through it to its other end, where the air breaks the ship (`limit`: what its weakest
+ * joint takes, Pa rad): surely, in a climb, or maybe, where the ship falls or drifts and has no thinner air to wait for.
+ */
+function tearsApart(mode: string, s: SimSnapshot, limit: number): 'surely' | 'maybe' | null {
+  const { dynamicPressure, angleOfAttack: now, verticalSpeed, throttle } = s.readouts;
   const { markers } = s.navball;
   const to = mode in markers ? markers[mode as keyof typeof markers] : null;
   const ship = s.vessels.find((v) => v.id === s.activeVesselId);
-  if (!to || !ship || limit === Infinity) return false;
+  if (!to || !ship || limit === Infinity) return null;
   const off = v3.angle(markers.prograde, to);
-  // (A ship that has just lifted off is slow, but not for long.)
-  const starts = (ship.situation === 'prelaunch' || ship.situation === 'flying') && ship.aero.pressure > THICK_AIR && off > Math.PI / 4;
   // (A turn from one end of the airflow to the other meets it from the side on its way, and a ship that falls meets thicker air every second.)
   const most = now < Math.PI / 2 !== off < Math.PI / 2 ? Math.PI / 2 : Math.max(bendingAngle(now), bendingAngle(off));
-  const ahead = dynamicPressure * Math.exp((COMES_ROUND * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
-  return most > bendingAngle(now) && (starts || ahead * most > limit);
+  if (most <= bendingAngle(now)) return null;
+  const thicker = Math.exp((COMES_ROUND * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
+  // (A ship that has just lifted off is slow, but not for long.)
+  const gathers = (ship.situation === 'prelaunch' || ship.situation === 'flying') && off > Math.PI / 4 && ship.aero.pressure * thicker * SONIC_LOAD > limit;
+  const across = dynamicPressure * thicker * most > limit;
+  if (!gathers && !across) return null;
+  return ship.situation === 'prelaunch' || (verticalSpeed >= 0 && (across || throttle > 0)) ? 'surely' : 'maybe';
 }
 
 /** A nose that turns further than this, rad, pushes a climbing ship somewhere else than on to orbit. */
@@ -215,17 +221,20 @@ export interface AtHand {
   keepsTanks: boolean;
   /** Of the world the ship is at, m/s^2. */
   gravity: number;
+  /** What the ship takes of the air before it breaks, Pa rad. */
+  airLoad: number;
 }
 
-/** A hold that breaks the ship as it flies now, whoever means it: null when the ship bears it. */
+/** A hold that breaks the ship as it flies now, whoever means it: null when it bears it, or may. */
 export function breaks(action: ButtonAction, s: SimSnapshot, airLoad: number): string | null {
-  return action.startsWith('sas:') && tearsApart(action.slice(4), s, airLoad) ? 'The air is too thick to turn that way: the ship would break. Wait until it has climbed higher.' : null;
+  return action.startsWith('sas:') && tearsApart(action.slice(4), s, airLoad) === 'surely' ? 'The air is too thick to turn that way: the ship would break. Wait until it has climbed higher.' : null;
 }
 
 /** What a press would ruin, in words that end before the key is named again; null when it is as good as any. */
-export function ruins(action: ButtonAction, s: SimSnapshot, { climbs, abortTakes: takes, keepsTanks, gravity }: AtHand): string | null {
+export function ruins(action: ButtonAction, s: SimSnapshot, { climbs, abortTakes: takes, keepsTanks, gravity, airLoad }: AtHand): string | null {
   if (action.startsWith('sas:')) {
     const mode = action.slice(4);
+    if (tearsApart(mode, s, airLoad) !== null) return 'The air is so thick here that the ship can break when it turns that way.';
     return climbs && turnsAway(mode, s) ? 'The nose would turn away from your way to orbit, and the engines push where it points.' : null;
   }
   if (action === 'abort') {
@@ -545,7 +554,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
           back.add(action);
           continue;
         }
-        const why = ordered ? null : ruins(action, s, { climbs: advice !== null && !inOrbit && !comingDown, abortTakes: abortTakes(defs, s), keepsTanks, gravity: gravityAt(s) });
+        const why = ordered ? null : ruins(action, s, { climbs: advice !== null && !inOrbit && !comingDown, abortTakes: abortTakes(defs, s), keepsTanks, gravity: gravityAt(s), airLoad: comingDown ? Infinity : airLoad });
         const about = `${action} ${s.staging.nextStage}`;
         if (why === null || (asked?.about === about && clock < asked.until)) {
           // (Only a key that does something takes the ship: it is not to be left alone for one that was held back.)
