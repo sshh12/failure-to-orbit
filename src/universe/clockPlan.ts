@@ -417,13 +417,22 @@ function targetApproach(u: UniverseCore, clock: ClockRec, fromTick: number, toTi
     const pb = chainPatchAt(b, lo);
     if (!pa || !pb || pa.bodyId !== pb.bodyId) continue;
     const end = Math.min(hi, pa.toTick, pb.toTick);
-    const found: Approach[] = [];
-    // Wide enough for the join distance at any closing speed two coasting vessels of one body have.
-    orbitApproaches(pa.orbit, pb.orbit, lo / TPS, end / TPS, joinDistance(u, 16_000), found);
-    for (const f of found) {
-      if (f.distance > joinDistance(u, f.relSpeed) + mover.radius + target.radius) continue;
-      if (!first || f.tick < first.tick) first = f;
+    const joins = (speed: number): number => joinDistance(u, speed) + mover.radius + target.radius;
+    // Wide enough for the join distance at any closing speed two coasting vessels of one body have. Of a row of passes the search tells
+    // the first that is as near as it was asked for, and the closest. The first that joins may lie between the two: what is before the
+    // one that was found is searched again, as near as its speed needs. (Two or three rounds find it. Beside a craft at rest every round
+    // would find another a little earlier, by the rounding of a distance that does not change.)
+    let here: Approach | null = null;
+    for (let near = joins(16_000), until = end, round = 0; round < 5; round++) {
+      const found: Approach[] = [];
+      orbitApproaches(pa.orbit, pb.orbit, lo / TPS, until / TPS, near, found);
+      const earlier = found.filter((f) => f.distance <= joins(f.relSpeed) && (!here || f.tick < here.tick)).sort((p, q) => p.tick - q.tick)[0];
+      if (!earlier) break;
+      here = earlier;
+      near = joins(here.relSpeed);
+      until = here.tick;
     }
+    if (here && (!first || here.tick < first.tick)) first = here;
   }
   return first;
 }

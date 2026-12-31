@@ -134,6 +134,34 @@ describe('U6: rate', () => {
     expect(rates.get(1)).toBe(1);
   });
 
+  it('steps down for the first of a row of passes that is inside the join distance, not only for the closest', async () => {
+    const rg = await rig();
+    const s = circular(rg.mu, 8_000_000);
+    const live = rg.u.liveTick();
+    const period = 2 * Math.PI * Math.sqrt(8_000_000 ** 3 / rg.mu);
+    // The target's path crosses the pilot's twice a revolution at 20 m/s, and from one crossing to the next it is 90 m nearer.
+    const closestTick = live + Math.round(12.5 * period * TPS);
+    const meet = coast(rg, s, live, closestTick);
+    const speed = v3.len(meet.v) + 180 / (3 * period);
+    const across = v3.scale(v3.normalize(v3.cross(meet.r, meet.v)), 20);
+    const v = v3.add(across, v3.scale(v3.normalize(meet.v), Math.sqrt(speed ** 2 - 20 ** 2)));
+    const target = coast(rg, { r: meet.r, v }, closestTick, live);
+    const apart = (tick: number): number => v3.dist(coast(rg, s, live, tick).r, coast(rg, target, live, tick).r);
+    const passes = Array.from({ length: 25 }, (_, i) => closestTick - Math.round(((24 - i) / 2) * period * TPS));
+    const first = passes.find((tick) => apart(tick) < 1000)!;
+    expect(passes.indexOf(first)).toBeGreaterThan(5);
+    expect(apart(first)).toBeGreaterThan(900);
+    ship(rg, 'target', 'tom', target, live, {}, 2);
+    ship(rg, 'a', 'ann', s, live, {}, 2);
+    fly(rg, 'ann', 'a');
+    rg.u.setTarget('ann', 'target');
+    rg.u.timeRequest('ann', live, { kind: 'setRate', warpIndex: level(1000) });
+    const clock = clockOf(rg, 'ann');
+    for (let i = 0; i < 4000 && rg.u.tickOf(clock) < first - 5 * TPS; i++) rg.wait(0.25);
+    expect(rg.u.tickOf(clock)).toBeLessThan(first);
+    expect(clock.rate).toBe(1);
+  });
+
   it('a shared clock changes above 1x by a proposal with a ready-check; one open per clock; one new per account per 30 s', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
