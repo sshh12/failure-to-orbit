@@ -78,7 +78,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const glass = createGlass();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
-  const once = noSecondTap(glass.root);
+  // (A thumb that goes to the stick or the lever, or looks round, stays down: only what a tap would do is not meant.)
+  const once = noSecondTap(glass.root, (x, y) => !mapped() && !glass.placed.some((p) => (p.kind === 'button' || p.kind === 'ring' || p.kind === 'strip') && Math.abs(x - p.x) <= p.w / 2 && Math.abs(y - p.y) <= p.h / 2));
   // (Who fills the screen with a phone held across keeps it so when the hands tip it. Few browsers can.)
   const unwatch = input.onKeyboardLockChange((_, full) => {
     const { screen: on } = holding.now ?? {};
@@ -113,6 +114,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let frames = 0;
   let pressed: { in: number; at: number; plan: boolean; on: PlacedItem | undefined } = { in: -Infinity, at: -Infinity, plan: false, on: undefined };
   let again = false;
+  /** What the button for the thing at hand said when it was last pressed. */
+  let used: { label: string; at: number } = { label: '', at: -Infinity };
   /** When Auto asked something that a second tap answers. */
   let askedAt = -Infinity;
 
@@ -193,6 +196,12 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const why = mode && ring ? whyNoHold(mode, g.snapshot(), `${ring.label} › ${ring.sectors[value!]}`) : null;
       if (why !== null) g.notify(why, 'caution');
       else if (mode) input.trigger(`sas:${mode}`);
+    } else if (name === 'use') {
+      const { label } = g.embodiment?.docking.card?.action ?? {};
+      // (A second tap in a hurry is still the first one's: it does not mean what the button says since then.)
+      if (label === undefined || (label !== used.label && clock - used.at < HURRIED)) return;
+      used = { label, at: clock };
+      input.trigger(ACTIONS['use']!);
     } else if (name === 'view.sheet') sheet();
     else if (name === 'mode.next') {
       // (It changes with the next frame. Sliding is the thrusters' work.)
@@ -309,7 +318,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const { mode } = hands.now;
     if (!held || !mode) return;
     const use = g.embodiment?.docking.card?.action;
-    const items: GlassItem[] = glassOf(mode, new Set(CONDITIONS.filter((c) => hands.now.has(c)))).filter(serves).map((c) => (c.act === 'use' && use ? { ...c, label: useWord(use.label) } : c));
+    const items: GlassItem[] = glassOf(mode, new Set(CONDITIONS.filter((c) => hands.now.has(c)))).filter(serves).map((c) => (c.act === 'use' && use ? { ...c, label: useWord(use.label) } : c.act === 'auto' && g.goalDesk?.goals?.busy ? { ...c, label: 'Wait' } : c));
     if (alone) items.push(TAKE_OVER);
     // (Held upright, the hands' own corner ends over the ship: what is there to save its crew must not hide it.)
     const abort = held.screen.width < held.screen.height ? items.findIndex((c) => c.act === 'abort') : -1;

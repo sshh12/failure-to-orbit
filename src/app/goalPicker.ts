@@ -23,6 +23,8 @@ export interface GoalPicker {
   readonly button: GuideAutopilotView | null;
   /** The list or a plan is on the page. */
   readonly open: boolean;
+  /** Auto was pressed, and the way is still being worked out. */
+  readonly busy: boolean;
   /** The guide's card while the player is led; null while Auto flies; undefined: neither. */
   readonly card: GuideCardView | null | undefined;
   readonly onControlTick: (() => void) | undefined;
@@ -62,6 +64,8 @@ const DONE_MS = 12_000;
 const TAP = { px: 12, ms: 500, second: 500 };
 const BUZZ_MS = 60;
 const WORKING = 'Working out the way';
+/** Who presses the round button again this soon, ms, has pressed it once: it says something else by then. */
+const HURRY_MS = 600;
 
 const text = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -352,10 +356,15 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const at = record();
     return at !== null && at.craft === ship && at.id !== readOf && at.state !== 'waiting' ? at : null;
   };
+  let pressedAt = -Infinity;
   const press = (byKey = false): void => {
+    if (now - pressedAt < HURRY_MS) return;
+    pressedAt = now;
     const at = current();
-    if (flies()) takeOver();
-    else if (wanted !== null) return;
+    if (flies()) {
+      // (Where it only asked whether that is meant, the next press is the answer.)
+      if (!takeOver()) pressedAt = -Infinity;
+    } else if (wanted !== null) return;
     else if (guide !== null) fly(guide.goal);
     else if (!open && at?.state === 'held') resume(at);
     else show(!open);
@@ -418,7 +427,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   uiRoot.append(panel.root);
   const step = createStepCard(act);
   g.hud?.card(step.root);
-  const once = [panel.root, step.root].map(noSecondTap);
+  const once = [panel.root, step.root].map((root) => noSecondTap(root));
   const marks = g.hud ? createGuideMarks(g.hud.hud.root) : null;
 
   const stepView = (): StepView | null => {
@@ -498,6 +507,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     },
     get open() {
       return open;
+    },
+    get busy() {
+      return wanted !== null;
     },
     get card() {
       return flies() ? null : guide?.card ?? undefined;

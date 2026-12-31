@@ -51,14 +51,20 @@ export function sees(selector: string): string {
 
 /** A finger on a control that is there to be pressed. */
 export async function tap(selector: string): Promise<void> {
+  // (Pressed again at once, the round button would have been pressed once.)
+  if (selector === AUTO) await page.frames(40);
   expect(sees(selector), `${selector} can be pressed`).not.toBe('');
   find(selector)!.click();
   await page.frames(5);
 }
 
-/** The same finger comes down so many frames later on what is there by then: in the same place, or `dx` beside it. */
-export async function tapsAgain(on: Box, after = 10, dx = 0): Promise<void> {
+/**
+ * The same finger comes down so many frames later on what is there by then: in the same place, or `dx` beside it. `still`: what lies
+ * where it came down before. (Nothing is laid out on this page.)
+ */
+export async function tapsAgain(on: Box, after = 10, dx = 0, still: Box | null = null): Promise<void> {
   await page.frames(after);
+  Object.assign(document, { elementFromPoint: () => still });
   const at = { clientX: 200 + dx, clientY: 300, pointerType: 'touch', pointerId: 5, timeStamp: page.now(), detail: 1 };
   page.send(on, 'pointerdown', at);
   page.send(on, 'pointerup', at);

@@ -162,8 +162,8 @@ const SAID: readonly (readonly [RegExp, string | { act: string }])[] = [
   [/ +([.,:;])/g, '$1'],
 ];
 
-/** What the button for the thing at hand is called: by what it does now. */
-export const useWord = (label: string): string => (/\bagain\b/.test(label) ? 'Again' : label.split(' ')[0]!);
+/** What the button for the thing at hand is called: by what it does now. ("Stop" would be taken for a brake.) */
+export const useWord = (label: string): string => (/\bagain\b/.test(label) ? 'Again' : label.startsWith('Stop') ? 'Cancel' : label);
 
 /** A text written for keys, for one who has none. */
 export function forThumbs(text: string, called: Called): string {

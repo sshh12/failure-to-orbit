@@ -484,6 +484,25 @@ describe('while the way is being worked out', () => {
     flight.game.stop();
   });
 
+  it('takes the ship back for a press right after one that missed the button, and once for two on the round one', async () => {
+    const { answer, flight } = await pressed();
+    await answer();
+    const card = find('.gstep-acts')!;
+    await tapsAgain(card, 60);
+    await tapsAgain(find('[data-focus="goal-step-takeOver"]')!, 10, 0, card);
+    await page.frames(5);
+    expect(step()).toContain('You have the ship.');
+    await tap(AUTO);
+    await answer();
+    expect(step()).toMatch(/^AUTO/);
+    await tap(AUTO);
+    find(AUTO)!.click();
+    await page.frames(5);
+    await answer();
+    expect(step()).toContain('You have the ship.');
+    flight.game.stop();
+  });
+
   it('looks once for a way on from where a goal has stopped, however often it is asked to', async () => {
     const slow = slowPlanner();
     let short = false;
@@ -564,6 +583,7 @@ describe('on a phone', () => {
     }
     expect(slow.asked()).toBe(before + 1);
     expect(step()).toMatch(/^YOU +Working out the way/);
+    expect(t.glass.querySelector('[data-slot="auto"]')!.written()).toBe('Wait');
     expect(t.control('stick')).not.toBeNull();
     await slow.answer();
     expect(step()).toMatch(/^AUTO/);
@@ -591,6 +611,25 @@ describe('on a phone', () => {
     // What is tapped there now is meant.
     await t.tap(at);
     expect(t.game.snapshot().staging.nextStage).toBe(1);
+    t.game.stop();
+  });
+
+  it('moves the lever for a thumb that goes to it straight from the sheet', async () => {
+    const { t } = await flyInHands(defs, PAD, PHONE);
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    const at = { x: t.control('lever')!.x, y: t.control('lever')!.y + 60 };
+    page.send(find(on('guide'))!, 'pointerdown', { clientX: at.x - 10, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
+    find(on('guide'))!.click();
+    await page.frames(10);
+    t.down(1, at);
+    for (let i = 0; i < 12; i++) {
+      t.by(1, 0, -14);
+      await page.frames(1);
+    }
+    t.up(1);
+    await page.frames(3);
+    expect(t.game.snapshot().appliedControls.throttle).toBeGreaterThan(0.4);
     t.game.stop();
   });
 
