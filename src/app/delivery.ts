@@ -33,12 +33,13 @@
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
 import type { PackList, TileManifest, TileSource, TileSourceSpec } from '@/core/contracts/terrain';
 import type { TileKey } from '@/core/geo/cubeSphere';
+import { askAgain, OutOfReach, refusal } from '@/core/patience';
 import { sharedPackReader } from '@/render/terrain/sharedReader';
 import { createFetchTileSource } from '@/terrain';
 import { opfsAvailable } from '@/terrain/opfsCache';
 import type { PackSpec } from '@/terrain/packReader';
 import { createPackTileSource, type PackSourceStats, type PackTileSource } from '@/terrain/packSource';
-import { askAgain, OutOfReach, untilReached } from '@/terrain/patience';
+import { untilReached } from '@/terrain/patience';
 import { ENDPOINTS_URL } from './deliveryAhead';
 import { fetchInPieces, type FileStore } from './load/pieces';
 import type { LoadQueue } from './load/queue';
@@ -259,9 +260,6 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A server that says to come back later than this has spent its day's allowance: the player is told, not kept waiting, s. */
-const WAITED_OUT_S = 60;
-
 /** The boot pack's bytes, checked against the length and the hash the endpoint document states. */
 export async function fetchBootPack(
   fetchFn: FetchFn,
@@ -275,10 +273,7 @@ export async function fetchBootPack(
     throw new OutOfReach(`the boot pack ${url} did not arrive: ${(e as Error).message}`);
   };
   const res = await fetchFn(url).catch(cut);
-  if (!res.ok) {
-    const passes = (res.status >= 500 || res.status === 429) && Number(res.headers.get('retry-after') ?? 0) <= WAITED_OUT_S;
-    throw new (passes ? OutOfReach : Error)(`the boot pack ${url} answered HTTP ${res.status}`);
-  }
+  if (!res.ok) throw refusal(`the boot pack ${url}`, res);
   let bytes: Uint8Array;
   const reader = res.body?.getReader();
   if (reader) {

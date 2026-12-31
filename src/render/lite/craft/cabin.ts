@@ -32,7 +32,7 @@ export type CabinSource = (layoutId: string, defs: DefLibrary) => Promise<LiteCa
 
 const fromWorker: CabinSource = (layoutId, defs) =>
   new Promise((resolve, reject) => {
-    const worker = startWorker(() => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cabin-${layoutId}` }));
+    const worker = startWorker((Worker) => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cabin-${layoutId}` }));
     worker.onmessage = (ev: MessageEvent<CabinAnswer>) => {
       worker.terminate();
       if (ev.data.ok) resolve(ev.data.cabin);

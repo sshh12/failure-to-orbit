@@ -571,7 +571,7 @@ export class CloudSystem {
     for (let i = 0; i < 65536; i++) f16[i] = f16ToF32(i);
     // What follows a volume's generation - the half floats decoded, the channels equalised, the mip levels,
     // their bytes - is done off the page's main thread (noiseVolume.ts: two tasks of about 90 ms were here).
-    const worker = startWorker(() => new Worker(new URL('./noiseWorker.ts', import.meta.url), { type: 'module', name: `${this.id}-cloud-noise` }));
+    const worker = startWorker((Worker) => new Worker(new URL('./noiseWorker.ts', import.meta.url), { type: 'module', name: `${this.id}-cloud-noise` }));
     this.noiseWorker = worker;
     const finish = (raw: Uint16Array<ArrayBuffer>, size: number, equalised: number): Promise<NoiseVolume> =>
       new Promise((resolve, reject) => {

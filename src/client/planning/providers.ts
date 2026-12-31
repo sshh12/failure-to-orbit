@@ -119,6 +119,11 @@ export function workerProvider(worker: WorkerLike, bodies: PlanBodies): Planning
       w.reject(e);
     }
   };
+  // (An error of a request comes as its answer: here one hears that there will be none.)
+  worker.onerror = (event: { message: string }) => {
+    for (const w of waiting.values()) w.reject(new Error(`planning: the worker failed: ${event.message}`));
+    waiting.clear();
+  };
   const init: PlanWorkerIn = { type: 'init', bodies };
   worker.postMessage(init);
   return {

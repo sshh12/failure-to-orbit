@@ -1265,7 +1265,7 @@ const DETAIL_FORMAT: GPUTextureFormat = 'rgba8unorm';
  */
 function requestCabin(request: CabinRequest, made: Cabin['made']): Promise<{ build: CabinBuild; atlas: ImageBitmap }> {
   return new Promise((resolve, reject) => {
-    const worker = startWorker(() => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cockpit-cabin-${request.layoutId}` }));
+    const worker = startWorker((Worker) => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cockpit-cabin-${request.layoutId}` }));
     made.push({ destroy: () => worker.terminate() });
     worker.onmessage = (ev: MessageEvent<CabinAnswer>): void => {
       worker.terminate();

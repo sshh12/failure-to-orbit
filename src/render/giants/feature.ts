@@ -174,11 +174,15 @@ export function createGiantsFeature(options: GiantsFeatureOptions = {}): GiantsF
   };
 
   const ask = (part: Partial<Omit<MapWorkerRequest, 'id'>>): Promise<MapWorkerReply> => {
-    worker ??= startWorker(() => new Worker(new URL('./mapWorker.ts', import.meta.url), { type: 'module', name: `${id}-maps` }));
+    worker ??= startWorker((Worker) => new Worker(new URL('./mapWorker.ts', import.meta.url), { type: 'module', name: `${id}-maps` }));
     worker.onmessage = (e: MessageEvent<MapWorkerReply>) => {
       const done = waiting.get(e.data.id);
       waiting.delete(e.data.id);
       done?.(e.data);
+    };
+    worker.onerror = (e) => {
+      for (const [id, done] of waiting) done({ id, error: `the map worker failed: ${e.message}` });
+      waiting.clear();
     };
     const request: MapWorkerRequest = { id: nextRequest++, url: '', unprint: null, row: false, noiseSeed: null, ...part };
     return new Promise((resolve, reject) => {

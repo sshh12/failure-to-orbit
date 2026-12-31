@@ -288,8 +288,8 @@ pack, and ranges are read past the browser's HTTP cache, which would answer thos
 leaves first: the ground the craft is simulated on, and on the way down to it the tiles by the craft. A long file goes in pieces, so nothing
 waits for the whole of it. What it has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only
 what is new. A read the network failed is asked again for as long as it takes, and so is the file of a worker, which a browser asks for
-only once (`src/core/pageWorker.ts`). An island waits for ground late, and alone: nobody else
-stands still for it.
+only once (`src/core/pageWorker.ts`). A worker's file that the server does not have, or that does not run, is an error its asker hears of
+within seconds. An island waits for ground late, and alone: nobody else stands still for it.
 
 The page is small and holds the endpoint document, so its first script wakes the server before any other file is there. What it asks
 for ahead is listed in `src/app/start/early.json`; the build turns the list into the page's preloads. Names of files are hashes, so

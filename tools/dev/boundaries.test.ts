@@ -398,7 +398,7 @@ function workerViolations(list: SourceFile[]): string[] {
   return list
     .filter((f) => under(f.rel, 'src') && !isTest(f.rel))
     .flatMap((f) => [
-      ...(/(?<!\bstartWorker\(\(\) => )\bnew\s+Worker\s*\(\s*new\s+URL\b/.test(f.code) ? [`${f.rel} starts a worker without startWorker (src/core/pageWorker.ts)`] : []),
+      ...(/(?<!\bstartWorker\(\(Worker\) => )\bnew\s+Worker\s*\(\s*new\s+URL\b/.test(f.code) ? [`${f.rel} starts a worker without startWorker (src/core/pageWorker.ts)`] : []),
       ...f.urlRefs
         .map((spec) => lookup(byRel, resolveSpec(f.rel, spec)?.replace(/\.ts$/, '') ?? ''))
         .filter((w) => w !== null && !/\bworkerArrived\(\);/.test(w.code))
@@ -634,7 +634,7 @@ describe('each rule fails on a planted violation', () => {
   it('worker rule: a bare worker and one that does not say it is here are caught', () => {
     const made = (start: string, worker: string): SourceFile[] => [code('src/render/sky/feature.ts', start), code('src/render/sky/starWorker.ts', worker)];
     const bare = "const w = new Worker(new URL('./starWorker.ts', import.meta.url), { type: 'module' });";
-    const kept = "const w = startWorker(() => new Worker(new URL('./starWorker.ts', import.meta.url), { type: 'module' }));";
+    const kept = "const w = startWorker((Worker) => new Worker(new URL('./starWorker.ts', import.meta.url), { type: 'module' }));";
     expect(workerViolations(made(kept, 'workerArrived();'))).toEqual([]);
     expect(workerViolations(made(bare, 'workerArrived();'))).toHaveLength(1);
     expect(workerViolations(made(kept, 'self.onmessage = null;'))).toHaveLength(1);

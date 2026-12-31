@@ -1,13 +1,15 @@
-/** A worker whose file the network loses: whoever asked it for something is answered all the same, late. */
+/** A worker whose file the network loses: whoever asked it for something is answered all the same, late. One whose file is no use says so. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startWorker } from '@/core/pageWorker';
 
-/** Whether files arrive, when each was asked for, and what the workers whose file came were given. */
-let line: 'up' | 'down';
+/** What becomes of a worker's file, when a worker asked for it, and what the workers whose file came were given. */
+let file: 'arrives' | 'is lost' | 'waits for a server that restarts' | 'is gone' | 'does not run';
 let asked: number[];
 let given: unknown[];
 /** How long the page is at something else before it hears a worker, ms. */
 let busy: number;
+
+const ADDRESS = 'https://game.test/assets/worker-4f2a9c11.js';
 
 /** A browser's worker: its file takes a while, and it answers `say:x` with `x` and cannot bear `bad`. */
 class BrowserWorker {
@@ -15,11 +17,12 @@ class BrowserWorker {
   onerror: ((ev: object) => void) | null = null;
   private inbox: unknown[] | null = [];
   private ended = false;
-  constructor() {
+  constructor(address: string) {
+    expect(address).toBe(ADDRESS);
     asked.push(Date.now());
     setTimeout(() => {
       if (this.ended) return;
-      if (line === 'down') return this.tell(() => this.onerror?.({ type: 'error' }));
+      if (file !== 'arrives') return this.tell(() => this.onerror?.({ type: 'error' }));
       const waiting = this.inbox!;
       this.inbox = null;
       this.tell(() => this.onmessage?.({ data: 'worker-arrived' }));
@@ -46,8 +49,14 @@ class BrowserWorker {
   }
 }
 
+const fetchFile = async (address: string): Promise<Response> => {
+  expect(address).toBe(ADDRESS);
+  if (file === 'is lost') throw new TypeError('Failed to fetch');
+  return new Response('', { status: file === 'is gone' ? 404 : file === 'waits for a server that restarts' ? 503 : 200 });
+};
+
 const start = () => {
-  const worker = startWorker(() => new BrowserWorker() as unknown as Worker);
+  const worker = startWorker((Worker) => new Worker(ADDRESS));
   const answers: unknown[] = [];
   const errors: string[] = [];
   worker.onmessage = (ev) => void answers.push(ev.data);
@@ -57,12 +66,17 @@ const start = () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 0 });
-  line = 'down';
+  vi.stubGlobal('Worker', BrowserWorker);
+  vi.stubGlobal('fetch', fetchFile);
+  file = 'is lost';
   asked = [];
   given = [];
   busy = 0;
 });
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('a worker whose file is lost on the way', () => {
   it('is given everything once and in order when the line is back, also what is handed over', async () => {
@@ -74,7 +88,7 @@ describe('a worker whose file is lost on the way', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     worker.postMessage('say:third');
     expect(given).toEqual([]);
-    line = 'up';
+    file = 'arrives';
     await vi.advanceTimersByTimeAsync(5000);
     worker.postMessage('say:fourth');
     await vi.advanceTimersByTimeAsync(0);
@@ -83,13 +97,15 @@ describe('a worker whose file is lost on the way', () => {
     expect(errors).toEqual([]);
   });
 
-  it('is asked for as long as the line is down, soon at first and every few seconds later', async () => {
-    start();
+  it.each(['is lost', 'waits for a server that restarts'] as const)('is started for as long as its file %s, soon at first and every few seconds later', async (what) => {
+    file = what;
+    const { errors } = start();
     await vi.advanceTimersByTimeAsync(600_000);
     const pauses = asked.slice(1).map((at, i) => at - asked[i]!);
     expect(pauses[0]).toBeLessThan(500);
     expect(Math.max(...pauses)).toBeLessThan(5000);
-    expect(asked.length).toBeLessThan(200);
+    expect(pauses.length).toBeGreaterThan(100);
+    expect(errors).toEqual([]);
   });
 
   it('is let go for good when nobody wants it any more: with its file on the way, just lost, and in a pause', async () => {
@@ -100,18 +116,46 @@ describe('a worker whose file is lost on the way', () => {
       await vi.advanceTimersByTimeAsync(after);
       worker.terminate();
       const until = asked.length;
-      line = 'up';
+      file = 'arrives';
       await vi.advanceTimersByTimeAsync(60_000);
       expect(asked).toHaveLength(until);
       expect(answers).toEqual([]);
-      line = 'down';
+      file = 'is lost';
     }
+  });
+});
+
+describe('a worker whose file will never do', () => {
+  it.each(['is gone', 'does not run'] as const)('is reported within seconds and not started again, and whoever asks it something later hears so too: its file %s', async (what) => {
+    file = what;
+    const { worker, answers, errors } = start();
+    worker.postMessage('say:first');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(errors).toHaveLength(1);
+    const until = asked.length;
+    file = 'arrives';
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(errors).toHaveLength(1);
+    worker.postMessage('say:second');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(errors).toHaveLength(2);
+    expect(asked).toHaveLength(until);
+    expect(answers).toEqual([]);
+  });
+
+  it('is reported after an outage too', async () => {
+    const { errors } = start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(errors).toEqual([]);
+    file = 'is gone';
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(errors).toHaveLength(1);
   });
 });
 
 describe('a worker whose file is here', () => {
   it('begins with what it was asked while the page is still busy', async () => {
-    line = 'up';
+    file = 'arrives';
     busy = 300;
     const { worker, answers } = start();
     worker.postMessage('say:first');
@@ -122,7 +166,7 @@ describe('a worker whose file is here', () => {
   });
 
   it('that throws is reported each time and not started again, whether or not it has said anything', async () => {
-    line = 'up';
+    file = 'arrives';
     const { worker, answers, errors } = start();
     worker.postMessage('bad');
     await vi.advanceTimersByTimeAsync(10);

@@ -35,7 +35,7 @@ export function sharedPackReader(spec: PackSpec): SharedPackReader | null {
   const key = `${packListUrl}|${cache ? cache.maxBytes : 0}`;
   let reader = readers.get(key);
   if (!reader) {
-    const worker = startWorker(() => new Worker(new URL('./packReaderWorker.ts', import.meta.url), { type: 'module', name: 'pack-reader' }));
+    const worker = startWorker((Worker) => new Worker(new URL('./packReaderWorker.ts', import.meta.url), { type: 'module', name: 'pack-reader' }));
     const client = connectPackReader(worker as unknown as ReaderPort) as unknown as SharedPackReader;
     worker.onerror = (ev) => client.fail(`the pack reader failed: ${ev.message}`);
     // THE ANSWERS PACED (packReader.ts `READER_PACING`): at most two messages of at most

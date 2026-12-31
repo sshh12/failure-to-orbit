@@ -508,7 +508,7 @@ export class LiteGround {
     };
     const reader = init.source.kind === 'pack' ? sharedPackReader(init.source) : null;
     this.workers = Array.from({ length: this.workerCount }, (_, i) => {
-      const worker = startWorker(() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: `lite-ground-${i}` }));
+      const worker = startWorker((Worker) => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: `lite-ground-${i}` }));
       const slot: LiteGround['workers'][number] = { worker, ready: false, jobs: new Map(), family: null };
       worker.onmessage = (ev: MessageEvent<GroundAnswer>) => this.answer(slot, ev.data);
       worker.onerror = (ev) => this.report(`lite ground: a tile worker: ${ev.message}`);

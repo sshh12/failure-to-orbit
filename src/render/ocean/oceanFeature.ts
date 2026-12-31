@@ -464,7 +464,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       tables = 'failed';
       coreOf(ctx).reportError(`ocean: the near sea's tables could not be built: ${why}`);
     };
-    const worker = startWorker(() => new Worker(new URL('./tablesWorker.ts', import.meta.url), { type: 'module', name: 'ocean-tables' }));
+    const worker = startWorker((Worker) => new Worker(new URL('./tablesWorker.ts', import.meta.url), { type: 'module', name: 'ocean-tables' }));
     tablesWorker = worker;
     const end = (): void => {
       worker.terminate();

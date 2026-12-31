@@ -105,7 +105,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
         defs,
         terrain: g.terrain,
         ground: { sets: g.homeBodies.map((id) => defs.bodies[id]!.terrain!.tileset), bakeOf: (set) => deps.delivery.bakeOf(set) },
-        planner: () => workerProvider(startWorker(() => new Worker(new URL('../client/planning/worker.ts', import.meta.url), { type: 'module' })), planBodiesOf(defs)),
+        planner: () => workerProvider(startWorker((Worker) => new Worker(new URL('../client/planning/worker.ts', import.meta.url), { type: 'module' })), planBodiesOf(defs)),
       })
       .catch((e: unknown) => reportError(`universe: ${e instanceof Error ? e.message : String(e)}`));
     g.bootStep('the height authority (it reads nothing at its creation)', from);

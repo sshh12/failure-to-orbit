@@ -77,7 +77,7 @@ export function workerModelSource(defs: DefLibrary): ModelSource {
     worker = null;
   };
   const start = (): PageWorker => {
-    const w = startWorker(() => new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module', name: 'vehicle-models' }));
+    const w = startWorker((Worker) => new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module', name: 'vehicle-models' }));
     w.onmessage = (ev: MessageEvent<ModelAnswer>): void => {
       const a = ev.data;
       const asked = waiting.get(a.id);

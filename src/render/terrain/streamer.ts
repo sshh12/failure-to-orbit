@@ -305,7 +305,7 @@ export class TileStreamer {
     this.mips.prepare([this.normals, this.albedo, this.aux, this.night]).catch((e: unknown) => this.fail(`terrain: the mip pipelines could not be made: ${e instanceof Error ? e.message : String(e)}`));
 
     for (let i = 0; i < o.workers; i++) {
-      const worker = startWorker(() => new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` }));
+      const worker = startWorker((Worker) => new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` }));
       const slot: WorkerSlot = { worker, ready: false, jobs: new Map() };
       worker.onmessage = (ev: MessageEvent<WorkerResponse>) => this.onMessage(slot, ev.data);
       worker.onerror = (ev) => this.fail(`terrain tile worker ${i}: ${ev.message}`);
