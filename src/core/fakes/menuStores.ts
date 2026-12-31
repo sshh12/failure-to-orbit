@@ -255,6 +255,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     removedShips,
     movedShips,
     sharedShips: new MenuStore<readonly SharedShip[]>([]),
+    shipSlots: new MenuStore<number>(opts.ships?.length ?? 0),
     crews: new MenuStore<CrewsState | null>(null),
     assembly: new MenuStore<AssemblyView | null>(null),
     roster: new MenuStore<readonly RosterEntry[]>([]),

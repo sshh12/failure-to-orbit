@@ -311,6 +311,8 @@ describe('the words for thumbs', () => {
 
   it('never speak of a key', () => {
     expect(forThumbs('Leave the stage key alone: another press would drop it.')).toBe('Leave Stage alone: another tap would drop it.');
+    expect(forThumbs('Switch the SAS on')).toBe('Switch Steady on');
+    expect(forThumbs('The SAS is off')).toBe('Steady is off');
     expect(forThumbs('Slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.')).toBe('Slide toward the dot with Slide ← → ↑ ↓.');
     expect(forThumbs('Short taps until the pitch beside the navball reads 45°.')).toBe('Short pushes until the pitch reads 45°.');
     const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] });

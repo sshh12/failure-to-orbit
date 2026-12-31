@@ -111,7 +111,7 @@ import { vesselOfRows } from './core';
 import { Structures } from './documentsOut';
 import { restsAs } from './footprint';
 import { farSetNumber, FrameTable, islandNumber } from './frameTable';
-import { anchorCraft, expiryOf, isClaimable, sweep, sweepDue } from './keep';
+import { anchorCraft, expiryOf, isClaimable, slotsUsed, sweep, sweepDue } from './keep';
 import { Interests } from './interest';
 import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
@@ -1146,7 +1146,7 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
   // more: `UniverseCore.rangeMoved`). The gateway's session does not bound this list: its sender does.
   const oldest = u.wall - u.rules.expiry.accountRetention * 1000;
   const moved = u.movedWhileAway(accountId).filter((m) => m.movedWallMs >= oldest).reverse();
-  return { type: 'ships', ships, ...(shared.length > 0 ? { shared } : {}), removed: u.removedWhileAway(accountId), moved };
+  return { type: 'ships', ships, slots: slotsUsed(u, accountId), ...(shared.length > 0 ? { shared } : {}), removed: u.removedWhileAway(accountId), moved };
 }
 
 // -------------------------------------------------------------------------- the slow part state (2 Hz)

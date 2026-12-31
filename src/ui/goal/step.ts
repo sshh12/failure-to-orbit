@@ -1,5 +1,5 @@
 /** The card of the goal that is under way: who has the ship, what it does now and until when, what comes next, and how to take it or give it back. */
-import { AttrSlot, el, hiddenFlag, hudButton, INTERACTIVE_ATTR, TextSlot } from '../hud/dom';
+import { AttrSlot, el, hiddenFlag, hudButton, INTERACTIVE_ATTR, ownsWheel, TextSlot } from '../hud/dom';
 import { addGoalStyles, legList } from './panel';
 import type { StepAct, StepView } from './view';
 
@@ -46,6 +46,7 @@ export function createStepCard(onAct: (act: StepAct) => void): StepCard {
   // (On a phone the line is all there is of it until it is tapped.)
   line.addEventListener('click', toggle);
   const root = el('div', 'gstep', [line, nextLine, noteLine, list, acts], { [INTERACTIVE_ATTR]: '', 'data-testid': 'goal-step' });
+  ownsWheel(root);
   const tone = new AttrSlot(root, 'data-tone');
   const title = new AttrSlot(root, 'title');
   root.hidden = true;
