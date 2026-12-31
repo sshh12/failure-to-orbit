@@ -31,7 +31,9 @@
     { "id": "holdAltitude", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "altitude" } },
     { "id": "holdHeading", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "heading" } },
     { "id": "holdSpeed", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "speed" } },
-    { "id": "approach", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "final" } }
+    { "id": "approach", "does": "aim", "arg": "part", "authority": "station", "predict": "now", "params": { "set": "final" } },
+    { "id": "catapult", "does": "catapult", "arg": "none", "authority": "station", "predict": "now" },
+    { "id": "launch", "does": "launch", "arg": "none", "authority": "station", "predict": "now" }
   ],
   "assist": { "law": "flight", "levels": ["direct", "assisted"], "default": "assisted",
     "params": { "bank": 1.047, "pathRate": 0.105 } } }

@@ -4,6 +4,7 @@
  */
 import type { ActionDef, ControlProfile } from '@/core/contracts/control';
 import { SAS_MODES, SAS_TARGET_MODES, type SasMode } from '@/core/contracts/controls';
+import type { HookModuleState } from '@/core/contracts/machines';
 import type { SimEvent } from '@/core/contracts/sim';
 import { legsDeployed, setFineControl, setRcsEnabled, toggleLegs, toggleLights } from '../vessel/staging';
 import { structureOf } from '../vessel/structure';
@@ -36,6 +37,8 @@ const lampsOf = (vessel: Vessel, craft: number): boolean => {
   return lamps === 0 && vessel.lightsOn;
 };
 
+const hooksOf = (vessel: Vessel, craft: number): HookModuleState[] => vessel.parts.flatMap((p) => (p.craft === craft ? p.modules.filter((m) => m.type === 'hook') : []));
+
 const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   mode: {
     whole: true,
@@ -65,6 +68,15 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
       if (down === null) return 'No landing legs';
       if (down !== (value !== 0)) for (const e of toggleLegs(vessel, ut, craft)) emit(e);
       return null;
+    },
+  },
+  hook: {
+    whole: false,
+    read: (vessel, craft) => (hooksOf(vessel, craft).some((h) => h.down) ? 1 : 0),
+    write: (vessel, craft, value) => {
+      const hooks = hooksOf(vessel, craft);
+      for (const h of hooks) h.down = value !== 0;
+      return hooks.length === 0 ? 'No hook' : null;
     },
   },
   lights: {

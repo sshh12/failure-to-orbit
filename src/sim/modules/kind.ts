@@ -266,6 +266,12 @@ export interface KindSet {
   };
 }
 
+/** What a module has hold of: the module with number `module` of the part with the key `part`. */
+export interface Grip {
+  part: string;
+  module: number;
+}
+
 /** A kind by what its definition `D`, its state `S`, what `fit` returns `F` and its run-time record `R` are. */
 export interface ModuleKind<D extends ModuleDefBase, S extends { type: string }, F = unknown, R = NoRecord> {
   readonly type: string;
@@ -318,6 +324,12 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
    * in the rules' weight of a vessel's step already.
    */
   readonly work?: (def: D, state: S) => number;
+
+  // ---- others take hold of it, or it of others (../support/devices.ts)
+  /** The two marks of its part between which others find it. */
+  readonly device?: (def: D) => readonly [from: string, to: string];
+  /** What it has hold of, so that nobody else takes that; null = nothing. `lose`: somebody else had it first. */
+  readonly grip?: { readonly on: (state: S) => Grip | null; readonly lose: (state: S) => void };
 
   // ---- the vessel is stepped, all modules of the kind at once
   readonly set?: KindSet;

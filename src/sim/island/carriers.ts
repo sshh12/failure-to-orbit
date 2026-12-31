@@ -17,9 +17,11 @@
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import type { FrameRef, FrameState, Pose } from '@/core/contracts/frames';
-import type { Hold, SupportHit, SupportQuery } from '@/core/contracts/support';
+import type { CatapultModuleDef } from '@/core/contracts/machines';
+import type { DeviceHit, Hold, SupportHit, SupportQuery } from '@/core/contracts/support';
 import { jointPose } from '@/core/form/pose';
 import { mat3 } from '@/core/math/mat';
+import { clamp } from '@/core/math/scalar';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { PairMemory } from '../contact/memory';
@@ -28,11 +30,14 @@ import type { StepOptions, SubstepRun } from '../dynamics/integrator';
 import { Carriers, onto } from '../frames/carriers';
 import { CONTACT_SUBSTEPS, Track } from '../frames/track';
 import { channelsOf } from '../modules';
+import { pulled } from '../modules/wire';
 import { frameOf } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
 import { type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt } from '../support/hold';
+import { findDevices, NOBODY, placeDevices, type Taken, takenBy } from '../support/devices';
 import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
+import { findPart, findPartByKey } from '../vessel/ids';
 import { partDryMass } from '../vessel/massProps';
 import { collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
 import { eachTouch } from '../vessel/collide/vessels';
@@ -41,6 +46,7 @@ import type { IslandEnv } from './environment';
 import { isDebris } from './far';
 import { alone, type Near, meet, onItsPad, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
+import { driveJoint } from './joints';
 import type { Rec } from './members';
 import { exempt, orderedPair } from './pairs';
 import { movesOver } from './rest';
@@ -50,6 +56,8 @@ import { type Grounds, SUPPORT_LEAN } from './supports';
 const TOUCH = 0.1;
 /** Within this of what it covers in the step a craft has the deck under its feet asked for, m. */
 const SIGHT = 1;
+/** What has wheels or a hook stands by so much more with its solids off the deck, m. */
+const UNDERCARRIAGE = 2;
 /** Ships on ships on ships. */
 const DEEPEST = 8;
 const END = CONTACT_SUBSTEPS;
@@ -100,6 +108,10 @@ export interface Carrying {
   both: Set<string>;
   /** Who has met each carrier since a page was last told of that: see `toldWith`. */
   met: Map<Rec, Set<Rec>>;
+  /** The wires, catapults and lines somebody has hold of as the tick begins. */
+  taken: Taken;
+  /** The states of those that belong to members, which show it. */
+  pulled: object[];
 }
 
 export function newCarrying(island: IslandImpl): Carrying {
@@ -112,7 +124,7 @@ export function newCarrying(island: IslandImpl): Carrying {
     place: partPose,
     built: (ref: Extract<FrameRef, { kind: 'part' }>, sub: number) => built(island, ref, sub),
   };
-  return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), laid: new Map<Rec, Laid>(), pushes: [], both: new Set<string>(), met: new Map<Rec, Set<Rec>>() });
+  return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), laid: new Map<Rec, Laid>(), pushes: [], both: new Set<string>(), met: new Map<Rec, Set<Rec>>(), taken: NOBODY, pulled: [] });
 }
 
 /** Where a part of a vessel, or a joint of the part, is in the vessel's axes. */
@@ -258,6 +270,65 @@ export function layTracks(island: IslandImpl): void {
   }
 }
 
+/** As the step begins: what is held, and who of two that took one thing in the last tick has it. */
+export function settleHolds(island: IslandImpl): void {
+  const { carrying } = island;
+  for (const state of carrying.pulled) pulled.delete(state);
+  carrying.pulled.length = 0;
+  carrying.taken = takenBy(island.active, true);
+  for (const { part, module, by, state } of carrying.taken.values()) {
+    for (const { vessel: on } of island.active) {
+      const p = on.parts[findPartByKey(on, part)];
+      const own = p?.modules[module];
+      if (own === undefined) continue;
+      // (Whoever it was up for has been shot off.)
+      if (state.type === 'launchBar' && state.phase === 'off') moveShield(island, { key: { craft: on.crafts[p!.craft]!.craftId, part: p!.instanceId }, def: p!.def.modules[module]! }, false);
+      pulled.set(own, { state, speed: v3.dist(by.v, v3.add(on.v, quat.rotate(on.q, v3.cross(on.w, quat.rotateInv(on.q, v3.sub(by.r, on.r)))))) });
+      carrying.pulled.push(own);
+      break;
+    }
+  }
+}
+
+/** The shield behind a catapult stands up, or lies down. */
+export function moveShield(island: IslandImpl, { key, def }: Pick<DeviceHit, 'key' | 'def'>, up: boolean): void {
+  const { shield } = def as CatapultModuleDef;
+  if (shield === undefined) return;
+  for (const rec of island.active) {
+    // (What is followed of a page's copy moves with it: the page does this too.)
+    for (const v of [rec.vessel, island.shadows.get(rec)?.rec.vessel]) {
+      const p = v?.parts[findPart(v, key)];
+      const range = p?.def.form?.joints.find((j) => j.id === shield)?.range;
+      if (range !== undefined) driveJoint(p!, shield, range[up ? 1 : 0], island.tick);
+    }
+  }
+}
+
+/** The devices of the members near a point between two steps, for whoever wants to take one. */
+export function devicesNear(island: IslandImpl, type: string, at: Vec3, reach: number): DeviceHit[] {
+  const out: DeviceHit[] = [];
+  const taken = takenBy(island.active, false);
+  let n = 0;
+  for (const rec of island.active) {
+    const { r: o, q: r, v, w } = rec.vessel;
+    if (rec.vessel.parts.length > 0) n = findDevices(standOf(island, rec).devices!, { o, r, v, w }, rec.slot, taken, type, at, reach, out, n);
+  }
+  return out;
+}
+
+/** Somebody on foot on a member is within `reach` of the line from `a` to `b`, between two steps. */
+export function someoneNear(island: IslandImpl, a: Vec3, b: Vec3, reach: number): boolean {
+  const way = v3.sub(b, a);
+  return island.persons.some(({ person: { mode, frame, p } }) => {
+    const on = mode === 'station' || frame.kind !== 'part' ? null : island.carrying.frames.moverOf(frame);
+    if (on === null) return false;
+    const at = partPose(on.part, frame.kind === 'part' ? frame.joint : undefined);
+    const { r, q } = on.mover.vessel;
+    const x = v3.sub(v3.add(r, quat.rotate(q, v3.add(at.p, quat.rotate(at.q, p)))), a);
+    return v3.dist(x, v3.scale(way, clamp(v3.dot(x, way) / v3.lenSq(way), 0, 1))) <= reach;
+  });
+}
+
 /** A member that goes its own way in the tick under way is followed through it. */
 export function beginTrack(island: IslandImpl, rec: Rec): void {
   if (rec.vessel.hold === null && island.carrying.now.tick === island.tick) (rec.track ??= new Track()).begin(island.tick, rec.vessel);
@@ -377,7 +448,8 @@ function standOf(island: IslandImpl, rec: Rec): Stand {
       return (sub) => frames.at(ref, sub);
     });
   });
-  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, nominalMass: nominalMass(rec.vessel) };
+  const devices = parts.flatMap((p) => placeDevices(p.def, crafts[p.craft]!.craftId, p.instanceId, p.pos, p.rot));
+  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, devices, nominalMass: nominalMass(rec.vessel) };
   stands.set(rec, { st, stand });
   return stand;
 }
@@ -499,18 +571,20 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
   const list: Stand[] = [];
   const under: Under[] = [];
   // (What reaches down to a deck out of the hull may meet it before the hull does.)
-  let touching = n?.options.pairContact === true || structureOf(v).runs.contact.length > 0;
+  const onGear = structureOf(v).runs.contact.length > 0;
+  const sight = onGear ? SIGHT + UNDERCARRIAGE : SIGHT;
+  let touching = n?.options.pairContact === true || onGear;
   for (const d of near) {
     const set = collidersOf(d.rec.vessel);
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
     const most = 2 * (v3.len(d.u) + turning * radiusOf(v)) * PHYSICS_DT + TOUCH;
     relPoseOf(m, mat3.fromQuat(d.at.r), d.at.o.x - v.r.x, d.at.o.y - v.r.y, d.at.o.z - v.r.z, pose);
     let gap = Infinity;
-    walkPairs(own, set, pose, most + SIGHT, (h) => {
+    walkPairs(own, set, pose, most + sight, (h) => {
       gap = Math.min(gap, h.dist);
-      return Math.min(gap, most + SIGHT);
+      return Math.min(gap, most + sight);
     });
-    if (gap > most + SIGHT) continue;
+    if (gap > most + sight) continue;
     list.push(standOf(island, d.rec));
     under.push(d);
     if (gap > most) continue;
@@ -523,7 +597,7 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
   let support = floors.get(rec);
   if (support === undefined) floors.set(rec, (support = new Floors(island, as !== '')));
   support.tread(under);
-  support.begin(island.ut, null, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list]);
+  support.begin(island.ut, null, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list], island.carrying.taken);
   return {
     walls: [...(n?.walls ?? []), ...decks.map((d) => d.wall)],
     shells: n?.shells ?? [],

@@ -87,6 +87,11 @@ export class StationsAhead {
         }
         return null;
       },
+      // (A catapult leaves the levers as they are: nothing of it has to be told ahead.)
+      devices: () => [],
+      shield: () => undefined,
+      someoneNear: () => false,
+      gravity: () => 0,
       stage: never,
       abort: never,
       undock: never,

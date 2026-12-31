@@ -16,6 +16,7 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { stateOfPoses } from '../frames/ref';
+import { type PlacedDevice, placeDevices } from '../support/devices';
 import { holdHere } from '../support/hold';
 import { boxTree, treeOverlap } from '../support/set';
 import { NO_ZONE, type BoxTree, type SupportGroup } from '../support/types';
@@ -238,6 +239,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
   const { centre } = body;
   const solid: Solid = { id, blocks: [], tree: body.tree, centre, radius: body.radius, stand: { carrier: -1, at: () => null, placed: [] }, states: [], moved: [], now: null };
   const placed: Placed[] = [];
+  const devices: PlacedDevice[] = [];
   const boxes = body.modules.map((module) => {
     const cast = castFor(id, module, drives);
     const block: Block = { module, targets: cast.targets, box: cast.box, runs: cast.runs, shells: [] };
@@ -245,6 +247,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
     block.shells = [...shells.values()];
     solid.moved.push(...block.shells);
     solid.blocks.push(block);
+    const own = { p: v3.sub(module.p, centre), q: module.q };
     for (const { frame, group, at } of cast.floors) {
       if ('set' in at) {
         // (A joint with patches and no solids has a place of its own too.)
@@ -253,9 +256,13 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
         const track = shell;
         placed.push({ frame, group, p: v3.zero(), q: quat.identity(), at: (sub) => frameOf(track, sub) });
       } else {
-        const { p, q } = chain({ p: v3.sub(module.p, centre), q: module.q }, at);
+        const { p, q } = chain(own, at);
         placed.push({ frame, group, p, q });
       }
+    }
+    for (const { part, of, p, q } of module.sets) {
+      const at = chain(own, { p, q });
+      devices.push(...placeDevices(of.def, module.craft, part, at.p, at.q));
     }
     const out = emptyBox();
     if (cast.box[0]! <= cast.box[3]!) addBox(cast.box, mat3.fromQuat(module.q), module.p, out);
@@ -264,7 +271,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
   const { x, y, z } = centre;
   for (const b of boxes) if (b[0]! <= b[3]!) solid.radius = Math.max(solid.radius, Math.hypot(Math.max(x - b[0]!, b[3]! - x), Math.max(y - b[1]!, b[4]! - y), Math.max(z - b[2]!, b[5]! - z)));
   solid.tree = boxTree(boxes.length, (i, out) => out.set(boxes[i]!));
-  solid.stand = { carrier: -1, at: (sub) => middleOf(solid, sub), placed };
+  solid.stand = { carrier: -1, at: (sub) => middleOf(solid, sub), placed, devices };
   return solid;
 }
 
