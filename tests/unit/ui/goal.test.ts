@@ -14,7 +14,7 @@ import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import type { Box } from '../../support/headlessPage';
 import { KEYS } from '../../support/headlessThumbs';
-import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
+import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, tapsAgain, type Flight } from './goalPage';
 
 /** A hill on the flat ground of a world. */
 const hill = vi.hoisted((): { is: null | ((body: string, dir: Vec3) => number) } => ({ is: null }));
@@ -453,6 +453,59 @@ describe('while the way is being worked out', () => {
     flight.game.stop();
   });
 
+  it('takes a second tap in a hurry for the first one, whatever has come under the finger', async () => {
+    const { asked, answer, flight } = await pressed();
+    await answer();
+    await tap('[data-focus="goal-step-takeOver"]');
+    const before = asked();
+    // Auto, and "Never mind" where it was.
+    await tapsAgain(find('[data-focus="goal-step-auto"]')!, 60);
+    await tapsAgain(find('[data-focus="goal-step-never"]')!);
+    await page.frames(5);
+    expect(asked()).toBe(before + 1);
+    expect(step()).toMatch(/^YOU +Working out the way/);
+    expect(sees(AUTO)).toContain('Working out the way');
+    // Beside it, or a moment later, it is meant.
+    await tapsAgain(find('[data-focus="goal-step-never"]')!, 60);
+    await tapsAgain(find('[data-focus="goal-step-other"]')!);
+    await page.frames(5);
+    expect(step()).toContain('You have the ship.');
+    expect(panel()).toBe('');
+    await tapsAgain(find('[data-focus="goal-step-other"]')!, 1, 90);
+    await page.frames(5);
+    expect(panel()).toContain('Where to?');
+    // A thing on the list, and Auto of the plan that comes up for it.
+    await tapsAgain(find(row('below reach'))!, 60);
+    await page.frames(5);
+    await answer();
+    await tapsAgain(find(on('auto'))!);
+    await page.frames(5);
+    expect(panel()).toMatch(/About \d+ in \d+/);
+    flight.game.stop();
+  });
+
+  it('looks once for a way on from where a goal has stopped, however often it is asked to', async () => {
+    const slow = slowPlanner();
+    let short = false;
+    const planner: Planner = (...ask) => (short ? { ok: false, reason: 'It is 90 m/s short.', missing: [], instead: null } : slow.planner(...ask));
+    const { game } = await fly(defs, LANDER, { planner });
+    await tap(AUTO);
+    await tap(row('below reach'));
+    await slow.answer();
+    await tap(on('auto'));
+    await slow.answer();
+    short = true;
+    expect(await page.until(() => step().startsWith('STOPPED'), 9000)).toBe(true);
+    short = false;
+    const before = slow.asked();
+    for (let i = 0; i < 4; i++) await tap('[data-focus="goal-step-auto"]');
+    expect(panel()).toContain('Working out the way');
+    await slow.answer();
+    expect(panel()).toMatch(/About \d+ in \d+/);
+    expect(slow.asked()).toBe(before + 1);
+    game.stop();
+  });
+
   it('leaves the ship to whoever shut the plan or changed their mind before it was found', async () => {
     const { answer, flight } = await pressed();
     await tap(on('close'));
@@ -490,6 +543,54 @@ describe('on a phone', () => {
     expect(step()).toContain('You have the ship.');
     expect(t.has('auto', 'on')).toBe(false);
     expect(errors).toEqual([]);
+    t.game.stop();
+  });
+
+  it.each([PHONE, { width: 852, height: 393 }])('leaves the controls to the thumbs while Auto still works out the way, and takes no tap for another one ($width x $height)', async (size) => {
+    const slow = slowPlanner();
+    const { t } = await flyInHands(defs, LANDER, size, true, slow.planner);
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await slow.answer();
+    await tap(on('auto'));
+    await slow.answer();
+    await page.frames(60);
+    await t.tap('auto');
+    await page.frames(60);
+    const before = slow.asked();
+    for (let i = 0; i < 4; i++) {
+      await t.tap('auto');
+      await page.frames(60);
+    }
+    expect(slow.asked()).toBe(before + 1);
+    expect(step()).toMatch(/^YOU +Working out the way/);
+    expect(t.control('stick')).not.toBeNull();
+    await slow.answer();
+    expect(step()).toMatch(/^AUTO/);
+    // (An impatient tap beside its answer asked for Auto, too.)
+    await t.tap('auto');
+    await page.frames(30);
+    expect(step()).toMatch(/^AUTO/);
+    t.game.stop();
+  });
+
+  it('fires nothing that lies under a sheet which the first of two taps has shut', async () => {
+    const { t } = await flyInHands(defs, PAD, PHONE);
+    await page.frames(60);
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    const at = t.control('main')!;
+    const guide = find(on('guide'))!;
+    page.send(guide, 'pointerdown', { clientX: at.x, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
+    page.send(guide, 'click', { clientX: at.x, clientY: at.y, detail: 1 });
+    await page.frames(6);
+    await t.tap(at);
+    await page.frames(40);
+    expect(panel()).toBe('');
+    expect(t.game.snapshot().staging.nextStage).toBe(0);
+    // What is tapped there now is meant.
+    await t.tap(at);
+    expect(t.game.snapshot().staging.nextStage).toBe(1);
     t.game.stop();
   });
 

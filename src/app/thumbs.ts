@@ -10,7 +10,7 @@ import { whyNoHold, type Binding } from '@/input';
 import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
+import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, noSecondTap, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
 import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
 
@@ -76,6 +76,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const glass = createGlass();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
+  const once = noSecondTap(glass.root);
   // (Who fills the screen with a phone held across keeps it so when the hands tip it. Few browsers can.)
   const unwatch = input.onKeyboardLockChange((_, full) => {
     const { screen: on } = holding.now ?? {};
@@ -102,6 +103,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let handsAt = -Infinity;
   let turnedAt = -Infinity;
   let flew = false;
+  /** The list of goals or a plan was on the page a frame ago. */
+  let listed = false;
   let alone = false;
   let aloneSince = -Infinity;
   /** The last press of Auto that counted, and whether Auto had the ship then. What came of it shows two frames later: a second tap waits for that. */
@@ -360,9 +363,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
       clock = f.now / 1000;
-      // (Auto was given the ship with another button, and only on a phone held upright does its own come to where that one was.)
-      if (flew !== plan && !wasAway && (!plan || holding.now!.screen.width < holding.now!.screen.height)) turnedAt = clock;
+      // (Given the ship by the plan's own button, Auto is not asked twice with this one. Held upright, "Take over" comes to where that was.)
+      if (flew !== plan && !wasAway && (!plan || !listed || holding.now!.screen.width < holding.now!.screen.height)) turnedAt = clock;
       flew = plan;
+      listed = g.goalDesk?.goals?.open ?? false;
       if (!plan) handsAt = askedAt = -Infinity;
       else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
       const had = alone;
@@ -439,6 +443,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     stop() {
       unwatch();
       unlisten();
+      once();
       holding.dispose();
       glass.dispose();
     },

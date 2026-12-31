@@ -56,6 +56,15 @@ export async function tap(selector: string): Promise<void> {
   await page.frames(5);
 }
 
+/** The same finger comes down so many frames later on what is there by then: in the same place, or `dx` beside it. */
+export async function tapsAgain(on: Box, after = 10, dx = 0): Promise<void> {
+  await page.frames(after);
+  const at = { clientX: 200 + dx, clientY: 300, pointerType: 'touch', pointerId: 5, timeStamp: page.now(), detail: 1 };
+  page.send(on, 'pointerdown', at);
+  page.send(on, 'pointerup', at);
+  page.send(on, 'click', at);
+}
+
 export const AUTO = '.gpilot';
 export const row = (id: string): string => `[data-focus="goal-row ${id}"]`;
 export const on = (id: string): string => `[data-focus="goal-${id}"]`;

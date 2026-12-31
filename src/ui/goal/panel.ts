@@ -122,7 +122,8 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   const planFoot = (v: PlanView): HTMLElement[] => {
     if (v.state === 'ready') {
       const both = [name('main', 'Auto flies it', v.sure ? 'Auto, all the same' : 'Auto', 'goal-auto', () => o.onAuto()), name('', 'You fly it, and are shown how', 'Guide me', 'goal-guide', () => o.onGuide())];
-      if (v.asked) for (const b of both) b.setAttribute('aria-disabled', 'true');
+      // (To be shown the way instead is still to be had.)
+      if (v.asked) both[0]!.setAttribute('aria-disabled', 'true');
       return both;
     }
     return v.instead === null ? [] : [name('main', 'See the plan for that', v.instead, 'goal-instead', () => o.onInstead())];

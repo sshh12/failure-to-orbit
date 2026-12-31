@@ -10,7 +10,7 @@ import { NO_RETURN } from '@/plan/flyer';
 import { oddsText, span, speed } from '@/plan/say';
 import { type Planner, practiceGoals } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
-import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
+import { formatDuration, noSecondTap, type GuideAutopilotView, type GuideCardView } from '@/ui';
 import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
 import { axisKeyOf, keyOf, keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
@@ -21,6 +21,8 @@ import { createPlanner } from './planner';
 export interface GoalPicker {
   /** The one button of all this; null: nothing here could be flown. */
   readonly button: GuideAutopilotView | null;
+  /** The list or a plan is on the page. */
+  readonly open: boolean;
   /** The guide's card while the player is led; null while Auto flies; undefined: neither. */
   readonly card: GuideCardView | null | undefined;
   readonly onControlTick: (() => void) | undefined;
@@ -207,7 +209,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const { plan } = answer;
     const { dv, reserve, time } = plan.total;
     const uses = dv > 0 ? [`Uses ${speed(dv)} of ${speed(dv + reserve)}, there in ${span(time)}.`] : time > 0 ? [`There in ${span(time)}.`] : [];
-    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked };
+    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure && !asked ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked };
   };
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
@@ -225,6 +227,8 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     port.ask({ kind: again ? 'hold' : 'cancel', id });
   };
   const pick = (goal: Goal): void => {
+    // (Looked for already.)
+    if (asked !== null && choice?.goal === goal) return;
     callOff();
     forget(asked);
     const mine: Choice = { goal, title: goalText(goal, g.snapshot(), defs), answer: null, sure: false };
@@ -414,12 +418,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   uiRoot.append(panel.root);
   const step = createStepCard(act);
   g.hud?.card(step.root);
+  const once = [panel.root, step.root].map(noSecondTap);
   const marks = g.hud ? createGuideMarks(g.hud.hud.root) : null;
 
   const stepView = (): StepView | null => {
     const v = goalView();
     if (wanted === null || open) return v;
-    return { tone: v?.tone ?? 'yours', mode: v?.mode ?? 'YOU', title: wanted.title, now: WORKING, left: null, next: null, note: null, legs: [], acts: ['never'] };
+    return { tone: 'yours', mode: 'YOU', title: wanted.title, now: WORKING, left: null, next: null, note: null, legs: [], acts: ['never'] };
   };
   const goalView = (): StepView | null => {
     const s = g.snapshot();
@@ -488,7 +493,11 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     get button() {
       if (g.snapshot().activeVesselId === null) return null;
       if (flies()) return { on: true, label: 'Take over', title: 'Auto flies: take the ship back' };
+      if (wanted !== null) return { on: false, label: WORKING, title: 'Auto takes the ship once it has found one' };
       return { on: false, label: 'Auto', title: guide ? 'Auto flies on from here' : 'Say where to go, and Auto flies there' };
+    },
+    get open() {
+      return open;
     },
     get card() {
       return flies() ? null : guide?.card ?? undefined;
@@ -577,13 +586,14 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       draw();
       step.show(shows ? stepView() : null);
       marks?.show(shows && guide !== null ? { nose: guide.nose, lever: guide.lever } : null);
-      if (!looking && queue[0] && frames - queue[0].at >= PAINTED) {
+      if (!looking && wanted === null && queue[0] && frames - queue[0].at >= PAINTED) {
         looking = true;
         void queue.shift()!.run().finally(() => (looking = false));
       }
     },
     stop() {
       beside?.stop();
+      for (const end of once) end();
       panel.dispose();
       step.root.remove();
     },

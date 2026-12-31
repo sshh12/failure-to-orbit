@@ -11,6 +11,7 @@ export { INSTRUMENTS, readInstruments, type Instrument, type InstrumentContext, 
 export { createGlass, type Glass, type GlassView, type GripView, type RingView } from './touch/layer';
 export { formOf, placeGlass, type GlassItem, type PlacedItem } from './touch/place';
 export { createHolding, type Holding } from './touch/holding';
+export { noSecondTap } from './touch/second';
 export { createNavballRenderer, markerInstances, NAVBALL_FORMAT, NAVBALL_TEXTURE_SIZE, type MarkerInstance, type NavballRendererImpl, type NavballRendererOptions } from './navball/navballRenderer';
 export {
   BALL_RADIUS_FRACTION,
