@@ -113,7 +113,7 @@ describe("a pilot's own body on foot", () => {
   it('takes a step at every control tick the ship takes, the same ones again after a correction, and is judged when the server has heard what they did before', () => {
     const steps: number[] = [];
     const judged: number[] = [];
-    const { server, replica, run } = aboard(PILOT, { step: (tick) => steps.push(tick), judge: (m) => judged.push(m.tick) });
+    const { server, replica, run } = aboard(PILOT, { step: (tick) => steps.push(tick), back: () => undefined, judge: (m) => judged.push(m.tick) });
     run(40);
     const upTo = replica.tick - (replica.tick % 4);
     expect(steps.at(-1)).toBe(upTo);

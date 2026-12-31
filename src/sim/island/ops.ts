@@ -22,6 +22,7 @@ import { blast } from './breakage';
 import { issue } from './divisions';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, depart, fresh, posed, wake, type Rec } from './members';
+import { takeAlong } from './persons';
 import { envAt, holdsReference, rebaseTo, sunToEnv } from './reference';
 import { pushEvents, pushOp } from './report';
 import { wakeUnsupported } from './rest';
@@ -280,6 +281,7 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       v.q = { x: op.q.x, y: op.q.y, z: op.q.z, w: op.q.w };
       v.w = v3.clone(op.w);
       posed(island, rec, moved);
+      takeAlong(island, rec);
       const checksum = checksumOfVessel(v);
       pushOp(island, { tick, vesselId: v.id, body: op, checksum });
       return checksum;

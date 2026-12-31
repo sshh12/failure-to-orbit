@@ -1454,6 +1454,7 @@ export class PredictingReplica {
     this.ringAt.set(island.tick, this.nowMs);
     this.emptyAt = -Infinity;
     this.applyAt(island.tick);
+    this.options.ownBody?.back(island.tick, true);
     if (before === null) {
       this.frontier = island.tick;
       this.reap();
@@ -1924,6 +1925,9 @@ export class PredictingReplica {
     const at = appliedTick ?? e.stamp;
     // (Where it is applied at once; null: by the island's queue at its stamp.)
     const late = atOnce || at !== e.stamp ? at : null;
+    // (The word on the body that waits was written before this input was heard: where it is of an earlier tick than that word, the word
+    // is no longer what the server has.)
+    if (this.bodyWaiting !== null && at < this.bodyWaiting.tick) this.bodyWaiting = null;
     if (e.pending) {
       // NOT SHOWN BEFORE THE SERVER, AND AN ANSWER IS NOT YET THE SERVER'S ISLAND AT THAT TICK. The server answers a
       // command stamped ahead of its island WHEN IT IS QUEUED, before the island has come to the tick; what the island
@@ -2389,6 +2393,8 @@ export class PredictingReplica {
       if (kept.length === 0) this.made.delete(t);
       else if (kept.length !== list.length) this.made.set(t, kept);
     }
+    // (Before what the log has for the tick: what befell the body there comes on top.)
+    this.options.ownBody?.back(at, false);
     this.applyAt(at);
     return true;
   }

@@ -24,6 +24,7 @@ import { wakeUnsupported } from './rest';
 import { tryRewind } from './rewind';
 import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
+import { sampleAtItsStamp } from './walks';
 import { pieceOfDebris } from './welds';
 import { NO_PROFILE } from './wire';
 
@@ -61,6 +62,8 @@ export function applyInput(island: IslandImpl, input: IslandInput): InputReceipt
     return { appliedTick: input.tick, accepted: true };
   }
   if (input.tick < island.tick) {
+    const walked = input.kind === 'controls' ? sampleAtItsStamp(island, input) : null;
+    if (walked !== null) return walked;
     const rec = addressOf(island, input);
     if (rec !== null && tryRewind(island, rec, input)) return { appliedTick: input.tick, accepted: true };
   }
