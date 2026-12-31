@@ -53,11 +53,11 @@ export const NEXT_TIME = {
   tooFast: 'It went too fast too low. Climb more steeply until the air is thin.',
   heat: 'Come in from orbit with the capsule alone, and with its heat shield first.',
   noShield: 'This ship has no heat shield. Keep its orbit above 150 km.',
-  engines: 'Keep the engines running until you are in orbit.',
+  engines: 'Going up, keep the engines running until you are in orbit; coming down, brake with them in good time.',
   noAir: 'There is no air here to slow you down. Coming down, brake with the engines in good time; going up, keep them running.',
   thinAir: 'The air here is too thin for a parachute to stop a ship. Coming down, brake with the engines in good time; going up, keep them running.',
   spun: 'It turned too fast. Steer in short taps.',
-  torn: 'The parachutes tore off: the ship was too fast for them. Open them lower down, when the air has slowed it.',
+  torn: 'The parachutes tore off: the ship was too fast for them. Open the first ones low down, and the next only when those have slowed the ship.',
   parachutes: 'Going up, keep the engines running; coming down, open the parachutes in good time.',
 };
 
