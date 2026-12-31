@@ -39,6 +39,8 @@ export interface Seen {
   best: 'lite' | 'full';
   /** A finger is its first pointer. */
   touch: boolean;
+  /** It says of itself that it is a phone or a tablet, whatever is plugged into it. */
+  mobile: boolean;
   /** The browser draws without a graphics card. */
   software: boolean;
   cores: number;
@@ -51,7 +53,7 @@ export interface Remembered {
   /** The class of the last visit, and whether it held its pace with nothing taken away. */
   cls: MemoryClass | null;
   held: boolean;
-  /** A class that asked too much of the device. */
+  /** A class that asked too much of the device, not long ago (seen.ts). */
   fell: MemoryClass | null;
   /** How long the first picture's pipelines took, ms. */
   pipelinesMs: number | null;
@@ -74,10 +76,10 @@ export function classify(seen: Seen, remembered: Remembered): Classified {
   const is = (cls: MemoryClass, why: string): Classified => ({ cls, budget: DEVICE_CLASSES[cls], why });
   if (seen.software) return is('P1', 'drawn without a graphics card');
   if (seen.best === 'full') return is('desk-full', 'has what the full renderer needs');
-  if (!seen.touch) return is('desk-lite', 'a computer without what the full renderer needs');
+  if (!seen.touch && !seen.mobile) return is('desk-lite', 'a computer without what the full renderer needs');
   const said = seen.memoryGB !== null && seen.memoryGB >= 8 && seen.cores >= 8 && remembered.pipelinesMs !== null && remembered.pipelinesMs <= QUICK_PIPELINES_MS;
   let at = said ? 1 : 0;
-  let why = said ? 'a touch screen, with memory, cores and a quick first picture' : 'a touch screen of which nothing better is known';
+  let why = said ? 'a phone or tablet with memory, cores and a quick first picture' : 'a phone or tablet of which nothing better is known';
   const last = remembered.cls === null ? -1 : PHONES.indexOf(remembered.cls);
   if (last >= at) {
     at = Math.min(last + (remembered.held ? 1 : 0), PHONES.length - 1);
@@ -89,4 +91,14 @@ export function classify(seen: Seen, remembered: Remembered): Classified {
     why = `${remembered.fell} asked too much of it`;
   }
   return is(PHONES[at]!, why);
+}
+
+/**
+ * Whether the end of the page before this one says that its class was too much for the device. A phone's page that dies without a
+ * word has most likely grown too large. A computer's has more often lost its power or been closed by force, and the level of
+ * safety answers that already: only one that dies again within days, with less memory, is not to go on to the full renderer.
+ */
+export function diedOfItsClass(cls: MemoryClass, died: { readonly class: string } | null, level: number): boolean {
+  if (died?.class !== cls) return false;
+  return cls === 'desk-full' ? level >= 2 : cls === 'P2' || cls === 'P3';
 }

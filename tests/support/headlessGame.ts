@@ -47,8 +47,14 @@ export interface FakePicture extends PictureModule {
   /** The browser loses the graphics card, and gives no other for as long as `gives` is false. */
   loseDevice(): void;
   gives: boolean;
-  /** The graphics card is as fast as it can be told. `slow`: the full renderer draws the least it can and it is too much. */
-  slow: boolean;
+  /** Something does not fit in its memory. */
+  runOut(): void;
+  /** Asked for each frame of a renderer that is drawn: throws where it is to go wrong. */
+  drawing: ((by: GraphicsTier, canvas: HTMLCanvasElement) => void) | null;
+  /** The renderer that draws the least it can and is still too much for the card. */
+  tooSlow: GraphicsTier | null;
+  /** What each feature takes to start, of a renderer made from here on, ms. */
+  featureMs: number;
   readonly gpu: GameDeps['gpu'];
   regain(): Promise<GpuHandle>;
 }
@@ -58,6 +64,9 @@ export function fakePicture(): FakePicture {
   const started: string[] = [];
   const asked: string[] = [];
   let lose!: () => void;
+  const outOfMemory: (() => void)[] = [];
+  /** The renderer each canvas shows: one that is put away takes the canvas from whichever that is. */
+  const showing = new Map<HTMLCanvasElement, object>();
   const makeGpu = (): GpuHandle => {
     let gone = false;
     const lost = new Promise<string>((resolve) => {
@@ -73,11 +82,13 @@ export function fakePicture(): FakePicture {
         return takesAnything({});
       },
     });
-    return { device, lost, tier: 'full', onOutOfMemory() {}, release() {}, canvasFormat: 'bgra8unorm', report: { vendor: 'none', architecture: '', description: '' } } as unknown as GpuHandle;
+    return { device, lost, tier: 'full', onOutOfMemory: (told: () => void) => void outOfMemory.push(told), release() {}, canvasFormat: 'bgra8unorm', report: { vendor: 'none', architecture: '', description: '' } } as unknown as GpuHandle;
   };
   const gpu = Promise.resolve(makeGpu());
 
   const createPicture = async (kind: GraphicsTier, { canvas, gpu: on }: Pick<Parameters<PictureModule['createPicture']>[0], 'canvas' | 'gpu'>): Promise<Picture> => {
+    showing.set(canvas, on);
+    const { featureMs } = fake;
     const renderer = {
       context: takesAnything({ perf: { cpuBegin() {}, cpuEnd() {}, gpuPass: () => undefined }, resources: { publish: (key: string) => void asked.push(`publish ${key}`), reset() {} } }),
       resources: { publish() {}, reset() {} },
@@ -88,8 +99,15 @@ export function fakePicture(): FakePicture {
       setUiScrim() {},
       warm: async () => void asked.push('warm'),
       resize: (w: number, h: number) => void asked.push(`resize ${w}x${h}`),
-      render: (snapshot: SimSnapshot, camera: CameraState, observers: readonly unknown[], realDt: number) => void drawn.push({ by: kind, canvas, snapshot, camera, observers: observers.length, realDt }),
-      addFeature: async (f: RenderFeature) => void started.push(f.id),
+      render: (snapshot: SimSnapshot, camera: CameraState, observers: readonly unknown[], realDt: number) => {
+        fake.drawing?.(kind, canvas);
+        if (!showing.has(canvas)) throw new Error('this canvas shows no renderer');
+        drawn.push({ by: kind, canvas, snapshot, camera, observers: observers.length, realDt });
+      },
+      addFeature: async (f: RenderFeature) => {
+        if (featureMs > 0) await new Promise((r) => setTimeout(r, featureMs));
+        started.push(f.id);
+      },
       exposureInfo: () => ({ ev100: 14, targetEv100: 14, override: null }),
       setDeterministic: (on: boolean) => void asked.push(`deterministic ${on}`),
       setExposureOverride() {},
@@ -97,7 +115,10 @@ export function fakePicture(): FakePicture {
       featureOrder: () => started,
       resetPerf() {},
       isIdle: () => true,
-      dispose: () => void asked.push('dispose'),
+      dispose() {
+        asked.push('dispose');
+        showing.delete(canvas);
+      },
     };
     const features = (deps: PictureFeatureDeps): PictureFeatures => {
       const plain = (id: string, more: object = {}): RenderFeature & Record<string, unknown> => ({ id, init() {}, isIdle: () => true, ...more }) as never;
@@ -155,7 +176,7 @@ export function fakePicture(): FakePicture {
       features,
       settings: kind === 'lite' ? host : null,
       full: kind === 'full' ? full : null,
-      pace: { hz: Infinity, drawn() {}, atFloor: () => kind === 'full' && fake.slow, steady: () => true },
+      pace: { hz: Infinity, drawn() {}, atFloor: () => fake.tooSlow === kind, steady: () => true },
     } as unknown as Picture;
   };
   const of = (kind: GraphicsTier): PictureModule => ({ createPicture: (deps) => createPicture(kind, deps) });
@@ -167,7 +188,10 @@ export function fakePicture(): FakePicture {
     asked,
     gpu,
     gives: true,
-    slow: false,
+    tooSlow: null,
+    featureMs: 0,
+    drawing: null,
+    runOut: () => outOfMemory.forEach((told) => told()),
     loseDevice: () => lose(),
     regain: () => (fake.gives ? Promise.resolve(makeGpu()) : Promise.reject(new Error('no adapter'))),
     get last() {
@@ -203,7 +227,7 @@ export async function gameDeps(page: HeadlessPage, defs: DefLibrary, query: stri
   const settings = readSettings(new URLSearchParams(query));
   const direct = isDirectPath(settings);
   const picture = fakePicture();
-  const device = classify({ best: 'full', touch: false, software: false, cores: 8, memoryGB: 8 }, { cls: null, held: false, fell: null, pipelinesMs: null });
+  const device = classify({ best: 'full', touch: false, software: false, mobile: false, cores: 8, memoryGB: 8 }, { cls: null, held: false, fell: null, pipelinesMs: null });
   const errors: string[] = [];
   const reportError = (m: string): void => void errors.push(m);
   const memory = createPageMemory(device.cls, browserHost());
@@ -270,7 +294,7 @@ export async function gameDeps(page: HeadlessPage, defs: DefLibrary, query: stri
       gpu: picture.gpu,
       arrivals,
       memory,
-      picture: { first: Promise.resolve(picture), goesOn: false, changes: true, best: 'full', load: (kind) => Promise.resolve(picture.of(kind)), device, visits: createVisits(null), regain: picture.regain, ...pictures },
+      picture: { first: Promise.resolve(picture), goesOn: false, heldBack: false, changes: true, best: 'full', load: (kind) => Promise.resolve(picture.of(kind)), device, visits: createVisits(null), regain: picture.regain, ...pictures },
       defs,
       scenarioId: direct ? resolveScenario(defs, settings.scenarioId) : menuScenario(defs, settings.menuScenarioId),
       settings,

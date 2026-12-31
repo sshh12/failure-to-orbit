@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGame, type Game } from '@/app/game';
 import type { GameDeps } from '@/app/gamePart';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { DEVICE_CLASSES, NOTHING_REMEMBERED } from '@/app/device/tier';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps, type HeadlessGame } from '../../support/headlessGame';
 import { openPage, type HeadlessPage } from '../../support/headlessPage';
@@ -82,11 +83,67 @@ describe('the simple picture and the full one', () => {
   it('the full one goes when it is too much for the card, and the settings say why', async () => {
     const h = await open('', { goesOn: true });
     await page.until(() => h.picture.last!.by === 'full', 3000);
-    h.picture.slow = true;
+    h.picture.tooSlow = 'full';
     expect(await page.until(() => h.picture.last!.by === 'lite' && settings(h).presets.length === 1, 3000)).toBe(true);
     expect(settings(h).calibration.unavailable).toMatch(/too much/);
     await page.frames(600);
     expect(h.picture.last!.by).toBe('lite');
+    h.game.stop();
+  });
+
+  it('a card that runs out of memory while both are held, or as the full one fades in, keeps the simple one, and the settings say why', async () => {
+    for (const shown of [false, true]) {
+      const h = await open('', { goesOn: true });
+      const seen = (by: string): boolean => h.picture.drawn.some((d) => d.by === by);
+      expect(await page.until(() => (shown ? document.documentElement.dataset['graphics'] === 'full' : seen('full')), 3000)).toBe(true);
+      expect(document.documentElement.dataset['graphics']).toBe(shown ? 'full' : 'lite');
+      h.picture.runOut();
+      expect(await page.until(() => settings(h).view().preset === 'lite' && settings(h).presets.length === 1, 600)).toBe(true);
+      await page.frames(300);
+      expect(h.picture.last!.by).toBe('lite');
+      expect(document.documentElement.dataset['graphics']).toBe('lite');
+      expect(settings(h).calibration.unavailable).toMatch(/out of memory/);
+      expect(h.stopped).toBeNull();
+      h.game.stop();
+      page.close();
+    }
+    page = openPage('');
+  });
+
+  it('a full one that fails before anybody has seen it does not stop the game', async () => {
+    const h = await open('', { goesOn: true });
+    h.picture.drawing = (by) => {
+      if (by === 'full') throw new Error('an unseen fault');
+    };
+    expect(await page.until(() => h.errors.length > 0, 3000)).toBe(true);
+    expect(h.errors).toEqual([expect.stringMatching(/unseen fault/)]);
+    const { length } = h.picture.drawn;
+    await page.frames(120);
+    expect(h.picture.drawn.length).toBe(length + 120);
+    expect(h.picture.last!.by).toBe('lite');
+    expect(settings(h).calibration.unavailable).toMatch(/did not start/);
+    expect(h.stopped).toBeNull();
+    h.game.stop();
+  });
+
+  it('a card the full one was too much for on an earlier visit stays with the simple one, says so, and the player may try again', async () => {
+    const h = await open('', { heldBack: true });
+    await page.frames(300);
+    expect(h.picture.last!.by).toBe('lite');
+    expect(settings(h).presets).toEqual(['lite', 'full']);
+    expect(settings(h).calibration.unavailable).toMatch(/earlier visit/);
+    void settings(h).apply({ preset: 'full' });
+    expect(await page.until(() => h.picture.last!.by === 'full', 600)).toBe(true);
+    h.game.stop();
+  });
+
+  it('a phone too slow for a class, and then for the smallest one too, does not climb back to it', async () => {
+    const noted: object[] = [];
+    const h = await open('', { best: 'lite', device: { cls: 'P1', budget: DEVICE_CLASSES.P1, why: '' }, visits: { before: { ...NOTHING_REMEMBERED, fell: 'P2' }, note: (found) => void noted.push(found) } });
+    h.picture.tooSlow = 'lite';
+    await page.frames(25 * 60);
+    expect(noted).toContainEqual({ held: false });
+    expect(noted.some((n) => 'fell' in n)).toBe(false);
     h.game.stop();
   });
 
@@ -116,6 +173,25 @@ describe('a graphics card that is lost', () => {
     expect(h.game.snapshot().readouts.verticalSpeed).toBeGreaterThan(0);
     expect(h.stopped).toBeNull();
     expect(page.reloads).toBe(0);
+    h.game.stop();
+  });
+
+  it('lost while the picture goes back to the simple one, the game goes on with one picture', async () => {
+    const h = await open('', { goesOn: true });
+    await page.until(() => document.documentElement.dataset['graphics'] === 'full', 3000);
+    await page.frames(120);
+    // (The renderer that is on its way when the card goes takes long to start, and is put away after the other has come.)
+    h.picture.featureMs = 300;
+    void settings(h).apply({ preset: 'lite' });
+    await page.frames(12);
+    h.picture.featureMs = 0;
+    const seen = h.picture.drawn.length;
+    h.picture.loseDevice();
+    expect(await page.until(() => h.picture.drawn.length > seen + 3, 120)).toBe(true);
+    await page.frames(300);
+    expect(h.stopped).toBeNull();
+    expect(h.picture.drawn.length).toBeGreaterThan(seen + 300);
+    expect(h.picture.last!.by).toBe('lite');
     h.game.stop();
   });
 

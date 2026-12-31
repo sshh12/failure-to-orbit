@@ -33,7 +33,7 @@ import type { PackSourceStats } from '@/terrain/packSource';
 import { resolveDelivery, type DeliveryReport } from './delivery';
 import { createArrivals } from './arrivals';
 import { seenHere } from './device/seen';
-import { classify } from './device/tier';
+import { classify, diedOfItsClass } from './device/tier';
 import { browserHost, createPageMemory } from './load';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
@@ -123,9 +123,10 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
   // What kind of device this is, and how much the page may hold and have on its way on it: less after a page that died of it.
   const { best, visits } = deps.picture;
-  const device = classify(seenHere(best, window.__ftoGate?.report.lacks.includes('software') ?? false), visits.before);
+  const gate = window.__ftoGate?.report;
+  const device = classify(seenHere({ best, software: gate?.lacks.includes('software') ?? false, mobile: gate?.mobile ?? false }), visits.before);
   const memory = createPageMemory(device.cls, browserHost());
-  if (memory.alive.died?.class === device.cls && device.cls !== 'P1' && device.cls !== 'desk-lite') visits.note({ fell: device.cls });
+  if (diedOfItsClass(device.cls, memory.alive.died, memory.alive.level)) visits.note({ fell: device.cls });
   const arrivals = createArrivals(memory.queue, () => performance.now());
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
   const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, onLoss: () => undefined, want: best === 'full' ? 'best' : 'lite' })).then((got) => {

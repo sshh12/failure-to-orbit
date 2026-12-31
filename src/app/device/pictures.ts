@@ -2,7 +2,7 @@
  * GOING FROM ONE RENDERER TO THE OTHER WHILE THE GAME GOES ON.
  *
  *   lite to full   behind the running game, on the same graphics device: the full renderer is made on a canvas under the one on
- *                  the screen, its features start one between two frames, and it draws unseen, few pixels and one frame in ten,
+ *                  the screen, its features start one between two frames, and it draws unseen, few pixels and one frame in five,
  *                  until nothing in it is still arriving. Then both draw for two frames and the upper canvas fades.
  *   full to lite   the same way back: the player's choice, or the full renderer asks too much of the card.
  *   card lost      another device, the lite renderer on it, and the game that went on meanwhile is seen again.
@@ -48,7 +48,7 @@ const AFTER_CONTROL_S = 2;
 /** What a place still waits for keeps the full renderer back for so long at most, s. */
 const PLACES_WAIT_S = 60;
 /** Unseen frames: one in so many, and their pixels side by side against the canvas's. */
-const HIDDEN_EVERY = 10;
+const HIDDEN_EVERY = 5;
 /** The same when the player asked for the change and looks on: what arrives a little with every frame is there sooner. */
 const HIDDEN_EVERY_ASKED = 2;
 const HIDDEN_SHARE = 0.5;
@@ -74,6 +74,8 @@ const REGAIN_EVERY_MS = 250;
 const REGAIN_PARTS_MS = 700;
 /** A frame over a lost card may throw this long before the browser says so, ms. */
 const LOSS_HEARD_MS = 300;
+/** Frames between two looks at which craft the player flies. */
+const READY_EVERY = 60;
 /** A device that held its pace so long is of a class that suits it, s. */
 const HELD_S = 180;
 
@@ -100,16 +102,17 @@ export function createPictures(o: PicturesOptions): Pictures {
   let now = o.first;
   let scene: GameScene | null = null;
   let best = source.best;
-  let gone: string | null = null;
+  let gone: string | null = source.heldBack ? 'Full graphics were too much for this graphics card on an earlier visit, so this page stays with lite ones. Choose them above to try them again.' : null;
 
   /** The renderer that is to come, or the one that goes while it fades. */
-  let other: { stage: PictureStage; part: 'hidden' | 'beside' } | null = null;
+  let other: { stage: PictureStage; part: 'hidden' | 'beside' | 'goes' } | null = null;
   let turn = 0;
+  /** What went wrong in an unseen frame of the renderer to come: its change ends with it. */
+  let fault: { of: unknown } | null = null;
   let changing: Promise<void> | null = null;
   let goingTo: GraphicsTier | null = null;
   /** The player asked for it: no better moment is waited for. */
   let hurried = false;
-  let spare: HTMLCanvasElement | null = null;
   let fade: Animation | null = null;
   let easing: { ev: number; left: number } | null = null;
   let unseenFor = 0;
@@ -118,7 +121,8 @@ export function createPictures(o: PicturesOptions): Pictures {
   let lostAt: number | null = null;
   let controlFor = 0;
   let floorFor = 0;
-  let liteAsked = false;
+  /** The craft the lite renderer has been made ready for, by its parts. */
+  let readyFor: string | null = null;
   let heldFor = 0;
   let goesOn = source.goesOn;
   let stopped = false;
@@ -131,16 +135,32 @@ export function createPictures(o: PicturesOptions): Pictures {
     return when(() => g.frames > at);
   };
 
-  /** The canvas that is not on the screen. The page's own keeps the pointer and the keys whichever is seen. */
+  /** The canvases with a renderer on them, one of a change that was broken off among them: it takes its canvas along when it goes. */
+  const held = new Set<HTMLCanvasElement>([now.canvas]);
+  const letGo = (canvas: HTMLCanvasElement): void => {
+    held.delete(canvas);
+    if (canvas !== viewport) canvas.remove();
+  };
+  /** The page's own canvas, which keeps the pointer and the keys whichever is seen, or a new one right under it. */
   const freeCanvas = (): HTMLCanvasElement => {
-    if (now.canvas !== viewport) return viewport;
-    if (!spare) {
-      spare = document.createElement('canvas');
-      spare.setAttribute('aria-hidden', 'true');
-      Object.assign(spare.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', display: 'block', pointerEvents: 'none' });
-      viewport.insertAdjacentElement('beforebegin', spare);
+    let canvas = viewport;
+    if (held.has(viewport)) {
+      canvas = document.createElement('canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', display: 'block', pointerEvents: 'none' });
+      viewport.insertAdjacentElement('beforebegin', canvas);
     }
-    return spare;
+    held.add(canvas);
+    return canvas;
+  };
+  const makeStage = async (module: PictureModule, gpu: GpuHandle): Promise<PictureStage> => {
+    const canvas = freeCanvas();
+    try {
+      return await o.make(module, gpu, canvas);
+    } catch (e) {
+      letGo(canvas);
+      throw e;
+    }
   };
   /** Only the upper canvas, the page's own, is ever faded: what is under it shows through. */
   const show = async (stage: PictureStage, ms: number): Promise<void> => {
@@ -161,6 +181,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       // (What is left of a renderer whose card is gone may refuse to be put away: the browser takes it.)
       console.warn(`[app] a renderer was not put away: ${e instanceof Error ? e.message : String(e)}`);
     }
+    letGo(stage.canvas);
   };
 
   const calm = (): boolean => {
@@ -187,16 +208,21 @@ export function createPictures(o: PicturesOptions): Pictures {
   /** What is under way is not wanted any more: it stops at its next step. */
   const overtake = (): number => {
     turn++;
+    fault = null;
     const waited = waiters;
     waiters = [];
     for (const w of waited) w.resolve();
     return turn;
   };
 
+  const goesOnWith = (mine: number): void => {
+    if (mine === turn && !stopped) return;
+    throw fault ? fault.of : new Overtaken();
+  };
   const change = async (to: GraphicsTier, mine: number): Promise<void> => {
     const still = async <T>(step: Promise<T>): Promise<T> => {
       const value = await step;
-      if (mine !== turn || stopped) throw new Overtaken();
+      goesOnWith(mine);
       return value;
     };
     let stage: PictureStage | null = null;
@@ -206,8 +232,8 @@ export function createPictures(o: PicturesOptions): Pictures {
       await still(Promise.resolve());
       const module = await still(source.load(to));
       const from = now;
-      stage = await o.make(module, from.gpu, freeCanvas());
-      if (mine !== turn || stopped) throw new Overtaken();
+      stage = await makeStage(module, from.gpu);
+      goesOnWith(mine);
       step('made');
       stage.furnish(scene!);
       for (const f of stage.features.list) {
@@ -237,7 +263,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       await still(nextFrame());
       await still(nextFrame());
       now = stage;
-      other = { stage: from, part: 'beside' };
+      other = { stage: from, part: 'goes' };
       easing = { ev: from.picture.renderer.exposureInfo().ev100, left: EXPOSURE_S };
       floorFor = 0;
       shown();
@@ -280,7 +306,10 @@ export function createPictures(o: PicturesOptions): Pictures {
     changing = run;
     return run;
   };
-  const failedToChange = (to: GraphicsTier) => (e: unknown): void => {
+  /** (Over a lost card anything may fail, before the browser says so: that is not the renderer's fault, and `lost` answers it.) */
+  const isLost = (gpu: GpuHandle): Promise<boolean> => Promise.race([gpu.lost.then(() => true), after(LOSS_HEARD_MS).then(() => false)]);
+  const failedToChange = (to: GraphicsTier, on = now.gpu) => async (e: unknown): Promise<void> => {
+    if ((await isLost(on)) || stopped) return;
     const words = e instanceof Error ? e.message : String(e);
     if (to === 'full') giveUpFull('The full graphics did not start on this device. Lite graphics are used until the page is loaded again.');
     deps.reportError(`the ${to} renderer did not start: ${words}`);
@@ -292,8 +321,6 @@ export function createPictures(o: PicturesOptions): Pictures {
 
   const regain = async (): Promise<void> => {
     if (document.hidden) await new Promise<void>((seen) => document.addEventListener('visibilitychange', () => seen(), { once: true }));
-    // (What was under way puts its renderer away first: it has the canvas.)
-    if (changing) await Promise.race([changing.catch(() => undefined), after(REGAIN_EVERY_MS)]);
     const until = performance.now() + REGAIN_MS;
     const step = stepClock('after a loss');
     let gpu: GpuHandle | null = null;
@@ -309,7 +336,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     step('another device');
     const module = await source.load('lite');
     step('the program of lite');
-    const stage = await o.make(module, gpu, freeCanvas());
+    const stage = await makeStage(module, gpu);
     step('made');
     stage.furnish(scene!);
     // (Nothing is drawn meanwhile: they start side by side.)
@@ -357,19 +384,30 @@ export function createPictures(o: PicturesOptions): Pictures {
   const watch = (gpu: GpuHandle): void => {
     void gpu.lost.then((words) => lost(gpu, words));
     gpu.onOutOfMemory(() => {
-      if (gpu === now.gpu && now.kind === 'full' && !changing) backToLite('The graphics card ran out of memory. Lite graphics are used until the page is loaded again.');
+      if (gpu !== now.gpu || blind) return;
+      const why = 'The graphics card ran out of memory. Lite graphics are used until the page is loaded again.';
+      if (now.kind === 'full') backToLite(why);
+      else if (goingTo === 'full') {
+        // (Both are held while the full one is made: that is when it is most likely, and what did not fit would be missing.)
+        other = null;
+        overtake();
+        giveUpFull(why);
+      }
     });
   };
 
   /** What this visit says of the device, and whether the full renderer is begun or given up. */
   const judge = (f: GameFrame): void => {
-    if (now.kind === 'full' && !liteAsked && !deps.loading.active) {
-      // (Its program is here before the card can be lost: that is no moment to wait for the network.)
-      liteAsked = true;
-      source
-        .load('lite')
-        .then((m) => m.ahead?.())
-        .catch(() => undefined);
+    if (now.kind === 'full' && !deps.loading.active && g.frames % READY_EVERY === 0) {
+      // (Its program is here before the card can be lost, and the player's craft is built: that is no moment to wait for either.)
+      const parts = [...new Set(f.shown.vessels.find((v) => v.id === f.shown.activeVesselId)?.parts.map((p) => p.def))].sort();
+      if (readyFor !== parts.join()) {
+        readyFor = parts.join();
+        source
+          .load('lite')
+          .then((m) => m.ahead?.(deps.defs, parts, deps.reportError))
+          .catch(() => undefined);
+      }
     }
     const { pace } = now.picture;
     const slow = pace.atFloor() && now.graphics?.calibration.running() !== true;
@@ -379,7 +417,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       if (now.kind === 'full' && source.device.cls === 'desk-full' && source.changes) {
         source.visits.note({ fell: 'desk-full' });
         backToLite('Full graphics were too much for this graphics card. Lite graphics are used until the page is loaded again.');
-      } else if (now.kind === 'lite') source.visits.note({ fell: source.device.cls === 'P1' ? null : source.device.cls, held: false });
+      } else if (now.kind === 'lite') source.visits.note(source.device.cls === 'P1' ? { held: false } : { fell: source.device.cls, held: false });
     }
     if (now.kind === 'lite' && !f.inMenu) {
       heldFor = pace.steady() ? heldFor + f.realDt : 0;
@@ -417,17 +455,21 @@ export function createPictures(o: PicturesOptions): Pictures {
     async use(tier) {
       goesOn = false;
       storeTier(tier, pageStorage());
-      if (tier === 'full') source.visits.note({ fell: null });
+      if (tier === 'full') {
+        source.visits.note({ fell: null });
+        if (best === 'full') gone = null;
+      }
       if (blind || (tier === now.kind && !changing)) return;
       if (tier === now.kind) {
         // (The other one was on its way.)
         overtake();
         return;
       }
+      const on = now.gpu;
       try {
         await begin(tier, true);
       } catch (e) {
-        failedToChange(tier)(e);
+        void failedToChange(tier, on)(e);
         throw e;
       }
     },
@@ -442,10 +484,20 @@ export function createPictures(o: PicturesOptions): Pictures {
       }
       renderer.render(f.shown, camera, observers, f.realDt);
       unseenFor += f.realDt;
-      if (other && (other.part === 'beside' || g.frames % (hurried ? HIDDEN_EVERY_ASKED : HIDDEN_EVERY) === 0)) {
+      if (other && (other.part !== 'hidden' || g.frames % (hurried ? HIDDEN_EVERY_ASKED : HIDDEN_EVERY) === 0)) {
         const beside = other.stage.picture.renderer;
-        if (other.stage !== now) beside.setExposureOverride(renderer.exposureInfo().ev100);
-        beside.render(f.shown, camera, observers, unseenFor);
+        try {
+          beside.setExposureOverride(renderer.exposureInfo().ev100);
+          beside.render(f.shown, camera, observers, unseenFor);
+        } catch (e) {
+          // (The one on the screen draws on. The one that is on its way out is only not seen fading.)
+          const comes = other.part !== 'goes';
+          other = null;
+          if (comes) {
+            overtake();
+            fault = { of: e };
+          }
+        }
         unseenFor = 0;
       }
       const t = performance.now();
@@ -457,7 +509,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       judge(f);
     },
     async overcomes() {
-      await Promise.race([now.gpu.lost, after(LOSS_HEARD_MS)]);
+      await isLost(now.gpu);
       return blind && g.running;
     },
     stop() {
@@ -465,8 +517,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       fade?.cancel();
       overtake();
       other = null;
-      now.drop();
-      spare?.remove();
+      dropQuietly(now);
     },
   };
 }

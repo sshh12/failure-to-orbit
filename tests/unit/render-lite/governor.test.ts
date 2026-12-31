@@ -10,7 +10,7 @@ function play(g: LiteGovernor, clock: { now: number }, seconds: number, device: 
   while (clock.now < until) {
     const { interval, script, triangles = 2e5 } = device(g);
     clock.now += interval;
-    g.frame({ now: clock.now, intervalMs: interval, scriptMs: script, triangles });
+    g.frame({ now: clock.now, intervalMs: interval, leastMs: 1000 / g.load.hz, scriptMs: script, triangles });
   }
 }
 const starts = (limits = PHONE): [LiteGovernor, { now: number }] => [createLiteGovernor(limits), { now: 0 }];

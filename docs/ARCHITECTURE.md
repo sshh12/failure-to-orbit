@@ -278,6 +278,8 @@ Rendering never feeds back into the simulation. The ground that is drawn is the 
 The gate (`src/gate`) says what a device can draw: `none`, `lite` or `full`. A **device class** (`src/app/device/tier.ts`, one table) then sets
 megapixels, frames a second, triangles, shadows and workers of lite, and the page's memory. A phone starts in the lowest class and climbs one
 after a visit that held its pace; within a visit a governor takes pixels, lamps and frames away and gives them back.
+Frames are drawn on an even share of the display's own beats (`src/app/device/pacer.ts`): 45 a second at most on one of 90 Hz. What was too
+much for a device is forgotten after a week.
 
 A lost graphics device is got over on the page: the game goes on, and lite draws it on another device. Lost again within a minute, or when a
 frame threw, the page is loaded anew, back into its flight (`src/app/comeBack.ts`). One owner of memory that takes it back is W2.

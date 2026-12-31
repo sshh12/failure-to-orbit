@@ -9,7 +9,7 @@ import { createLiteRenderer } from '@/render/lite';
 import { createLiteGovernor } from '@/render/lite/governor';
 import type { LiteCraft } from '@/render/lite/craft';
 import { createTileSource } from '@/terrain/tileSource';
-import type { Picture, PictureDeps, PictureFeatureDeps, PictureFeatures } from './picture';
+import type { Picture, PictureDeps, PictureFeatureDeps, PictureFeatures, PictureModule } from './picture';
 import { startsBeforeFirstFrame } from './startStages';
 import { liteSettings } from './tierSettings';
 
@@ -37,8 +37,8 @@ function arriving<T extends RenderFeature>(id: string, order: number, load: () =
 }
 
 const craftProgram = () => import('@/render/lite/craft');
-/** The second chunk too, for a page that may need this renderer at once. */
-export const ahead = craftProgram;
+/** The second chunk too and the craft the player sees, for a page that may need this renderer at once. */
+export const ahead: NonNullable<PictureModule['ahead']> = async (defs, parts, report) => (await craftProgram()).buildAhead(defs, parts, report);
 
 export async function createPicture({ canvas, gpu, defs, settings, tileSource, readerReady, memory, budget, reportError }: PictureDeps): Promise<Picture> {
   const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory, scenePixels: budget.megapixels * 1e6, triangles: budget.triangles, shadowSize: budget.shadow, tileWorkers: budget.tileWorkers });

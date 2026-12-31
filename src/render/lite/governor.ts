@@ -5,7 +5,8 @@
  *
  * A device that warms up slows down before a frame is missed: when frames or script take a fifth longer than in its best minute,
  * for a minute and with as much to draw, a step is taken ahead of the stutter. A browser that saves power gives thirty frames a
- * second whatever is drawn: that is a pace of its own, not a load to take away from.
+ * second whatever is drawn: that is a pace of its own, not a load to take away from. So is a display whose beat allows no pace
+ * nearer to the one wanted.
  */
 export interface LiteLoad {
   /** Pixels of the scene, millions. */
@@ -24,6 +25,8 @@ export interface GovernedFrame {
   now: number;
   /** Since the frame before it, and the page's script in it, ms. */
   intervalMs: number;
+  /** The least the display allows between two frames at the pace of `load`, ms. */
+  leastMs: number;
   scriptMs: number;
   /** Triangles drawn: the measure of what there was to draw. */
   triangles: number;
@@ -99,6 +102,7 @@ export function createLiteGovernor(limits: GovernorLimits): LiteGovernor {
   const failed = new Map<number, number>();
 
   let from: number | null = null;
+  let least = 0;
   let intervals: number[] = [];
   let scripts: number[] = [];
   let triangles: number[] = [];
@@ -129,7 +133,7 @@ export function createLiteGovernor(limits: GovernorLimits): LiteGovernor {
     const drawn = median(triangles);
     const looksSaving = interval >= SAVING_MS[0] && interval <= SAVING_MS[1] && script < SAVING_SCRIPT_MS;
     if (saving && interval < SAVING_MS[0] * 0.8) saving = false;
-    const target = 1000 / (saving ? 30 : steps[at]!.hz);
+    const target = Math.max(1000 / (saving ? 30 : steps[at]!.hz), least);
 
     if (interval > target * SLOW) {
       fast = 0;
@@ -185,7 +189,8 @@ export function createLiteGovernor(limits: GovernorLimits): LiteGovernor {
     get saving() {
       return saving;
     },
-    frame({ now, intervalMs, scriptMs, triangles: drawn }) {
+    frame({ now, intervalMs, leastMs, scriptMs, triangles: drawn }) {
+      least = leastMs;
       if (intervalMs > GAP_MS || from === null) {
         from = now;
         intervals = [];

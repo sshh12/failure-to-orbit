@@ -21,6 +21,7 @@ import type { TerrainAuthority } from '@/terrain';
 import type { NavballRendererImpl, NavballRendererOptions } from '@/ui';
 import type { GpuBallast } from './ballast';
 import { createPictures } from './device/pictures';
+import { createPacer } from './device/pacer';
 import type { Visits } from './device/seen';
 import { createPictureStage, type ProfileTimes } from './device/stage';
 import type { Classified, DeviceBudget } from './device/tier';
@@ -142,8 +143,8 @@ export interface PictureDeps {
 export interface PicturePace {
   /** Frames a second it is drawn at, at most. */
   readonly hz: number;
-  /** A frame is over: when it was, since the one before, and the page's script in it, ms. */
-  drawn(frame: { now: number; intervalMs: number; scriptMs: number }): void;
+  /** A frame is over: when it was, since the one before, the least the display allows between two, and the page's script in it, ms. */
+  drawn(frame: { now: number; intervalMs: number; leastMs: number; scriptMs: number }): void;
   /** It draws the least it can and is still too slow. */
   atFloor(): boolean;
   /** It keeps its pace with nothing taken away. */
@@ -179,16 +180,17 @@ export interface FullPicture {
 /** A renderer's chunk. */
 export interface PictureModule {
   createPicture(deps: PictureDeps): Promise<Picture>;
-  /** Asks for what of its program comes later than the module. */
-  ahead?(): Promise<unknown>;
+  /** Asks for what of its program comes later than the module, and has the parts built that it would show first. */
+  ahead?(defs: DefLibrary, parts: readonly string[], report: (message: string) => void): Promise<void>;
 }
 
 /** What the page can draw with (tier.ts), on what kind of device. */
 export interface PictureSource {
   /** The renderer of the first picture, asked for by the page's entry. */
   readonly first: Promise<PictureModule>;
-  /** The page goes on to the full renderer by itself. */
+  /** The page goes on to the full renderer by itself; `heldBack`: it would, had that not been too much for the device not long ago. */
   readonly goesOn: boolean;
+  readonly heldBack: boolean;
   /** The page may go from one renderer to the other for a reason of the picture's. */
   readonly changes: boolean;
   readonly best: GraphicsTier;
@@ -255,9 +257,6 @@ export interface PicturePart extends GamePart {
   fadeStats(): StageFadeStats | null;
 }
 
-/** A frame may come this much before its time, ms: displays do not keep theirs exactly. */
-const EARLY_MS = 4;
-
 export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<PicturePart> {
   const { canvas, loading, picture: source } = g.deps;
   loading.begin('pipelines', { detail: 'render core' });
@@ -272,7 +271,7 @@ export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<Pi
   const stageFade = g.deps.menu !== undefined ? createStageFade(canvas, () => pictures.now.canvas, { seconds: STAGE_FADE_S }) : null;
   /** The uploads' budget in force, and the renderer it was told. */
   let uploads: { ms: number; of: PictureWork } | null = null;
-  let drawnAt = -Infinity;
+  const pacer = createPacer();
 
   return {
     get renderer() {
@@ -329,12 +328,7 @@ export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<Pi
       source.visits.note({ pipelinesMs: Math.round(performance.now() - from) });
     },
     busy: (started) => pictures.now.features.list.filter((f) => (pictures.now !== first || started(f.id)) && f.isIdle !== undefined && !f.isIdle()).map((f) => f.id),
-    due(at) {
-      const { hz } = now().pace;
-      if (hz !== Infinity && !g.deterministic && at - drawnAt < 1000 / hz - EARLY_MS) return false;
-      drawnAt = at;
-      return true;
-    },
+    due: (at) => pacer.due(at, g.deterministic ? Infinity : now().pace.hz),
     steer() {
       const { work } = now();
       const ms = g.menu?.holding ? HELD_TRANSIT_TEXTURE_UPLOAD_MS : WATCHED_TEXTURE_UPLOAD_MS;
@@ -362,7 +356,8 @@ export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<Pi
     drawn(f, scriptMs) {
       pictures.now.graphics?.frame(f.realDt);
       // (Not the frames of a page that still loads: they say nothing of what the device can draw.)
-      if (!pictures.blind && !loading.active) now().pace.drawn({ now: f.now, intervalMs: f.displayMs, scriptMs });
+      const { pace } = now();
+      if (!pictures.blind && !loading.active) pace.drawn({ now: f.now, intervalMs: f.displayMs, leastMs: pacer.intervalMs(pace.hz), scriptMs });
     },
     overcomes: () => pictures.overcomes(),
     fadeStats: () => stageFade?.stats() ?? null,

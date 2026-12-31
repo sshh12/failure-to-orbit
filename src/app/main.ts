@@ -141,7 +141,7 @@ function askForGame() {
   const first = load(choice.first);
   // (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
   first.catch(() => undefined);
-  const picture = { first, load, best: choice.best, goesOn: choice.goesOn, changes: !fixed && settings.graphics === null, visits };
+  const picture = { first, load, best: choice.best, goesOn: choice.goesOn, heldBack: choice.heldBack, changes: !fixed && settings.graphics === null, visits };
   const program = import('./boot').then((arrived) => {
     // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.
     ahead.programArrived();
