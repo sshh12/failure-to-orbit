@@ -73,7 +73,7 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
     const { innerWidth } = window;
     let { innerHeight } = window;
     // (Under the hand that types the sheet stays as it is; turned over, the page is as high as it was wide.)
-    if (held && document.activeElement instanceof HTMLInputElement && panel.contains(document.activeElement)) innerHeight = Math.max(innerHeight, innerWidth === whole.width ? whole.height : whole.width);
+    if (held && document.activeElement instanceof HTMLInputElement && panel.contains(document.activeElement)) innerHeight = Math.max(innerHeight, Math.abs(innerWidth - whole.width) <= Math.abs(innerWidth - whole.height) ? whole.height : whole.width);
     else whole = { width: innerWidth, height: innerHeight };
     root.toggleAttribute('data-held', held);
     root.setAttribute('data-form', goalForm({ innerWidth, innerHeight }, held));

@@ -312,6 +312,15 @@ describe('Auto flies a phone that is held upright', () => {
     t.game.stop();
   });
 
+  it('nor does it on a phone held across, whose own bar comes back with the keyboard', async () => {
+    const { t } = await flyInHands(defs, PAD, { width: 852, height: 393 });
+    await t.tap('auto');
+    find('.goal-km input')!.focus();
+    turn(804, 180);
+    expect(find('.goal')!.getAttribute('data-form')).toBe('wide');
+    t.game.stop();
+  });
+
   it('nothing is taken from under a finger', async () => {
     const { t, errors } = await flyInHands(defs, PAD, UPRIGHT);
     await t.tap('auto');
