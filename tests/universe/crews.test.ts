@@ -31,21 +31,23 @@ async function manage(a: Rig, who: string, ask: ManageMessage['ask']): Promise<s
   const cmdId = ++count;
   a.client(session.get(who)!, { type: 'manage', cmdId, ask } as ClientMessage);
   await a.run(0.3);
-  const said = a.said.find((m) => m.t === 'cmd' && m.cmdId === cmdId);
+  const answer = () => a.said.find((m) => m.t === 'cmd' && m.cmdId === cmdId);
+  // (An answer is told once what it rests on is stored, a second later at most.)
+  for (let i = 0; i < 10 && !answer(); i++) await a.run(0.3);
+  const said = answer();
   if (said?.t !== 'cmd') throw new Error(`${who} was told nothing`);
   return said.ok ? null : said.reason!;
 }
 const told = <T extends ServerMessage['type']>(a: Rig, who: string, type: T) => (a.messages.get(session.get(who)!) ?? []).filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
 const crews = (a: Rig, who: string) => told(a, who, 'crews').at(-1)!;
 async function ship(a: Rig, owner: string, name = 'Lander'): Promise<string> {
-  const { made } = await a.seed({ form: 'vehicles', orbit: { bodyId: Object.values(defs.sites)[0]!.bodyId, periapsisAltitude: 700_000 + 1000 * ++count, apoapsisAltitude: 900_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 }, crafts: [{ vehicleId: SHIP, stagesAlreadyFired: 4, ownerId: owner, name }] });
+  const { made } = await a.seed({ form: 'vehicles', orbit: { bodyId: Object.values(defs.sites)[0]!.bodyId, periapsisAltitude: 700_000 + 1000 * ++count, apoapsisAltitude: 900_000 + 1000 * count, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 }, crafts: [{ vehicleId: SHIP, stagesAlreadyFired: 4, ownerId: owner, name }] });
   if (!('craftIds' in made[0]!)) throw new Error('not made');
   return made[0].craftIds[0]!;
 }
 async function take(a: Rig, who: string, craft: string): Promise<string | null> {
   const reqId = ++count;
   a.client(session.get(who)!, { type: 'enter', reqId, request: { kind: 'station', craft } });
-  // (An answer is told once what it rests on is stored, a second later at most.)
   for (let i = 0; i < 10 && !a.seat(session.get(who)!, reqId); i++) await a.run(0.3);
   const { result } = a.seat(session.get(who)!, reqId)!;
   return result.ok ? null : result.reason;
@@ -108,6 +110,38 @@ it('the lead leaves and the crew goes on: who joined first leads it, over a rest
   expect(await take(b, 'cid', lander)).toBeNull();
   expect(await manage(b, 'bob', { kind: 'crew', crew, name: 'The Dug' })).toBeNull();
   expect(crews(b, 'cid').mine[0]!.name).toBe('The Dug');
+});
+
+it('whoever is out of a crew, put out or by themselves, has the places back of the ships they gave it; the lead has them, and can scrap the ships', async () => {
+  const rulesDoc = structuredClone(defs.rules!['local']!);
+  rulesDoc.expiry.shipSlots = 2;
+  for (const by of ['ann', 'bob']) {
+    const a = await makeRig(null, { defs, rulesDoc });
+    await open(a, 'ann', 'bob');
+    const given = [await ship(a, 'bob', 'One'), await ship(a, 'bob', 'Two')];
+    await manage(a, 'ann', { kind: 'crew', crew: null, name: 'The Diggers' });
+    const crew = crews(a, 'ann').mine[0]!.id;
+    await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' });
+    await manage(a, 'bob', { kind: 'crew', crew, answer: true });
+    for (const craft of given) expect(await manage(a, 'bob', { kind: 'thing', craft, owner: crew })).toBeNull();
+    const launch = async (who: string): Promise<string | null> => {
+      const reqId = ++count;
+      a.client(session.get(who)!, { type: 'enter', reqId, request: { kind: 'craft', vehicle: SHIP, site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Next' } });
+      for (let i = 0; i < 30 && !a.seat(session.get(who)!, reqId); i++) await a.run(0.3);
+      const { result } = a.seat(session.get(who)!, reqId)!;
+      return result.ok ? null : result.reason;
+    };
+    // A crew is no way round a quota.
+    expect(await launch('bob')).toMatch(/^All 2 ship slots are in use/);
+    expect(await manage(a, by, { kind: 'crew', crew, remove: 'bob' })).toBeNull();
+    expect(given.map((craft) => owner(a, craft))).toEqual([crew, crew]);
+    expect(await launch('bob')).toBeNull();
+    expect(told(a, 'ann', 'notice').map((m) => m.text)).toContain('What BOB gave The Diggers counts on your slots now');
+    expect(await launch('ann')).toMatch(/^All 2 ship slots are in use/);
+    for (const craft of given) expect(await manage(a, 'ann', { kind: 'scrap', craft })).toBeNull();
+    await exit(a, 'bob');
+    expect(await launch('ann')).toBeNull();
+  }
 });
 
 it('a crew that everybody left is no more, and its things are whoever\'s asks first', async () => {
@@ -174,6 +208,33 @@ it('one who flies the crew\'s ship and is put out of the crew flies on, and does
   expect(uOf(a).pilots.get('bob')!.vesselId).not.toBeNull();
   await exit(a, 'bob');
   expect(await take(a, 'bob', lander)).not.toBeNull();
+});
+
+it('whoever says no is left in peace: no second question for an hour, not by taking the first one back and not from another crew', async () => {
+  const { a, crew } = await crewed();
+  const heard = (): number => told(a, 'bob', 'notice').filter((n) => n.text.includes('asks you into the crew')).length;
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' })).toBeNull();
+  // While it stands, asking again is no fault, and nothing is heard of it.
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' })).toBeNull();
+  expect(await manage(a, 'bob', { kind: 'crew', crew, answer: false })).toBeNull();
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' })).toBe('You asked BOB not long ago: you can again in 1 h');
+  expect(crews(a, 'bob').invited).toEqual([]);
+  await manage(a, 'ann', { kind: 'crew', crew: null, name: 'Rude Words' });
+  const other = crews(a, 'ann').mine.find((c) => c.id !== crew)!.id;
+  expect(await manage(a, 'ann', { kind: 'crew', crew: other, invite: 'bob' })).toMatch(/^You asked BOB not long ago/);
+  expect(heard()).toBe(1);
+  // Somebody else is asked at once.
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'cid' })).toBeNull();
+  expect(await manage(a, 'ann', { kind: 'crew', crew, remove: 'cid' })).toBeNull();
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'cid' })).toMatch(/^You asked CID not long ago/);
+  await a.jump(3600);
+  await a.run(0.3);
+  expect(await manage(a, 'ann', { kind: 'crew', crew, invite: 'bob' })).toBeNull();
+  expect(heard()).toBe(2);
+  // Who was welcome is asked into the next crew without a wait.
+  expect(await manage(a, 'bob', { kind: 'crew', crew, answer: true })).toBeNull();
+  expect(await manage(a, 'ann', { kind: 'crew', crew: other, invite: 'bob' })).toBeNull();
+  expect(crews(a, 'bob').invited).toMatchObject([{ crew: other }]);
 });
 
 it('an invitation that nobody answers is gone after a week', async () => {
