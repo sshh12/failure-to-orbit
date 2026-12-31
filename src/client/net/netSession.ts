@@ -483,6 +483,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   private firstLevers: 'awaited' | 'due' | 'said' = 'awaited';
   private holdWanted: Vec3 | null = null;
   private lastControlTick = -1;
+  /** When the hand was last looked at while the picture stood (`handWhileStanding`). */
+  private handStatedAtMs = -Infinity;
   /** The tick at which the pilot's last input was queued in the replica (the island executes it at the next). */
   private queuedAt = -1;
   private ownSeq = 0;
@@ -1200,10 +1202,19 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (this.drainMs > whole + STAND_SLACK_MS || this.client.phase !== 'online') this.replica.letGo();
   }
 
-  /** How many ticks after the tick the replica stands at an input given now is stamped: one, and the drain (`drain`). */
+  /**
+   * How many ticks after the tick the replica stands at an input given now is stamped: one, and the drain (`drain`). OF A PICTURE
+   * THAT HAS FALLEN BEHIND (it stands, or its first frame after a long one is yet to be flown), as many as the server's clock has
+   * gone on: an island at rest is behind that clock itself and would take a stage at the old tick, seconds before the throttle
+   * that was opened with it.
+   */
   private stampAhead(): number {
     const c = this.clockNow();
-    return 1 + Math.ceil((this.drainMs * (c ? c.rate : 1) * TICKS_PER_SECOND) / 1000);
+    const ahead = 1 + Math.ceil((this.drainMs * (c ? c.rate : 1) * TICKS_PER_SECOND) / 1000);
+    // (A link that is back knows the server's time again with its first probe. A lower rate that was asked for takes the clock back to the tick on screen.)
+    if (c === null || c.rate <= 0 || c.rate > PHYSICS_WARP_RATE || this.client.phase !== 'online' || this.client.clock === null || this.stopAt !== null || this.standTick !== null) return ahead;
+    const now = Math.ceil(tickAt(c, this.upNow() + this.leadNowMs) - 1e-9);
+    return this.onTime(this.replica.tick + ahead, now) ? ahead : now - this.replica.tick;
   }
 
   // ------------------------------------------------------------------------------------ the frame
@@ -1233,7 +1244,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (A request that stands is sent again past its deadline; a need kept while the link was down is asked now: `resyncDue`.)
     this.resyncDue();
     if (this.awaitingIsland) {
-      if (this.resyncStanding !== null && this.client.phase === 'online') return;
+      if (this.resyncStanding !== null && this.client.phase === 'online') return this.handWhileStanding();
       this.awaitingIsland = false;
     }
     // (The picture stands before a foreseen outcome only while the server can say what became of it.)
@@ -1288,6 +1299,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         this.seat.afterAdvance();
       }
     }
+    if (this.heldFlag || this.lostAtUpMs !== null) this.handWhileStanding();
     this.showDue();
     this.answeredOverdue();
     this.stand();
@@ -1370,6 +1382,26 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.syncRoster();
     if (this.client.phase !== 'online') return;
     onControlTick?.();
+    this.stateHand();
+  }
+
+  /**
+   * WHERE THE PICTURE STANDS THE SHIP FLIES ON (the ground under it is not read yet, a fresh island is awaited, a link that is back
+   * has not brought one), and nothing is stepped that would give the hands their turn. They go out all the same, once a control
+   * tick of the wall's time: a stage fired meanwhile lights engines on the server, and its clamps hold for want of a throttle
+   * that was open on the pilot's screen.
+   */
+  private handWhileStanding(): void {
+    if (this.client.phase !== 'online' || this.firstLevers === 'awaited' || this.cruising()) return;
+    const now = this.scheduler.now();
+    if (now - this.handStatedAtMs < (CONTROL_TICK_STEPS * 1000) / TICKS_PER_SECOND) return;
+    this.handStatedAtMs = now;
+    if (this.replica.island?.seatOf(this.accountId) != null) this.stateHand();
+  }
+
+  /** The hand goes out if it is another than the last that went, stamped as an act given now is (`stampAhead`). */
+  private stateHand(): void {
+    const tick = this.replica.tick;
     const place = this.detached ? null : this.oneself.place();
     if (place === null || (place.station !== 0 && (!this.view.present || this.activeId === null))) return;
     // (No lever above the physics warp: a live one asks for 1x, and goes out with the first turn in the island.)
@@ -1392,10 +1424,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const seq = this.client.inputs.next;
     const own = `i${++this.ownSeq}`;
     // Queued in the replica's island for the next tick, as the server's island will hold it: that tick is its stamp.
-    const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: place.vesselId, station: hand.station, controls: hand.controls }, this.stampAhead());
+    // (With the link down it goes when that is back, before the button it was stated for, and the picture obeys it when the server has.)
+    const online = this.client.phase === 'online';
+    const input: OwnInput = { kind: 'controls', vesselId: place.vesselId, station: hand.station, controls: hand.controls };
+    const stamp = online ? this.replica.ownInput(own, input, this.stampAhead()) : this.replica.ownPending(own, input, this.stampAhead());
     if (stamp === null) return;
     if (seat !== null) this.firstLevers = 'said';
-    this.queuedAt = tick;
+    if (online) this.queuedAt = tick;
     this.inputOwn.set(seq, { own, atMs: this.scheduler.now(), ackedAtMs: null });
     this.driver.enter((s) => s.input(hand.station, hand.bytes, stamp));
     this.touch();
@@ -2705,6 +2740,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   }
 
   private send(island: Island, own: Extract<OwnInput, { kind: 'act' }>, { shown: show, structural, kind, setting }: Pick<SentCommand, 'shown' | 'structural' | 'kind' | 'setting'>): CommandResult {
+    // (No button overtakes the levers that were set before it: they wait for a control tick, and a button does not.)
+    if (own.station !== 0 && this.firstLevers !== 'awaited' && !this.cruising()) this.stateHand();
     const ownId = `c${++this.ownSeq}`;
     const ahead = this.stampAhead();
     const stamp = (show ? this.replica.ownInput(ownId, own, ahead) : this.replica.ownPending(ownId, own, ahead)) ?? island.tick + ahead;
@@ -2719,8 +2756,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       this.commandOwn.set(cmdId, entry);
       if (setting !== null) this.settings.set(setting, { cmdId, stamp, answered: false });
     }
-    // (On its way while the replica holds it not shown; one the session layer refused inside the send is out of the replica already.)
-    if (structural && !show && this.replica.waitsToShow(ownId)) this.onItsWay.set(kind, { cmdId, own: ownId });
+    // (On its way while the replica holds it not shown, a picture that has fallen behind too; one the session layer refused inside the send is out of the replica already.)
+    if (structural && this.replica.waitsToShow(ownId)) this.onItsWay.set(kind, { cmdId, own: ownId });
     this.touch();
     return { ok: true, pending: true, cmdId };
   }
