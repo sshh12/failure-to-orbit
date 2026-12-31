@@ -398,7 +398,7 @@ let sun = frame.sunIlluminance.rgb * sunVisibility(pos, e)
 - **Ambient has two sources and they are alternatives.** Terrain and water take the sky table, hardware takes the
   environment probe, which already contains the sky. Adding both lights the surface twice.
 - Planetshine: by night, where the star gives nothing, the cascades serve the brightest other body in the sky
-  (`sampleShineShadow`; not on water). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
+  (`sampleShineShadow`). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
 
 **Local lights.** Push a `LocalLight` in `prepare`: point, capsule (a line) or spot, intensity in candela. Push every
 lamp there is: the core drops the ones whose range is out of the picture and keeps 256, the brightest at the camera first,
