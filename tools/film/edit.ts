@@ -24,12 +24,12 @@ export interface FilmSheet {
   frames: number;
   length: [number, number] | null;
   chapters: { title: string; at: number }[];
-  shots: { from: number; to: number; camera: string | null; source: [number, number] | null; speed: number; still: string | null; dark: string | null; silent: string | null; /** Pictures shown twice or left out, because the recording had none or two for that sixtieth. */ uneven: number; /** Samples of the recording that stand at the end of the scale. */ clipped: number }[];
+  shots: { from: number; to: number; camera: string | null; source: [number, number] | null; speed: number; still: string | null; dark: string | null; silent: string | null; hitch: string | null; /** Where a picture is shown twice or left out, because the recording had none or two for that sixtieth. */ uneven: number[]; /** Samples of the recording that stand at the end of the scale. */ clipped: number }[];
   words: { kind: WordsKind; text: string; from: number; to: number; image: string; x: number; y: number; width: number; height: number; letter: number }[];
 }
 
 /** A change of how a shot is rendered makes every kept one worthless. */
-const FORM = 1;
+const FORM = 2;
 const LOUDNESS = -16;
 /** The highest the sound may reach, dB: the encoder of the sound may go a little over what it is given. */
 const PEAK = -2;
@@ -45,22 +45,22 @@ const inOrder = async <T>(items: readonly T[], work: (t: T, i: number) => Promis
  * but not from the same moment: where a picture comes at the edge between two, a millisecond of noise would show one twice and
  * drop the next, over and over.
  */
-export function steadiest(times: readonly number[], from: number, to: number): { shift: number; uneven: number } {
+export function steadiest(times: readonly number[], from: number, to: number): { shift: number; uneven: number[] } {
   const frames = Math.round((to - from) * RATE);
-  let best = { shift: 0, uneven: Infinity };
+  let best: { shift: number; uneven: number[] } | null = null;
   for (const ms of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8]) {
     const taken = new Set<number>();
-    let twice = 0;
+    const uneven: number[] = [];
     for (const t of times) {
       const k = Math.round((t - from + ms / 1000) * RATE);
       if (k < 0 || k >= frames) continue;
-      if (taken.has(k)) twice++;
+      if (taken.has(k)) uneven.push(k);
       taken.add(k);
     }
-    const uneven = twice + (frames - taken.size);
-    if (uneven < best.uneven) best = { shift: ms / 1000, uneven };
+    for (let k = 0; k < frames; k++) if (!taken.has(k)) uneven.push(k);
+    if (!best || uneven.length < best.uneven.length) best = { shift: ms / 1000, uneven: uneven.sort((a, b) => a - b) };
   }
-  return best;
+  return best!;
 }
 
 /** The sound of a shot at its speed: a stretch by more than two is made in steps, which keep the pitch. */
@@ -77,7 +77,7 @@ async function renderShot(shot: Shot, r: Recording | null, drawn: ReadonlyMap<Wo
   const inputs: string[] = [];
   const graph: string[] = [];
   let shift = 0;
-  let uneven = 0;
+  let uneven: number[] = [];
   let clipped = 0;
   if (shot.source && r) {
     const file = path.join(r.dir, shot.source.file);
@@ -169,7 +169,7 @@ export async function edit(script: FilmScript, o: EditOptions): Promise<{ film: 
 
   const pictures: string[] = [];
   const sounds: string[] = [];
-  const facts: { uneven: number; clipped: number }[] = [];
+  const facts: { uneven: number[]; clipped: number }[] = [];
   let rendered = 0;
   await inOrder(timeline.shots, async (shot, i) => {
     const r = shot.source ? recordings[shot.source.recording]! : null;
@@ -186,7 +186,7 @@ export async function edit(script: FilmScript, o: EditOptions): Promise<{ film: 
     }
     pictures.push(to.picture);
     sounds.push(to.sound);
-    facts.push(JSON.parse(fs.readFileSync(to.facts, 'utf8')) as { uneven: number; clipped: number });
+    facts.push(JSON.parse(fs.readFileSync(to.facts, 'utf8')) as { uneven: number[]; clipped: number });
   });
 
   const film = path.join(o.out, `${script.name}.mp4`);
@@ -197,7 +197,7 @@ export async function edit(script: FilmScript, o: EditOptions): Promise<{ film: 
     frames: timeline.frames,
     length: timeline.length,
     chapters: timeline.chapters.map((c) => ({ title: c.title, at: s(c.at) })),
-    shots: timeline.shots.map((x, i) => ({ from: s(x.at), to: s(x.at + x.frames), camera: x.source ? `${x.source.recording}/${x.source.camera}` : null, source: x.source && [x.source.from, x.source.to], speed: x.speed, still: x.still, dark: x.dark, silent: x.silent, ...facts[i]! })),
+    shots: timeline.shots.map((x, i) => ({ from: s(x.at), to: s(x.at + x.frames), camera: x.source ? `${x.source.recording}/${x.source.camera}` : null, source: x.source && [x.source.from, x.source.to], speed: x.speed, still: x.still, dark: x.dark, silent: x.silent, hitch: x.hitch, clipped: facts[i]!.clipped, uneven: facts[i]!.uneven.map((k) => s(x.at + k)) })),
     words: all.map((w) => {
       const { file, ...box } = drawn.get(w)!;
       return { kind: w.kind, text: w.text, from: s(w.from), to: s(w.from + w.frames), image: `words/${file}`, ...box };

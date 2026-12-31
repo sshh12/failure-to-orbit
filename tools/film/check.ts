@@ -29,6 +29,10 @@ const STILL = 0.5;
  * most and not the mean: a ship that is a few points of light in an empty sky moves, and hardly changes the mean.)
  */
 const STIR = 4;
+/** Of the pictures at true speed in any so many seconds, so many may miss their sixtieth: a hitch now and then, and no stutter. */
+const PACE = { seconds: 5, most: 6 };
+/** The longest a picture may stand in a hitch the script gives a reason for, s. */
+const HITCH = 0.25;
 const BLACK = 0.4;
 const SILENT = 2;
 /** Bits a second beyond which a home network or a phone stutters. */
@@ -66,6 +70,32 @@ function standing(said: string): { from: number; to: number }[] {
     else out.push((open = { from: Math.max(0, at - 1 / RATE), to: at }));
   }
   return out;
+}
+
+/** The stretches of a film in which more pictures than may did not come in time, from the moments of those that did not. */
+export function stutters(uneven: readonly number[]): { from: number; to: number; pictures: number }[] {
+  const out: { from: number; to: number; first: number; last: number }[] = [];
+  let first = 0;
+  uneven.forEach((to, last) => {
+    while (to - uneven[first]! >= PACE.seconds) first++;
+    if (last - first + 1 <= PACE.most) return;
+    const before = out.at(-1);
+    if (before && first <= before.last) Object.assign(before, { to, last });
+    else out.push({ from: uneven[first]!, to, first, last });
+  });
+  return out.map((s) => ({ from: s.from, to: s.to, pictures: s.last - s.first + 1 }));
+}
+
+/** The longest run of missed pictures among `uneven`, where it is short enough to be a hitch and no stop. */
+export function hitchIn(uneven: readonly number[]): { from: number; to: number } | null {
+  let best: { from: number; to: number } | null = null;
+  let run: { from: number; to: number } | null = null;
+  for (const at of uneven) {
+    if (run && at - run.to < 1.5 / RATE) run.to = at;
+    else run = { from: at, to: at };
+    if (!best || run.to - run.from > best.to - best.from) best = run;
+  }
+  return best && best.to > best.from && best.to - best.from < HITCH ? best : null;
 }
 
 const linear = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -137,10 +167,15 @@ export async function check(film: string, sheet: FilmSheet, dir: string): Promis
   }
 
   const shots = sheet.shots.filter((s) => s.camera !== null && s.speed < 1.001);
-  const uneven = shots.reduce((n, s) => n + s.uneven, 0);
-  const pictures = shots.reduce((n, s) => n + (s.to - s.from) * RATE, 0);
-  const roughest = shots.reduce<(typeof shots)[number] | null>((w, s) => (s.uneven > (w?.uneven ?? 0) ? s : w), null);
-  must(uneven <= pictures * 0.02, `${uneven} of ${Math.round(pictures)} pictures at true speed did not come in their sixtieth of a second${roughest ? `, ${roughest.uneven} of them from ${time(roughest.from)} to ${time(roughest.to)} (${roughest.camera})` : ''}`);
+  const uneven = shots.flatMap((s) => s.uneven);
+  const rough = stutters(shots.flatMap((s) => {
+    const hitch = s.hitch === null ? null : hitchIn(s.uneven);
+    if (!hitch) return s.uneven;
+    good(`one hitch of ${(hitch.to - hitch.from + 2 / RATE).toFixed(2)} s at ${time(hitch.from)}, named: ${s.hitch}`);
+    return s.uneven.filter((at) => at < hitch.from || at > hitch.to);
+  }));
+  for (const r of rough) bad(`the picture stutters from ${time(r.from)} to ${time(r.to)} (${[...new Set(shots.filter((s) => s.from < r.to && s.to > r.from).map((s) => s.camera))].join(', ')}): ${r.pictures} pictures did not come in their sixtieth of a second, and ${PACE.most} in ${PACE.seconds} seconds may`);
+  if (rough.length === 0) good(`an even picture: ${uneven.length} of ${Math.round(shots.reduce((n, s) => n + (s.to - s.from) * RATE, 0))} at true speed did not come in their sixtieth of a second, nowhere more than ${PACE.most} in ${PACE.seconds} seconds`);
 
   let worst = { contrast: Infinity, text: '' };
   let small = Infinity;

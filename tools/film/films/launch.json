@@ -16,15 +16,14 @@
     {
       "title": "Lift-off",
       "shots": [
-        { "camera": "pilot", "from": "autopilot - 3", "to": "engines on + 2", "captions": [{ "text": "One key, and the autopilot takes the ship.", "place": "top" }] },
-        { "camera": "tower", "from": "engines on + 2", "to": "situation flying + 26", "captions": [{ "text": "Lift-off, seen by the one who watches.", "at": 1.5 }, { "text": "Their camera turns to where the server says the ship is.", "at": 14 }] }
+        { "camera": "pilot", "from": "autopilot - 3", "to": "engines on + 2", "hitch": "the game holds its picture when the first engine lights", "captions": [{ "text": "One key, and the autopilot takes the ship.", "place": "top" }] },
+        { "camera": "tower", "from": "engines on + 2", "to": "situation flying + 16", "captions": [{ "text": "Lift-off, seen by the one who watches.", "at": 1.5 }, { "text": "Their camera turns to where the server says the ship is.", "at": 8 }] }
       ]
     },
     {
       "title": "The way up",
       "shots": [
-        { "camera": "pilot", "from": "situation flying + 26", "to": "situation flying + 36", "captions": [{ "text": "The next second, on the pilot's own page.", "place": "top" }] },
-        { "camera": "pilot", "from": "situation flying + 36", "to": "stage 2 - 4", "speed": 8, "captions": [{ "text": "The first stage burns for almost three minutes.", "place": "top", "at": 4 }] },
+        { "camera": "pilot", "from": "situation flying + 16", "to": "stage 2 - 4", "speed": 8, "captions": [{ "text": "The next second, on the pilot's own page.", "place": "top" }, { "text": "The first stage burns for almost three minutes.", "place": "top", "at": 6 }] },
         { "camera": "pilot", "from": "stage 2 - 4", "to": "stage 2 + 9", "captions": [{ "text": "It is empty, drops away, and the second stage lights.", "place": "top", "at": 4 }] },
         { "camera": "pilot", "from": "stage 2 + 9", "to": "in orbit - 7", "in": 20, "silent": "the ship coasts with its engine off", "captions": [{ "text": "Above the air it burns, coasts and burns again for four minutes.", "place": "top", "at": 4 }] }
       ]

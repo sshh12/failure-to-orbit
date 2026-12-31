@@ -99,6 +99,32 @@ function capturePage(formats: string[]): void {
 
 export const CAPTURE_PAGE = `<!doctype html><meta charset="utf-8"><title>recorder</title><script>globalThis.__name = (f) => f;(${capturePage.toString()})(${JSON.stringify(FORMATS)})</script>`;
 
+/** Runs before the page: `filmPace(n)` lets it draw n pictures a second at most, and `filmPace(null)` all of them (Camera.rest). */
+export function pacePage(): void {
+  const ask = window.requestAnimationFrame.bind(window);
+  const forget = window.cancelAnimationFrame.bind(window);
+  /** The least time between two pictures, ms: half a sixtieth less than asked, or every other one would come a sixtieth late. */
+  let least = 0;
+  let last = 0;
+  /** What was asked for by now, for a call that was put off. */
+  const put = new Map<number, number>();
+  window.requestAnimationFrame = (call) => {
+    if (least === 0) return ask(call);
+    const id = ask(function due(t: number): void {
+      if (t !== last && t - last < least) return void put.set(id, ask(due));
+      last = t;
+      put.delete(id);
+      call(t);
+    });
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    forget(put.get(id) ?? id);
+    put.delete(id);
+  };
+  (window as unknown as { filmPace: (n: number | null) => void }).filmPace = (n) => void (least = n === null ? 0 : 1000 / n - 1000 / 120);
+}
+
 /** What a filmed page says of itself through `window.filmTell`: the moment, what, and the facts. */
 export type Tell = (wall: number, what: string, facts: Record<string, unknown> | null) => void;
 
@@ -119,6 +145,7 @@ export function watchPage({ patterns, names }: { patterns: [string, string][]; n
   let frames = 0;
   let longest = 0;
   let previous = 0;
+  let latest = 0;
   const count = (t: number): void => {
     frames++;
     if (previous > 0) longest = Math.max(longest, t - previous);
@@ -126,6 +153,13 @@ export function watchPage({ patterns, names }: { patterns: [string, string][]; n
     requestAnimationFrame(count);
   };
   requestAnimationFrame(count);
+
+  /** Whether an engine of the page's ship burns. (The thrust the page shows counts the small thrusters that turn it as well.) */
+  const burns = (): boolean => {
+    const s = window.__test?.state?.();
+    const ship = s?.vessels.find((v) => v.id === s.activeVesselId);
+    return ship?.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.thrust > 0)) ?? false;
+  };
 
   /** Tells `name value` when it is another than the last time. */
   const changed = (name: string, value: string | number | null, facts: Record<string, unknown>): void => {
@@ -162,10 +196,10 @@ export function watchPage({ patterns, names }: { patterns: [string, string][]; n
     try {
       const b = app?.brief();
       if (app && b) {
-        const facts = { ut: b.ut, met: b.met, altitude: Math.round(b.altitudeAsl), speed: Math.round(b.speedSurface), warp: b.warpFactor };
+        const facts = { ut: b.ut, met: b.met, altitude: Math.round(b.altitudeAsl), speed: Math.round(b.speedSurface), warp: b.warpFactor, situation: b.situation };
         if (b.situation !== 'none') {
           changed('situation', b.situation, facts);
-          changed('engines', b.thrust > 0 ? 'on' : 'off', facts);
+          changed('engines', b.thrust > 0 && burns() ? 'on' : 'off', facts);
           changed('stage', b.nextStage, facts);
         }
         changed('warp', b.warpFactor, facts);
@@ -176,9 +210,22 @@ export function watchPage({ patterns, names }: { patterns: [string, string][]; n
         for (const n of notes) if (!said.has(`note ${n}`)) tell(now(), 'note', { text: n });
         said = new Set([...[...said].filter((s) => !s.startsWith('note ')), ...notes.map((n) => `note ${n}`)]);
         if (turn % 4 === 0) {
-          tell(now(), 'state', { ...facts, situation: b.situation, view: b.viewMode, frames, longest: Math.round(longest) });
+          tell(now(), 'state', { ...facts, view: b.viewMode, frames, longest: Math.round(longest) });
           frames = longest = 0;
         }
+      }
+      // (What the game knows of the pictures that came late: whether its own work held them, or something else did.)
+      if (turn % 4 === 2 && app) {
+        for (const l of app.longIntervals()) {
+          if (l.at <= latest) continue;
+          latest = l.at;
+          if (l.ms >= 50) tell(performance.timeOrigin + l.at, 'late', { ms: Math.round(l.ms), ownMs: Math.round(l.previousFrameMs), shaders: l.shaders.total - l.shaders.totalBefore, textures: l.textures.total - l.textures.totalBefore });
+        }
+      }
+      // (What a picture costs, for whoever asks why some came late. The page has to reckon it: not every second.)
+      if (turn % 40 === 3 && window.__perf) {
+        const { cpu, gpu } = window.__perf;
+        tell(now(), 'cost', { cpuMs: +cpu.p95.toFixed(1), gpuMs: +gpu.p95.toFixed(1) });
       }
       if (turn % 4 === 1) {
         const feed = window.__test?.stores?.()?.feed;
