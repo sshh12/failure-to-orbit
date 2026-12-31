@@ -532,8 +532,7 @@ export class OceanVessels {
     const ripples: OceanRippleSource[] = [];
     if (!chart || !ref) return { zones, ripples, wakes: NO_WAKES, aloft: this.aloft };
     const standing = (w: CraftAtWater): boolean => !w.afloat && w.v.grounded;
-    const away = (w: CraftAtWater): number => v3.dist(w.v.pos, bodyPose.cameraFixed);
-    const near = list.filter((w) => !standing(w) && away(w) < t.fadeEnd).sort((a, b) => away(a) - away(b));
+    const near = list.filter((w) => !standing(w) && v3.dist(w.v.pos, bodyPose.cameraFixed) < t.fadeEnd);
     for (const w of near.slice(0, MAX_VESSELS)) {
       const zone = this.zoneOf(w, seaLevel, chart, ref, bodyPose.qFixedToRoot);
       if (zone) zones.push(zone);

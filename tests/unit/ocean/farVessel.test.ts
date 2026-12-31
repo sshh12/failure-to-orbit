@@ -169,6 +169,12 @@ describe('craft and the sea', () => {
     expect(first(1400)).toBeGreaterThan(2000);
   });
 
+  it('the craft one follows throws its shadow on the water, however many lie nearer to the eye', () => {
+    const boats = Array.from({ length: 12 }, (_, i): Craft => ({ part: boatPart, east: 40 * i }));
+    const alone = see(vessels(), frame([{ part: shipPart, east: 700 }])).zones[0]!;
+    expect(see(vessels(), frame([{ part: shipPart, east: 700 }, ...boats])).zones).toContainEqual(alone);
+  });
+
   it('the shadow of a craft in the air is looked for on the open sea, whatever ship is near', () => {
     const jet: Craft = { part: stage[0], height: 60, speed: 90 };
     expect(see(vessels(), frame([{ ...jet, height: 400 }, { part: shipPart, east: 2000 }])).aloft).toBe(true);
