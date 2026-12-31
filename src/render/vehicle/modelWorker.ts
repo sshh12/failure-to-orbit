@@ -5,10 +5,12 @@
  * transferred. The page ends the worker when nothing is outstanding.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
+import { workerArrived } from '@/core/pageWorker';
 import { buildFarModel } from './farModel';
 import { buildModels, modelsTransfer, type ModelAnswer, type ModelMessage } from './modelBuild';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+workerArrived();
 let defs: DefLibrary | null = null;
 scope.onmessage = (ev: MessageEvent<ModelMessage>): void => {
   const m = ev.data;

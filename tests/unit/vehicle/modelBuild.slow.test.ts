@@ -118,6 +118,8 @@ describe("the worker's own file", () => {
       else delete (globalThis as { self?: unknown }).self;
     }
     expect(scope.onmessage).not.toBeNull();
+    // (Its first word, that its file is here, answers nothing.)
+    posted.length = 0;
     const send = (data: unknown): void => scope.onmessage!({ data: structuredClone(data) });
     const defId = [...parts.keys()][0]!;
     // A request before the definitions: an answer, not a throw.

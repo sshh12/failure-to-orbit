@@ -33,12 +33,13 @@
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
 import type { PackList, TileManifest, TileSource, TileSourceSpec } from '@/core/contracts/terrain';
 import type { TileKey } from '@/core/geo/cubeSphere';
+import { askAgain, OutOfReach, refusal } from '@/core/patience';
 import { sharedPackReader } from '@/render/terrain/sharedReader';
 import { createFetchTileSource } from '@/terrain';
 import { opfsAvailable } from '@/terrain/opfsCache';
 import type { PackSpec } from '@/terrain/packReader';
 import { createPackTileSource, type PackSourceStats, type PackTileSource } from '@/terrain/packSource';
-import { askAgain, OutOfReach, untilReached } from '@/terrain/patience';
+import { untilReached } from '@/terrain/patience';
 import { ENDPOINTS_URL } from './deliveryAhead';
 import { fetchInPieces, type FileStore } from './load/pieces';
 import type { LoadQueue } from './load/queue';
@@ -230,12 +231,6 @@ const subtleSha256 = async (bytes: Uint8Array): Promise<string> => {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 };
 
-/** A server that says to come back later than this has spent its day's allowance: the player is told, not kept waiting, s. */
-const WAITED_OUT_S = 60;
-
-/** Whether an answer that is not the thing asked for is one of a server that is busy or on its way up: asked again it may well be the thing. */
-const passes = (res: Response): boolean => (res.status >= 500 || res.status === 429) && Number(res.headers.get('retry-after') ?? 0) <= WAITED_OUT_S;
-
 /** The endpoint document of this page; null when the page serves none (404). Any other answer that is not the document is an error. */
 export async function readEndpointDocument(fetchFn: FetchFn, url: string): Promise<EndpointDocument | null> {
   const cut = (e: unknown): never => {
@@ -243,7 +238,7 @@ export async function readEndpointDocument(fetchFn: FetchFn, url: string): Promi
   };
   const res = await fetchFn(url, { cache: 'no-cache' }).catch(cut);
   if (res.status === 404) return null;
-  if (!res.ok) throw new (passes(res) ? OutOfReach : Error)(`the endpoint document ${url} answered HTTP ${res.status}`);
+  if (!res.ok) throw refusal(`the endpoint document ${url}`, res);
   return parseEndpointDocument(JSON.parse(await res.text().catch(cut)));
 }
 
@@ -263,7 +258,7 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
         const { sets } = (await res.json()) as Partial<Pick<PackList, 'sets'>>;
         return { url, tried, bakes: Object.fromEntries(Object.entries(sets ?? {}).map(([id, s]) => [id, s.contentHash])) };
       }
-      if (res.status !== 404) silent ??= new (passes(res) ? OutOfReach : Error)(`the pack list ${url} answered HTTP ${res.status}`);
+      if (res.status !== 404) silent ??= refusal(`the pack list ${url}`, res);
     } catch (e) {
       // A candidate that cannot be reached is followed by the next one (the document's order).
       silent ??= new OutOfReach(`the pack list ${url} did not arrive: ${(e as Error).message}`);
@@ -288,7 +283,7 @@ export async function fetchBootPack(
     throw new OutOfReach(`the boot pack ${url} did not arrive: ${(e as Error).message}`);
   };
   const res = await fetchFn(url).catch(cut);
-  if (!res.ok) throw new (passes(res) ? OutOfReach : Error)(`the boot pack ${url} answered HTTP ${res.status}`);
+  if (!res.ok) throw refusal(`the boot pack ${url}`, res);
   let bytes: Uint8Array;
   const reader = res.body?.getReader();
   if (reader) {

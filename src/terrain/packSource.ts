@@ -34,6 +34,7 @@
 import type { TileManifest, TileSource } from '../core/contracts/terrain';
 import { layerHasTile } from '../core/contracts/terrain';
 import type { TileKey } from '../core/geo/cubeSphere';
+import { OutOfReach } from '../core/patience';
 import type { ByteCache } from './opfsCache';
 import {
   bootTileKey,
@@ -51,7 +52,6 @@ import {
   type PackListMirror,
   type TilePackIndex,
 } from './packIndex';
-import { OutOfReach } from './patience';
 import { validateTileManifest } from './tileSource';
 
 /** Reads after a failure during which a mirror is tried after the others. */
