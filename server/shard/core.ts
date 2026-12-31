@@ -236,8 +236,7 @@ export class ShardCore {
   /** The process asked to end this isolate (`ToShard` `sleep`: how far ahead no timer may be due), and it was told that it may. */
   private sleepAsked: number | null = null;
   private slept = false;
-  /** The server is about to be replaced (`ToShard` `leave`); when it was last looked what is under way, and what was said of it. */
-  /** It is about to be replaced, at this up-time at the latest, ms; null: it is not. */
+  /** The server is about to be replaced (`ToShard` `leave`), at this up-time at the latest, ms (null: it is not); when it was last looked what is under way, and what was said of it. */
   private leavesUp: number | null = null;
   private leavingLookUp = -Infinity;
   private saidUnderWay: string | null = null;
