@@ -1,7 +1,6 @@
 /**
- * THE NEAR SEA'S TABLES, built off the page's main thread (the ocean's start was one task of
- * 539 ms - on the ocean lab 605 ms: the foam's lace 415 ms, the wave cascades 108 ms, the roughness field's mean
- * 54 ms - with the sky's and the atmosphere's starts waiting behind it).
+ * THE NEAR SEA'S TABLES, built off the page's main thread: more than half a second of work (the foam's lace 415 ms, the wave
+ * cascades 108 ms, the roughness field's mean 54 ms).
  *
  * What the START needs of the sea is its chunk `brdf_water`, and that is built from two numbers: the roughness
  * field's mean (recorded in the body's ocean definition, `roughnessFieldMean`) and the long-wave layer's slope
@@ -11,8 +10,7 @@
  * (`foamSea`), and the foam's lace. The field's mean
  * is computed with them, so that a recorded value that no longer fits its parameters is reported.
  *
- * The same functions as before, called with the same arguments: the tables are the tables to the bit. Pure;
- * the worker and the unit test call `buildOceanTables`.
+ * Pure; the worker and the unit test call `buildOceanTables`.
  */
 import { buildCascades, type OceanCascadeSet } from './cascades';
 import { fieldMean } from './fieldModel';

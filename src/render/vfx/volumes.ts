@@ -29,19 +29,19 @@ export interface EmitterHint {
   /** Largest luminance the meter is told about, cd/m^2 (a flame in daylight must not stop the camera down below the daylight exposure). */
   cap?: number;
   /**
-   * Told in daylight too (round picture-stability 2, B09: the entry's sheath). A flame is not told by day (the sun
+   * Told in daylight too (the entry's sheath). A flame is not told by day (the sun
    * sets the exposure and the flame clips); an emitter that can fill the frame is the
-   * scene whatever the sun (METER2 rules 4 and 7), and the meter can expose for it only if it is told of it.
+   * scene whatever the sun, and the meter can expose for it only if it is told of it.
    */
   daylight?: boolean;
   /**
-   * The part of the frame its drawing covers (0..1 from the top left: `boxRegion` of its volume's box), round
-   * picture-stability 3: the meter measures what is drawn there, and takes the emitter's share of the frame and its
+   * The part of the frame its drawing covers (0..1 from the top left: `boxRegion` of its volume's box): the meter measures
+   * what is drawn there, and takes the emitter's share of the frame and its
    * level from that where the drawing covers more than the ellipse (CoreApi.addEmissiveHint `region`).
    */
   region?: { x0: number; y0: number; x1: number; y1: number };
   /**
-   * The emitter LIGHTS THE SCENE about it (the core's meter rule 11, CoreApi.addEmissiveHint `lights`):
+   * The emitter LIGHTS THE SCENE about it (CoreApi.addEmissiveHint `lights`):
    * a plume's flame, whose light the effects put on the steam, the stack and the ground. Not the steam's glow (it is
    * what the flame lights), not the entry's sheath (the subject, it lights nothing).
    */
@@ -122,17 +122,15 @@ export interface VolumeCombiner {
 }
 
 /**
- * THE CABIN'S REACH (round picture-stability 4, item 2: the cabin a white frame at the tower and fairing jettison). In an
- * interior view the eye is inside the craft, and the volumes - plumes, the sheath, fireballs, smoke - are gas outside
- * it; but a volume is marched from the eye to the surface each pixel shows, so where the eye stands inside a volume's
- * box (the escape tower's motor fires four to six metres over the cabin, its exhaust flowing down past the capsule)
- * the cabin's own walls, console and displays were drawn behind the gas of the metre or two of cabin air in front of
- * them: at the jettison the HDR target's median went to 1.6 pre-exposed at the exposure the cabin had (EV 8.1), every
- * pixel of the cabin under one even veil, while the meter's histogram, taken before the transparent pass, read the
- * cabin as dark as before (log-mean 0.044 pre-exposed). In an interior view the composite draws no volume on a
- * surface within VFX_CABIN_REACH of the eye (the cabin: its walls stand one to two and a half metres from a seat),
- * fading in over VFX_CABIN_FADE beyond it; through a window, where the surface is the world, the gas is drawn as it
- * is (with the metre or so of the march that lies inside the cabin, a small part of what the window shows of it).
+ * THE CABIN'S REACH. In an interior view the eye is inside the craft, and the volumes (plumes, the sheath, fireballs, smoke)
+ * are gas outside it; but a volume is marched from the eye to the surface each pixel shows, so where the eye stands inside a
+ * volume's box (the escape tower's motor fires four to six metres over the cabin, its exhaust flowing down past the capsule)
+ * the cabin's own walls, console and displays would be drawn behind the gas of the metre or two of cabin air in front of
+ * them, under one even bright veil, which the meter does not see (its histogram is taken before the transparent pass). In an
+ * interior view the composite draws no volume on a surface within VFX_CABIN_REACH of the eye (the cabin: its walls stand one
+ * to two and a half metres from a seat), fading in over VFX_CABIN_FADE beyond it; through a window, where the surface is the
+ * world, the gas is drawn as it is (with the metre or so of the march that lies inside the cabin, a small part of what the
+ * window shows of it).
  */
 export const VFX_CABIN_REACH = 2.5;
 export const VFX_CABIN_FADE = 1;
@@ -145,11 +143,9 @@ const COMPOSITE_WGSL = /* wgsl */ `
 /// A scene depth as the upsample counts it: beyond 'zCap' it is 'zCap', by the share 'capped' (0..1).
 fn volumeZ(z: f32, zCap: f32, capped: f32) -> f32 { return mix(z, min(z, zCap), capped); }
 /// The core's depth-aware 4-tap upsample, with every scene depth beyond 'zCap' counted as 'zCap' (by 'capped').
-/// EVERY WEIGHT IS A CONTINUOUS FUNCTION OF THE DEPTHS IT READS (B11, vfx round 2 of 2026-12-15): the full- and the
-/// half-resolution depths are drawn under the frame's jitter, and a tap cut off at a fixed difference (it was
-/// step(diff, 0.25)) or a fall-back to the single nearest tap where no tap passed can flip with the jitter's phase.
-/// (Measured: not what made the night lift-off blink - the arm with this upsample plain bilinear counted as many - but
-/// what is drawn must not hang on such a flip.) The weights fall off as steeply as before.
+/// EVERY WEIGHT IS A CONTINUOUS FUNCTION OF THE DEPTHS IT READS: the full- and the half-resolution depths are drawn under
+/// the frame's jitter, and a tap cut off at a fixed difference, or a fall-back to the single nearest tap where none passes,
+/// would flip with the jitter's phase.
 fn volumeUpsample(uv: vec2f, fullDepth: f32, zCap: f32, capped: f32) -> vec4f {
   let size = vec2i(textureDimensions(volumeTex));
   let st = uv * vec2f(size) - 0.5;
@@ -178,8 +174,8 @@ fn volumeUpsample(uv: vec2f, fullDepth: f32, zCap: f32, capped: f32) -> vec4f {
   // The image knows how far away what it shows is. Surfaces well behind that are all one background to it:
   // the ground next to the horizon (whose depth doubles from one row of pixels to the next) and the sky above
   // it are no edge for a cloud that stands in front of both, and treating them as one would draw the cloud in
-  // rows of half-resolution pixels there. (By a share that grows smoothly with the image's weight: it was on or off
-  // at a weight of 0.001, which the jitter moved across the cloud's rim from frame to frame.)
+  // rows of half-resolution pixels there. (By a share that grows smoothly with the image's weight: switched at one weight,
+  // it would flip along the cloud's rim with the jitter.)
   let capped = smoothstep(2e-4, 2e-3, m.g);
   let zCap = 1.5 * exp2(m.r / max(m.g, 1e-6)) / rayLen;
   var v = volumeUpsample(in.uv, d, zCap, capped);
@@ -192,7 +188,7 @@ fn volumeUpsample(uv: vec2f, fullDepth: f32, zCap: f32, capped: f32) -> vec4f {
       // (Only what is clearly behind: a volume that hugs the ground is as far away as the ground is.)
       v *= 1.0 - capped * smoothstep(1.1, 1.35, exp2(m.r / m.g) / surface);
     }
-    // The eye in a cabin (vfx.misc.z > 0: an interior view; round picture-stability 4, item 2): every volume is gas
+    // The eye in a cabin (vfx.misc.z > 0: an interior view): every volume is gas
     // outside the craft, and on a surface of the cabin what it would add is what it holds between the eye and that
     // surface - the cabin's air. None there; through the windows, where the surface is the world, the gas as it is.
     if (vfx.misc.z > 0.0) {
@@ -201,8 +197,8 @@ fn volumeUpsample(uv: vec2f, fullDepth: f32, zCap: f32, capped: f32) -> vec4f {
   }
   // THE SPRAY's 'ratio' VIEW IS THE SPRAY's ALONE (sprayLight.ts): where the image holds the spray's
   // mark, its values over its own coverage of the taps, opaque. Blended as a picture (v + scene x (1 - a)), a pixel whose
-  // taps held the spray all but a few ten-thousandths let the scene under it through - the sun's glitter on the sea at
-  // sunset, thousands of times the card, read as the crown's own (+1 s: 1.51 of the card at 10 px).
+  // taps hold the spray all but a few ten-thousandths lets the scene under it through, and the sun's glitter on the sea is
+  // thousands of times as bright as the card.
   if (u32(vfx.spray.x + 0.5) == ${SPRAY_VIEWS.ratio}u && v.a > 1e-3 && abs(v.b / v.a - ${SPRAY_RATIO_MARK}.0) < ${(0.01 * SPRAY_RATIO_MARK).toFixed(1)}) {
     return vec4f(writeHdr(v.rgb / v.a), 1.0);
   }
@@ -469,7 +465,7 @@ export class VolumePass {
     return this.groups;
   }
 
-  /** The composite reads the filtered image (the game) or, false, the image before the filter (VfxDebug.setVolumeDenoise: the A/B of B11). */
+  /** The composite reads the filtered image (the game) or, false, the image before the filter (VfxDebug.setVolumeDenoise). */
   denoised = true;
 
   /** drawTransparent: blend the half-resolution image into the HDR target. */
