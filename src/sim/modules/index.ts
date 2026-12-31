@@ -41,7 +41,9 @@ import { wire } from './wire';
 import type { KindOf } from './kind';
 import { registerKinds } from './registry';
 
-const MODULE_KINDS: { readonly [K in ModuleType]: KindOf<K> } = {
+// (What `fit` returns is between a kind and the registry.)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const MODULE_KINDS: { readonly [K in ModuleType]: KindOf<K, any> } = {
   command,
   engine,
   reactionWheel,

@@ -17,15 +17,15 @@ import { placeIn, sameFrame } from '../person/frames';
 import type { PersonWorld } from '../person/stride';
 import { aim, type Instant, solidOf, type Solid } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
+import { landed } from '../support/hold';
 import type { SettlementSolid } from '../settlement/types';
 import type { GroundHit, NearPiece, SupportWorld } from '../support/types';
-import { seaOf } from '../support/water';
-import { type Ground, groundOf, type Placed, placeSet, type Stand, StepSupport } from '../support/world';
+import { type Ground, type Placed, placeSet, type Stand, StepSupport } from '../support/world';
 import { structureOf } from '../vessel';
 import { newClosest, newPiece, pieceDistance, SEGMENT } from '../vessel/collide/convex';
 import { findPart } from '../vessel/ids';
 import type { PartRuntime } from '../vessel/types';
-import { surfacesOf } from './fixtures';
+import { groundOn, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import { channelsAt, doorOf, hasJoint, jointAt, underWay } from './joints';
 import { fresh, type Rec } from './members';
@@ -101,7 +101,6 @@ export class Surroundings implements PersonWorld {
   private readonly crafts = new Map<string, Rec>();
   private solids: Solid[] = [];
   private readonly stands = new WeakMap<Rec, { of: unknown; said: string; stand: Stand }>();
-  private readonly grounds = new Map<string, Ground | null>();
 
   constructor(private readonly island: IslandImpl) {
     this.step = new StepSupport(this.frames, island.deps.rules.support.heavyRatio);
@@ -112,7 +111,7 @@ export class Surroundings implements PersonWorld {
     const { island } = this;
     this.look();
     this.surfaces = surfacesOf(island);
-    this.ground = this.groundOf(island.bodyId);
+    this.ground = groundOn(island, island.bodyId);
     this.step.begin(utOfTick(island.tick) - 1 / TICKS_PER_SECOND, this.ground, this.standsNear());
   }
 
@@ -159,6 +158,22 @@ export class Surroundings implements PersonWorld {
     if (ref.kind === 'orbit') return { o, r: quat.identity(), v, w: v3.zero() };
     const r = island.frames.orientAt(ref.body, ut);
     return { o, r, v, w: quat.rotateInv(r, system.spin(ref.body)) };
+  }
+
+  /** Where a frame will be in `seconds`: a body and what stands on it as they turn, everything else straight on. */
+  later(ref: FrameRef, seconds: number): FrameState | null {
+    const f = this.now(ref);
+    if (f === null || seconds === 0) return f;
+    if (ref.kind !== 'part') return this.free(ref, this.tick + seconds * TICKS_PER_SECOND);
+    const found = this.find(ref);
+    if (found !== null && (found.rec === null || landed(found.rec.vessel))) {
+      const body = { kind: 'body', body: this.island.bodyId } as const;
+      const b = this.now(body)!;
+      const back = quat.conj(b.r);
+      const at = { p: quat.rotate(back, v3.sub(f.o, b.o)), q: quat.normalize(quat.mul(back, f.r)), v: v3.zero(), w: v3.zero() };
+      return carried(this.free(body, this.tick + seconds * TICKS_PER_SECOND)!, at);
+    }
+    return { ...f, o: v3.addScaled(f.o, f.v, seconds), r: quat.normalize(quat.mul(f.r, quat.fromRotVec(v3.scale(f.w, seconds)))) };
   }
 
   /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with their body, free ones fall. */
@@ -282,16 +297,6 @@ export class Surroundings implements PersonWorld {
     };
     this.stands.set(rec, { of, said, stand });
     return stand;
-  }
-
-  private groundOf(bodyId: string): Ground | null {
-    let g = this.grounds.get(bodyId);
-    if (g !== undefined) return g;
-    const { deps, frames } = this.island;
-    const { def, info } = frames.base(bodyId);
-    g = groundOf(deps.terrain, def, deps.defs.surfaces, def.ocean ? seaOf(def.ocean, info.mu, info.radius, []) : null);
-    this.grounds.set(bodyId, g);
-    return g;
   }
 
   /** The place in the axes of the island's body. */

@@ -17,7 +17,8 @@ import { type StepOptions, substepForces, substepIntegrate, type SubstepRun } fr
 import { LEG_OVERSTROKE } from '../modules/legs';
 import { aim, type Block, blocksNear, distanceTo, frameOf, heightOver, heldOf, type Instant, mayBeMet, mayTouch, type Shell, type Solid, solidOf, underWay } from '../settlement/fixture';
 import type { Fixture } from '../settlement/types';
-import { StepSupport } from '../support/world';
+import { seaOf } from '../support/water';
+import { type Ground as Body, groundOf, StepSupport } from '../support/world';
 import { structureOf, type StepResult, type Vessel } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
 import type { AdvanceReport, IslandInput } from './api';
@@ -242,6 +243,19 @@ export function surfacesOf(island: IslandImpl): readonly SurfaceDef[] {
   return list;
 }
 
+const bodies = new WeakMap<object, Map<string, Body | null>>();
+/** The solid ground and the sea of a body, for whoever asks the support about them; null: it has none. */
+export function groundOn({ deps, frames }: IslandImpl, bodyId: string): Body | null {
+  let known = bodies.get(deps);
+  if (known === undefined) bodies.set(deps, (known = new Map()));
+  let g = known.get(bodyId);
+  if (g === undefined) {
+    const { def, info } = frames.base(bodyId);
+    known.set(bodyId, (g = groundOf(deps.terrain, def, deps.defs.surfaces, def.ocean ? seaOf(def.ocean, info.mu, info.radius, []) : null)));
+  }
+  return g;
+}
+
 const near: Block[] = [];
 
 /**
@@ -292,7 +306,7 @@ export function meet(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Nea
 /** The step of a craft that nothing else touches: its sub-steps against its walls. */
 export function alone(island: IslandImpl, rec: Rec, n: Near | null): Partial<StepOptions> | undefined {
   if (n === null) return undefined;
-  if (n.options.support === undefined) return n.options;
+  if (n.options.pairContact !== true) return n.options;
   const walls = n.walls.map((wall) => ({ member: 0, wall }));
   return {
     ...n.options,

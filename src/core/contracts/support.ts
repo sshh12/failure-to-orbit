@@ -17,6 +17,8 @@ export interface SupportQuery {
   baseline: number;
   /** Craft index of the asker's own vessel in the step: its parts never support it. -1 = none. */
   self: number;
+  /** Only what was built and what goes about: whoever asks meets the ground and the sea by itself. */
+  built?: true;
 }
 
 export interface SupportHit {
@@ -24,7 +26,10 @@ export interface SupportHit {
   frame: FrameRef;
   /** Distance along `dir`; negative = already inside. */
   gap: number;
-  /** Point, unit normal out of the surface, and velocity of the surface there; island axes. */
+  /**
+   * Point, unit normal out of the surface, and velocity of the surface there; island axes. A WHEEL is told how the surface went in the
+   * sub-step just past, over its time: so its vessel's own velocity is kept, and at this instant's what is parked would creep.
+   */
   at: Vec3;
   n: Vec3;
   v: Vec3;

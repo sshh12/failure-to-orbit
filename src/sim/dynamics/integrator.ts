@@ -27,7 +27,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
-import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
+import { hangRuns, leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
 import type { ModuleStep } from '../modules/kind';
 import { dampRate, moveWithWater, reaction } from '../modules/reaction';
 import { CONTACT_SUBSTEPS, type Track } from '../frames/track';
@@ -390,7 +390,7 @@ export function substepForces(run: SubstepRun, i: number): void {
       tz += aeroOut.tz;
     }
     evalContact(run.vessel, run.st, env, b, qf, env.ut, run.h, i, run.footing, run.events, out);
-    const own = touchRuns(run.vessel, run.st, env, run.step, run.channel, run.support, b, qf, i, run.h);
+    const own = touchRuns(run.vessel, run.st, env, run.step, run.channel, run.support, run.footing?.surfaces ?? null, b, qf, i, run.h);
     if (own !== null) {
       fx += own.fx;
       fy += own.fy;
@@ -594,6 +594,7 @@ function standInAir(vessel: Vessel, env: VesselEnvironment): number {
   aero.density = atm.density;
   aero.pressure = atm.pressure;
   aero.temperature = atm.temperature;
+  moduleStep.oxygen = atm.oxygen;
   aero.airVelocity.x = aero.airVelocity.y = aero.airVelocity.z = 0;
   aero.force.x = aero.force.y = aero.force.z = 0;
   aero.torque.x = aero.torque.y = aero.torque.z = 0;
@@ -788,6 +789,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   step.hz = hz;
   step.pressure = atm.pressure;
   step.density = atm.density;
+  step.oxygen = atm.oxygen;
   step.lever = lever;
   updateModules(vessel, st, step);
   updateRuns(vessel, st, env, step, channels);
@@ -974,6 +976,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     contact.anyContact = false;
     contact.maxForce = 0;
     contact.waterSubmersion = 0;
+    hangRuns(vessel, st, env, step, channels);
   } else {
     // -------------------------------------------------------------- contact / buoyancy sub-steps
     ctx.path = 'substep';

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { groundRig } from './ground';
 
 const VEHICLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'defs', 'vehicles');
 
@@ -153,7 +154,7 @@ type Domain = 'air' | 'ground' | 'sea';
 const WORDS: Record<Domain, string> = { air: 'fly', ground: 'drive', sea: 'sail' };
 
 /** How a vehicle is measured in each domain the simulation can move it in. */
-const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = {};
+const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = { ground: (defs, vehicle) => groundTrials(groundRig(defs, vehicle)) };
 
 /** What a vehicle moves on, from its modules. */
 function domainsOf(defs: DefLibrary, vehicle: VehicleDef): Domain[] {

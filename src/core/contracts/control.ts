@@ -105,6 +105,8 @@ export interface AssistLaw {
 /** What a law may know: its own vessel, no world but the frames its set-points name. */
 export interface AssistView {
   dt: number;
+  /** The profile of the station: its channels in the order of `applied`, and the numbers of its assist. */
+  profile: ControlProfile;
   /** Relative to the support or the air, in vessel axes. */
   velocity: Vec3;
   attitude: { pitch: number; bank: number; heading: number };
@@ -119,10 +121,14 @@ export interface AssistView {
   gravity: Vec3;
   /** What one full throw of a channel gives now, N and N m in vessel axes, how fast it comes, s, and its least. Null: nothing is bound. */
   effect(channel: string): { force: Vec3; torque: Vec3; lag: number; min: number } | null;
-  /** Wheels, legs, hull: what carries it. Null in the air. */
+  /** Wheels, legs, hull: what carries it, the share of a load that holds sideways there, and how fast it goes over that. Null in the air. */
   support: { mu: number; frame: FrameRef; speed: number } | null;
-  /** A frame as it will be `ahead` seconds from now: exact for a formula and for swell, straight on for a steered craft. */
+  /**
+   * A frame as it will be `ahead` seconds from now: exact for a formula and for swell, straight on for a steered craft. In the craft's
+   * axes of now, from where its origin will be if it goes straight on; `v` against it.
+   */
   frame(ref: FrameRef, ahead?: number): { p: Vec3; v: Vec3; q: Quat; w: Vec3 } | null;
+  /** `VehicleDef.handling`, and what its modules say of their build (`ModuleKind.handling`). */
   handling: Readonly<Record<string, number>>;
   /** Null without air or without surfaces. The law asks the simulation's own model, so both halves get the same answer. */
   air: {
