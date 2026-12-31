@@ -12,6 +12,7 @@ import type { Seed } from '../../server/link/messages';
 import { atOnce } from '../../server/shard/agentHost';
 import type { PlanFrom, Planner, PlanTurn } from '../../server/shard/agents';
 import { PlannerThread } from '../../server/shard/planner';
+import { timed } from '../support/speed';
 import { flatTerrain, loadLibrary } from '../unit/session/fixtures';
 import { makeRig, type Rig } from '../unit/server/rig';
 
@@ -126,7 +127,7 @@ const holdClocks = (): unknown => vi.useFakeTimers({ toFake: ['setTimeout', 'cle
 afterEach(() => void vi.useRealTimers());
 
 describe('the planner beside the shard', () => {
-  it('has a way to the Moon on the page within a second while twelve goals fly, and no pass is late for it', async () => {
+  timed('has a way to the Moon on the page within a second while twelve goals fly, and no pass is late for it', async () => {
     const u = await Universe.with(shared.plan);
     const ships = await u.ships(12, 'solstice-kestrel', 1, 'earth', 300e3);
     ships.forEach((ship, i) => u.sends((i % PEOPLE.length) + 1, ship, { kind: 'orbit', body: 'earth', pe: 400e3 + i * 20e3, ap: 400e3 + i * 20e3, plane: 'any' }));
