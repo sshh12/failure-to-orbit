@@ -3,8 +3,8 @@
  * of solar-system-sim for switching the other bodies on; its finding 4).
  *
  * A marker states its altitude twice: `altitude`, above the body's reference radius (a planner's number), and
- * `altitudeAsl`, above the surface of reference under the point (what the altimeter reads there; the convention
- * of the air's top); the entry marker states its vacuum periapsis both ways too. The labels and the hover
+ * `altitudeAsl`, as a pilot is shown it (an apsis as src/core/defs/heights.ts counts it, any other point above the
+ * surface under it); the entry marker states its vacuum periapsis both ways too. The labels and the hover
  * details show the `Asl` members and nothing else. The reviewer's cases, as markers that carry both (the numbers
  * of data/staged/bodies/jupiter.json):
  *   the apsides of an equatorial circle 774 km above the surface: `altitude` says 2,355 km;

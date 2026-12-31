@@ -4,7 +4,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { targetNameOf } from '@/core/access/snapshotAccess';
-import { formatAngleDeg, formatDistance, formatLatLon, formatSpeed, formatTimeTo } from './format';
+import { formatAngleDeg, formatDistance, formatDv, formatLatLon, formatSpeed, formatTimeTo } from './format';
 import type { LabelSource, MarkerItem } from './scene';
 
 const NAMES: Record<MarkerItem['kind'], string> = {
@@ -21,7 +21,6 @@ const NAMES: Record<MarkerItem['kind'], string> = {
   maneuverNode: 'Maneuver node',
   impactSurface: 'Impact point',
   entrySurface: 'Entry point',
-  patchStart: 'Patch start',
 };
 
 const SHORT: Record<MarkerItem['kind'], string> = {
@@ -38,15 +37,14 @@ const SHORT: Record<MarkerItem['kind'], string> = {
   maneuverNode: 'Node',
   impactSurface: 'Impact',
   entrySurface: 'Entry',
-  patchStart: 'Start',
 };
 
 const bodyName = (defs: DefLibrary, id: string | undefined): string => (id ? defs.bodies[id]?.name ?? id : '');
 
 /*
- * EVERY ALTITUDE A LABEL SHOWS is above the body's surface of reference under the point (the spheroid of its
- * shape, less the sea level): `Marker.altitudeAsl` and `Marker.vacuumPeriapsisAltitudeAsl`, the convention of the
- * altimeter, of the atmosphere's top and of the HUD's apsides (src/ui/model.ts, `shownApsides`). The members
+ * EVERY ALTITUDE A LABEL SHOWS is `Marker.altitudeAsl` or `Marker.vacuumPeriapsisAltitudeAsl`: an apsis as an orbit's height is
+ * counted (src/core/defs/heights.ts, as the HUD's apsides), anything else above the body's surface of reference under the point
+ * (the spheroid of its shape, less the sea level: the convention of the altimeter and of the atmosphere's top). The members
  * without `Asl` are about the reference radius: a planner's numbers, never a label's (on an oblate body they are
  * off by the bulge: an entry over Jupiter's pole at the top of the air, 474 km up, has `altitude` -2,583 km). A
  * producer states the `Asl` member on every marker that states the other; a marker without it shows no altitude.
@@ -130,6 +128,10 @@ export const markerLabels: LabelSource = {
         break;
       }
       case 'maneuverNode':
+        if (m.by !== undefined) {
+          head = m.value === undefined ? m.by : `${m.by} ${formatDv(m.value)}`;
+          details[0] = `Burn by ${m.by}`;
+        }
         break;
     }
     details.push(when);

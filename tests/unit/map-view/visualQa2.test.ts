@@ -292,7 +292,7 @@ describe('labels tied to their icons (photo 6 / artifact 5, 7)', () => {
     const s = fx.snapshot;
     const moon = s.bodies.find((b) => b.id === fx.moonId)!;
     const map = controller();
-    const cam = orbitCamera(moon.rRoot, 0.4, 0.5, 1.4e8);
+    const cam = { ...orbitCamera(moon.rRoot, 0.4, 0.5, 1.4e8), focusBodyId: fx.moonId };
     const sim = { commands: createFakeSim(defs, { scene: 'lowOrbit' }).commands };
     map.update(s, cam, sim.commands, pointer({ x: 1, y: 1 }), CSS);
     map.frame(s, cam, CSS);

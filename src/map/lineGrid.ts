@@ -19,6 +19,7 @@ export function lineWeight(kind: LineKind): number {
   switch (kind) {
     case 'current':
     case 'planned':
+    case 'burn':
       return 4;
     case 'recoveryZone':
     case 'bodyOrbit':
@@ -28,6 +29,7 @@ export function lineWeight(kind: LineKind): number {
     case 'ghostBody':
     case 'debrisOrbit':
     case 'limb':
+    case 'kept':
       return 0;
   }
 }
@@ -41,6 +43,7 @@ export function labelLineWeight(kind: LineKind): number {
   switch (kind) {
     case 'current':
     case 'planned':
+    case 'burn':
       return 1;
     case 'recoveryZone':
       return 0.6;
@@ -49,6 +52,7 @@ export function labelLineWeight(kind: LineKind): number {
       return 0.5;
     case 'soi':
     case 'ghostBody':
+    case 'kept':
       return 0.35;
     case 'debrisOrbit':
     case 'limb':

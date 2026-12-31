@@ -512,10 +512,9 @@ export interface OrbitView {
 }
 
 /**
- * The two apsides of the osculating orbit AS A PLAYER IS SHOWN THEM: above the body's surface of reference under
- * the apsis point (the spheroid of its shape, less the sea level), `Readouts.apoapsisAltitudeAsl` and
- * `periapsisAltitudeAsl`. That is what the altimeter will read there, and it is the convention of the atmosphere's
- * top and of a giant's floor. Every apsis the HUD and the MFD show, and every judgement that hangs on one
+ * The two apsides of the osculating orbit AS A PLAYER IS SHOWN THEM (src/core/defs/heights.ts): `Readouts.apoapsisAltitudeAsl`
+ * and `periapsisAltitudeAsl`. The lower one is the lowest that the altimeter reads anywhere along the orbit, so it is above the
+ * atmosphere's top or a giant's floor when the whole path is. Every apsis the HUD and the MFD show, and every judgement that hangs on one
  * ("meets the surface", "stays inside the air"), reads this pair and no other.
  *
  * The reference-radius pair (`Readouts.apoapsisAltitude`, `periapsisAltitude`) is the orbital element's
