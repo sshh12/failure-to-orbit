@@ -38,6 +38,8 @@ export interface GatewayOptions {
   log: (event: string, fields?: Record<string, unknown>) => void;
   /** THE ADMISSION CAP (16.2): the sessions that may stand at once; null: lifted. A new session beyond it is refused `full`; a resume and a take-over of an account that is in are not. */
   admissionCap?: () => number | null;
+  /** The cap is this low because the server is busy, not because the lobby is full: whoever is refused is told which. */
+  busy?: () => boolean;
   /** The admission queue (`./admission.ts`): who waits for a place, and what a refused account is told of its own. */
   admission?: AdmissionQueue;
   /** SOCKETS WITHOUT A WELCOME (review 1, finding 10): how many may stand at once in all and from one address (absent: unbounded, a test's gateway). */
@@ -55,6 +57,8 @@ export interface GatewayOptions {
   scheduler?: Scheduler;
   wallMs?: () => number;
 }
+
+type Notice = Extract<ServerMessage, { type: 'notice' }>;
 
 /** What the sessions did with their pilots' input samples: accepted for the shard, or dropped and why. */
 export interface GatewayInputs {
@@ -169,6 +173,8 @@ export class Gateway implements ServerHost {
   private readonly accountDay: DayShare;
   /** The daily limits that slowed somebody today, told once each: the operator's sign. */
   private readonly toldSlow = new Set<string>();
+  /** What everybody who comes is told (`noticeToAll`). */
+  private toAll: (() => Notice) | null = null;
   /** The bytes by class of the sessions that are closed (`bytesByClass`). */
   private readonly closedClassBytes: [number, number, number, number] = [0, 0, 0, 0];
 
@@ -540,7 +546,8 @@ export class Gateway implements ServerHost {
             const answer = queue.ask(account.accountId, this.byAccount.size, cap, this.wallMs());
             if (!answer.admit) {
               this.stats.refusedFull++;
-              driver.authResult({ ok: false, reason: 'full', text: `The lobby is full (${cap} pilots): you are number ${answer.position} in the queue.`, retryAfterMs: answer.retryAfterMs, queue: { position: answer.position, etaSeconds: answer.etaSeconds } });
+              const why = this.opts.busy?.() ? 'The server is busy and lets nobody new in for the moment' : `The lobby is full (${cap} pilots)`;
+              driver.authResult({ ok: false, reason: 'full', text: `${why}: you are number ${answer.position} in the queue.`, retryAfterMs: answer.retryAfterMs, queue: { position: answer.position, etaSeconds: answer.etaSeconds } });
               return;
             }
           } else if (this.byAccount.size >= cap) {
@@ -714,6 +721,7 @@ export class Gateway implements ServerHost {
         const base = { ok: true as const, accountId: conn.accountId!, callsign: conn.callsign, session: conn.token, liveTick: m.liveTick, serverMs: this.wallMs(), upMs: m.upMs, limits: this.limitsOf(conn.purse), budget: this.bucketOf(conn.purse) };
         if (kind === 'resume') d.resumeResult({ ...base, seat: m.seat });
         else d.authResult(base);
+        if (this.toAll !== null) d.push(this.toAll());
         this.stats.online = this.byAccount.size;
         return;
       }
@@ -759,7 +767,13 @@ export class Gateway implements ServerHost {
   }
 
   /** A notice to every session that is online (`recovering`, `draining`). */
-  notice(message: Extract<ServerMessage, { type: 'notice' }>): void {
+  notice(message: Notice): void {
     for (const conn of this.conns.values()) if (conn.open) conn.driver.push(message);
+  }
+
+  /** One that whoever comes from now on is told too, as it reads then. */
+  noticeToAll(of: () => Notice): void {
+    this.toAll = of;
+    this.notice(of());
   }
 }

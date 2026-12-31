@@ -10,10 +10,10 @@
  * hour's totals (a batch written twice changes nothing), and read back at a start: the month to date survives a
  * rollout or a crash. From the hours of the month, at list prices, the month to date and its projection to 730
  * hours: `U` of the one formula of 29.2, for THIS service alone. OF EACH HOUR IT IS KEPT TOO WHAT RAN WHILE SOMEBODY WAS
- * CONNECTED AND WHAT WHILE THE UNIVERSE WAS AWAKE FOR NOBODY (`Ran`), in rows of their own (`<service>/people`,
- * `<service>/alone`); the rest it slept. So a day that cost more says why. What the process cannot see (Postgres, the
- * shell, the dump job, the volume, the buckets, the workspace's other project) is not in it and is named by
- * `CANNOT_SEE`.
+ * CONNECTED, WHAT WHILE THE UNIVERSE WAS AWAKE FOR NOBODY AND WHAT WHILE IT SLEPT (`Ran`), in rows of their own
+ * (`<service>/people`, `<service>/alone`, `<service>/asleep`). So a day that cost more says why. What the process cannot
+ * see (Postgres, the shell, the dump job, the volume, the buckets, the workspace's other project) is not in it and is
+ * named by `CANNOT_SEE`.
  */
 import fs from 'node:fs';
 
@@ -36,7 +36,8 @@ export interface Prices {
 }
 
 /** Whom the process ran for: somebody was connected; nobody was and the universe was awake; it slept, or was only waiting. */
-export type Ran = 'people' | 'alone' | 'asleep';
+const RAN = ['people', 'alone', 'asleep'] as const;
+export type Ran = (typeof RAN)[number];
 
 export interface UsageDeps {
   service: string;
@@ -167,6 +168,8 @@ export function together(...parts: readonly MonthUsage[]): MonthUsage {
 /** What a span of time cost by whom it ran for. */
 export interface Split extends Record<Ran, MonthUsage> {
   all: MonthUsage;
+  /** Of `all`, what no row says it of: a server ran then that did not tell them apart. */
+  untold: MonthUsage;
 }
 
 export class UsageMeter {
@@ -232,8 +235,7 @@ export class UsageMeter {
     if (!last || at <= last.at) return;
     // (A gap longer than five minutes is not a measurement: the process stood, or its clock moved.)
     const dt = Math.min((at - last.at) / 1000, 300);
-    // (What it slept of an hour is what the two others leave of it.)
-    const services = [d.service, ...(last.ran === null || last.ran === 'asleep' ? [] : [this.serviceOf(last.ran)])];
+    const services = [d.service, ...(last.ran === null ? [] : [this.serviceOf(last.ran)])];
     for (const service of services) {
       const r = this.row(hourOf(at), service);
       r.seconds += dt;
@@ -275,13 +277,12 @@ export class UsageMeter {
 
   /** What the hours from `from` to `to`, ms, came to, by whom they ran for. */
   private split(from: number, to: number): Split {
-    const out: Split = { all: NOTHING(), people: NOTHING(), alone: NOTHING(), asleep: NOTHING() };
+    const out: Split = { all: NOTHING(), people: NOTHING(), alone: NOTHING(), asleep: NOTHING(), untold: NOTHING() };
     for (const r of this.hours.values()) {
       if (r.hourMs < from || r.hourMs >= to) continue;
-      const ran = (['people', 'alone'] as const).find((x) => r.service === this.serviceOf(x));
-      if (ran === undefined) add(out.all, r);
-      add(out[ran ?? 'asleep'], r);
-      if (ran !== undefined) add(out.asleep, r, -1);
+      const ran = RAN.find((x) => r.service === this.serviceOf(x));
+      add(out[ran ?? 'all'], r);
+      add(out.untold, r, ran === undefined ? 1 : -1);
     }
     return out;
   }

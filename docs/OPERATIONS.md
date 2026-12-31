@@ -142,7 +142,8 @@ the build that is right.
 
 **What `/ops` answers.** *Why did the bill rise yesterday:* the table of days has, for each, the hours somebody was connected, the
 hours it was awake for nobody and the hours it slept, with what each cost, the means and the bytes sent. Hours awake for nobody are the
-fault to look for: the lines above the table say what holds it awake now, and the log has `awake-without-people` for then. *Why did a
+fault to look for: the lines above the table say what holds it awake now, and the log has `awake-without-people` for then. (Hours of
+a game that did not say whom it ran for stand at the end of the line as "not told apart".) *Why did a
 goal not arrive:* `GOALS` lists the last that failed with the reason; `/ops/goal/<id>` has its record, its last fifty lines and the row of
 its ship. *Why can nobody get in:* `WHO IS IN` says so when the load keeps the door shut. Every trigger stands beside its threshold,
 `MET` where it is past it. What was done is counted from midnight UTC or the start of the process; the log keeps all of it, one line
@@ -150,7 +151,7 @@ each: `home`, `home-refused`, `tow`, `range-warning`, `range-destroyed`, `goal`,
 `allowance`, `admission-shut`, `admission-open`, `deploy-wait`, `deploy-wait-over`.
 
 **The door follows the load.** With one pass in twenty at 16 ms or more, or four fifths of the memory limit held, nobody new is let in:
-they queue as if the lobby were full, and whoever is in stays in. It opens again a tenth below that.
+they queue and are told that the server is busy, the menu says that there is a line, and whoever is in stays in. It opens again a tenth below that.
 
 **The sleeping game.** With nobody online and nothing in flight for ten minutes the game ends the part of itself that holds the
 universe (`sleep` in the log) and keeps its sockets, its lease and its clock. It is back (`wake`) for a socket, for a page that asks
@@ -174,7 +175,8 @@ A game whose way to store a flight has changed needs no wipe: everything that re
 back where it last rested, or on its last closed orbit (`row-set-aside` below, with `back`); one that never had either goes on
 from where it last was. **So the old game waits for the ships in the air.** It learns from the new one that it flies another version
 (`flight` in `lease-held`), gives nobody a pad any more, tells every pilot how long at most, and goes as soon as no ship is in the air or
-under thrust, or after ten minutes. `/ops` names the ships it waits for, `deploy-wait-over` those that were still under way. Meanwhile
+under thrust, or after ten minutes. Goals fly on what is in the air or on a coast and leave what stands to the next game; a pilot who
+sits on a pad already may still lift off, and is put back there if the flight is not over in time. `/ops` names the ships it waits for, `deploy-wait-over` those that were still under way. Meanwhile
 those who are in play on, but Railway sends every new connection to the new game, which is not ready yet: new visitors are told to wait.
 So check such a deploy with `smoke.ts <page> --wait=700`. Between games of one version nobody waits: it takes 2 to 3 s, and every flight
 goes on. A wipe need not wait either: take the game down.

@@ -41,10 +41,11 @@ export type ToShard =
   /** A session's budget let go of a state-form outcome of this member (`ServerHost.replicaLost` of the session layer): the island is told that a sender did not deliver an outcome (`Island.outcomeLost`): it no longer knows what a replica holds of the member, its next outcome is whole, and a member it has no twin of or that is held on the body is told whole at the next control tick (-16). */
   | { t: 'replicaLost'; island: number; vesselId: string }
   /**
-   * The server is to be replaced by one that cannot read this one's islands: nobody is put on a pad or lifts off any more, and
-   * whatever would not be where it is now is said (`underWay`) until nothing is.
+   * The server is to be replaced by one that cannot read this one's islands, at `untilUpMs` at the latest: nobody is put on a pad
+   * any more and no goal sets a ship going that stands (a pilot who sits on a pad may still lift off), and whatever would not be
+   * where it is now is said (`underWay`) until nothing is.
    */
-  | { t: 'leave' }
+  | { t: 'leave'; untilUpMs: number }
   /** Freeze every clock at this tick boundary, write final checkpoints and a last batch, and say `frozen` (a drain; a Postgres restart). */
   | { t: 'freeze'; reason: 'drain' | 'recovering' }
   /** After a freeze of kind `recovering`: run again from where the clocks stood. */

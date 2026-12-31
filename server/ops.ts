@@ -117,7 +117,6 @@ export function metricsText(families: { name: string; help: string; type: 'gauge
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 const num = (n: number | null): string => (n === null ? 'not measured' : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toPrecision(3));
 
-/** The operator's page as text: the cost lines, the budgets, the triggers and what cannot be seen from here. */
 /** What `opsText` is told of the door and of a deploy that waits. */
 export interface DoorView {
   online: number;
@@ -131,6 +130,7 @@ export interface DoorView {
 }
 export type LeavingView = { wanted: string; forS: number; atMostS: number; underWay: readonly UnderWay[] | null } | null;
 
+/** The operator's page as text: the cost lines, the budgets, the triggers and what cannot be seen from here. */
 export function opsText(o: { role: string; build: string; state: string; at: string; idle: readonly string[]; memorySource: string; cost: CostLines; triggers: Trigger[]; budgets: BudgetLine[]; cannotSee: readonly string[]; workspace: { at: string; reading: unknown } | null; held: { why: string; attempts: number; error: string | null; forS: number } | null; setAside: { now: readonly { table: string; key: string; error: string; vessels: readonly string[]; back: readonly string[] }[]; kept: number | null }; leaving: LeavingView; door: DoorView; dayLines: readonly string[]; universeLines: readonly string[] }): string {
   const c = o.cost;
   const lines = [
@@ -172,7 +172,7 @@ export function dayLines(days: readonly { day: string; usage: Split }[], month: 
   const cell = (m: MonthUsage): string => `${(m.seconds / 3600).toFixed(1).padStart(6)} h $${costOf(m, prices).total.toFixed(4)}`;
   const line = (name: string, u: Split): string => {
     const c = costOf(u.all, prices);
-    return `  ${name.padEnd(12)}${cell(u.people)}  ${cell(u.alone)}  ${cell(u.asleep)}   ${c.meanGb.toFixed(2)} GB ${c.meanVcpu.toFixed(3)} vCPU ${(Object.values(u.all.egressBytes).reduce((a, b) => a + b, 0) / 1e9).toFixed(2).padStart(6)} GB sent  $${c.total.toFixed(3)}`;
+    return `  ${name.padEnd(12)}${cell(u.people)}  ${cell(u.alone)}  ${cell(u.asleep)}   ${c.meanGb.toFixed(2)} GB ${c.meanVcpu.toFixed(3)} vCPU ${(Object.values(u.all.egressBytes).reduce((a, b) => a + b, 0) / 1e9).toFixed(2).padStart(6)} GB sent  $${c.total.toFixed(3)}${u.untold.seconds >= 60 ? `  (${(u.untold.seconds / 3600).toFixed(1)} h not told apart)` : ''}`;
   };
   const each = (usd: number | null): string => (usd === null ? 'not measured' : `$${usd.toFixed(4)}`);
   return [

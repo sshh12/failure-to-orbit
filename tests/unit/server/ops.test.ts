@@ -51,6 +51,21 @@ describe('why a day cost what it did', () => {
   });
 });
 
+describe('hours of a server that did not say whom it ran for', () => {
+  it('are shown as such and not as sleep, and what an hour costs without people is not made of them', () => {
+    const day = Date.UTC(2026, 11, 5);
+    const before = Array.from({ length: 24 }, (_, i) => ({ hourMs: day + i * 3_600_000, service: 'game', seconds: HOUR, gbSeconds: HOUR, vcpuSeconds: 900, egress: {} }));
+    const { m, spend } = service(day + 86_400_000, before);
+    spend('asleep', HOUR);
+    const [today, yesterday] = m.days();
+    expect([yesterday!.usage.asleep.seconds, yesterday!.usage.untold.seconds]).toEqual([0, 24 * HOUR]);
+    expect(usdPerHour(m.monthSplit().asleep, PRICES)!).toBeLessThan(0.003);
+    const lines = dayLines([today!, yesterday!], m.monthSplit(), { people: null, without: null }, PRICES);
+    expect(lines.find((l) => l.includes('2026-12-06'))).not.toContain('not told apart');
+    expect(lines.find((l) => l.includes('2026-12-05'))).toContain('(24.0 h not told apart)');
+  });
+});
+
 describe('why a goal did not arrive', () => {
   it('its page has what it did and what it said last, however many others there were, and the page of all counts it', () => {
     const clock = { now: Date.UTC(2026, 11, 3, 23, 59) };

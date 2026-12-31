@@ -85,7 +85,7 @@ describe('the universe of a server that is about to be replaced', () => {
     a.client(1, input(levers(1, t0 + 12, 255)));
     await a.run(3);
 
-    a.tell({ t: 'leave' });
+    a.tell({ t: 'leave', untilUpMs: 600_000 });
     await a.run(1);
     expect(a.last('underWay')!.vessels).toMatchObject([{ vesselId: ann!.vesselId }]);
     // Whoever comes now is told why nothing lifts off; whoever flies goes on.
@@ -93,7 +93,7 @@ describe('the universe of a server that is about to be replaced', () => {
     a.client(4, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'D' }));
     await a.run(1);
     const refused = a.seat(4)!.result;
-    expect(refused.ok ? null : refused.reason).toContain('about to restart');
+    expect(refused.ok ? null : refused.reason).toBe('The server is about to be updated: launches go on after that, in 10 minutes at the latest.');
 
     a.client(1, input(levers(2, (await a.liveTick()) + 12, 0)));
     await a.run(30);

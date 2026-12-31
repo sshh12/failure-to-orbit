@@ -1,10 +1,17 @@
 /**
  * A DEPLOY THAT WAITS. A server that is told to stop and whose successor flies another version hands it documents and no flights: what
- * is in the air or under thrust would be put back to where it last stood or coasted. So it stays a while: nobody lifts off any more,
- * everybody is told, and it goes as soon as nothing is under way, or when the time is up. For a successor of its own version it does
- * not wait at all: that one goes on with every flight.
+ * is in the air or under thrust would be put back to where it last stood or coasted. So it stays a while: nobody is given a pad any
+ * more, everybody is told, and it goes as soon as nothing is under way, or when the time is up. (Whoever sits on a pad already may
+ * still lift off: they have been told what becomes of a flight that is not over by then.) For a successor of its own version it
+ * does not wait at all: that one goes on with every flight.
  */
 import type { UnderWay } from '../link/messages';
+
+/** How long at the most, as a pilot is told it. */
+export function atMost(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  return `in ${minutes === 1 ? 'a minute' : `${minutes} minutes`} at the latest`;
+}
 
 export interface LeavingDeps {
   /** What this build flies, and what the process that waits for the lease says that it flies (null: none waits). */

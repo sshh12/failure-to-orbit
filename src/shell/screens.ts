@@ -437,8 +437,8 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
     case 'incompatible':
       return link.reason !== null ? clipText(link.reason, 160) : 'A new version is ready. Reload the page to join.';
     case 'queued':
-      // (Refused without a place in the line: it is not the lobby that is full, and the server says what is.)
-      if (link.queuePosition === null && link.reason !== null) return clipText(link.reason, 200);
+      // (The server says why: the lobby is full, it is busy, or too many play from one address.)
+      if (link.reason !== null) return clipText(link.reason, 200);
       break;
     default:
       break;

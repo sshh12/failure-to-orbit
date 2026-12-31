@@ -108,6 +108,7 @@ const HAS_GOAL = 'Another goal has that ship.';
 const OVER = 'That goal is over.';
 const NO_GROUND = 'The ground there could not be loaded in time.';
 const TURN = 'Waits for its turn.';
+const UPDATE = 'The server is about to be updated: it goes on after that.';
 
 const isText = (x: unknown): x is string => typeof x === 'string';
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -149,7 +150,7 @@ export interface HouseDeps {
   stand(request: Launch): CraftLook | string;
   /** Somebody looks at what is at this clock's time. */
   viewed(clockId: string): boolean;
-  /** The server is about to be replaced: what stands stays where it is, and nothing more begins to fly. */
+  /** The server is about to be replaced: no goal sets a ship going that stands. What is in the air or on a coast is flown as ever. */
   leaving?(): boolean;
   /** The towns and stations: where their places are, and what is entered there for a goal. */
   towns: Pick<Settlements, 'now' | 'ask'>;
@@ -322,6 +323,7 @@ export class AgentHost implements Out {
       else if (run.record.state === 'flying' && p.vesselId !== null) this.fly(run, null, 'yes');
     }
     for (const run of this.going) {
+      if (run.record.reason === UPDATE) run.record.reason = null;
       if (run.record.state === 'flying' && run.flight === null) run.record.state = 'waiting';
       this.arm(run);
       this.touch(run);
@@ -937,16 +939,17 @@ export class AgentHost implements Out {
     if (record.state === 'flying' || record.reason !== null) run.muteSince = null;
     else run.muteSince ??= this.up;
     if (record.reason !== TURN) run.turnSince = null;
-    if (this.up < run.again || (this.deps.leaving?.() && this.standsReady(run))) return;
+    if (this.up < run.again) return;
     if (record.state === 'held') this.held(run);
     else if (record.state === 'waiting') this.waits(run);
+    else if (this.deps.leaving?.() && this.stands(record.craft)) this.because(run, UPDATE);
     else if (run.flight !== null) this.step(run, run.flight);
   }
 
-  /** Its ship stands on a pad and its engines do not run. */
-  private standsReady({ record: { craft } }: Run): boolean {
+  /** The ship is at rest on a pad or anywhere else, and no engine of it runs. */
+  private stands(craft: CraftId | null): boolean {
     const rec = craft === null ? undefined : findCraft(this.deps.u, craft)?.rec;
-    return rec !== undefined && rec.pad !== null && rec.landed && !rec.integrated;
+    return rec !== undefined && rec.landed && !rec.integrated;
   }
 
   /** Its flight only goes on to where the craft can be left, and not for long. */
@@ -989,6 +992,7 @@ export class AgentHost implements Out {
     run.lacks = false;
     if (isParked(run) && this.up < record.dueUpMs! && (record.craft === null || this.aboard(findCraft(u, record.craft)!.rec.id).length === 0)) return;
     if (launch !== null) {
+      if (this.deps.leaving?.()) return this.staysFor(run);
       const lacked = this.lackedAtLaunch(run);
       if (lacked !== null) return this.lacking(run, lacked);
       return this.turnFor(run) ? this.launching(run, launch) : this.queues(run);
@@ -997,9 +1001,16 @@ export class AgentHost implements Out {
     if ('no' in settled) return this.end(run, 'failed', settled.no);
     if ('waits' in settled) return this.lacking(run, settled.waits);
     if ([...this.going].some((r) => r !== run && shipOf(r) === settled.craft && (r.flight !== null || (r.record.owner === record.owner && isParked(r))))) return this.lacking(run, HAS_GOAL);
+    if (this.deps.leaving?.() && this.stands(settled.craft)) return this.staysFor(run);
     // (On its pad it is in the way of those that wait for one: they may be the very goals whose turn it is.)
     if (!this.keepsPad(run) && !this.turnFor(run)) return this.queues(run);
     this.board(run, settled);
+  }
+
+  /** Its ship stands, or is not built yet: the next server sets it going. */
+  private staysFor(run: Run): void {
+    run.again = this.up + SEAT_MS;
+    this.because(run, UPDATE);
   }
 
   /** What it needs is not there. Meanwhile it sits nowhere, so its ship lies still as anybody's does who has left it. */
@@ -1036,7 +1047,6 @@ export class AgentHost implements Out {
   }
 
   private most(active: number): number {
-    if (this.deps.leaving?.()) return 0;
     const room = this.p95 > PASS_MS ? 0 : Math.floor((PASS_MS - this.p95) / Math.max(this.cost, 0.01)) - this.begun.length;
     return Math.min(MOST_FLYING, active + Math.max(0, room));
   }
@@ -1067,7 +1077,7 @@ export class AgentHost implements Out {
     const queued = u.queue.find((q) => q.principal === record.id);
     if (queued !== undefined) {
       run.launch = true;
-      return this.because(run, queued.toldPosition > 1 ? `Waits for a pad: number ${queued.toldPosition} in line.` : 'Waits for its pad.');
+      return this.because(run, this.deps.leaving?.() ? UPDATE : queued.toldPosition > 1 ? `Waits for a pad: number ${queued.toldPosition} in line.` : 'Waits for its pad.');
     }
     if (run.launch) return this.end(run, 'failed', run.refused ?? 'It was not launched: its pad was given to somebody else.');
     if (!siteReady(enter.site)) {

@@ -74,6 +74,8 @@ export interface LobbyIdentity {
   tiles: Record<string, string>;
   /** The admission cap; null: lifted (a rehearsal with the operator switch on). */
   softCap: number | null;
+  /** The server is busy: whoever comes waits in the queue, however few are in. */
+  busy: boolean;
   timeModelSummary: string;
 }
 
@@ -146,7 +148,8 @@ const GZIP_FROM = 256;
 const CACHE_KEYS = 256;
 
 export function lobbySummaryOf(id: LobbyIdentity, facts: LobbyFacts, state: StatusDocument['state']): LobbySummary {
-  const full = id.softCap !== null && facts.online >= id.softCap;
+  // (An empty lobby takes one however busy the server is: `LoadGate.cap`.)
+  const full = id.softCap !== null && (facts.online >= id.softCap || (id.busy && facts.online > 0));
   return {
     id: id.id,
     name: id.name,

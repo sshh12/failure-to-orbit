@@ -28,6 +28,7 @@ const PARTS = {
   wreck: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/wreck'] },
   documents: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, PUB_BYTES_PER_DAY: 8_000_000, PUB_PER_ADDRESS_BYTES_PER_DAY: 300_000, TRUSTED_PROXIES: 'edge' }, files: ['server/pub'] },
   production: { rules: 'default', game: { OPERATOR_SWITCH: 'off', ADMISSION_CAP: 2 }, files: ['server/switch'] },
+  busy: { rules: 'default', game: { ADMISSION_PASS_MS: 0.01 }, files: ['server/busy'] },
   observed: { files: ['client/observed'] },
   watched: { files: ['server/watch'] },
   ...Object.fromEntries(['ascent', 'entry', 'touchdown'].map((flight) => [flight, { env: { FLIGHTS: flight }, files: ['client/flights'] }])),

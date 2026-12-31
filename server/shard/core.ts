@@ -52,6 +52,7 @@ import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
 import { Settlements } from '@/universe/settlements';
 import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
+import { atMost } from '../roles/leaving';
 import { AgentHost } from './agentHost';
 import type { CraftLook } from './agents';
 import { ClosingWatch, type ClosingMark } from './closing';
@@ -149,7 +150,6 @@ type LaunchRequest = Extract<EnterRequest, { kind: 'craft' }>;
 
 /** How often a shard that is about to be replaced looks what is still under way, ms of up-time. */
 const LEAVING_LOOK_MS = 200;
-const LEAVING = 'The server is about to restart for an update: launches go on in a moment, after it.';
 
 /** Over how long the 95th percentile of the passes is taken, ms: a burst of slow ones is over by then, and no longer keeps anybody out. */
 const PASSES_OVER_MS = 10_000;
@@ -237,7 +237,8 @@ export class ShardCore {
   private sleepAsked: number | null = null;
   private slept = false;
   /** The server is about to be replaced (`ToShard` `leave`); when it was last looked what is under way, and what was said of it. */
-  private leaving = false;
+  /** It is about to be replaced, at this up-time at the latest, ms; null: it is not. */
+  private leavesUp: number | null = null;
   private leavingLookUp = -Infinity;
   private saidUnderWay: string | null = null;
   private readonly inbox: ToShard[] = [];
@@ -723,7 +724,7 @@ export class ShardCore {
   private houseOf(host: UniverseHost): AgentHost {
     return new AgentHost({
       defs: this.deps.defs, terrain: this.deps.terrain, u: this.dir.u, host, now: this.deps.now, log: (event, fields) => this.deed(event, fields),
-      leaving: () => this.leaving,
+      leaving: () => this.leavesUp !== null,
       siteReady: (siteId) => {
         if (this.ground.siteIn(siteId)) return true;
         this.askSite(siteId);
@@ -935,7 +936,7 @@ export class ShardCore {
   }
 
   private launch(s: ShardSession, m: EnterMessage, r: LaunchRequest): void {
-    if (this.leaving) return this.refuseEnter(s, m.reqId, LEAVING);
+    if (this.leavesUp !== null) return this.refuseEnter(s, m.reqId, `The server is about to be updated: launches go on after that, ${atMost(this.leavesUp - this.time.upMs())}.`);
     // (The surface under its pad is not waited for here: the directory books the pad and holds the launch first in its queue until this
     // host's `warmPad` says the ground is ready, `warmPadGround`. The site's ground is in before the directory is asked.)
     if (this.awaitGround(s, m, r.site)) return;
@@ -1232,7 +1233,8 @@ export class ShardCore {
         this.sleepAsked = m.aheadMs;
         return;
       case 'leave':
-        this.leaving = this.dir.u.launchesHeld = true;
+        this.leavesUp = m.untilUpMs;
+        this.dir.u.launchesHeld = true;
         this.leavingLookUp = -Infinity;
         return;
       case 'freeze':
@@ -1401,7 +1403,7 @@ export class ShardCore {
 
   /** What a build that cannot read the islands would put back to where it last stood or coasted. (A piece nobody can fly is not waited for.) */
   private sayUnderWay(up: number): void {
-    if (!this.leaving || this.frozen || up - this.leavingLookUp < LEAVING_LOOK_MS) return;
+    if (this.leavesUp === null || this.frozen || up - this.leavingLookUp < LEAVING_LOOK_MS) return;
     this.leavingLookUp = up;
     const vessels = this.host.underWay().flatMap(({ vessel, island }) => {
       const rec = this.port.vessels.get(vessel.id);

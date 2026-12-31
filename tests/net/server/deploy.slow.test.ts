@@ -146,7 +146,7 @@ it('another flight version: a ship that climbs is waited for and at last stands 
   expect(told(ann)).toContain('at the latest');
   // Nobody is given a pad any more, and hears why; whoever flies goes on.
   const late = await dan.spawn({ vehicleId: defs.scenarios[SCENARIO]!.vehicle, site: PAD.site, pad: PAD.pads.shift()!, slot: { kind: 'live' }, name: 'Late' });
-  expect(late.ok ? '' : late.reason).toContain('about to restart');
+  expect(late.ok ? '' : late.reason).toContain('about to be updated');
   await until('the server before to go', async () => !(await stillThere()), (STAYS_S + 30) * 1000, 200);
   const stayedS = (performance.now() - t0) / 1000;
   expect(stayedS).toBeGreaterThan(STAYS_S - 5);

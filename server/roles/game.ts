@@ -57,7 +57,7 @@ import { dropPageCache } from '../shard/tileCache';
 import { tilesInForce, type TileOrigin } from '../shard/tiles';
 import { billedMemory, heldMemory, UsageMeter, usageSince, type Ran } from '../usage';
 import { IdleServer } from './idle';
-import { Leaving } from './leaving';
+import { atMost, Leaving } from './leaving';
 import { OpsRoutes, readJson } from './opsRoutes';
 
 interface LoggerLike {
@@ -527,9 +527,9 @@ const gameRole = {
         return () => clearTimeout(t);
       },
       stay: (untilMs) => {
-        tellUniverse({ t: 'leave' });
-        const minutes = Math.ceil((untilMs - Date.now()) / 60_000);
-        gateway?.notice({ type: 'notice', kind: 'draining', text: `The server is about to be updated: no more ships are put on a pad until then. It goes as soon as nothing is in the air or under thrust, in ${minutes === 1 ? 'a minute' : `${minutes} minutes`} at the latest. A ship that still flies then is put back to where it last stood or coasted.`, untilUpMs: upNow() + (untilMs - Date.now()) });
+        const untilUpMs = upNow() + (untilMs - Date.now());
+        tellUniverse({ t: 'leave', untilUpMs });
+        gateway?.noticeToAll(() => ({ type: 'notice', kind: 'draining', text: `The server is about to be updated: no more ships are put on a pad until then. It goes as soon as nothing is in the air or under thrust, ${atMost(untilUpMs - upNow())}. A ship that still flies then is put back to where it last stood or coasted.`, untilUpMs }));
       },
       log,
     });
@@ -625,6 +625,7 @@ const gameRole = {
             log: (event, fields) => log.info(event, fields),
             timed: (section, ms) => meter.add(section, ms),
             admissionCap: () => admission.load.cap(admission.cap, gateway?.stats.online ?? 0),
+            busy: () => admission.load.why !== null,
             admission: admission.queue,
             socketsBeforeWelcome,
             authPerAddressMinute: settings.authPerAddressMinute,
@@ -740,7 +741,7 @@ const gameRole = {
       now: () => Date.now(),
       source: () => (state !== 'active' && state !== 'recovering' ? null : idle.level === 'awake' ? documents : documentsAtRest),
       state: publicState,
-      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash, tiles, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
+      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash, tiles, softCap: admission.cap, busy: admission.load.why !== null, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
       liveSession,
       encodeCensus: (document) => encodeDocument(document),
       sent: (bytes, address, anonymous) => sentOn(anonymous ? 'documents' : 'documents.session', bytes, address),
