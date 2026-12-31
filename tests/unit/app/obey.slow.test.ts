@@ -265,4 +265,34 @@ describe('the card on the way up', () => {
       expect(Math.max(...said.flatMap((title) => (/^Tilt (\d+)° east$/.exec(title) ?? []).slice(1).map(Number)))).toBeLessThan(45);
       expect(said.filter((title) => title === 'Follow the path').length).toBeLessThan(2);
     }, 180_000);
+
+  for (const [id, falls] of [
+    ['solstice-kestrel', 3],
+    ['meridian-lunar', 10],
+  ] as const)
+    it(`${id}: a crew whose engines were cut by mistake low in the climb, and lit again in the fall, still comes to orbit`, async () => {
+      const page = await pad(id);
+      page.follow(300, { stop: (p) => p.snapshot.readouts.altitudeAsl > 3000 });
+      page.frame(['throttleCut']);
+      page.until((p) => p.snapshot.readouts.verticalSpeed < 0, 100);
+      page.run(falls);
+      page.follow(1500, { stop: (p) => over(p) || inOrbit(p) });
+      expect(page.assist.card?.title).toBe('You are in orbit');
+      expect(page.damage).toEqual([]);
+    }, 180_000);
+
+  it('engines too weak to stop the fall are not waited for: the capsule goes while its parachutes can still open', async () => {
+    const page = await pad('meridian-lunar');
+    page.liftOff(1);
+    page.until((p) => p.snapshot.readouts.altitudeAsl > 12_000, 300);
+    page.frame(['throttleCut']);
+    // Hardly anything is left in the first stage, and the engine above it pushes less than its weight.
+    const { id, parts } = page.ship!;
+    const first = parts.find((p) => p.modules.some((m) => m.type === 'engine' && m.active))!.stageGroup;
+    for (const p of parts.filter((x) => x.stageGroup === first)) for (const [name, kg] of Object.entries(p.resources)) page.session.debug.setResource(id, p.instanceId, name, 0.04 * kg);
+    page.until((p) => p.snapshot.readouts.verticalSpeed < 0 && p.snapshot.readouts.dynamicPressure > 1500, 400);
+    page.follow(900, { stop: over });
+    expect(page.ship?.situation).toBe('splashed');
+    expect(page.snapshot.mission.crewAlive).toBe(true);
+  }, 180_000);
 });

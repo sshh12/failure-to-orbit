@@ -675,6 +675,7 @@ export class AscentPilot extends GenericPilot {
     if (this.ut - this.pressUt < PRESS_PERIOD) return;
     this.pressUt = this.ut;
     if (act.kind === 'stage') this.cmd.stage();
+    else if (act.kind === 'abort') this.cmd.abort();
     else if (act.kind === 'sas') this.ensureSas(true, act.mode);
     else if (act.kind === 'sasOn') this.ensureSas(true);
     else if (act.kind === 'rcsOn') this.ensureRcs(true);

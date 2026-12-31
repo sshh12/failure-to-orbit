@@ -126,6 +126,8 @@ export function keysOfAct(bindings: readonly Binding[], act: GuideAct): GuideCar
       return one('Tap', axis('throttleRate', -1));
     case 'stage':
       return one('Press', keyOf(bindings, 'stage'));
+    case 'abort':
+      return one('Press', keyOf(bindings, 'abort'));
     case 'sasOn':
       return one('Press', keyOf(bindings, 'toggleSas'));
     case 'fineOn':

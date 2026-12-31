@@ -14,6 +14,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { DEFAULT_BINDINGS, type Binding } from '@/input';
+import { LaunchGuide } from '@/pilot/launchGuide';
 import { planeOver } from '@/pilot/launchPlane';
 import { memory, Page } from './page';
 
@@ -143,8 +144,27 @@ describe('the guide card', () => {
       return page.assist.card?.title;
     };
     expect(flies(v3.neg(nose))).toBe('Hold the attitude');
+    expect(new LaunchGuide().update(page.snapshot)?.title, 'a page that is opened again in the fall').toBe('Hold the attitude');
     expect(page.damage).toEqual([]);
     expect(flies(v3.normalize(v3.anyOrthogonal(nose)))).toBe('Nose into the airflow');
+  });
+
+  it('leaves the engines off while the air still tears at a rocket that is too fast, and has them on again when it does not', async () => {
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    page.liftOff(40);
+    const { id, bodyId, r, v, q } = page.ship!;
+    const wind = v3.cross(page.snapshot.bodies.find((b) => b.id === bodyId)!.spinRoot, r);
+    const speed = v3.len(v3.sub(v, wind)) * Math.sqrt(52_000 / page.snapshot.readouts.dynamicPressure);
+    page.session.debug.setVesselState(id, bodyId, r, v3.addScaled(wind, quat.rotate(q, v3.unitY()), speed));
+    page.run(0.2);
+    expect(page.assist.card?.title).toBe('Too fast, too low');
+    page.frame(['throttleCut']);
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    page.run(0.2);
+    expect(page.assist.card).toMatchObject({ title: 'Too fast, too low', key: null });
+    page.until((p) => p.snapshot.readouts.dynamicPressure < 30_000, 60);
+    page.run(0.5);
+    expect(page.assist.card?.title).toBe('Open the throttle');
   });
 
   it('holds a turn back that the air would break the rocket in: through the airflow, and on the way down before it is thick', async () => {
