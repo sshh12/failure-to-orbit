@@ -16,7 +16,7 @@
  * build): `assets/defs-<16 hex digits of the SHA-256 of its text>.json`, beside the program's chunks and
  * cached like them (a hashed asset is immutable), and named to the page by `<meta name="fto-defs"
  * content="/assets/defs-<hash>.json">` in the built index.html. The files and their index are still in the
- * build (`defs/**`: the gate's block page reads the credits there). THE DEV SERVER AND EVERY HEADLESS SUITE
+ * build (`defs/**`: the gate's page reads the credits there). THE DEV SERVER AND EVERY HEADLESS SUITE
  * READ THE INDEX AND THE FILES AS BEFORE: their page names no bundle.
  *
  * WHO READS IT: the page's entry. `bundledDefinitions()` is the one call: the source of the bundle this page

@@ -175,7 +175,6 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
   if (g.deterministic) g.picture?.renderer.setDeterministic(true);
   let last = performance.now();
   const { timings } = g;
-  const perf = g.picture?.renderer.context.perf;
   const inFlight = (): boolean => !g.leaving && deps.menu?.entry.leaving !== true && shouldGuardUnload(scene.snapshot());
   const removeGuard = installUnloadGuard(inFlight);
   g.begin?.loopBegins();
@@ -190,6 +189,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     last = now;
     const functionFrom = performance.now();
     // The whole frame function is the CPU line of the frame budget.
+    const perf = g.picture?.renderer.context.perf;
     perf?.cpuBegin('frame');
     timings.begin();
 
@@ -254,9 +254,9 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     timings.mark('render');
     // The shell's own frame (its screens read the stores), inside the CPU line.
     g.begin?.shell(f);
-    g.picture?.graphics?.frame(f.realDt);
     timings.mark('shell');
     const functionMs = workDone(functionFrom, f);
+    g.picture?.drawn(f, functionMs);
     g.begin?.spare(functionMs);
     g.frames++;
     deps.onFrameDone();
@@ -265,7 +265,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
   /** The end of a frame's own work, ms of it. `f`: a frame of the game's own scene. */
   const workDone = (functionFrom: number, f?: GameFrame): number => {
     timings.end(g.frames, frameNote);
-    perf?.cpuEnd('frame');
+    g.picture?.renderer.context.perf.cpuEnd('frame');
     if (f) g.begin?.frame(f);
     const functionMs = performance.now() - functionFrom;
     g.begin?.ended(functionMs);
@@ -279,7 +279,8 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     return `${g.view?.camera.kind ?? 'no view'} thr ${s.appliedControls.throttle.toFixed(2)} thrust ${(r.thrust / 1000).toFixed(0)} kN warp ${s.warp.factor} alt ${(r.altitudeAsl / 1000).toFixed(1)} km vessels ${s.vessels.length}`;
   };
 
-  void gpu.device.lost.then((info) => g.fail(`the graphics device was lost: ${info.message}`));
+  // (With a picture the loss of the card is its to get over: device/pictures.ts.)
+  if (!g.picture) void gpu.lost.then((words) => g.fail(words));
 
   const loop = (now: number): void => {
     if (!g.running) return;
@@ -290,6 +291,10 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
       requestAnimationFrame(loop);
       return;
     }
+    if (g.picture && !g.picture.due(now)) {
+      requestAnimationFrame(loop);
+      return;
+    }
     try {
       frame(now);
       // What the frame left to run after it in this task: a launch that was seated inside `advance` is acted on there.
@@ -297,7 +302,8 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
       const number = g.frames - 1;
       afterJobs(() => timings.after(number, performance.now() - ended));
     } catch (e) {
-      g.fail(`frame: ${e instanceof Error ? e.message : String(e)}`);
+      const words = `frame: ${e instanceof Error ? e.message : String(e)}`;
+      void Promise.resolve(g.picture?.overcomes() ?? false).then((goesOn) => (goesOn ? requestAnimationFrame(loop) : g.fail(words)));
       return;
     }
     requestAnimationFrame(loop);

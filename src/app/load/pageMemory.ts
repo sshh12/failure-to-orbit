@@ -16,9 +16,6 @@ const ALONE_BYTES = 64e6;
 /** A page that has lived so long and dies then has died of what it gathered, ms. */
 const SETTLED_MS = 5 * 60_000;
 
-/** The class a device is taken for by its renderer and its pointer: a touch screen is the smallest phone until more is known of it. */
-export const memoryClass = (graphics: 'full' | 'lite', touch: boolean): MemoryClass => (graphics === 'full' ? 'desk-full' : touch ? 'P1' : 'desk-lite');
-
 /** What a browser says of its line, where it says anything. */
 export interface Connection {
   saveData?: boolean;

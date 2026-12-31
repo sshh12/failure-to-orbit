@@ -107,6 +107,8 @@ export interface MenuEntry {
   enter(stage: MenuStage): Meanwhile;
   /** The shell's own step of a frame. From `join` on the program calls it. */
   update(realDt: number): void;
+  /** The device turns out to draw no picture: the menu says why, and lives on. False once the program has it (`join`). */
+  cannotDraw(why: string): boolean;
   dispose(): void;
 }
 
@@ -145,7 +147,8 @@ async function loadCards(into: Record<string, string>): Promise<void> {
 }
 
 export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
-  const { facts, trouble } = o;
+  const { facts } = o;
+  let { trouble } = o;
   let leaving = false;
   let made: Shell | null = null;
   // The link first: a server that is asked for now has answered by the time the player has read the title.
@@ -166,9 +169,16 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   const practice = createPendingSession(facts.library);
   /** On a device that draws nothing no seat is taken: a ship nobody can see is not flown. */
   const seatsOf = (s: ShellSession): ShellSession => {
-    if (trouble === null) return s;
-    const no = (): Promise<SeatResult> => Promise.resolve({ ok: false, reason: trouble, alternative: null });
-    return { stores: s.stores, universe: { ...s.universe, spawn: no, attach: no, prepare: () => Promise.resolve({ ok: false, reason: trouble }) } };
+    const { universe } = s;
+    return {
+      stores: s.stores,
+      universe: {
+        ...universe,
+        spawn: (...asked) => (trouble === null ? universe.spawn(...asked) : Promise.resolve({ ok: false, reason: trouble, alternative: null })),
+        attach: (...asked) => (trouble === null ? universe.attach(...asked) : Promise.resolve({ ok: false, reason: trouble, alternative: null })),
+        prepare: (...asked) => (trouble === null ? universe.prepare(...asked) : Promise.resolve({ ok: false, reason: trouble })),
+      },
+    };
   };
   const shared = link ?? o.link.noUniverse();
   const lobby = seatsOf(shared);
@@ -390,6 +400,17 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       return meanwhile;
     },
     update,
+    cannotDraw(why) {
+      if (program) return false;
+      trouble = why;
+      const { launch, ship } = meanwhile;
+      if (launch || ship) {
+        const craftName = ship?.name ?? launch?.request.name ?? null;
+        turnBack();
+        shell.flightEnded({ cause: 'resumeRefused', craftName, reason: why });
+      }
+      return true;
+    },
     dispose() {
       disposed = true;
       document.removeEventListener('visibilitychange', hidden);
