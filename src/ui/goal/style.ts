@@ -83,7 +83,7 @@ export const GOAL_CSS = /* css */ `
 .gstep:not([data-all]) .gstep-all { display: none; }
 /* On a phone one line says it, and a tap opens the rest: what flies the ship and takes it back is the Auto on the glass. */
 .hud[data-form] .gstep { --g: calc(1px * var(--k, 1) * min(var(--text, 1), 1.3)); flex: none; max-height: 100%; padding: 0 calc(10 * var(--g)); container-type: inline-size; }
-.hud[data-form] .gstep-line { min-height: 44px; align-items: center; cursor: pointer; }
+.hud[data-form] .gstep-line { min-height: 44px; align-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hud[data-form] .gstep-line::after { content: ''; flex: none; width: calc(7 * var(--g)); height: calc(7 * var(--g)); margin: 0 calc(3 * var(--g)) calc(4 * var(--g)) 0; border: solid ${C.accent}; border-width: 0 calc(2 * var(--g)) calc(2 * var(--g)) 0; transform: rotate(45deg); }
 .hud[data-form] .gstep-now { overflow-wrap: anywhere; }
 /* (In a narrow column the words have the whole width under the rest of the line.) */
@@ -100,14 +100,16 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep[data-all] .gstep-line::after { transform: rotate(-135deg); margin-bottom: calc(-4 * var(--g)); }
 .hud[data-form] .gstep[data-all] .gstep-all { max-height: none; }
 .hud[data-form="tall"] .ph-cards:has(.gstep[data-all]:not([hidden])) .guide { display: none; }
-/* (News keeps its room beside the open card, and stands over it where that has the sheet's place.) */
-.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) > .tc { flex: none; }
+/* (News keeps its height beside the card, and what can be scrolled gives way; it stands over a card that has the sheet's place.) */
+.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep:not([hidden])) > .tc { flex: none; }
 .hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) > .tc { position: relative; inset: 0; z-index: 8; }
 /* (Where the cards have little room it opens in the place of the sheet, and closed it keeps its line and the way to skip a wait.) */
 .hud[data-short] .gstep[data-all] { position: fixed; z-index: 7; left: var(--sx); top: var(--sy); width: var(--sw); max-height: var(--sh); }
 .hud[data-short] .gstep:not([data-all]) .gstep-acts:not(:has([data-act="skip"]:not([hidden]))), .hud[data-short] .gstep:not([data-all]) .gstep-acts > :not([data-act="skip"]) { display: none; }
+/* (With hardly any room news takes its place while it lasts, as it does the guide's.) */
+.hud[data-tight] :is(.ph-cards, .ph-notes):has(.toast) > .gstep:not([data-all]) { display: none; }
 /* (Upright there is then room for one card only: docking, or else what to do, or else the step.) */
-.hud[data-form="tall"][data-short] .gstep:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden])) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
+.hud[data-form="tall"][data-short] .gstep:where(:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden]))) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]):has([data-act="skip"]:not([hidden])) :is(.gstep-mode, .gstep-next) { display: none; }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]) .gstep-line { flex: 1; min-width: 0; }
 .hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]))) .guide,

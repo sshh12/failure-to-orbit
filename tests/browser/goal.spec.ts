@@ -57,7 +57,9 @@ const AUTO = '.glass [data-slot="auto"]';
 
 /** What a hand would stumble over: controls of the goals lower or narrower than a fingertip, and cards that lie over controls or beyond the glass. */
 const faults = (page: Page): Promise<string[]> =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // (A note that is still sliding in is measured where it comes to rest.)
+    await Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished));
     const seen = (e: Element): boolean => {
       const r = e.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
