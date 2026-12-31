@@ -168,10 +168,10 @@ for (const [name, query, device] of [
     });
     console.log(`[picture] ${name}: the card lost, the picture back after ${back.toFixed(0)} ms (${await steps(page)})`);
     expect(back).toBeLessThan(2000);
-    // (The sky and the craft are there at once; the ground and the pad are read again.)
+    // (The sky, the flame and the instruments are there at once; the hull, the pad and the ground are made again.)
     await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 30_000, polling: 'raf' });
     const whole = await page.evaluate((t) => performance.now() - t, at);
-    console.log(`[picture] ${name}: the ground and the pad are whole after ${(whole / 1000).toFixed(1)} s`);
+    console.log(`[picture] ${name}: the craft, the pad and the ground are whole after ${(whole / 1000).toFixed(1)} s`);
     await saveScreenshot(page, 'gate', `loss-${file}-after`);
     expect(await page.evaluate(() => document.documentElement.dataset['graphics'])).toBe('lite');
     expect(await height(page)).toBeGreaterThan(before + 50);
@@ -196,9 +196,10 @@ test("the browser's graphics process ends in flight, as after a reset of the dri
   const cdp = await browser.newBrowserCDPSession();
   const at = Date.now();
   await cdp.send('Browser.crashGpuProcess' as never).catch(() => undefined);
-  await page.waitForFunction(() => document.documentElement.dataset['graphics'] === 'lite', undefined, { timeout: 15_000 });
+  // (Asked by the clock: the page may get no frames until the browser has a graphics process again.)
+  await page.waitForFunction(() => document.documentElement.dataset['graphics'] === 'lite', undefined, { timeout: 15_000, polling: 100 });
   console.log(`[picture] the graphics process ended, the picture back after ${Date.now() - at} ms (${await steps(page)})`);
-  await page.waitForFunction((h) => window.__test!.state()!.readouts!.altitudeAsl > h + 50, before, { timeout: 30_000 });
+  await page.waitForFunction((h) => window.__test!.state()!.readouts!.altitudeAsl > h + 50, before, { timeout: 30_000, polling: 100 });
   await saveScreenshot(page, 'gate', 'loss-process-after');
   await expect(page.locator('#fatal')).toBeHidden();
   expect(loads).toBe(1);
