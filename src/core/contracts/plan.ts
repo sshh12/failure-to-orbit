@@ -285,6 +285,8 @@ export interface PlanWorld {
   /** Ephemerides, gravity, rotation, air: the very object the simulation uses (`BodySystem` of src/sim/bodies, typed there). */
   system: unknown;
   ground(body: BodyId, lat: number, lon: number): { height: number; slope: number; rough: number } | null;
+  /** The ground of all these places is asked for next. It changes no answer: a world that is far away has them fetched in one go. */
+  expect?(body: BodyId, places: readonly { lat: number; lon: number }[]): void;
   /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first. */
   resolve(at: PlaceRef, tick: number): Resolved | { wait: string } | null;
   /**

@@ -15,13 +15,13 @@ import type { GoalMessage, GoalsMessage } from '@/core/contracts/wire';
 import { stepsOf } from '@/core/controls/bind';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { hasGround } from '@/plan/body';
 import { difference, Flyer, type FlyerView, type FlyerWish, linkedPort, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
 import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { plan as planned } from '@/plan/plan';
 import { type Crafts, settleEntered, settleTask } from '@/plan/refs';
 import { capabilitiesOf, portsSeen } from '@/plan/state';
+import { groundOf } from '@/plan/world';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { makeOrbit, propagate } from '@/sim/orbit';
@@ -52,8 +52,6 @@ const PATIENCE = 3;
 const SPARE = 3600;
 /** Two waits for ticks this near to each other, s, are one. */
 const SAME_WAIT = 30;
-/** m to each side at which the lie of the ground is felt. */
-const FEET = 20;
 
 interface Seat {
   vessel: Vessel;
@@ -469,21 +467,12 @@ function worldOf(session: LocalUniverseSession): PlanWorld {
     return { ...at, q: rests ? quat.normalize(quat.mul(turn, vessel.q)) : { ...vessel.q }, w: { ...vessel.w }, body: bodyId, radius: structureOf(vessel).boundingRadius, ports };
   };
 
-  const heightAt = (body: string, dir: Vec3): number => terrain.stableHeightAt(body, dir, 0);
-
   return {
     get liveTick() {
       return session.tick;
     },
     system,
-    ground: (body, lat, lon) => {
-      const def = session.defs.bodies[body];
-      if (!def || !hasGround(def) || !terrain.bodyLoaded(body)) return null;
-      const angle = FEET / def.radius;
-      const height = heightAt(body, dirFromLatLon(lat, lon));
-      const [n, s, e, w] = ([[angle, 0], [-angle, 0], [0, angle], [0, -angle]] as const).map(([a, b]) => heightAt(body, dirFromLatLon(lat + a, lon + b / Math.max(0.01, Math.cos(lat))))) as [number, number, number, number];
-      return { height, slope: Math.atan(Math.hypot(n - s, e - w) / (2 * FEET)), rough: Math.max(Math.abs((n + s) / 2 - height), Math.abs((e + w) / 2 - height)) };
-    },
+    ground: groundOf(session.defs, terrain),
     resolve: (at, tick) => {
       // (Only what flies has a place here: practice has no towns, and where a site lies its scenario says, not the universe.)
       const id = at.kind === 'craft' ? at.craft : at.kind === 'port' ? at.key.craft : null;

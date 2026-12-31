@@ -650,12 +650,14 @@ export function admitLaunch(u: UniverseCore): { ok: true } | { ok: false; reason
   return capAllowsLaunch(u);
 }
 
-/** Why an account may not have this vehicle stood on any pad, or null: its kind, its class, the slots of the account. */
-export function padRefusal(u: UniverseCore, accountId: AccountId, facts: VehicleFacts, load?: SpawnRequest['load']): string | null {
+/** Why no pad takes this vehicle, whoever asks, or null: its kind, its class. */
+export function unfitForPads(u: UniverseCore, facts: VehicleFacts): string | null {
   if (!fliesFromPad(u.defs.vehicles[facts.vehicleId])) return 'This vehicle does not fly from a launch pad';
-  if (classOf(u, facts) === null) return 'No pad class takes this vehicle';
-  return launchRefusal(u, accountId, facts.vehicleId, load);
+  return classOf(u, facts) === null ? 'No pad class takes this vehicle' : null;
 }
+
+/** Why an account may not have this vehicle stood on any pad, or null: the vehicle itself, the slots of the account. */
+export const padRefusal = (u: UniverseCore, accountId: AccountId, facts: VehicleFacts, load?: SpawnRequest['load']): string | null => unfitForPads(u, facts) ?? launchRefusal(u, accountId, facts.vehicleId, load);
 
 /**
  * A pilot asks to launch (the wire's `spawn`). Seated at once when a pad of the class has a slot free
