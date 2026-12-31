@@ -17,7 +17,9 @@
  *
  * A slot is a file with the pids of this wrapper and of its command. It is held while either lives, or anything they
  * started does: killing the wrapper on Windows does not kill what its command started, and a browser left behind still
- * uses the GPU. The slot of a dead holder is reclaimed. Waiters are served in the order they came.
+ * uses the GPU. The slot of a dead holder is reclaimed. Waiters are served in the order they came. The last cpu slot is
+ * for quick jobs alone, which pass the long ones (slow, mission and multi-client suites) for it: a type check that takes
+ * seconds does not wait for hours of tests.
  *
  * The files lie in the main checkout's out/locks, so that all worktrees share one gate (HEAVY_LOCK_DIR overrides). Beside another job, a job waits for
  * HEAVY_MIN_FREE_GB (16) of free memory, but not longer than HEAVY_MAX_WAIT_MIN (45); alone it starts at once.
@@ -115,9 +117,9 @@ function holdersOf(file, h) {
 
 const slotFile = (cls, i) => path.join(lockDir, `heavy-${cls}-${i}.lock`);
 
-/** Take a free slot of the class: its file, or null. */
-function tryAcquire(cls, label) {
-  for (let i = 0; i < CAPS[cls]; i++) {
+/** Take a free slot of the class among those from `first` to before `end`: its file, or null. */
+function tryAcquire(cls, label, first, end) {
+  for (let i = first; i < end; i++) {
     const file = slotFile(cls, i);
     // The second attempt is for a slot whose dead holder the first one removed.
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -172,21 +174,43 @@ if (!Object.hasOwn(CAPS, cls ?? '')) usage(`--class must be ${Object.keys(CAPS).
 const cmd = argv.slice(sep + 1);
 const label = opts.label ?? cmd.join(' ').slice(0, 120);
 
+/** Whether a cpu job is one of the suites that run for many minutes. */
+const LONG = 'long';
+const long = cls === 'cpu' && /slow|mission|test:net|run-net|ascent.record/.test(cmd.join(' '));
+/** Slots of the class a long job may take. */
+const longSlots = cls === 'cpu' ? Math.max(1, CAPS.cpu - 1) : CAPS[cls];
+
 const t0 = Date.now();
 const ticketName = `queue-${cls}-${String(t0).padStart(15, '0')}-${process.pid}.ticket`;
 const ticketFile = path.join(lockDir, ticketName);
 
-/** True while an older waiter of this class is still waiting. Removes the tickets of dead ones. */
-function behindSomeone() {
+/** Whether older waiters of this class are still waiting: 'nobody', 'long' (long jobs alone) or 'quick'. Removes the tickets of dead ones. */
+function behind() {
+  let who = 'nobody';
   for (const name of fs.readdirSync(lockDir).sort()) {
     const m = /^queue-(.+)-(\d{15})-(\d+)\.ticket$/.exec(name);
     if (!m || m[1] !== cls || name >= ticketName) continue;
     const written = fs.statSync(path.join(lockDir, name), { throwIfNoEntry: false })?.mtimeMs;
     if (written === undefined) continue;
-    if (Date.now() - written < TICKET_STALE_MS && alive(Number(m[3]))) return true;
-    remove(path.join(lockDir, name));
+    if (Date.now() - written < TICKET_STALE_MS && alive(Number(m[3]))) {
+      let ticket = '';
+      try {
+        ticket = fs.readFileSync(path.join(lockDir, name), 'utf8');
+      } catch {
+        /* it has just been served */
+      }
+      if (!ticket.endsWith(`\n${LONG}`)) return 'quick';
+      who = 'long';
+    } else remove(path.join(lockDir, name));
   }
-  return false;
+  return who;
+}
+
+/** The slots this job may take now, as [first, end), or null while it is not its turn. */
+function mayTake() {
+  const ahead = behind();
+  if (ahead === 'nobody') return [0, long ? longSlots : CAPS[cls]];
+  return ahead === 'long' && !long && longSlots < CAPS[cls] ? [longSlots, CAPS[cls]] : null;
 }
 
 /** Whether a job runs that this one is not a part of. Alone on the machine, waiting would free no memory. */
@@ -200,11 +224,12 @@ function besideOthers() {
 async function waitForSlot() {
   let lastNote = t0;
   for (;;) {
-    fs.writeFileSync(ticketFile, label);
+    fs.writeFileSync(ticketFile, long ? `${label}\n${LONG}` : label);
     const waitedMin = (Date.now() - t0) / 60_000;
     const freeGb = os.freemem() / GB;
-    if ((freeGb >= MIN_FREE_GB || waitedMin >= MAX_WAIT_MIN || !besideOthers()) && !behindSomeone()) {
-      const file = tryAcquire(cls, label);
+    const slots = freeGb >= MIN_FREE_GB || waitedMin >= MAX_WAIT_MIN || !besideOthers() ? mayTake() : null;
+    if (slots) {
+      const file = tryAcquire(cls, label, ...slots);
       if (file) {
         if (freeGb < MIN_FREE_GB) console.error(`heavy: starting below the memory floor (free ${freeGb.toFixed(1)} GB)`);
         return file;
