@@ -32,6 +32,8 @@ export const ORBIT_VIEW_ELEVATION = 55 * DEG;
 export const MIN_REACH_RADII = 1.6;
 /** Eye distance from the body's centre, in reaches. */
 export const FRAME_FACTOR = 2.4;
+/** A way out that no sphere's edge ends is opened on as far as this, in distances of the craft from the body: all of it would be a dot on the star. */
+const OPEN_SHOWN = 4;
 
 export interface MapFraming {
   /** The body whose sphere of influence the craft is in: the map's focus. */
@@ -40,7 +42,7 @@ export interface MapFraming {
   vesselId: string;
   /** The farthest point from the body's centre the picture holds, m. */
   reach: number;
-  /** Eye distance from the body's SURFACE, m (before the rig's limits). */
+  /** Eye distance from the body's SURFACE, m (before the rig's limits); of a way that nothing ends it holds the beginning. */
   distance: number;
   /** Unit vector, ROOT axes, from the body's centre toward the eye. */
   dir: Vec3;
@@ -51,6 +53,8 @@ export interface MapFraming {
 /** The stretch of trajectory to frame: its farthest distance from the body's centre and its plane's normal (null when radial). */
 interface Stretch {
   rMax: number;
+  /** It goes out for good, and no sphere's edge is on the way. */
+  open?: boolean;
   normal: Vec3 | null;
 }
 
@@ -79,16 +83,16 @@ function stretchOf(defs: DefLibrary, s: SimSnapshot, v: VesselSnapshot): Stretch
     if (p && p.bodyId === v.bodyId) {
       if (!(p.conic.p > 0)) return null;
       const lap = p.endReason === 'closed' || p.endReason === 'maneuver' || p.endReason === 'horizon';
-      return { rMax: arcReach(p.conic, p.nuStart, p.nuEnd, lap && p.conic.period !== null), normal: p.conic.W };
+      return { rMax: arcReach(p.conic, p.nuStart, p.nuEnd, lap && p.conic.period !== null), normal: p.conic.W, open: p.conic.period === null && p.endReason === 'horizon' };
     }
   }
   // A vessel that is only followed: its osculating conic, the whole orbit when closed, else out to its sphere's edge.
   const mu = defs.bodies[v.bodyId]?.mu;
   if (!(mu && mu > 0) || !(v3.len(v3.cross(v.r, v.v)) > 0)) return null;
   const c = conicFromState(mu, v.r, v.v, s.ut);
-  if (c.period !== null) return { rMax: c.a * (1 + c.e), normal: c.W };
-  const soi = s.bodies.find((b) => b.id === v.bodyId)?.soiRadius ?? null;
-  return { rMax: Math.max(v3.len(v.r), soi !== null && soi > 0 ? soi : v3.len(v.r)), normal: c.W };
+  const soi = s.bodies.find((b) => b.id === v.bodyId)?.soiRadius || Infinity;
+  if (c.period !== null) return { rMax: Math.min(c.a * (1 + c.e), soi), normal: c.W };
+  return { rMax: soi < Infinity ? Math.max(v3.len(v.r), soi) : OPEN_SHOWN * v3.len(v.r), normal: c.W };
 }
 
 /** The map's framing of the vessel the view follows; null when no vessel is in view (the menu, a spectator). */
@@ -103,7 +107,7 @@ export function mapFraming(defs: DefLibrary, s: SimSnapshot, fovY = 50 * DEG): M
   // A sphere of the reach's radius fits the picture's height at FRAME_FACTOR reaches with a 50 degree lens; a
   // narrower or wider lens scales the distance with it.
   const lensScale = Math.sin(25 * DEG) / Math.sin(Math.min(Math.max(fovY / 2, 5 * DEG), 80 * DEG));
-  const distance = FRAME_FACTOR * lensScale * reach - R;
+  const distance = FRAME_FACTOR * lensScale * (stretch?.open ? Math.min(reach, Math.max(MIN_REACH_RADII * R, OPEN_SHOWN * rLen)) : reach) - R;
   // A fall from far away (the way home from the Moon, suborbital to the ground) is framed like an orbit: seen from
   // straight above the craft it would point at the eye. Near the body (an ascent, an entry) the place matters.
   const far = reach > MIN_REACH_RADII * R * (1 + 1e-9);

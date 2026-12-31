@@ -125,15 +125,15 @@ describe('the rigs under a footage take', () => {
     const R = defs.bodies['earth']!.radius;
     const rig = createMapRig({ defs });
     rig.activate(null, s);
-    rig.setOrbit(0.3, 1.2, 1e13);
+    rig.setOrbit(0.3, 1.2, 1e14);
     let c = rig.update(s, IDLE, DT);
     const own = rig.maxDistance;
     expect(rig.distance / own).toBeCloseTo(1, 9);
     expect(c.fovY).toBeCloseTo(50 * DEG, 12);
-    rig.setCinema({ maxDistance: 1e13, fovY: 20 * DEG });
-    rig.setOrbit(0.3, 1.2, 1e13);
+    rig.setCinema({ maxDistance: 1e14, fovY: 20 * DEG });
+    rig.setOrbit(0.3, 1.2, 1e14);
     c = rig.update(s, IDLE, DT);
-    expect(Math.abs(v3.dist(c.positionRoot, earth.rRoot) - (R + 1e13))).toBeLessThan(0.1);
+    expect(Math.abs(v3.dist(c.positionRoot, earth.rRoot) - (R + 1e14))).toBeLessThan(1);
     expect(c.fovY).toBeCloseTo(20 * DEG, 12);
     // Back to the game's own: the lens at once, the distance eased (no cut).
     rig.setCinema({ maxDistance: null, fovY: null });
