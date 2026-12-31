@@ -89,6 +89,8 @@ function liveChildrenOf(parents) {
 
 /** The live pids that hold a slot (its wrapper, its command, or what those left running); empty = the slot is free to reclaim. */
 function holdersOf(file, h) {
+  // (Taken before the machine last started: the numbers belong to other programs by now.)
+  if ((Date.parse(h.since ?? '') || 0) < Date.now() - os.uptime() * 1000) return [];
   const own = [h.pid, h.childPid].filter(alive);
   if (own.length > 0) return own;
   const known = (h.orphans ?? []).filter((p) => typeof p === 'number');
