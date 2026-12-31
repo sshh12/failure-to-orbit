@@ -70,6 +70,8 @@ export interface StandingSnapshot {
   channels: Record<string, readonly number[]>;
   /** Another number when it is built otherwise: meshes are kept while it stands. */
   revision: number;
+  /** Of a ship on her way: when she is there, s of the world's clock, which a pilot may not be on, and where she was before, the latest first, in the axes that turn with her body. */
+  sails?: { ut: number; came: readonly (Pose & { ut: number })[] };
   name?: string;
   /** Whose it is, for the colours it is seen in; null: nobody's. */
   owner?: OwnerId | null;

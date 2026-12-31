@@ -8,7 +8,6 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { HullModuleDef } from '@/core/contracts/machines';
-import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { OCEAN_WETNESS_BYTES, OCEAN_WETNESS_SLOTS, type FrameContext, type RenderContext } from '@/core/contracts/render';
 import type { BodySnapshot, PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { StandingSnapshot } from '@/core/contracts/viewer';
@@ -52,6 +51,7 @@ interface Craft extends Hulled {
   submersion: number;
   splashed: boolean;
   grounded: boolean;
+  sails?: StandingSnapshot['sails'];
 }
 
 /**
@@ -210,9 +210,6 @@ export class OceanVessels {
   private aloft = false;
   /** When canopies near the eye were last seen to carry a craft, s. */
   private canopies = -Infinity;
-  /** The world's own clock as the ships of the world were drawn by it last, s; whether the pilot is on another. */
-  private world = 0;
-  private apart = false;
   private readonly ribs = new Ribs();
   readonly wakeMap: WakeMap;
   readonly wetness: GPUBuffer;
@@ -252,28 +249,14 @@ export class OceanVessels {
           },
     );
     const { parts } = this.ctx.defs;
-    const { apart } = this;
-    this.readWorld(s);
-    // (From one clock to the other the ships go on without a leap, the time does not: how they move is not to be told from it.)
-    if (apart !== this.apart) for (const [id, was] of this.seen) this.seen.set(id, { ...was, ut: Infinity });
-    const ut = this.world;
     for (const thing of s.standing ?? []) {
       // (What is no ship stands on the ground or on a deck, out of the sea's reach.)
       if (thing.body !== body.id || !hullOf(thing, parts)) continue;
-      out.push({ id: thing.craft, craft: thing.craft, ut, parts: thing.parts, q: thing.poseRoot.q, boundingRadius: thing.radius, submersion: 0, splashed: false, grounded: false, ...this.pace(thing, body, ut) });
+      const ut = thing.sails?.ut ?? s.ut;
+      out.push({ id: thing.craft, craft: thing.craft, ut, parts: thing.parts, q: thing.poseRoot.q, boundingRadius: thing.radius, submersion: 0, splashed: false, grounded: false, sails: thing.sails, ...this.pace(thing, body, ut) });
     }
     for (const id of this.seen.keys()) if (!s.standing?.some((t) => t.craft === id)) this.seen.delete(id);
     return out;
-  }
-
-  /**
-   * The time the things of the world are shown at, s: the pilot's, but the world's own for a pilot on a clock of their own; and
-   * while a page that has lost its line knows no clock they stand still (client/net/standing.ts).
-   */
-  private readWorld({ ut, time: { clockId, clockKind, offset, liveTick } }: SimSnapshot): void {
-    if (clockId === null && this.apart) return;
-    this.apart = clockKind !== 'live' && offset !== 0;
-    this.world = this.apart ? liveTick / TICKS_PER_SECOND : ut;
   }
 
   /** Where a thing of the world is in the body's axes, and how it moves there, from where it was. */
@@ -281,7 +264,7 @@ export class OceanVessels {
     const pos = quat.rotateInv(body.qFixedToRoot, v3.sub(thing.poseRoot.p, body.rRoot));
     const q = quat.mul(quat.conj(body.qFixedToRoot), thing.poseRoot.q);
     let was = this.seen.get(thing.craft);
-    if (was && v3.dist(pos, was.pos) > NO_SHIP * (was.ut === Infinity ? 1 : Math.abs(ut - was.ut)) + 1) was = undefined;
+    if (was && v3.dist(pos, was.pos) > NO_SHIP * Math.abs(ut - was.ut) + 1) was = undefined;
     if (!was) this.seen.set(thing.craft, (was = { ut, pos, q, velocity: v3.zero(), spin: v3.zero(), known: false }));
     // (The clock was set back a little and she is where she was: she goes on as she did.)
     else if (ut < was.ut) this.seen.set(thing.craft, (was = { ...was, ut, pos, q }));
@@ -357,7 +340,7 @@ export class OceanVessels {
       outline: own ?? roundOutline(waterline),
       side: hull && own ? { at: quat.rotate(v.q, hull.part.localPos), up: quat.rotate(v.q, quat.rotate(hull.part.localRot, { x: 0, y: 0, z: 1 })) } : null,
       afloat: afloat && height + high > 0 && Number.isFinite(through + turning),
-      pose: { at: v3.scale(v3.normalize(at), t.seaRadius), up: dir, ahead: v3.normalize(ahead), velocity, turning: own ? turning : 0, through, ut: v.ut },
+      pose: { at: v3.scale(v3.normalize(at), t.seaRadius), up: dir, ahead: v3.normalize(ahead), velocity, turning: own ? turning : 0, through, ut: v.ut, came: hull && own ? () => wayCome(v, hull.part, t.seaRadius) : undefined },
     };
   }
 
@@ -382,7 +365,7 @@ export class OceanVessels {
       track.outline = w.outline;
       track.move(w.pose);
     }
-    const there = new Map<string, number>((s.standing ?? []).map((t) => [t.craft, this.world]));
+    const there = new Map<string, number>((s.standing ?? []).map((t) => [t.craft, t.sails?.ut ?? s.ut]));
     for (const v of s.vessels) for (const id of [v.id, ...v.parts.map((p) => p.craftId)]) there.set(id, s.ut);
     for (const [key, track] of this.tracks) {
       const ut = there.get(key);
@@ -629,6 +612,14 @@ export class OceanVessels {
     this.wakeMap.dispose();
     this.wetness.destroy();
   }
+}
+
+/** The way a ship's hull has come over the sea. */
+function wayCome(v: Craft, hull: PartSnapshot, seaRadius: number): ReturnType<NonNullable<HullPose['came']>> {
+  return (v.sails?.came ?? []).map(({ ut, p, q }) => {
+    const at = v3.normalize(v3.add(p, quat.rotate(q, hull.localPos)));
+    return { ut, at: v3.scale(at, seaRadius), ahead: v3.normalize(v3.reject(quat.rotate(q, quat.rotate(hull.localRot, { x: 0, y: 1, z: 0 })), at)) };
+  });
 }
 
 /**
