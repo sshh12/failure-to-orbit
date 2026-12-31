@@ -106,7 +106,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let aloneSince = -Infinity;
   /** The last press of Auto that counted, and whether Auto had the ship then. What came of it shows two frames later: a second tap waits for that. */
   let frames = 0;
-  let pressed = { in: -Infinity, at: -Infinity, plan: false };
+  let pressed: { in: number; at: number; plan: boolean; on: PlacedItem | undefined } = { in: -Infinity, at: -Infinity, plan: false, on: undefined };
   let again = false;
   /** When Auto asked something that a second tap answers. */
   let askedAt = -Infinity;
@@ -193,7 +193,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const plan = planned();
       // (A second tap in a hurry is still the first one's. But where Auto has the ship before and after that one, it only asked.)
       if (clock - Math.max(turnedAt, aloneSince) < HURRIED || (clock - pressed.at < HURRIED && !(pressed.plan && plan))) return;
-      pressed = { in: frames, at: clock, plan };
+      pressed = { in: frames, at: clock, plan, on: laid?.find((p) => p.act === 'auto') };
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
       input.trigger(ACTIONS['auto']!);
@@ -360,7 +360,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const h = (now = hands.update(f.now / 1000, place, null, false));
       say(h.mode);
       clock = f.now / 1000;
-      if (flew !== plan && !wasAway) turnedAt = clock;
+      // (Auto was given the ship with another button, and only on a phone held upright does its own come to where that one was.)
+      if (flew !== plan && !wasAway && (!plan || holding.now!.screen.width < holding.now!.screen.height)) turnedAt = clock;
       flew = plan;
       if (!plan) handsAt = askedAt = -Infinity;
       else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
@@ -386,7 +387,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const pointing = pointer.buttons !== 0 || pointer.pressed || pointer.released || pointer.doubleClick || pointer.wheel !== 0;
       f.input = { ...f.input, pointer: pointing ? pointer : { ...pointer, x: -1, y: -1, overUi: true } };
       // (Nor is a second tap where "Take over" just was one on the ground that shows there now.)
-      if (pressed.plan && clock - pressed.at < HURRIED) f.input.pointer = { ...f.input.pointer, pressed: false, doubleClick: false };
+      if (pressed.plan && pressed.on && clock - pressed.at < HURRIED && Math.hypot(pointer.x - pressed.on.x, pointer.y - pressed.on.y) <= pressed.on.w / 2) f.input.pointer = { ...f.input.pointer, pressed: false, doubleClick: false };
       frames++;
       if (again) {
         again = false;
