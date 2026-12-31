@@ -96,6 +96,15 @@ fn wakeLines(along: f32, v: f32, wide: f32, faded: f32, texel: f32) -> f32 {
   return 1.0 + 1.6 * (smoothstep(-0.25, 0.25, n) - 0.5) * min(faded, 1.0);
 }
 
+/// How far out the water reaches on one side of the track once it is 'faded' old, in shares of the furthest: eddies fray its
+/// edge, inwards only.
+fn wakeEdge(along: f32, side: f32, faded: f32) -> f32 {
+  let period = vec2f(${STREAK_CELLS}.0, 64.0);
+  let row = 32.0 + 8.0 * side;
+  let n = 0.65 * oceanStreakLattice(vec2f(along, row), period) + 0.35 * oceanStreakLattice(vec2f(3.0 * along, row), period * vec2f(3.0, 1.0));
+  return 1.0 - 0.4 * n * min(faded, 1.0);
+}
+
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) window: u32) -> WakeVertex {
   let rib = (index >> 1u) * ${RIB_FLOATS / 4}u;
   let place = wakeRibs[rib];
@@ -128,15 +137,17 @@ struct WakeTexel {
   // Waves that the texels do not hold are not drawn; the foam on their crests is then their mean.
   let held = 1.0 - smoothstep(1.2, 2.4, length(vec2f(dpdx(i.wave.x), dpdy(i.wave.x))));
   let u = min(abs(i.across.x) / i.across.y, 1.0);
+  let old = i.cover.y * (1.0 - i.wave.y);
+  let edge = wakeEdge(i.along, sign(i.across.x), old);
   let bell = (1.0 - u * u) * (1.0 - u * u);
   let crest = max(cos(i.wave.x), 0.0);
   // (Across a thin one: whatever its place between the texels, what they make of it adds up to the same.)
-  let tent = 1.6 * (1.0 - u);
-  let even = mix(1.0 - smoothstep(0.6, 1.0, abs(i.across.x) / max(i.across.z, 1e-4)), tent * i.across.z / i.across.y, i.thin);
-  let lines = wakeLines(i.along, i.across.x / max(i.across.z, 1e-4), i.across.z, i.cover.y * (1.0 - i.wave.y), i.texel);
+  let tent = 1.6 * (1.0 - u) * (1.0 - 0.2 * min(old, 1.0));
+  let even = mix(1.0 - smoothstep(0.6, 1.0, abs(i.across.x) / max(i.across.z * edge, 1e-4)), tent * i.across.z / i.across.y, i.thin);
+  let lines = wakeLines(i.along, i.across.x / max(i.across.z, 1e-4), i.across.z, old, i.texel);
   let white = mix(even * lines, bell * mix(0.1875, crest * crest * crest * crest, held), i.wave.y);
   var o: WakeTexel;
-  o.cover = vec2f(i.cover.x * exp(-i.cover.y) * white, i.cover.z * mix(1.0 - smoothstep(0.6, 1.0, u), tent, i.thin));
+  o.cover = vec2f(i.cover.x * exp(-i.cover.y) * white, i.cover.z * mix(1.0 - smoothstep(0.6, 1.0, u / edge), tent, i.thin));
   o.slope = i.wave.zw * (-sin(i.wave.x) * bell * held);
   return o;
 }

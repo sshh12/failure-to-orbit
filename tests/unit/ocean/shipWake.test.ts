@@ -261,6 +261,25 @@ describe('a craft that is no ship', () => {
     expect(seen(s)).toEqual([]);
   });
 
+  it('that lies down in the water draws longer streaks from then on, and leaves the older ones as they were', () => {
+    const s = sail(outline, () => [2, 0], 60, 60, false);
+    /** The streaks from the stern to so far behind it. */
+    const streaks = (way: number): number => {
+      const [newest, ...older] = seen(s).find((strip) => strip.some((r) => r.calm > 0))!;
+      const far = older.find((r) => Math.hypot(r.x - newest!.x, r.y - newest!.y) >= way)!;
+      return ((newest!.streak - far.streak) * way) / Math.hypot(far.x - newest!.x, far.y - newest!.y);
+    };
+    const upright = streaks(60);
+    const old = s.track.ways[0]!.points.slice(1).map((q) => q.come);
+    for (let i = 1; i <= 60 * 60; i++) {
+      s.track.outline = roundOutline(Math.min(24, 2 + i / 30));
+      s.pose = { ...s.pose, at: v3.addScaled(s.pose.at, s.pose.ahead, 2 / 60), ut: 1060 + i / 60 };
+      s.track.move(s.pose);
+    }
+    expect(streaks(60)).toBeLessThan(upright / 4);
+    expect(s.track.ways[0]!.points.slice(-old.length).map((q) => q.come)).toEqual(old);
+  });
+
   it('is not taken to have come far when it is met drifting', () => {
     const s = sail(outline, () => [1, 0], 1, 60, false);
     expect(s.track.ways[0]!.points.at(-1)!.ut).toBeGreaterThanOrEqual(1000);

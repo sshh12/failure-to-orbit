@@ -28,7 +28,7 @@ const FOAM_LIFE = 3.5;
 const BUBBLE = 0.012;
 /** Kinematic viscosity of water, m^2/s. */
 const VISCOSITY = 1.1e-6;
-/** The foam behind a hull lies in streaks of this share of the way between two points of its track; their pattern repeats after so many. */
+/** The foam behind a hull lies in streaks as long as this share of its beam, or of a step of its track if that is longer; their pattern repeats after so many. */
 const STREAK = 0.8;
 export const STREAK_CELLS = 512;
 /** How much of the short waves' variance the churned water takes away behind the stern. */
@@ -139,7 +139,7 @@ export interface TrackPoint {
   lead: Vec3;
   speed: number;
   ut: number;
-  /** How far the hull had come, m. */
+  /** How far the hull had come, in streaks of its foam. */
   come: number;
   /** 1; less towards the end of a track that was never seen being made. */
   left: number;
@@ -161,6 +161,8 @@ export class Track {
   /** Its time now, s, by the clock of the craft it belongs to. */
   ut = 0;
   readonly spacing: number;
+  /** How long the streaks of its foam are, m. */
+  streak: number;
 
   /** `known`: it points where it goes, so how one that is met under way has come here is taken from how it moves now. */
   constructor(
@@ -168,6 +170,8 @@ export class Track {
     readonly known: boolean,
   ) {
     this.spacing = Math.max((outline.bow - outline.stern) / 8, 8);
+    // (It only grows, with what the craft shows of itself: one that bobs would make the pattern swim.)
+    this.streak = STREAK * Math.max(this.spacing, outline.beam);
   }
 
   /**
@@ -176,6 +180,7 @@ export class Track {
    */
   move(pose: HullPose): void {
     const o = this.outline;
+    this.streak = Math.max(this.streak, STREAK * o.beam);
     const along = v3.dot(pose.velocity, pose.ahead);
     const astern = along < (this.live && this.ways[0]?.astern ? UNDER_WAY : -UNDER_WAY);
     const [tail, nose] = astern ? [o.bow, o.stern] : [o.stern, o.bow];
@@ -225,7 +230,7 @@ export class Track {
     for (;;) {
       const last = points[1]!;
       // (Along the track, not by what the craft rocks to and fro meanwhile.)
-      p.come = last.come + v3.dist(p.at, last.at);
+      p.come = last.come + v3.dist(p.at, last.at) / this.streak;
       const u = v3.sub(from.at, last.at);
       const w = v3.sub(p.at, from.at);
       const uw = v3.dot(u, w);
@@ -239,7 +244,7 @@ export class Track {
         turned >= TURN ? saturate((TURN - before) / Math.max(turned - before, 1e-9)) : 1,
       );
       const at = v3.lerp(from.at, p.at, t);
-      from = { at, lead: v3.lerp(from.lead, p.lead, t), speed: from.speed + (p.speed - from.speed) * t, ut: from.ut + (p.ut - from.ut) * t, come: last.come + v3.dist(at, last.at), left: 1 };
+      from = { at, lead: v3.lerp(from.lead, p.lead, t), speed: from.speed + (p.speed - from.speed) * t, ut: from.ut + (p.ut - from.ut) * t, come: last.come + v3.dist(at, last.at) / this.streak, left: 1 };
       points.splice(1, 0, from);
     }
   }
@@ -274,7 +279,7 @@ export class Track {
       const [s, c] = Math.abs(a) < 1e-4 ? [t, (a * t) / 2] : [Math.sin(a) / w, (1 - Math.cos(a)) / w];
       const at = v3.addScaled(v3.addScaled(p.at, e1, -p.speed * s), e2, p.speed * c);
       const ahead = v3.addScaled(v3.scale(pose.ahead, Math.cos(a)), side, -Math.sin(a));
-      out.push({ at, lead: v3.addScaled(at, ahead, length), speed: p.speed, ut: p.ut - t, come: p.come - p.speed * t, left: Math.min(1, 3 * (1 - t / reach)) });
+      out.push({ at, lead: v3.addScaled(at, ahead, length), speed: p.speed, ut: p.ut - t, come: p.come - (p.speed * t) / this.streak, left: Math.min(1, 3 * (1 - t / reach)) });
     }
     return out.length > 0 ? out : [p];
   }
@@ -356,7 +361,7 @@ export const RIB_FLOATS = 16;
 /**
  * Cross-sections of strips on the plane, RIB_FLOATS numbers each; between two of a strip everything runs straight:
  *   0..3   its middle x, y, and the way from there to one edge x, y (the other edge lies opposite)
- *   4..7   foam 0..1; how many times the foam has faded by 1/e since; how far out from the middle it reaches, m; the calm 0..1
+ *   4..7   foam 0..1; how many times the foam has faded by 1/e since; how far out from the middle it reaches at most, m; the calm 0..1
  *   8..11  the waves across it: phase in the middle, how much more at the edge; slope x, y at their steepest
  *   12     1 where foam lies on the crests of those waves only
  *   13     the place along a track, in streaks of its foam: fixed to the water, repeats every STREAK_CELLS
@@ -498,9 +503,8 @@ export function wakeRibs(out: Ribs, track: Track, place: Place, gravity: number,
   const { outline: o, ut } = track;
   const length = o.bow - o.stern;
   const life = whiteLife(o.draught, gravity);
-  const streak = STREAK * track.spacing;
   /** The streaks before the pattern began anew: the numbers stay small, and nothing shows where it does. */
-  const since = Math.floor((track.ways[0]?.points[0]?.come ?? 0) / streak / STREAK_CELLS) * STREAK_CELLS;
+  const since = Math.floor((track.ways[0]?.points[0]?.come ?? 0) / STREAK_CELLS) * STREAK_CELLS;
   const end = track.live ? track.ways[0]!.points[0]! : null;
   const at = end && place(end.at);
   const lead = end && place(end.lead);
@@ -550,7 +554,7 @@ export function wakeRibs(out: Ribs, track: Track, place: Place, gravity: number,
       tail.faded[n] = age / life;
       tail.white[n] = f.white / 2;
       tail.calm[n] = left * f.calm;
-      tail.along[n] = p.come / streak - since;
+      tail.along[n] = p.come - since;
       seen = Math.max(seen, tail.calm[n]!, left * white * Math.exp(-age / life));
       stem.x[n] = b.x;
       stem.y[n] = b.y;
