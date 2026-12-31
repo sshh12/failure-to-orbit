@@ -178,9 +178,9 @@ const lightsSum = (): string => /* wgsl */ `
   var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
   // Clouds: x = share of the sun's illuminance in the direct beam, y = share
   // that arrives at all. The beam is the sun term; y - x comes from the cloud base and is ambient light.
-  // (Looked up at night as well: the share of the sky that is seen under cloud must not jump at sunset.)
+  // (Looked up as long as the sky has anything of the sun, so that nothing jumps at sunset; after that see below.)
   var cl = vec2f(1.0);
-  if (bi >= 0) { cl = cloudLight(pos, bi, s.up, r, sunDir); }
+  if (bi >= 0 && muS > SKY_ENDS) { cl = cloudLight(pos, bi, s.up, r, sunDir); }
   var cloudBase = vec3f(0.0);
   var sunE = vec3f(0.0);
   var sunShadow = 0.0;
@@ -303,6 +303,11 @@ const AMBIENT_INPUT = /* wgsl */ `
           skyShare = mix(0.35, 1.0, mix(cl.x, shineOpen, e / luminance(skyHorizontal)));
         }
       }
+    }
+    // (In a night that no body lights, what is left of a sky is seen through the clouds as by day.)
+    if (muS <= SKY_ENDS && all(shineDir == vec3f(0.0))) {
+      cl = cloudLight(pos, bi, s.up, r, sunDir);
+      skyShare = mix(0.35, 1.0, cl.x);
     }
     // Under cloud about a third of the blue sky is still seen (between and beside the clouds), and the
     // cloud base adds its white light. Both are diffuse: no cast shadows, ambient occlusion applies.

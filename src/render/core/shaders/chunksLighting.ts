@@ -502,6 +502,8 @@ fn rMuFromTransmittanceUv(uv: vec2f, rb: f32, rt: f32) -> vec2f {
   if (d > 0.0) { mu = clamp((H * H - rho * rho - d * d) / (2.0 * r * d), -1.0, 1.0); }
   return vec2f(r, mu);
 }
+/// mu_s of the sun at which 'atmosphere.skyIrradianceLut' ends: it holds nothing there.
+const SKY_ENDS = -0.2;
 /// (r, mu_s) -> UV of 'atmosphere.skyIrradianceLut' (64 x 16): u = (mu_s + 0.2) / 1.2, v = (r - rb) / (rt - rb).
 fn skyIrradianceUvFromRMuS(r: f32, muS: f32, rb: f32, rt: f32) -> vec2f {
   return vec2f(lutUnitToTexCoord(clamp((muS + 0.2) / 1.2, 0.0, 1.0), SKY_IRRADIANCE_LUT_SIZE.x),
