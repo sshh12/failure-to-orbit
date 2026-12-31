@@ -24,6 +24,7 @@ for (const [name, rows] of FRAME_FIELDS) {
 }
 export const FRAME_FLOATS = floats;
 
+/** Side of the shadow map where nothing else is asked for, texels. */
 export const SHADOW_SIZE = 1024;
 /** Bodies whose air and ground are considered in a frame. */
 const FRAME_BODIES = 8;
@@ -55,6 +56,8 @@ export class LiteFrames {
   readonly eye = new Eye();
   /** The canvas's pixels to one of the display's: the panels' places are said in the display's. */
   canvasScale = 1;
+  /** The lamps that light the scene at once, of the most there is room for. */
+  lamps = LITE_LIGHTS;
   private lampLux = 0;
   private previous: { snapshot: SimSnapshot; camera: CameraState; viewProj: Mat4; key: string; altitude: number } | null = null;
   private readonly airs = new Map<string, Air>();
@@ -66,6 +69,7 @@ export class LiteFrames {
   constructor(
     private readonly defs: DefLibrary,
     private readonly frameGroup: GPUBindGroup | null,
+    private readonly shadowSize = SHADOW_SIZE,
   ) {}
 
   airOf(def: BodyDef): Air | null {
@@ -291,7 +295,7 @@ export class LiteFrames {
     const S = frame.sun.dirRoot;
     const X = v3.normalize(v3.cross(S, Math.abs(S.z) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 }));
     const Y = v3.cross(S, X);
-    const step = (2 * radius) / SHADOW_SIZE;
+    const step = (2 * radius) / this.shadowSize;
     // The map moves by whole texels against the body the eye is at: neither the eye nor the body's own way makes it swim.
     const fixed = near ? v3.scale(near.pose.centerRelCam, -1) : { x: 0, y: 0, z: 0 };
     const snap = (axis: Vec3): number => {
@@ -314,7 +318,7 @@ export class LiteFrames {
     const F = this.data;
     const e = frame.exposure;
     const bright = (l: LocalLight): number => peak(l.intensity) / (v3.lenSq(l.posRelCam) + l.range * l.range * 0.02 + 1);
-    const chosen = [...frame.lights].filter((l) => v3.len(l.posRelCam) - l.range < 6000).sort((a, b) => bright(b) - bright(a)).slice(0, LITE_LIGHTS);
+    const chosen = [...frame.lights].filter((l) => v3.len(l.posRelCam) - l.range < 6000).sort((a, b) => bright(b) - bright(a)).slice(0, this.lamps);
     chosen.forEach((l, i) => {
       const o = OFFSET.lights + i * 12;
       const p = l.posRelCam;

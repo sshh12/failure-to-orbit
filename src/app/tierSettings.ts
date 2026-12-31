@@ -1,12 +1,10 @@
-/** Settings > Graphics across the two renderers (tier.ts): lite below the full renderer's presets, and the page of lite itself. */
+/** Settings > Graphics across the two renderers (tier.ts): lite below the full renderer's presets, and the settings of lite itself. */
 import type { FrameContext } from '@/core/contracts/render';
 import type { GpuHandle, GraphicsTier } from '@/core/gpu/device';
 import type { GraphicsChange, GraphicsHost, GraphicsView } from '@/shell';
 
 const LITE = 'lite';
 const FULL = 'full';
-/** What the lite renderer draws at (SCENE_PIXELS of src/render/lite), megapixels. */
-const LITE_MEGAPIXELS = 1;
 /** Between two frames of an ordinary display, ms. */
 const FRAME_MS = 1000 / 60;
 
@@ -24,18 +22,18 @@ function viewOf(preset: string, displayPx: Pixels, internalPx: Pixels): Graphics
   };
 }
 
-const atLite = (display: Pixels): Pixels => {
-  const k = Math.min(1, Math.sqrt((LITE_MEGAPIXELS * 1e6) / Math.max(display[0] * display[1], 1)));
+const atLite = (display: Pixels, megapixels: number): Pixels => {
+  const k = Math.min(1, Math.sqrt((megapixels * 1e6) / Math.max(display[0] * display[1], 1)));
   return [Math.round(display[0] * k), Math.round(display[1] * k)];
 };
 
-/** The lite renderer's page: one set of numbers, nothing to calibrate. */
-export function liteSettings(gpu: GpuHandle, frame: () => FrameContext | null): GraphicsHost {
+/** The lite renderer's settings: one set of numbers, nothing to calibrate. */
+export function liteSettings(gpu: GpuHandle, megapixels: number, frame: () => FrameContext | null): GraphicsHost {
   const { report } = gpu;
   const view = (): GraphicsView => {
     const f = frame();
     const display = displayPixels();
-    return viewOf(LITE, display, f ? f.renderSize : atLite(display));
+    return viewOf(LITE, display, f ? f.renderSize : atLite(display, megapixels));
   };
   return {
     view,
@@ -51,39 +49,47 @@ export function liteSettings(gpu: GpuHandle, frame: () => FrameContext | null): 
   };
 }
 
-/** `host` of the renderer in use, with the other renderer among its presets where the device can run it; `use` takes a page to it. */
-export function withTiers(host: GraphicsHost, tier: GraphicsTier, best: GraphicsTier, use: (tier: GraphicsTier) => void): GraphicsHost {
-  const presets = tier === 'full' ? [LITE, ...host.presets] : best === 'full' ? [LITE, FULL] : [LITE];
-  const other = (c: GraphicsChange): GraphicsTier | null => (!('preset' in c) ? null : tier === 'full' && c.preset === LITE ? 'lite' : tier === 'lite' && c.preset === FULL ? 'full' : null);
+export interface PictureSettings {
+  /** The settings of the renderer in use, and which one that is. */
+  host(): GraphicsHost;
+  kind(): GraphicsTier;
+  /** The best the player can have, and why it is not what the device could draw. */
+  best(): GraphicsTier;
+  gone(): string | null;
+  liteMegapixels: number;
+  /** Resolves when the other renderer is on the screen. */
+  use(tier: GraphicsTier): Promise<void>;
+}
+
+/** One page of settings for the renderer in use, whichever it is, with the other one among its presets where the device can run it. */
+export function pictureSettings(o: PictureSettings): GraphicsHost {
+  const other = (c: GraphicsChange): GraphicsTier | null => (!('preset' in c) ? null : o.kind() === 'full' && c.preset === LITE ? 'lite' : o.kind() === 'lite' && c.preset === FULL ? 'full' : null);
   return {
-    ...host,
-    // (The model of a measured host changes under these: read it when asked.)
-    get calibration() {
-      return host.calibration;
-    },
-    presets,
+    view: () => o.host().view(),
     preview(change) {
       const to = other(change);
-      if (!to) return host.preview(change);
+      if (!to) return o.host().preview(change);
       const display = displayPixels();
-      return viewOf(to, display, to === 'lite' ? atLite(display) : display);
+      return viewOf(to, display, to === 'lite' ? atLite(display, o.liteMegapixels) : display);
     },
-    apply(change) {
-      const to = other(change);
-      if (!to) return host.apply(change);
-      use(to);
-      return Promise.resolve();
+    get presets() {
+      return o.kind() === 'full' ? [LITE, ...o.host().presets] : o.best() === 'full' ? [LITE, FULL] : [LITE];
     },
-    newPage: (change) => {
+    apply: (change) => {
       const to = other(change);
-      if (!to) return null;
-      return {
-        title: to === 'lite' ? 'Use lite graphics?' : 'Use full graphics?',
-        body: [
-          to === 'lite' ? 'Lite graphics run on phones and small graphics chips and are easy on a battery.' : 'Full graphics need a dedicated graphics card.',
-          'The page loads again. A ship you fly in the shared universe is taken up again; a practice flight is not kept.',
-        ],
-      };
+      return to ? o.use(to) : o.host().apply(change);
+    },
+    reset: () => o.host().reset(),
+    get adapter() {
+      return o.host().adapter;
+    },
+    origin: () => o.host().origin(),
+    stale: () => o.host().stale(),
+    overrides: () => o.host().overrides(),
+    get calibration() {
+      const { calibration } = o.host();
+      const gone = o.gone();
+      return gone !== null && calibration.run === null ? { ...calibration, unavailable: gone } : calibration;
     },
   };
 }

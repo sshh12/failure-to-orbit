@@ -225,7 +225,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
   return {
     id: 'vehicle',
     stats,
-    init: () => undefined,
+    init: () => generated.finish(),
 
     async askTextures(vehicleId) {
       const wanted = presentableVehicles(defs).filter((v) => vehicleId === undefined || v.id === vehicleId);
