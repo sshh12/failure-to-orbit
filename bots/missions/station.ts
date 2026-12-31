@@ -25,6 +25,8 @@ const BAY = 'nose';
 /** A ship that got no further is given its goal again this often, and a piece is launched so often at most. */
 const GOES = 2;
 const LAUNCHES = 3;
+/** A tug whose way leads into the air is down within an hour or so; after this many looks it is scrapped where it is. */
+const FALLS = 24;
 /** Between two looks, s: while something flies; while all of it waits for its time. */
 const FLYING_S = 300;
 const WAITING_S = 1800;
@@ -37,7 +39,7 @@ const SHIPS_S = 20;
 const isOver = (g: GoalRecord): boolean => g.state === 'done' || g.state === 'failed';
 /** The piece is in its place: what is left to do is the tug's own way out. */
 const isPlaced = (g: GoalRecord): boolean => g.state === 'done' || g.task > 0;
-const doing = (g: GoalRecord): string => (g.state === 'flying' ? (g.leg?.say ?? 'on its way') : [g.state, g.reason ?? ''].join(': '));
+const doing = (g: GoalRecord): string => (g.state === 'flying' ? (g.leg?.say ?? 'on its way') : [g.state, ...(g.reason === null ? [] : [g.reason])].join(': '));
 
 /** The slots of a plan, each behind those it comes after. */
 function inOrder({ slots }: TownPlan): TownPlan['slots'] {
@@ -65,6 +67,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       return r.founded;
     });
     const said = new Map<string, string>();
+    let falling = 0;
     await journal.step('ordered', async () => {
       // (A run that was broken off in the middle of this is told first what it has ordered already.)
       await clock.pause(SETTLED_S);
@@ -99,7 +102,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
         said.set(slot.id, word);
       }
       const all = [...by.values()];
-      if (all.every((g) => isOver(g) && isPlaced(g))) return null;
+      if (all.every((g) => isOver(g) && isPlaced(g))) return (await allDown(all)) ? null : FLYING_S;
       // (One that was just given can have failed already.)
       return all.some((g) => g.state === 'flying' || g.state === 'failed') ? FLYING_S : WAITING_S;
     }
@@ -149,10 +152,21 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       return fresh()!;
     }
 
+    /** Whether every tug has come down that was on its way there when its goal was done. */
+    async function allDown(goals: readonly GoalRecord[]): Promise<boolean> {
+      const up: GoalRecord[] = [];
+      for (const g of goals) if ((await left(g)) !== undefined) up.push(g);
+      if (up.length === 0) return true;
+      if (++falling <= FALLS) return false;
+      for (const g of up) await scrapped(g);
+      return true;
+    }
+
     /** The ship of a goal, while there is one. */
     async function left({ craft }: GoalRecord): Promise<ShipRecord | undefined> {
       if (craft === null) return undefined;
-      await owner.until('told of its ships', () => owner.shipOf(craft) !== undefined, SHIPS_S).catch(() => undefined);
+      // (A page that was just opened is told of all of them at once. None at all: there may be none.)
+      await owner.until('told of its ships', () => owner.fleet.length > 0, SHIPS_S).catch(() => undefined);
       return owner.shipOf(craft);
     }
 

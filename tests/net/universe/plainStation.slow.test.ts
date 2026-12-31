@@ -107,6 +107,8 @@ class World implements Page {
     if (this.wanted && !this.isOpen) {
       this.rig.tell({ t: 'open', session: ++this.session, accountId: ACCOUNT, callsign: 'ANN', token: 'tok', resume: false });
       this.read = 0;
+      this.stores.goals.set([]);
+      this.stores.ships.set([]);
       this.isOpen = true;
     }
     if (!this.wanted && Math.round(this.up) % ASKS_S === 0) this.rig.tell({ t: 'sleep', aheadMs: 2 * EARLY_S * 1000 });

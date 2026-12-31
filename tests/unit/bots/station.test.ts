@@ -16,11 +16,15 @@ beforeAll(async () => {
 const SLOTS = ['core', 'hab', 'ops', 'node-2', 'store'];
 const slotOf = ({ tasks: [first] }: Pick<GoalRecord, 'tasks'>): string => (first!.goal.kind === 'place' && first!.goal.slot.kind === 'slot' ? first!.goal.slot.slot : '?');
 
-/** A server that does with each goal what it is told to: `fate` is asked once for each that may begin, by its slot and how many there were for that before. */
-function serverOf(fate: (slot: string, nth: number, again: boolean) => { state: 'done' } | { state: 'failed'; task: number; ship: boolean }) {
+/** What becomes of a goal: `task` 1 has its piece in place; `ship`: the tug is still there; `downAfter`: s until it is not. */
+type Fate = { state: 'done'; downAfter?: number } | { state: 'failed'; task: number; ship: boolean };
+
+/** A server that does with each goal what `fate` says: asked once for each that may begin, by its slot, how many launches there were for that, and whether it is the same ship again. */
+function serverOf(fate: (slot: string, nth: number, again: boolean) => Fate) {
   const stores = createNetStores();
   const goals: GoalRecord[] = [];
   const scrapped: string[] = [];
+  const falls = new Map<string, number>();
   let [now, open, ships] = [0, true, 0];
   const clock = new Clock(() => now);
   const tell = (): void => stores.goals.set(goals.map((g) => ({ ...g })));
@@ -72,13 +76,20 @@ function serverOf(fate: (slot: string, nth: number, again: boolean) => { state: 
       if (!again) stores.ships.set([...stores.ships.get(), { craftId: (g.craft = `tug-${++ships}`), surface: null } as ShipRecord]);
       const end = fate(slotOf(g), new Set(goals.filter((x) => slotOf(x) === slotOf(g) && x.craft !== null).map((x) => x.craft)).size, again);
       Object.assign(g, { state: end.state, reason: end.state === 'failed' ? 'It broke.' : null, task: end.state === 'failed' ? end.task : 1 });
-      if (end.state === 'done' || !end.ship) stores.ships.set(stores.ships.get().filter((s) => s.craftId !== g.craft));
+      const isPlaced = end.state === 'done' || end.task > 0;
+      if (isPlaced) stores.ships.set([...stores.ships.get(), { craftId: `piece-${slotOf(g)}`, surface: null } as ShipRecord]);
+      const down = end.state === 'done' ? now + (end.downAfter ?? 0) : end.ship ? Infinity : now;
+      falls.set(g.craft!, down);
     }
+    stores.ships.set(stores.ships.get().filter((s) => (falls.get(s.craftId) ?? Infinity) > now));
     if (open) tell();
   };
   return {
     goals,
     scrapped,
+    get now() {
+      return now;
+    },
     async flies(): Promise<string | null> {
       let end: string | null | undefined;
       station({ plan: 'plain-station', site: 'here' })
@@ -125,6 +136,16 @@ describe('a station by goals', () => {
     expect(await s.flies()).toBeNull();
     expect(launched(s.goals, 'hab')).toBe(1);
     expect(s.scrapped).toEqual([s.goals.find((g) => slotOf(g) === 'hab')!.craft]);
+  });
+
+  it('is not through while a tug is still on its way down, and one that never gets there is scrapped', async () => {
+    const slow = serverOf((slot) => ({ state: 'done', downAfter: slot === 'store' ? 4000 : 0 }));
+    expect(await slow.flies()).toBeNull();
+    expect(slow.now).toBeGreaterThan(4000);
+    expect(slow.scrapped).toEqual([]);
+    const never = serverOf((slot) => ({ state: 'done', downAfter: slot === 'ops' ? Infinity : 0 }));
+    expect(await never.flies()).toBeNull();
+    expect(never.scrapped).toEqual([never.goals.find((g) => slotOf(g) === 'ops')!.craft]);
   });
 
   it('a piece that cannot be brought is given up after three launches, with the reason', async () => {
