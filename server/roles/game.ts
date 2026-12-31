@@ -696,7 +696,7 @@ const gameRole = {
     const restingDocument = (): LiveAnswer => {
       if (atRest === null) throw new Error('the universe is being started');
       const { live, upMs } = atRest;
-      return { ...live, lobby: { ...live.lobby, liveTick: live.lobby.liveTick + ((upNow() - upMs) * TICKS_PER_SECOND) / 1000 } };
+      return { ...live, lobby: { ...live.lobby, liveTick: Math.round(live.lobby.liveTick + ((upNow() - upMs) * TICKS_PER_SECOND) / 1000) } };
     };
     const documentsAtRest: DocumentSource = {
       live: async () => restingDocument(),
