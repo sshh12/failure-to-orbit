@@ -21,6 +21,7 @@ import { canBeDrawn } from '@/render/vehicle/parts';
 import { kitPart } from '@/render/vehicle/parts/kit';
 import { createVesselVisualFeature, type VesselVisualOptions } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
+import { standsInBatches } from './onCard';
 
 interface Drawn {
   batch: string;
@@ -64,7 +65,7 @@ const HOUSE_HULL = 'module-hab';
 const directParts = (def: string) => ({ models: kitPart(defs.parts[def]!, defs.parts[def]!.form!).models });
 
 /** The feature over a store that writes down what each batch is given. */
-function crowd(options: VesselVisualOptions = {}) {
+function crowd({ forgets = false, ...options }: VesselVisualOptions & { forgets?: boolean } = {}) {
   let drawn: Drawn[] = [];
   /** Whether the rest of the picture is in. */
   const picture = { whole: true };
@@ -73,6 +74,10 @@ function crowd(options: VesselVisualOptions = {}) {
   const bare = new Set<string>();
   /** The maps that are on their way while the line is slow: those somebody waits for, and the others. */
   const maps = { slow: false, waited: 0, behind: 0 };
+  const write = (batch: string, model: { name: string }, rows: Float64Array, prev: Float64Array, look: InstanceLook): void => {
+    const tip = (m: Float64Array): Vec3 => ({ x: m[1]! + m[3]!, y: m[5]! + m[7]!, z: m[9]! + m[11]! });
+    drawn.push({ batch, model: model.name, at: { x: rows[3]!, y: rows[7]!, z: rows[11]! }, tip: tip(rows), tipBefore: tip(prev), bodyFixed: look.bodyFixed, moved: look.moved, tint: look.tint, materials: (model as { name: string; materials?: readonly PbrMaterialDef[] }).materials ?? [] });
+  };
   const meshes = {
     createModel: (data: ModelData) => {
       made.push(data.name);
@@ -96,14 +101,12 @@ function crowd(options: VesselVisualOptions = {}) {
       begin() {
         drawn = drawn.filter((d) => d.batch !== batch);
       },
-      addRows(model: { name: string; materials: readonly PbrMaterialDef[]; requestTextures(behind?: boolean): Promise<void> }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook) {
-        const tip = (m: Float64Array): Vec3 => ({ x: m[1]! + m[3]!, y: m[5]! + m[7]!, z: m[9]! + m[11]! });
-        drawn.push({ batch, model: model.name, at: { x: rows[3]!, y: rows[7]!, z: rows[11]! }, tip: tip(rows), tipBefore: tip(prev), bodyFixed: look.bodyFixed, moved: look.moved, tint: look.tint, materials: model.materials });
-      },
+      addRows: (model: { name: string }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook) => write(batch, model, rows, prev, look),
       finish() {},
       destroy() {},
       stats: { instances: 0, triangles: 0, shadowTriangles: 0 },
     }),
+    createStands: standsInBatches((batch, model, rows, before, _scale, look) => write(batch, model, rows, before, look), forgets),
     registerCoarseTexture() {},
     isIdle: () => maps.waited === 0,
     loads: () => ({ behind: maps.behind }),
@@ -633,6 +636,26 @@ describe('a town', () => {
     expect(c.made.filter((name) => name === 'far')).toHaveLength(1);
   });
 
+  it('past houses that stand one comes to the same picture as if each were looked at anew in every frame, whatever is opened, built or taken down on the way', async () => {
+    const ring = (x: number): Vec3[] => [[0.6, -1.05], [-0.6, -1.05], [-0.6, 1.05], [0.6, 1.05]].map(([y, z]) => ({ x, y: y!, z: z! }));
+    const tunnels = [[ring(8), ring(10.5)]];
+    const [kept, anew] = [crowd(), crowd({ forgets: true })];
+    const way = (k: number): Parameters<typeof kept.frame>[0] => ({
+      distance: 320 - 3 * k, atRest: true,
+      standing: houses(() => ({}), { things: k > 70 ? 3 : 4, each: (i) => ({ parts: house(i === 2 ? 'module-ops' : HOUSE), ...(i < 2 ? { tunnels } : {}), channels: i === 1 && k > 40 ? open(Math.min(0.4, 0.02 * (k - 40))) : {}, power: i === 0 && k > 55 ? 0.1 : 1 }) }),
+    });
+    for (const c of [kept, anew]) await c.settle(way(0));
+    const told = (c: typeof kept): unknown[] => ['vehicle', 'vehicle-casters-fine', 'vehicle-casters-coarse'].map((batch) => c.of(batch).map(({ model, at, tip, tipBefore, bodyFixed, moved, tint }) => ({ model, at, tip, tipBefore, bodyFixed, moved, tint })));
+    let listed = 0;
+    for (let k = 0; k < 100; k++) {
+      for (const c of [kept, anew]) c.frame(way(k));
+      listed += kept.feature.stats.listed;
+      expect(told(kept), `picture ${k}`).toEqual(told(anew));
+      expect(kept.feature.stats.instances).toBe(anew.feature.stats.instances);
+    }
+    expect(listed).toBeLessThan(250);
+  });
+
   it('a tunnel is there between two houses, and another when it is built otherwise', async () => {
     const c = crowd();
     // (Sill left and right, lintel right and left, as one looks along x.)
@@ -648,7 +671,7 @@ describe('a town', () => {
     const stood = drawn()[0]!;
     const hull = c.of('vehicle').find((d) => d.model.startsWith(`${HOUSE_HULL}.|`))!;
     expect(v3.dist(stood.at, hull.at)).toBeCloseTo(Math.hypot(8, 0.6, 1.05), 6);
-    const made = () => c.made.filter((m) => m === 'tunnel').length;
+    const made = () => c.made.filter((m) => m === 'tunnel.lod0').length;
     // The same tunnel, said again and at another house, is no other mesh.
     await c.settle({ distance: 30, standing: joined([tunnel(10.5), tunnel(10.5)]) });
     expect([drawn().length, made()]).toEqual([2, 1]);

@@ -84,6 +84,19 @@ export class LodSelector {
     return (radius / Math.max(Math.sqrt(x * x + y * y + z * z), 1e-3)) * this.pxScale;
   }
 
+  /** How far off a sphere of this radius is that shows this large, m. */
+  distanceAt(sizePx: number, radius: number): number {
+    return (radius * this.pxScale) / sizePx;
+  }
+
+  /** How much nearer or farther the eye may go, m, before `pick` has another level for a sphere that shows this large now. */
+  margin(state: LodState, sizePx: number, radius: number, thresholds: readonly number[], lodCount: number): number {
+    const at = this.distanceAt(sizePx, radius);
+    const coarser = state.lod < lodCount - 1 ? this.distanceAt((thresholds[state.lod] ?? 0) * (1 - HYSTERESIS), radius) - at : Infinity;
+    const finer = state.lod > 0 ? at - this.distanceAt((thresholds[state.lod - 1] ?? 0) * (1 + HYSTERESIS), radius) : Infinity;
+    return Math.max(0, Math.min(coarser, finer));
+  }
+
   /**
    * Advance one instance's state for this frame and say what to draw. The returned object is reused by
    * the next call.

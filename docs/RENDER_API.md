@@ -529,6 +529,9 @@ batch.finish();          // once per frame, in prepare
 - Per instance: `temperature` (glows above 500 K), `soot`, `frost`, `wetness`, `fade`, `emissiveScale`, `sky` (how much of the sky's light comes
   to where it is), `tint` (a livery: linear rgb over the paint of `standard` materials, and its strength; bare metal keeps its colour).
 - `addRows` takes the place as a 3x4 matrix, for a caller that keeps its items' matrices.
+- What stands in numbers (a town, a parked fleet) goes into `meshes.createStands(label)` and not into a batch: a `stand()` a thing, whose
+  pieces are `put` in its own axes and stay on the card. `draw` lists what each layer (`SEEN`, `FINE`, `COARSE`) takes of it, again only after
+  `clear()`; a frame says where the thing is (`show`). Its models have one level each: whoever lists picks it.
 - `ModelData`: LOD 0 first, all sharing one material list, counter-clockwise front faces. The switches are by projected size
   (220, 60 and 16 pixels unless you pass `lodPixels`) and are dithered.
 - `PbrMaterialDef`: `emissive` in cd/m². Normal maps have +Y up. `orm` is occlusion, roughness, metal. `alphaCutoff` makes a

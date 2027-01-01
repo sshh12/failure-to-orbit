@@ -26,6 +26,7 @@ import type { MaterialSetRegions } from '@/render/vehicle/site/groundTone';
 import { directModelSource } from '@/render/vehicle/modelSource';
 import { createVesselVisualFeature } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
+import { standsInBatches } from './onCard';
 
 const ASSETS = path.resolve(__dirname, '..', '..', '..', 'public', 'assets');
 /** A terrain material set's region tables, read from the client build's file on disk (the site feature's `materialSet`). */
@@ -107,6 +108,7 @@ function recordingStore() {
       destroy() {},
       stats: { instances: 0, triangles: 0, shadowTriangles: 0 },
     }),
+    createStands: standsInBatches((_batch, model) => void model.requestTextures()),
     registerCoarseTexture: (id: string, c: string) => void coarse.set(id, c),
     isIdle: () => true,
     takeUploadBytes: (bytes: number, label: string): boolean => loads.take(bytes, label),
