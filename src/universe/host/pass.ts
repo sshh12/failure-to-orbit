@@ -138,7 +138,7 @@ export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions 
         const look = h.island.tick + formationHorizon(host, h);
         // AN ISLAND THAT RESTS IS NOT MOVED (`rests`): nothing can change it before the clock's tick, so it stands
         // where its last landing left it and nothing is journaled, reported or written for it in this pass.
-        if (limit < look && plan.lane !== 'deferred' && rests(h, limit)) {
+        if (limit < look && plan.lane !== 'deferred' && rests(host, h, limit)) {
           resting.add(h);
           writeDown(host, h);
           break;

@@ -10,24 +10,23 @@ import type { IslandImpl } from '@/sim/island/island';
 import { standUp } from '@/sim/island/seats';
 import { stepVessel } from '@/sim/vessel';
 import { CRAFT, type Flown } from '../../../tools/plan/flying';
+import { standsAt } from '../../../tools/plan/ground';
 import { replicaAgrees, stepBoth } from '../sim-island/helpers';
 import { controls, DT, loadLibrary, makeEnv } from '../sim-vessel/helpers';
 import { craft } from './craft';
-import { flight, onWheels } from './flying';
+import { flight, inAField } from './flying';
 
 const PLANE = 'utility-plane';
 const JET = 'carrier-jet';
 let defs: DefLibrary;
-const rolling: Record<string, DefLibrary> = {};
 beforeAll(async () => {
   defs = await loadLibrary();
-  for (const id of [PLANE, JET]) rolling[id] = onWheels(defs, id);
 });
 
 /** In the air at cruise, clean, the engine running. */
-const aloft = (id: string, speed: number, height = 1500) => flight(rolling[id]!, id, { height, speed, pitch: 0.03, levers: { engine: 1, power: 0.6, gear: 1 } });
+const aloft = (id: string, speed: number, height = 1500) => flight(defs, id, { height, speed, pitch: 0.03, levers: { engine: 1, power: 0.6, gear: 1 } });
 /** On its wheels, half its flaps out, the engine as it is told. */
-const parked = (id: string, engine: 0 | 1, body = 'earth') => flight(rolling[id]!, id, { body, height: id === JET ? 2.2 : 1.7, speed: 0, levers: { engine, flaps: 0.5 } });
+const parked = (id: string, engine: 0 | 1, body = 'earth') => flight(defs, id, { body, height: standsAt(defs, id), speed: 0, levers: { engine, flaps: 0.5 } });
 const engineOf = (f: ReturnType<typeof flight>) => f.vessel.parts[0]!.modules.find((m) => m.type === 'airEngine')!;
 /** Nose to the airflow, rad. */
 const attack = (f: ReturnType<typeof flight>): number => {
@@ -63,6 +62,25 @@ describe('a light plane', () => {
     // And goes on up.
     f.fly(15);
     expect(f.read().height).toBeGreaterThan(50);
+  });
+
+  it('takes off from a field where its wheels hop, in little more than the run of a runway', () => {
+    const f = inAField(defs, PLANE, 0.15);
+    f.fly(4);
+    const from = f.read();
+    f.hands({ power: 1, pitch: 0.6 });
+    let hops = 0;
+    let stood = true;
+    expect(
+      f.fly(40, (s) => {
+        if (stood && !s.stands) hops++;
+        stood = s.stands;
+        return s.height > from.height + 15;
+      }),
+    ).toBe(true);
+    // (Off the ground for the first time long before it can fly.)
+    expect(hops).toBeGreaterThan(3);
+    expect(f.read().gone - from.gone).toBeLessThan(1.5 * defs.vehicles[PLANE]!.handling!['takeoffRun']!);
   });
 
   it('let go for ten minutes, flies level where it was left, on the page as on the server', () => {
@@ -111,7 +129,7 @@ describe('a light plane', () => {
   });
 
   it('comes down at idle when its wheels touch, though the lever stands where it was, and stops', () => {
-    const f = flight(rolling[PLANE]!, PLANE, { height: 40, speed: 37, pitch: 0.05, levers: { engine: 1, flaps: 1, gear: 0, power: 0.3 } });
+    const f = flight(defs, PLANE, { height: 40, speed: 37, pitch: 0.05, levers: { engine: 1, flaps: 1, gear: 0, power: 0.3 } });
     f.hands({ power: 0.3 });
     f.keep('holdSpeed', 36);
     f.keep('holdPath', -3 * DEG);
@@ -257,7 +275,7 @@ describe('the quick flaps of the jet', () => {
   };
 
   it('bring it to another way down much sooner than its elevator alone, and rest again there', () => {
-    const jet = rolling[JET]!;
+    const jet = defs;
     const part = jet.parts[JET]!;
     const without = { ...jet, parts: { ...jet.parts, [JET]: { ...part, modules: part.modules.filter((m) => !(m.type === 'surface' && m.channel === 'dlc')) } } } as DefLibrary;
     for (const to of [0, -6 * DEG]) {
@@ -270,7 +288,7 @@ describe('the quick flaps of the jet', () => {
   });
 
   it('follow the stick at the lowest level, and stay in without the others', () => {
-    const f = comingDown(rolling[JET]!);
+    const f = comingDown(defs);
     f.press('assist', { kind: 'number', value: 0 });
     f.hands({ power: 0.4, pitch: 0.5 });
     f.fly(0.1);

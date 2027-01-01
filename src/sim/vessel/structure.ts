@@ -151,6 +151,8 @@ export interface Structure {
    * upstream part; refreshed periodically).
    */
   carried: CarriedState;
+  /** How often a load in it has been moved since it was made (./branch.ts): what was measured of the parts' places is measured again. */
+  moved: number;
   /** The modules that act together, by kind. */
   fitted: Fittings;
   /** The modules that act one by one, by what they do. */
@@ -356,6 +358,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
 
   const s: Structure = {
     carried: { probes: [], buoyWet: [], wake: [] },
+    moved: 0,
     fitted: emptyFittings(),
     runs: emptyRuns(),
     aero: [],

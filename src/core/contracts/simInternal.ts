@@ -2,6 +2,7 @@
  * Seams inside the simulation, so orbital mechanics (src/sim/orbit, frames, bodies, nav), vessel dynamics
  * (src/sim/vessel, dynamics, control) and the world orchestrator (src/sim/world) can be built in parallel.
  */
+import type { SwellComponent } from '../geo/oceanSwell';
 import type { Quat } from '../math/quat';
 import type { Vec3 } from '../math/vec3';
 import type { AtmosphereHeatingDef } from './defs';
@@ -26,6 +27,20 @@ export interface AtmosphereSample {
 }
 
 export const VACUUM: Readonly<AtmosphereSample> = Object.freeze({ density: 0, pressure: 0, temperature: 4, speedOfSound: 275, oxygen: 0 });
+
+/** The sea as a step meets it: heights are metres over the reference radius, directions unit and body-fixed. */
+export interface EnvironmentSea {
+  density: number;
+  /** The water now, swell and all (src/core/geo/oceanSwell.ts). */
+  waterHeight(dirFixed: Vec3): number;
+  /** Still water, and the waves that run over it on the open sea. */
+  level: number;
+  swell: readonly SwellComponent[];
+  /** What the shore leaves of the swell there, 0..1. */
+  calm(dirFixed: Vec3): number;
+  /** Metres over the water to the nearest quay of a settlement near the vessel; Infinity: there is none. */
+  toQuay(dirFixed: Vec3): number;
+}
 
 /**
  * Everything the vessel dynamics need to know about the world for one integration step. Built by the
@@ -80,8 +95,8 @@ export interface VesselEnvironment {
   terrainNormal(dirFixed: Vec3, baseline?: number): Vec3;
   surfaceKind(dirFixed: Vec3): SurfaceKind;
   surfaceFriction: number;
-  /** Ocean: null when the body has none. waterHeight includes swell (src/core/geo/oceanSwell.ts). */
-  ocean: null | { density: number; waterHeight(dirFixed: Vec3): number };
+  /** The sea about the vessel; null when the body has none. */
+  ocean: EnvironmentSea | null;
   /** Unit direction to the star in BCI axes and the visible fraction of its disc (eclipses). */
   sunDir: Vec3;
   sunVisibility: number;

@@ -461,6 +461,61 @@ describe('what others see of it', () => {
 });
 
 describe('a vehicle on its side', () => {
+  /** A jeep let fall on its side, and at rest there; its keys with nobody. */
+  function fallen(): { island: Island; key: PartKey; lean: () => number } {
+    const site = siteOn(s, 'earth');
+    const island = createIsland(s.deps, { id: 'i-1', tick: TICK0, bodyId: 'earth', mode: 'authoritative' });
+    const v = landerAt(site, 'car', 0, 0, s.deps, 'jeep');
+    v.r = v3.addScaled(v.r, v3.normalize(v.r), 0.6);
+    v.q = quat.normalize(quat.mul(v.q, quat.fromAxisAngle(v3.unitY(), Math.PI / 2)));
+    v.hold = null;
+    v.surface = 'none';
+    island.add(v);
+    wait(island, 20);
+    const lean = (): number => {
+      const { r, q } = island.member('car')!.vessel;
+      return Math.acos(v3.dot(quat.rotate(q, v3.unitZ()), v3.normalize(r)));
+    };
+    return { island, key: { craft: 'car', part: v.parts[0]!.instanceId }, lean };
+  }
+  /** Ann on the ground beside it, where it does not come down, with her face to it. */
+  const beside = (island: Island): void => {
+    const body: FrameRef = { kind: 'body', body: 'earth' };
+    const { r, q } = island.member('car')!.vessel;
+    const turn = s.system.orientation('earth', utOfTick(island.tick));
+    const up = v3.normalize(quat.rotateInv(turn, r));
+    const roof = v3.normalize(v3.reject(quat.rotateInv(turn, quat.rotate(q, v3.unitZ())), up));
+    enter(island, somebody('ann', body, v3.addScaled(v3.scale(up, s.defs.bodies['earth']!.radius), roof, 1.8), up));
+    wait(island, 0.5);
+  };
+
+  it('is set upright by whoever stands beside it, and a server that restores its journal has it on its wheels too', () => {
+    const { island, lean } = fallen();
+    expect(lean()).toBeGreaterThan(1);
+    expect(island.member('car')!.vessel.hold?.kind).toBe('asleep');
+    beside(island);
+    const word = looksFor(island, 'ann', 'right');
+    expect(word).toMatchObject({ say: 'Upright', blocked: null });
+
+    const checkpoint = island.encode();
+    const rows: JournalRow[] = [];
+    const row = (i: IslandInput): void => void rows.push({ islandId: island.id, epoch: 0, kind: 'input', tick: island.tick, input: i, seq: rows.length });
+    const pressed = pressing(island, 'ann', word);
+    row(pressed);
+    const { report, outcome } = island.applyInput(pressed);
+    expect(outcome).toMatchObject({ ok: true });
+    report!.deeds!.forEach(row);
+    for (let i = 0; i < 10 * 120; i++) {
+      island.step().deeds?.forEach(row);
+      rows.push({ islandId: island.id, epoch: 0, kind: 'step', tick: island.tick, input: null, seq: rows.length });
+    }
+    expect(lean()).toBeLessThan(0.05);
+    expect(island.offers('ann').map((o) => o.verb)).not.toContain('right');
+    const again = replayJournal(s.deps, checkpoint, rows, { canonicalCut: false, people: [] });
+    expect(again.member('car')!.vessel.q).toEqual(island.member('car')!.vessel.q);
+    expect(again.member('car')!.vessel.parts[0]!.modules).toEqual(island.member('car')!.vessel.parts[0]!.modules);
+  });
+
   it('whoever stands beside it is offered to set it upright, and the press has to be held', () => {
     const { form } = s.defs.parts[CAB]!;
     let turned = 0;
@@ -469,7 +524,7 @@ describe('a vehicle on its side', () => {
       near: [{ key: KEY, craft: 'ship', name: 'Truck', form: { ...form!, stations: [], ladders: [], doors: [], uses: [], rails: [], envelope: { min: [-2, 0, -4], max: [2, 2, 4] } }, channels: null, pose: { p: v3.zero(), q: quat.identity() } }],
       drive: () => null, clear: () => true, taken: () => null, mayUse: () => true, way: { into: () => null, out: () => null },
       upset: { is: () => turned === 0, why: () => null, right: () => void turned++ },
-      do: { sit: () => {}, leave: () => {}, path: () => {}, hold: () => {}, letGo: () => {}, joint: () => {} },
+      do: { sit: () => {}, leave: () => {}, path: () => {}, hold: () => {}, letGo: () => {}, joint: () => null },
     };
     expect(offersOf(c)).toMatchObject([{ verb: 'right', label: 'Truck', blocked: null }]);
     expect(offersOf(c)[0]!.hold).toBeGreaterThan(0.5);

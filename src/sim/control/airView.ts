@@ -85,6 +85,7 @@ export function airView(vessel: Vessel, env: VesselEnvironment, handling: Readon
   const here = { density, pressure, temperature, mach };
   const pull = { thrust: 0, wash: 0 };
   return {
+    speed,
     q: 0.5 * density * speed * speed,
     mach,
     alpha: speed > 0.5 ? Math.atan2(-v.z, v.y) : 0,

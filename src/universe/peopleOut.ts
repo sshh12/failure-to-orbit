@@ -29,7 +29,7 @@ import { chestOf } from '@/sim/person/afloat';
 import { clonePerson } from '@/sim/person/codec';
 import { handOver } from '@/sim/person/frames';
 import { headingOf } from '@/sim/person/heading';
-import { flagsOf, presenceAt, STEPS_PER_SECOND } from '@/sim/person/presence';
+import { attitudeOf, flagsOf, presenceAt, STEPS_PER_SECOND } from '@/sim/person/presence';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import type { Vessel } from '@/sim/vessel';
 import type { FrameTable } from './frameTable';
@@ -492,8 +492,8 @@ export class PeopleView {
     const p = v3.addScaled(person.p, v, ahead);
     const at = person.frame.kind === 'body' ? this.frames.placeOf(person.frame.body, p, ANCHOR_REACH) : { frame: this.frames.numberOf(person.frame), p };
     if (at === null || Math.max(Math.abs(at.p.x), Math.abs(at.p.y), Math.abs(at.p.z)) > GRID_REACH) return null;
-    const afloat = person.q !== null;
-    return { slot, frame: at.frame, mode, flags, p: v3.clone(at.p), v: v3.lenSq(v) > 0 ? v3.clone(v) : null, heading: afloat ? 0 : headingOf(person as Person), pitch: person.pitch, q: person.q && { ...person.q } };
+    const q = attitudeOf(person as Person);
+    return { slot, frame: at.frame, mode, flags, p: v3.clone(at.p), v: v3.lenSq(v) > 0 ? v3.clone(v) : null, heading: q !== null ? 0 : headingOf(person as Person), pitch: person.pitch, q: q && { ...q } };
   }
 }
 

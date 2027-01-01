@@ -10,13 +10,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DefLibrary, TyreDef, VehicleDef } from '@/core/contracts/defs';
+import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
-import { getSection, loadDefs } from '@/core/defs/loader';
+import { loadDefs } from '@/core/defs/loader';
 import { flatTerrain } from '../../tests/unit/session/fixtures';
-import { onWheels } from '../../tests/unit/sim-modules/flying';
 import { airTrials } from './airTrials';
 import { Flight } from './flying';
+import { groundRig, standsAt } from './ground';
+import { seaTrials } from './sailing';
 
 const VEHICLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'defs', 'vehicles');
 
@@ -157,20 +158,16 @@ type Domain = 'air' | 'ground' | 'sea';
 const WORDS: Record<Domain, string> = { air: 'fly', ground: 'drive', sea: 'sail' };
 
 /** How a vehicle is measured in each domain the simulation can move it in. */
-const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = { air: flownBy };
-
-/** Down to the lowest point of what it rolls on. */
-function standsOf(defs: DefLibrary, vehicle: string): number {
-  let lowest = 0;
-  for (const { def } of defs.vehicles[vehicle]!.parts) for (const m of defs.parts[def]!.modules) if (m.type === 'wheels') for (const w of m.wheels) lowest = Math.min(lowest, w.at[2] - getSection<TyreDef>(defs, `tyres/${m.tyre}`).radius);
-  return -lowest;
-}
+const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = {
+  air: flownBy,
+  ground: (defs, vehicle) => groundTrials(groundRig(defs, vehicle)),
+  sea: seaTrials,
+};
 
 function flownBy(defs: DefLibrary, vehicle: string): Handling {
   const engines = defs.vehicles[vehicle]!.parts.flatMap(({ def }) => defs.parts[def]!.modules.flatMap((m) => (m.type === 'airEngine' ? [m] : [])));
   const throttle = Math.min(1, ...engines.map((e) => (e.max > e.mil ? e.milAt : 1)));
-  const rolling = onWheels(defs, vehicle);
-  return airTrials({ stands: standsOf(defs, vehicle), throttle, fly: (start) => new Flight(rolling, vehicle, start, flatTerrain) });
+  return airTrials({ stands: standsAt(defs, vehicle), throttle, fly: (start) => new Flight(defs, vehicle, start, flatTerrain) });
 }
 
 /** What a vehicle moves on, from its modules. */

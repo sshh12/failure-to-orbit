@@ -53,7 +53,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 20;
+export const ISLAND_CODEC_VERSION = 22;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -64,11 +64,13 @@ const EVENT_KINDS: readonly RailsEventKind[] = ['soiEnter', 'soiExit', 'atmosphe
 /** (The index is in the bytes, of this list and those below: a new order is a new version.) */
 const RESERVATIONS: readonly ReservationState[] = ['none', 'requested', 'granted', 'denied', 'committed'];
 const TIMERS: readonly IslandTimer[] = ['handsOff', 'enginesOff'];
-const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter', 'exit', 'station', 'engage', 'helm', 'add', 'remove', 'reservation', 'destruct', 'timer', 'rate', 'mergeAt', 'protect', 'settle', 'clearing', 'jump', 'fixture', 'fixtureState', 'flow', 'person', 'joint'];
+const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter', 'exit', 'station', 'engage', 'helm', 'add', 'remove', 'reservation', 'destruct', 'timer', 'rate', 'mergeAt', 'protect', 'settle', 'clearing', 'jump', 'fixture', 'fixtureState', 'flow', 'person', 'joint', 'upright', 'latch'];
 /** Channels a profile may have: more is no sample. */
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
+/** Of a joint that was sent somewhere, one that something is in the way of, and one that goes on. */
+const MET = ['', 'halt', 'stop', 'go'] as const;
 type PathArg = Extract<ActionArg, { kind: 'path' }>;
 const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use', 'path'];
 
@@ -335,9 +337,20 @@ function wInput(w: Writer, i: IslandInput): void {
       wKey(w, i.key);
       wStr(w, i.joint);
       w.f64(i.to);
+      w.u8(indexIn(MET, i.met ?? '', 'way a joint is met'));
+      break;
+    case 'latch':
+      wKey(w, i.key);
+      wStr(w, i.latch);
+      wOptKey(w, i.load);
+      break;
+    case 'upright':
+      wKey(w, i.key);
       break;
   }
 }
+
+const metIn = (met: (typeof MET)[number]): Pick<Of<'joint'>, 'met'> => (met === '' ? {} : { met });
 
 type Of<K extends IslandInput['kind']> = Extract<IslandInput, { kind: K }>;
 
@@ -392,7 +405,11 @@ function rInput(r: Reader): IslandInput {
     case 'person':
       return { ...base, kind, account: rStr(r), op: rPlain(r) as PersonOp };
     case 'joint':
-      return { ...base, kind, key: rKey(r), joint: rStr(r), to: r.f64() };
+      return { ...base, kind, key: rKey(r), joint: rStr(r), to: r.f64(), ...metIn(fromIndex(MET, r.u8(), 'way a joint is met')) };
+    case 'upright':
+      return { ...base, kind, key: rKey(r) };
+    case 'latch':
+      return { ...base, kind, key: rKey(r), latch: rStr(r), load: rOptKey(r) };
   }
 }
 

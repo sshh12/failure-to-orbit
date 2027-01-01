@@ -7,15 +7,21 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { enuBasis } from '../frames/bodyFrames';
 import { portModulesOf, portStateAt } from '../modules/dockingPortState';
 import { engineEffect } from '../modules/engine';
-import type { Effect } from '../modules/kind';
+import type { Effect, Stance } from '../modules/kind';
 import { thrusterEffect } from '../modules/rcs';
-import { channelEffect } from '../modules/registry';
+import { buildOf, channelEffect, stanceOf } from '../modules/registry';
 import { structureOf } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 import { airView } from './airView';
 
-const NO_HANDLING: Readonly<Record<string, number>> = Object.freeze({});
 const SLIDES: Readonly<Record<string, 'x' | 'y' | 'z'>> = { slideX: 'x', slideY: 'y', slideZ: 'z' };
+
+/** Where a frame is `ahead` seconds from now, in the axes of the vessel's own state; null: it is not here. */
+export type Frames = (ref: FrameRef, ahead: number) => FrameState | null;
+
+/** What is known of a craft: measured, and by the build of its parts. */
+const handlingOf = ({ crafts, parts }: Vessel, craft: number): Readonly<Record<string, number>> =>
+  Object.assign({ ...crafts[craft]?.vehicle.handling }, ...parts.flatMap((p) => (p.craft === craft ? [buildOf(p.def)] : []))) as Record<string, number>;
 
 /** Its docking ports that nothing is on, from the centre of mass. */
 function freePorts(vessel: Vessel): Vec3[] {
@@ -29,14 +35,18 @@ function freePorts(vessel: Vessel): Vec3[] {
   );
 }
 
-/** `craft`: whose station it is, by its place in the vessel. `frames`: where things are in the axes of the vessel's own state, at its instant. */
-export function assistView(vessel: Vessel, craft: number, profile: AssistView['profile'], env: () => VesselEnvironment, frames: (ref: FrameRef) => FrameState | null, dt: number): AssistView {
+/** `craft`: whose station it is, by its place in the vessel. */
+export function assistView(vessel: Vessel, craft: number, profile: AssistView['profile'], env: () => VesselEnvironment, frames: Frames, dt: number): AssistView {
   const place = (): Vec3 => {
     const { origin } = env();
     return origin ? v3.add(vessel.r, origin.r) : vessel.r;
   };
   const axis = (x: number, y: number, z: number): Vec3 => quat.rotate(vessel.q, { x, y, z });
-  const handling = vessel.crafts[craft]?.vehicle.handling ?? NO_HANDLING;
+  const inAxes = (x: Vec3): Vec3 => quat.rotateInv(vessel.q, x);
+  let known: Readonly<Record<string, number>> | undefined;
+  const handling = (): Readonly<Record<string, number>> => (known ??= handlingOf(vessel, craft));
+  let stood: Stance | null | undefined;
+  const stance = (): Stance | null => (stood === undefined ? (stood = stanceOf(vessel, structureOf(vessel), craft)) : stood);
   return {
     dt,
     profile,
@@ -44,8 +54,9 @@ export function assistView(vessel: Vessel, craft: number, profile: AssistView['p
       return { kind: 'body' as const, body: env().bodyId };
     },
     axes: vessel.q,
+    com: vessel.mp.com,
     get velocity() {
-      return quat.rotateInv(vessel.q, vessel.aero.airVelocity);
+      return stance()?.over ?? inAxes(vessel.aero.airVelocity);
     },
     get attitude() {
       const enu = enuBasis(env().qFixedToInertial, place());
@@ -71,8 +82,9 @@ export function assistView(vessel: Vessel, craft: number, profile: AssistView['p
       const { mu, spin } = env();
       const r = place();
       const l = v3.len(r);
-      return quat.rotateInv(vessel.q, v3.sub(v3.scale(r, -mu / (l * l * l)), v3.cross(spin, v3.cross(spin, r))));
+      return inAxes(v3.sub(v3.scale(r, -mu / (l * l * l)), v3.cross(spin, v3.cross(spin, r))));
     },
+    felt: vessel.properAccel,
     effect(channel) {
       const out: Effect = { force: v3.zero(), torque: v3.zero(), lag: 0, min: 0 };
       const st = structureOf(vessel);
@@ -81,7 +93,11 @@ export function assistView(vessel: Vessel, craft: number, profile: AssistView['p
       return has ? out : null;
     },
     get support(): AssistView['support'] {
-      return vessel.contact.anyContact || vessel.hold !== null ? { mu: env().surfaceFriction, frame: { kind: 'body', body: env().bodyId }, speed: v3.len(vessel.aero.airVelocity) } : null;
+      const on = stance();
+      if (on === null && !vessel.contact.anyContact && vessel.hold === null) return null;
+      const { surfaceFriction, bodyId } = env();
+      // (What it rolls over is known by its frame once it rests on it.)
+      return { mu: on?.grip ?? surfaceFriction, frame: vessel.hold?.frame ?? { kind: 'body', body: bodyId }, speed: v3.len(on?.over ?? vessel.aero.airVelocity), way: on?.way ?? 0, tips: on?.tips ?? null };
     },
     get ports() {
       return freePorts(vessel);
@@ -90,16 +106,24 @@ export function assistView(vessel: Vessel, craft: number, profile: AssistView['p
       return vessel.parts.some((part) => portModulesOf(part).some(({ index }) => portStateAt(part, index).state === 'soft'));
     },
     frame(ref, ahead = 0) {
-      const f = frames(ref);
+      const f = frames(ref, ahead);
       if (f === null) return null;
-      const { com } = vessel.mp;
-      const v = v3.sub(quat.rotateInv(vessel.q, v3.sub(f.v, vessel.v)), v3.cross(vessel.w, com));
-      const q = quat.mul(quat.conj(vessel.q), f.r);
-      return { p: v3.addScaled(v3.sub(quat.rotateInv(vessel.q, v3.sub(f.o, vessel.r)), com), v, ahead), v, q, w: quat.rotate(q, f.w) };
+      const { mp, r, v, w, q } = vessel;
+      // (Of the centre of mass: it is that which goes straight on.)
+      const own = v3.cross(w, mp.com);
+      const turn = quat.mul(quat.conj(q), f.r);
+      return {
+        p: v3.addScaled(v3.sub(inAxes(v3.sub(f.o, v3.addScaled(r, v, ahead))), mp.com), own, -ahead),
+        v: v3.sub(inAxes(v3.sub(f.v, v)), own),
+        q: turn,
+        w: quat.rotate(turn, f.w),
+      };
     },
-    handling,
+    get handling() {
+      return handling();
+    },
     get air() {
-      return airView(vessel, env(), handling);
+      return airView(vessel, env(), handling());
     },
   };
 }

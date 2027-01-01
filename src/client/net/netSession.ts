@@ -699,7 +699,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.near = new NearSet({ towns: this.towns, frames: this.frames, policy: this.policy, defs: opts.defs, census: this.census, now: () => this.scheduler.now(), limits: this.rules.limits, clock: () => ({ serverTick: this.serverTick(), rate: this.clockNow()?.rate ?? 1 }), table: opts.link.frames, documents: this.documents, own: (ref) => this.partPlace(ref) });
     this.far = this.near;
     this.people = new PeopleSeen({
-      accountId: this.accountId, table: opts.link.frames, places: this.near.places, form: (id) => opts.defs.parts[id]?.form ?? null,
+      accountId: this.accountId, table: opts.link.frames, places: this.near.places, form: (id) => opts.defs.parts[id]?.form ?? null, rules: () => this.rules.person,
       clock: () => this.clockNow(), upNow: () => this.upNow(), now: () => this.scheduler.now(), gravity: (id, r) => this.frames.info(id).mu / (r * r),
       stands: (ref, s) => this.oneself.stands(ref, s),
     });
@@ -1839,7 +1839,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const island = this.replica.island;
     for (const { vessel } of island?.members ?? []) {
       const at = vessel.crafts.some((c) => c.craftId === ref.craft) ? island!.stateOf(vessel.id) : null;
-      const state = at === null ? null : partFrame(vessel, ref, { p: at.r, q: vessel.q, v: at.v, w: vessel.w });
+      const state = at === null ? null : partFrame(vessel, ref, { p: at.r, q: vessel.q, v: at.v, w: vessel.w }, island!.tick);
       if (state !== null) return { bodyId: island!.bodyId, state };
     }
     return null;

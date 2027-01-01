@@ -10,13 +10,16 @@ import { lawOf } from '../control/laws';
 import { needsHelm } from '../control/machine';
 import { showSwitches } from '../control/stations';
 import { assistView } from '../control/view';
+import { corotationVelocity } from '../frames/bodyFrames';
 import { abort as abortVessel, fireNextStage } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
 import { findPart, partKeyOf } from '../vessel/ids';
+import { devicesNear, moveShield, someoneNear } from './carriers';
 import { issue, originOf } from './divisions';
 import { afterUndocked, undockPort } from './docking';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, type Rec } from './members';
+import { builtPart } from './fixtures';
 import { around } from './persons';
 import { envAt, environmentOf } from './reference';
 import { profilesOf, reseat, type Seat, seatFor } from './seats';
@@ -81,14 +84,19 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
         const i = findPart(r.vessel, key);
         if (i >= 0) return r.vessel.parts[i]!;
       }
-      return null;
+      return builtPart(island, key);
     },
+    devices: (type, at, reach) => devicesNear(island, type, at, reach),
+    shield: (on, up) => moveShield(island, on, up),
+    someoneNear: (a, b, reach) => someoneNear(island, a, b, reach),
+    gravity: () => island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r),
+    air: () => corotationVelocity(v.r, island.frames.base(island.bodyId).info.spin),
     stage: () => fire(island, rec, craft, false),
     abort: () => fire(island, rec, craft, true),
     undock: (part) => undockPort(island, rec, part),
     cannot: (level) => {
       const law = profile.def.assist && lawOf(profile.def.assist.law);
-      return law?.refuses?.(level, assistView(v, craft, profile.def, () => envAt(island, rec, island.ut), (ref) => around(island).now(ref), CONTROL_TICKS / TICKS_PER_SECOND)) ?? null;
+      return law?.refuses?.(level, assistView(v, craft, profile.def, () => envAt(island, rec, island.ut), (ref, ahead) => around(island).later(ref, ahead), CONTROL_TICKS / TICKS_PER_SECOND)) ?? null;
     },
     controlPoint: (part) => {
       const at = part ?? defaultControlPart(v, craft);

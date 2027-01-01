@@ -68,7 +68,7 @@ const wheels = HUBS.map((at, i) => ({ id: `w${i}`, at, up: [0, 0, 1], spring: SP
 const PARTS: PartDef[] = [
   part('hull', form('hull', [-18, -100, -8], [18, 100, DECK], DECK_DRIVES)),
   part('bow', form('bow', [-6, -6, -4], [6, 6, 0], BOW)),
-  part('cart', form('cart', [-1, -2, -0.6], [1, 2, 1.4], [], Object.fromEntries(wheels.map((w) => [`${w.id}.travel`, SAG]))), { modules: [{ type: 'wheels', tyre: 'fat', wheels } as unknown as PartDef['modules'][number]] }),
+  part('cart', form('cart', [-1, -2, -0.6], [1, 2, 1.4], [], Object.fromEntries(wheels.map((w) => [`${w.id}.travel`, SAG]))), { modules: [{ type: 'wheels', tyre: 'fat', tread: TYRE, wheels } as unknown as PartDef['modules'][number]] }),
   part('dinghy', form('dinghy', [-1, -3, -0.5], [1, 3, 1])),
   part('hopper', form('hopper', [-2, -3, -2], [2, 4, 2]), { contactPoints: [[-1.5, -3, -1.5], [1.5, -3, -1.5], [1.5, -3, 1.5], [-1.5, -3, 1.5]].map((pos) => ({ pos: pos as Vec3Tuple, radius: 0.1, crashTolerance: 5 })) }),
 ];

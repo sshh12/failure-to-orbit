@@ -121,7 +121,9 @@ export interface AssistView {
   /** The turning body whose pull it is in; from vessel axes to those a `dir` channel is in. */
   body: FrameRef;
   axes: Quat;
-  /** Relative to the support or the air, in vessel axes. */
+  /** The centre of mass, vessel axes. */
+  com: Vec3;
+  /** Over what it rolls on, else through the air; vessel axes. */
   velocity: Vec3;
   attitude: { pitch: number; bank: number; heading: number };
   rate: Vec3;
@@ -131,21 +133,37 @@ export interface AssistView {
   authority: Vec3;
   mass: number;
   inertia: Vec3;
-  /** What pulls at something that rests on the turning body here, vessel axes, m/s^2: not what is felt aboard. */
+  /** What pulls at something that rests on the turning body here, vessel axes, m/s^2. */
   gravity: Vec3;
+  /** What is felt aboard: the push of all but gravity, vessel axes, m/s^2. At rest it is upward. */
+  felt: Vec3;
   /** What one full throw of a channel gives now, N and N m in vessel axes, how fast it comes, s, and its least. Null: nothing is bound. */
   effect(channel: string): { force: Vec3; torque: Vec3; lag: number; min: number } | null;
-  /** Wheels, legs, hull: what carries it. Null in the air. */
-  support: { mu: number; frame: FrameRef; speed: number } | null;
+  /** Wheels, legs, hull: what carries it, the share of a load that holds sideways there, and how fast it goes over that. Null in the air. */
+  support: {
+    mu: number;
+    frame: FrameRef;
+    speed: number;
+    /** Which way it goes when nobody steers, rad to starboard of the nose. */
+    way: number;
+    /** Tangents of how far the felt weight may lean to either side of that way, along it and against it, until the craft goes over. Null: nobody knows. */
+    tips: { side: number; ahead: number; astern: number } | null;
+  } | null;
   /** Free docking ports of its own, vessel axes from the centre of mass. */
   ports: readonly Vec3[];
   /** One of its ports has caught another and draws it in by itself. */
   caught: boolean;
-  /** A frame as it will be `ahead` seconds from now, straight on: from the centre of mass and against its speed, in vessel axes. */
+  /**
+   * A frame as it will be `ahead` seconds from now: exact for a formula, straight on for a steered craft. In the craft's axes of now, from
+   * where its centre of mass will be if that goes straight on, and against its speed.
+   */
   frame(ref: FrameRef, ahead?: number): { p: Vec3; v: Vec3; q: Quat; w: Vec3 } | null;
+  /** `VehicleDef.handling`, and what its modules say of their build (`ModuleKind.handling`). */
   handling: Readonly<Record<string, number>>;
   /** Null without air or without surfaces. The law asks the simulation's own model, so both halves get the same answer. */
   air: {
+    /** Through it, m/s: on a deck under way it is not the speed over the deck. */
+    speed: number;
     q: number;
     mach: number;
     alpha: number;

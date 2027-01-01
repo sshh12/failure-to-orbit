@@ -30,15 +30,22 @@ function setBody(p: Person, q: Quat): void {
   faceAlong(p, quat.rotate(p.q, v3.unitY()));
 }
 
+/** The axes of their body (x right, y ahead, z up), afloat or not. */
+export function bodyOf(p: Person): Quat {
+  if (p.q !== null) return p.q;
+  const ahead = facing(p);
+  return quat.fromBasis(v3.cross(ahead, p.up), ahead, p.up);
+}
+
 /** The feet have let go: nothing moves. A head that is bent stays bent, and the body comes after it. */
 export function goAfloat(p: Person): void {
-  const ahead = facing(p);
+  const body = bodyOf(p);
   p.p = v3.addScaled(p.p, p.up, HIPS);
   p.mode = 'float';
   p.hold = null;
   p.k = 0;
   p.timers.coyote = p.timers.still = p.timers.tip = 0;
-  setBody(p, quat.fromBasis(v3.cross(ahead, p.up), ahead, p.up));
+  setBody(p, body);
 }
 
 /** Told by the soles again, wherever they are now. */

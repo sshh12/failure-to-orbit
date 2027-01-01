@@ -4,7 +4,7 @@ import type { Vessel } from '@/sim/vessel';
 
 const wheel = (id: string, x: number) => ({ id, at: [x, 0, 1], up: [0, 1, 0], spring: 6e4, stroke: 0.3, compress: 4e3, rebound: 6e3, steer: 1, drive: true, brake: 8e3, park: true });
 export const MACHINES: { [K in keyof MachineKinds]: MachineKinds[K]['def'] } = {
-  wheels: { type: 'wheels', tyre: 'road', wheels: [wheel('fl', -1), wheel('fr', 1)] as never, lateral: 0.7 },
+  wheels: { type: 'wheels', tyre: 'road', wheels: [wheel('fl', -1), wheel('fr', 1)] as never, lateral: 0.7, tread: { id: 'road', radius: 0.4, width: 0.25, stiffness: 2e5, load: 5e3, grip: 1, slipStiffness: 10, relaxation: 0.4, inertia: 2 } },
   surface: { type: 'surface', channel: 'elevator', rate: 3 },
   airEngine: { type: 'airEngine', cycle: 'jet', at: [0, 0, 0], dir: [0, 1, 0], mil: 6e4, max: 9e4, idle: 3e3, milAt: 0.8, TR: 1.05, tau: 1.2, sfc: 2.4e-5, needs: 'oxygen', fuel: 'kerosene', nozzle: { marks: ['tail'], throatDiameter: 0.45, exitDiameter: 0.5, pressureRatio: 2.7, look: 'jet' } },
   disc: { type: 'disc', at: [0, 0, 0], axis: [0, 1, 0], radius: 1.2, driven: 'shaft', eta: 0.8, fom: 0.7, ctMax: 0.2, revs: 40 },
@@ -23,6 +23,7 @@ export const MACHINES: { [K in keyof MachineKinds]: MachineKinds[K]['def'] } = {
   launchBar: { type: 'launchBar', at: [0, -1, 5] },
   drive: { type: 'drive', joint: 'door', rate: 0.5, soft: 0.4 },
   latch: { type: 'latch', at: 'bed', cls: 'crate', reach: { distance: 0.4, angleDeg: 10, speed: 0.3 }, load: 2e3 },
+  pad: { type: 'pad', at: 'foot', crash: 2 },
   stand: { type: 'stand', gear: 'suit', count: 4 },
   battery: { type: 'battery', kWh: 40 },
   generator: { type: 'generator', source: 'sun', kW: 10 },
@@ -48,6 +49,9 @@ export function use(v: Vessel): void {
       }
       if (m.type === 'hull') m.moor = 'berth';
       if (m.type === 'launchBar') m.phase = 'stroke';
+      if (m.type === 'drive') m.next = n += 1;
     }
   }
+  // (A latch that holds nothing opens when the vessel is put together anew, as it is when it comes back from its bytes.)
+  v.struct = null;
 }

@@ -132,6 +132,30 @@ describe('a vehicle parked near a pad', () => {
     expect(Math.abs(away(rg, pad, 'parked') - towed)).toBeLessThan(3);
   }, 300_000);
 
+  it('whoever sits in one is told once when the launch counts, and it is towed as soon as they leave it there; the lever closed again opens the range', async () => {
+    const { rg, pad, facts } = await range();
+    rg.u.connect('ann', 'ANN');
+    const a = rg.u.spawn('ann', 1, { vehicleId: VEHICLE, site: SITE, pad: PAD, slot: { kind: 'live' }, name: 'A' }, facts);
+    if (a.state !== 'seated') throw new Error(a.state);
+    rg.host.settle();
+    capsule(rg, pad, 'near', 'bob', 200, 0.01);
+    capsule(rg, pad, 'far', 'cleo', 550, 0.01);
+    await rg.fly(15);
+    const throttle = (v: number) => rg.host.input('ann', { kind: 'controls', vesselId: a.vesselId, controls: controls({ throttle: v }), sasHold: null });
+    throttle(1);
+    await rg.fly(0.2);
+    expect(stateOf(rg).range).toBe('count');
+    expect(away(rg, pad, 'near')).toBeLessThan(210);
+    expect(rg.u.leave('bob').ok).toBe(true);
+    rg.host.settle();
+    await rg.fly(1.2);
+    expect(away(rg, pad, 'near')).toBeGreaterThan(pad.towRadius);
+    for (const who of ['bob', 'cleo']) expect(notices(rg, who).filter((t) => /about to begin/.test(t)), who).toHaveLength(1);
+    throttle(0);
+    await rg.fly(0.2);
+    expect(stateOf(rg)).toMatchObject({ state: 'occupied', range: 'open' });
+  }, 120_000);
+
   it('one left on the mount is towed off after a minute, its pilot told first and put out of the seat, and the pad is free', async () => {
     const { rg, pad } = await range();
     capsule(rg, pad, 'lander', 'bob', 30, 0.01);

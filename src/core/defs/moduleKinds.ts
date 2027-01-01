@@ -214,13 +214,16 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
           park: flag,
         }),
       ),
-      drive: optional(record({ power: positive, force: positive, topSpeed: positive, eta: fraction, mode: oneOf('open', 'locked', 'hub'), needs, burn: from0 })),
+      drive: optional(record({ power: positive, force: positive, topSpeed: positive, eta: fraction, mode: oneOf('open', 'locked', 'hub'), needs, burn: from0, fuel: optional(text) })),
       steer: optional(record({ max: positive, rate: positive, crab: optional(flag) })),
       lateral: positive,
+      // (Laid in once the tyres are read: a file need not state it.)
+      tread: optional(holds(isObject, 'what "tyre" names')),
     },
     whole: (m) => {
       const ids = new Set(m.wheels.map((w) => w.id));
       if (ids.size < m.wheels.length) return 'two of its wheels have one id';
+      if (m.drive && m.drive.burn > 0 && m.drive.fuel === undefined) return 'it burns something ("burn") and names no "fuel"';
       const lone = m.wheels.find((w) => w.pair !== undefined && !ids.has(w.pair));
       return lone ? `wheel "${lone.id}" is paired with "${lone.pair}", which it does not have` : null;
     },
@@ -277,7 +280,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   hook: { fields: { at: vector, pivot: vector, speed: pair, offCentre: positive } },
   wire: { fields: { from: text, to: text, runout: positive, maxForce: positive, maxEnergy: positive, reset: from0, height: positive } },
   catapult: {
-    fields: { from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0 },
+    fields: { from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0, shield: optional(text) },
   },
   launchBar: { fields: { at: vector } },
   drive: {
@@ -294,6 +297,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
     },
   },
   latch: { fields: { at: text, on: optional(text), cls: text, reach: record({ distance: positive, angleDeg: positive, speed: positive }), load: positive } },
+  pad: { fields: { at: text, on: optional(text), out: optional(pair), crash: positive } },
   stand: { fields: { gear: text, count } },
   battery: { fields: { kWh: positive } },
   generator: { fields: { source: oneOf('sun', 'steady'), kW: positive, cable: optional(flag) } },

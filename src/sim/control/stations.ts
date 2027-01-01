@@ -6,9 +6,8 @@
  * one driver: a hand, the assist, or a plan (a goal that flies). A hand takes a group by moving it and gives it back by letting
  * go; a plan gets one only by engaging.
  */
-import type { ControlProfile, Driver } from '@/core/contracts/control';
+import type { ChannelDef, ControlProfile, Driver } from '@/core/contracts/control';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
-import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { fullSteps, valueOf } from '@/core/controls/bind';
 import { numberedProfiles } from '@/core/defs/controls';
@@ -18,7 +17,7 @@ import { nameStations } from '../vessel/stationState';
 import type { PartRuntime, StationRuntime, Vessel } from '../vessel/types';
 import { lawOf } from './laws';
 import { machineLevel, machineOf } from './machine';
-import { assistView } from './view';
+import { assistView, type Frames } from './view';
 
 /** A channel is moved when it is this far from its rest: less is a worn stick. */
 const EDGE = 0.05;
@@ -112,6 +111,9 @@ export function stationOn(part: PartRuntime, item: string): StationRuntime | nul
 
 const zeros = (n: number): number[] => new Array<number>(n).fill(0);
 
+/** The integer a channel stands at where nobody is: some brake. */
+const alone = (c: ChannelDef): number => (c.unmanned === 'full' ? fullSteps(c) : 0);
+
 /** Somebody sits down: the station as it was left, or a new one with everything at rest. */
 export function man(vessel: Vessel, part: PartRuntime, item: string, profile: Profile): StationRuntime {
   const had = stationOn(part, item);
@@ -122,7 +124,7 @@ export function man(vessel: Vessel, part: PartRuntime, item: string, profile: Pr
     key: nameOfPart(vessel, vessel.parts.indexOf(part)),
     station: item,
     controls: { profile: profile.number, values: zeros(n) },
-    applied: zeros(n),
+    applied: profile.def.channels.map(alone),
     level: assist?.default ?? '',
     drivers: profile.groups.map((): Driver => 'assist'),
     setPoints: [],
@@ -155,8 +157,8 @@ function seated(vessel: Vessel, part: PartRuntime, s: StationRuntime, profile: P
 const holds = (s: StationRuntime): boolean => s.goal !== null || s.setPoints.length > 0;
 
 /**
- * Somebody gets up. `closed`: they leave the craft for good, and every lever goes to rest with them; else each channel does what its
- * profile says of a station without hands. A plan flies on either way.
+ * Somebody gets up, and each channel does what its profile says of a station without hands. `closed`: they leave the craft for good, and
+ * what they would have left as it was goes to rest too. A plan flies on either way.
  */
 export function leave(part: PartRuntime, s: StationRuntime, profile: Profile, closed: boolean): void {
   s.manned = false;
@@ -168,10 +170,9 @@ export function leave(part: PartRuntime, s: StationRuntime, profile: Profile, cl
     s.touch[g] = 0;
     if (c.by !== undefined || s.drivers[g] === 'plan') return;
     s.drivers[g] = 'assist';
-    if (closed || c.unmanned === 'neutral') s.controls.values[i] = 0;
-    else if (c.unmanned === 'full') s.controls.values[i] = fullSteps(c);
+    if (closed || c.unmanned !== 'hold') s.controls.values[i] = alone(c);
     s.still[i] = s.controls.values[i]!;
-    if (s.controls.values[i] !== 0) kept = true;
+    if (s.controls.values[i] !== alone(c)) kept = true;
   });
   answer(s, profile);
   if (kept) return;
@@ -328,7 +329,7 @@ const machineDirect = (s: StationRuntime, profile: Profile): boolean => profile.
 /** A switch of the machine is shown at every station as the machine has it, whoever threw it. */
 function shown(vessel: Vessel, part: PartRuntime, s: StationRuntime, profile: Profile): void {
   profile.def.channels.forEach((c, i) => {
-    if (c.by === 'act') s.controls.values[i] = machineOf(c.id)?.read(vessel, part.craft) ?? s.controls.values[i]!;
+    if (c.by === 'act') s.controls.values[i] = machineOf(c.id)?.read(vessel, part.craft, fullSteps(c)) ?? s.controls.values[i]!;
   });
   const { assist } = profile.def;
   if (assist) s.level = machineLevel(vessel, assist, s.level);
@@ -347,12 +348,15 @@ export function showSwitches(vessel: Vessel, profiles: Profiles): void {
   }
 }
 
-/** What is asked is answered at once where the law adds nothing to it; elsewhere it is stepped at the control tick only. */
+/**
+ * What is asked is answered at once where the law adds nothing to it; elsewhere it is stepped at the control tick only. A switch of the
+ * machine is never a law's: what a module listens to changes with it, or the module would set it back until then.
+ */
 function answer(s: StationRuntime, profile: Profile): void {
   const { assist, channels } = profile.def;
   const law = assist && lawOf(assist.law);
-  if (law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false)) return;
-  for (let i = 0; i < channels.length; i++) s.applied[i] = s.controls.values[i]!;
+  const stepped = law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false);
+  for (let i = 0; i < channels.length; i++) if (!stepped || channels[i]!.by === 'act') s.applied[i] = s.controls.values[i]!;
 }
 
 /** Once a control tick: a hand that has moved long enough takes over, one that has let go long enough gives back. */
@@ -362,7 +366,7 @@ export function handOverAll(s: StationRuntime, profile: Profile, dt: number): vo
 }
 
 /** Once a control tick, before the vessel is stepped: who drives, then what the modules get. */
-export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, frames: (ref: FrameRef) => FrameState | null, dt: number): void {
+export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, frames: Frames, dt: number): void {
   nameStations(vessel);
   for (let i = 0; i < vessel.parts.length; i++) {
     const part = vessel.parts[i]!;
@@ -383,11 +387,23 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
 /** Its law flies the craft by itself: it remembers, and the station has no direction for the vessel's own attitude hold, which would add to it else. */
 const answersItself = ({ def }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0 && !def.channels.some((c) => c.range === 'dir');
 
+/** Where a channel of a craft stands at whose stations nobody is. */
+function restOf(vessel: Vessel, profiles: Profiles, craft: number, channel: string): number {
+  for (const { craft: of, def } of vessel.parts) {
+    if (of !== craft) continue;
+    for (const { profile } of placesOf(def)) {
+      const c = profile === null ? undefined : profiles.get(profile)?.def.channels.find(({ id }) => id === channel);
+      if (c !== undefined) return valueOf(c, alone(c));
+    }
+  }
+  return 0;
+}
+
 /**
  * WHERE A MODULE'S CHANNEL STANDS, of the stations that have it: at the helm when that is of the module's own craft, else at a manned
- * one of the craft, else at the helm of another craft, else at one of the craft that was left set, else at rest. `helm`: the station
- * that steers; `lever`: what the vessel's own steering makes of a channel of the helm (its attitude hold among it), undefined for
- * any other. Not asked of a helm whose law flies by itself.
+ * one of the craft, else at the helm of another craft, else at one of the craft that was left set, else as where nobody is. `helm`: the
+ * station that steers; `lever`: what the vessel's own steering makes of a channel of the helm (its attitude hold among it), undefined
+ * for any other. Not asked of a helm whose law flies by itself.
  */
 export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRuntime | null, lever: (channel: string) => number | undefined): ChannelSource {
   return (at, channel) => {
@@ -400,7 +416,9 @@ export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRunt
         const profile = profileAt(part, s.station, profiles);
         const i = profile === null ? -1 : profile.def.channels.findIndex((c) => c.id === channel);
         if (i < 0) continue;
-        const value = valueOf(profile!.def.channels[i]!, s.applied[i]!);
+        const c = profile!.def.channels[i]!;
+        // (A car left with its lamps on stands on its brakes like any other. A plan has them itself.)
+        const value = valueOf(c, s.manned || s.goal !== null ? s.applied[i]! : alone(c) || s.applied[i]!);
         const own = part.craft === at.craft;
         if (s === helm) {
           steer = (answersItself(profile!) ? undefined : lever(channel)) ?? value;
@@ -409,6 +427,6 @@ export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRunt
         else if (own) left ??= value;
       }
     }
-    return mate ?? steer ?? left ?? lever(channel) ?? 0;
+    return mate ?? steer ?? left ?? lever(channel) ?? restOf(vessel, profiles, at.craft, channel);
   };
 }

@@ -15,11 +15,12 @@ import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
 import { afterCollisions, blast, queueBlast } from './breakage';
-import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll, stood, toldWith } from './carriers';
+import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll, settleHolds, stood, toldWith } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
+import { watchJoints } from './drives';
 import { IslandEnv } from './environment';
 import { blows, fixturesNear } from './fixtures';
 import { groundReady, terrainWork } from './ground';
@@ -37,7 +38,7 @@ import { begin, end, reportRecords } from './report';
 import { restGroup, ridersRest, wakeNow, wakeUnsupported } from './rest';
 import { keepForRewind } from './rewind';
 import { stepStations } from '../control/stations';
-import { channelsOf, controlsOf, helmFollowsLife, profilesOf, reseat, seatFor, updateSasHold } from './seats';
+import { channelsNow, channelsOf, controlsOf, helmFollowsLife, profilesOf, reseat, seatFor, updateSasHold } from './seats';
 import type { Surroundings } from './surroundings';
 import { following, followOps, shadowFrom, stepShadows } from './twins';
 import { watchThresholds } from './watch';
@@ -82,7 +83,7 @@ export function step(island: IslandImpl): AdvanceReport {
   if (island.tick % CONTROL_TICKS === 0) terrainWork(island);
   if (island.tick % CONTROL_TICKS === 0) {
     let at: Surroundings | null = null;
-    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref) => (at ??= around(island)).now(ref), CONTROL_TICKS * dt);
+    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref, ahead) => (at ??= around(island)).later(ref, ahead), CONTROL_TICKS * dt);
   }
   // The hold direction is the helm's: the seat of the member's pilot, members in slot order (never the order seats were made in).
   for (const rec of island.active) {
@@ -95,9 +96,11 @@ export function step(island: IslandImpl): AdvanceReport {
   if (follow) {
     for (const [rec, s] of island.shadows) {
       s.controls = controlsOf(island, rec);
+      s.channel = channelsNow(island, rec);
       s.seat = seatFor(island, rec);
     }
   }
+  settleHolds(island);
   layTracks(island);
   const groups = pairGroups(island);
   if (groups !== null) island.counters.contactPairs += groups.pairs.length;
@@ -393,6 +396,7 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
 /** Control-tick cadence, after the step: people, who go by what every vessel has done since; the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
 export function upkeep(island: IslandImpl): void {
   stepPersons(island);
+  watchJoints(island);
   checkFloor(island);
   fixturesNear(island);
   checkSoiIntegrated(island);

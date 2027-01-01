@@ -105,7 +105,7 @@ export function makeEnv(o: FakeEnvOptions = {}): FakeEnv {
     },
     surfaceKind: (dir: Vec3) => (o.ocean && terrain(dir) < (o.ocean.height ? o.ocean.height(dir, env.ut) : 0) ? 'water' : 'land'),
     surfaceFriction: o.friction ?? 0.8,
-    ocean: o.ocean ? { density: o.ocean.density, waterHeight: (dir: Vec3) => (o.ocean!.height ? o.ocean!.height(dir, env.ut) : 0) } : null,
+    ocean: o.ocean ? { density: o.ocean.density, waterHeight: (dir: Vec3) => (o.ocean!.height ? o.ocean!.height(dir, env.ut) : 0), level: 0, swell: [], calm: () => 1, toQuay: () => Infinity } : null,
     sunDir: { x: 1, y: 0, z: 0 },
     sunVisibility: 1,
     advance(dt: number): void {

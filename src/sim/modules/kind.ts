@@ -26,7 +26,8 @@
  * This file and the kinds' own import nothing at run time that imports the registry.
  */
 import type { ControlInputs } from '@/core/contracts/controls';
-import type { VehicleDef } from '@/core/contracts/defs';
+import type { SurfaceDef, VehicleDef } from '@/core/contracts/defs';
+import type { FormDef } from '@/core/contracts/form';
 import type { ActionOf, ChannelDecl, FieldDef, ModuleAction, ModuleDefBase, ModuleKinds, ModuleType } from '@/core/contracts/modules';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -170,8 +171,10 @@ export interface ModuleContext<F = unknown> {
   env: VesselEnvironment;
   /** The step's own figures: the air at its start, the throttle. */
   step: ModuleStep;
-  /** What wheels, feet and hooks ask for a surface. Null where nothing can be touched: outside the sub-stepped path. */
+  /** What wheels, feet, hooks and hulls ask for a surface or a device. Null where nothing is near that could be touched, and in `update`. */
   support: SupportWorld | null;
+  /** The surfaces by the number `support` gives them; null with it. */
+  surfaces: readonly SurfaceDef[] | null;
   /** In the contact phase the vessel's state in the sub-step, and the turn from the body-fixed frame to the inertial one then. */
   body: BodyState | null;
   qf: Quat;
@@ -213,6 +216,24 @@ export interface Effect {
   torque: Vec3;
   lag: number;
   min: number;
+}
+
+/** How far the weight a vessel feels may lean until it goes over what it stands on, as tangents of the angle. */
+export interface Tips {
+  side: number;
+  ahead: number;
+  astern: number;
+}
+
+/** What a module's vessel stands on by it. */
+export interface Stance {
+  /** The share of a load that holds sideways there. */
+  grip: number;
+  /** How its part goes over the surface, level with the vessel's centre of mass, in the axes of the part, m/s. */
+  over: Vec3;
+  /** Which way it goes when nobody steers, rad to starboard of the nose; and `Tips` to either side of that way, along it and against it. */
+  way: number;
+  tips: Tips;
 }
 
 /** All modules of a kind on a vessel at once. */
@@ -267,6 +288,12 @@ export interface KindSet {
   };
 }
 
+/** What a module has hold of: the module with number `module` of the part with the key `part`. */
+export interface Grip {
+  part: string;
+  module: number;
+}
+
 /** A kind by what its definition `D`, its state `S`, what `fit` returns `F` and its run-time record `R` are. */
 export interface ModuleKind<D extends ModuleDefBase, S extends { type: string }, F = unknown, R = NoRecord> {
   readonly type: string;
@@ -283,9 +310,13 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
   readonly createRuntime?: (def: D) => R;
   /** Every member of the state and of the record, and where each goes. */
   readonly fields: (def: D) => readonly FieldDef[];
-  /** What it shows of itself to form, look, sound and the near tier; `publish` writes the values from `at` on, in this order. */
-  readonly channels?: (def: D) => readonly ChannelDecl[];
-  readonly publish?: (def: D, state: S, out: Float64Array, at: number) => void;
+  /**
+   * What it shows of itself to form, look, sound and the near tier; `publish` writes the values from `at` on, in this order, as they are
+   * at a tick (Infinity: when what is under way has come to its end). Two kinds may move one joint: of a kind with one channel that
+   * another has named already, the value is the one that counts.
+   */
+  readonly channels?: (def: D, form: FormDef | null) => readonly ChannelDecl[];
+  readonly publish?: (def: D, state: S, out: Float64Array, at: number, tick: number, form: FormDef | null) => void;
   /** The state as the snapshot states it, changed in place on the copy; absent = as it is. */
   readonly view?: (copy: S, inAir: boolean) => void;
 
@@ -305,6 +336,12 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
   readonly forces?: (c: ModuleContext<F>, def: D, state: S, phase: Phase, out: ForceSink) => void;
   /** The points of `fit` the module stands on, whatever it asks of them itself: see `KindSet.feet`. */
   readonly feet?: (fit: F, visit: (probe: Probe, crushed: number) => void) => void;
+  /** The step had no surface near: what is left to do of the contact phase, for all of it at once. */
+  readonly aloft?: (c: ModuleContext<F>, def: D, state: S) => void;
+  /** For the laws: what the vessel stood on by this module at the end of its last step; false = on nothing that it knows of. */
+  readonly stance?: (vessel: Vessel, fit: F, def: D, state: S, out: Stance) => boolean;
+  /** For the laws: numbers of its build, by name (`AssistView.handling`). */
+  readonly handling?: (def: D) => Readonly<Record<string, number>>;
   /**
    * For the laws that fly the vessel: adds to `out` what a full throw of the module's input `input` would give. Asked between
    * steps, so it goes by the vessel as the last step left it (`vessel.aero`).
@@ -319,6 +356,12 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
    * in the rules' weight of a vessel's step already.
    */
   readonly work?: (def: D, state: S) => number;
+
+  // ---- others take hold of it, or it of others (../support/devices.ts)
+  /** The two marks of its part between which others find it. */
+  readonly device?: (def: D) => readonly [from: string, to: string];
+  /** What it has hold of, so that nobody else takes that; null = nothing. `lose`: somebody else had it first. */
+  readonly grip?: { readonly on: (state: S) => Grip | null; readonly lose: (state: S) => void };
 
   // ---- the vessel is stepped, all modules of the kind at once
   readonly set?: KindSet;
