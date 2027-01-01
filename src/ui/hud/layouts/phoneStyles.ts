@@ -179,5 +179,5 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .failed .actions { flex-wrap: wrap; gap: calc(8 * var(--pt)); margin-top: calc(10 * var(--pt)); }
 .hud[data-form].failed-state :is(.ph-strip, .ph-dial, .ph-cards, .ph-sheet) { visibility: hidden; }
 .hud[data-form] .help { display: none; }
-.hud[data-kind="interior"] .ph-dial, .hud.ph-noball .ph-dial { display: none; }
+.hud:is([data-kind="interior"], .no-craft, .ph-noball) .ph-dial { display: none; }
 `;
