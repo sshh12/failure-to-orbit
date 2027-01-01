@@ -268,6 +268,7 @@ const EVENT_TYPES: Record<SimEventType, true> = {
   engineIgnition: true,
   engineShutdown: true,
   clampsReleased: true,
+  clampsHeld: true,
   decoupled: true,
   fairingJettisoned: true,
   lesFired: true,

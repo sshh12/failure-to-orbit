@@ -137,6 +137,7 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
           for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'engine') m.active = false;
           craft.pending = craft.pending.filter((pa) => pa.stageIndex !== stageIndex);
           if (stageIndex >= 0) craft.nextStage = stageIndex;
+          ctx.events.push({ type: 'clampsHeld', ut: ctx.ut, vesselId: vessel.id });
           break;
         }
       }

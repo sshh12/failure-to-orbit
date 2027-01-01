@@ -45,6 +45,8 @@ describe('launch clamps', () => {
     const low = run(v, env, 4, controls({ throttle: 0.5 }));
     expect(count(low.events, 'engineIgnition')).toBe(9);
     expect(count(low.events, 'clampsReleased')).toBe(0);
+    // (Whoever pressed is told: on the screen nothing else happened.)
+    expect(count(low.events, 'clampsHeld')).toBe(1);
     expect(low.spawned).toHaveLength(0);
     expect(v.hold?.kind).toBe('clamps');
     expect(v.crafts[0]!.nextStage).toBe(0);
@@ -61,6 +63,7 @@ describe('launch clamps', () => {
     expect(v.hold?.kind).toBe('clamps');
     const go = run(v, env, 0.2, controls({ throttle: 1 }));
     expect(count(go.events, 'clampsReleased')).toBe(1);
+    expect(count(early.events, 'clampsHeld') + count(go.events, 'clampsHeld')).toBe(0);
     expect(v.hold).toBeNull();
     expect(go.spawned).toHaveLength(1);
     const clamps = go.spawned[0]!;

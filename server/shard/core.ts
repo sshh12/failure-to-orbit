@@ -175,6 +175,7 @@ const WAIT_WORTH_A_LINE_MS = 100;
 const PASS_WORTH_A_LINE_MS = 1000;
 /** How many of an account's newest lever samples are remembered by the host's number (five seconds of sixty a second: the input buffer's span). */
 const HOST_SEQS_KEPT = 300;
+type ActAnswer = Extract<FromShard, { t: 'cmd' }>;
 /** How many accounts the count of refused messages is kept for (`ShardCore.refuseClient`): emptied past it. */
 const CLIENT_REFUSALS_KEPT = 4096;
 /**
@@ -311,6 +312,8 @@ export class ShardCore {
   private readonly inputCounts = { applied: 0, noSession: 0, noSeat: 0, acksTold: 0, droppedQueued: 0, ackedThenDropped: 0, droppedCommands: 0 };
   /** Per account, the host's number of each command the island queued for its stamp -> the client's `cmdId`, and whether it still waits for its answer (the newest). */
   private readonly hostCmds = new Map<string, Map<number, { cmdId: number; awaited: boolean }>>();
+  /** Per account, the acts its session (`token`) has given and what each was answered (null: not yet), the newest. A line that broke before the answer has them sent again, and pressed once is done once. */
+  private readonly actsTaken = new Map<string, { token: string; answers: Map<number, ActAnswer | null> }>();
   /** Per account, the host's number of each lever sample the island took -> the client's own number of it (the newest `HOST_SEQS_KEPT`). */
   private readonly hostSeqs = new Map<string, Map<number, number>>();
   /** The client's number of the newest sample of its hands that was dealt with, whatever came of it. */
@@ -894,6 +897,7 @@ export class ShardCore {
       else if (up - at >= graceMs) {
         this.hostSeqs.delete(accountId);
         this.hostCmds.delete(accountId);
+        this.actsTaken.delete(accountId);
         this.accountsGone.delete(accountId);
       }
     }
@@ -1026,20 +1030,31 @@ export class ShardCore {
     const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? '';
     if (vesselId === '' && !this.host.walks(s.accountId)) return this.answer(s, m.cmdId, 'You are not in the world yet');
     let cmds = this.hostCmds.get(s.accountId);
-    // (Sent again over a new socket while it still waits for its tick.)
-    if (cmds && [...cmds.values()].some((c) => c.cmdId === m.cmdId && c.awaited)) return;
+    let taken = this.actsTaken.get(s.accountId);
+    if (taken?.token !== s.token) this.actsTaken.set(s.accountId, (taken = { token: s.token, answers: new Map() }));
+    const before = taken.answers.get(m.cmdId);
+    if (before !== undefined) return before === null ? undefined : this.gate.hold({ ...before, session: s.n });
+    taken.answers.set(m.cmdId, null);
+    if (taken.answers.size > HOST_SEQS_KEPT) taken.answers.delete(taken.answers.keys().next().value!);
     this.flown(s);
     const answer = this.host.input(s.accountId, { kind: 'act', vesselId, station: m.station, action: m.action, arg: m.arg }, m.tick);
     const r = commandResultOf(m.cmdId, answer);
     const awaited = r.ok && answer.awaited;
     // (What is only judged at its tick is answered then: nobody is told that it was done before it was.)
-    if (!awaited) this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: r.ok, appliedTick: r.appliedTick, reason: r.reason, alternative: r.alternative });
+    if (!awaited) this.answerAct(s, { t: 'cmd', session: s.n, cmdId: m.cmdId, ok: r.ok, appliedTick: r.appliedTick, reason: r.reason, alternative: r.alternative });
     // (One the island queued for its stamp: the host's number of it, for what the universe may still tell of it.)
     if (r.ok && answer.fate === 'queued') {
       if (!cmds) this.hostCmds.set(s.accountId, (cmds = new Map()));
       cmds.set(answer.seq, { cmdId: m.cmdId, awaited });
       if (cmds.size > HOST_SEQS_KEPT) cmds.delete(cmds.keys().next().value!);
     }
+  }
+
+  /** An act is answered, and the answer kept for a session that asks again. The later word on one act is the truth. */
+  private answerAct(s: ShardSession, answer: ActAnswer): void {
+    const taken = this.actsTaken.get(s.accountId);
+    if (taken?.token === s.token && taken.answers.has(answer.cmdId)) taken.answers.set(answer.cmdId, answer);
+    this.gate.hold(answer);
   }
 
   /**
@@ -1591,7 +1606,8 @@ export class ShardCore {
         const cmds = this.hostCmds.get(s.accountId);
         const cmd = cmds?.get(c.seq);
         cmds?.delete(c.seq);
-        if (cmd?.awaited) this.gate.hold({ t: 'cmd', session: s.n, cmdId: cmd.cmdId, ok: c.ok, appliedTick: c.ok ? c.tick : null, reason: c.ok ? null : (c.reason ?? 'Refused'), alternative: null });
+        // (Of one that was answered when it was queued, only that nothing came of it.)
+        if (cmd !== undefined && (cmd.awaited || !c.ok)) this.answerAct(s, { t: 'cmd', session: s.n, cmdId: cmd.cmdId, ok: c.ok, appliedTick: c.ok ? c.tick : null, reason: c.ok ? null : (c.reason ?? 'Refused'), alternative: null });
       }
       const dropped = this.stream.dropped(s.accountId);
       if (dropped.length === 0) continue;
@@ -1602,7 +1618,7 @@ export class ShardCore {
         if (cmdId !== undefined) {
           cmds!.delete(d.seq);
           this.inputCounts.droppedCommands++;
-          this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: false, appliedTick: null, reason: d.reason === 'station' ? 'You sat down elsewhere before it was done' : 'The craft left its island before it was done', alternative: null });
+          this.answerAct(s, { t: 'cmd', session: s.n, cmdId, ok: false, appliedTick: null, reason: d.reason === 'station' ? 'You sat down elsewhere before it was done' : 'The craft left its island before it was done', alternative: null });
           continue;
         }
         const seq = seqs?.get(d.seq);
