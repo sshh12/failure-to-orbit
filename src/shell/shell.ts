@@ -52,7 +52,7 @@ import * as M from './screensMore';
 import { grantedRequest } from './pads';
 import { newStart, startScreen, startTitle } from './startScreen';
 import { createSpawnFlow, padIsBooked, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
-import type { ComesIn, FlightEnd, ShellDeps, ShellSession } from './types';
+import type { ComesIn, FlightEnd, ShellDeps, ShellSession, WatchedFrom } from './types';
 
 /** The HUD's text refresh rate: live text on the menu changes at most this often (frontend-ux 4.11). */
 const TEXT_HZ = 10;
@@ -818,6 +818,22 @@ export function createShell(deps: ShellDeps): Shell {
     deps.intent({ kind: 'comeIn', place: to.place, name: to.name });
     send({ type: 'comeIn' });
   };
+  const watch = (from: WatchedFrom, name: string): void => {
+    if (!linkUp()) {
+      setNote(deps.identity?.callsign() === null ? 'Choose a callsign first: press Launch' : 'The universe cannot be reached now');
+      return;
+    }
+    // (The line that only looks on is another one: nothing waits on it.)
+    if (padInTheWay('Looking on gives that pad up.', 'Give it up and look', () => watch(from, name))) return;
+    if (lobbyFlow.pending()) {
+      setNote('Your launch request waits. Leave it first.');
+      return;
+    }
+    resumeName = name;
+    transitRequest = null;
+    deps.intent({ kind: 'watch', from, name });
+    send({ type: 'comeIn' });
+  };
   /** From the first press to the place the page was opened for, by way of the callsign where there is none. */
   const leadOn = (): void => {
     const st = machine.state();
@@ -933,6 +949,7 @@ export function createShell(deps: ShellDeps): Shell {
     startPractice: () => startPractice(machine.state().main === 'hub' && machine.state().tab === 'hangar' ? 'pad' : 'vehicle'),
     linkUp,
     resume,
+    watch,
     modal: (spec) => openModal(spec),
     note: setNote,
     transitStatus: () => transitText,

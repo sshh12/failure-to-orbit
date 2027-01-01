@@ -1016,8 +1016,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return at === null || !this.defs.bodies[at.bodyId]!.terrain || this.policy.isFinalAt(at.bodyId, at.dir);
   }
 
-  /** The place under the craft that is flown, near the ground, or under the player on their feet; null = none. */
+  /** The place under the craft that is flown, near the ground, or under the player on their feet, or under whoever looks on; null = none. */
   whereabouts(): { bodyId: string; dir: Vec3 } | null {
+    if (this.onlooker) return this.onlooker.over(REGION_CEILING);
     if (this.onFoot) return this.oneself.over();
     if (this.view.empty || !this.replica.island) return null;
     const s = this.view.subject();
@@ -1668,6 +1669,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const before = onlooker.tick;
     if (!onlooker.advance()) return;
     this.link.viewing.say();
+    this.regions.keep('craft', this.whereabouts());
     this.stepCount = onlooker.tick;
     this.revision++;
     // (What burns leaves its conic all the time; what coasts is measured anew with every sample, and once a second is enough.)

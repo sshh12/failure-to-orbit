@@ -92,6 +92,7 @@ import type { NavballRendererImpl } from '../navball/navballRenderer';
 import { AttrSlot, bar, classFlag, el, FillSlot, Flag, hiddenFlag, hudButton, INTERACTIVE_ATTR, RevealSlot, TextSlot, ToneSlot } from './dom';
 import { DOCKING_CSS } from './docking';
 import { createPlaceHud, PLACE_CSS, type PlaceView } from './place';
+import type { CameraReading } from './registry';
 import type { FriendsHud } from './friends';
 import { FRIENDS_CSS } from './friendsStyles';
 import { HUD_CSS, HUD_STYLE_ID } from './hudStyles';
@@ -864,6 +865,7 @@ export function createHud(opts: HudOptions): HudImpl {
   const helpClass = classFlag(root, 'help-open');
 
   const place = createPlaceHud();
+  let flownCamera: CameraReading | null = null;
   const noCraft = classFlag(root, 'no-craft');
   root.append(tc, tr, lcol, rcol, bottom, place.root, failed, help);
   const { friends } = opts;
@@ -1499,7 +1501,7 @@ export function createHud(opts: HudOptions): HudImpl {
       node.start.set(nbv.startIn);
       nodeDvTone.set(nbv.insufficient ? 'warning' : 'accent');
     }
-    const c = { s, defs, viewer: s.viewer ?? null };
+    const c = { s, defs, viewer: s.viewer ?? null, camera: flownCamera };
     phone.read(c);
     place.read(c);
   }
@@ -1714,6 +1716,7 @@ export function createHud(opts: HudOptions): HudImpl {
     setKeyHelp,
     setPlace(v) {
       noCraft.set(!v.craft);
+      flownCamera = v.camera ?? null;
       place.show(v);
     },
     landingTargetRows: () => ltCurrentRows,

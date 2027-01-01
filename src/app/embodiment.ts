@@ -1,7 +1,7 @@
 /**
  * WHERE THE PLAYER IS in the flight and what they do there: the flight's cameras and the hand-over from the menu's, the map
- * that is worked with the pointer, the controls of the place they are at (handPlace.ts: a ship, a wheel, their own feet),
- * and what helps them fly - the guide and autopilot (assist.ts), the pilots they meet (friends.ts), docking (docking.ts).
+ * that is worked with the pointer, the controls of the place they are at (handPlace.ts: a ship, a wheel, their own feet, a
+ * camera: lookingOn.ts), and what helps them fly - the guide and autopilot (assist.ts), the pilots they meet (friends.ts), docking (docking.ts).
  *
  * The HUD draws what these say (hudPart.ts); without this part a flight has no view and nobody at its controls.
  */
@@ -11,7 +11,7 @@ import type { CameraState } from '@/core/contracts/render';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { MapUpdateResult } from '@/core/contracts/ui';
 import { followedVesselOf, partKey } from '@/core/access/snapshotAccess';
-import { buildAudioListener, buildLodObservers, createChaseRig, createCockpitRig, createFollowRig, createMapRig, createPortRig, createStationRig, createViewManager, createWalkRig, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
+import { buildAudioListener, buildLodObservers, createChaseRig, createCockpitRig, createFollowRig, createMapRig, createPortRig, createStationRig, createViewManager, createWalkRig, looksOn, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import type { Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createFlightController, NO_AXES, type FlightController, type HandSeat, type PushAxis } from '@/input';
@@ -27,6 +27,7 @@ import { goalAssist } from './goalDesk';
 import type { Seat } from './handPlace';
 import { handOverPresented, type StartView } from './handOverView';
 import { joinLink } from './joinLink';
+import { createLookingOn, FIRST_SPEED, type LookingOn } from './lookingOn';
 import { mixAbout } from './poseMath';
 import { seatName } from './seat';
 
@@ -73,6 +74,8 @@ export interface Embodiment extends GamePart {
   readonly chase: ChaseRig;
   readonly cockpit: CockpitRig;
   readonly map: ReturnType<typeof createMapRig>;
+  /** The camera of whoever only looks on. */
+  readonly lookingOn: LookingOn;
   /** What the map made of the pointer in this frame. */
   readonly pointed: MapUpdateResult;
   /** Where the hands are; null before the first frame. */
@@ -169,7 +172,8 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const cockpit = createCockpitRig({ defs });
   const map = createMapRig({ defs, aspect: () => canvas.clientWidth / Math.max(1, canvas.clientHeight) });
   const air: AirOfBody = (body, height) => atmosphereAt(body, height).pressure;
-  const views = createViewManager([chase, cockpit, createPortRig({ defs }), createStationRig({ defs }), createWalkRig({ defs }), createFollowRig({ defs }), map], { defs, terrain, air, initialMode: settings.view });
+  const lookingOn = createLookingOn({ defs, ...(terrain ? { terrain } : {}), look: (view) => link?.session?.look(view), notify: g.notify });
+  const views = createViewManager([chase, cockpit, createPortRig({ defs }), createStationRig({ defs }), createWalkRig({ defs }), createFollowRig({ defs }), ...lookingOn.rigs, map], { defs, terrain, air, initialMode: settings.view });
   /** What the pointer did in the map in this frame. */
   let pointed = NO_MAP;
   let wasTaken = false;
@@ -298,6 +302,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     chase,
     cockpit,
     map,
+    lookingOn,
     get pointed() {
       return pointed;
     },
@@ -336,6 +341,13 @@ export function createEmbodiment(g: GameScene): Embodiment {
     },
     input(f) {
       const s = g.snapshot();
+      if (seat?.kind === 'watcher') {
+        const { hands: h } = f.input;
+        if (h.mode !== '' && handsOf !== seat.place.number) input.hands.set('view.speed', FIRST_SPEED);
+        lookingOn.hands(f.inMenu ? { view: {}, page: [] } : h, g.view?.camera ?? null, s, views);
+        // (Next is the camera's own.)
+        f.input = { ...f.input, pressed: new Set([...f.input.pressed].filter((a) => a !== 'cycleTarget')) };
+      }
       if (!f.inMenu) f.input = friends.input(f.input, s, f.now / 1000);
       const { ui, hands: h } = f.input;
       if (h.mode !== '') handsOf = seat?.place.number ?? 0;
@@ -408,7 +420,13 @@ export function createEmbodiment(g: GameScene): Embodiment {
         // (The hands hear with the next frame that the map has the pointer: what began on a handle of it turns no view.)
         const { yaw, pitch, zoom } = pointed.consumed && !wasTaken ? NEUTRAL_CAMERA_INPUT : f.input.hands.look;
         const { bodyId, vesselId } = pointed.focus ?? {};
+        if (seat?.kind === 'watcher' && (vesselId || bodyId)) {
+          const vessel = vesselId ? s.vessels.find((v) => v.id === vesselId) : undefined;
+          // (Of one that is far off only its name on the map is known, which is that of the craft it began as.)
+          lookingOn.choose(vesselId ? { kind: 'craft', craft: vessel?.crafts[0]?.id ?? vesselId } : { kind: 'body', body: bodyId! }, vessel?.name ?? 'That ship', s, views);
+        }
         g.view = views.update(s, { yaw, pitch, zoom, ...(bodyId ? { focusBodyId: bodyId } : {}), ...(vesselId ? { focusVesselId: vesselId } : {}) }, f.realDt, f.input.pressed);
+        if (seat?.kind === 'watcher') lookingOn.tell(s, views, f.realDt);
         if (hand) g.view = handedOver(hand, g.view, f.realDt);
       }
       wasTaken = pointed.consumed;
@@ -426,12 +444,19 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const s = g.snapshot();
       if (s.readouts.leverClosed) controller.setThrottle(0);
       // (The guide and the autopilot are for ships: there is none for a wheel, or for two feet.)
-      assist.update(s, f.realDt, !f.inMenu && !pilotFlies() && seat?.kind !== 'station' && seat?.kind !== 'body');
+      assist.update(s, f.realDt, !f.inMenu && !pilotFlies() && (seat === null || seat.kind === 'craft' || seat.kind === 'none'));
       friends.update(s, f.now / 1000, !f.inMenu);
       if (!f.menuCamera) docking.update(s, f.now / 1000);
     },
     handOver(from, seconds, arrived, startView) {
       const s = g.snapshot();
+      if (looksOn(s)) {
+        const { watches, name } = g.seat ?? {};
+        views.offer(defs.schemes!['observer']!.views.map((x) => x.rig), s);
+        lookingOn.begin(from, watches ?? null, name ?? '', s, views);
+        arrived();
+        return;
+      }
       // Where the view goes is the vessel it follows: the seat's craft from the frame the seat is taken.
       const v = followedVesselOf(s);
       views.offer(g.places.craft.views.map((x) => x.rig), s);

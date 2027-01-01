@@ -27,7 +27,7 @@ import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
 import { formatEstimate, ordinal, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
-import type { HeroSubject, ShellDeps, ShellSession } from './types';
+import type { HeroSubject, ShellDeps, ShellSession, WatchedFrom } from './types';
 
 /** A prompt of the bottom bar: the menu action, the words, and what a click on it does. */
 export interface PromptEntry {
@@ -158,6 +158,8 @@ export interface ScreenCtx {
   startPractice(): void;
   /** Resume one of the account's ships: the flight to wherever it is (its name is the player's string, shown on the way). */
   resume(vesselId: string, name: string): void;
+  /** Only look on, from a craft or a pad. */
+  watch(from: WatchedFrom, name: string): void;
   /** True when the lobby's link carries the live flow (launch, resume, rename, abandon). */
   linkUp(): boolean;
   modal(spec: ModalSpec): void;
@@ -498,6 +500,13 @@ export function inviteFriends(ctx: ScreenCtx): void {
   );
 }
 
+/** To the first pad of the first site, as somebody who only looks. */
+function lookAround(ctx: ScreenCtx): void {
+  const site = sitesIn(ctx.deps.defs)[0];
+  const pad = site?.pads[0];
+  if (pad) ctx.watch({ site: site.id, pad: pad.id }, site.name);
+}
+
 export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(deps.defs.shown);
@@ -521,7 +530,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx)), deps.crews ? button('crews', 'Crews', () => deps.crews!.open()) : null) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx)), deps.crews ? button('crews', 'Crews', () => deps.crews!.open()) : null, deps.spectate ? button('look-around', 'Look around', () => lookAround(ctx)) : null) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();

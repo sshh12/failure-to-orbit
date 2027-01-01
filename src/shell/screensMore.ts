@@ -159,8 +159,6 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const why = el('p', 'sh-body', '');
   const block = el('p', 'sh-body sh-dim', '');
   const facts = el('p', 'sh-body sh-dim', '');
-  // "Show on the map" is offered only where a host answers it (review 2, N14: a button and a key that did nothing).
-  const canTrack = deps.spectate?.ship === true;
   const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up for good.');
   const owners = el('div', 'sh-seg');
   const ownerGroup = el('div', 'sh-group', el('div', 'sh-label', 'Whose it is'), owners);
@@ -184,11 +182,11 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       }),
     );
   };
-  const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(canTrack ? [button('ship-track', 'Show on the map', () => void track(), deps.keys.label('KeyF'))] : []));
+  const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(deps.spectate ? [button('ship-track', 'Watch', () => void track(), deps.keys.label('KeyF'))] : []));
   const track = (): boolean => {
     const s = selected();
     if (!s) return false;
-    deps.intent({ kind: 'trackShip', vesselId: s.vesselId });
+    ctx.watch({ craft: s.craftId }, s.name);
     return true;
   };
   const harm = el('p', 'sh-body sh-warn');
@@ -329,10 +327,10 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       // A craft that is gone offers nothing but the way back.
       if (!s || goneId !== null) return [{ action: 'menu:back', text: 'Back' }];
       const can = blockOf(s) === null;
-      return [...(can ? [{ action: 'menu:activate', text: 'Fly' }] : []), ...(ctx.linkUp() && may(s, 'edit') ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(canTrack ? [{ action: 'menu:secondary', text: 'Map' }] : []), { action: 'menu:back', text: 'Back' }];
+      return [...(can ? [{ action: 'menu:activate', text: 'Fly' }] : []), ...(ctx.linkUp() && may(s, 'edit') ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(deps.spectate ? [{ action: 'menu:secondary', text: 'Watch' }] : []), { action: 'menu:back', text: 'Back' }];
     },
     // The keys of a ship act on the selected ship, never while the focus is on a craft that is gone.
-    actions: { 'menu:secondary': () => canTrack && goneId === null && track(), 'menu:edit': () => goneId === null && rename(), 'menu:remove': () => goneId === null && abandon() },
+    actions: { 'menu:secondary': () => deps.spectate === true && goneId === null && track(), 'menu:edit': () => goneId === null && rename(), 'menu:remove': () => goneId === null && abandon() },
     focus: ctx.sel.shipId ? `ship-${ctx.sel.shipId}` : removed[0] ? `gone-${removed[0].craftId}` : undefined,
     hero: () => ({ subject: 'earth' }),
     key: () => `${unsaid()}${shipsNow().map((s) => `${s.vesselId}:${s.name}:${sharedOf(s.vesselId)?.ownerId ?? ''}`).join('|')}#${removedNow().map((r) => `${r.craftId}:${r.boardable}`).join('|')}`,

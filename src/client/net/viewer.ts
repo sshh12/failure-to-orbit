@@ -139,6 +139,15 @@ export class Onlooker {
     return drawn?.bodyId ?? (this.last !== null && this.last.craft === craftOfView(view) ? this.last.bodyId : null);
   }
 
+  /** The place of a body below whoever looks, lower than `ceiling` over its radius, m; null: there is none. */
+  over(ceiling: number): { bodyId: string; dir: Vec3 } | null {
+    const view = this.h.view();
+    const free = view.mode === 'free' && view.frame.kind !== 'part' ? { bodyId: view.frame.body, p: v3.fromTuple(view.pos), turns: view.frame.kind === 'body', ut: utOfTick(this.tick) } : null;
+    const at = free ?? (this.last !== null && this.last.craft === craftOfView(view) ? { bodyId: this.last.bodyId, p: this.last.r, turns: false, ut: this.last.ut } : null);
+    if (at === null || v3.len(at.p) >= this.h.frames.info(at.bodyId).radius + ceiling) return null;
+    return { bodyId: at.bodyId, dir: at.turns ? v3.normalize(at.p) : quat.rotateInv(this.h.frames.orientAt(at.bodyId, at.ut), v3.normalize(at.p)) };
+  }
+
   /** Who looks, and from where, in the picture `s`. */
   snapshot(s: SimSnapshot): ViewerSnapshot {
     const view = this.h.view();
