@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import { DEG } from '@/core/math/scalar';
 import { hashLibrary } from '@/core/defs/hash';
+import { v3 } from '@/core/math/vec3';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { createRegionHeights } from '@/terrain/region';
 import type { FlightEnd } from '@/shell';
@@ -53,9 +54,9 @@ async function standing() {
 
   region.standOn(firmPlace(defs, bodyId, dirFromLatLon(location.latDeg * DEG, location.lonDeg * DEG), () => LEVEL));
   await until(world, () => page.seatedIn(null) !== null, 2, { each });
-  shown = page.session;
-  page.shown(shown);
-  return { world, page, ends, each, online, account: service.tables.account[0]!.id };
+  const show = (session: UniverseLink['session']): void => page.shown((shown = session));
+  show(page.session);
+  return { world, page, show, ends, each, online, account: service.tables.account[0]!.id };
 }
 
 /** The server is gone for longer than a session is kept: it is another one that finds them there. `back`: done before anybody can reach it again. */
@@ -92,4 +93,36 @@ it('somebody who cannot be let in again is told that and why, and nothing of a s
   await goneAWhile(s, () => void s.world.server.u.account(s.account).cooldowns.set('enter', s.world.server.u.up + 3_600_000));
   expect(s.world.server.u).not.toBe(u);
   expect(s.ends).toEqual([{ cause: 'notLetIn', craftName: 'quay', reason: expect.stringContaining('You came in a moment ago') }]);
+}, 60_000);
+
+it('somebody who only looks on for a while sees a ship of theirs from outside, and comes in again where they were', async () => {
+  const s = await standing();
+  const { world, page, show, ends, each, online, account } = s;
+  const where = world.server.u.present!.whereIs(account)!;
+  const { vesselId } = await world.server.addScenarioCraft('qa-leo', account, { seated: false });
+  void page.universe.detach();
+  page.fly(null);
+  show(null);
+  const before = page.session;
+  page.watch();
+  await until(world, () => online() && page.seatedIn(null) !== null, 5, { each });
+  const view = page.session!;
+  expect(view).not.toBe(before);
+  show(view);
+  view.look({ mode: 'follow', craft: vesselId });
+  await until(world, () => view.snapshot().followedVesselId === vesselId, 5, { each });
+  expect(view.snapshot().viewer).toMatchObject({ mode: 'follow', person: null, station: null });
+
+  show(null);
+  page.takeBack();
+  await until(world, () => online() && page.session !== null && page.session !== view, 5, { each });
+  let said: unknown = null;
+  void page.universe.enter({ kind: 'last' }).then((r) => (said = r));
+  await until(world, () => said !== null, 5, { each });
+  expect(said).toMatchObject({ ok: true });
+  page.fly({ vesselId: null, name: 'quay' });
+  await until(world, () => page.seatedIn(null) !== null, 5, { each });
+  expect(page.session!.snapshot().viewer).toMatchObject({ person: { mode: 'stand' } });
+  expect(v3.dist(world.server.u.present!.whereIs(account)!.p, where.p)).toBeLessThan(1);
+  expect(ends).toEqual([]);
 }, 60_000);

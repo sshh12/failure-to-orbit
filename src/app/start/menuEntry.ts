@@ -17,7 +17,7 @@ import { keyCodesOf, keyHelpEntries } from '@/input/bindings';
 import { MENU_BINDINGS, TRANSIT_BINDINGS, type InputContextName } from '@/input/contexts';
 import { keyCap } from '@/input/labels';
 import { joinScheme } from '@/input/schemes';
-import { createShell, loadShellFonts, pageStorage, type BootStep, type ComesIn, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession } from '@/shell';
+import { createShell, loadShellFonts, pageStorage, type BootStep, type ComesIn, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession, type WatchedFrom } from '@/shell';
 import type { MenuFacts } from '@/shell/facts';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
 import type { ComeBack, FlightBefore } from '../comeBack';
@@ -64,6 +64,8 @@ export interface AskedWay {
   answer: Promise<{ ok: true } | { ok: false; reason: string }>;
   /** The server has let them in. */
   there: boolean;
+  /** They only look on, from this. */
+  watches?: WatchedFrom;
 }
 
 /** What the program does for the menu from the moment it is there. */
@@ -75,6 +77,8 @@ export interface MenuProgram {
   focusMoved(vehicleId: string | null, siteId: string | null, padId: string | null): void;
   /** The player has the seat of this craft of the shared universe, or (null) is there on foot. */
   takeSeat(vesselId: string | null, name: string): void;
+  /** The player only looks on, from there. */
+  watch(from: WatchedFrom, name: string): void;
   /** The ground of this place is asked for now. */
   goingTo(place: string): void;
   leaveSeat(): void;
@@ -223,7 +227,16 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   const focusMoved = (vehicleId: string | null, siteId: string | null, padId: string | null): void => program?.focusMoved(vehicleId !== null && facts.library.shown.includes(vehicleId) ? vehicleId : null, siteId, padId);
   /** (The link asks for the seat again by itself when the server comes back as another: it is told whose it is at once.) */
   const takeSeat = (vesselId: string | null, name: string): void => (program ? program.takeSeat(vesselId, name) : link?.fly({ vesselId, name }));
-  const letGo = (): void => (program ? program.leaveSeat() : link?.fly(null));
+  const isLetIn = (way: AskedWay): void => {
+    if (!way.watches) takeSeat(way.vesselId, way.name ?? 'Your ship');
+    else if (program) program.watch(way.watches, way.name ?? '');
+    else link?.watch();
+  };
+  const letGo = (way: AskedWay | null): void => {
+    if (program) program.leaveSeat();
+    else if (way?.watches) link?.takeBack();
+    else link?.fly(null);
+  };
 
   const setOut = (way: AskedWay): void => {
     meanwhile.way = way;
@@ -237,7 +250,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
         if (stage || meanwhile.way !== way) return;
         if (r.ok) {
           way.there = true;
-          takeSeat(way.vesselId, way.name ?? 'Your ship');
+          isLetIn(way);
         } else refused(r.reason);
       },
       (e: unknown) => refused(e instanceof Error ? e.message : String(e)),
@@ -251,13 +264,14 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     if (place !== null) program?.goingTo(place);
     setOut({ vesselId: null, place, name, answer: lobby.universe.enter(place === null ? { kind: 'last' } : { kind: 'place', place }), there: false });
   };
+  const watch = ({ from, name }: Extract<ShellIntent, { kind: 'watch' }>): void => setOut({ vesselId: null, place: null, name, answer: Promise.resolve(trouble === null ? { ok: true } : { ok: false, reason: trouble }), there: false, watches: from });
   const turnBack = (): void => {
     const { launch, way } = meanwhile;
     if (!launch && !way) return;
     meanwhile.launch = null;
     meanwhile.way = null;
-    letGo();
-    if (way?.vesselId === null) void leaveSeat(lobby.universe, report);
+    letGo(way);
+    if (way?.vesselId === null && !way.watches) void leaveSeat(lobby.universe, report);
     if (launch && launch.vesselId !== null) void leaveSeat(universeOf(launch), report);
   };
 
@@ -306,6 +320,9 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       case 'comeIn':
         comeIn(i);
         return;
+      case 'watch':
+        watch(i);
+        return;
       case 'motion':
         meanwhile.reduced = i.reduced;
         return;
@@ -349,6 +366,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     settings,
     identity: link?.identity ?? null,
     takeBack: () => link?.takeBack(),
+    ...(link ? { spectate: true } : {}),
     capacityReport: () => null,
     wallNow: () => Date.now(),
     captured: () => program?.captured() ?? document.fullscreenElement !== null,
@@ -391,7 +409,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   const update = (realDt: number): void => {
     const { launch, way } = meanwhile;
     if (!stage && (launch || way)) {
-      const words = way ? joiningWords(way.vesselId) : launch!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
+      const words = way ? joiningWords(way.vesselId, way.watches !== undefined) : launch!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
       shell.transitStatus(launch?.autopilot ? `${words} · The autopilot flies from the pad` : words, true);
     }
     shell.update(realDt);
@@ -435,7 +453,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       } else if (frame) focusMoved(frame.vehicleId, frame.siteId, frame.padId);
       const place = way ? way.place : (opensAt?.place ?? null);
       if (place !== null) p.goingTo(place);
-      if (way?.there) p.takeSeat(way.vesselId, way.name ?? 'Your ship');
+      if (way?.there) isLetIn(way);
     },
     enter(s) {
       stage = s;

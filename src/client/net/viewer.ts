@@ -139,6 +139,22 @@ export class Onlooker {
     return drawn?.bodyId ?? (this.last !== null && this.last.craft === craftOfView(view) ? this.last.bodyId : null);
   }
 
+  /** The place of a body below whoever looks, lower than `ceiling` over its radius, m, and the one that is below them in `lead` seconds; null: there is none. */
+  over(ceiling: number, lead = 0): { bodyId: string; dir: Vec3; ahead: Vec3; height: number } | null {
+    const view = this.h.view();
+    const free = view.mode === 'free' && view.frame.kind !== 'part' ? { bodyId: view.frame.body, p: v3.fromTuple(view.pos), v: v3.fromTuple(view.vel), turns: view.frame.kind === 'body', ut: utOfTick(this.tick) } : null;
+    const { last } = this;
+    const at = free ?? (last !== null && last.craft === craftOfView(view) ? { bodyId: last.bodyId, p: last.r, v: last.v, turns: false, ut: last.ut } : null);
+    if (at === null) return null;
+    const height = v3.len(at.p) - this.h.frames.info(at.bodyId).radius;
+    if (height >= ceiling) return null;
+    const below = (seconds: number): Vec3 => {
+      const up = v3.normalize(v3.addScaled(at.p, at.v, seconds));
+      return at.turns ? up : quat.rotateInv(this.h.frames.orientAt(at.bodyId, at.ut + seconds), up);
+    };
+    return { bodyId: at.bodyId, dir: below(0), ahead: below(lead), height };
+  }
+
   /** Who looks, and from where, in the picture `s`. */
   snapshot(s: SimSnapshot): ViewerSnapshot {
     const view = this.h.view();

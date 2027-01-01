@@ -3,7 +3,7 @@
  * to press for it. Plain: three numbers and a line at the foot of the picture. A ship keeps its own instruments and gets the line above them.
  */
 import { el, hiddenFlag, TextSlot, ToneSlot } from './dom';
-import { readInstruments, type InstrumentContext, type Shown } from './registry';
+import { readInstruments, type CameraReading, type InstrumentContext, type Shown } from './registry';
 
 /** What Use does here. */
 export interface UseView {
@@ -22,6 +22,8 @@ export interface PlaceView {
   /** The instruments, by name. */
   strip: readonly string[];
   use: UseView | null;
+  /** Of a camera that flies by itself: how it goes. */
+  camera?: CameraReading | null;
 }
 
 const READINGS = 3;

@@ -11,6 +11,7 @@
 import type { LaunchSiteDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type BoardAccess, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
+import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { flyableShips, ownShips } from '@/core/crews';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
@@ -27,7 +28,7 @@ import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
 import { formatEstimate, ordinal, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
-import type { HeroSubject, ShellDeps, ShellSession } from './types';
+import type { HeroSubject, ShellDeps, ShellSession, WatchedFrom } from './types';
 
 /** A prompt of the bottom bar: the menu action, the words, and what a click on it does. */
 export interface PromptEntry {
@@ -158,6 +159,8 @@ export interface ScreenCtx {
   startPractice(): void;
   /** Resume one of the account's ships: the flight to wherever it is (its name is the player's string, shown on the way). */
   resume(vesselId: string, name: string): void;
+  /** Only look on, from a craft or a pad. */
+  watch(from: WatchedFrom, name: string): void;
   /** True when the lobby's link carries the live flow (launch, resume, rename, abandon). */
   linkUp(): boolean;
   modal(spec: ModalSpec): void;
@@ -498,6 +501,13 @@ export function inviteFriends(ctx: ScreenCtx): void {
   );
 }
 
+/** To the first pad of the first site, as somebody who only looks. */
+function lookAround(ctx: ScreenCtx): void {
+  const site = sitesIn(ctx.deps.defs)[0];
+  const pad = site?.pads[0];
+  if (pad) ctx.watch({ site: site.id, pad: pad.id }, site.name);
+}
+
 export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(deps.defs.shown);
@@ -521,7 +531,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx)), deps.crews ? button('crews', 'Crews', () => deps.crews!.open()) : null) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx)), deps.crews ? button('crews', 'Crews', () => deps.crews!.open()) : null, deps.spectate ? button('look-around', 'Look around', () => lookAround(ctx)) : null) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();
@@ -1441,11 +1451,14 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
   const item = (id: string, text: string, run: () => void): void => {
     list.append(row(id, 'sh-none', text, null, null, null, run).row);
   };
-  item('fm-resume', 'Back to the flight', () => ctx.send({ type: 'closeFlightMenu' }));
+  /** They are nobody there, and only look on. */
+  const looksOn = (s: SimSnapshot | null): boolean => s?.activeVesselId === null && s.viewer != null && s.viewer.person === null && s.viewer.station === null;
+  const back = looksOn(deps.snapshot()) ? 'Back to the view' : 'Back to the flight';
+  item('fm-resume', back, () => ctx.send({ type: 'closeFlightMenu' }));
   item('fm-settings', 'Settings', () => open('settings'));
   if (hasKeys()) item('fm-controls', 'Controls', () => open('controls'));
   item('fm-rules', 'How this universe works', () => open('rules'));
-  item('fm-leave', 'Leave the flight', () => {
+  item('fm-leave', looksOn(deps.snapshot()) ? 'Back to the menu' : 'Leave the flight', () => {
     deps.intent({ kind: 'leave' });
     ctx.send({ type: 'leave' });
   });
@@ -1455,14 +1468,14 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
   const apart = el('div', 'sh-group', apartLabel, apartWay);
   apart.dataset['testid'] = 'time-apart';
   const main = el('div', 'sh-rail-body', titles('Flight menu', subtitle), scrollBox('flightmenu', apart, status, list, el('div', 'sh-group', el('div', 'sh-label', 'If you leave now'), lines)));
-  let shown = '';
+  let shown: string | null = null;
   const live = (): void => {
     const snap = deps.snapshot();
     // (Off its clamps it is the pads store that says it still stands on its pad.)
     const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId), ctx.session.stores.link.get().state === 'local', standingReady(ctx.session.stores.ships.get(), snap.activeVesselId)) : null;
     const vessel = snap && snap.activeVesselId !== null ? snap.vessels.find((v) => v.id === snap.activeVesselId) : undefined;
     // No pause exists: say what the craft does meanwhile, as it is (it does not "keep flying" on the pad).
-    const doing = vessel?.situation === 'prelaunch' ? 'Your craft stands on the pad' : vessel?.situation === 'landed' || vessel?.situation === 'splashed' ? 'Your craft is at rest' : 'Nothing is paused: your craft keeps flying';
+    const doing = looksOn(snap) ? 'You are only looking on' : vessel === undefined ? 'Nothing is paused' : vessel.situation === 'prelaunch' ? 'Your craft stands on the pad' : vessel.situation === 'landed' || vessel.situation === 'splashed' ? 'Your craft is at rest' : 'Nothing is paused: your craft keeps flying';
     const ahead = snap && !ctx.practice && snap.time.relation !== 'live' ? snap.time.offset / TICKS_PER_SECOND : 0;
     const away = Math.abs(ahead) >= 1;
     setText(subtitle, `${ctx.practice ? 'Practice' : away ? `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live` : 'Live'} · ${doing}`);
@@ -1476,11 +1489,11 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
     const text = outcome ? outcome.lines.join('\n') : '';
     if (text !== shown) {
       shown = text;
-      lines.replaceChildren(...(outcome ? outcome.lines.map((t) => el('p', 'sh-body', t)) : [el('p', 'sh-body sh-dim', 'No craft is in flight.')]));
+      lines.replaceChildren(...(outcome ? outcome.lines.map((t) => el('p', 'sh-body', t)) : [el('p', 'sh-body sh-dim', looksOn(snap) ? 'Nothing changes: you are not there yourself.' : 'No craft is in flight.')]));
     }
   };
   live();
-  return { main, chrome: 'frame', bar: 'none', prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back to the flight' }], focus: 'fm-resume', hero: () => ({ subject: 'flight' }), live };
+  return { main, chrome: 'frame', bar: 'none', prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: back }], focus: 'fm-resume', hero: () => ({ subject: 'flight' }), live };
 }
 
 /** Tab words of the hub's top bar. */

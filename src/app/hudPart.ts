@@ -129,7 +129,7 @@ export function createHudPart(g: GameScene): HudPart {
   const showPlace = (): void => {
     const { seat = null, use = null } = g.embodiment ?? {};
     // (With nobody at any controls - the ship is lost, the map lies over whoever walks - what was read last stays.)
-    if (seat === null || seat.place.profile === null) {
+    if (seat === null || seat.kind === 'none') {
       if (placed?.use) hud.setPlace((placed = { ...placed, use: null }));
       return;
     }
@@ -138,6 +138,7 @@ export function createHudPart(g: GameScene): HudPart {
       craft: seat.kind === 'craft',
       strip: scheme.strip,
       use: use?.line ? { key: thumbs.use, ...use.line, hold: use.hold > 0 } : null,
+      ...(seat.kind === 'watcher' ? { camera: g.embodiment!.lookingOn.reading } : {}),
     };
     hud.setPlace(placed);
     if (scheme === helped) return;

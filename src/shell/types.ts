@@ -255,6 +255,9 @@ export interface ComesIn {
   name: string;
 }
 
+/** What somebody who only looks on sees first. */
+export type WatchedFrom = { craft: string } | { site: string; pad: string };
+
 /** What the shell asks of its host. */
 export type ShellIntent =
   /** The input context to switch to (InputSystem.setContext). */
@@ -291,8 +294,8 @@ export type ShellIntent =
   | { kind: 'motion'; reduced: boolean }
   /** The turntable (Hangar, choose a craft): turn the display vessel by `turn` steps (+ = to the right) and zoom by `zoom` steps (+ = closer). */
   | { kind: 'turntable'; turn: number; zoom: number }
-  | { kind: 'watchPad'; siteId: string; padId: string }
-  | { kind: 'trackShip'; vesselId: string };
+  /** Only look on, and be nobody there: from a craft, or a pad. */
+  | { kind: 'watch'; from: WatchedFrom; name: string };
 
 export interface ShellDeps {
   /** Where the shell's DOM goes: over the canvas. */
@@ -364,11 +367,8 @@ export interface ShellDeps {
    * as `id -> URL`. A card whose picture is not in the map shows none (never an empty box).
    */
   cards?: Readonly<Record<string, string>>;
-  /**
-   * The spectate views the host has: `ship` = it answers the 'trackShip' intent (My Ships then offers "Show on the
-   * map"). Absent = none: the menu offers no control whose intent nothing would answer (review 2, N14).
-   */
-  spectate?: { ship?: boolean };
+  /** The host answers the 'watch' intent. Absent: the menu offers nothing to look at. */
+  spectate?: boolean;
   /**
    * What the stage shows now (`HeroShown`), read by the shell at its text clock (10 Hz) and whenever it builds a screen. Absent: the host draws every hero the
    * moment it is asked, and the shell offers its keys at once (what every host did until menu-round).

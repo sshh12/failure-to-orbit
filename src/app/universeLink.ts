@@ -37,7 +37,7 @@ import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terra
 import { flyableShips } from '@/core/crews';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { Vessel } from '@/sim/vessel';
-import type { FlightEnd, IdentityHost } from '@/shell';
+import type { FlightEnd, IdentityHost, WatchedFrom } from '@/shell';
 import { CALLSIGN_WORDS, callsignProblem, suggestCallsign } from './callsign';
 
 /** What the link needs of the platform (the browser's: universePlatform.ts; a test's own). */
@@ -91,6 +91,8 @@ export interface Aboard {
 export interface InUniverse {
   vesselId: string | null;
   name: string;
+  /** They only look on, from this. */
+  watches?: WatchedFrom;
 }
 
 export interface UniverseLink {
@@ -107,7 +109,7 @@ export interface UniverseLink {
   flightReady(parts: FlightParts): Promise<void>;
   /** The live clock's time now, s since J2000, as the server last stated it: a whole tick, for a session starts at no other time; null before it has. */
   liveUt(): number | null;
-  /** The session that flies `vesselId`, once its island is here, it holds the pilot's seat and has the ground to move on; null while it is on its way. A seat that will never be is the flight's end. `vesselId` null: that of a player who has come in, wherever they are. */
+  /** The session that flies `vesselId`, once its island is here, it holds the pilot's seat and has the ground to move on; null while it is on its way. A seat that will never be is the flight's end. `vesselId` null: that of a player who has come in, wherever they are, or of one who only looks on. */
   seatedIn(vesselId: string | null): FlightSession | null;
   /** The player is in the universe from now (null: no longer); the link then watches over it. */
   fly(into: InUniverse | null): void;
@@ -665,6 +667,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     seatedIn(vesselId) {
       if (!net) return null;
+      // (Whoever only looks on waits for nothing but the first picture.)
+      if (watching) return net.tick > 0 ? net : null;
       const s = net.seatState;
       if (vesselId === null ? s.kind === 'onFoot' || s.kind === 'seated' : s.kind === 'seated' && s.vesselId === vesselId) {
         // (Its first picture asks for the height under the craft: after a reload nothing of the body is in memory yet.)
@@ -685,7 +689,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       return null;
     },
     advance(realDt) {
-      if (flying && net && net !== drawn) net.advance(realDt);
+      if ((flying || watching) && net && net !== drawn) net.advance(realDt);
     },
     fly(craft) {
       flying = craft === null ? null : { ...craft, token: line?.client.session ?? null, checking: false };
