@@ -306,17 +306,26 @@ describe('a page that is put away and taken out again', () => {
     expect(page.ends).toEqual([]);
   });
 
-  it('after a phone call: whoever sat in a car that is anybody\'s is beside it, where it was fetched back to', async () => {
+  it('after a phone call, and after the next: whoever sat in a car that is anybody\'s is beside it, where it was fetched back to, and can walk', async () => {
     const { world, page, who } = await begin();
-    await takesTheWheel(page, await afoot(page));
+    const feet = await afoot(page);
+    await takesTheWheel(page, feet);
     const sat = there(world, who);
     page.net.setHands(road(world.defs, 1));
     await page.runs(4);
-    await sleeps(page, 600, () => page.online && page.net.seatState.kind === 'onFoot');
-    await page.runs(1);
-    expect(v3.dist(there(world, who), sat)).toBeLessThan(5);
-    expect(v3.dist(shown(page), there(world, who))).toBeLessThan(0.01);
-    expect(page.ends).toEqual([]);
+    for (let call = 0; call < 2; call++) {
+      await sleeps(page, 600, () => page.online && page.net.seatState.kind === 'onFoot');
+      await page.runs(1);
+      const stood = there(world, who);
+      expect(v3.dist(stood, sat)).toBeLessThan(10);
+      expect(v3.dist(shown(page), stood)).toBeLessThan(0.01);
+      feet.towards(page.last!, v3.addScaled(stood, v3.sub(stood, carOf(page)), 10));
+      await page.runs(3);
+      feet.go(0);
+      await page.runs(3);
+      expect(v3.dist(there(world, who), stood)).toBeGreaterThan(1);
+      expect(page.ends).toEqual([]);
+    }
   });
 
   it.each([5, 90, 600])('after %i s: the ship its player flew from afar was steered by nobody meanwhile, and is theirs to fly on', async (away) => {
@@ -357,15 +366,19 @@ describe('a page that is put away and taken out again', () => {
   it('flicked through on the way to another app, it is what it was left as', async () => {
     const { world, page, who } = await begin();
     await takesTheWheel(page, await afoot(page));
-    for (let i = 0; i < 21; i++) page.puts(i % 2 === 0);
-    await sleeps(page, 20);
+    // (More words of it in a moment than the server listens to: what counts is the last.)
     for (let i = 0; i < 20; i++) page.puts(i % 2 === 0);
-    await page.runs(3);
-    page.net.setHands(road(world.defs, 1));
+    await page.runs(2);
     const stood = there(world, who);
+    page.net.setHands(road(world.defs, 1));
     await page.runs(3);
     expect(v3.dist(there(world, who), stood)).toBeGreaterThan(3);
     expect(v3.dist(shown(page), there(world, who))).toBeLessThan(1);
+    page.puts(true);
+    await page.runs(2);
+    for (let i = 0; i < 20; i++) page.puts(i % 2 === 1);
+    await page.runs(2);
+    expect(await sleeps(page, 20)).toBeLessThan(0.3);
   });
 
   it('whoever has no flight is signed in again, and may go anywhere', async () => {
@@ -461,6 +474,26 @@ describe('the line of a hidden page', () => {
 });
 
 describe('what a device asked for is the most that it gets', () => {
+  it('a page that is hidden and shown in turn pays for the islands it is sent, one that was away for long does not', async () => {
+    const { enter, steps } = flyBreakup(setup(await loadLibrary()), 4, 1, 0.5, 1);
+    /** What the budget holds less for the island of a page that was hidden for so long. */
+    const paid = (hiddenMs: number): number => {
+      const gw = new TestGateway({}, () => undefined);
+      gw.at(1000);
+      gw.push(enter);
+      gw.push(steps[0]!.key!);
+      for (let t = 2000; t <= 10_000; t += 1000) gw.at(t);
+      gw.session.messages([{ type: 'away', on: true }]);
+      for (let t = 0; t <= hiddenMs; t += 1000) gw.at(10_000 + t);
+      gw.session.messages([{ type: 'away', on: false }]);
+      const before = gw.session.budget.balance;
+      gw.push(enter);
+      return before - gw.session.budget.balance;
+    };
+    expect(paid(1000)).toBeGreaterThanOrEqual(sizeOf(enter));
+    expect(paid(30_000)).toBe(0);
+  });
+
   /** Ten seconds of any flight. */
   const SPAN_S = 10;
 
