@@ -89,6 +89,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const { touch, hands } = input;
   const scheme = (): Scheme => g.embodiment?.seat?.place.scheme ?? g.places.craft;
   const flies = (): boolean => g.embodiment?.seat?.kind === 'craft';
+  /** At controls of any kind. */
+  const sits = (): boolean => flies() || g.embodiment?.seat?.kind === 'station';
 
   /** What everything is called at a place, by its scheme. */
   const known = new Map<Scheme, { in: (mode: string) => ThumbWords; called: Called }>();
@@ -302,7 +304,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       showsBall = !showsBall;
       hud?.root.classList.toggle('ph-noball', !showsBall);
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
-    else if (name === 'auto' && flies()) {
+    else if (name === 'auto' && sits()) {
       if ((again = frames - pressed.in < 2)) return true;
       const plan = planned();
       // (A second tap in a hurry is still the first one's. But where Auto has the ship before and after that one, it only asked.)
@@ -347,7 +349,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (c.kind === 'dial') return showsBall && g.view?.camera.kind !== 'interior';
     if (c.act === null) return true;
     if (c.act === 'use') return g.embodiment?.use?.wanted ?? false;
-    if (c.act === 'auto') return flies() && g.embodiment?.assist.autopilot != null;
+    if (c.act === 'auto') return sits() && g.embodiment?.auto != null;
     // (`still` only lets go of the controls, and a ship drifts on after that: no button says that it stops.)
     return does(c.act) || c.act === 'mode.next' || c.act === 'view.sheet' || c.act === 'ring:holdMode';
   };
@@ -378,7 +380,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const isOn = (name: string | null): boolean => {
     const s = g.snapshot();
     const r = s.readouts;
-    if (name !== null && !flies() && !name.startsWith('view.')) {
+    if (name !== null && name !== 'auto' && !flies() && !name.startsWith('view.')) {
       const { station, person } = s.viewer ?? {};
       if (name === 'lamp' || name === 'helmet' || name === 'boots') return person?.body[name] ?? false;
       const at = g.embodiment?.seat?.place.profile?.channels.findIndex((c) => c.id === name) ?? -1;
@@ -388,7 +390,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       case 'assist':
         return r.sasEnabled;
       case 'auto':
-        return g.embodiment?.assist.autopilot?.on ?? false;
+        return g.embodiment?.auto?.on ?? false;
       case 'rcs':
         return r.rcsEnabled;
       case 'fine':
@@ -588,7 +590,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         presses.delete(`sas:${mode!}`);
         g.notify(why, 'caution');
       }
-      if (h.page.includes('auto') && flies()) ui.delete('ui:autopilot');
+      if (h.page.includes('auto') && sits()) ui.delete('ui:autopilot');
       for (const word of h.page) onPage(word);
       if (asksAuto) ui.add('ui:autopilot');
       asksAuto = false;

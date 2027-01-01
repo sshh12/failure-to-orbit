@@ -18,6 +18,7 @@ import { createFlightController, NO_AXES, type FlightController, type HandSeat, 
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage } from '@/shell';
 import { atmosphereAt } from '@/sim/bodies/atmosphere';
+import type { GuideAutopilotView } from '@/ui';
 import { createFlightAssist, type FlightAssist } from './assist';
 import { runToRest } from './cameraRest';
 import { createDocking, type Docking } from './docking';
@@ -84,6 +85,8 @@ export interface Embodiment extends GamePart {
   readonly use: UseNow | null;
   /** The docking card's own button. */
   pressCard(): void;
+  /** Auto as the place has it; null: there is none. */
+  readonly auto: GuideAutopilotView | null;
   /** A pilot of the page has the ship: the autopilot, a goal's, the test's. */
   readonly planned: boolean;
   /** Before the frame's keys are read: the place they are for. */
@@ -185,7 +188,9 @@ export function createEmbodiment(g: GameScene): Embodiment {
   let handsOf = 0;
   /** The lever as the last frame left it: one that stands elsewhere was moved by somebody else, and the hands go on from there. */
   let left = NaN;
-  const planned = (): boolean => (assist.autopilot?.on ?? false) || pilotFlies();
+  /** (The climb to orbit is for ships alone: a wheel, a helm or a yoke has the goals, and nothing else that would fly.) */
+  const auto = (): GuideAutopilotView | null => (seat?.kind === 'station' ? (g.goalDesk?.goals?.button ?? null) : assist.autopilot);
+  const planned = (): boolean => (auto()?.on ?? false) || pilotFlies();
 
   /** When the frame began, ms. */
   let clock = 0;
@@ -316,6 +321,9 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const action = docking.card?.action;
       if (action && isMeant(action.label)) docking.press();
     },
+    get auto() {
+      return auto();
+    },
     get planned() {
       return planned();
     },
@@ -361,9 +369,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
         const use = useAt(seat, s);
         if (h.device !== 'touch' || isMeant(use.says ?? use.line?.text ?? '')) use.press();
       }
-      if (seat?.kind === 'station' || seat?.kind === 'body') {
-        if (ui.has('ui:autopilot')) g.notify('There is no autopilot for this yet.', 'info');
-      } else if (h.device !== 'keys' && h.page.includes('mode.next') && h.mode === seat?.place.scheme.modes[0]?.id && !s.readouts.rcsEnabled) {
+      if (seat?.kind !== 'station' && seat?.kind !== 'body' && h.device !== 'keys' && h.page.includes('mode.next') && h.mode === seat?.place.scheme.modes[0]?.id && !s.readouts.rcsEnabled) {
         // (Sliding is the thrusters' work.)
         f.input = { ...f.input, pressed: new Set<ButtonAction>([...f.input.pressed, 'toggleRcs']) };
       }
@@ -390,6 +396,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
           flew &&= seat.kind === 'none';
           if (flew && !planned()) sim.setControls(letGo);
           work(seat, keys);
+          if (keys.ui.has('ui:autopilot') && (seat.kind === 'station' || seat.kind === 'body')) {
+            if (auto() === null) g.notify('There is no autopilot for this yet.', 'info');
+            else g.goalDesk?.goals?.press(true);
+          }
         } else {
           const plan = planned();
           const asked = assist.input(keys, s);
@@ -443,7 +453,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     frame(f) {
       const s = g.snapshot();
       if (s.readouts.leverClosed) controller.setThrottle(0);
-      // (The guide and the autopilot are for ships: there is none for a wheel, or for two feet.)
+      // (The guide and the climb to orbit are for ships: there is none for a wheel, or for two feet.)
       assist.update(s, f.realDt, !f.inMenu && !pilotFlies() && (seat === null || seat.kind === 'craft' || seat.kind === 'none'));
       friends.update(s, f.now / 1000, !f.inMenu);
       if (!f.menuCamera) docking.update(s, f.now / 1000);

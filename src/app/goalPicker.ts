@@ -493,10 +493,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     }
   };
   const aim = (at: Spot): void => {
+    const was = open;
     show(true);
     spot = at;
     look();
-    draw();
+    // (Whoever sits at no controls has nothing to send there: they have only touched the map.)
+    if (!was && rows.size === 0) show(false);
+    else draw();
   };
 
   /** Another session flies: what was open and wanted was for the one before. */
