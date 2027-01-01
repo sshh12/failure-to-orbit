@@ -135,6 +135,20 @@ describe('a ship with a flight deck', () => {
     expect(f.lie('a', DECK).speed).toBeLessThan(1);
   }, 300_000);
 
+  it.each([250, 600])('takes one of two that come down %i m apart, and sends the other round', (apart) => {
+    const { f } = atSea(900);
+    const { length } = f.put(JET, 'b', DECK, { out: 3000, fuel: 0.4 }).parts;
+    f.put(JET, 'a', DECK, { out: 3000 + apart, fuel: 0.4 });
+    const [first, second] = [f.auto('b', LAND), f.auto('a', LAND)];
+    const words = new Set<string>();
+    f.sky.run(200, () => words.add(second.record.leg?.say ?? ''));
+    expect(first.end).toEqual({ kind: 'done' });
+    expect(words).toContain('Somebody is on the deck: it goes round again.');
+    expect(second.end).toBeNull();
+    expect(['a', 'b'].map((id) => f.sky.vessel(id)?.parts.length)).toEqual([length, length]);
+    expect(f.lie('a', DECK).height).toBeGreaterThan(100);
+  }, 300_000);
+
   it('is where one that circles at sea comes down when its tanks run low', () => {
     const { f } = atSea(900);
     const { length } = f.put(JET, 'a', DECK, { out: 6000, off: 1000, over: 300, fuel: 0.3 }).parts;

@@ -35,7 +35,7 @@ class Touch extends Descent {
     if (hook && lie.left < -PAST && lie.height > OFF) this.goRound('No wire held it: it goes round again.', lie, own);
     else if (!this.looked && isLast(lie)) {
       this.looked = true;
-      const why = this.isTaken(view) ? taken(hook) : astray(lie, own.speed, air, hook);
+      const why = this.isTaken(view, lie) ? taken(hook) : astray(lie, own.speed, air, hook);
       if (why !== null) this.goRound(why, lie, own);
     }
     return 'going';

@@ -2,7 +2,7 @@ import type { CraftId } from '@/core/contracts/ids';
 import type { Leg, LegEnd, LegModel, LegOutput, PlanState, PlanView } from '@/core/contracts/plan';
 import { v3 } from '@/core/math/vec3';
 import { BURNS, burnt, climbOut, inSpace, later, needs, type Over, overGround, Switches, type Wings } from '../laws/air';
-import { astray, courseOf, GATE, glide, type Lie, lieOn, onStrip, strips, type Way } from '../laws/funnel';
+import { astray, courseOf, GATE, glide, isBefore, type Lie, lieOn, strips, type Way } from '../laws/funnel';
 
 /** What the way down to a strip is told. */
 export interface Down {
@@ -50,11 +50,11 @@ export abstract class Descent {
   /** What is to be looked at on the way. */
   protected abstract down(view: PlanView, out: LegOutput, own: Over, lie: Lie): LegEnd;
 
-  /** Somebody has come on to the strip since the plan was made. */
-  protected isTaken(view: PlanView): boolean {
+  /** Somebody has come on to the strip since the plan was made, or is about to. */
+  protected isTaken(view: PlanView, lie: Lie): boolean {
     const { way, others } = this.d;
     const at = strips(way, view.tick, (id) => view.craft(id));
-    return others.some((id) => onStrip(way, view.tick, view.craft(id), at) !== null);
+    return others.some((id) => isBefore(way, lie, view.tick, view.craft(id), at));
   }
 
   protected goRound(why: string, lie: Lie, own: Over): void {
@@ -75,7 +75,7 @@ class Approach extends Descent {
     const asks = this.far && lie.left < ASKS * air.approach;
     this.far = lie.left > ASKS * air.approach;
     if (lie.height < GATE) {
-      const why = this.isTaken(view) ? taken(hook) : astray(lie, own.speed, air, hook);
+      const why = this.isTaken(view, lie) ? taken(hook) : astray(lie, own.speed, air, hook);
       if (why === null) return 'done';
       this.goRound(why, lie, own);
     }

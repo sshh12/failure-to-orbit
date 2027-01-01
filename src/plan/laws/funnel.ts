@@ -194,11 +194,19 @@ export const atGate = ({ left, height, off }: Lie, way: Way): boolean => height 
 /** On the strip, wherever along it. */
 export const isOn = ({ off, left, ahead, height }: Lie, { width, length }: Way): boolean => Math.abs(off) < width / 2 + 5 && ahead > -5 && ahead < length + 5 && left > -length && Math.abs(height) < 20;
 
-/** How another craft lies to a strip it is on; null: it is not, or nobody knows of it. `at`: where the strip is then. */
-export function onStrip(way: Way, tick: number, other: SeenCraft | null, at = strips(way, tick)): Lie | null {
-  if (other === null) return null;
-  const lie = lieOn(way, overGround(way.turns, { tick, r: other.r, v: other.v }), at);
-  return isOn(lie, way) ? lie : null;
+const lieOfOther = (way: Way, tick: number, { r, v }: SeenCraft, at: Frame): Lie => lieOn(way, overGround(way.turns, { tick, r, v }), at);
+
+/** How another craft lies to a strip it is on; null: it is not, or nobody knows of it. */
+export function onStrip(way: Way, tick: number, other: SeenCraft | null): Lie | null {
+  const lie = other && lieOfOther(way, tick, other, strips(way, tick));
+  return lie && isOn(lie, way) ? lie : null;
+}
+
+/** Whether another craft is on the strip, or low over the way to it, before one that comes down. `at`: where the strip is then. */
+export function isBefore(way: Way, { left }: Lie, tick: number, other: SeenCraft | null, at: Frame): boolean {
+  if (other === null) return false;
+  const lie = lieOfOther(way, tick, other, at);
+  return lie.left < left && lie.left > -way.length && Math.abs(lie.off) < way.width / 2 + 5 && lie.height < GATE && lie.height > -20;
 }
 
 /** m along the strip from a craft on it to the next one ahead. Infinity: there is none. */

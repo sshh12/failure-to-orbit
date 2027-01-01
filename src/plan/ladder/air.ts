@@ -51,6 +51,8 @@ const SHORT = 600;
 /** Ships so far round it are looked at for a deck, m; and everybody near a strip that is no further than this. */
 const SHIPS = 60e3;
 const ABOUT_STRIPS = 25e3;
+/** Whoever is no further than this from a strip may be on it by the time another one is, m. */
+const COMES = 12e3;
 /** s of the way down that are not on the glide path: the touch, and the roll. */
 const ROLLS = 30;
 /** Ground that reaches this much into the way down is none the map is sure of, m. */
@@ -249,7 +251,7 @@ function off(at: At): LegDraft | No {
 function about({ s, w, began }: At, way: Way): CraftId[] {
   const own = w.craft(s.craft, began);
   const reach = way.on !== null ? (w.craft(way.on.craft, began)?.radius ?? 0) : own === null ? Infinity : reachOf(way, overGround(way.turns, { ...own, tick: began }).p);
-  return reach > ABOUT_STRIPS ? [] : w.around(way.on?.craft ?? s.craft, began, reach).flatMap(({ craft }) => (craft === s.craft || s.loads.includes(craft) ? [] : [craft]));
+  return reach > ABOUT_STRIPS ? [] : w.around(way.on?.craft ?? s.craft, began, reach + COMES).flatMap(({ craft }) => (craft === s.craft || s.loads.includes(craft) ? [] : [craft]));
 }
 
 const isTaken = (at: At, way: Way): boolean => about(at, way).some((id) => onStrip(way, at.s.tick, at.w.craft(id, at.s.tick)) !== null);
