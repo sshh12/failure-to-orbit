@@ -106,7 +106,8 @@ export class Carriers<M extends Mover> implements FrameSource {
       const f = on === null ? under : onto(under, this.host.place(on.part, hold.frame.joint));
       return onto(f, hold);
     }
-    if (hold !== null && hold.frame.kind === 'body' && hold.frame.body !== '') return onto(this.body(sub), hold);
+    // (What lies moored is moved by the sea: it is followed as if it were under way.)
+    if (hold !== null && hold.frame.kind === 'body' && hold.frame.body !== '' && hold.kind !== 'moored') return onto(this.body(sub), hold);
     const { track } = mover;
     return track !== null && track.tick === this.host.now.tick ? track.at(sub) : null;
   }

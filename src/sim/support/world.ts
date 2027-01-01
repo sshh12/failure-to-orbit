@@ -16,6 +16,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { hasNoSurface } from '../bodies/shape';
 import { newPiece, transformPiece, type Piece } from '../vessel/collide/convex';
 import { castGroup, newFloorHit, PATCH_SKIN } from './cast';
+import { findDevices, type PlacedDevice } from './devices';
 import { boxTree, matrixOf, pieceBox, surfaceIndex, treeOverlap } from './set';
 import type { BoxTree, GroundHit, NearPiece, SupportGroup, SupportSet, SupportWorld } from './types';
 import type { Sea } from './water';
@@ -61,16 +62,6 @@ export interface Placed {
   q: Quat;
   /** It moves against the rest of the thing: where it is in island axes. `p` and `q` do not count then. Null = gone. */
   at?: (sub: number) => FrameState | null;
-}
-
-/** A device of a thing (a wire, a catapult, a fender), its line in the axes of the thing. */
-export interface PlacedDevice {
-  type: string;
-  key: DeviceHit['key'];
-  module: number;
-  a: Vec3;
-  b: Vec3;
-  taken: boolean;
 }
 
 /**
@@ -654,25 +645,7 @@ export class StepSupport implements SupportWorld {
     for (const { stand } of this.stands) {
       if (!stand.devices?.some((d) => d.type === type)) continue;
       const f = stand.at(sub);
-      if (f === null) continue;
-      const p = quat.rotateInv(f.r, v3.sub(at, f.o));
-      for (const d of stand.devices) {
-        if (d.type !== type) continue;
-        const way = v3.sub(d.b, d.a);
-        const long = v3.lenSq(way);
-        const s = long > 0 ? Math.min(1, Math.max(0, v3.dot(v3.sub(p, d.a), way) / long)) : 0;
-        if (v3.dist(p, v3.addScaled(d.a, way, s)) > reach) continue;
-        const mid = v3.lerp(d.a, d.b, 0.5);
-        out[n++] = {
-          carrier: stand.carrier,
-          key: d.key,
-          module: d.module,
-          a: v3.add(f.o, quat.rotate(f.r, d.a)),
-          b: v3.add(f.o, quat.rotate(f.r, d.b)),
-          v: v3.add(f.v, quat.rotate(f.r, v3.cross(f.w, mid))),
-          taken: d.taken,
-        };
-      }
+      if (f !== null) n = findDevices(stand.devices, f, stand.carrier, type, at, reach, out, n);
     }
     return n;
   }

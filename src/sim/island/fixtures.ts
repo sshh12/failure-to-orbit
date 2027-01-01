@@ -7,6 +7,7 @@
  */
 import { PHYSICS_DT, type SurfaceDef } from '@/core/contracts/defs';
 import type { FrameRef } from '@/core/contracts/frames';
+import type { PartKey } from '@/core/contracts/ids';
 import type { JointDrive } from '@/core/contracts/settlement';
 import { quat, type Quat } from '@/core/math/quat';
 import { clamp } from '@/core/math/scalar';
@@ -17,10 +18,12 @@ import { type StepOptions, substepForces, substepIntegrate, type SubstepRun } fr
 import { LEG_OVERSTROKE } from '../modules/legs';
 import { aim, type Block, blocksNear, distanceTo, frameOf, heightOver, heldOf, type Instant, mayBeMet, mayTouch, type Shell, type Solid, solidOf, underWay } from '../settlement/fixture';
 import type { Fixture } from '../settlement/types';
+import { atRest } from '../support/hold';
 import { seaOf } from '../support/water';
 import { type Ground as Body, groundOf, StepSupport } from '../support/world';
 import { structureOf, type StepResult, type Vessel } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
+import type { PartRuntime } from '../vessel/types';
 import type { AdvanceReport, IslandInput } from './api';
 import { struckFixed, type Collided } from './breakage';
 import type { Deck } from './carriers';
@@ -186,7 +189,7 @@ function wakeBeside(island: IslandImpl, blocks: readonly Block[]): void {
   if (blocks.length === 0 || island.mode !== 'authoritative') return;
   const q = island.frames.orientAt(island.bodyId, island.ut);
   for (const rec of island.active) {
-    if (rec.vessel.hold?.kind !== 'asleep') continue;
+    if (!atRest(rec.vessel.hold)) continue;
     const at = quat.rotateInv(q, posOf(island, rec, island.ut));
     const reach = radiusOf(rec.vessel) + WAKE_WITHIN;
     if (blocks.some((b) => distanceTo(b, at) <= reach)) wakeNow(island, rec);
@@ -250,10 +253,16 @@ export function groundOn({ deps, frames }: IslandImpl, bodyId: string): Body | n
   if (known === undefined) bodies.set(deps, (known = new Map()));
   let g = known.get(bodyId);
   if (g === undefined) {
-    const { def, info } = frames.base(bodyId);
-    known.set(bodyId, (g = groundOf(deps.terrain, def, deps.defs.surfaces, def.ocean ? seaOf(def.ocean, info.mu, info.radius, []) : null)));
+    const { def, info, calms } = frames.base(bodyId);
+    known.set(bodyId, (g = groundOf(deps.terrain, def, deps.defs.surfaces, def.ocean ? seaOf(def.ocean, info.mu, info.radius, calms) : null)));
   }
   return g;
+}
+
+/** A part of what was built here by its key, as a copy; null: none of that name. */
+export function builtPart(island: IslandImpl, key: PartKey): PartRuntime | null {
+  for (const { body } of island.fixtures) for (const m of body?.modules ?? []) if (m.craft === key.craft) for (const s of m.sets) if (s.part === key.part) return { ...s.of };
+  return null;
 }
 
 const near: Block[] = [];

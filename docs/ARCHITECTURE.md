@@ -41,7 +41,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 | Path | What it is |
 |---|---|
 | `src/core` | Contracts, maths, geodesy, definition loading, forms and joints, `rights.ts` |
-| `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. Beside them, not stepped yet: `assembly`, `settlement`, `person`, hulls |
+| `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. `hull`: ships on the swell. Beside them, not stepped yet: `assembly`, `settlement`, `person` |
 | `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; practice flies by it |
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
@@ -115,7 +115,12 @@ near, and is put away when nobody has looked at it for a while.
 Every position is in a **frame**: orbit, body, a part or joint of a craft, a settlement. Wheels, legs, hulls, hooks and feet ask
 one question of the world, `support.cast`, and get a surface with its velocity, whether it is ground, a town's floor (W1) or a deck
 in a turn (W2). There is no rider mode. What rests on something is **held** by it: it sends nothing and costs nothing until it is
-disturbed (on the ground; on what moves: W2; ships, lifts and latches: W3).
+disturbed (on the ground; on what moves: W2; lifts and latches: W3).
+
+A **ship** floats by the formulas of `src/sim/hull`, which her modules (hull, screw, rudder) put to work. Lying still along a pier's fenders or
+told to anchor she is held: where she lies then follows from the swell by formula (`src/sim/support/moored.ts`), so she moves and
+costs nothing to say. The law `sail` keeps her heading and speed and lays her along a berth with the harbour's tugs; it needs the
+`handling` of her vehicle, which `npm run trials` measures.
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
 float or sleep. A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a

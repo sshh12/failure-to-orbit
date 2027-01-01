@@ -238,9 +238,11 @@ export interface ModuleRuns {
   stance: ModuleRun[];
   /** Water that moves with the vessel; null = it is stepped as a body in the open. */
   added: AddedMass | null;
+  /** How much of the hull is in the water, 0..1, as the step found it; 0 = there is none, or it is not afloat. */
+  afloat: number;
 }
 
-export const emptyRuns = (): ModuleRuns => ({ update: [], control: [], medium: [], contact: [], busy: [], effect: [], feet: [], aloft: [], stance: [], added: null });
+export const emptyRuns = (): ModuleRuns => ({ update: [], control: [], medium: [], contact: [], busy: [], effect: [], feet: [], aloft: [], stance: [], added: null, afloat: 0 });
 
 /** Give the modules of a part their places in a new structure; those that are off in a load have none in one. */
 export function fitModules(s: Structure, p: PartRuntime, part: number, fit: PartFit, stowed: boolean): void {
@@ -518,11 +520,12 @@ function forcesOf(list: readonly ModuleRun[], vessel: Vessel, phase: Phase): voi
 }
 
 /** What the single modules give through this step (phases control and medium); null = there are none. The object is the next call's too. */
-export function pushRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null): RunSum | null {
+export function pushRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null, support: SupportWorld | null = null): RunSum | null {
   const { control, medium } = st.runs;
   if (control.length === 0 && medium.length === 0) return null;
   cleared();
   within(env, step, channels);
+  context.support = support;
   forcesOf(control, vessel, 'control');
   forcesOf(medium, vessel, 'medium');
   return sum;

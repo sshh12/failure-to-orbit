@@ -4,6 +4,7 @@
  */
 import type { ActionDef, ControlProfile } from '@/core/contracts/control';
 import { SAS_MODES, SAS_TARGET_MODES, type SasMode } from '@/core/contracts/controls';
+import type { HullModuleState } from '@/core/contracts/machines';
 import type { SimEvent } from '@/core/contracts/sim';
 import { legsDeployed, setFineControl, setRcsEnabled, thrustersAnswer, toggleLegs, toggleLights } from '../vessel/staging';
 import { structureOf } from '../vessel/structure';
@@ -36,6 +37,11 @@ const lampsOf = (vessel: Vessel, craft: number): boolean => {
   return lamps === 0 && vessel.lightsOn;
 };
 
+function hullOf(vessel: Vessel, craft: number): HullModuleState | null {
+  for (const p of vessel.parts) if (p.craft === craft) for (const m of p.modules) if (m.type === 'hull') return m;
+  return null;
+}
+
 const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   mode: {
     whole: true,
@@ -64,6 +70,17 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
       const down = legsDeployed(vessel, craft);
       if (down === null) return 'No landing legs';
       if (down !== (value !== 0)) for (const e of toggleLegs(vessel, ut, craft)) emit(e);
+      return null;
+    },
+  },
+  anchor: {
+    whole: true,
+    read: (vessel, craft) => (hullOf(vessel, craft)?.moor === 'anchor' ? 1 : 0),
+    write: (vessel, craft, value) => {
+      const hull = hullOf(vessel, craft);
+      if (hull === null) return 'No anchor';
+      if (hull.moor === 'berth') return 'She lies at her berth';
+      if ((hull.moor === 'anchor') !== (value !== 0)) hull.moor = value !== 0 ? 'anchor' : 'none';
       return null;
     },
   },

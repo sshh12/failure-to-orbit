@@ -11,6 +11,7 @@ import { cloneStation } from '../vessel/stationState';
 import type { StationRuntime, Vessel } from '../vessel/types';
 import type { Island, IslandInput } from './api';
 import { mayPress, oxygenAt, steers } from './commands';
+import { builtPart } from './fixtures';
 import type { IslandImpl } from './island';
 import { profilesOf, type Seat, seatOfPrincipal } from './seats';
 
@@ -86,7 +87,7 @@ export class StationsAhead {
           // (Never the island's own part: a button may write into what it finds.)
           if (i >= 0) return of === v ? v.parts[i]! : { ...of.parts[i]! };
         }
-        return null;
+        return builtPart(island, key);
       },
       stage: never,
       abort: never,

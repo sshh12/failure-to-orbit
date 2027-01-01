@@ -170,7 +170,7 @@ export interface ModuleContext<F = unknown> {
   env: VesselEnvironment;
   /** The step's own figures: the air at its start, the throttle. */
   step: ModuleStep;
-  /** What wheels, feet and hooks ask for a surface. Null where nothing can be touched: outside the sub-stepped path. */
+  /** What wheels, feet, hooks and hulls ask for a surface or a device. Null where nothing is near that could be touched, and in `update`. */
   support: SupportWorld | null;
   /** The surfaces by the number `support` gives them; null with it. */
   surfaces: readonly SurfaceDef[] | null;
@@ -345,6 +345,10 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
    * in the rules' weight of a vessel's step already.
    */
   readonly work?: (def: D, state: S) => number;
+
+  // ---- others take hold of it (../support/devices.ts)
+  /** The two marks of its part between which others find it. */
+  readonly device?: (def: D) => readonly [from: string, to: string];
 
   // ---- the vessel is stepped, all modules of the kind at once
   readonly set?: KindSet;
