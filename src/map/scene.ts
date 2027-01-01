@@ -7,10 +7,14 @@
  * The builder runs every frame the camera or the snapshot changes. It keeps its scratch storage (vertex
  * arrays, sampler, curve objects) between frames, and caches what depends on the snapshot alone (orbits of
  * other vessels, node locations, label text) for as long as its inputs are unchanged.
+ *
+ * BURNS OF THE AUTOPILOT come as `OrderedBurn` (src/core/contracts/sim.ts: the middle of the push, which way and how much, done or not,
+ * whose), given to the plan of the session by `Planning.setOrders`. They need nothing here: the path they bend, the burn on it and a
+ * mark with a name (`Marker.by`) arrive in the patches, as those of the pilot's own nodes do.
  */
 import type { CameraState } from '@/core/contracts/render';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { ManeuverNode, Marker, MarkerKind, Patch, SimSnapshot, SurfaceTarget, VesselSnapshot } from '@/core/contracts/sim';
+import type { BurnArc, ManeuverNode, Marker, MarkerKind, Patch, SimSnapshot, SurfaceTarget, VesselSnapshot } from '@/core/contracts/sim';
 import { activeVesselOf, isShip, shipTitle, targetNameOf, targetVesselOf } from '@/core/access/snapshotAccess';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { conicFromState, conicMaxTrueAnomaly, conicPosition, conicRadiusCrossing, conicTrueAnomaly, timeSincePeriapsis, type ConicElements } from '@/core/math/conic';
@@ -22,6 +26,7 @@ import { ViewConic } from './conicCurve';
 import {
   AFTER_NODE_DIM,
   BODY_ICON_MAX_RADIUS_PX,
+  BURN_LINE_WIDTH_PX,
   CHORD_TOLERANCE_PX,
   CLIP_DEPTH_REL,
   COINCIDENT_PX,
@@ -31,6 +36,7 @@ import {
   DEBRIS_CHORD_TOLERANCE_PX,
   FAINT_CHORD_TOLERANCE_PX,
   FAINT_LINE_WIDTH_PX,
+  GHOST_APART_PX,
   HOVER_ORBIT_WIDTH_PX,
   LIMB_DAY_FACTOR,
   LIMB_WIDTH_PX,
@@ -41,18 +47,18 @@ import {
   SMALL_OBJECT_PX,
   SURFACE_SLACK_MARGIN,
   TARGET_MIN_BODY_PX,
+  UNSURE_DIM,
   VISIBLE_LIMB_OPTICAL_DEPTH,
   ZONE_LINE_WIDTH_PX,
   type Rgba,
 } from './constants';
 import { locateNode, type NodeLocation, type PatchKey, type PatchList } from './nodes';
 import { occlusionWeight, orderOccluders, visibleAtmosphereHeight, type Occluder, type OccluderCandidate } from './occlusion';
+import { homeOf, legsOf, placeOfMark, Places, positionAt, type Leg, type Way } from './onePath';
 import { Projector, type Viewport } from './projection';
 import { FAINT_MAX_TURN, Sampler, type SampledCurve } from './sampler';
 
 const TWO_PI = 2 * Math.PI;
-/** Time tolerance (s) when matching a planned patch to the current patch it continues. */
-const UT_EPS = 1e-3;
 /** Dash alignment (alignDashes) only between lines within 15 degrees of parallel on screen, running the same way. */
 const ALIGN_MIN_COS = Math.cos((15 * Math.PI) / 180);
 
@@ -97,7 +103,7 @@ const REUSE_PARAM_EPS = 1e-9;
 /** Unused entries are swept every this many builds. */
 const REUSE_SWEEP_BUILDS = 256;
 
-export type LineKind = 'current' | 'planned' | 'vesselOrbit' | 'debrisOrbit' | 'bodyOrbit' | 'soi' | 'recoveryZone' | 'ghostBody' | 'limb';
+export type LineKind = 'current' | 'planned' | 'vesselOrbit' | 'debrisOrbit' | 'bodyOrbit' | 'soi' | 'recoveryZone' | 'ghostBody' | 'limb' | 'burn' | 'kept';
 
 export interface LineRecord {
   kind: LineKind;
@@ -110,8 +116,9 @@ export interface LineRecord {
   width: number;
   dashed: boolean;
   /**
-   * The sampled curve (for parameter -> anomaly on hit-testing); null for a radial (straight) patch. Curve
-   * objects are reused by the next build: read it only while this scene is the current one.
+   * The sampled curve (for parameter -> anomaly on hit-testing); null for a line through points, whose parameter
+   * is the time where it is a trajectory's. Curve objects are reused by the next build: read it only while this
+   * scene is the current one.
    */
   curve: ViewConic | null;
   /** Set for trajectories of the active vessel. */
@@ -170,9 +177,11 @@ export interface PointItem {
 }
 
 export interface MarkerItem extends PointItem {
-  /** A trajectory marker, the ground point of an impact / entry, or the first point of a patch in a new frame. */
-  kind: MarkerKind | 'impactSurface' | 'entrySurface' | 'patchStart';
+  /** A trajectory marker, or the ground point of an impact / entry. */
+  kind: MarkerKind | 'impactSurface' | 'entrySurface';
   marker: Marker;
+  /** When the craft comes there: to a place of its orbit it comes again with every round. */
+  ut: number;
   patchKey: PatchKey;
   shape: MarkerShape;
   color: Rgba;
@@ -180,6 +189,10 @@ export interface MarkerItem extends PointItem {
   label: string[];
   details: string[];
   priority: number;
+  /** On a leg that says nothing by itself: a small mark without its label. */
+  hushed?: boolean;
+  /** Its numbers are no nearer than a flown burn comes to its plan. */
+  about?: boolean;
   /** For a ground point (impactSurface / entrySurface): the trajectory marker it belongs to. */
   parent?: MarkerItem;
 }
@@ -222,6 +235,8 @@ export interface BodyItem extends PointItem {
    * orbit the view is wide enough to hold). An unlabelled body is a dot: no name, no count, never a cluster's head.
    */
   labelled: boolean;
+  /** Set on a ghost: the visit it stands for. */
+  visit?: GhostBody;
 }
 
 export interface VesselItem extends PointItem {
@@ -243,15 +258,22 @@ export interface TargetItem extends PointItem {
   color: Rgba;
 }
 
-/** An encounter body drawn where it was at the intercept (at-intercept drawing). */
+/** A body the path visits, drawn where it will be when the craft is nearest to it. */
 export interface GhostBody {
-  /** `<body>@intercept`, then `<body>@intercept#2`, ... for further encounters with the same body. */
+  /** `<body>@<list>/<index of the leg>`. */
   id: string;
   bodyId: string;
-  /** ROOT position the encounter's patches are drawn around. */
+  /** ROOT position. */
   pos: Vec3;
-  /** True when only the planned trajectory meets the body there. */
-  plannedOnly: boolean;
+  /** When the craft is nearest, and the lowest height of the pass over the surface of reference (null: the leg states none). */
+  ut: number;
+  height: number | null;
+  /** The highest height of the orbit it stays in there (null: it does not stay, or the leg states none). */
+  top: number | null;
+  /** A burn still to be made leads there: the heights are no nearer than a flown burn comes to its plan. */
+  about: boolean;
+  /** What becomes of the craft there, when it does not pass (`orbit`: it stays, and `ut` is when its orbit begins). */
+  ends: 'impact' | 'atmosphere' | 'orbit' | null;
 }
 
 /** Struct-of-arrays vertex storage of all polylines (float64). */
@@ -503,16 +525,12 @@ export interface LineSpan {
 }
 
 export interface SceneOptions {
-  /**
-   * Draw each encounter's patches around their body's position at that encounter's intercept (where it then
-   * stands relative to the body of the preceding patch, as that patch is drawn: `encounterAnchors`) instead
-   * of the body's current position.
-   */
-  atIntercept: boolean;
   /** Draw the orbits of all debris (default off: debris are dots, their orbit shows on hover). */
   debrisOrbits: boolean;
-  /** A vessel whose orbit is drawn even when it is debris (the hovered one), or null. */
+  /** A vessel whose orbit is drawn whatever it is (the hovered one), or null. */
   highlightVesselId: string | null;
+  /** The pilot's crews and crewmates: the orbits of their ships are drawn as those of the pilot's own. */
+  company?: ReadonlySet<string>;
 }
 
 export interface MapScene {
@@ -528,10 +546,12 @@ export interface MapScene {
   vessels: VesselItem[];
   targets: TargetItem[];
   occluders: Occluder[];
-  /** At-intercept ghosts (empty when drawing at current positions). */
+  /** The body as which the view sees the path (onePath.ts). */
+  homeId: string;
+  /** The bodies the path visits, where they will be then. */
+  /** When the first planned burn is lit (Infinity: none is planned). From there on the present orbit is not flown. */
+  firstNodeUt: number;
   ghosts: GhostBody[];
-  /** ROOT position of each ghost by ghost id (`<body>@intercept`, `<body>@intercept#2`, ...). */
-  ghostAnchors: Map<string, Vec3>;
 }
 
 interface BodyInfo {
@@ -566,6 +586,11 @@ const MARKER_STYLE: Record<MarkerKind, { shape: MarkerShape; color: Rgba; priori
   maneuverNode: { shape: 'node', color: COLORS.node, priority: 9 },
 };
 
+/** Planes nearer to each other than this (rad) read as one. */
+const LEAST_INCLINATION = 0.05 * (Math.PI / 180);
+/** A closest approach further off than this share of the way to the target is none. */
+const FAR_SHARE = 0.5;
+
 const NO_TEXT: string[] = [];
 
 export interface LabelSource {
@@ -585,6 +610,21 @@ interface VesselOrbitCache {
   nuNow: number;
 }
 
+/** The legs of the path as one body sees them, of one prediction. */
+interface SeenPath {
+  current: Patch[];
+  planned: Patch[];
+  places: Places;
+  legs: { current: Leg[]; planned: Leg[]; kept: Leg[] };
+}
+
+/** The true anomalies between which a patch is drawn: once round at most, and short of an open conic's asymptotes. */
+function drawnSpan(p: Patch): [number, number] {
+  if (isFullRevolution(p)) return [p.nuStart, p.nuStart + TWO_PI];
+  const lim = p.conic.period === null ? conicMaxTrueAnomaly(p.conic) - 1e-7 : Infinity;
+  return [Math.max(-lim, Math.min(lim, p.nuStart)), Math.max(-lim, Math.min(lim, p.nuEnd))];
+}
+
 /** Node location, kept while the node and the predicted patches are the same objects. */
 interface NodeCache {
   node: ManeuverNode;
@@ -592,6 +632,19 @@ interface NodeCache {
   planned: Patch[];
   loc: NodeLocation | null;
 }
+
+/** When the craft, which was at a place of its orbit at `ut`, is there again from `now` on and before `until`; `ut` when it does not come again. */
+export function nextPass(p: Patch, ut: number, now: number, until: number): number {
+  const T = p.conic.period;
+  if (!T || ut >= now) return ut;
+  const next = ut + Math.ceil((now - ut) / T) * T;
+  return next < until && (p.endReason === 'closed' || next <= p.tEnd) ? next : ut;
+}
+
+const nextTime = (m: Marker, p: Patch, now: number, until: number): number => (['periapsis', 'apoapsis', 'ascendingNode', 'descendingNode'].includes(m.kind) ? nextPass(p, m.ut, now, until) : m.ut);
+
+/** Where the body of a leg stands for what is planned on it at `ut`, relative to the home's centre: where it will be then, unless the leg is an orbit seen from beside or below. */
+const centreOf = (leg: Leg, p: Patch, places: Places, ut: number): Vec3 => (leg.way || places.isBelowHome(p.bodyId) ? places.of(p.bodyId, ut) : leg.at);
 
 export class SceneBuilder {
   private readonly sampler = new Sampler();
@@ -633,6 +686,12 @@ export class SceneBuilder {
   private readonly dash = new Float64Array(5);
   /** Arc length from the node at each vertex parameter of a dashed line, by line id (dashAlongPath). */
   private readonly arcCache = new Map<string, { conic: ConicElements | null; u0: number; n: number; u: Float64Array; arc: Float64Array; u2: Float64Array; arc2: Float64Array }>();
+  /** The path as the home of the last view sees it. */
+  private seen: SeenPath | null = null;
+  /** View-space points of a line that is no conic. */
+  private wx = new Float64Array(256);
+  private wy = new Float64Array(256);
+  private wz = new Float64Array(256);
   /** Lines of the last build that re-used breakpoints / were sampled afresh (lab statistics and tests). */
   reuse = { resampled: 0, fresh: 0 };
 
@@ -665,14 +724,35 @@ export class SceneBuilder {
       vessels: [],
       targets: [],
       occluders: [],
+      homeId: homeOf(snapshot, this.defs, camera),
+      firstNodeUt: Infinity,
       ghosts: [],
-      ghostAnchors: new Map(),
     };
     const bodies = this.bodyInfo(snapshot);
-    const anchors = options.atIntercept ? this.encounterAnchors(snapshot, bodies, scene) : null;
+    const path = this.pathSeen(snapshot, scene.homeId);
+    const homePos = bodies.get(scene.homeId)?.pos ?? ORIGIN;
+    let firstNodeUt = Infinity;
+    for (const n of snapshot.nodes) if (n.ut < firstNodeUt) firstNodeUt = n.ut;
+    for (const p of snapshot.patches.planned) if (p.burn && p.burn.tStart < firstNodeUt) firstNodeUt = p.burn.tStart;
+    scene.firstNodeUt = firstNodeUt;
+    const focusBodyId = mapFocusBodyId(snapshot, camera);
+    const craftBodyId = snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.bodyId ?? null;
+    const targetRef = snapshot.readouts.target?.ref;
+    /** A crossing of two planes that are one, and a "closest" to a body that is no nearer than from anywhere else, tell nothing. */
+    const idle = (m: Marker, p: Patch, places: Places): boolean => {
+      if (m.kind === 'ascendingNode' || m.kind === 'descendingNode') return m.value !== undefined && Math.abs(m.value) < LEAST_INCLINATION;
+      if (m.kind !== 'closestApproach' || targetRef?.kind !== 'body' || m.value === undefined) return false;
+      return m.value > FAR_SHARE * v3.dist(places.of(targetRef.id, m.ut), places.of(p.bodyId, m.ut));
+    };
+    /** A leg that a planned burn leaves unflown. */
+    const unflown = (p: Patch): boolean => p.afterNodeId === undefined && p !== snapshot.patches.current[0] && p.tStart > firstNodeUt;
+    /** Such legs, and those behind a flyby, are faint and say nothing, but where the pilot looks. */
+    const quiet = (p: Patch, leg: Leg): boolean => unflown(p) || (leg.behind && !(p.bodyId === focusBodyId && p.bodyId !== craftBodyId) && !(targetRef?.kind === 'body' && targetRef.id === p.bodyId));
+    const coasting = snapshot.appliedControls.throttle === 0;
+    this.addGhosts(scene, path, homePos, bodies, quiet);
 
     // Occluders: every body at its current position (its visible limb includes the atmosphere glow), plus
-    // ghosts at their anchors (outlines of the solid sphere). The line shader takes the first ones of the
+    // ghosts (outlines of the solid sphere). The line shader takes the first ones of the
     // list (gpu/shaders.ts MAX_OCCLUDERS), so the list is in the order of what can hide a line of this view:
     // the view's system, the ghosts, the rest by apparent size (occlusion.ts orderOccluders).
     const system = viewSystem(snapshot, this.defs);
@@ -690,15 +770,12 @@ export class SceneBuilder {
     }
     scene.occluders = orderOccluders(candidates);
 
-    const patchOrigin = (p: Patch): Vec3 => anchors?.get(p) ?? bodies.get(p.bodyId)?.pos ?? ORIGIN;
-
     // ------------------------------------------------------------------------- reference geometry
     // The orbit of an attractor about its parent, where the view shows that system (bodyOrbits.ts: a moon's
     // inside its planet's system, a planet's from outside a planet's sphere of influence or about the star).
     const orbitView = orbitLineView(snapshot, this.defs, camera);
     // The bodies this view names (bodyOrbits.ts `labelledBodies`) and the body in focus, whose sites and zones are drawn.
     const labelled = labelledBodies(snapshot, this.defs, camera, orbitView);
-    const focusBodyId = mapFocusBodyId(snapshot, camera);
     for (const b of bodies.values()) {
       if (!b.orbit || !b.parent || !b.attractor) continue;
       if (!bodyOrbitLineDrawn(this.defs, b.id, orbitView)) continue;
@@ -707,8 +784,10 @@ export class SceneBuilder {
       this.addConicLine(scene, `orbit:${b.id}`, 'bodyOrbit', b.orbit, parent.pos, 0, TWO_PI, COLORS.bodyOrbit, FAINT_LINE_WIDTH_PX, false);
     }
     for (const b of bodies.values()) {
-      // (The sphere of a body that lies in the picture by its direction alone is not drawn: a ring about a dot.)
-      if (!(b.soi && b.soi > 0) || !labelled.has(b.id)) continue;
+      // (The sphere of a body that lies in the picture by its direction alone is not drawn: a ring about a dot. Nor is
+      // that of a body the path meets elsewhere, which goes on while the craft is inside: the craft enters and leaves
+      // it at other places than where the ghost stands.)
+      if (!(b.soi && b.soi > 0) || !labelled.has(b.id) || scene.ghosts.some((g) => g.bodyId === b.id)) continue;
       this.addSoiLine(scene, b);
     }
     for (const b of bodies.values()) if (b.attractor && b.radius > 0) this.addLimbLine(scene, b);
@@ -717,13 +796,21 @@ export class SceneBuilder {
       if (!b || !(b.radius > 0)) continue;
       this.addSphereOutline(scene, `ghost:${g.id}`, 'ghostBody', proj.toView(g.pos), b.radius, COLORS.ghost, FAINT_LINE_WIDTH_PX);
     }
+    // The orbits of the pilot's own ships and of their company's. A stranger's ship is a mark; its orbit shows when it is asked for.
+    const own = activeVesselOf(snapshot);
+    const aimedId = targetVesselOf(snapshot.readouts);
+    const mineIds = new Set<string | null>(options.company);
+    if (own?.helm.accountId) mineIds.add(own.helm.accountId);
+    for (const c of own?.crafts ?? []) if (c.ownerId !== null) mineIds.add(c.ownerId);
+    const ours = (v: VesselSnapshot): boolean => mineIds.has(v.helm.accountId) || v.crafts.some((c) => mineIds.has(c.ownerId));
     for (const v of snapshot.vessels) {
       // (A presentation-only vessel, the menu's turntable, is not in the universe: the map shows neither it nor an orbit of it.)
       if (v.presentation === true) continue;
       // (The craft the viewer sits in is drawn from the snapshot's patches. A vessel that is only followed has none
       // there: its own orbit is drawn here, a piece of debris included, which is otherwise drawn only when asked for.)
       if (v.id === snapshot.activeVesselId) continue;
-      if (!v.controllable && !options.debrisOrbits && v.id !== options.highlightVesselId && v.id !== snapshot.followedVesselId) continue;
+      const asked = v.id === options.highlightVesselId || v.id === snapshot.followedVesselId || v.id === aimedId;
+      if (!asked && !(v.controllable ? ours(v) : options.debrisOrbits)) continue;
       this.addVesselOrbit(scene, v, bodies, snapshot.ut);
     }
     for (const t of snapshot.surfaceTargets) {
@@ -734,8 +821,6 @@ export class SceneBuilder {
     }
 
     // ------------------------------------------------------------------------------ trajectories
-    let firstNodeUt = Infinity;
-    for (const n of snapshot.nodes) if (n.ut < firstNodeUt) firstNodeUt = n.ut;
     const cur0 = snapshot.patches.current[0];
     const span = cur0 ? Math.min(Math.max(cur0.tEnd - cur0.tStart, 600), 30 * 86400) : 86400;
     const tau = 1.5 * span;
@@ -747,11 +832,19 @@ export class SceneBuilder {
         const palette = list === 'current' ? COLORS.current : COLORS.planned;
         const color = palette[chainIndex % palette.length]!;
         chainIndex++;
-        this.addPatchLine(scene, list, i, p, patchOrigin(p), color, list === 'planned', snapshot.ut, tau, list === 'current' ? firstNodeUt : Infinity);
+        const leg = path.legs[list][i]!;
+        const first = scene.lines.length;
+        // (A leg without length is a place only: that of a node, or the end of the path in the air or on the ground.)
+        if (p.tEnd === p.tStart) chainIndex--;
+        else if (leg.way) this.addWayLine(scene, list, i, p, leg.way, homePos, color, list === 'planned', snapshot.ut, tau, list === 'current' ? firstNodeUt : Infinity);
+        else this.addPatchLine(scene, list, i, p, v3.add(homePos, leg.at), color, list === 'planned', snapshot.ut, tau, list === 'current' ? firstNodeUt : Infinity);
+        if (quiet(p, leg)) for (const l of scene.lines.slice(first)) this.fadeLine(l);
+        if (list === 'planned' && p.burn) this.addBurnLine(scene, i, p.burn, path.places, homePos);
       }
     };
     drawPatches('current', snapshot.patches.current);
     drawPatches('planned', snapshot.patches.planned);
+    this.addKept(scene, path, homePos);
     this.suppressCoincident(scene, firstNodeUt);
 
     // ---------------------------------------------------------------------------------- markers
@@ -777,7 +870,10 @@ export class SceneBuilder {
       for (let index = 0; index < patches.length; index++) {
         const p = patches[index]!;
         if (list === 'planned' && p.afterNodeId === undefined) continue;
-        const origin = patchOrigin(p);
+        const leg = path.legs[list][index]!;
+        // On a coast the way behind a flyby is what will be: its marks are there, and tell their numbers to whoever points at them.
+        const hushed = quiet(p, leg);
+        if (hushed && (list === 'planned' || !coasting || unflown(p))) continue;
         const markers = p.markers;
         // Apsides take the colour of their own patch line: the current orbit's and a planned orbit's Ap differ
         // at a glance.
@@ -785,20 +881,24 @@ export class SceneBuilder {
         for (const l of scene.lines) if (l.patchKey && l.patchKey.list === list && l.patchKey.index === index) lineColor = l.color;
         for (let mi = 0; mi < markers.length; mi++) {
           const m = markers[mi]!;
-          if (m.kind === 'maneuverNode') continue;
+          if ((m.kind === 'maneuverNode' && m.by === undefined) || idle(m, p, path.places)) continue;
           // n-th marker of this kind on the patch (ids stay stable when other kinds come and go)
           let n = 1;
           for (let j = 0; j < mi; j++) if (markers[j]!.kind === m.kind) n++;
           const id = `${list}/${index}/${m.kind}${n > 1 ? `#${n}` : ''}`;
-          const frameOrigin = m.bodyId === p.bodyId ? origin : bodies.get(m.bodyId)?.pos ?? origin;
           const style = MARKER_STYLE[m.kind];
           const patchKey: PatchKey = { list, index };
           const apsis = m.kind === 'apoapsis' || m.kind === 'periapsis';
-          const item = this.markerItem(scene, id, v3.add(frameOrigin, m.r), m.kind, m, patchKey, style.shape, apsis && lineColor ? lineColor : style.color, style.priority);
+          const item = this.markerItem(scene, id, v3.add(homePos, placeOfMark(m, p, leg, path.places)), m.kind, m, patchKey, style.shape, apsis && lineColor ? lineColor : style.color, style.priority);
+          // (Round a body that moves in this view it comes to another place.)
+          if (!leg.way) item.ut = nextTime(m, p, snapshot.ut, list === 'current' ? firstNodeUt : Infinity);
+          item.hushed = hushed;
+          item.about = leg.about;
           labelOf(item);
           scene.markers.push(item);
-          // Impact and entry points also sit on the ground, on the body as it is now (body-fixed lat/lon).
-          if ((m.kind === 'impact' || m.kind === 'atmosphereEntry') && m.latitude !== undefined && m.longitude !== undefined) {
+          // Impact and entry points also sit on the ground, on the body as it is now (body-fixed lat/lon), where the leg is
+          // drawn about that body.
+          if (!hushed && p.bodyId === scene.homeId && (m.kind === 'impact' || m.kind === 'atmosphereEntry') && m.latitude !== undefined && m.longitude !== undefined) {
             const b = bodies.get(m.bodyId);
             if (b) {
               const dirFixed = latLonToDir(m.latitude, m.longitude);
@@ -806,23 +906,10 @@ export class SceneBuilder {
               const kind = m.kind === 'impact' ? ('impactSurface' as const) : ('entrySurface' as const);
               const sItem = this.markerItem(scene, `${id}/surface`, rootS, kind, m, patchKey, 'surfacePoint', style.color, 2);
               sItem.parent = item;
+              sItem.about = leg.about;
               labelOf(sItem);
               scene.markers.push(sItem);
             }
-          }
-        }
-        // A patch in another body's frame than the one before it starts with a small entry tick: drawn around
-        // its body's current position, its first point lies away from the SOI marker of the previous patch.
-        const prev = patches[index - 1];
-        if (prev && prev.bodyId !== p.bodyId && p.conic.p > 0) {
-          let parent: MarkerItem | undefined;
-          for (const m of scene.markers) if (m.patchKey.list === list && m.patchKey.index === index - 1 && (m.kind === 'soiExit' || m.kind === 'soiEnter')) parent = m;
-          if (parent) {
-            const start = v3.add(origin, conicPosition(p.conic, p.nuStart));
-            const tick = this.markerItem(scene, `${list}/${index}/start`, start, 'patchStart', parent.marker, { list, index }, 'soiEnter', parent.color, 2);
-            tick.parent = parent;
-            tick.details = parent.details;
-            scene.markers.push(tick);
           }
         }
       }
@@ -832,7 +919,9 @@ export class SceneBuilder {
     for (const node of snapshot.nodes) {
       const loc = this.locate(snapshot, node);
       if (!loc) continue;
-      const root = v3.add(patchOrigin(loc.patch), loc.rBody);
+      const leg = path.legs[loc.key.list][loc.key.index];
+      if (!leg) continue;
+      const root = v3.add(v3.add(homePos, centreOf(leg, loc.patch, path.places, Math.max(node.ut, loc.patch.tStart))), loc.rBody);
       const view = proj.toView(root);
       const item: NodeItem = {
         id: node.id,
@@ -866,7 +955,9 @@ export class SceneBuilder {
     for (const g of scene.ghosts) {
       const b = bodies.get(g.bodyId);
       if (!b) continue;
-      scene.bodies.push(this.bodyItem(scene, g.id, b, g.pos, true, pxScale, `${b.name} (${g.plannedOnly ? 'planned encounter' : 'encounter'})`));
+      const item = this.bodyItem(scene, g.id, b, g.pos, true, pxScale, b.name);
+      item.visit = g;
+      scene.bodies.push(item);
     }
     const mine = activeVesselOf(snapshot);
     const targetId = targetVesselOf(snapshot.readouts);
@@ -901,92 +992,61 @@ export class SceneBuilder {
 
   // -------------------------------------------------------------------------------------- helpers
 
-  /**
-   * At-intercept anchors, one per ENCOUNTER: a run of consecutive patches about the same body in one list.
-   * At the hand-over the vessel is at r(prev.nuEnd) from the body of the patch before the run and at
-   * r(p.nuStart) from the run's body, so the run's body stands r(prev.nuEnd) - r(p.nuStart) from the other
-   * one THEN. The anchor is that offset from where the patch before the run IS DRAWN (its own anchor, else
-   * its body where it is now): the drawn chain is continuous at the intercept, and the picture is the same
-   * whatever the origin of the frame is. (`prev.bodyPosAtEnd` is not that place: it is the body at the end of
-   * its patch relative to where the frame's origin body is then. The two agree only in a frame whose origin
-   * is the body of `prev`, which a session's frame is not once the origin is the body of another sphere of
-   * influence.) A planned list that starts inside an encounter of the current list (its first node lies
-   * there) continues that encounter and shares its anchor. Not anchored: the root body (the root of the body
-   * tree: nothing is above it to meet it from), a body the trajectory comes back up into out of the sphere of
-   * one that goes round it (it continues its earlier run there), and the run the vessel is in now (current[0],
-   * drawn where its body is now). Fills scene.ghosts / ghostAnchors.
-   */
-  private encounterAnchors(s: SimSnapshot, bodies: Map<string, BodyInfo>, scene: MapScene): Map<Patch, Vec3> {
-    const anchors = new Map<Patch, Vec3>();
-    /** Distinct anchors in order of appearance, with their body and whether the current list meets them. */
-    const distinct = new Map<Vec3, { bodyId: string; current: boolean }>();
-    const root = this.defs.rootBodyId;
-    // The body at the origin of the snapshot's ROOT positions (none where the origin is a point on an orbit).
-    const originBody = s.frame.origin.kind === 'body' ? s.frame.origin.bodyId : null;
-    const current = s.patches.current;
-    const lists: [Patch[], boolean][] = [
-      [current, true],
-      [s.patches.planned, false],
-    ];
-    for (const [list, isCurrent] of lists) {
-      let anchor: Vec3 | null = null;
-      for (let i = 0; i < list.length; i++) {
-        const p = list[i]!;
-        const prev = list[i - 1];
-        if (prev && prev.bodyId === p.bodyId) {
-          if (anchor) anchors.set(p, anchor);
-          continue;
-        }
-        // first patch of a run
-        anchor = null;
-        if (p.bodyId === root || !bodies.has(p.bodyId)) continue;
-        // An exit upward, out of a sphere of influence into the body it goes round, is no encounter: the
-        // trajectory goes on about that body as this list draws it already, about the anchor of its earlier
-        // run there, else about the body where it is now. (While the tree had two levels that body was the
-        // root, above. Under a root that is the star, the Earth after a pass of the Moon is such a body: it is
-        // not drawn a second time, a pass's length of the Moon's way off.)
-        if (prev && this.isAbove(p.bodyId, prev.bodyId)) {
-          for (let k = i - 1; k >= 0; k--) {
-            if (list[k]!.bodyId !== p.bodyId) continue;
-            anchor = anchors.get(list[k]!) ?? null;
-            break;
-          }
-          if (anchor) anchors.set(p, anchor);
-          continue;
-        }
-        if (prev) {
-          const drawn = anchors.get(prev) ?? bodies.get(prev.bodyId)?.pos ?? ORIGIN;
-          anchor = v3.sub(v3.add(drawn, conicPosition(prev.conic, prev.nuEnd)), conicPosition(p.conic, p.nuStart));
-        } else if (isCurrent) {
-          continue; // the encounter the vessel is in now
-        } else {
-          const host = current.find((c) => c.bodyId === p.bodyId && p.tStart >= c.tStart - UT_EPS && p.tStart <= c.tEnd + UT_EPS);
-          if (host) anchor = anchors.get(host) ?? null;
-          // No patch of the current list to continue: the body where it stands at the end of this patch
-          // relative to the origin of the frame then (Patch.bodyPosAtEnd: the snapshot states no other place
-          // for it). A body that IS the origin has none (the offset is zero): its patches stay about the body.
-          else anchor = originBody === p.bodyId ? null : v3.clone(p.bodyPosAtEnd);
-        }
-        if (!anchor) continue;
-        anchors.set(p, anchor);
-        if (!distinct.has(anchor)) distinct.set(anchor, { bodyId: p.bodyId, current: isCurrent });
-      }
+  /** The legs of both lists as the body `homeId` sees them, kept while the prediction is the same. */
+  private pathSeen(s: SimSnapshot, homeId: string): SeenPath {
+    const { current, planned, kept } = s.patches;
+    let c = this.seen;
+    if (!c || c.current !== current || c.planned !== planned || c.places.homeId !== homeId) {
+      const places = new Places(s, this.defs, homeId);
+      const legs = { current: legsOf(current, places), planned: legsOf(planned, places), kept: legsOf(kept ?? [], places) };
+      this.seen = c = { current, planned, places, legs };
     }
-    const perBody = new Map<string, number>();
-    for (const [pos, { bodyId, current: metByCurrent }] of distinct) {
-      const n = (perBody.get(bodyId) ?? 0) + 1;
-      perBody.set(bodyId, n);
-      const id = `${bodyId}@intercept${n > 1 ? `#${n}` : ''}`;
-      scene.ghosts.push({ id, bodyId, pos, plannedOnly: !metByCurrent });
-      scene.ghostAnchors.set(id, pos);
-    }
-    return anchors;
+    const place = (id: string): Vec3 => s.bodies.find((b) => b.id === id)?.rRoot ?? ORIGIN;
+    for (const [i, leg] of c.legs.current.entries()) if (!leg.way && current[i]!.tStart <= s.ut) leg.at = v3.sub(place(current[i]!.bodyId), place(homeId));
+    return c;
   }
 
-  /** True when body `a` is above body `b` in the body tree: its parent, or that body's, and so on. */
-  private isAbove(a: string, b: string): boolean {
-    for (let p = this.defs.bodies[b]?.parent ?? null; p !== null; p = this.defs.bodies[p]?.parent ?? null) if (p === a) return true;
-    return false;
+  /** Where the craft is at `ut` on the conic of a drawn leg, past the leg's end too; null without such a leg. */
+  placeOn(scene: MapScene, key: PatchKey, ut: number): Vec3 | null {
+    const p = scene.snapshot.patches[key.list][key.index];
+    const c = this.seen;
+    const leg = c?.legs[key.list][key.index];
+    const home = scene.snapshot.bodies.find((b) => b.id === scene.homeId)?.rRoot;
+    const r = p && positionAt(p, ut);
+    if (!c || !leg || !home || !r) return null;
+    return v3.add(home, v3.add(centreOf(leg, p, c.places, ut), r));
+  }
+
+  /** The numbers of a leg that hang on a flight through another sphere before it: nobody can promise them to the last digit. */
+  isAbout(key: PatchKey): boolean {
+    return this.seen?.legs[key.list][key.index]?.about ?? false;
+  }
+
+  /** The bodies the path is still to visit, where they will be then; one that is where the body is now, or where another ghost of it is, says nothing new. */
+  private addGhosts(scene: MapScene, path: SeenPath, homePos: Vec3, bodies: Map<string, BodyInfo>, quiet: (p: Patch, leg: Leg) => boolean): void {
+    const { proj, snapshot } = scene;
+    const drawn = new Map<string, Vec3[]>();
+    for (const list of ['planned', 'current'] as const) {
+      path.legs[list].forEach((leg, i) => {
+        const p = snapshot.patches[list][i]!;
+        const round = isFullRevolution(p) && p.endReason !== 'soiExit' && p.endReason !== 'soiEnter';
+        const b = bodies.get(p.bodyId);
+        if (!b || !leg.visit || leg.visit.ut <= snapshot.ut || (round && p.tStart <= snapshot.ut) || quiet(p, leg) || (list === 'planned' && p.afterNodeId === undefined)) return;
+        const pos = v3.add(homePos, leg.visit.at);
+        let at = drawn.get(b.id);
+        if (!at) drawn.set(b.id, (at = [b.pos]));
+        const near = GHOST_APART_PX * proj.pxScale;
+        const here = proj.projectRoot(pos);
+        const heightOf = (kind: 'periapsis' | 'apoapsis'): number | null => {
+          const m = p.markers.find((x) => x.kind === kind && x.bodyId === p.bodyId);
+          return m?.altitudeAsl ?? m?.altitude ?? null;
+        };
+        const ends = p.endReason === 'impact' || p.endReason === 'atmosphere' ? p.endReason : round ? 'orbit' : null;
+        if (at.some((o) => v3.dist(o, pos) < b.radius || (({ x, y }) => Math.hypot(x - here.x, y - here.y) < near)(proj.projectRoot(o)))) return;
+        at.push(pos);
+        scene.ghosts.push({ id: `${b.id}@${list}/${i}`, bodyId: b.id, pos, ut: leg.visit.ut, height: heightOf('periapsis'), top: ends === 'orbit' ? heightOf('apoapsis') : null, about: leg.about || (round && p.afterNodeId !== undefined), ends });
+      });
+    }
   }
 
   private bodyInfo(s: SimSnapshot): Map<string, BodyInfo> {
@@ -1050,7 +1110,7 @@ export class SceneBuilder {
   }
 
   private markerItem(scene: MapScene, id: string, root: Vec3, kind: MarkerItem['kind'], marker: Marker, patchKey: PatchKey, shape: MarkerShape, color: Rgba, priority: number): MarkerItem {
-    const item: MarkerItem = { id, x: 0, y: 0, front: false, hidden: 1, view: scene.proj.toView(root), kind, marker, patchKey, shape, color, label: NO_TEXT, details: NO_TEXT, priority };
+    const item: MarkerItem = { id, ut: marker.ut, x: 0, y: 0, front: false, hidden: 1, view: scene.proj.toView(root), kind, marker, patchKey, shape, color, label: NO_TEXT, details: NO_TEXT, priority };
     this.place(scene, item);
     return item;
   }
@@ -1173,7 +1233,7 @@ export class SceneBuilder {
       }
     }
     const s = faint ? sampler.sample(curve, u0, u1, proj, tolerance * REUSE_HEADROOM, MAX_POINTS_PER_CURVE, FAINT_MAX_TURN) : sampler.sample(curve, u0, u1, proj, tolerance * REUSE_HEADROOM);
-    this.reuse.fresh++;
+    if (s.count >= 2) this.reuse.fresh++;
     if (s.count < 2 || s.capped) {
       if (entry) this.breakpoints.delete(id);
       return s;
@@ -1269,20 +1329,81 @@ export class SceneBuilder {
     return m + 1;
   }
 
+  /** A leg that is no conic to the home of the view (onePath.ts): its points, by time. */
+  private addWayLine(scene: MapScene, list: PatchList, index: number, p: Patch, way: Way, homePos: Vec3, color: Rgba, dashed: boolean, now: number, tau: number, dimAfterUt: number): void {
+    const rec = this.addPoints(scene, `${list}/${index}`, list, way, homePos, color, LINE_WIDTH_PX, dashed);
+    rec.patchKey = { list, index };
+    rec.patch = p;
+    if (dashed) this.dashAlongPath(scene, rec);
+    const verts = this.verts;
+    for (let j = rec.start; j < rec.start + rec.count; j++) {
+      const t = verts.u[j]!;
+      verts.t[j] = t;
+      verts.fade[j] = 1 - Math.exp(-Math.max(0, t - now) / tau);
+      verts.alpha[j] = t > dimAfterUt ? AFTER_NODE_DIM : 1;
+    }
+  }
+
+  /** The stretch under power: a stroke of its own from the light of the engine to the end of its thrust. */
+  private addBurnLine(scene: MapScene, index: number, burn: BurnArc, places: Places, homePos: Vec3): void {
+    const n = burn.points.length;
+    const way: Way = { n, t: new Float64Array(n), x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) };
+    burn.points.forEach((q, i) => {
+      const r = v3.add(places.of(burn.bodyId, q.ut), q.r);
+      way.t[i] = q.ut;
+      way.x[i] = r.x;
+      way.y[i] = r.y;
+      way.z[i] = r.z;
+    });
+    this.addPoints(scene, `burn/${index}`, 'burn', way, homePos, COLORS.node, BURN_LINE_WIDTH_PX, false);
+  }
+
+  /** The plan a burn is flown for, as it stood when the burn began: under the path that the ship now heads for. */
+  private addKept(scene: MapScene, path: SeenPath, homePos: Vec3): void {
+    path.legs.kept.forEach((leg, i) => {
+      const p = scene.snapshot.patches.kept![i]!;
+      if (leg.behind || p.afterNodeId === undefined) return;
+      const id = `kept/${i}`;
+      if (leg.way) this.addPoints(scene, id, 'kept', leg.way, homePos, COLORS.kept, FAINT_LINE_WIDTH_PX, false);
+      else if (p.conic.p > 0) this.addConicLine(scene, id, 'kept', p.conic, v3.add(homePos, leg.at), ...drawnSpan(p), COLORS.kept, FAINT_LINE_WIDTH_PX, false);
+    });
+  }
+
+  /** Append a line through points relative to `homePos`; its parameter is the time. */
+  private addPoints(scene: MapScene, id: string, kind: LineKind, way: Way, homePos: Vec3, color: Rgba, widthPx: number, dashed: boolean): LineRecord {
+    const proj = scene.proj;
+    if (this.wx.length < way.n) [this.wx, this.wy, this.wz] = [new Float64Array(2 * way.n), new Float64Array(2 * way.n), new Float64Array(2 * way.n)];
+    const from: Vec3 = { x: 0, y: 0, z: 0 };
+    const v: Vec3 = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < way.n; i++) {
+      from.x = homePos.x + way.x[i]!;
+      from.y = homePos.y + way.y[i]!;
+      from.z = homePos.z + way.z[i]!;
+      proj.toView(from, v);
+      this.wx[i] = v.x;
+      this.wy[i] = v.y;
+      this.wz[i] = v.z;
+    }
+    const out = this.span;
+    this.verts.appendLine(proj, way.n, this.wx, this.wy, this.wz, way.t, out);
+    const rec: LineRecord = { kind, id, start: out.start, count: out.count, seam: out.seam, color, width: widthPx * proj.pxScale, dashed, curve: null, visibleVertices: out.visible, span: out.span, capped: false, evaluations: 0, occlusionSlack: 0, casing: true };
+    scene.lines.push(rec);
+    return rec;
+  }
+
+  /** What is drawn of a leg nobody can count on. */
+  private fadeLine(l: LineRecord): void {
+    l.width *= FAINT_LINE_WIDTH_PX / LINE_WIDTH_PX;
+    for (let j = l.start; j < l.start + l.count; j++) this.verts.alpha[j] = Math.min(this.verts.alpha[j]!, UNSURE_DIM);
+  }
+
   private addPatchLine(scene: MapScene, list: PatchList, index: number, p: Patch, origin: Vec3, color: Rgba, dashed: boolean, now: number, tau: number, dimAfterUt: number): void {
     const c = p.conic;
     if (!(c.p > 0)) {
       this.addRadialPatchLine(scene, list, index, p, origin, color, dashed);
       return;
     }
-    let nu0 = p.nuStart;
-    let nu1 = p.nuEnd;
-    if (isFullRevolution(p)) nu1 = nu0 + TWO_PI;
-    if (c.period === null) {
-      const lim = conicMaxTrueAnomaly(c) - 1e-7;
-      nu0 = Math.max(-lim, Math.min(lim, nu0));
-      nu1 = Math.max(-lim, Math.min(lim, nu1));
-    }
+    const [nu0, nu1] = drawnSpan(p);
     if (!(nu1 > nu0)) return;
     const rec = this.addConicLine(scene, `${list}/${index}`, list, c, origin, nu0, nu1, color, LINE_WIDTH_PX, dashed);
     if (!rec) return;

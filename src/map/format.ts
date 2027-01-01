@@ -40,6 +40,25 @@ export function formatDistance(m: number, style: 'distance' | 'altitude' | 'apsi
   return `${num(m / 1e9, 3)}${GROUP}Gm`;
 }
 
+/** A length nobody can promise to the last digit: two digits of it, and not finer than a kilometre. */
+export function formatAbout(m: number): string {
+  if (!Number.isFinite(m)) return '--';
+  const a = Math.abs(m);
+  if (a < 500) return `under 1${GROUP}km`;
+  const step = a < 1e4 ? 1e3 : 10 ** (Math.floor(Math.log10(a)) - 1);
+  const x = Math.round(m / step) * step;
+  const [unit, name] = Math.abs(x) < 1e7 ? [1e3, 'km'] : Math.abs(x) < 1e10 ? [1e6, 'Mm'] : [1e9, 'Gm'];
+  return `about ${formatGrouped(x / unit!, 0).replace('-', MINUS)}${GROUP}${name}`;
+}
+
+/** From one height to another, the unit once when both have the same. */
+export function formatSpan(low: number, high: number, about: boolean): string {
+  const said = [low, high].map((m) => (about ? formatAbout(m).replace(/^about /, '') : formatDistance(m, 'apsis')));
+  const [a, b] = said.map((x) => x.split(GROUP));
+  const from = a!.at(-1) === b!.at(-1) ? a!.slice(0, -1).join(GROUP) : said[0]!;
+  return `${about ? 'about ' : ''}${from} to ${said[1]!}`;
+}
+
 export function formatSpeed(v: number): string {
   if (!Number.isFinite(v)) return '--';
   return Math.abs(v) < 1e4 ? `${v.toFixed(1)} m/s` : `${(v / 1e3).toFixed(2)} km/s`;
@@ -82,7 +101,8 @@ export function shortSiteName(name: string): string {
     return w.length > 3 ? w.slice(0, 2).join(' ') : name;
   }
   const place = parts[0]!.split(/\s+/).filter((x) => x.length > 0).slice(0, 2).join(' ');
-  const words = parts[parts.length - 1]!.split(/\s+/).filter((x) => x.length > 0);
+  // (What a pad is for stands in brackets behind its number.)
+  const words = parts[parts.length - 1]!.replace(/\s*\([^)]*\)\s*$/, '').split(/\s+/).filter((x) => x.length > 0);
   const last = words[words.length - 1] ?? '';
   const num = words.length > 1 && /\d/.test(last) ? words.pop()! : null;
   const initials = words.map((w) => w[0]!.toUpperCase()).join('');

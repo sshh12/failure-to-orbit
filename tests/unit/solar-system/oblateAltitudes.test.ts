@@ -8,7 +8,7 @@
  *   Jupiter, polar pass 974 km above the pole's 1-bar level:                               periapsis read -2,083 km,
  *     and the pass was predicted to END at an atmosphere entry "at 2,055 km".
  * The reference-radius fields keep their meaning (pilots read them); the values above the surface of reference
- * are computed beside them (`apsisAltitudesAsl`, `markerAltitudeAsl`, `vacuumPeriapsisAltitudeAsl`), and the
+ * are computed beside them (`apsisAltitudesAsl`, `markerAltitudeAsl`), and the
  * atmosphere event and the warp limit are taken above the spheroid under the track.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ import type { BodySystem } from '../../../src/sim/bodies/bodySystem';
 import { apsisAltitudesAsl, computeOrbitalReadouts } from '../../../src/sim/nav/readouts';
 import { atmosphereEntryTime, nextRadiusCrossing, surfaceAltitudeEntryTime, surfaceRadiusInertial } from '../../../src/sim/orbit/events';
 import { makeOrbit, propagate, type Orbit } from '../../../src/sim/orbit/kepler';
-import { markerAltitudeAsl, predictPatches, vacuumPeriapsisAltitudeAsl } from '../../../src/sim/orbit/patches';
+import { markerAltitudeAsl, predictPatches } from '../../../src/sim/orbit/patches';
 import { nextWarpEvent, warpAltitudeLimit } from '../../../src/sim/orbit/warp';
 import { loadShipped, loadStaged, utOf } from './fixtures';
 
@@ -52,12 +52,77 @@ function polarPass(bodyId: string, rp: number, e: number, nu0: number): { r: Vec
   return { r, v };
 }
 
-describe('altitudes on an oblate body are above its spheroid', () => {
-  beforeAll(async () => {
-    system = (await loadStaged()).system;
-    shipped = (await loadShipped()).system;
+beforeAll(async () => {
+  system = (await loadStaged()).system;
+  shipped = (await loadShipped()).system;
+});
+
+describe('the height of an orbit', () => {
+  const passes = (bodyId: string, periapsis: number, e: number) => {
+    const s = polarPass(bodyId, periapsis, e, 0);
+    const o = makeOrbit(bodyId, system.body(bodyId).mu, s.r, s.v, ut);
+    const reads = Array.from({ length: 2000 }, (_, i) => aslAt(o, ut + (i / 2000) * o.period!));
+    return { ...apsisAltitudesAsl(system, bodyId, s.r, s.v, ut), reads: Math.min(...reads) };
+  };
+
+  it('is the lowest of the two low places that a nearly round orbit over the poles has, one at each crossing of the equator', () => {
+    for (const bodyId of ['mars', 'jupiter', 'saturn']) {
+      const { equatorialRadius, polarRadius } = system.body(bodyId).def.shape!;
+      const { mu } = system.body(bodyId);
+      const { pole, ex } = axes(bodyId);
+      const [rp, e] = [polarRadius + 0.95 * (equatorialRadius - polarRadius) + 300 * KM, 0.012];
+      for (let tilt = 1; tilt < 10; tilt += 0.7) {
+        const [c, s] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
+        const r = v3.scale(v3.add(v3.scale(pole, c), v3.scale(ex, s)), rp);
+        const v = v3.scale(v3.add(v3.scale(pole, -s), v3.scale(ex, c)), Math.sqrt((mu * (1 + e)) / rp));
+        const o = makeOrbit(bodyId, mu, r, v, ut);
+        const reads = Array.from({ length: 1000 }, (_, i) => aslAt(o, ut + (i / 1000) * o.period!));
+        expect(Math.abs(apsisAltitudesAsl(system, bodyId, r, v, ut).periapsisAltitudeAsl - Math.min(...reads)) / (equatorialRadius - polarRadius), `${bodyId} ${tilt}`).toBeLessThan(0.001);
+      }
+    }
   });
 
+  it('is the lowest that the altimeter shows anywhere along it, on a circle over the poles and on a dive at one', () => {
+    for (const bodyId of ['mars', 'jupiter', 'saturn']) {
+      const { equatorialRadius, polarRadius } = system.body(bodyId).def.shape!;
+      for (const e of [1e-6, 0.004, 0.03, 0.4]) {
+        const { periapsisAltitudeAsl, reads } = passes(bodyId, equatorialRadius + 300 * KM, e);
+        expect(Math.abs(periapsisAltitudeAsl - reads) / (equatorialRadius - polarRadius), `${bodyId} ${e}`).toBeLessThan(0.001);
+      }
+      const round = passes(bodyId, equatorialRadius + 300 * KM, 1e-6);
+      expect(round.periapsisAltitudeAsl / KM).toBeCloseTo(300, 0);
+      expect(round.apoapsisAltitudeAsl / KM).toBeCloseTo(300, 0);
+    }
+  });
+
+  it('falls with every step an orbit is lowered, from far out into the air and to the ground', () => {
+    for (const bodyId of ['mars', 'saturn']) {
+      const { equatorialRadius: high, polarRadius: low } = system.body(bodyId).def.shape!;
+      for (const e of [1e-6, 0.01, 0.2]) {
+        let last = Infinity;
+        for (let i = 0; i <= 60; i++) {
+          const s = polarPass(bodyId, high * 1.2 + (i / 60) * (0.9 * low - high * 1.2), e, 0);
+          const now = apsisAltitudesAsl(system, bodyId, s.r, s.v, ut);
+          expect(now.periapsisAltitudeAsl).toBeLessThan(last);
+          expect(now.apoapsisAltitudeAsl).toBeGreaterThanOrEqual(now.periapsisAltitudeAsl);
+          last = now.periapsisAltitudeAsl;
+        }
+      }
+    }
+  });
+
+  it('is over the ground below where a hop near a pole turns back', () => {
+    const { polarRadius } = system.body('mars').def.shape!;
+    const top = polarRadius + 90 * KM;
+    for (const e of [0.9, 0.999]) {
+      const { pole, ex } = axes('mars');
+      const v = v3.scale(ex, Math.sqrt((system.body('mars').mu * (1 - e)) / top));
+      expect(apsisAltitudesAsl(system, 'mars', v3.scale(pole, top), v, ut).apoapsisAltitudeAsl / KM).toBeCloseTo(90, 3);
+    }
+  });
+});
+
+describe('altitudes on an oblate body are above its spheroid', () => {
   it('probe G3: the apsides above the surface of reference, beside the reference-radius fields that keep their meaning', () => {
     for (const [bodyId, radius, asl, shown] of [
       ['jupiter', 72266 * KM, 774 * KM, 2355 * KM],
@@ -83,7 +148,7 @@ describe('altitudes on an oblate body are above its spheroid', () => {
     expect(old.periapsisAltitude / KM).toBeCloseTo(-2083, 0);
     const a = apsisAltitudesAsl(system, 'jupiter', s.r, s.v, ut);
     expect(a.periapsisAltitudeAsl / KM).toBeCloseTo(974, 3);
-    // the apoapsis is over the other pole
+    // the apoapsis, far over the other pole, counts from the same level
     expect(a.apoapsisAltitudeAsl).toBeCloseTo(3 * rp - jup.def.shape!.polarRadius, 0);
     // an open orbit has no apoapsis, as in the reference-radius field
     const open = polarPass('jupiter', rp, 1.3, -1.2);
@@ -102,7 +167,7 @@ describe('altitudes on an oblate body are above its spheroid', () => {
       expect(a.periapsisAltitudeAsl).toBe(old.periapsisAltitude - sea);
       expect(a.apoapsisAltitudeAsl).toBe(old.apoapsisAltitude - sea);
       const patches = predictPatches(shipped, { bodyId, r, v }, ut, []);
-      for (const m of patches.current[0]!.markers) if (m.altitude !== undefined) expect(markerAltitudeAsl(shipped, m)).toBe(m.altitude - sea);
+      for (const m of patches.current[0]!.markers) if (m.altitude !== undefined) expect(markerAltitudeAsl(shipped, m, patches.current[0]!.conic)).toBe(m.altitude - sea);
     }
   });
 
@@ -135,13 +200,13 @@ describe('altitudes on an oblate body are above its spheroid', () => {
     const open = polarPass('jupiter', rp, 1.3, -1.2);
     expect(computeOrbitalReadouts({ system, bodyId: 'jupiter', r: open.r, v: open.v, ut }).apoapsisAltitudeAsl).toBe(Infinity);
     // the markers of the polar pass: the periapsis 974 km above the pole where its reference-radius altitude is -2,083 km
-    const markers = predictPatches(system, { bodyId: 'jupiter', r: pass.r, v: pass.v }, ut, []).current[0]!.markers;
+    const { markers, conic } = predictPatches(system, { bodyId: 'jupiter', r: pass.r, v: pass.v }, ut, []).current[0]!;
     const pe = markers.find((m) => m.kind === 'periapsis')!;
     expect(pe.altitude! / KM).toBeCloseTo(-2083, 0);
     expect(pe.altitudeAsl! / KM).toBeCloseTo(974, 3);
     for (const m of markers) {
       expect(m.altitudeAsl === undefined, m.kind).toBe(m.altitude === undefined);
-      if (m.altitude !== undefined) expect(m.altitudeAsl, m.kind).toBe(markerAltitudeAsl(system, m));
+      if (m.altitude !== undefined) expect(m.altitudeAsl, m.kind).toBe(markerAltitudeAsl(system, m, conic));
     }
     // an entry into Jupiter's air: its altitude is the top of the air above the spheroid, its vacuum periapsis is under the pole's surface
     const low = polarPass('jupiter', jup.def.shape!.polarRadius - 500 * KM, 0.5, -1.2);
@@ -150,7 +215,6 @@ describe('altitudes on an oblate body are above its spheroid', () => {
     const entry = entering.markers.find((m) => m.kind === 'atmosphereEntry')!;
     expect(entry.altitudeAsl! / KM).toBeCloseTo(jup.def.atmosphere!.simTop / KM, 0);
     expect(entry.vacuumPeriapsisAltitudeAsl! / KM).toBeCloseTo(-500, 3);
-    expect(entry.vacuumPeriapsisAltitudeAsl).toBe(vacuumPeriapsisAltitudeAsl(system, entering));
     expect(entry.vacuumPeriapsisAltitude! - entry.vacuumPeriapsisAltitudeAsl!).toBeCloseTo(jup.def.shape!.polarRadius - jup.radius, 3);
   });
 
@@ -213,7 +277,7 @@ describe('altitudes on an oblate body are above its spheroid', () => {
     expect(pHigh.markers.some((m) => m.kind === 'atmosphereEntry')).toBe(false);
     const peri = pHigh.markers.find((m) => m.kind === 'periapsis')!;
     expect(peri.altitude! / KM).toBeCloseTo(-2083, 0);
-    expect(markerAltitudeAsl(system, peri)! / KM).toBeCloseTo(974, 2);
+    expect(peri.altitudeAsl! / KM).toBeCloseTo(974, 2);
     // a pass 200 km above the pole's 1-bar level: it enters the air near the pole, at the top of the air above the spheroid
     const low = polarPass('jupiter', shape.polarRadius + 200 * KM, 0.5, -1.2);
     const oLow = makeOrbit('jupiter', jup.mu, low.r, low.v, ut);
@@ -225,10 +289,10 @@ describe('altitudes on an oblate body are above its spheroid', () => {
     expect(pLow.endReason).toBe('atmosphere');
     const entry = pLow.markers.find((m) => m.kind === 'atmosphereEntry')!;
     expect(Math.abs(entry.ut - tEntry!)).toBeLessThan(1e-6);
-    expect(Math.abs(markerAltitudeAsl(system, entry)! - top)).toBeLessThan(100);
+    expect(Math.abs(entry.altitudeAsl! - top)).toBeLessThan(100);
     // the reference-radius altitude of the same marker is far from the top of the air there
     expect(Math.abs(entry.altitude! - top)).toBeGreaterThan(1000 * KM);
-    expect(vacuumPeriapsisAltitudeAsl(system, pLow) / KM).toBeCloseTo(200, 2);
+    expect(entry.vacuumPeriapsisAltitudeAsl! / KM).toBeCloseTo(200, 2);
     expect(entry.vacuumPeriapsisAltitude! / KM).toBeCloseTo((shape.polarRadius + 200 * KM - jup.radius) / KM, 2);
     // an equatorial entry is where the single shell had it: the equatorial radius + top
     const { ex, ey } = axes('jupiter');

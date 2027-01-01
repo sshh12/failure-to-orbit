@@ -61,6 +61,8 @@ class Page {
   readonly link = new MutableStore({ state: 'online' } as LinkState);
   readonly friends: Friends;
   ships: VesselSnapshot[] = [];
+  /** The next passes of the target: after how long, how near. */
+  passes: [number, number][] = [[600, 1200]];
   target: TargetRef | null = null;
   shared = true;
   ahead = 0;
@@ -105,7 +107,7 @@ class Page {
   snapshot(): SimSnapshot {
     const ref = this.target;
     const at = ref && ref.kind === 'vessel' ? this.ships.find((v) => v.id === ref.id) : undefined;
-    const target = at ? { ref: ref!, name: at.name, presence: 'solid' as const, timeOffset: 0, range: v3.len(v3.sub(at.rRoot, own(base).rRoot)), rangeRate: -2, relVelocity: null, relSpeed: 2.5, relativeInclination: 0.01, closestApproaches: [{ ut: base.ut + 600, distance: 1200, relSpeed: 3 }], lvlh: null, offer: null } : null;
+    const target = at ? { ref: ref!, name: at.name, presence: 'solid' as const, timeOffset: 0, range: v3.len(v3.sub(at.rRoot, own(base).rRoot)), rangeRate: -2, relVelocity: null, relSpeed: 2.5, relativeInclination: 0.01, closestApproaches: this.passes.map(([after, distance]) => ({ ut: base.ut + after, distance, relSpeed: 3 })), lvlh: null, offer: null } : null;
     const s: SimSnapshot = {
       ...base,
       vessels: [...base.vessels, ...this.ships],
@@ -366,6 +368,17 @@ describe('targets', () => {
     expect(said['Distance']).toMatch(/^12\.4/);
     expect(said['Closing']).toBe('2.0 m/s');
     expect(said['Closest']).toBe('1 200 m in 10:00');
+  });
+
+  it('names the next pass beside the closest one when a later pass is nearer', () => {
+    const p = new Page();
+    p.ships = [ship('MIRA', { x: 12_400, y: 0, z: 0 })];
+    p.passes = [[600, 2400], [6000, 1200], [11_400, 3100]];
+    p.frame('cycleTarget');
+    p.frame();
+    const said = p.friends.view.target!.rows.map((r) => [r.label, r.value.replaceAll('\u202f', ' ')]);
+    expect(said).toContainEqual(['Next pass', '2 400 m in 10:00']);
+    expect(said).toContainEqual(['Closest', '1 200 m in 1:40:00']);
   });
 
   it('a pilot at another time becomes the target when their ship comes into view, unless another one is chosen meanwhile', () => {
