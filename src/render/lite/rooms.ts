@@ -74,6 +74,10 @@ export class LiteRooms {
   /** In the house's axes. */
   private marked = new Map<number, MarkedLamp[]>();
   private power = new Map<string, number>();
+  /** The room each lamp of a part shines into, and where the lamp was then: it is looked for again when either the lamp or the house is another. */
+  private readonly lampsIn = new Map<string, { at: Vec3; n: number }[]>();
+  /** Lights of this frame that are known to be in no room. */
+  private outside = new Set<LocalLight>();
 
   constructor(private readonly memory: Pick<LiteMemory, 'buffer' | 'device'>) {
     this.buffer = memory.buffer('rooms', this.data.byteLength, GPUBufferUsage.UNIFORM);
@@ -85,6 +89,7 @@ export class LiteRooms {
     this.rows = new Map([[OPEN, 0]]);
     this.marked = new Map();
     this.power = new Map();
+    this.outside = new Set();
   }
 
   /** The things of the frame that have rooms or lamps. Returns the lamps that light the open, which the frame has now. */
@@ -99,14 +104,15 @@ export class LiteRooms {
     const open: Lamp[] = [];
     for (const part of parts) {
       if (part.lamps.length === 0) continue;
-      for (const lamp of lampsOf(part, part.lamps, part.power, frame.snapshot.ut, part.craft)) {
-        const n = part.near ? house.at(this.inHouse(lamp.out ? v3.addScaled(lamp.at, lamp.out, BEFORE) : lamp.at), BEFORE) : OPEN;
+      for (const [i, lamp] of lampsOf(part, part.lamps, part.power, frame.snapshot.ut, part.craft).entries()) {
+        const n = part.near && near.length > 0 ? this.lampIn(part.key, i, this.inHouse(lamp.out ? v3.addScaled(lamp.at, lamp.out, BEFORE) : lamp.at)) : OPEN;
         const outside = n === OPEN ? lampOutside(lamp) : null;
         if (outside) open.push(outside);
         else if (n !== OPEN) this.marked.set(n, [...(this.marked.get(n) ?? []), { ...lamp, at: this.inHouse(lamp.at), out: lamp.out && quat.rotateInv(this.q, lamp.out) }]);
       }
     }
-    for (const lamp of open) frame.lights.push(asLight(lamp));
+    this.outside = new Set(open.map(asLight));
+    frame.lights.push(...this.outside);
     return open;
   }
 
@@ -130,9 +136,20 @@ export class LiteRooms {
       ways.every(({ key, rings }, i) => kept.passages[i]!.key === key && rings.every((ring, k) => ring.every((c, j) => v3.dist(c, kept.passages[i]!.rings[k]![j]!) < STILL)));
     if (!same) {
       this.kept = { house: new House(now, ways), parts: now, passages: ways };
+      this.lampsIn.clear();
       this.made.houses++;
     }
     this.house = this.kept!.house;
+  }
+
+  private lampIn(part: string, i: number, at: Vec3): number {
+    let all = this.lampsIn.get(part);
+    if (!all) this.lampsIn.set(part, (all = []));
+    const was = all[i];
+    if (was && v3.dist(was.at, at) < STILL) return was.n;
+    const n = this.house.at(at, BEFORE);
+    all[i] = { at, n };
+    return n;
   }
 
   private inHouse(p: Vec3): Vec3 {
@@ -183,7 +200,7 @@ export class LiteRooms {
     if (house.rooms.length === 1) return;
     const within = new Map<number, Lamp[]>();
     const left = frame.lights.filter((l) => {
-      const n = house.at(this.inHouse(l.posRelCam));
+      const n = this.outside.has(l) ? OPEN : house.at(this.inHouse(l.posRelCam));
       if (n !== OPEN) within.set(n, [...(within.get(n) ?? []), asLamp(l)]);
       return n === OPEN;
     });
