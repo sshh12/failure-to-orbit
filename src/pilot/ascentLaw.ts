@@ -14,6 +14,8 @@ export const DEFAULT_AIR_LOAD = 3000;
 /** Under this dynamic pressure, Pa, and above this altitude, m, shells may be dropped. */
 export const THIN_AIR_Q = 400;
 export const THIN_AIR_ALTITUDE = 55_000;
+/** The air's height in which it thins by e is taken as no more than this, m. */
+export const SCALE_HEIGHT = 7500;
 /** From this altitude, m, and under this dynamic pressure, Pa, the climb is steered to its orbit; under it, by the airflow. */
 export const STEER_ALTITUDE = 30_000;
 export const STEER_Q = 4000;
@@ -29,8 +31,9 @@ export const thinAir = (s: SimSnapshot): boolean => s.readouts.dynamicPressure <
 export const steersToOrbit = (s: SimSnapshot): boolean => s.readouts.altitudeAsl > STEER_ALTITUDE && s.readouts.dynamicPressure < STEER_Q;
 
 /**
- * Whether a stage may be dropped now: in thick air the pieces are pushed into each other and the ship breaks. A ship that
- * still climbs reaches thinner air by itself; one that does not has no better moment left.
+ * Whether a stage may be dropped now: a ship without engines or fins for a moment is turned out of thick air and breaks, and
+ * a stage that is not empty runs up on it. One that still climbs reaches thinner air by itself; one that does not has no
+ * better moment left.
  */
 export const mayPart = (s: SimSnapshot): boolean => s.readouts.dynamicPressure < PARTING_Q || s.readouts.verticalSpeed < TOP_CLIMB;
 

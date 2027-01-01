@@ -744,7 +744,7 @@ function partedAlong(A: Piece, B: Piece, x: number, y: number, z: number, need: 
   return -aNeg - extHi > need;
 }
 
-/** `partedAlong` over a piece's own axes (the ones `coreOverlap` measures by): a hull's face normals, else its axis and, for a box or a hull, its two lateral axes. */
+/** `partedAlong` over a piece's own axes (the ones `coreOverlap` measures by): a hull's face normals, else its axis and, for a box or a hull, its two lateral axes, for a round core the way from its axis to the other piece. */
 function partedByAxesOf(P: Piece, A: Piece, B: Piece, need: number): boolean {
   const n = P.normals;
   if (P.kind === HULL && n !== null) {
@@ -753,11 +753,17 @@ function partedByAxesOf(P: Piece, A: Piece, B: Piece, need: number): boolean {
     return false;
   }
   if (partedAlong(A, B, P.ax, P.ay, P.az, need)) return true;
-  if (P.kind === BOX || P.kind === HULL) {
-    if (partedAlong(A, B, P.ux, P.uy, P.uz, need)) return true;
-    if (partedAlong(A, B, P.wx, P.wy, P.wz, need)) return true;
-  }
-  return false;
+  if (P.kind === BOX || P.kind === HULL) return partedAlong(A, B, P.ux, P.uy, P.uz, need) || partedAlong(A, B, P.wx, P.wy, P.wz, need);
+  // What is round is passed beside: from its axis square to the other's centre (`tryLateral`).
+  let x = B.cx - A.cx;
+  let y = B.cy - A.cy;
+  let z = B.cz - A.cz;
+  const along = x * P.ax + y * P.ay + z * P.az;
+  x -= along * P.ax;
+  y -= along * P.ay;
+  z -= along * P.az;
+  const l = Math.sqrt(x * x + y * y + z * z);
+  return l > 1e-9 && partedAlong(A, B, x / l, y / l, z / l, need);
 }
 
 /**
@@ -785,6 +791,74 @@ export function partedBeyond(A: Piece, B: Piece, limit: number): boolean {
     if (-extent(B, -dx, -dy, -dz) - extent(A, dx, dy, dz) > need) return true;
   }
   return partedByAxesOf(A, A, B, need) || partedByAxesOf(B, A, B, need);
+}
+
+/**
+ * How deep the point (x, y, z) lies within the core of a piece: the radius of the ball about it that the core holds. Below
+ * zero it is outside, by at least that much; -Infinity where a hull does not state its faces.
+ */
+function depthIn(P: Piece, x: number, y: number, z: number): number {
+  const dx = x - P.cx;
+  const dy = y - P.cy;
+  const dz = z - P.cz;
+  if (P.kind === HULL) {
+    const n = P.normals;
+    if (n === null) return -Infinity;
+    let least = Infinity;
+    for (let k = 0; k < n.length; k += 3) {
+      extents(P, n[k]!, n[k + 1]!, n[k + 2]!);
+      const s = n[k]! * x + n[k + 1]! * y + n[k + 2]! * z;
+      least = Math.min(least, extHi - s, extNeg + s);
+    }
+    return least;
+  }
+  const a = dx * P.ax + dy * P.ay + dz * P.az;
+  const end = P.hh - Math.abs(a);
+  if (P.kind === BOX) return Math.min(end, P.hu - Math.abs(dx * P.ux + dy * P.uy + dz * P.uz), P.hw - Math.abs(dx * P.wx + dy * P.wy + dz * P.wz));
+  const lateral = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - a * a));
+  if (P.kind === SEGMENT) return end < 0 ? -Math.hypot(lateral, end) : -lateral;
+  const h = 2 * P.hh;
+  return h > 0 ? Math.min(end, ((P.r0 + ((P.r1 - P.r0) * (a + P.hh)) / h - lateral) * h) / Math.hypot(h, P.r1 - P.r0)) : Math.min(end, 0);
+}
+
+/** How many times the stretch of an axis that is searched for the deepest point of two pieces is cut. */
+const SUNK_CUTS = 6;
+
+/** `sunkBeyond`, by balls about the points of the first piece's axis: how deep they lie in the two is concave along it. */
+function sunkAlong(P: Piece, Q: Piece, depth: number): boolean {
+  const need = depth - P.margin - Q.margin;
+  let best = -Infinity;
+  const at = (s: number): number => {
+    const x = P.cx + s * P.ax;
+    const y = P.cy + s * P.ay;
+    const z = P.cz + s * P.az;
+    const p = depthIn(P, x, y, z);
+    const q = depthIn(Q, x, y, z);
+    // (A point outside is farther from the core than the nearest face tells, but for a segment's.)
+    if ((p >= 0 || P.kind === SEGMENT) && (q >= 0 || Q.kind === SEGMENT)) best = Math.max(best, p + q);
+    return p + q;
+  };
+  const reach = P.kind === HULL ? 0 : P.hh;
+  let from = -reach;
+  let to = reach;
+  at(Math.max(from, Math.min(to, (Q.cx - P.cx) * P.ax + (Q.cy - P.cy) * P.ay + (Q.cz - P.cz) * P.az)));
+  for (let k = 0; k < SUNK_CUTS && !(best > need); k++) {
+    const third = (to - from) / 3;
+    if (at(from + third) < at(to - third)) from += third;
+    else to -= third;
+  }
+  return best > need;
+}
+
+/**
+ * True when the two pieces are CERTAINLY deeper in each other than `depth` (`partedBeyond`'s counterpart): two balls about
+ * one point, one in each piece, have to be parted by the sum of their radii before the pieces are. What is nested (an engine
+ * in its stage) is told so for a few multiplications, where the overlap's measure tries every axis of the two.
+ */
+export function sunkBeyond(A: Piece, B: Piece, depth: number): boolean {
+  const reach = A.bound + B.bound - depth;
+  if (reach < 0 || (B.cx - A.cx) ** 2 + (B.cy - A.cy) ** 2 + (B.cz - A.cz) ** 2 > reach * reach) return false;
+  return sunkAlong(A, B, depth) || sunkAlong(B, A, depth);
 }
 
 /**

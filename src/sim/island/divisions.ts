@@ -102,8 +102,8 @@ export function takeIssuedIds(created: readonly Vessel[], stated: readonly strin
 /**
  * How a vessel a member brought into being was born (`NascentOrigin`), from the events of what made it: of an undock
  * when an `undocked` event names it among the vessels it created (the ids as the island issued them: `issue` writes
- * them into the events), of a separation of the craft's hardware or a break otherwise. Exact: an undock is the one
- * thing that tells `undocked`, and it names every vessel it made.
+ * them into the events), of a separation by the craft's hardware otherwise. Exact: an undock is the one
+ * thing that tells `undocked`, and it names every vessel it made. (Of what breaks nobody asks: its pieces are as of an undock.)
  */
 export function originOf(vessel: Vessel, events: readonly SimEvent[]): NascentOrigin {
   for (const e of events) if (e.type === 'undocked' && e.newVesselIds.includes(vessel.id)) return 'undock';

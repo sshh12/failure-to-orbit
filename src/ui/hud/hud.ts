@@ -165,6 +165,12 @@ export interface HudOptions {
   warmAhead?: boolean;
 }
 
+/** Whether the escape tower of the ship under the pilot fires by itself; null without one that still can. */
+export function towerArmed(s: SimSnapshot): boolean | null {
+  for (const p of s.vessels.find((v) => v.id === s.activeVesselId)?.parts ?? []) for (const m of p.modules) if (m.type === 'les' && !m.fired && !m.jettisoned) return m.armed;
+  return null;
+}
+
 /** A button the app supplies: a next step after a lost ship, a line of the key card's head. */
 /** Why a ship was lost, and what to do differently (null: nothing useful to say). */
 export interface HudLoss {
@@ -714,12 +720,16 @@ export function createHud(opts: HudOptions): HudImpl {
   const gearBtn = hudButton(['GEAR'], '', 'Landing gear (G)', () => dispatch('toggleLegs'));
   const lightsBtn = hudButton(['LIGHTS'], '', 'Lights (U)', () => dispatch('toggleLights'));
   const fineBtn = hudButton(['FINE'], '', 'Fine control (Caps Lock)', () => dispatch('toggleFineControl'));
-  const toggles = el('div', 'toggles', [sasBtn, rcsBtn, gearBtn, lightsBtn, fineBtn, hudButton(['ABORT'], 'abort', `Abort (${keyFor('abort') ?? 'Backspace'})`, () => dispatch('abort'))]);
+  let tower: boolean | null = null;
+  const towerBtn = hudButton(['TOWER'], '', 'The escape tower fires by itself when the ship breaks: on / off', () => void opts.commands?.()?.armTower(tower !== true));
+  const toggles = el('div', 'toggles', [sasBtn, rcsBtn, gearBtn, lightsBtn, fineBtn, towerBtn, hudButton(['ABORT'], 'abort', `Abort (${keyFor('abort') ?? 'Backspace'})`, () => dispatch('abort'))]);
   const sasOn = classFlag(sasBtn, 'on');
   const rcsOn = classFlag(rcsBtn, 'on');
   const gearOn = classFlag(gearBtn, 'on');
   const lightsOn = classFlag(lightsBtn, 'on');
   const fineOn = classFlag(fineBtn, 'on');
+  const towerOn = classFlag(towerBtn, 'on');
+  const towerShow = hiddenFlag(towerBtn);
   const gearAvail = new Flag((on) => gearBtn.setAttribute('aria-disabled', on ? 'false' : 'true'));
   const modeButtons = new Map<SasMode, { on: Flag; enabled: Flag; show: Flag | null }>();
   const modes = el('div', 'modes');
@@ -1004,6 +1014,9 @@ export function createHud(opts: HudOptions): HudImpl {
       }
       case 'chuteFailed':
         notify('Parachute failed');
+        break;
+      case 'escape':
+        if (e.vesselId === s.followedVesselId) notify('The ship broke up, and the escape tower fired by itself to pull the capsule clear.');
         break;
       default:
         break;
@@ -1308,6 +1321,9 @@ export function createHud(opts: HudOptions): HudImpl {
     gearOn.set(r.legsDeployed === true);
     lightsOn.set(r.lightsOn);
     fineOn.set(r.fineControl);
+    tower = towerArmed(s);
+    towerShow.set(tower !== null);
+    towerOn.set(tower === true);
     holdsTarget.set(r.sasModesAvailable.some((mode) => SAS_TARGET_MODE_SET.has(mode)));
     for (const mode of SAS_BUTTON_MODES) {
       const b = modeButtons.get(mode)!;

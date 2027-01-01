@@ -40,7 +40,7 @@ import type { IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, Nasc
 import { isStateOutcome } from './api';
 import { inputOrder, jumpAccepted } from './inputs';
 import type { IslandImpl } from './island';
-import { fresh, relist, restoreMember, wake, type Rec } from './members';
+import { fresh, newPose, relist, restoreMember, wake, type Rec } from './members';
 import { IslandOpError } from './ops';
 import { setReference } from './reference';
 import { seenNow, type Somebody } from './persons';
@@ -53,7 +53,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 22;
+export const ISLAND_CODEC_VERSION = 24;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -68,7 +68,7 @@ const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter',
 /** Channels a profile may have: more is no sample. */
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
-const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
+const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock', 'met'];
 /** Of a joint that was sent somewhere, one that something is in the way of, and one that goes on. */
 const MET = ['', 'halt', 'stop', 'go'] as const;
 type PathArg = Extract<ActionArg, { kind: 'path' }>;
@@ -483,7 +483,7 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
   for (const p of island.nascentPairs) {
     wStr(b, p.a);
     wStr(b, p.b);
-    b.u8(indexIn(ORIGINS, p.origin, 'nascent origin'));
+    b.u8(indexIn(ORIGINS, form === 'replicated' && p.origin === 'met' ? 'undock' : p.origin, 'nascent origin'));
   }
   b.uint(island.clearingPairs.length);
   for (const p of island.clearingPairs) {
@@ -610,7 +610,7 @@ export type IslandForm = 'authoritative' | 'replicated';
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
  *    (`thresholdWatch()`): nothing a replica steps by (a replica's `following()` is false).
- * And of the island's own items, what the pair pass remembers of the contacts, and when a collision was last told: a replica solves
+ * And of the island's own items, that a blow has reached a nascent pair ('met'), what the pair pass remembers of the contacts, and when a collision was last told: a replica solves
  * those alone in which one feels nothing of the other (`deckContacts`), and tells none.
  */
 export const AUTHORITATIVE_ONLY: { readonly thresholdWatch: boolean } = { thresholdWatch: false };
@@ -630,11 +630,11 @@ function wMemberItems(b: Writer, rec: Rec, form: IslandForm = 'authoritative'): 
   b.bool(rec.attended);
   wOptStr(b, rec.pilot);
   b.f64(rec.bornTick);
-  b.f64(rec.revision);
+  b.num(rec.revision);
   b.bool(form === 'replicated' ? AUTHORITATIVE_ONLY.thresholdWatch : rec.thresholdWatch);
   b.bool(rec.terrainRegime);
   b.bool(rec.trackHold);
-  b.f64(rec.coastTime);
+  b.num(rec.coastTime);
   b.bool(rec.forceIntegrate);
   b.bool(rec.nearOther);
   wOptTick(b, rec.admittedFromHead);
@@ -694,11 +694,11 @@ function rMemberItems(island: IslandImpl, r: Reader): Omit<MemberState, 'vessel'
   const attended = r.bool();
   const pilot = rOptStr(r);
   const bornTick = r.f64();
-  const revision = r.f64();
+  const revision = r.num();
   const thresholdWatch = r.bool();
   const terrainRegime = r.bool();
   const trackHold = r.bool();
-  const coastTime = r.f64();
+  const coastTime = r.num();
   const forceIntegrate = r.bool();
   const nearOther = r.bool();
   const admittedFromHead = rOptTick(r);
@@ -755,7 +755,9 @@ export function encodeMember(island: IslandImpl, rec: Rec, form: IslandForm = 'a
 // ------------------------------------------------------------------------ the state-only outcome
 
 /** The layout of a state outcome, its second byte: raised with any change of it, and any other is refused. */
-const STATE_FORM = 4;
+const STATE_FORM = 5;
+/** The leaves of a pose: three of the place, three of the velocity, four of the attitude, three of the rates. */
+const POSE_LEAVES = 13;
 /** The surface states in the order the form's byte counts them (the form's own list: the vessel codec's is its own). */
 const FORM_SURFACES: readonly Vessel['surface'][] = ['none', 'prelaunch', 'landed', 'splashed'];
 
@@ -770,9 +772,10 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
  * a replica's copy the server's member TO THE BIT when a contact changed nothing but what a step changes.
  * `twin` is what a replica holds of the member (the island's shadow). The blob: the form, the island's tick,
  * the island's items about the member, the mark of the vessel's shape and the number of its leaves
- * (`vesselLeaves`), and the leaves stated, each by the gap to the one before with its float64: the thirteen
- * of the pose ALWAYS (a replica that a pose put right meanwhile differs from the twin in the pose alone),
- * every other leaf where the member differs from the twin.
+ * (`vesselLeaves`), and the leaves stated, as float64: the thirteen of the pose ALWAYS (a replica that a pose put
+ * right meanwhile differs from the twin in the pose alone), in their order and without their places, which the
+ * holder finds in its own copy; then every other leaf where the member differs from the twin, each by the gap to the
+ * one before.
  *
  * AND THE SURFACE STATE, always (one byte after the island's items). `Vessel.surface` is a string, no
  * leaf, and it is the one string a step changes that A REPLICA CANNOT ARRIVE AT BY ITSELF: a piece that lies on
@@ -797,39 +800,43 @@ export function encodeStateOutcome(island: IslandImpl, rec: Rec, twin: Vessel): 
     return null;
   }
   const pose = poseLeaves(rec.vessel);
-  const indices: number[] = [];
-  const values: number[] = [];
+  const others: number[] = [];
   let p = 0;
   for (let i = 0; i < mine.length; i++) {
-    const isPose = p < pose.length && pose[p] === i;
-    if (isPose) p++;
-    if (!isPose && sameLeaf(mine[i]!, theirs[i]!)) continue;
-    indices.push(i);
-    values.push(mine[i]!);
+    if (pose[p] === i) p++;
+    else if (!sameLeaf(mine[i]!, theirs[i]!)) others.push(i);
   }
   const b = new Writer();
   // (A whole member's blob begins with the length of its vessel's, never 0: `isStateOutcome`.)
   b.u8(0);
   b.u8(STATE_FORM);
-  b.f64(island.tick);
+  b.uint(island.tick);
   wMemberItems(b, rec);
   b.u8(indexIn(FORM_SURFACES, rec.vessel.surface, 'surface state'));
-  b.f64(shape);
+  b.u16(shape);
+  b.u16(shape >>> 16);
   b.uint(mine.length);
-  b.uint(indices.length);
+  for (const i of pose) b.f64(mine[i]!);
+  b.uint(others.length);
   let last = -1;
-  for (let k = 0; k < indices.length; k++) {
-    b.uint(indices[k]! - last - 1);
-    b.f64(values[k]!);
-    last = indices[k]!;
+  for (const i of others) {
+    b.uint(i - last - 1);
+    b.f64(mine[i]!);
+    last = i;
   }
   // The proof, before it is reported: the twin with these leaves IS the member, in the vessel codec's bytes.
-  setVesselLeaves(twin, indices, values);
+  setStated(twin, pose, others, mine);
   // (And its structure is made again of them, as `applyStateBytes` makes a replica's: what it holds from here.)
   rebuildStructure(twin);
   const defsHash = defsHashOf(island.deps);
   if (!sameBytes(encodeVessel(twin, { defsHash, labels: false }), encodeVessel(rec.vessel, { defsHash, labels: false }))) return null;
   return b.done();
+}
+
+/** Give a vessel the numbers a state outcome states, out of `all` by their places: the pose's and the others', both ascending. */
+function setStated(vessel: Vessel, pose: readonly number[], others: readonly number[], all: ArrayLike<number>): void {
+  const places = [...pose, ...others].sort((x, y) => x - y);
+  setVesselLeaves(vessel, places, places.map((i) => all[i]!));
 }
 
 /** Apply a state-only outcome to a member (`encodeStateOutcome`). Refused, changing nothing, at another tick ('tick') and on a member of another shape ('format'). */
@@ -839,21 +846,23 @@ export function applyStateBytes(island: IslandImpl, rec: Rec, bytes: Uint8Array)
   let shape: number;
   let count: number;
   let surface: Vessel['surface'];
-  const indices: number[] = [];
+  const posed: number[] = [];
+  const others: number[] = [];
   const values: number[] = [];
   try {
     const r = new Reader(bytes, 1);
     const form = r.u8();
     if (form !== STATE_FORM) throw new IslandOpError('format', `a state outcome of form ${form}: this build reads form ${STATE_FORM} only`);
-    tick = r.f64();
+    tick = r.uint();
     items = rMemberItems(island, r);
     surface = fromIndex(FORM_SURFACES, r.u8(), 'surface state');
-    shape = r.f64();
+    shape = r.u16() + r.u16() * 0x10000;
     count = r.uint();
+    for (let n = 0; n < POSE_LEAVES; n++) posed.push(r.f64());
     let at = -1;
     for (let n = r.uint(); n > 0; n--) {
       at += r.uint() + 1;
-      indices.push(at);
+      others.push(at);
       values.push(r.f64());
     }
   } catch (e) {
@@ -871,13 +880,16 @@ export function applyStateBytes(island: IslandImpl, rec: Rec, bytes: Uint8Array)
     rec.vessel.surface = was;
     throw new IslandOpError('format', `the state outcome of "${rec.vessel.id}" is of a vessel of another shape (${count} numbers there, ${have.length} here)`);
   }
-  setVesselLeaves(rec.vessel, indices, values);
+  const pose = poseLeaves(rec.vessel);
+  pose.forEach((place, k) => (have[place] = posed[k]!));
+  others.forEach((place, k) => (have[place] = values[k]!));
+  setStated(rec.vessel, pose, others, have);
   // THE STRUCTURE IS MADE AGAIN OF THE NEW LEAVES, as a decoded vessel's is (its carried state is kept: it has the
   // structure's lengths). The cache is derived from the parts AND from leaves a threshold changes (a crew that
   // was lost counts for no command authority, no seat): a holder that kept the old one stepped another vessel
   // than the sender's from here (found by island-core's seeded entries when the form first carried `crewLost`).
   rebuildStructure(rec.vessel);
-  rec.previous = null;
+  newPose(rec);
   rec.revision = items.revision;
   setMember(rec, items);
   if (items.mode === 'armed') relist(island);
@@ -925,7 +937,7 @@ export function restoreMemberBytes(island: IslandImpl, rec: Rec, bytes: Uint8Arr
     if (was) c.name = was.name;
   }
   rec.vessel = m.vessel;
-  rec.previous = null;
+  newPose(rec);
   rec.revision = m.revision;
   setMember(rec, m);
   // The blob may state the Armed tier: the lists that follow the modes are made again.

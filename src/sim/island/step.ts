@@ -12,6 +12,7 @@ import { airWork } from '../air/vesselAir';
 import { moduleWork } from '../modules';
 import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
+import { sound } from '../vessel/leaves';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
 import { afterCollisions, blast, type Collided, queueBlast } from './breakage';
@@ -22,6 +23,7 @@ import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
 import { watchJoints } from './drives';
 import { IslandEnv } from './environment';
+import { flyOver } from './flyOver';
 import { blows, fixturesNear } from './fixtures';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued } from './inputs';
@@ -65,6 +67,8 @@ export function step(island: IslandImpl): AdvanceReport {
   frameUp(island);
   settleAllPumps(island);
   applyQueued(island);
+  // (What spoiled it came between two steps: the last one began well.)
+  for (const rec of island.active) if (!sound(rec.vessel)) flyOver(island, rec, rec.previous === null ? island.ut : utOfTick(island.tick - 1), island.ut);
   // The island does not move without the ground it needs (`groundReady`): the step is not made, and says so.
   if (!groundReady(island)) {
     report.held = true;
@@ -122,7 +126,6 @@ export function step(island: IslandImpl): AdvanceReport {
   // The explosions of the step reach the other members now that each of them is at the new tick.
   for (let k = 0; k < island.blasts.length; k++) blast(island, island.blasts[k]!.source, island.blasts[k]!.events, island.blasts[k]!.pieces, true);
   island.blasts.length = 0;
-  if (island.late.size > 0) island.late.clear();
   if (island.shadows.size > 0) stepShadows(island, ut0, dt);
   island.midStep = false;
   island.pass.settle(island.tick);
@@ -215,7 +218,10 @@ function askStations(island: IslandImpl, ut0: number): void {
   const profiles = profilesOf(island);
   let at: Surroundings | null = null;
   const later: Parameters<typeof stepStations>[3] = (ref, ahead) => (at ??= around(island)).later(ref, ahead);
-  for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profiles, later, CONTROL_TICKS * PHYSICS_DT);
+  const ask = (rec: Rec): void => stepStations(rec.vessel, () => envAt(island, rec, ut0), profiles, later, CONTROL_TICKS * PHYSICS_DT);
+  for (const rec of island.active) ask(rec);
+  // (A replica's copy shows its own machine at its stations: what an abort switched, its twin shows too.)
+  if (island.shadows.size > 0) for (const s of island.shadows.values()) if (s.ok && s.tick === island.tick) ask(s.rec);
 }
 
 /** The outcomes that are told at their own tick (`TOLD_AT_TICK`), written where the island stands. */
@@ -303,6 +309,7 @@ function moveMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt
   const { floor, options } = lone(island, rec, near);
   const carrying = pre.hold !== null ? undefined : asCarrier(island, rec);
   const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, carrying === undefined || options === undefined ? carrying : { ...carrying, ...options })));
+  if (res.broken) flyOver(island, rec, ut0, utNew);
   rec.track?.end(island.tick, rec.vessel);
   carryAlong(island, rec);
   if (pre.hold === null) stood(island, rec, floor?.(0) ?? null);
@@ -351,12 +358,11 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
   if (res.events.length > 0) queueBlast(island, rec, res.events, res.spawned);
   const outcomes = island.recordOps && island.mode === 'authoritative' ? thresholdOutcomes(res.events, pre, v) : null;
   let divided: Rec[] | null = null;
-  for (const s of res.spawned) {
-    const child = adopt(island, s, rec, originOf(s, res.events));
-    // A piece a collision made came into being when the step was over (`collide`): it IS at the new tick, and is
-    // not stepped in this one. Every other new vessel left its parent inside the parent's step, and takes its own.
-    if (island.late.has(s)) child.bornTick = island.tick + 1;
-    else born.push(child);
+  for (const [k, s] of res.spawned.entries()) {
+    const child = adopt(island, s, rec, k < res.early! ? originOf(s, res.events) : 'undock');
+    // What left before the member moved takes its own step. What a load, heat or a blow broke off it is at the new tick already.
+    if (k < res.early!) born.push(child);
+    else child.bornTick = island.tick + 1;
     // What a threshold outcome brought into being is sent whole too: the replica's pieces come from a state held at its limits.
     if (outcomes && outcomes.length > 0 && !island.outcomes.has(child)) island.outcomes.set(child, []);
     (divided ??= []).push(child);

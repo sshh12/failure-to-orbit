@@ -51,6 +51,7 @@ import { pieceFalls, runPass, runPassAwaited } from './host/pass';
 import type { Carried } from './host/seats';
 import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
 import { checkpointAll, codecOf, deedDone, type FarWritten, restoreFrom, underWay, writeAhead } from './host/store';
+import type { BrokenFlight } from './host/brokenStep';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
 import type { Between } from './host/walkers';
@@ -100,6 +101,9 @@ export class HostImpl {
   /** What ground has cost the islands since the host was made, and the news of waits that nobody has taken (`takeTerrainWaits`). */
   readonly terrainWaits: TerrainWaitCounts = { passes: 0, standing: 0, waits: 0, behind: 0, ms: 0, longestMs: 0 };
   readonly waitNews: TerrainWait[] = [];
+  /** Steps that could not be flown, for the operator (`takeBrokenFlights`), and the tick each craft was last told of. */
+  readonly brokenNews: BrokenFlight[] = [];
+  readonly brokenTold = new Map<string, number>();
   /**
    * The islands `restoreHost` could not replay to the hash of the island that was lost, each with why. AN EMERGENCY PATH, EXPECTED
    * EMPTY: such an island stands at its durable tick with every input and member of its journal, and may differ from the lost one
@@ -492,6 +496,10 @@ export class HostImpl {
     return terrainRefusals(this);
   }
 
+  takeBrokenFlights(): BrokenFlight[] {
+    return this.brokenNews.splice(0);
+  }
+
   takeTerrainWaits(): TerrainWait[] {
     return takeTerrainWaits(this);
   }
@@ -517,7 +525,7 @@ export type UniverseHost = Pick<
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'documents' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'everywhereIn' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'underWay' | 'deed'
-  | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
+  | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'takeBrokenFlights' | 'bookLanding' | 'unbookLanding'
 >;
 export const UniverseHost: new (options: HostOptions) => UniverseHost = HostImpl;
 

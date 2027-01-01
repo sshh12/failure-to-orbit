@@ -21,7 +21,7 @@ import { applyCaptureOp, applyMergeOp, applyReleaseOp } from './docking';
 import { blast } from './breakage';
 import { issue } from './divisions';
 import type { IslandImpl } from './island';
-import { adopt, afterStructureChange, depart, fresh, posed, wake, type Rec } from './members';
+import { adopt, afterStructureChange, depart, fresh, newPose, posed, wake, type Rec } from './members';
 import { takingAlong } from './persons';
 import { envAt, holdsReference, rebaseTo, sunToEnv } from './reference';
 import { pushEvents, pushOp } from './report';
@@ -303,7 +303,7 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       sunToEnv(island, rec);
       // (A weld is a `remove` and this `replace`: the welded vessel's bytes state its parts' origins and counts, and nothing
       // else of the weld is anyone's to remember - src/sim/vessel/ident.ts.)
-      rec.previous = null;
+      newPose(rec);
       rec.orbit = null;
       rec.railsEvent = null;
       rec.mode = rec.vessel.hold !== null ? 'landed' : 'integrated';

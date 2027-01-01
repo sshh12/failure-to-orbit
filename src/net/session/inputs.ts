@@ -32,14 +32,18 @@ export class InputWindow {
     this.nextSeq = firstSeq;
   }
 
+  /** The stamp a hand given for `applyTick` goes out with: stamps never go backwards (a lead that shrank must not reorder the pilot's controls). */
+  stampOf(applyTick: number): number {
+    return Math.max(applyTick, this.lastTick);
+  }
+
   /**
    * Record the hand on `station` at `applyTick`, as `packControls` wrote it; returns the sample. Samples more than the gateway's buffer span
    * older than it are forgotten unacknowledged (dropped by a rate limit, or of a stall that outlasted the
    * buffer: they can steer nothing any more).
    */
   add(station: number, controls: Uint8Array, applyTick: number): InputSample {
-    // Stamps never go backwards (a lead that shrank must not reorder the pilot's controls).
-    const tick = Math.max(applyTick, this.lastTick);
+    const tick = this.stampOf(applyTick);
     this.lastTick = tick;
     const s: InputSample = { seq: this.nextSeq++, applyTick: tick, station, controls: controls.slice() };
     this.unacked.push(s);

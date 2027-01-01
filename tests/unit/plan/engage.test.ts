@@ -85,6 +85,20 @@ describe('auto in practice', () => {
     p.session.dispose();
   });
 
+  it('keeps the ship when its escape tower fires by itself, and gives it to whoever aborts after that', async () => {
+    const p = await Player.onPad(defs, 'solstice-kestrel');
+    p.auto(LOW);
+    await p.plays(12);
+    p.loses('lv-interstage');
+    await p.plays(1);
+    expect(p.session.active!.parts.some((part) => part.modules.some((m) => m.type === 'les' && m.fired))).toBe(true);
+    expect(p.goal).toMatchObject({ state: 'flying', reason: null });
+    expect(p.session.commands.abort()).toEqual({ ok: true });
+    await p.plays(0.1);
+    expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand' });
+    p.session.dispose();
+  });
+
   it('flies on when another goal is refused, and until there is a way to one that is not', async () => {
     let answer: (() => void) | null = null;
     const p = await Player.onPad(defs, FERRY, (...ask) => {

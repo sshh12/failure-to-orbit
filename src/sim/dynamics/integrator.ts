@@ -17,6 +17,7 @@
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { SurfaceDef } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { FrameState } from '@/core/contracts/frames';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { SUPPORT_RULES, type SupportRules } from '@/core/contracts/support';
@@ -29,6 +30,7 @@ import { airOnVessel, heightFelt } from '../air/vesselAir';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { carryLoads } from '../modules/latch';
+import { sound } from '../vessel/leaves';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
 import { hangRuns, leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
 import type { ModuleStep } from '../modules/kind';
@@ -691,6 +693,9 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   vessel.age += dt;
   vessel.stepCount++;
   processPending(vessel, dt, ctx);
+  // From here on nothing leaves the vessel but by what the step does to it, and that is known when it has moved: at the end of the step.
+  ctx.early = ctx.spawned.length;
+  ctx.ut = Math.round((env.ut + dt) * TICKS_PER_SECOND) / TICKS_PER_SECOND;
   if (vessel.destroyed || vessel.parts.length === 0) return ctx;
   carryLoads(vessel, env.ut);
   const st = structureOf(vessel);
@@ -706,7 +711,10 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   }
   const mp = vessel.mp;
   const com = mp.com;
-  if (!(mp.mass > 0)) return ctx;
+  if (!(mp.mass > 0)) {
+    if (Number.isNaN(mp.mass)) ctx.broken = true;
+    return ctx;
+  }
 
   // THE WAKE, ON BOTH SIDES: what it reads - the levers (inputs both apply at one tick) and the
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
@@ -1147,6 +1155,12 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   v.x = vcx - (n[0]! * ocx + n[1]! * ocy + n[2]! * ocz);
   v.y = vcy - (n[3]! * ocx + n[4]! * ocy + n[5]! * ocz);
   v.z = vcz - (n[6]! * ocx + n[7]! * ocy + n[8]! * ocz);
+
+  // (Before heat, load and crew are judged by it.)
+  if (!sound(vessel)) {
+    ctx.broken = true;
+    return ctx;
+  }
 
   // ------------------------------------------------------------------ g-load
   vessel.properAccel.x = ngx * invMass;

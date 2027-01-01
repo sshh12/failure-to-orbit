@@ -3,7 +3,8 @@
  * review 2's findings 4 and 10: an outcome dropped at the replica left the harness's count at 0 on the compact stream, and a
  * carried input dropped was found by nothing in the session). ONE OPERATION of the server's stream is dropped on its way into
  * the replica (`PredictingReplica.op`, after the session took it: what a sender's or a budget's fault would hand a client):
- *  - THE 5TH OUTCOME a seeded staging break-up sends Ann's replica (seed 1014 of the zero-reversal line, the reviewer's): on the
+ *  - THE FIRST OUTCOME OF THE SHIP HERSELF in a seeded staging break-up (seed 1014 of the zero-reversal line; what is told of
+ *    the pieces before it the replica has foreseen, and loses nothing by): without the loss nothing moves; with it, on the
  *    compact stream no stated pose finds it - THE COMPARISON's `different` MOVES (the comparison of before builder 19 read 0
  *    there: the review's "UNEXPLAINED 0 ... strict: 420"); on the stated stream the next stated pose finds it and the island is
  *    asked for (`resyncsAsked` moves, finding 10), or the comparison does;
@@ -45,13 +46,19 @@ function dropNth(bot: Bot, kind: IslandOpMessage['body']['op'], nth: number, whi
 }
 
 describe(`a lost operation moves a line the flights hold at 0 (${COMPACT ? 'compact' : 'stated'} stream)`, () => {
-  it("THE 5TH OUTCOME OF A STAGING BREAK-UP LOST ON ITS WAY INTO THE REPLICA: the comparison counts the ticks it leaves not the server's, or the stated poses find it and the island is asked for", async () => {
+  it("THE SHIP'S FIRST OUTCOME OF A STAGING BREAK-UP LOST ON ITS WAY INTO THE REPLICA: the comparison counts the ticks it leaves not the server's, or the stated poses find it and the island is asked for", async () => {
+    // (The same flight with nothing lost: what moves below is the loss.)
+    let whole: Bot | null = null;
+    const clean = await reversalRun(defs, 1014, { watch: (_world, b) => void (whole = b) });
+    const sound = whole as Bot | null;
+    if (!sound) throw new Error('no bot');
+    expect(sound.hashes.different + clean.resyncsAsked, `nothing lost: ${comparisonLine(sound)}`).toBe(0);
     let drop: { dropped: string | null } = { dropped: null };
     let bot: Bot | null = null;
     const r = await reversalRun(defs, 1014, {
       watch: (_world, b) => {
         bot = b;
-        drop = dropNth(b, 'outcome', 5);
+        drop = dropNth(b, 'outcome', 1, (m) => m.vesselId === 'meridian-lunar');
       },
     });
     const b = bot as Bot | null;

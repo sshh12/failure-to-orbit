@@ -591,6 +591,8 @@ export async function reversalRun(defs: DefLibrary, seed: number, options: RunOp
   // The pilot rests and the link drains: what was predicted last is confirmed, or it is a reversal.
   bot.pilot = () => null;
   await world.run(5);
+  // (A stage that goes off by its timer in the last moment has its answer under way still.)
+  if (bot.session.openPredictions > 0) await world.run(2, () => bot.session.openPredictions === 0);
   world.finish();
   const stats = bot.stats;
   const shownStage = new Map<string, number>();

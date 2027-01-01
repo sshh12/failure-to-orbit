@@ -6,6 +6,7 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { enginesThrust } from './generic/common';
 
@@ -205,7 +206,7 @@ export class FlightLossWatch {
         else if (m.type === 'parachute') this.built.canopies = true;
       }
     this.fromOrbit ||= v?.situation === 'orbiting';
-    const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
+    const airLoad = r.dynamicPressure * bendingAngle(r.angleOfAttack);
     if (r.dynamicPressure < 1) this.fromFar = r.apoapsisAltitudeAsl > FAR_OUT;
     this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0, air: airOver(this.bodies[v?.bodyId ?? '']), thick: (v?.aero.airDensity ?? 0) > THIN_AIR };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };

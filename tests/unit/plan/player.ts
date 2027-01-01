@@ -48,6 +48,13 @@ export class Player {
     return this.goals.ask({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast }, cmdId);
   }
 
+  /** The part of this name fails, as by a load it was not made for. */
+  loses(part: string): void {
+    const { island, active } = this.session;
+    const { slot, vessel } = island.member(active!.id)!;
+    island.applyOp({ op: 'destroy', slot, parts: [vessel.parts.findIndex((p) => p.instanceId === part)], cause: 'collision' });
+  }
+
   /** Frames of the page for so many seconds, or until something is so. */
   async plays(seconds: number, until: () => boolean = () => false): Promise<void> {
     for (let t = 0; t < seconds && !until(); t += FRAME) {

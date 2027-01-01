@@ -83,6 +83,7 @@ export function makeCommands(w: CommandHost): Omit<PlayerCommands, 'cycleActiveV
     toggleLegs: (): CommandResult => seat({ kind: 'legs' }, 'No landing legs'),
     toggleLights: (): CommandResult => seat({ kind: 'lights' }, 'No lights'),
     setFineControl: (on: boolean): CommandResult => seat({ kind: 'fineControl', on }, 'No fine control'),
+    armTower: (on: boolean): CommandResult => seat({ kind: 'tower', on }, 'No escape tower'),
     // Docking: the island executes the three for the pilot at the helm.
     armPort: (portId: string, armed: boolean): CommandResult => seat({ kind: 'armPort', portId, armed }, 'No such docking port'),
     undock: (portId: string): CommandResult => {

@@ -11,6 +11,7 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { cloneVessel, createPart, defaultControlPart, emptyVessel } from './assemble';
+import { gaveWay, leaveBrokenStack } from './escape';
 import { canonIdent, petalOrigin, pinIdent, rootedOf, rootPiece, setRooted, soloIdFor, soloIdOf } from './ident';
 import { ASSEMBLY_ID_PREFIX, craftRootInstanceId, panelInstanceId, pieceCraft } from './ids';
 import { computeMassProps, partMass } from './massProps';
@@ -350,6 +351,9 @@ export function separateVessel(vessel: Vessel, cut: readonly number[], removed: 
       const owner = all.find((a) => a.crafts.includes(ci) && compParts[a.comp]!.some((i) => craftOf[i] === ci && ids.includes(parts[i]!.instanceId)));
       if (owner) owner.vessel.crafts[owner.crafts.indexOf(ci)]!.pending.push(pa);
     }
+  }
+  if (gaveWay(parts, cut, removed)) {
+    for (const { vessel: v, comp, crafts } of all) crafts.forEach((ci, k) => recordHolder[ci] === comp && leaveBrokenStack(v, v.crafts[k]!, parts.flatMap((p, i) => (craftOf[i] === ci && !compParts[comp]!.includes(i) ? [p.instanceId] : [])), ctx));
   }
   for (const a of all) computeMassProps(a.vessel);
   // What each piece's part set says of itself (shielding, ports, antennas), made true here: a structure built later finds it so.

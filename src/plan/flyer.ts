@@ -16,6 +16,7 @@ import type { BodyInfo } from '@/sim/bodies';
 import { gearMoves } from '@/sim/control/machine';
 import type { Profile } from '@/sim/control/stations';
 import type { Vessel } from '@/sim/vessel';
+import { firesByItself } from '@/sim/vessel/escape';
 import { findPart, nameOfPart } from '@/sim/vessel/ids';
 import { apsidesOf } from './body';
 import type { LegTable } from './legs';
@@ -450,7 +451,10 @@ export class Flyer {
     else this.note = `${(steered && pushFor(gone, out)) || 'Press Auto'}, or I let go in ${left} s.`;
   }
 
-  /** What was pressed, and not from here. Either button locks the stack for a moment; only a stage counts its number up, by more than one where some have nothing left to do. */
+  /**
+   * What was pressed, and not from here. Either button locks the stack for a moment, and so does a tower that fires by itself, which is no
+   * hand; only a stage counts its number up, by more than one where some have nothing left to do.
+   */
   private pressedByHand(view: FlyerView): 'stage' | 'abort' | null {
     const now = { stage: view.value('stage'), lock: view.value('lock') };
     const was = this.stack ?? now;
@@ -461,7 +465,7 @@ export class Flyer {
       return i >= 0 && this.presses.splice(i, 1).length > 0;
     };
     if (now.stage > was.stage) return mine('stage') ? null : 'stage';
-    return now.stage === was.stage && now.lock > was.lock && !mine('abort') ? 'abort' : null;
+    return now.stage === was.stage && now.lock > was.lock && view.value('tower') !== 1 && !mine('abort') ? 'abort' : null;
   }
 
   /** Only what is new of what a leg wants. A lever it moved and does not name any more goes to rest, and what the assist was to keep is taken away. */
@@ -597,9 +601,9 @@ const SWITCH = 'switch:';
 /**
  * What a flyer sees of a craft, the same from a server, a practice session and a page. Quantities by name beside those a guard may have:
  * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'lock' (s for which its stack takes
- * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
- * plan does not have it, 0: it does), 'switch:' with a channel (1: it is thrown; NaN: it has none), 'bar' (of a launch bar: 0 up, 1 on a
- * catapult, 2 shot off by it); any other is NaN.
+ * no press), 'tower' (1: an escape tower that fires by itself is on it), 'height' (m over the reference radius), 'speed' (m/s about the
+ * body), 'ahead', and 'hands:' with a group of channels (1: the plan does not have it, 0: it does), 'switch:' with a channel (1: it is
+ * thrown; NaN: it has none), 'bar' (of a launch bar: 0 up, 1 on a catapult, 2 shot off by it); any other is NaN.
  */
 export function seen({ vessel, state, caps, body, station, profile, ahead, others, about, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
@@ -621,6 +625,8 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
         return vessel.crafts[craft]?.nextStage ?? NaN;
       case 'lock':
         return vessel.crafts[craft]?.stageLockout ?? NaN;
+      case 'tower':
+        return Number(firesByItself(vessel, craft));
       case 'thrust':
         return thrustShare(vessel, state);
       case 'periapsis':

@@ -58,8 +58,9 @@ describe('a second ship breaks up in an island of its own', () => {
     expect(missing, 'every vessel the directory holds of the session is in its snapshot').toEqual([]);
     expect(ended.length).toBeGreaterThan(0);
     expect(ended.filter((id) => !everShown.has(id)), 'the end of a vessel is told only of a vessel the snapshot listed').toEqual([]);
-    // What is gone is gone from the snapshot and from the roster alike; the fates are on record.
+    // What is gone is gone from the snapshot at once, and from the roster at the next control tick; the fates are on record.
     expect(sim.peek().vessels.map((v) => v.id).sort()).toEqual(rows());
+    for (let k = 0; k < 3; k++) sim.step();
     expect(sim.roster.map((v) => v.id).sort()).toEqual(rows());
     expect(sim.debrisLog().length).toBeGreaterThan(0);
     sim.dispose();

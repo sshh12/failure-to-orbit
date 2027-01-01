@@ -1582,7 +1582,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (With the link down it goes when that is back, before the button it was stated for, and the picture obeys it when the server has.)
     const online = this.client.phase === 'online';
     const input: OwnInput = { kind: 'controls', vesselId: place.vesselId, station: hand.station, controls: hand.controls };
-    const stamp = online ? this.replica.ownInput(own, input, stampAt) : this.replica.ownPending(own, input, ahead);
+    // (Not before the one that went last: a button sends the hand stamped for now while a late picture stands behind, and the next turn lies before that.)
+    const stamp = online ? this.replica.ownInput(own, input, this.client.inputs.stampOf(tick + stampAt) - tick) : this.replica.ownPending(own, input, ahead);
     if (stamp === null) return;
     if (seat !== null) this.firstLevers = 'said';
     if (online) this.queuedAt = tick;
@@ -3181,6 +3182,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       toggleLegs: () => seatCommand({ kind: 'legs' }),
       toggleLights: () => seatCommand({ kind: 'lights' }),
       setFineControl: (on) => seatCommand({ kind: 'fineControl', on }),
+      armTower: (on) => seatCommand({ kind: 'tower', on }),
       // DOCKING (the shard takes the three as island commands since
       // 4d0f6f94, and a pilot over the wire had no way to send them). The island executes them for the pilot at the
       // helm, and the replica's island takes each as the server's will: a port armed and "control from here" are

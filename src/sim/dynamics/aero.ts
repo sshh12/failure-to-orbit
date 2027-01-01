@@ -205,6 +205,27 @@ export function evalAero(vessel: Vessel, st: Structure, rho: number, vx: number,
   air.wy = wy;
   air.wz = wz;
   airModules(vessel, st, air, out);
+  takesOnly(vessel, vx, vy, vz, wx, wy, wz, out);
+}
+
+/**
+ * The air takes energy from a craft and gives it none. In air so thick that the force of this moment, held for a whole step, would
+ * throw a light craft back faster than it came, it is given the share of the force that takes the most.
+ */
+function takesOnly(vessel: Vessel, vx: number, vy: number, vz: number, wx: number, wy: number, wz: number, out: AeroOut): void {
+  const { mass, inv } = vessel.mp;
+  const { fx, fy, fz, tx, ty, tz } = out;
+  const turns = inv[0] * tx * tx + inv[1] * ty * ty + inv[2] * tz * tz + 2 * (inv[3] * tx * ty + inv[4] * tx * tz + inv[5] * ty * tz);
+  const push = (fx * fx + fy * fy + fz * fz) / mass + turns;
+  const takes = -(fx * vx + fy * vy + fz * vz + tx * wx + ty * wy + tz * wz);
+  if (!(push * PHYSICS_DT > takes)) return;
+  const k = Math.max(0, takes) / (push * PHYSICS_DT);
+  out.fx *= k;
+  out.fy *= k;
+  out.fz *= k;
+  out.tx *= k;
+  out.ty *= k;
+  out.tz *= k;
 }
 
 /** True when the vessel currently flies on an active blunt-capsule element (a lifting capsule). */

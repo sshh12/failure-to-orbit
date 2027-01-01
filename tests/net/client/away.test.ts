@@ -352,7 +352,8 @@ describe('a page that is put away and taken out again', () => {
 
   it.each([40, 90])('after %i s: whoever lost their ship meanwhile is told so, and sees the world go on', async (away) => {
     const { world, page, who } = await begin();
-    const vesselId = await atTheHelm(page, who, 3_000, -6e6);
+    // (The crew dies of it, and what is left of her flies on.)
+    const vesselId = await atTheHelm(page, who, 1_500, -3e6);
     await sleeps(page, away);
     expect(flown(world, vesselId)).toBeUndefined();
     await page.runs(1);

@@ -4,6 +4,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { DEG } from '@/core/math/scalar';
 import { FlightLossWatch, type FlightLoss } from '@/pilot/flightLoss';
 import { createSession } from '@/session';
 import { fleetTerrain } from '../fleet/flights';
@@ -123,6 +124,18 @@ describe('why the ship was lost', () => {
     // (The server flew her on for a minute and a half meanwhile.)
     watch.update({ ...s, simUt: s.simUt + 90, vessels: s.vessels.map((v) => ({ ...v, parts: v.parts.slice(0, 3) })) });
     expect(watch.damage).toEqual({ cause: 'Broke up while the connection was lost', advice: null });
+  });
+
+  it('a rocket that is torn apart by the push of its engines while it falls straight back on them is told of the push, not of the air', async () => {
+    const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
+    await session.ready;
+    const s = session.snapshot();
+    const watch = new FlightLossWatch(defs.bodies);
+    watch.update(s);
+    const falls = { ...s, simUt: s.simUt + 60, vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const })), readouts: { ...s.readouts, altitudeAsl: 9_000, altitudeRadar: 9_000, dynamicPressure: 15_000, angleOfAttack: 178 * DEG, gLoad: 7 } };
+    watch.update(falls);
+    watch.update({ ...falls, simUt: falls.simUt + 0.1, events: [{ type: 'jointBroken', vesselId: s.activeVesselId!, partId: s.vessels[0]!.parts[1]!.instanceId, ut: falls.simUt }] as unknown as SimSnapshot['events'] });
+    expect(watch.damage?.cause).toMatch(/^Broke up: 7 g at 9\.0 km/);
   });
 
   it('a ship that flies is not lost', async () => {
