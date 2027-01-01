@@ -48,3 +48,6 @@ export function leaveSeat(universe: Pick<UniverseCommands, 'detach'>, report: (m
     (e: unknown) => report(`the seat could not be left: ${e instanceof Error ? e.message : String(e)}`),
   );
 }
+
+/** What a player reads while their session is on its way. */
+export const joiningWords = (vesselId: string | null): string => (vesselId === null ? 'Waiting for the ground to stand on' : 'Joining your ship');

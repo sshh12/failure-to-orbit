@@ -7,6 +7,7 @@ import { REGION_RADIUS } from '@/client/net';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { padLocationOf } from '@/core/defs/sites';
 import { latLonToDir } from '@/core/geo/cubeSphere';
+import { firmSpotNear } from '@/core/packs';
 import { cockpitLayouts } from '@/render/cockpit/layout';
 import { DETAIL_SCALES } from '@/render/terrain/scales';
 import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
@@ -15,12 +16,13 @@ import type { Arrival } from './arrivals';
 import type { Delivery } from './delivery';
 import type { HomeHeights } from './homeHeights';
 import type { PictureFeatures } from './picture';
+import type { FirmGround } from './start/firmGround';
 
 export interface ArrivalSources {
   defs: DefLibrary;
   delivery: Delivery;
   /** The height authority and the home bodies' holds, as soon as they exist. */
-  ground: Promise<{ terrain: TerrainAuthority; heights: HomeHeights }>;
+  ground: Promise<{ terrain: TerrainAuthority; heights: HomeHeights; firm: FirmGround }>;
   homeBodies: readonly string[];
   /** The terrain slots the rows hold, for the page's end. */
   slots: Set<string>;
@@ -84,14 +86,15 @@ export function placeRows(s: ArrivalSources, place: Place, moment: Arrival['mome
   const { vehicleId, site: siteId, pad } = place;
   const site = siteId !== null ? s.defs.sites[siteId] : undefined;
   if (site && siteId !== null && pad !== null) {
+    const { latDeg, lonDeg } = padLocationOf(site, pad);
+    const dir = latLonToDir((latDeg * Math.PI) / 180, (lonDeg * Math.PI) / 180);
+    rows.push({ what: `the ground to stand on at ${siteId}/${pad}`, moment, bytes: 6e4, ask: () => s.ground.then(({ firm }) => firm.ask(firmSpotNear(s.defs, site.bodyId, dir, 1))) });
     rows.push({
       what: groundOf(siteId, pad),
       moment,
       bytes: 3e6,
       ask: () =>
         s.ground.then(async ({ terrain }) => {
-          const at = padLocationOf(site, pad);
-          const dir = latLonToDir((at.latDeg * Math.PI) / 180, (at.lonDeg * Math.PI) / 180);
           const [around, under] = [`app.pad:${siteId}/${pad}:around`, `app.pad:${siteId}/${pad}:under`];
           s.slots.add(around).add(under);
           await Promise.all([terrain.loadDisc(site.bodyId, dir, REGION_RADIUS, around, 'stable'), terrain.loadDisc(site.bodyId, dir, VESSEL_DISC_RADIUS, under)]).catch((e: unknown) =>

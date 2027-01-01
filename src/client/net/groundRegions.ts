@@ -22,6 +22,8 @@ const RETRY_LOOKS = 120;
 interface Region {
   bodyId: string;
   dir: Vec3;
+  /** Where the place is now. */
+  at: Vec3;
   state: 'loading' | 'in' | 'failed';
   answered: Promise<void>;
   looks: number;
@@ -46,9 +48,10 @@ export class GroundRegions {
       return;
     }
     if (held && held.bodyId === place.bodyId && v3.angle(held.dir, place.dir) * this.radiusOf(place.bodyId) <= REGION_REFRESH) {
+      held.at = { ...place.dir };
       if (held.state !== 'failed' || ++held.looks < RETRY_LOOKS) return;
     }
-    const region: Region = { bodyId: place.bodyId, dir: { ...place.dir }, state: 'loading', answered: Promise.resolve(), looks: 0 };
+    const region: Region = { bodyId: place.bodyId, dir: { ...place.dir }, at: { ...place.dir }, state: 'loading', answered: Promise.resolve(), looks: 0 };
     this.regions.set(slot, region);
     region.answered = this.terrain.loadDisc(place.bodyId, place.dir, REGION_RADIUS, `${this.name}/${slot}`, 'stable').then(
       (r) => void (region.state = r.ok ? 'in' : 'failed'),
@@ -56,10 +59,10 @@ export class GroundRegions {
     );
   }
 
-  /** The answer the ground of `slot` waits for; null when it is in, or cannot be had now. */
+  /** The answer the ground of `slot` waits for; null when it is in, or cannot be had now, or a place's own ground stands in for it. */
   pending(slot: string): Promise<void> | null {
     const region = this.regions.get(slot);
-    return region?.state === 'loading' ? region.answered : null;
+    return region?.state === 'loading' && !this.terrain.standsIn?.(region.bodyId, region.at) ? region.answered : null;
   }
 
   private drop(slot: string): void {

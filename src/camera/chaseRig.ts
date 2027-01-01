@@ -640,13 +640,15 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
       // An unloaded body (outside the launch systems the provider holds lazily until the island asks for it) has
       // no heights, only its elevation range (the provider throws on a query): the eye is then kept above the
       // TOP of the range, as camera/listener.ts decides (conservative; the island loads a body before a craft
-      // comes near its ground).
-      if (opts.terrain.bodyLoaded(def.id)) {
-        const rel = v3.sub(eyeRoot, body.rRoot);
-        const dirFixed = v3.normalize(quat.rotateInv(body.qFixedToRoot, rel));
+      // comes near its ground). Where only the small files of places stand in for the body the craft flies already:
+      // the eye is then no lower than the craft.
+      const rel = v3.sub(eyeRoot, body.rRoot);
+      const dirFixed = v3.normalize(quat.rotateInv(body.qFixedToRoot, rel));
+      if (opts.terrain.bodyLoaded(def.id, dirFixed)) {
         ground = def.radius + opts.terrain.heightAt(def.id, dirFixed, 0.5);
       } else {
-        ground = def.radius + opts.terrain.elevationRange(def.id).max;
+        const top = def.radius + opts.terrain.elevationRange(def.id).max;
+        ground = opts.terrain.bodyLoaded(def.id) ? Math.min(top, v3.len(v.r)) : top;
       }
     }
     if (def.ocean) ground = Math.max(ground, def.radius + def.ocean.seaLevel);
@@ -667,7 +669,7 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
     let alt = a.height;
     if (!a.asl) {
       let ground = 0;
-      if (opts.terrain && def.terrain && opts.terrain.bodyLoaded(def.id)) ground = opts.terrain.heightAt(def.id, dir);
+      if (opts.terrain && def.terrain && opts.terrain.bodyLoaded(def.id, dir)) ground = opts.terrain.heightAt(def.id, dir);
       if (def.ocean) ground = Math.max(ground, def.ocean.seaLevel);
       const moved = !anchorDir || v3.dist(anchorDir, dir) * def.radius > 50 || !Number.isFinite(anchorGround);
       anchorGround = moved ? ground : anchorGround + (ground - anchorGround) * approach(realDt, CHASE_ANCHOR_GROUND_SECONDS);

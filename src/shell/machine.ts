@@ -36,7 +36,7 @@ export interface ShellState {
   /** Side states in force, in SIDE_STATES order. */
   side: readonly SideState[];
   /** Why the transit or the flight began: a new launch or the resume of a ship. */
-  entry: 'launch' | 'resume';
+  entry: 'launch' | 'resume' | 'place';
   /**
    * What holds the menu, or null: a MODAL card (the recovery code being created and shown, a confirmation, the
    * pad that is ready, the explanation of a flight the host ended). While it is set no event applies but its own
@@ -57,6 +57,8 @@ export type ShellEvent =
   /** From a page of the deploy flow to the page that leads to a flight, in one step (fingers: startScreen.ts). */
   | { type: 'home' }
   | { type: 'commit' }
+  /** On foot into the world: no craft and no pad. */
+  | { type: 'comeIn' }
   | { type: 'seated' }
   | { type: 'spawnFailed' }
   /** The request went to the launch queue during the transit: back to the briefing, which shows the queue. */
@@ -111,6 +113,8 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
       return state.main === 'hub' ? at({ main: 'deploy', step: 'vehicle', overlay: null, entry: 'launch' }) : null;
     case 'resume':
       return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'resume' }) : null;
+    case 'comeIn':
+      return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'place' }) : null;
     case 'step':
       return state.main === 'deploy' && state.step !== event.step ? at({ step: event.step }) : null;
     case 'home':
@@ -123,7 +127,7 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
     case 'spawnFailed':
       // A refused launch rises back to the pad screen with its explanation; a refused resume to My Ships.
       if (state.main !== 'transit') return null;
-      return state.entry === 'launch' ? at({ main: 'deploy', step: 'pad' }) : at({ main: 'hub', tab: 'ships' });
+      return state.entry === 'launch' ? at({ main: 'deploy', step: 'pad' }) : at({ main: 'hub', tab: state.entry === 'place' ? 'play' : 'ships' });
     case 'waitForPad':
       return state.main === 'transit' && state.entry === 'launch' ? at({ main: 'deploy', step: 'briefing' }) : null;
     case 'depart':

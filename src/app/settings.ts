@@ -62,7 +62,7 @@
 import { isPresentableVehicle } from '@/core/access/presentable';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { GraphicsTier } from '@/core/gpu/device';
-import { joinOf } from './joinLink';
+import { joinOf, placeOf } from './joinLink';
 
 export interface AppSettings {
   scenarioId: string | null;
@@ -111,6 +111,8 @@ export interface AppSettings {
   nearSea: 'starts' | 'first';
   /** The friend whose link opened the page (`?join=`), a callsign; null without one. */
   join: string | null;
+  /** The place the page was opened for (`?at=`): the first press leads there. */
+  at: string | null;
   /**
    * THE GPU BALLAST FLAG (`&ballast=<iterations>`): a slower graphics card, simulated - a march of that many
    * steps over every internal pixel in a pass of its own (ballast.ts). With it the calibration must choose a
@@ -170,6 +172,7 @@ export function readSettings(query: URLSearchParams): AppSettings {
     bootPack: query.get('bootpack') !== '0',
     packCache: query.get('packcache') !== '0',
     join: joinOf(query),
+    at: placeOf(query),
     nearSea: query.get('nearsea') === 'starts' ? 'starts' : 'first',
   };
 }

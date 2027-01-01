@@ -5,16 +5,17 @@ import { deepestAvailable, type TerrainProvider, type TileManifest } from '../..
 import { dirToTile, meanTileSize, tileKeyString } from '../../src/core/geo/cubeSphere';
 import { IMAGE_TILE_SIZE } from '../../src/core/geo/tileCodec';
 import type { Vec3 } from '../../src/core/math/vec3';
-import { encodeRings, placeAxes, RING_POINTS, ringDirection, ringSpacing } from '../../src/core/packs';
+import { encodeRings, placeAxes, RING_POINTS, ringDirection, ringSpacing, type RingsEntry } from '../../src/core/packs';
 import { meanMaterialDef } from '../../src/render/vehicle/materials';
 import { imageContents } from './images';
 import type { Content } from './writePack';
 
-/** Half the width of the innermost ring, m, and how many there are: the last reaches 35 km. */
+/** Half the width of the innermost ring, m. */
 const HALF = 48;
-const RINGS = 7;
-/** Rings with the ground as one stands on it; those outside have what their spacing can show of it. */
-const WHOLE_RINGS = 3;
+/** How far the last ring reaches to each side, m. */
+const WIDEST = 35_000;
+/** Rings no wider than this to each side have the ground as one stands on it; those outside have what their spacing can show of it, m. */
+const WHOLE = 432;
 const PICTURE_SIDE = 512;
 const POINT_BYTES = 12;
 
@@ -26,9 +27,9 @@ export interface GroundSources {
 }
 
 /** A body smaller than the rings has fewer. */
-const ringsOn = (radius: number): number => {
-  let n = RINGS;
-  while (n > 1 && HALF * 3 ** (n - 1) > radius / 2) n--;
+const ringsOn = (radius: number, half: number): number => {
+  let n = 1;
+  while (half * 3 ** n <= Math.min(WIDEST, radius / 2)) n++;
   return n;
 };
 
@@ -45,20 +46,19 @@ export function colourOf(surface: SurfaceDef): readonly [number, number, number]
   return [srgb(r), srgb(g), srgb(b)];
 }
 
-export async function groundContents(defs: DefLibrary, bodyId: string, up: Vec3, from: GroundSources): Promise<Content[]> {
+/** The rings of heights round a place, the innermost reaching `inner` metres to each side. `also`: done while the ground of a ring is in memory. */
+export async function groundRings(defs: DefLibrary, bodyId: string, up: Vec3, terrain: TerrainProvider, inner: number, also: (k: number, half: number) => void = () => undefined): Promise<Content & { entry: Omit<RingsEntry, 'hash' | 'at' | 'bytes'> }> {
   const body = defs.bodies[bodyId]!;
-  const { terrain, manifest } = from;
   const axes = placeAxes(up);
-  const count = ringsOn(body.radius);
+  const count = ringsOn(body.radius, inner);
   const classes: string[] = [];
   const rings: { heights: Float64Array; classes: Uint8Array }[] = [];
-  const pictures: { samples: Uint8Array; tiles: string[] }[] = [];
   const slot = 'place pack';
   // From the outside in: what the inner rings load stays.
   for (let k = count - 1; k >= 0; k--) {
-    const half = HALF * 3 ** k;
-    const spacing = ringSpacing(HALF, k);
-    const whole = k < WHOLE_RINGS;
+    const half = inner * 3 ** k;
+    const spacing = ringSpacing(inner, k);
+    const whole = half <= WHOLE;
     const load = await terrain.loadDisc(bodyId, up, half * Math.SQRT2 * 1.05, `${slot} ${k}`, whole ? undefined : spacing / 2);
     if (!load.ok) throw new Error(`the ground of ${bodyId} within ${half} m does not fit into memory`);
     const heights = new Float64Array(RING_POINTS ** 2);
@@ -71,11 +71,18 @@ export async function groundContents(defs: DefLibrary, bodyId: string, up: Vec3,
       kinds[i] = classes.indexOf(id);
     }
     rings[k] = { heights, classes: kinds };
-    pictures[k] = photograph(up, axes, body.radius, half, (d) => colourOf(terrain.surfaceAt(bodyId, d)), manifest, from.tiles);
+    also(k, half);
   }
   for (let k = 0; k < count; k++) terrain.release(`${slot} ${k}`);
+  return { entry: { kind: 'rings', id: 'ground', body: bodyId, radius: body.radius, centre: [up.x, up.y, up.z], rings: count, n: RING_POINTS, half: inner, classes }, bytes: encodeRings(rings) };
+}
+
+export async function groundContents(defs: DefLibrary, bodyId: string, up: Vec3, { terrain, manifest, tiles }: GroundSources): Promise<Content[]> {
+  const { radius } = defs.bodies[bodyId]!;
+  const pictures: { samples: Uint8Array; tiles: string[] }[] = [];
+  const rings = await groundRings(defs, bodyId, up, terrain, HALF, (k, half) => void (pictures[k] = photograph(up, placeAxes(up), radius, half, (d) => colourOf(terrain.surfaceAt(bodyId, d)), manifest, tiles)));
   return [
-    { entry: { kind: 'rings', id: 'ground', body: bodyId, radius: body.radius, centre: [up.x, up.y, up.z], rings: count, n: RING_POINTS, half: HALF, classes }, bytes: encodeRings(rings) },
+    rings,
     ...imageContents([{ id: 'ground', size: PICTURE_SIDE, layers: pictures, space: 'srgb', codec: 'avif', quality: 55 }]),
   ];
 }
