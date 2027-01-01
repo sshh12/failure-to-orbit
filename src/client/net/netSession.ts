@@ -1380,7 +1380,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (The picture stands before a foreseen outcome only while the server can say what became of it.)
     this.replica.foresee = this.holdForeseen && this.client.phase === 'online';
     const was = this.weighed();
-    this.took(this.replica.advance(this.replica.tick, this.scheduler.now()));
+    this.took(this.replica.advance(this.replica.tick, this.scheduler.now()), nowMs - away + (this.lag * 1000) / Math.max(1, this.clockNow()?.rate ?? 1));
     this.countUnseen(was);
     if (this.replica.needsResync) this.askResync();
     if (this.cruiseLost === 'stated' && this.client.phase === 'online') this.standBack();
@@ -2061,7 +2061,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (was && this.view.present && this.active?.id === was.id && this.active.parts.length === was.parts) this.plan.flewUnseen(this.view.subject(), was.kg);
   }
 
-  private took(c: Correction | null): void {
+  /** `drawnMs`: when the picture stood at the tick that was put right; it has gone on since. */
+  private took(c: Correction | null, drawnMs = this.scheduler.now()): void {
     // (A restore makes a new island of new vessel objects, whether or not what was drawn moved.)
     this.syncRoster();
     this.judged();
@@ -2087,7 +2088,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         size = d;
         worst ??= id;
       }
-      if (this.offsets.add(id, off, now)) {
+      // (One's own craft answers one's own hands at once. What others do with theirs is heard late, and theirs gather pace in the picture too.)
+      const { pace, ...placed } = off;
+      if (this.offsets.add(id, id === this.activeId || !pace ? placed : { ...placed, pace: v3.scale(pace, this.clockNow()?.rate ?? 1) }, drawnMs)) {
         if (d === size && jumped === null) worst = id;
       } else if (jumped === null || d > jumped) {
         jumped = d;

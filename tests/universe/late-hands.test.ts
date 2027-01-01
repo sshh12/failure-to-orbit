@@ -1,5 +1,6 @@
 /** A driver on a slow line: what the host takes of them late, what it tells them of it, and what the journal makes of it after a restart. */
 import { expect, it } from 'vitest';
+import { DEFAULT_CHECKPOINT_CADENCE } from '@/core/contracts/universe';
 import { stepsOf as wire } from '@/core/controls/bind';
 import { packControls } from '@/core/controls/pack';
 import { quat } from '@/core/math/quat';
@@ -7,7 +8,7 @@ import { v3 } from '@/core/math/vec3';
 import { controlProfiles } from '@/sim/control/stations';
 import { holdHere } from '@/sim/support/hold';
 import { assembleVessel, computeMassProps, seededCraftIds } from '@/sim/vessel';
-import { replayJournal } from '@/universe/host';
+import { type HostOptions, replayJournal } from '@/universe/host';
 import { HostMessages } from '@/universe/messages';
 import { withBoxes } from '../unit/docking/stacks';
 import { countrySetup, parked } from '../unit/sim-modules/roads';
@@ -16,14 +17,14 @@ import { EPOCH } from './fixtures';
 import { hostRig } from './hostRig';
 
 /** A jeep on a country road of a running host, its driver at the wheel. */
-async function road() {
+async function road(checkpoints?: HostOptions['checkpoints']) {
   const lib = withBoxes(await loadLibrary(), { wall: { mass: 1e8, size: [30, 4, 10] } });
   // (The directory seats a pilot where there is a place to command from.)
   const seat = Object.values(lib.parts).flatMap((p) => p.modules).find((m) => m.type === 'command' && m.crewCapacity > 0)!;
   const jeep = lib.parts['jeep']!;
   const defs = { ...lib, parts: { ...lib.parts, jeep: { ...jeep, modules: [...jeep.modules, seat] } } };
   const s = countrySetup(defs, 'earth');
-  const rg = await hostRig(s.deps.rules, { recordOps: true, padDuties: false, terrain: s.deps.terrain }, { defs, system: s.system, epochTick: EPOCH });
+  const rg = await hostRig(s.deps.rules, { recordOps: true, padDuties: false, terrain: s.deps.terrain, ...(checkpoints && { checkpoints }) }, { defs, system: s.system, epochTick: EPOCH });
   const car = parked(s, 'earth', 'jeep');
   car.crafts[0]!.ownerId = PILOT;
   rg.u.account(PILOT);
@@ -69,6 +70,28 @@ it('a late hand at the wheel counts from when it moved, its page is told so, and
   const replayed = replayJournal(rg.host.islandDeps, checkpoint.bytes, rg.host.journalOf(islandId, checkpoint.journalIndex));
   expect(replayed.tick).toBe(island().tick);
   expect(replayed.hash()).toBe(island().hash());
+}, 120_000);
+
+it('whoever drives while the server writes everything down has their late hands counted from when they moved as well', async () => {
+  const EVERY = 480;
+  const { rg, hands } = await road({ ...DEFAULT_CHECKPOINT_CADENCE, ticks: EVERY });
+  const written = new Set<number>();
+  /** The page is 6 ticks ahead, its words take 3, now and then one takes 20, and none overtakes another. */
+  const onTheWay: { comes: number; stamp: number; steer: number }[] = [];
+  const fates: string[] = [];
+  const from = rg.u.liveTick();
+  for (let t = 0, made = 0; t < 11 * EVERY; t = rg.u.liveTick() - from) {
+    for (; made <= t; made += 4) onTheWay.push({ comes: Math.max(onTheWay.at(-1)?.comes ?? 0, made + (made % 76 === 0 ? 20 : 3)), stamp: made + 6, steer: Math.sin(made / 30) / 2 });
+    while (onTheWay.length > 0 && onTheWay[0]!.comes <= t) {
+      const { stamp, steer } = onTheWay.shift()!;
+      fates.push(hands({ drive: 0.3, steer }, t - stamp).fate!);
+    }
+    await rg.fly(1 / 120);
+    written.add(rg.host.islandOfMember('car')!.checkpointTick);
+  }
+  expect(written.size).toBeGreaterThan(8);
+  expect(fates.filter((f) => f === 'atStamp').length).toBeGreaterThan(50);
+  expect(fates.filter((f) => f === 'atOnce')).toEqual([]);
 }, 120_000);
 
 it('a driver brakes before a wall, and a word from before that comes late: the host goes on, and the car is where it was', async () => {

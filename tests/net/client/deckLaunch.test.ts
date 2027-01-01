@@ -4,6 +4,7 @@
  * and without a jolt before, and nothing goes out of sight when the jet goes its own way.
  */
 import { expect, it } from 'vitest';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { DEG } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
@@ -19,6 +20,8 @@ const LINE = roundTripProfile(150, { stallChance: 0.02, stallMs: 220, seed: 3 })
 const UNSEEN = 0.005;
 /** A page stands ahead of the server, so what somebody else does is told up to half a second late: what they steer is set right by less, m. */
 const LATE = 0.1;
+/** A shot pulls at three g at once, and nobody knows of it before they are told: it is set right by less, m. What they see of that is held to `SMOOTH` too. */
+const SHOT = 0.3;
 /** And it goes there smoothly: between two frames their craft does not change its pace across the deck by more, m. */
 const SMOOTH = 0.02;
 
@@ -52,6 +55,8 @@ it('who is shot off a deck sees the ships go on and is where the server has them
   const seat = seatOf(g.sea, session, 'ann');
   const pilot = new DeckPilot(seat, { from: 'a', to: 'b', approach: 70 });
   const from = session.replica.tick;
+  /** The tick at which the button of the catapult was pressed. */
+  let fired = Infinity;
   // (The jet and the ship are in every picture of both, before they part and after.)
   const missing: string[] = [];
   const shows = (who: string, s: SimSnapshot): void => {
@@ -62,6 +67,7 @@ it('who is shot off a deck sees the ships go on and is where the server has them
     seat.frame();
     const seen = shownOn(g.sea, session, 'jet', decks, from);
     if (seen !== null) pilot.see(seen);
+    if (pilot.stage === 'shot') fired = Math.min(fired, session.replica.tick);
   };
   /** Who looks on, and the most that the jet's pace across the deck changes between two of their frames, until she is off it. */
   const jolts = { eve: 0, ivo: 0 };
@@ -100,7 +106,10 @@ it('who is shot off a deck sees the ships go on and is where the server has them
   for (const bot of [ann, ivo]) expect(bot.hashes.compared).toBeGreaterThan(1000);
   for (const [bot, limit] of [[ann, UNSEEN], [eve, LATE], [ivo, LATE]] as const) {
     const { correctionLog } = bot.session;
-    expect(Math.max(0, ...correctionLog.map((c) => c.size)), correctionLog.map((c) => JSON.stringify(c).slice(0, 200)).join('\n')).toBeLessThan(limit);
+    const told = correctionLog.map((c) => JSON.stringify(c).slice(0, 200)).join('\n');
+    const ofShot = (c: { tick: number }): boolean => bot !== ann && c.tick >= fired && c.tick < fired + TICKS_PER_SECOND / 2;
+    expect(Math.max(0, ...correctionLog.filter((c) => !ofShot(c)).map((c) => c.size)), told).toBeLessThan(limit);
+    expect(Math.max(0, ...correctionLog.filter(ofShot).map((c) => c.size)), told).toBeLessThan(SHOT);
     expect(bot.hashes.different, bot.hashes.first.join('\n')).toBe(0);
   }
 }, 300_000);

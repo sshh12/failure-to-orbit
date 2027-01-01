@@ -2984,7 +2984,7 @@ export class PredictingReplica {
       const dr = v3.len(move);
       const da = quatAngle(was.q, is.q);
       if (differs(was, is, TOLERANCE)) beyond = true;
-      if (dr > 0 || da > 0) offsets.set(v.id, { move, turn: turnBetween(is.q, was.q), ...(under ? { on: under.vessel.id } : {}) });
+      if (dr > 0 || da > 0) offsets.set(v.id, { move, turn: turnBetween(is.q, was.q), pace: v3.sub(was.v, is.v), ...(under ? { on: under.vessel.id } : {}) });
       if (dr > size) {
         size = dr;
         worst = v.id;

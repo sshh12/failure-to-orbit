@@ -13,6 +13,8 @@ import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { BodyFrames, TerrainPolicy } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
+import { channelDeclsOf, channelsOf } from '@/sim/modules/registry';
+import { piecesAt, sayPieces } from '@/sim/modules/told';
 import { makersFor } from '@/sim/settlement/makers';
 import { revisionOf, seenOf } from '@/sim/settlement/structure';
 import { assembleVessel } from '@/sim/vessel';
@@ -126,7 +128,7 @@ async function pageOf() {
   const came = (id: string, vehicle: string) => ({ is: 'came' as const, what: 'vessel' as const, id, vehicle: vehicles.indexOf(vehicle) + 1, revision: 0, rights: [] });
   return { defs, frames, table, clock, serverTick, viewer: () => Math.ceil(serverTick() + 0.1 * TICKS_PER_SECOND), documents, near, came };
 }
-const rests = (id: string, frame: number, m: Pick<Motion, 'p' | 'q'>) => ({ is: 'rest' as const, id, frame, p: m.p, q: m.q });
+const rests = (id: string, frame: number, m: Pick<Motion, 'p' | 'q'>) => ({ is: 'rest' as const, id, frame, p: m.p, q: m.q, channels: null });
 const told = (tick: number, ...entries: NearSetMessage['entries']): NearSetMessage => ({ type: 'nearSet', tick, entries });
 
 /** The page at the pier over a link: 150 ms there and back, and one message in fifty held up. `documentMs`: the carrier is no longer as new, and how she is built comes so late. */
@@ -269,6 +271,64 @@ describe('others on a deck that sails and rolls', () => {
     }
     near.set(told(T0 + 1200, { is: 'gone', id: 'jeep' }), clock.now);
     expect(seen()).toEqual([]);
+  });
+
+  it('are where a sample puts them within a second, however soon the next ones come', async () => {
+    const { frames, table, clock, viewer, near, came } = await pageOf();
+    const { radius } = frames.info('earth');
+    table.handlers.frames!({ type: 'frames', entries: [{ index: 2, ref: { kind: 'body', body: 'earth' }, anchor: { x: radius, y: 0, z: 0 } }] });
+    near.set(told(T0, came('jeep', 'jeep')), 0);
+    const off = (): number => v3.dist(within(near.places.bodyAt('earth', viewer()), still(near.statesAt(viewer()).get('jeep')!.r)).p, { x: radius, y: 0, z: 0 });
+    const hears = (ms: number, y: number): void => {
+      clock.now = ms;
+      near.band({ type: 'near', band: 'near', tick: T0 + ms * 0.12, vessels: [supported('jeep', 2, still({ x: 0, y, z: 0 }))] }, ms, viewer(), () => false);
+    };
+    for (let ms = 0; ms < 1000; ms += 50) hears(ms, 4);
+    // (Nothing is heard for a while, and meanwhile it went to another place.)
+    hears(1600, 0);
+    expect(off()).toBeGreaterThan(2);
+    for (let ms = 1650; ms <= 2600; ms += 50) hears(ms, 0);
+    expect(off()).toBeLessThan(0.005);
+  });
+
+  it('do not sink when the page\'s own island has left them behind, but go on over the ground as they went', async () => {
+    const { defs, frames, clock, viewer, near } = await pageOf();
+    const { radius, spin } = frames.info('earth');
+    const jeep = assembleVessel(defs, 'jeep', { craft: { craftId: 'jeep' } });
+    const ground = near.places.bodyAt('earth', T0);
+    const stands = placed(ground, { ...still({ x: radius + TOP, y: 0, z: 0 }), v: { x: 0, y: 14, z: 0 } });
+    Object.assign(jeep, { id: 'jeep', r: stands.p, v: stands.v, q: stands.q, w: quat.rotateInv(stands.q, spin), airborneTime: 0 });
+    near.know(jeep, 'earth', T0, 0);
+    for (clock.now = 0; clock.now < 2500; clock.now += 100) {
+      const s = near.statesAt(viewer()).get('jeep')!;
+      expect(Math.abs(v3.len(s.r) - radius - TOP)).toBeLessThan(0.1);
+    }
+  });
+
+  it('have their wheels turned as the server says, on the way from one word of it to the next', async () => {
+    const { defs, frames, table, clock, viewer, near, came } = await pageOf();
+    table.handlers.frames!({ type: 'frames', entries: [{ index: 2, ref: { kind: 'body', body: 'earth' }, anchor: { x: frames.info('earth').radius, y: 0, z: 0 } }] });
+    near.set(told(T0, came('jeep', 'jeep')), 0);
+    const like = assembleVessel(defs, 'jeep', { craft: { craftId: 'jeep' } });
+    const names = like.parts.flatMap((p) => channelDeclsOf(p.def).filter((c) => c.near).map((c) => c.name));
+    const at = names.findIndex((n) => n.endsWith('.steer'));
+    const stands = piecesAt(like, T0)!;
+    const had = new Int16Array(stands.length).fill(-1);
+    const seen: number[] = [];
+    for (let ms = 0; ms < 3000; ms += 50) {
+      clock.now = ms;
+      if (ms >= 1000) stands[at] = Math.min(255, 127 + (ms - 1000) / 10);
+      near.band({ type: 'near', band: 'near', tick: T0 + ms * 0.12, vessels: [{ ...supported('jeep', 2, still(v3.zero())), channels: sayPieces(stands, had, 64) }] }, ms, viewer(), () => false);
+      const drawn = near.find('jeep')!;
+      near.sync(drawn, viewer());
+      const c = drawn.vessel.parts.map((p) => channelsOf(p, viewer())).find((x) => x?.names.includes(names[at]!))!;
+      seen.push(c.values[c.names.indexOf(names[at]!)]!);
+    }
+    expect(Math.abs(seen[18]!)).toBeLessThan(0.5);
+    const most = seen.at(-1)!;
+    expect(most).toBeGreaterThan(20);
+    // (Nothing leaps: it goes there step by step, as it did.)
+    for (const [i, x] of seen.slice(1).entries()) expect(x - seen[i]!).toBeLessThan(most / 15);
   });
 
   it('are two that dock until the ship they are now can be drawn, and from then on that ship alone', async () => {

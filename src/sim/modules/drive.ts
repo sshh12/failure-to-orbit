@@ -244,7 +244,7 @@ export const drive: KindOf<'drive'> = {
     const j = jointOf(form, def.joint);
     if (j === undefined) return [];
     const [min, max] = endsOf(j) ?? [-180, 180];
-    return [{ name: j.channel, min, max }];
+    return [{ name: j.channel, min, max, near: true }];
   },
   publish(def, state, out, at, tick, form) {
     const j = jointOf(form, def.joint);

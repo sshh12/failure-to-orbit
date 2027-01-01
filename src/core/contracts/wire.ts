@@ -19,7 +19,7 @@ import type { DeltaPose, LaunchDelay, PadClass, WireBlob, WireThresholdOutcome }
 import type { Subscriptions } from './session';
 
 /** The version of all these bytes: what `hello` states. Two ends of different versions refuse each other. */
-export const WIRE_PROTOCOL_VERSION = 39;
+export const WIRE_PROTOCOL_VERSION = 40;
 
 /** Most numbers of the frame table of a session (`FramesMessage`). */
 export const FRAME_NUMBERS = 64;
@@ -339,7 +339,7 @@ export interface NearSample {
   supported: NearSupported | null;
   flameout: boolean;
   piloted: boolean;
-  /** Published channels that others see: a mask, then a byte each, as whoever holds the vessel wrote them; null = as last told. */
+  /** Published channels that others see (src/sim/modules/told.ts): a bit for each, then a byte of each that is said; null = as last told. */
   channels: Uint8Array | null;
 }
 /** 49, down. Each band replaces itself while it waits. */
@@ -423,7 +423,7 @@ export interface NearSetMessage {
      * `rights`: the craft's owner and its access (3 x 2 bits: use, take, edit), one entry a craft in the vessel's order; said again when either changes. Null for a settlement: its document says it.
      */
     | { is: 'came'; what: 'vessel' | 'settlement'; id: string; vehicle: number; revision: number; rights: { owner: OwnerId | null; access: number }[] | null }
-    | { is: 'rest'; id: string; frame: number; p: Vec3; q: Quat }
+    | { is: 'rest'; id: string; frame: number; p: Vec3; q: Quat; channels: Uint8Array | null }
     | { is: 'gone'; id: string }
   )[];
 }

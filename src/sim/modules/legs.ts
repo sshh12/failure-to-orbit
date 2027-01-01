@@ -119,7 +119,7 @@ export const legs: KindOf<'legs'> = {
     fast('contact', 'bool', { length: -1, save: true, shown: false }),
     fast('target', 'u8', SAVED),
   ],
-  channels: (def) => [{ name: `${def.id ?? 'legs'}.deploy`, min: 0, max: 1 }],
+  channels: (def) => [{ name: `${def.id ?? 'legs'}.deploy`, min: 0, max: 1, near: true }],
   publish: (_def, state, out, at) => void (out[at] = state.deploy),
   fit(s, at, part) {
     // The part's contact points describe the foot pads; its structure is the hinges.

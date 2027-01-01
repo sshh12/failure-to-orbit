@@ -407,9 +407,9 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     const most = (Math.max(0, ...def.wheels.map((w) => Math.abs(w.steer))) * (def.steer?.max ?? 0)) / DEG + (def.steer?.crab ? 180 : 0);
     return [
       ...def.wheels.flatMap((w) => [
-        { name: `${w.id}.travel`, min: 0, max: 1.1 * w.stroke },
-        { name: `${w.id}.steer`, min: -most, max: most },
-        { name: `${w.id}.spin`, min: 0, max: 360 },
+        { name: `${w.id}.travel`, min: 0, max: 1.1 * w.stroke, near: true },
+        { name: `${w.id}.steer`, min: -most, max: most, near: true },
+        { name: `${w.id}.spin`, min: 0, max: 360, near: true },
       ]),
       { name: `${name}.speed`, min: 0, max: def.drive?.topSpeed ?? 100 },
       { name: `${name}.rpm`, min: 0, max: REVS },

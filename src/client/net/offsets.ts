@@ -8,6 +8,11 @@ import type { Pose } from '@/core/contracts/frames';
 
 /** How long an offset takes to fade, ms. */
 export const FADE_MS = 150;
+/** One with a pace takes as long as it must to change that by no more than this, m/s^2, and at most so long, ms. */
+const HURRIES = 40;
+const FADE_MOST_MS = 600;
+/** A greater change of pace than this is a blow, and is seen as one, m/s. */
+const BLOW = 6;
 /** Beyond either, m and rad, nothing is blended: the craft is where it is, and the pilot is told. */
 export const JUMP_SIZE = 5;
 export const JUMP_ANGLE = 0.5;
@@ -17,6 +22,8 @@ export interface Offset {
   move: Vec3;
   turn: Vec3;
   on?: string;
+  /** How much faster it was drawn than is right, m/s: it goes on from there as it went, also when somebody else shot it off late. */
+  pace?: Vec3;
 }
 
 /** A craft of a picture. */
@@ -28,6 +35,7 @@ interface Thing {
 
 interface Fading extends Offset {
   atMs: number;
+  forMs: number;
 }
 
 /** 1 at the correction, 0 at the end, and level at both, so nothing starts or stops with a jolt. */
@@ -36,6 +44,27 @@ export const left = (s: number): number => (s <= 0 ? 1 : s >= 1 ? 0 : (1 - s) * 
 /** The turn that takes `from` to `to` (both body to axes), the short way round. */
 export const turnBetween = (from: Quat, to: Quat): Vec3 => quat.toRotVec(quat.mul(to, quat.conj(from)));
 
+/** What is left of an offset at `nowMs`, and the pace it goes at then; null: it has faded. */
+function leftOf({ move, turn, pace, on, atMs, forMs }: Fading, nowMs: number): (Offset & { pace: Vec3 }) | null {
+  const s = Math.max(0, (nowMs - atMs) / forMs);
+  if (s >= 1) return null;
+  const k = left(s);
+  const seconds = forMs / 1000;
+  const was = pace ?? v3.zero();
+  return {
+    move: v3.addScaled(v3.scale(move, k), was, s * (1 - s) * (1 - s) * seconds),
+    turn: v3.scale(turn, k),
+    pace: v3.addScaled(v3.scale(move, (-6 * s * (1 - s)) / seconds), was, (1 - s) * (1 - 3 * s)),
+    ...(on === undefined ? {} : { on }),
+  };
+}
+
+/** How long a way and a pace take to fade, ms. */
+function fadeOf(move: Vec3, pace: Vec3): number {
+  const [way, speed] = [v3.len(move), v3.len(pace)];
+  return Math.max(FADE_MS, Math.min(FADE_MOST_MS, (1000 * (2 * speed + Math.sqrt(4 * speed * speed + 6 * way * HURRIES))) / HURRIES));
+}
+
 export class Offsets {
   private readonly held = new Map<string, Fading>();
 
@@ -43,14 +72,18 @@ export class Offsets {
   add(id: string, offset: Offset, nowMs: number): boolean {
     // (What is left of an offset against something else is dropped: the craft has come onto it or left it, which is a bump anyway.)
     const last = this.held.get(id);
-    const old = last !== undefined && last.on === offset.on ? last : undefined;
-    const k = old === undefined ? 0 : left((nowMs - old.atMs) / FADE_MS);
+    const old = last !== undefined && last.on === offset.on ? leftOf(last, nowMs) : null;
     if (v3.len(offset.move) > JUMP_SIZE || v3.len(offset.turn) > JUMP_ANGLE) {
       this.held.delete(id);
       return false;
     }
     // (Turns this small add up as ways do.)
-    this.held.set(id, { move: old ? v3.addScaled(offset.move, old.move, k) : offset.move, turn: old ? v3.addScaled(offset.turn, old.turn, k) : offset.turn, atMs: nowMs, ...(offset.on === undefined ? {} : { on: offset.on }) });
+    const move = old ? v3.add(offset.move, old.move) : offset.move;
+    const turn = old ? v3.add(offset.turn, old.turn) : offset.turn;
+    const on = offset.on === undefined ? {} : { on: offset.on };
+    const pace = offset.pace && (old ? v3.add(offset.pace, old.pace) : offset.pace);
+    if (pace === undefined || v3.len(pace) > BLOW) this.held.set(id, { move, turn, ...on, atMs: nowMs, forMs: FADE_MS });
+    else this.held.set(id, { move, turn, pace, ...on, atMs: nowMs, forMs: fadeOf(move, pace) });
     return true;
   }
 
@@ -98,9 +131,8 @@ export class Offsets {
   private left(id: string, nowMs: number): Offset | null {
     const o = this.held.get(id);
     if (o === undefined) return null;
-    const k = left((nowMs - o.atMs) / FADE_MS);
-    if (k !== 0) return { move: v3.scale(o.move, k), turn: v3.scale(o.turn, k), ...(o.on === undefined ? {} : { on: o.on }) };
-    this.held.delete(id);
-    return null;
+    const rest = leftOf(o, nowMs);
+    if (rest === null) this.held.delete(id);
+    return rest;
   }
 }

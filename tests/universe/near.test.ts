@@ -1,12 +1,18 @@
 /** What a session is told of the place it looks at, whoever it is and whether or not anybody of its own is there. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ClientCensus, Documents, FrameTable as PageFrames, NearSet } from '@/client/net';
 import type { NearSetMessage } from '@/core/contracts/wire';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { createIsland, TerrainPolicy } from '@/sim/island';
+import { hearPieces } from '@/sim/modules/told';
+import { makersFor } from '@/sim/settlement/makers';
 import { FrameTable } from '@/universe/frameTable';
 import { HostMessages } from '@/universe/messages';
 import type { NearTier } from '@/universe/near';
-import { TPS } from './fixtures';
+import { box, DECK_TOP, hullOf, truck, yardSetup } from '../unit/docking/stacks';
+import { loadLibrary } from '../unit/sim-island/helpers';
+import { EPOCH, TPS } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { place, stand } from './parked';
 import { NEAR_GRIDS } from './replica';
@@ -164,6 +170,47 @@ describe('the place a session looks at', () => {
     expect(built(feed.near('ann', options)).size).toBe(0);
   });
 
+  it('says where the moving pieces of a craft stand: as they move, all of them now and then, and once of a craft at rest', async () => {
+    const rg = await hostRig();
+    stand(rg, 's', 'bob', 0, 0, 300, FERRY);
+    rg.seat('bob', 's');
+    await rg.fly(0.2);
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    feed.look('ann', { mode: 'follow', craft: 's' });
+    const { vessel } = rg.island('s')!.member('s')!;
+    let legs: Float64Array | null = null;
+    /** How often something was said of its legs in so many seconds, and where they were said to stand meanwhile, from 0 to 1. */
+    const listen = async (seconds: number): Promise<number[]> => {
+      const heard: number[] = [];
+      for (let k = 0; k < seconds * 20; k++) {
+        await rg.fly(0.05);
+        const said = feed.near('ann', options).near?.vessels.find((v) => v.id === 's')?.channels;
+        if (!said) continue;
+        legs = hearPieces(vessel, said, legs);
+        heard.push(legs![0]! / 255);
+      }
+      return heard;
+    };
+    const stowed = await listen(4);
+    expect(stowed.length).toBeGreaterThan(2);
+    expect(stowed.length).toBeLessThan(6);
+    expect(Math.max(...stowed)).toBe(0);
+    expect(rg.host.input('bob', { kind: 'command', vesselId: 's', command: { kind: 'legs' } })).toMatchObject({ receipt: { accepted: true, outcome: { ok: true } } });
+    const going = await listen(6);
+    expect(going.some((x) => x > 0.1 && x < 0.9)).toBe(true);
+    expect(going.at(-1)).toBe(1);
+
+    const ashore = await hostRig();
+    stand(ashore, 'p', 'owner', 0, 0, 0, FERRY);
+    await ashore.fly(0.2);
+    ashore.u.connect('ann', 'ANN');
+    const there = new HostMessages(ashore.host);
+    there.look('ann', { mode: 'follow', craft: 'p' });
+    const [rests] = there.near('ann', options).set!.entries.filter((e) => e.is === 'rest');
+    expect(hearPieces(ashore.host.vesselOf('p')!.vessel, rests!.channels!, null)).toHaveLength(1);
+  });
+
   it('is told bit by bit where the line is thin, the nearest first', async () => {
     const rg = await hostRig();
     for (let i = 0; i < 60; i++) stand(rg, `p-${String(i).padStart(2, '0')}`, 'owner', i * 80, 0);
@@ -180,6 +227,71 @@ describe('the place a session looks at', () => {
     expect(order).toHaveLength(60);
     expect(order.slice(0, 10).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `p-0${i}`));
   });
+
+  it('full of parked craft, costs a host that has just started only the look at those it can tell of', async () => {
+    const rg = await hostRig();
+    for (let i = 0; i < 60; i++) stand(rg, `p-${i}`, 'owner', i * 80, 0);
+    await rg.fly(0.2);
+    await rg.restore();
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    feed.look('ann', { mode: 'follow', craft: 'p-0' });
+    const read = vi.spyOn(rg.host, 'heldAs');
+    const told = said(feed.near('ann', { ...options, budget: 4_000 }), 'rest');
+    expect(told.length).toBeGreaterThan(3);
+    expect([...new Set(read.mock.calls.map(([id]) => id))].sort()).toEqual(told);
+  });
+});
+
+describe('the deck of a ship that nobody steers', () => {
+  it('is in the picture from beyond the reach while somebody sits at the wheel of a car on it, and the car stands on it', async () => {
+    const lib = await loadLibrary();
+    const s = yardSetup(lib, { hull: hullOf(1e8), truck: truck(lib) });
+    const rg = await hostRig(undefined, { terrain: s.deps.terrain }, { defs: s.defs, system: s.system, epochTick: EPOCH });
+    const tick = rg.u.liveTick();
+    const sea = createIsland(s.deps, { id: 'sea', tick: tick - 32 * TPS, bodyId: 'earth', mode: 'authoritative' });
+    sea.add(box(s, 'earth', 'hull', 'hull', 1));
+    for (let i = 0; i < 30 * TPS; i++) sea.step();
+    sea.add(box(s, 'earth', 'truck', 'truck', DECK_TOP + 1.27, sea.member('hull')!.vessel));
+    for (let i = 0; i < 2 * TPS; i++) sea.step();
+    const car = sea.member('truck')!.vessel;
+    car.crafts[0]!.ownerId = 'bob';
+    rg.u.account('bob');
+    for (const id of ['hull', 'truck']) rg.host.enter(sea.remove(id)!, 'earth', tick);
+    rg.seat('bob', 'truck');
+    await rg.fly(0.5);
+
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    const { r } = rg.host.vesselOf('hull')!.vessel;
+    feed.look('ann', { mode: 'free', clock: rg.u.live.id, frame: { kind: 'body', body: 'earth' }, pos: v3.toTuple(v3.add(quat.rotateInv(rg.host.frames.orientAt('earth', rg.u.liveTick() / TPS), r), { x: 0, y: 20_000, z: 0 })), vel: [0, 0, 0] });
+    const table = new PageFrames();
+    const now = (): number => rg.u.up;
+    const documents: Documents = new Documents({ arrived: (_kind, id) => page.arrived(id), want: () => undefined, now, makers: makersFor(s.defs) });
+    const page: NearSet = new NearSet({ frames: rg.host.frames, policy: new TerrainPolicy(s.deps.terrain), defs: s.defs, census: new ClientCensus(), limits: rg.u.rules.limits, table, now, clock: () => ({ serverTick: rg.u.liveTick(), rate: 1 }), documents, own: () => null });
+    const listen = async (seconds: number): Promise<NearTier[]> => {
+      const heard: NearTier[] = [];
+      for (let k = 0; k < seconds * 20; k++) {
+        await rg.fly(0.05);
+        const tier = feed.near('ann', { ...options, far: k % 10 === 0 });
+        heard.push(tier);
+        if (tier.frames) table.handlers.frames!(tier.frames);
+        if (tier.set) page.set(tier.set, now());
+        for (const o of tier.origins) page.origin(o);
+        for (const m of [tier.near, tier.far]) if (m) page.band(m, now(), rg.u.liveTick(), () => false);
+      }
+      return heard;
+    };
+    await listen(2);
+    const at = page.statesAt(rg.u.liveTick());
+    const [hull, seen] = [at.get('hull')!, at.get('truck')!];
+    expect(seen.drawn).toBe(true);
+    expect(quat.rotateInv(hull.q, v3.sub(seen.r, hull.r)).z).toBeCloseTo(DECK_TOP + 1.25, 1);
+
+    // The driver goes: nobody is aboard any more, and there is nothing to see out there.
+    rg.u.leave('bob');
+    expect((await listen(1)).flatMap((t) => said(t, 'gone')).sort()).toEqual(['hull', 'truck']);
+  }, 60_000);
 });
 
 describe('the numbers of the frames of a session', () => {

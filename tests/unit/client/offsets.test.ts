@@ -47,6 +47,21 @@ describe('a correction', () => {
     expect(angle(after.q, before.q)).toBeLessThan(1e-9);
   });
 
+  it('of a craft that somebody else was shot off in, heard of late, lets it gather its pace in the picture too', () => {
+    const offsets = new Offsets();
+    const HEARD_MS = 125;
+    /** Where it is along its track: from a stand at 1000 ms on. */
+    const way = (t: number): number => 15 * ((t - 1000) / 1000) ** 2;
+    const shown: number[] = [];
+    for (let t = 1000; t < 1000 + HEARD_MS; t += FRAME_MS) shown.push(0);
+    const heard = 1000 + shown.length * FRAME_MS;
+    offsets.add(SHIP, { move: { x: -way(heard), y: 0, z: 0 }, turn: v3.zero(), pace: { x: (-30 * (heard - 1000)) / 1000, y: 0, z: 0 } }, heard);
+    for (let t = heard; t < heard + 800; t += FRAME_MS) shown.push(way(t) + drawn(offsets, t).r.x);
+    // (Of the 2 cm the shot itself takes 0.8.)
+    for (let i = 2; i < shown.length; i++) expect(Math.abs(shown[i]! - 2 * shown[i - 1]! + shown[i - 2]!)).toBeLessThan(0.02);
+    expect(drawn(offsets, heard + 600).r).toEqual(v3.zero());
+  });
+
   it('too large to hide is not drawn as a slide: the ship is where it is at once', () => {
     for (const offset of [
       { move: { x: JUMP_SIZE * 1.01, y: 0, z: 0 }, turn: v3.zero() },

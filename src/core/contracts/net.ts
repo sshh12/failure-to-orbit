@@ -640,7 +640,7 @@ export interface UniverseRules {
      * INTEREST MANAGEMENT (tiers B and C1; protocol 8, the lead's decision on request lead-15,
      * item 3: the tier's numbers were arguments of whoever called `HostMessages.near`). What a session is sent
      * of the vessels outside its island: those within `nearReach` of the pilot's vessel are in the near tier
-     * (default 300 km), and beyond it the ships with a pilot and the target; within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
+     * (default 300 km), and beyond it the ships with a pilot and the target, each with the ship it stands on; within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
      * (20 km, 20), beyond it in the `far` band, on the coarse grid, `nearFarRate` samples a second (2); an
      * island whose reach time to another owner's vessel is at most `nearWarmTau` is warm and its pilots'
      * controls travel with its samples (60 s; 7.3); `relevantDistance` is the distance of the relevant set
