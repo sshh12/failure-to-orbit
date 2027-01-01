@@ -184,18 +184,23 @@ describe('the path as one line', () => {
       const [home, moon] = [homeBodyId(defs), homeMoonId(defs)!];
       const sim = await makeSim(defs, 'qa-translunar', flatTerrain(defs));
       const pe = sim.snapshot().patches.current[1]!.markers.find((m) => m.kind === 'periapsis')!;
-      sim.commands.setNode(sim.commands.addNode(pe.ut), { dv: { prograde: -850, normal: 0, radial: 0 } });
+      const id = sim.commands.addNode(pe.ut);
+      sim.commands.setNode(id, { dv: { prograde: -850, normal: 0, radial: 0 } });
       for (let i = 0; i < 5; i++) sim.step();
       const s = sim.snapshot();
       sim.dispose();
       expect(s.patches.planned.at(-1)!.endReason, name).toBe('closed');
       const far = look(defs, s, home, 9e8).texts;
-      expect(far, name).toContain('In orbit');
+      // Between which heights it goes round there, without a digit that the burn will not keep.
+      expect(far.map((t) => t.replace(/\s/g, ' ')).find((t) => t.startsWith('In orbit')), name).toMatch(/^In orbit, about \d+0 to \d+0 km high$/);
       expect(far.some((t) => t.startsWith(`${defs.bodies[moon]!.name} at T`)), `${name}: ${far.join(' / ')}`).toBe(true);
       // Where the burn is the lowest point of the new orbit, its height is told with the burn.
-      const near = look(defs, s, moon, 2e7).texts;
+      const { map, camera, texts: near } = look(defs, s, moon, 2e7);
       const low = s.patches.planned.at(-1)!.markers.find((m) => m.kind === 'periapsis')!;
       expect(near, name).toContain(`then Pe ${formatDistance(low.altitudeAsl!, 'apsis')}`);
+      // And beside its handles, while it is changed.
+      map.selectNode(id);
+      expect(map.frame(s, camera, CSS)!.texts.flat().map((t) => t.text), name).toContain(`Pe ${formatDistance(low.altitudeAsl!, 'apsis')}`);
     }
   });
 

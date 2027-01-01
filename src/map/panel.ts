@@ -77,20 +77,22 @@ const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))'
 
 /**
  * For a finger: every part 44 px or more, the panel at the left edge under the hold and the autopilot, which stay in reach over the map,
- * and only what a finger can use. It scrolls where the screen is too low for it. The name of each field stands in the field.
+ * and only what a finger can use: five rows and a line of text, as many as a phone on its side has room for (it scrolls where there is less).
+ * The name of each field stands in the field. Another burn is chosen on the map, or by the one button for it that is there when there are several.
  */
 const STYLE_FINGER = `
-.fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 54px); left: calc(var(--safe-left, 0px) + 6px) !important; top: var(--top) !important; width: 212px; padding: 6px;
+.fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 54px); left: calc(var(--safe-left, 0px) + 6px) !important; top: var(--top) !important; width: 232px; padding: 6px;
   max-height: calc(100% - var(--top) - var(--safe-bottom, 0px) - 6px); overflow-y: auto; touch-action: pan-y;
-  grid-template-columns: 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
+  grid-template: 16px / 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
 @media (orientation: portrait) { .fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 106px); } }
 .fto-map-panel.finger .hdr, .fto-map-panel.finger .row, .fto-map-panel.finger .btns { display: contents; }
 .fto-map-panel.finger .tot, .fto-map-panel.finger .sep, .fto-map-panel.finger .at, .fto-map-panel.finger .hint, .fto-map-panel.finger .u { display: none; }
 .fto-map-panel.finger button, .fto-map-panel.finger .row button { width: 100%; height: 44px; font-size: 12px; border-radius: 6px; }
-.fto-map-panel.finger .hdr button { font-size: 22px; }
-.fto-map-panel.finger .hdr .cap { align-self: center; text-align: center; font-size: 12px; }
+.fto-map-panel.finger .hdr .cap { grid-area: 1 / 1 / 2 / 4; align-self: center; text-align: center; font-size: 12px; }
+.fto-map-panel.finger [data-action="previous"], .fto-map-panel.finger:not(.many) [data-action="next"] { display: none; }
+.fto-map-panel.finger [data-action="next"] { grid-column: 1; grid-row: 6; font-size: 22px; }
 .fto-map-panel.finger .row button svg, .fto-map-panel.finger .btns button svg { width: 22px; height: 22px; }
-.fto-map-panel.finger input { grid-column: 2; height: 44px; padding: 14px 8px 0; font-size: 16px; border-radius: 6px; }
+.fto-map-panel.finger .row input { grid-column: 2; height: 44px; padding: 14px 8px 0; font-size: 16px; border-radius: 6px; }
 .fto-map-panel.finger .row .cap { grid-column: 2; align-self: start; padding: 5px 8px 0; font-size: 10px; pointer-events: none; z-index: 1; }
 .fto-map-panel.finger .pro > * { grid-row: 2; } .fto-map-panel.finger .nrm > * { grid-row: 3; } .fto-map-panel.finger .rad > * { grid-row: 4; } .fto-map-panel.finger .in > * { grid-row: 5; }
 .fto-map-panel.finger [data-nudge$=":-1"], .fto-map-panel.finger [data-action="minusOrbit"] { grid-column: 1; }
@@ -98,6 +100,7 @@ const STYLE_FINGER = `
 .fto-map-panel.finger [data-action$="Orbit"] { grid-row: 5; }
 .fto-map-panel.finger [data-action$="Orbit"] svg { display: none; }
 .fto-map-panel.finger .cuts { grid-column: 1 / 3; grid-row: 6; margin: 0; text-transform: none; letter-spacing: 0; }
+.fto-map-panel.finger.many .cuts { grid-column: 2; }
 .fto-map-panel.finger [data-action="delete"] { grid-column: 3; grid-row: 6; }
 `;
 /** A nudge button that is held goes on: after so long, so often, and after so many ten times as far. */
@@ -230,6 +233,13 @@ export class NodePanel {
         else input.value = this.committed.get(field) ?? '';
       };
       input.addEventListener('change', apply);
+      // What is typed into a field that was just pressed takes the place of what stood there; a second press sets the caret.
+      let fresh = false;
+      input.addEventListener('focus', () => void (fresh = true));
+      input.addEventListener('click', () => {
+        if (fresh && input.selectionStart === input.selectionEnd) input.select();
+        fresh = false;
+      });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           apply();
@@ -280,13 +290,15 @@ export class NodePanel {
     }
     this.element.style.left = `${Math.round(st.x)}px`;
     this.element.style.top = `${Math.round(st.y)}px`;
+    this.element.classList.toggle('many', st.count > 1);
     this.setText(this.title, st.astray ? 'off the path' : `Node ${st.index + 1} / ${st.count}`);
     this.setField('prograde', st.dv.prograde.toFixed(1));
     this.setField('normal', st.dv.normal.toFixed(1));
     this.setField('radial', st.dv.radial.toFixed(1));
     this.setField('total', st.total.toFixed(1));
     this.setField('ut', formatUtDate(st.ut));
-    this.setField('timeTo', formatDurationField(st.timeTo));
+    // (Tenths are for the wheel and the keys.)
+    this.setField('timeTo', this.finger ? formatDurationField(st.timeTo).replace(/\.\d$/, '') : formatDurationField(st.timeTo));
     this.buttons.plusOrbit.disabled = !st.canPlusOrbit;
     this.buttons.minusOrbit.disabled = !st.canMinusOrbit;
     this.buttons.next.disabled = st.count < 2;

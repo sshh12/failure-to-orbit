@@ -180,6 +180,8 @@ export interface LabelBox {
   altWidth: number;
   /** Placed in its short form. */
   short: boolean;
+  /** Its outer ring of candidates lies this much further out instead of `farRing` (an anchor among the handles of a burn), device px. */
+  out?: number;
 }
 
 /** The outer ring of candidates lies this many device px (per interface px) further out. */
@@ -383,7 +385,8 @@ export function declutter(
     }
     // The obstacles and icons that can matter to any of its candidates (within the reach of the outer ring and
     // the label's size, with room for the foreign-icon and connector tests): each candidate tests only these.
-    const reachBox = l.clear + gap + (rings - 1) * farRing + Math.max(l.width, l.altWidth) + l.height + 30 * scale;
+    const outer = l.out ?? farRing;
+    const reachBox = l.clear + gap + (rings - 1) * outer + Math.max(l.width, l.altWidth) + l.height + 30 * scale;
     let nNear = 0;
     for (let k = 0; k < n; k++) {
       const o = 4 * k;
@@ -443,7 +446,7 @@ export function declutter(
           }
           const rank = ring * 8 + r;
           if (step >= 0 && best <= rank) break;
-          const d = l.clear + gap + ring * farRing;
+          const d = l.clear + gap + ring * outer;
           const e = d * 0.75;
           const c = seq[r]!;
           let x: number;

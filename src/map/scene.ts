@@ -268,7 +268,9 @@ export interface GhostBody {
   /** When the craft is nearest, and the lowest height of the pass over the surface of reference (null: the leg states none). */
   ut: number;
   height: number | null;
-  /** A burn still to be made leads there: the height is no nearer than a flown burn comes to its plan. */
+  /** The highest height of the orbit it stays in there (null: it does not stay, or the leg states none). */
+  top: number | null;
+  /** A burn still to be made leads there: the heights are no nearer than a flown burn comes to its plan. */
   about: boolean;
   /** What becomes of the craft there, when it does not pass (`orbit`: it stays, and `ut` is when its orbit begins). */
   ends: 'impact' | 'atmosphere' | 'orbit' | null;
@@ -1030,11 +1032,14 @@ export class SceneBuilder {
         if (!at) drawn.set(b.id, (at = [b.pos]));
         const near = GHOST_APART_PX * proj.pxScale;
         const here = proj.projectRoot(pos);
-        const low = p.markers.find((m) => m.kind === 'periapsis' && m.bodyId === p.bodyId);
+        const heightOf = (kind: 'periapsis' | 'apoapsis'): number | null => {
+          const m = p.markers.find((x) => x.kind === kind && x.bodyId === p.bodyId);
+          return m?.altitudeAsl ?? m?.altitude ?? null;
+        };
         const ends = p.endReason === 'impact' || p.endReason === 'atmosphere' ? p.endReason : round ? 'orbit' : null;
         if (at.some((o) => v3.dist(o, pos) < b.radius || (({ x, y }) => Math.hypot(x - here.x, y - here.y) < near)(proj.projectRoot(o)))) return;
         at.push(pos);
-        scene.ghosts.push({ id: `${b.id}@${list}/${i}`, bodyId: b.id, pos, ut: leg.visit.ut, height: low?.altitudeAsl ?? low?.altitude ?? null, about: leg.about, ends });
+        scene.ghosts.push({ id: `${b.id}@${list}/${i}`, bodyId: b.id, pos, ut: leg.visit.ut, height: heightOf('periapsis'), top: ends === 'orbit' ? heightOf('apoapsis') : null, about: leg.about || (round && p.afterNodeId !== undefined), ends });
       });
     }
   }

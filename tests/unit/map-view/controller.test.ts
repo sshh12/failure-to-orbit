@@ -607,6 +607,26 @@ describe('node panel', () => {
     expect(r.map.panelSetValue(id, 'ut', r.snap.ut - 1)).toBe(false);
   });
 
+  it('wherever on the orbit a burn is planned, the panel leaves the instruments free', () => {
+    const r = rig();
+    // The flight display round the map: clock and orbit, height, the navball with its buttons, the guide, the switches at the top.
+    const hud = [
+      [10, 10, 184, 228], [554, 10, 172, 68], [383, 516, 515, 197], [751, 542, 150, 65], [10, 498, 288, 180], [1068, 11, 202, 21],
+    ].map(([x, y, width, height]) => ({ x: x!, y: y!, width: width!, height: height! }));
+    r.map.setObstacles(hud);
+    for (let i = 0; i < 12; i++) {
+      clickOrbit(r, 0.04 + i * 0.08);
+      r.snap = r.sim.snapshot();
+      r.map.frame(r.snap, r.camera, CSS);
+      const at = r.map.panelState()!;
+      const over = hud.filter((o) => at.x < o.x + o.width && at.x + PANEL_WIDTH_PX > o.x && at.y < o.y + o.height && at.y + PANEL_HEIGHT_PX > o.y);
+      expect(over, `burn ${i}, panel at ${at.x},${at.y}`).toEqual([]);
+      r.map.panelAction('delete');
+      r.snap = r.sim.snapshot();
+      r.map.frame(r.snap, r.camera, CSS);
+    }
+  });
+
   it('map labels keep clear of the node panel', () => {
     // The synthetic Moon close-up with node A selected: the impact's label falls where the panel goes.
     const fx = createSyntheticFixture(defs);

@@ -51,6 +51,14 @@ export function formatAbout(m: number): string {
   return `about ${formatGrouped(x / unit!, 0).replace('-', MINUS)}${GROUP}${name}`;
 }
 
+/** From one height to another, the unit once when both have the same. */
+export function formatSpan(low: number, high: number, about: boolean): string {
+  const said = [low, high].map((m) => (about ? formatAbout(m).replace(/^about /, '') : formatDistance(m, 'apsis')));
+  const [a, b] = said.map((x) => x.split(GROUP));
+  const from = a!.at(-1) === b!.at(-1) ? a!.slice(0, -1).join(GROUP) : said[0]!;
+  return `${about ? 'about ' : ''}${from} to ${said[1]!}`;
+}
+
 export function formatSpeed(v: number): string {
   if (!Number.isFinite(v)) return '--';
   return Math.abs(v) < 1e4 ? `${v.toFixed(1)} m/s` : `${(v / 1e3).toFixed(2)} km/s`;

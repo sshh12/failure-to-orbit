@@ -72,7 +72,7 @@ import {
   type Rgba,
 } from './constants';
 import { ICON, measureText, type DrawList, type IconId, type IconInstance, type TextMetricsLike, type TextRun } from './drawList';
-import { formatAbout, formatDistance, formatDv, formatTimeTo, shortSiteName } from './format';
+import { formatAbout, formatDistance, formatDv, formatSpan, formatTimeTo, shortSiteName } from './format';
 import { layoutGizmo } from './gizmo';
 import { declutter, FAR_RING_PX, markerLabels, type BlockedRect, type ClearDisc, type LabelBox } from './labels';
 import { LineGrid } from './lineGrid';
@@ -1267,13 +1267,23 @@ export class MapController implements MapView {
   /** The panel's place when its node is off screen: the top-right corner. */
   private dockedPanel(scene: MapScene): { x: number; y: number } {
     if (this.panelDock) return this.panelDock;
-    const [w] = this.cssSize(scene);
-    return { x: Math.max(8, w - this.panelSize[0] - 16), y: 24 };
+    const [w, h] = this.cssSize(scene);
+    const [pw, ph] = this.panelSize;
+    const x = Math.max(8, w - pw - 16);
+    // At the right edge, under whatever of the HUD stands there; where that leaves no room, at the top.
+    let y = 24;
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const o = this.obstacles.find((b) => b.x0 < x + pw && b.x1 > x && b.y0 < y + ph && b.y1 > y);
+      if (!o) return { x, y };
+      y = o.y1 + 8;
+      if (y + ph > h - 8) break;
+    }
+    return { x, y: 24 };
   }
 
   /**
-   * Where the node panel goes (CSS px): the best of eight places around the node, just outside the gizmo,
-   * clamped into the viewport. A place is penalised for every drawn line it covers (the trajectory downstream of
+   * Where the node panel goes (CSS px): the best of eight places around the node, just outside the gizmo and
+   * clamped into the viewport, or the right edge when each of them stands on something. A place is penalised for every drawn line it covers (the trajectory downstream of
    * the node is what changes while the player drags), for covering a handle or the gizmo, other UI or the
    * body's centre, and for lying toward the body; changing sides costs a little, and during a drag the side is
    * kept so the panel does not jump.
@@ -1301,6 +1311,8 @@ export class MapController implements MapView {
       [nx - pw / 2, ny + G],
       [nx - pw / 2, ny - G - ph],
     ];
+    const aside = this.dockedPanel(scene);
+    raw.push([aside.x, aside.y]);
     const body = scene.bodies.find((b) => !b.ghost && b.bodyId === sel.loc.patch.bodyId);
     const bx = body && body.front ? body.x / k : NaN;
     const by = body && body.front ? body.y / k : NaN;
@@ -1327,7 +1339,11 @@ export class MapController implements MapView {
         const hr = (HANDLE_RADIUS_PX + 4) * u;
         if (hx > x - hr && hx < x + pw + hr && hy > y - hr && hy < y + ph + hr) score += 1e4;
       }
-      for (const o of obstacles) score += (5000 * rectsOverlap(r, o)) / (pw * ph * k * k);
+      // (The pilot flies with what stands there: a corner of it costs more than the whole way to the edge.)
+      let covered = 0;
+      for (const o of obstacles) covered += rectsOverlap(r, o) / (pw * ph * k * k);
+      if (covered > 0) score += 1000 + 5000 * covered;
+      if (c === raw.length - 1) score += 200;
       if (toBody > 1) {
         if (bx > x && bx < x + pw && by > y && by < y + ph) score += 300;
         const ux = x + pw / 2 - nx;
@@ -1456,6 +1472,8 @@ export class MapController implements MapView {
       box.key = key;
       box.altWidth = shortLines ? alt + 2 * padX : 0;
       box.short = false;
+      // Among the handles of the selected burn there is no room: what is marked there is told outside of them.
+      box.out = selShown && Math.hypot(ax - selX, ay - selY) < HANDLE_DISTANCE_PX * k ? HANDLE_DISTANCE_PX * k : undefined;
       e.lines = lines;
       e.shortLines = shortLines;
       e.color = color;
@@ -2104,11 +2122,11 @@ export class MapController implements MapView {
 
   /** The name of a body the path visits, what happens there and when. */
   private visitLines(name: string, v: GhostBody, ut: number): string[] {
-    const key = `${v.id}\n${Math.ceil(v.ut - ut)}\n${v.height ?? ''}\n${v.about}\n${v.ends}`;
+    const key = `${v.id}\n${Math.ceil(v.ut - ut)}\n${v.height ?? ''}\n${v.top ?? ''}\n${v.about}\n${v.ends}`;
     let lines = this.vesselLines.get(key);
     if (!lines) {
       if (this.vesselLines.size > 64) this.vesselLines.clear();
-      const what = v.ends === 'impact' ? 'Impact' : v.ends === 'atmosphere' ? 'Into the air' : v.ends === 'orbit' ? 'In orbit' : v.height !== null ? `Pass at ${v.about ? formatAbout(v.height) : formatDistance(v.height, 'apsis')}` : '';
+      const what = v.ends === 'impact' ? 'Impact' : v.ends === 'atmosphere' ? 'Into the air' : v.ends === 'orbit' ? (v.height !== null && v.top !== null ? `In orbit, ${formatSpan(v.height, v.top, v.about)} high` : 'In orbit') : v.height !== null ? `Pass at ${v.about ? formatAbout(v.height) : formatDistance(v.height, 'apsis')}` : '';
       // (The body itself, where it is now, bears the same name.)
       const there = `${name} at ${formatTimeTo(v.ut - ut)}`;
       this.vesselLines.set(key, (lines = what ? [there, what] : [there]));
