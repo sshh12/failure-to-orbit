@@ -6,7 +6,7 @@
 import { away, type Country, toLine, type Use, WIDEST, within, type Xy } from './country';
 import type { Lie } from './lie';
 
-export type No = 'wall' | 'water' | 'steep' | 'runway' | 'shallow';
+export type No = 'wall' | 'water' | 'steep' | 'rough' | 'runway' | 'shallow';
 
 /** Who comes through. */
 export interface Mover {
@@ -15,6 +15,8 @@ export interface Mover {
   /** Of its turning circle, m. */
   radius: number;
   grade: number;
+  /** The roughest ground it comes over (`Lie.rough`), m; Infinity: nobody asks. */
+  rough: number;
   /** What a metre over ground that nobody has made costs, by the metre on a road. */
   bare: number;
   /** Lowest ground a ship does not pass over. */
@@ -28,11 +30,17 @@ export interface Leg {
 
 /** Room between the side of a vehicle and a wall, m. */
 const ROOM = 0.5;
+/** Who stands beside something does not get away from there without coming closer to it by a little, m. */
+const LEEWAY = 0.15;
 /** m over the sea from which ground is dry: the small bumps that are not felt go no deeper. */
 const DRY = 0.25;
 /** What a metre costs on an apron. Slopes cost by the square. */
 const PAVED = 1.2;
 const STEEP = 0.17;
+/** Ground as rough as this share of the roughest it comes over costs twice as much, for it goes slowly there. */
+const JOLTS = 0.5;
+/** Whoever stands on ground that is too rough for them gets off it within so many metres, or not at all. */
+const OUT = 60;
 /**
  * Points that all searches for one way may feel together before it counts as not found; and places looked at from its far end before the
  * search begins at the near one, for no more than that share of what is left.
@@ -40,6 +48,8 @@ const STEEP = 0.17;
 const ALLOWANCE = { road: 100_000, taxi: 100_000, sea: 250_000 };
 const PEEK = 300;
 const PEEKED = 0.25;
+/** Who is led round rough ground finds more in the way, and may feel so many times as much. */
+const WINDING = 2;
 /** The most cells between the ends of a search: a longer way has larger ones. */
 const CELLS = 60;
 /** What a stretch may cost beside the cells it stands for. */
@@ -61,6 +71,8 @@ export class Open {
   private readonly runway: boolean;
   private readonly sea: number;
   private readonly dry: number;
+  /** How rough it is where it stands. */
+  private readonly begins: number;
 
   constructor(
     private readonly c: Country,
@@ -69,15 +81,21 @@ export class Open {
     private readonly from: Xy,
     private readonly to: Xy,
   ) {
-    this.left = ALLOWANCE[m.use];
+    this.left = (m.rough < Infinity ? WINDING : 1) * ALLOWANCE[m.use];
     this.clear = m.width / 2 + ROOM;
     this.sea = c.body.ocean?.seaLevel ?? -Infinity;
     this.dry = this.sea + DRY;
+    this.begins = m.rough < Infinity ? lie.rough(from) : 0;
     // Whoever stands close to a wall may leave it, and come as close to one as they are to stand.
     this.rooms = c.walls.around(from, this.clear);
     for (const [wall, d] of c.walls.around(to, this.clear)) if (d >= 0) this.rooms.set(wall, Math.min(d, this.rooms.get(wall) ?? Infinity));
     for (const wall of c.walls.open(to)) this.rooms.set(wall, -1);
     this.runway = [from, to].some((p) => c.yards(p).some((y) => y.kind === 'runway' && within(y, p, 0) !== null));
+  }
+
+  /** Another place of a vehicle that stands at one end of its way: what it is close to there it may leave, or come as close to. */
+  stands(p: Xy): void {
+    for (const [wall, d] of this.c.walls.around(p, this.clear)) if (d >= 0) this.rooms.set(wall, Math.min(Math.max(0.05, d - LEEWAY), this.rooms.get(wall) ?? Infinity));
   }
 
   /** What a metre costs at a point, or why nobody comes by there. `middle`: under the middle of the vehicle, not its sides. */
@@ -103,7 +121,14 @@ export class Open {
     if (Math.min(a, b, d, e) < dry && (Math.max(a, b, d, e) < dry || lie.at(p) < dry)) return 'water';
     if (!middle) return m.bare;
     const slope = Math.atan(Math.hypot(b + e - a - d, d + e - a - b) / (2 * lie.pitch));
-    return slope > m.grade ? 'steep' : m.bare * (1 + (slope / STEEP) ** 2);
+    if (slope > m.grade) return 'steep';
+    if (m.rough === Infinity) return m.bare * (1 + (slope / STEEP) ** 2);
+    const rough = lie.rough(p);
+    // (Who stands on such ground already gets off it where it is no worse.)
+    const leaves = away(p, this.from) < OUT;
+    if (rough > m.rough && !(leaves && rough <= this.begins)) return 'rough';
+    if (!leaves && slope > lie.holds(p)) return 'steep';
+    return m.bare * (1 + (slope / STEEP) ** 2 + (rough / (JOLTS * m.rough)) ** 2);
   }
 
   /** m over the reference radius of what it goes on. */

@@ -78,7 +78,7 @@ export function worldIn(defs: DefLibrary, more: Partial<WorldDeps> = {}): PlanWo
 
 export const JEEP = {
   size: { radius: 3, length: 4.2, width: 2, below: 0.8 },
-  ground: { wheelbase: 2.4, turnRadius: 5, road: 25, rough: 10, grade: 0.5, lateral: 5, clearance: 0.3, range: 1e5 },
+  ground: { wheelbase: 2.4, turnRadius: 5, road: 25, rough: 10, grade: 0.5, lateral: 5, clearance: 0.3, range: 1e5, fuel: null, axle: -1.2, ahead: 3.3, behind: 0.9, width: 2, over: 0.8 },
   sea: null, air: null, space: null,
 } as unknown as Capabilities;
 

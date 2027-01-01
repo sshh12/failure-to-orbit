@@ -8,7 +8,7 @@ import { craftOf } from '../requirements';
 import { hostOf } from '../state';
 import { span } from '../say';
 import { AIR } from './air';
-import { GROUND } from './ground';
+import { GROUND, rolls } from './ground';
 import { comeDown } from './land';
 import { ORBIT } from './orbit';
 import { comeDownThrough } from './return';
@@ -24,8 +24,9 @@ const BACK_OFF = 100;
  */
 export const HOLD: Ladder<GoalOf<'hold'>> = [
   (s, caps, w, goal, began) => {
-    if (s.landed) return null;
-    if (caps.ground) return climb(GROUND, s, caps, w, goal, began);
+    // (What rolls is on the ground and does not stay.)
+    if (caps.ground && rolls(s, caps, w)) return climb(GROUND, s, caps, w, goal, began);
+    if (s.landed || caps.ground) return null;
     if (caps.sea) return climb(SEA, s, caps, w, goal, began);
     const body = bodyOf(w, s.body);
     if (onWings(s, caps, body)) return climb(AIR, s, caps, w, goal, began);

@@ -3,13 +3,14 @@
  * station it sits at. Whoever owns the goals (./agentHost.ts) says when it is stepped and carries out what comes back.
  */
 import type { ActionArg } from '@/core/contracts/control';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { BodyId, DefLibrary } from '@/core/contracts/defs';
 import type { CraftId, PrincipalId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenCraft, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenCraft, SeenThing, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Booking } from '@/core/contracts/things';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
+import type { Vec3 } from '@/core/math/vec3';
 import { Flyer, handsFor, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
 import { capabilitiesOf } from '@/plan/state';
@@ -59,6 +60,8 @@ export interface PilotDeps {
   enter(by: PrincipalId, ask: NonNullable<LegOutput['ask']>): string | null;
   /** Any craft as it is at a tick. */
   craft(id: CraftId, tick: number): SeenCraft | null;
+  /** What may be within `reach` m of a point about a body at a tick and can be run into: craft, but for those joined to `but`, and people on their feet. */
+  about(body: BodyId, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<SeenThing>;
 }
 
 /** The craft of a goal as it is at a tick, wherever it is. */
@@ -219,7 +222,7 @@ class Pilot implements GoalFlight {
     const state = stateOf(look.vessel, look.env, look.tick, look.craft);
     const caps = this.capabilities(look, state);
     const body = deps.system.body(state.body);
-    for (const wish of flyer.step(seen({ ...look, state, caps, body, others: (id) => deps.craft(id, look.tick) }))) {
+    for (const wish of flyer.step(seen({ ...look, state, caps, body, others: (id) => deps.craft(id, look.tick), about: (reach) => deps.about(state.body, state.r, look.tick, reach, state.craft) }))) {
       switch (wish.kind) {
         case 'fly':
           this.fly(look, wish.out, out);

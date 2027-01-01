@@ -155,7 +155,7 @@ input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
 is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
-thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`); in practice a worker of the page does the same (`src/app/planner`). That world, with the ways there, is made in one place for both (`src/plan/universe.ts`). A plan is a list of
+thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`); in practice a worker of the page does the same (`src/app/planner`). That world, with the ways there, is made in one place for both (`src/plan/universe.ts`). A way on wheels holds its turns too and leads round whatever stands there; for people and for what moves, whoever drives looks out on the way. A plan is a list of
 **legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
 key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
 mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.

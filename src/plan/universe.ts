@@ -7,7 +7,7 @@ import type { BodyDef, DefLibrary, LaunchSiteDef, PartDef } from '@/core/contrac
 import type { FrameRef, Motion, Pose } from '@/core/contracts/frames';
 import type { CraftId, PartKey, SettlementId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { PlaceRef, PlanWorld, Resolved, SeenCraft, Strip } from '@/core/contracts/plan';
+import type { PlaceRef, PlanWorld, Resolved, SeenCraft, SeenThing, Strip } from '@/core/contracts/plan';
 import type { SettlementDoc, SettlementModule } from '@/core/contracts/settlement';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking } from '@/core/contracts/things';
@@ -24,16 +24,16 @@ import { standing } from '@/sim/settlement/build';
 import { makersFor } from '@/sim/settlement/makers';
 import { inSlot, keepOut, resolveSlot } from '@/sim/settlement/plan';
 import { landed } from '@/sim/support/hold';
-import { structureOf, type Vessel } from '@/sim/vessel';
+import { assembleVessel, structureOf, type Vessel } from '@/sim/vessel';
 import { findPart } from '@/sim/vessel/ids';
 import { carried, craftIdOf, type WorldRoster } from '@/sim/world/roster';
 import { directed, pointAt, stripsOfSite, stripsOfVehicle } from '@/sim/world/strips';
 import type { Wall } from '@/sim/world/walls';
 import { hasGround } from './body';
-import { type Built, type Country, countryOf, type Use } from './country';
+import { type Built, type Country, countryOf, onPlane, type Use, Walls } from './country';
 import { type Lie, lieOf } from './lie';
 import { pitchFor } from './open';
-import { isWith, portsSeen } from './state';
+import { extentOf, isWith, portsSeen } from './state';
 import { wayOver, widthOf } from './way';
 import { groundOf } from './world';
 
@@ -43,6 +43,9 @@ const NEAR = 1000;
 const ROADS = 50e3;
 /** Slower than this over the ground, m/s, a thing on it stands. */
 const STANDS = 0.05;
+/** What stands about a way is looked for so far round it, m, and no farther than this from its middle. */
+const ROUND = 150;
+const FAR = 2000;
 /** Countries that are kept: of the places somebody drives about now. */
 const KEPT = 8;
 
@@ -129,6 +132,12 @@ export function carry(system: BodySystem, at: CraftAt, tick: number): CraftAt {
   return { ...at, tick, r: v3.sub(r, arm), v: v3.sub(v, swing) };
 }
 
+/** A craft, and all it is joined to, as what one may run into. */
+export function thingAt(at: Pick<CraftAt, 'vessel' | 'r' | 'v' | 'q'>): SeenThing {
+  const { lo, hi } = extentOf(at.vessel);
+  return { r: at.r, v: at.v, q: at.q, box: { at: v3.toTuple(v3.lerp(lo, hi, 0.5)), half: v3.toTuple(v3.scale(v3.sub(hi, lo), 0.5)) } };
+}
+
 /** A craft as others see it. */
 export function seenAs(at: CraftAt): SeenCraft {
   const { vessel, craft, body, v, q } = at;
@@ -168,12 +177,30 @@ function keptIn<K extends object, T>(all: WeakMap<K, Map<string, T>>, of: K, key
   return it;
 }
 
+const built = new WeakMap<DefLibrary, Map<string, Vessel>>();
+
+/** What a craft takes up on the ground: the sides of its box that are not its height, round the axis that is nearest to upright. */
+function footOf(vessel: Vessel, p: Vec3, q: Quat): Vec3[] {
+  const { lo, hi } = extentOf(vessel);
+  const up = quat.rotateInv(q, v3.normalize(p));
+  const axes = (['x', 'y', 'z'] as const).slice().sort((a, b) => Math.abs(up[a]) - Math.abs(up[b]));
+  const [a, b] = axes as ['x', 'y', 'z'];
+  return ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([i, k]) => {
+    const c = v3.lerp(lo, hi, 0.5);
+    c[a] = i === 0 ? lo[a] : hi[a];
+    c[b] = k === 0 ? lo[b] : hi[b];
+    return v3.normalize(v3.add(p, quat.rotate(q, c)));
+  });
+}
+
 const AT_ORIGIN: Motion = { p: v3.zero(), q: quat.identity(), v: v3.zero(), w: v3.zero() };
 
 /** The universe as an argument of the planner. */
 export function worldOf(deps: WorldDeps): PlanWorld {
   const { defs, system, terrain, liveTick, about, town, towns, roster, empty, free } = deps;
   const make = makersFor(defs);
+  /** (One for all of its kind, to be looked at only.) */
+  const builtAs = (vehicle: string): Vessel => keptIn(built, defs, vehicle, () => assembleVessel(defs, vehicle));
   const loaded = (body: string, dir: Vec3): boolean => terrain.bodyLoaded(body) && terrain.residency(body, dir).complete;
   const craftAt = (id: CraftId, tick: number): CraftAt | null => {
     const at = deps.craftAt(id, tick);
@@ -382,7 +409,7 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     const sites = sitesOn(body.id).filter((s) => near(latLonToDir(s.location.latDeg * DEG, s.location.lonDeg * DEG)));
     const docs = towns().filter((d) => d.site !== null && d.body === body.id && near(latLonToDir(d.site.lat, d.site.lon))).sort((a, b) => (a.id < b.id ? -1 : 1));
     const town = docs[0]?.site;
-    const middle = sites[0] ? latLonToDir(sites[0].location.latDeg * DEG, sites[0].location.lonDeg * DEG) : town ? latLonToDir(town.lat, town.lon) : v3.normalize(v3.add(from, to));
+    const middle = sites[0] ? latLonToDir(sites[0].location.latDeg * DEG, sites[0].location.lonDeg * DEG) : town ? latLonToDir(town.lat, town.lon) : v3.normalize(use === 'road' ? to : v3.add(from, to));
     const lie = (c: Country): Lie => lieOf(terrain, body.id, body.radius, c.plane, pitch, c.worked);
     // (Without a site or a town there is nothing to keep: open ground is asked about each time.)
     if (sites.length === 0 && docs.length === 0) {
@@ -393,6 +420,23 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     const key = JSON.stringify([place, use, docs.map((d) => [d.id, d.revision, ...d.claims.map((c) => c.slot + (c.untilUpMs > deps.upMs() ? '' : '-'))])]);
     const country = keptIn(countries, defs, key, () => countryOf(body, middle, sites, builtIn(docs, body, use), use));
     return [country, keptIn(lies, terrain, JSON.stringify([place, pitch]), () => lie(country))];
+  };
+
+  /** What stands about a way and may be gone again tomorrow, as walls: craft that are out, and the world's own things at home. */
+  const standingAbout = (body: BodyDef, from: Vec3, to: Vec3, but: CraftId): Wall[] => {
+    const tick = liveTick();
+    const middle = v3.lerp(from, to, 0.5);
+    const reach = Math.min(FAR, v3.dist(from, to) / 2 + ROUND);
+    const out: Wall[] = [];
+    const add = (vessel: Vessel, { p, q, v }: Pick<Motion, 'p' | 'q' | 'v'>): void => {
+      if (v3.len(v) < STANDS) out.push({ line: footOf(vessel, p, q), solid: true, bridged: false, into: [] });
+    };
+    for (const id of about(body.id, quat.rotate(system.orientation(body.id, utOf(tick)), middle), tick, reach, but)) {
+      const at = craftAt(id, tick);
+      if (at !== null && isDown(at)) add(at.vessel, onBody(system, at));
+    }
+    for (const { entry, craft, at } of roster.near(body.id, middle, reach, tick)) if (craft !== but) add(builtAs(roster.entries.find((e) => e.id === entry)!.vehicle), at);
+    return out;
   };
 
   return {
@@ -436,11 +480,14 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     empty,
     free,
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
-    route: (use, id, from, to, caps) => {
+    route: (use, id, from, to, caps, as) => {
       const body = defs.bodies[id];
       if (!body || !hasGround(body)) return { why: 'There is no ground there.' };
       if (!terrain.bodyLoaded(id)) return { why: 'The ground there is not known yet.' };
-      return wayOver(...countryAt(body, from, to, use, pitchFor(use, widthOf(use, caps))), use, from, to, caps);
+      const [country, lie] = countryAt(body, from, to, use, pitchFor(use, widthOf(use, caps)));
+      const things = as === undefined ? [] : standingAbout(body, from, to, as.craft);
+      const c = things.length === 0 ? country : { ...country, walls: new Walls(things, (p) => onPlane(country.plane, body.radius, p), country.walls) };
+      return wayOver(c, lie, use, from, to, caps, as);
     },
   };
 }

@@ -8,7 +8,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { AccountId, CraftId, GoalId } from '@/core/contracts/ids';
-import type { CraftRef, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
+import type { CraftRef, Goal, GoalRecord, PlanAnswer, SeenThing, Task, TimeWish } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking, EnterRequest } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
@@ -17,12 +17,12 @@ import type { StoredUniverse } from '@/core/contracts/universe';
 import { difference } from '@/plan/flyer';
 import { plan as planned } from '@/plan/plan';
 import { craftsOf, isCraftId, settleEntered, settleTask, type Crafts } from '@/plan/refs';
-import { carry, type CraftAt, seenAs, type WorldDeps, worldOf } from '@/plan/universe';
+import { carry, type CraftAt, seenAs, thingAt, type WorldDeps, worldOf } from '@/plan/universe';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { standsAt } from '@/sim/support/hold';
-import type { Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -31,6 +31,7 @@ import { readDocument, writeDocument } from '@/universe/documents';
 import type { HostedIsland, UniverseHost } from '@/universe/host';
 import { islandInput, stamp } from '@/universe/islands';
 import { loadsOf } from '@/universe/launch';
+import { hasControls } from '@/universe/kinds';
 import { padsOf } from '@/universe/pads';
 import { openGoal as actFor, sessionOf } from '@/universe/principal';
 import type { ClockRec, Effect, PilotRec, VesselRec } from '@/universe/records';
@@ -315,6 +316,7 @@ export class AgentHost implements Out {
         const at = this.craftAt(id, tick);
         return at && seenAs(carry(system, at, tick));
       },
+      about: (...at) => this.around(...at),
     };
     host.taps.push({ effect: (e: Effect) => this.heard(e) });
   }
@@ -545,7 +547,7 @@ export class AgentHost implements Out {
     const { u } = this.deps;
     const found = findCraft(u, craft);
     if (found === null || found.rec.status === 'tombstone') return NO_CRAFT;
-    if (!found.craft.command) return NO_CONTROLS;
+    if (!hasControls(u, found.craft)) return NO_CONTROLS;
     return may(u, owner, 'engageGoal', found.rec, found.craft) ? null : NOT_YOURS;
   }
 
@@ -752,6 +754,28 @@ export class AgentHost implements Out {
     for (const { id: vesselId } of host.stillNear({ clockId: u.live.id, bodyId: body, at: r, tick, reach, resting: true, followed: [] })) {
       const id = helm(vesselId);
       if (id !== undefined) yield id;
+    }
+  }
+
+  /** The same as what one runs into, and with them whoever is on their feet there. */
+  private *around(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<SeenThing> {
+    const { u } = this.deps;
+    const { system } = u;
+    for (const id of this.about(body, r, tick, reach, but)) {
+      const at = this.craftAt(id, tick);
+      if (at !== null && v3.dist(at.r, r) <= reach + structureOf(at.vessel).boundingRadius) yield thingAt(carry(system, at, tick));
+    }
+    const size = u.rules.person?.size;
+    if (!size) return;
+    const turned = system.orientation(body, utOfTick(tick));
+    const here = quat.rotateInv(turned, r);
+    for (const [id, { doc, island, goneUpMs }] of u.persons) {
+      // (Who sits is in what they sit in; who has gone stands nowhere.)
+      if (doc.mode === 'station' || (goneUpMs !== null && island === null)) continue;
+      const s = u.present?.whereIs(id);
+      if (s?.bodyId !== body || v3.dist(s.p, here) > reach) continue;
+      const p = quat.rotate(turned, s.p);
+      yield { r: p, v: v3.cross(system.spin(body), p), q: quat.normalize(quat.mul(turned, quat.fromTo(v3.unitY(), s.up))), box: { at: [0, size.h / 2, 0], half: [size.r, size.h / 2, size.r] }, person: true };
     }
   }
 
