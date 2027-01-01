@@ -1,155 +1,155 @@
 [
  {
-  "file": "lander-touchdown-60.v11.bin",
+  "file": "lander-touchdown-60.v12.bin",
   "scene": "lander-touchdown-60",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 1966,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 1967,
   "parts": 9,
-  "stateHash": "0e27b190860a8be8"
+  "stateHash": "85d428ec226524d5"
  },
  {
-  "file": "lander-touchdown-150.v11.bin",
+  "file": "lander-touchdown-150.v12.bin",
   "scene": "lander-touchdown-150",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 1976,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 1977,
   "parts": 9,
-  "stateHash": "47c3f1b44f8130f1"
+  "stateHash": "a54cc5cd0cb1711b"
  },
  {
-  "file": "capsule-peak-heating.v11.bin",
+  "file": "capsule-peak-heating.v12.bin",
   "scene": "capsule-peak-heating",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 1179,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 1196,
   "parts": 2,
-  "stateHash": "cba587603b955db5"
+  "stateHash": "3a2463a39ec1dc63"
  },
  {
-  "file": "stack-mid-staging.v11.bin",
+  "file": "stack-mid-staging.v12.bin",
   "scene": "stack-mid-staging",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 5778,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 5779,
   "parts": 38,
-  "stateHash": "a7c26e75945f3524"
+  "stateHash": "da92c5da8bfb5837"
  },
  {
-  "file": "coasting.v11.bin",
+  "file": "coasting.v12.bin",
   "scene": "coasting",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 1400,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 1401,
   "parts": 5,
-  "stateHash": "e01bc16a8e58463b"
+  "stateHash": "905f9322aaf5b0b4"
  },
  {
-  "file": "stack-ascent.v11.bin",
+  "file": "stack-ascent.v12.bin",
   "scene": "stack-ascent",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 6041,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 6203,
   "parts": 38,
-  "stateHash": "35c0e0c15adf726a"
+  "stateHash": "44259fe0208d18a3"
  },
  {
-  "file": "coasting-ended.v11.bin",
+  "file": "coasting-ended.v12.bin",
   "scene": "coasting-ended",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
-  "bytes": 1410,
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
+  "bytes": 1411,
   "parts": 5,
-  "stateHash": "4c75e3c04beff774"
+  "stateHash": "6e776ee16de2186f"
  },
  {
-  "file": "coasting-welded.v11.bin",
+  "file": "coasting-welded.v12.bin",
   "scene": "coasting-welded",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 922,
   "parts": 1,
   "stateHash": "6f378584937453aa"
  },
  {
-  "file": "fleet-pad-azimuth-pathfinder.v11.bin",
+  "file": "fleet-pad-azimuth-pathfinder.v12.bin",
   "scene": "fleet-pad-azimuth-pathfinder",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 2353,
   "parts": 17,
-  "stateHash": "8f84566e71d840d8"
+  "stateHash": "0db66bfe91a598aa"
  },
  {
-  "file": "fleet-pad-solstice-kestrel.v11.bin",
+  "file": "fleet-pad-solstice-kestrel.v12.bin",
   "scene": "fleet-pad-solstice-kestrel",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 3541,
   "parts": 26,
-  "stateHash": "c5875aa339b4710a"
+  "stateHash": "95d8edcf29b67b0f"
  },
  {
-  "file": "fleet-pad-solstice-atoll.v11.bin",
+  "file": "fleet-pad-solstice-atoll.v12.bin",
   "scene": "fleet-pad-solstice-atoll",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 3464,
   "parts": 27,
-  "stateHash": "96fd5123161391cf"
+  "stateHash": "1e80100315e8a45a"
  },
  {
-  "file": "fleet-pad-solstice-pelican.v11.bin",
+  "file": "fleet-pad-solstice-pelican.v12.bin",
   "scene": "fleet-pad-solstice-pelican",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 3069,
   "parts": 23,
-  "stateHash": "24bc03ef1427a9ff"
+  "stateHash": "736f53f30ca417a9"
  },
  {
-  "file": "fleet-pad-meridian-egret.v11.bin",
+  "file": "fleet-pad-meridian-egret.v12.bin",
   "scene": "fleet-pad-meridian-egret",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 4687,
   "parts": 40,
-  "stateHash": "18ccac62a5eed4b9"
+  "stateHash": "33fc6b8ba3149570"
  },
  {
-  "file": "fleet-pad-meridian-albatross.v11.bin",
+  "file": "fleet-pad-meridian-albatross.v12.bin",
   "scene": "fleet-pad-meridian-albatross",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 4711,
   "parts": 43,
-  "stateHash": "274f0737f98799c2"
+  "stateHash": "64aaae36563fb902"
  },
  {
-  "file": "fleet-pad-meridian-pelican-heavy.v11.bin",
+  "file": "fleet-pad-meridian-pelican-heavy.v12.bin",
   "scene": "fleet-pad-meridian-pelican-heavy",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 4455,
   "parts": 38,
-  "stateHash": "f3bcb931041f4b78"
+  "stateHash": "0b3e4216ead8077b"
  },
  {
-  "file": "fleet-orbit-kestrel-lf.v11.bin",
+  "file": "fleet-orbit-kestrel-lf.v12.bin",
   "scene": "fleet-orbit-kestrel-lf",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 1718,
   "parts": 10,
-  "stateHash": "5132291db0a0bfc6"
+  "stateHash": "e907278edecc3123"
  },
  {
-  "file": "fleet-orbit-pelican.v11.bin",
+  "file": "fleet-orbit-pelican.v12.bin",
   "scene": "fleet-orbit-pelican",
-  "version": 11,
-  "defsHash": "d10ceae721830da8",
+  "version": 12,
+  "defsHash": "6bd3d8d2ef1ff903",
   "bytes": 1563,
   "parts": 9,
-  "stateHash": "455f5d40f8e9714c"
+  "stateHash": "2e9bab4fc8d14194"
  }
 ]

@@ -24,6 +24,8 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { AIR_DAMPING, AIR_FORCE, AIR_TORQUE, type AirMotion } from '../air/airframe';
+import { airOnVessel, heightFelt } from '../air/vesselAir';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
@@ -48,6 +50,9 @@ export const SPLASH_TIME = 3.0;
 const LIFT_MIN_Q = 10;
 
 // Scratch shared by the acceleration function (single-threaded, not re-entrant).
+/** The motion the wings are asked about, written anew by each step. */
+const wind: AirMotion = { density: 0, sound: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, cx: 0, cy: 0, cz: 0, height: 0, ux: 0, uy: 0, uz: 0 };
+
 let sEnv: VesselEnvironment;
 let sVessel: Vessel;
 let sSt: Structure;
@@ -594,6 +599,7 @@ function standInAir(vessel: Vessel, env: VesselEnvironment): number {
   aero.density = atm.density;
   aero.pressure = atm.pressure;
   aero.temperature = atm.temperature;
+  moduleStep.oxygen = atm.oxygen;
   aero.airVelocity.x = aero.airVelocity.y = aero.airVelocity.z = 0;
   aero.force.x = aero.force.y = aero.force.z = 0;
   aero.torque.x = aero.torque.y = aero.torque.z = 0;
@@ -788,6 +794,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   step.hz = hz;
   step.pressure = atm.pressure;
   step.density = atm.density;
+  step.oxygen = atm.oxygen;
   step.lever = lever;
   updateModules(vessel, st, step);
   updateRuns(vessel, st, env, step, channels);
@@ -829,6 +836,52 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     bty += about.y - (com.z * f.x - com.x * f.z);
     btz += about.z - (com.x * f.y - com.y * f.x);
   }
+  // THE AIR ON WINGS is asked for once and held like the pushes: it damps the turning by itself (`dampRate`).
+  const { airframe } = st;
+  let wingsX = 0;
+  let wingsY = 0;
+  let wingsZ = 0;
+  let turnX = 0;
+  let turnY = 0;
+  let turnZ = 0;
+  if (inAir && airframe !== null) {
+    const u = { x: (m[0]! * arx + m[3]! * ary + m[6]! * arz) / rLen, y: (m[1]! * arx + m[4]! * ary + m[7]! * arz) / rLen, z: (m[2]! * arx + m[5]! * ary + m[8]! * arz) / rLen };
+    wind.density = rho;
+    wind.sound = atm.speedOfSound;
+    wind.vx = vax;
+    wind.vy = vay;
+    wind.vz = vaz;
+    wind.wx = w.x;
+    wind.wy = w.y;
+    wind.wz = w.z;
+    wind.cx = com.x;
+    wind.cy = com.y;
+    wind.cz = com.z;
+    wind.height = heightFelt(vessel, st, airframe.frame.refSpan, u);
+    wind.ux = u.x;
+    wind.uy = u.y;
+    wind.uz = u.z;
+    const o = airOnVessel(airframe, wind, env.ut);
+    wingsX = o[AIR_FORCE]!;
+    wingsY = o[AIR_FORCE + 1]!;
+    wingsZ = o[AIR_FORCE + 2]!;
+    turnX = o[AIR_TORQUE]!;
+    turnY = o[AIR_TORQUE + 1]!;
+    turnZ = o[AIR_TORQUE + 2]!;
+    const bx = o[AIR_DAMPING]!;
+    const by = o[AIR_DAMPING + 1]!;
+    const bz = o[AIR_DAMPING + 2]!;
+    bfx += wingsX;
+    bfy += wingsY;
+    bfz += wingsZ;
+    // (The torque has the whole of the damping in it, and half of it is taken at the end of the step.)
+    btx += turnX + bx * w.x;
+    bty += turnY + by * w.y;
+    btz += turnZ + bz * w.z;
+    dx += bx;
+    dy += by;
+    dz += bz;
+  }
   const invMass = 1 / mp.mass;
   const gLocal = env.mu / (rLen * rLen);
 
@@ -857,12 +910,12 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
       if (ll > 1e-6 * Math.abs(along) && ll > 0) aero.liftDirVes = { x: lx / ll, y: ly / ll, z: lz / ll };
     }
   }
-  aero.force.x = afx;
-  aero.force.y = afy;
-  aero.force.z = afz;
-  aero.torque.x = atx;
-  aero.torque.y = aty;
-  aero.torque.z = atz;
+  aero.force.x = afx + wingsX;
+  aero.force.y = afy + wingsY;
+  aero.force.z = afz + wingsZ;
+  aero.torque.x = atx + turnX;
+  aero.torque.y = aty + turnY;
+  aero.torque.z = atz + turnZ;
 
   // What is solved for with the step (../modules/reaction.ts) is known when everything else is, and is held over it like the rest.
   const { added } = st.runs;

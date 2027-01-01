@@ -3,6 +3,7 @@
  * divides a vessel or turns its helm over, which only the island can carry out.
  */
 import type { ActionArg } from '@/core/contracts/control';
+import { v3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND } from '../clock';
 import { type ActionContext, actionOf, NOT_YET } from '../control/actions';
 import { lawOf } from '../control/laws';
@@ -17,7 +18,7 @@ import { afterUndocked, undockPort } from './docking';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, type Rec } from './members';
 import { around } from './persons';
-import { envAt } from './reference';
+import { envAt, environmentOf } from './reference';
 import { profilesOf, reseat, type Seat, seatFor } from './seats';
 
 /** Why a seat's controls and commands are refused on a vessel nobody aboard can command. */
@@ -48,6 +49,13 @@ export function mayPress(island: IslandImpl, rec: Rec, seat: Seat, action: numbe
   return rec.controllable || def.params?.['instrument'] === true ? null : NO_AUTHORITY;
 }
 
+/** Pa of oxygen in the air about a member. */
+export function oxygenAt(island: IslandImpl, vesselId: string): number {
+  const env = environmentOf(island, vesselId)!;
+  const { r } = island.rec(vesselId)!.vessel;
+  return env.atmosphereAt(v3.len(env.origin === undefined ? r : v3.add(env.origin.r, r)) - env.radius).oxygen;
+}
+
 /**
  * Press a button of the station a seat is at, now. Null when it was done, else why not. The seat's own craft, always: its stack, its
  * abort sequence, its ports and its control point, never those of whichever craft the helm is of.
@@ -66,6 +74,7 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
     station,
     profile,
     ut: island.ut,
+    oxygen: () => oxygenAt(island, v.id),
     emit: (event) => void island.report.events.push(event),
     find: (key) => {
       for (const r of island.recs) {

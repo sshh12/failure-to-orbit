@@ -21,9 +21,11 @@ export interface AtmosphereSample {
   temperature: number;
   /** m/s */
   speedOfSound: number;
+  /** Pa of oxygen in it: what an engine that breathes, breathes. */
+  oxygen: number;
 }
 
-export const VACUUM: Readonly<AtmosphereSample> = Object.freeze({ density: 0, pressure: 0, temperature: 4, speedOfSound: 275 });
+export const VACUUM: Readonly<AtmosphereSample> = Object.freeze({ density: 0, pressure: 0, temperature: 4, speedOfSound: 275, oxygen: 0 });
 
 /**
  * Everything the vessel dynamics need to know about the world for one integration step. Built by the

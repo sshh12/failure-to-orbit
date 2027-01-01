@@ -12,6 +12,7 @@ import { thrusterEffect } from '../modules/rcs';
 import { channelEffect } from '../modules/registry';
 import { structureOf } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
+import { airView } from './airView';
 
 const NO_HANDLING: Readonly<Record<string, number>> = Object.freeze({});
 const SLIDES: Readonly<Record<string, 'x' | 'y' | 'z'>> = { slideX: 'x', slideY: 'y', slideZ: 'z' };
@@ -28,13 +29,14 @@ function freePorts(vessel: Vessel): Vec3[] {
   );
 }
 
-/** `frames`: where things are in the axes of the vessel's own state, at its instant. */
+/** `craft`: whose station it is, by its place in the vessel. `frames`: where things are in the axes of the vessel's own state, at its instant. */
 export function assistView(vessel: Vessel, craft: number, profile: AssistView['profile'], env: () => VesselEnvironment, frames: (ref: FrameRef) => FrameState | null, dt: number): AssistView {
   const place = (): Vec3 => {
     const { origin } = env();
     return origin ? v3.add(vessel.r, origin.r) : vessel.r;
   };
   const axis = (x: number, y: number, z: number): Vec3 => quat.rotate(vessel.q, { x, y, z });
+  const handling = vessel.crafts[craft]?.vehicle.handling ?? NO_HANDLING;
   return {
     dt,
     profile,
@@ -78,7 +80,9 @@ export function assistView(vessel: Vessel, craft: number, profile: AssistView['p
       const has = channelEffect(vessel, st, craft, channel, out) || (channel === 'throttle' ? engineEffect(st, out) : slide !== undefined && thrusterEffect(vessel, st, slide, out));
       return has ? out : null;
     },
-    support: null,
+    get support(): AssistView['support'] {
+      return vessel.contact.anyContact || vessel.hold !== null ? { mu: env().surfaceFriction, frame: { kind: 'body', body: env().bodyId }, speed: v3.len(vessel.aero.airVelocity) } : null;
+    },
     get ports() {
       return freePorts(vessel);
     },
@@ -93,7 +97,9 @@ export function assistView(vessel: Vessel, craft: number, profile: AssistView['p
       const q = quat.mul(quat.conj(vessel.q), f.r);
       return { p: v3.addScaled(v3.sub(quat.rotateInv(vessel.q, v3.sub(f.o, vessel.r)), com), v, ahead), v, q, w: quat.rotate(q, f.w) };
     },
-    handling: NO_HANDLING,
-    air: null,
+    handling,
+    get air() {
+      return airView(vessel, env(), handling);
+    },
   };
 }

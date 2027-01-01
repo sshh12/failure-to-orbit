@@ -10,9 +10,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
+import type { DefLibrary, TyreDef, VehicleDef } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
-import { loadDefs } from '@/core/defs/loader';
+import { getSection, loadDefs } from '@/core/defs/loader';
+import { flatTerrain } from '../../tests/unit/session/fixtures';
+import { onWheels } from '../../tests/unit/sim-modules/flying';
+import { airTrials } from './airTrials';
+import { Flight } from './flying';
 
 const VEHICLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'defs', 'vehicles');
 
@@ -153,13 +157,28 @@ type Domain = 'air' | 'ground' | 'sea';
 const WORDS: Record<Domain, string> = { air: 'fly', ground: 'drive', sea: 'sail' };
 
 /** How a vehicle is measured in each domain the simulation can move it in. */
-const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = {};
+const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = { air: flownBy };
+
+/** Down to the lowest point of what it rolls on. */
+function standsOf(defs: DefLibrary, vehicle: string): number {
+  let lowest = 0;
+  for (const { def } of defs.vehicles[vehicle]!.parts) for (const m of defs.parts[def]!.modules) if (m.type === 'wheels') for (const w of m.wheels) lowest = Math.min(lowest, w.at[2] - getSection<TyreDef>(defs, `tyres/${m.tyre}`).radius);
+  return -lowest;
+}
+
+function flownBy(defs: DefLibrary, vehicle: string): Handling {
+  const engines = defs.vehicles[vehicle]!.parts.flatMap(({ def }) => defs.parts[def]!.modules.flatMap((m) => (m.type === 'airEngine' ? [m] : [])));
+  const throttle = Math.min(1, ...engines.map((e) => (e.max > e.mil ? e.milAt : 1)));
+  const rolling = onWheels(defs, vehicle);
+  return airTrials({ stands: standsOf(defs, vehicle), throttle, fly: (start) => new Flight(rolling, vehicle, start, flatTerrain) });
+}
 
 /** What a vehicle moves on, from its modules. */
 function domainsOf(defs: DefLibrary, vehicle: VehicleDef): Domain[] {
   const kinds = new Set(vehicle.parts.flatMap((p) => defs.parts[p.def]?.modules.map((m) => m.type) ?? []));
   const out: Domain[] = [];
-  if (kinds.has('surface')) out.push('air');
+  // (A rudder alone is no wing.)
+  if (vehicle.parts.some((p) => defs.parts[p.def]?.aero?.some((a) => a.kind === 'surface'))) out.push('air');
   else if (kinds.has('wheels')) out.push('ground');
   if (kinds.has('hull')) out.push('sea');
   return out;

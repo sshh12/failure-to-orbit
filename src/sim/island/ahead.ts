@@ -10,7 +10,7 @@ import { findPart } from '../vessel/ids';
 import { cloneStation } from '../vessel/stationState';
 import type { StationRuntime, Vessel } from '../vessel/types';
 import type { Island, IslandInput } from './api';
-import { mayPress, steers } from './commands';
+import { mayPress, oxygenAt, steers } from './commands';
 import type { IslandImpl } from './island';
 import { profilesOf, type Seat, seatOfPrincipal } from './seats';
 
@@ -77,6 +77,7 @@ export class StationsAhead {
       station,
       profile,
       ut: input.tick / TICKS_PER_SECOND,
+      oxygen: () => oxygenAt(island, this.vesselId),
       emit: () => undefined,
       find: (key) => {
         for (const r of island.recs) {

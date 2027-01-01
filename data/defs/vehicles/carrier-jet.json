@@ -2,12 +2,46 @@
   "id": "carrier-jet",
   "name": "Skua",
   "kind": "aircraft",
-  "parts": [{ "id": "airframe", "def": "carrier-jet", "parent": null, "stageGroup": "aircraft" }],
-  "stageGroups": [{ "id": "aircraft", "label": "Aircraft" }],
+  "parts": [
+    {
+      "id": "airframe",
+      "def": "carrier-jet",
+      "parent": null,
+      "stageGroup": "aircraft"
+    }
+  ],
+  "stageGroups": [
+    {
+      "id": "aircraft",
+      "label": "Aircraft"
+    }
+  ],
   "stages": [],
   "abort": [],
   "actionGroups": {},
   "crew": [],
-  "cameras": { "chase": { "defaultDistance": 18, "minDistance": 6, "maxDistance": 800 } },
-  "cockpit": null
+  "cameras": {
+    "chase": {
+      "defaultDistance": 18,
+      "minDistance": 6,
+      "maxDistance": 800
+    }
+  },
+  "cockpit": null,
+  "handling": {
+    "gMax": 7.5,
+    "gMin": -3,
+    "stall": 58.8,
+    "approachSpeed": 70.1,
+    "topSpeed": 374,
+    "cruiseSpeed": 290,
+    "cruiseBurn": 0.717,
+    "climb": 83.8,
+    "ceiling": 12300,
+    "glide": 6.94,
+    "bank": 0.52,
+    "takeoffRun": 536,
+    "rotateSpeed": 92.2,
+    "landingRun": 539
+  }
 }

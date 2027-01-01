@@ -81,9 +81,10 @@ export interface ModuleStep {
   hx: number;
   hy: number;
   hz: number;
-  /** Ambient pressure, Pa, and density, kg/m^3. */
+  /** Ambient pressure, Pa, density, kg/m^3, and what of the pressure is oxygen's. */
   pressure: number;
   density: number;
+  oxygen: number;
   /** The throttle, 0..1. */
   lever: number;
 }

@@ -380,11 +380,14 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
   }
 }
 
+/** Its law flies the craft by itself: it remembers, and the station has no direction for the vessel's own attitude hold, which would add to it else. */
+const answersItself = ({ def }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0 && !def.channels.some((c) => c.range === 'dir');
+
 /**
  * WHERE A MODULE'S CHANNEL STANDS, of the stations that have it: at the helm when that is of the module's own craft, else at a manned
  * one of the craft, else at the helm of another craft, else at one of the craft that was left set, else at rest. `helm`: the station
  * that steers; `lever`: what the vessel's own steering makes of a channel of the helm (its attitude hold among it), undefined for
- * any other.
+ * any other. Not asked of a helm whose law flies by itself.
  */
 export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRuntime | null, lever: (channel: string) => number | undefined): ChannelSource {
   return (at, channel) => {
@@ -400,7 +403,7 @@ export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRunt
         const value = valueOf(profile!.def.channels[i]!, s.applied[i]!);
         const own = part.craft === at.craft;
         if (s === helm) {
-          steer = lever(channel) ?? value;
+          steer = (answersItself(profile!) ? undefined : lever(channel)) ?? value;
           if (own) return steer;
         } else if (own && s.manned) mate ??= value;
         else if (own) left ??= value;
