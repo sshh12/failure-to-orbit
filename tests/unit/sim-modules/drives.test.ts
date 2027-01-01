@@ -32,6 +32,7 @@ import { flatTerrain } from '../session/fixtures';
 import { input, islandAt, loadLibrary, PILOT, replicaAgrees, stepBoth, TICK0, type Setup } from '../sim-island/helpers';
 import { type At, corners, onDeck, onLegs } from './decks';
 import { countrySetup, parked } from './roads';
+import { openSea, spotsOf, standing, underWay } from './twoShips';
 
 // ------------------------------------------------------------------------------------------------- things of plain boxes
 
@@ -256,6 +257,24 @@ describe('whoever stands on a part that moves', () => {
       expect([stands.p, stands.q], j.id).toEqual([drawn.p, drawn.q]);
       expect(asked.size, j.id).toBeLessThan(states.length / 2);
     }
+  });
+
+  it('of a ship is worked out once for all who are on her: a deck with six jets asks hardly more than a deck with one', async () => {
+    const defs = await loadLibrary();
+    const sea = openSea(defs);
+    const asked = [1, 6].map((jets) => {
+      const island = underWay(sea, { ship: { x: 0, y: 0, heading: 1, speed: 7 } }, 'authoritative', 2);
+      for (const { id, x, y, heading } of spotsOf(defs).slice(0, jets)) island.add(standing(sea, island, id, 'ship', x, y, heading));
+      for (let i = 0; i < 120; i++) island.step();
+      const hull = island.member('ship')!.vessel.parts[0]!;
+      const states = hull.modules;
+      let n = 0;
+      hull.modules = new Proxy(states, { get: (t, k, r) => (typeof k === 'string' && t[Number(k)]?.type === 'drive' && n++, Reflect.get(t, k, r) as unknown) });
+      for (let i = 0; i < 4; i++) island.step();
+      hull.modules = states;
+      return n;
+    });
+    expect(asked[1]).toBeLessThan(1.5 * asked[0]!);
   });
 });
 

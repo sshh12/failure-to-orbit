@@ -35,12 +35,14 @@ export class IslandRecord {
   /** The tick each island stood at when it took an input, by `<islandId>|<account>|<sequence>|<stamp>` (the rig's check of the wire's rule). */
   readonly takenAt = new Map<string, number>();
   private readonly membersOf = new Map<string, Map<string, number>>();
+  private joined = '';
 
   /** Kept from `host`'s taps from now on (`carries`: the host's stream carries the island's inputs, as the shard's does). */
-  constructor(host: UniverseHost, carries: boolean) {
+  constructor(private readonly host: UniverseHost, carries: boolean) {
     host.taps.push({
       inputTaken: (islandId, input, receipt) => {
         if (!receipt.accepted) return;
+        this.noteJoined(islandId);
         const h = host.islands.get(islandId);
         if (!h) return;
         // (Where the island stood when it took the input: the rig's check of the route a carried input states.)
@@ -59,6 +61,12 @@ export class IslandRecord {
         this.hashes.set(`${islandId}@${h.island.tick}`, this.ticks.note(h.island));
         this.notePoses(h.island);
       },
+      // (Another island was taken in at the tick it stands at, and after it those aboard: whoever is sent the island of that tick is sent it with them.)
+      journal: (islandId, row) => {
+        if (row.kind !== 'margins') return;
+        this.joined = `${islandId}@${host.islands.get(islandId)?.island.tick}`;
+        this.noteJoined(islandId);
+      },
       ops: (islandId, ops) => this.outcomes.note(islandId, ops),
       events: (source, events) => {
         for (const event of events) {
@@ -72,6 +80,13 @@ export class IslandRecord {
         }
       },
     });
+  }
+
+  /** An island that has taken in another is noted again at that tick, with all that came. */
+  private noteJoined(islandId: string): void {
+    const island = this.host.islands.get(islandId)?.island;
+    const key = `${islandId}@${island?.tick}`;
+    if (island !== undefined && key === this.joined && this.hashes.has(key)) this.hashes.set(key, this.ticks.note(island));
   }
 
   /** `InProcessServer.notePoses`, rule for rule. */

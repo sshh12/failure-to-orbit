@@ -101,7 +101,12 @@ interface Ready {
   /** Per group: its rotation in the thing (row-major), and how far it goes from its own origin. */
   turn: Float64Array[];
   reach: number[];
+  /** Where the origins of the moving groups were in the thing as the tick began, by their place in `moving`; `from`: where the thing was then. */
+  origins: { from: FrameState | null; at: Float64Array };
 }
+
+/** No group goes further in its thing from the start of a tick to any sub-step that is asked for, m. */
+const STRAYS = 0.5;
 
 const readied = new WeakMap<Stand, Ready>();
 
@@ -117,7 +122,7 @@ function ready(stand: Stand): Ready {
   const b = tree.bounds;
   const radius = still.length === 0 ? 0 : Math.hypot(Math.max(-b[0]!, b[3]!), Math.max(-b[1]!, b[4]!), Math.max(-b[2]!, b[5]!));
   const reach = box.map((x) => Math.hypot(Math.abs(x[0]!) + x[3]!, Math.abs(x[1]!) + x[4]!, Math.abs(x[2]!) + x[5]!));
-  const made = { stand, radius, tree, still, moving, turn, reach };
+  const made: Ready = { stand, radius, tree, still, moving, turn, reach, origins: { from: null, at: new Float64Array(3 * moving.length) } };
   readied.set(stand, made);
   return made;
 }
@@ -406,8 +411,8 @@ export class StepSupport implements SupportWorld {
   private castStand(r: Ready, q: SupportQuery, most: number, smooth: boolean, hit: ReturnType<typeof newFloorHit>): void {
     const { placed } = r.stand;
     const least = -q.reach;
-    const f = r.still.length > 0 ? r.stand.at(q.sub) : null;
-    if (f !== null && toFrame(f, q, r.radius)) {
+    const f = r.stand.at(q.sub);
+    if (f !== null && r.still.length > 0 && toFrame(f, q, r.radius)) {
       const px = local.x;
       const py = local.y;
       const pz = local.z;
@@ -434,8 +439,26 @@ export class StepSupport implements SupportWorld {
         );
       }
     }
+    if (r.moving.length === 0) return;
+    // (To ask where a group is costs more than to see that it is nowhere near.)
+    const known = f !== null && originsOf(r);
+    if (known) {
+      unturn(f.r, q.from.x - f.o.x, q.from.y - f.o.y, q.from.z - f.o.z, local);
+      unturn(f.r, q.dir.x, q.dir.y, q.dir.z, localDir);
+    }
+    const { x: px, y: py, z: pz } = local;
+    const { x: dx, y: dy, z: dz } = localDir;
+    const { at: o } = r.origins;
     for (let k = 0; k < r.moving.length; k++) {
       const i = r.moving[k]!;
+      if (known) {
+        const x = px - o[3 * k]!;
+        const y = py - o[3 * k + 1]!;
+        const z = pz - o[3 * k + 2]!;
+        const along = -(x * dx + y * dy + z * dz);
+        const radius = r.reach[i]! + STRAYS;
+        if (Math.abs(along) > q.reach + radius || x * x + y * y + z * z - along * along > radius * radius) continue;
+      }
       const own = placed[i]!.at!(q.sub);
       if (own !== null && toFrame(own, q, r.reach[i]!)) castGroup(placed[i]!.group, i, local.x, local.y, local.z, localDir.x, localDir.y, localDir.z, least, most, smooth, hit);
     }
@@ -686,6 +709,23 @@ function toFrame(f: FrameState, q: SupportQuery, radius: number): boolean {
   if (Math.abs(along) > q.reach + radius || x * x + y * y + z * z - along * along > radius * radius) return false;
   unturn(f.r, x, y, z, local);
   unturn(f.r, q.dir.x, q.dir.y, q.dir.z, localDir);
+  return true;
+}
+
+/** Brings the origins of the moving groups up to the tick under way; false: not all of them are anywhere. */
+function originsOf({ stand, moving, origins }: Ready): boolean {
+  const from = stand.at(0);
+  if (from === null) return false;
+  if (origins.from === from) return true;
+  for (let k = 0; k < moving.length; k++) {
+    const f = stand.placed[moving[k]!]!.at!(0);
+    if (f === null) return false;
+    unturn(from.r, f.o.x - from.o.x, f.o.y - from.o.y, f.o.z - from.o.z, local);
+    origins.at[3 * k] = local.x;
+    origins.at[3 * k + 1] = local.y;
+    origins.at[3 * k + 2] = local.z;
+  }
+  origins.from = from;
   return true;
 }
 

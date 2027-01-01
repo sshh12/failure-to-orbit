@@ -65,7 +65,8 @@ export function turnedBy(q: Quat, { x, y, z }: Vec3, dt: number): Quat {
 export class Carriers<M extends Mover> implements FrameSource {
   /** Which member has the part a frame names, and where in it. */
   private readonly found = new WeakMap<PartRef, { mover: M; part: PartOf<M>; index: number }>();
-  private readonly states = new WeakMap<PartRef, { from: FrameState; at: FrameState }>();
+  /** Of each frame: where it was last seen, at the ends of a tick and behind it, and at each sub-step within it. */
+  private readonly states = new WeakMap<PartRef, { from: FrameState; at: FrameState }[]>();
 
   constructor(private readonly host: FrameHost<M>) {}
 
@@ -94,11 +95,15 @@ export class Carriers<M extends Mover> implements FrameSource {
     if (is === null) return this.host.built(ref, sub);
     const from = this.of(is.mover, sub);
     if (from === null) return null;
-    // (Everybody who rides one deck asks for it at the same instant.)
-    const had = this.states.get(ref);
+    // (Everybody who rides one deck asks for it at the same instant, and each goes through the whole tick by themselves. Between two
+    // steps a joint can be sent somewhere else: nothing of a tick's end is kept beside what was seen last.)
+    let seen = this.states.get(ref);
+    if (seen === undefined) this.states.set(ref, (seen = []));
+    const slot = sub >= 0 && sub < CONTACT_SUBSTEPS ? sub + 1 : 0;
+    const had = seen[slot];
     if (had !== undefined && had.from === from) return had.at;
     const at = placedOn(from, this.host.place(is.part, ref.joint, sub));
-    this.states.set(ref, { from, at });
+    seen[slot] = { from, at };
     return at;
   }
 

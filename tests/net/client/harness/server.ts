@@ -191,6 +191,7 @@ export class InProcessServer implements ServerHost {
    */
   readonly brokeOff: { fromId: string; vesselId: string; tick: number; afterWeldTicks: number }[] = [];
   private readonly membersOf = new Map<string, Map<string, number>>();
+  private joined = '';
   /** Time requests that reached the universe (every one counts against the account's rate limit). */
   timeRequests = 0;
   /** Lever samples the gateway session let through and the host accepted. */
@@ -276,6 +277,7 @@ export class InProcessServer implements ServerHost {
       // bytes and hash - from the tick it stood at to its own: `queuedSpans`, where a replica's ring may hold it at other ticks.)
       inputTaken: (islandId, input, receipt) => {
         if (!receipt.accepted) return;
+        this.noteJoined(islandId);
         const h = this.host.islands.get(islandId);
         if (!h || !carriedByInput(h.island, input)) return;
         const name = called(input);
@@ -299,11 +301,11 @@ export class InProcessServer implements ServerHost {
         if (island.tick % 4 === 0 || island.tick % 4 === this.pumpResidue.get(islandId)) this.hashes.set(`${islandId}@${island.tick}`, this.ticks.note(island));
         this.notePoses(island);
       },
-      // (ANOTHER ISLAND WAS TAKEN IN AT THE TICK IT STANDS AT: whoever is sent the island of that tick is sent it with them.)
+      // (Another island was taken in at the tick it stands at, and after it those aboard: whoever is sent the island of that tick is sent it with them.)
       journal: (islandId, row) => {
-        const island = row.kind === 'margins' ? this.host.islands.get(islandId)?.island : undefined;
-        const key = island && `${islandId}@${island.tick}`;
-        if (island && key && this.hashes.has(key)) this.hashes.set(key, this.ticks.note(island));
+        if (row.kind !== 'margins') return;
+        this.joined = `${islandId}@${this.host.islands.get(islandId)?.island.tick}`;
+        this.noteJoined(islandId);
       },
       // (What a session's stream is offered of the island's outcomes: a tick one of them will still change is not settled, `Bot.compare`.)
       ops: (islandId, ops) => this.outcomes.note(islandId, ops),
@@ -318,6 +320,13 @@ export class InProcessServer implements ServerHost {
         }
       },
     });
+  }
+
+  /** An island that has taken in another is noted again at that tick, with all that came. */
+  private noteJoined(islandId: string): void {
+    const island = this.host.islands.get(islandId)?.island;
+    const key = `${islandId}@${island?.tick}`;
+    if (island !== undefined && key === this.joined && this.hashes.has(key)) this.hashes.set(key, this.ticks.note(island));
   }
 
   private notePoses(island: Island): void {
