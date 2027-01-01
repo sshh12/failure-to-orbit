@@ -3,6 +3,7 @@
  * HUD's panels and off each other; a plate without room is left out, except the target's, which becomes an arrow at the
  * edge of the free picture. Screen coordinates are CSS pixels.
  */
+import { vesselRadiusAboutCom } from '@/camera';
 import { isShip, shipTitle, targetVesselOf } from '@/core/access/snapshotAccess';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { CameraState } from '@/core/contracts/render';
@@ -59,8 +60,12 @@ const CLEAR = 1.2;
 /** On a phone the arrow stands at least so far from the middle, where the own ship is, to have its words. It says more, or stands nearer, when there has been room for that so long, s, and some to spare. */
 const ASIDE = 4;
 const ROOM_FOR = 0.3;
-/** A ship is seen without a sign when its radius is so much more than the way from its middle to that of the picture, and than half of that. */
-const FILLS = 1.4;
+/**
+ * A ship is seen without a sign when it reaches so much farther than the way from its middle to that of the picture, and than half of
+ * that; and nothing lies over so many of nine points about its middle, this share of its reach from it.
+ */
+const FILLS = { from: 1.4, still: 1.2, free: 4, freeStill: 1, about: 0.2 };
+const NINE = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y] as const));
 const GAP = 0.4;
 const TO_SPARE = 3;
 /** On a phone no word is smaller, px (phoneStyles.ts). */
@@ -123,6 +128,8 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
   const brief = new Set<string>();
   /** How the arrow to the target stands on a phone, when it was last there, s, and the better way there has been room for since. */
   let form = { is: 0, seen: -Infinity, better: -1, since: 0 };
+  /** The target filled the picture a moment ago. */
+  let fills = false;
   /** On which side of a ship in sight it stands, and which way round the rim it keeps off the controls. */
   let next = 0;
   let lean: 1 | -1 = 1;
@@ -171,6 +178,13 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
       };
       const clear = (r: Rect, placed: readonly Rect[]): boolean => !obstacles.some((x) => overlaps(r, x, gap * u)) && !placed.some((x) => overlaps(r, x, gap * u));
 
+      /** How many of nine points about `p` lie on the screen with nothing over them. */
+      const shows = (p: { x: number; y: number }, by: number): number =>
+        NINE.filter(([x, y]) => {
+          const at: Rect = { x: p.x + x * by, y: p.y + y * by, width: 0, height: 0 };
+          return inside(at) && !obstacles.some((q) => overlaps(at, q, 0));
+        }).length;
+
       /** The arrow stood there a moment ago. */
       const pointing = now >= form.seen && now - form.seen < ROOM_FOR;
       const placed: Rect[] = [];
@@ -197,8 +211,9 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
           // (On a phone a name with fewer words is better than none, and the arrow gives way to it.)
           const on = (side: number): ReturnType<typeof at> => (phone ? ((brief.has(v.id) ? roomy(() => at(side, detail)) : at(side, detail)) ?? at(side, short)) : at(side, detail));
           const any = (): ReturnType<typeof at> => [sides.get(v.id) ?? 0, 0, 1, 2, 3].reduce<ReturnType<typeof at>>((has, side) => has ?? on(side), null);
-          const has = phone && isTarget && pointing ? roomy(any) : any();
+          const has = phone && isTarget && (pointing || fills) ? roomy(any) : any();
           if (has) {
+            if (isTarget) fills = false;
             const { side, spot } = has;
             sides.set(v.id, side);
             if (has.said === detail) brief.delete(v.id);
@@ -217,7 +232,11 @@ export function createNameplates(o: { defs: DefLibrary }): Nameplates {
         const len = Math.hypot(dx, dy);
         const half = (v.boundingRadius * view.focal) / p.depth;
         // (Close by, on a small glass, the ship fills the picture while its middle lies under a control: nobody has to be shown where it is.)
-        if (phone && p.front && half > FILLS * Math.max(len, area.width / 2)) continue;
+        if (phone) {
+          const reach = ((vesselRadiusAboutCom(o.defs, v) ?? v.boundingRadius) * view.focal) / p.depth;
+          fills = p.front && reach > (fills ? FILLS.still : FILLS.from) * Math.max(len, area.width / 2) && shows(p, reach * FILLS.about) >= (fills ? FILLS.freeStill : FILLS.free);
+          if (fills) continue;
+        }
         if (len > 0) (dx /= len), (dy /= len);
         else dy = 1;
         const label = (x: number, y: number, w: number, h: number): Rect => ({ x: x - w / 2, y: y - 1.6 * u, width: w, height: h + 3.2 * u });
