@@ -67,7 +67,7 @@
       "others": true,
       "scenario": "bench-pad-dawn",
       "startUt": 938306398.8416667,
-      "copies": { "count": 20, "apartM": 70 },
+      "copies": { "count": 9, "apartM": 70 },
       "camera": { "azimuthDeg": 250, "elevationDeg": 14, "distanceM": 420 }
     }
   ]

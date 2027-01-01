@@ -98,3 +98,19 @@ test('the full renderer plays every scene; a test that is left in the middle lea
   }
   expect(await errors(page)).toEqual([]);
 });
+
+test('a link for all settings draws in each preset and in the other renderer, and ends in the one the page had', async ({ page }, info) => {
+  test.setTimeout(560_000);
+  await page.goto(appUrl('/?perftest=gate-all&all'));
+  await over(page, 540_000);
+  const r = await report(page);
+  await info.attach('report', { body: JSON.stringify(r), contentType: 'application/json' });
+  console.log(`all: ${r.took} s, ${told(r)}, said ${JSON.stringify(r.said)}`);
+  expect(r.ended).toBe('whole');
+  expect(r.said).toEqual([]);
+  expect(r.rounds.map((x) => `${x.renderer} ${x.setting}`).sort()).toEqual(['full high', 'full low', 'full medium', 'full ultra', 'lite automatic']);
+  expect(r.rounds.every((x) => x.scenes.some((s) => s.frames > 0))).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.dataset['graphics'])).toBe(r.rounds[0]!.renderer);
+  expect(await page.evaluate(() => Object.keys(localStorage)), 'no choice of graphics was written down').not.toContain('fto.graphics.tier');
+  expect(await errors(page)).toEqual([]);
+});
