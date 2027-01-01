@@ -30,7 +30,7 @@ export interface LookingOnOptions {
   notify(text: string, tone?: 'caution' | 'info'): void;
 }
 
-/** What the camera reads: how it goes in its frame, m/s, how high it is, m, and the room it is in. */
+/** What the camera reads: how it goes in its frame, m/s, how high it is, m (NaN: not known yet), and the room it is in. */
 export interface CameraReading {
   speed: number;
   height: number;
@@ -58,8 +58,8 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
   const orbit = createOrbitRig(o);
   /** What Next has been to. */
   const been = new Set<string>();
-  /** Something that is not in the picture yet: the session is asked for it first. */
-  let sought: { craft: string; name: string; for: number } | null = null;
+  /** Something that is not in the picture yet: the session is asked for it first. `back`: to where the camera was beside it. `again`: what was sought before did not come. */
+  let sought: { craft: string; name: string; for: number; back?: boolean; again?: boolean } | null = null;
   /** What is gone round once the camera is there. */
   let after: Aim | null = null;
 
@@ -146,18 +146,30 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
         } else if (word === 'view.back') {
           sought = after = null;
           if (views.mode !== 'free') views.setMode('free', s);
-          if (!free.back(s)) notify('There is nowhere to go back to yet.', 'info');
+          if (free.back(s)) continue;
+          const beside = free.behind(s);
+          if (beside) sought = { ...beside, for: 0, back: true };
+          else notify('There is nowhere to go back to yet.', 'info');
         }
       }
     },
     tell(s, views, realDt) {
+      for (const rig of [free, orbit]) rig.saw(s);
+      // (Also in the picture in which it is found: from the next one on the camera says where it goes.)
+      const seeks: View | null = sought && { mode: 'follow', craft: sought.craft };
       if (sought) {
-        const { craft, name } = sought;
+        const { craft, name, back, again } = sought;
         sought.for += realDt;
-        if (sightOf(defs, s, { kind: 'craft', craft })) go({ kind: 'craft', craft }, name, s, views, true);
-        else if (sought.for > SOUGHT) {
-          sought = null;
-          notify(`${name} cannot be seen now.`, 'caution');
+        if (sightOf(defs, s, { kind: 'craft', craft })) {
+          // (Of what one was beside that piece may be gone: then to the rest of it.)
+          if (back && free.back(s)) sought = null;
+          else go({ kind: 'craft', craft }, name, s, views, !back);
+        } else if (sought.for > SOUGHT) {
+          notify(`${name || 'What you were at'} cannot be seen now.`, 'caution');
+          free.missed(s);
+          // (For it the session let go of what the camera was beside.)
+          const beside = again ? null : free.behind(s);
+          sought = beside && { ...beside, for: 0, back: true, again: true };
         }
       }
       if (after && !free.going) {
@@ -165,7 +177,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
         if (views.mode === 'free') views.setMode('orbit', s);
         after = null;
       }
-      const view: View | null = sought ? { mode: 'follow', craft: sought.craft } : views.mode === 'free' ? free.view : views.mode === 'orbit' ? orbit.view : null;
+      const view = seeks ?? (views.mode === 'free' ? free.view : views.mode === 'orbit' ? orbit.view : null);
       if (view) o.look(view);
     },
   };

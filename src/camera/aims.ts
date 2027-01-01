@@ -41,7 +41,13 @@ const RESTS: ReadonlySet<VesselSnapshot['situation']> = new Set<VesselSnapshot['
 export const within = (outer: Pose, p: Vec3): Vec3 => v3.add(outer.p, quat.rotate(outer.q, p));
 export const seenFrom = (outer: Pose, p: Vec3): Vec3 => quat.rotateInv(outer.q, v3.sub(p, outer.p));
 
-const radiusIn = (defs: DefLibrary) => (body: string): number => defs.bodies[body]?.radius ?? 0;
+/**
+ * The picture that the place of a camera of the last one is told in: that one, for all that flies has gone on since. (From an origin that is
+ * another now it was told anew, and is read in this one.)
+ */
+export const toldIn = (was: SimSnapshot | null, now: SimSnapshot): SimSnapshot => (was?.frame.epoch === now.frame.epoch ? was : now);
+
+export const radiusIn = (defs: DefLibrary) => (body: string): number => defs.bodies[body]?.radius ?? 0;
 
 const vesselOf = (s: SimSnapshot, craft: string): VesselSnapshot | undefined => s.vessels.find((v) => v.presentation !== true && v.parts.length > 0 && v.crafts.some((c) => c.id === craft));
 
@@ -109,36 +115,35 @@ export interface Below {
   centre: Vec3;
   /** Away from the middle of the body. */
   up: Vec3;
-  /** Over the ground or the sea, m. */
+  /** The heights of the ground there are in. */
+  known: boolean;
+  /** Over the ground or the sea, m; while that is not known, over the reference radius. */
   height: number;
+  /** So far down there is surely nothing, m. */
+  room: number;
   /** An eye is at least this far from the middle, m. */
   least: number;
 }
 
 /**
- * The ground below a place. Where its heights are still on their way an eye comes no lower than it is, or than the highest there is
- * on the body.
+ * The ground below a place. While its heights are on their way it may be as high as the highest there is on the body, and an eye stays
+ * over that, or no lower than the lowest of `clear`: places that are over the ground, as where the eye was before.
  */
-export function below(defs: DefLibrary, terrain: TerrainProvider | undefined, s: SimSnapshot, at: Vec3): Below {
+export function below(defs: DefLibrary, terrain: TerrainProvider | undefined, s: SimSnapshot, at: Vec3, ...clear: readonly Vec3[]): Below {
   const bodyId = bodyUnder(s, radiusIn(defs), at);
   const b = s.bodies.find((x) => x.id === bodyId)!;
   const def = defs.bodies[bodyId]!;
   const from = v3.sub(at, b.rRoot);
   const r = v3.len(from);
   const up = r > 0 ? v3.scale(from, 1 / r) : v3.unitZ();
-  let ground = 0;
-  let least = -Infinity;
-  if (terrain && def.terrain) {
-    const dir = quat.rotateInv(b.qFixedToRoot, up);
-    if (terrain.bodyLoaded(bodyId, dir)) ground = terrain.heightAt(bodyId, dir, 0.5);
-    else {
-      const top = def.radius + terrain.elevationRange(bodyId).max + CLEAR;
-      least = Math.min(top, Math.max(r, def.radius + CLEAR));
-    }
-  }
-  if (def.ocean) ground = Math.max(ground, def.ocean.seaLevel);
-  if (least === -Infinity) least = def.radius + ground + CLEAR;
-  return { bodyId, centre: b.rRoot, up, height: Math.max(0, r - def.radius - ground), least };
+  const dir = quat.rotateInv(b.qFixedToRoot, up);
+  const known = !terrain || !def.terrain || terrain.bodyLoaded(bodyId, dir);
+  const ground = Math.max(terrain && def.terrain && known ? terrain.heightAt(bodyId, dir, 0.5) : 0, def.ocean?.seaLevel ?? -Infinity);
+  const height = Math.max(0, r - def.radius - ground);
+  const on = { bodyId, centre: b.rRoot, up, known, height };
+  if (known) return { ...on, room: height, least: def.radius + ground + CLEAR };
+  const top = def.radius + terrain!.elevationRange(bodyId).max + CLEAR;
+  return { ...on, room: Math.max(0, r - top), least: Math.min(top, Math.max(def.radius + CLEAR, Math.min(...clear.map((p) => v3.dist(p, b.rRoot))))) };
 }
 
 // --------------------------------------------------------------------------------------------------------- the rooms

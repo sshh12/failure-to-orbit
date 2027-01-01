@@ -5,6 +5,8 @@ import { openMenu, type MenuEntry, type MenuOptions, type MenuProgram, type Menu
 import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import { memoryStorage, pageCookie } from '@/client/identity';
 import { DEFAULT_UNIVERSE_RULES, type ShipRecord } from '@/core/contracts/net';
+import type { SimSnapshot } from '@/core/contracts/sim';
+import { createFakeSim } from '@/core/fakes/fakeSim';
 import type { MenuFacts } from '@/shell/facts';
 import { menuFacts } from '../../../tools/server/menuFacts';
 import { TICKET_LIFE_S } from '../../../server/gate/identity';
@@ -320,6 +322,25 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     for (let i = 0; i < 90; i++) menu.update(0.033);
     expect(menu.waiting).toBeNull();
     expect(game.leaveSeat).toHaveBeenCalled();
+  });
+
+  it('the menu over the picture tells whoever only looks on that they do, and speaks of no craft of theirs', async () => {
+    const menu = await open({ trouble: null, platform: listed });
+    await signIn(menu, 'heron-1');
+    page.key('Enter');
+    await reads('Look around');
+    page.press('look-around');
+    await until(world, () => menu.waiting === 'way' && page.text().includes('Opening the view'), 5, { each: () => page.frame(33) });
+    const shown = createFakeSim(world.defs, { scene: 'pad' }).snapshot();
+    const eye = { p: { x: 0, y: 0, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 } };
+    const watched: SimSnapshot = { ...shown, activeVesselId: null, vessels: [], viewer: { mode: 'free', frame: { kind: 'body', body: 'earth' }, eye, eyeRoot: eye, personId: null, station: null, offers: [], person: null, next: null } };
+    menu.join(program());
+    menu.enter({ ...scene(), snapshot: () => watched });
+    menu.shell.handOver();
+    menu.shell.openFlightMenu();
+    menu.update(0.1);
+    await reads('You are only looking on', 'Back to the view', 'Back to the menu', 'If you leave now Nothing changes: you are not there yourself.');
+    expect(page.text()).not.toMatch(/your craft|the flight/i);
   });
 
   it('a player who turns back before the program is there is a pilot again, and one whose device draws nothing is told so', async () => {

@@ -11,7 +11,7 @@ import type { View } from '@/core/contracts/view';
 import { quat, type Quat } from '@/core/math/quat';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { below, frameIn, levelled, levelling, sameAim, seenFrom, sightOf, turned, viewOf, type Aim, type Gaze, type Sight } from './aims';
+import { below, frameIn, levelled, levelling, sameAim, seenFrom, sightOf, toldIn, turned, viewOf, type Aim, type Gaze, type Sight } from './aims';
 import { approach, lookRotation, viewForward, viewUp, type FlightCameraRig } from './cameraMath';
 import { looksOn } from './freeRig';
 
@@ -35,6 +35,8 @@ export interface OrbitRig extends FlightCameraRig {
   readonly aim: Aim | null;
   /** What it goes round from here on, seen as the last picture was seen. */
   round(aim: Aim | null): void;
+  /** Said of every picture, whichever camera it is of: from that one it is taken over. */
+  saw(s: SimSnapshot): void;
   /** What the session is to show for it; null before the first picture, and while no clock is known. */
   readonly view: View | null;
 }
@@ -49,6 +51,7 @@ export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
   let dist = 0;
   let wanted = 0;
   let view: View | null = null;
+  let seen: SimSnapshot | null = null;
 
   const axesOf = (s: SimSnapshot, body: string | null): Quat => (body === null ? null : frameIn(s, { kind: 'body', body }))?.q ?? quat.identity();
   const reach = ({ radius }: Sight): [number, number] => [NEAREST * radius, Math.min(FAR, Math.max(FURTHEST * radius, 2000))];
@@ -70,14 +73,18 @@ export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
       // (From as far as suits its size; the look stays.)
       dist = wanted = 0;
     },
+    saw(s) {
+      seen = s;
+    },
     activate(from, s) {
-      const to = aim && sightOf(defs, s, aim);
+      const was = toldIn(seen, s);
+      const to = aim && sightOf(defs, was, aim);
       if (!from || from.kind === 'map' || !to) return;
       turnsWith = to.frame.kind === 'body' ? to.frame.body : null;
       const away = v3.sub(to.centre, from.positionRoot);
       const far = v3.len(away);
       const q = far > 1 ? lookRotation(v3.scale(away, 1 / far), viewUp(from.qViewToRoot)) : from.qViewToRoot;
-      gaze = look(q, axesOf(s, turnsWith));
+      gaze = look(q, axesOf(was, turnsWith));
       dist = wanted = clamp(far, ...reach(to));
     },
     update(s, input, realDt) {
@@ -107,7 +114,7 @@ export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
 
       let q = viewOf(gaze, axes);
       let eye = v3.addScaled(to.centre, viewForward(q), -dist);
-      const under = below(defs, terrain, s, eye);
+      const under = below(defs, terrain, s, eye, to.centre);
       if (v3.dist(eye, under.centre) < under.least) {
         eye = v3.addScaled(under.centre, under.up, under.least);
         q = lookRotation(v3.normalize(v3.sub(to.centre, eye)), under.up);

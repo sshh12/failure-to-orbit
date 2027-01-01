@@ -49,12 +49,14 @@ export class Onlook {
     p.hands.set('view.speed', FIRST_SPEED);
   }
 
-  /** One picture, `s` of it, as the page makes it. */
+  private shown: SimSnapshot | null = null;
+  /** One picture, `s` of it, as the page makes it: the hands still have the last one before them. */
   see(s: SimSnapshot, dt: number): CameraState {
     const { player, looking, views } = this;
     player.page = [];
     player.wait(dt);
-    looking.hands({ view: player.frame.view, page: player.page }, this.camera, s, views);
+    looking.hands({ view: player.frame.view, page: player.page }, this.camera, this.shown ?? s, views);
+    this.shown = s;
     views.offer(['free', 'orbit'], s);
     this.camera = views.update(s, player.frame.look, dt).camera;
     looking.tell(s, views, dt);

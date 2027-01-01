@@ -14,7 +14,7 @@ export interface InstrumentContext {
   defs: DefLibrary;
   /** The one who looks, where the session says who that is. */
   viewer: ViewerSnapshot | null;
-  /** How a camera goes that flies by itself, m/s and m over the ground, and the room it is in. Absent: the view is somebody's. */
+  /** How a camera goes that flies by itself, m/s and m over the ground (NaN: not known yet), and the room it is in. Absent: the view is somebody's. */
   camera?: CameraReading | null;
 }
 
