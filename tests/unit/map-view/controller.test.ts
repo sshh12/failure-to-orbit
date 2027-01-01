@@ -166,6 +166,39 @@ describe('with a finger', () => {
     expect(r.snap.nodes).toHaveLength(2);
     expect(r.snap.nodes.find((q) => q.id !== first)!.ut).toBeCloseTo(mark.marker.ut, 3);
   });
+
+  it('two fingers that zoom change no burn and plan none, whatever the first of them came down on', () => {
+    const r = rig();
+    r.map.setFinger(true);
+    const scene = r.map.currentScene!;
+    const line = scene.lines.find((l) => l.id === 'current/0')!;
+    const at = (share: number): { x: number; y: number } => {
+      const i = line.start + Math.round(share * line.count);
+      return { x: scene.verts.sx[i]!, y: scene.verts.sy[i]! };
+    };
+    const first = at(0.3);
+    tap(r, first.x, first.y);
+    const id = r.map.selectedNodeId!;
+    r.sim.commands.setNode(id, { dv: { prograde: 100 } });
+    r.snap = r.sim.snapshot();
+    r.map.frame(r.snap, r.camera, CSS);
+    const before = { ...r.snap.nodes[0]!, dv: { ...r.snap.nodes[0]!.dv } };
+
+    const pinch = (from: { x: number; y: number }): void => {
+      r.frame(pointer({ ...from, pressed: true, buttons: 1 }));
+      for (let i = 1; i <= 3; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1 }));
+      // (The camera has it from the moment the fingers are seen to spread.)
+      expect(r.frame(pointer({ x: from.x + 60, y: from.y, dx: 15, buttons: 1, wheel: -1 })).consumed).toBe(false);
+      for (let i = 5; i <= 8; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1, wheel: i % 2 ? 0 : -1 }));
+      r.frame(pointer({ x: from.x + 120, y: from.y, released: true }));
+    };
+    const scene2 = r.map.currentScene!;
+    pinch(r.map.handleLayout(scene2.nodes[0]!, scene2).find((h) => h.name === 'prograde')!);
+    pinch(el(r.map, 'node', id));
+    r.map.selectNode(null);
+    pinch(at(0.6));
+    expect(r.snap.nodes).toEqual([before]);
+  });
 });
 
 describe('hit-testing', () => {

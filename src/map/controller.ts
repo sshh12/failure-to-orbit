@@ -140,13 +140,15 @@ type DragState =
       dirX: number;
       dirY: number;
       value: number;
+      /** What it was before the pull. */
+      from: number;
       travel: number;
       rampSince: number | null;
       lastMs: number;
       handle: HandleName;
     }
   /** `good`: when the node was last on the path; `end`: it is not slid so far, for the path ends before, or the next node is there. */
-  | { type: 'node'; nodeId: string; lastUt: number; good: number; end: number };
+  | { type: 'node'; nodeId: string; lastUt: number; from: number; good: number; end: number };
 
 type Pending =
   | { type: 'node'; nodeId: string; x: number; y: number; moved: number }
@@ -566,6 +568,9 @@ export class MapController implements MapView {
     let focus: MapUpdateResult['focus'];
     let consumedNow = false;
     const primaryDown = (pointer.buttons & 1) !== 0;
+
+    // ---- two fingers that spread or close are the camera's, whatever the first of them came down on
+    if (this.finger && pointer.wheel !== 0) this.letGo();
 
     // ---- an active drag owns the pointer until release, wherever it goes
     if (this.drag) {
@@ -1009,6 +1014,7 @@ export class MapController implements MapView {
           dirX: hit.handle.dx,
           dirY: hit.handle.dy,
           value: node.dv[hit.handle.comp],
+          from: node.dv[hit.handle.comp],
           travel: 0,
           rampSince: null,
           lastMs: tMs,
@@ -1048,7 +1054,7 @@ export class MapController implements MapView {
       const node = scene.snapshot.nodes.find((n) => n.id === p.nodeId);
       this.pending = null;
       if (node) {
-        this.drag = { type: 'node', nodeId: node.id, lastUt: node.ut, good: node.ut, end: nextBurn(scene.snapshot, node) };
+        this.drag = { type: 'node', nodeId: node.id, lastUt: node.ut, from: node.ut, good: node.ut, end: nextBurn(scene.snapshot, node) };
         this.applyDrag(scene, pointer, px, py, tMs);
       }
       return;
@@ -1098,6 +1104,15 @@ export class MapController implements MapView {
   private targetSoon(ref: TargetRef | null, tMs: number): void {
     const was = this.pendingTarget;
     if (!was || !sameRef(was.ref, ref)) this.pendingTarget = { ref, due: tMs + DOUBLE_CLICK_MS };
+  }
+
+  /** The press was none: what it pulled at goes back to where it was. */
+  private letGo(): void {
+    const d = this.drag;
+    if (d?.type === 'handle' && d.value !== d.from) this.commands?.setNode(d.nodeId, { dv: { [d.comp]: d.from } });
+    if (d?.type === 'node' && d.lastUt !== d.from) this.commands?.setNode(d.nodeId, { ut: d.from });
+    this.drag = null;
+    this.pending = null;
   }
 
   private applyDrag(scene: MapScene, pointer: PointerState, px: number, py: number, tMs: number): void {
