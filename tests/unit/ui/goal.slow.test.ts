@@ -35,7 +35,7 @@ it.each(['Auto', 'Guide me'])('brings the crew down when the climb is broken off
     expect(step()).toContain('GUIDE');
   }
   const before = up();
-  await page.key('Backspace');
+  await page.key('Backspace', 60);
   await seconds(1);
   expect(step()).toBe('');
   expect(sees(AUTO)).toContain('Take the controls');
@@ -65,7 +65,7 @@ it('asks a hand at the lever twice where there is no way back, and a key that is
   const flight = await fly(defs, 'qa-powered-descent');
   await tap(AUTO);
   await braking(flight);
-  await page.key('KeyF', 20);
+  await page.key('KeyZ', 20);
   expect(sees('.toasts')).toContain('Press again to take over.');
   await page.frames(10);
   expect(step()).toMatch(/AUTO +Braking to land/);

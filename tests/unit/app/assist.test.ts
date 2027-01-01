@@ -13,9 +13,8 @@ import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { DEFAULT_BINDINGS, type Binding } from '@/input';
 import { planeOver } from '@/pilot/launchPlane';
-import { memory, Page } from './page';
+import { memory, Page, shipKeys } from './page';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -52,11 +51,11 @@ describe('hand-over on the pad', () => {
 });
 
 describe('the guide card', () => {
-  it('names the key the player has bound, and moves on when the ship has done it', async () => {
-    const mine = DEFAULT_BINDINGS.map((b): Binding => (b.kind === 'button' && b.action === 'throttleFull' ? { ...b, code: 'Insert' } : b));
-    const page = await Page.open(defs, 'fleet-azimuth-pathfinder', { bindings: mine });
+  it('names what the player has in the hands, and moves on when the ship has done it', async () => {
+    const keys = shipKeys(defs);
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder', { names: { ...keys, key: (action) => (action === 'throttleFull' ? 'Thr top' : keys.key(action)) } });
     page.run(1);
-    expect(page.assist.card).toMatchObject({ tone: 'do', key: { verb: 'Press', caps: ['Insert'] } });
+    expect(page.assist.card).toMatchObject({ tone: 'do', key: { verb: 'Press', caps: ['Thr top'] } });
     page.frame(['throttleFull']);
     page.run(0.5);
     expect(page.assist.card).toMatchObject({ key: { verb: 'Press', caps: ['Space'] } });

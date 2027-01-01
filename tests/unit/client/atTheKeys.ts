@@ -4,12 +4,12 @@
  */
 import { createFlightAssist, type FlightAssist } from '@/app/assist';
 import { createFriends, type Friends } from '@/app/friends';
-import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
+import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
-import { createFlightController, DEFAULT_BINDINGS, type FlightInputFrame } from '@/input';
+import { createFlightController, type ControlNames } from '@/input';
 import type { Bot } from '../../net/client/harness/world';
-import { memory, NO_AXES, stepsOf, type Doing, type Seat } from '../app/page';
+import { handsSay, memory, shipKeys, stepsOf, type Doing, type Seat } from '../app/page';
 import { HANDS, type Hand } from '../pilot/novice';
 
 const FRAME = 1 / 60;
@@ -18,17 +18,18 @@ export class AtTheKeys implements Seat {
   readonly notes: string[] = [];
   readonly assist: FlightAssist;
   readonly friends: Friends;
-  readonly bindings = DEFAULT_BINDINGS;
+  readonly names: ControlNames;
   snapshot: SimSnapshot;
   t = 0;
   private hand: Iterator<Doing, void> | null = null;
 
   constructor(defs: DefLibrary, bot: Bot) {
     const { session, accountId } = bot;
+    this.names = shipKeys(defs);
     const notify = (m: string): void => void this.notes.push(m);
     const controller = createFlightController({ notify });
-    this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: memory(), notify, setThrottle: (v) => controller.setThrottle(v), stores: () => session.stores });
-    this.friends = createFriends({ defs, net: session, shared: () => true, me: () => accountId, commands: () => session.commands, bindings: this.bindings, storage: memory(), notify, inviteLink: () => '', copy: () => Promise.resolve() });
+    this.assist = createFlightAssist({ defs, session, names: this.names, storage: memory(), notify, setThrottle: (v) => controller.setThrottle(v), stores: () => session.stores });
+    this.friends = createFriends({ defs, net: session, shared: () => true, me: () => accountId, commands: () => session.commands, names: this.names, storage: memory(), notify, inviteLink: () => '', copy: () => Promise.resolve() });
     let held: ControlInputs | null = null;
     this.snapshot = session.peek();
     bot.pilot = () => held;
@@ -39,8 +40,8 @@ export class AtTheKeys implements Seat {
       this.friends.update(s, this.t, true);
       const doing = this.hand?.next().value ?? {};
       if (doing.beside) this.press(doing.beside);
-      const f = { axes: { ...NO_AXES, ...doing.axes }, pressed: new Set((doing.press ?? []) as ButtonAction[]), ui: new Set(), pointer: { x: 0, y: 0, dx: 0, dy: 0, wheel: 0, buttons: 0, overUi: false }, keyboardLocked: false } as unknown as FlightInputFrame;
-      held = controller.update(this.assist.input(this.friends.input(f, s, this.t), s), s, session.commands, FRAME, { view: 'external', pointerCaptured: false });
+      const f = handsSay(doing.press ?? [], doing.axes ?? {}, controller.throttle, FRAME);
+      held = controller.update(this.assist.input(this.friends.input(f, s, this.t), s), s, session.commands);
     };
   }
 

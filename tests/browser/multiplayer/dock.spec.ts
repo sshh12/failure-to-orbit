@@ -81,11 +81,11 @@ test('two friends dock, share a ship through a change of the helm and a restart,
   // The card offers it; one key opens her port, and she reads that his is closed.
   await expect(card(ann)).toContainText('BORIS is near', { timeout: 30_000 });
   await picture(ann, 'dock-offer');
-  await tap(ann, '=');
-  await expect(card(ann)).toContainText("BORIS's port is closed. Ask them to press =.");
+  await tap(ann, 'f');
+  await expect(card(ann)).toContainText("BORIS's port is closed. Ask them to press F.");
   await picture(ann, 'dock-port-closed');
   await expect(card(bob)).toContainText("ANNA's port is open");
-  await tap(bob, '=');
+  await tap(bob, 'f');
   await expect.poll(() => ann.page.evaluate(() => window.__test!.state()!.readouts.sasMode), { timeout: 60_000, message: 'they face each other' }).toBe('portAlign');
   await settle(ann.page, 120);
   await picture(ann, 'dock-facing');
@@ -125,9 +125,9 @@ test('two friends dock, share a ship through a change of the helm and a restart,
   await saveScreenshot(bob.page, SHOTS, 'dock-my-ships-docked');
   await fliesShip(bob, shared.id);
   await expect(card(bob)).toContainText('ANNA has the helm.');
-  await tap(bob, '=');
+  await tap(bob, 'f');
   await expect(card(bob)).toContainText('Press again to undock');
-  await tap(bob, '=');
+  await tap(bob, 'f');
   await expect.poll(async () => [(await aboard(ann)).owners, (await aboard(bob)).owners], { timeout: 20_000 }).toEqual([['ANNA'], ['BORIS']]);
   expect([(await aboard(ann)).helm, (await aboard(bob)).helm]).toEqual(['ANNA', 'BORIS']);
   await settle(bob.page, 60);

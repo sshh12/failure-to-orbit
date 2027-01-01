@@ -87,7 +87,7 @@ export interface MapUpdateResult {
    * True while the map owns the pointer: hover over a DRAGGABLE element (a maneuver node, a gizmo handle),
    * a handle or node drag in progress (until release), the pointer over the map's DOM panel, or focus in
    * one of its fields. The camera rig then ignores pointer input and the flight controller ignores the
-   * throttle axis (ControlContext.pointerCaptured).
+   * throttle axis (pointerCaptured).
    *
    * Click-only elements (trajectories, bodies, markers) do NOT consume on hover, although a click on them
    * does something (add a node, set the target, double-click to focus): orbit lines and planet discs cover

@@ -1,76 +1,40 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { ButtonAction, InputFrame } from '@/core/contracts/controls';
+import type { ButtonAction } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { createFakeSim } from '@/core/fakes/fakeSim';
-import { ALL_AXIS_ACTIONS } from './bindings';
 import { createFlightController } from './flightController';
+import { NO_AXES, type FlightInputFrame } from './inputCore';
 
 let defs: DefLibrary;
 beforeAll(async () => {
   defs = await loadDefs(fsDefSource());
 });
 
-function frame(axes: Partial<InputFrame['axes']> = {}, pressed: ButtonAction[] = []): InputFrame {
-  const all = Object.fromEntries(ALL_AXIS_ACTIONS.map((a) => [a, 0])) as Record<(typeof ALL_AXIS_ACTIONS)[number], number>;
-  return {
-    axes: { ...all, ...axes },
-    pressed: new Set(pressed),
-    pointer: { x: 0, y: 0, dx: 0, dy: 0, buttons: 0, pressed: false, released: false, doubleClick: false, wheel: 0, shift: false, ctrl: false, alt: false, overUi: false },
-    keyboardLocked: false,
-  };
-}
+const frame = (pressed: ButtonAction[] = [], lever: number | null = null): Pick<FlightInputFrame, 'pressed' | 'axes' | 'lever'> => ({ axes: NO_AXES, lever, pressed: new Set(pressed) });
 
 describe('flight controller', () => {
-  it('ignores a held throttle key while the pointer is captured, but attitude still works', () => {
-    const sim = createFakeSim(defs, { scene: 'lowOrbit' });
-    const c = createFlightController();
-    let snap = sim.snapshot();
-    for (let i = 0; i < 120; i++) {
-      const out = c.update(frame({ throttleRate: 1, pitch: -1, yaw: 1, roll: -1 }), snap, sim.commands, 1 / 60, { view: 'map', pointerCaptured: true });
-      sim.setControls(out);
-      sim.advance(1 / 60);
-      snap = sim.snapshot();
-      expect(out.throttle).toBe(0);
-      expect(out.pitch).toBe(-1);
-      expect(out.yaw).toBe(1);
-      expect(out.roll).toBe(-1);
-    }
-    expect(snap.appliedControls.throttle).toBe(0);
-    expect(snap.appliedControls.pitch).toBe(-1);
-    // Same for throttle-down with Shift/Ctrl drags: a lever at 0.6 stays at 0.6.
-    c.setThrottle(0.6);
-    const out = c.update(frame({ throttleRate: -1 }), snap, sim.commands, 0.5, { view: 'map', pointerCaptured: true });
-    expect(out.throttle).toBeCloseTo(0.6, 12);
-  });
-
-  it('ramps the lever at 0.5 per second when the pointer is free', () => {
+  it('leaves the lever where the hands have it, and where it was put when they say nothing of it', () => {
     const sim = createFakeSim(defs, { scene: 'lowOrbit' });
     const c = createFlightController();
     const snap = sim.snapshot();
-    let out = c.update(frame(), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
-    expect(out.throttle).toBe(0);
-    for (let i = 0; i < 60; i++) out = c.update(frame({ throttleRate: 1 }), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
-    expect(out.throttle).toBeCloseTo(0.5, 9);
-    for (let i = 0; i < 30; i++) out = c.update(frame({ throttleRate: -1 }), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
-    expect(out.throttle).toBeCloseTo(0.25, 9);
-    out = c.update(frame({}, ['throttleFull']), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
-    expect(out.throttle).toBe(1);
-    for (let i = 0; i < 60; i++) out = c.update(frame({ throttleRate: 1 }), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
-    expect(out.throttle).toBe(1);
-    out = c.update(frame({}, ['throttleCut']), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
-    expect(out.throttle).toBe(0);
+    const lever = (pressed: ButtonAction[], at: number | null): number => c.update(frame(pressed, at), snap, sim.commands).throttle;
+    expect(lever([], null)).toBe(0);
+    expect(lever([], 0.25)).toBeCloseTo(0.25, 9);
+    c.setThrottle(0.6);
+    expect(lever([], null)).toBeCloseTo(0.6, 9);
+    expect(lever(['throttleFull'], 0.6)).toBe(1);
+    expect(lever(['throttleCut'], 1)).toBe(0);
   });
 
   it('turns button actions into PlayerCommands and reports refusals', () => {
     const sim = createFakeSim(defs, { scene: 'ascent' });
     const messages: string[] = [];
     const c = createFlightController({ notify: (m) => messages.push(m) });
-    const ctx = { view: 'external' as const, pointerCaptured: false };
     let snap = sim.snapshot();
     const press = (...a: ButtonAction[]): void => {
-      sim.setControls(c.update(frame({}, a), snap, sim.commands, 1 / 60, ctx));
+      sim.setControls(c.update(frame(a), snap, sim.commands));
       sim.advance(1 / 60);
       snap = sim.snapshot();
     };
@@ -95,15 +59,13 @@ describe('flight controller', () => {
     expect(snap.warp.index).toBe(0);
     press('sas:maneuver');
     expect(messages.some((m) => /maneuver/i.test(m))).toBe(true);
-    press('nextVessel');
-    expect(messages).toContain('No other controllable vessel');
   });
 
   it('slower and stop are said at 1x too: they take back a warp that another pilot was asked for', () => {
     const sim = createFakeSim(defs, { scene: 'lowOrbit' });
     const said: number[] = [];
     const commands = { ...sim.commands, setWarpLevel: (index: number) => (said.push(index), { ok: true }) };
-    createFlightController().update(frame({}, ['warpDown', 'warpStop']), sim.snapshot(), commands, 1 / 60, { view: 'external', pointerCaptured: false });
+    createFlightController().update(frame(['warpDown', 'warpStop']), sim.snapshot(), commands);
     expect(said).toEqual([0, 0]);
   });
 
@@ -112,7 +74,7 @@ describe('flight controller', () => {
     const c = createFlightController();
     const snap = sim.snapshot();
     const before = sim.stateHash();
-    c.update(frame({}, ['toggleMap', 'cycleCamera', 'toggleHud', 'flightMenu', 'toggleRoster', 'openQuickComms', 'acceptPrompt', 'cycleTarget', 'mfdCycle:0']), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
+    c.update(frame(['toggleMap', 'cycleCamera', 'toggleHud', 'flightMenu', 'toggleRoster', 'openQuickComms', 'acceptPrompt', 'cycleTarget', 'mfdCycle:0']), snap, sim.commands);
     expect(sim.stateHash()).toBe(before);
   });
 });

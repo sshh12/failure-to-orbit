@@ -25,6 +25,7 @@ import type { Delivery } from './delivery';
 import type { Embodiment } from './embodiment';
 import type { FlightSwitch } from './flightSwitch';
 import type { GoalDesk } from './goalDesk';
+import type { HandPlaces } from './handPlace';
 import type { HomeHeights } from './homeHeights';
 import type { HudPart } from './hudPart';
 import type { LoadingScreen } from './loading';
@@ -92,6 +93,8 @@ export const MAX_FRAME_SECONDS = 0.1;
 export interface GameCore {
   readonly deps: GameDeps;
   readonly input: InputSystem;
+  /** Where the player's hands are, out of a snapshot. */
+  readonly places: HandPlaces;
   readonly timings: FrameTimings;
   /** The link to the shared universe; null on the direct path and on a page without a game server. */
   readonly link: UniverseLink | null;
@@ -141,7 +144,7 @@ export interface GameCore {
 }
 
 /** A game of which nothing is made yet. */
-export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'input' | 'timings' | 'link' | 'homeBodies' | 'turn' | 'from' | 'notify' | 'flightNow' | 'fail' | 'bootStep'> => ({
+export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'input' | 'places' | 'timings' | 'link' | 'homeBodies' | 'turn' | 'from' | 'notify' | 'flightNow' | 'fail' | 'bootStep'> => ({
   terrain: null,
   heights: null,
   menu: null,
