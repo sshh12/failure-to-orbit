@@ -547,7 +547,7 @@ export class LaunchGuide {
     const share = this.stagesLeft(s)[0]?.propellantFraction ?? null;
     const dry = share !== null ? share < DRY : v.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && m.flameout));
     if (next === null || !laterPropulsive(stages, this.firedStages - 1)) return say('spent', stage, 'warn', dry ? 'Out of fuel' : 'The engines are off for good', `${dry ? 'There is not enough left' : 'Nothing on this ship lights them again'} for an orbit that stays up. Watch how the flight ends, or fly again now.`);
-    if (!mayPart(s)) return say('rise', stage, 'wait', `${dry ? 'Tank empty' : 'The engines are off for good'}: not yet`, 'The next stage comes, but the air here is so thick that it could turn the ship over and break it as the stage goes. The ship climbs out of it by itself: leave the stage key alone.');
+    if (!mayPart(s)) return say('rise', stage, 'wait', `${dry ? 'Tank empty' : 'The engines are off for good'}: not yet`, `The next stage comes, but the air here is so thick that ${dry ? 'it could turn the ship over and break it as the stage goes' : 'the stage, still heavy with fuel, could run into the ship as it goes'}. The ship climbs out of it by itself: leave the stage key alone.`);
     if (!dry) return say('spent', stage, 'warn', 'The engines are off for good', 'All that is left to try is the next stage: this one falls away and the engine above it lights.', { kind: 'stage' });
     return say('burnout', stage, 'do', 'Tank empty: drop it', 'Fire the next stage. It falls away and the engine above it lights.', { kind: 'stage' });
   }
