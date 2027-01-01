@@ -212,7 +212,7 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
       if (design > 0) flaps *= 1 - clamp(((air?.speed ?? 0) / design - FLAPS_IN[0]) / (FLAPS_IN[1] - FLAPS_IN[0]), 0, 1);
       levers.set('flaps', flaps);
     }
-    if (wayDown(state) !== undefined && final.memory.length > 0) final.step(state, view, applied);
+    if (wayDown(state) !== undefined && (air !== null || touches)) final.step(state, view, applied);
     else if (aloft && air !== null) fly(view, air, m, hands, levers, state, stall, flaps);
     else {
       const wish = air === null || !(air.speed > 1) ? 0 : handsMean(state, view, air, m, hands, stall).path;

@@ -86,11 +86,15 @@ function fields({ air, w, s, own }: At, from: Vec3): Field[] {
 
 const nearest = (at: At, from: Vec3): Field | null => fields(at, from)[0] ?? null;
 
+/** Those it gets to with what it has. (Out at sea there may be none.) */
+const within = (at: At, from: Vec3): Field[] => fields(at, from).filter(({ away }) => at.fuel === null || (away / at.air.cruise + mouthOf(at.air) / at.air.approach) * at.air.burn < has(at));
+
 /** Null when there is enough in the tanks to go so far and then to a runway, or down on a strip; else why not. */
 function enough(at: At, distance: number, beyond: Vec3 | null): No | null {
   if (at.fuel === null || at.s.tick !== at.began) return null;
   const { own, air } = at;
-  const back = beyond === null ? null : nearest(at, beyond);
+  // (Where no runway is near enough now, none is asked of the place it goes to.)
+  const back = beyond === null || within(at, own.p).length === 0 ? null : nearest(at, beyond);
   const way = takes(at, distance, beyond === null);
   const kg = way.kg + (back ? back.away / air.cruise * air.burn + burnt(air, 0, mouthOf(air) / air.approach) : 0);
   const have = has(at);
@@ -101,7 +105,7 @@ function enough(at: At, distance: number, beyond: Vec3 | null): No | null {
   // (Whoever has less than is wise and nowhere nearer to go gets there or nowhere.)
   if (have >= kg && (home === null || there! > NEARER * kg) && beyond === null) return null;
   return {
-    no: `It has ${kilograms(have)} of fuel; the way ${beyond === null ? 'there' : 'there and back'} takes ${kilograms(kg)}, and some must be left.`,
+    no: `It has ${kilograms(have)} of fuel; the way ${back === null ? 'there' : 'there and back'} takes ${kilograms(kg)}, and some must be left.`,
     ...(home !== null && there! <= have ? { instead: { kind: 'reach', at: home.at, arrive: 'stop' } satisfies Goal } : {}),
   };
 }
@@ -146,7 +150,7 @@ function highest({ w, s }: At, middle: Vec3, round: number): number {
 /** What is to be left in the tanks of whoever circles somewhere: the way from there to the nearest runway, and what is spare. */
 function least(at: At, middle: Vec3): number {
   const { air } = at;
-  const home = at.fuel === null ? null : nearest(at, middle);
+  const home = at.fuel === null ? null : within(at, middle)[0];
   return air.burn * (SPARE + (home ? home.away / air.cruise + (2 * mouthOf(air)) / air.approach : 0));
 }
 
@@ -246,7 +250,7 @@ function down(at: At, ref: PlaceRef, way: Way): LegDraft | No | 'done' {
 /** Down on the nearest runway: what is left when it cannot stay up. */
 function home(at: At): LegDraft | No | 'done' {
   const { s, own, air } = at;
-  const all = fields(at, own.p);
+  const all = s.landed ? fields(at, own.p) : within(at, own.p);
   // (What stands somewhere can be left there; what still rolls along a runway is stopped first.)
   if (s.landed) {
     const on = all.find(({ way, lie }) => isOn(lie, way) && linedUp(s, way, lie));
@@ -254,7 +258,9 @@ function home(at: At): LegDraft | No | 'done' {
   }
   // (On its way down to one it goes on, whatever lies nearer.)
   const to = all.find(({ way, lie }) => inFunnel(lie, own.speed, air) || atGate(lie, way)) ?? all[0];
-  return to === undefined ? { no: 'There is no runway it could land on.' } : down(at, to.at, to.way);
+  if (to !== undefined) return down(at, to.at, to.way);
+  // (As long as it stays up it does what it was told to; then it is for whoever flies it to say where it goes.)
+  return s.tick === at.began ? { no: 'There is no runway that it could still get to.' } : 'done';
 }
 
 // ------------------------------------------------------------------------------------------------ goals
