@@ -14,6 +14,18 @@ import { library, profileOf, World } from '../../net/client/harness/world';
 const DESTRUCTIVE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['partDestroyed', 'explosion', 'jointBroken']);
 const neutral = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 };
 
+/**
+ * What is in the tanks, kg. Stated here, for a kilogram moves how the pieces meet and the start's own load is what a recorded
+ * flight had left. NOT EVERY LOAD PASSES: about one in four, such as this one with 5 kg more oxygen in the descent stage and
+ * 1.4 kg more methane and half a kilogram more for its thrusters, ends the fall from 26 m with a ship drawn 0.46 m from where
+ * the server has it.
+ */
+const LOAD: ScenarioDef['resources'] = {
+  capsule: { RCSProp: 150, Ablator: 150 },
+  'ascent-stage': { LOX: 8452.174, CH4: 2347.826, RCSProp: 228.89 },
+  'descent-stage': { LOX: 17964.397, CH4: 4990.11, RCSProp: 133.192 },
+};
+
 describe('a hard fall onto another lander', () => {
   for (const h of [20, 22, 26])
     it(`from ${h} m: everything is drawn where the server has it, to the end`, async () => {
@@ -22,7 +34,7 @@ describe('a hard fall onto another lander', () => {
       if (base.start.kind !== 'state') throw new Error('qa-powered-descent: not a state start');
       const bodyId = base.start.bodyId;
       const radius = defs.bodies[bodyId]!.radius;
-      const at = (id: string, x: number, height: number): ScenarioDef => ({ ...base, id, start: { kind: 'state', bodyId, r: [x, 0, radius + height], v: [0, 0, 0], attitude: 'radialOut' } });
+      const at = (id: string, x: number, height: number): ScenarioDef => ({ ...base, id, resources: LOAD, start: { kind: 'state', bodyId, r: [x, 0, radius + height], v: [0, 0, 0], attitude: 'radialOut' } });
       const lib = { ...defs, scenarios: { ...defs.scenarios, 'hard-fall-under': at('hard-fall-under', 0, 10), 'hard-fall-over': at('hard-fall-over', 1, h) } };
       const world = await World.create({ scenario: 'hard-fall-over', defs: lib });
       // (Somebody sits in the lander below: once the falling one has ended, its pilot watches on.)

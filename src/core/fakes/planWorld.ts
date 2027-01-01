@@ -9,6 +9,7 @@ export function fakePlanWorld(about: Partial<PlanWorld> = {}): PlanWorld {
     ground: () => ({ height: 0, slope: 0, rough: 0 }),
     resolve: () => null,
     near: () => null,
+    around: () => [],
     craft: () => null,
     empty: () => true,
     free: () => true,
