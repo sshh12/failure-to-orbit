@@ -80,12 +80,13 @@ export async function choosesCallsign(p: Player): Promise<void> {
   await press(page, 'callsign-confirm');
 }
 
-/** The first Play with its callsign, a craft, the pad that is offered (a free one, also where `others` pads are taken), and the launch. */
-export async function launch(p: Player, others: number): Promise<void> {
+/** The first Play with its callsign, a craft (`vehicleId`: not the one that is offered), the pad that is offered (a free one, also where `others` pads are taken), and the launch. */
+export async function launch(p: Player, others: number, vehicleId?: string): Promise<void> {
   const { page } = p;
   await press(page, 'launch');
   if (await page.locator('[data-focus="callsign"]').isVisible()) await choosesCallsign(p);
   await waitState(page, 'deploy/vehicle');
+  if (vehicleId) await press(page, `vehicle-${vehicleId}`);
   await heroSettled(page);
   await saveScreenshot(page, SHOTS, `${p.callsign}-hangar`);
   await page.keyboard.press('Enter');

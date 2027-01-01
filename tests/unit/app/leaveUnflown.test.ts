@@ -17,7 +17,8 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { leaveSeat, seatToLeave, type RiseFrom } from '@/app/seatLeaving';
+import type { SimSnapshot } from '@/core/contracts/sim';
+import { isThere, leaveSeat, seatToLeave, type RiseFrom } from '@/app/seatLeaving';
 import { createLocalSession } from '@/session';
 
 type Session = ReturnType<typeof createLocalSession>;
@@ -44,6 +45,11 @@ describe('the rule: which seat is left as the camera rises back', () => {
     expect(seatToLeave(TRANSIT_BACK, 'v0', null)).toBeNull();
     expect(seatToLeave(TRANSIT_BACK, 'v0', 'v1')).toBeNull();
     expect(seatToLeave({ kind: 'leave' }, null, null)).toBeNull();
+  });
+
+  it('the flight menu\'s Leave takes somebody out of the world on their own feet too, and nobody where nobody is', () => {
+    const at = (activeVesselId: string | null, person: object | null): SimSnapshot => ({ activeVesselId, viewer: { person } }) as unknown as SimSnapshot;
+    expect([at('v1', null), at(null, {}), at(null, null)].map(isThere)).toEqual([true, true, false]);
   });
 });
 

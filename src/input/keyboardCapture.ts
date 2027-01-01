@@ -1,8 +1,7 @@
 /**
  * Fullscreen + Keyboard Lock (https://wicg.github.io/keyboard-lock/), on the player's request only. While the page
  * is fullscreen with the lock held, Chrome and Edge deliver Ctrl+W / Ctrl+T / Ctrl+N and similar chords to the
- * page instead of acting on them, which is the only state in which ControlLeft may act as the alternate
- * throttle-down key. Every other binding works without it.
+ * page instead of acting on them. No scheme asks for such a chord: every key works without the capture.
  *
  * Escape is deliberately not locked: one press of Esc leaves fullscreen (and so the capture) at once, instead
  * of the press-and-hold Chrome asks for while Escape itself is locked.

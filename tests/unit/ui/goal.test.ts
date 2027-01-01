@@ -320,7 +320,7 @@ describe('Auto', () => {
   it('gives the ship to a hand at the throttle, with the lever where it was, and takes it back', async () => {
     const { game } = await climbing();
     const before = game.snapshot().readouts.throttle;
-    await page.key('KeyF', 2);
+    await page.key('KeyZ', 2);
     await page.frames(3);
     expect(step()).toContain('You have the ship. Auto takes it back from here.');
     const { throttle } = game.snapshot().readouts;

@@ -60,6 +60,8 @@ async function launch(h: HeadlessGame): Promise<void> {
 /** Full power and the first stage, as a player does it; the height gained in the eight seconds after, m: the pad holds it until the engines push. */
 async function climb({ game }: Played): Promise<number> {
   const from = game.snapshot().readouts.altitudeAsl;
+  // (A key that went down before the craft was there is not meant for it.)
+  await page.frames(1);
   await page.key('ShiftLeft', 90);
   await page.key('Space');
   await page.frames(480);
@@ -80,7 +82,7 @@ describe('the game on its page', () => {
     expect(await climb({ ...h, game })).toBeGreaterThan(20);
     expect(page.uiRoot.written()).toContain('Stages');
 
-    await page.key('KeyP');
+    await page.key('Escape');
     const { ut } = game.snapshot();
     await page.frames(30);
     expect(game.snapshot().ut).toBe(ut);
@@ -110,7 +112,9 @@ describe('the game on its page', () => {
   it("takes a key for the flight menu or for the flight, never for both: Esc closes it again, and the Space on 'Resume' fires no stage", async () => {
     const h = await open('');
     await launch(h);
-    await page.key('ShiftLeft', 90);
+    // (A key that went down before the craft was there is not meant for it.)
+  await page.frames(1);
+  await page.key('ShiftLeft', 90);
     for (const [code, then] of [['Escape', 'flightMenu'], ['Escape', 'flight'], ['Escape', 'flightMenu'], ['Space', 'flight']] as const) {
       await page.key(code);
       await page.frames(2);

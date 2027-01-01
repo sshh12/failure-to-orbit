@@ -19,7 +19,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { planBodiesOf, workerProvider } from '@/client/planning';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { startWorker } from '@/core/pageWorker';
-import { createInputSystem, DEFERRED_ACTIONS, installUnloadGuard } from '@/input';
+import { createInputSystem, installUnloadGuard } from '@/input';
 import { createSession, rehearse, type SessionOptions } from '@/session';
 import { shouldGuardUnload } from '@/shell';
 import { afterJobs } from './afterJobs';
@@ -29,6 +29,7 @@ import { createFlightSwitch } from './flightSwitch';
 import { gameFace, type Game } from './gameFace';
 import { MAX_FRAME_SECONDS, nothingYet, type GameCore, type GameDeps, type GameFrame, type GameScene, type GameSlots } from './gamePart';
 import { createGoalDesk } from './goalDesk';
+import { createHandPlaces } from './handPlace';
 import { createHomeHeights, homeTerrainBodies } from './homeHeights';
 import { createHudPart } from './hudPart';
 import { createPicturePart } from './picture';
@@ -73,8 +74,9 @@ export async function createGame(deps: GameDeps, slots: GameSlots = SLOTS): Prom
 
 async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: { dispose(): void }) => void): Promise<Game> {
   const { canvas, defs, scenarioId, settings, reportError, loading } = deps;
-  // Windowed and uncaptured unless asked for: every binding works without the keyboard lock.
-  const input = createInputSystem(canvas, { captureKeyboard: settings.captureKeyboard, served: { actions: DEFERRED_ACTIONS, ...(deps.menu ? { flightMenu: true } : {}) } });
+  const places = createHandPlaces(defs);
+  // Windowed and uncaptured unless asked for: every key works without the keyboard lock.
+  const input = createInputSystem(canvas, { scheme: places.craft, captureKeyboard: settings.captureKeyboard });
   const from = performance.now();
   const link = deps.menu?.entry.link ?? null;
   if (link) onSession(link);
@@ -83,6 +85,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
   const g: GameCore = {
     deps,
     input,
+    places,
     timings: createFrameTimings(),
     link,
     homeBodies: deps.menu ? homeTerrainBodies(defs) : [],
@@ -195,7 +198,8 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
 
     // Under the loading screen the keys do nothing: a Space pressed while waiting must not fire a stage.
     const held = loading.active && !g.menu;
-    const sampled = input.sample();
+    const seat = held ? { place: null, person: null } : (g.embodiment?.take(now) ?? places.at(scene.snapshot(), { lever: 0, planned: false, idle: true }));
+    const sampled = input.sample(now / 1000, seat);
     const f: GameFrame = {
       now,
       realDt: g.deterministic ? 1 / 60 : Math.min(MAX_FRAME_SECONDS, Math.max(0, displayMs / 1000)),
@@ -211,7 +215,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     g.embodiment?.input(f);
     g.hud?.input(f);
     g.goalDesk?.input(f);
-    // Esc / P: on the menu path the shell's flight menu, over the live flight (nothing pauses in a universe); on the direct
+    // Esc: on the menu path the shell's flight menu, over the live flight (nothing pauses in a universe); on the direct
     // path the local pause, which holds this session's simulation.
     f.flightMenuPressed = f.input.pressed.has('flightMenu');
     if (f.flightMenuPressed && !g.menu) g.paused = !g.paused;

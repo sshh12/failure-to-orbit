@@ -315,7 +315,7 @@ test("by mouse through Practice with every server but the page's own files refus
   await settle(page, 90);
   expect(await page.evaluate(() => window.__app!.hudVisible()), 'the HUD comes with the flight').toBe(true);
   // Control on the pad: the throttle lever answers the pilot's own key.
-  await page.keyboard.press('KeyZ');
+  await page.keyboard.press('KeyC');
   await page.waitForFunction(() => window.__app!.lever() === 1, undefined, { timeout: 10_000 });
   await page.keyboard.press('KeyX');
   await page.waitForFunction(() => window.__app!.lever() === 0, undefined, { timeout: 10_000 });

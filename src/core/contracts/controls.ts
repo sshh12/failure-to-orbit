@@ -6,7 +6,6 @@
 import type { Vec3 } from '../math/vec3';
 import type { BodyId, ResourceId } from './defs';
 import type { LendPolicy, TargetRef } from './net';
-import type { ViewKind } from './render';
 import type { ManeuverNode, SimSnapshot } from './sim';
 
 /**
@@ -197,18 +196,8 @@ export interface PlayerCommands {
 
 // ------------------------------------------------------------------------------------------ input layer
 
-/** Continuous actions produced by the binding table from held keys / axes. */
-export type AxisAction =
-  | 'pitch'
-  | 'yaw'
-  | 'roll'
-  | 'translateX'
-  | 'translateY'
-  | 'translateZ'
-  | 'throttleRate'
-  | 'cameraYaw'
-  | 'cameraPitch'
-  | 'cameraZoom';
+/** What a hand pushes of a flown craft, -1..1 each; its throttle is a lever and stands where it was left. */
+export type StickAxis = 'pitch' | 'yaw' | 'roll' | 'translateX' | 'translateY' | 'translateZ';
 
 /** Discrete actions produced on key press. */
 export type ButtonAction =
@@ -227,29 +216,19 @@ export type ButtonAction =
   | 'warpStop'
   | 'toggleMap'
   | 'cycleCamera'
-  | 'nextVessel'
-  | 'prevVessel'
   | 'toggleHud'
   /** Cycle the page of cockpit multi-function display 0 (left), 1 (centre) or 2 (right). */
   | `mfdCycle:${0 | 1 | 2}`
   | `sas:${SasMode}`
-  /** v2 (members since the lead step of sub-wave 3.2): see `ButtonActionV2`. */
+  /** Opens or closes the flight menu over the live flight; on a page without one, the pause. */
   | 'flightMenu'
+  /** Aims at the next ship in view. */
   | 'cycleTarget'
   | 'toggleRoster'
+  /** The quick phrases. */
   | 'openQuickComms'
+  /** The oldest open prompt. */
   | 'acceptPrompt';
-
-/**
- * v2 button actions: 'flightMenu' opens or closes the flight menu over the live flight
- * (Esc, P; it replaced v1's 'pause': nothing pauses in a shared universe); 'cycleTarget' aims at the next ship in view (B);
- * 'toggleRoster' shows or hides the pilot list (O); 'openQuickComms' opens the quick phrases (Enter);
- * 'acceptPrompt' accepts the oldest open prompt (Y).
- *
- * Members of `ButtonAction` since the lead step of sub-wave 3.2 (2026-11-16): the binding table and its
- * reference card (src/input/bindings.ts) list every action, and gain these entries in that sub-wave.
- */
-export type ButtonActionV2 = 'flightMenu' | 'cycleTarget' | 'toggleRoster' | 'openQuickComms' | 'acceptPrompt';
 
 /** Pointer state for one frame, in CSS pixels relative to the canvas. Shared by camera rigs and the map view. */
 export interface PointerState {
@@ -271,47 +250,6 @@ export interface PointerState {
   alt: boolean;
   /** True while the pointer is over an interactive HUD element (the scene must ignore it). */
   overUi: boolean;
-}
-
-/** One frame of device-independent input, produced by src/input from DOM events. */
-export interface InputFrame {
-  axes: Readonly<Record<AxisAction, number>>;
-  /** Actions whose key went down since the previous frame. */
-  pressed: ReadonlySet<ButtonAction>;
-  pointer: PointerState;
-  /** True while fullscreen keyboard lock is active (browser shortcuts such as Ctrl+W reach the page). */
-  keyboardLocked: boolean;
-  /**
-   * v2: the input context whose binding table produced this frame. Only 'flight' reaches
-   * the flight controller; switching context releases all held keys. Absent = 'flight'.
-   */
-  context?: InputContext;
-}
-
-/** Input contexts with their own binding tables (v2). */
-export type InputContext = 'menu' | 'transit' | 'flight';
-
-/** What the controller needs to know about the rest of the frame. */
-export interface ControlContext {
-  /** Kind of the active view. */
-  view: ViewKind;
-  /**
-   * True while the map view owns the pointer (hovering a handle, dragging, typing in the node panel).
-   * While set, the controller ignores the throttleRate axis: the Shift/Ctrl drag modifiers of the node
-   * editor must never move the throttle.
-   */
-  pointerCaptured: boolean;
-}
-
-/**
- * Maps InputFrames to ControlInputs/PlayerCommands for whatever the player currently controls.
- * `FlightController` is the only implementation today; an `EvaController` (jetpack / surface walking)
- * plugs in here later without touching the sim, the input bindings or the views.
- */
-export interface ActiveController {
-  readonly kind: string;
-  /** Called once per rendered frame before the sim advances (after the map view has seen the pointer). */
-  update(input: InputFrame, snapshot: SimSnapshot, commands: PlayerCommands, realDt: number, ctx: ControlContext): ControlInputs;
 }
 
 /**
