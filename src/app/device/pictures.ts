@@ -36,6 +36,10 @@ export interface Pictures {
   begin(scene: GameScene): void;
   /** The player's choice. Resolves when it is on the screen. */
   use(tier: GraphicsTier): Promise<void>;
+  /** The same for a while: nothing is kept of it, and a renderer that does not start is given up for this try alone. */
+  trial(tier: GraphicsTier): Promise<void>;
+  /** No renderer is on its way, and none is to come by itself. */
+  readonly settled: boolean;
   /** Draw the frame with every renderer that has a part in it. */
   draw(f: GameFrame, camera: CameraState, observers: LodObserver[]): void;
   /** A frame threw: true when the card was lost under it and the picture comes back. */
@@ -398,6 +402,7 @@ export function createPictures(o: PicturesOptions): Pictures {
 
   /** What this visit says of the device, and whether the full renderer is begun or given up. */
   const judge = (f: GameFrame): void => {
+    if (g.performance?.running) return;
     if (now.kind === 'full' && !deps.loading.active && g.frames % READY_EVERY === 0) {
       // (Its program is here before the card can be lost, and the player's craft is built: that is no moment to wait for either.)
       const parts = [...new Set(f.shown.vessels.find((v) => v.id === f.shown.activeVesselId)?.parts.map((p) => p.def))].sort();
@@ -451,6 +456,19 @@ export function createPictures(o: PicturesOptions): Pictures {
       scene = made;
       watch(now.gpu);
       if (now.kind === 'lite') source.visits.note({ cls: source.device.cls, held: false });
+    },
+    get settled() {
+      return !goesOn && !changing && !blind;
+    },
+    async trial(tier) {
+      goesOn = false;
+      if (blind) return;
+      if (tier !== now.kind) await begin(tier, true);
+      else if (changing) {
+        const coming = changing.catch(() => undefined);
+        overtake();
+        await coming;
+      }
     },
     async use(tier) {
       goesOn = false;

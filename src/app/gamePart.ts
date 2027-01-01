@@ -30,6 +30,7 @@ import type { HudPart } from './hudPart';
 import type { LoadingScreen } from './loading';
 import type { PageMemory } from './load';
 import type { MenuHost } from './menuScene';
+import type { PerformancePart } from '@/perf/game';
 import type { PicturePart, PictureSource } from './picture';
 import type { AppSettings } from './settings';
 import type { SoundSettings } from './sound';
@@ -129,6 +130,8 @@ export interface GameCore {
   hud: HudPart | null;
   goalDesk: GoalDesk | null;
   watching: Watching | null;
+  /** The performance test; null on the direct path. */
+  performance: PerformancePart | null;
 
   /** A line for the player, where a HUD is there to say it. */
   notify(message: string, tone?: 'caution' | 'info'): void;
@@ -159,6 +162,7 @@ export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'inpu
   hud: null,
   goalDesk: null,
   watching: null,
+  performance: null,
 });
 
 /** The game with its scene: the universe of this page, the sound, and what flies. */
@@ -174,8 +178,8 @@ export interface GameScene extends GameCore {
   readonly audio: GameAudioEngine;
   /** The last frame's snapshot. The first is taken when every part stands, right before the loop. */
   snapshot(): SimSnapshot;
-  /** A session of its own of another scenario, on this page's height authority. */
-  makeSession(scenarioId: string): LocalSession;
+  /** A session of its own of another scenario, of the library or made from one of its, on this page's height authority. */
+  makeSession(scenario: string | ScenarioDef): LocalSession;
   /** A scratch session that flies a launch ahead of the player's, with the same slices and the same analysis of the craft. */
   rehearse(launch: SpawnRequest): Rehearsal;
 }
@@ -218,4 +222,5 @@ export interface GameSlots {
   hud?: (g: GameScene) => HudPart;
   goalDesk?: (g: GameScene) => GoalDesk;
   watching?: (g: GameScene) => Watching;
+  performance?: (g: GameScene) => PerformancePart;
 }

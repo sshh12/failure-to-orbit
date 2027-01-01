@@ -27,6 +27,12 @@ export async function createPicture({ canvas, gpu, defs, settings, reportError }
       drawn: () => undefined,
       atFloor: () => renderer.governorState().atFloor,
       steady: () => true,
+      now: () => {
+        const { qualityScale, renderScale } = renderer.governorState();
+        return { qualityScale, renderScale };
+      },
+      // (Its governor is back at what the card can carry within seconds, either way.)
+      apart: () => () => undefined,
     },
     full: {
       renderer,

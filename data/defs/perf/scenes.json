@@ -1,0 +1,74 @@
+{
+  "v": 1,
+  "whole": { "loadS": 18, "settleS": 1, "measureS": 5, "totalS": 170 },
+  "short": { "loadS": 10, "settleS": 0.5, "measureS": 3, "totalS": 100 },
+  "slowFrameMs": 55,
+  "scenes": [
+    { "id": "menu", "name": "The menu", "short": true },
+    {
+      "id": "pad-day",
+      "name": "A ship on its pad by day",
+      "short": true,
+      "others": true,
+      "scenario": "bench-pad-dawn",
+      "startUt": 938338798.8416667,
+      "camera": { "azimuthDeg": 250, "elevationDeg": 8, "distanceM": 160 }
+    },
+    {
+      "id": "pad-night",
+      "name": "The pad by night, engines burning",
+      "scenario": "bench-pad-dawn",
+      "startUt": 938306398.8416667,
+      "ignite": true,
+      "camera": { "azimuthDeg": 235, "elevationDeg": 6, "distanceM": 190 }
+    },
+    {
+      "id": "low",
+      "name": "Low over land",
+      "short": true,
+      "scenario": "qa-drogues",
+      "startUt": 938338798.8416667,
+      "over": { "latDeg": 19.12, "lonDeg": -155.62, "altitudeM": 2200, "headingDeg": 20, "speed": 180 },
+      "camera": { "azimuthDeg": 200, "elevationDeg": 12, "distanceM": 30 }
+    },
+    {
+      "id": "sea",
+      "name": "Low over the sea",
+      "scenario": "qa-drogues",
+      "startUt": 938338798.8416667,
+      "over": { "latDeg": 18.55, "lonDeg": -155.75, "altitudeM": 700, "headingDeg": 200, "speed": 150 },
+      "camera": { "azimuthDeg": 20, "elevationDeg": 10, "distanceM": 30 }
+    },
+    {
+      "id": "clouds",
+      "name": "Above the clouds",
+      "others": true,
+      "scenario": "qa-drogues",
+      "startUt": 938338798.8416667,
+      "over": { "latDeg": 18.9, "lonDeg": -155.2, "altitudeM": 9000, "headingDeg": 300, "speed": 220 },
+      "camera": { "azimuthDeg": 120, "elevationDeg": 22, "distanceM": 40 }
+    },
+    {
+      "id": "orbit",
+      "name": "In orbit",
+      "short": true,
+      "scenario": "bench-leo-terminator",
+      "camera": { "azimuthDeg": 250, "elevationDeg": 8, "distanceM": 55 }
+    },
+    {
+      "id": "cabin",
+      "name": "In the cabin",
+      "scenario": "bench-leo-terminator",
+      "camera": { "cockpit": true }
+    },
+    {
+      "id": "many",
+      "name": "Many ships with their lamps, by night",
+      "others": true,
+      "scenario": "bench-pad-dawn",
+      "startUt": 938306398.8416667,
+      "copies": { "count": 20, "apartM": 70 },
+      "camera": { "azimuthDeg": 250, "elevationDeg": 14, "distanceM": 420 }
+    }
+  ]
+}
