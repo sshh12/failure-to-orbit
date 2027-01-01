@@ -303,11 +303,12 @@ describe('when the vehicle feature asks for textures', () => {
     const vehicle = defs.vehicles[vehicleId]!;
     void feature.askTextures(vehicle.id, true);
     const far = overPad(pad, Object.keys(defs.sites)[0]!, padsOf(Object.values(defs.sites)[0]!)[0]!.id, 800_000);
+    const near = v3.addScaled(pad.vessels[0]!.rRoot, v3.normalize(pad.vessels[0]!.r), 400);
     feature.prepare!(frameOf({ ...pad, vessels: [] }, far, 0));
     expect([feature.isIdle!(), feature.stats.building]).toEqual([true, 0]);
-    feature.prepare!(frameOf(pad, far, 1));
+    feature.prepare!(frameOf(pad, near, 1));
     expect(feature.isIdle!()).toBe(false);
-    await framesUntilIdle(feature, (i) => frameOf(pad, far, i), 2);
+    await framesUntilIdle(feature, (i) => frameOf(pad, near, i), 2);
     for (const p of vehicle.parts) expect(feature.partVisual(p.def), `the part ${p.def} is in`).toBeDefined();
   }, 120_000);
 });
