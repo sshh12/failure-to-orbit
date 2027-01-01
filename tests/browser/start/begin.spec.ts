@@ -17,8 +17,7 @@ const PLACE = 'west-field';
 /** What a phone has on a bad day. */
 const SLOW = { bits: 1.6e6, latency: 150 };
 
-/** Where the planet's files come from. */
-const bucket = (): string => new URL((JSON.parse(fs.readFileSync(process.env['STACK_STATE']!, 'utf8')) as { urls: { bucket: string } }).urls.bucket).origin;
+const told = <T>(file: string): T => JSON.parse(fs.readFileSync(process.env[file]!, 'utf8')) as T;
 
 const reads = (page: Page) => page.locator('[data-testid="begin"]');
 /** Somebody is on their feet, and it is them that the keys move. */
@@ -46,11 +45,24 @@ async function firstVisit(page: Page, callsign: string): Promise<void> {
   await page.locator('[data-focus="callsign-confirm"]:not([aria-disabled="true"])').click({ timeout: 30_000 });
 }
 
-const blocked = (context: BrowserContext): Promise<unknown> => context.route((url) => url.origin === bucket(), (route) => route.abort('connectionrefused'));
+/** Neither the bucket nor the page's own server hands out a file of the planet; what was asked for in vain. */
+async function blocked(context: BrowserContext): Promise<string[]> {
+  const bucket = new URL(told<{ urls: { bucket: string } }>('STACK_STATE').urls.bucket).origin;
+  const first = told<{ bootPack: { url: string } }>('STACK_ENDPOINTS').bootPack.url;
+  const inVain: string[] = [];
+  await context.route(
+    (url) => url.origin === bucket || url.href === first || url.pathname.startsWith('/p/'),
+    (route) => {
+      inVain.push(route.request().url());
+      return route.abort('connectionrefused');
+    },
+  );
+  return inVain;
+}
 
 test('with none of the planet\'s files to be had a player comes in, walks, and lifts off from a pad', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-  await blocked(context);
+  const inVain = await blocked(context);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -90,17 +102,20 @@ test('with none of the planet\'s files to be had a player comes in, walks, and l
     const { kind, mine } = await flight(page);
     expect(kind).toBe('net');
     expect(mine).not.toBeNull();
-    await settle(page, 30);
+    // (What cannot be undone is dead for the first second at a new place.)
+    await page.waitForTimeout(1500);
     await saveScreenshot(page, SHOTS, 'blocked-3-on-the-pad');
     const height = () => page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl);
     const ground = await height();
-    await page.keyboard.press('KeyZ');
+    await page.keyboard.press('KeyC');
     await page.keyboard.press('Space');
     await expect.poll(height, { timeout: 60_000 }).toBeGreaterThan(ground + 30);
     await saveScreenshot(page, SHOTS, 'blocked-4-up');
     expect(errors).toEqual([]);
-    const { packs } = await page.evaluate(() => window.__delivery!());
-    expect(packs, 'the page reads the planet from the bucket that was blocked').not.toBeNull();
+    expect(inVain.length, 'the page asked for the planet').toBeGreaterThan(0);
+    const { bootPack, packs } = await page.evaluate(() => window.__delivery!());
+    expect(bootPack).toBeNull();
+    expect(Object.values(packs!.bytesReceived).reduce((a, b) => a + b, 0)).toBe(0);
   } finally {
     await saveScreenshot(page, SHOTS, 'blocked-last').catch(() => undefined);
     await context.close();

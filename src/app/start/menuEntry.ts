@@ -333,7 +333,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     practice: seatsOf(practice),
     ...(link ? { friends: { join: o.invitedBy, link: (name: string) => joinLink(location, name), copy: (text: string) => navigator.clipboard.writeText(text) } } : {}),
     ...(crews ? { crews } : {}),
-    ...(opensAt ? { opensAt } : {}),
+    // (Who is on the way to a place sees no screen of the menu: nothing is read for one.)
+    ...(opensAt ? { opensAt, warmAhead: false } : {}),
     publishScrim(rects) {
       if (stage) stage.publishScrim(rects);
       else meanwhile.scrim = rects;
