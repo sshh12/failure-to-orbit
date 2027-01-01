@@ -21,7 +21,7 @@
  * other ground as the same build, so its status is read again after every reconnection. No session is made over other
  * ground than the server's.
  */
-import { ClientCensus, ClientLink, createNetStores, FEED_LINES, MutableStore, OFFLINE_LINK, type NetStores, type Orders } from '@/client/link';
+import { ClientCensus, ClientLink, COMPUTER_RATES, createNetStores, FEED_LINES, MutableStore, OFFLINE_LINK, PHONE_RATES, WATCH_RATES, type NetStores, type Orders } from '@/client/link';
 import type { NetSession } from '@/client/net/netSession';
 import { Endpoints, TurnedAway, type HttpFetch } from '@/client/endpoints';
 import { Handover, httpIdentityApi, type Arrival, type DeviceIdentity, type IdentityApi, type TicketCookie } from '@/client/identity';
@@ -47,7 +47,7 @@ export interface UniversePlatform {
   endpointsUrl: string;
   openSocket(url: string): Transport;
   scheduler: Scheduler;
-  /** A phone or a tablet: a session keeps less in memory. */
+  /** A phone or a tablet: a session keeps less in memory and is sent less. */
   small?: boolean;
   random(): number;
   /** False: the browser is on no network. */
@@ -112,8 +112,14 @@ export interface UniverseLink {
   advance(realDt: number): void;
   /** The game shows the page's own scene again: sessions kept only for their last picture are let go. */
   shown(session: FlightSession | null): void;
-  /** Take the account back from the tab or device that flies it. */
+  /** Take the account back from the tab or device that flies it, or play on after only watching. */
   takeBack(): void;
+  /**
+   * Only watch from here on, beside whoever plays on this account: nothing is taken from them, and every command is refused. What is
+   * shown is up to whoever has the `session` (`NetSession.look`).
+   */
+  watch(): void;
+  /** The page is out of sight, or back: a line that nobody needs is closed after a while, and is there again when the page is. */
   setHidden(hidden: boolean): void;
   /** Null: they have no controls in hand. */
   aboard(): Aboard | null;
@@ -187,6 +193,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   let carrying: Promise<void> | null = null;
   let carryAgain: ReturnType<Scheduler['setTimer']> | null = null;
   let hidden = false;
+  /** The page only watches. */
+  let watching = false;
   const wanted: Subscriptions = {};
   let retry: ReturnType<Scheduler['setTimer']> | null = null;
   let patience: ReturnType<Scheduler['setTimer']> | null = null;
@@ -313,6 +321,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       build: doc.build,
       defsHash: o.defs.hash,
       random: platform.random,
+      rates: watching ? WATCH_RATES : platform.small ? PHONE_RATES : COMPUTER_RATES,
       // (The pads are the public document's: every pad of every site, the same for every viewer.)
       stores: { ...stores, link, feed: ownFeed, pads: new MutableStore(stores.pads.get()) },
       census,
@@ -325,6 +334,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       patience = null;
       if (line === opened && stores.link.get().state === 'connecting') say('offline', noAnswer());
     });
+    if (hidden) opened.away(true);
     opened.start();
     if (Object.keys(wanted).length > 0) opened.universe.subscribe(wanted);
     board();
@@ -432,8 +442,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   };
 
   /**
-   * The link is back while the player flies. The same session goes on with its seat; another one (the old one's grace
-   * had ended, or the server came back as another build) asks for the seat again, once: the ship is the account's.
+   * The link is back while the player flies. The same session goes on with its seat. Another one (the page was away for longer than
+   * their seat was held, or the server came back as another build) asks, once, to be where their person was; of a craft that is
+   * flown from afar nobody's person is aboard, and its helm is asked for. Whoever ends up somewhere else is told why, and their flight is over.
    */
   const stillAboard = (): void => {
     const f = flying;
@@ -449,16 +460,36 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       flying = null;
       o.onFlightEnd({ cause: 'sessionLost', craftName: f.name, reason });
     };
-    on.universe.attach(f.vesselId).then(
-      (r) => {
+    const back = async (): Promise<string | null> => {
+      if (!net?.replica.island?.person(on.accountId)) {
+        const r = await on.universe.attach(f.vesselId);
+        return r.ok ? null : r.reason;
+      }
+      const r = await on.universe.enter({ kind: 'last' });
+      if (!r.ok) return r.reason;
+      if (r.say === null || (r.craft !== null && on.vesselOf(r.craft) === f.vesselId)) return null;
+      void on.universe.detach();
+      return r.say;
+    };
+    back().then(
+      (why) => {
         f.checking = false;
-        if (!r.ok) lost(r.reason);
+        if (why !== null) lost(why);
       },
       (e: unknown) => {
         f.checking = false;
         lost(words(e));
       },
     );
+  };
+
+  /** Another line: to watch, or to play. */
+  const turnTo = (only: boolean): void => {
+    watching = only;
+    flying = null;
+    close();
+    say('connecting');
+    reach();
   };
 
   // ------------------------------------------------------------------------------------------- the player
@@ -658,14 +689,16 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       }
     },
     takeBack() {
-      if (stores.link.get().state !== 'takenOver') return;
-      close();
-      say('connecting');
-      reach();
+      if (stores.link.get().state !== 'takenOver' && !watching) return;
+      turnTo(false);
+    },
+    watch() {
+      if (!watching) turnTo(true);
     },
     setHidden(on) {
       hidden = on;
-      net?.away(on);
+      if (net) net.away(on);
+      else line?.away(on);
       poller.setHidden(on);
       // (What is still under way was asked before the page was looked away from, perhaps hours ago: it is asked anew after it.)
       if (!on) void (carrying ? carrying.then(carry) : carry());

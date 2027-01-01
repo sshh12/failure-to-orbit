@@ -499,6 +499,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
    * to the craft (a pad is held for one who has not only for a while, and the craft then rolled back).
    */
   private firstLevers: 'awaited' | 'due' | 'said' = 'awaited';
+  /**
+   * The page is looked at again and its lever stands open: the server may have shut the engines meanwhile, and a hand that was not there
+   * does not light them. Until the island that is sent for it is here ('awaits') no lever goes out; with the first one in it ('came') they agree.
+   */
+  private lookedAt: 'awaits' | 'came' | null = null;
   private holdWanted: Vec3 | null = null;
   private lastControlTick = -1;
   /** When the hand was last looked at while the picture stood (`handWhileStanding`). */
@@ -869,6 +874,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.live();
     if (on) this.letGo();
     this.link.away(on);
+    if (!on && this.latched.throttle > 0) this.lookedAt = 'awaits';
+    if (!on && this.client.phase === 'online' && this.replica.islandNumber !== null && !this.ownGone) {
+      // (Nothing was said of the island meanwhile: it is on its way whole, without being asked for.)
+      const now = this.scheduler.now();
+      this.resyncStanding = { reason: 'ring', why: 'the page was hidden', atMs: now, deadlineMs: now + RESYNC_DEADLINE_MS + (this.client.clock ? this.client.clock.rttMs : 0), tries: 1 };
+    }
   }
 
   /**
@@ -924,6 +935,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const cut = this.plan.cutIn(this.view.subject(), Infinity) ?? Infinity;
     const ms = ((cut - this.stampRoom() + 1) * 1000) / (Math.max(1, this.clockNow()?.rate ?? 1) * TICKS_PER_SECOND);
     this.unseen = this.scheduler.setTimer(ms > 0 ? Math.min(ms, UNSEEN_MS) : UNSEEN_MS, () => {
+      // (The end of the burn goes over this line: a hidden page keeps it until then.)
+      this.driver.enter((s) => s.needed());
       this.advance(0);
       this.flyUnseen();
     });
@@ -1512,6 +1525,14 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const island = this.replica.island!;
     const seat = island.seatOf(this.accountId);
     if (seat !== null && seat.vesselId !== this.activeId) return;
+    if (seat !== null && this.lookedAt !== null) {
+      if (this.lookedAt === 'awaits') return;
+      this.lookedAt = null;
+      if (seat.controls.throttle === 0 && this.latched.throttle > 0) {
+        this.plan.shutLever();
+        this.latched.throttle = 0;
+      }
+    }
     // (A ship that is taken up again flies with her engines as they run, until her pilot has said otherwise.)
     if (seat !== null && this.firstLevers === 'awaited') this.latched = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate }, throttle: seat.controls.throttle };
     // (The end of a planned burn is told to the server as soon as it takes it, stamped with the tick it is due at. One that lies further
@@ -2119,7 +2140,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
    * sends the island anyway when the server kept the session: its enter answers it first).
    */
   private resyncDue(): void {
-    if ((this.ownGone && !this.watches()) || this.client.phase !== 'online' || this.replica.islandNumber === null) return;
+    if (this.ownGone && !this.watches()) {
+      // (Its island has closed: none comes, and the picture waits for none.)
+      this.resyncStanding = this.resyncKept = null;
+      return;
+    }
+    if (this.client.phase !== 'online' || this.replica.islandNumber === null) return;
     const s = this.resyncStanding;
     if (s !== null) {
       if (this.scheduler.now() < s.deadlineMs) return;
@@ -2492,6 +2518,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // down is served by it as well - the replica it was about is replaced.)
     this.resyncStanding = null;
     this.resyncKept = null;
+    // (However long there was no frame before it, this one is not old.)
+    if (this.lastAdvanceMs !== null) this.lastAdvanceMs = this.scheduler.now();
     this.near.saidAnew(this.scheduler.now());
     // (What the server said provisionally of ticks this island has not come to is taken back first: `takeBack`.)
     const back = this.takeBack(m.tick);
@@ -2509,6 +2537,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
     this.tellRate();
     this.sentHand = null;
+    if (this.lookedAt !== null) this.lookedAt = 'came';
     if (this.standsNext) this.detached = this.standsNext = false;
     this.syncRoster();
     this.countUnseen(was);

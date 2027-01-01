@@ -17,6 +17,8 @@
  *  - inputs: numbered, repeated until acknowledged within `inputRepeatMs` (InputWindow);
  *  - declared loss: a ping every `disconnect.pingInterval` when idle; no frame for `disconnect.lossTimeout`
  *    closes the socket; then attempts 0.5, 1 and 2 s apart while the seat is held, up to 15 s apart after it, with jitter;
+ *  - a page that is hidden says so, and after `AWAY_CLOSE_MS` closes its socket and tries no more until it is shown: then it
+ *    connects at once, and has its session back while the seat is held;
  *  - time sync (minimum-round-trip filter), the input margin, and the link state for the HUD.
  * A malformed or out-of-order server message is refused with a typed reason: the socket is closed and the
  * client reconnects.
@@ -100,6 +102,8 @@ const CLOCK_SAMPLES = 160;
 const LINE_FLOOR_MS = 60_000;
 /** Between two views, ms: one a second fewer than the server admits, so that two that come closer together on the way are both let through. */
 const VIEW_EVERY_MS = 1000 / (PER_SECOND.view - 1);
+/** Nobody looks at the page for so long, ms: its line is closed. A glance at a message costs no new socket, and a page forgotten in a pocket keeps no server awake. */
+const AWAY_CLOSE_MS = 60_000;
 /** Longest wait a server may ask for before a retry, ms. */
 const MAX_RETRY_AFTER_MS = 10 * 60_000;
 
@@ -140,6 +144,8 @@ export class ClientSession {
   private subscriptions: SubscribeMessage['change'] = {};
   private subscriptionsDirty = false;
   private isAway = false;
+  /** When the page was hidden, or its line was last needed since. */
+  private awayFrom = 0;
   /** The round trips of the last minute, and what the newest says of the line. */
   private lineRtts: { at: number; ms: number }[] = [];
   private line: { floorMs: number; excessMs: number } | null = null;
@@ -196,7 +202,8 @@ export class ClientSession {
   /** The earliest time `tick` has something to do (null: nothing until an event). */
   nextDeadline(): number | null {
     const d: number[] = [];
-    if (this.wakeAt !== null) d.push(this.wakeAt);
+    if (this.wakeAt !== null && !this.asleep()) d.push(this.wakeAt);
+    if (this.phase === 'online' && this.isAway && !this.queues()) d.push(this.awayFrom + AWAY_CLOSE_MS);
     if (this.transportUp()) {
       d.push(this.lastFrameAt + this.lossMs());
       d.push(this.lastSentAt + this.pingMs());
@@ -212,7 +219,7 @@ export class ClientSession {
   /** Time passes (call before every other entry point with the current time). */
   tick(nowMs: number): void {
     this.now = nowMs;
-    if (this.phase === 'backoff' && this.wakeAt !== null && nowMs >= this.wakeAt) {
+    if (this.phase === 'backoff' && this.wakeAt !== null && nowMs >= this.wakeAt && !this.asleep()) {
       this.wakeAt = null;
       this.open();
       return;
@@ -223,6 +230,11 @@ export class ClientSession {
     if (nowMs >= this.lastFrameAt + this.lossMs()) {
       // Declared loss (U16): nothing for lossTimeout.
       this.dropTransport(CLOSE.lost, 'no frame for the loss timeout');
+      return;
+    }
+    if (this.phase === 'online' && this.asleep()) {
+      // (Without a `bye`: the seat is held as after any loss.)
+      this.dropTransport(CLOSE.normal, 'nobody is looking');
       return;
     }
     // Time-sync probes run on their own timer, whatever else is sent (a pilot at 30 Hz still syncs).
@@ -296,8 +308,30 @@ export class ClientSession {
   away(on: boolean): void {
     if (this.isAway === on) return;
     this.isAway = on;
+    this.awayFrom = this.now;
     if (this.asked.kind === 'watch') return on ? this.leave('nobody is looking') : this.connect();
     if (this.phase === 'online') this.send({ type: 'away', on });
+    // (Somebody looks at it now: no wait of the attempts before counts. One the server asked for does.)
+    else if (!on && this.phase === 'backoff' && this.refusal === null) {
+      this.wakeAt = null;
+      this.attempt = 0;
+      this.open();
+    }
+  }
+
+  /** The line of a hidden page is needed for something that is still to be said: the time it is kept counts from here. */
+  needed(): void {
+    this.awayFrom = this.now;
+  }
+
+  /** Whoever stands in a queue keeps their place in it, hidden or not. */
+  private queues(): boolean {
+    return this.launchQueue !== null || this.admissionQueue !== null;
+  }
+
+  /** The page has been hidden for long: no socket is kept or opened for it. */
+  private asleep(): boolean {
+    return this.isAway && !this.queues() && this.now >= this.awayFrom + AWAY_CLOSE_MS;
   }
 
   /** The line or the device changed. What the session is for does not. */
@@ -586,6 +620,8 @@ export class ClientSession {
       case 'entered':
         this.pending.delete(m.reqId);
         if (this.launchQueue?.reqId === m.reqId) this.launchQueue = null;
+        // (Whoever waited for it behind another page has the time to come back to it.)
+        this.needed();
         if (m.result.ok) {
           this.craftId = m.result.craft;
           this.station = m.result.station;

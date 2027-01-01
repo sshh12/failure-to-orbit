@@ -19,6 +19,7 @@ export type { Handlers } from '../link/handlers';
 export { Offsets, type Offset } from './offsets';
 export { People, type PersonEntry, type PersonSample } from '../link/people';
 export type { OwnBody } from './personRing';
-export { Viewing, WATCH_RATES } from '../link/view';
+export { WATCH_RATES } from '../link/rates';
+export { Viewing } from '../link/view';
 export { Onlooker } from './viewer';
 export { inputOfCommandEvent } from './wire';

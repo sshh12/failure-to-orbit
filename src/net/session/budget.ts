@@ -382,6 +382,10 @@ export const OUTCOME_TIER = 1e15;
 // record behind it in a wreck that offers more than the burst rate: the client's seed 1116.)
 const NEAR_DELTA = 'islandDelta:';
 const FAR_DELTA = 'islandDeltaFar:';
+/** `DownstreamBudget.ask`: the span over which a device that asked for less has no more than it asked for, s; its bucket and its structural loan, in seconds of what it asked for. */
+const ASKED_SECONDS = 10;
+const ASKED_BUCKET = 0.5;
+const ASKED_LOAN = 1.5;
 
 /**
  * WHAT OF A DOWNSTREAM BUDGET IS THE ACCOUNT'S and outlives a socket (the brief's lead note 2): the bucket, the
@@ -422,7 +426,7 @@ export class BudgetAccount {
 export class DownstreamBudget {
   readonly bytesPerSecond: number;
   readonly burstBytesPerSecond: number;
-  /** What a device asked for that takes less than the rules' sustained rate, bytes a second: it has that rate and no burst. Infinity: the rules alone. */
+  /** The sustained rate of a device that asked for less than the rules', bytes a second: it has that and no burst. Infinity: the rules alone. */
   private asked = Infinity;
   /** The ordinary burst allowance, s in any window: what the structure reserve leaves of `burstSeconds`. */
   private readonly burstSecondsMax: number;
@@ -438,11 +442,13 @@ export class DownstreamBudget {
   private readonly rateMost: number;
   private readonly rateFloor: number;
   private readonly farFloor: number;
-  /** One second of the sustained rate: the bucket's size, and the debt limit of the levels that may borrow. */
-  private readonly bucket: number;
+  /** One second of the sustained rate (less where a device asked for less: `ask`): the bucket's size, and the debt limit of the levels that may borrow. */
+  private bucket: number;
   /** THE STRUCTURAL LOAN: its cap, bytes, and what of it only a record of the own craft (with what must precede it) may draw: its last second. */
-  private readonly loanCap: number;
-  private readonly loanOwn: number;
+  private loanCap: number;
+  private loanOwn: number;
+  /** The loan the rules allow, bytes. */
+  private readonly loanMost: number;
   /** The backlog rule's time, s (`limits.downstreamOutcomeWait`). */
   private readonly outcomeWait: number;
   /** The number of the next offer (`Waiting.seq`). */
@@ -492,7 +498,8 @@ export class DownstreamBudget {
     this.rateFloor = opts.deltaRateFloor ?? d.deltaRateFloor;
     this.farFloor = opts.deltaFarRateFloor ?? d.deltaFarRateFloor;
     this.bucket = this.bytesPerSecond;
-    this.loanCap = Math.max(0, opts.structureBorrowSeconds ?? d.downstreamStructureBorrow) * this.bytesPerSecond;
+    this.loanMost = Math.max(0, opts.structureBorrowSeconds ?? d.downstreamStructureBorrow) * this.bytesPerSecond;
+    this.loanCap = this.loanMost;
     this.loanOwn = Math.min(this.loanCap, this.bucket);
     this.outcomeWait = Math.max(0, opts.outcomeWaitSeconds ?? d.downstreamOutcomeWait);
     this.acct.tokens = this.bucket;
@@ -501,9 +508,18 @@ export class DownstreamBudget {
     this.stats = { sentBytes: [0, 0, 0, 0], superseded: [0, 0, 0, 0], maxReliableWaitMs: 0, deltas: 0, deltaRateHz: 0, farDeltas: 0, outcomes: 0, pinned: 0, pinnedBytes: 0, structureReserveBytes: 0, burstSeconds: 0, framesDropped: 0, framesPinned: 0, nearDropped: 0, outcomesFromReserve: 0, outcomeReserveBytes: 0, posesWithheld: 0, stateOutcomes: 0, stateOutcomesLost: 0, outcomesDeadAtEnter: 0, ownAhead: 0, ownForced: 0, ownForcedBytes: 0, loanBytes: 0, loanPeakBytes: 0, capHeld: 0, carriedForced: 0, carriedForcedBytes: 0, records: 0, recordsPromoted: 0, positionsTaken: 0, recordsForced: 0, recordsForcedBytes: 0 };
   }
 
-  /** What the device asks for: bytes a second, and deltas a second of its island. It can take less than the rules allow, never more. */
+  /**
+   * What the device asks for: bytes a second, and deltas a second of its island. It can take less than the rules allow, never more.
+   * ONE THAT ASKED FOR LESS HAS NO MORE THAN THAT IN ANY `ASKED_SECONDS`, whatever breaks: all that it can have ahead of time (a full bucket,
+   * the debt, the loan) is small, and the sustained rate is what of its bytes that leaves. Islands sent whole are beside it, as for everybody.
+   */
   ask(bytesPerSecond: number, deltasPerSecond: number): void {
-    this.asked = bytesPerSecond < this.bytesPerSecond ? bytesPerSecond : Infinity;
+    const less = bytesPerSecond < this.bytesPerSecond;
+    this.asked = less ? bytesPerSecond * (1 - (2 * ASKED_BUCKET + ASKED_LOAN) / ASKED_SECONDS) : Infinity;
+    this.bucket = less ? bytesPerSecond * ASKED_BUCKET : this.bytesPerSecond;
+    this.loanCap = less ? Math.min(this.loanMost, bytesPerSecond * ASKED_LOAN) : this.loanMost;
+    this.loanOwn = Math.min(this.loanCap, this.bucket);
+    this.tokens = Math.min(this.tokens, this.bucket);
     this.rateTarget = Math.max(this.rateFloor, Math.min(this.rateMost, deltasPerSecond));
   }
 
@@ -519,7 +535,7 @@ export class DownstreamBudget {
 
   /** `BudgetAccount.enterWaitMs` of the account this socket spends from, with what waits here of its island. */
   enterWaitMs(nowMs: number): number {
-    return this.acct.enterWaitMs(nowMs, this.bucket, this.waitingBytes(1));
+    return this.acct.enterWaitMs(nowMs, this.bytesPerSecond, this.waitingBytes(1));
   }
 
   /** Whether the loan holds `cost` more bytes: for a record of the own craft (and what must precede it) up to the cap, for any other up to the cap less the own craft's second. */
@@ -1126,7 +1142,7 @@ export class DownstreamBudget {
 
   /** Bytes of the structure reserve left in the window. */
   structureLeft(nowMs: number): number {
-    if (this.acct.slow !== null) return 0;
+    if (this.acct.slow !== null || this.asked !== Infinity) return 0;
     const from = nowMs - this.burstWindowMs;
     this.structureDraws = this.structureDraws.filter(([at]) => at > from);
     let drawn = 0;
