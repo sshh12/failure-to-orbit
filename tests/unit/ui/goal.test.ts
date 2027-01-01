@@ -210,7 +210,7 @@ describe('where to', () => {
     const { t } = await flyInHands(defs, LANDER, PHONE);
     await t.tap('map');
     await page.frames(240);
-    await t.tap({ x: 195, y: 300 });
+    await t.tap({ x: 195, y: 340 });
     await page.frames(60);
     expect(panel()).toContain('Moon, where you pointed');
     expect(sees(row('spot reach'))).toContain('Land here');
@@ -317,7 +317,7 @@ describe('Auto', () => {
     expect(step()).toContain('Auto takes it back from here.');
     await t.tap('map');
     await page.frames(240);
-    await t.tap({ x: 195, y: 300 });
+    await t.tap({ x: 195, y: 340 });
     await page.frames(60);
     expect(panel()).toContain('Moon, where you pointed');
     await tap(on('step-auto'));
