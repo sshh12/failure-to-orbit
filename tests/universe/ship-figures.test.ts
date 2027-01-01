@@ -6,9 +6,11 @@
  * directory in its isolate, and the message is the same to the byte.
  */
 import { describe, expect, it } from 'vitest';
+import { WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { shipFiguresOf, shipIdsOf, shipsOf } from '@/universe/messages';
 import { controls } from '../unit/sim-island/helpers';
+import { circular, fly, rig, ship, type Rig } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
 
 /** Ann flies a ferry under thrust in an island; her second ship, a capsule, is parked outside every island; bob's ship is not hers. */
@@ -73,4 +75,26 @@ describe('when a ship was last flown', () => {
     expect(flown()['capsule']).toBeLessThan(rg.u.wall);
     rg.host.dispose();
   }, 120_000);
+
+  /** She flies it for two minutes and leaves. When that was. */
+  const visit = (rg: Rig, id: string, warp = false): number => {
+    fly(rg, 'ann', id);
+    rg.wait(60);
+    const clock = rg.u.clocks.get(rg.u.pilots.get('ann')!.clockId!)!;
+    if (warp) expect(rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(100) }).ok).toBe(true);
+    rg.wait(60);
+    rg.u.leave('ann');
+    return rg.time.wallMs();
+  };
+
+  it('also of the one she left while time ran a hundred times as fast', async () => {
+    const rg = await rig();
+    ship(rg, 'first', 'ann', circular(rg.mu, 7_200_000, 0.5, 0, 0));
+    ship(rg, 'second', 'ann', circular(rg.mu, 9_000_000, 0.2, 1, 2));
+    const first = visit(rg, 'first');
+    rg.wait(3600);
+    const second = visit(rg, 'second', true);
+    rg.wait(600);
+    expect(Object.fromEntries(shipsOf(rg.u, 'ann', []).ships.map((s) => [s.vesselId, s.lastFlownWallMs]))).toEqual({ first, second });
+  });
 });
