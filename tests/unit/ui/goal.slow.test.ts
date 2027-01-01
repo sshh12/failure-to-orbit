@@ -35,7 +35,7 @@ it.each(['Auto', 'Guide me'])('brings the crew down when the climb is broken off
     expect(step()).toContain('GUIDE');
   }
   const before = up();
-  await page.key('Backspace');
+  await page.key('Backspace', 60);
   await seconds(1);
   expect(step()).toBe('');
   expect(sees(AUTO)).toContain('Take the controls');

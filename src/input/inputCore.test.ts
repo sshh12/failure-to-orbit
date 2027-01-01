@@ -103,6 +103,20 @@ describe('a ship under the hands', () => {
     q.down('ShiftLeft');
     expect([1, 2, 3, 4].some(() => q.frame().grabs)).toBe(true);
   });
+
+  it('asks a pilot of the page for the lever with every press of its key, and once however long it is held', () => {
+    const p = new AtPage('rocket');
+    p.planned();
+    p.wait(0.5);
+    const grabs = (): number => {
+      p.down('KeyZ');
+      const held = Array.from({ length: 20 }, () => p.frame().grabs);
+      p.up('KeyZ');
+      for (let i = 0; i < 5; i++) p.frame();
+      return held.filter(Boolean).length;
+    };
+    expect([grabs(), grabs()]).toEqual([1, 1]);
+  });
 });
 
 describe('another place under the hands', () => {

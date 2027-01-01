@@ -168,6 +168,8 @@ interface Channel {
   driver: Driver;
   way: number;
   taken: boolean;
+  /** When a key last moved it. */
+  keyedAt: number;
 }
 
 interface Waiting {
@@ -197,6 +199,7 @@ const newChannel = (def: ChannelDef, group: number, value: number, over: Partial
   driver: 'hand',
   way: 0,
   taken: false,
+  keyedAt: -Infinity,
   ...over,
 });
 
@@ -213,6 +216,8 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   let turned = 0;
   let device = first;
   let now = 0;
+  /** When the last frame was. */
+  let last = 0;
   let bornAt = -Infinity;
   let channels: Channel[] = [];
   let groups: { over: number; taken: boolean }[] = [];
@@ -461,6 +466,11 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   const push = (c: Channel, b: BoundChannel, d: Device, by: number): void => {
     if (by === 0) return;
     c.way += by;
+    if (d === 'keys') {
+      // (A key pressed anew is a hand anew: who was asked whether they mean it says so with the next press, however soon.)
+      if (c.keyedAt < last) c.taken = false;
+      c.keyedAt = now;
+    }
     // (Under an assist it often still stands where the hand left it: then a push only goes on.)
     if (d === 'keys' || Math.abs(c.way) >= LEVER_EDGE || (c.driver === 'assist' && steps(c) === c.sent)) take(c);
     const least = c.def.range === 'signed' ? -1 : 0;
@@ -644,6 +654,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   const hands: Hands = {
     update(at, next, person, taken = false) {
       const dt = clamp(at - now, 0, 0.25);
+      last = now;
       now = at;
       pointerTaken = taken;
       const m = mouse?.take() ?? NO_MOUSE;
