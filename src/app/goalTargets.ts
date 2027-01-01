@@ -101,8 +101,43 @@ function acrossOf(up: Vec3): [Vec3, Vec3] {
 }
 const aside = (up: Vec3, way: Vec3, angle: number): Vec3 => v3.normalize(v3.addScaled(v3.scale(up, Math.cos(angle)), way, Math.sin(angle)));
 
+/** How a look goes on towards the ground: by so much of its height over it, and by no less than so much of its way, and m. */
+const NEARER = 0.7;
+const ONWARD = 0.002;
+const LEAST = 0.05;
+
+/** How far along a look the ground of a body is, m, both given in the body's own axes; null: it meets none. */
+function groundAhead(terrain: TerrainAuthority, body: BodyDef, from: Vec3, look: Vec3): number | null {
+  const sea = body.ocean?.seaLevel ?? -Infinity;
+  const over = (t: number): number => {
+    const at = v3.addScaled(from, look, t);
+    const dir = v3.normalize(at);
+    // (Where no ground is here yet, the round shape of its world stands for it.)
+    return v3.len(at) - body.radius - (terrain.bodyLoaded(body.id, dir) ? Math.max(sea, terrain.stableHeightAt(body.id, dir, 0)) : 0);
+  };
+  const highest = body.radius + Math.max(0, sea, terrain.elevationRange(body.id).max);
+  const middle = -v3.dot(from, look);
+  const inside = highest ** 2 - (v3.dot(from, from) - middle ** 2);
+  if (inside < 0) return null;
+  const [start, end] = [Math.max(0, middle - Math.sqrt(inside)), middle + Math.sqrt(inside)];
+  for (let t = start, before = start; t < end; ) {
+    const height = over(t);
+    if (height <= 0) {
+      while (t - before > LEAST / 10) {
+        const half = (before + t) / 2;
+        if (over(half) > 0) before = half;
+        else t = half;
+      }
+      return t;
+    }
+    before = t;
+    t += Math.max(NEARER * height, ONWARD * (t - start), LEAST);
+  }
+  return null;
+}
+
 /** The place of a body's ground under a point of the picture, CSS px; null: nothing with ground is there. */
-export function spotUnder(s: SimSnapshot, defs: DefLibrary, camera: CameraState, x: number, y: number, width: number, height: number): Spot | null {
+export function spotUnder(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuthority, camera: CameraState, x: number, y: number, width: number, height: number): Spot | null {
   const focal = height / 2 / Math.tan(camera.fovY / 2);
   const [shiftX, shiftY] = camera.lensShift ?? [0, 0];
   const ray = v3.normalize(quat.rotate(camera.qViewToRoot, { x: (x - (width / 2) * (1 + shiftX)) / focal, y: ((height / 2) * (1 - shiftY) - y) / focal, z: -1 }));
@@ -110,16 +145,22 @@ export function spotUnder(s: SimSnapshot, defs: DefLibrary, camera: CameraState,
   for (const b of s.bodies) {
     const def = defs.bodies[b.id];
     if (!def) continue;
-    const to = v3.sub(b.rRoot, camera.positionRoot);
-    const along = v3.dot(to, ray);
-    const inside = def.radius ** 2 - (v3.dot(to, to) - along * along);
-    if (along <= 0 || inside < 0) continue;
-    const away = along - Math.sqrt(inside);
-    if (away <= 0 || away >= nearest) continue;
+    const from = v3.sub(camera.positionRoot, b.rRoot);
+    const ground = hasGround(def);
+    const away = ground ? groundAhead(terrain, def, quat.rotateInv(b.qFixedToRoot, from), quat.rotateInv(b.qFixedToRoot, ray)) : ballAhead(def.radius, from, ray);
+    if (away === null || away >= nearest) continue;
     nearest = away;
-    spot = hasGround(def) ? under(b, v3.sub(v3.scale(ray, away), to), def.radius) : null;
+    spot = ground ? under(b, v3.addScaled(from, ray, away), def.radius) : null;
   }
   return spot;
+}
+
+/** How far along a look a ball is whose middle is the origin, m; null: it is not ahead. */
+function ballAhead(radius: number, from: Vec3, look: Vec3): number | null {
+  const along = -v3.dot(from, look);
+  const inside = radius ** 2 - (v3.dot(from, from) - along ** 2);
+  const away = along - Math.sqrt(Math.max(0, inside));
+  return inside < 0 || away <= 0 ? null : away;
 }
 
 /** Where a place is on the picture, CSS px; null: not in sight. */
