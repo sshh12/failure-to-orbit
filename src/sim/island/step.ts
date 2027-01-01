@@ -87,7 +87,10 @@ export function step(island: IslandImpl): AdvanceReport {
   if (island.tick % CONTROL_TICKS === 0) terrainWork(island);
   if (island.tick % CONTROL_TICKS === 0) {
     let at: Surroundings | null = null;
-    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref, ahead) => (at ??= around(island)).later(ref, ahead), CONTROL_TICKS * dt);
+    const stations = (rec: Rec): void => stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref, ahead) => (at ??= around(island)).later(ref, ahead), CONTROL_TICKS * dt);
+    for (const rec of island.active) stations(rec);
+    // (A replica's copy shows its own machine at its stations: what an abort switched, its twin shows too.)
+    for (const s of island.shadows.values()) if (s.ok && s.tick === island.tick) stations(s.rec);
   }
   // The hold direction is the helm's: the seat of the member's pilot, members in slot order (never the order seats were made in).
   for (const rec of island.active) {

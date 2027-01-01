@@ -124,6 +124,15 @@ export function following(island: IslandImpl): boolean {
   return island.compactOutcomes && island.recordOps && island.mode === 'authoritative' && island.hook === island.pass;
 }
 
+/** What a replica makes of a member is known: its twin is, or that of the one it broke off in this step (its own is cut from that when the step is over, `followOps`). */
+export function followed(island: IslandImpl, rec: Rec): boolean {
+  for (let r: Rec | undefined = rec; r !== undefined; r = island.bornSince.find((b) => b.child === r)?.parent) {
+    const s = island.shadows.get(r);
+    if (s) return s.ok;
+  }
+  return false;
+}
+
 /** What a twin runs into is not what its member runs into (`meet`). */
 const TWIN = '~twin';
 

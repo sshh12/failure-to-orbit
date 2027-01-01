@@ -26,7 +26,7 @@ import { OUTCOME_ORDER } from './outcomes';
 import { envAt } from './reference';
 import { pushOp, reportRecords } from './report';
 import { reseat } from './seats';
-import { following, shadowFrom } from './twins';
+import { followed, following, shadowFrom } from './twins';
 import { ownersOf } from './welds';
 
 /** A part by what does not move: another blow of the tick may have changed the list it stands in. */
@@ -389,7 +389,7 @@ export function blast(island: IslandImpl, source: Rec, events: readonly SimEvent
         let list = island.pushedBy.get(source);
         if (!list) island.pushedBy.set(source, (list = []));
         list.push(other);
-        if (!island.shadows.has(other) && !island.outcomes.has(other) && island.shadows.get(source)?.ok === true) {
+        if (!island.shadows.has(other) && !island.outcomes.has(other) && followed(island, source)) {
           const s = shadowFrom(island, other, encodeMember(island, other));
           s.tick = island.tick + 1;
           s.moved = true;
