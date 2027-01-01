@@ -217,6 +217,16 @@ describe('where to', () => {
     t.game.stop();
   });
 
+  it('takes two quick taps for the way to a body, not for a place on its ground', async () => {
+    const { t } = await flyInHands(defs, LANDER, PHONE);
+    await t.tap('map');
+    await page.frames(240);
+    for (let i = 0; i < 2; i++) await t.tap({ x: 195, y: 340 });
+    await page.frames(60);
+    expect(panel()).toBe('');
+    t.game.stop();
+  });
+
   it('leaves a click on a line of the map to the map, and takes one on the ground beside it for a place', async () => {
     const { game } = await fly(defs, 'qa-lunar-orbit');
     await page.key('KeyM');

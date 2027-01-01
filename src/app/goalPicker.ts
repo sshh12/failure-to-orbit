@@ -427,13 +427,14 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const { pointer } = f.input;
     const camera = g.view?.camera;
     if (pointer.pressed) down = pointer.overUi ? null : { x: pointer.x, y: pointer.y, at: now };
-    if (pointer.doubleClick) tapped = null;
     if (pointer.released && down !== null && camera && !camera.insideVesselId) {
       const tap = Math.hypot(pointer.x - down.x, pointer.y - down.y) < TAP.px && now - down.at < TAP.ms;
       const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
       down = null;
       if (at !== null && (open || !flies())) tapped = { spot: at, at: now };
     }
+    // (Last: the second click is let go and is a double one in the same frame.)
+    if (pointer.doubleClick) tapped = null;
   };
   /** Once the map has had its look at the frame's pointer. */
   const landed = (): void => {
