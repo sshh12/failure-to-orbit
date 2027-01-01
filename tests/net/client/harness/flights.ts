@@ -19,7 +19,6 @@
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
-import { TOLERANCE } from '@/client/net/replica';
 import { createMissionPilot, type MissionPilotOptions } from '@/pilot';
 import { buildSurfaceTargets } from '@/sim/nav';
 import type { KindCounts } from './compare';
@@ -159,7 +158,8 @@ export async function fly(defs: DefLibrary, flight: FlightKind, profile: Profile
   let atChange = 0;
   let largestAtChange = 0;
   for (const c of bot.session.correctionLog) {
-    if (c.size <= TOLERANCE.position) continue;
+    // (A craft on its legs may be put right by what the rules allow there: that it came to rest is told, and never guessed.)
+    if (c.size <= c.allowed) continue;
     beyond++;
     const near = stallEnds.some((t) => c.atMs >= t - 20 && c.atMs <= t + 1000);
     if (near) continue;

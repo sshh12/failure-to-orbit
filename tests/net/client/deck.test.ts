@@ -4,17 +4,18 @@ import { type IslandOpBody, type IslandOpMessage, TICKS_PER_SECOND } from '@/cor
 import type { IslandKeyMessage } from '@/core/contracts/wire';
 import { stepsOf } from '@/core/controls/bind';
 import { Prng } from '@/core/math/hash';
-import { quat } from '@/core/math/quat';
+import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { PredictingReplica, RING_STRIDE } from '@/client/net/replica';
 import { canonicalPoseOp } from '@/net';
 import { DelayLine, roundTripProfile } from '@/net/injector/model';
 import { controlProfiles } from '@/sim/control/stations';
 import { type AdvanceReport, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
+import type { Vessel } from '@/sim/vessel';
 import { type AppliedInput, inputAckOf } from '@/universe/messages';
-import { type BoxKind, DECK, DECK_TOP, floatingHull, seenFrom, yardSetup } from '../../unit/docking/stacks';
-import { controls, input, loadLibrary, type Setup } from '../../unit/sim-island/helpers';
-import { onDeck } from '../../unit/sim-modules/roads';
+import { type BoxKind, DECK, DECK_TOP, floatingHull, yardSetup } from '../../unit/docking/stacks';
+import { controls, input, islandAt, loadLibrary, type Setup } from '../../unit/sim-island/helpers';
+import { countrySetup, onDeck, parked } from '../../unit/sim-modules/roads';
 import { form } from '../../unit/support/scene';
 import { stationsOf } from './harness/stations';
 
@@ -28,6 +29,7 @@ const CONTROL = 4;
 const OPEN = 64;
 
 let s: Setup;
+let plain: Setup;
 /** A hundred thousand tonnes with an engine on one side, so that she turns as she goes, and a deck to drive on. */
 function steamer(defs: Setup['defs']): BoxKind {
   const modules = Object.values(defs.parts).flatMap((p) => p.modules);
@@ -52,6 +54,7 @@ function steamer(defs: Setup['defs']): BoxKind {
 beforeAll(async () => {
   const defs = await loadLibrary();
   s = yardSetup(defs, { hull: steamer(defs) });
+  plain = countrySetup(defs, 'earth');
 });
 
 /** The ship on her way with a helmsman, and Eve at the wheel of a car on her deck. */
@@ -63,11 +66,32 @@ function underWay(): Island {
   say({ kind: 'command', vesselId: 'hull', command: { kind: 'stage' } });
   for (let i = 0; i < 12 * TICKS_PER_SECOND || island.tick % CONTROL !== 0; i++) island.step();
   const car = onDeck(s, island.member('hull')!.vessel, DECK_TOP, 'jeep', 0, 0);
+  return atTheWheel(island, car);
+}
+
+/** And at the wheel of one on the open plain. */
+const ashore = (): Island => atTheWheel(islandAt(plain, 'earth'), parked(plain, 'earth', 'jeep'));
+
+function atTheWheel(island: Island, car: Vessel): Island {
   island.add(car);
   const part = car.parts[0]!;
-  say({ kind: 'station', account: EVE, vesselId: 'car', craftId: null, key: { craft: 'car', part: part.instanceId }, item: part.def.form!.stations!.find((x) => x.helm)!.id, number: 1 }, EVE);
+  expect(island.applyInput(input(island.tick, { kind: 'station', account: EVE, vesselId: 'car', craftId: null, key: { craft: 'car', part: part.instanceId }, item: part.def.form!.stations!.find((x) => x.helm)!.id, number: 1 }, EVE))).toMatchObject({ accepted: true });
   for (let i = 0; i < TICKS_PER_SECOND; i++) island.step();
   return island;
+}
+
+/** What the car is driven on: where it is, how it goes and how its axes lie there. `from`: where it began, for who has no middle. */
+function onWhat(island: Island, from: Vec3): { at: Vec3; v: Vec3; q: Quat } {
+  const { vessel: car } = island.member('car')!;
+  const ship = island.member('hull')?.vessel;
+  const { q, r, v, w } = ship ? { ...ship, w: quat.rotate(ship.q, ship.w) } : { q: plain.system.orientation(island.bodyId, island.ut), r: v3.zero(), v: v3.zero(), w: plain.system.spin(island.bodyId) };
+  const at = v3.sub(quat.rotateInv(q, v3.sub(car.r, r)), from);
+  const over = v3.sub(v3.sub(car.v, v), v3.cross(w, v3.sub(car.r, r)));
+  if (ship) return { at, v: quat.rotateInv(q, over), q: quat.mul(quat.conj(q), car.q) };
+  // (East and north of where it began, on a body seen from outside.)
+  const level = (x: Vec3): Vec3 => ({ x: x.y, y: x.z, z: x.x });
+  const turned = (x: Vec3): Vec3 => level(quat.rotateInv(q, x));
+  return { at: level(at), v: turned(over), q: quat.mul({ x: -0.5, y: -0.5, z: -0.5, w: 0.5 }, quat.mul(quat.conj(q), car.q)) };
 }
 
 interface Hands { steer: number; drive: number; brake: number }
@@ -101,12 +125,15 @@ interface Way {
   speaks: number;
   /** Of the line, that a message is held up. */
   stalls?: number;
+  /** On the plain, and no ship about. */
+  ashore?: boolean;
 }
 
 /** Eve's page and the server, with a line between them that takes its time and now and then holds everything up. */
 class Drive {
-  readonly server = underWay();
-  readonly replica = new PredictingReplica(s.deps, EVE, { ringTicks: 120, tailTicks: 720, ringStride: RING_STRIDE });
+  readonly server: Island;
+  private readonly from: Vec3;
+  readonly replica: PredictingReplica;
   /** Where the page first showed the car on the deck at each control tick, and where the server has it then when nothing can change that any more. */
   readonly shown = new Map<number, Vec3>();
   readonly settled = new Map<number, Vec3>();
@@ -131,6 +158,9 @@ class Drive {
     const line = roundTripProfile(RTT, { stallChance: on.stalls ?? 0.02, stallMs: 1.25 * RTT + 33 });
     this.up = new DelayLine(line.up, on.seed);
     this.down = new DelayLine(line.down, on.seed + 1);
+    this.server = on.ashore ? ashore() : underWay();
+    this.from = on.ashore ? quat.rotateInv(plain.system.orientation(this.server.bodyId, this.server.ut), this.server.member('car')!.vessel.r) : v3.zero();
+    this.replica = new PredictingReplica((on.ashore ? plain : s).deps, EVE, { ringTicks: 120, tailTicks: 720, ringStride: RING_STRIDE });
     this.server.recordOps = true;
     this.replica.enter({ island: 1, islandId: 'i-1', epoch: 1, tick: this.server.tick }, this.server.encode());
   }
@@ -185,7 +215,7 @@ class Drive {
   }
   /** Nothing late comes back behind this any more. (What was taken back is told by the next look at the same tick: a stand of the car is settled when it is old.) */
   private past(tick: number): { tick: number; at: Vec3 } | null {
-    if (tick % CONTROL === 0) this.lately.push({ tick, at: seenFrom(this.server, 'hull', 'car') });
+    if (tick % CONTROL === 0) this.lately.push({ tick, at: onWhat(this.server, this.from).at });
     return this.lately[0] !== undefined && this.lately[0].tick <= tick - OPEN ? this.lately.shift()! : null;
   }
 
@@ -211,19 +241,18 @@ class Drive {
     const put = replica.advance(this.server.tick + LEAD, this.ms);
     expect(replica.needsResync).toBeNull();
     const island = replica.island!;
-    const [ship, car] = [island.member('hull')!.vessel, island.member('car')!.vessel];
     if (put !== null) {
       const [hers, its] = ['hull', 'car'].map((id) => put.offsets.get(id));
       // (The car's is against the deck it stands on.)
-      if (its !== undefined) expect(its.on).toBe('hull');
+      if (its !== undefined) expect(its.on).toBe(this.on.ashore ? undefined : 'hull');
       this.jumps.push({ car: v3.len(its?.move ?? v3.zero()), ship: v3.len(hers?.move ?? v3.zero()) });
     }
     const { tick } = replica;
     if (tick % CONTROL > 1) return;
-    const at = seenFrom(island, 'hull', 'car');
+    const { at, v, q } = onWhat(island, this.from);
     if (tick % CONTROL === 0 && !this.shown.has(tick)) this.shown.set(tick, at);
-    const ahead = quat.rotateInv(ship.q, quat.rotate(car.q, { x: 0, y: 1, z: 0 }));
-    const over = v3.len(v3.sub(v3.sub(car.v, ship.v), v3.cross(quat.rotate(ship.q, ship.w), v3.sub(car.r, ship.r))));
+    const ahead = quat.rotate(q, { x: 0, y: 1, z: 0 });
+    const over = v3.len(v);
     this.way += over / 30;
     if (this.hands === null) return;
     const held = sampleOf(this.hands(at, ahead, over, tick));
@@ -245,6 +274,19 @@ class Drive {
     return Math.max(0, ...[...this.settled].flatMap(([tick, p]) => (this.shown.has(tick) ? [v3.dist(p, this.shown.get(tick)!)] : [])));
   }
 }
+
+describe('a car ashore, 150 ms away', () => {
+  it('is driven for a minute and is never put right by as much as a millimetre', () => {
+    const d = new Drive({ seed: 11, speaks: 0, ashore: true });
+    d.hands = joyride(5);
+    d.run(60);
+    expect(d.way).toBeGreaterThan(100);
+    expect(d.late).toBeGreaterThan(2);
+    expect(Math.max(0, ...d.jumps.map((j) => j.car))).toBeLessThan(0.001);
+    expect(d.settled.size).toBeGreaterThan(1700);
+    expect(d.furthest).toBeLessThan(0.001);
+  });
+});
 
 describe('a car on the deck of a ship under way, 150 ms away', () => {
   it.each([0, 1, 2, 3])('is driven for a minute and is never put right by as much as a millimetre, by a server that speaks %i ticks after their step', (speaks) => {

@@ -602,7 +602,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
    * The last corrections of what was drawn, oldest first: the scheduler's time, the tick drawn, the largest
    * move of a member and the move of the pilot's own vessel, m, and what arrived (`Correction.causes`).
    */
-  readonly correctionLog: { atMs: number; tick: number; size: number; own: number; causes: readonly string[]; wreck: boolean }[] = [];
+  readonly correctionLog: { atMs: number; tick: number; size: number; allowed: number; own: number; causes: readonly string[]; wreck: boolean }[] = [];
   /** A request for a lower rate whose clock has not come: the display holds at the tick it was stamped with (U7). */
   private stopAt: (Asked & { tick: number }) | null = null;
   /** A rate request on its way (the same one is not sent again). */
@@ -1889,7 +1889,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (!c) return;
     const now = this.scheduler.now();
     const own = this.activeId !== null ? c.offsets.get(this.activeId) : undefined;
-    this.correctionLog.push({ atMs: now, tick: c.tick, size: c.size, own: own ? v3.len(own.move) : 0, causes: c.causes, wreck: c.vesselId !== null && c.wreck.has(c.vesselId) });
+    this.correctionLog.push({ atMs: now, tick: c.tick, size: c.size, allowed: c.allowed, own: own ? v3.len(own.move) : 0, causes: c.causes, wreck: c.vesselId !== null && c.wreck.has(c.vesselId) });
     if (this.correctionLog.length > CORRECTION_LOG) this.correctionLog.splice(0, this.correctionLog.length - CORRECTION_LOG);
     // THE WRECK IS NO CORRECTION (the lead's decision of 2026-12-03 on the crash picture): what a threshold
     // outcome of the server moved (the craft that broke, its pieces) is where the server has it, at once. It is

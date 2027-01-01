@@ -4,9 +4,10 @@
  * island and the account; nothing of it is state.
  */
 import type { FrameState, Motion } from '@/core/contracts/frames';
+import type { SupportRules } from '@/core/contracts/support';
 import type { Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import type { Island, IslandMember } from '@/sim/island';
+import { ALOFT, type Island, type IslandMember } from '@/sim/island';
 import { structureOf } from '@/sim/vessel';
 import { placed, within } from './tracks';
 
@@ -22,6 +23,8 @@ export interface Row {
   frame: string | null;
   /** It is borne by that member, and goes where that goes. (Else it only comes to it.) */
   borne: boolean;
+  /** It stands or rolls on something, were it the ground: what its driver did late the server takes back to when they did it. */
+  stands: boolean;
 }
 
 /** m, m/s, rad. */
@@ -32,8 +35,8 @@ export interface Tolerance {
 }
 /** What two machines agree on of a craft that touches nothing. */
 export const TOLERANCE: Tolerance = { position: 2e-4, velocity: 2e-4, angle: 2e-5 };
-/** And of one on its wheels or legs, or about to be, in the axes of what is under it. */
-export const ON_A_SUPPORT: Tolerance = { position: 5e-3, velocity: 2e-2, angle: 1.75e-3 };
+/** And of one on its wheels or legs, or about to be, in the axes of what is under it: the rules' (`support.tolerance`). */
+export const onASupport = ({ tolerance: t }: SupportRules): Tolerance => ({ position: t.pos, velocity: t.vel, angle: t.att });
 
 /** A craft that comes to a carrier is judged against it from here on, m from her hull. */
 const NEAR_A_CARRIER = 250;
@@ -48,7 +51,7 @@ export function classesOf(island: Island, account: string, heavy: number): Reado
     const { id } = m.vessel;
     const under = island.ridesOn(id);
     const to = under ?? comesTo(members, m, heavy);
-    rows.set(id, { cls: id === own ? 'own' : under === null ? 'free' : 'rider', frame: to, borne: under !== null });
+    rows.set(id, { cls: id === own ? 'own' : under === null ? 'free' : 'rider', frame: to, borne: under !== null, stands: under !== null || m.vessel.hold !== null || m.vessel.airborneTime <= ALOFT });
   }
   let under = own !== null ? (rows.get(own)?.borne === true ? rows.get(own)!.frame : null) : stoodOn?.kind === 'part' ? (members.find((m) => m.vessel.crafts.some((c) => c.craftId === stoodOn.craft))?.vessel.id ?? null) : null;
   for (; under !== null; under = rows.get(under)!.borne ? rows.get(under)!.frame : null) rows.get(under)!.cls = 'carrier';

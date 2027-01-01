@@ -75,8 +75,21 @@ export function thresholdWatch(island: IslandImpl): boolean {
 
 const stands = ({ hold, contact }: Vessel): boolean => hold !== null || contact.anyContact;
 
+/** How a vessel's way bends as it stands, m/s^2. What is held, or bears on something, goes on as it goes. */
+function bends(island: IslandImpl, v: Vessel): Vec3 {
+  if (stands(v)) return v3.zero();
+  const r = v3.len(v.r);
+  return v3.addScaled(quat.rotate(v.q, v.properAccel), v.r, -island.frames.base(island.bodyId).info.mu / (r * r * r));
+}
+
+/** What a speed has grown to when the way is done that it alone would take `time` for: whoever falls strikes harder than they fall now. (Who brakes may stop braking.) */
+const atTheBlow = (speed: number, gains: number, time: number): number => Math.sqrt(speed * speed + 2 * speed * Math.max(0, gains) * time);
+
 /** What a part takes without a mark, m/s. */
 const bears = (island: IslandImpl, p: PartRuntime): number => p.def.zones?.reduce((least, z) => Math.min(least, z.v0), Infinity) ?? SCRATCH * crashToleranceOf(p, island.deps.rules);
+
+/** The least that marks any part of a vessel, m/s. */
+const bearsLeast = (island: IslandImpl, v: Vessel): number => v.parts.reduce((least, p) => Math.min(least, bears(island, p)), Infinity);
 
 /** The speed a vessel can meet something at that lies `towards` it (a direction in its own axes) without a mark: its gear's, when that is down and this is a floor to it. `part`: what of it will touch; null: what reaches farthest. */
 function bearsThere(island: IslandImpl, v: Vessel, towards: Vec3, part: number | null): number {
@@ -128,6 +141,7 @@ function fallsHard(island: IslandImpl, v: Vessel, env: IslandEnv, over: Vec3, ti
   const way = back(over);
   const level = Math.sqrt(Math.max(0, v3.lenSq(over) - (v3.dot(over, v.r) / v3.len(v.r)) ** 2));
   const band = Math.max(1, v.groundClearance);
+  const pull = bends(island, v);
   const heights = (s: number): { high: number; floor: number } => {
     const at = v3.addScaled(from, way, s);
     const high = v3.len(at);
@@ -143,7 +157,8 @@ function fallsHard(island: IslandImpl, v: Vessel, env: IslandEnv, over: Vec3, ti
     left -= less;
     if (left <= 0) {
       const slope = level > 0 ? (is.floor - was.floor) / (level * dt) : 0;
-      const closing = less / dt / Math.sqrt(1 + slope * slope);
+      const lean = Math.sqrt(1 + slope * slope);
+      const closing = atTheBlow(less / dt / lean, -v3.dot(pull, v.r) / (v3.len(v.r) * lean), k * dt);
       return closing > WATCH_BLOW_FRACTION * bearsThere(island, v, quat.rotateInv(v.q, v3.scale(v.r, -1 / v3.len(v.r))), null);
     }
     was = is;
@@ -166,14 +181,14 @@ function moves(out: Motion, p: Vec3, v: Vec3, q: Parameters<typeof mat3.fromQuat
   return out;
 }
 
-/** What two bodies that go on as they go will touch each other with first, and how squarely: the normal in the first's axes and the speed along it; null: nothing within `time`. */
-function ahead(A: ColliderSet, B: ColliderSet, time: number): { normal: Vec3; closing: number; a: number; b: number } | null {
+/** What two bodies that go on as they go will touch each other with first, and how squarely: the normal in the first's axes and in the island's (`n`), the speed along it, and when; null: nothing within `time`. */
+function ahead(A: ColliderSet, B: ColliderSet, time: number): { normal: Vec3; closing: number; time: number; n: Vec3; a: number; b: number } | null {
   if (!advance(A, B, own, theirs, time, TOUCH, impact, newNear())) return null;
   const { hit, attitudeA: m } = impact;
   const normal = { x: hit.nx, y: hit.ny, z: hit.nz };
   const n = { x: m[0]! * hit.nx + m[1]! * hit.ny + m[2]! * hit.nz, y: m[3]! * hit.nx + m[4]! * hit.ny + m[5]! * hit.nz, z: m[6]! * hit.nx + m[7]! * hit.ny + m[8]! * hit.nz };
   const closing = -((theirs.vx - own.vx) * n.x + (theirs.vy - own.vy) * n.y + (theirs.vz - own.vz) * n.z);
-  return { normal, closing, a: A.pieces[hit.pieceA]!.part, b: B.pieces[hit.pieceB]!.part };
+  return { normal, closing, time: impact.t, n, a: A.pieces[hit.pieceA]!.part, b: B.pieces[hit.pieceB]!.part };
 }
 
 function runsIntoWalls(island: IslandImpl, rec: Rec, env: IslandEnv, over: Vec3, time: number): boolean {
@@ -185,6 +200,7 @@ function runsIntoWalls(island: IslandImpl, rec: Rec, env: IslandEnv, over: Vec3,
   const sq = v3.lenSq(way);
   const up = quat.rotateInv(v.q, v3.normalize(v.r));
   const footed = stands(v);
+  const pull = bends(island, v);
   for (const { blocks, centre, radius } of groundAt(island, env).solids) {
     if (v3.dist(at, centre) > radius + craft.radius + time * Math.sqrt(sq)) continue;
     for (const block of blocks) {
@@ -199,7 +215,7 @@ function runsIntoWalls(island: IslandImpl, rec: Rec, env: IslandEnv, over: Vec3,
         moves(theirs, v3.sub(f.o, v.r), f.v, f.r);
         const met = ahead(craft, shell.set, time);
         if (met === null || met.closing <= GENTLE || (footed && -v3.dot(met.normal, up) > FLOOR_LEAN)) continue;
-        if (met.closing > WATCH_BLOW_FRACTION * bearsThere(island, v, met.normal, met.a)) return true;
+        if (atTheBlow(met.closing, v3.dot(pull, met.n), met.time) > WATCH_BLOW_FRACTION * bearsThere(island, v, met.normal, met.a)) return true;
       }
     }
   }
@@ -211,6 +227,8 @@ function meeting(island: IslandImpl, a: Rec, b: Rec): { a: boolean; b: boolean }
   const [x, y] = [a.vessel, b.vessel];
   if ((x.hold !== null && y.hold !== null) || a.on === b || b.on === a) return null;
   const time = island.deps.rules.time.watchGroundTime;
+  // (What is held does not give way: whoever strikes it takes the whole blow.)
+  const share = (of: Vessel, by: Vessel): number => (by.hold !== null ? 1 : by.mp.mass / (of.mp.mass + by.mp.mass));
   const p = v3.sub(y.r, x.r);
   const u = v3.sub(y.v, x.v);
   const sq = v3.lenSq(u);
@@ -220,14 +238,27 @@ function meeting(island: IslandImpl, a: Rec, b: Rec): { a: boolean; b: boolean }
   const near = v3.len(v3.addScaled(p, u, s));
   const [A, B] = [collidersOf(x), collidersOf(y)];
   if (near > A.radius + B.radius + TOUCH || exempt(island, x.id, y.id)) return null;
+  const pull = v3.sub(bends(island, y), bends(island, x));
+  // (As fast as the two could possibly strike: wreckage that drifts apart is done with here.)
+  const most = atTheBlow(Math.sqrt(sq), v3.len(pull), time);
+  const may = { a: most * share(x, y) > WATCH_BLOW_FRACTION * bearsLeast(island, x), b: most * share(y, x) > WATCH_BLOW_FRACTION * bearsLeast(island, y) };
+  if (!may.a && !may.b) return null;
+  // Of what nobody has in hand no lever could be late: that the two come together is enough, and a field of wreckage is not swept pair by pair.
+  if (!inHand(island, a) && !inHand(island, b)) return v3.dot(p, u) < 0 ? may : null;
   moves(own, v3.zero(), x.v, x.q);
   moves(theirs, p, y.v, y.q);
   const met = ahead(A, B, time);
   if (met === null || met.closing <= GENTLE) return null;
-  const mass = x.mp.mass + y.mp.mass;
   const back = quat.rotateInv(y.q, quat.rotate(x.q, v3.neg(met.normal)));
+  const blow = atTheBlow(met.closing, -v3.dot(pull, met.n), met.time);
   return {
-    a: (met.closing * y.mp.mass) / mass > WATCH_BLOW_FRACTION * bearsThere(island, x, met.normal, met.a),
-    b: (met.closing * x.mp.mass) / mass > WATCH_BLOW_FRACTION * bearsThere(island, y, back, met.b),
+    a: blow * share(x, y) > WATCH_BLOW_FRACTION * bearsThere(island, x, met.normal, met.a),
+    b: blow * share(y, x) > WATCH_BLOW_FRACTION * bearsThere(island, y, back, met.b),
   };
+}
+
+/** Somebody holds a station of it. */
+function inHand(island: IslandImpl, { vessel: { id } }: Rec): boolean {
+  for (const seat of island.seats.values()) if (seat.vesselId === id) return true;
+  return false;
 }

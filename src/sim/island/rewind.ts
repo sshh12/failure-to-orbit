@@ -35,13 +35,11 @@ import { following, shadowFrom, shadowIs, voidShadow } from './twins';
 import { isWatched } from './watch';
 
 /** How late an input may come and still count from its stamp, ticks. */
-export const REWIND_TICKS = 60;
-/** States kept of a craft, one a control tick. */
-const KEPT = REWIND_TICKS / CONTROL_TICKS + 1;
-/** Steps one craft may take again within a control tick: a hand that sends nothing but old samples costs no more than this. */
-const MOST_STEPS = 2 * REWIND_TICKS;
+const reach = (island: IslandImpl): number => Math.round(island.deps.rules.support.rewind * TICKS_PER_SECOND);
+/** Times the whole reach that one craft may be stepped again within a control tick: a hand that sends nothing but old samples costs no more than this. */
+const MOST_REACHES = 2;
 /** A craft that left the ground this long ago is still on it: it drove over a bump, s. */
-const ALOFT = 1;
+export const ALOFT = 1;
 /** What is this near when the steps are taken again would have been met by them, m. */
 const CLEAR = 0.1;
 
@@ -152,7 +150,7 @@ export function keepForRewind(island: IslandImpl): void {
   if (t.tick !== tick - 1) forgetPast(island);
   t.tick = tick;
   for (const rec of t.pasts.keys()) if (!steered.has(rec) || t.pasts.get(rec)!.of !== rec.vessel.struct) t.pasts.delete(rec);
-  if (tick % CONTROL_TICKS === 0) for (const rec of steered) keep(t, rec, tick);
+  if (tick % CONTROL_TICKS === 0) for (const rec of steered) keep(t, rec, tick, reach(island));
   if (t.pasts.size === 0) {
     t.moments.clear();
     return;
@@ -200,10 +198,11 @@ function putBack(island: IslandImpl, rec: Rec, { state, about: then }: Kept): vo
   sunToEnv(island, rec);
 }
 
-function keep(t: Times, rec: Rec, tick: number): void {
+function keep(t: Times, rec: Rec, tick: number, reach: number): void {
   let p = t.pasts.get(rec);
   if (p === undefined) t.pasts.set(rec, (p = { of: rec.vessel.struct!, kept: [], given: [], steps: 0, at: NaN }));
-  const spare = p.kept.length >= KEPT ? p.kept.shift()!.state : undefined;
+  // (One state a control tick, and the one before the oldest stamp.)
+  const spare = p.kept.length > reach / CONTROL_TICKS ? p.kept.shift()!.state : undefined;
   p.kept.push(copyOf(rec, tick, spare));
   const first = p.kept[0]!.tick;
   while (p.given.length > 0 && p.given[0]!.tick < first) p.given.shift();
@@ -249,12 +248,12 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
   const t = times.get(island);
   const past = t?.pasts.get(rec);
   const now = island.tick;
-  if (t === undefined || past === undefined || t.tick !== now || island.midStep || island.reference !== null || past.of !== rec.vessel.struct || input.tick < now - REWIND_TICKS) return false;
+  if (t === undefined || past === undefined || t.tick !== now || island.midStep || island.reference !== null || past.of !== rec.vessel.struct || input.tick < now - reach(island)) return false;
   const start = past.kept.findLastIndex((k) => k.tick <= input.tick);
   const from = past.kept[start];
   if (from === undefined) return false;
   const steps = now - from.tick + (past.at === controlTick(now) ? past.steps : 0);
-  const ways = steps > MOST_STEPS ? null : othersSince(island, t, rec, from.tick);
+  const ways = steps > MOST_REACHES * reach(island) ? null : othersSince(island, t, rec, from.tick);
   if (ways === null) return false;
   past.at = controlTick(now);
   past.steps = steps;

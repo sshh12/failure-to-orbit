@@ -2,10 +2,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
+import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
 import { DECK_TOP, floatingHull, hullOf, yardSetup } from '../docking/stacks';
-import { onDeck } from '../sim-modules/roads';
+import { Driver, onDeck } from '../sim-modules/roads';
 import { islandAt, loadLibrary, type Setup, setup } from './helpers';
 import { block, Documents, lander, near, siteOn, withTown } from './town';
 
@@ -16,15 +17,18 @@ beforeAll(async () => {
   yard = yardSetup(lib, { hull: hullOf(1e8) });
 });
 
-/** A craft of some kind over the deck of a ship, going `way` against her (her axes, m/s). */
-function over(vehicle: string, height: number, way: Vec3): { island: Island; id: string } {
+/** A craft of some kind over the deck of a ship with somebody at its helm, going `way` against her (her axes, m/s). `borne`: its wings bear it. */
+function over(vehicle: string, height: number, way: Vec3, borne = true): { island: Island; id: string } {
   const island = floatingHull(yard, 2);
   const hull = island.member('hull')!.vessel;
   const v = onDeck(yard, hull, DECK_TOP + height, vehicle, 0, -60);
   v.v = v3.add(v.v, quat.rotate(hull.q, way));
+  if (borne) v.properAccel = quat.rotateInv(v.q, v3.scale(v3.normalize(hull.r), G0));
   island.add(v);
+  new Driver(yard, island).sit();
   return { island, id: v.id };
 }
+const MOON_G = 1.62;
 const watched = (island: Island, id: string): boolean => island.closeToOutcome(id);
 
 describe('over the deck of a ship', () => {
@@ -40,6 +44,11 @@ describe('over the deck of a ship', () => {
     const { island, id } = over('carrier-jet', 8, { x: 0, y: 60, z: -8 });
     expect(watched(island, id)).toBe(true);
     expect(watched(island, 'hull')).toBe(false);
+  });
+
+  it('one that falls out of the air is, though it comes no faster yet than the others', () => {
+    const { island, id } = over('carrier-jet', 6, { x: 0, y: 60, z: -4 }, false);
+    expect(watched(island, id)).toBe(true);
   });
 
   it('one that is two seconds and more away is not watched yet', () => {
@@ -64,6 +73,21 @@ describe('over the ground and beside a wall', () => {
     island.add(lander(s, site, 0, 0, 3 + 1.5 * speed, { x: 0, y: 0, z: -speed }));
     island.step();
     expect(watched(island, island.members[0]!.vessel.id)).toBe(is);
+  });
+
+  it.each([['stands free', false], ['is held to the ground', true]])('a lander that runs into another that %s: watched %s', (_, held) => {
+    const s = setup(lib);
+    const site = siteOn(s, 'moon');
+    const island = islandAt(s, 'moon');
+    const other = lander(s, site, 14, 0, 20, v3.zero(), 'other');
+    // (Alike, each takes half of what they meet with; an anchored one takes nothing off it.)
+    if (held) other.hold = { kind: 'fixed', frame: { kind: 'body', body: 'moon' }, p: v3.zero(), q: quat.identity(), grip: null, berth: null };
+    const comes = lander(s, site, 0, 0, 20, { x: 0.8, y: 0, z: 0 });
+    // (Both hover.)
+    for (const v of [comes, other]) v.properAccel = quat.rotateInv(v.q, v3.scale(v.r, MOON_G / v3.len(v.r)));
+    island.add(comes);
+    island.add(other);
+    expect(watched(island, 'lander')).toBe(held);
   });
 
   it('one that drifts along over the plain at any speed is not, and one that drifts at a wall is', () => {
