@@ -1,7 +1,8 @@
-/** The long way: five kilometres of road and twenty of flight on a phone's one worker. */
+/** The long way on a phone's one worker: five kilometres of road, twenty of flight, and the pads of a site one after another. */
 import { describe, expect, it } from 'vitest';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { latLonToDir } from '@/core/geo/cubeSphere';
 import { v3, type Vec3 } from '@/core/math';
 import { hasGround, ride, travel, wayOf } from './groundRide';
 
@@ -59,5 +60,37 @@ describe.skipIf(!hasGround(home))('over the ground of the home body', () => {
     const trip = await travel(await ride(defs, home), home, wayOf(defs, home, true), 250, 20_000, 150);
     console.log(`flight: ${JSON.stringify(trip)}`);
     expect(trip.holes).toBe(0);
+  }, 600_000);
+
+  it('a pad looked at from the front, then another and another: the ground is in within two and a half seconds each time', async () => {
+    const r = await ride(defs, home);
+    const { authority, ground } = r;
+    const site = Object.values(defs.sites).find((x) => x.bodyId === home.id && x.pads.length > 1)!;
+    const feet = Object.values(site.location.pads!).map((p) => latLonToDir((p.latDeg * Math.PI) / 180, (p.lonDeg * Math.PI) / 180));
+    // The planet from afar first, as a menu begins.
+    const afar = v3.scale(feet[0]!, home.radius + 8e5);
+    await r.settle(afar, v3.normalize(v3.sub(v3.scale(v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, feet[0]!)), home.radius), afar)));
+    const took: number[] = [];
+    // (Twice round, from another side: by then every place for a tile is taken.)
+    for (const [k, foot] of [...feet, ...feet].entries()) {
+      await authority.loadDisc(home.id, foot, 1500, 'pad');
+      const high = home.radius + authority.heightAt(home.id, foot);
+      const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, foot));
+      const side = v3.addScaled(v3.scale(east, Math.cos(k)), v3.cross(foot, east), Math.sin(k));
+      const eye = v3.addScaled(v3.scale(foot, high + 45), side, 110);
+      const ahead = v3.normalize(v3.sub(v3.scale(foot, high + 38), eye));
+      const under = v3.normalize(eye);
+      const places = [foot, under, v3.normalize(v3.sub(v3.scale(foot, 2), under))];
+      let frames = 0;
+      for (let all = false; !all && frames < 900; frames++) {
+        await r.frame(eye, ahead);
+        all = places.map((d) => ground.settledAt(home.id, d)).every(Boolean);
+      }
+      took.push(frames / 30);
+      // (Looked at for a while.)
+      for (let i = 0; i < 90; i++) await r.frame(eye, ahead);
+    }
+    console.log(`pads: ${took.map((t) => t.toFixed(1)).join(' ')} s`);
+    expect(Math.max(...took)).toBeLessThan(2.5);
   }, 600_000);
 });

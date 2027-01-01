@@ -16,6 +16,8 @@
     { "act": "flapsOut", "key": "BracketRight", "pad": "east", "touch": "a", "icon": "flaps", "label": "Flaps" },
     { "act": "flapsIn", "key": "BracketLeft", "pad": "leftStickClick", "touch": "sheet", "icon": "flaps", "label": "Clean" },
     { "act": "hook", "key": "KeyJ", "touch": "b", "icon": "hook", "label": "Hook", "show": "hook" },
+    { "act": "catapult", "key": "KeyK", "touch": "sheet", "icon": "port", "label": "Shuttle", "show": "hook" },
+    { "act": "launch", "key": "KeyN", "touch": "sheet", "icon": "full", "label": "Launch", "show": "hook" },
     { "act": "gear", "key": "KeyG", "pad": "dpadDown", "touch": "c", "icon": "gear", "label": "Gear", "show": "gear" },
     { "act": "engine", "key": "KeyI", "touch": "sheet", "icon": "engine", "label": "Engine" },
     { "act": "fold", "key": "KeyL", "touch": "sheet", "icon": "fold", "label": "Fold", "show": "fold" },
