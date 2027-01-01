@@ -280,7 +280,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   hook: { fields: { at: vector, pivot: vector, speed: pair, offCentre: positive } },
   wire: { fields: { from: text, to: text, runout: positive, maxForce: positive, maxEnergy: positive, reset: from0, height: positive } },
   catapult: {
-    fields: { from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0 },
+    fields: { from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0, shield: optional(text) },
   },
   launchBar: { fields: { at: vector } },
   drive: {

@@ -363,6 +363,8 @@ export interface CatapultModuleDef extends ModuleDefBase {
   jerkTime: number;
   capture: { distance: number; angleDeg: number };
   reset: number;
+  /** The joint that stands up behind whoever is on it and lies down when they are gone. */
+  shield?: string;
 }
 
 export interface CatapultModuleState {

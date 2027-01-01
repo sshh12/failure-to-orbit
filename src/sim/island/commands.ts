@@ -10,9 +10,11 @@ import { lawOf } from '../control/laws';
 import { needsHelm } from '../control/machine';
 import { showSwitches } from '../control/stations';
 import { assistView } from '../control/view';
+import { corotationVelocity } from '../frames/bodyFrames';
 import { abort as abortVessel, fireNextStage } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
 import { findPart, partKeyOf } from '../vessel/ids';
+import { devicesNear, moveShield, someoneNear } from './carriers';
 import { issue, originOf } from './divisions';
 import { afterUndocked, undockPort } from './docking';
 import type { IslandImpl } from './island';
@@ -84,6 +86,11 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
       }
       return builtPart(island, key);
     },
+    devices: (type, at, reach) => devicesNear(island, type, at, reach),
+    shield: (on, up) => moveShield(island, on, up),
+    someoneNear: (a, b, reach) => someoneNear(island, a, b, reach),
+    gravity: () => island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r),
+    air: () => corotationVelocity(v.r, island.frames.base(island.bodyId).info.spin),
     stage: () => fire(island, rec, craft, false),
     abort: () => fire(island, rec, craft, true),
     undock: (part) => undockPort(island, rec, part),

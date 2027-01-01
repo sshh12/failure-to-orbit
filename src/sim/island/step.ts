@@ -15,7 +15,7 @@ import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
 import { afterCollisions, blast, queueBlast } from './breakage';
-import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll, stood, toldWith } from './carriers';
+import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll, settleHolds, stood, toldWith } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
@@ -99,6 +99,7 @@ export function step(island: IslandImpl): AdvanceReport {
       s.seat = seatFor(island, rec);
     }
   }
+  settleHolds(island);
   layTracks(island);
   const groups = pairGroups(island);
   if (groups !== null) island.counters.contactPairs += groups.pairs.length;
