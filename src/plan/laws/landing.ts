@@ -331,7 +331,9 @@ export class Landing {
     let back = Math.min(most, evenly);
     // (With the ground this much higher than the map has it, the way ends under it: it goes on level, well over what else is not on the map.)
     const buried = this.off > look.alt;
-    const stops = s.weight + Math.max(0, -s.climb) ** 2 / (2 * Math.max(1, buried ? look.alt - GATE : STOPS_IN * look.alt));
+    // (Past the spot it is still fast and leans far: it sinks no lower than it could stand up in.)
+    const room = buried ? look.alt - GATE : past ? Math.min(STOPS_IN * look.alt, look.alt - LOWEST) : STOPS_IN * look.alt;
+    const stops = s.weight + Math.max(0, -s.climb) ** 2 / (2 * Math.max(1, room));
     let lift = 0;
     let time = 0;
     // Down first: what is left of the thrust is for the way over the ground, and a spot that is too near for it is flown past.

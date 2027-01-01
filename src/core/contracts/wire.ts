@@ -19,7 +19,7 @@ import type { DeltaPose, LaunchDelay, PadClass, WireBlob, WireThresholdOutcome }
 import type { Subscriptions } from './session';
 
 /** The version of all these bytes: what `hello` states. Two ends of different versions refuse each other. */
-export const WIRE_PROTOCOL_VERSION = 29;
+export const WIRE_PROTOCOL_VERSION = 32;
 
 /** Most numbers of the frame table of a session (`FramesMessage`). */
 export const FRAME_NUMBERS = 64;
@@ -351,6 +351,7 @@ export interface NearMessage {
 /** 68..71, down: who is near on foot or in a seat, how they move, what changed their place, and one whole person. */
 export interface PersonsMessage {
   type: 'persons';
+  /** An entry with an empty id: nobody has the slot any more. */
   entries: { slot: number; id: PersonId; account: AccountId; name: string; look: Record<string, string>; suit: string | null }[];
 }
 export interface PeopleMessage {
@@ -359,8 +360,9 @@ export interface PeopleMessage {
   /** Tick of the axis people move on (30 a second of real time, at any rate of the clock). */
   presence: number;
   /**
-   * `mode`: place in `PERSON_MODES` of src/net/codec/people.ts. `flags`: six bits. `p`: 1 mm, up to 524 m from the frame's anchor; null =
-   * in a station, and then nothing more is said. `v`: 5 cm/s, held at 12.7 m/s an axis; null = stands. `heading`, `pitch`: in
+   * `mode`: place in `PERSON_MODES` of src/net/codec/people.ts. `flags`: six bits (src/sim/person/presence.ts). `p`: 1 mm, up to 524 m from the frame's anchor; null =
+   * in a station, and then nothing more is said. `v`: how they went in the last step: they were `v`/30 back one of `presence` before;
+   * 5 cm/s, held at 12.7 m/s an axis; null = stands. `heading`, `pitch`: in
    * the steps of `Person`, to 0.35 and 1.4 degrees. `q`: only while afloat, in place of `heading`.
    */
   samples: { slot: number; frame: number; mode: number; flags: number; p: Vec3 | null; v: Vec3 | null; heading: number; pitch: number; q: Quat | null }[];

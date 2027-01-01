@@ -11,6 +11,7 @@
     { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
     { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
     { "id": "cruise", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "speed" } },
+    { "id": "follow", "does": "setPath", "arg": "path", "optional": true, "authority": "station", "predict": "now", "params": { "set": "path" } },
     { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
     { "id": "park", "does": "switch", "arg": "none", "authority": "station", "predict": "now", "params": { "channel": "park" } }
   ],

@@ -25,17 +25,20 @@ import { clamp, RAD } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { mayUse } from '@/core/rights';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
+import type { ReachInput } from '@/sim/assembly/types';
 import { type AdvanceReport, IslandEnv } from '@/sim/island';
 import { makeOrbit } from '@/sim/orbit';
+import { hipsOver } from '@/sim/person/afloat';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { bodyOf, overlap, standing, type Makers, type Standing } from '@/sim/settlement/build';
 import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
-import { advanceTo, asFilled, carryOver, jointAt, newState, openness, setDrive, type Town } from '@/sim/settlement/state';
+import { advanceTo, asFilled, carryOver, jointAt, newState, openness, setDrive, townReach, type Town } from '@/sim/settlement/state';
 import { partAt, townFrom } from '@/sim/settlement/town';
 import type { SettlementBody } from '@/sim/settlement/types';
+import { standsAt } from '@/sim/support/hold';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { accessOf, findCraft, ownersBehind, thingOf } from './access';
 import { scheduleTick } from './clock';
@@ -426,7 +429,7 @@ export class Settlements implements Settled {
   }
 
   private done({ doc, state }: Kept): SettlementOpResult {
-    return { ok: true, revision: doc.revision, seq: state?.seq ?? 0 };
+    return { ok: true, settlement: doc.id, revision: doc.revision, seq: state?.seq ?? 0 };
   }
 
   /** Past revisions from the `from`th on that nobody will ask for any more. */
@@ -544,8 +547,9 @@ export class Settlements implements Settled {
     const held = rec && rec.status !== 'tombstone' ? host.vesselOf(rec.id) : null;
     if (!rec || !held) return no('It is not there any more');
     const { vessel } = held;
-    if (vessel.anchor === null || !rec.landed) return no('It is still moving');
-    const at = vessel.anchor.rFixed;
+    const stood = standsAt(vessel);
+    if (stood === null || !rec.landed) return no('It is still moving');
+    const at = stood.p;
     // (A vessel in the way of a launch is towed off; a town cannot be.)
     if (this.byPad(rec.bodyId, at, rec.radius)) return no('Too near a launch pad: whatever stands here is in the way of every launch');
     const clear = keptClear(u, rec.bodyId, at, rec.radius);
@@ -565,7 +569,7 @@ export class Settlements implements Settled {
     if (doc === undefined) {
       const mine = rec.crafts[0]!.ownerId;
       const owner = mine !== null && u.crews.role(mine, who.accountId) !== null ? mine : who.accountId;
-      const said = this.founded(who, { op: 'found', plan: null, at: { body: rec.bodyId, ...placeUnder(at, vessel.anchor.qFixed) }, name: op.name ?? rec.crafts[0]!.name, owner }, room);
+      const said = this.founded(who, { op: 'found', plan: null, at: { body: rec.bodyId, ...placeUnder(at, stood.q) }, name: op.name ?? rec.crafts[0]!.name, owner }, room);
       if (typeof said === 'string') return no(said);
       doc = said;
     }
@@ -644,10 +648,12 @@ export class Settlements implements Settled {
 
   private move(id: PersonId, rec: PersonRec, p: Vec3, frame = rec.doc.frame): void {
     const { u } = this;
-    const doc: PersonDoc = { ...rec.doc, frame, mode: 'stand', p, v: v3.zero(), up: v3.normalize(p), hold: null };
+    const doc: PersonDoc = { ...rec.doc, frame, mode: 'stand', p, v: v3.zero(), q: null, up: v3.normalize(p), hold: null };
     u.persons.set(id, { ...rec, doc });
     const island = rec.island === null ? undefined : u.islands.get(rec.island);
-    if (island) islandInput(u, island, { ...stamp(island, this.host!.islands.get(island.id)?.island.tick), kind: 'person', account: rec.doc.account, op: { op: 'frame', frame, p, v: v3.zero() } });
+    // (An island has whoever floats by their hips, and lets them find their feet.)
+    const at = v3.addScaled(p, doc.up, hipsOver(rec.doc));
+    if (island) islandInput(u, island, { ...stamp(island, this.host!.islands.get(island.id)?.island.tick), kind: 'person', account: rec.doc.account, op: { op: 'frame', frame, p: at, v: v3.zero() } });
   }
 
   /** On the ground there; as high as `height` where the ground is not in. */
@@ -682,10 +688,10 @@ export class Settlements implements Settled {
     const full = kindOf(u, m.vehicle) === 'structure' ? null : (placeRefusal(u, k.doc.body, v3.fromTuple(m.p)) ?? slotRefusal(u, m.owner ?? who.accountId, m.vehicle));
     if (full !== null) return no(full);
     const now = this.inside(k.doc.id);
-    const vessel = vesselOf(now ? asFilled(now.town, now.state, m) : m, this.make);
+    const vessel = vesselOf(now ? asFilled(now.town, now.state, m) : m, k.doc.body, this.make);
     const { frames, terrain } = host;
     const tick = u.liveTick();
-    vessel.r = quat.rotate(frames.orientAt(k.doc.body, tick / TPS), vessel.anchor!.rFixed);
+    vessel.r = quat.rotate(frames.orientAt(k.doc.body, tick / TPS), vessel.hold!.p);
     putHeld(vessel, frames.aim(new IslandEnv(terrain, null), k.doc.body, vessel.r, tick / TPS));
     vessel.sun = frames.sunSample(k.doc.body, vessel.r, tick / TPS);
     const answer = this.commit(k, said);
@@ -1019,6 +1025,12 @@ export class Settlements implements Settled {
   hasRoom(bodyId: string, p: Vec3): boolean {
     const { person } = this.u.rules;
     return !person || !blocked(onFeet(person, p), this.modulesNear(bodyId, p, person.size.h));
+  }
+
+  rooms(craft: CraftId): ReachInput | null {
+    const on = this.u.carriers.of(craft);
+    const inside = on?.kind === 'settlement' ? this.inside(on.settlement) : null;
+    return inside && townReach(inside.town, inside.state, 'air', this.u.up);
   }
 
   /** Where a part of a module is, or one moving piece of it, now. */

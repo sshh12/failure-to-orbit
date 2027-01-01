@@ -1,8 +1,10 @@
-/** What takes a long flight to come to: a climb with a crew aboard is broken off while Auto or the guide has it, and hands that come to the lever where there is no way back. */
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+/** What takes long to come to: a climb with a crew aboard is broken off while Auto or the guide has it, hands come to the lever where there is no way back, and a way is worked out for seconds. */
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { ThreadWorker } from '../../support/threadWorker';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
-import { AUTO, fly, flyInHands, GUIDE, on, orbit, page, row, sees, tap, type Flight } from './goalPage';
+import { AUTO, find, fly, flyInHands, GUIDE, on, orbit, page, row, sees, tap, type Flight } from './goalPage';
 
 vi.mock('@/terrain', async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -93,3 +95,56 @@ it('asks a thumb at the lever twice as well', async () => {
   expect(step()).toContain('You have the ship.');
   t.game.stop();
 }, 120_000);
+
+describe('a way that takes seconds to work out', () => {
+  /** Asks for an orbit of the Earth far beyond the Moon, over the Moon. */
+  async function far(Worker: unknown): Promise<Flight> {
+    vi.stubGlobal('Worker', Worker);
+    vi.stubGlobal('crossOriginIsolated', true);
+    const flight = await fly(defs, 'qa-powered-descent');
+    await tap(AUTO);
+    const [, highest] = page.uiRoot.querySelectorAll(`[data-row="body earth orbit"] input`);
+    highest!.value = '637000';
+    page.send(highest!, 'change');
+    await tap(orbit('earth'));
+    return flight;
+  }
+  const way = (): string => sees('.goal-panel');
+
+  it('leaves the picture and the ship going meanwhile, and Auto then flies it', async () => {
+    const { game, errors } = await far(ThreadWorker);
+    const from = game.snapshot().simUt;
+    let frames = 0;
+    while (way().includes('Working out the way') && frames < 5000) {
+      await sleep(5);
+      await page.frames(1, 5);
+      frames++;
+    }
+    expect(way()).toMatch(/About \d+ in \d+.*Climb to orbit/);
+    // (Made on the page, it would be there with the frame that began it.)
+    expect(frames).toBeGreaterThan(20);
+    expect(game.snapshot().simUt).toBeGreaterThan(from + 0.05);
+    find(on('auto'))!.click();
+    const under = /AUTO +(?!Working)\S/;
+    for (let i = 0; i < 5000 && !under.test(step()); i++) {
+      await sleep(5);
+      await page.frames(1, 5);
+    }
+    expect(step()).toMatch(under);
+    expect(errors).toEqual([]);
+    game.stop();
+  }, 120_000);
+
+  it('is worked out all the same where the worker for it does not come', async () => {
+    const { game } = await far(
+      class {
+        postMessage(): void {}
+        terminate(): void {}
+      },
+    );
+    expect(way()).toContain('Working out the way');
+    await seconds(6);
+    expect(way()).toMatch(/About \d+ in \d+.*Climb to orbit/);
+    game.stop();
+  }, 120_000);
+});

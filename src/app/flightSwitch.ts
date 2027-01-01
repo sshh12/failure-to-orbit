@@ -77,6 +77,8 @@ export function createFlightSwitch(first: FlightSession): FlightSwitch {
     },
     advance: (realDt, onControlTick) => active.advance(realDt, onControlTick),
     setControls: (inputs) => active.setControls(inputs),
+    setHands: (hands) => active.setHands(hands),
+    act: (action, arg) => active.act(action, arg),
     snapshot: () => present(active.snapshot(), true),
     peek: () => present(active.peek(), false),
     terrainPending: () => active.terrainPending(),

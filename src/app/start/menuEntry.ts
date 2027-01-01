@@ -412,6 +412,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       const { launch, ship } = meanwhile;
       if (launch || ship) {
         const craftName = ship?.name ?? launch?.request.name ?? null;
+        // (No session will come to answer it.)
+        if (launch?.practice) void practice.universe.cancelSpawn();
         turnBack();
         shell.flightEnded({ cause: 'resumeRefused', craftName, reason: why });
       }

@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, EarthworkDef, LaunchSiteDef } from '@/core/contracts/defs';
 import { WORLD_OWNER } from '@/core/contracts/ids';
+import type { FrameRef } from '@/core/contracts/frames';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { View } from '@/core/contracts/view';
 import type { TimeRequest } from '@/core/contracts/net';
@@ -10,6 +11,7 @@ import type { ServerMessage } from '@/core/contracts/wire';
 import { worldDefs, type WorldFiles } from '@/core/defs/world';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { standPerson } from '@/sim/island';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { standing as shapeOf } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
@@ -141,9 +143,15 @@ async function time(g: Game, who: string, request: TimeRequest): Promise<string 
 }
 /** Somebody walked there. */
 function walked(g: Game, who: string, at: { body: string; p: Vec3 }): void {
-  const { doc } = g.u.persons.get(who)!;
-  doc.frame = { kind: 'body', body: at.body };
-  doc.p = { ...at.p };
+  put(g, who, { kind: 'body', body: at.body }, at.p);
+}
+/** They are there: in the island they are in, and on paper. */
+function put(g: Game, who: string, frame: FrameRef, p: Vec3): void {
+  for (const { island } of g.host.islands.values()) {
+    const s = island.person(who);
+    if (s !== null) expect(standPerson(island, { ...s.person, frame, p: { ...p } })).toBe(true);
+  }
+  Object.assign(g.u.persons.get(who)!.doc, { frame: { ...frame }, p: { ...p } });
 }
 /** Where things are at home, for whoever has all the ground. */
 const everywhere = (lib: DefLibrary): WorldRoster => new WorldRoster(lib, { slot: () => null, ground: () => LEVEL, settlement: () => null });
@@ -159,10 +167,10 @@ function built(g: Game, who: string, id: string, at: { lat: number; lon: number 
   const doc = { ...craftDocOf(defs, v, 0), slot: null };
   const up = dirFromLatLon(at.lat, at.lon);
   const p = v3.scale(up, g.u.system.body(body).radius + LEVEL - shapeOf({ ...doc, p: [0, 0, 0], q: [0, 0, 0, 1] }, make).box[2]!);
-  const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, make);
+  const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, body, make);
   vessel.id = id;
   delete vessel.crafts[0]!.solo;
-  vessel.r = quat.rotate(g.host.frames.orientAt(body, g.u.liveTick() / TPS), vessel.anchor!.rFixed);
+  vessel.r = quat.rotate(g.host.frames.orientAt(body, g.u.liveTick() / TPS), vessel.hold!.p);
   g.host.enter(vessel, body, g.u.liveTick());
   const { towns } = g.a.core as unknown as { towns: Settlements };
   const answer = towns.ask(who, null, { op: 'anchor', vesselId: id, settlement: null, slot: null });
@@ -368,8 +376,7 @@ describe('one of the world\'s things', () => {
     const g = await game();
     await come(g, 'ann', { kind: 'place', place: 'quay' });
     const seat = defs.parts[defs.vehicles['rescue-boat']!.parts[0]!.def]!.form!.stations[0]!;
-    g.u.persons.get('ann')!.doc.frame = { kind: 'part', craft: 'boat#0', part: defs.vehicles['rescue-boat']!.parts[0]!.id };
-    g.u.persons.get('ann')!.doc.p = { ...v3.zero() };
+    put(g, 'ann', { kind: 'part', craft: 'boat#0', part: defs.vehicles['rescue-boat']!.parts[0]!.id }, v3.zero());
     const answer = await come(g, 'ann', { kind: 'station', craft: 'boat#0', station: seat.id });
     expect(answer).toMatchObject({ ok: false, reason: 'The boat is under way: it cannot be taken from here' });
     expect(g.u.slots.size).toBe(0);
@@ -514,7 +521,9 @@ describe('a strip', () => {
     await gone(g, 'ann');
     driven(g, 'planes#0', 20, 2000);
     await come(g, 'bob', { kind: 'place', place: 'tower' });
-    g.u.persons.get('bob')!.doc.frame = { kind: 'part', craft: 'planes#0', part: defs.vehicles['utility-plane']!.parts[0]!.id };
+    walked(g, 'bob', { body, p: pointOf(g, 'planes#0') });
+    await g.a.run(2);
+    expect(await come(g, 'bob', { kind: 'station', craft: 'planes#0' })).toMatchObject({ ok: true });
     await wait(g, 90);
     expect(rowOf(g, 'planes#0')?.id).toBe(row.id);
     expect(aside(g)).toBeLessThan(15);

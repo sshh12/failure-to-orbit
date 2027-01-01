@@ -92,12 +92,16 @@ const number = either<number>((v) => (Number.isSafeInteger(v) && Math.abs(v) < 2
 
 // --------------------------------------------------------------------------------------- acts, frames
 
+/** Most points of a way that is stated in one go. */
+const MAX_POINTS = 8;
+
 export const actionArg: Codec<ActionArg> = union<ActionArg, 'kind'>('kind', {
   none: {},
   number: { value: number },
   part: { key: partKey(said), item: opt(id) },
   partNumber: { key: partKey(said), item: opt(id), value: number },
   use: { key: partKey(said), verb: id, item: id },
+  path: { frame: frameRef(said), points: array(tuple(f64), MAX_POINTS), speeds: array(f64, MAX_POINTS) },
 });
 
 export const view: Codec<View> = union<View, 'mode'>('mode', {

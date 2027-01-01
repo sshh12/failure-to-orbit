@@ -7,28 +7,32 @@
  * CameraState it produces (FlightCameraRig.kind when it states one; otherwise the manager asks it once with
  * a zero-time update): kind 'map' rigs are reached with M, every other rig is part of the C cycle.
  *
- * Blend: at the switch the presented camera is frozen relative to the active vessel (fixed in the vessel
- * frame for an interior view, translated with the vessel's centre of mass otherwise) and the new rig is
- * activated with it. The output is then a log-polar interpolation about the vessel's centre of mass: the
+ * Blend: from the switch on the presented camera is carried along with the vessel the view follows (rigidly for an
+ * interior view, with its centre of mass otherwise), or with what whoever looks stands on or sits in when the view was
+ * theirs, and the new rig is activated with it. Between two views of the viewer's own (their eyes, over their
+ * shoulder, their seat) the eye goes straight. Every other output is a log-polar interpolation about the vessel's
+ * centre of mass, or about the viewer's eye when no vessel is followed: the
  * direction is slerped and the log of the distance interpolated, which keeps a 2 m cockpit -> 40 m chase move
  * and a 40 m chase -> 20,000 km map move equally smooth. The weight follows smoothBlend (all derivatives zero
  * at both ends): no step at the start or the end of a blend. mode / kind / insideVesselId switch at the
- * midpoint; between an interior and an exterior view where the eye leaves or reaches its seat
+ * midpoint; between a view from inside and any other where the eye leaves or reaches its seat
  * (`presentedEnd`), so audio, HUD and exposure metering change when the eye passes the hull.
  */
 import type { AudioListener } from '@/core/contracts/audio';
 import type { ButtonAction } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { CameraInput, CameraRig, CameraState, LodObserver, ViewKind, ViewMode } from '@/core/contracts/render';
-import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { Pose } from '@/core/contracts/frames';
+import type { SimSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { observeFrame, rebaseHeldAt, rebaseSnapshot } from '@/core/access/frameAccess';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { FrameEpochTracker, rebasePoint } from '@/core/math/frame';
-import { quat, type Quat } from '@/core/math/quat';
+import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { slerpDir, smoothBlend, vesselComRoot, ZERO_CAMERA_INPUT } from './cameraMath';
-import { buildAudioListener, buildLodObservers } from './listener';
+import { buildAudioListener, buildLodObservers, type AirOfBody } from './listener';
+import { carriedWithViewer } from './looker';
 
 export const VIEW_BLEND_SECONDS = 0.6;
 
@@ -38,6 +42,13 @@ export const VIEW_BLEND_SECONDS = 0.6;
  * frames of the 0.6 s blend).
  */
 export const VIEW_BLEND_AT_SEAT = 1e-3;
+
+/** Between two views of the viewer's own that are further apart than this, m, they were put somewhere else: the view cuts. */
+const STRAIGHT = 30;
+
+/** The modes a scheme's name of a rig stands for, best first; a name that is not here is a mode. A cabin with a layout of its own is looked at from its couch. */
+const MODES_OF: Readonly<Record<string, readonly string[]>> = { eyes: ['cockpit', 'eyes'], port: ['docking'] };
+const modesOf = (rig: string): readonly string[] => MODES_OF[rig] ?? [rig];
 
 /**
  * Which end of a blend the presented camera's mode, kind and insideVesselId are taken from at the blend's weight `k`.
@@ -66,6 +77,8 @@ export interface ViewManagerOptions {
   blendSeconds?: number;
   /** Used for the LOD observer altitude of vessels other than the active one. */
   terrain?: TerrainProvider;
+  /** What the ears are in while no vessel is in view; absent: no air. */
+  air?: AirOfBody;
 }
 
 export interface ViewFrame {
@@ -89,18 +102,29 @@ export interface ViewManager {
   /** Switch to a rig (blended). Unknown or unavailable modes are ignored; returns whether it switched. */
   setMode(mode: ViewMode, snapshot: SimSnapshot): boolean;
   /**
+   * The views of the place the player is at now, as its scheme names their rigs, best first: C goes through these. May be said in
+   * every picture, before `update`. At another place the view goes over to the one last used at a place of these views, else to
+   * the first; a map stays open and leads back there.
+   */
+  offer(rigs: readonly string[], snapshot: SimSnapshot): void;
+  /**
    * One frame: handles 'toggleMap' / 'cycleCamera' in `pressed`, falls back to another flight view when the
    * current rig becomes unavailable, updates the rig(s) and builds the outputs.
    */
   update(snapshot: SimSnapshot, input: CameraInput, realDt: number, pressed?: ReadonlySet<ButtonAction>): ViewFrame;
 }
 
-interface Frozen {
-  kind: ViewKind;
-  /** Interior: eye and orientation in the vessel frame. Otherwise: offset from the CoM and ROOT orientation. */
-  pos: Vec3;
-  q: Quat;
+/** A view that is being left: where its eye is in ROOT, in the picture shown last, and what it was. */
+interface Leaving {
+  at: Pose;
   state: CameraState;
+  /** It goes with whoever looks and not with the craft that is followed. */
+  own: boolean;
+  /** Straight to the other: that one is the viewer's own too. */
+  straight: boolean;
+  /** The way leads to or from the map, or began as such a one and was turned back. */
+  map: boolean;
+  t: number;
 }
 
 export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerOptions): ViewManager {
@@ -121,16 +145,20 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   let lastFlightMode: ViewMode | null = null;
   /**
    * The flight view the manager had to leave for the map because no flight view was available (the viewer
-   * has no seat: every flight rig follows the active vessel). The map was not the player's choice then, so
-   * the manager goes back as soon as a flight view is available again; null while the view is where the
-   * player or the app put it.
+   * has no seat: every flight rig follows the active vessel), or for one that is none of the place's. That was not the
+   * player's choice, so the manager goes back as soon as a flight view, or one of the place's, is available again; null
+   * while the view is where the player or the app put it.
    */
   let displaced: ViewMode | null = null;
   let activated = false;
   let last: CameraState | null = null;
   let lastSnapshot: SimSnapshot | null = null;
-  /** `map`: the way leads to or from the map, or began as such a one and was turned back. */
-  let blend: { from: Frozen; t: number; map: boolean } | null = null;
+  let blend: Leaving | null = null;
+  /** The views of the place the player is at, and which of them was used last at each kind of place, both by the scheme's names. Null: nobody said. */
+  let offered: readonly string[] | null = null;
+  const used = new Map<string, string>();
+  /** The view has not gone over to those of the place yet: none of them was available. */
+  let due = false;
   /** The epoch of the ROOT frame the presented camera (`last`) and its snapshot are held in. */
   const frameEpochs = new FrameEpochTracker();
 
@@ -151,6 +179,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
     }
     const held = rebaseHeldAt(change.rebase, s.ut - lastSnapshot.ut);
     last = { ...last, positionRoot: rebasePoint(last.positionRoot, held) };
+    if (blend) blend.at = { ...blend.at, p: rebasePoint(blend.at.p, held) };
     lastSnapshot = rebaseSnapshot(lastSnapshot, held);
   };
 
@@ -167,18 +196,19 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
     return k;
   };
 
-  /** The camera relative to the vessel the view follows in the snapshot it was computed from; null without one (nothing to blend about). */
-  const freeze = (c: CameraState, s: SimSnapshot): Frozen | null => {
-    const v = followedVesselOf(s);
-    if (!v) return null;
-    if (c.kind === 'interior') {
-      return { kind: c.kind, pos: quat.rotateInv(v.q, v3.sub(c.positionRoot, v.rRoot)), q: quat.mul(quat.conj(v.q), c.qViewToRoot), state: c };
+  const isOwn = (r: CameraRig | undefined): boolean => (r as { about?: string } | undefined)?.about === 'viewer';
+  const radius = (bodyId: string): number => opts.defs.bodies[bodyId]?.radius ?? 0;
+
+  /** Where the eye of the view that is being left is one picture later; null: there is nothing left that it went with. */
+  const carry = ({ at, state, own }: Leaving, before: SimSnapshot, now: SimSnapshot): Pose | null => {
+    const was = followedVesselOf(before);
+    const is = (was && now.vessels.find((v) => v.id === was.id)) ?? followedVesselOf(now);
+    if (own || !was || !is) {
+      const c = carriedWithViewer(at, before, now, radius);
+      if (c || !was || !is) return c;
     }
-    return { kind: c.kind, pos: v3.sub(c.positionRoot, vesselComRoot(v)), q: quat.clone(c.qViewToRoot), state: c };
-  };
-  const thaw = (f: Frozen, v: VesselSnapshot): { pos: Vec3; q: Quat } => {
-    if (f.kind === 'interior') return { pos: v3.add(v.rRoot, quat.rotate(v.q, f.pos)), q: quat.mul(v.q, f.q) };
-    return { pos: v3.add(vesselComRoot(v), f.pos), q: f.q };
+    if (state.kind !== 'interior') return { p: v3.add(vesselComRoot(is), v3.sub(at.p, vesselComRoot(was))), q: at.q };
+    return { p: v3.add(is.rRoot, quat.rotate(is.q, quat.rotateInv(was.q, v3.sub(at.p, was.rRoot)))), q: quat.mul(is.q, quat.mul(quat.conj(was.q), at.q)) };
   };
 
   const switchTo = (next: ViewMode, s: SimSnapshot): boolean => {
@@ -187,20 +217,22 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
     const prevRig = byMode.get(mode);
     if (prevRig && kindOf(prevRig, s) !== 'map') lastFlightMode = mode;
     rig.activate(last, s);
-    // Freeze against the snapshot the presented camera was computed from (the vessel has moved since).
-    const from = last && lastSnapshot ? freeze(last, lastSnapshot) : null;
     const map = kindOf(rig, s) === 'map' || (prevRig !== undefined && kindOf(prevRig, s) === 'map') || (blend?.map ?? false);
-    blend = from ? { from, t: 0, map } : null;
+    blend = last ? { at: { p: last.positionRoot, q: last.qViewToRoot }, state: last, own: isOwn(prevRig), straight: isOwn(prevRig) && isOwn(rig), map, t: 0 } : null;
     mode = next;
     return true;
   };
 
-  const flightModes = (s: SimSnapshot): ViewMode[] => rigs.filter((r) => kindOf(r, s) !== 'map').map((r) => r.mode);
+  /** The mode a scheme's name of a rig stands for now; null: none that is available. */
+  const modeOf = (rig: string, s: SimSnapshot): ViewMode | null => modesOf(rig).find((m) => byMode.has(m) && available(byMode.get(m)!, s)) ?? null;
+  const placeModes = (s: SimSnapshot): ViewMode[] => (offered ?? []).flatMap((r) => modeOf(r, s) ?? []);
+  const flightModes = (s: SimSnapshot): ViewMode[] => [...new Set([...placeModes(s), ...rigs.filter((r) => kindOf(r, s) !== 'map').map((r) => r.mode)])];
 
   /** A switch the player or the app asked for: the view is then where they put it. */
   const choose = (next: ViewMode, s: SimSnapshot): boolean => {
     if (!switchTo(next, s)) return false;
     displaced = null;
+    due = false;
     return true;
   };
 
@@ -216,7 +248,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
       }
     }
     if (pressed.has('cycleCamera') && kindOf(byMode.get(mode)!, s) !== 'map') {
-      const list = flightModes(s);
+      const list = offered === null ? flightModes(s) : placeModes(s);
       const i = list.indexOf(mode);
       for (let k = 1; k <= list.length; k++) {
         const cand = list[(i + k) % list.length]!;
@@ -229,8 +261,9 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   };
 
   /**
-   * The current rig is not available. Another flight view takes over (a vessel without a cabin is seen from
-   * outside); when there is none (no seat) the map does, as a stand-in that `regain` leaves again.
+   * The current rig is not available. Another flight view takes over, one of the place's first (a vessel without a cabin is
+   * seen from outside); when there is none (no seat) the map does. The map, and a view that is none of the place's, is a
+   * stand-in that `regain` leaves again.
    */
   const fallBack = (s: SimSnapshot): void => {
     const flight = flightModes(s).find((m) => available(byMode.get(m)!, s));
@@ -238,39 +271,62 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
     if (alt === undefined) return;
     const was = mode;
     const wasFlight = kindOf(byMode.get(was)!, s) !== 'map';
-    if (switchTo(alt, s) && flight === undefined && wasFlight) displaced = was;
+    const standsIn = flight === undefined || (offered !== null && !placeModes(s).includes(alt));
+    if (switchTo(alt, s) && standsIn && wasFlight) displaced ??= was;
   };
 
-  /** Back from the stand-in map to the flight view that was left (or another one) once a seat is there again. */
+  /** Back from the stand-in to the flight view that was left (or another one) once a seat, or the place's view, is there again. */
   const regain = (s: SimSnapshot): void => {
     if (displaced === null) return;
-    if (kindOf(byMode.get(mode)!, s) !== 'map') {
+    const onMap = kindOf(byMode.get(mode)!, s) === 'map';
+    if (!onMap && placeModes(s).includes(mode)) {
       displaced = null;
       return;
     }
-    const back = [displaced, ...flightModes(s)].find((m) => byMode.has(m) && available(byMode.get(m)!, s));
+    const back = [displaced, ...(onMap ? flightModes(s) : placeModes(s))].find((m) => byMode.has(m) && available(byMode.get(m)!, s));
     if (back !== undefined && switchTo(back, s)) displaced = null;
   };
 
-  const mix = (from: Frozen, to: CameraState, k: number, v: VesselSnapshot): CameraState => {
-    const a = thaw(from, v);
-    const pivot = vesselComRoot(v);
-    const ra = v3.sub(a.pos, pivot);
-    const rb = v3.sub(to.positionRoot, pivot);
+  /** At another place: over to its views. */
+  const arrive = (s: SimSnapshot): void => {
+    const before = used.get(offered!.join(' '));
+    const next = (before === undefined ? null : modeOf(before, s)) ?? placeModes(s)[0];
+    due = next === undefined;
+    if (next === undefined) return;
+    if (!activated) mode = placeModes(s).includes(mode) ? mode : next;
+    else if (displaced === null && kindOf(byMode.get(mode)!, s) === 'map') lastFlightMode = next;
+    else if (next === mode || switchTo(next, s)) displaced = null;
+  };
+
+  /** The eye a share `k` of the way from one view to the other; null: there is nothing to go about. */
+  const between = (a: Vec3, b: Vec3, k: number, straight: boolean, s: SimSnapshot): Vec3 | null => {
+    if (straight) return v3.lerp(a, b, k);
+    const vessel = followedVesselOf(s);
+    const pivot = vessel ? vesselComRoot(vessel) : s.viewer?.eyeRoot.p;
+    if (!pivot) return null;
+    // (One end may stand at the viewer's eye itself: then the other says the direction, and the way out begins at no distance.)
+    const least = vessel ? 0 : 1;
+    const ra = v3.sub(a, pivot);
+    const rb = v3.sub(b, pivot);
     const la = Math.max(v3.len(ra), 1e-3);
     const lb = Math.max(v3.len(rb), 1e-3);
-    const dir = slerpDir(v3.scale(ra, 1 / la), v3.scale(rb, 1 / lb), k);
-    const dist = Math.exp(Math.log(la) + (Math.log(lb) - Math.log(la)) * k);
-    const second = presentedEnd(from.state.kind, to.kind, k) === 'to' ? to : from.state;
-    const fs = from.state;
+    const from = la > 1e-3 ? v3.scale(ra, 1 / la) : v3.normalize(rb);
+    const dir = slerpDir(from, lb > 1e-3 ? v3.scale(rb, 1 / lb) : from, k);
+    return v3.addScaled(pivot, dir, Math.exp(Math.log(la + least) + (Math.log(lb + least) - Math.log(la + least)) * k) - least);
+  };
+
+  const mix = ({ at, state: fs, straight }: Leaving, to: CameraState, k: number, s: SimSnapshot): CameraState | null => {
+    const positionRoot = between(at.p, to.positionRoot, k, straight, s);
+    if (positionRoot === null) return null;
+    const second = presentedEnd(fs.kind, to.kind, k) === 'to' ? to : fs;
     // Between a cabin and the map the eye is outside the craft for a while and not yet where a map begins: its lines over the
     // hull and its floor of the exposure wait for the map's half of the way.
     const outside = second.kind === 'map' && (fs.kind === 'interior' ? k < 0.5 : to.kind === 'interior' && k >= 0.5);
     return {
       mode: second.mode,
       kind: outside ? 'external' : second.kind,
-      positionRoot: v3.addScaled(pivot, dir, dist),
-      qViewToRoot: quat.normalize(quat.slerp(a.q, to.qViewToRoot, k)),
+      positionRoot,
+      qViewToRoot: quat.normalize(quat.slerp(at.q, to.qViewToRoot, k)),
       fovY: fs.fovY + (to.fovY - fs.fovY) * k,
       insideVesselId: second.insideVesselId,
       focusVesselId: second.focusVesselId,
@@ -301,6 +357,17 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
       followFrame(s);
       return choose(m, s);
     },
+    offer(views, s) {
+      if (offered !== null && offered.length === views.length && offered.every((r, i) => r === views[i])) return;
+      followFrame(s);
+      const onMap = activated && kindOf(byMode.get(mode)!, s) === 'map';
+      // (The view may never have got to those of the place that is left, or be a stand-in for one of them.)
+      const ofPlace = (m: ViewMode | null): string | undefined => offered?.find((r) => m !== null && modesOf(r).includes(m));
+      const had = onMap ? (ofPlace(displaced) ?? ofPlace(lastFlightMode)) : (ofPlace(mode) ?? ofPlace(displaced));
+      if (offered !== null && had !== undefined) used.set(offered.join(' '), had);
+      offered = [...views];
+      arrive(s);
+    },
     update(s, input, realDt, pressed) {
       followFrame(s);
       if (!activated) {
@@ -321,30 +388,29 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
       // The current rig can become unavailable (vessel switched to debris without a cockpit; the seat was left).
       if (!available(byMode.get(mode)!, s)) fallBack(s);
       else regain(s);
+      if (due) arrive(s);
       const rig = byMode.get(mode)!;
       const target = rig.update(s, input, realDt);
       kinds.set(rig.mode, target.kind);
       let camera = target;
-      // A blend swings about the vessel the view follows: without one (nothing is in view any more) the view cuts to the rig's.
-      const pivotVessel = blend ? followedVesselOf(s) : null;
-      if (blend && !pivotVessel) blend = null;
-      if (blend && pivotVessel) {
-        blend.t = Math.min(1, blend.t + Math.max(0, realDt) / blendSeconds);
-        camera = mix(blend.from, target, smoothBlend(blend.t), pivotVessel);
-        if (blend.t >= 1) {
-          blend = null;
-          camera = target;
-        }
+      if (blend) {
+        // A blend goes with the vessel the view follows or with the viewer: without either (nothing is in view any more) the view cuts to the rig's.
+        const at = lastSnapshot ? carry(blend, lastSnapshot, s) : null;
+        const t = Math.min(1, blend.t + Math.max(0, realDt) / blendSeconds);
+        const apart = blend.straight && at !== null && v3.dist(at.p, target.positionRoot) > STRAIGHT;
+        const mixed = at === null || apart ? null : mix({ ...blend, at }, target, smoothBlend(t), s);
+        blend = at === null || mixed === null || t >= 1 ? null : { ...blend, at, t };
+        camera = (blend && mixed) ?? target;
       }
       // An eye on its way between a craft and the map is no place to listen from: once out of the cabin the map's ears are taken,
-      // which stay where the craft was last heard from outside.
+      // which stay where the craft was last heard from outside, or in the head of somebody on foot.
       last = camera;
       lastSnapshot = s;
       return {
         camera,
         target,
         observers: buildLodObservers(opts.defs, s, camera, opts.terrain),
-        listener: buildAudioListener(opts.defs, s, blend?.map && camera.kind !== 'interior' ? { ...camera, kind: 'map' } : camera),
+        listener: buildAudioListener(opts.defs, s, blend?.map && camera.kind !== 'interior' ? { ...camera, kind: 'map' } : camera, opts.air),
       };
     },
   };

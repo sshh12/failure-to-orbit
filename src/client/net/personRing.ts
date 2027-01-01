@@ -87,6 +87,11 @@ export class PersonRing implements OwnBody {
     return f === null || k === 0 ? null : { move: v3.scale(f.move, k), turn: f.turn * k };
   }
 
+  /** They as they were a step before the last one up to a tick; null: that is not kept. */
+  before(tick: number): Person | null {
+    return this.kept.filter((k) => k.tick <= tick).at(-2)?.person ?? null;
+  }
+
   step(tick: number): void {
     this.stands(tick);
     this.fadeWith(this.at(tick)?.person.frame);

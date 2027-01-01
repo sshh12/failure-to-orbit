@@ -19,7 +19,7 @@ import { craftOf } from '../requirements';
 import { span } from '../say';
 import { INBOUND, reachOf, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No } from './rung';
-import { UNDOCK } from './stay';
+import { loose } from './stay';
 
 /** `within`: both heights at least this near to what is asked, m, for a place that takes no more. */
 type OrbitGoal = GoalOf<'orbit'> & { within?: number };
@@ -195,15 +195,8 @@ export const ORBIT: Ladder<OrbitGoal> = [
     const engine = s.stages[0];
     return engine?.lit ? coastTo(s, w, s.tick + Math.ceil((engine.fade + 2) * TICKS_PER_SECOND)) : 'done';
   },
-  (s, caps, w, _goal, began) => {
-    const frame = s.frame;
-    if (s.dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: s.dockedTo }, entry: { frame, engines: 'off' }, exit: { frame } });
-    // (One that comes down again has no time to back away, and engines that must stay on: it climbs first.)
-    const body = bodyOf(w, s.body);
-    if (body === null || apsidesOf(s, body).pe < floorOf(body.def)) return null;
-    const clear = climb(UNDOCK, s, caps, w, { kind: 'undock', own: { craft: s.craft, part: '' } }, began);
-    return clear === 'done' ? null : clear;
-  },
+  // (The ladders import each other: what another one gives is there only once all are loaded.)
+  (...at) => loose(...at),
   (s, _caps, w, { plane: of, body }) => {
     const other = typeof of === 'object' && 'of' in of ? craftOf(of.of, s) : null;
     return other && 'id' in other && w.craft(other.id, s.tick)?.body !== body ? { no: 'That craft is not in orbit there.' } : null;

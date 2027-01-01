@@ -173,7 +173,7 @@ export function composeLaunch(vehicle: VehicleDef, loads: readonly LoadRequest[]
     const back = quat.conj(hold.part.pose.rot);
     const pose = within(within(port.pose, faceToFace(hold.at, hold.face)), { rot: back, pos: v3.neg(quat.rotate(back, hold.part.pose.pos)) });
     const [craft, firstPart] = [crafts.length, parts.length];
-    links.push({ a: { craft: carrier, part: bay.port }, b: { craft, part: hold.part.id }, join: bay.join });
+    links.push({ a: { craft: carrier, part: bay.port }, b: { craft, part: hold.part.id }, join: bay.join === 'mated' ? 'stowed' : bay.join });
     const why = stand(v, name, load.resources ?? {}, pose, { by: carrier, bay: bay.id }, load.load ?? [], deep + 1);
     if (why !== null) return why;
     const kg = masses.slice(craft).reduce((a, b) => a + b, 0);

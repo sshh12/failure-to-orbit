@@ -43,7 +43,6 @@ function lander(id: string, lonDeg: number, speed: number, tick: number): Vessel
   computeMassProps(v);
   v.hold = null;
   v.surface = 'none';
-  v.anchor = null;
   applyPose(v, landedPose(s.system, 'moon', 0.67, lonDeg, v, utOfTick(tick), 0, 0.05));
   const g = s.defs.bodies['moon']!.mu / s.defs.bodies['moon']!.radius ** 2;
   v.v = v3.sub(v.v, v3.scale(v3.normalize(v.r), Math.sqrt(Math.max(0, speed * speed - 2 * g * 0.05))));
@@ -55,7 +54,7 @@ describe('the held members\' steps are counted (`heldSteps`): one per held membe
     const server = padScene(s).flight().island;
     server.recordOps = true;
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
-    expect(server.members[0]!.vessel.hold).toBe('clamps');
+    expect(server.members[0]!.vessel.hold?.kind).toBe('clamps');
     const pending: AppliedOp[] = [];
     const at0 = paths(server);
     for (let k = 0; k < TPS; k++) stepBoth(server, replica, pending);
@@ -81,7 +80,7 @@ describe('the held members\' steps are counted (`heldSteps`): one per held membe
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const pending: AppliedOp[] = [];
     for (let k = 0; k < 6 * TPS; k++) stepBoth(server, replica, pending);
-    expect(server.member('first')!.vessel.hold).toBe('asleep');
+    expect(server.member('first')!.vessel.hold?.kind).toBe('asleep');
     const radius = s.defs.bodies['moon']!.radius;
     const dLon = ((12 / (radius * Math.cos((0.67 * Math.PI) / 180))) * 180) / Math.PI;
     const add = input(server.tick, { kind: 'add', vessel: encodeVessel(lander('second', 23.47 + dLon, 2, server.tick), { defsHash: hashLibrary(s.defs) }), bornTick: server.tick, admittedFromHead: null }, 'host');
@@ -90,7 +89,7 @@ describe('the held members\' steps are counted (`heldSteps`): one per held membe
     const at = paths(server);
     for (let k = 0; k < TPS; k++) {
       stepBoth(server, replica, pending);
-      expect([server.member('first')!.vessel.hold, server.member('second')!.vessel.hold]).toEqual(['asleep', null]);
+      expect(['first', 'second'].map((id) => server.member(id)!.vessel.hold?.kind ?? null)).toEqual(['asleep', null]);
     }
     // The sleeper's step a tick in the held count, the other's in the free or the sub-stepped one (it comes down to the ground).
     const d = minus(paths(server), at);

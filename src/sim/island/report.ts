@@ -25,6 +25,7 @@ export function mergeReports(into: AdvanceReport, from: AdvanceReport): void {
   if (from.strikes) (into.strikes ??= []).push(...from.strikes);
   if (from.deeds) (into.deeds ??= []).push(...from.deeds);
   if (from.orders) (into.orders ??= []).push(...from.orders);
+  if (from.atHome) (into.atHome ??= []).push(...from.atHome);
   if (from.merged) for (const m of from.merged) (into.merged ??= []).push(m);
 }
 

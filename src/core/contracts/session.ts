@@ -13,14 +13,15 @@
 import type { ConicElements } from '../math/conic';
 import type { Vec3 } from '../math/vec3';
 import type { Access } from './assembly';
+import type { ActionArg, Controls } from './control';
 import type { ControlInputs, CommandResult, PlayerCommands } from './controls';
 import type { BodyId, DefLibrary, ScenarioDef, SiteId, VehicleId } from './defs';
 import type { AccountId, OwnerId } from './ids';
 import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, SharedShip, ShipRecord, TargetRef, UniverseRules } from './net';
 import type { Marker, Patch, SimSnapshot } from './sim';
 import type { TerrainRefusal } from './terrain';
-import type { Crew, LoadRequest } from './things';
-import type { CrewsMessage, ManageMessage } from './wire';
+import type { Crew, EnterRequest, LoadRequest } from './things';
+import type { CrewsMessage, EnteredMessage, ManageMessage } from './wire';
 
 // ------------------------------------------------------------------------------------------------ stores
 
@@ -232,6 +233,9 @@ export interface PrepareVehicleRequest {
   access: BoardAccess;
 }
 
+/** Every way into the world but a launch. */
+export type StandRequest = Exclude<EnterRequest, { kind: 'craft' }>;
+
 /** One act on a crew; `crew` null with a name: a new one. */
 export type CrewAsk = Omit<Extract<ManageMessage['ask'], { kind: 'crew' }>, 'kind'>;
 
@@ -271,7 +275,12 @@ export interface UniverseCommands {
   cancelSpawn(): Promise<CommandResult>;
   /** Take the seat of one of the account's craft. `clockId` is honoured only as rule U8b allows. */
   attach(vesselId: string, clockId?: string): Promise<SeatResult>;
-  /** Leave the seat (the flight menu states what then happens to the craft, U16). */
+  /**
+   * Come into the world on foot, or into a seat, as the request says; a launch is `spawn`. With `craft` null in the answer the player
+   * stands there and has no craft.
+   */
+  enter(request: StandRequest): Promise<EnteredMessage['result']>;
+  /** Leave the seat, or the world for whoever is on foot (the flight menu states what then happens to the craft, U16). */
   detach(): Promise<CommandResult>;
   /** Replace the given parts of the session's subscriptions; absent keys keep their value. */
   subscribe(change: Subscriptions): void;
@@ -383,6 +392,14 @@ export interface SimSession {
    */
   advance(realDt: number, onControlTick?: () => void): void;
   setControls(inputs: ControlInputs): void;
+  /**
+   * What the hands do at the place the player has, in the numbers of its profile: on foot (`UniverseRules.person.profile`) or at a
+   * station (`ViewerSnapshot.station`). They stay so until something else is said. At a station they go before `setControls`; numbers
+   * of another profile than the place's do nothing, and count when the player comes to a place that has it. Null: no hands of this kind.
+   */
+  setHands(hands: Controls | null): void;
+  /** An action of the place the player has, by its id in the profile: `use` on foot with what an `Offer` says, a switch at a station. */
+  act(action: string, arg?: ActionArg): CommandResult;
   /** Flight, target, time, port, helm and transfer commands: everything a pilot does from the seat. */
   readonly commands: PlayerCommands;
   /**

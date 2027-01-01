@@ -4,6 +4,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { FarSet, isDebris, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
+import { holdOn, landed } from '@/sim/support/hold';
 import { anyPending, structureOf, type Vessel } from '@/sim/vessel';
 import type { HostImpl } from '../host';
 import type { VesselReport } from '../islands';
@@ -19,6 +20,7 @@ import { keepRange } from './range';
 import { canBeFlown, carriersOf, inAir, rowRadius, rowState } from './states';
 import { touch } from './store';
 import { reconcile } from './transfers';
+import { besideWalkers } from './walkers';
 import { farSetOf, inOrder, protects, reportFar } from './world';
 
 /** Control-tick cadence: the report, the reservations, formation, the Reduced pieces of the clock, the range. */
@@ -96,7 +98,7 @@ export function reportOf(host: HostImpl, island: Island, m: IslandMember, replan
   const v = m.vessel;
   const s = island.stateOf(v.id)!;
   const state = rowState(host, v, island.bodyId, s.r, s.v, island.tick, carriersOf(host, island, v));
-  const free = v.hold === null;
+  const free = !landed(v);
   // Not coasting: something of its own acts on it (a stage sequence, an engine), or the air does.
   const integrated = anyPending(v) || anyEngineBurning(v) || (free && inAir(host, island.bodyId, state.r, island.ut));
   // (What integrates it, by the island's own names: nothing, or only who is near, or a run that was asked for.)
@@ -190,6 +192,8 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
       }
       if (!host.islands.has(h.id)) return;
     }
+    // (Beside whoever walks there it stays, and makes no island of its own.)
+    for (const id of besideWalkers(host, h)) keep.add(id);
     const beside = besideThoseThatStay(host, h, far, keep);
     for (const m of members.slice()) {
       const v = m.vessel;
@@ -285,7 +289,7 @@ export function partMember(host: HostImpl, h: HostedIsland, far: FarSet, m: Isla
   const state = rowState(host, v, island.bodyId, s.r, s.v, island.tick, carriersOf(host, island, v));
   const settleRow = (): void => u.rowSettled(id, island.tick, island.bodyId, state.landed, state.r, state.v, state.foot, canBeFlown(v));
   const epoch = epochOf(host, h.id);
-  if (v.hold !== null) {
+  if (landed(v)) {
     settleRow();
     ok = u.holder.toPassive(id, epoch);
   } else {
@@ -315,10 +319,9 @@ export function holdStill(host: HostImpl, h: HostedIsland, vesselIds: readonly s
   const turned = host.frames.orientAt(island.bodyId, island.ut);
   for (const id of vesselIds) {
     const v = island.member(id)!.vessel;
-    if (v.hold !== null) continue;
-    v.hold = 'asleep';
+    if (landed(v)) continue;
+    v.hold = holdOn('asleep', { kind: 'body', body: island.bodyId }, quat.rotateInv(turned, island.stateOf(id)!.r), quat.normalize(quat.mul(quat.conj(turned), v.q)));
     v.surface = 'landed';
-    v.anchor = { rFixed: quat.rotateInv(turned, island.stateOf(id)!.r), qFixed: quat.normalize(quat.mul(quat.conj(turned), v.q)) };
   }
   island.refreshSupports();
   reportStill(host, h, vesselIds);

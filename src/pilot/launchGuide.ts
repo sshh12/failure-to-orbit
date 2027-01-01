@@ -546,7 +546,9 @@ export class LaunchGuide {
   }
 
   private handsOff(s: SimSnapshot): GuideAdvice {
-    return say('turn', CLIMB, 'wait', 'Hands off', 'The path bends toward the horizon by itself. Next: the stage key when the engines stop, not before.', null, this.stagesLeft(s)[0]?.propellantFraction ?? null);
+    const { sasEnabled, sasMode } = s.readouts;
+    const why = sasEnabled && sasMode === 'prograde' ? 'The path bends toward the horizon by itself.' : 'The nose is where it belongs.';
+    return say('turn', CLIMB, 'wait', 'Hands off', `${why} Next: the stage key when the engines stop, not before.`, null, this.stagesLeft(s)[0]?.propellantFraction ?? null);
   }
 
   /** Above the thick air: nose at the pitch that brings the ship to the target altitude, until the ship is in orbit. */

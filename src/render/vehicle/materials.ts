@@ -14,13 +14,14 @@ import type { PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3Tuple } from '@/core/math';
 import base from '../../../data/defs/render/materials/base.json';
 import paints from '../../../data/defs/render/materials/paints.json';
+import people from '../../../data/defs/render/materials/people.json';
 import rockets from '../../../data/defs/render/materials/rockets.json';
-import { PAINTED } from '../shared/paint';
+import { isLaid, PAINTED, unlaid } from '../shared/paint';
 
 const T = (name: string): string => `vehicle/${name}.png`;
 
 /** The library by name. A renderer needs it before the definitions are there and in its worker, so it is part of the program; the loader reads the same files. */
-const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([...(rockets as unknown as MaterialDef[]), ...(base as unknown as MaterialDef[])].map((m) => [m.id, m]));
+const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([rockets, base, people].flatMap((of) => of as unknown as MaterialDef[]).map((m) => [m.id, m]));
 
 /** Name of a material of the library; `@slot`: a face in the colour its owner chooses; or `paint/<colour>`: a face that has it. */
 export type MatId = string;
@@ -32,7 +33,8 @@ const COLOURS: ReadonlyMap<string, MaterialDef> = new Map((paints as unknown as 
 /** Glass one looks through. A renderer that cannot show what is behind it draws it as a dark mirror, and not at all to an eye inside. */
 export const isPane = (id: MatId): boolean => id === 'glass-clear' || id === 'glass-tint';
 
-function specOf(id: MatId): MaterialDef {
+function specOf(name: MatId): MaterialDef {
+  const id = unlaid(name);
   const spec = LIBRARY.get(id.startsWith('@') ? SLOT_MATERIAL : id) ?? COLOURS.get(id);
   if (!spec) throw new Error(`vehicle materials: unknown material "${id}"`);
   return spec;
@@ -70,7 +72,7 @@ export const GRAVEL_ALBEDO_MEAN: Vec3Tuple = [0.2352, 0.1937, 0.1435];
 const cache = new Map<string, PbrMaterialDef>();
 
 export function isMatId(id: string): boolean {
-  return LIBRARY.has(id);
+  return LIBRARY.has(id) || COLOURS.has(id);
 }
 
 /** The PbrMaterialDef of a library material (one shared object per id). */
@@ -89,6 +91,7 @@ export function materialDef(id: MatId): PbrMaterialDef {
     ...(s.anisotropy !== undefined ? { anisotropy: s.anisotropy } : {}),
     ...(s.doubleSided ? { doubleSided: true } : {}),
     ...(s.alphaCutoff !== undefined ? { alphaCutoff: s.alphaCutoff } : {}),
+    ...(isLaid(id) ? { laid: true } : {}),
     ...(s.tex
       ? {
           textures: {
@@ -189,7 +192,7 @@ export function uTilesPerMetre(id: MatId): number {
   return s.tile && s.tile[0] > 0 ? 1 / s.tile[0] : 0;
 }
 
-export const MATERIAL_IDS: readonly MatId[] = [...LIBRARY.keys()];
+export const MATERIAL_IDS: readonly MatId[] = [...LIBRARY.keys(), ...COLOURS.keys()];
 
 /** Every texture file the library refers to (relative to the assets base URL). */
 export function materialTextureFiles(): string[] {

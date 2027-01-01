@@ -165,7 +165,8 @@ function checkMeaning(s: ControlScheme, p: ControlProfile | null, bad: Bad): voi
     } else if (actions.some((x) => x.id === name)) given.add(name);
     else if (word !== '' || !/^((view|time)\.[a-z]\w*|auto|still|mode\.next)$/.test(name)) bad(`the act "${a.act}" is no action and no word of the page (${whose} ${actions.map((x) => x.id).join(', ')})`);
   }
-  for (const a of actions) if (!given.has(a.id)) bad(`nothing does the action "${a.id}" of the profile "${p!.id}"`);
+  // (No key can say a way: only a plan does.)
+  for (const a of actions) if (!given.has(a.id) && a.arg !== 'path') bad(`nothing does the action "${a.id}" of the profile "${p!.id}"`);
 }
 
 /** What of a profile hands move: a flag by its own name. Not what acts or the law move, nor a direction, which the page works out. */

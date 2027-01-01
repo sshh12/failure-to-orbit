@@ -1,14 +1,14 @@
 /** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cardForThumbs, dockingForThumbs, forThumbs, thumbWords } from '@/app/thumbWords';
+import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, thumbWords, type Called } from '@/app/thumbWords';
 import type { DockingOptions } from '@/app/docking';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { numberedProfiles } from '@/core/defs/controls';
 import type { ThumbScreen } from '@/core/defs/controlsSlots';
 import { CONDITIONS } from '@/input/hands';
-import { glassOf, joinScheme } from '@/input/schemes';
+import { glassOf, joinScheme, type GlassControl } from '@/input/schemes';
 import { phoneBoxes } from '@/ui/hud/layouts/boxes';
-import { meets, placeGlass, touchBox, type Box, type PlacedItem } from '@/ui/touch/place';
+import { meets, placeGlass, touchBox, type Box, type GlassItem, type PlacedItem } from '@/ui/touch/place';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import type { HeadlessGame } from '../../support/headlessGame';
 import type { HeadlessPage } from '../../support/headlessPage';
@@ -55,7 +55,9 @@ describe.each(Object.entries(SCREENS))('the controls on %s', (_, screen) => {
   const seats = (): { name: string; placed: PlacedItem[] }[] =>
     numberedProfiles(defs).flatMap((p) => {
       const scheme = joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!);
-      return scheme.modes.map((mode) => ({ name: `${p.id}, ${mode.id}`, placed: placeGlass(glassOf(mode, new Set(CONDITIONS)), screen) }));
+      // (Held upright, Abort stands at the head.)
+      const at = (c: GlassControl): GlassItem => (c.act === 'abort' && screen.width < screen.height ? { ...c, at: 'head' } : c);
+      return scheme.modes.map((mode) => ({ name: `${p.id}, ${mode.id}`, placed: placeGlass(glassOf(mode, new Set(CONDITIONS)).map(at), screen) }));
     });
 
   it('stand clear of each other, of the edges and of the notch, none smaller than a fingertip', () => {
@@ -202,6 +204,40 @@ describe('a rocket in the hands', () => {
     t.game.stop();
   });
 
+  it('is led back from the map to a control that the map has taken off the glass', async () => {
+    const { t } = await open(PAD);
+    const guide = page!.uiRoot.querySelector('[data-testid="guide"]')!;
+    t.down(1, 'lever');
+    for (let i = 0; i < 14; i++) {
+      t.by(1, 0, -14);
+      await page!.frames(1);
+    }
+    t.up(1);
+    await page!.frames(60);
+    await t.tap('main');
+    const steered = (): boolean => /Turn|Hold ›/.test(guide.querySelector('.gkeys')!.written());
+    expect(await page!.until(steered, 3000), guide.written()).toBe(true);
+    await t.tap('map');
+    await page!.frames(60);
+    expect(guide.querySelector('.gkeys')!.written()).toBe('Tap Map');
+    expect(t.has('map', 'lead')).toBe(true);
+    await t.tap('map');
+    await page!.frames(60);
+    expect(steered()).toBe(true);
+    t.game.stop();
+  });
+
+  it('says what a hold waits for that cannot be had now', async () => {
+    const { t } = await open(PAD);
+    const ring = defs.schemes!['rocket']!.acts.find((a) => a.act === 'ring:holdMode')!.ring!;
+    const at = ring.findIndex(([, , label]) => label === 'Target');
+    const a = t.control('a')!;
+    await t.tap(a);
+    await t.tap({ x: a.x + 80 * Math.sin((2 * Math.PI * at) / ring.length), y: a.y - 80 * Math.cos((2 * Math.PI * at) / ring.length) });
+    expect(page!.uiRoot.written()).toContain('Hold › Target needs a ship as its target.');
+    t.game.stop();
+  });
+
   it('chooses a hold from the ring', async () => {
     const { t } = await open(PAD);
     const a = t.control('a')!;
@@ -278,6 +314,11 @@ describe('a rocket in the hands', () => {
 });
 
 describe('the words for thumbs', () => {
+  let called: Called;
+  beforeAll(() => {
+    called = calledIn(joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!));
+  });
+
   it('have a control on the glass, or a place behind the strip, for every press the texts of a rocket name', () => {
     const p = defs.controls!['rocket']!;
     const { bindings, placeOf } = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!))('turn');
@@ -306,17 +347,38 @@ describe('the words for thumbs', () => {
     expect(words('slide').namedIn(advice)).toEqual({ slot: 'lever', act: null, first: null });
     expect(words('turn').namedIn('Hands off.')).toBeNull();
     const card = { title: '', text: advice, tone: 'do', scope: null, action: null } as const;
-    expect(dockingForThumbs(card, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑ ↓: 0.1 to 0.3 m/s at the touch.');
+    expect(dockingForThumbs(card, called, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑ ↓: 0.1 to 0.3 m/s at the touch.');
   });
 
   it('never speak of a key', () => {
-    expect(forThumbs('Leave the stage key alone: another press would drop it.')).toBe('Leave Stage alone: another tap would drop it.');
-    expect(forThumbs('Switch the SAS on')).toBe('Switch Steady on');
-    expect(forThumbs('The SAS is off')).toBe('Steady is off');
-    expect(forThumbs('Slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.')).toBe('Slide toward the dot with Slide ← → ↑ ↓.');
-    expect(forThumbs('Short taps until the pitch beside the navball reads 45°.')).toBe('Short pushes until the pitch reads 45°.');
-    const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] });
+    expect(forThumbs('Leave the stage key alone: another press would drop it.', called)).toBe('Leave Stage alone: another tap would drop it.');
+    expect(forThumbs('Switch the SAS on', called)).toBe('Switch Steady on');
+    expect(forThumbs('The SAS is off', called)).toBe('Steady is off');
+    expect(forThumbs('Set the SAS to prograde: the nose then stays in the airflow.', called)).toBe('Set Hold to prograde: the nose then stays in the airflow.');
+    // Another craft's controls have names of their own.
+    expect(forThumbs('Leave the stage key alone.', Object.assign((act: string) => (act === 'stage' ? 'Next' : null), { held: new Set<string>() }))).toBe('Leave Next alone.');
+    expect(forThumbs('Slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.', called)).toBe('Slide toward the dot with Slide ← → ↑ ↓.');
+    expect(forThumbs('Short taps until the pitch beside the navball reads 45°.', called)).toBe('Short pushes until the pitch reads 45°.');
+    const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] }, called);
     expect(card.text).not.toMatch(/key/);
     expect(card.key).toEqual({ verb: 'Push', caps: ['Turn ↓'] });
+  });
+
+  it('say how the thing that is meant is worked here', () => {
+    const card = (text: string, cap: string): string => cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: '', text, key: { verb: 'Press', caps: [cap] }, progress: null, goals: [] }, called).text;
+    // The holds are one control, the button that keeps the ship steady another.
+    expect(card('The SAS swings it off your way to orbit.', 'Hold › Steady')).toBe('Hold swings it off your way to orbit.');
+    expect(card('The SAS has stopped the spin.', 'Steady')).toBe('Steady has stopped the spin.');
+    // One tap on Abort does nothing.
+    expect(forThumbs('Press Abort once more to do it anyway.', called)).toBe('Hold Abort down to do it anyway.');
+    expect(forThumbs('Press Stage once more to do it anyway.', called)).toBe('Tap Stage once more to do it anyway.');
+    // A pilot may have any name.
+    expect(forThumbs("SAS-1's port is closed.", called)).toBe("SAS-1's port is closed.");
+  });
+
+  it('lead to a control that the steps of a goal name and the glass has not', () => {
+    const goals = [{ id: 'g', title: 'Meet', steps: [{ text: 'Hold the key until the speed reads 5 m/s.', keys: ['Push ↑'] }, { text: 'Cut the engines.', keys: ['Thr ↓'] }] }];
+    const { steps } = cardForThumbs({ tone: 'done', heading: '', stages: [], stage: 0, title: '', text: '', key: null, progress: null, goals }, called, (cap) => (cap.startsWith('Push') ? 'Slide' : null)).goals[0]!;
+    expect(steps.map((x) => x.text)).toEqual(['Tap Slide first. Keep it pushed until the speed reads 5 m/s.', 'Cut the engines.']);
   });
 });

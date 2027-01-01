@@ -98,7 +98,7 @@ import { accessBits } from '@/core/rights';
 import { spanText } from '@/core/spans';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { controlProfiles, placesOf } from '@/sim/control/stations';
-import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
+import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import type { Vessel } from '@/sim/vessel';
@@ -117,7 +117,8 @@ import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
-import { personOf, seatsIn } from './persons';
+import { Crowd, PeopleView, type PeopleOptions, type PeopleTier } from './peopleOut';
+import { personId, personOf, seatsIn } from './persons';
 import { TPS, type Craft, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, viewOf } from './solid';
@@ -1583,12 +1584,16 @@ interface StreamFeed {
   slowCursor: number;
   /** What it looks at beside its island, and what it was told of that. */
   near: NearView;
+  /** Whom it sees, and what it was told of them. */
+  people: PeopleView;
   /** Feed lines not yet taken. */
   lines: FeedLine[];
   /** The acknowledgements not yet told, in the order the inputs came, EACH WITH THE NUMBER OF THE BATCH THAT HOLDS ITS JOURNAL ROW (`take`). */
   acks: (AppliedInput & { batch: number })[];
   /** The inputs that were told queued and are never applied, not yet handed out (`dropped`). */
   dropped: DroppedInput[];
+  /** What came of the acts that waited for their tick, not yet handed out (`pressed`, `outcomes`). */
+  outcomes: CommandOutcome[];
   marginMs: number | null;
   /** What the island said to the session and it has not taken (its events, a fate, the range's clearing), each with its place in the host's sequence. */
   said: Said[];
@@ -1675,6 +1680,7 @@ export class IslandStream implements HostListener {
     this.told = options.told;
     this.structures = new Structures(host.u.defs, (id) => host.heldAs(id));
     this.interests = new Interests(host, this.structures);
+    this.crowd = new Crowd(host, this.interests);
     host.taps.push(this);
   }
 
@@ -1699,14 +1705,16 @@ export class IslandStream implements HostListener {
     return this.port.pilots.get(who)?.kind === 'session';
   }
 
-  /** What there is to see, gathered once for every session of a pass. */
+  /** What there is to see, and who, gathered once for every session of a pass. */
   private readonly interests: Interests;
+  private readonly crowd: Crowd;
 
   private feed(accountId: string): StreamFeed {
     let f = this.feeds.get(accountId);
     if (!f) {
       const frames = new FrameTable(() => this.port.up);
-      this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames, fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, near: new NearView(this.host, this.interests, frames, accountId), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
+      const near = new NearView(this.host, this.interests, frames, accountId);
+      this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames, fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, near, people: new PeopleView(this.host, this.crowd, near, frames, accountId), lines: [], acks: [], dropped: [], outcomes: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
     }
     return f;
   }
@@ -1738,12 +1746,12 @@ export class IslandStream implements HostListener {
     return this.feed(accountId).enters;
   }
 
-  /** The sessions that follow an island: the pilots aboard its vessels, and those who watch it. */
+  /** The sessions that follow an island: the pilots aboard its vessels, whoever walks in it, and those who watch it. */
   private aboard(islandId: string): string[] {
     const rec = this.port.islands.get(islandId);
     if (!rec) return [];
     const out: string[] = [];
-    for (const p of this.port.pilots.values()) if (p.kind === 'session' && (p.vesselId !== null ? rec.vessels.has(p.vesselId) : this.watched(p.accountId) === islandId)) out.push(p.accountId);
+    for (const p of this.port.pilots.values()) if (p.kind === 'session' && (p.vesselId !== null ? rec.vessels.has(p.vesselId) : (this.walkedIn(p.accountId) ?? this.watched(p.accountId)) === islandId)) out.push(p.accountId);
     return out.sort();
   }
 
@@ -1841,6 +1849,7 @@ export class IslandStream implements HostListener {
   inputTaken(islandId: string, input: IslandInput, receipt: InputReceipt): void {
     if (!receipt.accepted) return;
     const h = this.host.islands.get(islandId);
+    if (h && input.kind === 'person') for (const f of this.feeds.values()) f.people.act(personId(input.account), h.island.tick, input.op);
     if (!h || !carriedByInput(h.island, input)) return;
     const l = this.log(islandId);
     const tick = Math.max(input.tick, h.island.tick);
@@ -1978,6 +1987,10 @@ export class IslandStream implements HostListener {
     const clock = h ? this.port.clocks.get(h.clockId) : null;
     const at = clock ? upMsAtTick(clock, stampTick) : null;
     f.marginMs = at === null ? f.marginMs : at - this.port.up;
+  }
+
+  pressed(outcome: CommandOutcome): void {
+    if (this.reads(outcome.accountId)) this.feed(outcome.accountId).outcomes.push(outcome);
   }
 
   events(source: { islandId: string | null; clockId: string; bodyId: string; tick: number; wrecked?: ReadonlySet<string> }, events: readonly SimEvent[]): void {
@@ -2220,12 +2233,18 @@ export class IslandStream implements HostListener {
     return op.body.op !== 'input' || this.commandAuthors.get(op) !== accountId;
   }
 
-  /** The island a session's pilot is in, as the host holds it, or watches (`watched`). */
+  /** The island a session's pilot is in, seated or on their feet, as the host holds it, or watches (`watched`). */
   islandOf(accountId: string): string | null {
     const pilot = this.port.pilots.get(accountId);
-    if (pilot?.vesselId == null) return this.watched(accountId);
+    if (pilot?.vesselId == null) return this.walkedIn(accountId) ?? this.watched(accountId);
     const rec = vesselOfRows(this.port.vessels, pilot.vesselId);
     return rec && rec.islandId !== null && this.host.islands.has(rec.islandId) ? rec.islandId : null;
+  }
+
+  /** The island that has somebody of the session's own on their feet. */
+  private walkedIn(accountId: string): string | null {
+    const id = this.port.persons.get(personId(accountId))?.island ?? null;
+    return id !== null && this.host.islands.get(id)?.island.person(accountId) != null ? id : null;
   }
 
   /**
@@ -2407,6 +2426,21 @@ export class IslandStream implements HostListener {
     return this.feed(accountId).near.take(this.islandOf(accountId), o);
   }
 
+  /** What is said of the people about (./peopleOut.ts). */
+  people(accountId: string, o: PeopleOptions): PeopleTier {
+    return this.feed(accountId).people.take(o);
+  }
+
+  /** Something befell somebody the session sees, and it was not told yet. */
+  peopleWait(accountId: string): boolean {
+    return this.feeds.get(accountId)?.people.waits ?? false;
+  }
+
+  /** The session's page begins anew and knows nobody. */
+  meetsAnew(accountId: string): void {
+    this.feed(accountId).people.clear();
+  }
+
   /** What the session looks at while nobody of its own is awake; somebody who is sees what surrounds them. */
   look(accountId: string, view: View): void {
     this.feed(accountId).near.look(view);
@@ -2438,6 +2472,15 @@ export class IslandStream implements HostListener {
     if (!f || f.dropped.length === 0) return [];
     const out = f.dropped;
     f.dropped = [];
+    return out;
+  }
+
+  /** What came of the account's acts that waited for their tick, since the last call, in the host's numbers. */
+  outcomes(accountId: string): CommandOutcome[] {
+    const f = this.feeds.get(accountId);
+    if (!f || f.outcomes.length === 0) return [];
+    const out = f.outcomes;
+    f.outcomes = [];
     return out;
   }
 

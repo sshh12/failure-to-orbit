@@ -70,8 +70,8 @@ function linkOf(v: Vessel, l: LinkDoc): AssemblyLink | null {
   const [a, b] = [end(l.a), end(l.b)];
   if (a < 0 || b < 0) return null;
   const { roll, join, gap } = l;
-  // (A latch says by its order who holds and who is held.)
-  if (join === 'latch') return { a, b, roll, join, gap };
+  // (A load's joint says by its order who holds and who is held.)
+  if (join === 'latch' || join === 'stowed') return { a, b, roll, join, gap };
   // (A joint is opened along the axis of its first port.)
   const opens = (p: PartRuntime): boolean => dockFace(p) !== null;
   return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -roll, join, gap } : { a, b, roll, join, gap };

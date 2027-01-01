@@ -8,7 +8,9 @@ import type { FrameRef } from '@/core/contracts/frames';
 import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import type { ReachInput } from '@/sim/assembly/types';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
+import { solesOf } from '@/sim/person/afloat';
 import { addBox, emptyBox, overlap, type Standing } from '@/sim/settlement/build';
 import { SETTLEMENT_RULES } from '@/sim/settlement/ops';
 import { pieceBox } from '@/sim/support/set';
@@ -55,6 +57,8 @@ export interface Settled {
   near(bodyId: string, at: Vec3, reach: number): readonly (Pose & { name: string; solid: Solid })[];
   /** A part of a module, or one moving piece of it; null when there is no such module. */
   frame(ref: Extract<FrameRef, { kind: 'part' }>): (Pose & { bodyId: string }) | null;
+  /** The town a module is part of, and which of its doors are shut to the air now; null when there is no such module. */
+  rooms(craft: CraftId): ReachInput | null;
 }
 
 /** An upright capsule of radius `r` about a line of length `l`, its middle `up` above the origin. */
@@ -137,19 +141,28 @@ function frameOf(host: HostImpl, ref: FrameRef): (Pose & { bodyId: string }) | n
   if (ref.kind === 'body') return { bodyId: ref.body, p: v3.zero(), q: quat.identity() };
   if (ref.kind === 'orbit') return null;
   const carrier = host.u.carriers.of(ref.craft);
-  if (carrier?.kind !== 'vessel') return carrier ? (host.settled?.frame(ref) ?? null) : null;
+  if (carrier === null) {
+    // (Of the world's things at home nobody has a row.)
+    const home = host.homes.at(ref.craft, host.u.liveTick());
+    return home && { bodyId: home.body, ...partAt(host.homes.built(ref.craft)!, ref, home) };
+  }
+  if (carrier.kind !== 'vessel') return host.settled?.frame(ref) ?? null;
   const rec = host.u.vessels.get(carrier.vesselId);
   const vessel = rec ? heldAs(host, rec.id) : null;
   if (!rec || !vessel) return null;
-  const { p, q } = poseOf(host, rec, vessel);
-  const part = vessel.parts.find((x) => x.instanceId === ref.part && vessel.crafts[x.craft]?.craftId === ref.craft);
-  return { bodyId: rec.bodyId, p: part ? v3.add(p, quat.rotate(q, part.pos)) : p, q: part ? quat.normalize(quat.mul(q, part.rot)) : q };
+  return { bodyId: rec.bodyId, ...partAt(vessel, ref, poseOf(host, rec, vessel)) };
+}
+
+function partAt(vessel: Vessel, ref: Extract<FrameRef, { kind: 'part' }>, { p, q }: Pose): Pose {
+  // (What stands at home is built as its kind is, under that kind's own name.)
+  const part = vessel.parts.find((x) => x.instanceId === ref.part && (vessel.crafts.length === 1 || vessel.crafts[x.craft]?.craftId === ref.craft));
+  return part ? { p: v3.add(p, quat.rotate(q, part.pos)), q: quat.normalize(quat.mul(q, part.rot)) } : { p, q };
 }
 
 function personAt(host: HostImpl, id: PersonId): { bodyId: string; p: Vec3; up: Vec3 } | null {
   const doc = host.u.persons.get(id)?.doc;
   const f = doc ? frameOf(host, doc.frame) : null;
-  return doc && f ? { bodyId: f.bodyId, p: v3.add(f.p, quat.rotate(f.q, doc.p)), up: quat.rotate(f.q, doc.up) } : null;
+  return doc && f ? { bodyId: f.bodyId, p: v3.add(f.p, quat.rotate(f.q, solesOf(doc))), up: quat.rotate(f.q, doc.up) } : null;
 }
 
 function personsAt(host: HostImpl, bodyId: string, at: Vec3, reach: number, everywhere: boolean, but: ReadonlySet<PersonId>): Persons[] {

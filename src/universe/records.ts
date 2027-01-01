@@ -597,7 +597,7 @@ export type Effect =
   /** Authority over a vessel moved (6.1): serialise at `tick`, the receiver acknowledges, then steps. */
   | { kind: 'handover'; vesselId: string; from: HolderRef; to: HolderRef; epoch: number; tick: number }
   /** An island must exist (a seat, a rate at or below the physics warp, an unattended run) or is gone. */
-  | { kind: 'islandOpen'; islandId: string; clockId: string; tick: number; vesselIds: string[]; reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split' }
+  | { kind: 'islandOpen'; islandId: string; clockId: string; tick: number; vesselIds: string[]; reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split' | 'walk' }
   | { kind: 'islandClosed'; islandId: string; tick: number }
   /**
    * A piece of debris is in the Reduced tier from `tick`: held by the directory, stepped by

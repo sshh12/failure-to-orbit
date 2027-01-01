@@ -6,11 +6,11 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { ModelData } from '@/core/contracts/render';
 import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { buildFarModel, type FarItem } from './farModel';
-import { buildModels, type BuiltModels, type ModelAnswer, type ModelMessage, type ModelRequest } from './modelBuild';
+import { buildModels, type BuiltModels, type ModelAnswer, type ModelMessage, type ModelRequest, type PersonRequest } from './modelBuild';
 
 export interface ModelSource {
-  /** The models of a part or a structure. Rejects with the generator's word when it cannot be built. */
-  build(request: ModelRequest): Promise<BuiltModels>;
+  /** The models of a part, a structure or an outfit. Rejects with the generator's word when it cannot be built. */
+  build(request: ModelRequest | PersonRequest): Promise<BuiltModels>;
   /** The far model of a posed craft (farModel.ts), or null when nothing of it can be seen. The items are copied. */
   buildFar(items: FarItem[]): Promise<ModelData | null>;
   /** Requests asked and not answered yet. */
@@ -28,6 +28,15 @@ export interface ModelSource {
 
 /** Main-thread time of a frame's steps after which no further step is begun in it, ms. */
 export const STEP_BUDGET_MS = 3;
+
+/** One step of writing models into buffers ends after this, ms: a jet is some two hundred meshes. */
+const WRITE_MS = 2;
+/** Writes the first of what is `left`, and more of it until that is over. */
+export function writeSome<T>(left: T[], write: (one: T) => void): void {
+  const from = performance.now();
+  do write(left.shift()!);
+  while (left.length > 0 && performance.now() - from < WRITE_MS);
+}
 
 /** The frame's share of steps (ModelSource.step), kept by a source. */
 function stepper(now: () => number): ModelSource['step'] {

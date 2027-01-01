@@ -121,7 +121,7 @@ export const profileShape: Rule = record<ControlProfile>({
       {
         id,
         does: id,
-        arg: oneOf(['none', 'number', 'part', 'partNumber', 'use']),
+        arg: oneOf(['none', 'number', 'part', 'partNumber', 'use', 'path']),
         optional: flag,
         authority: oneOf(['station', 'craft', 'take']),
         predict: oneOf(['now', 'none']),

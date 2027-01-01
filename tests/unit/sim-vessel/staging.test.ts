@@ -8,7 +8,7 @@ import type { SimEvent } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { abort, assembleVessel, computeMassProps, fireNextStage, needsIntegration, nextLiveStage, stagingInfo, type Vessel } from '@/sim/vessel';
+import { abort, assembleVessel, computeMassProps, fireNextStage, needsIntegration, nextLiveStage, setRcsEnabled, setSasEnabled, stagingInfo, structureOf, vesselReadouts, type Vessel } from '@/sim/vessel';
 import { executeAction } from '@/sim/vessel/staging';
 import type { StepContext } from '@/sim/vessel/types';
 import { controls, DT, earthAir, eventKey, loadLibrary, makeEnv, momentum, placeUpright, run, runAll, VEHICLE } from './helpers';
@@ -27,7 +27,7 @@ describe('launch clamps', () => {
     const env = makeEnv({ atmosphere: earthAir, spinRate: 7.2921159e-5 });
     const v = assembleVessel(defs, VEHICLE);
     placeUpright(v, env, 120);
-    expect(v.hold).toBe('clamps');
+    expect(v.hold?.kind).toBe('clamps');
     expect(needsIntegration(v, env)).toBe(false);
     const r0 = quat.rotateInv(env.qFixedToInertial, v.r);
     run(v, env, 5, controls());
@@ -45,8 +45,10 @@ describe('launch clamps', () => {
     const low = run(v, env, 4, controls({ throttle: 0.5 }));
     expect(count(low.events, 'engineIgnition')).toBe(9);
     expect(count(low.events, 'clampsReleased')).toBe(0);
+    // (Whoever pressed is told: on the screen nothing else happened.)
+    expect(count(low.events, 'clampsHeld')).toBe(1);
     expect(low.spawned).toHaveLength(0);
-    expect(v.hold).toBe('clamps');
+    expect(v.hold?.kind).toBe('clamps');
     expect(v.crafts[0]!.nextStage).toBe(0);
     const down = run(v, env, 3, controls({ throttle: 0.5 }));
     expect(count(down.events, 'engineShutdown')).toBe(9);
@@ -58,14 +60,15 @@ describe('launch clamps', () => {
     expect(res.events.map((e) => e.type)).toEqual(['stageFired']);
     const early = run(v, env, 2.9, controls({ throttle: 1 }));
     expect(count(early.events, 'clampsReleased')).toBe(0);
-    expect(v.hold).toBe('clamps');
+    expect(v.hold?.kind).toBe('clamps');
     const go = run(v, env, 0.2, controls({ throttle: 1 }));
     expect(count(go.events, 'clampsReleased')).toBe(1);
+    expect(count(early.events, 'clampsHeld') + count(go.events, 'clampsHeld')).toBe(0);
     expect(v.hold).toBeNull();
     expect(go.spawned).toHaveLength(1);
     const clamps = go.spawned[0]!;
     expect(ids(clamps)).toEqual(['clamp-1', 'clamp-2', 'clamp-3', 'clamp-4']);
-    expect(clamps.hold).toBe('ground');
+    expect(clamps.hold?.kind).toBe('fixed');
     expect(clamps.surface).toBe('landed');
     expect(needsIntegration(clamps, env)).toBe(false);
     const vessels = [v, clamps];
@@ -172,7 +175,7 @@ describe('the ten stages', () => {
         expect(count(ev, 'partDestroyed')).toBe(0);
         expect(main.thrust).toBeGreaterThan(59000);
         // The descent stage stays behind, intact and asleep on its legs.
-        expect(all[1]!.hold).toBe('asleep');
+        expect(all[1]!.hold?.kind).toBe('asleep');
         expect(all[1]!.parts.find((p) => p.instanceId === 'landing-legs')!.modules[0]).toMatchObject({ broken: [false, false, false, false] });
       },
     },
@@ -305,6 +308,44 @@ describe('momentum at every split', () => {
     executeAction(v, v.crafts[0]!, { kind: 'decouple', part: 'payload-adapter' }, 4, ctx);
     const after = angular([v, ...ctx.spawned]);
     expect(v3.dist(after, before) / v3.len(before)).toBeLessThan(1e-9);
+  });
+});
+
+describe('the switch of the thrusters', () => {
+  /** The stack in space with its first engines burnt out, before the first stage that has thrusters. */
+  const aloft = (): Vessel => {
+    const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 3 });
+    v.hold = null;
+    v.surface = 'none';
+    setSasEnabled(v, false);
+    return v;
+  };
+  const on = (v: Vessel): string[] => v.parts.filter((p) => p.modules.some((m) => m.type === 'rcs' && m.enabled)).map((p) => p.instanceId).sort();
+  const ofStage = (n: number): string[] => defs.vehicles[VEHICLE]!.stages[n]!.actions.flatMap((a) => (a.kind === 'enableRcs' ? a.parts : [])).sort();
+
+  it('turns the ship before a stage has set any off, with those of the next stage alone', () => {
+    const env = makeEnv();
+    const spun = (thrusters: boolean): number => {
+      const v = aloft();
+      v.r = { x: 0, y: env.radius + 300e3, z: 0 };
+      setRcsEnabled(v, thrusters);
+      run(v, env, 20, controls({ pitch: 1 }));
+      expect(on(v)).toEqual(thrusters ? ofStage(3) : []);
+      return Math.abs(v.w.x);
+    };
+    expect(spun(true)).toBeGreaterThan(5 * spun(false));
+  });
+
+  it('goes on to the next ones when their tanks are dry, and shows that it is off until then', () => {
+    const env = makeEnv();
+    const v = aloft();
+    setRcsEnabled(v, true);
+    expect(vesselReadouts(v, env).rcsEnabled).toBe(true);
+    for (const r of structureOf(v).fitted.rcs) if (r.state.enabled) for (const t of r.tanks) v.parts[t.part]!.resources[t.res] = 0;
+    expect(vesselReadouts(v, env).rcsEnabled).toBe(false);
+    setRcsEnabled(v, true);
+    expect(vesselReadouts(v, env).rcsEnabled).toBe(true);
+    expect(on(v)).toEqual([...ofStage(3), ...ofStage(4)].sort());
   });
 });
 

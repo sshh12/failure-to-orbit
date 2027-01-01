@@ -8,6 +8,7 @@
  */
 import type { ControlProfile, Driver } from '@/core/contracts/control';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
+import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { fullSteps, valueOf } from '@/core/controls/bind';
 import { numberedProfiles } from '@/core/defs/controls';
@@ -240,8 +241,9 @@ export function handsOff(s: StationRuntime, profile: Profile, rest: 'spring' | '
   });
 }
 
-/** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). */
+/** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). What the assist was to keep is of whoever flew it: it goes with them. */
 export function engage(s: StationRuntime, profile: Profile, goal: string | null, groups: number, confirm: boolean): void {
+  if (s.goal !== goal) s.setPoints = [];
   s.goal = goal;
   s.confirm = goal !== null && confirm;
   s.warned = 0;
@@ -345,10 +347,11 @@ export function showSwitches(vessel: Vessel, profiles: Profiles): void {
   }
 }
 
-/** A law that remembers nothing answers what is asked at once; one that does is stepped at the control tick only. */
+/** What is asked is answered at once where the law adds nothing to it; elsewhere it is stepped at the control tick only. */
 function answer(s: StationRuntime, profile: Profile): void {
   const { assist, channels } = profile.def;
-  if (assist && lawOf(assist.law).memory.length > 0) return;
+  const law = assist && lawOf(assist.law);
+  if (law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false)) return;
   for (let i = 0; i < channels.length; i++) s.applied[i] = s.controls.values[i]!;
 }
 
@@ -359,7 +362,7 @@ export function handOverAll(s: StationRuntime, profile: Profile, dt: number): vo
 }
 
 /** Once a control tick, before the vessel is stepped: who drives, then what the modules get. */
-export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, dt: number): void {
+export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profiles: Profiles, frames: (ref: FrameRef) => FrameState | null, dt: number): void {
   nameStations(vessel);
   for (let i = 0; i < vessel.parts.length; i++) {
     const part = vessel.parts[i]!;
@@ -372,7 +375,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
       const { assist } = profile.def;
       const law = assist ? lawOf(assist.law) : null;
       if (law === null) answer(s, profile);
-      else law.step(s, assistView(vessel, env, dt), s.applied);
+      else law.step(s, assistView(vessel, part.craft, profile.def, env, frames, dt), s.applied);
     }
   }
 }

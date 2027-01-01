@@ -143,6 +143,8 @@ test('a menu glide whose target changes on its way (the craft, the pad) flies on
   await key(page, 'Enter', 'deploy/vehicle');
   await heroSettled(page);
   await focusCraft(page, 'solstice-kestrel');
+  // (The camera goes to a craft a moment after its row has the focus: until then the one before it stands there, settled.)
+  await page.waitForFunction(() => (window.__menu!.hooks() as { hero: { vehicleId: string | null } }).hero.vehicleId === 'solstice-kestrel', undefined, { timeout: 30_000 });
   await heroSettled(page);
   const fades0 = ((await page.evaluate(() => (window.__menu!.hooks() as { stageFade?: { fades: number } | null }).stageFade?.fades ?? 0)) as number);
 

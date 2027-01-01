@@ -11,17 +11,18 @@
  * same vehicle in one vessel each fire their own stages. Without a craft argument a press acts on the craft
  * at the helm.
  */
-import type { DockingPortModuleDef, ModuleDef, StageAction, TimedStageAction } from '@/core/contracts/defs';
+import type { StageAction, TimedStageAction } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { undock } from './dock';
+import { springOf, undock } from './dock';
 import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
 import { canOperate, operateModules } from '../modules';
+import { holdHere, letGo } from '../support/hold';
 import { actionParts, applyImpulse, jettisonPanels, mergeVessels, separateVessel } from './split';
-import { invalidateStructure, partPoint, settleStored, structureOf } from './structure';
+import { invalidateStructure, partPoint, settleStored, structureOf, type Structure } from './structure';
 import { STAGE_LOCKOUT, type CraftRuntime, type PartRuntime, type StepContext, type Vessel } from './types';
 
 export interface StagingResult {
@@ -42,11 +43,7 @@ export function anyPending(vessel: Vessel): boolean {
 }
 
 function wake(vessel: Vessel): void {
-  if (vessel.hold === 'asleep') {
-    vessel.hold = null;
-    vessel.anchor = null;
-    vessel.restTimer = 0;
-  }
+  if (vessel.hold?.kind === 'asleep') letGo(vessel);
 }
 
 /** Unit vector (BCI) from the decoupler part toward its parent along the decoupler axis. */
@@ -84,18 +81,13 @@ function decouplePart(vessel: Vessel, index: number, impulse: number, sepY: numb
 
 /** After a split, only the piece that still owns an unreleased launch clamp stays held. */
 function fixHold(v: Vessel, previous: Vessel['hold']): void {
-  if (previous === 'clamps') {
+  if (previous?.kind === 'clamps') {
     const clamped = v.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp' && !m.released));
-    v.hold = clamped ? 'clamps' : null;
+    v.hold = clamped ? holdHere('clamps') : null;
     v.surface = clamped ? 'prelaunch' : 'none';
-    v.anchor = null;
     // (Off the clamps an antenna is out on its own: `settleStored`.)
     settleStored(v);
-  } else if (previous === 'asleep') {
-    v.hold = null;
-    v.anchor = null;
-    v.restTimer = 0;
-  }
+  } else if (previous?.kind === 'asleep') letGo(v);
 }
 
 /**
@@ -145,6 +137,7 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
           for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'engine') m.active = false;
           craft.pending = craft.pending.filter((pa) => pa.stageIndex !== stageIndex);
           if (stageIndex >= 0) craft.nextStage = stageIndex;
+          ctx.events.push({ type: 'clampsHeld', ut: ctx.ut, vesselId: vessel.id });
           break;
         }
       }
@@ -161,16 +154,14 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
           if (at >= 0) ctx.spawned.splice(at, 1);
         }
         baseV.name = 'Launch clamps';
-        baseV.hold = 'ground';
-        baseV.anchor = null;
+        baseV.hold = holdHere('fixed');
         baseV.surface = 'landed';
         for (const c of baseV.crafts) c.pending = [];
         baseV.sas.enabled = false;
       }
       const stillClamped = vessel.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp' && !m.released));
-      if (!stillClamped && vessel.hold === 'clamps') {
+      if (!stillClamped && vessel.hold?.kind === 'clamps') {
         vessel.hold = null;
-        vessel.anchor = null;
         vessel.surface = 'none';
       }
       invalidateStructure(vessel);
@@ -232,25 +223,17 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
       const i = findPart(vessel, action.part);
       if (i < 0) break;
       const port = vessel.parts[i]!;
-      const impulse = undockImpulseOf(port);
       for (let guard = 0; guard < 8; guard++) {
         const at = vessel.parts.indexOf(port);
         const k = at < 0 ? -1 : vessel.links.findIndex((l) => l.a === at || l.b === at);
         if (k < 0) break;
-        undock(vessel, k, impulse, ctx);
+        undock(vessel, k, springOf(vessel, k), ctx);
       }
       break;
     }
     default:
       operateModules(vessel, action.parts.map((id) => findPart(vessel, id)).filter((i) => i >= 0), action, ctx);
   }
-}
-
-/** The spring impulse of a docking port part, N s (`DockingPortModuleDef.undockImpulse`); 0 for a part without the module. */
-function undockImpulseOf(part: PartRuntime): number {
-  const modules = part.def.modules as readonly (ModuleDef | DockingPortModuleDef)[];
-  for (const m of modules) if (m.type === 'dockingPort') return m.undockImpulse;
-  return 0;
 }
 
 function stageHasParts(vessel: Vessel, craft: number, actions: readonly TimedStageAction[]): boolean {
@@ -468,8 +451,32 @@ export function toggleLights(vessel: Vessel, craft: number): void {
   vessel.lightsOn = any;
 }
 
+/**
+ * The thrusters the switch works: those that are on and have something to burn, the stages set them off. Where there are none, before the
+ * first of those stages or once their tanks are dry, those of the next stage with any, and without such a stage all the craft has left.
+ */
+export function switchedThrusters(vessel: Vessel): Structure['fitted']['rcs'] {
+  const { rcs } = structureOf(vessel).fitted;
+  const { parts, crafts, helm } = vessel;
+  const fed = rcs.filter(({ tanks }) => tanks.some((t) => parts[t.part]!.resources[t.res]! > 0));
+  const on = fed.filter((r) => r.state.enabled);
+  if (on.length > 0) return on;
+  // (Another craft's are not this one's to switch on.)
+  const left = fed.filter(({ part }) => parts[part]!.craft === helm.craft);
+  const { vehicle, nextStage } = crafts[helm.craft]!;
+  for (const { actions } of vehicle.stages.slice(nextStage)) {
+    const set = left.filter(({ part }) => actions.some((a) => a.kind === 'enableRcs' && a.parts.includes(parts[part]!.instanceId)));
+    if (set.length > 0) return set;
+  }
+  return left.length > 0 ? left : rcs.filter((r) => r.state.enabled);
+}
+
+/** Whether the ship's thrusters answer: thrown while they are off or dry, the switch has others to turn on. */
+export const thrustersAnswer = (vessel: Vessel): boolean => vessel.rcsEnabled && switchedThrusters(vessel).every((r) => r.state.enabled);
+
 export function setRcsEnabled(vessel: Vessel, on: boolean): void {
   vessel.rcsEnabled = on;
+  if (on) for (const { state } of switchedThrusters(vessel)) state.enabled = true;
 }
 
 export function setFineControl(vessel: Vessel, on: boolean): void {

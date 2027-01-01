@@ -49,7 +49,7 @@ export interface WeldRecord {
 export function weldDebris(base: Vessel, other: Vessel): WeldRecord {
   if (base === other) throw new Error('weldDebris: a vessel is not welded to itself');
   if (base.crafts.length !== 1 || other.crafts.length !== 1 || base.links.length > 0 || other.links.length > 0) throw new Error(`weldDebris welds two pieces of one craft each (got "${base.id}" with ${base.crafts.length} craft and ${base.links.length} links, "${other.id}" with ${other.crafts.length} and ${other.links.length})`);
-  if (base.hold !== null || other.hold !== null) throw new Error(`weldDebris welds free debris ("${base.id}" is ${base.hold ?? 'free'}, "${other.id}" is ${other.hold ?? 'free'})`);
+  if (base.hold !== null || other.hold !== null) throw new Error(`weldDebris welds free debris ("${base.id}" is ${base.hold?.kind ?? 'free'}, "${other.id}" is ${other.hold?.kind ?? 'free'})`);
   if (base.parts.length === 0 || other.parts.length === 0) throw new Error('weldDebris: a vessel without parts');
   computeMassProps(base);
   computeMassProps(other);

@@ -99,8 +99,10 @@ function applyDue(island: IslandImpl, into: AdvanceReport, wanted: IslandInput |
     }
     // A QUEUED INPUT REFUSED AT ITS STAMP LEAVES NO WORD (its author's replica refuses it at the same tick by the same code):
     // it is counted (`InputCounters.refusedAtStamp`, not state) - but a replica's refusal of a kind only the server applies.
+    // Of a button somebody here pressed the authoritative island says so all the same: it was told taken when it was queued.
     if (!receipt.accepted && replicaRefuses(island, input) === null) island.counters.inputs.refusedAtStamp++;
     if (receipt.outcome) into.commands.push(receipt.outcome);
+    else if (!receipt.accepted && input.kind === 'act' && island.mode === 'authoritative' && !island.replays && (island.seats.has(input.accountId) || island.person(input.accountId) !== null)) into.commands.push({ accountId: input.accountId, seq: input.seq, vesselId: '', tick: receipt.appliedTick, ok: false, ...(receipt.reason === undefined ? {} : { reason: receipt.reason }) });
     if (receipt.report) mergeReports(into, receipt.report);
   }
   island.report = outer;

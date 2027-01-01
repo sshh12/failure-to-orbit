@@ -67,7 +67,7 @@ const DIFFERENCES: readonly Difference[] = [
   { path: /^missionScenarioId$/, reason: "whose rules the active craft's objectives keep (B02 of docs/qa/v2/trailer-platform-feedback.md): a LocalSession states its craft's mission; a network session has no objectives on the wire and does not state the field (it is optional in the contract)" },
   { path: /^time\.(liveTick|offset|relation|clockId|clockKind|members|offers|maxRate|limitedBy)(\.|\[|$)/, reason: "the time strip is the lobby's: the live clock with its members, where a session of one has a clock of its own and nobody else (net.ts, `TimeView`)" },
   { path: /^warp\.(maxIndex|limitedBy)$/, reason: "the highest rate is what the pilot's clock grants (`ClockMessage.maxRate`), where a LocalSession reads its own warp ladder" },
-  { path: /^standing$/, only: ['pad', 'ascent'], reason: 'what stands in the world and is no vessel (ships on their routes, vehicles on their stands): the world of the lobby has it, a session of one is alone in its own' },
+  { path: /^(viewer|people)$/, reason: 'who looks and who is about: the lobby has people in it, on foot and in their seats; practice has none yet' },
   { path: /^vessels\[\]\.crafts\[\]\.ownerId$/, reason: 'a craft of the lobby has an owner (the account it was entered for); the craft of a session of one has none' },
   { path: /^vessels\[\]\.helm\.(accountId|callsign)$/, reason: 'the account that flies: of the lobby there, the one pilot of a session of one here' },
   { path: /^terrain\.pending$/, only: ['pad'], reason: 'a request for ground in flight at the instant of the snapshot: the two sessions asked their terrain at different instants' },

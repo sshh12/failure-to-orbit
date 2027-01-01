@@ -7,6 +7,7 @@ import type { PadClass, RemovedShip, SharedShip, ShipRecord } from '@/core/contr
 import { flyableShips, mayDo, ownerChoices, whose } from '@/core/crews';
 import { padsOf } from '@/core/defs/sites';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, withUnit } from './dom/kit';
+import { byHand } from './dom/hands';
 import { CREDITS_SECTION } from './library';
 import { damageWords, keptWords, newestFirst, removedWords } from './notices';
 import { PAD_CLASSES, padHosts } from './pads';
@@ -14,18 +15,18 @@ import { formatSpan, isNever, retentionSentence, rulesView, type PadsByClass } f
 import { button, NAME_MAX, primary, readout, row, titles, vehicleTitle, type ScreenCtx, type ScreenView } from './screens';
 
 const cap = (s: string): string => (s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : s);
-const isolate = (s: string, max = NAME_MAX): string => `⁨${clipText(s, max)}⁩`;
+export const isolate = (s: string, max = NAME_MAX): string => `⁨${clipText(s, max)}⁩`;
 
 // ---------------------------------------------------------------------------------------------- my ships
 
-function where(s: ShipRecord, ctx: ScreenCtx): string {
+export function where(s: ShipRecord, ctx: ScreenCtx): string {
   const body = ctx.deps.defs.bodies[s.bodyId]?.name ?? s.bodyId;
   if (s.orbit && s.situation === 'orbiting') return `Orbiting ${body} · ${withUnit(ctx.deps.format.apsis(s.orbit.apoapsisAltitude))} × ${withUnit(ctx.deps.format.apsis(s.orbit.periapsisAltitude))}`;
   return `${cap(s.situation)} · ${body}`;
 }
 
 /** Why a ship cannot be resumed from here, or null when it can. */
-function resumeBlock(s: ShipRecord, shown: boolean, linkUp: boolean): string | null {
+export function resumeBlock(s: ShipRecord, shown: boolean, linkUp: boolean): string | null {
   if (!linkUp) return 'The universe cannot be reached now.';
   if (s.sessionState === 'flownElsewhere') return 'It is flown from another tab or device of yours.';
   if (!shown) return 'Its craft cannot be drawn yet: its models are still being built.';
@@ -221,8 +222,10 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   });
   const gone = removed.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Ships you no longer have'), goneList) : null;
   if (gone) gone.dataset['testid'] = 'ships-removed';
+  /** Under fingers the title leads here before the server has said what there is. */
+  const unsaid = (): boolean => byHand() && !ctx.linkUp() && ships.length === 0 && removed.length === 0;
   const shared = ships.some((s) => sharedOf(s.vesselId)) ? el('div', 'sh-group', el('div', 'sh-label', 'Ships you share'), sharedList) : null;
-  const none = el('p', 'sh-note', removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : shared ? 'You have no ship of your own. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
+  const none = el('p', 'sh-note', unsaid() ? 'Your ships are shown here when the server answers.' : removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : shared ? 'You have no ship of your own. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
   if (shared) shared.dataset['testid'] = 'ships-shared';
   const body = scrollBox('ships', ships.some((s) => !sharedOf(s.vesselId)) ? list : none, shared, ships.length > 0 || removed.length > 0 ? detail : null, gone);
   const main = el('div', 'sh-rail-body', titles('My ships', slots), body);
@@ -231,7 +234,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     const all = shipsNow();
     const gones = removedNow();
     // The head of the screen says how many ships there are and, to an owner who returns, how many are gone (the list is below, perhaps under the fold).
-    setText(slots, `${deps.format.number(stores.shipSlots?.get() ?? stores.ships.get().length)} of ${deps.format.number(rules.expiry.shipSlots)} ships${gones.length > 0 ? ` · ${deps.format.number(gones.length)} you no longer have` : ''}`);
+    setText(slots, unsaid() ? '' : `${deps.format.number(stores.shipSlots?.get() ?? stores.ships.get().length)} of ${deps.format.number(rules.expiry.shipSlots)} ships${gones.length > 0 ? ` · ${deps.format.number(gones.length)} you no longer have` : ''}`);
     for (const p of parts) {
       const s = all.find((x) => x.vesselId === p.id);
       if (!s) continue;
@@ -332,7 +335,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     actions: { 'menu:secondary': () => canTrack && goneId === null && track(), 'menu:edit': () => goneId === null && rename(), 'menu:remove': () => goneId === null && abandon() },
     focus: ctx.sel.shipId ? `ship-${ctx.sel.shipId}` : removed[0] ? `gone-${removed[0].craftId}` : undefined,
     hero: () => ({ subject: 'earth' }),
-    key: () => `${shipsNow().map((s) => `${s.vesselId}:${s.name}:${sharedOf(s.vesselId)?.ownerId ?? ''}`).join('|')}#${removedNow().map((r) => `${r.craftId}:${r.boardable}`).join('|')}`,
+    key: () => `${unsaid()}${shipsNow().map((s) => `${s.vesselId}:${s.name}:${sharedOf(s.vesselId)?.ownerId ?? ''}`).join('|')}#${removedNow().map((r) => `${r.craftId}:${r.boardable}`).join('|')}`,
     live,
     onFocus: (id, picked) => picked && choose(id),
   };
@@ -344,6 +347,28 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
 function padsByClass(ctx: ScreenCtx): PadsByClass {
   const count = (vehicle: PadClass): number => Object.values(ctx.deps.defs.sites).reduce((n, site) => n + padsOf(site).filter((p) => padHosts(p.class, vehicle)).length, 0);
   return Object.fromEntries(PAD_CLASSES.map((c) => [c, count(c)])) as PadsByClass;
+}
+
+/**
+ * Under fingers a text is read where it was opened: right below the row that was pressed, and a second press shuts it. What is
+ * given back opens and shuts it, and says which; null on the desk, whose texts stand beside the list.
+ */
+function readBelow(reading: HTMLElement): ((row: HTMLElement) => boolean) | null {
+  if (!byHand()) return null;
+  reading.className = 'sh-below';
+  return (row) => {
+    const shut = row.nextElementSibling === reading;
+    for (const r of Array.from(row.parentElement?.children ?? [])) r.classList.remove('is-selected');
+    if (shut) reading.remove();
+    else {
+      // (A text that stood above this row took its room with it: the row stays under the finger.)
+      const scroll = row.closest('.sh-scroll');
+      const at = row.getBoundingClientRect().top;
+      row.after(reading);
+      if (scroll) scroll.scrollTop += row.getBoundingClientRect().top - at;
+    }
+    return !shut;
+  };
 }
 
 export function universeScreen(ctx: ScreenCtx): ScreenView {
@@ -368,8 +393,10 @@ export function universeScreen(ctx: ScreenCtx): ScreenView {
   const reading = el('div', 'sh-reading');
   reading.dataset['scrim'] = '';
   reading.dataset['testid'] = 'rules';
+  const opened = readBelow(reading);
   const show = (id: string): void => {
     ctx.sel.topic = id;
+    if (opened && !opened(rows.get(id)!)) return;
     for (const [sid, r] of rows) r.classList.toggle('is-selected', sid === id);
     const s = view.sections.find((x) => x.id === id);
     if (!s) return;
@@ -380,13 +407,16 @@ export function universeScreen(ctx: ScreenCtx): ScreenView {
     });
     const report = s.id === 'shared' ? deps.capacityReport() : null;
     reading.dataset['section'] = s.id;
-    reading.replaceChildren(el('h2', '', s.title), scrollBox(`rules-${s.id}`, ...lines, report ? el('h3', '', 'Capacity, as measured') : null, report ? el('p', '', report) : null));
+    const text = [...lines, ...(report ? [el('h3', '', 'Capacity, as measured'), el('p', '', report)] : [])];
+    reading.replaceChildren(...(opened ? text : [el('h2', '', s.title), scrollBox(`rules-${s.id}`, ...text)]));
   };
-  show(ctx.sel.topic);
-  const main = el('div', 'sh-rail-body', titles('How this universe works', `${view.heading} · ${view.effective}`), scrollBox('rule-topics', heads, list));
+  if (!opened) show(ctx.sel.topic);
+  // (The page that leads to a flight has no list of universes, where a desk's leads to this one.)
+  const now = byHand() && ctx.state.main === 'hub' ? el('div', 'sh-list', row('universe-now', 'sh-none', 'The universe now', 'Who is online, what flies, what is kept', null, null, () => ctx.send({ type: 'overlay', overlay: 'lobby' })).row) : null;
+  const main = el('div', 'sh-rail-body', titles('How this universe works', `${view.heading} · ${view.effective}`), scrollBox('rule-topics', now, heads, list));
   return {
     main,
-    stage: el('div', '', reading),
+    stage: opened ? undefined : el('div', '', reading),
     chrome: 'frame',
     bar: ctx.state.main === 'hub' ? 'tabs' : 'none',
     prompts: () => [{ action: 'menu:activate', text: 'Read' }, { action: 'menu:back', text: 'Back' }],
@@ -394,7 +424,7 @@ export function universeScreen(ctx: ScreenCtx): ScreenView {
     hero: () => ({ subject: ctx.state.main === 'hub' ? 'earth' : 'flight' }),
     key: () => `${rules.id}|${rules.version}`,
     onFocus: (id, picked) => {
-      if (picked && id.startsWith('rule-') && id.slice(5) !== ctx.sel.topic) show(id.slice(5));
+      if (!opened && picked && id.startsWith('rule-') && id.slice(5) !== ctx.sel.topic) show(id.slice(5));
     },
   };
 }
@@ -426,35 +456,45 @@ export function creditsScreen(ctx: ScreenCtx): ScreenView {
   const reading = el('div', 'sh-reading');
   reading.dataset['scrim'] = '';
   reading.dataset['testid'] = 'credits';
+  const opened = readBelow(reading);
   const heads = new Map<string, HTMLElement>();
   const nodes: HTMLElement[] = [];
+  const parts = new Map<string, HTMLElement[]>();
   for (const [g, list] of groups) {
     const h = el('h3', '', cap(g));
     heads.set(g, h);
     nodes.push(h);
+    const from = nodes.length;
     for (const c of list) {
       // Every source's title, its attribution and its licence line, as the file states them.
       const e = el('div', 'sh-credit', el('b', '', c.title), el('span', '', c.attribution), el('i', '', c.licence));
       e.dataset['credit'] = c.id;
       nodes.push(e);
     }
+    parts.set(g, nodes.slice(from));
   }
-  reading.append(el('h2', '', 'Made with'), scrollBox('credits', ...nodes));
+  if (!opened) reading.append(el('h2', '', 'Made with'), scrollBox('credits', ...nodes));
   const list = el('div', 'sh-list');
   for (const [g, items] of groups) {
-    list.append(row(`credit-${g}`, 'sh-none', cap(g), `${ctx.deps.format.number(items.length)} ${items.length === 1 ? 'source' : 'sources'}`, null, null, () => heads.get(g)?.scrollIntoView({ block: 'start' })).row);
+    const r = row(`credit-${g}`, 'sh-none', cap(g), `${ctx.deps.format.number(items.length)} ${items.length === 1 ? 'source' : 'sources'}`, null, null, () => {
+      if (!opened) heads.get(g)?.scrollIntoView({ block: 'start' });
+      else if (opened(r.row)) reading.replaceChildren(...parts.get(g)!);
+    });
+    list.append(r.row);
   }
   const main = el('div', 'sh-rail-body', titles('Credits', 'The data, sound and type this game is made with'), scrollBox('credit-groups', list));
   return {
     main,
-    stage: el('div', '', reading),
+    stage: opened ? undefined : el('div', '', reading),
     chrome: 'frame',
     bar: 'tabs',
     prompts: () => [{ action: 'menu:activate', text: 'Go to' }, { action: 'menu:back', text: 'Back' }],
+    // (Under fingers the credits are a page of the settings, not a tab.)
+    actions: opened ? { 'menu:back': () => (ctx.send({ type: 'tab', tab: 'settings' }), true) } : undefined,
     focus: groups.size > 0 ? `credit-${[...groups.keys()][0]}` : undefined,
     hero: () => ({ subject: 'earth' }),
     onFocus: (id, picked) => {
-      if (picked && id.startsWith('credit-')) heads.get(id.slice(7))?.scrollIntoView({ block: 'start' });
+      if (!opened && picked && id.startsWith('credit-')) heads.get(id.slice(7))?.scrollIntoView({ block: 'start' });
     },
   };
 }
@@ -503,6 +543,10 @@ export function controlsScreen(ctx: ScreenCtx): ScreenView {
   nodes.push(el('h3', '', 'Menu'), table(menuRows));
   reading.append(el('h2', '', 'Keys'), scrollBox('controls', ...nodes));
   const back = button('controls-back', 'Back', () => ctx.send({ type: 'back' }), keys.label('Escape'));
+  if (byHand()) {
+    // (There is no picture beside the page to write them over.)
+    return { main: el('div', 'sh-rail-body', titles('Controls', 'Of a keyboard beside the glass'), scrollBox('controls', ...nodes)), chrome: 'frame', bar: ctx.state.main === 'hub' ? 'tabs' : 'none', prompts: () => [{ action: 'menu:back', text: 'Back' }], hero: () => ({ subject: ctx.state.main === 'hub' ? 'earth' : 'flight' }) };
+  }
   const main = el('div', 'sh-rail-body', titles('Controls', 'Every key works without fullscreen. None needs Ctrl, Alt or the Windows key.'), scrollBox('controls-side', el('div', 'sh-btns', back)));
   return { main, stage: el('div', '', reading), chrome: 'frame', bar: ctx.state.main === 'hub' ? 'tabs' : 'none', prompts: () => [{ action: 'menu:down', text: 'Scroll' }, { action: 'menu:back', text: 'Back' }], hero: () => ({ subject: ctx.state.main === 'hub' ? 'earth' : 'flight' }) };
 }

@@ -9,12 +9,13 @@ import type { ControlInputs } from '@/core/contracts/controls';
 import type { CameraState } from '@/core/contracts/render';
 import type { MapUpdateResult } from '@/core/contracts/ui';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
-import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
+import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import type { Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createFlightController, type FlightController } from '@/input';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage } from '@/shell';
+import { atmosphereAt } from '@/sim/bodies/atmosphere';
 import { axisKeyOf, createFlightAssist, keyOf, type FlightAssist } from './assist';
 import { runToRest } from './cameraRest';
 import { createDocking, type Docking } from './docking';
@@ -133,7 +134,8 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const chase = createChaseRig({ defs, terrain, freeArea: () => g.hud?.hud.freeArea() ?? null });
   const cockpit = createCockpitRig({ defs });
   const map = createMapRig({ defs });
-  const views = createViewManager([chase, cockpit, createPortRig({ defs }), map], { defs, terrain, initialMode: settings.view });
+  const air: AirOfBody = (body, height) => atmosphereAt(body, height).pressure;
+  const views = createViewManager([chase, cockpit, createPortRig({ defs }), map], { defs, terrain, air, initialMode: settings.view });
   const mapper = createCameraInputMapper();
   /** What the pointer did in the map in this frame. */
   let pointed = NO_MAP;
@@ -167,7 +169,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     const shift: [number, number] = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
     const { lensShift: _rigShift, ...presented } = handOverPresented(h.from, v.camera, k);
     const camera: CameraState = { ...presented, positionRoot: pose.positionRoot, qViewToRoot: pose.qViewToRoot, ...(shift[0] !== 0 || shift[1] !== 0 ? { lensShift: shift } : {}) };
-    return { camera, target: v.target, observers: buildLodObservers(defs, s, camera, terrain), listener: buildAudioListener(defs, s, camera) };
+    return { camera, target: v.target, observers: buildLodObservers(defs, s, camera, terrain), listener: buildAudioListener(defs, s, camera, air) };
   };
 
   /**

@@ -632,6 +632,9 @@ const SLOW_FRACTION_GRID = 65535;
 const SLOW_KELVIN_GRID = 10;
 
 const byTickSeq = (a: IslandOpMessage, b: IslandOpMessage): number => a.tick - b.tick || a.seq - b.seq;
+/** Nothing is in it that could move: no ship, and nobody on foot. */
+const isEmpty = (island: Island): boolean => island.members.length === 0 && island.persons.length === 0;
+
 /** The island's canonical order of inputs (`Island.applyInput`): tick, account id, sequence. */
 const islandInputOrder = (a: IslandInput, b: IslandInput): number => a.tick - b.tick || (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0) || a.seq - b.seq;
 
@@ -1310,11 +1313,11 @@ export class PredictingReplica {
   get tick(): number {
     const island = this.island;
     if (!island) return 0;
-    return island.members.length === 0 && this.emptyAt > island.tick ? this.emptyAt : island.tick;
+    return isEmpty(island) && this.emptyAt > island.tick ? this.emptyAt : island.tick;
   }
 
   /**
-   * WHERE AN ISLAND THAT HOLDS NO MEMBER STANDS when that is past its own tick (review 2's finding 11; builder 22). Such an island
+   * WHERE AN ISLAND THAT HOLDS NO MEMBER AND NOBODY ON FOOT STANDS when that is past its own tick (review 2's finding 11; builder 22). Such an island
    * stands (`run`: nothing in it moves, and its ground is not asked for), and a replay or an island sent again that leaves it
    * empty stood it at the tick its last member ended - below the tick the replica had stood at and the picture had drawn, by
    * what the replica had predicted past that end (seed 1023 at rtt300-stalls: an outcome at ..074 that ended the island's last
@@ -1326,7 +1329,7 @@ export class PredictingReplica {
   /** After a replay or an island sent that brought the replica back to `stoodAt`: an island left with no member stands there, never lower (`emptyAt`); one that holds a member stands at its own tick. */
   private standEmpty(stoodAt: number): void {
     const island = this.island;
-    if (island === null || island.members.length > 0) {
+    if (island === null || !isEmpty(island)) {
       this.emptyAt = -Infinity;
       return;
     }
@@ -1989,9 +1992,9 @@ export class PredictingReplica {
     this.mark(late === null ? e.queuedAt : at, 'late');
   }
 
-  /** True while the own input `id` was given NOT SHOWN BEFORE THE SERVER (`ownPending`) and is not shown yet: unanswered, or answered and waiting for the server's stream to come to its tick. False once it is shown, refused, or let go. */
+  /** True while the own input `id` was given NOT SHOWN BEFORE THE SERVER (`ownPending`) and is not shown yet: unanswered, or answered and waiting for the server's stream to come to its tick - or while the picture has not come to the tick it is stamped with. False once it is shown, refused, or let go. */
   waitsToShow(id: string): boolean {
-    for (const e of this.own) if (e.id === id) return e.pending;
+    for (const e of this.own) if (e.id === id) return e.pending || (e.ok === null && this.island !== null && (e.late ?? e.stamp) > this.island.tick);
     return false;
   }
 
@@ -2688,7 +2691,7 @@ export class PredictingReplica {
       // closes an island that holds nobody - and it stands at that tick until an island is sent again (`enter`). (A replay that
       // ended its last member stood it at that member's end, below where the replica stood: the replica's tick stays where it
       // stood, `emptyAt` - review 2's finding 11.)
-      if (island.members.length === 0) return;
+      if (isEmpty(island)) return;
       if (island.terrainHeld()) return;
       // NO ADVANCE SPINS (`LANDINGS_PER_RUN`): where the cut would land the island more often than that in one call, it
       // stands where it is and goes on at the next (counted, `landings.guarded`). With the island's rate (its carried `rate`
@@ -3022,13 +3025,13 @@ export class PredictingReplica {
    */
   terrainHeld(): boolean {
     const island = this.island;
-    return island !== null && island.members.length > 0 && island.terrainHeld();
+    return island !== null && !isEmpty(island) && island.terrainHeld();
   }
 
   /** What the live island awaits of its ground (`Island.terrainPending`); nothing of an island that holds no member (`terrainHeld`). */
   terrainPending(): Promise<void> | null {
     const island = this.island;
-    return island !== null && island.members.length > 0 ? island.terrainPending() : null;
+    return island !== null && !isEmpty(island) ? island.terrainPending() : null;
   }
 
   /** True at a control tick of the island's own grid. */

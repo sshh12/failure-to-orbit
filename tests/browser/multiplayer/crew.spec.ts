@@ -7,7 +7,7 @@
 import { devices, type Page } from '@playwright/test';
 import { expect, saveScreenshot } from '../harness';
 import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { arrive, choosesCallsign, flight, inFlight, ops, press, SHOTS, test, type Player } from './players';
+import { arrive, choosesCallsign, flight, inFlight, leave, ops, press, SHOTS, test, type Player } from './players';
 
 const SCREEN = { width: 390, height: 844 };
 const PHONE = { userAgent: devices['iPhone 14 Pro'].userAgent, viewport: SCREEN, screen: SCREEN, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -17,6 +17,17 @@ async function named(p: Player): Promise<void> {
   await choosesCallsign(p);
   await waitState(p.page, 'deploy/vehicle');
   await key(p.page, 'Escape');
+  await waitState(p.page, 'hub/play');
+}
+/** On a phone the callsign is made with the first launch: he has flown, and is back in the menu. */
+async function flown(p: Player): Promise<void> {
+  const tap = (focus: string): Promise<void> => p.page.locator(`[data-focus="${focus}"]`).first().tap();
+  await tap('callsign-change');
+  await p.page.locator('[data-focus="callsign"]').fill(p.callsign);
+  await tap('launch-commit');
+  await inFlight(p);
+  await key(p.page, 'Escape', 'flightMenu');
+  await leave(p);
   await waitState(p.page, 'hub/play');
 }
 const picture = async ({ page }: Player, name: string): Promise<void> => {
@@ -43,7 +54,7 @@ test('WANDA asks DIGBY into her crew, and on his phone he flies her lander', asy
   const ann = await arrive(browser, 'WANDA');
   await named(ann);
   const bob = await arrive(browser, 'DIGBY', { device: PHONE });
-  await named(bob);
+  await flown(bob);
 
   const idOfAnn = (): Promise<string | null> => bob.page.evaluate(() => window.__test!.stores!()!.roster.find((e) => e.callsign === 'WANDA')?.accountId ?? null);
   await expect.poll(idOfAnn, { timeout: 30_000 }).not.toBeNull();
@@ -77,6 +88,7 @@ test('WANDA asks DIGBY into her crew, and on his phone he flies her lander', asy
   const row = bob.page.locator(`[data-focus="${lander}"]`);
   await expect(row).toContainText('Curlew');
   await expect(row).toContainText('WANDA\'s');
+  await row.tap();
   const fly = bob.page.locator('[data-focus="ship-resume"]');
   await expect(fly).toContainText('Fly this ship');
   await expect(fly).toHaveAttribute('aria-disabled', 'false');

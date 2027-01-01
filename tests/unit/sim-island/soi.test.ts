@@ -42,7 +42,6 @@ describe('an island of two across a sphere of influence', () => {
     vessel.v = v3.add(moon.v, v3.add(v3.scale(out, -INWARD), v3.scale(across, SIDEWAYS)));
     vessel.hold = null;
     vessel.surface = 'none';
-    vessel.anchor = null;
     return vessel;
   }
 

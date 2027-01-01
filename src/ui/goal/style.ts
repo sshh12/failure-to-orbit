@@ -23,6 +23,8 @@ export const GOAL_CSS = /* css */ `
 .goal-head { flex: none; display: flex; align-items: center; gap: calc(8 * var(--g)); padding-left: calc(14 * var(--g)); min-height: calc(46 * var(--g)); border-bottom: 1px solid ${C.line}; }
 .goal-head h2 { flex: 1; margin: 0; font-size: 1.05em; font-weight: 700; line-height: 1.2; }
 .goal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: calc(4 * var(--g)) calc(10 * var(--g)) calc(10 * var(--g)); }
+/* (Under a finger no bar shows that the list goes on: it fades out at the foot.) */
+@media (pointer: coarse) { .goal:not([data-form="desk"]) .goal-body { padding-bottom: calc(30 * var(--g)); -webkit-mask-image: linear-gradient(#000 calc(100% - 28 * var(--g)), transparent); mask-image: linear-gradient(#000 calc(100% - 28 * var(--g)), transparent); } }
 .goal button, .gstep button { appearance: none; pointer-events: auto; min-height: calc(46 * var(--g)); min-width: calc(46 * var(--g)); padding: 0 calc(14 * var(--g)); font: inherit; font-weight: 600; color: ${C.text}; background: rgba(150, 180, 220, 0.12); border: 1px solid ${C.line}; border-radius: calc(8 * var(--g)); cursor: pointer; touch-action: manipulation; }
 .goal button:hover, .gstep button:hover { background: rgba(120, 200, 255, 0.2); border-color: ${C.accent}; }
 .goal button.main, .gstep button.main { background: ${C.accent}; border-color: ${C.accent}; color: #04121a; }
@@ -43,6 +45,10 @@ export const GOAL_CSS = /* css */ `
 .goal-km button { border: 0; background: none; padding: 0; font-size: 1.3em; min-width: calc(44 * var(--g)); }
 .goal-km input { width: calc(48 * var(--g)); min-height: calc(44 * var(--g)); padding: 0; font: inherit; font-size: max(1em, 16px); text-align: center; color: inherit; background: none; border: 0; user-select: text; -webkit-user-select: text; pointer-events: auto; }
 .goal-km span { font-size: 0.86em; color: ${C.label}; padding-right: calc(4 * var(--g)); }
+/* (A phone has no pointer that asks what a field is.) */
+.goal[data-held] .goal-km[data-name] { position: relative; }
+.goal[data-held] .goal-km[data-name]::before { content: attr(data-name); position: absolute; top: calc(3 * var(--g)); left: 0; right: 0; text-align: center; font-size: 0.8em; line-height: 1.1; color: ${C.label}; pointer-events: none; }
+.goal[data-held] .goal-km[data-name] :is(input, span) { padding-top: calc(13 * var(--g)); }
 .goal-heights { display: flex; flex-wrap: wrap; gap: calc(6 * var(--g)); }
 .goal-row:has(.goal-heights) { flex-wrap: wrap; }
 /* (What the row does is read before its numbers: they go to the next line where there is no room for both.) */
@@ -88,6 +94,7 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep-line { min-height: 44px; align-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hud[data-form] .gstep-line::after { content: ''; flex: none; width: calc(7 * var(--g)); height: calc(7 * var(--g)); margin: 0 calc(3 * var(--g)) calc(4 * var(--g)) 0; border: solid ${C.accent}; border-width: 0 calc(2 * var(--g)) calc(2 * var(--g)) 0; transform: rotate(45deg); }
 .hud[data-form] .gstep-now { overflow-wrap: anywhere; }
+.hud[data-form] .gstep-mode { font-size: max(11px, 0.78em); }
 /* (In a narrow column the words have the whole width under the rest of the line.) */
 @container (max-width: 250px) {
   .hud[data-form] .gstep-line { flex-wrap: wrap; row-gap: 0; padding: calc(4 * var(--g)) 0; }
@@ -103,8 +110,8 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep[data-all] .gstep-all { max-height: none; }
 .hud[data-form="tall"] .ph-cards:has(.gstep[data-all]:not([hidden])) .guide { display: none; }
 /* (News keeps its height beside the card, and what can be scrolled gives way; it stands over a card that has the sheet's place.) */
-.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep:not([hidden])) > .tc { flex: none; }
-.hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) > .tc { position: relative; inset: 0; z-index: 8; }
+.hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep:not([hidden])) :is(.toast, .notice) { flex: none; }
+.hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) :is(.toast, .notice) { position: relative; z-index: 8; }
 /* (Where the cards have little room it opens in the place of the sheet, and closed it keeps its line and the way to skip a wait.) */
 .hud[data-short] .gstep[data-all] { position: fixed; z-index: 7; left: var(--sx); top: var(--sy); width: var(--sw); max-height: var(--sh); }
 .hud[data-short] .gstep:not([data-all]) .gstep-acts:not(:has([data-act="skip"]:not([hidden]))), .hud[data-short] .gstep:not([data-all]) .gstep-acts > :not([data-act="skip"]) { display: none; }
@@ -114,7 +121,8 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form="tall"][data-short] .gstep:where(:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden]))) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]):has([data-act="skip"]:not([hidden])) :is(.gstep-mode, .gstep-next) { display: none; }
 .hud[data-form="tall"][data-short] .gstep:not([data-all]) .gstep-line { flex: 1; min-width: 0; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]))) .guide,
+.hud[data-form="tall"][data-short] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]) .gstep:not([data-all]) .gstep-note { display: none; }
+.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]), .gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide,
 .hud[data-form="tall"][data-short] .gstep[data-tone="led"]:not([data-all]):not(:has([data-act="skip"]:not([hidden]))),
 .hud[data-form="tall"][data-short] .ph-cards:has(.dock:not([hidden])) .gstep:not([data-all]) { display: none; }
 

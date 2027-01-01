@@ -308,6 +308,24 @@ describe('Auto', () => {
     expect(game.snapshot().readouts.throttle).toBeCloseTo(before, 1);
   });
 
+  it('takes the ship back from the card also while the list of places is open', async () => {
+    const { t } = await flyInHands(defs, LANDER, PHONE);
+    await tap(AUTO);
+    await tap(orbit('moon'));
+    await tap(on('auto'));
+    await tap(AUTO);
+    expect(step()).toContain('Auto takes it back from here.');
+    await t.tap('map');
+    await page.frames(240);
+    await t.tap({ x: 195, y: 300 });
+    await page.frames(60);
+    expect(panel()).toContain('Moon, where you pointed');
+    await tap(on('step-auto'));
+    expect(step()).toContain('AUTO');
+    expect(panel()).toBe('');
+    t.game.stop();
+  });
+
   it('lets go when it is told to, and leaves the engines as they burn', async () => {
     const { game } = await climbing();
     const { throttle } = game.snapshot().readouts;
@@ -394,6 +412,8 @@ describe('on a phone', () => {
     expect(panel()).toBe('');
     expect(step()).toMatch(/AUTO Coasting/);
     expect(t.has('auto', 'on')).toBe(true);
+    // (A tap right behind the one that gave it to Auto would still be that one's.)
+    await page.frames(40);
     await t.tap('auto');
     expect(step()).toContain('You have the ship.');
     expect(t.has('auto', 'on')).toBe(false);

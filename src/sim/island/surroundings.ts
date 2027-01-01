@@ -24,7 +24,7 @@ import { type Ground, groundOf, type Placed, placeSet, type Stand, StepSupport }
 import { structureOf } from '../vessel';
 import { newClosest, newPiece, pieceDistance, SEGMENT } from '../vessel/collide/convex';
 import { findPart } from '../vessel/ids';
-import type { PartRuntime } from '../vessel/types';
+import type { PartRuntime, Vessel } from '../vessel/types';
 import { surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import { channelsAt, doorOf, drivenAt, hasJoint, jointAt, underWay } from './joints';
@@ -37,6 +37,9 @@ const LOOK = 1 / 16;
 const ABOUT = 60;
 /** A deck has its people while they are this near to it, m. */
 const OVER_DECK = 3;
+/** What is at home about somebody is looked for this much farther out, and again when they have gone half of it or so many ticks have passed. */
+const AHEAD = 40;
+const HOMES_TICKS = 120;
 /** Under a foot, m: ground this far round a place must be there in full. */
 const FOOT = 4;
 /** Above the highest ground of a body by this its ground does not matter to anybody, m. */
@@ -53,16 +56,18 @@ trunk.kind = SEGMENT;
 const closest = newClosest();
 const met: NearPiece[] = [];
 
-/** A part somewhere: of a vessel of the island, or of a settlement near it. */
+/** A part somewhere: of a vessel of the island, of a settlement near it, or of a thing of the world at home. */
 export interface Found {
   part: PartRuntime;
   /** The part in the axes of its craft's thing: the vessel, or the module. */
   at: Pose;
-  /** Null for a settlement's. */
+  /** Null for a settlement's, and for one of a thing at home. */
   rec: Rec | null;
   /** The parts beside it in the same thing. */
   beside: readonly { part: PartRuntime; at: Pose }[];
   settlement: { solid: Solid; module: SettlementSolid; craft: string } | null;
+  /** The craft it is of, when that is one of the world's things at home. */
+  home: string | null;
 }
 
 /** Whoever is stepped: how far back their step reaches, and what their frame was there. */
@@ -106,6 +111,9 @@ export class Surroundings implements PersonWorld {
   private solids: Solid[] = [];
   private readonly stands = new WeakMap<Rec, { of: unknown; said: string; stand: Stand }>();
   private readonly grounds = new Map<string, Ground | null>();
+  /** The things at home about each of the people, as last looked for. */
+  private readonly homesBy = new Map<PersonId, { term: number; p: Vec3; crafts: readonly string[] }>();
+  private readonly homeStands = new Map<string, Stand>();
 
   constructor(private readonly island: IslandImpl) {
     this.step = new StepSupport(this.frames, island.deps.rules.support.heavyRatio);
@@ -165,7 +173,35 @@ export class Surroundings implements PersonWorld {
     return { o, r, v, w: quat.rotateInv(r, system.spin(ref.body)) };
   }
 
-  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with their body, free ones fall. */
+  /** Where a thing at home is at a tick; null: it is not at home, or it is another body's. */
+  private homeAt(craft: string, tick: number): FrameState | null {
+    const at = this.island.deps.homes?.at(craft, tick);
+    if (!at || at.body !== this.island.bodyId) return null;
+    const body = { kind: 'body', body: at.body } as const;
+    return carried(tick === this.tick ? this.now(body)! : this.free(body, tick)!, at);
+  }
+
+  /** What is at home about a place where somebody is, by who asks. */
+  private homesAbout(who: PersonId, ref: FrameRef, p: Vec3): readonly string[] {
+    const { homes } = this.island.deps;
+    const at = homes === undefined ? null : this.onBody(ref, p);
+    if (at === null) return [];
+    const term = Math.floor(this.tick / HOMES_TICKS);
+    let had = this.homesBy.get(who);
+    if (had === undefined || had.term !== term || v3.dist(had.p, at) > AHEAD / 2) this.homesBy.set(who, (had = { term, p: at, crafts: homes!.near(this.body, at, ABOUT + AHEAD, this.tick) }));
+    return had.crafts.filter((craft) => !this.crafts.has(craft));
+  }
+
+  /** The parts of all that is at home within `reach` of a place, m. */
+  partsAtHome(ref: FrameRef, p: Vec3, reach: number): { key: PartKey; part: PartRuntime }[] {
+    const { homes } = this.island.deps;
+    const at = homes === undefined ? null : this.onBody(ref, p);
+    if (at === null) return [];
+    return homes!.near(this.body, at, reach, this.tick).filter((craft) => !this.crafts.has(craft))
+      .flatMap((craft) => (homes!.built(craft)?.parts ?? []).map((part) => ({ key: { craft, part: part.instanceId }, part })));
+  }
+
+  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with what holds them, free ones fall. */
   earlier(ref: FrameRef, tick: number): FrameState | null {
     if (ref.kind !== 'part') return this.free(ref, tick);
     const f = this.find(ref);
@@ -174,7 +210,16 @@ export class Surroundings implements PersonWorld {
     const thing = this.thingAt(f);
     const turn = quat.conj(thing.r);
     const at: FrameState = { o: quat.rotate(turn, v3.sub(now.o, thing.o)), r: quat.normalize(quat.mul(turn, now.r)), v: v3.zero(), w: v3.zero() };
-    if (f.rec === null || f.rec.vessel.hold !== null) {
+    if (f.home !== null) {
+      const was = this.homeAt(f.home, tick);
+      return was === null ? null : carried(was, asMotion(at));
+    }
+    const hold = f.rec?.vessel.hold ?? null;
+    if (hold !== null && hold.frame.kind === 'part') {
+      const under = this.earlier(hold.frame, tick);
+      return under === null ? null : carried(carried(under, { p: hold.p, q: hold.q, v: v3.zero(), w: v3.zero() }), asMotion(at));
+    }
+    if (f.rec === null || hold !== null) {
       const body = { kind: 'body', body: this.island.bodyId } as const;
       const [a, b] = [this.free(body, tick)!, this.now(body)!];
       const back = quat.conj(b.r);
@@ -208,17 +253,21 @@ export class Surroundings implements PersonWorld {
       if (i < 0) return null;
       const all = vessel.parts.filter((p) => p.craft === vessel.parts[i]!.craft).map((part) => ({ part, at: { p: part.pos, q: part.rot } }));
       const part = vessel.parts[i]!;
-      return { part, at: { p: part.pos, q: part.rot }, rec, beside: all, settlement: null };
+      return { part, at: { p: part.pos, q: part.rot }, rec, beside: all, settlement: null, home: null };
     }
     for (const solid of this.solids) {
       for (const { module } of solid.blocks) {
         if (module.craft !== key.craft) continue;
         const set = module.sets.find((s) => s.part === key.part);
         if (set === undefined) return null;
-        return { part: set.of, at: { p: set.p, q: set.q }, rec: null, beside: module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })), settlement: { solid, module, craft: module.craft } };
+        return { part: set.of, at: { p: set.p, q: set.q }, rec: null, beside: module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })), settlement: { solid, module, craft: module.craft }, home: null };
       }
     }
-    return null;
+    const built = this.homeAt(key.craft, this.tick) === null ? null : this.island.deps.homes!.built(key.craft);
+    const i = built === null ? -1 : built.parts.findIndex((p) => p.instanceId === key.part);
+    if (i < 0) return null;
+    const all = built!.parts.map((part) => ({ part, at: { p: part.pos, q: part.rot } }));
+    return { ...all[i]!, rec: null, beside: all, settlement: null, home: key.craft };
   }
 
   private channels(f: Found, part: PartRuntime, tick: number): PartChannels | null {
@@ -226,13 +275,14 @@ export class Surroundings implements PersonWorld {
     return channelsAt(part, tick, { craft: f.settlement.craft, drives: this.drivesOf(f.settlement) });
   }
 
-  /** What the part's craft rides: the vessel, or the module on its body. */
+  /** What the part's craft rides: the vessel, the module on its body, or the thing at home. */
   private thingAt(f: Found): FrameState {
     if (f.rec !== null) {
       fresh(this.island, f.rec);
       const { r, q, v, w } = f.rec.vessel;
       return { o: r, r: q, v, w };
     }
+    if (f.home !== null) return this.homeAt(f.home, this.tick)!;
     const { p, q } = f.settlement!.module;
     return carried(this.now({ kind: 'body', body: this.island.bodyId })!, { p, q, v: v3.zero(), w: v3.zero() });
   }
@@ -261,7 +311,23 @@ export class Surroundings implements PersonWorld {
       fresh(island, rec);
       return near(rec.vessel.r, structureOf(rec.vessel).boundingRadius);
     });
-    return [...this.solids.map(standing), ...vessels.map((rec) => this.standOf(rec))];
+    return [...this.solids.map(standing), ...vessels.map((rec) => this.standOf(rec)), ...[...new Set(this.people.flatMap((p) => this.homesAbout(p.id, p.frame, p.p)))].sort().flatMap((craft) => this.standAtHome(craft))];
+  }
+
+  private standAtHome(craft: string): Stand[] {
+    const built = this.island.deps.homes!.built(craft);
+    if (built === null || this.homeAt(craft, this.tick) === null) return [];
+    let stand = this.homeStands.get(craft);
+    if (stand === undefined) this.homeStands.set(craft, (stand = { carrier: -1, at: () => this.homeAt(craft, this.tick)!, placed: this.placedOf(built, () => craft) }));
+    return [stand];
+  }
+
+  private placedOf(vessel: Vessel, craftOf: (part: PartRuntime) => string): Placed[] {
+    const { solid } = makersFor(this.island.deps.defs);
+    return vessel.parts.flatMap((p) => {
+      const craft = craftOf(p);
+      return placeSet(solid(p), craft, p.instanceId, p.def.form?.joints ?? [], p.pos, p.rot, (joint) => () => this.now({ kind: 'part', craft, part: p.instanceId, joint }));
+    });
   }
 
   private standOf(rec: Rec): Stand {
@@ -271,18 +337,13 @@ export class Surroundings implements PersonWorld {
     const said = vessel.parts.map((p) => (p.def.form?.solids.some((s) => s.when !== undefined) ? p.def.form.solids.map((s) => (present(p.def.form!, s.when, channelsAt(p, this.tick)) ? '1' : '0')).join('') : '')).join();
     const had = this.stands.get(rec);
     if (had !== undefined && had.of === of && had.said === said) return had.stand;
-    const { solid } = makersFor(this.island.deps.defs);
-    const placed: Placed[] = vessel.parts.flatMap((p) => {
-      const { craftId } = vessel.crafts[p.craft]!;
-      return placeSet(solid(p), craftId, p.instanceId, p.def.form?.joints ?? [], p.pos, p.rot, (joint) => () => this.now({ kind: 'part', craft: craftId, part: p.instanceId, joint }));
-    });
     const stand: Stand = {
       carrier: -1,
       at: () => {
         const { r, q, v, w } = rec.vessel;
         return { o: r, r: q, v, w };
       },
-      placed,
+      placed: this.placedOf(vessel, (p) => vessel.crafts[p.craft]!.craftId),
     };
     this.stands.set(rec, { of, said, stand });
     return stand;
@@ -406,21 +467,22 @@ export class Surroundings implements PersonWorld {
     return x === null ? Infinity : f!.beside.reduce((d, b) => Math.min(d, outsideOf(b.part, quat.rotateInv(b.at.q, v3.sub(x, b.at.p)))), Infinity);
   }
 
-  craftAt(ref: FrameRef, at: Vec3): FrameRef | null {
-    let best: { frame: FrameRef; far: number } | null = null;
+  craftAt(ref: FrameRef, at: Vec3, reach = 0): FrameRef | null {
+    let best: { frame: FrameRef; off: number; far: number } | null = null;
     const look = (craft: string, thing: FrameState, parts: Found['beside']): void => {
       const x = this.inThing(ref, at, thing);
       if (x === null) return;
       for (const { part, at: here } of parts) {
-        if (outsideOf(part, quat.rotateInv(here.q, v3.sub(x, here.p))) > 0) continue;
+        const off = outsideOf(part, quat.rotateInv(here.q, v3.sub(x, here.p)));
+        if (off > reach) continue;
         const far = v3.dist(x, here.p);
-        if (best === null || far < best.far) best = { frame: { kind: 'part', craft, part: part.instanceId }, far };
+        if (best === null || off < best.off || (off === best.off && far < best.far)) best = { frame: { kind: 'part', craft, part: part.instanceId }, off, far };
       }
     };
     for (const rec of this.island.recs) {
       const { vessel } = rec;
       const x = this.inThing(ref, at, { o: (fresh(this.island, rec), vessel.r), r: vessel.q, v: vessel.v, w: vessel.w });
-      if (x === null || v3.len(x) > structureOf(vessel).boundingRadius + 1) continue;
+      if (x === null || v3.len(x) > structureOf(vessel).boundingRadius + 1 + reach) continue;
       vessel.crafts.forEach((c, k) => look(c.craftId, { o: vessel.r, r: vessel.q, v: vessel.v, w: vessel.w }, vessel.parts.filter((p) => p.craft === k).map((part) => ({ part, at: { p: part.pos, q: part.rot } }))));
     }
     for (const { blocks } of this.solids) {
@@ -429,7 +491,8 @@ export class Surroundings implements PersonWorld {
         look(module.craft, thing, module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })));
       }
     }
-    return (best as { frame: FrameRef; far: number } | null)?.frame ?? null;
+    this.eachHome(ref, at, look);
+    return (best as { frame: FrameRef } | null)?.frame ?? null;
   }
 
   /** Every part with a form that a place is in or no farther from than `reach`, m; `wanted`: only those. */
@@ -461,7 +524,16 @@ export class Surroundings implements PersonWorld {
         look(module.craft, thing, module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })));
       }
     }
+    this.eachHome(ref, at, look);
     return out;
+  }
+
+  private eachHome(ref: FrameRef, at: Vec3, look: (craft: string, thing: FrameState, parts: Found['beside']) => void): void {
+    // (Nobody in particular asks.)
+    for (const craft of this.homesAbout('', ref, at)) {
+      const thing = this.homeAt(craft, this.tick);
+      if (thing !== null) look(craft, thing, this.island.deps.homes!.built(craft)!.parts.map((part) => ({ part, at: { p: part.pos, q: part.rot } })));
+    }
   }
 
   /** The channels of a part's joints now. */

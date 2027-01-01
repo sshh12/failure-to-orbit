@@ -2,7 +2,7 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { CheckpointCadence, JournalRow, RemovalReason } from '@/core/contracts/universe';
-import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
+import { type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import type { DirectoryPort, PortVessel } from '../port';
 import type { Effect } from '../records';
@@ -71,6 +71,8 @@ export interface HostListener {
    * island at, for an input that was told 'queued' and is never applied.
    */
   inputApplied?(accountId: string, islandId: string, seq: number, stampTick: number, appliedTick: number, fate: InputFate): void;
+  /** What came of an act that waited for its tick in an island's queue. */
+  pressed?(outcome: CommandOutcome): void;
   /** Everything else the directory decided (seats, clocks, notices, offers, the queue), in order. */
   effect?(effect: Effect): void;
   /** The operations of an island's report (a step, a rails advance, an input applied at once), in the island's order, each with its stamp and its vessel id: one `islandOp` each (`HostOptions.recordOps`). */

@@ -86,11 +86,11 @@ async function yard(): Promise<Yard> {
     walks(who, east, clockId = 'live') {
       const { p, up } = spot(east);
       rg.u.account(who);
-      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body: moon }, mode: 'stand', p, up, v: v3.zero(), clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
+      const doc = { format: 1, id: `p-${who}`, account: who, name: who.toUpperCase(), frame: { kind: 'body', body: moon }, mode: 'stand', p, up, v: v3.zero(), q: null, clockId, tick: rg.u.tickOf(rg.u.clocks.get(clockId)!), upMs: rg.u.up } as unknown as PersonDoc;
       rg.u.persons.set(doc.id, { doc, island: null, goneUpMs: null });
     },
     at(id) {
-      const p = rg.host.vesselOf(id)!.vessel.anchor!.rFixed;
+      const p = rg.host.vesselOf(id)!.vessel.hold!.p;
       return { east: (Math.atan2(p.y, p.x) - 0.3) * radius, up: v3.len(p) - radius };
     },
   };
@@ -161,7 +161,7 @@ describe('what is in the way on the ground is told by its shape', () => {
     const room = standing(moduleOfClass('room', 'room-1', 'crew'), makersOf());
     const s = y.spot(0);
     const module = { name: 'Room 1', p: v3.addScaled(s.p, s.up, 0.05 - room.box[2]!), q: s.q, solid: room };
-    y.rg.host.settled = { near: () => [module], frame: () => null };
+    y.rg.host.settled = { near: () => [module], frame: () => null, rooms: () => null };
     return { ...y, edge: room.box[4]! };
   }
 

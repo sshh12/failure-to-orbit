@@ -27,15 +27,11 @@ test('a phone goes from the title to a climbing rocket by taps', async ({ browse
   const page = await context.newPage();
   const press = (focus: string): Promise<void> => page.locator(`[data-focus="${focus}"]`).first().tap({ timeout: 15_000 });
   await page.goto(appUrl('/'));
-  // (The words let a tap through to the page behind them.)
-  await page.getByTestId('begin').tap({ force: true, timeout: 60_000 });
+  await page.getByTestId('begin').waitFor({ state: 'visible', timeout: 60_000 });
+  await press('title-fly');
   await expect.poll(() => screen(page), { timeout: 60_000 }).toBe('hub/play');
-  await press('launch');
-  const next = { 'hub/play/identity': 'callsign-confirm', 'deploy/vehicle': 'vehicle-go', 'deploy/pad': 'to-briefing', 'deploy/briefing': 'launch-commit' };
-  for (const [state, button] of Object.entries(next)) {
-    await expect.poll(() => screen(page), { timeout: 60_000 }).toBe(state);
-    await press(button);
-  }
+  // A callsign, a craft and a free pad are chosen: one button launches, and one that is pressed early waits for the server.
+  await press('launch-commit');
   const thr = page.locator('.glass [data-slot]').filter({ hasText: 'Thr' }).first();
   await thr.waitFor({ state: 'visible', timeout: 90_000 });
   await screen(page);

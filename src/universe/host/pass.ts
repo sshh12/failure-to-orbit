@@ -15,6 +15,7 @@ import { warmPads } from './range';
 import { putAway, replayTail, touch } from './store';
 import { countWait, endWait, holdForTerrain, TERRAIN_GRACE_TICKS, waitsForTerrain } from './terrain';
 import { reconcile } from './transfers';
+import { lookAtPeople, peopleLookDue, writeDown } from './walkers';
 import { firstStepWork, NO_WORK, workBetween, workCounts } from './work';
 import { farTick, reportFar } from './world';
 
@@ -34,6 +35,7 @@ export const PASS_LANDINGS = 65_536;
  * does. A deferred island (an un-paced run) is given `deferredTicks`. Returns the plans it worked from.
  */
 export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions = {}): IslandPlan[] {
+  if (peopleLookDue(host)) lookAtPeople(host);
   settle(host);
   putAway(host);
   if (host.warming.size > 0) warmPads(host);
@@ -136,8 +138,9 @@ export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions 
         const look = h.island.tick + formationHorizon(host, h);
         // AN ISLAND THAT RESTS IS NOT MOVED (`rests`): nothing can change it before the clock's tick, so it stands
         // where its last landing left it and nothing is journaled, reported or written for it in this pass.
-        if (limit < look && plan.lane !== 'deferred' && rests(h, limit)) {
+        if (limit < look && plan.lane !== 'deferred' && rests(host, h, limit)) {
           resting.add(h);
+          writeDown(host, h);
           break;
         }
         let stop = Math.min(limit, look);

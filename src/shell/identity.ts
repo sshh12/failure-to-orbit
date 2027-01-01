@@ -55,38 +55,28 @@ export function identityScreen(ctx: ScreenCtx, host: IdentityHost, flow: Identit
   return chooseView(ctx, host, flow, done);
 }
 
-function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done: () => void): ScreenView {
-  const field = el('input', 'sh-field sh-upper');
-  field.value = flow.name;
-  field.maxLength = CALLSIGN_FIELD_MAX;
-  field.spellcheck = false;
-  field.autocomplete = 'off';
-  field.dataset['focus'] = 'callsign';
-  field.setAttribute('aria-label', 'Callsign');
-  const verdict = el('div', 'sh-verdict');
-  verdict.dataset['testid'] = 'callsign-verdict';
-  verdict.setAttribute('aria-live', 'polite');
-  const setName = (name: string): void => {
+/** The choice of a callsign, whatever page shows it: a name is checked once it stands still, and made when it is confirmed. */
+export interface CallsignChoice {
+  /** The name in the field is another; `typed`: by hand, so its check waits for the next letter. */
+  set(name: string, typed?: boolean): void;
+  /** Make it: at once when it is known to be free, else as soon as its check says so. */
+  confirm(): void;
+  /** The check, when it is due (at the text clock). */
+  live(): void;
+}
+
+/** `paint`: the flow has changed; `done`: the callsign is made. */
+export function callsignChoice(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, paint: () => void, done: () => void): CallsignChoice {
+  const set = (name: string, typed = false): void => {
     flow.name = name;
-    field.value = name;
-    flow.typedAt = performance.now() - CHECK_AFTER_S * 1000;
+    flow.typedAt = performance.now() - (typed ? 0 : CHECK_AFTER_S * 1000);
     flow.check = null;
     flow.checkedName = '';
     flow.confirmed = false;
     flow.error = null;
     paint();
   };
-  field.addEventListener('input', () => {
-    flow.name = field.value;
-    flow.typedAt = performance.now();
-    flow.check = null;
-    flow.checkedName = '';
-    flow.confirmed = false;
-    flow.error = null;
-    paint();
-  });
-  const generate = button('callsign-generate', 'Suggest one', () => setName(host.generate()));
-  const create = (): void => {
+  const confirm = (): void => {
     const name = flow.name.trim();
     if (flow.phase !== 'choose' || !name) return;
     if (flow.checkedName !== name) {
@@ -117,8 +107,51 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
       },
     );
   };
-  const confirm = primary('callsign-confirm', 'Fly with this callsign', '', create, ctx.deps.keys.label('Enter'));
+  const live = (): void => {
+    const name = flow.name.trim();
+    // One check per name: an answer or a failure both settle it (a failed check is not retried until the name changes).
+    if (flow.phase !== 'choose' || !name || flow.checking || flow.checkedName === name) return;
+    if (performance.now() - flow.typedAt < CHECK_AFTER_S * 1000) return;
+    flow.checking = true;
+    paint();
+    host.check(name).then(
+      (r) => {
+        flow.checking = false;
+        if (flow.name.trim() !== name) return;
+        flow.checkedName = name;
+        flow.check = r;
+        paint();
+        if (flow.confirmed) confirm();
+      },
+      (e: unknown) => {
+        flow.checking = false;
+        if (flow.name.trim() !== name) return;
+        flow.checkedName = name;
+        flow.check = null;
+        flow.confirmed = false;
+        flow.error = `The callsign could not be checked (${e instanceof Error ? e.message : String(e)}). Change it to try again.`;
+        paint();
+      },
+    );
+  };
+  return { set, confirm, live };
+}
+
+/** The field and what the service says of the name in it. */
+export function callsignField(flow: IdentityFlow, choice: CallsignChoice): { field: HTMLInputElement; verdict: HTMLElement; paint(): void } {
+  const field = el('input', 'sh-field sh-upper');
+  field.value = flow.name;
+  field.maxLength = CALLSIGN_FIELD_MAX;
+  field.spellcheck = false;
+  field.autocomplete = 'off';
+  field.dataset['focus'] = 'callsign';
+  field.setAttribute('aria-label', 'Callsign');
+  const verdict = el('div', 'sh-verdict');
+  verdict.dataset['testid'] = 'callsign-verdict';
+  verdict.setAttribute('aria-live', 'polite');
+  field.addEventListener('input', () => choice.set(field.value, true));
   const paint = (): void => {
+    if (field.value !== flow.name) field.value = flow.name;
     const name = flow.name.trim();
     const c = flow.checkedName === name ? flow.check : null;
     verdict.replaceChildren();
@@ -136,7 +169,7 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
       verdict.append(playerText(name.toUpperCase(), CALLSIGN_FIELD_MAX), ' is taken. Free ones like it:');
       // The suggestions are the service's strings: text nodes, each a control of its own.
       c.suggestions.slice(0, 4).forEach((s, i) => {
-        const b = button(`callsign-suggest-${i}`, '', () => setName(s));
+        const b = button(`callsign-suggest-${i}`, '', () => choice.set(s));
         b.append(playerText(s, CALLSIGN_FIELD_MAX));
         b.dataset['suggestion'] = s;
         verdict.append(b);
@@ -145,39 +178,28 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
       verdict.classList.add('sh-warn');
       verdict.append('A callsign is ', playerText(c.reason, 120), '.');
     }
-    const ok = c?.status === 'available' && flow.phase === 'choose';
-    // (Also while the check is out: a press then counts, and goes on when the name turns out to be free.)
-    const unchecked = flow.phase === 'choose' && name !== '' && flow.checkedName !== name;
-    confirm.root.setAttribute('aria-disabled', String(!ok && !unchecked));
+  };
+  return { field, verdict, paint };
+}
+
+/** A press on the button that makes the callsign counts: it is free, or its check is still out. */
+export const callsignReady = (flow: IdentityFlow): boolean => {
+  const name = flow.name.trim();
+  return flow.phase === 'choose' && name !== '' && (flow.checkedName !== name || flow.check?.status === 'available');
+};
+
+function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done: () => void): ScreenView {
+  const choice = callsignChoice(ctx, host, flow, () => paint(), done);
+  const { field, verdict, paint: paintField } = callsignField(flow, choice);
+  const generate = button('callsign-generate', 'Suggest one', () => choice.set(host.generate()));
+  const confirm = primary('callsign-confirm', 'Fly with this callsign', '', choice.confirm, ctx.deps.keys.label('Enter'));
+  const paint = (): void => {
+    paintField();
+    const name = flow.name.trim();
+    const ok = flow.phase === 'choose' && flow.checkedName === name && flow.check?.status === 'available';
+    confirm.root.setAttribute('aria-disabled', String(!callsignReady(flow)));
     setText(confirm.text, flow.phase === 'creating' ? 'Creating your callsign…' : ok ? `Fly as ${name.toUpperCase()}` : 'Fly with this callsign');
     setText(confirm.sub, flow.phase === 'creating' || flow.confirmed ? 'One moment' : 'No sign-up, no email');
-  };
-  const live = (): void => {
-    const name = flow.name.trim();
-    // One check per name: an answer or a failure both settle it (a failed check is not retried until the name changes).
-    if (flow.phase !== 'choose' || !name || flow.checking || flow.checkedName === name) return;
-    if (performance.now() - flow.typedAt < CHECK_AFTER_S * 1000) return;
-    flow.checking = true;
-    paint();
-    host.check(name).then(
-      (r) => {
-        flow.checking = false;
-        if (flow.name.trim() !== name) return;
-        flow.checkedName = name;
-        flow.check = r;
-        paint();
-        if (flow.confirmed) create();
-      },
-      (e: unknown) => {
-        flow.checking = false;
-        if (flow.name.trim() !== name) return;
-        flow.checkedName = name;
-        flow.check = null;
-        flow.confirmed = false;
-        flow.error = `The callsign could not be checked (${e instanceof Error ? e.message : String(e)}). Change it to try again.`;
-        paint();
-      },
-    );
   };
   const body = scrollBox(
     'identity',
@@ -206,7 +228,7 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
     focus: 'callsign',
     hero: () => ({ subject: 'earth' }),
     key: () => 'choose',
-    live,
+    live: choice.live,
   };
 }
 

@@ -47,6 +47,7 @@ import type { Orbit } from '../orbit/kepler';
 import type { Fixture, SettlementBody } from '../settlement/types';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
 import type { StationRuntime } from '../vessel/types';
+import type { Homes } from '../world/homes';
 import type { GroundOptions } from './frames';
 import type { RailsEvent } from './rails';
 import type { TerrainPolicy, TerrainRefusal } from './terrainPolicy';
@@ -102,6 +103,8 @@ export interface IslandDeps {
    * The same object for the same revision: the solids are kept with it. Absent = nothing is known of any.
    */
   settlements?: (id: SettlementId, revision: number) => SettlementBody | null;
+  /** The world's things at home, for people to walk on. Absent = nothing is known of any. */
+  homes?: Homes;
   /** Whether an account may do so with a craft, or with a module of a settlement. Absent = everybody may do everything. */
   rights?: (account: AccountId, craft: CraftId, act: keyof Access) => boolean;
 }
@@ -628,6 +631,11 @@ export interface AdvanceReport {
    * here: it comes back as the state of the settlement (the `fixtureState` input). Absent when nobody did anything, and in predict mode.
    */
   orders?: { settlement: SettlementId; deed: SettlementDeed }[];
+  /**
+   * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF THE WORLD'S THINGS AT HOME, judged already. Such a thing has no joints that move:
+   * whoever keeps them makes a vessel of it, gives it to this island, and gives it this input then.
+   */
+  atHome?: Extract<IslandInput, { kind: 'joint' }>[];
 }
 
 /** Somebody in the island: on their feet, on a ladder, in a seat, falling. */
@@ -996,6 +1004,11 @@ export interface Island {
    * host that refuses a coast says with it WHICH vessel holds the island and why (a read: off the step path).
    */
   integrationCause(vesselId: string): IntegrationCause | null;
+  /**
+   * The member under way that this one goes with: tied down on it, or come to stand or lie on it, through all that is between the two.
+   * Null: it goes its own way, or what bears it stands still. Of one that is free it is known from its last step on.
+   */
+  ridesOn(vesselId: string): string | null;
   /** The earliest instant at which a rails member starts to integrate or the island changes frame; null = none known. */
   nextEvent(): IslandEvent | null;
 
@@ -1118,10 +1131,17 @@ export interface Island {
   readonly persons: readonly SomebodyHere[];
   /** The person of an account, or null: they are not here. */
   person(accountId: string): SomebodyHere | null;
+  /**
+   * Nobody here moves by themselves: everybody sits, or stands where another step would leave them just as they are. A function of the
+   * steps they have taken: an island that was just made says so after the next one.
+   */
+  everybodyRests(): boolean;
   /** What the Use button of an account offers now, the best first; `shown`: what it said last. Made from what this island holds, and changes nothing. */
   offers(accountId: string, shown?: Pick<Offer, 'verb' | 'key' | 'item'> | null): Offer[];
   /** Where an account sits in this island; null = nowhere. */
   seatOf(accountId: string): Seated | null;
+  /** The act is one of its author's own hands, which only the authoritative island judges, and only at its tick: no replica of theirs can tell whether it will be taken. */
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean;
   /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */
   inputOf(accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput;
   /** The same read backwards; null for an input that is no hand's. */

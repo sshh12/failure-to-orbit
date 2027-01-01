@@ -22,7 +22,7 @@ const PARTS = {
   database: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/store', 'server/tickets', 'server/databaseTrouble', 'server/lobbyJobs', 'server/rollout', 'server/start', 'server/stall', 'server/pgrestart', 'server/slice'] },
   deploy: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, DRAIN_MAX_S: 40 }, files: ['server/deploy.slow'] },
   pilots: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/plan', 'server/timeWindow', 'server/near', 'server/dock', 'server/footageBots'] },
-  asleep: { rules: 'default', game: { IDLE_RELEASE_S: 20 }, files: ['server/asleep'] },
+  asleep: { rules: 'default', game: { IDLE_RELEASE_S: 20 }, files: ['server/asleep', 'server/walkers'] },
   idle: { rules: 'default', game: { IDLE_LEVEL: 'warm', IDLE_RELEASE_S: 20 }, files: ['server/idle'] },
   expiry: { rules: 'staging', game: { IDLE_LEVEL: 'warm', IDLE_RELEASE_S: 20 }, env: { IDLE_EXPIRY: 1 }, files: ['server/idle'] },
   wreck: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000 }, files: ['server/wreck'] },
@@ -31,9 +31,10 @@ const PARTS = {
   busy: { rules: 'default', game: { ADMISSION_PASS_MS: 0.01 }, files: ['server/busy'] },
   observed: { files: ['client/observed'] },
   watched: { files: ['client/watch'] },
+  people: { files: ['client/people'] },
   ...Object.fromEntries(['ascent', 'entry', 'touchdown'].map((flight) => [flight, { env: { FLIGHTS: flight }, files: ['client/flights'] }])),
   ...Object.fromEntries([0, 250, 500, 750].map((seed) => [`reversals${seed}`, { env: { REVERSAL_FROM: seed, REVERSAL_COUNT: 250 }, files: ['client/reversals'] }])),
-  client: { files: ['client/landings', 'client/cost', 'client/shardRig', 'client/join', 'client/town', 'client/towns', 'client/walker'] },
+  client: { files: ['client/landings', 'client/cost', 'client/shardRig', 'client/walkers', 'client/join', 'client/town', 'client/towns', 'client/walker'] },
 };
 
 const fileOf = (name) => `tests/net/${name}.test.ts`;

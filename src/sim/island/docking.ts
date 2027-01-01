@@ -55,7 +55,7 @@ import {
 } from '../contact/capture';
 import type { SoftSpec } from '../contact/pass';
 import { lighterSides } from '../vessel/bridges';
-import { dockBase, dockMerge, undock } from '../vessel/dock';
+import { dockBase, dockMerge, springOf, undock } from '../vessel/dock';
 import { findPartByKey, partKeyOf } from '../vessel/ids';
 import { computeMassProps } from '../vessel/massProps';
 import { derivedPortState } from '../modules/dockingPortState';
@@ -593,11 +593,6 @@ function hardDock(island: IslandImpl, c: CaptureConstraint, e: Ends, tell: boole
 
 // --------------------------------------------------------------------------------------- the undock
 
-function undockImpulseOf(vessel: Vessel, part: number): number {
-  for (const m of vessel.parts[part]!.def.modules) if (m.type === 'dockingPort') return m.undockImpulse;
-  return 0;
-}
-
 /** After an `undocked` event of a member: the two ports, wherever they are now, cool down against each other. */
 export function afterUndocked(island: IslandImpl, keyA: string, keyB: string): void {
   let at: { rec: Rec; port: PortRef }[] = [];
@@ -638,8 +633,7 @@ export function undockPort(island: IslandImpl, rec: Rec, part: number, impulse =
   const ctx: StepContext = { ut: island.ut, env: envAt(island, rec, island.ut), instant: false, events: [], spawned: [] };
   // (The part the helm is flown from, by its key: the helm's pilot goes with the piece that holds it, `divided`.)
   const controlKey = v.helm.controlPart >= 0 && v.helm.controlPart < v.parts.length ? partKeyOf(v, v.helm.controlPart) : null;
-  // The spring of the port that was commanded (the two of a pair have one value).
-  undock(v, k, impulse ? undockImpulseOf(v, part) : 0, ctx);
+  undock(v, k, impulse ? springOf(v, k) : 0, ctx);
   memberDivided(island, rec, idBefore, ctx.spawned, ctx.events, controlKey);
   pushEvents(island, ctx.events);
   if (ctx.spawned.length > 0) afterUndocked(island, keyA, keyB);
@@ -682,7 +676,7 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
     const pa = ports[l.a];
     const pb = ports[l.b];
     let over = false;
-    if (pa && pb && l.join === 'mated') {
+    if (pa && pb && (l.join === 'mated' || l.join === 'stowed')) {
       const side = sides[k]!;
       if (side !== null) over = side.mass * accel > Math.min(pa.def.hard.maxForce, pb.def.hard.maxForce) || side.inertia * alpha > Math.min(pa.def.hard.maxTorque, pb.def.hard.maxTorque);
     }

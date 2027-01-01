@@ -213,15 +213,10 @@ it('Escape shuts the panel and does nothing else', async () => {
   expect(under).toHaveBeenCalled();
 });
 
-it('a finger finds a button as large in the menu, which a phone shows smaller, as in a flight', () => {
-  const screen = { width: 390, height: 844 };
-  const menu = panelSize({ innerWidth: 1040, innerHeight: 2250, screen }, true);
-  const flight = panelSize({ innerWidth: 390, innerHeight: 844, screen }, true);
-  // 46 points of the panel, in the pixels of the glass.
-  expect((46 * menu.point * 390) / 1040).toBeCloseTo(46);
-  expect(46 * flight.point).toBe(46);
-  expect([menu.form, flight.form]).toEqual(['phone', 'phone']);
-  // Held sideways, by a phone that states its screen upright.
-  expect(panelSize({ innerWidth: 844, innerHeight: 390, screen }, true)).toEqual({ point: 1, form: 'phone' });
-  expect(panelSize({ innerWidth: 1920, innerHeight: 1080, screen: { width: 1920, height: 1080 } }, false)).toEqual({ point: 1.5, form: 'desk' });
+it('fingers get the panel at one size on every glass, and a phone gets it whole; a desk gets a larger one in a larger window', () => {
+  const size = (innerWidth: number, innerHeight: number, byHand: boolean) => panelSize({ innerWidth, innerHeight }, byHand);
+  expect(size(390, 844, true)).toEqual({ point: 1, form: 'phone' });
+  expect(size(844, 390, true)).toEqual({ point: 1, form: 'phone' });
+  expect(size(1366, 1024, true)).toEqual({ point: 1, form: 'desk' });
+  expect(size(1920, 1080, false)).toEqual({ point: 1.5, form: 'desk' });
 });

@@ -132,27 +132,16 @@ describe('the graphics settings across both renderers', () => {
   });
 });
 
-describe('the menu on a small screen', () => {
-  const page = (width: number, height: number, coarse = true) => {
+describe('the page on the glass', () => {
+  const page = (coarse: boolean) => {
     const meta = { content: 'width=device-width' };
-    const heard: (() => void)[] = [];
-    const w = { innerWidth: width, innerHeight: height, screen: { width: Math.min(width, height), height: Math.max(width, height) }, matchMedia: () => ({ matches: coarse }), document: { querySelector: () => meta }, addEventListener: (_: string, f: () => void) => heard.push(f) };
-    const asked = (): number => Number(/^width=(\d+)$/.exec(meta.content)?.[1] ?? NaN);
-    return { w, meta, asked, turn: (a: number, b: number) => ((w.innerWidth = a), (w.innerHeight = b), heard.forEach((f) => f())) };
+    fitSmallScreen({ matchMedia: () => ({ matches: coarse }), document: { querySelector: () => meta } } as unknown as Window);
+    return Object.fromEntries(meta.content.split(', ').map((p) => p.split('=')));
   };
-  it('a phone lays it out large enough for its panels, held either way', () => {
-    const p = page(844, 390);
-    fitSmallScreen(p.w as unknown as Window);
-    expect(p.asked()).toBeGreaterThanOrEqual(1024);
-    expect((p.asked() * 390) / 844).toBeGreaterThanOrEqual(600);
-    p.turn(p.asked(), (p.asked() * 844) / 390);
-    expect(p.asked()).toBeGreaterThanOrEqual(1024);
-    expect(p.asked()).toBeLessThan(1100);
+  it('fingers get it at its true size, out to the edges of the glass, and quick taps do not enlarge it', () => {
+    expect(page(true)).toMatchObject({ width: 'device-width', 'initial-scale': '1', 'maximum-scale': '1', 'viewport-fit': 'cover' });
   });
-  it('a large tablet and a window with a mouse are left as they are', () => {
-    for (const p of [page(1366, 1024), page(800, 400, false)]) {
-      fitSmallScreen(p.w as unknown as Window);
-      expect(p.meta.content).toBe('width=device-width');
-    }
+  it('a window with a mouse is left as it is', () => {
+    expect(page(false)).toEqual({ width: 'device-width' });
   });
 });

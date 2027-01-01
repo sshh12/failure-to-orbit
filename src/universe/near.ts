@@ -7,6 +7,7 @@
  * WHAT RESTS IS NEVER SAMPLED: it is told once as a place on its body, and again only when it rests in another place.
  */
 import type { NearOriginMessage, UniverseRules } from '@/core/contracts/net';
+import type { PersonDoc } from '@/core/contracts/person';
 import { craftOfView, type View } from '@/core/contracts/view';
 import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage } from '@/core/contracts/wire';
 import { conicApsides } from '@/core/math/conic';
@@ -17,6 +18,7 @@ import type { Vessel } from '@/sim/vessel';
 import type { FrameTable } from './frameTable';
 import type { Still, UniverseHost } from './host';
 import type { Card, Interests, Moving, NearOrigin, Resting } from './interest';
+import { personId } from './persons';
 import { TPS } from './records';
 
 /** The wire's near-tier attitude (`toAttitude15` of src/net: the index of the largest component and the three others on its grid). */
@@ -51,7 +53,7 @@ export interface NearTier {
 }
 
 /** Where somebody looks from. */
-interface Eye {
+export interface Eye {
   clockId: string;
   bodyId: string;
   tick: number;
@@ -198,7 +200,13 @@ export class NearView {
 
   /** Whether it looks at anything, or was told of something it does not see any more. */
   get looks(): boolean {
-    return this.view.mode !== 'ride' || this.pilotsVessel !== null || this.last !== null || this.told.size > 0 || this.towns.size > 0;
+    return this.view.mode !== 'ride' || this.pilotsVessel !== null || this.last !== null || this.told.size > 0 || this.towns.size > 0 || this.onFoot() !== null;
+  }
+
+  /** Where it looks from; null: from nowhere. `pass`: as `NearOptions.pass`. */
+  place(pass: number | null): Eye | null {
+    this.interests.begin(pass);
+    return this.eye();
   }
 
   /** Its client was sent an island and holds nothing of the tier but orbits and numbers. */
@@ -437,6 +445,11 @@ export class NearView {
       this.last = eye ?? this.last;
       return eye;
     }
+    const own = this.onFoot();
+    if (own !== null) {
+      this.last = null;
+      return this.standing(own, pilot!.clockId!, pilot!.target);
+    }
     const now = this.viewed(this.view);
     const rode = this.view.mode === 'ride';
     if (!rode && craftOfView(this.view) === null) return now;
@@ -457,6 +470,32 @@ export class NearView {
     if (conicApsides(way.conic).rp > radius) return { ...last, tick, ...propagate(way, tick / TPS), followed: new Set() };
     const at = quat.rotate(frames.orientAt(bodyId, tick / TPS), quat.rotateInv(frames.orientAt(bodyId, last.tick / TPS), r));
     return { ...last, tick, r: at, v: v3.cross(u.system.spin(bodyId), at), followed: new Set() };
+  }
+
+  /** Somebody of the session's own who is up and about, and in no seat; null: there is nobody. */
+  private onFoot(): Pick<PersonDoc, 'id' | 'frame' | 'p' | 'v' | 'tick'> | null {
+    const { pilots, persons } = this.host.u;
+    const pilot = pilots.get(this.accountId);
+    const rec = pilot?.clockId != null && pilot.vesselId === null ? persons.get(personId(this.accountId)) : undefined;
+    return rec !== undefined && rec.goneUpMs === null ? rec.doc : null;
+  }
+
+  /** Where they are, by what carries them. */
+  private standing({ id, frame, p, v, tick: at }: Pick<PersonDoc, 'id' | 'frame' | 'p' | 'v' | 'tick'>, clockId: string, target: string | null): Eye | null {
+    const { host, interests } = this;
+    const { u } = host;
+    const followed = new Set(target !== null ? [target] : []);
+    const vesselId = frame.kind === 'part' ? this.carrierOf(frame.craft) : null;
+    if (vesselId !== null) {
+      const on = interests.whereIs(vesselId);
+      return on && { ...on, followed };
+    }
+    const tick = interests.tickOf(clockId);
+    if (frame.kind === 'orbit') return { clockId, bodyId: frame.body, tick, ...propagate(makeOrbit(frame.body, u.system.body(frame.body).mu, p, v, at / TPS), tick / TPS), followed };
+    const place = u.present?.whereIs(id);
+    if (!place) return null;
+    const r = quat.rotate(host.frames.orientAt(place.bodyId, tick / TPS), place.p);
+    return { clockId, bodyId: place.bodyId, tick, r, v: v3.cross(u.system.spin(place.bodyId), r), followed };
   }
 
   private viewed(view: View): Eye | null {

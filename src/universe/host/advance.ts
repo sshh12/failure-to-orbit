@@ -1,7 +1,7 @@
 /** One island moved: a step, a rails advance, a jump, with the host's work after it; and what lets an island rest. */
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { IslandFacts } from '@/core/contracts/universe';
-import { type AdvanceReport, FarSet } from '@/sim/island';
+import { type AdvanceReport, FarSet, type Island } from '@/sim/island';
 import { structureOf } from '@/sim/vessel';
 import type { HostImpl } from '../host';
 import { DIRECTORY_ACCOUNT } from '../records';
@@ -13,6 +13,7 @@ import { upkeep } from './formation';
 import { appliedQueued } from './inputs';
 import { flushRun, giveInput, writeRow } from './journal';
 import { coastingBy, restingBy } from './neighbours';
+import { rangeLookDue } from './range';
 import { farStateAt, memberStateAt } from './states';
 import { batchDue, checkpointDue, touch, writeCheckpoint } from './store';
 import { waitsForTerrain } from './terrain';
@@ -113,22 +114,29 @@ export function landJump(host: HostImpl, h: HostedIsland): boolean {
  *   4. formation must look again (`formationHorizon`);
  *   5. a pilot's input reaches it (`rouse`: it is brought to its clock's tick first, so the input is judged against the tick it is
  *      given at);
- *   6. it holds more than one vessel: the tests of its Armed members are the island's own schedule, which it does not show;
- *   7. it pumps from or to a tank that is not in it: how far it has come is booked there when the line parts, whoever parts it.
+ *   6. somebody in it moves by themselves, or it holds more than one vessel and not all of them stand held on their ground (`apart`): the tests of its Armed members are the island's own schedule, which it does not show;
+ *   7. it pumps from or to a tank that is not in it: how far it has come is booked there when the line parts, whoever parts it;
+ *   8. the range must look at a launch that begins, counts or is called off on its pad (`rangeLookDue`).
  * OTHERWISE IT RESTS: it stands at the tick of its last landing and is, with everything a session draws of it, a pure function of
  * that state. Nothing is journaled, reported or written; the next call on it is ONE rails advance to whichever of the above comes
  * first. It is not behind (U18) while it rests. True when island `h` rests up to `limit`.
  * Not asked: the run of a ship of its clock that meets the air. The directory starts that run by its own timer before any island is
  * moved, and a ship that must wait for it waits AT ITS ENTRY TICK whatever tick the far set is brought to.
  */
-export function rests(h: HostedIsland, limit: number): boolean {
+export function rests(host: HostImpl, h: HostedIsland, limit: number): boolean {
   const island = h.island;
-  // (Somebody on their feet in it does not rest.)
-  if (island.members.length !== 1 || island.mergeTick !== null || h.behind || island.persons.some((s) => s.person.mode !== 'station')) return false;
-  if (island.members[0]!.vessel.flows.some((f) => f.line !== undefined && f.rate > 0)) return false;
+  if (!apart(island) || island.mergeTick !== null || h.behind || !island.everybodyRests()) return false;
+  if (island.members.some((m) => m.vessel.flows.some((f) => f.line !== undefined && f.rate > 0))) return false;
+  // (What somebody on foot is about to do is no landing of the island's own: it is done at the next one.)
+  if (island.persons.length > 0 && island.queued().some((i) => i.tick <= limit)) return false;
   const next = island.nextEvent();
-  return next === null || next.tick > limit;
+  if (next !== null && next.tick <= limit) return false;
+  const look = rangeLookDue(host, h);
+  return look === null || look > limit;
 }
+
+/** Its vessels are nothing to each other for as long as nothing is done to them: there is one, or each is held where it stands. */
+export const apart = ({ members, captures }: Island): boolean => members.length < 2 || (captures.length === 0 && members.every((m) => m.vessel.hold !== null));
 
 /** The rails advance itself, to `landing` or the island's own earlier stop, with the host's work after it. Null when the island did not move. */
 export function railsAdvance(host: HostImpl, h: HostedIsland, far: FarSet, landing: number): AdvanceReport | null {

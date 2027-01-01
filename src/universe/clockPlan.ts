@@ -26,7 +26,7 @@ import { limit, newClock, reanchor, scheduleTick, upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './removal';
 import { armFateTimer, repaceFrom } from './fates';
-import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
+import { emptied, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';
 import { clockEnds } from './persons';
 import { craftText } from './pilotList';
@@ -793,7 +793,7 @@ function cruise(u: UniverseCore, clock: ClockRec, tick: number, rate: number): v
       if (island) {
         island.vessels.delete(rec.id);
         handOver(u, rec, null, tick);
-        if (island.vessels.size === 0) dissolveIsland(u, island);
+        emptied(u, island);
       } else handOver(u, rec, null, tick);
       u.writeRow(rec);
     } else if (!above && rec.status === 'cruising') {
@@ -926,7 +926,7 @@ export function moveVesselToClock(u: UniverseCore, rec: VesselRec, toClock: Cloc
         if (pair.a === rec.id || pair.b === rec.id) island.clearing.delete(key);
       }
       islandInput(u, island, { ...stamp(island), kind: 'remove', vesselId: rec.id, reason: 'left' });
-      if (island.vessels.size === 0) dissolveIsland(u, island);
+      emptied(u, island);
     }
     rec.islandId = null;
   }

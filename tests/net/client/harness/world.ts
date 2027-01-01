@@ -79,6 +79,8 @@ export interface WorldServerContext {
   rules: UniverseRules;
   scheduler: ManualScheduler;
   epochTick: number;
+  /** Where the ground of a body lies, m; absent: at 0. */
+  heights?: Record<string, number>;
 }
 
 /**
@@ -668,6 +670,8 @@ export interface WorldOptions {
   scenario: string;
   rules?: UniverseRules;
   defs?: DefLibrary;
+  /** Where the ground of a body lies, m. */
+  heights?: Record<string, number>;
 }
 
 export class World<S extends WorldServer = InProcessServer> {
@@ -684,9 +688,10 @@ export class World<S extends WorldServer = InProcessServer> {
     readonly rules: UniverseRules,
     scenarioId: string,
     make: (context: WorldServerContext) => S,
+    private readonly heights: Record<string, number> = {},
   ) {
     const { scenario } = scenarioOf(defs, scenarioId);
-    this.server = make({ defs, rules, scheduler: this.scheduler, epochTick: tickOfInstant(scenario.startUt, `scenarios/${scenarioId}.json: startUt`) });
+    this.server = make({ defs, rules, scheduler: this.scheduler, epochTick: tickOfInstant(scenario.startUt, `scenarios/${scenarioId}.json: startUt`), heights: this.heights });
   }
 
   /** A world on the harness's own server (`InProcessServer`): every suite of the client's. */
@@ -697,12 +702,12 @@ export class World<S extends WorldServer = InProcessServer> {
   /** A world on a server the caller makes on the world's clock (the rig: the product's shard behind the product's gateway). */
   static async on<T extends WorldServer>(opts: WorldOptions, make: (context: WorldServerContext) => T): Promise<World<T>> {
     const defs = opts.defs ?? (await library());
-    return new World<T>(defs, opts.rules ?? DEFAULT_UNIVERSE_RULES, opts.scenario, make);
+    return new World<T>(defs, opts.rules ?? DEFAULT_UNIVERSE_RULES, opts.scenario, make, opts.heights);
   }
 
   /** A terrain authority of a client's own (the same flat ground the server stands on). */
   clientTerrain(): TerrainProvider {
-    return flatTerrain(this.defs);
+    return flatTerrain(this.defs, this.heights);
   }
 
   /** A bot behind the injector's profile; its frames are `phaseMs` off the server's control ticks. */

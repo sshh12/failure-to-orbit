@@ -208,15 +208,6 @@ export function writeVesselState(b: StateBuffer, v: Vessel): void {
   a[n++] = ac.translate.z;
   a[n++] = ac.throttle;
   refs[b.r++] = v.hold;
-  const an = v.anchor;
-  a[n++] = an === null ? 0 : 1;
-  a[n++] = an === null ? 0 : an.rFixed.x;
-  a[n++] = an === null ? 0 : an.rFixed.y;
-  a[n++] = an === null ? 0 : an.rFixed.z;
-  a[n++] = an === null ? 0 : an.qFixed.x;
-  a[n++] = an === null ? 0 : an.qFixed.y;
-  a[n++] = an === null ? 0 : an.qFixed.z;
-  a[n++] = an === null ? 0 : an.qFixed.w;
   refs[b.r++] = v.surface;
   const mp = v.mp;
   a[n++] = mp.mass;
@@ -411,19 +402,6 @@ export function readVesselState(b: StateBuffer, v: Vessel): boolean {
   ac.translate.z = a[n++]!;
   ac.throttle = a[n++]!;
   v.hold = refs[b.r++] as Vessel['hold'];
-  if (a[n] === 0) v.anchor = null;
-  else if (v.anchor === null) v.anchor = { rFixed: { x: a[n + 1]!, y: a[n + 2]!, z: a[n + 3]! }, qFixed: { x: a[n + 4]!, y: a[n + 5]!, z: a[n + 6]!, w: a[n + 7]! } };
-  else {
-    const an = v.anchor;
-    an.rFixed.x = a[n + 1]!;
-    an.rFixed.y = a[n + 2]!;
-    an.rFixed.z = a[n + 3]!;
-    an.qFixed.x = a[n + 4]!;
-    an.qFixed.y = a[n + 5]!;
-    an.qFixed.z = a[n + 6]!;
-    an.qFixed.w = a[n + 7]!;
-  }
-  n += 8;
   v.surface = refs[b.r++] as Vessel['surface'];
   const mp = v.mp;
   mp.mass = a[n++]!;

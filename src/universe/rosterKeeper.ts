@@ -28,6 +28,7 @@ import { isCraft } from './kinds';
 import { TPS, type Craft, type VesselRec } from './records';
 import { removeVessel } from './removal';
 import { inBody } from './spots';
+import type { GroundDue } from './stands';
 
 /** A place is filled again this long after its thing was lost, ms of up-time. */
 const RESTOCK_MS = 5 * 60_000;
@@ -156,17 +157,29 @@ function stallOn(u: UniverseCore, body: string, e: RosterEntry, k: number): Stal
 /** The world's things that are at home on a body. */
 export const homesOn = (u: UniverseCore, body: string): Stall[] => u.roster.entries.flatMap((e) => slotsOf(u, e).flatMap((s) => (s.state === 'home' ? stallOn(u, body, e, s.k) : [])));
 
+/** Whoever is about on foot walks up to things that stand so far away before it is looked again, m. */
+const WALK = 200;
+
+/** Ground without which nobody can say where the things at home stand that somebody on foot is near. */
+export function groundsAbout(u: UniverseCore): GroundDue[] {
+  const walkers = [...u.persons.values()].flatMap((p) => (p.island === null ? [] : (u.present?.whereIs(p.doc.id) ?? [])));
+  if (walkers.length === 0) return [];
+  const dues = u.roster.entries.flatMap((e) => slotsOf(u, e).flatMap((s) => (s.state === 'home' ? (u.roster.groundDue(e.id, s.k) ?? []) : [])));
+  return dues.filter(({ body, dir }) => walkers.some((w) => w.bodyId === body && v3.dist(v3.normalize(w.p), dir) * u.system.body(body).radius < WALK));
+}
+
 /** The places the world's things have on the ground of a body, also of those that are out. */
 export const stallsOn = (u: UniverseCore, body: string): Stall[] => u.roster.entries.flatMap((e) => ('at' in e.home ? slotsOf(u, e).flatMap((s) => stallOn(u, body, e, s.k)) : []));
 
 // -------------------------------------------------------------------------------------------------------- taken
 
 /**
- * A thing at home becomes a vessel, where it stands and as it stands. It stays the world's. `cameras`: see `tendRoster`.
+ * A thing at home becomes a vessel, where it stands and as it stands. It stays the world's. `cameras`: see `tendRoster`; `tick`: where
+ * the island stands that takes it.
  *
  * What is under way, and what stands on something under way, is not taken: a vessel of its own would have nothing to swim or stand on.
  */
-export function wake(u: UniverseCore, craftId: CraftId, cameras: readonly Eye[] = []): { ok: true; rec: VesselRec } | Refused {
+export function wake(u: UniverseCore, craftId: CraftId, cameras: readonly Eye[] = [], tick = u.liveTick()): { ok: true; rec: VesselRec } | Refused {
   const slot = u.roster.find(craftId);
   if (!slot || slot.state !== 'home') return refuse('No such ship');
   const e = entryOf(u, slot.entry);
@@ -177,7 +190,6 @@ export function wake(u: UniverseCore, craftId: CraftId, cameras: readonly Eye[] 
   const cap = capAllowsLaunch(u);
   if (!cap.ok) return cap;
   const vessel = measureOf(u, e.vehicle);
-  const tick = u.liveTick();
   const command = vessel.parts.some((p) => p.modules.some((m) => m.type === 'command'));
   const craft: Craft = { craftId, parent: null, ownerId: WORLD_OWNER, vehicleId: e.vehicle, name, command, station: false, advanceLimit: null, abandonedBy: null, joinedTick: tick };
   const rec = u.addVessel({ id: vesselIdFor(u, craftId, e.vehicle), kind: 'ship', crafts: [craft], tick, bodyId: at.bodyId, landed: true, r: at.r, v: v3.zero(), radius: rowRadius(vessel), massKg: vessel.mp.mass, foot: at.foot });

@@ -45,6 +45,7 @@ export function absorb(host: HostImpl, h: HostedIsland, report: AdvanceReport): 
     host.takenAfterOps = null;
   }
   deedsDone(host, h, report, taken);
+  for (const c of report.commands) host.tell('pressed', c);
   if (report.orders) host.tell('ordered', report.orders);
   const breaks = breaksOf(host, h, report);
   const ended = new Map<string, ShipEnd>();

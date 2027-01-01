@@ -4,13 +4,14 @@
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
-import { BLOW_LEVER, motionBound } from '../contact/pass';
-import { SLEEP_SPEED, substepForces, substepIntegrate, type SubstepRun } from '../dynamics/integrator';
+import { BLOW_LEVER, motionBound, type PairGroup } from '../contact/pass';
+import { substepForces, substepIntegrate, type SubstepRun } from '../dynamics/integrator';
 import { type StepResult, stepVessel, structureOf, type Vessel, vesselClearance } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
 import { type CaptureConstraint, type ClearingPair, ISLAND_CALL_ACCOUNT, type NascentOrigin, type NascentPair, type PairRef } from './api';
 import { afterCollisions, collide } from './breakage';
-import { blows, meet, touched } from './fixtures';
+import { asCarrier, blowsOnDecks, carryAlong, feelNow, firm, floorsUnder, leftBehind, liesOn, meetAll, nominalMass, solveBoth, standsOn, stood, tiedTo, unfeeling } from './carriers';
+import { blows, onItsPad, touched } from './fixtures';
 import { encodeMember } from './codec';
 import { aboveGate } from './conics';
 import { softSpecOf } from './docking';
@@ -18,6 +19,7 @@ import { applyNow } from './inputs';
 import type { IslandImpl } from './island';
 import { reach } from './links';
 import { arm, byId, fresh, type Rec } from './members';
+import { landed } from '../support/hold';
 import { restGroup, wakeNow } from './rest';
 import { controlsOf, seatFor } from './seats';
 import { postStep, preStep, stepOptions, withChannels } from './step';
@@ -36,6 +38,7 @@ export function exempt(island: IslandImpl, a: string, b: string): boolean {
  * as a pair: both vessels take the sub-stepped path in the same tick and leave it in the same tick.
  */
 export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec, Rec][] }) | null {
+  solveBoth(island, []);
   if (island.active.length < 2) return null;
   // CONTACT IS THE AUTHORITATIVE ISLAND'S ALONE: a predicting island does not ask the pass.
   // It would solve contacts between states the server is still to correct (a piece of a break-up it made a step
@@ -44,6 +47,8 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
   // pass took through the sub-stepped path is sent whole at the control tick instead (`step`).
   if (island.mode === 'predict' && island.hook === island.pass) return null;
   const pairs: [Rec, Rec][] = [];
+  // Who stands on what does not feel them (./carriers.ts): the rider, then what carries it.
+  const light: [Rec, Rec][] = [];
   // The pairs born overlapping, with how each was born, and the pairs that clear (one map and one set a call: the lists
   // were scanned for every pair of members).
   const key = (a: string, b: string): string => `${a}\n${b}`;
@@ -64,23 +69,32 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
   const depth = island.deps.rules.contact.nascentClearance;
   const byParts = island.hook === island.pass && island.nascentByParts;
   let idle: [Rec, Rec][] | null = null;
+  // (Two that are held do not move against each other, or what moves them does not feel it.)
+  const plain = nascent === null && island.captures.length === 0 && island.hook === island.pass;
   for (let i = 0; i < island.active.length; i++) {
     const a = island.active[i]!;
     if (a.tier !== 'full') continue;
     for (let j = i + 1; j < island.active.length; j++) {
       const b = island.active[j]!;
-      if (b.tier !== 'full') continue;
+      if (b.tier !== 'full' || (plain && a.vessel.hold !== null && b.vessel.hold !== null)) continue;
       const k = nascent !== null || clearing !== null ? key(a.vessel.id, b.vessel.id) : '';
       if (clearing !== null && clearing.has(k)) continue;
       const origin = nascent !== null ? nascent.get(k) : undefined;
       if (origin === 'separation' || (origin === 'undock' && !byParts)) continue;
       const born = origin === 'undock';
+      // (What is tied down on the other moves with it.)
+      if (tiedTo(island, a.vessel, b) || tiedTo(island, b.vessel, a)) continue;
+      const under = unfeeling(island, a, b);
+      // (What is held for good is met as a wall by all who meet it: nothing is ever solved with it.)
+      if (!born && under !== null && firm(under.vessel)) continue;
       // A pair in soft capture takes the sub-stepped path whatever its colliders say: the pass holds the constraint there.
       const soft = island.captures.length > 0 && island.hook === island.pass ? softSpecOf(island, a, b) : null;
       if (soft !== null) {
         island.pass.soft(a.vessel.id, b.vessel.id, island.tick, soft);
         if (born) island.pass.nascent(a.vessel.id, b.vessel.id, island.tick, depth);
         pairs.push([a, b]);
+      } else if (!born && under !== null && !liesOn(under, under === a ? b : a)) {
+        light.push(under === b ? [a, b] : [b, a]);
       } else if (born) {
         if (island.pass.regime(a, b, island.tick, depth) === 'contact') pairs.push([a, b]);
         else (idle ??= []).push([a, b]);
@@ -88,6 +102,7 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
     }
   }
   if (pairs.length === 0) return null;
+  if (light.length > 0) feltTogether(island, pairs, light);
   // A CONTACT WAKES A SLEEPER, BEFORE THE PAIR IS SOLVED (`wakeByContact`).
   if (island.hook === island.pass) for (const [a, b] of pairs) wakeByContact(island, a, b);
   // A NASCENT PAIR IN WHICH NOTHING CLOSES IS STILL LOOKED AT IN EVERY SUB-STEP WHEN ONE OF THE TWO TAKES A BLOW ON THE
@@ -125,22 +140,10 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
       pairs.push([a, b]);
       grew = true;
     }
-    if (grew) pairs.sort((p, q) => island.active.indexOf(p[0]) - island.active.indexOf(q[0]) || island.active.indexOf(p[1]) - island.active.indexOf(q[1]));
+    if (grew) inOrder(island, pairs);
   }
-  // Connected components over the pairs, each in id order.
-  const root = new Map<Rec, Rec>();
-  const find = (r: Rec): Rec => {
-    let x = r;
-    while (root.get(x) !== undefined && root.get(x) !== x) x = root.get(x)!;
-    return x;
-  };
-  for (const [a, b] of pairs) {
-    if (!root.has(a)) root.set(a, a);
-    if (!root.has(b)) root.set(b, b);
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) root.set(byId(ra.vessel.id, rb.vessel.id) < 0 ? rb : ra, byId(ra.vessel.id, rb.vessel.id) < 0 ? ra : rb);
-  }
+  solveBoth(island, pairs);
+  const { root, find } = connected(pairs);
   const groups = new Map<Rec, Rec[]>() as Map<Rec, Rec[]> & { pairs: [Rec, Rec][] };
   const byRoot = new Map<Rec, Rec[]>();
   for (const rec of island.active) {
@@ -155,6 +158,51 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
   return groups;
 }
 
+const inOrder = (island: IslandImpl, pairs: [Rec, Rec][]): void => {
+  pairs.sort((p, q) => island.active.indexOf(p[0]) - island.active.indexOf(q[0]) || island.active.indexOf(p[1]) - island.active.indexOf(q[1]));
+};
+
+/** Connected components over pairs, each found by its first member in id order. */
+function connected(pairs: readonly [Rec, Rec][]): { root: Map<Rec, Rec>; find: (r: Rec) => Rec } {
+  const root = new Map<Rec, Rec>();
+  const find = (r: Rec): Rec => {
+    let x = r;
+    while (root.get(x) !== undefined && root.get(x) !== x) x = root.get(x)!;
+    return x;
+  };
+  for (const [a, b] of pairs) {
+    if (!root.has(a)) root.set(a, a);
+    if (!root.has(b)) root.set(b, b);
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) root.set(byId(ra.vessel.id, rb.vessel.id) < 0 ? rb : ra, byId(ra.vessel.id, rb.vessel.id) < 0 ? ra : rb);
+  }
+  return { root, find };
+}
+
+/** A craft too light to be felt is felt with those it leans on when they are heavy together, or when what carries it is among them: such pairs are solved with the others. */
+function feltTogether(island: IslandImpl, pairs: [Rec, Rec][], light: readonly [Rec, Rec][]): void {
+  const { heavyRatio } = island.deps.rules.support;
+  let rest = light;
+  for (let grew = true; grew; ) {
+    grew = false;
+    const { root, find } = connected(pairs);
+    const more: [Rec, Rec][] = [];
+    rest = rest.filter(([rider, carrier]) => {
+      if (!root.has(rider)) return true;
+      const with_ = [...root.keys()].filter((r) => find(r) === find(rider));
+      if (!with_.includes(carrier) && !(with_.reduce((sum, r) => sum + nominalMass(r.vessel), 0) * heavyRatio >= nominalMass(carrier.vessel))) return true;
+      const pair: [Rec, Rec] = island.active.indexOf(rider) < island.active.indexOf(carrier) ? [rider, carrier] : [carrier, rider];
+      if (island.pass.regime(pair[0], pair[1], island.tick) === 'contact') more.push(pair);
+      return false;
+    });
+    if (more.length === 0) continue;
+    pairs.push(...more);
+    inOrder(island, pairs);
+    grew = true;
+  }
+}
+
 /**
  * A CONTACT WAKES A SLEEPER (a held craft takes nothing from a contact: a second lander coming down on a sleeping lander's
  * legs would break ITSELF while the sleeper stayed whole, a craft hitting scenery). A member ASLEEP (`hold` 'asleep') in the
@@ -162,7 +210,7 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
  * and the crash law judges both by the whole speed each meets - when the contact WOULD ACT ON IT ABOVE THE REST RULE's OWN
  * THRESHOLD: the speed the contact can give the sleeper, (1 + the rules' restitution) times the fastest closing of the two
  * within the tick (`PairPass.closing`: of every pair of their pieces that can touch in the tick, its two points along its
- * own normal) times the awake member's share of the two masses, above `SLEEP_SPEED` (the ground speed the rest rule lets a
+ * own normal) times the awake member's share of the two masses, above `SupportRules.restSpeed` (the speed the rest rule lets a
  * craft at rest have). WHAT RESTS ON A SLEEPER below it (a settled piece, a neighbour leaning on it, one drifting into it
  * slowly, a light piece against a heavy craft) does not wake it; a pair the pass takes by its pieces (a nascent pair) or
  * in soft capture is not looked at; a member held otherwise (in its clamps) is not woken. A threshold the server decides (a
@@ -170,8 +218,8 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
  * the step's end), and the step that follows the decision integrates it with the pair.
  */
 function wakeByContact(island: IslandImpl, a: Rec, b: Rec): void {
-  const asleepA = a.vessel.hold === 'asleep';
-  if (asleepA === (b.vessel.hold === 'asleep')) return;
+  const asleepA = a.vessel.hold?.kind === 'asleep';
+  if (asleepA === (b.vessel.hold?.kind === 'asleep')) return;
   const sleeper = asleepA ? a : b;
   const other = asleepA ? b : a;
   if (other.vessel.hold !== null) return;
@@ -179,7 +227,7 @@ function wakeByContact(island: IslandImpl, a: Rec, b: Rec): void {
   const mo = other.vessel.mp.mass;
   if (!(ms > 0) || !(mo > 0)) return;
   const closing = island.pass.closing(a, b);
-  if (!((1 + island.deps.rules.contact.restitution) * closing * (mo / (ms + mo)) > SLEEP_SPEED)) return;
+  if (!((1 + island.deps.rules.contact.restitution) * closing * (mo / (ms + mo)) > island.deps.rules.support.restSpeed)) return;
   wakeNow(island, sleeper);
 }
 
@@ -189,6 +237,7 @@ function wakeByContact(island: IslandImpl, a: Rec, b: Rec): void {
  */
 export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
   if (island.recordOps && island.mode === 'authoritative' && island.hook === island.pass) island.contactGroups.push(group);
+  for (const rec of group) if (leftBehind(island, rec)) wakeNow(island, rec);
   const pres = group.map((rec) => {
     // A member of a pair in the contact regime is integrated, whatever else holds.
     if (rec.vessel.hold === null) rec.forceIntegrate = true;
@@ -208,17 +257,24 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   // A group in free fall takes the second-order sub-step (`StepOptions.pairFree`): no vessel of it is held on the
   // body, and none is within reach of the ground by its own probes (the lowest probe's clearance at its last step:
   // a pile of wreckage on a pad is the ground's regime as much as a piece on a landed craft).
-  const near = group.map((rec, k) => meet(island, rec, pres[k]!.env));
+  const near = group.map((rec, k) => meetAll(island, rec, pres[k]!.env));
+  const floor = floorsUnder(island, group, near);
   const walls = near.flatMap((n, member) => (n === null ? [] : n.walls.map((wall) => ({ member, wall }))));
   const pairFree = walls.length === 0 && group.every((rec) => rec.vessel.hold === null && !(rec.vessel.groundClearance < 10 + 2 * structureOf(rec.vessel).boundingRadius));
   const indexed: [number, number][] = [];
   for (const [a, b] of pairs) if (group.includes(a)) indexed.push([group.indexOf(a), group.indexOf(b)]);
+  const rides: PairGroup['rides'] = (k, sub) => (landed(group[k]!.vessel) ? null : island.carrying.frames.of(group[k]!, sub));
+  const spares: PairGroup['spares'] = (k, other, part, p, nx, ny, nz) => {
+    const run = runs[k];
+    return run != null && standsOn(island, group[k]!, group[other]!) && onItsPad(run, part, p, nx, ny, nz);
+  };
   const lockstep = (): void => {
     let count = 0;
     for (const run of runs) if (run) count = run.count;
     for (let i = 0; i < count; i++) {
       for (const run of runs) if (run) substepForces(run, i);
-      island.hook.solve({ members: group, runs, pairs: indexed, walls }, island.tick, i);
+      feelNow(island, group, runs);
+      island.hook.solve({ members: group, runs, pairs: indexed, walls, rides, spares }, island.tick, i);
       for (const run of runs) if (run) substepIntegrate(run, i);
     }
   };
@@ -237,10 +293,12 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
       controlsOf(island, rec),
       dt,
       stepOptions(island, withChannels(island, rec, {
+        ...asCarrier(island, rec),
         ...near[k]?.options,
         pairContact: true,
         pairFree,
         groupRest: true,
+        restsOn: () => floor(k)?.state ?? null,
         lockstep: (run) => {
           entered = true;
           runs[k] = run;
@@ -256,11 +314,14 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   // (A vessel that does not come to its sub-steps is looked at as it stands before its step.)
   for (let k = 0; k < group.length; k++) lists[k] = group[k]!.vessel.parts.slice();
   enter(0);
-  if (island.mode === 'authoritative') restGroup(island, group, pres, dt);
+  for (const rec of group) rec.track?.end(island.tick, rec.vessel);
+  for (const rec of group) carryAlong(island, rec);
+  group.forEach((rec, k) => pres[k]!.hold === null && stood(island, rec, floor(k)));
+  if (island.mode === 'authoritative') restGroup(island, group, pres, near, floor);
   // What the tick's impacts destroy and break, decided when every vessel of the group has finished its step and
   // made on the vessels before their steps are closed: the parts, the pieces and the operations are the step's.
   const collided = island.hook === island.pass && island.mode === 'authoritative' ? collide(island, group, pairs, results, lists, utNew) : null;
-  const struck = group.map((rec, k) => blows(island, rec, near[k]!, results[k]!, utNew));
+  const struck = group.flatMap((rec, k) => [blows(island, rec, near[k]!, results[k]!, utNew), blowsOnDecks(island, rec, near[k]!, results[k]!, utNew)]);
   let incomplete = false;
   for (let k = 0; k < group.length; k++) if (postStep(island, group[k]!, pres[k]!, results[k]!, ut0, utNew, dt, born)) incomplete = true;
   for (const c of [collided, ...struck]) if (c !== null) afterCollisions(island, c);

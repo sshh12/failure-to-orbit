@@ -34,7 +34,7 @@ import { arrivalConcerns, dropClockIfEmpty, localState, mayLeave, planClock, reb
 import type { PersonRec, UniverseCore } from './core';
 import { repaceFrom } from './fates';
 import { groundBetween, pileOf, roomBetween } from './footprint';
-import { appeared, handOver, joinDistance, toPassive } from './islands';
+import { appeared, handOver, joinDistance, outOfIsland, toPassive } from './islands';
 import { hasCraft } from './kinds';
 import { onClock } from './persons';
 import { sessionOf } from './principal';
@@ -301,9 +301,9 @@ function bringHome(u: UniverseCore, rows: readonly VesselRec[], persons: readonl
     u.leaveClock(rec);
   });
   for (const p of persons) {
-    // (What they lived through since then is theirs: only the date is not. An island gives them up with the vessels it loses.)
+    outOfIsland(u, p.doc.id);
+    // (What they lived through since then is theirs: only the date is not.)
     p.doc = { ...p.doc, clockId: u.live.id, tick: Math.min(p.doc.tick, from) - (from - tick) };
-    p.island = null;
     u.touch('person', p.doc.id);
   }
   // (An effect, in its order: after the island they leave gave them back, before the one they enter asks for them.)

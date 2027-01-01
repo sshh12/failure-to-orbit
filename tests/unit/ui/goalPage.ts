@@ -30,9 +30,9 @@ export async function fly(defs: DefLibrary, scenario: string, { planner, size }:
   return { game, page, errors };
 }
 
-/** The same on a phone, held in the hands. */
-export async function flyInHands(defs: DefLibrary, scenario: string, size?: { width: number; height: number }): Promise<Flight & { t: Thumbs }> {
-  const opened = await openInHands(defs, `scenario=${scenario}`, size);
+/** The same on a phone, held in the hands; or on a computer whose screen takes fingers as well. */
+export async function flyInHands(defs: DefLibrary, scenario: string, size?: { width: number; height: number }, phone = true): Promise<Flight & { t: Thumbs }> {
+  const opened = await openInHands(defs, `scenario=${scenario}`, size, phone);
   ({ page } = opened);
   expect(await page.until(() => find('.goal-panel') !== null, 4000)).toBe(true);
   await page.frames(5);

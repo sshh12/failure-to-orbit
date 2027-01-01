@@ -48,3 +48,15 @@ it('keeps a stage that still burns while a hand turns the ship round, and climbs
   expect(stage()).toBe(upper);
   p.session.dispose();
 });
+
+it('finishes the climb of a ship whose thrusters no stage has switched on yet, in about the time the plan said', async () => {
+  const p = await Player.onPad(defs, 'meridian-egret');
+  p.auto({ kind: 'orbit', body: 'earth', pe: 215e3, ap: 215e3, plane: 'any' });
+  const { answer } = p.goals.plan!;
+  const says = answer.ok ? answer.plan.total.time : 0;
+  const from = p.session.ut;
+  await p.plays(3600, p.over);
+  expect(p.goal).toMatchObject({ state: 'done', reason: null });
+  expect(p.session.ut - from).toBeLessThan(1.2 * says);
+  p.session.dispose();
+}, 240_000);

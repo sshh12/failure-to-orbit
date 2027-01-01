@@ -756,7 +756,7 @@ export class Gateway implements ServerHost {
         d.enter((s) => s.entered(m.reqId, m.result));
         return;
       case 'cmd':
-        d.enter((s) => s.commandResult(m.cmdId, m.ok, m.appliedTick, m.reason, m.alternative));
+        d.enter((s) => s.commandResult(m.cmdId, m.ok, m.appliedTick, m.reason, m.alternative, m.founded));
         return;
     }
   }

@@ -21,6 +21,7 @@ import type { Beside } from '../legs/close-in';
 import { toBurn } from '../legs/burn';
 import { craftOf } from '../requirements';
 import { metres } from '../say';
+import { hostOf } from '../state';
 import { cannotPush, ORBIT } from './orbit';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No, type Rung } from './rung';
 
@@ -228,9 +229,11 @@ const beside: Rung<Meet> = (state, caps, w, goal, began) => {
   if (state.tick !== began && state.dockedTo === host) return 'done';
   const carries = own !== null && own.craft !== state.craft;
   if (carries && state.tick === began && state.dockedTo === null) return { no: 'What it is to bring is not on this craft.' };
-  if (state.dockedTo !== null && !carries && !state.configuration['loaded']) {
+  if (carries && dockedPeer(w.craft(own.craft, state.tick), own.part)?.craft === state.craft) return { no: 'It holds what it brings by the port that is to dock.' };
+  const hangs = hostOf(state);
+  if (hangs !== null && !(carries && hangs === own.craft)) {
     const { frame } = state;
-    return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: state.dockedTo }, entry: { frame, engines: 'off' }, exit: { frame } });
+    return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: hangs }, entry: { frame, engines: 'off' }, exit: { frame } });
   }
   const s = asOne(state);
   const body = bodyOf(w, target.body);

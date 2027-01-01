@@ -9,7 +9,7 @@ import { v3 } from '@/core/math/vec3';
 import { Flyer, type FlyerWish, linkedPort, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
 import { plan } from '@/plan/plan';
-import { capabilitiesOf, portsSeen } from '@/plan/state';
+import { capabilitiesOf, isWith, portsSeen } from '@/plan/state';
 import { controlProfiles, placesOf, type Profile } from '@/sim/control/stations';
 import type { Island } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
@@ -62,8 +62,7 @@ export class Sky {
       near: (at) => {
         const others = this.island.members.flatMap(({ vessel }) => {
           const joined = vessel.crafts.some((c) => c.craftId === at.craft);
-          const stays = (id: CraftId): boolean => joined && (id === at.craft || (at.apart !== undefined && (at.dockedTo === null || at.dockedTo === id)));
-          return vessel.crafts.map((c) => c.craftId).filter((id) => !stays(id));
+          return vessel.crafts.map((c) => c.craftId).filter((id) => !joined || !isWith(at, id));
         });
         const by = others.map((id) => ({ id, away: v3.dist(this.craft(id, at.tick)!.r, at.r) })).sort((a, b) => a.away - b.away)[0];
         return by !== undefined && by.away < NEAR ? by.id : null;
@@ -234,7 +233,7 @@ export function tug(defs: DefLibrary, id: CraftId, orbit: Orbit, load: CraftId |
   const room = craft(defs, ROOM, load, orbit, v3.zero(), v3.zero(), quat.identity(), 0);
   for (const c of room.crafts) c.ownerId = v.crafts[0]!.ownerId;
   const [a, b] = [portOf(v, 'port'), portOf(room, 'a')];
-  dockMerge(v, room, a.part, b.part, TICK0, snapPose(v, room, a.part, b.part));
+  dockMerge(v, room, a.part, b.part, TICK0, snapPose(v, room, a.part, b.part), 'stowed');
   v.v = v3.clone(orbit.v);
   v.w = v3.zero();
   return v;

@@ -15,6 +15,7 @@ import { fittingFaces } from '@/core/defs/sockets';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { ringsToClose } from '../assembly/close';
+import { beside, letGo } from '../support/hold';
 import { linkRoll, takeAboard } from './assemble';
 import { assemblyId, findPartByKey, partKeyOf } from './ids';
 import { applyTensor, computeMassProps } from './massProps';
@@ -107,7 +108,7 @@ export function snapPose(base: Vessel, other: Vessel, basePort: number, otherPor
  *    root: no tree is re-rooted. By default the two vessels are joined in the relative pose they have at
  *    this instant; `pose` (the pose of other's VES frame in the base's, e.g. `snapPose`) replaces it.
  *  - A link joins the two parts: `mated` (two dock faces; whatever other ports of the two sides now stand face to face are
- *    linked too, so a ring closes) or `latch` (`base` holds, `other` is held: pass no `pose`. Of two sides at rest both rest on).
+ *    linked too, so a ring closes), `stowed` (the same, and `other` is a load that `base` takes into its bay) or `latch` (`base` holds, `other` is held: pass no `pose`. Of two sides at rest both rest on).
  *  - Linear momentum of both fixes the velocity of the new centre of mass; angular momentum about the new
  *    centre of mass, spin and orbital terms, fixes the angular velocity through the merged inertia tensor:
  *    w = I^-1 L.
@@ -121,7 +122,7 @@ export function dockMerge(base: Vessel, other: Vessel, basePort: number, otherPo
   const pa = base.parts[basePort];
   const pb = other.parts[otherPort];
   if (!pa || !pb) throw new Error('dockMerge: no such port part');
-  if (join === 'mated' && (!dockFace(pa) || !dockFace(pb))) throw new Error(`dockMerge: parts "${pa.instanceId}" and "${pb.instanceId}" must both have an attach node of kind "dock"`);
+  if (join !== 'latch' && (!dockFace(pa) || !dockFace(pb))) throw new Error(`dockMerge: parts "${pa.instanceId}" and "${pb.instanceId}" must both have an attach node of kind "dock"`);
   for (const c of other.crafts) {
     if (base.crafts.some((x) => x.craftId === c.craftId)) throw new Error(`dockMerge: craft "${c.craftId}" is in both vessels`);
   }
@@ -140,17 +141,14 @@ export function dockMerge(base: Vessel, other: Vessel, basePort: number, otherPo
   for (const c of other.crafts) c.joinedTick = tick;
   const first = takeAboard(base, other, at);
   base.links.push({ a: basePort, b: otherPort + first, roll: jointRoll(pa, pb, join), join, gap: 0 });
-  if (join === 'mated') base.links.push(...ringsToClose(base, first));
+  if (join !== 'latch') base.links.push(...ringsToClose(base, first));
 
   // Identity.
   if (!baseWasAssembly) base.id = otherWasAssembly ? other.id : assemblyId(base.id, other.id, tick);
   // Crew: what the command parts aboard say. A dose stays with its command part and is not shared.
   base.crewAlive = crewAliveOf(base.parts);
   base.gDose = gDoseOf(base.parts);
-  if (base.hold === 'asleep' && !rests) {
-    base.hold = null;
-    base.anchor = null;
-  }
+  if (base.hold?.kind === 'asleep' && !rests) base.hold = null;
 
   // Momentum: the merged body moves with the common centre of mass and turns with w = I^-1 L.
   invalidateStructure(base);
@@ -191,10 +189,17 @@ function relinked(vessel: Vessel, join: LinkJoin): void {
   settleStored(vessel);
 }
 
+/** N s with which the two ports of a link push each other off: a pair has the weaker of its two springs, as it has the tighter of every limit; 0 where no port is. */
+export function springOf(vessel: Vessel, link: number): number {
+  const { a, b } = vessel.links[link]!;
+  const springs = [a, b].flatMap((part) => vessel.parts[part]!.def.modules.flatMap((m) => (m.type === 'dockingPort' ? [m.undockImpulse] : [])));
+  return springs.length === 0 ? 0 : Math.min(...springs);
+}
+
 /**
  * Release link `link` of `vessel` and divide the forest into its connected components (separateVessel:
  * each piece keeps the rigid-body motion it had, so momentum is conserved by construction). `impulse` (N s)
- * is the spring of the port: it acts equal and opposite along the port axis AT THE PORT, so a side port
+ * is the spring of the pair (`springOf`): it acts equal and opposite along the port axis AT THE PORT, so a side port
  * gives both a push and a turn (dv = J / m, dw = I^-1 (r x J)). When the link was one of several that hold
  * the two sides together (a ring), nothing separates and no impulse is applied: only the link is gone.
  * A latch has no spring, and what it lets go of at rest rests on.
@@ -214,26 +219,20 @@ export function undock(vessel: Vessel, link: number, impulse: number, ctx: StepC
   const axis = face ? quat.rotate(vessel.q, face.dir) : v3.zero();
   const point = face ? v3.add(vessel.r, quat.rotate(vessel.q, face.pos)) : vessel.r;
   vessel.links.splice(link, 1);
-  const { hold: held, anchor, surface } = vessel;
-  const was = { r: vessel.r, q: vessel.q };
+  const { hold: held, surface } = vessel;
+  const was = { p: vessel.r, q: vessel.q };
   const created = separateVessel(vessel, [], [], ctx);
   if (created.length === 0) relinked(vessel, l.join);
   if (created.length > 0) {
     const all = [vessel, ...created];
     if (held !== null && l.join === 'latch') {
       for (const v of all) {
-        v.hold = held === 'clamps' && !v.parts.some((p) => p.def.modules.some((m) => m.type === 'launchClamp')) ? 'asleep' : held;
+        // (Each stands where it stood: its axes may be others than those the hold was of.)
+        const kind = held.kind === 'clamps' && !v.parts.some((p) => p.def.modules.some((m) => m.type === 'launchClamp')) ? 'asleep' : held.kind;
+        v.hold = { ...beside(held, was, { p: v.r, q: v.q }), kind };
         v.surface = surface;
-        // (Each stands where it stood: its frame may be another than the one the anchor was of.)
-        if (anchor) v.anchor = { rFixed: v3.add(anchor.rFixed, quat.rotate(anchor.qFixed, quat.rotateInv(was.q, v3.sub(v.r, was.r)))), qFixed: quat.normalize(quat.mul(anchor.qFixed, quat.mul(quat.conj(was.q), v.q))) };
       }
-    } else if (held === 'asleep') {
-      for (const v of all) {
-        v.hold = null;
-        v.anchor = null;
-        v.restTimer = 0;
-      }
-    }
+    } else if (held?.kind === 'asleep') for (const v of all) letGo(v);
     if (spring !== 0) {
       for (const v of all) {
         if (v.hold !== null) continue;

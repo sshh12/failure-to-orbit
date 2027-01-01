@@ -25,8 +25,8 @@ export type Target =
   | { kind: 'slot'; settlement: SettlementId; slot: string; body: BodyId; onGround: boolean };
 
 /** What of the player's own craft an offer depends on. */
-export type OwnCraft = Pick<PlanState, 'craft' | 'body' | 'landed' | 'dockedTo'> & {
-  /** The port of its own that holds it to `dockedTo`. */
+export type OwnCraft = Pick<PlanState, 'craft' | 'body' | 'landed' | 'loads'> & {
+  /** The port of its own, or of its load, that is docked to the craft one points at. */
   heldBy: PartKey | null;
   /** What it carries and could set down. */
   carries: CraftId | null;
@@ -56,6 +56,7 @@ const some = (caps: Capabilities, has: (c: Capabilities) => unknown): boolean =>
 
 const GO: Record<NonNullable<Medium>, string> = { space: 'Land here', air: 'Fly over it', ground: 'Drive here', sea: 'Sail here' };
 const CANNOT_MOVE = 'It cannot move by itself.';
+const LOADED = 'It is loaded already.';
 
 /** Down onto ground: what it lands with, or null when all is there. */
 function landing(caps: Capabilities, body: BodyDef | undefined): string | null {
@@ -96,7 +97,8 @@ function ofPoint(target: Extract<Target, { kind: 'point' }>, own: OwnCraft, medi
 function ofCraft(target: Extract<Target, { kind: 'craft' }>, own: OwnCraft, medium: Medium, caps: Capabilities): Offer[] {
   const ports = [...combinations(caps)].flatMap((c) => c.ports);
   if (target.craft === own.craft) return [{ goal: { kind: 'hold', seconds: null }, label: 'Stay here', blocked: null }];
-  if (own.dockedTo === target.craft && own.heldBy !== null) return [{ goal: { kind: 'undock', own: own.heldBy }, label: 'Undock', blocked: null }];
+  if (own.heldBy !== null) return [{ goal: { kind: 'undock', own: own.heldBy }, label: 'Undock', blocked: null }];
+  if (own.loads.includes(target.craft)) return [{ goal: { kind: 'load', craft: target.craft }, label: 'Take it up', blocked: LOADED }];
   const out: Offer[] = [];
   const strip = caps.air && target.strips.filter((x) => x.role === 'landing').sort((a, b) => b.length - a.length)[0];
   if (caps.air && strip) {
@@ -115,7 +117,7 @@ function ofCraft(target: Extract<Target, { kind: 'craft' }>, own: OwnCraft, medi
     const no = ports.length === 0 ? 'No docking port.' : target.ports.length === 0 ? 'It has no docking port.' : fits.length === 0 ? 'No port that fits.' : fits.some((p) => p.free) ? null : 'Its ports are taken.';
     out.push({ goal: { kind: 'dock', with: port ? { kind: 'port', key: port.key } : { kind: 'craft', craft: target.craft } }, label: 'Dock', blocked: beside ?? no });
   }
-  if (caps.latches.length > 0) out.push({ goal: { kind: 'load', craft: target.craft }, label: 'Take it up', blocked: own.carries === null ? reachable : 'It is loaded already.' });
+  if (caps.latches.length > 0) out.push({ goal: { kind: 'load', craft: target.craft }, label: 'Take it up', blocked: own.carries === null ? reachable : LOADED });
   out.push({ goal: { kind: 'meet', with: target.craft, distance: BESIDE }, label: 'Stay beside it', blocked: beside });
   return out;
 }

@@ -12,6 +12,8 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 export interface FlightCameraRig {
   readonly mode: string;
   readonly kind: ViewKind;
+  /** 'viewer': the eye goes with whoever looks, on foot or in a seat. Absent: with the craft the view follows. */
+  readonly about?: 'viewer';
   activate(from: CameraState | null, snapshot: SimSnapshot): void;
   update(snapshot: SimSnapshot, input: CameraInput, realDt: number): CameraState;
   /** False when the rig cannot produce a view for this snapshot (e.g. the active vessel has no cockpit). */

@@ -17,7 +17,8 @@ import { computeMassProps, isGroundFixed, partDryMass } from './massProps';
 import { ispAt } from '../modules/engine';
 import { chuteEnvelope } from '../modules/parachute';
 import { channelsOf, moduleActing, moduleFeet, moduleViews } from '../modules';
-import { anyPending, helmCraft, legsDeployed, nextLiveStage } from './staging';
+import { landed } from '../support/hold';
+import { anyPending, helmCraft, legsDeployed, nextLiveStage, thrustersAnswer } from './staging';
 import { structureOf } from './structure';
 import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
 
@@ -735,7 +736,7 @@ export function vesselReadouts(vessel: Vessel, env: VesselEnvironment, stages?: 
     maxTempFraction,
     sasEnabled: vessel.sas.enabled,
     sasMode: vessel.sas.mode,
-    rcsEnabled: vessel.rcsEnabled,
+    rcsEnabled: thrustersAnswer(vessel),
     fineControl: vessel.fineControl,
     legsDeployed: legsDeployed(vessel),
     lightsOn: vessel.lightsOn,
@@ -780,7 +781,7 @@ export function shownRadarAltitude(vessel: Vessel, env: VesselEnvironment): numb
 
 function probeClearance(vessel: Vessel, env: VesselEnvironment): number {
   const st = structureOf(vessel);
-  const clamped = vessel.hold === 'clamps';
+  const clamped = vessel.hold?.kind === 'clamps';
   const rl = v3.len(vessel.r);
   if (!(rl > 0)) return 0;
   const alt = rl - env.radius;
@@ -843,7 +844,8 @@ export function integrationCause(vessel: Vessel, env: VesselEnvironment): Vessel
   if (anyPending(vessel) || vessel.crafts.some((c) => c.stageLockout > 0)) return 'staging';
   const burning = moduleActing(vessel, 'always');
   if (burning !== null) return burning;
-  if (vessel.hold !== null) return null;
+  // (What rides on something under way does not coast: it is where that takes it.)
+  if (vessel.hold !== null) return landed(vessel) ? null : 'contact';
   const driven = moduleActing(vessel, 'free');
   if (driven !== null) return driven;
   if (vessel.crafts.some((c) => c.sinceStaging < POST_STAGING_TIME)) return 'staging';

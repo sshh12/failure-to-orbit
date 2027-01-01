@@ -6,6 +6,7 @@ import type { EnterRequest } from '@/core/contracts/things';
 import type { ClientMessage } from '@/core/contracts/wire';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
+import { goAfloat } from '@/sim/person/afloat';
 import { facing } from '@/sim/person/heading';
 import { crewsOf } from '@/universe/access';
 import type { WayIn } from '@/universe/enter';
@@ -183,6 +184,22 @@ describe('where one was', () => {
     expect(person(c, 'ann').frame).toEqual(walked.frame);
     expect(v3.dist(person(c, 'ann').p, walked.p)).toBeLessThan(1e-9);
     expect(v3.dot(looks(c, 'ann'), looked)).toBeGreaterThan(0.99999);
+  });
+
+  it('whoever left while they floated is back where they floated, and no higher each time', () => {
+    const c = coast();
+    comeIn(c, 'ann', { kind: 'place', place: startOf(c).id });
+    const { p } = person(c, 'ann');
+    for (let i = 0; i < 3; i++) {
+      const floats = { ...structuredClone(person(c, 'ann')), values: [] };
+      goAfloat(floats);
+      wait(c, 1);
+      expect(personMoved(c.u, 'ann', c.u.liveTick(), floats)).toBe(true);
+      logOff(c, 'ann');
+      comeIn(c, 'ann', { kind: 'last' });
+      expect(person(c, 'ann').q).toBeNull();
+      expect(v3.dist(person(c, 'ann').p, p)).toBeLessThan(1e-6);
+    }
   });
 
   it('a restart while they are there: they are there when the page is back, with no request', () => {
@@ -411,11 +428,11 @@ it('a crowd that comes in at one place at once waits for its ground once, and ta
   const many = Array.from({ length: 10 }, (_, i) => i + 1);
   for (const n of many) a.tell({ t: 'open', session: n, accountId: `p${n}`, callsign: `P${n}`, token: `t${n}`, resume: false });
   await a.run(0.2);
-  const before = terrain.requests.length;
   for (const n of many) a.client(n, { type: 'enter', reqId: 1, request: { kind: 'place', place: ashore.id } });
   await a.run(1);
   expect(many.map((n) => a.seat(n, 1)?.result.ok)).toEqual(many.map(() => true));
-  expect(terrain.requests.length - before).toBe(1);
+  // (The island they are in then keeps the ground under each of them, which is there.)
+  expect(terrain.requests.filter((slot) => slot.startsWith('shard/spot'))).toHaveLength(1);
 });
 
 it('what the page is told: on their feet, where, and the same when it is loaded again', async () => {

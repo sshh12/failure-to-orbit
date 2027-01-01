@@ -7,10 +7,11 @@
  * (stamped inputs for islands, hand-overs, clock changes, notices), and `flush()` hands the write-ahead
  * batch to the store. The host never has to call anything "often": timers act at their own up-time.
  */
+import type { AccountId, CraftId, PersonId } from '@/core/contracts/ids';
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { Person } from '@/core/contracts/person';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, padLookDue, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
 import { isBoardable, prepare, sendBack, tendStanding, type PrepareAnswer, type PrepareRequest } from './prepared';
 import { rangeSafety } from './range';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
@@ -21,7 +22,7 @@ import { admit, beginReservation, commit, releaseCopy, requestReservation, type 
 import { atHorizon, fateBegan, fatesGoOn } from './fates';
 import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
-import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
+import { cohortClock, companyChanged, dropClockIfEmpty, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import type { Edited } from './access';
 import { tidyCrews } from './crews';
@@ -32,10 +33,11 @@ import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVe
 import type { Footing } from './footprint';
 import { goBack, type LastPlace } from './grounded';
 import { personIs, personMoved } from './persons';
+import { board, gotUp, openForPeople, personIn, personOut, satDown, wakeFor } from './walkers';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { manage, type OwnerAsk } from './manage';
 import { removeVessel } from './removal';
-import { tendRoster, type Eye } from './rosterKeeper';
+import { groundsAbout, tendRoster, type Eye } from './rosterKeeper';
 import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { Strips, type GroundDue } from './stands';
 import { timeRequest } from './timeRules';
@@ -117,6 +119,18 @@ export interface HolderCalls {
   seatFollows(islandId: string, accountId: string, vesselId: string, epoch: number): boolean;
   /** Where the island has somebody, for their record: kept once a second while they move, or, `deed`, at once. */
   personAt(islandId: string, person: Person, tick: number, deed: boolean, epoch: number): void;
+  /** The island has somebody who came in, or came over from another one. */
+  personIn(islandId: string, person: Person, tick: number, epoch: number): void;
+  /** The island gives somebody up, and no other has them yet. With nobody and nothing of its own left in it, it is gone. */
+  personOut(islandId: string, person: Person, tick: number, epoch: number): void;
+  /** Somebody has sat down in a vessel of the island by their own hands. */
+  satDown(islandId: string, person: Person, seat: Parameters<typeof satDown>[3], tick: number, epoch: number): void;
+  /** Somebody has got up out of the seat they had there. */
+  gotUp(islandId: string, account: AccountId, tick: number, epoch: number): void;
+  /** People of the island are near a parked ship: it is the island's, with nobody at its levers. */
+  board(islandId: string, vesselId: string, epoch: number): boolean;
+  /** Somebody of the island puts their hands on a thing of the world at home; `told`: they read why it cannot be had. */
+  wakeFor(islandId: string, craft: CraftId, account: AccountId, told: boolean, epoch: number): VesselRec | null;
   fallBehind(islandId: string, rate: number, why: BehindCause, epoch: number): ClockRec | null;
   holdsAgain(islandId: string, epoch: number): void;
 }
@@ -307,7 +321,7 @@ export class Universe extends UniverseCore {
 
   /** Every few seconds while anybody is here: strips are cleared, the world's things go home, invitations lapse. `cameras`: where sessions look from without their person. What ground it needs for the next time comes back. */
   tendThings(cameras: readonly Eye[] = []): GroundDue[] {
-    const due = this.strips.tend(this);
+    const due = [...this.strips.tend(this), ...groundsAbout(this)];
     tendRoster(this, cameras);
     tidyCrews(this);
     return this.done(due);
@@ -333,7 +347,8 @@ export class Universe extends UniverseCore {
     if (!p) return;
     // The first input of a session seated on a pad is its flying to the craft (9.4).
     if (!p.flown && p.vesselId !== null) flownTo(this, accountId);
-    if (p.vesselId !== null && p.connected && !hasHands(p)) handsOn(this, p);
+    // (On foot too: their hands are to be let go when their link is lost.)
+    if (p.clockId !== null && p.connected && !hasHands(p)) handsOn(this, p);
     p.lastInputUpMs = this.up;
     if (stampTick > p.lastStampedTick) p.lastStampedTick = stampTick;
     this.touch('input', accountId);
@@ -430,6 +445,12 @@ export class Universe extends UniverseCore {
       if (deed) personIs(this, person.id, tick, person);
       else personMoved(this, person.id, tick, person);
     },
+    personIn: (islandId, person, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(personIn(this, islandId, person, tick))),
+    personOut: (islandId, person, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(personOut(this, islandId, person, tick))),
+    satDown: (islandId, person, seat, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(satDown(this, islandId, person, seat, tick))),
+    gotUp: (islandId, account, tick, epoch) => void (this.holds(islandId, epoch, 'personAt') && this.done(gotUp(this, islandId, account, tick))),
+    board: (islandId, vesselId, epoch) => this.holds(islandId, epoch, 'admit') && this.done(board(this, islandId, vesselId)),
+    wakeFor: (islandId, craft, account, told, epoch) => (this.holds(islandId, epoch, 'admit') ? this.done(wakeFor(this, islandId, craft, account, told)) : null),
     seatFollows: (islandId, accountId, vesselId, epoch) => {
       const follows = this.holds(islandId, epoch, 'seatFollows') && seatFollows(this, islandId, accountId, vesselId);
       if (follows) companyChanged(this, [this.pilots.get(accountId)!]);
@@ -438,6 +459,26 @@ export class Universe extends UniverseCore {
     fallBehind: (islandId, rate, why, epoch) => (this.holds(islandId, epoch, 'fallBehind') ? this.fallBehind(islandId, rate, why) : null),
     holdsAgain: (islandId, epoch) => void (this.holds(islandId, epoch, 'holdsAgain') && this.holdsAgain(islandId)),
   };
+
+  /** An island on a clock for whoever is on their feet about a body and near nobody who has one; null: that clock has ended. */
+  openForPeople(clockId: string, bodyId: string): IslandRec | null {
+    const clock = this.clocks.get(clockId);
+    return clock ? this.done(openForPeople(this, clock, bodyId)) : null;
+  }
+
+  /** An island that was made again has these people, as the store has it: nothing is decided or written. */
+  peopleBack(islandId: string, ids: readonly PersonId[]): void {
+    for (const id of ids) {
+      const rec = this.persons.get(id);
+      if (rec) rec.island = islandId;
+    }
+  }
+
+  /** Whoever is on foot on a clock on which nobody flies any more is on the live one. */
+  leaveLoneClock(clockId: string): void {
+    const clock = this.clocks.get(clockId);
+    if (clock) this.done(dropClockIfEmpty(this, clock));
+  }
 
   /**
    * THE FENCE ON WHAT A HOLDER WRITES (6.1: "writes ... that carry an old epoch are rejected"): a row of an
@@ -691,6 +732,11 @@ export class Universe extends UniverseCore {
   padCounting(vesselId: string): boolean {
     const rec = this.vessels.get(vesselId);
     return rec !== undefined && intervalOf(this, rec)?.interval.countTick != null;
+  }
+
+  /** When the range looks at a vehicle on its pad next (`pads.padLookDue`). */
+  padLookDue(vesselId: string, tick: number, begun: boolean): number | null {
+    return padLookDue(this, vesselId, tick, begun);
   }
 
   /** The host has moved a towed vessel: where it stands now, exactly. */

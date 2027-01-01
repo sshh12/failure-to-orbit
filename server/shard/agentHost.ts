@@ -17,11 +17,11 @@ import type { StoredUniverse } from '@/core/contracts/universe';
 import { difference } from '@/plan/flyer';
 import { plan as planned } from '@/plan/plan';
 import { craftsOf, isCraftId, settleEntered, settleTask, type Crafts } from '@/plan/refs';
-import type { BodySystem } from '@/sim/bodies/bodySystem';
+import { carry, type CraftAt, seenAs, type WorldDeps, worldOf } from '@/plan/universe';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import { makeOrbit, propagate } from '@/sim/orbit';
+import { standsAt } from '@/sim/support/hold';
 import type { Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { quat, type Quat } from '@/core/math/quat';
@@ -38,7 +38,7 @@ import { hasHands } from '@/universe/sessions';
 import type { Settlements } from '@/universe/settlements';
 import { timerKind } from '@/universe/timers';
 import type { Universe } from '@/universe/universe';
-import { askLook, askPlan, BROKEN, type Bookings, type CraftAt, type CraftLook, type GoalFlight, type GroundLedger, NEWER, noWay, openGoal, seenAs, type PilotDeps, type Planner, secondsOf, ticksOf, type WorldDeps, worldOf } from './agents';
+import { askLook, askPlan, BROKEN, type Bookings, type CraftLook, type GoalFlight, type GroundLedger, NEWER, noWay, openGoal, type PilotDeps, type Planner, secondsOf, ticksOf } from './agents';
 import { Beat, type Out, type ShardSession } from './out/out';
 
 type Ask = GoalMessage['ask'];
@@ -157,7 +157,7 @@ export interface HouseDeps {
   /** The server is about to be replaced: no goal sets a ship going that stands. What is in the air or on a coast is flown as ever. */
   leaving?(): boolean;
   /** The towns and stations: where their places are, and what is entered there for a goal. */
-  towns: Pick<Settlements, 'now' | 'ask'>;
+  towns: Pick<Settlements, 'now' | 'ask' | 'documents'>;
   plan?: Planner;
   bookings?: Bookings;
   ground?: GroundLedger;
@@ -265,7 +265,7 @@ const goalsIn = ({ after, tasks }: GoalRecord): GoalId[] => [...after, ...tasks.
 const finite = (x: unknown): boolean => (typeof x === 'number' ? Number.isFinite(x) : Array.isArray(x) ? x.every(finite) : isRecord(x) ? Object.values(x).every(finite) : true);
 
 /** A craft of the vessel that is looked at, where it stands there. */
-const lookedAt = ({ vessel, env }: CraftLook, id: CraftId): CraftAt | null => (vessel.crafts.some((c) => c.craftId === id) ? indexed({ vessel, body: env.bodyId, r: vessel.r, v: vessel.v, q: vessel.q }, id) : null);
+const lookedAt = ({ vessel, env, tick }: CraftLook, id: CraftId): CraftAt | null => (vessel.crafts.some((c) => c.craftId === id) ? indexed({ vessel, body: env.bodyId, r: vessel.r, v: vessel.v, q: vessel.q, tick }, id) : null);
 
 /** The planner of a shard that has no thread for it. */
 export const atOnce: Planner = (from) => {
@@ -301,19 +301,19 @@ export class AgentHost implements Out {
     const { u, host, defs, terrain, towns } = deps;
     const bookings = deps.bookings ?? NO_BOOKINGS;
     const { system } = u;
-    const world: WorldDeps = {
-      defs, terrain, system, bookings, liveTick: () => u.liveTick(), craftAt: (id, tick) => this.craftAt(id, tick), about: (...at) => this.about(...at),
-      town: (id) => towns.now(id)?.doc ?? null, empty: (...at) => this.empty(...at),
+    const world: Omit<WorldDeps, 'craftAt' | 'free'> = {
+      defs, terrain, system, liveTick: () => u.liveTick(), about: (...at) => this.about(...at), town: (id) => towns.now(id)?.doc ?? null, towns: () => towns.documents(),
+      upMs: () => u.up, roster: u.roster, empty: (...at) => this.empty(...at),
     };
     this.pilot = {
-      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id), bookings: { free: (at, span, who) => bookings.free(at, this.booked(at, span, look.tick), who) } }, by), plan: deps.plan ?? atOnce, bookings, booked: (...need) => this.booked(...need), ground: deps.ground ?? NO_LEDGER,
+      defs, system, world: (by, look) => worldOf({ ...world, craftAt: (id, tick) => this.craftAt(id, tick) ?? lookedAt(look, id), free: (at, span) => bookings.free(at, this.booked(at, span, look.tick), by) }), plan: deps.plan ?? atOnce, bookings, booked: (...need) => this.booked(...need), ground: deps.ground ?? NO_LEDGER,
       enter: (by, { settlement, op }) => {
         const answer = towns.ask(by, settlement, op);
         return answer.ok ? null : answer.reason;
       },
       craft: (id, tick) => {
         const at = this.craftAt(id, tick);
-        return at && seenAs(at);
+        return at && seenAs(carry(system, at, tick));
       },
     };
     host.taps.push({ effect: (e: Effect) => this.heard(e) });
@@ -713,8 +713,9 @@ export class AgentHost implements Out {
   }
 
   /** (What lies on its body turns with it, and is only turned when somebody comes near.) */
-  private attitude({ q, hold, anchor }: Vessel, body: string, tick: number): Quat {
-    return hold === null || anchor === null ? q : quat.normalize(quat.mul(this.deps.u.system.orientation(body, utOfTick(tick)), anchor.qFixed));
+  private attitude(v: Vessel, body: string, tick: number): Quat {
+    const at = standsAt(v);
+    return at === null ? v.q : quat.normalize(quat.mul(this.deps.u.system.orientation(body, utOfTick(tick)), at.q));
   }
 
   private craftAt(id: CraftId, tick: number): CraftAt | null {
@@ -726,15 +727,15 @@ export class AgentHost implements Out {
     if (h && m) {
       const { origin } = h.island.environmentOf(rec.id) ?? {};
       const s = host.memberStateAt(h, m, tick);
-      let [r, v]: [Vec3, Vec3] = origin ? [v3.add(s.r, origin.r), v3.add(s.v, origin.v)] : [s.r, s.v];
-      const body = u.system.body(h.island.bodyId);
-      if (!s.exact && !m.vessel.contact.anyContact) ({ r, v } = propagate(makeOrbit(body.id, body.mu, r, v, utOfTick(h.island.tick)), utOfTick(tick)));
-      return indexed({ vessel: m.vessel, body: body.id, r, v, q: this.attitude(m.vessel, body.id, tick) }, id);
+      const [r, v]: [Vec3, Vec3] = origin ? [v3.add(s.r, origin.r), v3.add(s.v, origin.v)] : [s.r, s.v];
+      const { bodyId } = h.island;
+      const known = s.exact ? tick : h.island.tick;
+      return indexed({ vessel: m.vessel, body: bodyId, r, v, q: this.attitude(m.vessel, bodyId, known), tick: known }, id);
     }
     const at = host.farObject(rec.id);
     if (at === null) return null;
     const s = host.farStateAt(at.far, at.object, tick);
-    return indexed({ vessel: at.object.vessel, body: at.object.bodyId, ...s, q: this.attitude(at.object.vessel, at.object.bodyId, tick) }, id);
+    return indexed({ vessel: at.object.vessel, body: at.object.bodyId, ...s, q: this.attitude(at.object.vessel, at.object.bodyId, tick), tick }, id);
   }
 
   private *about(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<CraftId> {
