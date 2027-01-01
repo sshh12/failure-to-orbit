@@ -76,9 +76,8 @@ function adoptOne(vessel: Vessel, part: PartRuntime, s: StationRuntime, profile:
     if (c.by === 'act') {
       if (!o.switches) return;
       const machine = machineOf(c.id);
-      const now = machine?.read(vessel, part.craft) ?? null;
-      if (now === null) s.controls.values[i] = n;
-      else if (now !== n) machine!.write(vessel, part.craft, n, o.ut, () => undefined);
+      if (machine === null) s.controls.values[i] = n;
+      else if (machine.read(vessel, part.craft) !== n) machine.write(vessel, part.craft, n, o.ut, () => undefined);
       return;
     }
     const planned = drivers[profile.groupOf[i]!] === 'plan' && s.drivers[profile.groupOf[i]!] === 'plan';

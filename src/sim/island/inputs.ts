@@ -12,12 +12,14 @@ import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputR
 import { wayToStation } from './boarding';
 import { encodeMember } from './codec';
 import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press as pressButton, steers } from './commands';
+import { moveJoint } from './drives';
 import { setFixtureState, takeFixture } from './fixtures';
 import type { IslandImpl } from './island';
+import { workLatch } from './latches';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
 import { clearPair } from './pairs';
-import { applyDeed, comingTo, decideFor, enterPerson, exitPerson, moveBody, moveJoint, onFoot, retimed, stopBody } from './persons';
+import { applyDeed, comingTo, decideFor, enterPerson, exitPerson, moveBody, onFoot, retimed, stopBody } from './persons';
 import { NO_PUMP, pumpInput } from './pumps';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
@@ -188,6 +190,7 @@ function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
     case 'engage':
     case 'joint':
     case 'upright':
+    case 'latch':
       return island.recs.find((r) => findPart(r.vessel, input.key) >= 0) ?? null;
     case 'flow': {
       // (Between two crafts of one vessel; one that ends in a town's tank has one end here.)
@@ -365,6 +368,10 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
     }
     case 'upright':
       return target !== null && setUpright(island, target) ? ok : refuse('It has no wheels to stand on');
+    case 'latch': {
+      const wrong = workLatch(island, target, input);
+      return wrong === null ? ok : refuse(wrong);
+    }
     case 'fixture':
     case 'fixtureState': {
       const wrong = input.kind === 'fixture' ? takeFixture(island, input) : setFixtureState(island, input);

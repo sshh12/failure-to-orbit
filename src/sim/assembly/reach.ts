@@ -13,6 +13,7 @@ import type { AssemblyLink, Passage, Zone } from '@/core/contracts/assembly';
 import type { PartDef } from '@/core/contracts/defs';
 import type { DoorDef, ZoneDef } from '@/core/contracts/form';
 import type { PartKey } from '@/core/contracts/ids';
+import { PRESSURE_STEP } from '@/core/form/air';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { PartRuntime } from '@/sim/vessel/types';
@@ -21,8 +22,6 @@ import type { Assembly, Gate, Reach, ReachInput, ReachResult, Way } from './type
 /** How far a door must stand open for a person and for air, as a share of its way. */
 const OPEN_TO_WALK = 0.9;
 const OPEN_TO_AIR = 0.02;
-/** Pa across an opening that nobody walks through and no door opens against. */
-export const PRESSURE_STEP = 500;
 
 /** Two sockets this near and face to face are one joint, m and cosine. */
 const SOCKETS_MEET = 0.02;

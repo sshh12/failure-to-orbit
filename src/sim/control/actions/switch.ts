@@ -12,13 +12,13 @@ const channelOf = (ctx: ActionContext, def: ActionDef): number => ctx.profile.de
 
 function valueNow(ctx: ActionContext, i: number): number {
   const machine = machineOf(ctx.profile.def.channels[i]!.id);
-  return machine?.read(ctx.vessel, ctx.craft) ?? ctx.station.controls.values[i]!;
+  return machine ? machine.read(ctx.vessel, ctx.craft) : ctx.station.controls.values[i]!;
 }
 
 function set(ctx: ActionContext, i: number, value: number): string | null {
   const channel = ctx.profile.def.channels[i]!;
   const machine = machineOf(channel.id);
-  if (machine !== null && machine.read(ctx.vessel, ctx.craft) !== null) return machine.write(ctx.vessel, ctx.craft, value, ctx.ut, (e) => ctx.emit(e));
+  if (machine !== null) return machine.write(ctx.vessel, ctx.craft, value, ctx.ut, (e) => ctx.emit(e));
   ctx.station.controls.values[i] = value;
   return null;
 }

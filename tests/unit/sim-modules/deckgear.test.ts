@@ -12,9 +12,9 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { airframeForces } from '@/sim/air/airframe';
 import { buildAirframe } from '@/sim/air/build';
 import { controlProfiles } from '@/sim/control/stations';
-import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
-import { driveJoint } from '@/sim/island/joints';
+import { type AppliedOp, decodeIsland, type InputReceipt, type Island } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
+import { aimOf, driveFor, driveState } from '@/sim/modules/drive';
 import { encodePerson } from '@/sim/person/codec';
 import { holdOn } from '@/sim/support/hold';
 import type { Vessel } from '@/sim/vessel';
@@ -411,9 +411,9 @@ describe('a catapult', () => {
   };
   /** Where the shield behind the first catapult goes, degrees up. */
   const shield = (island: Island): number => {
-    const { def, modules } = vessel(island, HULL).parts[0]!;
-    const drive = modules[def.modules.findIndex((m) => m.type === 'drive' && m.joint === 'shield-1')]!;
-    return drive.type === 'drive' ? drive.to : NaN;
+    const p = vessel(island, HULL).parts[0]!;
+    const drive = driveFor(p, 'shield-1')!;
+    return aimOf(drive, driveState(p, drive));
   };
   /** What the wings of the jet give at an airspeed with the nose 12 degrees up and flaps and slats out, as a share of its weight. */
   function carried(island: Island, id: string, speed: number): number {
@@ -518,11 +518,11 @@ describe('a catapult', () => {
     run(island, 4);
     expect(shield(island)).toBe(0);
     // Until the catapult is ready again the shield is whoever's who stands at its panel.
-    const panel = (to: number): string | null => driveJoint(vessel(island, HULL).parts[0]!, 'shield-1', to, island.tick);
-    expect(panel(50)).toBeNull();
+    const panel = (to: number): InputReceipt => island.applyInput(input(island.tick, { kind: 'joint', key: { craft: HULL, part: 'box' }, joint: 'shield-1', to } as never));
+    expect(panel(50)).toMatchObject({ accepted: true });
     run(island, 1);
     expect(shield(island)).toBe(50);
-    expect(panel(0)).toBeNull();
+    expect(panel(0)).toMatchObject({ accepted: true });
     // The next one waits until the shuttle is back; beside it another is ready.
     onShuttle(island, 'launched', 'b', { pilot: 'bea' });
     run(island, 1);
