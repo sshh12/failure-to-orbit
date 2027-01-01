@@ -343,6 +343,18 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(page.text()).not.toMatch(/your craft|the flight/i);
   });
 
+  it.each([
+    ['notLetIn', 'You cannot go back there now'],
+    ['takenOver', 'That session goes on from where you were'],
+  ] as const)('whoever was on their feet when their time there ended (%s) reads nothing of a ship', async (cause, words) => {
+    const menu = await open({ trouble: null, platform: listed });
+    await signIn(menu, 'heron-1');
+    page.key('Enter');
+    menu.shell.flightEnded({ cause, craftName: null, reason: null });
+    await reads(words);
+    expect(page.root.querySelector('.sh-dialog')!.textContent).not.toMatch(/craft|ship|fl(y|ies|ew|ight)|throttle|parachute/i);
+  });
+
   it('a player who turns back before the program is there is a pilot again, and one whose device draws nothing is told so', async () => {
     const menu = await open({ trouble: null, platform: listed });
     await signIn(menu, 'heron-1');

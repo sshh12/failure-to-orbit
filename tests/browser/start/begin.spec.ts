@@ -45,7 +45,7 @@ async function firstVisit(page: Page, callsign: string): Promise<void> {
   await page.locator('[data-focus="callsign-confirm"]:not([aria-disabled="true"])').click({ timeout: 30_000 });
 }
 
-/** Neither the bucket nor the page's own server hands out a file of the planet; what was asked for in vain. */
+/** Neither the bucket nor the page's own server hands out a file of the planet: the one refuses, the other cannot be reached. What was asked for in vain. */
 async function blocked(context: BrowserContext): Promise<string[]> {
   const bucket = new URL(told<{ urls: { bucket: string } }>('STACK_STATE').urls.bucket).origin;
   const first = told<{ bootPack: { url: string } }>('STACK_ENDPOINTS').bootPack.url;
@@ -53,8 +53,9 @@ async function blocked(context: BrowserContext): Promise<string[]> {
   await context.route(
     (url) => url.origin === bucket || url.href === first || url.pathname.startsWith('/p/'),
     (route) => {
-      inVain.push(route.request().url());
-      return route.abort('connectionrefused');
+      const url = route.request().url();
+      inVain.push(url);
+      return new URL(url).pathname.startsWith('/p/') ? route.abort('connectionrefused') : route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, body: '' });
     },
   );
   return inVain;

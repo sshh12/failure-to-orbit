@@ -2222,6 +2222,7 @@ export function createShell(deps: ShellDeps): Shell {
         // The host says THAT the craft was rolled back, not which clock ran out: the rule is stated, none is guessed (review 2, N9).
         return notice('flightEnded', 'Back in the hangar', [`${name} was rolled back from its pad, and the pad went to the next launch.`, `A pad is yours for ${span(rules.pads.maxStay)}, and ${span(rules.pads.stayExtension)} more while engines run; one that stands ready with nobody aboard goes when a launch waits for the pad.`, 'Nothing is lost. Launch again when you are ready.', ...said]);
       case 'takenOver':
+        if (end.craftName === null) return notice('flightEnded', 'Opened somewhere else', ['This account opened the game in another tab or on another device. That session goes on from where you were: only one session plays at a time.', ...said], 'warn');
         return notice('flightEnded', 'Flown from somewhere else', [`This account opened the game in another tab or on another device. That session flies ${name} now: only one session flies at a time.`, ...said], 'warn');
       case 'destroyed':
         return notice('flightEnded', 'Your craft is gone', [`${name} was destroyed.`, ...said, `Collisions and damage are real here. Wreckage on the ground is removed after ${span(rules.expiry.wreckRetention)}.`], 'warn');
@@ -2230,7 +2231,7 @@ export function createShell(deps: ShellDeps): Shell {
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'notLetIn':
-        return notice('flightEnded', `You cannot go to ${name} now`, said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+        return notice('flightEnded', end.craftName !== null ? `You cannot go to ${name} now` : 'You cannot go back there now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'practiceLost':
         return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }
