@@ -6,6 +6,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createEmbodiment, type Embodiment } from '@/app/embodiment';
 import type { GameFrame, GameScene } from '@/app/gamePart';
 import { createHandPlaces } from '@/app/handPlace';
+import { createThumbs, type Thumbs } from '@/app/thumbs';
 import type { Controls } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
@@ -13,15 +14,17 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { profileOf } from '@/core/defs/controls';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createInputSystem } from '@/input';
+import type { DockingCardView } from '@/ui';
 import { WorldRoster } from '@/sim/world/roster';
 import { Feet, groundOf, themselves } from '../../net/client/harness/feet';
 import { makeShardRig, type ShardRig } from '../../net/client/harness/shard';
 import { type Bot, library, profileOf as lineOf, World } from '../../net/client/harness/world';
+import { Thumbs as Fingers } from '../../support/headlessThumbs';
 import { openPage, type HeadlessPage } from '../../support/headlessPage';
 import type { HostImpl } from '@/universe/host';
 import { walksIn } from '@/universe/host/inputs';
 import { LEVEL, yard } from '../../universe/yard';
-import { EGRET, meet, portState } from '../client/meetScene';
+import { EGRET, meet, portState, waits, type Friend } from '../client/meetScene';
 
 let fleet: DefLibrary;
 let defs: DefLibrary;
@@ -32,11 +35,18 @@ beforeAll(async () => {
 
 /** The page of somebody in the shared universe: on the quay, a few steps from three cars in a row, or in the couch of their ship. */
 class AtTheKeys {
-  readonly page: HeadlessPage = openPage('');
+  readonly page: HeadlessPage = openPage('', { width: 852, height: 393 });
   readonly notes: string[] = [];
   /** What the page said of the hands, newest last. */
   readonly sent: (Controls | null)[] = [];
   readonly person: Embodiment;
+  /** What is on the glass, of a page that is held in the hands, and the fingers on it. */
+  readonly glass: Thumbs | null;
+  readonly fingers = new Fingers(this.page, null as never);
+  /** The docking card as they read it. */
+  card: DockingCardView | null = null;
+  /** What the page is told beside what the server says. */
+  told: Partial<SimSnapshot['readouts']> = {};
   /** Somebody takes them by the hand: the page hears nothing of it. */
   led = false;
   shown!: SimSnapshot;
@@ -46,10 +56,11 @@ class AtTheKeys {
   constructor(
     readonly world: World<ShardRig>,
     readonly bot: Bot,
-    { defs: known = defs, callsign = null, led = null }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null } = {},
+    { defs: known = defs, callsign = null, led = null, byHand = false }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null; byHand?: boolean } = {},
   ) {
     const { session } = bot;
     this.shown = bot.last!;
+    if (byHand) Object.assign(window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
     const places = createHandPlaces(known);
     const canvas = this.page.canvas as unknown as HTMLCanvasElement;
     this.input = createInputSystem(canvas, { scheme: places.craft });
@@ -63,24 +74,43 @@ class AtTheKeys {
       },
     });
     const scene = {
-      deps: { canvas, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false } },
+      deps: { canvas, uiRoot: this.page.uiRoot, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false } },
       input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: null, view: null, paused: false, deterministic: false, frames: 0,
       timings: { mark: () => undefined },
       notify: (m: string) => void this.notes.push(m),
       snapshot: () => this.shown,
     } as unknown as GameScene;
+    const glass = (this.glass = byHand ? createThumbs(scene, true) : null);
+    if (glass) Object.assign(scene, { hud: { names: glass.names, words: glass.words, hud: { freeArea: () => null }, obstacles: () => [] } });
     const person = (this.person = createEmbodiment(scene));
-    bot.onFrame = (s) => {
-      this.shown = s;
+    Object.assign(scene, { embodiment: person });
+    bot.onFrame = (snapshot) => {
+      const s = (this.shown = { ...snapshot, readouts: { ...snapshot.readouts, ...this.told } });
       if (this.led) return;
       const now = (++this.frames * 1000) / 60;
       const seat = person.take(now);
       const f = { now, realDt: 1 / 60, displayMs: 1000 / 60, held: false, inMenu: false, input: this.input.sample(now / 1000, seat), flightMenuPressed: false, advancing: true, shown: s, menuCamera: null } as GameFrame;
       person.input(f);
+      glass?.input(f);
       person.steer(f);
       person.view(f);
       person.frame(f);
+      this.card = glass ? glass.docking(person.docking.card) : person.docking.card;
+      glass?.frame();
     };
+  }
+
+  /** A tap on the glass, as long as a thumb takes. */
+  async touch(on: string): Promise<void> {
+    this.fingers.down(9, on);
+    await this.world.run(0.08);
+    this.fingers.up(9);
+    await this.world.run(0.08);
+  }
+
+  /** What a control on the glass is called; null: it is not there. */
+  says(slot: string): string | null {
+    return this.fingers.glass.querySelector(`[data-slot="${slot}"] .g-w`)?.textContent ?? null;
   }
 
   /** One key, as long as a tap takes. */
@@ -136,6 +166,7 @@ class AtTheKeys {
 let open: AtTheKeys | null = null;
 const others: Bot[] = [];
 function close(): void {
+  open?.glass?.stop();
   open?.person.stop?.();
   open?.bot.session.dispose();
   open?.page.close();
@@ -144,12 +175,12 @@ function close(): void {
 }
 afterEach(close);
 
-async function come(): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
+async function come(byHand = false): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
   const world = await World.on({ scenario: 'qa-leo', defs, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
   await world.server.start();
   const bot = world.addBot('ann', lineOf('rtt150'));
   await stand(world, bot);
-  const g = (open = new AtTheKeys(world, bot));
+  const g = (open = new AtTheKeys(world, bot, { byHand }));
   await world.run(0.5);
   return { g, world };
 }
@@ -298,13 +329,13 @@ it('whoever opens the map while they walk comes to a stop, and looks where they 
 }, 120_000);
 
 /** Ann in the couch of an Egret in orbit, whose cabin offers to let its air out; Bob's is so many metres ahead. */
-async function inOrbit(gap: number, led = false): Promise<{ g: AtTheKeys; world: World<ShardRig>; port: string }> {
+async function inOrbit(gap: number, led = false, byHand = false): Promise<{ g: AtTheKeys; world: World<ShardRig>; port: string; bob: Friend }> {
   const { world, ann, bob } = await meet(fleet, { ann: EGRET, bob: EGRET }, { gap, rules: fleet.rules!['default']! });
   others.push(bob.bot);
-  const g = (open = new AtTheKeys(world, ann.bot, { defs: fleet, callsign: ann.bot.last!.vessels.find((v) => v.id === ann.vesselId)!.helm.callsign, led: led ? { craft: ann.craftId, part: EGRET.nose } : null }));
+  const g = (open = new AtTheKeys(world, ann.bot, { defs: fleet, callsign: ann.bot.last!.vessels.find((v) => v.id === ann.vesselId)!.helm.callsign, led: led ? { craft: ann.craftId, part: EGRET.nose } : null, byHand }));
   await world.run(1);
   expect(g.shown.viewer!.offers[0]).toMatchObject({ label: 'Let the air out', hold: 1.5 });
-  return { g, world, port: ann.port };
+  return { g, world, port: ann.port, bob };
 }
 
 it('a tap of Use docks with the ship that is near, whatever the cabin offers', async () => {
@@ -356,4 +387,119 @@ it('whoever walks up to a car, far from any ship of theirs, has it in the pictur
   await g.tap('KeyF');
   await g.until('station');
   expect(cars()).toEqual(all);
+}, 120_000);
+
+it('by thumb: the button for the car sits them down and the pedal drives it, and neither the thumb that walked nor a second tap in a hurry does', async () => {
+  const { g, world } = await come(true);
+  const { fingers } = g;
+  const from = groundOf(g.shown, themselves(g.shown));
+  expect([g.says('stick'), g.says('main'), g.says('lever'), g.says('use')]).toEqual(['Walk', 'Jump', null, null]);
+  fingers.down(1, 'stick').by(1, 0, -50);
+  await world.run(1);
+  fingers.up(1);
+  expect(v3.dist(groundOf(g.shown, themselves(g.shown)), from)).toBeGreaterThan(0.5);
+  await g.walkTo(0);
+
+  expect(g.says('use')).toBe('Use');
+  fingers.down(1, 'stick').by(1, 0, -50);
+  await world.run(0.05);
+  await g.touch('use');
+  await g.until('station');
+  await g.touch('use');
+  const car = g.shown.activeVesselId!;
+  for (let at = 0; at < 2; at += 0.1) {
+    await world.run(0.1);
+    expect(g.asked(car, 'drive')).toBe(0);
+  }
+  expect(themselves(g.shown).mode).toBe('station');
+  fingers.up(1);
+
+  expect([g.says('stick'), g.says('lever'), g.says('use')]).toEqual(['Drive', 'Pedal', 'Use']);
+  const { x, y } = fingers.control('lever')!;
+  const start = g.shown.vessels.find((v) => v.id === car)!.rRoot;
+  fingers.down(2, { x, y: y - 85 });
+  await world.run(2);
+  expect(g.asked(car, 'drive')).toBe(127);
+  expect(v3.dist(g.shown.vessels.find((v) => v.id === car)!.rRoot, start)).toBeGreaterThan(1);
+  fingers.moveTo(2, { x, y: y + 85 });
+  await world.run(1);
+  expect(g.asked(car, 'drive')).toBe(-127);
+  fingers.up(2);
+  await world.run(0.5);
+  expect(g.asked(car, 'drive')).toBe(0);
+
+  await g.touch('use');
+  await g.until('stand');
+  await world.run(0.2);
+  expect(g.says('stick')).toBe('Walk');
+}, 180_000);
+
+it('by thumb: a ship that docks goes where the thumb holds her, stands still when it lets go, and a second tap in a hurry does not call it off', async () => {
+  const { g, world, port, bob } = await inOrbit(25, false, true);
+  const { fingers } = g;
+  bob.bot.pilot = waits(bob.port, port);
+  const closing = (): number => g.shown.readouts.docking!.closing;
+  expect(g.says('use')).toBe('Dock');
+  await g.touch('use');
+  await world.run(0.1);
+  await g.touch('use');
+  await world.run(1);
+  expect(g.card!.title).toMatch(/^Docking with /);
+  expect(portState(g.shown, port)!.armed).toBe(true);
+  expect(g.says('use')).toBe('Cancel');
+  await world.run(120, () => g.shown.readouts.sasMode === 'portAlign' && g.shown.readouts.docking!.within.angle && Math.abs(closing()) < 0.02);
+  if (g.says('lever') !== 'Push') await g.touch('b');
+  await world.run(1);
+  expect([g.says('stick'), g.says('lever')]).toEqual(['Slide', 'Push']);
+
+  const before = g.shown.readouts.docking!.axial;
+  const { x, y } = fingers.control('lever')!;
+  fingers.down(2, { x, y: y - 85 });
+  await world.run(8);
+  expect(closing()).toBeGreaterThan(0.1);
+  // (A speed is asked for, not a push: she does not go faster and faster.)
+  const went = closing();
+  await world.run(3);
+  expect(closing()).toBeLessThan(1.1);
+  expect(went).toBeLessThan(1.1);
+  fingers.up(2);
+  // (Her thrusters are weak: it takes them a while.)
+  await world.run(20, () => Math.abs(closing()) < 0.01);
+  await world.run(5);
+  expect(Math.abs(closing())).toBeLessThan(0.01);
+  expect(g.shown.readouts.docking!.axial).toBeLessThan(before);
+  // By a key it is a push, and she glides on.
+  g.page.hold('KeyK', true);
+  await world.run(2);
+  g.page.hold('KeyK', false);
+  await world.run(3);
+  expect(closing()).toBeLessThan(-0.03);
+}, 300_000);
+
+it.each(['keys', 'pad', 'thumb'])('the lever in the hand goes down when the plan has closed it, and the next pull opens the engine from there (%s)', async (device) => {
+  const { g, world } = await inOrbit(1000, false, device === 'thumb');
+  let trigger = 0;
+  vi.stubGlobal('navigator', { ...navigator, getGamepads: () => (device === 'pad' ? [{ index: 0, id: 'pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 7 && trigger > 0, value: i === 7 ? trigger : 0 })) }] : []) });
+  /** Up by so much, and the hand rests on it. */
+  const pull = async (): Promise<void> => {
+    if (device === 'keys') g.page.hold('ShiftLeft', true);
+    else if (device === 'pad') trigger = 1;
+    else g.fingers.down(2, 'lever').by(2, 0, -60);
+    await world.run(1);
+    if (device === 'keys') g.page.hold('ShiftLeft', false);
+    trigger = 0;
+    await world.run(0.1);
+  };
+  const hand = (): number => g.person.controller.throttle;
+  await pull();
+  const first = hand();
+  expect(first).toBeGreaterThan(0.25);
+  g.told = { leverClosed: true };
+  await world.run(0.1);
+  g.told = {};
+  await world.run(1);
+  expect(hand()).toBe(0);
+  if (device === 'thumb') g.fingers.up(2);
+  await pull();
+  expect(hand()).toBeCloseTo(first, 1);
 }, 120_000);
