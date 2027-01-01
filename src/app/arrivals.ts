@@ -15,6 +15,7 @@
  */
 import type { RoundTrip } from './load/line';
 import type { Lane, LoadQueue } from './load/queue';
+import type { PictureFeatures } from './picture';
 
 export type Moment = 'clickable' | 'controllable' | 'ahead' | 'better';
 const MOMENTS: readonly Moment[] = ['clickable', 'controllable', 'ahead', 'better'];
@@ -25,8 +26,11 @@ export interface Arrival {
   moment: Moment;
   /** About how many bytes cross the link for it. */
   bytes: number;
-  /** Ask for it. Resolves when it is IN, not when it is asked for: what comes behind it waits for that. A refusal is the asker's to report, and counts as an answer here. */
-  ask(): Promise<unknown>;
+  /**
+   * Ask for it. Resolves when it is IN, not when it is asked for: what comes behind it waits for that. A refusal is the asker's to
+   * report, and counts as an answer here. `of`: the features of another renderer than the one on the screen.
+   */
+  ask(of?: PictureFeatures): Promise<unknown>;
   /** It is asked of the render features, which have to have started. */
   needsScene?: boolean;
   /** Memory it holds when it is in, bytes: what only makes things better is left out where that does not fit. */
@@ -50,6 +54,8 @@ export interface Arrivals {
   step(state: { scene: boolean; calm: boolean; line?: RoundTrip | null }): void;
   /** The player no longer goes there: what is only `ahead` and has not been asked for is taken off the table. */
   forget(...what: string[]): void;
+  /** Another renderer is to take the place of this one: what the page has asked of the scene is asked of its features too, one thing after another. */
+  askAgain(of: PictureFeatures, wanted: () => boolean): Promise<void>;
   /** Its answer is here. */
   isIn(what: string): boolean;
   report(): ArrivalReport[];
@@ -104,6 +110,13 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
         if (i < 0) continue;
         rows.splice(i, 1);
         queue.forget(w);
+      }
+    },
+    async askAgain(of, wanted) {
+      const asked = rows.filter((r) => r.needsScene && r.askedAt !== null).sort((a, b) => MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment));
+      for (const row of asked) {
+        if (!wanted()) return;
+        await row.ask(of).catch(() => undefined);
       }
     },
     isIn: (what) => rows.some((r) => r.what === what && r.inAt !== null),

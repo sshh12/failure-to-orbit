@@ -241,6 +241,7 @@ export function createPictures(o: PicturesOptions): Pictures {
         await still(nextFrame());
       }
       step('its features started');
+      void deps.arrivals.askAgain(stage.features, () => mine === turn && !stopped);
       await still(stage.startProfile(scene!));
       const { renderer } = stage.picture;
       await still(renderer.warm());

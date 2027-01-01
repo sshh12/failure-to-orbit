@@ -513,7 +513,7 @@ export class TileStreamer {
   private rank(n: TileNode): number {
     const pin = n.pinned && !n.preload;
     if (n.level === 0) return 1e9;
-    if (n.wantedFrame >= this.frame - STALE_FRAMES) return pin ? 1e9 - n.level * 1e6 : n.awaited ? 1e8 + n.priority : n.priority;
+    if (n.wantedFrame >= this.frame - STALE_FRAMES) return pin ? 1e9 - n.level * 1e6 : n.awaited * 1e8 + n.priority;
     return n.pinned ? -n.level : n.priority;
   }
 
@@ -550,7 +550,7 @@ export class TileStreamer {
       this.queueBody.delete(best);
       best.state = TILE_LOADING;
       const id = this.nextJob++;
-      const job: TileJob = { type: 'tile', id, bodyId: body.id, tileset: body.tileset, key: best.key, image: ownsData(body.albedoLayer, best), night: ownsData(body.nightLayer, best), first: best.awaited };
+      const job: TileJob = { type: 'tile', id, bodyId: body.id, tileset: body.tileset, key: best.key, image: ownsData(body.albedoLayer, best), night: ownsData(body.nightLayer, best), first: best.awaited > 0 };
       slot.jobs.set(id, { node: best, body });
       slot.worker.postMessage(job);
     }
@@ -590,7 +590,7 @@ export class TileStreamer {
     const device = this.ctx.device;
     // WHAT SOMEBODY WAITS FOR GOES FIRST, THEN WHAT A VIEW NEEDS NOW (poolPolicy.ts): in the order of the upload, and in whose layer it may take.
     if (this.arrived.length > 1) {
-      const need = (n: TileNode): number => (n.awaited && n.wantedFrame >= this.frame - STALE_FRAMES ? 2 : neededNow(n, this.frame) ? 1 : 0);
+      const need = (n: TileNode): number => (n.awaited > 0 && n.wantedFrame >= this.frame - STALE_FRAMES ? 1 + n.awaited : neededNow(n, this.frame) ? 1 : 0);
       this.arrived.sort((p, q) => need(q.node) - need(p.node));
     }
     const fresh = { normals: [] as number[], albedo: [] as number[], aux: [] as number[], night: [] as number[] };

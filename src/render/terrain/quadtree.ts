@@ -107,8 +107,8 @@ export class TileNode {
   itemCount = 0;
   /** Request priority of the current frame (streaming). */
   priority = 0;
-  /** Somebody waits for it: ground by a vessel in a view that is asked for whole (SelectParams.eager), or over a place `settledAt` was asked about in vain. */
-  awaited = false;
+  /** Somebody waits for it. 2: it lies over a place `settledAt` was asked about in vain; 1: ground by a vessel, in a view that is asked for whole (SelectParams.eager). */
+  awaited: 0 | 1 | 2 = 0;
   /** (Long before the first frame: a tile nobody has wanted is not one wanted lately.) */
   wantedFrame = -1000;
   /**
@@ -605,7 +605,7 @@ export class BodyQuadtree {
         for (let level = 0; ; level++) {
           const n = this.node(dirToTile(dir, level).key);
           if (!n) break;
-          n.awaited = true;
+          n.awaited = 2;
         }
       }
     }
@@ -683,7 +683,7 @@ export class BodyQuadtree {
     }
     if (counted) n.neededFrame = p.frameIndex;
     const near = this.nearVessel(n);
-    if (p.prefetch === 0) n.awaited = near && p.eager === true;
+    if (p.prefetch === 0) n.awaited = near && p.eager === true ? 1 : 0;
     let pr = priority * (near ? 4 : 1) * (frustumClass === 0 ? 1 : 0.25);
     if (p.prefetch > 0) pr *= p.prefetch;
     if (n.wantedFrame !== p.frameIndex) {

@@ -552,7 +552,7 @@ export class LiteGround {
 
   /** 2: somebody waits for the tile, 1: it is in view, 0: it is only near the camera. */
   private need(n: TileNode): number {
-    return n.level === 0 ? 2 : !this.inUse.has(n) ? 0 : n.awaited ? 2 : 1;
+    return n.level === 0 ? 2 : !this.inUse.has(n) ? 0 : n.awaited > 0 ? 2 : 1;
   }
 
   private dispatch(): void {

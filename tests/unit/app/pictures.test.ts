@@ -61,6 +61,17 @@ describe('the simple picture and the full one', () => {
     h.game.stop();
   });
 
+  it('the full one has the craft and the pad of the menu before it is seen', async () => {
+    const h = await open('', { goesOn: true });
+    const places = (): string[] => h.picture.asked.filter((x) => /^(craft|pad) /.test(x));
+    await page.until(() => places().length > 1, 600);
+    expect(await page.until(() => h.picture.last!.by === 'full', 3000)).toBe(true);
+    const all = places();
+    expect(all.length).toBeGreaterThan(2);
+    for (const what of new Set(all)) expect(all.filter((x) => x === what).length, what).toBe(2);
+    h.game.stop();
+  });
+
   it('the player goes to one and back at any time, without loading the page again', async () => {
     const h = await open('');
     await page.frames(300);
