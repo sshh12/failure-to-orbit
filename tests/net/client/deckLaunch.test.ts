@@ -1,11 +1,12 @@
 /**
  * A JET IS SHOT OFF A SHIP UNDER WAY, flown on a page behind a bad line, while somebody else has climbed out of theirs and stands on the
- * same deck, and a third looks on from the seat of theirs: what the pages show is what the server has, to the bit where it is settled and without a jolt before, and nothing goes out
- * of sight when the jet goes its own way.
+ * same deck, and a third looks on from the seat of theirs: what the pages show is what the server has, to the bit where it is settled
+ * and without a jolt before, and nothing goes out of sight when the jet goes its own way.
  */
 import { expect, it } from 'vitest';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { DEG } from '@/core/math/scalar';
+import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { roundTripProfile } from '@/net/injector/model';
 import { DeckPilot } from '../../unit/sim-modules/deckPilot';
@@ -16,8 +17,10 @@ import { Feet } from './harness/feet';
 const LINE = roundTripProfile(150, { stallChance: 0.02, stallMs: 220, seed: 3 });
 /** Nobody sees a craft jump by less, m. */
 const UNSEEN = 0.005;
-/** What somebody else does is known only when it is told: what they steer is set right by less, m. */
-const LATE = 0.05;
+/** A page stands ahead of the server, so what somebody else does is told up to half a second late: what they steer is set right by less, m. */
+const LATE = 0.1;
+/** And it goes there smoothly: between two frames their craft does not change its pace across the deck by more, m. */
+const SMOOTH = 0.02;
 
 it('who is shot off a deck sees the ships go on and is where the server has them, and who stands by stays where they stood', async () => {
   const g = await Crossing.begin();
@@ -60,13 +63,28 @@ it('who is shot off a deck sees the ships go on and is where the server has them
     const seen = shownOn(g.sea, session, 'jet', decks, from);
     if (seen !== null) pilot.see(seen);
   };
-  eve.onFrame = (s) => shows('eve', s);
+  /** Who looks on, and the most that the jet's pace across the deck changes between two of their frames, until she is off it. */
+  const jolts = { eve: 0, ivo: 0 };
+  const looksOn = (who: keyof typeof jolts): ((s: SimSnapshot) => void) => {
+    const at: Vec3[] = [];
+    return (s) => {
+      shows(who, s);
+      const [ship, jet] = ['a', 'jet'].map((id) => s.vessels.find((v) => v.id === id));
+      if (ship === undefined || jet === undefined || ['climb', 'transit'].includes(pilot.stage)) return;
+      at.push(quat.rotateInv(ship.q, v3.sub(jet.rRoot, ship.rRoot)));
+      if (at.length > 3) at.shift();
+      if (at.length === 3) jolts[who] = Math.max(jolts[who], v3.len(v3.sub(v3.sub(at[2]!, at[1]!), v3.sub(at[1]!, at[0]!))));
+    };
+  };
+  eve.onFrame = looksOn('eve');
+  ivo.onFrame = looksOn('ivo');
   await g.world.run(90, () => g.islandOf('jet') !== g.islandOf('a'));
   expect(g.islandOf('jet')).not.toBe(g.islandOf('a'));
   await g.world.run(3);
   const told = pilot.log.map(({ t, what }) => `${t.toFixed(0)} ${what}`).join('\n');
   expect(pilot.stage, told).toBe('transit');
   expect(missing).toEqual([]);
+  for (const most of Object.values(jolts)) expect(most, JSON.stringify(jolts)).toBeLessThan(SMOOTH);
   for (const where of ['server', 'page'] as const) expect(v3.dist(stands()[where], began[where]), where).toBeLessThan(UNSEEN);
 
   // A hold that is taken off by its button is off where it counts.
