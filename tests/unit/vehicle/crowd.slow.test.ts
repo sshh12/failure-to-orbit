@@ -672,23 +672,40 @@ describe('a town', () => {
     expect(listed).toBeLessThan(250);
   });
 
-  it('beyond the houses one comes back to, a lander some pixels across stands on its legs a moment later', async () => {
+  /** A lander that stands on its legs. */
+  const lander = (): PartSnapshot[] => {
     const ship = partsOfKind('heavy-lander').filter((p) => p.def.startsWith('straddle'));
-    const lander = ship.map((p): PartSnapshot => {
+    return ship.map((p): PartSnapshot => {
       const form = defs.parts[p.def]!.form!;
       const names = [...new Set(form.joints.map((j) => j.channel))];
       return { ...p, localPos: v3.sub(p.localPos, ship[0]!.localPos), channels: { names, values: Float64Array.from(names, (n) => (n === 'legs.deploy' ? 1 : (form.rest[n] ?? 0))) } };
     });
+  };
+  const legsOf = (c: ReturnType<typeof crowd>): number => named(c.of('vehicle'), 'leg').length;
+
+  it('beyond the houses one comes back to, a lander some pixels across stands on its legs a moment later', async () => {
     const c = crowd();
-    const base = { distance: 110, standing: houses(() => ({}), { things: 14, spacing: 15, farther: (i) => (i < 12 ? 0 : 700), each: (i) => ({ parts: i < 12 ? house() : lander }) }) };
-    await c.settle(base);
-    for (let i = 0; i < 40; i++) c.frame(base);
-    const legs = (): number => named(c.of('vehicle'), 'leg').length;
-    const had = legs();
-    expect([had, named(c.of('vehicle'), 'far').length]).toEqual([8, 2]);
+    const ship = lander();
+    const town = { distance: 110, standing: houses(() => ({}), { things: 14, spacing: 15, farther: (i) => (i < 12 ? 0 : 700), each: (i) => ({ parts: i < 12 ? house() : ship }) }) };
+    await c.settle(town);
+    for (let i = 0; i < 40; i++) c.frame(town);
+    expect([legsOf(c), named(c.of('vehicle'), 'far').length]).toEqual([8, 2]);
     for (let i = 0; i < 60; i++) c.frame({ distance: 110, standing: { vehicle: HOUSE, things: 0 } });
-    for (let i = 0; i < 5; i++) c.frame(base);
-    expect(legs()).toBe(had);
+    for (let i = 0; i < 5; i++) c.frame(town);
+    expect(legsOf(c)).toBe(8);
+  });
+
+  it('landers far off that are all told of anew in one picture stay on their legs', async () => {
+    const c = crowd();
+    const row = (ships: PartSnapshot[][]) => ({ distance: 800, standing: houses(() => ({}), { things: ships.length, spacing: 30, each: (i) => ({ parts: ships[i]! }) }) });
+    const told = (): PartSnapshot[][] => Array.from({ length: 9 }, () => lander());
+    const first = row(told());
+    await c.settle(first);
+    for (let i = 0; i < 40; i++) c.frame(first);
+    expect([legsOf(c), named(c.of('vehicle'), 'far').length]).toEqual([36, 9]);
+    const again = row(told());
+    for (let i = 0; i < 8; i++) c.frame(again);
+    expect(legsOf(c)).toBe(36);
   });
 
   it('a tunnel is there between two houses, and another when it is built otherwise', async () => {

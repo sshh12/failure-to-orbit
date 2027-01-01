@@ -1354,7 +1354,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const kept = plan.kept;
     const parts = solid !== 1 || fading === 0 || plan.entries.some((e) => e.beside);
     const rest = parts && plan.rest ? restOf(plan, glass) : null;
-    const from = [solid, fading, fade, glows, inView, roomsShown, eyeIn, glass, fineCasts, power, solid === 1 || fading === 1 ? far.model : null, rest, rest?.version];
+    const from = [parts, solid, fading, fade, glows, inView, roomsShown, eyeIn, glass, fineCasts, power, solid === 1 || fading === 1 ? far.model : null, rest, rest?.version];
     const eye = quat.rotateInv(parent.q, v3.neg(parent.originRelCam));
     const lens = lodSelector.distanceAt(1, 1);
     const holds = v3.dist(eye, kept.eye) / kept.slack + Math.abs(lens / kept.lens - 1) / kept.share < 1;
