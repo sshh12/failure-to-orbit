@@ -113,7 +113,7 @@ export const DOUBLE_CLICK_MS = 500;
  * and the panel's nearest edge (outside the gizmo: handle distance + handle radius + margin).
  */
 export const PANEL_WIDTH_PX = 248;
-export const PANEL_HEIGHT_PX = 286;
+export const PANEL_HEIGHT_PX = 290;
 export const PANEL_GAP_PX = 86;
 /** Hover tooltip offset from the pointer. */
 export const TOOLTIP_OFFSET_PX = 18;

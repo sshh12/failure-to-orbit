@@ -13,7 +13,7 @@
  * window-level key bindings never see them.
  */
 import type { DvComponent, MapController, PanelField, PanelState } from './controller';
-import { formatDurationField, formatUtDate, parseDuration, parseNumber, parseUtDate } from './format';
+import { formatClock, formatDurationField, formatSpan, formatTimeTo, formatUtDate, parseDuration, parseNumber, parseUtDate } from './format';
 import { HUD, MAP_FONT_FAMILY } from './theme';
 
 /** Axis glyphs of the gizmo handles (gpu/shaders.ts shapes 14-19) as inline SVG, 14 px. */
@@ -67,11 +67,12 @@ const STYLE_UI = `
 .fto-map-panel .hdr button { flex: 0 0 22px; font-size: 14px; }
 .fto-map-panel .btns { display: grid; grid-template-columns: 1fr 1fr 34px; gap: 5px; margin-top: 8px; }
 .fto-map-panel .btns [data-action="delete"] { color: ${HUD.warning}; }
-.fto-map-panel .cuts { width: 100%; margin-top: 6px; }
+.fto-map-panel .cuts { width: 100%; margin-top: 6px; font-size: 12px; text-transform: none; letter-spacing: 0; }
 .fto-map-panel .cuts i { width: 9px; height: 9px; border: 1px solid ${HUD.label}; border-radius: 2px; }
 .fto-map-panel .cuts[aria-pressed="true"] i { background: ${HUD.accent}; border-color: ${HUD.accent}; }
+.fto-map-panel .cuts.waits[aria-pressed="true"] i { background: none; border-color: ${HUD.warning}; }
+.fto-map-panel .told { height: 32px; margin-bottom: 5px; line-height: 16px; text-align: center; white-space: pre; font-size: 12px; }
 .fto-map-panel svg { width: 14px; height: 14px; }
-.fto-map-panel .hint { margin-top: 6px; font-size: 10px; line-height: 1.35; font-weight: 500; letter-spacing: 0.04em; color: ${HUD.dim}; text-align: center; }
 `;
 const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))');
 
@@ -83,25 +84,27 @@ const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))'
 const STYLE_FINGER = `
 .fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 54px); left: calc(var(--safe-left, 0px) + 6px) !important; top: var(--top) !important; width: 232px; padding: 6px;
   max-height: calc(100% - var(--top) - var(--safe-bottom, 0px) - 6px); overflow-y: auto; touch-action: pan-y;
-  grid-template: 16px / 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
+  grid-template: auto auto / 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
 @media (orientation: portrait) { .fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 106px); } }
 .fto-map-panel.finger .hdr, .fto-map-panel.finger .row, .fto-map-panel.finger .btns { display: contents; }
-.fto-map-panel.finger .tot, .fto-map-panel.finger .sep, .fto-map-panel.finger .at, .fto-map-panel.finger .hint, .fto-map-panel.finger .u { display: none; }
+.fto-map-panel.finger .tot, .fto-map-panel.finger .sep, .fto-map-panel.finger .at, .fto-map-panel.finger .u { display: none; }
 .fto-map-panel.finger button, .fto-map-panel.finger .row button { width: 100%; height: 44px; font-size: 12px; border-radius: 6px; }
-.fto-map-panel.finger .hdr .cap { grid-area: 1 / 1 / 2 / 4; align-self: center; text-align: center; font-size: 12px; }
+.fto-map-panel.finger .hdr .cap { grid-area: 1 / 1 / 2 / 4; text-align: center; font-size: 12px; }
+.fto-map-panel.finger:not(.many, .astray) .hdr .cap { display: none; }
+.fto-map-panel.finger .told { grid-area: 2 / 1 / 3 / 4; margin: 0; }
 .fto-map-panel.finger [data-action="previous"], .fto-map-panel.finger:not(.many) [data-action="next"] { display: none; }
-.fto-map-panel.finger [data-action="next"] { grid-column: 1; grid-row: 6; font-size: 22px; }
+.fto-map-panel.finger [data-action="next"] { grid-column: 1; grid-row: 7; font-size: 22px; }
 .fto-map-panel.finger .row button svg, .fto-map-panel.finger .btns button svg { width: 22px; height: 22px; }
 .fto-map-panel.finger .row input { grid-column: 2; height: 44px; padding: 14px 8px 0; font-size: 16px; border-radius: 6px; }
 .fto-map-panel.finger .row .cap { grid-column: 2; align-self: start; padding: 5px 8px 0; font-size: 10px; pointer-events: none; z-index: 1; }
-.fto-map-panel.finger .pro > * { grid-row: 2; } .fto-map-panel.finger .nrm > * { grid-row: 3; } .fto-map-panel.finger .rad > * { grid-row: 4; } .fto-map-panel.finger .in > * { grid-row: 5; }
+.fto-map-panel.finger .pro > * { grid-row: 3; } .fto-map-panel.finger .nrm > * { grid-row: 4; } .fto-map-panel.finger .rad > * { grid-row: 5; } .fto-map-panel.finger .in > * { grid-row: 6; }
 .fto-map-panel.finger [data-nudge$=":-1"], .fto-map-panel.finger [data-action="minusOrbit"] { grid-column: 1; }
 .fto-map-panel.finger [data-nudge$=":1"], .fto-map-panel.finger [data-action="plusOrbit"] { grid-column: 3; }
-.fto-map-panel.finger [data-action$="Orbit"] { grid-row: 5; }
+.fto-map-panel.finger [data-action$="Orbit"] { grid-row: 6; }
 .fto-map-panel.finger [data-action$="Orbit"] svg { display: none; }
-.fto-map-panel.finger .cuts { grid-column: 1 / 3; grid-row: 6; margin: 0; text-transform: none; letter-spacing: 0; }
+.fto-map-panel.finger .cuts { grid-column: 1 / 3; grid-row: 7; margin: 0; }
 .fto-map-panel.finger.many .cuts { grid-column: 2; }
-.fto-map-panel.finger [data-action="delete"] { grid-column: 3; grid-row: 6; }
+.fto-map-panel.finger [data-action="delete"] { grid-column: 3; grid-row: 7; }
 `;
 /** A nudge button that is held goes on: after so long, so often, and after so many ten times as far. */
 const HOLD_MS = 400;
@@ -120,11 +123,20 @@ const parseField = (field: PanelField, text: string): number => {
   return parseNumber(text, 'm/s');
 };
 
+/** What a burn asks of the pilot and what comes of it: the field below it states the middle of the burn, and the engine is lit before that. */
+const toldOf = ({ astray, starts, lasts, after }: PanelState): string => {
+  if (astray) return '';
+  const long = lasts === null ? '' : lasts < 10 ? `${lasts.toFixed(1)} s` : formatClock(lasts);
+  const engine = starts === null || lasts === null ? '' : starts >= 0 ? `Engine on ${formatTimeTo(starts)}, for ${long}` : `Engine on now, ${long} to go`;
+  return [engine, after ? `Then ${formatSpan(after.low, after.high, after.about)} high` : ''].filter(Boolean).join('\n');
+};
+
 export class NodePanel {
   readonly element: HTMLDivElement;
   private readonly inputs: Record<PanelField, HTMLInputElement>;
   private readonly title: HTMLSpanElement;
   private readonly cutsText: HTMLSpanElement;
+  private readonly told: HTMLDivElement;
   private readonly buttons: Record<'plusOrbit' | 'minusOrbit' | 'delete' | 'next' | 'previous' | 'cuts', HTMLButtonElement>;
   /** Per field: the text that stands for the node's current value (last shown, or last applied by typing). */
   private readonly committed = new Map<PanelField, string>();
@@ -166,23 +178,24 @@ export class NodePanel {
       `${input(comp, `${caption} delta-v, m/s`)}` +
       `<button data-nudge="${comp}:1" title="${caption}: +1 m/s (Shift 0.1, Ctrl 10)">${svg(plus)}</button><span class="u">m/s</span></div>`;
     el.innerHTML = `
-      <div class="hdr"><button data-action="previous" title="Previous node">&lsaquo;</button><span class="cap">Maneuver <span class="title"></span></span><button data-action="next" title="Next node">&rsaquo;</button></div>
+      <div class="hdr"><button data-action="previous" title="Previous node">&lsaquo;</button><span class="cap" title="Drag a handle on the map, or turn the wheel over it (0.1 m/s). Shift: fine, Ctrl: coarse">Maneuver <span class="title"></span></span><button data-action="next" title="Next node">&rsaquo;</button></div>
+      <div class="told"></div>
       ${axisRow('pro', 'prograde', 'Prograde', 'retrograde', 'prograde')}
       ${axisRow('nrm', 'normal', 'Normal', 'antinormal', 'normal')}
       ${axisRow('rad', 'radial', 'Radial', 'radialIn', 'radialOut')}
       <div class="row tot"><span class="cap">Total Δv</span>${input('total', 'Total delta-v, m/s: rescales the burn, keeping its direction', 'span3')}<span class="u">m/s</span></div>
       <div class="sep"></div>
-      <div class="row time in"><span class="cap">In</span>${input('timeTo', 'Time to the node: T− 1:02:03, 1h 02m 03s, 90 (seconds)', 'span4')}</div>
+      <div class="row time in"><span class="cap">Middle</span>${input('timeTo', 'Time to the middle of the burn: T− 1:02:03, 1h 02m 03s, 90 (seconds)', 'span4')}</div>
       <div class="row time at"><span class="cap">UT</span>${input('ut', 'Node time (UTC): 2028-03-03 20:26:40', 'span3')}<span class="u">UTC</span></div>
       <button class="cuts" data-action="cuts" title="With the hold on the maneuver, the engine is cut when the burn is done. Move the throttle to do it yourself"><i></i><span></span></button>
-      <div class="btns"><button data-action="minusOrbit" title="One orbit earlier">${ICONS.minusOrbit}<span>&minus;1 orbit</span></button><button data-action="plusOrbit" title="One orbit later"><span>+1 orbit</span>${ICONS.plusOrbit}</button><button data-action="delete" title="Delete node">${ICONS.delete}</button></div>
-      <div class="hint">Drag a handle &middot; Wheel 0.1 m/s<br>Shift fine &middot; Ctrl coarse</div>`;
+      <div class="btns"><button data-action="minusOrbit" title="One orbit earlier">${ICONS.minusOrbit}<span>&minus;1 orbit</span></button><button data-action="plusOrbit" title="One orbit later"><span>+1 orbit</span>${ICONS.plusOrbit}</button><button data-action="delete" title="Delete node">${ICONS.delete}</button></div>`;
     root.appendChild(el);
     this.element = el;
     const q = <T extends Element>(sel: string): T => el.querySelector(sel) as T;
     this.inputs = Object.fromEntries(FIELDS.map((f) => [f, q<HTMLInputElement>(`input[data-field="${f}"]`)])) as Record<PanelField, HTMLInputElement>;
     this.title = q('.title');
     this.cutsText = q('.cuts span');
+    this.told = q('.told');
     this.buttons = {
       plusOrbit: q('button[data-action="plusOrbit"]'),
       minusOrbit: q('button[data-action="minusOrbit"]'),
@@ -305,7 +318,10 @@ export class NodePanel {
     this.buttons.previous.disabled = st.count < 2;
     this.buttons.cuts.style.visibility = st.cuts === null ? 'hidden' : '';
     this.buttons.cuts.setAttribute('aria-pressed', String(st.cuts === true));
-    this.setText(this.cutsText, st.cuts === true && !st.held ? 'Cuts at the end, if held' : 'Cuts at the end');
+    this.buttons.cuts.classList.toggle('waits', !st.held);
+    this.setText(this.cutsText, st.cuts !== true ? 'Cut at the end is off' : st.held ? 'Engine cuts at the end' : 'No cut yet: set SAS to Maneuver');
+    this.element.classList.toggle('astray', st.astray);
+    this.setText(this.told, toldOf(st));
     const rescaled = st.scale !== this.scale;
     if (rescaled) {
       this.scale = st.scale;

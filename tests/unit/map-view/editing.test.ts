@@ -189,6 +189,30 @@ describe('a plan edited on the map', () => {
     expect(m.map.panelState()!.canPlusOrbit).toBe(false);
   });
 
+  it('the panel says when the engine is lit, for how long, and the heights of the orbit that comes of it', async () => {
+    const sim = await inOrbit(home, 300e3, 300e3);
+    const ids = [plan(sim, 1200, 60), plan(sim, 3000, 60)];
+    const m = mapOf(sim, home, 5e7);
+    const told = ids.map((id) => {
+      m.select(id);
+      return m.map.panelState()!;
+    });
+    for (const st of told) {
+      expect(st.lasts!).toBeGreaterThan(1);
+      expect(Math.abs(st.timeTo - st.starts! - st.lasts! / 2)).toBeLessThan(0.1 * st.lasts!);
+    }
+    // The first orbit is cut short by the second burn, and is told like the one behind that, whose heights stand on the map.
+    expect(Math.abs(told[0]!.after!.low - 300e3)).toBeLessThan(5e3);
+    expect(Math.abs(told[0]!.after!.high - 510e3)).toBeLessThan(15e3);
+    const marked = (kind: string): number => sim.peek().patches.planned.find((p) => p.afterNodeId === ids[1])!.markers.find((x) => x.kind === kind)!.altitudeAsl!;
+    expect(told[1]!.after!.low).toBeCloseTo(marked('periapsis'), 0);
+    expect(told[1]!.after!.high).toBeCloseTo(marked('apoapsis'), 0);
+    // No heights of an orbit are told where the burn leads to none.
+    sim.commands.setNode(ids[0]!, { dv: { prograde: -250 } });
+    m.select(ids[0]!);
+    expect(m.map.panelState()!.after).toBeNull();
+  });
+
   it('a burn slid past the end of its path goes back to where it was on it', async () => {
     const sim = await inOrbit(home, 300e3, 300e3);
     plan(sim, 600, -250);

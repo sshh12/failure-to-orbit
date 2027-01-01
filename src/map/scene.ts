@@ -1017,6 +1017,11 @@ export class SceneBuilder {
     return v3.add(home, v3.add(centreOf(leg, p, c.places, ut), r));
   }
 
+  /** The numbers of a leg that hang on a flight through another sphere before it: nobody can promise them to the last digit. */
+  isAbout(key: PatchKey): boolean {
+    return this.seen?.legs[key.list][key.index]?.about ?? false;
+  }
+
   /** The bodies the path is still to visit, where they will be then; one that is where the body is now, or where another ghost of it is, says nothing new. */
   private addGhosts(scene: MapScene, path: SeenPath, homePos: Vec3, bodies: Map<string, BodyInfo>, quiet: (p: Patch, leg: Leg) => boolean): void {
     const { proj, snapshot } = scene;

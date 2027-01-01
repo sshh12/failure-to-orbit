@@ -18,6 +18,8 @@ import type { TargetRef } from '@/core/contracts/net';
 import type { CameraState } from '@/core/contracts/render';
 import type { ManeuverNode, Patch, SimSnapshot } from '@/core/contracts/sim';
 import type { MapElementInfo, MapUpdateResult, MapView } from '@/core/contracts/ui';
+import { apsisDatum } from '@/core/defs/heights';
+import { quat } from '@/core/math/quat';
 import { activeVesselOf, bodyTarget, isShip, shipTitle, targetVesselOf } from '@/core/access/snapshotAccess';
 import { utAtTrueAnomaly } from './anomalyTime';
 import {
@@ -177,6 +179,11 @@ export interface PanelState {
   cuts: boolean | null;
   /** The ship is held on her burn: without that nothing cuts the engine. */
   held: boolean;
+  /** Seconds until the engine is lit (below 0: it burns, or ought to) and how long it then has to burn; null where no engine is known to do it. */
+  starts: number | null;
+  lasts: number | null;
+  /** The heights of the orbit that the burn leads to, m; null where its path does not go round. */
+  after: { low: number; high: number; about: boolean } | null;
   /** Top-left corner (CSS px), placed off the trajectory, the gizmo and the body, inside the viewport. */
   x: number;
   y: number;
@@ -695,6 +702,9 @@ export class MapController implements MapView {
     // (Of a node that has come off the path the lap it was on last is known: the way back. Of one that was put across another it is not, before the next picture.)
     const lap = this.lap?.nodeId === node.id && !sorted.some((n) => n !== node && n.ut < node.ut !== n.ut < ut) ? this.lap : null;
     const period = lap?.period ?? null;
+    const next = s.readouts.nodeBurn?.nodeId === node.id ? s.readouts.nodeBurn : null;
+    const behind = s.patches.planned.find((p) => p.afterNodeId === node.id);
+    const lit = behind?.burn;
     return {
       nodeId: node.id,
       index: sorted.findIndex((n) => n.id === node.id),
@@ -707,12 +717,27 @@ export class MapController implements MapView {
       canMinusOrbit: lap !== null && period !== null && ut - period > lap.from,
       canPlusOrbit: lap !== null && period !== null && ut + period < lap.to,
       astray: !item && this.edited?.snapshot !== s,
-      cuts: s.readouts.nodeBurn?.nodeId === node.id ? s.readouts.nodeBurn.cuts === true : null,
+      cuts: next ? next.cuts === true : null,
       held: s.readouts.sasEnabled && s.readouts.sasMode === 'maneuver',
+      starts: next ? (next.turns ? null : next.timeToBurnStart) : lit ? lit.tStart - s.ut : null,
+      lasts: next ? next.burnTime : lit ? lit.tEnd - lit.tStart : null,
+      after: behind ? this.orbitOf(scene, behind) : null,
       x: at.x,
       y: at.y,
       scale: scene.proj.pxScale / scene.proj.cssScale,
     };
+  }
+
+  /** The heights of the orbit that the leg `p` is on; null where it goes elsewhere before it has been all the way round. */
+  private orbitOf(scene: MapScene, p: Patch): PanelState['after'] {
+    const has = (kind: 'periapsis' | 'apoapsis'): boolean => p.markers.some((m) => m.kind === kind);
+    const body = scene.snapshot.bodies.find((b) => b.id === p.bodyId);
+    const def = this.defs.bodies[p.bodyId];
+    // (The next burn cuts the leg short: its orbit is the one it is planned on.)
+    if (!body || !def || p.conic.period === null || !((has('periapsis') && has('apoapsis')) || (p.endReason === 'maneuver' && p.wouldEnd === undefined))) return null;
+    const level = def.radius + apsisDatum(def, p.conic, quat.rotate(body.qFixedToRoot, { x: 0, y: 0, z: 1 }));
+    const { p: size, e } = p.conic;
+    return { low: size / (1 + e) - level, high: size / (1 - e) - level, about: this.builder.isAbout({ list: 'planned', index: scene.snapshot.patches.planned.indexOf(p) }) };
   }
 
   /** A node with what was last asked for it: the snapshot shows that only from the next frame on. */
