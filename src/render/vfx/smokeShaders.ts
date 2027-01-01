@@ -265,10 +265,16 @@ fn reliefAt(b: Billow, own: vec3f, cell: f32) -> f32 {
   var names = vec3u(0u);
   var haze = 0.0;            // (the thickest: they are one gas, not one more each)
   var way = ${KNOWN} * cell;  // to the next haze
-  // (Two cells under a skin it is solid, whatever else is there.)
-  for (var k = 0u; k < count && s < 2.0 * cell; k++) {
+  for (var k = 0u; k < count; k++) {
     let i = (lists[at + 1u + (k >> 1u)] >> (16u * (k & 1u))) & 0xffffu;
     let b = billows[i];
+    // (Named before anything is left out: cells beside each other have to name the same ones, in whatever order their lists run.)
+    let deep = deepIn(b, p, cell);
+    if (deep > first.x) { first = vec3f(deep, first.xy); names = vec3u(i + 1u, names.xy); }
+    else if (deep > first.y) { first = vec3f(first.x, deep, first.y); names = vec3u(names.x, i + 1u, names.y); }
+    else if (deep > first.z) { first.z = deep; names.z = i + 1u; }
+    // (Two cells under a skin it is solid, whatever else is there.)
+    if (s >= 2.0 * cell) { continue; }
     let r = b.at.w;
     let body = b.gas.z >= 1.0;
     var v = p - b.at.xyz;
@@ -310,10 +316,6 @@ fn reliefAt(b: Billow, own: vec3f, cell: f32) -> f32 {
       e /= 1.0 + gone;
       if (holds < 1.0) { way = min(way, max(-e, 0.0)); }
     }
-    let deep = deepIn(b, p, cell);
-    if (deep > first.x) { first = vec3f(deep, first.xy); names = vec3u(i + 1u, names.xy); }
-    else if (deep > first.y) { first = vec3f(first.x, deep, first.y); names = vec3u(names.x, i + 1u, names.y); }
-    else if (deep > first.z) { first.z = deep; names.z = i + 1u; }
     e = sunk(e, firm, cell);
     if (e <= -${KNOWN} * cell) { continue; }
     let melt = max(blend * holds, 1e-6);
@@ -506,6 +508,8 @@ fn seen(uv: vec2f, light: vec3f, T: f32, dist: vec2f) -> vec4f {
   var J = vec3f(0.0);
   var known = -1.0;   // up to where along the ray J holds
   var relief = vec4f(0.0);   // of the skin the ray is at, what the cells are too coarse for
+  var entry = vec4f(0.0);    // and that by which the ray came in
+  var under = false;         // whether the last step was under a skin
   // (The first step in gas one sees into is of a length of its own on every ray: even steps on all of them would stand in it as rings.)
   var first = vfxBlueNoise(vec2u(pix)).r;
   for (var i = 0.0; i < cu.lightB.w && t < t1; i += 1.0) {
@@ -536,8 +540,12 @@ fn seen(uv: vec2f, light: vec3f, T: f32, dist: vec2f) -> vec4f {
       relief = skins.mine * fineOf(skins.a, p, foot, cell);
       if (skins.mine < 1.0) { relief += (1.0 - skins.mine) * fineOf(skins.b, p, foot, cell); }
     }
+    // What is seen of a skin is its face: the relief goes over to that of the gas behind it only as the ray leaves. (Taken anew
+    // where each step falls, rays beside each other had different lights for one skin.)
+    entry = mix(relief, entry, select(0.0, smoothstep(0.0, 1.0, g.a / cell), under));
     let s = g.a + relief.w;
     let dense = s > 0.0;
+    under = dense;
     let firm = here.b;
     // (The haze has the relief of the skin it was: thicker in a dome, thinner in a crease.)
     var sigma = haze * clamp(1.0 + 3.0 * relief.w / cell, 0.0, 2.0);
@@ -563,6 +571,9 @@ fn seen(uv: vec2f, light: vec3f, T: f32, dist: vec2f) -> vec4f {
         first = 1.0;
       }
     }
+    // A step ends at the nearer depth: what stands there in the gas has only the gas before it.
+    let ends = !cut && t + dt > tCut;
+    if (ends) { dt = tCut - t; }
     // (Of a step that ends in the ground only the part before it counts.)
     var stepT = exp(-sigma * min(dt, t1 - t));
     if (Tf * Tb * stepT < end) { stepT = 0.0; }
@@ -603,9 +614,9 @@ fn seen(uv: vec2f, light: vec3f, T: f32, dist: vec2f) -> vec4f {
       if (names.x > 0u) {
         // The rest of the relief, for how it falls, in the haze as in the skin. What lies deep between the florets, or steep on one,
         // has the others before it. (The less firm a skin is the less: light comes from all sides in what one sees into.)
-        normal -= firm * relief.xyz;
+        normal -= firm * firm * entry.xyz;
         normal /= max(length(normal), max(1.0 - look, 1e-4));
-        open /= 1.0 + firm * (14.0 * max(-relief.w, 0.0) / min(mix(skins.b.at.w, skins.a.at.w, skins.mine), 4.0 * cell) + 0.6 * dot(relief.xyz, relief.xyz));
+        open /= 1.0 + firm * firm * (14.0 * max(-entry.w, 0.0) / min(mix(skins.b.at.w, skins.a.at.w, skins.mine), 4.0 * cell) + 0.6 * dot(entry.xyz, entry.xyz));
       }
       // The sun: what still goes its own way lights the faces that look at it, and of what has seeped in some comes out everywhere,
       // a little more on its side. Together, over the whole of a white cloud, that is about what fell in. (A haze has what a
@@ -638,7 +649,7 @@ fn seen(uv: vec2f, light: vec3f, T: f32, dist: vec2f) -> vec4f {
       else { Lb += J * (Tb * a); Db += vec2f(t, 1.0) * (Tb * a); Tb *= stepT; }
       if (Tf * Tb < 0.004) { break; }
     }
-    t += dt;
+    t = select(t + dt, tCut, ends);
   }
   out.frontFar = seen(in.uv, Lf, Tf, Df);
   out.backFar = seen(in.uv, Lb, Tb, Db);

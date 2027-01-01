@@ -507,7 +507,7 @@ export class PadCloud {
     const gas = (b[o + SOOT]! + b[o + STEAM]!) * left * Math.exp(-age / RECENT);
     s.whole.gas += gas;
     s.whole.solid += gas * own;
-    const firm = own * (1 - smooth(...SHARES, age) * (1 - s.whole.holds));
+    const firm = own * (1 - smooth(SHARES[0], SHARES[1], age) * (1 - s.whole.holds));
     b[at + R] = r * left;
     // (One that goes frays away before it is small: no ball is left in clear air.)
     const going = left * left;
