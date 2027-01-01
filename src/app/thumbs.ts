@@ -41,6 +41,8 @@ const TWISTS = 12;
 const PUSHES = /^(Slide toward|Stop here and slide|Close in with|Too fast|Lined up|You are beside)\b/;
 /** So far beside the port, for each metre before it, still is in line: both ships sway a little, and far off that is more than the latches' reach. */
 const CONE = 0.02;
+/** A docking that ends under way: the ship stops beside the other one, within this, s, and is at rest below that, m/s. */
+const PARTS = { within: 60, still: 0.005 };
 const pushAxes = ['translateX', 'translateY', 'translateZ'] as const;
 /** A second tap this soon, s, after the one that gave Auto the ship or took it back is still the first one's, and undoes nothing. */
 const HURRIED = 0.6;
@@ -197,8 +199,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   };
   const dockHands = createDockHands();
   const pushOfOther = createPushOfOther();
-  let near: (Omit<Beside, 'ask' | 'push' | 'at'> & { wide: number }) | null = null;
-  let wasNear = false;
+  let near: (Omit<Beside, 'ask' | 'push' | 'at'> & { wide: number; other: string }) | null = null;
+  /** The ship that it docked with a frame ago, and the one it has left off docking with under way: since when. */
+  let wasNear: string | null = null;
+  let parts: { me: string; from: string; since: number } | null = null;
   /** A thumb that asked for a speed is still held, and the docking has ended under it: it is not turned into a push. */
   let spent = false;
   /** Keys or a pad pushed last, for hands that have those too: theirs is a push, and the ship glides on. */
@@ -206,6 +210,17 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   /** Fine control was switched off for this docking: who switches it on again means it. */
   let freed = false;
   const eased = (): boolean => near !== null && !byKeys && !planned();
+  /** How a ship goes beside another, in her own axes; `turns`: which she goes round with. */
+  const going = (me: VesselSnapshot, other: VesselSnapshot, turns: boolean): Pick<Beside, 'speed' | 'given' | 'theirs'> => {
+    const apart = v3.sub(me.vRoot, other.vRoot);
+    const given = me.translationMode === 'integrated' ? me.properAccel : v3.zero();
+    return {
+      // (The other ship may be turning: who stands still before its port goes round with it.)
+      speed: quat.rotateInv(me.q, turns ? v3.sub(apart, v3.cross(quat.rotate(other.q, other.w), v3.sub(me.rRoot, other.rRoot))) : apart),
+      given,
+      theirs: quat.rotateInv(me.q, pushOfOther(apart, quat.rotate(me.q, given), clock)),
+    };
+  };
   /** Where the other port is, for a ship that docks with the one on her nose while the hold keeps her facing it: the thumbs ask for a speed then. Null: for a push, as keys do. */
   const besidePort = (): typeof near => {
     const s = g.snapshot();
@@ -217,19 +232,40 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (!turn || !own || !port || !g.embodiment?.docking.card?.scope || !s.readouts.sasEnabled || !s.readouts.rcsEnabled || !d.within.angle || (d.phase !== 'approach' && d.phase !== 'far')) return null;
     const [a, b] = [own.def.capture, port.def.capture];
     const wide = Math.max(1, (CONE * d.axial) / a.maxLateral);
-    const apart = v3.sub(me.vRoot, other.vRoot);
-    const given = me.translationMode === 'integrated' ? me.properAccel : v3.zero();
     return {
       wide,
+      other: other.id,
       off: quat.rotateInv(me.q, v3.sub(port.face, own.face)),
-      // (The other ship may be turning: who stands still before its port goes round with it.)
-      speed: quat.rotateInv(me.q, v3.sub(apart, v3.cross(quat.rotate(other.q, other.w), v3.sub(me.rRoot, other.rRoot)))),
-      given,
-      theirs: quat.rotateInv(me.q, pushOfOther(apart, quat.rotate(me.q, given), clock)),
+      ...going(me, other, true),
       touch: (Math.max(a.minClosing, b.minClosing) + Math.min(a.maxClosing, b.maxClosing)) / 2,
       inLine: d.within.lateral || Math.hypot(...d.lateral) < CONE * d.axial,
       fits: d.within.lateral && d.within.angle && d.within.roll,
     };
+  };
+  /** Of a ship that has left off docking: how she still goes, until she stands beside the other one or is flown elsewhere. */
+  const parting = (): Omit<Beside, 'ask' | 'push' | 'at'> | null => {
+    const s = g.snapshot();
+    const [me, other] = [activeVesselOf(s), s.vessels.find((v) => v.id === parts?.from)];
+    const goes = parts && me?.id === parts.me && other && other !== me && clock - parts.since < PARTS.within && going(me, other, false);
+    if (goes && s.readouts.rcsEnabled && s.readouts.docking?.phase !== 'soft' && s.appliedControls.throttle === 0 && !planned() && v3.len(goes.speed) > PARTS.still) return { ...goes, off: v3.zero(), touch: 0, inLine: false, fits: false };
+    parts = null;
+    return null;
+  };
+  const lookBeside = (): void => {
+    turn = coachRoll();
+    near = besidePort();
+    if (near) parts = null;
+    else if (wasNear !== null) {
+      spent = true;
+      const me = g.snapshot().activeVesselId;
+      parts = byKeys || me === null ? null : { me, from: wasNear, since: clock };
+    }
+    wasNear = near?.other ?? null;
+  };
+  /** What the thrusters are told by who docks, and asks for this. Null: what the hands push. */
+  const easing = (ask: Vec3): Vec3 | null => {
+    const beside = near ?? parting();
+    return dockHands(beside && { ...beside, ask: near && !eased() ? null : ask, push: g.snapshot().appliedControls.translate, at: clock });
   };
   const named = (axis: AxisAction): string => [-1, 1].flatMap((to) => thumb.bindings.filter((b) => b.kind === 'axis' && b.action === axis && b.value === to).map((b) => b.code)).join(' ');
   /** What the docking asks for, of a ship that far off is as good as in line. */
@@ -503,17 +539,21 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         if (now) hands.update(f.now / 1000, null, null);
         now = null;
         again = false;
+        if (byHand === true && flying && !f.inMenu && !f.held) {
+          // (The flight goes on under its menu. There no thumb holds on: a ship that docks by thumb stops.)
+          lookBeside();
+          const told = easing(v3.zero());
+          if (told) f.input = { ...f.input, axes: { ...f.input.axes, translateX: told.x, translateY: told.y, translateZ: told.z } };
+          return;
+        }
         turn = coach(null);
-        near = null;
+        near = wasNear = parts = null;
         dockHands(null);
         return;
       }
       const wasAway = now === null;
       const plan = planned();
-      turn = coachRoll();
-      near = besidePort();
-      if (wasNear && !near) spent = true;
-      wasNear = near !== null;
+      lookBeside();
       // (What makes the ship slow to answer is for the pad.)
       if (near && !freed && g.snapshot().readouts.fineControl) g.sim.commands.setFineControl(false);
       freed = near !== null || (freed && !!g.embodiment?.docking.card?.scope);
@@ -548,8 +588,9 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         spent &&= thumbsPush && near === null;
         if (spent) for (const a of pushAxes) moved[a] = keys[a];
         // (Also while the stick turns the ship: what was closing in comes to rest.)
-        const ask = eased() ? { x: moved.translateX, y: moved.translateY, z: moved.translateZ } : null;
-        const told = dockHands(near && { ...near, ask, push: g.snapshot().appliedControls.translate, at: clock });
+        const ask = { x: moved.translateX, y: moved.translateY, z: moved.translateZ };
+        if (v3.len(ask) > 0) parts = null;
+        const told = easing(ask);
         if (told) [moved.translateX, moved.translateY, moved.translateZ] = [told.x, told.y, told.z];
         tookIt = takes;
         if (controller) left = controller.throttle;
