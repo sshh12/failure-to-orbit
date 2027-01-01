@@ -35,7 +35,7 @@ export interface AssistOptions {
   damage?(): { cause: string } | null;
   /** The player's throttle lever: it starts where the autopilot left it. */
   setThrottle(value: number): void;
-  /** The goals' desk, where the game has goals for this flight: its button and its card stand before the assist's own. */
+  /** The goals' desk, where the game has goals for this flight: its button stands before the assist's own. */
   goals?: GoalAssist;
   /** What the universe says of the pilot's ships, and its rules. */
   stores(): { ships: Pick<ClientStores['ships'], 'get'>; rules: Pick<ClientStores['rules'], 'get'> };
@@ -44,12 +44,10 @@ export interface AssistOptions {
 export interface GoalAssist {
   /** The button; undefined: there are no goals here. */
   readonly button: GuideAutopilotView | null | undefined;
-  /** The card while a goal is flown (null: it needs none); undefined: none is. */
-  readonly card: GuideCardView | null | undefined;
+  /** A goal flies the ship: nobody has to be told what to do. */
+  readonly flies: boolean;
   /** `byKey`: the keys go into what it opens. */
   press(byKey?: boolean): void;
-  /** The card is put away. */
-  putAway(): void;
   /** The assist's own pilot has the ship now: no goal is flown or shown beside it. */
   giveWay(): void;
 }
@@ -392,10 +390,6 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   };
 
   const toggleGuide = (to = !open): void => {
-    if (o.goals?.card && !pilot.engaged) {
-      o.goals.putAway();
-      if (!to) return;
-    }
     open = to;
     cardDue = 0;
     try {
@@ -600,8 +594,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       }
     },
     get card() {
-      const flown = pilot.engaged ? undefined : o.goals?.card;
-      return flown === undefined ? card : flown;
+      return !pilot.engaged && o.goals?.flies ? null : card;
     },
     get autopilot() {
       if (pilot.engaged) return { on: true, label: 'Take the controls', title: 'The autopilot flies: take the ship back (any stick key does it too)' };

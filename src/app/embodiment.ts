@@ -10,7 +10,7 @@ import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { CameraState } from '@/core/contracts/render';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { MapUpdateResult } from '@/core/contracts/ui';
-import { followedVesselOf, partKey } from '@/core/access/snapshotAccess';
+import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { buildAudioListener, buildLodObservers, createChaseRig, createCockpitRig, createFollowRig, createMapRig, createPortRig, createStationRig, createViewManager, createWalkRig, looksOn, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import type { Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -48,8 +48,6 @@ const LEVER_PRESSES: readonly ButtonAction[] = ['throttleFull', 'throttleCut'];
 const SETTLED = 250;
 /** A second tap on the button for the thing at hand, this soon after one that has changed what it says, does not mean that, ms. */
 const HURRIED = 600;
-/** What the button is called where a port is to be opened. */
-const OPENS = 'Dock';
 
 /** What a press of Use does now: the key, its line on the HUD and the control on the glass all go by this. */
 export interface UseNow {
@@ -201,8 +199,6 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const useAt = ({ kind }: Seat, s: SimSnapshot): UseNow => {
     const flies = kind === 'craft';
     const silent = (press: () => void, wanted = true, says: string | null = null): UseNow => ({ line: null, hold: 0, wanted, says, press });
-    const port = flies ? g.goalDesk?.goals?.port : null;
-    if (port) return silent(() => controller.report('Opening the port', sim.commands.armPort?.(partKey(port.craft, port.part), true) ?? { ok: false }), true, OPENS);
     const action = flies ? docking.card?.action : null;
     if (action) return silent(() => docking.press(), true, action.label);
     const offer = s.viewer?.offers[0];

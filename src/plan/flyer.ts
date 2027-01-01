@@ -1,6 +1,6 @@
 /**
  * THE PILOT THAT FLIES A GOAL. It takes a plan, flies its legs by what it sees, and says what it wants; it has no server, no clock and no
- * session, so the goals' desk, practice, the needle that shows a player the way and every test fly alike.
+ * session, so the goals' desk, practice and every test fly alike.
  *
  * Whoever steps it gives what it flies to the station, makes a plan for `goal` from the craft as it is then whenever it asks for one and
  * brings it back with `take`, once for each ask, and carries what it wants of the clock there. `seen` is what it looks at.
@@ -161,7 +161,6 @@ export class Flyer {
   /** m/s in its tanks when the plan was taken. */
   private had: number | null = null;
   private note: string | null = null;
-  private turnsTo: LegOutput['aims'] | null = null;
 
   constructor(
     private readonly legs: LegTable,
@@ -190,11 +189,6 @@ export class Flyer {
   /** What it does at another craft, for others that come there as well. Between two legs it is what the last one was for. */
   get errand(): Errand | null {
     return this.at;
-  }
-
-  /** Where the craft is to be turned to, by the last look; null: it may point where it does. */
-  get aims(): LegOutput['aims'] | null {
-    return this.turnsTo;
   }
 
   /** What is still to come of the plan it flies, for whoever compares the next one with it. */
@@ -271,7 +265,6 @@ export class Flyer {
     if (this.flight === null) for (const id of Object.keys(this.sent.channels)) out.channels[id] = 0;
     else this.settle(view, out);
     if (this.end === null && (this.flight === null || this.due) && view.tick >= this.retry) this.want(false, wishes);
-    this.turnsTo = out.aims ?? null;
     // What a hand takes over stands as the plan left it.
     if (this.end?.kind !== 'held') this.send(out, wishes);
     this.tell(view);

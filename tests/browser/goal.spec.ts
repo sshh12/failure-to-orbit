@@ -145,46 +145,81 @@ test('what cannot be done says on the phone what is missing', async ({ browser }
   await context.close();
 });
 
+/** Whoever has had the ship from Auto reads so, and can give it back, go elsewhere or be done with it. */
+async function theirs(page: Page): Promise<void> {
+  await expect(page.getByTestId('goal-step')).toContainText('You have the ship. Auto takes it back from here.');
+  for (const act of ['auto', 'other', 'drop']) await expect(page.locator(`[data-focus="goal-step-${act}"]`)).toBeVisible();
+}
+
+/** The plan has one button, and it is as wide as the panel. */
+async function onlyAuto(page: Page): Promise<void> {
+  const button = page.locator('.goal-foot button');
+  await expect(button).toHaveText('Auto');
+  const [foot, auto] = [await page.locator('.goal-foot').boundingBox(), await button.boundingBox()];
+  expect(foot!.width - auto!.width).toBeLessThan(40);
+}
+
+/** A tap of somebody who has read what the last one brought: one in a hurry is taken for the last one still. */
+async function tapCalmly(page: Page, selector: string): Promise<void> {
+  await page.waitForTimeout(800);
+  await tap(page, selector);
+}
+
 for (const [name, size] of [['upright', { width: 390, height: 844 }], ['across', { width: 844, height: 390 }], ['small', { width: 320, height: 480 }]] as const)
-  test(`the way shown to two thumbs, ${name}`, async ({ browser }) => {
+  test(`Auto, the ship back, and Auto again with two thumbs, ${name}`, async ({ browser }) => {
     test.setTimeout(300_000);
     const context = await browser.newContext({ ...PHONE, viewport: size, screen: size });
     const page = await context.newPage();
     await open(page, '/?scenario=qa-lunar-orbit');
+    const panel = page.getByTestId('goal-panel');
+    const step = page.getByTestId('goal-step');
     await tap(page, AUTO);
-    await expect(page.getByTestId('goal-panel')).toContainText('Where to?');
+    await expect(panel).toContainText('Where to?');
     await saveScreenshot(page, SHOTS, `${name}-sheet`);
     await tap(page, '[data-row="body moon orbit"] .pick');
-    await expect(page.locator('[data-focus="goal-guide"]')).toBeVisible();
+    await expect(panel).toHaveAttribute('data-state', 'ready');
+    await onlyAuto(page);
     await saveScreenshot(page, SHOTS, `${name}-plan`);
-    await tap(page, '[data-focus="goal-guide"]');
-    const card = page.getByTestId('guide');
-    // (The card calls the button what is written on it.)
-    await expect(card).toContainText('Switch Steady on');
-    await expect(page.getByTestId('guide-nose')).toBeVisible();
-    await expect(page.getByTestId('glass-want')).toBeVisible();
+    await tapCalmly(page, '[data-focus="goal-auto"]');
+    await expect(step).toContainText('AUTO');
     expect(await faults(page)).toEqual([]);
-    await saveScreenshot(page, SHOTS, `${name}-guide`);
-    await tap(page, '.glass [data-slot="steady"]');
-    await expect(card).not.toContainText('Switch Steady on');
+    await saveScreenshot(page, SHOTS, `${name}-flies`);
+
+    await tapCalmly(page, AUTO);
+    await expect(step).toContainText('YOU');
+    expect(await faults(page)).toEqual([]);
+    await saveScreenshot(page, SHOTS, `${name}-yours`);
+    await tapCalmly(page, '.gstep-line');
+    await theirs(page);
+    await saveScreenshot(page, SHOTS, `${name}-yours-open`);
+    await tapCalmly(page, '[data-focus="goal-step-auto"]');
+    await expect(step).toContainText('AUTO');
+    await tapCalmly(page, '[data-focus="goal-step-takeOver"]');
+    await theirs(page);
+    await tapCalmly(page, '[data-focus="goal-step-drop"]');
+    await expect(step).toBeHidden();
     expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
     await context.close();
   });
 
-test('the way shown to a player at a desk', async ({ page, pageLog }) => {
+test('Auto, a hand at the lever, and Auto again at a desk', async ({ page, pageLog }) => {
   test.setTimeout(300_000);
   await open(page, '/?scenario=qa-lunar-orbit');
+  const step = page.getByTestId('goal-step');
   await expect(page.locator('.gpilot')).toContainText('Auto');
   await page.keyboard.press('F4');
   await saveScreenshot(page, SHOTS, 'desk-sheet');
   await page.locator('[data-row="body moon orbit"] .pick').click();
-  await expect(page.locator('[data-focus="goal-guide"]')).toBeVisible();
+  await onlyAuto(page);
   await saveScreenshot(page, SHOTS, 'desk-plan');
-  await page.locator('[data-focus="goal-guide"]').click();
-  await expect(page.getByTestId('guide')).toContainText('Switch the SAS on');
-  await expect(page.getByTestId('guide-lever')).toBeVisible();
-  await expect(page.getByTestId('guide-nose')).toBeVisible();
-  await saveScreenshot(page, SHOTS, 'desk-guide');
+  await page.locator('[data-focus="goal-auto"]').click();
+  await expect(step).toContainText('AUTO');
+  await saveScreenshot(page, SHOTS, 'desk-flies');
+  await page.keyboard.press('ShiftLeft', { delay: 200 });
+  await theirs(page);
+  await saveScreenshot(page, SHOTS, 'desk-yours');
+  await page.locator('[data-focus="goal-step-auto"]').click();
+  await expect(step).toContainText('AUTO');
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   expect(pageLog.messages.filter((m) => m.startsWith('pageerror'))).toEqual([]);
 });

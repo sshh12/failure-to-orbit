@@ -8,7 +8,7 @@ import type { CraftId, GoalId } from '@/core/contracts/ids';
 import type { Capabilities, FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { GoalMessage } from '@/core/contracts/wire';
-import { type FlyerView, linkedPort, stateOf } from '@/plan/flyer';
+import { linkedPort, stateOf } from '@/plan/flyer';
 import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { isGivenUp } from '@/plan/say';
 import { capabilitiesOf } from '@/plan/state';
@@ -46,8 +46,6 @@ export interface GoalPort {
   frame(free: boolean): void;
   /** Before each control tick while a goal flies here; null: it is flown elsewhere. */
   readonly tick: (() => void) | null;
-  /** What a pilot with every lever of the ship would see, for who is shown the way; null: there is no such help here. */
-  readonly view: (() => FlyerView | null) | null;
   /** Every goal of the player, whatever ship it is of, and what the clock of its times says now, ms; null: there are none beside that of the ship. */
   readonly all: { goals(): readonly GoalRecord[]; upNow(): number | null } | null;
   stop(): void;
@@ -150,7 +148,6 @@ export function practicePort(g: GameScene, planner?: Planner): GoalPort | null {
       void queue.shift()!.run().finally(() => (looking = false));
     },
     tick: () => goals.tick(),
-    view: () => goals.look(),
     all: null,
     stop: () => beside?.stop(),
   };
@@ -232,7 +229,6 @@ export function serverPort(g: GameScene, link: Pick<UniverseLink, 'orders' | 'ab
     settle: () => undefined,
     frame: () => undefined,
     tick: null,
-    view: null,
     all: { goals, upNow: () => orders.upNow() },
     stop: () => undefined,
   };

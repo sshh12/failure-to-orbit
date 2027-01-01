@@ -138,7 +138,6 @@ export function turnTo(s: PlanState, caps: Capabilities, want: Quat, spin: Vec3,
   out.channels['pitch'] = one(off.x, s.w.x, turned.x, turn[0]);
   out.channels['roll'] = one(off.y, s.w.y, turned.y, turn[1]);
   out.channels['yaw'] = -one(off.z, s.w.z, turned.z, turn[2]) || 0;
-  out.aims = { axis: [0, 1, 0], dir: v3.toTuple(quat.rotate(want, v3.unitY())) };
   return v3.len(off);
 }
 

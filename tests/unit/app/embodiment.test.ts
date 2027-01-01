@@ -9,7 +9,6 @@ import { createHandPlaces } from '@/app/handPlace';
 import { createThumbs, type Thumbs } from '@/app/thumbs';
 import type { Controls } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { PartKey } from '@/core/contracts/ids';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { profileOf } from '@/core/defs/controls';
 import { quat } from '@/core/math/quat';
@@ -60,7 +59,7 @@ class AtTheKeys {
   constructor(
     readonly world: World<ShardRig>,
     readonly bot: Bot,
-    { defs: known = defs, callsign = null, led = null, byHand = false, watches }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null; byHand?: boolean; watches?: WatchedFrom } = {},
+    { defs: known = defs, callsign = null, byHand = false, watches }: { defs?: DefLibrary; callsign?: string | null; byHand?: boolean; watches?: WatchedFrom } = {},
   ) {
     const { session } = bot;
     this.shown = bot.last!;
@@ -79,7 +78,7 @@ class AtTheKeys {
     });
     const scene = {
       deps: { canvas, uiRoot: this.page.uiRoot, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false } },
-      input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: null, view: null, paused: false, deterministic: false, frames: 0,
+      input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: null, picture: null, view: null, paused: false, deterministic: false, frames: 0,
       seat: watches ? { vesselId: null, name: 'the pad', watches } : null,
       timings: { mark: () => undefined },
       notify: (m: string) => void this.notes.push(m),
@@ -170,15 +169,14 @@ class AtTheKeys {
 
 let open: AtTheKeys | null = null;
 const others: Bot[] = [];
-function close(): void {
+afterEach(() => {
   open?.glass?.stop();
   open?.person.stop?.();
   open?.bot.session.dispose();
   open?.page.close();
   open = null;
   for (const bot of others.splice(0)) bot.session.dispose();
-}
-afterEach(close);
+});
 
 async function come(byHand = false): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
   const world = await World.on({ scenario: 'qa-leo', defs, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
@@ -334,10 +332,10 @@ it('whoever opens the map while they walk comes to a stop, and looks where they 
 }, 120_000);
 
 /** Ann in the couch of an Egret in orbit, whose cabin offers to let its air out; Bob's is so many metres ahead. */
-async function inOrbit(gap: number, led = false, byHand = false): Promise<{ g: AtTheKeys; world: World<ShardRig>; port: string; bob: Friend }> {
+async function inOrbit(gap: number, byHand = false): Promise<{ g: AtTheKeys; world: World<ShardRig>; port: string; bob: Friend }> {
   const { world, ann, bob } = await meet(fleet, { ann: EGRET, bob: EGRET }, { gap, rules: fleet.rules!['default']! });
   others.push(bob.bot);
-  const g = (open = new AtTheKeys(world, ann.bot, { defs: fleet, callsign: ann.bot.last!.vessels.find((v) => v.id === ann.vesselId)!.helm.callsign, led: led ? { craft: ann.craftId, part: EGRET.nose } : null, byHand }));
+  const g = (open = new AtTheKeys(world, ann.bot, { defs: fleet, callsign: ann.bot.last!.vessels.find((v) => v.id === ann.vesselId)!.helm.callsign, byHand }));
   await world.run(1);
   expect(g.shown.viewer!.offers[0]).toMatchObject({ label: 'Let the air out', hold: 1.5 });
   return { g, world, port: ann.port, bob };
@@ -357,13 +355,7 @@ it('a tap of Use docks with the ship that is near, whatever the cabin offers', a
   expect(portState(g.shown, port)!.armed).toBe(false);
 }, 120_000);
 
-it('a tap of Use opens the port that the guide asks for; with nothing else to do it is the cabin that is offered, and that must be held', async () => {
-  const led = await inOrbit(1000, true);
-  await led.g.tap('KeyF');
-  await led.world.run(1);
-  expect(portState(led.g.shown, led.port)!.armed).toBe(true);
-  close();
-
+it('with no ship near it is the cabin that Use is offered for, and that must be held', async () => {
   const { g, world, port } = await inOrbit(1000);
   expect(g.person.use).toMatchObject({ line: { text: 'Use Let the air out' }, hold: 1.5 });
   const sent = vi.spyOn(g.bot.session, 'act');
@@ -378,7 +370,7 @@ it('a tap of Use opens the port that the guide asks for; with nothing else to do
 }, 180_000);
 
 it('by thumb: in the cabin of a ship in flight the button says that it lets the air out', async () => {
-  const { g } = await inOrbit(1000, false, true);
+  const { g } = await inOrbit(1000, true);
   expect(g.says('use')).toBe('Let the air out');
 }, 120_000);
 
@@ -468,7 +460,7 @@ it('by thumb: the button for the car sits them down and the pedal drives it, and
 }, 180_000);
 
 it('by thumb: a ship that docks goes where the thumb holds her, stands still when it lets go, and a second tap in a hurry does not call it off', async () => {
-  const { g, world, port, bob } = await inOrbit(25, false, true);
+  const { g, world, port, bob } = await inOrbit(25, true);
   const { fingers } = g;
   bob.bot.pilot = waits(bob.port, port);
   const closing = (): number => g.shown.readouts.docking!.closing;
@@ -510,7 +502,7 @@ it('by thumb: a ship that docks goes where the thumb holds her, stands still whe
 }, 300_000);
 
 it.each(['keys', 'pad', 'thumb'])('the lever in the hand goes down when the plan has closed it, and the next pull opens the engine from there (%s)', async (device) => {
-  const { g, world } = await inOrbit(1000, false, device === 'thumb');
+  const { g, world } = await inOrbit(1000, device === 'thumb');
   let trigger = 0;
   vi.stubGlobal('navigator', { ...navigator, getGamepads: () => (device === 'pad' ? [{ index: 0, id: 'pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 7 && trigger > 0, value: i === 7 ? trigger : 0 })) }] : []) });
   /** Up by so much, and the hand rests on it. */
