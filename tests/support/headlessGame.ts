@@ -53,6 +53,8 @@ export interface FakePicture extends PictureModule {
   drawing: ((by: GraphicsTier, canvas: HTMLCanvasElement) => void) | null;
   /** The renderer that draws the least it can and is still too much for the card. */
   tooSlow: GraphicsTier | null;
+  /** The ground of the view is in. */
+  settled: boolean;
   /** What each feature takes to start, of a renderer made from here on, ms. */
   featureMs: number;
   readonly gpu: GameDeps['gpu'];
@@ -131,7 +133,7 @@ export function fakePicture(): FakePicture {
           stats: () => ({ stream: { queued: 0, loading: 0, uploading: 0 }, bodies: {} }),
           residency: () => ({ wantedLevel: 3, residentLevel: 3, wanted: [4], resident: [4] }),
           materials: () => ({}),
-          settledAt: () => true,
+          settledAt: () => fake.settled,
           readyTileAt: () => ({ level: 3 }),
         },
       });
@@ -189,6 +191,7 @@ export function fakePicture(): FakePicture {
     gpu,
     gives: true,
     tooSlow: null,
+    settled: true,
     featureMs: 0,
     drawing: null,
     runOut: () => outOfMemory.forEach((told) => told()),

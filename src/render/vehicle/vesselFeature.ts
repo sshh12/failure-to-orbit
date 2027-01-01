@@ -154,8 +154,9 @@ export interface VesselVisualFeature extends RenderFeature, TemporalFeature {
    * built in a worker and written a part a frame; a vessel is drawn when every part of it is in, and the
    * feature is not idle until what was asked for is in (`isIdle`). Resolves when all of it can be seen: the geometry in
    * and every map on screen, as its reduced copy where it has one (or reported as not to be had).
+   * `behind`: nobody waits for it, until a craft with the part is in the scene.
    */
-  askTextures(vehicleId?: string): Promise<void>;
+  askTextures(vehicleId?: string, behind?: boolean): Promise<void>;
   /**
    * Presentation state of one part (labs and tests set it to show a history without waiting): the part
    * `instanceId` of the craft `craftId` (`CraftSnapshot.id`, `PartSnapshot.craftId`; in a snapshot without
@@ -1430,14 +1431,14 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     ghostPlacements: () => ghostPlaces.map((g) => ({ vesselId: g.vesselId, originRelCam: { ...g.originRelCam } })),
     status: () => ({ missing: [...missing].map(([vehicleId, parts]) => ({ vehicleId, parts: [...parts] })) }),
     partVisual: (defId) => visuals.get(defId)?.visual,
-    async askTextures(vehicleId) {
+    async askTextures(vehicleId, behind = false) {
       const seen: Promise<unknown>[] = [];
       const named = vehicleId === undefined ? undefined : defs.vehicles[vehicleId];
       for (const vehicle of vehicleId === undefined ? presentableVehicles(defs) : named ? [named] : []) {
         for (const p of vehicle.parts) {
           if (!canBeDrawn(defs.parts[p.def])) continue;
-          const models = visualOf(p.def);
-          if (models) seen.push(askTextures(models));
+          const models = visualOf(p.def, behind);
+          if (models) seen.push(askTextures(models, behind));
           else {
             // (On its way: its textures are asked for when it is in.)
             const onItsWay = building.get(p.def);
