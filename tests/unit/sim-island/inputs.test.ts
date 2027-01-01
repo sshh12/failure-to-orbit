@@ -190,6 +190,47 @@ describe('inputs and seats', () => {
     expect(reversed.hash()).not.toBe(x.hash());
   });
 
+  it('a craft that coasts with its thrusters holding prograde keeps its nose on the velocity as that goes round, on any orbit, and for next to nothing', () => {
+    for (const [stage, faster] of [[2, 1], [2, 1.2], [4, 1], [7, 1.2], [9, 1]] as const) {
+      const where = `after stage ${stage}, at ${faster} x the circular speed`;
+      const island = islandAt(s, 'earth');
+      const craft = orbiter(s.defs, 'alpha', stage, mu, leo);
+      craft.v = v3.scale(craft.v, faster);
+      island.add(craft, { pilot: PILOT, attended: true });
+      island.applyInput(input(TICK0, { kind: 'reference', vesselId: 'alpha', reference: 'orbit' }));
+      island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'rcs', on: true } }));
+      island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sas', on: true } }));
+      island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sasMode', mode: 'prograde' } }));
+      const aboard = (): number => island.member('alpha')!.vessel.parts.reduce((sum, p) => sum + p.resources.reduce((a, b) => a + b, 0), 0);
+      const fly = (seconds: number): number => {
+        let worst = 0;
+        for (let k = 0; k < seconds * 120; k++) {
+          island.step();
+          const q = island.member('alpha')!.vessel.q;
+          worst = Math.max(worst, v3.angle(quat.rotate(q, { x: 0, y: 1, z: 0 }), island.stateOf('alpha')!.v) / DEG);
+        }
+        return worst;
+      };
+      fly(180);
+      const before = aboard();
+      // (Each of two axes may be left at the edge of its band, 0.025 degrees.)
+      expect(fly(60), where).toBeLessThan(0.04);
+      expect(before - aboard(), where).toBeLessThan(0.1);
+    }
+  });
+
+  it('a craft told to hold prograde of its drift to another holds the direction it was sent, not the one of its orbit', () => {
+    const island = islandAt(s, 'earth');
+    island.add(orbiter(s.defs, 'alpha', 7, mu, leo), { pilot: PILOT, attended: true });
+    const drift = v3.normalize({ x: 0.1, y: 1, z: 0.05 });
+    island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'rcs', on: true } }));
+    island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sas', on: true } }));
+    island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sasMode', mode: 'prograde' } }));
+    island.applyInput(input(TICK0, { kind: 'controls', vesselId: 'alpha', controls: controls(), sasHold: drift }));
+    for (let k = 0; k < 40 * 120; k++) island.step();
+    expect(v3.angle(quat.rotate(island.member('alpha')!.vessel.q, { x: 0, y: 1, z: 0 }), drift) / DEG).toBeLessThan(0.055);
+  });
+
   for (const accounts of [
     ['bravo', 'charlie', 'alfa'],
     ['mike', 'kilo'],
