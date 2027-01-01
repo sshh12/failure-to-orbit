@@ -361,7 +361,7 @@ export function worldOf(deps: WorldDeps): PlanWorld {
         const m = doc.modules.find((x) => x.craft === id)!;
         return stripsOfVehicle(defs, m.vehicle).flatMap(({ id: drive, role, part }) => {
           const at = role === 'parking' || role === 'landing' ? partOfModule(m, part) : null;
-          return at === null ? [] : [driveOf(defs, m.vehicle, part, drive).outline.map((p) => v3.normalize(v3.add(at.p, quat.rotate(at.q, v3.fromTuple(p)))))];
+          return at === null ? [] : [cornersOf(defs, m.vehicle, part, drive).map((p) => v3.normalize(v3.add(at.p, quat.rotate(at.q, p))))];
         });
       };
       const plan = doc.plan === null ? null : (defs.plans?.[doc.plan] ?? null);
@@ -451,14 +451,15 @@ function pointOf({ role, axis, aim }: Strip): { p: Vec3; ahead: Vec3 } {
   return pointAt(axis, role === 'landing' ? aim : role === 'parking' ? length : role === 'berth' ? length / 2 : 0);
 }
 
-const driveOf = (defs: DefLibrary, vehicle: string, part: string, id: string): NonNullable<PartDef['form']>['drive'][number] => {
+/** The corners of the floor of a strip; a berth along fenders has none. */
+const cornersOf = (defs: DefLibrary, vehicle: string, part: string, id: string): Vec3[] => {
   const def = defs.vehicles[vehicle]!.parts.find((p) => p.id === part)!.def;
-  return (defs.parts[def] as PartDef).form!.drive.find((d) => d.id === id)!;
+  return ((defs.parts[def] as PartDef).form!.drive.find((d) => d.id === id)?.outline ?? []).map(v3.fromTuple);
 };
 
 /** Out of the floor of a strip, on the side that is up. */
 function outOfFloor(defs: DefLibrary, deck: Placed, id: string, level: Vec3): Vec3 {
-  const o = driveOf(defs, deck.vehicle, deck.key.part, id).outline.map(v3.fromTuple);
+  const o = cornersOf(defs, deck.vehicle, deck.key.part, id);
   let n = v3.zero();
   for (let i = 1; i + 1 < o.length; i++) n = v3.add(n, v3.cross(v3.sub(o[i]!, o[0]!), v3.sub(o[i + 1]!, o[0]!)));
   if (v3.len(n) < 1e-9) return level;
@@ -468,7 +469,7 @@ function outOfFloor(defs: DefLibrary, deck: Placed, id: string, level: Vec3): Ve
 
 /** From a pier to where ships lie: away from the middle of the part that the berth is at; where that is on its line, towards the middle of the water it takes up. */
 function quayside(defs: DefLibrary, deck: Placed, { id, axis }: Strip, level: Vec3): Vec3 {
-  const outline = driveOf(defs, deck.vehicle, deck.key.part, id).outline.map(v3.fromTuple);
+  const outline = cornersOf(defs, deck.vehicle, deck.key.part, id);
   const along = v3.normalize(v3.sub(axis[axis.length - 1]!, axis[0]!));
   const aside = (p: Vec3): Vec3 => v3.reject(v3.reject(quat.rotate(deck.at.q, v3.reject(v3.sub(p, axis[0]!), along)), level), quat.rotate(deck.at.q, along));
   const out = v3.neg(aside(v3.zero()));
