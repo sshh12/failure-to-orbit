@@ -528,6 +528,10 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     setText(resume.kicker, now.length === 1 ? '1 ship waiting' : `${num(ctx, now.length)} ships waiting`);
     if (now[0] && resume.root.getAttribute('aria-disabled') !== 'true') resume.text.replaceChildren(playerText(now[0].name, NAME_MAX), ` · ${now[0].situation}`);
     const up = ctx.linkUp();
+    // (Whoever stands in line reads how full it is.)
+    const told = up || deps.lobby.stores.link.get().state === 'queued';
+    const word = lobbyWord(deps.lobby.stores, deps.identity);
+    const open = word === null || word === 'open';
     if (friend && callsign !== null) {
       // (Who is online is told to a pilot with a callsign only.)
       const known = deps.identity?.callsign() != null;
@@ -538,10 +542,10 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     for (const { id, parts } of lobbyRows) {
       const l = deps.lobby.stores.presence.get().lobbies.find((x) => x.id === id);
       if (!l) continue;
-      parts.mark.className = `sh-mark ${up && l.status === 'open' ? 'sh-free' : 'sh-busy'}`;
-      setText(parts.sub, up ? lobbyLine(ctx, l) : 'Not reachable now');
-      setText(parts.value, up ? `${num(ctx, l.online)} / ${num(ctx, l.softCap)}` : '—');
-      setText(parts.caption, up ? (l.status === 'open' ? 'online' : l.status) : 'offline');
+      parts.mark.className = `sh-mark ${up && open ? 'sh-free' : 'sh-busy'}`;
+      setText(parts.sub, told ? lobbyLine(ctx, l) : 'Not reachable now');
+      setText(parts.value, told ? `${num(ctx, l.online)} / ${num(ctx, l.softCap)}` : '—');
+      setText(parts.caption, !told ? 'offline' : open ? 'online' : l.status);
     }
   };
   live();

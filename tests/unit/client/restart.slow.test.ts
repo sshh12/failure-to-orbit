@@ -49,7 +49,7 @@ async function climb(names: string[], at: typeof NEIGHBOURS | null = null): Prom
     const bot = world.addBot(name, profileOf('rtt150', 3 + i));
     await world.seat(bot, crafts[i]!);
     const sim = createFlightSwitch(bot.session);
-    const p: Pilot = { bot, vesselId: crafts[i]!, sim, autopilot: new OrbitAutopilot(sim, () => undefined), watch: new FlightLossWatch(), load: 0, stood: 0 };
+    const p: Pilot = { bot, vesselId: crafts[i]!, sim, autopilot: new OrbitAutopilot(sim, () => undefined), watch: new FlightLossWatch(lib.bodies), load: 0, stood: 0 };
     expect(p.autopilot.engage(analyzeVehicle(lib, lib.vehicles[base.vehicle]!))).toBeNull();
     look(world, p);
     pilots.push(p);
@@ -103,7 +103,7 @@ async function byHand(scenario: string): Promise<{ world: World<ShardRig>; p: Pi
   const bot = world.addBot('ann', profileOf('rtt150', 3));
   await world.seat(bot, vesselId);
   const sim = createFlightSwitch(bot.session);
-  const p: Pilot = { bot, vesselId, sim, autopilot: new OrbitAutopilot(sim, () => undefined), watch: new FlightLossWatch(), load: 0, stood: 0 };
+  const p: Pilot = { bot, vesselId, sim, autopilot: new OrbitAutopilot(sim, () => undefined), watch: new FlightLossWatch(lib.bodies), load: 0, stood: 0 };
   look(world, p);
   return { world, p };
 }

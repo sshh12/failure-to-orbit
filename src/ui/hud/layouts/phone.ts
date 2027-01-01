@@ -40,10 +40,16 @@ export interface PhoneHud {
   card(root: HTMLElement): void;
   /** What the strip shows, by the scheme of the seat; what its sheet offers; a press on it. */
   offer(strip: readonly string[], acts: readonly SheetAct[], lead: boolean): void;
+  /** Which way somebody wants the ball twisted, clockwise 1; 0: nobody does. `held`: a thumb is on it. `enough`: and is to let go. */
+  twist(way: number, held: boolean, enough: boolean): void;
   open: boolean;
   /** With every refresh of the HUD's text. */
   read(c: InstrumentContext): void;
 }
+
+/** Clockwise over the top of the ball, on its rim, and where a thumb takes hold for that. */
+const ROUND = { stroke: 'M3.1,5.53A11,11 0 0,1 19.64,4.09', fill: 'M17.96,5.39L21.71,6.84L20.77,2.26Z', width: 1.1 };
+const HOLD_HERE = { stroke: 'M3.1,5.53h0', width: 3.6 };
 
 interface Cell {
   root: HTMLElement;
@@ -89,7 +95,9 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   const stripCells = el('div', 'ph-strip', [], { 'data-testid': 'strip' });
   const setStrip = cells(stripCells);
   stripCells.append(el('i', 'ph-more'));
-  const dial = el('div', 'ph-dial');
+  const round = el('div', 'ph-round', [svgIcon(ROUND), svgIcon(HOLD_HERE, { className: 'ph-here' })], { 'data-testid': 'twist' });
+  const enoughEl = el('div', 'ph-enough', ['Let go'], { 'aria-hidden': 'true' });
+  const dial = el('div', 'ph-dial', [round, enoughEl]);
   const notes = el('div', 'ph-notes');
   const cards = el('div', 'ph-cards');
   const actsEl = el('div', 'ph-acts');
@@ -101,6 +109,12 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   const opened = classFlag(hud, 'ph-open');
   const stripLead = classFlag(stripCells, 'lead');
   const readsShown = hiddenFlag(reads);
+  const roundShown = hiddenFlag(round);
+  const roundLeft = classFlag(round, 'left');
+  const roundHeld = classFlag(round, 'held');
+  const enoughShown = hiddenFlag(enoughEl);
+  roundShown.set(false);
+  enoughShown.set(false);
 
   let boxes: PhoneBoxes | null = null;
   let guide: HTMLElement | null = null;
@@ -136,18 +150,22 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
     const said = [...cards.querySelectorAll(SAID)].map((e) => (e.closest('[hidden]') ? '' : e.matches('.dk-scope') ? 'scope' : e.textContent)).join('|');
     if (said === fitted) return;
     fitted = said;
+    // (On a low card what others say lies below it, and is not part of what has to fit.)
+    cards.classList.add('fitting');
     const fits = (step: number): boolean => {
       cards.style.setProperty('--text', String(1 + step * FIT_STEP));
       return [cards, ...cards.querySelectorAll('.gcard')].every((e) => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1);
     };
     let most = Math.round((size - 1) / FIT_STEP);
-    if (fits(most)) return;
-    for (let least = 0; most - least > 1; ) {
-      const step = (least + most) >> 1;
-      if (fits(step)) least = step;
-      else most = step;
+    if (!fits(most)) {
+      for (let least = 0; most - least > 1; ) {
+        const step = (least + most) >> 1;
+        if (fits(step)) least = step;
+        else most = step;
+      }
+      fits(most - 1);
     }
-    fits(most - 1);
+    cards.classList.remove('fitting');
   };
   const setOpen = (on: boolean): void => {
     open = on && boxes !== null;
@@ -215,6 +233,12 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
         lights[i]!.on.set(a.on);
         lights[i]!.lead.set(a.lead);
       });
+    },
+    twist(way, held, enough) {
+      roundShown.set(way !== 0);
+      enoughShown.set(enough);
+      roundLeft.set(way < 0);
+      roundHeld.set(held);
     },
     get open() {
       return open;

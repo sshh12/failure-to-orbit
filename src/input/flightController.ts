@@ -59,6 +59,15 @@ const nextNavballMode = (s: SimSnapshot): NavballMode => {
   return modes[(modes.indexOf(s.navball.mode) + 1) % modes.length]!;
 };
 
+/** What a hold waits for that cannot be had now. (A world as the target is not enough for one.) */
+const HOLD_NEEDS: Partial<Record<SasMode, string>> = { maneuver: 'a planned burn', target: 'a ship as the target', antiTarget: 'a ship as the target', portAlign: 'a docking port as the target' };
+
+/** Why a hold cannot be had now, said of `hold`; null: it can, or the session knows why not. */
+export function whyNoHold(mode: SasMode, snap: SimSnapshot, hold = 'This hold'): string | null {
+  const needs = snap.readouts.sasModesAvailable.includes(mode) ? undefined : HOLD_NEEDS[mode];
+  return needs === undefined ? null : `${hold} needs ${needs}.`;
+}
+
 /** True for actions the flight controller turns into PlayerCommands / lever changes. */
 export const isControllerAction = (a: ButtonAction): boolean => CONTROLLER_ACTIONS.has(a) || a.startsWith('sas:');
 
@@ -127,10 +136,8 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
       default:
         if (action.startsWith('sas:')) {
           const mode = action.slice(4) as SasMode;
-          if (!ro.sasModesAvailable.includes(mode)) {
-            opts.notify?.(`${mode === 'maneuver' ? 'Maneuver hold needs a maneuver node' : `SAS mode ${mode} is not available`}`);
-            return;
-          }
+          const why = whyNoHold(mode, snap);
+          if (why !== null) return opts.notify?.(why);
           if (!ro.sasEnabled) {
             const on = cmd.setSasEnabled(true);
             if (!on.ok) return report('SAS', on);

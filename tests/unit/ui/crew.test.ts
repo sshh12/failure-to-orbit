@@ -122,11 +122,15 @@ it('putting somebody out and leaving are asked twice', async () => {
   says('a1', [diggers({ a1: 'lead', c3: 'member' })]);
   desk.open();
   press('Remove');
+  // (Whoever taps twice at once has read no question.)
+  press('Really remove?');
   expect(asked).toEqual([]);
+  await page.frames(60);
   press('Really remove?');
   expect(asked).toEqual([{ crew: 'crew-1', remove: 'c3' }]);
   await told({ ok: true });
   press('Leave');
+  await page.frames(60);
   press('Really leave?');
   expect(asked[1]).toEqual({ crew: 'crew-1', remove: 'a1' });
 });
@@ -157,6 +161,20 @@ it('an invitation is a card in the menu, and is answered there', async () => {
   desk.update('flight');
   expect(reads('crew-card')).toBe('');
   expect(desk.invitation).toMatchObject({ crew: 'crew-1' });
+});
+
+it('a double tap at one invitation is no answer to the next one, which has come in its place', async () => {
+  const [one, other] = ['crew-1', 'crew-2'].map((crew) => ({ crew, name: crew, by: 'a1', untilUpMs: 1 }));
+  says('b2', [], [one!, other!]);
+  press('Join', '.crew-card');
+  answer({ ok: true });
+  await page.frames(5);
+  says('b2', [], [other!]);
+  press('Join', '.crew-card');
+  expect(asked).toEqual([{ crew: 'crew-1', answer: true }]);
+  await page.frames(60);
+  press('No', '.crew-card');
+  expect(asked[1]).toEqual({ crew: 'crew-2', answer: false });
 });
 
 it('without the universe, or without a callsign, nothing can be asked and it says why', () => {

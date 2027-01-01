@@ -289,6 +289,8 @@ const ratio = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.
  * The panels, the scrim and the vignette are in the captures: they are what the text is read against.
  */
 export async function textContrast(page: Page, opts: { captures?: number; spanFrames?: number; save?: string } = {}): Promise<ContrastResult[]> {
+  // (A cue that is just fading in or out is read when it has: its text comes and goes with a line of a card beside it.)
+  await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.transitionProperty !== 'opacity' || a.playState !== 'running'), undefined, { timeout: 10_000 });
   const boxes = await page.evaluate(() => {
     const out: { text: string; rects: { x: number; y: number; w: number; h: number }[]; rgba: [number, number, number, number]; px: number; disabled: boolean }[] = [];
     const root = document.querySelector('.sh-root');

@@ -1,7 +1,7 @@
 /** What a player reads when the ship is gone: the first thing that went wrong, with the numbers of that moment. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { SimSnapshot } from '@/core/contracts/sim';
+import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { FlightLossWatch, type FlightLoss } from '@/pilot/flightLoss';
@@ -23,7 +23,7 @@ interface Hand {
 async function flight(scenario: string, seconds: number, hand: (s: SimSnapshot, t: number) => Hand, linkLost: (broken: boolean, s: SimSnapshot) => boolean = () => false): Promise<{ loss: FlightLoss | null; brokenAt: SimSnapshot | null; t: number }> {
   const session = createSession(defs, scenario, { terrain: fleetTerrain(defs) });
   await session.ready;
-  const watch = new FlightLossWatch();
+  const watch = new FlightLossWatch(defs.bodies);
   let brokenAt: SimSnapshot | null = null;
   let before = session.snapshot();
   watch.update(before);
@@ -72,6 +72,35 @@ describe('why the ship was lost', () => {
   it('a capsule that comes down without its parachutes came down too fast', async () => {
     const { loss } = await flight('qa-drogues', 900, () => ({ throttle: 0 }));
     expect(loss?.cause).toMatch(/^(Came down too fast:|Hit the water at) \d+ m\/s$/);
+    expect(loss?.advice).toMatch(/parachutes/);
+  });
+
+  it('where there is no air nobody is told to open a parachute', async () => {
+    const { loss } = await flight('qa-lunar-surface', 200, (_s, t) => ({ throttle: t < 10 ? 1 : 0 }));
+    expect(loss?.cause).toMatch(/^Hit the ground at \d+ m\/s$/);
+    expect(loss?.advice).toMatch(/no air/);
+    expect(loss?.advice).not.toMatch(/parachute/i);
+  });
+
+  it('nor where the air is too thin for one, and a ship that spun apart in orbit is not told of the air', async () => {
+    const session = createSession(defs, 'qa-drogues', { terrain: fleetTerrain(defs) });
+    await session.ready;
+    const s = session.snapshot();
+    const id = s.activeVesselId!;
+    const lost = (event: Partial<SimEvent>, change: Partial<VesselSnapshot>, airDensity: number): string => {
+      const watch = new FlightLossWatch(defs.bodies);
+      const flies = { ...s, readouts: { ...s.readouts, dynamicPressure: 0 }, vessels: s.vessels.map((v) => (v.id === id ? { ...v, ...change, aero: { ...v.aero, airDensity } } : v)) };
+      watch.update(flies);
+      watch.update({ ...flies, events: [{ vesselId: id, ut: s.simUt, ...event } as SimEvent] });
+      return (watch.loss ?? watch.damage)!.advice!;
+    };
+    const hit = { type: 'vesselRemoved', reason: 'impact' } as const;
+    expect(lost(hit, { bodyId: 'mars' }, 0.015)).toMatch(/too thin for a parachute.*brake with the engines/);
+    // (Seen last high up, where the air is thin over Earth as well.)
+    expect(lost(hit, {}, 0.01)).toMatch(/open the parachutes/);
+    const breaks = { type: 'jointBroken' } as const;
+    expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1e-9)).toMatch(/turned too fast/);
+    expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1.2)).toMatch(/turned over/);
   });
 
   it('a ship that breaks up while the connection is lost, or in the first seconds after, is not her pilot\'s fault', async () => {
@@ -86,7 +115,7 @@ describe('why the ship was lost', () => {
     const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
     await session.ready;
     const s = session.snapshot();
-    const watch = new FlightLossWatch();
+    const watch = new FlightLossWatch(defs.bodies);
     watch.update(s);
     watch.update(s, true);
     watch.update(s);

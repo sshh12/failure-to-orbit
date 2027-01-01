@@ -16,7 +16,11 @@ import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { DEFAULT_BINDINGS, type FlightInputFrame } from '@/input';
+import { CONDITIONS } from '@/input/hands';
+import { glassOf, joinScheme } from '@/input/schemes';
 import { createSession } from '@/session';
+import { phoneBoxes } from '@/ui/hud/layouts/boxes';
+import { placeGlass } from '@/ui/touch/place';
 import { fleetTerrain } from '../fleet/flights';
 
 let defs: DefLibrary;
@@ -468,6 +472,86 @@ describe('nameplates', () => {
     expect(touch(plates[0]!, plates[1]!)).toBe(false);
     const panel = { x: 500, y: 100, width: 600, height: 600 };
     expect(place(input(ships, d, { obstacles: [panel] })).plates).toEqual([]);
+  });
+
+  it.each([[375, 559, 1, true], [375, 559, 1.18, false], [667, 331, 1, false], [734, 343, 1.18, true], [812, 331, 1, false], [320, 568, 2, true]])('on a phone of %i x %i, text %d, card %s: no name lies over a control, and the target is still pointed at', (width, height, text, shown) => {
+    const inset = width > 800 ? 47 : 0;
+    const screen = { width, height, left: inset, right: inset, top: 0, bottom: 0 };
+    const phone = phoneBoxes(screen, text);
+    const { strip, dial, card, arrow: free, glass: all, unit } = phone;
+    const scheme = joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!);
+    const d = along();
+    const side = v3.cross(d, out());
+    for (const mode of scheme.modes) {
+      const glass = placeGlass(glassOf(mode, new Set(CONDITIONS)).map((c) => (c.act === 'abort' && height > width ? { ...c, at: 'head' as const } : c)), screen);
+      const controls = [...[strip, dial, ...(shown ? [card] : [])].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h })), ...glass.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h }))];
+      for (let x = -0.5; x < 0.55; x += 0.1)
+        for (let y = -0.5; y < 0.55; y += 0.1) {
+          const mira = ship('MIRA', v3.scale(v3.normalize(v3.addScaled(v3.addScaled(d, side, x), out(), y)), 12_400), v3.scale(d, -35));
+          const { plates, arrow } = place(input([mira], d, { width, height, free, phone, obstacles: controls, target: mira.id }));
+          const said = plates[0] ?? arrow;
+          expect(said, `${mode.id} ${x.toFixed(1)} ${y.toFixed(1)}`).toBeTruthy();
+          // It points at the ship, also where that is in sight and only its name has no room.
+          const [ship0] = place(input([mira], d, { width, height, free: null, obstacles: [] })).plates;
+          if (arrow && ship0) {
+            const to = Math.atan2(ship0.at.y - arrow.y, ship0.at.x - arrow.x);
+            expect(Math.cos(to - (arrow.angleDeg * Math.PI) / 180)).toBeGreaterThan(0.99);
+          }
+          // (Two lines of eleven points, and a letter is about half as wide as it is high. Where they have no room the arrow stands alone.)
+          const large = Math.max(1, (unit * 1.56) / 11);
+          const w = said!.name === '' ? unit * 2.4 : Math.max(said!.name.length, said!.detail.length) * 5.3 * large;
+          const box = said!.name === '' ? { x: said!.x - w / 2, y: said!.y - w / 2, width: w, height: w } : { x: plates[0] ? said!.x : said!.x - w / 2, y: said!.y, width: w, height: 27 * large };
+          if (arrow) expect(box.x > all.x0 - 1 && box.x + box.width < all.x1 + 1 && box.y > all.y0 - 1 && box.y + box.height < all.y1 + 1, `on the glass: ${JSON.stringify(box)}`).toBe(true);
+          const hit = controls.find((c) => box.x < c.x + c.width && c.x < box.x + box.width && box.y < c.y + c.height && c.y < box.y + box.height);
+          expect(hit, `${mode.id} ${JSON.stringify(box)}`).toBeUndefined();
+        }
+    }
+  });
+
+  it('what stands for the target on a phone does not come and go while the ship hangs still', () => {
+    const [width, height] = [667, 375];
+    const screen = { width, height, left: 0, right: 0, top: 0, bottom: 0 };
+    const phone = phoneBoxes(screen, 1);
+    const scheme = joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!);
+    const controls = [...[phone.strip, phone.dial, phone.card].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h })), ...placeGlass(glassOf(scheme.modes[0]!, new Set(CONDITIONS)), screen).map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h }))];
+    const d = along();
+    const side = v3.cross(d, out());
+    let blinks = 0;
+    for (let x = -0.75; x < 0.76; x += 0.05)
+      for (let y = -0.45; y < 0.46; y += 0.05) {
+        const plates = createNameplates({ defs });
+        let changes = 0;
+        let was: { is: string; x: number; y: number } | null = null;
+        for (let i = 0; i < 120; i++) {
+          // (A hand that rests is never quite at rest.)
+          const mira = ship('MIRA', v3.scale(v3.normalize(v3.addScaled(v3.addScaled(d, side, x + 0.001 * Math.sin(0.31 * i)), out(), y + 0.001 * Math.cos(0.23 * i))), 2400));
+          const { plates: names, arrow } = plates.place(input([mira], d, { width, height, free: phone.arrow, phone, obstacles: controls, target: mira.id, now: i / 60 }))!;
+          const at = names[0] ?? arrow!;
+          const is = `${names.length} ${at.name}`;
+          if (was && (is !== was.is || Math.hypot(at.x - was.x, at.y - was.y) > 40)) changes++;
+          was = { is, x: at.x, y: at.y };
+        }
+        if (changes > 2) blinks++;
+      }
+    expect(blinks).toBe(0);
+  });
+
+  it('on a phone nothing points at a ship that fills the picture, though its middle lies under a control', () => {
+    const [width, height] = [375, 559];
+    const phone = phoneBoxes({ width, height, left: 0, right: 0, top: 0, bottom: 0 }, 1);
+    const { dial } = phone;
+    const d = along();
+    const right = v3.normalize(v3.anyOrthogonal(d));
+    const up = v3.cross(right, d);
+    const tan = Math.tan(0.45);
+    const under = (far: number) => {
+      const to = v3.addScaled(v3.addScaled(d, right, ((dial.x + dial.w / 2) / (width / 2) - 1) * tan * (width / height)), up, (1 - (dial.y + dial.h / 2) / (height / 2)) * tan);
+      const { q, comLocal } = own(base);
+      const mira = ship('MIRA', v3.sub(v3.addScaled(v3.scale(d, -60), to, far), quat.rotate(q, comLocal)));
+      return place(input([mira], d, { width, height, free: phone.arrow, phone, obstacles: [{ x: dial.x, y: dial.y, width: dial.w, height: dial.h }], target: mira.id }));
+    };
+    expect(under(30)).toEqual({ plates: [], arrow: null });
+    expect(under(300).arrow).not.toBeNull();
   });
 
   it('a target out of the picture is an arrow at the edge of the free area, on its side', () => {
