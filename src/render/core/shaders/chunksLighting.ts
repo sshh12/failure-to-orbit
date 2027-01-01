@@ -548,6 +548,32 @@ fn atmosphereSunTransmittance(lut: texture_2d_array<f32>, bodyIndex: u32, r: f32
   let uv = transmittanceUvFromRMu(rr, max(m, muHorizon), rb, rt);
   return textureSampleLevel(lut, linearClamp, uv, layer, 0.0).rgb;
 }
+
+// --- clouds of which only the cover is known ('clouds.coverageMap')
+/// What the lit sides of the clouds around send into a cloud's shadow, as a share of the sun's light.
+const CLOUD_FILL = 0.08;
+/// How closed a cover is, and the share of what an overcast would pass that arrives under clouds so closed: what leaves the
+/// base of a single one spreads over more ground than its shadow covers.
+fn cloudClosed(cover: f32) -> f32 { return smoothstep(0.6, 0.95, cover); }
+fn cloudBaseShare(closed: f32) -> f32 { return mix(0.3, 1.0, closed); }
+/// The mean cover where the map says 'map', the fair-weather fields that it does not show included.
+fn cloudCoverOf(map: f32) -> f32 { return saturate(map * frame.cloudCover.x + frame.cloudCover.y * (1.0 - smoothstep(0.0, 0.3, map))); }
+/// What they leave of a light whose height has the sine m, on the ground and in the mean: x = in the beam, y = in all.
+/// Clouds stand in clusters with clear sky between them, which a low beam crosses more than one of; within a cluster, about
+/// as high as half their width, they leave the fewer gaps to the beam the lower it comes.
+fn cloudFarLight(map: f32, sine: f32) -> vec2f {
+  let m = max(sine, 0.05);
+  // (What the map does not show takes no light from the last of the sun: the near map, which knows where it is, ends there,
+  // and a clear sky must not darken with it.)
+  let cover = mix(saturate(map * frame.cloudCover.x), cloudCoverOf(map), smoothstep(0.05, 0.2, m));
+  let depth = (frame.cloudFar.z + frame.cloudCover.w * max(map - frame.cloudCover.z, 0.0)) / m;
+  let clear = pow(1.0 - cover, 1.6 + 0.14 * (1.0 - cover) * (1.0 - cover) * (1.0 / m - 1.0));
+  let gap = clear + (1.0 - clear) * pow(saturate(1.0 - cover / max(1.0 - clear, 1e-4)), 0.5 + 0.5 * sqrt(1.2 / (m * m) - 0.2));
+  let beam = exp(-4.0 * depth);
+  // (Two-stream, over the way of the beam: under a low sun a deck, whose tops then shade one another, lets less of its light through.)
+  let total = beam + (1.0 - beam) * min(cloudBaseShare(cloudClosed(cover)) / (1.0 + mix(0.95, 0.5, smoothstep(0.1, 0.45, m)) * depth) + CLOUD_FILL, 1.0);
+  return mix(vec2f(beam, total), vec2f(1.0), gap);
+}
 `;
 
 /**
@@ -845,24 +871,10 @@ fn loadLinear(t: texture_2d<f32>, uv: vec2f) -> vec4f {
 export const CLOUD_SHADOW_WGSL = /* wgsl */ `
 #include "frame"
 #include "load_linear"
+#include "atmosphere_common"
 // Requires the including module to declare (see sceneBindings 'cloudShadow'):
 //   cloudShadowMapTex: texture_2d<f32>     ('clouds.shadowMap')
 //   cloudCoverageMapTex: texture_2d<f32>   ('clouds.coverageMap')
-
-/// What clouds that are known by their cover alone leave of the sun's illuminance on the ground, in the mean:
-/// x = in the beam, y = in all. 'depth' = depth of a closed deck to the light that it passes on (the beam meets four
-/// times that), 'muS' = sine of the sun's height. Clouds stand in clusters with clear sky between them, which a low beam
-/// crosses more than one of; within a cluster, about as high as half their width, they leave the fewer gaps to the beam
-/// the lower it comes.
-fn cloudFarLight(cover: f32, depth: f32, muS: f32) -> vec2f {
-  let clear = pow(1.0 - cover, 1.6 + 0.14 * (1.0 - cover) * (1.0 - cover) * (1.0 / muS - 1.0));
-  let gap = clear + (1.0 - clear) * pow(saturate(1.0 - cover / max(1.0 - clear, 1e-4)), 0.5 + 0.5 * sqrt(1.2 / (muS * muS) - 0.2));
-  let beam = exp(-4.0 * depth / muS);
-  // (Two-stream, over the way of the beam: under a low sun a deck, whose tops then shade one another, lets less of its light through. What leaves the
-  // base of a single cloud spreads over more ground than its shadow covers. And the lit sides around add theirs.)
-  let total = beam + (1.0 - beam) * min(mix(0.3, 1.0, smoothstep(0.6, 0.95, cover)) / (1.0 + mix(0.95, 0.5, smoothstep(0.1, 0.45, muS)) * depth / muS) + 0.08, 1.0);
-  return mix(vec2f(beam, total), vec2f(1.0), gap);
-}
 
 /// cloudFarLight at a camera-relative point 'pos' of body 'bodyIndex', for a light in any direction ('mu' = its zenith cosine, at least 0.05;
 /// 'r' = the point's distance from the body's centre): by the coverage map, where the light crosses the layer's middle height.
@@ -872,8 +884,8 @@ fn cloudFarAt(pos: vec3f, bodyIndex: i32, r: f32, mu: f32, lightDir: vec3f) -> v
   let bq = dot(rel, lightDir);
   let t = -bq + sqrt(max(bq * bq - (r * r - frame.cloudFar.y * frame.cloudFar.y), 0.0));
   let d = normalize(rootToFixed(u32(bodyIndex), rel + lightDir * t));
-  let uv = vec2f(fract((atan2(d.y, d.x) + frame.cloudFar.w) / TWO_PI + 0.5), acos(clamp(d.z, -1.0, 1.0)) / PI);
-  let light = cloudFarLight(textureSampleLevel(cloudCoverageMapTex, linearClamp, uv, 0.0).r, frame.cloudFar.z, mu);
+  let uv = vec2f(fract(atan2(d.y, d.x) / TWO_PI + 0.5), acos(clamp(d.z, -1.0, 1.0)) / PI);
+  let light = cloudFarLight(textureSampleLevel(cloudCoverageMapTex, linearClamp, uv, 0.0).r, mu);
   // (Ground as high as the clouds stands out of their shadow, over the same altitudes as the air does.)
   return mix(vec2f(1.0), light, saturate((frame.cloudFar.y - r) / 600.0));
 }

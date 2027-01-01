@@ -16,33 +16,10 @@
  */
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
 
-/** What the light in a cloud's shadow is made of, near and far. (The render core's cloudFarLight has the same numbers.) */
-export const CLOUD_FILL_WGSL = /* wgsl */ `
-/// What the lit sides of the clouds around send into a shadow, as a share of the sun's light.
-const CLOUD_FILL = 0.08;
-/// How closed a cover is, and the share of what an overcast would pass that arrives under clouds so closed: what leaves the
-/// base of a single one spreads over more ground than its shadow covers.
-fn cloudClosed(cover: f32) -> f32 { return smoothstep(0.6, 0.95, cover); }
-fn cloudBaseShare(closed: f32) -> f32 { return mix(0.3, 1.0, closed); }
-`;
-
-/** The law of the render core's far cloud shadow (cloudFarLight of its chunk "cloud_shadow"). Needs `atmo`. */
-export const CLOUD_FAR_LIGHT_WGSL = /* wgsl */ `
-${CLOUD_FILL_WGSL}
-/// What clouds that are known by their cover alone leave of the sun's light under them, where its height has the sine m:
-/// x = in the beam, y = in all.
-fn atmoCloudFarLight(cover: f32, m: f32) -> vec2f {
-  let clear = pow(1.0 - cover, 1.6 + 0.14 * (1.0 - cover) * (1.0 - cover) * (1.0 / m - 1.0));
-  let gap = clear + (1.0 - clear) * pow(saturate(1.0 - cover / max(1.0 - clear, 1e-4)), 0.5 + 0.5 * sqrt(1.2 / (m * m) - 0.2));
-  let beam = exp(-4.0 * atmo.far.y / m);
-  let total = beam + (1.0 - beam) * min(cloudBaseShare(cloudClosed(cover)) / (1.0 + mix(0.95, 0.5, smoothstep(0.1, 0.45, m)) * atmo.far.y / m) + CLOUD_FILL, 1.0);
-  return mix(vec2f(beam, total), vec2f(1.0), gap);
-}
-/// The mean cover of the low clouds where the map says 'map', its fair-weather fields included (what cloudWeatherAt makes of both).
-fn atmoCloudCover(map: f32) -> f32 { return saturate(map * atmo.cloudLow.w + 0.375 * atmo.cloudLow2.x * (1.0 - smoothstep(0.0, 0.3, map))); }
-/// What the air at a point under cloud scatters towards the eye, given its clear-sky source terms: the
-/// singly scattered sunlight is that of the light the cloud lets through (beam and diffuse), and the
-/// multiply scattered light, which comes from the whole sky, keeps a floor and follows the same share.
+/** What the air under clouds scatters towards the eye. */
+export const CLOUDED_SOURCE_WGSL = /* wgsl */ `
+/// ... at a point, given its clear-sky source terms: the singly scattered sunlight is that of the light the cloud lets
+/// through (beam and diffuse), and the multiply scattered light, which comes from the whole sky, keeps a floor and follows the same share.
 fn atmoCloudedSource(direct: vec3f, multi: vec3f, passed: f32) -> vec3f {
   return direct * passed + multi * (0.3 + 0.7 * passed);
 }
@@ -56,7 +33,7 @@ fn atmoCloudedSource(direct: vec3f, multi: vec3f, passed: f32) -> vec3f {
  * declared by the includer.
  */
 export const CLOUD_SHADOW_WGSL = /* wgsl */ `
-${CLOUD_FAR_LIGHT_WGSL}
+${CLOUDED_SOURCE_WGSL}
 /// What stands between a point and the sun: the optical depth that the near map gives for the beam and for the diffuse
 /// light, that map's weight, and what clouds known by their cover alone leave beyond it.
 struct AtmoCloudAbove { tau: f32, diffuse: f32, near: f32, far: vec2f }
@@ -106,7 +83,7 @@ fn atmoCloudAbove(pos: vec3f, bi: u32, up: vec3f, r: f32, muS: f32, lod: f32) ->
     // term only acts tens of kilometres from the camera and more.)
     let lod = max(log2(length(pos) * atmo.cloudMarch.w * atmo.noiseRot.w / (TWO_PI * frame.bodies[bi].center.w)) - 3.0, 0.0);
     let map = textureSampleLevel(atmoCoverageWide, linearClamp, uv, lod).r;
-    o.far = mix(vec2f(1.0), atmoCloudFarLight(atmoCloudCover(map), m), saturate((atmo.far.x - r) / 600.0));
+    o.far = mix(vec2f(1.0), cloudFarLight(map, m), saturate((atmo.far.x - r) / 600.0));
   }
   return o;
 }

@@ -13,6 +13,7 @@ import { resolveCoverageMap, urlCoverageFiles, type CoverageFiles } from './cove
 import type { NoiseAnswer, NoiseVolume, NoiseVolumeRequest } from './noiseVolume';
 import { ATMOSPHERE_QUALITY } from './quality';
 import { lowCeiling, resolveCloudParams, type CloudParams } from './params';
+import { FAIR_MEAN } from './shaders/cloudField';
 import type { MarchBody } from './select';
 import { FINE_TILE_SIZE, scissorOf } from './select';
 import { CLOUD_DENSITY_WGSL, cloudMarchFsWgsl, CLOUD_NOISE_COMPUTE_WGSL, CLOUD_RESOLVE_FS_WGSL, CLOUD_SHADOW_PLACE_FS_WGSL, CLOUD_SHADOW_FILTER_FS_WGSL, CLOUD_SHADOW_MIP_FS_WGSL, cloudShadowFsWgsl } from './shaders/clouds';
@@ -1005,8 +1006,17 @@ export class CloudSystem {
     // Cloud shadows for the deferred lighting, the atmosphere march and the clouds themselves.
     // (Where no shadow map reaches a closed deck of the low clouds counts by its depth to the light that it passes on: of a high sun's
     // light the ground gets 1 / (1 + depth / 2) + 0.08, of its beam exp(-4 depth).)
-    const far = { bodyIndex: body.bodyIndex, layerRadius: R + params.bottomAltitude + 0.5 * params.lowThicknessM, opticalDepth: 0.015 * params.lowExtinction * params.lowThicknessM, longitudeOffset: 0 };
-    u.set('far', far.layerRadius, far.opticalDepth);
+    const depthOf = (extinction: number, thickness: number): number => 0.015 * extinction * Math.max(thickness, 0);
+    const far = {
+      bodyIndex: body.bodyIndex,
+      layerRadius: R + params.bottomAltitude + 0.5 * params.lowThicknessM,
+      opticalDepth: depthOf(params.lowExtinction, params.lowThicknessM),
+      coverageGain: params.lowCoverageGain,
+      fairWeather: FAIR_MEAN * params.fairWeatherCoverage,
+      tallFrom: params.deepCoverageStart,
+      tallDepth: depthOf(params.deepExtinction, params.topAltitude - params.bottomAltitude - params.lowThicknessM),
+    };
+    u.set('far', far.layerRadius);
     this.placement = this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
     this.shadowOn = this.placement !== null;
     const p = this.placement;
@@ -1428,20 +1438,15 @@ export class CloudSystem {
 
   /**
    * Read back what a frame's cloud passes worked with (tests and diagnosis), row 0 first: the shadow map as
-   * marched (`map`: total optical depth as the ground sees it, front distance, extinction, beam share), the
-   * map the render core reads (`published`: the same after the tent filter), and this frame's marched
-   * quarter of the pixels before the resolve (`fresh`, rgba: radiance and transmittance).
+   * marched (`map`: total optical depth as the ground sees it, front distance, extinction, beam share) and the
+   * map the render core reads (`published`: the same after the tent filter).
    */
-  async readShadowMaps(): Promise<{ size: number; map: Float32Array; published: Float32Array; fresh: { width: number; height: number; radiance: Float32Array } }> {
+  async readShadowMaps(): Promise<{ size: number; map: Float32Array; published: Float32Array }> {
     const size = this.shadowSize;
     const rect = { x: 0, y: 0, width: size, height: size };
     const map = new Float32Array(await readTexturePixels(this.device, this.shadowTex, rect, 16));
     const published = new Float32Array(await readTexturePixels(this.device, this.shadowPub, rect, 16));
-    const [width, height] = this.quarterColor.size;
-    const half = new Uint16Array(await readTexturePixels(this.device, this.quarterColor.texture, { x: 0, y: 0, width, height }, 8));
-    const radiance = new Float32Array(half.length);
-    for (let i = 0; i < half.length; i++) radiance[i] = f16ToF32(half[i]!);
-    return { size, map, published, fresh: { width, height, radiance } };
+    return { size, map, published };
   }
 
   dispose(): void {

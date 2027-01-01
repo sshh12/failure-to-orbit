@@ -23,7 +23,6 @@
  * largest fraction met so far and the mean transmittance / radiance of that cloudy part of the footprint.
  */
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
-import { CLOUD_FILL_WGSL } from './march';
 import {
   CLOUD_FIELD_BODY_WGSL,
   CLOUD_FIELD_CLUSTERS_WGSL,
@@ -33,6 +32,7 @@ import {
   CLOUD_FIELD_UNIFORM_WGSL,
   CLOUD_FIELD_WEATHER_CS_WGSL,
   CLOUD_FIELD_WEATHER_WGSL,
+  FAIR_MEAN,
   FIELD_WEATHER_RINGS,
   WARP_TILE,
 } from './cloudField';
@@ -224,7 +224,7 @@ fn cloudWeatherAt(bi: u32, pos: vec3f, q: vec3f, footprint: f32, hLow: f32) -> C
   // with an edge, repeated over an ocean, is a print of pale cells. There the amount varies continuously.)
   let farness = smoothstep(1500.0, 8000.0, footprint);
   let fairEdge = mix(0.175, 0.5, farness);
-  let fair = atmo.cloudLow2.x * mix(0.375, smoothstep(0.625 - fairEdge, 0.625 + fairEdge, nLarge) * mix(0.62, 0.25 + 1.5 * cloudCellBell(large.a) * large.g, cellKeep * (1.0 - 0.7 * farness)), largeKeep) * (1.0 - smoothstep(0.0, 0.3, c));
+  let fair = atmo.cloudLow2.x * mix(${FAIR_MEAN}, smoothstep(0.625 - fairEdge, 0.625 + fairEdge, nLarge) * mix(0.62, 0.25 + 1.5 * cloudCellBell(large.a) * large.g, cellKeep * (1.0 - 0.7 * farness)), largeKeep) * (1.0 - smoothstep(0.0, 0.3, c));
   let c0 = saturate(c * atmo.cloudLow.w + fair);
   // The relief of the upper body's top: cells of ten kilometres and of a few.
   let blend = 0.36 * mix(0.5, cloudCellBell(large.a), cellKeep) + 0.64 * mix(0.5, meso.r, mesoKeep);
@@ -1788,7 +1788,6 @@ export function cloudShadowFsWgsl(packed: boolean): string {
   return /* wgsl */ `
 ${CLOUD_HEADER}
 ${SHADOW_TURN_WGSL}
-${CLOUD_FILL_WGSL}
 
 struct ShadowOut {
   @location(0) core: vec4f,

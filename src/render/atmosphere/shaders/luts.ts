@@ -7,7 +7,7 @@
  */
 import { AERIAL_SIZE, MULTISCATTER_LUT_SIZE, SKY_IRRADIANCE_LUT_SIZE, SKY_VIEW_LUT_SIZE, TRANSMITTANCE_LUT_SIZE } from '../math';
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
-import { CLOUD_FAR_LIGHT_WGSL } from './march';
+import { CLOUDED_SOURCE_WGSL } from './march';
 
 const HEADER = /* wgsl */ `
 #include "atmosphere_model"
@@ -210,7 +210,7 @@ ${HEADER}
 @group(1) @binding(4) var atmoCoverageTex: texture_2d<f32>;
 @group(1) @binding(5) var irradianceLut: texture_2d_array<f32>;
 
-${CLOUD_FAR_LIGHT_WGSL}
+${CLOUDED_SOURCE_WGSL}
 struct SkyPath {
   near: vec3f,   // luminance (cd / m^2) scattered in on the way to the distance 'split'
   far: vec3f,    // ... and beyond it
@@ -294,9 +294,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let texel = TWO_PI * rb / atmo.noiseRot.w;
     let c = textureSampleLevel(atmoCoverageTex, linearRepeat, uvC, log2(max(0.05 * tc / texel, 1.0))).r;
     // The low layer's cover as the density model has it on average (fair-weather fields included).
-    let cover = atmoCloudCover(c);
+    let cover = cloudCoverOf(c);
     let muS = dot(upC, sunDir);
-    passed = atmoCloudFarLight(cover, max(muS, 0.05)).y;
+    passed = cloudFarLight(c, max(muS, 0.05)).y;
     // (Inside the layer the base fades with the cloud left above the eye.)
     let above = 1.0 - smoothstep(0.0, atmo.cloudLow.x, h0 - atmo.cloudShell.z);
     if (above > 0.0 && mu > 0.0) {

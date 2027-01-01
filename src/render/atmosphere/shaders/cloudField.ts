@@ -42,6 +42,8 @@ export const BILLOW_REACH_TALL = 160;
 export const WARP_TILE = 10400;
 /** Cover from which on a part of it is a closed deck. */
 const FIELD_DECK_FROM = 0.45;
+/** Mean of the fair-weather fields, as a share of `fairWeatherCoverage`: what they are where a pixel is too large to show them. */
+export const FAIR_MEAN = 0.22;
 /** Mean of the billow noise. */
 const BILLOW_MEAN = 0.48;
 /** Footprint (m) from which no single cloud is drawn any more. */

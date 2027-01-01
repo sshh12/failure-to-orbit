@@ -21,7 +21,7 @@ const FIELDS = [
   ['shadowV', 'vec4f', 'unit +v axis, w = optical depth scale (cos of the projection direction to the vertical at the origin)'],
   ['shadowL', 'vec4f', 'unit projection direction (towards the sun)'],
   ['shadowMap', 'vec4f', 'x = refresh phase (0 .. 16 x rounds - 1), y = rounds of the refresh (1 to 12: a 16th to a 192nd of the texels at a time), z = map resolution, w = where the first texel lies on the lattice, modulo 4 rounds: column + 64 x row'],
-  ['far', 'vec4f', 'far cloud shadow: layer radius (m), depth of a closed deck to the light that it passes on (its beam meets four times that)'],
+  ['far', 'vec4f', 'x = radius of the middle of the low layer (m): under it lies the shade of the clouds of which only the cover is known'],
   ['cloudShell', 'vec4f', 'bottom radius, top radius, bottom altitude, top altitude (m)'],
   ['noiseHigh', 'vec4f', 'xyz = camera position in the cloud noise frame modulo the tile of the upper body (m), w = 1 / tile'],
   ['noiseMeso', 'vec4f', 'the same for the mesoscale tile'],
