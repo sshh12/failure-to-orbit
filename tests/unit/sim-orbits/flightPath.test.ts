@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { ManeuverNode } from '../../../src/core/contracts/sim';
 import { v3, type Vec3 } from '../../../src/core/math/vec3';
 import type { BodySystem } from '../../../src/sim/bodies/bodySystem';
-import { planBurn, type BurnStage } from '../../../src/sim/nav/burn';
+import { flyBurn, missingTo, planBurn, pushOnto, stagesAfter, type BurnStage, type PushState, type Surroundings } from '../../../src/sim/nav/burn';
 import { flightPath } from '../../../src/sim/nav/flightPath';
-import { makeOrbit, propagate } from '../../../src/sim/orbit/kepler';
+import { makeOrbit, propagate, type Orbit } from '../../../src/sim/orbit/kepler';
 import { nodeDeltaVInertial } from '../../../src/sim/orbit/maneuver';
 import { patchOrbit, predictPatches, stateOnPatches } from '../../../src/sim/orbit/patches';
 import { loadWorld, mainIds, utOf } from './fixtures';
@@ -254,5 +254,48 @@ describe('a plan with an engine', () => {
     expect(marks).toHaveLength(1);
     expect(marks[0]).toMatchObject({ by: 'Auto' });
     expect(marks[0]!.value).toBeCloseTo(Math.hypot(900, 40, 20), 6);
+  });
+});
+
+describe('what is left of a burn', () => {
+  const EARTH = { mu: 3.986004418e14, radius: 6.371e6 };
+  const around: Surroundings = { mu: () => EARTH.mu, clear: () => Infinity, about: (s) => s, met: () => null, looks: () => 1 };
+  /** A third of a g and less: a quarter of an hour of thrust. */
+  const stage: BurnStage = { kg: 120e3, thrust: 2.5e5, exhaust: 4430, left: 80e3, rise: 0, fade: 0 };
+  const SIZE = 3130;
+
+  it.each([
+    ['lit in time', 0, 1, 0],
+    ['lit half a minute late', 30, 1, 0],
+    ['with an engine that gives less than it should', 0, 0.97, 0],
+    ['after ten seconds in which nobody steered', 0, 1, 10],
+  ])('leads to where the whole of it was to end, for hardly more: %s', (_what, late, strength, lost) => {
+    const r = EARTH.radius + 300e3;
+    const own = makeOrbit('b', EARTH.mu, { x: r, y: 0, z: 0 }, { x: 0, y: Math.sqrt(EARTH.mu / r), z: 0 }, 0);
+    const node = propagate(own, 900);
+    const dir = v3.normalize(node.v);
+    const whole = planBurn([stage], SIZE)!;
+    const lit = 900 - whole.middle;
+    const { at: end } = flyBurn(around, { bodyId: 'b', ...propagate(own, lit), ut: lit }, dir, whole);
+    const onto = makeOrbit('b', EARTH.mu, end.r, end.v, end.ut);
+
+    let at: PushState = { bodyId: 'b', ...propagate(own, lit + late), ut: lit + late };
+    let tanks: BurnStage[] = [{ ...stage, thrust: strength * stage.thrust }];
+    let left: Vec3 | null = null;
+    let spent = 0;
+    for (let i = 0; i < 2000; i++) {
+      left = pushOnto(around, at, onto, tanks.map((x) => ({ ...x, thrust: stage.thrust })), { up: 1, guess: left, ...(left && { looks: 1 }) });
+      const size = v3.len(left);
+      if (size < 0.02) break;
+      const alone = i >= 100 && i < 100 + lost;
+      const burn = planBurn(tanks, Math.min(alone ? Infinity : size, tanks[0]!.thrust / tanks[0]!.kg), 1)!;
+      at = flyBurn(around, at, alone ? v3.normalize(v3.add(dir, { x: 0, y: 0, z: 0.4 })) : v3.scale(left, 1 / size), burn).at;
+      tanks = stagesAfter(tanks, burn);
+      spent += burn.dv;
+    }
+    expect(v3.len(missingTo(onto, at.r, at.v, at.ut))).toBeLessThan(0.1);
+    expect(spent).toBeLessThan(1.01 * SIZE);
+    const low = (o: Orbit): number => o.conic.p / (1 + o.conic.e);
+    expect(Math.abs(low(makeOrbit('b', EARTH.mu, at.r, at.v, at.ut)) - low(onto))).toBeLessThan(15e3);
   });
 });

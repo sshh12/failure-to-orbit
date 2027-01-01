@@ -1,7 +1,8 @@
 /**
- * A BURN: a push that turns one orbit into another. It is planned as if it came all at once at `tick`, lit so that half of it is done
- * then, and steered by what is missing to the orbit it is to end in. That is read from the state alone: whoever takes over in the
- * middle, after a restart or a hand on the stick, goes on with the same burn.
+ * A BURN: a push that turns one orbit into another. It is held along one direction, lit so that its middle falls on `tick`, and reckoned
+ * as the engines make it (src/sim/nav/burn.ts, by which the map draws the plans of a pilot as well). What is left of it is the push that ends
+ * on the orbit it is to end in. That is read from the state alone: whoever takes over in the middle, after a restart or a hand on the stick,
+ * goes on with the same burn.
  */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, PlanState, PlanWorld } from '@/core/contracts/plan';
@@ -9,6 +10,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies';
+import { flyBurn, missingTo, planBurn as reckon, pushOnto, SEPARATION, type BurnStage, type PushState, type Surroundings } from '@/sim/nav/burn';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { afterBurn } from '../state';
 
@@ -30,7 +32,7 @@ export interface BurnPlan {
   by: 'main' | 'rcs';
   /** kg by resource, of a burn by the thrusters. */
   kg: Record<string, number>;
-  /** The orbit it ends in: its state at `tick`, about a body of this pull. */
+  /** The orbit it ends in, reckoned back to `tick`: its state then, about a body of this pull. */
   onto: { mu: number; r: Vec3Tuple; v: Vec3Tuple };
 }
 
@@ -38,13 +40,6 @@ export interface BurnPlan {
 export const SMALL = 1;
 /** Less than this is not worth lighting the engine for, m/s: it would be cut too late. */
 export const TINY = 0.4;
-/** After a stage is dropped the next engine waits until the empty one is out of its way, s. */
-export const SEPARATION = 8;
-/** Longest step the burn is reckoned in, s, and how many of them at most. */
-const STEP = 2;
-const STEPS = 400;
-/** What is left of a burn that is done, m/s. */
-const NOTHING = 0.01;
 /** Share of a tank that is rounding, not propellant. */
 const DREGS = 1e-9;
 
@@ -135,26 +130,58 @@ function meansOf(s: PlanState, caps: Capabilities, w: PlanWorld): (dv: number) =
  */
 export const leastPush = (s: PlanState, caps: Capabilities, w: PlanWorld): number => (meansOf(s, caps, w)(TINY).by === 'rcs' ? 0 : 1.25 * TINY);
 
+/** The stages that burn, as a burn is reckoned with them. */
+function engines(s: Tanks): BurnStage[] {
+  let { kg } = s;
+  return s.stages.flatMap((x) => {
+    const whole = kg;
+    kg -= x.left + x.dry;
+    return burns(x) ? [{ kg: whole, thrust: x.thrust, exhaust: x.exhaust, left: x.left, rise: x.spool, fade: x.fade }] : [];
+  });
+}
+
+/** What makes a burn that `seconds` are reckoned for: the engines, or the thrusters as if they were one. */
+const makers = (s: Tanks, b: Pick<BurnPlan, 'by' | 'dv' | 'seconds' | 'massEnd'>): BurnStage[] =>
+  b.by === 'main' ? engines(s) : b.seconds > 0 ? [{ kg: s.kg, thrust: (b.dv * s.kg) / b.seconds, exhaust: b.dv / Math.log(s.kg / b.massEnd), left: s.kg / 2, rise: 0, fade: 0 }] : [];
+
+const isLit = (s: Tanks): boolean => s.stages[0] !== undefined && s.stages[0].lit && burns(s.stages[0]);
+
+/** The share of its thrust that the engine has: all of it, once it is lit; what is wrong with that is made good on the way. */
+const upOf = (s: Tanks): number | null => (isLit(s) ? 1 : null);
+
+/** A burn is over long before the craft comes to another body, and none is begun that goes into the air. */
+const around = (mu: number): Surroundings => ({ mu: () => mu, clear: () => Infinity, about: (s) => s, met: () => null, looks: () => 1 });
+
 /** The push `dv` at `ut`, where the craft will then be at `r` with `v`, as a burn. */
 export function planBurn(s: PlanState, caps: Capabilities, w: PlanWorld, at: { why: Why; ut: number; mu: number; r: Vec3; v: Vec3; dv: Vec3 }): BurnPlan {
   const dv = v3.len(at.dv);
   const { by, resource, kg, seconds } = meansOf(s, caps, w)(dv);
+  const dir = dv > 0 ? v3.scale(at.dv, 1 / dv) : v3.normalize(at.v);
+  const tick = Math.round(at.ut * TICKS_PER_SECOND);
+  const massEnd = by === 'rcs' ? s.kg - kg : afterBurn(s, dv).after.kg;
+  const push = dv > 0 ? reckon(makers(s, { by, dv, seconds, massEnd }), dv, null, SEPARATION) : null;
+  let end: Omit<PushState, 'bodyId'> = { r: at.r, v: v3.add(at.v, at.dv), ut: at.ut };
+  if (push) {
+    const ut = at.ut - push.middle;
+    end = flyBurn(around(at.mu), { bodyId: '', ...propagate(makeOrbit('', at.mu, at.r, at.v, at.ut), ut), ut }, dir, push).at;
+  }
+  const then = propagate(makeOrbit('', at.mu, end.r, end.v, end.ut), tick / TICKS_PER_SECOND);
   return {
     why: at.why,
-    tick: Math.round(at.ut * TICKS_PER_SECOND),
-    dir: v3.toTuple(dv > 0 ? v3.scale(at.dv, 1 / dv) : v3.normalize(at.v)),
+    tick,
+    dir: v3.toTuple(dir),
     dv,
     axis: by === 'rcs' ? v3.toTuple(bestThrust(caps).axis) : [0, 1, 0],
-    massEnd: by === 'rcs' ? s.kg - kg : afterBurn(s, dv).after.kg,
+    massEnd,
     seconds,
     by,
     kg: resource === null ? {} : { [resource]: kg },
-    onto: { mu: at.mu, r: v3.toTuple(at.r), v: v3.toTuple(v3.add(at.v, at.dv)) },
+    onto: { mu: at.mu, r: v3.toTuple(then.r), v: v3.toTuple(then.v) },
   };
 }
 
-/** Seconds before `tick` the engine is lit: half of the push is then done at `tick`. */
-export const leadOf = (s: Tanks, b: BurnPlan): number => (b.by === 'rcs' ? b.seconds / 2 : Math.min(b.seconds, burnTime(s, b.dv / 2)));
+/** Seconds before `tick` the engine is lit: the middle of the push then falls on `tick`. */
+export const leadOf = (s: Tanks, b: BurnPlan): number => reckon(makers(s, b), b.dv, upOf(s), SEPARATION)?.middle ?? 0;
 
 /** Whether a push could be begun in time for its middle to come at `ut`: the craft has to be turned to it first. */
 export function inTime(s: PlanState, caps: Capabilities, w: PlanWorld): (ut: number, dv: Vec3) => boolean {
@@ -164,29 +191,21 @@ export function inTime(s: PlanState, caps: Capabilities, w: PlanWorld): (ut: num
   return (ut, dv) => {
     const size = v3.len(dv);
     const { by, seconds } = means(size);
-    const lead = by === 'rcs' ? seconds / 2 : burnTime(s, size / 2);
+    const lead = by === 'rcs' ? seconds / 2 : (reckon(engines(s), size, upOf(s), SEPARATION)?.middle ?? 0);
     const room = ut - lead - now;
     return room >= 0 && room >= turnTime(caps, v3.angle(quat.rotate(s.q, by === 'rcs' ? axis : v3.unitY()), dv));
   };
 }
 
+export { missingTo, SEPARATION };
 export const ontoOrbit = (b: BurnPlan): Orbit => makeOrbit('', b.onto.mu, v3.fromTuple(b.onto.r), v3.fromTuple(b.onto.v), b.tick / TICKS_PER_SECOND);
 
 /**
- * What `v` lacks at `r` to go on along `onto`. Compared where the craft is, not where it should be by now: one that burnt late is some way
- * behind, and the speed of the place it should be at would lead it onto another orbit.
+ * What is left of the burn for a craft where it is, m/s, held along one direction to the end. `guess`: the answer of a moment ago, which is
+ * then only kept right. Without any thrust it is what is missing now.
  */
-export function missingTo(onto: Orbit, r: Vec3, v: Vec3, ut: number): Vec3 {
-  let at = propagate(onto, ut);
-  let t = ut;
-  for (let i = 0; i < 4; i++) {
-    const angle = Math.atan2(v3.dot(v3.cross(at.r, r), onto.conic.W), v3.dot(at.r, r));
-    const rate = v3.len(v3.cross(at.r, at.v)) / v3.lenSq(at.r);
-    if (Math.abs(angle) < 1e-9 || !(rate > 0)) break;
-    t += angle / rate;
-    at = propagate(onto, t);
-  }
-  return v3.sub(at.v, v);
+export function leftOf(s: PlanState, b: BurnPlan, onto: Orbit, guess: Vec3 | null): Vec3 {
+  return pushOnto(around(b.onto.mu), { bodyId: '', r: s.r, v: s.v, ut: s.tick / TICKS_PER_SECOND }, onto, makers(s, b), { up: upOf(s), staging: SEPARATION, guess, ...(guess && { looks: 1 }) });
 }
 
 /**
@@ -194,70 +213,19 @@ export function missingTo(onto: Orbit, r: Vec3, v: Vec3, ut: number): Vec3 {
  * hold it the state is the one it was planned for, with the tanks empty.
  */
 export function flown(s: PlanState, b: BurnPlan): { after: PlanState; seconds: number; dv: number } {
-  const onto = ontoOrbit(b);
   const { mu } = b.onto;
   const now = s.tick / TICKS_PER_SECOND;
-  const start = Math.max(now, b.tick / TICKS_PER_SECOND - leadOf(s, b));
-  const own = propagate(makeOrbit('', mu, s.r, s.v, now), start);
-  let { r, v } = own;
-  let t = start;
-  let dv = 0;
-  let state = s;
-  const longest = Math.max(STEP, b.seconds / STEPS);
-  const rcs = b.by === 'rcs';
-  const thrusters = rcs && b.seconds > 0 ? { force: (b.dv * s.kg) / b.seconds, exhaust: b.dv / Math.log(s.kg / b.massEnd) } : null;
-  const drift = (seconds: number): void => {
-    t += seconds;
-    ({ r, v } = propagate(makeOrbit('', mu, r, v, 0), seconds));
-  };
-  let stage: number | null = null;
-  for (let i = 0; i < 4 * STEPS; i++) {
-    const missing = missingTo(onto, r, v, t);
-    const want = v3.len(missing);
-    if (want < NOTHING) break;
-    const engine = rcs ? null : burning(state);
-    if (engine && stage !== null && engine.after !== stage) {
-      stage = null;
-      drift(SEPARATION);
-      continue;
-    }
-    stage = engine?.after ?? null;
-    const force = thrusters?.force ?? engine?.stage.thrust ?? 0;
-    const exhaust = thrusters?.exhaust ?? engine?.stage.exhaust ?? 0;
-    if (!(force > 0)) {
-      v = v3.add(v, missing);
-      dv += want;
-      if (rcs) state = spendKg(state, b.kg, 1);
-      break;
-    }
-    const m = engine?.kg ?? state.kg;
-    const flow = force / exhaust;
-    const left = engine?.stage.left ?? Infinity;
-    const dt = Math.min(longest, (m * (1 - Math.exp(-want / exhaust))) / flow, left / flow);
-    const dir = v3.scale(missing, 1 / want);
-    ({ r, v } = push(mu, r, v, dir, force, m, flow, dt));
-    t += dt;
-    const gained = exhaust * Math.log(m / (m - flow * dt));
-    dv += gained;
-    if (rcs) state = spendKg(state, b.kg, (flow * dt) / (s.kg - b.massEnd));
-    else state = afterBurn(state, gained).after;
-  }
-  const after: PlanState = { ...state, tick: Math.round(t * TICKS_PER_SECOND), r, v, q: quat.fromTo(v3.fromTuple(b.axis), v3.fromTuple(b.dir)), w: v3.zero(), alt: s.alt + v3.len(r) - v3.len(s.r) };
-  return { after, seconds: t - now, dv };
-}
-
-/** One step under pull and thrust (Runge and Kutta, fourth order). */
-function push(mu: number, r: Vec3, v: Vec3, dir: Vec3, force: number, m: number, flow: number, dt: number): { r: Vec3; v: Vec3 } {
-  const pull = (p: Vec3, t: number): Vec3 => v3.addScaled(v3.scale(p, -mu / v3.len(p) ** 3), dir, force / (m - flow * t));
-  const a1 = pull(r, 0);
-  const v2 = v3.addScaled(v, a1, dt / 2);
-  const a2 = pull(v3.addScaled(r, v, dt / 2), dt / 2);
-  const v3_ = v3.addScaled(v, a2, dt / 2);
-  const a3 = pull(v3.addScaled(r, v2, dt / 2), dt / 2);
-  const v4 = v3.addScaled(v, a3, dt);
-  const a4 = pull(v3.addScaled(r, v3_, dt), dt);
-  const sum = (a: Vec3, b: Vec3, c: Vec3, d: Vec3): Vec3 => ({ x: a.x + 2 * (b.x + c.x) + d.x, y: a.y + 2 * (b.y + c.y) + d.y, z: a.z + 2 * (b.z + c.z) + d.z });
-  return { r: v3.addScaled(r, sum(v, v2, v3_, v4), dt / 6), v: v3.addScaled(v, sum(a1, a2, a3, a4), dt / 6) };
+  const ut = Math.max(now, b.tick / TICKS_PER_SECOND - leadOf(s, b));
+  const from: PushState = { bodyId: '', ...propagate(makeOrbit('', mu, s.r, s.v, now), ut), ut };
+  const by = makers(s, b);
+  const how = { up: upOf(s), staging: SEPARATION };
+  const push = pushOnto(around(mu), from, ontoOrbit(b), by, { ...how, guess: v3.scale(v3.fromTuple(b.dir), b.dv) });
+  const dv = v3.len(push);
+  const burn = dv > 0 ? reckon(by, dv, how.up, how.staging) : null;
+  const end = burn ? flyBurn(around(mu), from, v3.scale(push, 1 / dv), burn).at : { ...from, v: v3.add(from.v, push) };
+  const state = b.by === 'rcs' ? spendKg(s, b.kg, b.dv > 0 ? Math.min(1, dv / b.dv) : 0) : afterBurn(s, dv).after;
+  const after: PlanState = { ...state, tick: Math.round(end.ut * TICKS_PER_SECOND), r: end.r, v: end.v, q: quat.fromTo(v3.fromTuple(b.axis), v3.fromTuple(b.dir)), w: v3.zero(), alt: s.alt + v3.len(end.r) - v3.len(s.r) };
+  return { after, seconds: end.ut - now, dv };
 }
 
 /** The tanks with `share` of the kilograms named gone; what it is joined to keeps its own. */

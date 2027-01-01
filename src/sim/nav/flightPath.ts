@@ -11,7 +11,7 @@ import { floorAltitude, surfaceRadiusRange } from '../bodies/shape';
 import { surfaceRadiusInertial, TERRAIN_MARCH_STEP } from '../orbit/events';
 import { nodeDeltaVInertial } from '../orbit/maneuver';
 import { chainUpTo, pathEnd, predictChain, stateOnPatches, type PatchWithOrbit, type PredictOptions, type TrajectoryState } from '../orbit/patches';
-import { flyBurn, planBurn, stagesAfter, type Burn, type BurnStage, type PushState, type Surroundings } from './burn';
+import { flyBurn, planBurn, SEPARATION, stagesAfter, type Burn, type BurnStage, type PushState, type Surroundings } from './burn';
 
 /** One node of a plan, as it is flown. */
 export interface FlownNode {
@@ -169,7 +169,7 @@ export function flightPath(system: BodySystem, state: TrajectoryState, ut: numbe
     const [stage, ...others] = tanks;
     const held = stage && mine?.lever !== undefined ? { ...stage, thrust: mine.lever * stage.thrust } : null;
     const engines = held ? [held, ...others] : tanks;
-    const burn: Burn | null = dv > 0 ? planBurn(engines, dv, mine?.up ?? null) : null;
+    const burn: Burn | null = dv > 0 ? planBurn(engines, dv, mine?.up ?? null, ordered(node) ? SEPARATION : undefined) : null;
     const runs = mine !== null && mine.up !== null;
     const lit = burn && runs ? since : Math.max(since, node.ut - (burn?.middle ?? 0));
     const from = stateOnPatches(coast, lit);

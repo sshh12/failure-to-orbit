@@ -6,7 +6,7 @@ import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { bodyOf } from '../body';
 import { leg, type LegDraft } from '../ladder/rung';
-import { bestThrust, burning, flown, leadOf, missingTo, ontoOrbit, planBurn, SEPARATION, SMALL, steer, TINY, turnRate, turnTime, type BurnPlan, type Why } from '../laws/burn';
+import { bestThrust, burning, flown, leadOf, leftOf, missingTo, ontoOrbit, planBurn, SEPARATION, SMALL, steer, TINY, turnRate, turnTime, type BurnPlan, type Why } from '../laws/burn';
 import { coastTo } from './coast';
 
 const SAY: Readonly<Record<Why, readonly [now: string, next: string]>> = {
@@ -92,7 +92,7 @@ export const burn: LegModel = {
   fly: (l) => new Burner(l),
 };
 
-/** Flies a burn by what is missing to the orbit it ends in. It keeps only what it saw of the engine: a new one goes on from any moment. */
+/** Flies a burn by the push that is left to the orbit it ends in. It keeps only what it saw of the engine: a new one goes on from any moment. */
 class Burner {
   private readonly b: BurnPlan;
   /**
@@ -101,6 +101,8 @@ class Burner {
    */
   private onto: ReturnType<typeof ontoOrbit>;
   private last: { tick: number; kg: number; stages: number } | null = null;
+  /** What was left a moment ago, m/s. */
+  private left: Vec3 | null = null;
   /** The way of the last seconds. */
   private held: Vec3 | null = null;
   /** The engine is closed for good; since when it is out, and until when the thrusters may work at what it left, s of the universe. */
@@ -138,9 +140,13 @@ class Burner {
       this.acts = 0;
     }
 
-    const missing = missingTo(this.onto, s.r, s.v, tick / TICKS_PER_SECOND);
     const next = b.by === 'main' ? burning(s) : null;
     const engine = next?.stage ?? null;
+    const due = tick >= b.tick - leadOf(s, b) * TICKS_PER_SECOND;
+    // (Until it is lit it is turned to where the whole push will go; the thrusters see at every moment what is missing.)
+    const steered = engine !== null && !this.shut;
+    this.left = !steered ? null : engine.lit || due ? leftOf(s, b, this.onto, parted ? null : this.left) : v3.scale(v3.fromTuple(b.dir), b.dv);
+    const missing = this.left ?? missingTo(this.onto, s.r, s.v, tick / TICKS_PER_SECOND);
     const full = next ? next.stage.thrust / next.kg : 0;
     // What the engine gives now, m/s^2, read from what it burns, and what it would still give if it were closed now.
     const lit = engine?.lit === true;
@@ -168,7 +174,6 @@ class Burner {
     if (engine === null) return this.close(tick, s, missing);
     // An empty stage in the way goes first.
     if (engine !== s.stages[0] && tick >= this.waits && this.acts < ACTS) this.stage(tick, out);
-    const due = tick >= b.tick - leadOf(s, b) * TICKS_PER_SECOND;
     if (lit) this.pointing = null;
     else if (due) {
       // A craft that cannot be brought to point there is not kept waiting: what is left is for the thrusters, or for a new plan.

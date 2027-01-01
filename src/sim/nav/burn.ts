@@ -6,10 +6,11 @@
  * The thrust of an engine comes and goes as a first-order lag. Two things of it count, how much it gives in all and around which moment:
  * so every stage is flown at full thrust for a while, as long and around the same moment as the engine gives as much (`pulseOf`).
  *
- * Pure, and of a known worst cost: STEPS steps for each stage it goes through, whatever is asked.
+ * Pure, and of a known worst cost: STEPS steps for each stage it goes through, whatever is asked, and LOOKS such burns to find a push.
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { propagate, type Orbit } from '../orbit/kepler';
 
 /** One stage of a craft as a burn sees it. */
 export interface BurnStage {
@@ -54,6 +55,8 @@ const PER_RADIAN = 24;
 const PER_LIGHTENING = 16;
 /** Between the last thrust of a stage and the light of the next, s: a hand sees the engine die and fires. */
 const STAGING = 2;
+/** The same of the autopilot, which waits until the empty stage is out of the way of the next engine. */
+export const SEPARATION = 8;
 /** An engine that is closed goes out at this share of its thrust (src/sim/modules/engine.ts). */
 const SHUTDOWN_THRESHOLD = 0.01;
 /** Less than this is rounding, m/s. */
@@ -94,9 +97,9 @@ function pulseOf(seconds: number, rise: number, fade: number, up: number): { cut
 
 /**
  * The push of `dv` m/s with these stages, one after the other; null when none of them has an engine. `up`: the share of its thrust that the
- * first one has already, null when it is still to be lit.
+ * first one has already, null when it is still to be lit. `staging`: seconds from the last thrust of one to the light of the next.
  */
-export function planBurn(stages: readonly BurnStage[], dv: number, up: number | null = null): Burn | null {
+export function planBurn(stages: readonly BurnStage[], dv: number, up: number | null = null, staging = STAGING): Burn | null {
   const able = stages.filter((s) => s.thrust > 0 && s.exhaust > 0 && s.kg > 0);
   if (able.length === 0) return null;
   const full = able.filter((s) => s.left > 0);
@@ -124,7 +127,7 @@ export function planBurn(stages: readonly BurnStage[], dv: number, up: number | 
     cut = t + pulse.cut;
     t = from + seconds;
     if (done) break;
-    t = Math.max(t, cut) + STAGING;
+    t = Math.max(t, cut) + staging;
   }
   const short = want > 1e-6 ? want : 0;
   sum += short * t;
@@ -213,6 +216,52 @@ export function flyBurn(around: Surroundings, from: PushState, dir: Vec3, b: Bur
     go(p.from + p.seconds, p.stage);
   }
   return { at: met || b.short === 0 ? s : { ...s, v: v3.addScaled(s.v, dir, b.short) }, met };
+}
+
+/**
+ * What `v` lacks at `r` to go on along `onto`. Compared where the craft is, not where it should be by now: one that burnt late is some way
+ * behind, and the speed of the place it should be at would lead it onto another orbit.
+ */
+export function missingTo(onto: Orbit, r: Vec3, v: Vec3, ut: number): Vec3 {
+  let at = propagate(onto, ut);
+  let t = ut;
+  for (let i = 0; i < 4; i++) {
+    const angle = Math.atan2(v3.dot(v3.cross(at.r, r), onto.conic.W), v3.dot(at.r, r));
+    const rate = v3.len(v3.cross(at.r, at.v)) / v3.lenSq(at.r);
+    if (Math.abs(angle) < 1e-9 || !(rate > 0)) break;
+    t += angle / rate;
+    at = propagate(onto, t);
+  }
+  return v3.sub(at.v, v);
+}
+
+/** So many burns are flown at most to find a push, and it is found when it ends so near to the speed it is for, m/s. */
+const LOOKS = 8;
+const FOUND = 1e-3;
+
+/**
+ * The push that ends with the speed of `onto` at the place where it ends, when it is held along one direction from `from` on. That is what is
+ * left of a burn, read from the state alone: one that was lit late, or led astray, or is taken over in the middle, ends where it was to.
+ * `guess`: the answer of a moment ago; one look then keeps it right.
+ */
+export function pushOnto(around: Surroundings, from: PushState, onto: Orbit, stages: readonly BurnStage[], how: { up: number | null; staging?: number; guess?: Vec3 | null; looks?: number }): Vec3 {
+  let push = how.guess ?? missingTo(onto, from.r, from.v, from.ut);
+  let nearest = push;
+  let least = Infinity;
+  for (let i = 0; i < (how.looks ?? LOOKS); i++) {
+    const dv = v3.len(push);
+    const b = dv > NOTHING ? planBurn(stages, dv, how.up, how.staging) : null;
+    if (!b) return missingTo(onto, from.r, from.v, from.ut);
+    const { at } = flyBurn(around, from, v3.scale(push, 1 / dv), b);
+    const lack = missingTo(onto, at.r, at.v, at.ut);
+    const size = v3.len(lack);
+    // (Not found by going on: the nearest of those that were flown.)
+    if (size >= least) return nearest;
+    [nearest, least] = [push, size];
+    push = v3.add(push, lack);
+    if (size < FOUND) break;
+  }
+  return push;
 }
 
 /** One step under pull and thrust (Runge, Kutta and Nystrom, fourth order: the pull does not ask for the speed). */
