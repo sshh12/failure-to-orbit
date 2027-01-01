@@ -173,7 +173,8 @@ describe('the guide card', () => {
     const between = opened(high, v3.addScaled(sinking, nose, 6000));
     expect(['Cut the engines', 'Drop all but the capsule'], 'sinks a little between two stages').not.toContain(between);
     page.session.commands.stage();
-    page.until((p) => p.snapshot.readouts.thrust > 0, 20);
+    // (An engine: the thrusters that hold the nose while the stages part push too.)
+    page.until((p) => p.ship!.parts.some((part) => part.modules.some((m) => m.type === 'engine' && m.thrust > 0)), 20);
     const inAir = v3.scale(high, (v3.len(r) + 50_000) / v3.len(high));
     expect(opened(inAir, v3.addScaled(v3.scale(inAir, 1200 / v3.len(inAir)), nose, -1500)), 'climbs, swung round by its staging').not.toBe('Cut the engines');
     expect(opened(high, v3.addScaled(sinking, nose, 6000)), 'sinks a little while it gains speed').not.toBe('Cut the engines');

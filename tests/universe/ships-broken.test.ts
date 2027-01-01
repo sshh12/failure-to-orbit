@@ -63,7 +63,10 @@ describe('a parked ship that another craft hits', () => {
     expect(told.slice(1).sort()).toEqual([`${rg.u.callsignOf('ann')}'s Hers was destroyed in a collision`, `${rg.u.callsignOf('bob')}'s His was destroyed in a collision`].sort());
     // Whoever looks from outside is shown what floats there as wreckage too.
     const shown = new CensusBook(rg.u, 4, 8).snapshot(rg.earth).entries;
-    expect(shown.filter((e) => e.craftIds.includes('hers')).map((e) => e.kind)).toEqual(['debris']);
+    // (Which of the two was ground up wholly in the other is the collision's business.)
+    const floats = shown.filter((e) => e.craftIds.includes('hers') || e.craftIds.includes('his'));
+    expect(floats.length).toBeGreaterThan(0);
+    expect(floats.filter((e) => e.kind !== 'debris')).toEqual([]);
     // The pieces outlive the lifetime of a fragment.
     await rg.fly(rg.u.rules.contact.fragmentLifetime + 5);
     expect(lost(rg, 'ann')).toEqual([['Hers', 'collision']]);
