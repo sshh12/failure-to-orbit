@@ -11,9 +11,9 @@ function breath(c: InstrumentContext): number {
 }
 
 const person = (c: InstrumentContext) => c.viewer?.person ?? null;
-/** "airlock-inner" -> "Airlock inner" */
+/** "airlock-inner" -> "Airlock inner", and of "hull.room", a room of one piece of a thing, the "Room" */
 const words = (id: string): string => {
-  const said = id.replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  const said = id.slice(id.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   return said.charAt(0).toUpperCase() + said.slice(1);
 };
 
