@@ -8,7 +8,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { enuBasis } from '../frames/bodyFrames';
 import { flightDirections } from '../nav/navball';
 import type { PartKey } from '@/core/contracts/ids';
-import type { PartDef } from '@/core/contracts/defs';
+import { type PartDef, PHYSICS_DT } from '@/core/contracts/defs';
 import { type ChannelSource, leverOf } from '../modules';
 import { channelsAt, controlProfiles, engage, handsAt, leave, man, placesOf, type Profile, profileAt, type Profiles, stationOn } from '../control/stations';
 import { holdOf, leversOf } from '../control/words';
@@ -508,10 +508,13 @@ export function sasHoldDirection(island: IslandImpl, rec: Rec, seat: Seat, ut: n
   if (mode === 'maneuver' || mode === 'target' || mode === 'antiTarget' || mode === 'portAlign') return seat.sasHold;
   // (Along and against the drift to a target: only the pilot's view knows which, and sends the direction.)
   if ((mode === 'prograde' || mode === 'retrograde') && seat.sasHold !== null) return seat.sasHold;
+  return flightHold(island, seat, mode, posOf(island, rec, ut), velOf(island, rec, ut), ut);
+}
+
+/** The direction that a mode made from the craft's own flight holds at a position and velocity (BCI). */
+function flightHold(island: IslandImpl, seat: Seat, mode: Vessel['sas']['mode'], r: Vec3, vel0: Vec3, ut: number): Vec3 | null {
   const base = island.frames.base(island.bodyId);
   const qf = island.frames.orientAt(island.bodyId, ut);
-  const r = posOf(island, rec, ut);
-  const vel0 = velOf(island, rec, ut);
   const enu = enuBasis(qf, r);
   const vel = seat.reference === 'surface' ? v3.sub(vel0, v3.cross(base.info.spin, r)) : vel0;
   const d = flightDirections(r, vel, enu);
@@ -539,5 +542,20 @@ export function updateSasHold(island: IslandImpl, rec: Rec, seat: Seat): void {
     if (v.sas.holdDir !== null) setSasHoldDirection(v, null);
     return;
   }
-  setSasHoldDirection(v, sasHoldDirection(island, rec, seat, island.ut));
+  const dir = sasHoldDirection(island, rec, seat, island.ut);
+  setSasHoldDirection(v, dir, dir === null ? null : holdTurn(island, rec, seat, dir));
+}
+
+/**
+ * How fast the held direction goes round by itself, rad/s: that of a craft's own flight while it coasts on its conic. A craft
+ * that is pushed is given none: its own push turns its velocity, and a nose that followed that would push it further.
+ */
+function holdTurn(island: IslandImpl, rec: Rec, seat: Seat, dir: Vec3): Vec3 | null {
+  // (A direction that was sent, or that a law steers by, is not of the craft's own flight.)
+  if (rec.orbit === null || seat.steered !== null || seat.sasHold !== null) return null;
+  const r = posOf(island, rec, island.ut);
+  const v = velOf(island, rec, island.ut);
+  const fall = v3.scale(r, -island.frames.gravityAt(island.bodyId, r) / v3.len(r));
+  const next = flightHold(island, seat, rec.vessel.sas.mode, v3.addScaled(r, v, PHYSICS_DT), v3.addScaled(v, fall, PHYSICS_DT), island.ut + PHYSICS_DT);
+  return next && v3.scale(v3.cross(dir, next), 1 / PHYSICS_DT);
 }

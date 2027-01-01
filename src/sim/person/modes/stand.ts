@@ -7,7 +7,7 @@ import { air, leap } from './air';
 
 /** People nearer to each other than this part, m, at this speed, m/s. */
 export const PARTED = 0.5;
-const PARTING = 1;
+export const PARTING = 1;
 /** Seconds of running straight on from running to sprinting. */
 const WIND_UP = 3;
 /** How far ahead a walker looks for an edge at most, m. */

@@ -18,7 +18,7 @@ import { GroundWorks } from '@/terrain/groundWorks';
 import { createTileSource } from '@/terrain/tileSource';
 import { createGridMesh, GRID_VERTEX_LAYOUT, type GridMesh } from './gridMesh';
 import { loadLowResAlbedo, srgbToLinear } from './lowResAlbedo';
-import { capMaxLevel, capMorph, capRise, fitLensScale, GRID_QUADS, GRID_VERTS, GroundSpeed, LENS_SETTLED_WANTS, levelRange, lodK, morphWindow, POOL_LOW, selectionK, smooth01, warpLevelCap, type ReliefFloor } from './lod';
+import { capMaxLevel, capMorph, capRise, FAST_FADE_SECONDS, FAST_FADE_WINDOW, fitLensScale, GRID_QUADS, GRID_VERTS, GroundSpeed, LENS_SETTLED_WANTS, levelRange, lodK, morphWindow, POOL_LOW, selectionK, smooth01, warpLevelCap, type ReliefFloor } from './lod';
 import { buildMaterialUniform, createNoiseTexture, loadMaterialSet, MATERIAL_SCALES_FLOAT, materialRegions, materialScalesFor, readSurfaceParams, regionTableOf, type GroundTable, type MaterialSet, type SurfaceParams } from './materials';
 import { BodyQuadtree, TILE_READY, type DrawItem, type LodObserverFixed, type SelectParams, type TileNode, type ViewFrustum } from './quadtree';
 import { CoverRenderer, loadLeafAtlas, type CoverBodyInfo, type CoverOptions, type CoverPipelines } from './cover';
@@ -333,9 +333,6 @@ const PARK_STEP = 0.02;
 const PARK_REACH = 150;
 /** Distance (in body radii) within which the preload level is resident and drawn: the whole-body shadow cascade then casts from tiles with quads of about three of its texels. */
 const RELIEF_RADII = 16;
-/** Fade-in used for a few seconds after a camera cut, s (there is no continuity to protect right after a cut). */
-const FAST_FADE_SECONDS = 0.12;
-const FAST_FADE_WINDOW = 3;
 const FADE_SECONDS = 0.35;
 /** A detail scale whose layers have arrived is let in over this long, s (at once right after a camera cut). */
 const SCALE_FADE_SECONDS = 0.5;
@@ -814,7 +811,9 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       if (!cut) b.velFixed = v3.scale(d, 1 / dt);
     }
     b.prevCamFixed = v3.clone(cam);
-    if (cut) fastFadeUntil = clock + FAST_FADE_WINDOW;
+    // (Whoever waits for the ground right after a cut does not show it yet.)
+    const unseen = cut || (clock < fastFadeUntil && b.tree.waitedFor(frameIndex));
+    if (unseen) fastFadeUntil = clock + FAST_FADE_WINDOW;
     // (A cap that rises does so level by level, lod.ts `capRise`; after a cut the view is new anyway.)
     const capNow = warpLevelCap(b.tree.faceSize, b.speed, terrain.maxRenderLevel);
     b.cap = cut ? capNow : capRise(b.cap, capNow);
@@ -881,7 +880,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       maxLevel: terrain.maxRenderLevel,
       frustum,
       occluderRadius: occluder,
-      fadeSeconds: cut || !morphEnabled ? 0 : arriving || clock < fastFadeUntil ? FAST_FADE_SECONDS : FADE_SECONDS,
+      fadeSeconds: unseen || !morphEnabled ? 0 : arriving || clock < fastFadeUntil ? FAST_FADE_SECONDS : FADE_SECONDS,
       prefetch: 0,
       relief: b.relief,
     };

@@ -180,6 +180,11 @@ export interface PlanState {
    * at, turned: its centre of mass and its axes, from those of the whole and in them.
    */
   apart?: Pick<PlanState, 'dockedTo' | 'loads' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
+  /**
+   * Of a craft with a hull where there is a sea. held: by its lines at a quay, by its anchor, or not. quay: from its port and its starboard side
+   * to the nearest pier, m; Infinity: none is near.
+   */
+  afloat?: { held: 'berth' | 'anchor' | null; quay: [port: number, starboard: number] };
   /** Set while its engines burn on through the next press of the stage key: kg that press throws away (a tower, a fairing), counted in the dry of `stages[0]`. */
   shell?: number;
 }
@@ -262,8 +267,8 @@ export interface Resolved {
   deck?: { part: PartKey; at: Motion };
   /** Of a berth. out: level, from the pier to where ships lie. calm: the sheltered water round it, m, and what is left of the swell there; null: the open sea. */
   berth?: { out: Vec3; calm: { p: Vec3; inner: number; outer: number; factor: number } | null };
-  /** Of a slot in orbit. by: the craft that fills it. dock: the port there, and the part of what comes that goes on it. orbit: for the first piece, that has no port to come to; m, rad. */
-  slot?: { by: CraftId | null; dock: { host: PartKey; own: string } | null; orbit: { altitude: number; incl: number } | null };
+  /** Of a slot in orbit. by: the craft that fills it. dock: the port there, and the part of what comes that goes on it. orbit: for the first piece, that has no port to come to; m, rad. nth: so many slots of its plan stand before it in that. */
+  slot?: { by: CraftId | null; dock: { host: PartKey; own: string } | null; orbit: { altitude: number; incl: number } | null; nth?: number };
 }
 
 /** A port as whoever comes to it sees it. Places and directions are in the axes of its vessel, m from the centre of mass of all of that. */
@@ -297,7 +302,19 @@ export interface SeenCraft {
   w: Vec3;
   body: BodyId;
   radius: number;
+  /** What it takes up of the water, about `r` and along `q`, m. Absent: it has no hull. */
+  waterline?: { length: number; beam: number };
   ports: SeenPort[];
+}
+
+/** What a craft that is flown by a goal is doing at another one, by the leg it flies. */
+export interface Errand {
+  /** That other craft. Null: nobody can say, for its plan is still being made. */
+  to: CraftId | null;
+  /** It goes onto a port of that; else beside it, or away. */
+  docks: boolean;
+  /** Tick since which it has been at that, whatever its legs. */
+  since: number;
 }
 
 /** The world as an argument. No session, no clock, no request inside. */
@@ -308,13 +325,15 @@ export interface PlanWorld {
   ground(body: BodyId, lat: number, lon: number): { height: number; slope: number; rough: number } | null;
   /** The ground of all these places is asked for next. It changes no answer: a world that is far away has them fetched in one go. */
   expect?(body: BodyId, places: readonly { lat: number; lon: number }[]): void;
-  /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first. */
-  resolve(at: PlaceRef, tick: number): Resolved | { wait: string } | null;
+  /** Asked with a FUTURE tick for what moves: the deck at the moment of touch-down. `wait`: the slot that must be filled first; `nth`: as in `Resolved.slot`. */
+  resolve(at: PlaceRef, tick: number): Resolved | { wait: string; nth?: number } | null;
   /**
    * The other craft nearest to it, within 1 km: what it must keep clear of. Not what it is joined to by that state (`dockedTo`, `loads`; with
    * `apart` alone, all of them); but one it is to have let go of by then, though they are joined now.
    */
   near(s: PlanState): CraftId | null;
+  /** One craft of each other vessel whose middle is within `reach`, m, of that of this one. errand: null where no goal flies it, or to no craft. */
+  around(craft: CraftId, tick: number, reach: number): { craft: CraftId; errand: Errand | null }[];
   craft(id: CraftId, tick: number): SeenCraft | null;
   /** Whether nothing stands, lies or is remembered within `distance`, m, of a place on the ground: no town, no craft, no footprints. */
   empty(body: BodyId, lat: number, lon: number, distance: number): boolean;
@@ -327,6 +346,8 @@ export interface PlanWorld {
    * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
    */
   route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[]; unseen: number } | { why: string };
+  /** From each of these places to the nearest thing built that is in the way of that use, or `most`, m; 0: it stands there. */
+  room(use: 'taxi' | 'road' | 'sea', body: BodyId, places: readonly Vec3[], most: number): number[];
 }
 
 /** The planner: pure, whole, called again at every engage, failed guard, leg end and change of goal. */

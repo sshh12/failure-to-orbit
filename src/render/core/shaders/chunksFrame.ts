@@ -87,7 +87,8 @@ struct FrameUniforms {
   cloudNear0: vec4f,           // xyz = cloud shadow map origin relative to the camera, w = half extent (m, 0 = no map)
   cloudNear1: vec4f,           // xyz = unit U axis (ROOT), w = body index
   cloudNear2: vec4f,           // xyz = unit V axis (ROOT), w = optical depth scale
-  cloudFar: vec4f,             // x = body index (-1 none), y = layer radius (m), z = optical depth at coverage 1, w = longitude offset (rad)
+  cloudFar: vec4f,             // x = body index (-1 none), y = layer radius (m), z = depth of a closed deck to the light that it passes on, w = 0
+  cloudCover: vec4f,           // how the coverage map counts: x = gain, y = mean cover of the clouds that it does not show where it is clear, z = the value from which on systems are tall, w = depth that they add per unit above that
   bodies: array<BodyUniform, ${MAX_BODIES}>,
   shine: array<ShineLight, ${SHINE_RECEIVERS * SHINE_PER_RECEIVER}>,   // receiver r (body index, or MAX_BODIES for free space) owns [2r, 2r+1]
 }

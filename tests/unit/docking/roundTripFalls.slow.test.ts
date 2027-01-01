@@ -20,7 +20,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadLibrary, setup, type Setup } from '../sim-island/helpers';
 import { HEIGHTS, type CraftKind } from './hardFall';
-import { fallScene, flown, flyRoundTrip, lineOf, pileScene } from './roundTrip';
+import { fallScene, flown, flyRoundTrip, gearOutScene, lineOf, pileScene } from './roundTrip';
 
 let s: Setup;
 beforeAll(async () => {
@@ -39,6 +39,12 @@ describe("the request's case: the pile, a lander sliding on its collapsed legs",
     }, TIMEOUT);
   }
 });
+
+it('an aircraft whose wheels come out over another craft: the same bytes at every tick, round-tripped or not', () => {
+  const r = flown(flyRoundTrip(gearOutScene(s)));
+  expect(r.differs, lineOf(r)).toBeNull();
+  expect(r.events['touchdown'] ?? 0, lineOf(r)).toBeGreaterThan(0);
+}, TIMEOUT);
 
 const CRAFTS: readonly CraftKind[] = ['scenario lander', 'touchdown lander', 'capsule'];
 

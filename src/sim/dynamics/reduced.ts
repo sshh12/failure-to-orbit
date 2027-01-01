@@ -4,7 +4,7 @@
  * long (the orchestrator calls it at about 2 Hz of simulation time): where the air is thick for the piece it is
  * integrated in shorter ones.
  */
-import type { VesselEnvironment } from '@/core/contracts/simInternal';
+import type { AtmosphereSample, VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 import { vesselMass } from '../vessel/massProps';
@@ -109,6 +109,25 @@ function advance(env: VesselEnvironment, bc: number, r: Vec3, v: Vec3, dt: numbe
   }
 }
 
+/** The air a vessel is in, by the place of its origin, and how it goes through it (into `Vessel.aero`): for one that is moved as a point, or drawn by what is told of it. */
+export function throughAir({ r, v, aero }: Vessel, env: VesselEnvironment): { atm: AtmosphereSample; speed: number } {
+  const atm = env.atmosphereAt(Math.sqrt(r.x * r.x + r.y * r.y + r.z * r.z) - env.radius);
+  const sp = env.spin;
+  const ux = v.x - (sp.y * r.z - sp.z * r.y);
+  const uy = v.y - (sp.z * r.x - sp.x * r.z);
+  const uz = v.z - (sp.x * r.y - sp.y * r.x);
+  const speed = Math.sqrt(ux * ux + uy * uy + uz * uz);
+  aero.q = 0.5 * atm.density * speed * speed;
+  aero.mach = atm.speedOfSound > 0 ? speed / atm.speedOfSound : 0;
+  aero.density = atm.density;
+  aero.pressure = atm.pressure;
+  aero.temperature = atm.temperature;
+  aero.airVelocity.x = ux;
+  aero.airVelocity.y = uy;
+  aero.airVelocity.z = uz;
+  return { atm, speed };
+}
+
 /** Advance a debris vessel by dt as a point mass. The vessel's `r`/`v` are those of its origin (attitude frozen). */
 export function stepVesselReduced(vessel: Vessel, env: VesselEnvironment, dt: number): ReducedStepResult {
   const st = structureOf(vessel);
@@ -123,20 +142,7 @@ export function stepVesselReduced(vessel: Vessel, env: VesselEnvironment, dt: nu
 
   const rl = Math.sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
   const alt = rl - env.radius;
-  const atm = env.atmosphereAt(alt);
-  const sp = env.spin;
-  const ux = v.x - (sp.y * r.z - sp.z * r.y);
-  const uy = v.y - (sp.z * r.x - sp.x * r.z);
-  const uz = v.z - (sp.x * r.y - sp.y * r.x);
-  const speed = Math.sqrt(ux * ux + uy * uy + uz * uz);
-  vessel.aero.q = 0.5 * atm.density * speed * speed;
-  vessel.aero.mach = atm.speedOfSound > 0 ? speed / atm.speedOfSound : 0;
-  vessel.aero.density = atm.density;
-  vessel.aero.pressure = atm.pressure;
-  vessel.aero.temperature = atm.temperature;
-  vessel.aero.airVelocity.x = ux;
-  vessel.aero.airVelocity.y = uy;
-  vessel.aero.airVelocity.z = uz;
+  const { atm, speed } = throughAir(vessel, env);
 
   // Lumped thermal node: half the stagnation flux of a body of the vessel's size, in sub-steps short
   // enough for the explicit update to stay stable.

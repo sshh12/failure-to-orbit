@@ -23,6 +23,7 @@ import { GroundRocks } from './ground/rocks';
 import { LITE_MEMORY_BUDGET, LiteMemory } from './memory';
 import { LiteMeshes } from './meshes';
 import { createLayouts, DEPTH, FIRST_PIPELINES, FLAME_BYTES, LITE_PIPELINES, LitePipelines, SAMPLES, sceneFormat, SPRITE_BYTES, type LiteLayouts } from './pipelines';
+import { LiteRooms } from './rooms';
 import type { LitePipelineName } from './shaders';
 import { MaterialMaps, MipMaker } from './textures';
 
@@ -98,6 +99,8 @@ export interface LiteRenderer extends Renderer {
   readonly resources: LiteResources;
   readonly canvas: HTMLCanvasElement;
   readonly meshes: LiteMeshes;
+  /** The rooms of the frame, known once the craft of it are prepared. */
+  readonly rooms: LiteRooms;
   readonly effects: LiteEffects;
   readonly memory: LiteMemory;
   readonly pipelines: LitePipelines;
@@ -193,10 +196,11 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   const maps = new MaterialMaps(memory, mips, '/assets', report);
   const radiance = (kelvin: number): number => blackbodyRadiance(kelvin).luminance;
   const meshes = new LiteMeshes(memory, maps, radiance, report);
+  const rooms = new LiteRooms(memory);
   const meshGroup = device.createBindGroup({
     label: 'lite.mesh',
     layout: layouts.mesh,
-    entries: [{ binding: 0, resource: { buffer: meshes.materials } }, { binding: 1, resource: maps.colour.createView({ dimension: '2d-array' }) }, { binding: 2, resource: maps.relief.createView({ dimension: '2d-array' }) }],
+    entries: [{ binding: 0, resource: { buffer: meshes.materials } }, { binding: 1, resource: maps.colour.createView({ dimension: '2d-array' }) }, { binding: 2, resource: maps.relief.createView({ dimension: '2d-array' }) }, { binding: 3, resource: { buffer: rooms.buffer } }],
   });
   const ground = new LiteGround(memory, mips, defs, options.tileSource, options.makeSource, options.readerReady ?? Promise.resolve(), options.tileWorkers ?? 2, report);
   const rocks = new GroundRocks(meshes);
@@ -403,7 +407,10 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     const f = frame;
     const light = frames.light;
     meshes.begin(frames.view, f.exposure);
+    rooms.begin();
     each('prepare', (x) => x.prepare?.(f));
+    rooms.finish(f, light.out, frames.eye.ev, frames.lamps);
+    frames.room = rooms.eyeEv;
     frames.lights(f);
 
     // The bodies near enough to be ground, the nearest first; every other one is a disc or a point.
@@ -595,6 +602,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     resources,
     canvas,
     meshes,
+    rooms,
     effects,
     memory,
     pipelines,

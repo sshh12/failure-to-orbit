@@ -9,11 +9,13 @@ export function fakePlanWorld(about: Partial<PlanWorld> = {}): PlanWorld {
     ground: () => ({ height: 0, slope: 0, rough: 0 }),
     resolve: () => null,
     near: () => null,
+    around: () => [],
     craft: () => null,
     empty: () => true,
     free: () => true,
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
     route: (_use, _body, from, to) => ({ points: [v3.clone(from), v3.clone(to)], widths: [10, 10], unseen: 0 }),
+    room: (_use, _body, places, most) => places.map(() => most),
     ...about,
   };
 }

@@ -30,7 +30,7 @@ import { utOfTick } from '@/sim/clock';
 import { FarSet, IslandEnv, type BodyFrames, type FarObject, type TerrainPolicy } from '@/sim/island';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit/kepler';
 import { builtOf, revisionOf, seenOf } from '@/sim/settlement/structure';
-import { assembleVessel, eventPartId, partKeyOf, structureOf, type CraftRuntime, type Vessel } from '@/sim/vessel';
+import { assembleVessel, engineByThrust, eventPartId, partKeyOf, structureOf, throughAir, type CraftRuntime, type Vessel } from '@/sim/vessel';
 import type { ClientCensus } from '../link/census';
 import type { FrameTable } from '../link/frames';
 import type { Handlers } from '../link/handlers';
@@ -217,8 +217,12 @@ export class NearSet extends FarSet {
     v.q = s.q;
     v.w = s.w;
     v.age = Math.max(0, (tick - o.bornTick) / TICKS_PER_SECOND);
+    // (The server tells where it is and what its engines give, and nothing of the air: that is the body's own, wherever it is drawn.)
+    const passed = Math.max(0, tick - o.reducedTick) / TICKS_PER_SECOND;
     o.reducedTick = tick;
     o.bodyId = t.bodyId!;
+    throughAir(v, this.envOf(o, utOfTick(tick)));
+    for (const e of structureOf(v).fitted.engine) engineByThrust(e, v.aero.pressure, passed);
   }
 
   // ------------------------------------------------------------------------------ where each is drawn
@@ -299,7 +303,7 @@ export class NearSet extends FarSet {
   private partDrawn(ref: Extract<FrameRef, { kind: 'part' }>): Drawn | null {
     const t = this.carrierOf(ref);
     const m = t === null ? null : this.drawnMotion(t);
-    const state = m === null ? null : partFrame(t!.object!.vessel, ref, m);
+    const state = m === null ? null : partFrame(t!.object!.vessel, ref, m, this.places.tick);
     return state === null ? null : { bodyId: t!.bodyId!, state };
   }
 
@@ -310,7 +314,7 @@ export class NearSet extends FarSet {
     this.deep++;
     try {
       const m = this.trueAt(t, tick);
-      return m === null ? null : partFrame(t.object!.vessel, ref as Extract<FrameRef, { kind: 'part' }>, m);
+      return m === null ? null : partFrame(t.object!.vessel, ref as Extract<FrameRef, { kind: 'part' }>, m, tick);
     } finally {
       this.deep--;
     }

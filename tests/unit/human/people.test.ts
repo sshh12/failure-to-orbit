@@ -312,6 +312,22 @@ describe('on a ladder', () => {
     expect(down.at144).toBeLessThan(55);
   });
 
+  it('go up by as much in every picture as in the one before, oneself as others', () => {
+    const { scene, people, hands } = climbs(0);
+    for (const own of [true, false]) {
+      const rises: number[] = [];
+      let was: number | null = null;
+      show(scene, people, { rate: 144, own, hands, from: 4 }, ({ at: then, told }) => {
+        if (then > 7) return;
+        const { z } = told.poseRoot.p;
+        if (was !== null) rises.push(1000 * (z - was));
+        was = z;
+      });
+      expect(rises.length).toBeGreaterThan(400);
+      expect(Math.max(...rises) - Math.min(...rises)).toBeLessThan(0.5);
+    }
+  });
+
   it('take it from the ground, which is no part of what it stands on: they have hold of it all the way there, and go there as smoothly', () => {
     const scene: Scene = { ...climbing(), boxes: [slab(partOf(tower), [0, 3, -1.1], [2, 3, 1])] };
     const takes = (p: Person, { frames }: PersonWorld): void => {

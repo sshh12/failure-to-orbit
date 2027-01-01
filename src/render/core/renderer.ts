@@ -1525,7 +1525,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
         'drawWater',
         (_load, ts) => ({
           label: 'water',
-          colorAttachments: [color(T.views.hdr, true), color(T.views.velocity, true)],
+          colorAttachments: [color(T.views.hdr, true), color(T.views.velocity, true), color(T.views.sunLit, true)],
           depthStencilAttachment: { view: T.views.depth, depthLoadOp: 'load', depthStoreOp: 'store' },
           timestampWrites: perf.gpuPass(ts),
         }),
@@ -1749,7 +1749,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
         const change = qualityState.set(profile);
         applyQualityLimits(true);
         if (change.rebuild.length === 0) return;
-        if (deterministic) {
+        // (Nothing to fade while the canvas has no picture.)
+        if (deterministic || canvasEmpty) {
           await qualityState.rebuild(change.rebuild);
           return;
         }

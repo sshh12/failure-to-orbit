@@ -82,7 +82,7 @@ export function createLitePads(defs: DefLibrary, assetsUrl: string, looks: LookS
       const z = v3.neg(v3.add(v3.scale(east, Math.sin(h)), v3.scale(north, Math.cos(h))));
       const p = v3.add(v3.add(v3.scale(east, s.offsetEnu[0]), v3.scale(north, s.offsetEnu[1])), v3.scale(up, s.offsetEnu[2]));
       const look = `structure:${site.id}/${pad.id}/${i}`;
-      const drawn: DrawnPart = { key: look, look, p, q: quat.fromBasis(x, up, z), centre: p, radius: 1, posed: null, broken: false, version: 0, changedAt: -Infinity, temperature: 0, soot: 0, frost: 0 };
+      const drawn: DrawnPart = { key: look, look, p, q: quat.fromBasis(x, up, z), centre: p, radius: 1, posed: null, broken: false, version: 0, changedAt: -Infinity, temperature: 0, soot: 0, frost: 0, form: null, room: '' };
       return { look, drawn, visual: null };
     });
     return { site, pad, centre: v3.scale(up, defs.bodies[site.bodyId]!.radius + at.padElevation), up, east, north, structures, asked: false, radius: pad.flatRadius, whole: false, together: false, things: [], state: { night: 0, arms: -1, crewArm: -1 }, posedFor: '' };

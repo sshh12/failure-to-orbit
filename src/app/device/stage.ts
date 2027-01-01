@@ -74,6 +74,7 @@ export async function createPictureStage(g: GameCore, module: PictureModule, gpu
   const initMs: Record<string, number> = {};
   let features: PictureFeatures | null = null;
   let graphics: AppGraphics | null = null;
+  let foreseen: Promise<void> = Promise.resolve();
   let dropped = false;
   const furnished = (): PictureFeatures => {
     if (!features) throw new Error('the picture has no features yet');
@@ -107,9 +108,12 @@ export async function createPictureStage(g: GameCore, module: PictureModule, gpu
         const declared = x.quality?.settings[0];
         if (x.quality && declared) work.quality.params(declared.id, x.quality);
       }
+      // (Without them it starts at the highest levels, and `startProfile` says what is wrong.)
+      if (prepared) foreseen = picture.full!.foreseeGraphics({ gpu, canvas, prepared }).catch(() => undefined);
     },
     async add(f) {
       const { list } = furnished();
+      await foreseen;
       const t0 = performance.now();
       // (The core numbers a feature when its start is over: the wrapper states the list's order, whenever that is.)
       await renderer.addFeature(timedFeature(f, g.timings.hook, { order: rankedOrder(f.order, list.indexOf(f)) }));

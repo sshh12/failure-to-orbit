@@ -26,6 +26,7 @@ import type { MaterialSetRegions } from '@/render/vehicle/site/groundTone';
 import { directModelSource } from '@/render/vehicle/modelSource';
 import { createVesselVisualFeature } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
+import { standsInBatches } from './onCard';
 
 const ASSETS = path.resolve(__dirname, '..', '..', '..', 'public', 'assets');
 /** A terrain material set's region tables, read from the client build's file on disk (the site feature's `materialSet`). */
@@ -107,6 +108,7 @@ function recordingStore() {
       destroy() {},
       stats: { instances: 0, triangles: 0, shadowTriangles: 0 },
     }),
+    createStands: standsInBatches((_batch, model) => void model.requestTextures()),
     registerCoarseTexture: (id: string, c: string) => void coarse.set(id, c),
     isIdle: () => true,
     takeUploadBytes: (bytes: number, label: string): boolean => loads.take(bytes, label),
@@ -294,6 +296,22 @@ describe('when the vehicle feature asks for textures', () => {
       await framesUntilIdle(f, (i) => frameOf(empty, eye, i), 0);
       console.log(`  vehicle "${v.id}": ${s.asked.size} maps, ${mb(s.asked, coarseTextureFile).toFixed(2)} MB reduced, ${mb(s.asked).toFixed(2)} MB full`);
     }
+  }, 120_000);
+
+  it('what is asked for ahead and behind keeps nobody waiting, until the craft is there', async () => {
+    const store = recordingStore();
+    const feature = createVesselVisualFeature({ models: directModelSource(defs) });
+    feature.init!(contextFor(store));
+    const vehicle = defs.vehicles[vehicleId]!;
+    void feature.askTextures(vehicle.id, true);
+    const far = overPad(pad, Object.keys(defs.sites)[0]!, padsOf(Object.values(defs.sites)[0]!)[0]!.id, 800_000);
+    const near = v3.addScaled(pad.vessels[0]!.rRoot, v3.normalize(pad.vessels[0]!.r), 400);
+    feature.prepare!(frameOf({ ...pad, vessels: [] }, far, 0));
+    expect([feature.isIdle!(), feature.stats.building]).toEqual([true, 0]);
+    feature.prepare!(frameOf(pad, near, 1));
+    expect(feature.isIdle!()).toBe(false);
+    await framesUntilIdle(feature, (i) => frameOf(pad, near, i), 2);
+    for (const p of vehicle.parts) expect(feature.partVisual(p.def), `the part ${p.def} is in`).toBeDefined();
   }, 120_000);
 });
 

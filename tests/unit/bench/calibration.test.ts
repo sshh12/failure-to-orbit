@@ -201,8 +201,8 @@ describe('the confirmation measures the profile, and the model is corrected once
     expect(r.confirm.held).toBe(true);
     // Held is what the governor will hold (review 2, finding 2): under the share plus the tolerance, not under the whole budget.
     expect(host.trueMs('liftoff', r.profile)).toBeLessThanOrEqual(hold);
-    // The same machine 10 % slower cannot hold its lowest profile under that line (9.70 ms of 9.57): it says so, where it said "held" at 9.70 of 11.
-    const slower = await runCalibration(fakeHost(2.2, { truth }), table, opts());
+    // The same machine 15 % slower cannot hold its lowest profile under that line (9.61 ms of 9.57): it says so, though that is under the whole budget of 11.
+    const slower = await runCalibration(fakeHost(2.3, { truth }), table, opts());
     expect([slower.confirm.held, slower.preset]).toEqual([false, 'low']);
     expect(slower.confirm.measuredP95).toBeLessThanOrEqual(budget);
     expect(slower.notes.join(' ')).toMatch(/the frame-rate governor holds 9.6 ms/);

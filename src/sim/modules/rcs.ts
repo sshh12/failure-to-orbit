@@ -43,6 +43,8 @@ declare module '../vessel/structure' {
 
 /** Thruster levels below this are suppressed (chatter and propellant waste). */
 export const RCS_DEADBAND = 0.05;
+/** What is asked of a thruster that is to push as little as it can: above the bound by more than rounding takes away. */
+const LEAST_PUSH = 1.01 * RCS_DEADBAND;
 const RCS_PULSE_EVENT_INTERVAL = 0.25;
 
 function tankAmount(vessel: Vessel, tanks: { part: number; res: number }[]): number {
@@ -53,11 +55,15 @@ function tankAmount(vessel: Vessel, tanks: { part: number; res: number }[]): num
 
 /** The largest torque of one thruster at full level about each axis, N m, of the thrusters that can fire in this step. */
 const maxArm: [number, number, number] = [0, 0, 0];
+/** The same for the way round in which the best placed thruster is the worse one. */
+const weakArm: [number, number, number] = [0, 0, 0];
+const forth = [0, 0, 0];
+const back = [0, 0, 0];
 
 /** The torque the thrusters can give both ways about each axis, N m: each at the level its place earns it. */
 const torque = { x: 0, y: 0, z: 0 };
 function thrusterTorque(vessel: Vessel, st: Structure): Vec3 {
-  maxArm[0] = maxArm[1] = maxArm[2] = 0;
+  for (let k = 0; k < 3; k++) forth[k] = back[k] = 0;
   const com = vessel.mp.com;
   const pos = [0, 0, 0];
   const neg = [0, 0, 0];
@@ -80,10 +86,16 @@ function thrusterTorque(vessel: Vessel, st: Structure): Vec3 {
       r.arm[o] = ax;
       r.arm[o + 1] = ay;
       r.arm[o + 2] = az;
-      if (Math.abs(ax) > maxArm[0]) maxArm[0] = Math.abs(ax);
-      if (Math.abs(ay) > maxArm[1]) maxArm[1] = Math.abs(ay);
-      if (Math.abs(az) > maxArm[2]) maxArm[2] = Math.abs(az);
+      for (let k = 0; k < 3; k++) {
+        const a = r.arm[o + k]!;
+        if (a > forth[k]!) forth[k] = a;
+        else if (-a > back[k]!) back[k] = -a;
+      }
     }
+  }
+  for (let k = 0; k < 3; k++) {
+    maxArm[k] = Math.max(forth[k]!, back[k]!);
+    weakArm[k] = Math.min(forth[k]!, back[k]!);
   }
   for (let i = 0; i < st.fitted.rcs.length; i++) {
     const r = st.fitted.rcs[i]!;
@@ -128,6 +140,7 @@ function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void 
   out.reserve[0] += t.x;
   out.reserve[1] += t.y;
   out.reserve[2] += t.z;
+  for (let k = 0; k < 3; k++) if (weakArm[k]! > 0) out.least[k] = Math.min(1, (LEAST_PUSH * maxArm[k]!) / weakArm[k]!);
 }
 
 function fireThrusters(vessel: Vessel, st: Structure, u: Vec3, translate: Vec3, authority: Authority, step: ModuleStep, out: Wrench): void {

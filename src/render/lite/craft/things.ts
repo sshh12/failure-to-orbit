@@ -9,11 +9,14 @@ import type { FrameContext } from '@/core/contracts/render';
 import type { Quat, QuatTuple } from '@/core/math/quat';
 import type { Vec3, Vec3Tuple } from '@/core/math/vec3';
 import type { PbrMaterialDef } from '@/core/contracts/render';
+import type { FormDef } from '@/core/contracts/form';
 import type { Level, MeshMaterial } from '@/core/packs';
 import { instanceRows } from '../../core/mesh/instanceRows';
 import type { LookMesh, LookPiece, LookStore } from '../../shared/looks';
 import { centreOf, ThingPlacer, type PartOfThing, type PlaceLimits, type Placing, type Thing } from '../../shared/placeThings';
+import { hasPane, seenOutside } from '../../shared/rooms';
 import { assemble, type Assembled, type AssemblyItem } from '../assembly';
+import { HIDDEN, type LiteRooms } from '../rooms';
 import { GLOWS_FROM, type LiteBatch, type LiteLook, type LiteMeshes, type LiteModel, type Span } from '../meshes';
 import type { FarPiece, GeneratedLooks } from './generated';
 
@@ -51,6 +54,9 @@ export interface DrawnPart extends PartOfThing {
   temperature: number;
   soot: number;
   frost: number;
+  /** Its form, where it has rooms, and its name among the parts with rooms. */
+  form: FormDef | null;
+  room: string;
 }
 
 export interface DrawnThing extends Thing {
@@ -72,6 +78,8 @@ export interface ThingStats {
   whole: number;
   /** Parts drawn by themselves because they move or have just moved. */
   moving: number;
+  /** Parts drawn, in a mesh or by themselves, of the things that are not drawn in one piece. */
+  parts: number;
   triangles: number;
   shadowTriangles: number;
 }
@@ -89,8 +97,12 @@ const FIRST_BUILD_MS = 12;
 const WEAR_SLACK = 0.1;
 /** Frames a mesh that nothing draws is kept. */
 const KEPT_FRAMES = 240;
+/** Steps in a metre by which things are told apart from afar: houses whose legs reach a hand deeper into the ground share a far look. */
+const FAR_STEPS = 5;
 /** Rooms are drawn from this near, m: further off nothing of them is seen through a pane. */
 const ROOM_REACH = 40;
+/** Whether the rooms of a thing are drawn. */
+export const roomsShow = ({ origin: { x, y, z }, radius }: Pick<Thing, 'origin' | 'radius'>): boolean => Math.sqrt(x * x + y * y + z * z) - radius < ROOM_REACH;
 /** A lamp shines from this share of its light on. */
 const LIT = 0.02;
 
@@ -154,13 +166,22 @@ interface Item {
   kind: Kind;
 }
 
+/** Indices of a mesh that are of one part and by one light: of a room, of a door, or neither. */
+interface Stretch {
+  part: number;
+  zone: string | null;
+  joint: string | null;
+  /** It is the glass of a room's windows: there only while nothing of the room is drawn. */
+  window: boolean;
+  span: Span;
+}
+
 /** The mesh of a thing, and what is drawn beside it. */
 interface Made {
   model: LiteModel | null;
   lit: LiteModel | null;
-  caster: { model: LiteModel; spans: (Span | null)[] } | null;
-  /** Indices of each part in the mesh. */
-  spans: (Span | null)[];
+  caster: { model: LiteModel; stretches: Stretch[] } | null;
+  stretches: Stretch[];
   own: Item[];
   /** Triangles of a frame it is drawn in, its shadow's among them; those of the model alone. */
   cost: number;
@@ -201,11 +222,13 @@ interface Plan {
   meshes: (LookMesh | null)[];
   /** Parts that are not in the mesh as they are now. */
   live: boolean[];
+  /** One that was too small to be in the mesh is large now: the eye has gone from afar to close by in one step. */
+  leapt: boolean;
   cost: number;
 }
 
 export class ThingDrawer {
-  readonly stats: ThingStats = { things: 0, waiting: 0, assembled: 0, whole: 0, moving: 0, triangles: 0, shadowTriangles: 0 };
+  readonly stats: ThingStats = { things: 0, waiting: 0, assembled: 0, whole: 0, moving: 0, parts: 0, triangles: 0, shadowTriangles: 0 };
   private readonly batch: LiteBatch;
   private readonly placer = new ThingPlacer();
   private readonly states = new Map<string, State>();
@@ -233,6 +256,8 @@ export class ThingDrawer {
     private readonly allowed: () => PlaceLimits,
     /** A material of a look by its name, on the ground of a place. */
     private readonly material: (id: string, ground: string) => PbrMaterialDef,
+    /** The rooms of the frame; null: none of these things has any. */
+    private readonly rooms: LiteRooms | null = null,
   ) {
     this.batch = meshes.createBatch(label);
     this.limits = allowed();
@@ -250,7 +275,7 @@ export class ThingDrawer {
     this.stale = 0;
     this.limits = this.allowed();
     const { stats } = this;
-    stats.waiting = stats.assembled = stats.whole = stats.moving = 0;
+    stats.waiting = stats.assembled = stats.whole = stats.moving = stats.parts = 0;
     this.batch.begin(frame);
     // A thing is drawn whole or not at all: until something of every part's look is in, it is not there.
     const ready = things.filter((t) => {
@@ -325,20 +350,22 @@ export class ThingDrawer {
 
   private plan(t: DrawnThing, placing: Placing): Plan {
     const s = this.stateOf(t.id);
-    if (placing.whole !== null) return { t, s, placing, rooms: false, meshes: [], live: [], cost: placing.triangles };
-    const rooms = Math.sqrt(t.origin.x ** 2 + t.origin.y ** 2 + t.origin.z ** 2) - t.radius < ROOM_REACH;
+    if (placing.whole !== null) return { t, s, placing, rooms: false, meshes: [], live: [], leapt: false, cost: placing.triangles };
+    const rooms = roomsShow(t);
     let meshes = this.meshesOf(t, placing);
     if (s.refused) {
       if (s.refused.of !== keysOf(meshes) || this.meshes.fits(s.refused.bytes)) s.refused = null;
       else meshes = this.meshesOf(t, placing, 3);
     }
-    const live = t.parts.map((p, i) => meshes[i] !== null && s.shown?.parts.get(p.key)?.version !== p.version);
+    const leftOut = t.parts.map((p, i) => meshes[i] !== null && s.shown?.parts.get(p.key)?.mesh === '');
+    const live = t.parts.map((p, i) => leftOut[i]! || (meshes[i] !== null && s.shown?.parts.get(p.key)?.version !== p.version));
+    const leapt = leftOut.some((is, i) => is && placing.levels[i]! < 3);
     let cost = placing.triangles;
     if (s.shown?.made) {
       cost = s.shown.made.cost;
       live.forEach((is, i) => (cost += is ? meshes[i]!.triangles * 2 : 0));
     }
-    return { t, s, placing, rooms, meshes, live, cost };
+    return { t, s, placing, rooms, meshes, live, leapt, cost };
   }
 
   /** The looks of a thing's parts at the levels they need, or at a coarser one. */
@@ -373,6 +400,7 @@ export class ThingDrawer {
       this.look.fade = t.fade;
       const still = t.parts.map((p, i) => ({ nth: shown.parts.get(p.key)?.nth ?? -1, here: !live[i] }));
       this.drawMade(shown.made, still, t);
+      t.parts.forEach((p, i) => (this.stats.parts += live[i] || shown.parts.get(p.key)?.mesh ? 1 : 0));
       if (s.leaving) {
         const left = 1 - (this.now - s.leaving.from) / FADE_SECONDS;
         // (Two meshes of one thing are drawn at once only where the frame has room for both.)
@@ -382,14 +410,14 @@ export class ThingDrawer {
           s.leaving.made.usedAt = this.frame;
           this.look.fade = t.fade * left;
           this.look.castShadow = false;
-          this.batch.addSpans(s.leaving.made.model, this.thingRows, 1, this.look, null);
+          this.drawStretches(s.leaving.made, null, t);
         }
       }
     }
     t.parts.forEach((p, i) => {
       if (!live[i]) return;
       this.stats.moving++;
-      for (const item of this.itemsOf(p, i, meshes[i]!, t, rooms)) this.drawItem(p, item, t);
+      for (const item of this.itemsOf(p, i, meshes[i]!, t, rooms)) this.drawItem(p, item, t, rooms);
     });
   }
 
@@ -397,16 +425,16 @@ export class ThingDrawer {
   private drawMade(made: Made, parts: readonly { nth: number; here: boolean }[], t: DrawnThing): void {
     made.usedAt = this.frame;
     const here = new Set(parts.filter((p) => p.here).map((p) => p.nth));
-    const all = here.size === made.spans.length || made.spans.every((span, i) => span === null || here.has(i));
     const { look } = this;
     look.temperature = 0;
     look.emissiveScale = undefined;
     look.castShadow = false;
-    if (made.model) this.batch.addSpans(made.model, this.thingRows, 1, look, all ? null : runsOf(made.spans, here));
+    this.drawStretches(made, here, t);
     const casts = t.fade >= 0.99 && this.meshes.casts(centreOf(t), t.radius);
     if (casts && made.caster) {
       look.castShadow = look.casterOnly = true;
-      this.batch.addSpans(made.caster.model, this.thingRows, 1, look, all ? null : runsOf(made.caster.spans, here));
+      const { model, stretches } = made.caster;
+      this.batch.addSpans(model, this.thingRows, 1, look, stretches.every((x) => here.has(x.part)) ? null : runsOf(stretches.filter((x) => here.has(x.part))));
       look.casterOnly = false;
     }
     if (made.lit) {
@@ -425,12 +453,49 @@ export class ThingDrawer {
       const part = t.parts[i]!;
       // (It is posed as it was, or it would be live; how hot it is and how much of it shows is said anew.)
       const pose = part.posed?.find((x) => x.joint === item.pose.joint && x.rows[3] === item.pose.rows[3] && x.rows[7] === item.pose.rows[7] && x.rows[11] === item.pose.rows[11]) ?? item.pose;
-      this.drawItem(part, { ...item, pose }, t);
+      this.drawItem(part, { ...item, pose }, t, true);
     }
   }
 
-  private drawItem(p: DrawnPart, { mesh, piece, nth, pose }: Item, t: DrawnThing): void {
+  /** The row of the room a piece is lit by. */
+  private rowOf(p: DrawnPart, { zone, joint, window }: Pick<Stretch, 'zone' | 'joint' | 'window'>): number {
+    if (!this.rooms || !p.form) return 0;
+    if (window) return this.rooms.of(p.room, zone) === HIDDEN ? 0 : HIDDEN;
+    if (zone !== null) return this.rooms.of(p.room, zone);
+    return joint === null ? 0 : this.rooms.ofJoint({ key: p.room, form: p.form }, joint);
+  }
+
+  /** What is seen of a thing's mesh, each room of it by its own light. `here`: the parts that are drawn with it; null: all. */
+  private drawStretches({ model, stretches }: Made, here: ReadonlySet<number> | null, t: DrawnThing): void {
+    if (!model) return;
+    const { look } = this;
+    const by = new Map<number, { of: Stretch[]; glow: number | undefined }>();
+    let whole = true;
+    for (const x of stretches) {
+      const p = t.parts[x.part];
+      // (What a thing was drawn as a moment ago may have had parts it has no more.)
+      const row = here && !here.has(x.part) ? HIDDEN : p ? this.rowOf(p, x) : 0;
+      if (row === HIDDEN) {
+        whole = false;
+        continue;
+      }
+      const had = by.get(row);
+      if (had) had.of.push(x);
+      else by.set(row, { of: [x], glow: row === 0 || !p ? undefined : this.rooms!.glow(p.room, x.zone) });
+    }
+    for (const [row, { of, glow }] of by) {
+      look.room = row;
+      look.emissiveScale = glow;
+      this.batch.addSpans(model, this.thingRows, 1, look, whole && by.size === 1 ? null : runsOf(of));
+    }
+    look.room = 0;
+    look.emissiveScale = undefined;
+  }
+
+  private drawItem(p: DrawnPart, { mesh, piece, nth, pose }: Item, t: DrawnThing, rooms: boolean): void {
     if (pose.standIn || pose.fade * t.fade < 0.01) return;
+    const row = rooms ? this.rowOf(p, { ...piece, window: isWindow(p, piece) }) : 0;
+    if (row === HIDDEN) return;
     const model = this.pieceOf(mesh, piece, nth, t.ground);
     const { look } = this;
     look.soot = pose.soot ?? p.soot;
@@ -440,7 +505,9 @@ export class ThingDrawer {
     look.fade = pose.fade * t.fade;
     look.castShadow = pose.casts && look.fade >= 0.99;
     mul(this.rows, mul(this.partRows, this.thingRows, placeOf(p)), pose.rows);
+    look.room = row;
     this.batch.addSpans(model, this.rows, pose.scale, look, null);
+    look.room = 0;
   }
 
   private drawWhole(t: DrawnThing, level: Level): void {
@@ -473,7 +540,7 @@ export class ThingDrawer {
     t.parts.forEach((p, i) => {
       if (!p.posed?.some((x) => shines(kindOf(p, x)))) return;
       const near = this.looks.at(p.look, 2);
-      if (near) for (const item of this.itemsOf(p, i, near, t, false)) if (shines(item.kind)) this.drawItem(p, item, t);
+      if (near) for (const item of this.itemsOf(p, i, near, t, false)) if (shines(item.kind)) this.drawItem(p, item, t, false);
     });
   }
 
@@ -481,7 +548,8 @@ export class ThingDrawer {
   private itemsOf(p: DrawnPart, part: number, mesh: LookMesh, t: DrawnThing, rooms: boolean): Item[] {
     const out: Item[] = [];
     mesh.pieces.forEach((piece, nth) => {
-      if ((piece.zone !== null && !rooms) || (piece.glass && t.inside)) return;
+      // (Where no rooms are drawn there is what is seen of them from outside: their windows, and what stands round a socket.)
+      if ((piece.glass && t.inside) || (piece.zone !== null && !rooms && !isWindow(p, piece) && !(p.form && seenOutside(p.form, piece.zone)))) return;
       const at = (pose: Posed): void => void out.push({ part, mesh, piece, nth, pose, kind: kindOf(p, pose) });
       if (piece.joint === null) at(AT_REST);
       else if (p.posed === null) for (const r of piece.rest) at({ ...AT_REST, ...posedAt(piece.joint, r.p, r.q, undefined) });
@@ -493,9 +561,9 @@ export class ThingDrawer {
   // ----------------------------------------------------------------------------------------------- assembling
 
   /** Is the mesh a thing is drawn with no longer what it should be? */
-  private due({ t, s, placing, rooms, meshes, cost }: Plan): boolean {
+  private due({ t, s, placing, rooms, meshes, leapt, cost }: Plan): boolean {
     const { shown } = s;
-    let due = !shown?.made || shown.inside !== t.inside || shown.rooms !== rooms;
+    let due = !shown?.made || leapt || shown.inside !== t.inside || shown.rooms !== rooms;
     if (shown && !due) {
       const here = new Set(t.parts.map((p) => p.key));
       for (const key of shown.parts.keys()) due ||= !here.has(key);
@@ -506,14 +574,14 @@ export class ThingDrawer {
       const room = placing.triangles <= cost || this.load - cost + placing.triangles <= this.limits.triangles;
       due = t.parts.some((p, i) => {
         const was = shown!.parts.get(p.key);
-        if (this.now - p.changedAt < SETTLED) return false;
-        if ((room && (was?.mesh ?? '') !== (meshes[i]?.key ?? '')) || was?.version !== p.version) return true;
+        if (was?.version !== p.version) return this.now - p.changedAt >= SETTLED;
+        if (was.mesh !== (meshes[i]?.key ?? '') && (room || was.mesh === '')) return true;
         return Math.abs(was.soot * soot - p.soot) > WEAR_SLACK || Math.abs(was.frost * frost - p.frost) > WEAR_SLACK;
       });
     }
     if (!due) return false;
     // What is drawn finer than the frame has room for does not wait its turn.
-    const soon = !shown?.made || (this.load > this.limits.triangles && placing.triangles < cost);
+    const soon = !shown?.made || leapt || (this.load > this.limits.triangles && placing.triangles < cost);
     if (soon ? this.spent < FIRST_BUILD_MS : this.spent < BUILD_MS && this.now - s.builtAt >= REBUILD_EVERY) return true;
     this.stale++;
     return false;
@@ -532,18 +600,22 @@ export class ThingDrawer {
     const parts: Shown['parts'] = new Map();
     let key = `${t.ground}|${rooms}|${t.inside}`;
     let content = '';
+    let fromAfar = '';
     const items: Item[] = [];
     t.parts.forEach((p, i) => {
       // (What moves now would be out of the mesh in the next frame; the first mesh takes everything as it is.)
-      if (s.shown?.made && this.now - p.changedAt < SETTLED) return;
+      if (s.shown?.made && s.shown.parts.get(p.key)?.version !== p.version && this.now - p.changedAt < SETTLED) return;
       const worn = { soot: share(p.soot, soot), frost: share(p.frost, frost) };
       parts.set(p.key, { nth: i, version: p.version, mesh: meshes[i]?.key ?? '', ...worn });
       const mine = meshes[i] ? this.itemsOf(p, i, meshes[i]!, t, rooms) : [];
       items.push(...mine);
       const place = placeOf(p);
-      const at = (r: Float64Array): string => Array.from(r, (v, k) => Math.round(v * (k % 4 === 3 ? 1e3 : 1e4))).join();
-      content += `;${p.look},${worn.soot},${worn.frost},${at(place)}`;
-      for (const x of p.posed ?? []) content += `/${x.joint},${kindOf(p, x)},${x.soot ?? ''},${x.frost ?? ''},${at(x.rows)}`;
+      const said = (steps: number): string => {
+        const at = (r: Float64Array): string => Array.from(r, (v, k) => Math.round(v * (k % 4 === 3 ? steps : steps * 10))).join();
+        return `;${p.look},${worn.soot},${worn.frost},${at(place)}${(p.posed ?? []).map((x) => `/${x.joint},${kindOf(p, x)},${x.soot ?? ''},${x.frost ?? ''},${at(x.rows)}`).join('')}`;
+      };
+      content += said(1e3);
+      fromAfar += said(FAR_STEPS);
       // (The number too: a mesh says by it which of its indices are whose.)
       key += `|${i}:${meshes[i]?.key ?? ''}`;
     });
@@ -563,7 +635,7 @@ export class ThingDrawer {
     if (s.shown?.made?.model && s.shown.made !== made && !live.some(Boolean)) s.leaving = { made: s.shown.made, from: this.now };
     s.shown = { made, parts, soot, frost, inside: t.inside, rooms, middle: made.model?.boundsCenter ?? [0, 0, 0], atRest: t.whole !== null && t.parts.every((p) => this.atRest(p)) };
     s.builtAt = this.now;
-    s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(t.parts.reduce((name, p) => `${name}|${this.farMesh(p)?.key ?? ''}`, content)), () => this.farPieces(t)) : null;
+    s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(t.parts.reduce((name, p) => `${name}|${this.farMesh(p)?.key ?? ''}`, fromAfar)), () => this.farPieces(t)) : null;
     this.load += made.cost - cost;
     live.forEach((is, i) => (this.load += is ? meshes[i]!.triangles * 2 : 0));
     return true;
@@ -582,27 +654,41 @@ export class ThingDrawer {
       const one = assemble(list.map(entry), casters);
       return one.packed.indices.length === 0 ? null : { ...one, list };
     };
-    /** One model, and where in it each part is: the items of a part follow each other. */
-    const modelOf = (one: ReturnType<typeof together>, name: string): { model: LiteModel; spans: (Span | null)[] } | null => {
+    /** Of which light an item is: only what has rooms is asked. */
+    const lightOf = (it: Item): Pick<Stretch, 'zone' | 'joint' | 'window'> => {
+      const { zone, joint } = it.piece;
+      const part = t.parts[it.part]!;
+      return rooms && part.form ? { zone, joint: zone === null ? joint : null, window: isWindow(part, it.piece) } : { zone: null, joint: null, window: false };
+    };
+    /** One model, and where in it what is: items of one part and one light that follow each other are one stretch. */
+    const modelOf = (one: ReturnType<typeof together>, name: string): { model: LiteModel; stretches: Stretch[] } | null => {
       if (!one) return null;
       const { packed, spans, bounds, list } = one;
-      const of: (Span | null)[] = t.parts.map(() => null);
+      const stretches: Stretch[] = [];
       list.forEach((it, i) => {
-        const had = of[it.part];
         const [first, count] = spans[i]!;
-        of[it.part] = had ? [had[0], first + count - had[0]] : [first, count];
+        const last = stretches[stretches.length - 1];
+        const light = lightOf(it);
+        if (last && last.part === it.part && last.zone === light.zone && last.joint === light.joint && last.window === light.window) last.span = [last.span[0], first + count - last.span[0]];
+        else stretches.push({ part: it.part, ...light, span: [first, count] });
       });
       const defs = [...new Map(list.map((it) => [it.mesh.key, it.mesh])).values()].flatMap((m) => m.materials.map((x) => this.material(x.id, t.ground)));
-      return { model: this.meshes.model(`${name}.${hash(key)}`, [packed], defs, bounds, []), spans: of };
+      return { model: this.meshes.model(`${name}.${hash(key)}`, [packed], defs, bounds, []), stretches };
     };
     const drawn = items.filter((it) => !it.pose.standIn);
-    const solid = together(drawn.filter((it) => it.kind === 'solid' || it.kind === 'dark'));
+    // What the open lights comes first, then the windows: it is one draw however many rooms there are.
+    const inRoom = (it: Item): number => {
+      const { zone, joint, window } = lightOf(it);
+      return window ? 1 : zone === null && joint === null ? 0 : 2;
+    };
+    const solid = together(drawn.filter((it) => it.kind === 'solid' || it.kind === 'dark').sort((a, b) => inRoom(a) - inRoom(b)));
     const lit = together(drawn.filter((it) => it.kind === 'lit'));
     const coarse = t.parts.flatMap((p, i): Item[] => {
       const mesh = meshes[i];
       if (!mesh || !parts.has(p.key)) return [];
       const caster = mesh.level === 3 ? mesh : (this.looks.at(p.look, (mesh.level + 1) as Level) ?? mesh);
-      return this.itemsOf(p, i, caster, t, rooms).filter((it) => it.kind !== 'own' && (it.pose.casts || it.pose.standIn));
+      // (Through a window of a room that may be looked into the Sun shines.)
+      return this.itemsOf(p, i, caster, t, rooms).filter((it) => it.kind !== 'own' && (it.pose.casts || it.pose.standIn) && !(rooms && isWindow(p, it.piece)));
     });
     const caster = together(coarse, true);
     const meshed = [solid, lit, caster];
@@ -611,7 +697,7 @@ export class ThingDrawer {
     const own = drawn.filter((it) => it.kind === 'own');
     const model = modelOf(solid, 'thing');
     const cost = meshed.reduce((sum, one) => sum + (one?.packed.indices.length ?? 0) / 3, 0) + own.reduce((sum, it) => sum + (it.piece.indices.length / 3) * (it.pose.casts ? 2 : 1), 0);
-    return { model: model?.model ?? null, spans: model?.spans ?? t.parts.map(() => null), lit: modelOf(lit, 'lamps')?.model ?? null, caster: modelOf(caster, 'caster'), own, cost, bare: (solid?.packed.indices.length ?? 0) / 3, usedAt: this.frame };
+    return { model: model?.model ?? null, stretches: model?.stretches ?? [], lit: modelOf(lit, 'lamps')?.model ?? null, caster: modelOf(caster, 'caster'), own, cost, bare: (solid?.packed.indices.length ?? 0) / 3, usedAt: this.frame };
   }
 
   /** Does the part stand as its look has it? Known for looks that say how they stand. */
@@ -689,6 +775,8 @@ export class ThingDrawer {
   }
 }
 
+/** Whether a piece of a part is the glass of a room's windows. */
+const isWindow = ({ form }: DrawnPart, { glass, joint, zone }: LookPiece): boolean => glass && joint === null && zone !== null && form !== null && hasPane(form, zone);
 const keysOf = (meshes: readonly (LookMesh | null)[]): string => meshes.map((m) => m?.key ?? '').join();
 const shines = (k: Kind): boolean => k === 'lit' || k === 'own';
 const most = (parts: readonly DrawnPart[], what: 'soot' | 'frost'): number => {
@@ -717,15 +805,14 @@ function unlit(def: PbrMaterialDef): PbrMaterialDef {
   return off;
 }
 
-/** The indices of the parts that are there, in as few runs as can be. */
-function runsOf(spans: readonly (Span | null)[], here: ReadonlySet<number>): Span[] {
+/** The indices of stretches, in as few runs as can be. */
+function runsOf(stretches: readonly Stretch[]): Span[] {
   const out: Span[] = [];
-  spans.forEach((span, i) => {
-    if (!span || !here.has(i)) return;
+  for (const { span } of stretches) {
     const last = out[out.length - 1];
     if (last && last[0] + last[1] === span[0]) out[out.length - 1] = [last[0], last[1] + span[1]];
     else out.push(span);
-  });
+  }
   return out;
 }
 

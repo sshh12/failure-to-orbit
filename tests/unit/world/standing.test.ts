@@ -118,6 +118,19 @@ describe('what stands about', () => {
     expect(at(snapshot(ut + 0.1, { offset: 0, clockId: null }))).toBeLessThan(1e-5);
   });
 
+  it('a ship on her route says when she is there, by the world\'s clock, and how she has come', () => {
+    const l = lab();
+    const s = snapshot(5000, { offset: 600 * TPS, liveTick: 4400 * TPS });
+    const things = page(l).standing.at(s);
+    expect(things.flatMap((t) => (t.sails ? [t.craft] : []))).toEqual(['ferry-1#0']);
+    const ship = things.find((t) => t.sails)!;
+    const { ut, came } = ship.sails!;
+    expect(errorOf(l, s, ship, ut * TPS)).toBeLessThan(1e-5);
+    expect(ut).toBeCloseTo(4400, 3);
+    expect(ut - came.at(-1)!.ut).toBeGreaterThan(600);
+    for (const c of came) expect(v3.dist(c.p, l.roster.homeInBody('ferry-1', 0, c.ut * TPS)!.p)).toBeLessThan(1e-5);
+  });
+
   it('to whoever runs the time faster the ships go on evenly, from the first moment on', () => {
     const l = lab();
     const p = page(l);

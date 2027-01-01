@@ -149,6 +149,8 @@ export type Span = readonly [first: number, count: number];
 export interface LiteLook extends InstanceLook {
   /** Only its shadow is drawn. */
   casterOnly?: boolean;
+  /** The row of the room it is in (rooms.ts); left out: the open. */
+  room?: number;
 }
 
 interface Item {
@@ -162,12 +164,15 @@ interface Item {
 interface Run {
   form: Form;
   span: Span | null;
+  /** So many places from `first` on are in the view, and so many from `firstCast` on cast into the shadow map: what does both lies in both. */
   first: number;
-  count: number;
-  /** Something of it is in the view; something of it casts into the shadow map. */
-  seen: boolean;
-  casts: boolean;
+  seen: number;
+  firstCast: number;
+  casts: number;
 }
+
+/** In a run: what is only seen, what also casts, what only casts. */
+const turnOf = (it: Item): number => (!it.casts ? 0 : it.seen ? 1 : 2);
 
 /** What the frame shows and where the shadow map lies: what a batch leaves out by. */
 export interface LiteView extends PlaceView {
@@ -227,7 +232,7 @@ export class LiteBatch implements MeshBatch {
     this.data.set(form.box, o + 12);
     const heat = i.temperature !== undefined && i.temperature > GLOWS_FROM ? this.owner.glowOf(i.temperature) : 0;
     this.data[o + 16] = heat;
-    this.data[o + 17] = i.fade ?? 1;
+    this.data[o + 17] = Math.min(1, i.fade ?? 1) + 2 * (i.room ?? 0);
     this.data[o + 18] = (i.emissiveScale ?? 1) * this.owner.exposure;
     this.data[o + 19] = Math.min(0.99, Math.max(0, i.frost ?? 0)) + Math.floor(Math.min(1, Math.max(0, i.soot ?? 0)) * 15);
     const tint = i.tint ?? NO_TINT;
@@ -237,7 +242,7 @@ export class LiteBatch implements MeshBatch {
   }
 
   finish(): void {
-    const order = [...this.items].sort((a, b) => this.owner.rank(a.form) - this.owner.rank(b.form) || (a.span?.[0] ?? -1) - (b.span?.[0] ?? -1) || (a.span?.[1] ?? 0) - (b.span?.[1] ?? 0));
+    const order = [...this.items].sort((a, b) => this.owner.rank(a.form) - this.owner.rank(b.form) || (a.span?.[0] ?? -1) - (b.span?.[0] ?? -1) || (a.span?.[1] ?? 0) - (b.span?.[1] ?? 0) || turnOf(a) - turnOf(b));
     this.stats.instances = 0;
     this.stats.triangles = 0;
     this.stats.shadowTriangles = 0;
@@ -246,32 +251,31 @@ export class LiteBatch implements MeshBatch {
       if (place < 0) return;
       let run = this.runs[this.runs.length - 1];
       if (!run || run.form !== it.form || run.span?.[0] !== it.span?.[0] || run.span?.[1] !== it.span?.[1]) {
-        run = { form: it.form, span: it.span, first: place, count: 0, seen: false, casts: false };
+        run = { form: it.form, span: it.span, first: place, seen: 0, firstCast: place, casts: 0 };
         this.runs.push(run);
       }
-      run.count++;
-      run.seen ||= it.seen;
-      run.casts ||= it.casts;
+      if (it.seen) run.seen++;
+      if (it.casts && run.casts++ === 0) run.firstCast = place;
     }
   }
 
   drawGBuffer(pass: GPURenderPassEncoder): void {
     for (const r of this.runs) {
-      if (!r.seen) continue;
+      if (r.seen === 0) continue;
       const [first, count] = r.span ?? [0, r.form.count];
-      this.draw(pass, r, first, count);
-      this.stats.instances += r.count;
-      this.stats.triangles += (count / 3) * r.count;
+      this.draw(pass, r, first, count, r.first, r.seen);
+      this.stats.instances += r.seen;
+      this.stats.triangles += (count / 3) * r.seen;
     }
   }
 
   drawShadow(pass: GPURenderPassEncoder): void {
     for (const r of this.runs) {
-      if (!r.casts) continue;
+      if (r.casts === 0) continue;
       const [first, count] = r.span ?? [0, r.form.solid];
       if (count === 0) continue;
-      this.draw(pass, r, first, count);
-      this.stats.shadowTriangles += (count / 3) * r.count;
+      this.draw(pass, r, first, count, r.firstCast, r.casts);
+      this.stats.shadowTriangles += (count / 3) * r.casts;
     }
   }
 
@@ -284,13 +288,13 @@ export class LiteBatch implements MeshBatch {
     this.runs = [];
   }
 
-  private draw(pass: GPURenderPassEncoder, r: Run, first: number, count: number): void {
+  private draw(pass: GPURenderPassEncoder, r: Run, first: number, count: number, place: number, places: number): void {
     const f = r.form;
     pass.setVertexBuffer(0, f.buffer);
     pass.setIndexBuffer(f.buffer, f.format, f.indexAt);
-    pass.drawIndexed(count, r.count, first, f.base, r.first);
+    pass.drawIndexed(count, places, first, f.base, place);
     this.owner.draws++;
-    this.owner.triangles += (count / 3) * r.count;
+    this.owner.triangles += (count / 3) * places;
   }
 }
 

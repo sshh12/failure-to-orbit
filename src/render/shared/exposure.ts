@@ -9,12 +9,16 @@ export const EXPOSURE_K = 1.2;
 export const exposureFromEv100 = (ev100: number): number => 1 / (EXPOSURE_K * 2 ** ev100);
 
 /** Light no eye gets used to, lux: under it the picture stays dark. */
-const DARKEST_LUX = 0.12;
+export const DARKEST_LUX = 0.12;
 /** A sunlit white surface lies this far under the display's white. */
 const HEADROOM = 0.52;
 /** Seconds of the eye's getting used to more and to less light. */
 const ADAPT_BRIGHTER = 0.25;
 const ADAPT_DARKER = 0.9;
+/** And to another room, whichever is brighter: most of it in the first step. */
+export const ADAPT_ROOM = 0.44;
+/** What the eye is not used to is shown at most this far off from how it would be by itself, EV. */
+const APART = 3;
 /** Room lamps light a wall this well against the open: the rest of them falls elsewhere. */
 const LAMPS = 0.7;
 
@@ -62,6 +66,9 @@ export function evFor(lux: number, emitters: readonly EmitterHint[]): number {
   return ev;
 }
 
+/** The EV100 a place is shown at to an eye that is used to `eye`, when by itself it shows as day at `own`. */
+export const shownAt = (eye: number, own: number): number => Math.min(own + APART, Math.max(own - APART, eye));
+
 /** What a camera asks of the exposure. */
 export interface ExposureWish {
   minEv100: number | null;
@@ -80,8 +87,8 @@ export class Eye {
     return exposureFromEv100(this.ev);
   }
 
-  /** `cut`: another shot, to which the eye is used at once. `held`: the value it is held at. */
-  see(ev: number, wish: ExposureWish, dt: number, cut: boolean, held: number | null = null): void {
+  /** `cut`: another shot, to which the eye is used at once. `held`: the value it is held at. `pace`: seconds of its getting used to it. */
+  see(ev: number, wish: ExposureWish, dt: number, cut: boolean, held: number | null = null, pace: number | null = null): void {
     if (held !== null) {
       this.ev = this.target = held;
       return;
@@ -95,6 +102,6 @@ export class Eye {
       return;
     }
     this.target = Math.max(ev, wish.minEv100 ?? -Infinity) - wish.exposureCompensation;
-    this.ev = cut ? this.target : this.ev + (this.target - this.ev) * (1 - Math.exp(-time / (this.target > this.ev ? ADAPT_BRIGHTER : ADAPT_DARKER)));
+    this.ev = cut ? this.target : this.ev + (this.target - this.ev) * (1 - Math.exp(-time / (pace ?? (this.target > this.ev ? ADAPT_BRIGHTER : ADAPT_DARKER))));
   }
 }

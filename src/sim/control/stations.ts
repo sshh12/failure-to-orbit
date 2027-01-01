@@ -331,7 +331,7 @@ const machineDirect = (s: StationRuntime, profile: Profile): boolean => profile.
 /** A switch of the machine is shown at every station as the machine has it, whoever threw it. */
 function shown(vessel: Vessel, part: PartRuntime, s: StationRuntime, profile: Profile): void {
   profile.def.channels.forEach((c, i) => {
-    if (c.by === 'act') s.controls.values[i] = machineOf(c.id)?.read(vessel, part.craft) ?? s.controls.values[i]!;
+    if (c.by === 'act') s.controls.values[i] = machineOf(c.id)?.read(vessel, part.craft, fullSteps(c)) ?? s.controls.values[i]!;
   });
   const { assist } = profile.def;
   if (assist) s.level = machineLevel(vessel, assist, s.level);
@@ -350,12 +350,15 @@ export function showSwitches(vessel: Vessel, profiles: Profiles): void {
   }
 }
 
-/** What is asked is answered at once where the law adds nothing to it; elsewhere it is stepped at the control tick only. */
+/**
+ * What is asked is answered at once where the law adds nothing to it; elsewhere it is stepped at the control tick only. A switch of the
+ * machine is never a law's: what a module listens to changes with it, or the module would set it back until then.
+ */
 function answer(s: StationRuntime, profile: Profile): void {
   const { assist, channels } = profile.def;
   const law = assist && lawOf(assist.law);
-  if (law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false)) return;
-  for (let i = 0; i < channels.length; i++) s.applied[i] = s.controls.values[i]!;
+  const stepped = law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false);
+  for (let i = 0; i < channels.length; i++) if (!stepped || channels[i]!.by === 'act') s.applied[i] = s.controls.values[i]!;
 }
 
 /** Once a control tick: a hand that has moved long enough takes over, one that has let go long enough gives back. */

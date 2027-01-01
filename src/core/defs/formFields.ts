@@ -137,7 +137,7 @@ export const FORM_LISTS: { readonly [K in FormList]: Check } = {
   }),
   ladders: record({ id, on, from: vector, to: vector, out: direction, rung: positive, foot: orNull(vector), head: orNull(vector) }),
   doors: record({ id, zoneA: word0, zoneB: word0, at: vector, up: direction, width: positive, height: positive, joint: orNull(text), auto: optional(flag) }),
-  zones: record({ id: name, pieces: listOf(record({ at: vector, size: size3 }), 1), up: orNull(direction), volume: positive, sealed: flag, sound: text, light: text, when }),
+  zones: record({ id: name, pieces: listOf(record({ at: vector, size: size3 }), 1), up: orNull(direction), volume: positive, sealed: flag, sound: text, light: text, canopy: optional(yes), when }),
   stations: record({
     id,
     eye: vector,

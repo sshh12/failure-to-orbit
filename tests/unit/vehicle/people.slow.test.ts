@@ -24,6 +24,7 @@ import { directModelSource } from '@/render/vehicle/modelSource';
 import { outfitModels } from '@/render/vehicle/outfitModels';
 import { createVesselVisualFeature, type VesselVisualOptions } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
+import { standsInBatches } from './onCard';
 
 interface Item {
   batch: string;
@@ -113,6 +114,7 @@ function stage(options: VesselVisualOptions & { rate?: number } = {}) {
   const { rate = 60, ...rest } = options;
   let items: Item[] = [];
   const errors: string[] = [];
+  const write = (batch: string, model: { name: string }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook): void => void items.push({ batch, model: model.name, rows: rows.slice(), prev: prev.slice(), look: { ...look } });
   const meshes = {
     createModel: (data: ModelData) => {
       const { min, max } = data.lods[0]!.bounds;
@@ -120,9 +122,10 @@ function stage(options: VesselVisualOptions & { rate?: number } = {}) {
     },
     createBatch: (batch: string) => ({
       begin: () => void (items = items.filter((d) => d.batch !== batch)),
-      addRows: (model: { name: string }, rows: Float64Array, prev: Float64Array, _scale: number, look: InstanceLook) => void items.push({ batch, model: model.name, rows: rows.slice(), prev: prev.slice(), look: { ...look } }),
+      addRows: write.bind(null, batch),
       finish() {}, destroy() {}, stats: { instances: 0, triangles: 0, shadowTriangles: 0 },
     }),
+    createStands: standsInBatches(write),
     registerCoarseTexture() {}, isIdle: () => true, loads: () => ({ behind: 0 }),
   };
   const ctx = { defs, perf: { cpuBegin() {}, cpuEnd() {}, counter() {} } } as unknown as RenderContext;

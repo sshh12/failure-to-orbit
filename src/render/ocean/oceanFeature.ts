@@ -8,7 +8,7 @@ import { RENDER_FORMATS, type FrameContext, type RenderContext, type RenderFeatu
 import { oceanSwellHeight } from '@/core/geo/oceanSwell';
 import { quat, v3, type Vec3 } from '@/core/math';
 import { startWorker, type PageWorker } from '@/core/pageWorker';
-import { coreOf, createSceneBindings, f32ToF16, lensShiftOf, MAX_BODIES, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
+import { coreOf, createSceneBindings, f32ToF16, lensShiftOf, MAX_BODIES, SUN_LIT_FORMAT, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { longSlopeVariance, type OceanCascadeSet } from './cascades';
 import { buildFarWaves } from './farWaves';
 import { OceanFft } from './fft';
@@ -960,7 +960,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         label: 'ocean.surface',
         layout,
         vertex: { module, entryPoint: 'vs', buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }] },
-        fragment: { module, entryPoint: 'fs', targets: [{ format: RENDER_FORMATS.hdr, blend }, { format: RENDER_FORMATS.gbufferVelocity }] },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: RENDER_FORMATS.hdr, blend }, { format: RENDER_FORMATS.gbufferVelocity }, { format: SUN_LIT_FORMAT, blend, writeMask: GPUColorWrite.GREEN }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
         depthStencil: { format: RENDER_FORMATS.depth, depthWriteEnabled: true, depthCompare: 'greater-equal' },
       });
@@ -1141,7 +1141,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       for (let i = 0; i < MAX_SWELL; i++) swellPrevPhase[i] = swellPrev.ampPhase[i * 4 + 1]!;
 
       // (On the lower levels the wakes are painted half as fine, without the waves the ships make.)
-      const plain = ['low', 'medium'].includes(coreOf(ctx).quality.level('effects'));
+      const level = coreOf(ctx).quality.level('effects');
+      const plain = level === 'low' || level === 'medium';
       const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref, !plain);
       lastWetSlots = vessels.wetSlots;
       const rip = OceanVessels.rippleConstants(t);
@@ -1245,6 +1246,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         splashFoamSpread: t.splashFoamSpread,
         wakes: vf.wakes,
         aloft: vf.aloft,
+        fewRays: level === 'low',
         seaLevel: t.seaRadius - t.radius,
         waveBound,
         chopScale,

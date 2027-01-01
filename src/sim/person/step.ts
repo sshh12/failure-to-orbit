@@ -5,10 +5,11 @@
 import type { StationDef } from '@/core/contracts/form';
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/person';
+import { sameFrame } from '@/core/form/frame';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { goAfloat, HIPS, onFeet, turnBody, turnUpTo } from './afloat';
-import { fly, frameOfTheLoose, handOver, placeIn, pullAtRest, sameFrame, speedIn } from './frames';
+import { fly, frameOfTheLoose, handOver, placeIn, pullAtRest, speedIn } from './frames';
 import { headingOf, look, setUp, uprightIn } from './heading';
 import { air } from './modes/air';
 import { down, fallDown } from './modes/down';
@@ -124,9 +125,7 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
     const a = inAxes(pull);
     const weight = Math.max(0, -a.z);
     const light = weight < rules.low.below;
-    const pace = suit
-      ? { walk: suit.speed.walk, run: suit.speed.run, sprint: suit.speed.run, jump: suit.speed.jump }
-      : { walk: light ? rules.low.walk : rules.speed.walk, run: light ? rules.low.run : rules.speed.run, sprint: light ? rules.low.run : rules.speed.sprint, jump: rules.speed.jump };
+    const pace = paceOf(suit, light, rules);
     if (magnet) pace.walk = pace.run = pace.sprint = Math.min(pace.walk, BOOTED);
     const tool = p.body.tool === null ? null : world.gear(p.body.tool);
     const mayRun = !input.duck && p.timers.hurt <= 0 && p.k <= rules.sway.lean && (tool === null || tool.kind !== 'tool' || tool.runs);
@@ -188,6 +187,12 @@ const pullIn = (p: Person, f0: FrameState, f1: FrameState, g: Vec3, dt: number):
 
 /** Modes in which nothing but a floor holds a person: without weight they float. */
 const LOOSE: ReadonlySet<PersonMode> = new Set<PersonMode>(['stand', 'air', 'down', 'float']);
+
+/** How fast somebody goes as they are dressed, m/s; `light`: they weigh little here. */
+export const paceOf = (suit: SuitDef | null, light: boolean, { speed, low }: PersonRules): Stride['pace'] =>
+  suit
+    ? { walk: suit.speed.walk, run: suit.speed.run, sprint: suit.speed.run, jump: suit.speed.jump }
+    : { walk: light ? low.walk : speed.walk, run: light ? low.run : speed.run, sprint: light ? low.run : speed.sprint, jump: speed.jump };
 
 const sizeOf = (suit: SuitDef | null, { size, speed }: PersonRules, walkable: number): Size => ({ r: suit?.r ?? size.r, h: suit?.h ?? size.h, step: suit?.step ?? size.step, snap: speed.snap, walkable });
 

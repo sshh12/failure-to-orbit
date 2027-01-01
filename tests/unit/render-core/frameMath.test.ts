@@ -408,7 +408,7 @@ describe('shader library and utilities', () => {
       floats += arr ? size(arr[1]!) * Number(arr[2]) : size(t);
     }
     expect(floats).toBe(FRAME_UNIFORM_FLOATS);
-    expect(OFFSET.bodies).toBe(168);
+    expect(OFFSET.bodies).toBe(172);
     expect(OFFSET.lensShift).toBe(OFFSET.jitter + 4);
   });
   it('packs local lights: spots keep their position in endKind (old copies of the loop see a point), axis octahedral, radius in intensity.a (requests vfx-5, vehicle-pad-2)', () => {

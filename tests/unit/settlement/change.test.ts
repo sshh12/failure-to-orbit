@@ -114,9 +114,11 @@ describe('two halves', () => {
     const with4 = done(named, anchorOp(candidate(inSlotOf(named, 'hab-1', 'hab')), 'hab-1'));
     expect(diffKeys(named, with4)).toEqual(['hab', 'node-2']);
     expect(diffKeys(with4, done(with4, { op: 'lift', craft: 'hab' }))).toEqual(['hab', 'node-2']);
-    // And what stands is not made again.
+    // And what stands is not made again, a house with a tunnel to the next one either: whoever looks on would wait for it.
     const [a, b] = [bodyOf(named, make), bodyOf(with4, make)];
-    expect(b.modules.find((m) => m.craft === 'commons')!.sets[0]).toBe(a.modules.find((m) => m.craft === 'commons')!.sets[0]);
+    const others = a.modules.filter((m) => m.craft !== 'node-2');
+    expect(others.some((m) => m.sets.length > standing(named.modules.find((x) => x.craft === m.craft)!, make).sets.length)).toBe(true);
+    for (const m of others) expect(b.modules.find((x) => x.craft === m.craft)!.sets, m.craft).toBe(m.sets);
   });
 });
 

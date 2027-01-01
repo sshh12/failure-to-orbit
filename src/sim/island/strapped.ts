@@ -42,7 +42,7 @@ export const seatNow = (island: IslandImpl, { rec, part }: Strapped): FrameState
 /** The step of everybody here. False: one of them is not strapped in and still, or the clock ran on without them, and nobody was stepped. */
 export function stepStrapped(island: IslandImpl, rules: PersonRules, profile: Profile): boolean {
   if (island.replays) return false;
-  const { persons, tick: now } = island;
+  const { persons, page, tick: now } = island;
   const ins: Strapped[] = [];
   for (const s of persons) {
     const seen = seenNow(island, s);
@@ -53,8 +53,9 @@ export function stepStrapped(island: IslandImpl, rules: PersonRules, profile: Pr
   }
   for (let i = 0; i < persons.length; i++) {
     const s = persons[i]!;
-    if (stepsOf(island, s) <= 0) continue;
     const { person: p } = s;
+    // (A page is told of the others.)
+    if (stepsOf(island, s) <= 0 || (page !== null && p.account !== page)) continue;
     const { state, tick } = s.seen!;
     const at = ins[i]!;
     // (They need no ground but their craft's.)

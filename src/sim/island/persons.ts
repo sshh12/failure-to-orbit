@@ -9,27 +9,28 @@
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Person, PersonOp, PersonRules } from '@/core/contracts/person';
+import { sameFrame } from '@/core/form/frame';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { Profile } from '../control/stations';
 import { onFeet } from '../person/afloat';
 import { decodePerson } from '../person/codec';
-import { handOver, sameFrame } from '../person/frames';
+import { handOver } from '../person/frames';
 import { handsOf, heldTo, letGoOf, newHands } from '../person/hands';
 import { setUp } from '../person/heading';
 import { begin, gettingUp, letGo, partFrame, stationOf, wayIn, wayOut } from '../person/hold';
 import { fallDown, hurt, hurtBy } from '../person/modes/down';
 import { stepPerson } from '../person/step';
 import type { BodyInput, PersonEvents } from '../person/stride';
-import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
+import { findPartOfLineage, nameOfPart, samePart } from '../vessel/ids';
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
 import { tendDoors } from './doorways';
+import { moveJoint } from './drives';
 import { fetchedTo } from './fetched';
 import { handsBefore, sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
-import { driveJoint } from './joints';
 import { byId, type Rec, wake } from './members';
 import { orbitOf, railsStateAt } from './rails';
 import { emptyReport } from './report';
@@ -43,6 +44,8 @@ import { goesIn, heardAt } from './walks';
 const STEP = CONTROL_TICKS / TICKS_PER_SECOND;
 /** The ground round somebody that is kept loaded, m. */
 const GROUND_ABOUT = 50;
+/** So near to its player, m, a page walks others too: about as far as two who run at each other go before a page hears of it. */
+const MEETS = 3;
 /** People this high over the highest ground need none of it, m. */
 const HIGH = 5000;
 
@@ -144,9 +147,11 @@ export function stepPersons(island: IslandImpl): void {
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
   // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
-  const due = island.persons.filter((s) => stepsOf(island, s) > 0 || at.now(s.person.frame) === null);
-  if (due.length === 0) return;
+  const steps = island.persons.filter((s) => stepsOf(island, s) > 0 || at.now(s.person.frame) === null);
+  if (steps.length === 0) return;
   at.people = island.persons.flatMap(({ person }) => (person.mode === 'station' ? [] : [person]));
+  const due = island.page === null ? steps : steps.filter(walkedOn(island.page, island, at));
+  if (due.length === 0) return;
   at.solid();
   island.walks.anew();
   for (const s of due) {
@@ -157,6 +162,16 @@ export function stepPersons(island: IslandImpl): void {
   }
   at.own = null;
   if (island.mode === 'authoritative' && !island.replays) tendDoors(island, at, profile);
+}
+
+/**
+ * Whom a page walks: its own player, whoever is on a timed way, and who is on their feet so near that the player and they may part from
+ * each other before the server has said so. Where all the others are a page is told (src/client/net/others.ts).
+ */
+function walkedOn(page: string, island: IslandImpl, at: Surroundings): (s: Somebody) => boolean {
+  const own = onFoot(island, page)?.person;
+  const near = new Set(own === undefined ? [] : at.others(own.frame, own.p, MEETS).map((o) => o.id));
+  return ({ person: p }) => p.account === page || p.mode === 'path' || ((p.mode === 'stand' || p.mode === 'air') && near.has(p.id));
 }
 
 /** When everything of the tick is done, for the next step: another origin or another body in between takes nobody along. */
@@ -464,18 +479,20 @@ export function carryOut(island: IslandImpl, s: Somebody, way: Way): void {
 }
 
 /** Somebody sets a joint going: one of a craft at once, one of a settlement by whoever keeps it. */
-export function swing(island: IslandImpl, account: string, to: NonNullable<Way['door']>): void {
+export function swing(island: IslandImpl, account: string, to: NonNullable<Way['door']>): string | null {
   const f = around(island).find(to.key);
   if (f?.settlement) {
     (island.report.orders ??= []).push({ settlement: f.settlement.solid.id, deed: { op: 'drive', ...to, by: account } });
-    return;
+    return null;
   }
   const door: Extract<IslandInput, { kind: 'joint' }> = { kind: 'joint', tick: island.tick, accountId: account, seq: 0, ...to };
   if (f !== null && f.home !== null) {
     (island.report.atHome ??= []).push(door);
-    return;
+    return null;
   }
-  if (moveJoint(island, f?.rec ?? null, door) === null) (island.report.deeds ??= []).push(door);
+  const why = moveJoint(island, f?.rec ?? null, door);
+  if (why === null) (island.report.deeds ??= []).push(door);
+  return why;
 }
 
 /** Their own hands take hold of something in `frame`: a ladder, a rail, a timed way that leads to no seat. */
@@ -587,17 +604,4 @@ function getUp(island: IslandImpl, { person: p }: Somebody): void {
     if (rec !== null) vacated(island, rec, p.account);
   }
   if (p.mode === 'station' || p.mode === 'path' || p.mode === 'ladder') letGo(p);
-}
-
-/** The `joint` input: a joint of a craft goes where it is told, from where it is. Null, or why not. */
-export function moveJoint(island: IslandImpl, rec: Rec | null, input: Extract<IslandInput, { kind: 'joint' }>): string | null {
-  const f = around(island).find(input.key);
-  if (rec === null || f?.rec !== rec) return 'No such part';
-  const wrong = driveJoint(f.part, input.joint, input.to, island.tick);
-  // (What is followed of a replica's copy moves with it: the replica applies this too.)
-  const twin = island.shadows.get(rec)?.rec.vessel;
-  const i = twin === undefined ? -1 : findPart(twin, input.key);
-  if (wrong === null && i >= 0) driveJoint(twin!.parts[i]!, input.joint, input.to, island.tick);
-  wake(island, rec);
-  return wrong;
 }
