@@ -92,7 +92,7 @@ export function createBegin(g: GameCore): Begin {
     sounds: () => theScene().audio.loadRest(),
     reportError,
   };
-  const goingTo = (place: Place): void => arrivals.add(...placeRows(sources, place));
+  const goingTo = (place: Place): void => arrivals.goTo(...placeRows(sources, place));
   if (page) arrivals.add(...pageRows(sources));
   const onTheWay = createPlacesAhead(defs, arrivals, (pad) => placeRows(sources, { vehicleId: null, ...pad }, 'ahead'));
 
@@ -176,7 +176,7 @@ export function createBegin(g: GameCore): Begin {
       // (A player who has gone on has chosen, or is about to: what the shell's focus is on comes first then.)
       const moment = menu.leftTitle ? 'better' : 'controllable';
       const opening = menu.openingChoice();
-      if (opening) arrivals.add(...placeRows(sources, { vehicleId: opening.vehicleId, site: opening.site, pad: opening.pad }, moment));
+      if (opening) (menu.leftTitle ? arrivals.add : arrivals.goTo)(...placeRows(sources, { vehicleId: opening.vehicleId, site: opening.site, pad: opening.pad }, moment));
       menu.turntablePads().forEach((t, i) => arrivals.add(...placeRows(sources, { vehicleId: null, ...t }, i === 0 ? moment : 'better')));
     }
     const { sim, snapshot } = theScene();

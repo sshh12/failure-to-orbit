@@ -15,8 +15,10 @@
  * turns and moves under the root frame). THE BOUND, STATED: no frame's step of the eye is more than JUMP_RATIO times
  * the larger of the steps of the frames before and after it (a step of under JUMP_FLOOR_M is no jump), and the same of
  * the forward direction's angle (JUMP_FLOOR_RAD). A target that changed under a glide was a jump of k times the change
- * in one frame (k: how far the glide had come), several times its neighbours' steps beside the pad. No time is asserted:
- * the steps are those of consecutive frames, whatever their length (class gpu-shared):
+ * in one frame (k: how far the glide had come), several times its neighbours' steps beside the pad. With the full picture from
+ * the start the steps are those of consecutive frames, whatever their length. On the page as it opens the full picture is made
+ * behind the simple one meanwhile and single frames last several times as long: there a step is a jump when the camera was also
+ * that many times as fast as in the frames before and after (class gpu-shared):
  *
  *   node tools/dev/heavy.mjs --class=gpu-shared -- npx playwright test tests/browser/app/glideRetarget.spec.ts --project=functional
  *
@@ -38,6 +40,8 @@ const JUMP_FLOOR_M = 0.05;
 const JUMP_FLOOR_RAD = 0.0005;
 
 interface Sample {
+  /** The display's time of the frame, ms. */
+  t: number;
   eye: [number, number, number];
   fwd: [number, number, number];
   gliding: boolean;
@@ -64,7 +68,7 @@ async function record(page: Page): Promise<void> {
       return { x: v.x + w * tx + (y * tz - z * ty), y: v.y + w * ty + (z * tx - x * tz), z: v.z + w * tz + (x * ty - y * tx) };
     };
     const rot = (q: Q, v: V): V => rotInv({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, v);
-    const tick = (): void => {
+    const tick = (t: number): void => {
       if (!(window as unknown as { __glideRecording: boolean }).__glideRecording) return;
       const cam = window.__test!.camera!();
       const snap = window.__test!.state();
@@ -86,7 +90,7 @@ async function record(page: Page): Promise<void> {
       const fwd = rotInv(body.qFixedToRoot, rot(cam.qViewToRoot, { x: 0, y: 0, z: -1 }));
       const h = window.__menu!.hooks() as { hero: { subject: string; gliding: boolean; vehicleId: string | null; padId: string | null }; display: { padId: string } | null; cover: { phase: string } | null; stageFade?: { holding: boolean } | null };
       // (Covered: the menu's cover held AND the stage's overlay holding the kept frame over the canvas - what is seen.)
-      out.push({ eye: [eye.x, eye.y, eye.z], fwd: [fwd.x, fwd.y, fwd.z], gliding: h.hero.gliding, subject: h.hero.subject, vehicleId: h.hero.vehicleId, padId: h.display?.padId ?? h.hero.padId, covered: h.cover?.phase === 'held' && h.stageFade?.holding === true });
+      out.push({ t, eye: [eye.x, eye.y, eye.z], fwd: [fwd.x, fwd.y, fwd.z], gliding: h.hero.gliding, subject: h.hero.subject, vehicleId: h.hero.vehicleId, padId: h.display?.padId ?? h.hero.padId, covered: h.cover?.phase === 'held' && h.stageFade?.holding === true });
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -107,8 +111,8 @@ async function intoGlide(page: Page, frames: number): Promise<boolean> {
   return ((await hooks(page)).hero as { gliding: boolean }).gliding;
 }
 
-/** The steps of the eye (m) and of the forward direction (rad) between consecutive frames, and the jumps against the stated bound. */
-function judge(samples: Sample[]): { steps: number[]; turns: number[]; jumps: { frame: number; what: string; step: number; before: number; after: number }[] } {
+/** The steps of the eye (m) and of the forward direction (rad) between consecutive frames, and the jumps against the stated bound. `uneven`: a long frame may have a long step. */
+function judge(samples: Sample[], uneven: boolean): { steps: number[]; turns: number[]; jumps: { frame: number; what: string; step: number; before: number; after: number }[] } {
   const steps: number[] = [];
   const turns: number[] = [];
   for (let i = 1; i < samples.length; i++) {
@@ -119,12 +123,15 @@ function judge(samples: Sample[]): { steps: number[]; turns: number[]; jumps: { 
     turns.push(Math.acos(dot));
   }
   const jumps: { frame: number; what: string; step: number; before: number; after: number }[] = [];
+  const speeds = (xs: number[]): number[] => xs.map((x, i) => x / Math.max(samples[i + 1]!.t - samples[i]!.t, 1));
   const scan = (xs: number[], floor: number, what: string): void => {
+    const fast = speeds(xs);
     for (let i = 1; i < xs.length - 1; i++) {
       // (A step into or under the cover is not seen: the frame the cover holds is.)
       if (samples[i + 1]!.covered || samples[i]!.covered) continue;
       const s = xs[i]!;
       const near = Math.max(xs[i - 1]!, xs[i + 1]!);
+      if (uneven && fast[i]! <= JUMP_RATIO * Math.max(fast[i - 1]!, fast[i + 1]!)) continue;
       if (s > floor && s > JUMP_RATIO * near) jumps.push({ frame: i + 1, what, step: s, before: xs[i - 1]!, after: xs[i + 1]! });
     }
   };
@@ -133,8 +140,12 @@ function judge(samples: Sample[]): { steps: number[]; turns: number[]; jumps: { 
   return { steps, turns, jumps };
 }
 
-test('a menu glide whose target changes on its way (the craft, the pad) flies on from where the camera is: no frame-to-frame jump', async ({ page }) => {
-  await openPage(page, '/?mute=1', { timeoutMs: 300_000 });
+for (const { on, query, uneven } of [
+  { on: 'the page as it opens', query: '', uneven: true },
+  { on: 'the full picture', query: '&graphics=full', uneven: false },
+]) test(`a menu glide whose target changes on its way (the craft, the pad) flies on from where the camera is: no frame-to-frame jump, on ${on}`, async ({ page }) => {
+  const shot = `glide-retarget${uneven ? '-opens' : ''}`;
+  await openPage(page, `/?mute=1${query}`, { timeoutMs: 300_000 });
   await assertDiscreteGpu(page);
   await key(page, 'Enter', 'hub/play');
   // The turntables of the light and the medium class are seen whole once (each arrives under its cover, menu.ts
@@ -158,9 +169,9 @@ test('a menu glide whose target changes on its way (the craft, the pad) flies on
   await settle(page, 2);
   const after = (await hooks(page)) as unknown as { focus: string | null; hero: { vehicleId: string | null; gliding: boolean } };
   console.log(`glide-retarget: the craft changed ${craftMid ? 'while the glide was under way' : 'AFTER THE GLIDE HAD ENDED'}: ${before.focus} -> ${after.focus} (the hero's craft ${after.hero.vehicleId}, gliding ${after.hero.gliding})`);
-  await saveScreenshot(page, SHOTS, 'glide-retarget-1-craft-changed-mid-glide');
+  await saveScreenshot(page, SHOTS, `${shot}-1-craft-changed-mid-glide`);
   await heroSettled(page);
-  await saveScreenshot(page, SHOTS, 'glide-retarget-2-craft-arrived');
+  await saveScreenshot(page, SHOTS, `${shot}-2-craft-arrived`);
 
   // 2. THE CRAFT AND THE PAD CHANGE: to the Pelican again, and a third of the way into that glide down to the Albatross
   //    (heavy: another pad, never seen on this page) - its stage arrives under the cover, the camera's step to the other
@@ -172,13 +183,13 @@ test('a menu glide whose target changes on its way (the craft, the pad) flies on
   await settle(page, 2);
   const padAfter = (await hooks(page)) as unknown as { focus: string | null; display: { padId: string } | null; cover: { phase: string } | null };
   console.log(`glide-retarget: the craft and its pad changed ${padMid ? 'while the glide was under way' : 'AFTER THE GLIDE HAD ENDED'}: ${padBefore.focus} on ${padBefore.display?.padId} -> ${padAfter.focus} on ${padAfter.display?.padId} (cover ${padAfter.cover?.phase ?? 'none'})`);
-  await saveScreenshot(page, SHOTS, 'glide-retarget-3-pad-changed-mid-glide');
+  await saveScreenshot(page, SHOTS, `${shot}-3-pad-changed-mid-glide`);
   await heroSettled(page);
-  await saveScreenshot(page, SHOTS, 'glide-retarget-4-pad-arrived');
+  await saveScreenshot(page, SHOTS, `${shot}-4-pad-arrived`);
   const samples = await stop(page);
   const fades = ((await page.evaluate(() => (window.__menu!.hooks() as { stageFade?: { fades: number } | null }).stageFade?.fades ?? 0)) as number) - fades0;
 
-  const j = judge(samples);
+  const j = judge(samples, uneven);
   const changes = samples.flatMap((s, i) => (i > 0 && (s.vehicleId !== samples[i - 1]!.vehicleId || s.padId !== samples[i - 1]!.padId || s.subject !== samples[i - 1]!.subject) ? [i] : []));
   for (const c of changes) {
     const w = (xs: number[]): string => xs.slice(Math.max(0, c - 4), c + 4).map((x) => x.toFixed(x < 1 ? 3 : 1)).join(' ');
@@ -187,7 +198,7 @@ test('a menu glide whose target changes on its way (the craft, the pad) flies on
   console.log(`glide-retarget: ${samples.length} frames, the largest eye step ${Math.max(...j.steps).toFixed(1)} m, the largest turn ${Math.max(...j.turns).toFixed(4)} rad; jumps over the bound (${JUMP_RATIO} x the neighbours'): ${j.jumps.length === 0 ? 'none' : j.jumps.map((x) => `frame ${x.frame} ${x.what} ${x.step.toFixed(3)} between ${x.before.toFixed(3)} and ${x.after.toFixed(3)}`).join('; ')}`);
   const out = path.resolve('out', 'app-integration-1');
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, 'glide-retarget.json'), JSON.stringify({ when: new Date().toISOString(), bound: { ratio: JUMP_RATIO, floorM: JUMP_FLOOR_M, floorRad: JUMP_FLOOR_RAD }, craftMid, padMid, changes, jumps: j.jumps, samples }, null, 1));
+  fs.writeFileSync(path.join(out, `${shot}.json`), JSON.stringify({ when: new Date().toISOString(), bound: { ratio: JUMP_RATIO, floorM: JUMP_FLOOR_M, floorRad: JUMP_FLOOR_RAD }, craftMid, padMid, changes, jumps: j.jumps, samples }, null, 1));
 
   const covered = samples.filter((s) => s.covered).length;
   console.log(`glide-retarget: frames under the cover ${covered}; the stage's fades meanwhile ${fades}`);

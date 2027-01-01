@@ -28,6 +28,7 @@ import { AIR_DAMPING, AIR_FORCE, AIR_TORQUE, type AirMotion } from '../air/airfr
 import { airOnVessel, heightFelt } from '../air/vesselAir';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
+import { carryLoads } from '../modules/latch';
 import { sound } from '../vessel/leaves';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
 import { hangRuns, leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
@@ -690,6 +691,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   vessel.stepCount++;
   processPending(vessel, dt, ctx);
   if (vessel.destroyed || vessel.parts.length === 0) return ctx;
+  carryLoads(vessel, env.ut);
   const st = structureOf(vessel);
   // The state ordered like the structure is written by the step alone: a block a read made is the vessel's from here.
   adoptCarried(vessel, st);

@@ -304,10 +304,15 @@ export type IslandInput =
   | (InputBase & { kind: 'flow'; drop: number })
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
   | (InputBase & { kind: 'person'; account: string; op: PersonOp })
-  /** The same of a joint of a craft: it moves to `to`. */
-  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number })
+  /**
+   * The same of a joint of a craft: it moves to `to`. `met`: something is in the way of one that is going there, so it comes to rest, as
+   * it can ('halt') or dead where it is ('stop'); or what it stood waiting for is so, and it goes on ('go').
+   */
+  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number; met?: 'halt' | 'stop' | 'go' })
   /** And of a vehicle that lay on its side or its roof: hands turn it over onto its wheels. */
-  | (InputBase & { kind: 'upright'; key: PartKey });
+  | (InputBase & { kind: 'upright'; key: PartKey })
+  /** A latch of a craft closes on a part, which with all that it is one craft with becomes a load of the vessel, or lets go of what it holds (`load` null). */
+  | (InputBase & { kind: 'latch'; key: PartKey; latch: string; load: PartKey | null });
 
 /**
  * The account of the input an island's own call makes (`Island.settle`, `Island.setClearing`): such an input is applied at once where the island stands, before anything queued for that tick
@@ -380,6 +385,7 @@ export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputRepl
   person: { replica: 'apply', steps: 'always', what: 'what came of what somebody did' },
   joint: { replica: 'apply', steps: 'always', what: 'where a joint of a craft goes' },
   upright: { replica: 'apply', steps: 'always', what: 'how long hands still turn a vehicle over, which is awake for it' },
+  latch: { replica: 'apply', steps: 'always', what: 'what a latch holds' },
   fixture: { replica: 'apply', steps: 'always', what: 'the settlements near the island and their revisions' },
   fixtureState: { replica: 'apply', steps: 'always', what: 'the doors and lifts of a settlement near the island' },
   flow: { replica: 'apply', steps: 'always', what: 'the pumps that run' },
@@ -630,7 +636,7 @@ export interface AdvanceReport {
    * WHAT CAME OF WHAT PEOPLE DID, judged and done here already, each stamped with the tick it holds from: for the journal and for the
    * replicas, who apply it and judge nothing. Absent when nobody did anything, and in predict mode.
    */
-  deeds?: Extract<IslandInput, { kind: 'person' | 'joint' | 'upright' }>[];
+  deeds?: Extract<IslandInput, { kind: 'person' | 'joint' | 'upright' | 'latch' }>[];
   /**
    * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF SETTLEMENTS, judged already, for whoever keeps those. Nothing of it is applied
    * here: it comes back as the state of the settlement (the `fixtureState` input). Absent when nobody did anything, and in predict mode.
