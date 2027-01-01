@@ -57,15 +57,21 @@ export class Seat implements Seated {
 
   get station(): StationRuntime | null {
     const vessel = this.#island.rec(this.vesselId)?.vessel;
-    if (vessel === undefined) return this.#last;
+    return vessel === undefined ? this.#last : this.stationIn(vessel);
+  }
+  /** The same for who has its vessel at hand already. */
+  stationIn(vessel: Vessel): StationRuntime | null {
     const part = this.partIn(vessel);
     return (this.#last = part === null || this.item === null ? null : stationOn(part, this.item));
   }
 
   /** The profile with its numbers. */
   get flown(): Profile | null {
-    const s = this.station;
-    return s === null ? null : (profileNumbered(this.#island, s.controls.profile) ?? null);
+    return this.flownAt(this.station);
+  }
+  /** The same for who has the station at hand already: to look for it goes through the vessel. */
+  flownAt(station: StationRuntime | null): Profile | null {
+    return station === null ? null : (profileNumbered(this.#island, station.controls.profile) ?? null);
   }
 
   /** The craft is flown from here, when the helm is given to who sits here. */
@@ -93,10 +99,12 @@ export class Seat implements Seated {
 
   /** Where the law of the station itself points the nose: it goes before what the instruments hold it to. */
   get steered(): Vec3 | null {
-    const s = this.station;
-    const p = this.profile;
-    const i = p?.channels.findIndex((c) => c.range === 'dir') ?? -1;
-    return i < 0 || s!.applied[i] === s!.controls.values[i] ? null : holdOf(p!, s!.applied);
+    return this.steeredAt(this.station);
+  }
+  steeredAt(s: StationRuntime | null): Vec3 | null {
+    const p = this.flownAt(s);
+    const i = p === null ? -1 : p.direction;
+    return i < 0 || s!.applied[i] === s!.controls.values[i] ? null : holdOf(p!.def, s!.applied);
   }
 
   get hand(): { controls: ControlInputs; sasHold: Vec3 | null } {
@@ -278,9 +286,9 @@ function controlPointIn(island: IslandImpl, rec: Rec, seat: Seat): string | null
 /** What a member is steered with: what the station at its helm answers, or everything at rest. */
 export function controlsOf(island: IslandImpl, rec: Rec): ControlInputs {
   const seat = seatFor(island, rec);
-  const station = seat?.station ?? null;
-  const profile = seat?.profile ?? null;
-  return station === null || profile === null ? NEUTRAL_CONTROLS : leversOf(profile, station.applied);
+  const station = seat?.stationIn(rec.vessel) ?? null;
+  const profile = seat?.flownAt(station) ?? null;
+  return profile === null ? NEUTRAL_CONTROLS : leversOf(profile.def, station!.applied);
 }
 
 const listening = new WeakMap<PartDef, boolean>();
@@ -530,7 +538,7 @@ export function sasHoldDirection(island: IslandImpl, rec: Rec, seat: Seat, ut: n
 
 export function updateSasHold(island: IslandImpl, rec: Rec, seat: Seat): void {
   const v = rec.vessel;
-  if (!v.sas.enabled || (v.sas.mode === 'stability' && seat.steered === null)) {
+  if (!v.sas.enabled || (v.sas.mode === 'stability' && seat.steeredAt(seat.stationIn(v)) === null)) {
     if (v.sas.holdDir !== null) setSasHoldDirection(v, null);
     return;
   }

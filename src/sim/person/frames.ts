@@ -41,6 +41,31 @@ export function fly(p: Vec3, v: Vec3, a: FrameState, b: FrameState, gravity: Vec
   return { p: p1, v: v3.sub(v1, v3.cross(b.w, p1)) };
 }
 
+/**
+ * The same of what is let go at rest at `p`, as what pulls it through the frame, m/s^2; `gravity` at a place in island axes, at the
+ * beginning of the step or at its end. Every sum is taken as `fly` takes it, to the last bit, and each turn once: this is asked of
+ * everybody who sits in something, thirty times a second.
+ */
+export function pullAtRest(p: Vec3, a: FrameState, b: FrameState, gravity: (at: Vec3, end: boolean) => Vec3, dt: number): Vec3 {
+  const arm = quat.rotate(a.r, p);
+  const round = quat.rotate(a.r, v3.cross(a.w, p));
+  const ux = a.v.x + round.x;
+  const uy = a.v.y + round.y;
+  const uz = a.v.z + round.z;
+  const at = { x: a.o.x + arm.x, y: a.o.y + arm.y, z: a.o.z + arm.z };
+  const g0 = gravity(at, false);
+  const g1 = gravity({ x: at.x + ux * dt, y: at.y + uy * dt, z: at.z + uz * dt }, true);
+  const gx = (g0.x + g1.x) * 0.5;
+  const gy = (g0.y + g1.y) * 0.5;
+  const gz = (g0.z + g1.z) * 0.5;
+  const half = (dt * dt) / 2;
+  const to = quat.rotateInv(b.r, { x: arm.x + (ux * dt + gx * half - (b.o.x - a.o.x)), y: arm.y + (uy * dt + gy * half - (b.o.y - a.o.y)), z: arm.z + (uz * dt + gz * half - (b.o.z - a.o.z)) });
+  const v = quat.rotateInv(b.r, { x: ux + gx * dt - b.v.x, y: uy + gy * dt - b.v.y, z: uz + gz * dt - b.v.z });
+  const { w } = b;
+  const per = 1 / dt;
+  return { x: (v.x - (w.y * to.z - w.z * to.y)) * per, y: (v.y - (w.z * to.x - w.x * to.z)) * per, z: (v.z - (w.x * to.y - w.y * to.x)) * per };
+}
+
 /** Put a person into another frame at one instant. Nothing moves: place, velocity, up and look are the same directions in space. */
 export function handOver(p: Person, to: FrameRef, from: FrameState, into: FrameState): void {
   const place = placeIn(from, p.p);

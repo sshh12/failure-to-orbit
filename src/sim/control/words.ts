@@ -59,7 +59,10 @@ const places = new WeakMap<ControlProfile, Readonly<Record<Lever, number>>>();
 /** Which channel of a profile is which lever; -1: none. */
 function placesIn(profile: ControlProfile): Readonly<Record<Lever, number>> {
   let known = places.get(profile);
-  if (known === undefined) places.set(profile, (known = Object.fromEntries(LEVERS.map((lever) => [lever, profile.channels.findIndex((c) => c.id === lever)])) as Record<Lever, number>));
+  if (known === undefined) {
+    const at = (lever: Lever): number => profile.channels.findIndex((c) => c.id === lever);
+    places.set(profile, (known = { throttle: at('throttle'), pitch: at('pitch'), yaw: at('yaw'), roll: at('roll'), slideX: at('slideX'), slideY: at('slideY'), slideZ: at('slideZ') }));
+  }
   return known;
 }
 

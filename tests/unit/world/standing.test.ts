@@ -221,6 +221,26 @@ describe('what stands about', () => {
     expect(p.asked).toHaveLength(1);
   });
 
+  it('who has been far away finds on the way down, at every moment, what a page finds that has just opened there: what was brought home meanwhile, and not what was taken', () => {
+    const l = lab();
+    const p = page(l);
+    l.slots.set('dinghy-1/0', { entry: 'dinghy-1', k: 0, n: 0, state: 'away', sinceUpMs: 0 });
+    for (const ut of [1000, 1001]) expect(p.names(snapshot(ut, { up: 3e6 }))).toEqual([]);
+    l.slots.set('dinghy-1/0', { entry: 'dinghy-1', k: 0, n: 4, state: 'home', sinceUpMs: 0 });
+    l.slots.set('hopper-1/0', { entry: 'hopper-1', k: 0, n: 0, state: 'out', sinceUpMs: 0 });
+    const counts = new Set<number>();
+    for (let i = 0; i <= 200; i++) {
+      const s = snapshot(1004 + i / 30, { up: 3e6 * (100 / 3e6) ** (i / 200) });
+      const things = p.standing.at(s);
+      expect(things, `step ${i}`).toEqual(page(l).standing.at(s));
+      counts.add(things.length);
+    }
+    expect(p.names(snapshot(1020))).toEqual([...ALL.filter((id) => !['dinghy-1#0', 'hopper-1#0'].includes(id)), 'dinghy-1#4'].sort());
+    expect(counts.size, 'one came into sight after the other').toBeGreaterThan(3);
+    l.slots.set('hopper-1/0', { entry: 'hopper-1', k: 0, n: 3, state: 'home', sinceUpMs: 0 });
+    expect(p.names(snapshot(1020.1)), 'brought home while they look on').toContain('hopper-1#3');
+  });
+
   it('whoever practises alone has them too, where the formula of the world has them', async () => {
     const defs = await library();
     const sim = createLocalSession(defs, Object.values(defs.scenarios).find((x) => x.start.kind === 'pad')!.id, { terrain: flatTerrain(defs) });

@@ -173,7 +173,7 @@ export function personMoved(u: UniverseCore, id: PersonId, tick: number, now: Pe
   if (!rec) return false;
   const { doc } = rec;
   const turned = !sameFrame(doc.frame, now.frame);
-  if (!turned && (u.up - doc.upMs < EVERY_MS || v3.dist(doc.p, now.p) <= MOVED)) return false;
+  if (!turned && (v3.dist(doc.p, now.p) <= MOVED || u.up - doc.upMs < EVERY_MS)) return false;
   personIs(u, id, tick, now);
   return true;
 }

@@ -353,6 +353,10 @@ export function reportFar(host: HostImpl, clockId: string, tick: number): void {
   const clock = host.u.clocks.get(clockId);
   if (!far || !clock) return;
   host.unwrittenFars.add(clockId);
+  // (At most control ticks there is none, and nothing to put in order.)
+  let any = false;
+  for (const id of clock.vessels) if (host.u.vessels.get(id)?.status === 'reduced') any = true;
+  if (!any) return;
   for (const id of [...clock.vessels].sort(byId)) {
     const row = host.u.vessels.get(id);
     if (!row || row.status !== 'reduced') continue;

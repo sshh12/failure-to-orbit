@@ -28,15 +28,19 @@ export function deedsDone(host: HostImpl, h: HostedIsland, report: AdvanceReport
       if (op.op === 'station' && host.u.carriers.of(op.key.craft) === null) takeUp(host, h, op.key.craft, account, null);
     }
   }
-  for (const joint of report.atHome ?? []) {
-    takeUp(host, h, joint.key.craft, joint.accountId, () => {
-      const receipt = giveInput(host, h, { ...joint, tick: h.island.tick });
-      if (receipt.report) absorb(host, h, receipt.report);
-    });
+  if (report.atHome !== undefined) {
+    for (const joint of report.atHome) {
+      takeUp(host, h, joint.key.craft, joint.accountId, () => {
+        const receipt = giveInput(host, h, { ...joint, tick: h.island.tick });
+        if (receipt.report) absorb(host, h, receipt.report);
+      });
+    }
   }
-  if (h.island.persons.length === 0) return;
+  const { persons, tick } = h.island;
+  if (persons.length === 0) return;
   seatsAgree(host, h);
-  for (const { person } of h.island.persons) host.u.holder.personAt(h.id, person, h.island.tick, false, epochOf(host, h.id));
+  const epoch = epochOf(host, h.id);
+  for (const { person } of persons) host.u.holder.personAt(h.id, person, tick, false, epoch);
 }
 
 /** An island made again from its journal has its people where their records have them. */

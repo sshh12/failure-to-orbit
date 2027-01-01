@@ -8,7 +8,7 @@ import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { goAfloat, HIPS, onFeet, turnBody, turnUpTo } from './afloat';
-import { fly, frameOfTheLoose, handOver, placeIn, sameFrame, speedIn } from './frames';
+import { fly, frameOfTheLoose, handOver, placeIn, pullAtRest, sameFrame, speedIn } from './frames';
 import { headingOf, look, setUp, uprightIn } from './heading';
 import { air } from './modes/air';
 import { down, fallDown } from './modes/down';
@@ -167,13 +167,13 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
 }
 
 /**
- * The same step for somebody in a seat that is there at both its ends: `f0` and `f1`, the frame of the part. They are carried, so it asks for
- * nothing that is about them. `seat` null: the part states no places for its crew.
+ * The same step for somebody who sits still in a seat that is there at both its ends: `f0` and `f1`, the frame of the part. They are carried,
+ * so it asks for nothing that is about them. `seat` null: the part states no places for its crew.
  */
-export function stepSeated(p: Person, input: Pick<BodyInput, 'turn' | 'tilt'>, seat: StationDef | null, f0: FrameState, f1: FrameState, gravity: PersonWorld['gravity'], rules: PersonRules, dt: number): void {
+export function stepSeated(p: Person, input: Pick<BodyInput, 'turn' | 'tilt'>, seat: StationDef | null, f0: FrameState, f1: FrameState, gravity: Parameters<typeof pullAtRest>[3], rules: PersonRules, dt: number): void {
   look(p, input.turn, input.tilt);
   recover(p, dt);
-  sway(p, pullIn(p, f0, f1, meanGravity(p, f0, { gravity }, dt), dt), rules, dt);
+  sway(p, pullAtRest(p.p, f0, f1, gravity, dt), rules, dt);
   sit(p, seat);
 }
 
@@ -204,7 +204,7 @@ function magnetUnder(p: Person, world: PersonWorld, rules: PersonRules, f1: Fram
 }
 
 /** Mean over the step of what gravity does to somebody carried on at their speed. */
-function meanGravity(p: Person, f0: FrameState, world: Pick<PersonWorld, 'gravity'>, dt: number): Vec3 {
+function meanGravity(p: Person, f0: FrameState, world: PersonWorld, dt: number): Vec3 {
   const x0 = placeIn(f0, p.p);
   return v3.scale(v3.add(world.gravity(x0, -12), world.gravity(v3.addScaled(x0, speedIn(f0, p.p, p.v), dt), 4)), 0.5);
 }

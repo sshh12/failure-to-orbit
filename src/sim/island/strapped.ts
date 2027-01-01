@@ -39,26 +39,28 @@ export function strappedIn(island: IslandImpl, { person: { account, mode, hold, 
 
 export const seatNow = (island: IslandImpl, { rec, part }: Strapped): FrameState => aboard(island, rec, { p: part.pos, q: part.rot });
 
-/** The step of everybody here. False: one of them is not strapped in, or the clock ran on without them, and nobody was stepped. */
+/** The step of everybody here. False: one of them is not strapped in and still, or the clock ran on without them, and nobody was stepped. */
 export function stepStrapped(island: IslandImpl, rules: PersonRules, profile: Profile): boolean {
   if (island.replays) return false;
+  const { persons, tick: now } = island;
   const ins: Strapped[] = [];
-  for (const s of island.persons) {
+  for (const s of persons) {
     const seen = seenNow(island, s);
-    const at = seen === null || island.tick - seen.tick > CONTROL_TICKS || s.person.body.hurt >= 1 ? null : strappedIn(island, s);
+    const { body, v } = s.person;
+    const at = seen === null || now - seen.tick > CONTROL_TICKS || body.hurt >= 1 || v.x !== 0 || v.y !== 0 || v.z !== 0 ? null : strappedIn(island, s);
     if (at === null) return false;
     ins.push(at);
   }
-  island.persons.forEach((s, i) => {
-    if (stepsOf(island, s) <= 0) return;
+  for (let i = 0; i < persons.length; i++) {
+    const s = persons[i]!;
+    if (stepsOf(island, s) <= 0) continue;
     const { person: p } = s;
     const { state, tick } = s.seen!;
     const at = ins[i]!;
     // (They need no ground but their craft's.)
     giveGroundBack(island, p.account);
-    const pull = (x: Parameters<typeof pullAt>[1], sub: number): ReturnType<typeof pullAt> => pullAt(island, x, sub < 0 ? tick : island.tick);
-    stepSeated(p, headOf(profile.def, p.values, head), stationOf(at.part.def.form ?? null, p.hold!.item), state, seatNow(island, at), pull, rules, (island.tick - tick) / TICKS_PER_SECOND);
+    stepSeated(p, headOf(profile.def, p.values, head), stationOf(at.part.def.form ?? null, p.hold!.item), state, seatNow(island, at), (x, end) => pullAt(island, x, end ? now : tick), rules, (now - tick) / TICKS_PER_SECOND);
     s.seen = null;
-  });
+  }
   return true;
 }
