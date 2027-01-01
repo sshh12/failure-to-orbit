@@ -45,6 +45,8 @@ export interface SceneReport {
   cut: 'loading' | 'hidden' | 'lost' | 'cancelled' | 'failed' | null;
   /** Seconds until everything of it was there; null: something was still missing when it was measured. */
   loaded: number | null;
+  /** What that was, by the name of the renderer's part. */
+  missing: string[];
   /** Seconds measured, and the frames in them. */
   seconds: number;
   frames: number;
@@ -178,6 +180,7 @@ const scene = shape<SceneReport>({
   id: like(BATCH),
   cut: orNull(one('loading', 'hidden', 'lost', 'cancelled', 'failed')),
   loaded: orNull(num(0, 3600)),
+  missing: list(text(48), 8),
   seconds: num(0, 3600),
   frames: count,
   frame: spreadOf,
@@ -287,6 +290,7 @@ export const emptyScene = (id: string, cut: SceneReport['cut'] = null): SceneRep
   id,
   cut,
   loaded: null,
+  missing: [],
   seconds: 0,
   frames: 0,
   frame: [0, 0, 0, 0],

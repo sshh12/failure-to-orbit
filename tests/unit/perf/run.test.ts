@@ -1,4 +1,5 @@
 /** The run of the performance test over a device that is made up: what it plays, when it stops, and what it leaves behind. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { emptyScene, readReport, spread, type PerfReport } from '@/core/perf/report';
 import { runPerformance, type PerfHost, type Setting } from '@/perf/run';
@@ -18,10 +19,12 @@ const TABLE: SceneTable = {
     { id: 'town', name: 'A town', scenario: 'x', others: true },
   ],
 };
+/** The scenes the game comes with. */
+const SHIPPED = JSON.parse(readFileSync('data/defs/perf/scenes.json', 'utf8')) as SceneTable;
 const OWN: Setting = { renderer: 'full', setting: 'high' };
 
 /** A device whose frames take `ms`, on a clock of its own. */
-function device(o: { ms?: (row: SceneRow) => number; loadS?: (row: SceneRow) => number; others?: Setting[] } = {}) {
+function device(o: { ms?: (row: SceneRow) => number; loadS?: (row: SceneRow) => number; settledS?: number; others?: Setting[] } = {}) {
   let now = 0;
   let away = 0;
   let lost = false;
@@ -39,7 +42,7 @@ function device(o: { ms?: (row: SceneRow) => number; loadS?: (row: SceneRow) => 
       now += frameMs();
       onFrame();
     },
-    settled: () => now > 500,
+    settled: () => now > (o.settledS ?? 0.5) * 1000,
     device: () => perfReport(1).device,
     load: () => ({ picture: 400 }),
     line: () => 20,
@@ -54,13 +57,13 @@ function device(o: { ms?: (row: SceneRow) => number; loadS?: (row: SceneRow) => 
       if (r) row = r;
       at = now;
     },
-    ready: () => now - at >= (o.loadS?.(row) ?? 0.5) * 1000,
+    missing: () => (now - at >= (o.loadS?.(row) ?? 0.5) * 1000 ? [] : ['terrain']),
     go: () => undefined,
     pipelines: () => [3, 40, 20],
     measure() {
       const from = now;
       const ms = frameMs();
-      const { id: _id, cut: _cut, loaded: _loaded, seconds: _seconds, pipelines: _pipelines, ...nothing } = emptyScene('x');
+      const { id: _id, cut: _cut, loaded: _loaded, missing: _missing, seconds: _seconds, pipelines: _pipelines, ...nothing } = emptyScene('x');
       return { stop: async () => ({ ...nothing, frames: Math.round((now - from) / ms), frame: spread([ms]) }) };
     },
     lost: () => lost,
@@ -109,13 +112,59 @@ describe('a performance test', () => {
   it('does not wait for ever for what does not arrive: it says what was missing, and leaves out what there is no time for', async () => {
     const d = device({ loadS: () => 1e6 });
     const r = await play(d, { report: fresh() });
-    expect(r.rounds[0]!.scenes.every((s) => s.cut === 'loading' && s.loaded === null && s.frames > 0)).toBe(true);
+    expect(r.rounds[0]!.scenes.every((s) => s.cut === 'loading' && s.loaded === null && s.missing.join() === 'terrain' && s.frames > 0)).toBe(true);
     const many: SceneTable = { ...TABLE, scenes: Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, name: 'x', scenario: 'x' })) };
     const e = device({ loadS: () => 1e6 });
     const long = await runPerformance(e.host, many, fresh(), { others: false, stop: new AbortController().signal });
     expect(long.ended).toBe('time');
     expect(long.rounds[0]!.again).not.toBeNull();
     expect(e.now()).toBeLessThan((PACE.totalS + 2 * 20) * 1000);
+  });
+
+  it('gives its scenes their whole time however long the page took to load, and a slow line every scene of the short version', async () => {
+    const some = (r: PerfReport): unknown => [ids(r), r.rounds[0]!.again?.id];
+    const shortOnes = SHIPPED.scenes.filter((x) => x.short).map((x) => x.id);
+    for (const short of [true, false]) {
+      const late = device({ settledS: 110, loadS: () => 8 });
+      expect(some(await runPerformance(late.host, SHIPPED, fresh({ short }), { others: false, stop: new AbortController().signal }))).toEqual([short ? shortOnes : SHIPPED.scenes.map((x) => x.id), 'menu']);
+    }
+    const slow = device({ ms: () => 50, loadS: () => 1e6 });
+    const r = await runPerformance(slow.host, { ...SHIPPED, whole: { ...SHIPPED.whole, totalS: 90 } }, fresh(), { others: false, stop: new AbortController().signal });
+    expect(r).toMatchObject({ short: false, ended: 'time' });
+    expect(ids(r)).toEqual(expect.arrayContaining(shortOnes));
+    expect(ids(r).length).toBeGreaterThan(shortOnes.length);
+    expect(r.rounds[0]!.again).not.toBeNull();
+    expect(slow.now()).toBeLessThan((90 + 3 * 30) * 1000);
+  });
+
+  it('does not wait for a ground that does not come: not when the player cancels, and not for longer than a scene may load', async () => {
+    for (const cancel of [true, false]) {
+      const d = device();
+      const { place } = d.host;
+      let waitsFrom = 0;
+      d.host.place = (row) => {
+        if (row?.id !== 'sea') return place(row);
+        waitsFrom = d.now();
+        return new Promise(() => undefined);
+      };
+      const stop = new AbortController();
+      if (cancel) d.when(() => void (waitsFrom > 0 && d.now() - waitsFrom > 2000 && stop.abort()));
+      const r = await play(d, { stop: stop.signal });
+      const sea = r.rounds[0]!.scenes.find((s) => s.id === 'sea')!;
+      expect(sea).toMatchObject({ cut: cancel ? 'cancelled' : 'loading', frames: 0, loaded: null });
+      expect(r.ended).toBe(cancel ? 'cancelled' : 'whole');
+      expect(ids(r).at(-1)).toBe(cancel ? 'sea' : 'town');
+      if (cancel) expect(d.now() - waitsFrom).toBeLessThan(2100);
+      expect(d.seen.placed.at(-1)).toBeNull();
+    }
+  });
+
+  it('comes to its end when the player\'s own renderer does not come back', async () => {
+    const d = device();
+    const { use } = d.host;
+    d.host.use = (s) => (s === null ? new Promise(() => undefined) : use(s));
+    const r = await play(d, { others: true });
+    expect(r).toMatchObject({ ended: 'whole', at: null, said: ["back to the player's setting: it took too long to start"] });
   });
 
   it('stops within a frame when the player cancels, in a scene or while the graphics change, and everything is put back', async () => {

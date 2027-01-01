@@ -17,7 +17,7 @@ export interface Setting {
 }
 
 /** What was measured between `measure` and its end. */
-export type Measured = Omit<SceneReport, 'id' | 'cut' | 'loaded' | 'seconds' | 'pipelines'>;
+export type Measured = Omit<SceneReport, 'id' | 'cut' | 'loaded' | 'missing' | 'seconds' | 'pipelines'>;
 
 export interface PerfHost {
   /** The page's clock, ms, and how much of it the page was not on the screen. */
@@ -34,10 +34,10 @@ export interface PerfHost {
   others(): Setting[];
   /** Draw with another setting, without keeping it; null: the player's own. A later call takes the place of one under way. */
   use(setting: Setting | null): Promise<void>;
-  /** Put a scene in place of the game's, its ship held; null: the game's own again. */
+  /** Put a scene in place of the game's, its ship held; null: the game's own again. A later call takes the place of one under way, which then puts nothing there. */
   place(row: SceneRow | null): Promise<void>;
-  /** Everything of the scene is there, its light settled. */
-  ready(): boolean;
+  /** What of the scene is still on its way, by name; empty: everything is there, its light settled. */
+  missing(): string[];
   /** The ship flies. */
   go(): void;
   /** Programs built for the graphics card since the last `place`, or since the change of setting before it. */
@@ -58,10 +58,15 @@ const CALM = 8;
 const REGAIN_S = 15;
 /** Another renderer that is not there after so long is left out, s. */
 const CHANGE_MOST_S = 120;
+/** A renderer that was on its way and is no longer wanted is out of the way after so long, s. */
+const OVERTAKE_S = 15;
 /** A page out of sight for so long is not coming back for this, s. */
 const AWAY_MOST_S = 300;
 /** A scene that is to be measured for some seconds is given up after so many times as long. */
 const DRAG = 4;
+
+/** Names of what is still on its way that a scene tells. */
+const MISSING_MOST = 8;
 
 const words = (e: unknown): string => plainText(e instanceof Error ? e.message : String(e), 180);
 
@@ -82,6 +87,18 @@ export async function runPerformance(host: PerfHost, table: SceneTable, report: 
     for (const end = clock() + most; clock() < end && goesOn(); await host.frame()) if (so()) return true;
     return false;
   };
+  /** Whether `work` came to its end within so many seconds; throws what it threw. What comes of it later is for nobody. */
+  const within = async (work: Promise<void>, most: number, goesOn?: () => boolean): Promise<boolean> => {
+    let end: { threw: unknown } | 'there' | null = null;
+    work.then(
+      () => (end = 'there'),
+      (e: unknown) => (end = { threw: e }),
+    );
+    await until(() => end !== null, most, goesOn);
+    const ended = end as { threw: unknown } | 'there' | null;
+    if (ended !== null && ended !== 'there') throw ended.threw;
+    return ended !== null;
+  };
 
   let pace: Pace = report.short ? table.short : table.whole;
   let changed = false;
@@ -94,11 +111,13 @@ export async function runPerformance(host: PerfHost, table: SceneTable, report: 
     const scene = emptyScene(row.id);
     const cut = (): SceneReport['cut'] => (o.stop.aborted ? 'cancelled' : host.lost() ? 'lost' : 'hidden');
     try {
-      await host.place(row.scenario === undefined ? null : row);
       const from = clock();
+      // (The ground under a ship comes over the line: a slow one has the whole time for it, and again for what the picture wants.)
+      if (!(await within(host.place(row.scenario === undefined ? null : row), pace.loadS))) return { ...scene, cut: over() ? cut() : 'loading', missing: ['the ship and its ground'], pipelines: host.pipelines() };
       let calm = 0;
-      const there = await until(() => (calm = host.ready() ? calm + 1 : 0) >= CALM, pace.loadS);
+      const there = await until(() => (calm = host.missing().length === 0 ? calm + 1 : 0) >= CALM, pace.loadS);
       if (there) scene.loaded = tenth(clock() - from);
+      else scene.missing = host.missing().slice(0, MISSING_MOST).map((x) => plainText(x, 48));
       host.go();
       await until(() => false, pace.settleS);
       if (over()) return { ...scene, cut: cut(), pipelines: host.pipelines() };
@@ -119,12 +138,17 @@ export async function runPerformance(host: PerfHost, table: SceneTable, report: 
 
   const round = async (setting: Setting, rows: readonly SceneRow[], first: boolean): Promise<void> => {
     const r: RoundReport = { ...setting, own: first, scenes: [], again: null };
+    const from = clock();
     report.rounds.push(r);
     let left = [...rows];
     while (left.length > 0 && !over()) {
-      if (r.scenes.length > 0 && clock() > pace.totalS) {
-        report.ended = 'time';
-        break;
+      if (r.scenes.length > 0 && clock() - from > pace.totalS) {
+        // (What the short version plays is played by every device: it is what they are compared by.)
+        const stay = left.filter((x) => first && x.short);
+        if (stay.length < left.length) report.ended = 'time';
+        of -= left.length - stay.length;
+        left = stay;
+        if (left.length === 0) break;
       }
       const scene = await measured(left.shift()!);
       r.scenes.push(scene);
@@ -145,7 +169,7 @@ export async function runPerformance(host: PerfHost, table: SceneTable, report: 
     keep('waiting for the page to finish loading');
     host.tell({ done: 0, of, text: 'Waiting for the game to finish loading' });
     // (A renderer that is still on its way stays away while the one on the screen is measured.)
-    if (!(await until(() => host.settled(), SETTLE_MOST_S))) await host.use(null);
+    if (!(await until(() => host.settled(), SETTLE_MOST_S)) && !over()) await within(host.use(null), OVERTAKE_S);
     const start = host.current();
     report.device = host.device();
     report.load = host.load();
@@ -163,18 +187,16 @@ export async function runPerformance(host: PerfHost, table: SceneTable, report: 
       keep(`changing to ${setting.renderer} ${setting.setting}`);
       await host.place(null);
       changed = true;
-      const change: { there: boolean; why: string | null } = { there: false, why: null };
-      void host.use(setting).then(
-        () => (change.there = true),
-        (e: unknown) => (change.why = words(e)),
-      );
-      await until(() => change.there || change.why !== null, CHANGE_MOST_S);
-      if (!change.there) {
-        if (!over()) say(report, `${setting.renderer} ${setting.setting}: ${change.why ?? 'it took too long to start'}`);
+      let why = 'it took too long to start';
+      const there = await within(host.use(setting), CHANGE_MOST_S).catch((e: unknown) => {
+        why = words(e);
+        return false;
+      });
+      if (!there) {
+        if (!over()) say(report, `${setting.renderer} ${setting.setting}: ${why}`);
         continue;
       }
-      // (Each setting has the clock of a round to itself.)
-      pace = { ...pace, totalS: clock() + table.short.totalS };
+      pace = { ...pace, totalS: table.short.totalS };
       if (!over()) await round(setting, few, false);
     }
     report.ended = o.stop.aborted ? 'cancelled' : over() ? 'broken' : (report.ended ?? 'whole');
@@ -190,7 +212,10 @@ export async function runPerformance(host: PerfHost, table: SceneTable, report: 
   // (Whatever it was that ended the test: the player's picture is what comes back.)
   await host.place(null).catch((e: unknown) => say(report, words(e)));
   if (host.lost()) await until(() => !host.blind(), REGAIN_S, () => host.blind());
-  else if (changed) await host.use(null).catch((e: unknown) => say(report, `back to the player's setting: ${words(e)}`));
+  else if (changed) {
+    const back = (why: string): void => say(report, `back to the player's setting: ${why}`);
+    await within(host.use(null), CHANGE_MOST_S, () => !host.lost()).then((there) => there || back('it took too long to start'), (e: unknown) => back(words(e)));
+  }
   keep(null);
   return report;
 }

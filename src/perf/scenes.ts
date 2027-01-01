@@ -11,7 +11,10 @@ import { createBodySystem } from '@/sim/bodies';
 import { corotationVelocity, directionOfAzimuth, enuBasis, fixedPosition } from '@/sim/frames/bodyFrames';
 import { quat } from '@/core/math/quat';
 
-/** How long a test takes its time, s. `totalS`: no scene is begun after it, but the first one once more. */
+/**
+ * How long a test takes its time, s. `loadS` is given twice: to the ship and the ground under it, and to the picture of them.
+ * `totalS`, from a round's first scene: none is begun after it, but those of the short version and the first one once more.
+ */
 export interface Pace {
   loadS: number;
   settleS: number;

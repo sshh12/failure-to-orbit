@@ -15,9 +15,15 @@ import { openPage, type HeadlessPage } from '../../support/headlessPage';
 
 vi.mock('@/terrain', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  createTerrainProvider: async (d: DefLibrary) => ({ ...flatTerrain(d, { earth: 21.62, moon: -1900 }), diagnostics: () => ({ intake: null }) }),
+  createTerrainProvider: async (d: DefLibrary) => {
+    const ground = flatTerrain(d, { earth: 21.62, moon: -1900 });
+    const held = <T>(answer: Promise<T>): Promise<T> => (line.silent ? new Promise((resolve) => line.waiting.push(() => resolve(answer))) : answer);
+    return { ...ground, loadDisc: (...a: Parameters<typeof ground.loadDisc>) => held(ground.loadDisc(...a)), ensureLoaded: (...a: Parameters<typeof ground.ensureLoaded>) => held(ground.ensureLoaded(...a)), diagnostics: () => ({ intake: null }) };
+  },
 }));
 
+/** Ground that is asked for does not come as long as `silent`; `answer` brings what was asked. */
+const line = vi.hoisted(() => ({ silent: false, waiting: [] as (() => void)[], answer() { for (const go of this.waiting.splice(0)) go(); } }));
 const SCENES = readFileSync('data/defs/perf/scenes.json', 'utf8');
 const KEY = '5.zzzzz.0123456789ab.aaaaaaaaaaaaaaaaaaaaaaaa';
 const KEPT = 'fto.perf';
@@ -30,7 +36,11 @@ let server: { send: number; key: number };
 beforeAll(async () => {
   defs = await loadLibrary();
 });
-afterEach(() => page.close());
+afterEach(() => {
+  line.silent = false;
+  line.waiting.length = 0;
+  page.close();
+});
 
 interface Played extends HeadlessGame {
   game: Game;
@@ -147,6 +157,47 @@ describe('the performance test on the page', () => {
     h.game.stop();
   }, 60_000);
 
+  it('stops within a few frames also while the ground of a scene does not come, and what comes later is not drawn', async () => {
+    const h = await open();
+    await toSettings();
+    const scenario = flight(h);
+    page.uiRoot.querySelector('[data-focus="sec-performance"]')!.click();
+    press('Run performance test');
+    line.silent = true;
+    expect(await page.until(() => words().includes('2 of'), 3000)).toBe(true);
+    await page.frames(120);
+    expect(line.waiting.length).toBeGreaterThan(0);
+    press('Cancel');
+    await page.frames(12);
+    expect(marked().state).toBe('finished');
+    expect(shown()).toMatchObject({ ended: 'cancelled', rounds: [{ scenes: [{ id: 'menu', cut: null }, { id: 'pad-day', cut: 'cancelled' }] }] });
+    line.silent = false;
+    line.answer();
+    await page.frames(30);
+    expect(flight(h)).toBe(scenario);
+    expect(h.errors).toEqual([]);
+    // (And the next test has its ground.)
+    press('Close');
+    page.uiRoot.querySelector('[data-focus="sec-performance"]')!.click();
+    press('Run performance test');
+    expect(await page.until(() => flight(h) === 'perf-pad-day', 3000)).toBe(true);
+    h.game.stop();
+  }, 60_000);
+
+  it('goes on without the scenes whose ground does not come in time', async () => {
+    const h = await open();
+    await toSettings();
+    page.uiRoot.querySelector('[data-focus="sec-performance"]')!.click();
+    press('Run performance test');
+    line.silent = true;
+    expect(await page.until(over, 20_000)).toBe(true);
+    const own = shown().rounds[0]!;
+    expect(own.scenes.find((s) => s.id === 'pad-day')).toMatchObject({ cut: 'loading', frames: 0, loaded: null });
+    expect(own.again!.frames).toBeGreaterThan(100);
+    expect(words()).toContain('A ship on its pad by day: did not load in time');
+    h.game.stop();
+  }, 90_000);
+
   it('tries the other renderer when the player ticks it, and has the player\'s own again without writing the choice down', async () => {
     const h = await open();
     await toSettings();
@@ -210,12 +261,17 @@ describe('a link that tests by itself', () => {
   }, 60_000);
 
   const dead = (batch: string): void => localStorage.setItem(KEPT, JSON.stringify({ ...perfReport(3), batch, at: 'Low over the sea', ended: null }));
-  const bare = (): void => {
+  /** The server's answers; 0: it is not reached. */
+  const bare = (answers = { send: 201, key: 200 }): void => {
     page = openPage('');
     posted = [];
+    server = answers;
     vi.stubGlobal('fetch', async (url: string | URL, o: RequestInit) => {
-      posted.push({ path: new URL(String(url)).pathname, body: o.body as string });
-      return new Response('{}');
+      const { pathname } = new URL(String(url));
+      posted.push({ path: pathname, body: o.body as string });
+      const status = pathname === '/api/perf' ? server.send : server.key;
+      if (status === 0) throw new TypeError('not reached');
+      return new Response('{}', { status });
     });
   };
 
@@ -226,6 +282,34 @@ describe('a link that tests by itself', () => {
     expect(marked()).toEqual({ state: 'sent', id: perfReport(3).id });
     expect(JSON.parse(posted.at(-1)!.body)).toMatchObject({ at: 'Low over the sea', rounds: [{ scenes: [{ id: 'menu' }, { id: 'pad' }] }] });
     expect(words()).toContain('The page ended before the test did');
+    expect(await link(`perftest=phones-1&key=${KEY}`)).toBe(true);
+  });
+
+  it('keeps what a dead page had found while the server cannot take it, and brings it at the next start', async () => {
+    for (const away of [{ send: 503, key: 200 }, { send: 201, key: 503 }, { send: 0, key: 0 }]) {
+      bare({ ...away });
+      dead('phones-1');
+      expect(await link(`perftest=phones-1&key=${KEY}`)).toBe(false);
+      expect(marked().state).not.toBe('sent');
+      server = { send: 201, key: 200 };
+      expect(await link(`perftest=phones-1&key=${KEY}`)).toBe(false);
+      expect(marked()).toEqual({ state: 'sent', id: perfReport(3).id });
+      expect([KEPT, 'fto.perf.missed'].map((k) => localStorage.getItem(k))).toEqual([null, null]);
+      page.close();
+    }
+    bare();
+  });
+
+  it('tests again when the server never takes the old report, or refuses it for good', async () => {
+    bare({ send: 503, key: 200 });
+    dead('phones-1');
+    const starts: boolean[] = [];
+    for (let i = 0; i < 5 && starts.at(-1) !== true; i++) starts.push(await link(`perftest=phones-1&key=${KEY}`));
+    expect(starts).toEqual([false, false, false, true]);
+    page.close();
+    bare({ send: 400, key: 200 });
+    dead('phones-1');
+    expect(await link(`perftest=phones-1&key=${KEY}`)).toBe(false);
     expect(await link(`perftest=phones-1&key=${KEY}`)).toBe(true);
   });
 

@@ -13,14 +13,14 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import type { GraphicsTier } from '@/core/gpu/device';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { atShare, hundredth, plainName, spread, stepsOf, tenth, type PerfReport } from '@/core/perf/report';
+import { atShare, hundredth, plainName, say, spread, stepsOf, tenth, type PerfReport } from '@/core/perf/report';
 import type { GameFrame, GamePart, GameScene } from '@/app/gamePart';
 import type { DrawnScene } from '@/app/watching';
 import { newReport } from './begin';
 import { deviceOf } from './device';
 import { countDraws, watchPipelines } from './draws';
 import { finish } from './finish';
-import { linkedTest } from './link';
+import { linkedTest, sendsUnasked } from './link';
 import { runPerformance, type Measured, type PerfHost, type Setting } from './run';
 import { readScenes, scenarioOf, withCopies, type SceneRow, type SceneTable } from './scenes';
 import { createPerfScreen, mark } from './screen';
@@ -39,6 +39,7 @@ export interface PerformancePart extends GamePart {
 }
 
 const SCENES_URL = '/defs/perf/scenes.json';
+const SCENES_WAIT_MS = 30_000;
 /** The light counts as settled within a tenth of a stop. */
 const SETTLED_EV = 0.1;
 const NO_CAMERA_INPUT = { yaw: 0, pitch: 0, zoom: 1 };
@@ -72,6 +73,8 @@ export function createPerformance(g: GameScene): PerformancePart {
   let measuring = false;
   let drawn: DrawnScene | null = null;
   let session: LocalSession | null = null;
+  /** The next scene's, whose start still loads. */
+  let making: LocalSession | null = null;
   let waiting: (() => void)[] = [];
   let sample: ((f: GameFrame, scriptMs: number) => void) | null = null;
   let stop: AbortController | null = null;
@@ -92,6 +95,12 @@ export function createPerformance(g: GameScene): PerformancePart {
     drawn = { ...drawn, session: { advance: () => undefined, snapshot: () => still } };
     session.dispose();
     session = null;
+  };
+
+  const giveUpMaking = (): void => {
+    const made = making;
+    making = null;
+    made?.dispose();
   };
 
   const nextFrame = (): Promise<void> =>
@@ -135,14 +144,20 @@ export function createPerformance(g: GameScene): PerformancePart {
       putBack?.();
       putBack = null;
       freeze();
+      giveUpMaking();
       // (Each scene begins with what this device is given at first, so that one that was too much is not measured in the next.)
       if (row) putBack = picture().pace.apart();
       if (row?.scenario !== undefined) {
-        const made = g.makeSession(scenarioOf(defs, row));
-        await made.ready.catch((e: unknown) => {
-          made.dispose();
+        const made = (making = g.makeSession(scenarioOf(defs, row)));
+        try {
+          await made.ready;
+        } catch (e) {
+          if (making === made) giveUpMaking();
           throw e;
-        });
+        }
+        // (Another scene was asked for meanwhile, and has put this one away.)
+        if (making !== made) return;
+        making = null;
         const chase = createChaseRig({ defs, terrain: g.terrain });
         const inside = row.camera !== undefined && 'cockpit' in row.camera;
         const views = createViewManager([chase, createCockpitRig({ defs })], { defs, terrain: g.terrain, initialMode: inside ? 'cockpit' : 'chase' });
@@ -175,6 +190,8 @@ export function createPerformance(g: GameScene): PerformancePart {
         const marks: Record<string, number | null | undefined> = { renderer: t?.core.to, graphics: t?.graphics?.to, 'first frame': t?.firstFrame, play: t?.play, picture: t?.picture };
         // (Most programs are built ahead, at the page's start: how many, and how long any of them was on its way.)
         const built = t?.compilations ?? [];
+        // (The full renderer takes over from the one the page began with and builds its own.)
+        marks['pipelines in use'] = picture().work.shaders.compilations().total;
         if (built.length > 0) {
           marks['pipelines'] = built[built.length - 1]![1];
           marks['pipelines ms'] = built.reduce((sum, [at, , pending], i) => sum + (pending > 0 && built[i + 1] ? built[i + 1]![0] - at : 0), 0);
@@ -208,10 +225,11 @@ export function createPerformance(g: GameScene): PerformancePart {
         }
       },
       place,
-      ready: () => {
+      missing: () => {
         const { renderer, work } = picture();
         const e = renderer.exposureInfo();
-        return renderer.isIdle() && work.meshes.isIdle() && Math.abs(e.ev100 - e.targetEv100) <= SETTLED_EV;
+        const busy = renderer.isIdle() ? [] : (g.begin?.busy() ?? []);
+        return [...(renderer.isIdle() || busy.length > 0 ? busy : ['the renderer']), ...(work.meshes.isIdle() ? [] : ['models']), ...(Math.abs(e.ev100 - e.targetEv100) <= SETTLED_EV ? [] : ['light'])];
       },
       go() {
         flying = true;
@@ -312,7 +330,7 @@ export function createPerformance(g: GameScene): PerformancePart {
       },
     };
   };
-  const run = async (report: PerfReport, o: { others: boolean; unasked: boolean; server: string | null; linked: boolean }): Promise<void> => {
+  const run = async (report: PerfReport, o: { others: boolean; server: string | null; linked: boolean }): Promise<void> => {
     running = true;
     wasLost = false;
     stop = new AbortController();
@@ -339,20 +357,22 @@ export function createPerformance(g: GameScene): PerformancePart {
     screen.show({ title: 'Performance test', words: ['Waiting for the game to finish loading'], quiet: ['Leave this page open and in front.'], buttons: [{ text: 'Cancel', plain: true, press: () => stop?.abort() }], running: true, leave: () => stop?.abort() });
     let names = new Map<string, string>();
     let over: PerfHost & { end(): void } | null = null;
+    const stopped = stop.signal;
     try {
-      const res = await fetch(SCENES_URL);
+      const res = await fetch(SCENES_URL, { signal: AbortSignal.any([stopped, AbortSignal.timeout(SCENES_WAIT_MS)]) });
       if (!res.ok) throw new Error(`the scenes of the test did not arrive (${res.status})`);
       const table = readScenes(await res.json(), defs);
       names = new Map(table.scenes.map((s) => [s.id, s.name]));
       over = host(table, () => hiddenFor + (hiddenSince === null ? 0 : performance.now() - hiddenSince));
-      await runPerformance(over, table, report, { others: o.others, stop: stop.signal });
+      await runPerformance(over, table, report, { others: o.others, stop: stopped });
     } catch (e) {
-      report.ended = 'broken';
+      report.ended = stopped.aborted ? 'cancelled' : 'broken';
       report.at = null;
-      report.said.push(e instanceof Error ? e.message.slice(0, 160) : 'the test did not start');
+      if (!stopped.aborted) say(report, e instanceof Error ? e.message : 'the test did not start');
     } finally {
       over?.end();
       drawn = null;
+      giveUpMaking();
       session?.dispose();
       session = null;
       running = measuring = false;
@@ -361,13 +381,16 @@ export function createPerformance(g: GameScene): PerformancePart {
       document.removeEventListener('visibilitychange', seen);
       for (const l of locks) void l.release().catch(() => undefined);
     }
+    let unasked = false;
     if (o.linked) {
       const test = linkedTest();
       // (The page's last screen has sent it already.)
       if (!test) return;
+      unasked = await sendsUnasked(test);
+      if (test.over) return;
       test.over = true;
     }
-    await finish({ screen, shelf: kept, report, api: o.server, name: (id) => names.get(id) ?? id, unasked: o.unasked, close: o.linked ? null : { text: 'Close', plain: true, press: close } });
+    await finish({ screen, shelf: kept, report, api: o.server, name: (id) => names.get(id) ?? id, unasked, close: o.linked ? null : { text: 'Close', plain: true, press: close } });
   };
   const close = (): void => {
     screen.close();
@@ -386,7 +409,7 @@ export function createPerformance(g: GameScene): PerformancePart {
       quiet: ['Nothing of your game changes, and nothing is sent by itself. Close other programs, and leave the page in front.'],
       ...(more ? { choice: { text: 'Try the other graphics settings too (takes some minutes longer)', on: false, change: (on: boolean) => (others = on) } } : {}),
       buttons: [
-        { text: 'Run performance test', press: () => void run(newReport('game', { build: build(), at: 'starting', short: weak() }), { others, unasked: false, server: api(), linked: false }) },
+        { text: 'Run performance test', press: () => void run(newReport('game', { build: build(), at: 'starting', short: weak() }), { others, server: api(), linked: false }) },
         ...(last ? [{ text: 'See the last report', plain: true, press: () => void finish({ screen, shelf: kept, report: last, api: api(), name: (id) => id, unasked: false, close: { text: 'Close', plain: true, press: close } }) }] : []),
         { text: 'Close', plain: true, press: close },
       ],
@@ -397,7 +420,7 @@ export function createPerformance(g: GameScene): PerformancePart {
   const linked = linkedTest();
   if (linked) {
     linked.report.short = weak();
-    void run(linked.report, { others: linked.link.others, unasked: linked.unasked, server: linked.api ?? api(), linked: true });
+    void run(linked.report, { others: linked.link.others, server: linked.api ?? api(), linked: true });
   }
 
   return {
@@ -418,6 +441,7 @@ export function createPerformance(g: GameScene): PerformancePart {
     },
     stop() {
       stop?.abort();
+      giveUpMaking();
       session?.dispose();
       session = null;
       drawn = null;

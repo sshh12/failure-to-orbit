@@ -28,6 +28,8 @@ interface Line {
   s: SceneReport;
 }
 
+/** A commit as the tables hold it. */
+const short = (commit: string): string => commit.slice(0, 12);
 const middle = (x: number[]): number => atShare([...x].sort((a, b) => a - b), 0.5);
 
 /** The first that is named wins: every browser says it is several others too. */
@@ -65,9 +67,10 @@ function table(title: string, head: string[], rows: (string | number)[][], most:
 const numbers = (lines: Line[]): (string | number)[] => {
   const of = (pick: (s: SceneReport) => number): number => tenth(middle(lines.map((l) => pick(l.s))));
   const cards = lines.flatMap((l) => (l.s.gpu.all ? [l.s.gpu.all[0]] : []));
-  return [lines.length, of((s) => s.frame[0]), of((s) => s.frame[1]), Math.round(Math.max(...lines.map((l) => l.s.frame[3]))), of((s) => s.cpu['all']?.[0] ?? 0), cards.length > 0 ? tenth(middle(cards)) : 0, of((s) => (s.drawn[0] * s.drawn[1]) / 1e6)];
+  return [lines.length, of((s) => s.frame[0]), of((s) => s.frame[1]), Math.round(Math.max(...lines.map((l) => l.s.frame[3]))), of((s) => s.cpu['all']?.[0] ?? 0), cards.length > 0 ? tenth(middle(cards)) : 0, of((s) => (s.drawn[0] * s.drawn[1]) / 1e6), lines.filter((l) => l.s.cut !== null).length];
 };
-const HEAD = ['n', 'middle', '95 %', 'longest', 'script', 'card', 'MP'];
+/** `cut`: how many of the n were measured while they still loaded, or not for as long as they should. */
+const HEAD = ['n', 'middle', '95 %', 'longest', 'script', 'card', 'MP', 'cut'];
 /** Column of the 95 % in `numbers`. */
 const BY = 2;
 
@@ -95,6 +98,8 @@ export function overview(kept: readonly Kept[], most: number): string {
   const marks = kept.flatMap(({ commit, report: r }) => Object.entries(r.load).map(([mark, n]) => ({ mark, n, device: deviceName(r), commit })));
   const starts = groups(marks, (m) => `${m.mark}\n${m.device}`).map(([key, of]): (string | number)[] => [...key.split('\n'), of.length, Math.round(middle(of.map((m) => m.n))), Math.max(...of.map((m) => m.n))]);
   starts.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || (b[3] as number) - (a[3] as number));
+  const missing = groups(kept.flatMap(({ report: r }) => r.rounds.flatMap((x) => x.scenes.flatMap((s) => s.missing.map((what) => `${what}\n${s.id}\n${settingOf(x)}\n${deviceName(r)}`)))), (x) => x).map(([key, of]): (string | number)[] => [...key.split('\n'), of.length]);
+  missing.sort((a, b) => (b[4] as number) - (a[4] as number));
   const broken = kept.filter(({ report: r }) => r.at !== null || r.ended === 'broken').map(({ commit, report: r }) => [deviceName(r), commit, r.at !== null ? `page gone: ${r.at}` : 'broken', r.said.join('; '), r.id]);
   return [
     `${kept.length} reports of ${new Set(kept.map((k) => deviceName(k.report))).size} devices, ${new Set(kept.map((k) => k.commit)).size} commits; times in ms`,
@@ -105,14 +110,20 @@ export function overview(kept: readonly Kept[], most: number): string {
     grouped('DEVICE AND SCENE', ['device', 'setting', 'scene'], lines, (l) => [l.device, l.setting, l.scene], most),
     table('BY PASS OF THE GRAPHICS CARD', ['pass', 'device', 'n', 'middle', 'most', 'in scene'], passRows, most),
     table('THE FIRST SCENE ONCE MORE AT THE END (heat)', ['device', 'setting', 'commit', 'first', 'again', '%'], heat, most),
+    table('WHAT WAS STILL ON ITS WAY WHEN A SCENE WAS MEASURED', ['what', 'scene', 'setting', 'device', 'n'], missing, most),
     table('THE START OF THE PAGE (ms from its opening; pipelines: how many)', ['mark', 'device', 'n', 'middle', 'most'], starts, most),
   ].join('\n\n');
 }
 
-/** Commit `b` against commit `a`: what both were measured at, what has got slower first. */
+/**
+ * Commit `b` against commit `a`: what both were measured at, what has got slower first. A scene that was still loading is held against
+ * others that were, and one that was broken off against none.
+ */
 export function comparison(kept: readonly Kept[], a: string, b: string, most: number): string {
-  const lines = linesOf(kept);
-  const same = (commit: string, asked: string): boolean => commit.startsWith(asked);
+  const lines = linesOf(kept).flatMap((l): Line[] => (l.s.cut === null ? [l] : l.s.cut === 'loading' ? [{ ...l, scene: `${l.scene} (loading)` }] : []));
+  const same = (commit: string, asked: string): boolean => commit.startsWith(short(asked));
+  const have = [...new Set(kept.map((k) => k.commit))];
+  const without = [a, b].filter((asked) => !have.some((commit) => same(commit, asked)));
   const pairs = <T extends { l: Line }>(of: readonly T[], key: (x: T) => string, ms: (x: T) => number): (string | number)[][] =>
     groups(of, key)
       .flatMap(([name, all]): (string | number)[][] => {
@@ -128,6 +139,7 @@ export function comparison(kept: readonly Kept[], a: string, b: string, most: nu
   const head = ['n', a.slice(0, 9), b.slice(0, 9), '%'];
   return [
     `${b} against ${a}: only where one device drew one scene in one setting at both; times in ms`,
+    ...(without.length > 0 ? [`No report is of ${without.join(' or ')}. There are reports of: ${have.join(', ') || 'no commit'}`] : []),
     table('FRAME, 95 %', ['device', 'setting', 'scene', ...head], pairs(scenes, (x) => where(x.l), (x) => x.l.s.frame[1]), most),
     table('FRAME, MIDDLE', ['device', 'setting', 'scene', ...head], pairs(scenes, (x) => where(x.l), (x) => x.l.s.frame[0]), most),
     table('PASSES', ['device', 'setting', 'scene', 'pass', ...head], pairs(passes, (x) => `${where(x.l)}\n${x.pass}`, (x) => x.ms), most),
@@ -141,7 +153,7 @@ export function readKept(page: unknown): { kept: Kept[]; refused: number; next: 
   for (const { at, commit, report } of reports) {
     const read = readReport(report);
     // (A page knows its build, not its commit: the server's stands for both, which are deployed together.)
-    if (read.ok) kept.push({ at, commit: (commit ?? read.report.build ?? 'unknown').slice(0, 12), report: read.report });
+    if (read.ok) kept.push({ at, commit: short(commit ?? read.report.build ?? 'unknown'), report: read.report });
   }
   return { kept, refused: reports.length - kept.length, next };
 }

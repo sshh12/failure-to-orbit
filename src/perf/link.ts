@@ -16,14 +16,20 @@ export interface LinkedTest {
   screen: PerfScreen;
   shelf: Shelf;
   api: string | null;
-  /** The key holds: the report goes without a press. */
-  unasked: boolean;
+  /** The key holds: the report goes without a press. Null: not asked yet, or the server could not say. */
+  unasked: boolean | null;
   over: boolean;
 }
 
 let linked: LinkedTest | null = null;
 /** The test this page was opened for; null: it is a page like any other, or its test is over. */
 export const linkedTest = (): LinkedTest | null => (linked && !linked.over ? linked : null);
+
+/** Whether the report goes by itself. Asked when there is one: nothing of the test waits for the answer. */
+export const sendsUnasked = async (test: LinkedTest): Promise<boolean> => (test.unasked ??= await keyHolds(test.api, test.link)) === true;
+
+/** Starts of the link that bring a dead page's report to a server which cannot take it; after them the link tests again. */
+const TRIES = 3;
 
 async function apiOf(endpoints: () => Promise<string>, page: string): Promise<{ api: string | null; build: string | null }> {
   try {
@@ -42,19 +48,19 @@ export async function beginLinked(o: { search: string; page: string; endpoints: 
   const kept = shelf(o.storage);
   const screen = createPerfScreen(() => document.getElementById('ui-root'));
   const { api, build } = await apiOf(o.endpoints, o.page);
-  const unasked = await keyHolds(api, link);
   const before = kept.last();
   // (A page whose test came to its end and was never sent is not this case: that report waits under Settings, or is made anew.)
   const died = before !== null && before.at !== null && before.batch === link.batch;
   const report = died ? { ...before, run: link.run } : newReport('game', { batch: link.batch, run: link.run, build, at: 'loading the game' });
-  linked = { link, report, screen, shelf: kept, api, unasked, over: false };
+  linked = { link, report, screen, shelf: kept, api, unasked: null, over: false };
   if (died) {
     linked.over = true;
-    // (The next page at this link tries again.)
-    await finish({ screen, shelf: kept, report, api, name: (id) => id, unasked, close: null });
-    kept.clear();
+    const later = await finish({ screen, shelf: kept, report, api, name: (id) => id, unasked: await sendsUnasked(linked), close: null });
+    // (A server that is away for a moment gets it at the next start; otherwise that one tests again.)
+    if (!(later || linked.unasked === null) || kept.missed() >= TRIES) kept.clear();
     return false;
   }
+  kept.clear();
   kept.keep(report);
   mark('running', report.id);
   screen.show({ title: 'Performance test', words: ['Loading the game'], quiet: ['Leave this page open and in front.'], buttons: [], running: true });
@@ -71,5 +77,5 @@ export function linkedBroke(words: string): void {
   report.at = null;
   report.ended = 'broken';
   test.shelf.keep(report);
-  void finish({ screen: test.screen, shelf: test.shelf, report, api: test.api, name: (id) => id, unasked: test.unasked, close: null });
+  void sendsUnasked(test).then((unasked) => finish({ screen: test.screen, shelf: test.shelf, report, api: test.api, name: (id) => id, unasked, close: null }));
 }

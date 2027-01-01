@@ -26,8 +26,11 @@ export function summaryOf(r: PerfReport, name: (id: string) => string): string[]
   return out;
 }
 
-/** Shows it, and resolves when it was sent or sending was given up; a report that waits for a press resolves when it is shown. */
-export async function finish(o: Ending): Promise<void> {
+/**
+ * Shows it, and resolves when it was sent or sending was given up; a report that waits for a press resolves when it is shown.
+ * True: the server could not take it just now, and may later.
+ */
+export async function finish(o: Ending): Promise<boolean> {
   const { screen, shelf, report, api } = o;
   const text = reportText(report);
   const words = summaryOf(report, o.name);
@@ -43,7 +46,7 @@ export async function finish(o: Ending): Promise<void> {
       ...(o.close ? { leave: o.close.press } : {}),
     });
   };
-  const send = async (): Promise<void> => {
+  const send = async (): Promise<boolean> => {
     mark('sending', report.id);
     screen.say('Sending the report.');
     const r = await sendReport(api, report.id, text);
@@ -52,14 +55,15 @@ export async function finish(o: Ending): Promise<void> {
       said = 'The report was sent. Thank you.';
       show(null);
       mark('sent', report.id);
-      return;
+      return false;
     }
     said = `The report was not sent. ${r.why}`;
     show(button('Try again'));
     mark('unsent', report.id);
+    return r.again;
   };
   const button = (words: string): Button => ({ text: words, press: () => void send() });
   show(button('Send report'));
   mark('finished', report.id);
-  if (o.unasked) await send();
+  return o.unasked ? send() : false;
 }

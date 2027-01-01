@@ -84,7 +84,7 @@ export class PerfReports {
     return { batch, name: m[4]!, reports: Number(m[2]) };
   }
 
-  /** Whether a page may send without a press: asked before its test begins. */
+  /** Whether a page may send without a press: asked before it does. */
   async mayRun(batch: unknown, key: unknown, address: string, now: number): Promise<RunAnswer> {
     const wait = this.keyed.take(address, now);
     if (wait !== null) return { ok: false, status: 429, reason: 'Too many questions came from this address in the last hour', retryAfterS: wait };

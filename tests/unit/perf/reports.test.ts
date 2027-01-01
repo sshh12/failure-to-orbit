@@ -1,7 +1,7 @@
 /** What a player reads after the performance test, what its operator reads of many, and the probe's run as such a report. */
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { readReport, type PerfReport } from '@/core/perf/report';
-import { adviceOf } from '@/perf/advice';
+import { adviceOf, sceneLine } from '@/perf/advice';
 import { newReport as newProbe } from '@/probe/report';
 import { perfReportOf } from '@/probe/send';
 import { comparison, overview, readKept, type Kept } from '../../../tools/dev/perf-reports';
@@ -25,6 +25,15 @@ describe('what a player is told to change', () => {
     expect(adviceOf(perfReport(1, { rounds: [card] }))[0]).toContain('graphics card is the slow part');
     const script = own(50, { scenes: [sceneReport('pad', 50, { cpu: { all: [42, 50] } })] });
     expect(adviceOf(perfReport(1, { rounds: [script] }))[0]).toContain('processor is the slow part');
+  });
+  it('is not a complaint where the game holds itself to thirty pictures a second and keeps to it', () => {
+    const held = (ms: number, script = 3): PerfReport => perfReport(1, { rounds: [{ renderer: 'lite', setting: 'automatic', own: true, scenes: [sceneReport('menu', ms, { frame: [ms, ms, ms, ms], cpu: { all: [script, script] }, quality: { hz: 30 } })], again: null }] });
+    const kept = held(33.3);
+    expect(sceneLine(kept.rounds[0]!.scenes[0]!, 'The menu')).toContain('30 pictures a second, smooth');
+    expect(adviceOf(kept)).toEqual(['The game limits itself to 30 pictures a second on this device, so that it runs evenly.']);
+    const missed = held(66);
+    expect(sceneLine(missed.rounds[0]!.scenes[0]!, 'The menu')).toContain('slow');
+    expect(adviceOf(missed).join()).toContain('Close other programs');
   });
   it('names the heat when the first scene is slower at the end', () => {
     expect(adviceOf(perfReport(1, { rounds: [own(16, { again: sceneReport('menu', 22) })] })).join()).toContain('slower as it gets warm');
@@ -56,6 +65,29 @@ describe("the operator's tables", () => {
     expect(rows).toHaveLength(4);
     expect(rows[0]).toMatch(/^arm.*1\/1\s+40\s+60\s+50$/);
     expect(rows.at(-1)).toMatch(/^intel.*16\s+16\s+0$/);
+  });
+
+  it('compare commits by their whole names too, and say when there is no report of one', () => {
+    const [a, b] = ['a1b2c3d4e5f6'.padEnd(40, '0'), 'b1b2c3d4e5f6'.padEnd(40, '0')];
+    const page = readKept({ reports: [{ at: 'x', commit: a, report: perfReport(1) }, { at: 'x', commit: b, report: perfReport(2) }], next: null });
+    const text = comparison(page.kept, a, b, 20);
+    expect(part(text, 'FRAME, MIDDLE')).toHaveLength(2);
+    expect(text).not.toContain('No report is of');
+    expect(comparison(page.kept, a, 'cccc', 20)).toContain('No report is of cccc. There are reports of: a1b2c3d4e5f6, b1b2c3d4e5f6');
+  });
+
+  it('mark scenes that were not measured whole, and hold them only against others of the kind', () => {
+    const was = kept(1, 'aaa111', 16);
+    const is = kept(2, 'bbb222', 16);
+    const cut = (k: Kept, i: number, how: 'loading' | 'cancelled', what: string[] = []): void => void Object.assign(k.report.rounds[0]!.scenes[i]!, { cut: how, missing: what, frame: [90, 90, 90, 90] });
+    cut(is, 0, 'loading', ['terrain']);
+    cut(is, 1, 'cancelled');
+    const all = overview([was, is], 20);
+    expect(part(all, 'BY SCENE').map((row) => row.split(/\s+/).at(-1))).toEqual(['1', '1']);
+    expect(part(all, 'WHAT WAS STILL')).toEqual([expect.stringMatching(/^terrain\s+menu/)]);
+    expect(comparison([was, is], 'aaa', 'bbb', 20)).toContain('FRAME, MIDDLE\nnothing');
+    cut(was, 0, 'loading');
+    expect(part(comparison([was, is], 'aaa', 'bbb', 20), 'FRAME, MIDDLE')).toEqual([expect.stringMatching(/menu \(loading\)\s+1\/1\s+90\s+90\s+0$/)]);
   });
 
   it('print nothing of a kept document that is no report', () => {
