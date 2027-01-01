@@ -344,7 +344,7 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
   });
 
   it.each([
-    ['notLetIn', 'You cannot go back to where you were now'],
+    ['notLetIn', 'You cannot go back there now'],
     ['takenOver', 'That session goes on from where you were'],
   ] as const)('whoever was on their feet when their time there ended (%s) reads nothing of a ship', async (cause, words) => {
     const menu = await open({ trouble: null, platform: listed });

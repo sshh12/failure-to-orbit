@@ -2231,7 +2231,7 @@ export function createShell(deps: ShellDeps): Shell {
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'notLetIn':
-        return notice('flightEnded', end.craftName !== null ? `You cannot go to ${name} now` : 'You cannot go back to where you were now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+        return notice('flightEnded', end.craftName !== null ? `You cannot go to ${name} now` : 'You cannot go back there now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'practiceLost':
         return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }
