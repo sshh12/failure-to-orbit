@@ -53,7 +53,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 20;
+export const ISLAND_CODEC_VERSION = 21;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -64,7 +64,7 @@ const EVENT_KINDS: readonly RailsEventKind[] = ['soiEnter', 'soiExit', 'atmosphe
 /** (The index is in the bytes, of this list and those below: a new order is a new version.) */
 const RESERVATIONS: readonly ReservationState[] = ['none', 'requested', 'granted', 'denied', 'committed'];
 const TIMERS: readonly IslandTimer[] = ['handsOff', 'enginesOff'];
-const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter', 'exit', 'station', 'engage', 'helm', 'add', 'remove', 'reservation', 'destruct', 'timer', 'rate', 'mergeAt', 'protect', 'settle', 'clearing', 'jump', 'fixture', 'fixtureState', 'flow', 'person', 'joint'];
+const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter', 'exit', 'station', 'engage', 'helm', 'add', 'remove', 'reservation', 'destruct', 'timer', 'rate', 'mergeAt', 'protect', 'settle', 'clearing', 'jump', 'fixture', 'fixtureState', 'flow', 'person', 'joint', 'upright'];
 /** Channels a profile may have: more is no sample. */
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
@@ -336,6 +336,9 @@ function wInput(w: Writer, i: IslandInput): void {
       wStr(w, i.joint);
       w.f64(i.to);
       break;
+    case 'upright':
+      wKey(w, i.key);
+      break;
   }
 }
 
@@ -393,6 +396,8 @@ function rInput(r: Reader): IslandInput {
       return { ...base, kind, account: rStr(r), op: rPlain(r) as PersonOp };
     case 'joint':
       return { ...base, kind, key: rKey(r), joint: rStr(r), to: r.f64() };
+    case 'upright':
+      return { ...base, kind, key: rKey(r) };
   }
 }
 

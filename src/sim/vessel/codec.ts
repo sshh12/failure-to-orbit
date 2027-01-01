@@ -74,7 +74,7 @@ import { JOINS, type CarriedState, type CommandRuntime, type CraftRuntime, type 
  * (ascending), its join and its gap. It is written only when there is one. The FLOWS block (after JOINS) holds the pumps that run,
  * and is written only when one does.
  */
-export const CODEC_VERSION = 12;
+export const CODEC_VERSION = 13;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 

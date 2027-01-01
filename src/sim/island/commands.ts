@@ -88,7 +88,7 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
     undock: (part) => undockPort(island, rec, part),
     cannot: (level) => {
       const law = profile.def.assist && lawOf(profile.def.assist.law);
-      return law?.refuses?.(level, assistView(v, craft, profile.def, () => envAt(island, rec, island.ut), (ref) => around(island).now(ref), CONTROL_TICKS / TICKS_PER_SECOND)) ?? null;
+      return law?.refuses?.(level, assistView(v, craft, profile.def, () => envAt(island, rec, island.ut), (ref, ahead) => around(island).later(ref, ahead), CONTROL_TICKS / TICKS_PER_SECOND)) ?? null;
     },
     controlPoint: (part) => {
       const at = part ?? defaultControlPart(v, craft);

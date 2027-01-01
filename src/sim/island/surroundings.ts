@@ -17,15 +17,15 @@ import { placeIn, sameFrame } from '../person/frames';
 import type { PersonWorld } from '../person/stride';
 import { aim, type Instant, solidOf, type Solid } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
+import { landed } from '../support/hold';
 import type { SettlementSolid } from '../settlement/types';
 import type { GroundHit, NearPiece, SupportWorld } from '../support/types';
-import { seaOf } from '../support/water';
-import { type Ground, groundOf, type Placed, placeSet, type Stand, StepSupport } from '../support/world';
+import { type Ground, type Placed, placeSet, type Stand, StepSupport } from '../support/world';
 import { structureOf } from '../vessel';
 import { newClosest, newPiece, pieceDistance, SEGMENT } from '../vessel/collide/convex';
 import { findPart } from '../vessel/ids';
 import type { PartRuntime, Vessel } from '../vessel/types';
-import { surfacesOf } from './fixtures';
+import { groundOn, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import { channelsAt, doorOf, drivenAt, hasJoint, jointAt, underWay } from './joints';
 import { fresh, type Rec } from './members';
@@ -110,7 +110,6 @@ export class Surroundings implements PersonWorld {
   private readonly crafts = new Map<string, Rec>();
   private solids: Solid[] = [];
   private readonly stands = new WeakMap<Rec, { of: unknown; said: string; stand: Stand }>();
-  private readonly grounds = new Map<string, Ground | null>();
   /** The things at home about each of the people, as last looked for. */
   private readonly homesBy = new Map<PersonId, { term: number; p: Vec3; crafts: readonly string[] }>();
   private readonly homeStands = new Map<string, Stand>();
@@ -124,7 +123,7 @@ export class Surroundings implements PersonWorld {
     const { island } = this;
     this.look();
     this.surfaces = surfacesOf(island);
-    this.ground = this.groundOf(island.bodyId);
+    this.ground = groundOn(island, island.bodyId);
     this.step.begin(utOfTick(island.tick) - 1 / TICKS_PER_SECOND, this.ground, this.standsNear());
   }
 
@@ -201,7 +200,16 @@ export class Surroundings implements PersonWorld {
       .flatMap((craft) => (homes!.built(craft)?.parts ?? []).map((part) => ({ key: { craft, part: part.instanceId }, part })));
   }
 
-  /** Where a frame was at an earlier tick, for whoever takes one step out of many: held things go with what holds them, free ones fall. */
+  /** Where a frame will be in `seconds`: what is steered goes straight on, all else as it must. */
+  later(ref: FrameRef, seconds: number): FrameState | null {
+    const f = this.now(ref);
+    if (f === null || seconds === 0) return f;
+    const rec = ref.kind === 'part' ? this.find(ref)!.rec : null;
+    if (rec === null || landed(rec.vessel)) return this.earlier(ref, this.tick + seconds * TICKS_PER_SECOND);
+    return { ...f, o: v3.addScaled(f.o, f.v, seconds), r: quat.normalize(quat.mul(f.r, quat.fromRotVec(v3.scale(f.w, seconds)))) };
+  }
+
+  /** Where a frame was at another tick, for whoever takes one step out of many: held things go with what holds them, free ones fall. */
   earlier(ref: FrameRef, tick: number): FrameState | null {
     if (ref.kind !== 'part') return this.free(ref, tick);
     const f = this.find(ref);
@@ -347,16 +355,6 @@ export class Surroundings implements PersonWorld {
     };
     this.stands.set(rec, { of, said, stand });
     return stand;
-  }
-
-  private groundOf(bodyId: string): Ground | null {
-    let g = this.grounds.get(bodyId);
-    if (g !== undefined) return g;
-    const { deps, frames } = this.island;
-    const { def, info } = frames.base(bodyId);
-    g = groundOf(deps.terrain, def, deps.defs.surfaces, def.ocean ? seaOf(def.ocean, info.mu, info.radius, []) : null);
-    this.grounds.set(bodyId, g);
-    return g;
   }
 
   /** The place in the axes of the island's body. */

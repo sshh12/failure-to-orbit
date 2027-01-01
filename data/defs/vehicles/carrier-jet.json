@@ -40,8 +40,8 @@
     "ceiling": 12300,
     "glide": 6.94,
     "bank": 0.52,
-    "takeoffRun": 536,
-    "rotateSpeed": 92.2,
+    "takeoffRun": 530,
+    "rotateSpeed": 91.5,
     "landingRun": 539
   }
 }

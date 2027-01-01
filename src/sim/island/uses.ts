@@ -29,6 +29,7 @@ import type { IslandImpl } from './island';
 import { around, bodyProfile, carryOut, type Somebody, somebody, swing, takeHold } from './persons';
 import { emptyReport } from './report';
 import type { Surroundings } from './surroundings';
+import { upsetOf } from './upset';
 
 /** What a hand can touch is no farther from the eye than this beyond its reach: the form it is of, m. */
 const BEYOND = 0.5;
@@ -121,8 +122,7 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
         return typeof way === 'string' ? way : null;
       },
     },
-    // (Nothing in an island turns a vehicle over yet.)
-    upset: null,
+    upset: upsetOf(island, p.account),
     do: {
       sit: (key, item) => go(into(key, item)),
       leave: () => go(leave()),

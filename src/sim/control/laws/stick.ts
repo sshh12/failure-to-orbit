@@ -126,7 +126,7 @@ function takeUpPath(view: AssistView, m: StickMemory, speed: number): void {
 
 /** What hands and set-points ask of the wings. `stall`: the speed of it as she stands, m/s. */
 export function handsMean(state: StationState, view: AssistView, air: AirView, m: StickMemory, hands: Hands, stall: number): Wish {
-  const speed = Math.max(1, Math.hypot(view.velocity.x, view.velocity.y, view.velocity.z));
+  const speed = Math.max(1, air.speed);
   const g = air.weight / view.mass;
   const asked = kept(state, 'speed');
   const lever = clamp(hands.power, 0, 1);

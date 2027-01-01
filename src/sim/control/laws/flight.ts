@@ -123,7 +123,7 @@ function roll(state: StationState, view: AssistView, air: AirView | null, m: Mem
     levers.set('airbrake', 1);
   }
   if (air === null) return;
-  const up = path > UPWARD && speed > LIFT_OFF * stall;
+  const up = path > UPWARD && air.speed > LIFT_OFF * stall;
   const got = onWheels(view, air, up ? NOSE_UP : Math.min(0, view.attitude.pitch) - NOSE_DOWN, turning);
   levers.set('pitch', got.pitch);
   levers.set('roll', got.roll);
@@ -193,7 +193,7 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
     levers.set('power', Math.max(0, hands.power));
   }
   const approach = view.handling['approachSpeed'];
-  const stall = air === null ? 0 : stallSpeed(view, air);
+  const stall = air === null ? 0 : stallSpeed(air);
   let flaps = levers.asked('flaps');
   levers.set('slats', slats(air, flaps));
   if (state.level === view.profile.assist?.levels[0]) {
@@ -203,13 +203,13 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
   } else {
     if (flaps > 0) {
       const design = approach ?? APPROACH * stall;
-      if (design > 0) flaps *= 1 - clamp((speed / design - FLAPS_IN[0]) / (FLAPS_IN[1] - FLAPS_IN[0]), 0, 1);
+      if (design > 0) flaps *= 1 - clamp(((air?.speed ?? 0) / design - FLAPS_IN[0]) / (FLAPS_IN[1] - FLAPS_IN[0]), 0, 1);
       levers.set('flaps', flaps);
     }
     if (wayDown(state) !== undefined && final.memory.length > 0) final.step(state, view, applied);
     else if (aloft && air !== null) fly(view, air, m, hands, levers, state, stall, flaps);
     else {
-      const wish = air === null || !(speed > 1) ? 0 : handsMean(state, view, air, m, hands, stall).path;
+      const wish = air === null || !(air.speed > 1) ? 0 : handsMean(state, view, air, m, hands, stall).path;
       roll(state, view, air, m, hands, levers, wish, stall);
     }
   }

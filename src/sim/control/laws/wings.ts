@@ -105,10 +105,9 @@ export function loadNow(view: AssistView, air: AirView): number {
 }
 
 /** Speed at which the wing as it stands carries the weight and no more, m/s. */
-export function stallSpeed(view: AssistView, air: AirView): number {
-  const speed = Math.hypot(view.velocity.x, view.velocity.y, view.velocity.z);
+export function stallSpeed(air: AirView): number {
   air.trial(AT_REST, air.limits.alpha, 0, o);
-  return speed * Math.sqrt(air.weight / Math.max(1, o[2]!));
+  return air.speed * Math.sqrt(air.weight / Math.max(1, o[2]!));
 }
 
 /** What the three controls are good for now. */

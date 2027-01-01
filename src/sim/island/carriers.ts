@@ -39,7 +39,7 @@ import { eachTouch } from '../vessel/collide/vessels';
 import { struckFixed, type Collided } from './breakage';
 import type { IslandEnv } from './environment';
 import { isDebris } from './far';
-import { alone, type Near, meet, onItsPad, surfacesOf } from './fixtures';
+import { alone, groundOn, type Near, meet, onItsPad, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { exempt, orderedPair } from './pairs';
@@ -395,7 +395,7 @@ class Floors extends StepSupport {
     /** What a twin lays down nobody feels: its member does it. */
     private readonly twin: boolean,
   ) {
-    super({ at: () => null }, island.deps.rules.support.heavyRatio);
+    super(island.carrying.frames, island.deps.rules.support.heavyRatio);
   }
 
   tread(near: readonly Under[]): void {
@@ -429,7 +429,7 @@ class Floors extends StepSupport {
   override cast(q: SupportQuery, out: SupportHit): boolean {
     this.sub = q.sub;
     const met = super.cast(q, out);
-    if (met && (this.nearest === null || out.gap < this.nearest.gap)) this.nearest = { frame: out.frame, gap: out.gap, deck: out.carrier >= 0 };
+    if (met && out.frame.kind === 'part' && (this.nearest === null || out.gap < this.nearest.gap)) this.nearest = { frame: out.frame, gap: out.gap, deck: out.carrier >= 0 };
     return met;
   }
 }
@@ -490,16 +490,20 @@ const pose = newRelPose();
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
   const n = meet(island, rec, env, as);
-  const near = env.origin === undefined ? decksNear(island, rec, as !== '') : NONE;
-  if (near.length === 0) return n;
+  if (env.origin !== undefined || rec.vessel.hold !== null) return n;
+  const near = decksNear(island, rec, as !== '');
   const v = rec.vessel;
+  // (Pads meet the ground by themselves. What rolls asks for it here, and is given it as soon as it could be there.)
+  const rolls = structureOf(v).runs.contact.length > 0;
+  const ground = rolls && v3.len(v.r) - env.radius - radiusOf(v) < env.groundCeiling ? groundOn(island, island.bodyId) : null;
+  if (near.length === 0 && ground === null) return n;
   const own = collidersOf(v);
   const m = mat3.fromQuat(v.q);
   const decks: Deck[] = [];
   const list: Stand[] = [];
   const under: Under[] = [];
   // (What reaches down to a deck out of the hull may meet it before the hull does.)
-  let touching = n?.options.pairContact === true || structureOf(v).runs.contact.length > 0;
+  let touching = n?.options.pairContact === true;
   for (const d of near) {
     const set = collidersOf(d.rec.vessel);
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
@@ -513,22 +517,25 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     if (gap > most + SIGHT) continue;
     list.push(standOf(island, d.rec));
     under.push(d);
-    if (gap > most) continue;
+    if (gap > most) {
+      touching ||= rolls;
+      continue;
+    }
     touching = true;
     if (as === '' && island.recordOps && island.mode === 'authoritative') metOn(island, d.rec, rec);
     // (What is a wall only because it is held is met as what was built is, from tick to tick anew: so a page has it to the bit.)
     if (d.way === 'wall') decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '' && outweighs(island, d.rec.vessel, v), set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });
   }
-  if (list.length === 0) return n;
+  if (list.length === 0 && ground === null) return n;
   let support = floors.get(rec);
   if (support === undefined) floors.set(rec, (support = new Floors(island, as !== '')));
   support.tread(under);
-  support.begin(island.ut, null, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list]);
+  support.begin(island.ut, ground, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list]);
   return {
     walls: [...(n?.walls ?? []), ...decks.map((d) => d.wall)],
     shells: n?.shells ?? [],
-    decks,
-    options: { ...n?.options, pairContact: touching, support, surfaces: surfacesOf(island) },
+    ...(list.length > 0 && { decks }),
+    options: { ...n?.options, ...(touching && { pairContact: true }), support, surfaces: surfacesOf(island) },
     run: null,
     id: v.id,
     parts: v.parts,
