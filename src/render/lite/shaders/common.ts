@@ -7,6 +7,12 @@
 /** Local lights a frame carries, and materials the table of the meshes holds. */
 export const LITE_LIGHTS = 8;
 export const LITE_MATERIALS = 256;
+/** Rooms a frame shows, the open among them, and the lamps of all of them together. */
+export const LITE_ROOMS = 64;
+export const LITE_ROOM_LAMPS = 64;
+/** Floats of one room and of one lamp in the table of the rooms: two and three vec4. */
+export const ROOM_FLOATS = 8;
+export const LAMP_FLOATS = 12;
 
 /** The frame uniform, a vec4 a name (the matrices four): the same list writes it (frame.ts) and reads it here. */
 export const FRAME_FIELDS = [
@@ -91,26 +97,31 @@ fn aerialFar(rel: vec3f, up: vec3f, h: f32) -> Air {
   let T = select(min(out / max(trans(F.upv.w, -dot(dir, F.zen.xyz)), vec3f(0.01)), vec3f(1.0)), out, F.upv.w > F.ozone.w);
   return Air(mix(near.T, T, F.vert.w), mix(near.L, skyAt(dir), F.vert.w));
 }
-fn shadowAt(rel: vec3f, nl: f32) -> f32 {
+// How much of the Sun comes to a place; 'beyond': the answer for what the map does not hold.
+fn sunTo(rel: vec3f, nl: f32, beyond: f32) -> f32 {
   let p = F.shadowVP * vec4f(rel, 1.0); let uv = p.xy * vec2f(0.5, -0.5) + 0.5; let z = p.z - 0.0006 - 0.0012 * (1.0 - nl); let t = 1.0 / f32(textureDimensions(shadowTex).x);
   let s = textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(-0.4, -0.9) * t, z) + textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(0.9, -0.4) * t, z)
     + textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(0.4, 0.9) * t, z) + textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(-0.9, 0.4) * t, z);
   let e = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0; let inside = e < 0.996 && p.z > 0.0 && p.z < 1.0;
-  return select(1.0, mix(s * 0.25, 1.0, smoothstep(0.9, 0.99, e)), inside);
+  return select(beyond, mix(s * 0.25, beyond, smoothstep(0.9, 0.99, e)), inside);
 }
+fn shadowAt(rel: vec3f, nl: f32) -> f32 { return sunTo(rel, nl, 1.0); }
 fn cloudCover(b: vec3f, lod: f32) -> f32 { return textureSampleLevel(coverTex, samp, mapUv(b), lod).r; }
 fn ambient(n: vec3f) -> vec3f { let k = dot(n, F.vert.xyz); return mix(F.ambHor.rgb, select(F.ambDown.rgb, F.ambUp.rgb, k > 0.0), abs(k)) + vec3f(F.ambUp.w); }
+fn lampAt(p: vec4f, c: vec4f, k: vec4f, rel: vec3f, n: vec3f) -> vec3f {
+  var at = p.xyz;
+  if (k.w > 1.5) { let s = k.xyz - p.xyz; at = p.xyz + s * clamp(dot(rel - p.xyz, s) / max(dot(s, s), 1e-4), 0.0, 1.0); }
+  let to = at - rel; let d2 = dot(to, to); let l = to / sqrt(max(d2, 1e-4)); let fade = clamp(1.0 - d2 / (p.w * p.w), 0.0, 1.0);
+  var beam = 1.0; if (k.w <= 1.0 && k.w > -1.0) { beam = smoothstep(k.w, mix(k.w, 1.0, 0.45), dot(-l, k.xyz)); }
+  return c.rgb * (max(dot(n, l) * 0.85 + 0.15, 0.0) * beam * fade * fade / max(d2, c.w));
+}
 fn lamps(rel: vec3f, n: vec3f) -> vec3f {
   var sum = vec3f(0.0); let count = i32(F.misc.z);
   // (What burns outside a cabin does not light its inside: its walls cast no shadow here.)
   let inside = dot(rel, rel) < F.page.y * F.page.y;
   for (var i = 0; i < count; i++) {
     let p = F.lights[i * 3]; if (inside && length(p.xyz) > F.page.y) { continue; }
-    let c = F.lights[i * 3 + 1]; let k = F.lights[i * 3 + 2]; var at = p.xyz;
-    if (k.w > 1.5) { let s = k.xyz - p.xyz; at = p.xyz + s * clamp(dot(rel - p.xyz, s) / max(dot(s, s), 1e-4), 0.0, 1.0); }
-    let to = at - rel; let d2 = dot(to, to); let l = to / sqrt(max(d2, 1e-4)); let fade = clamp(1.0 - d2 / (p.w * p.w), 0.0, 1.0);
-    var beam = 1.0; if (k.w <= 1.0 && k.w > -1.0) { beam = smoothstep(k.w, mix(k.w, 1.0, 0.45), dot(-l, k.xyz)); }
-    sum += c.rgb * (max(dot(n, l) * 0.85 + 0.15, 0.0) * beam * fade * fade / max(d2, c.w));
+    sum += lampAt(p, F.lights[i * 3 + 1], F.lights[i * 3 + 2], rel, n);
   }
   return sum;
 }

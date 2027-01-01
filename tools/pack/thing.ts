@@ -4,6 +4,7 @@ import { jointPose } from '../../src/core/form/pose';
 import type { Vec3Tuple } from '../../src/core/math/vec3';
 import { argsOf, PIECES, type PieceContext } from '../../src/render/vehicle/kit';
 import { MeshBuilder } from '../../src/render/vehicle/geom/builder';
+import { PARENT } from '../../src/render/shared/rooms';
 import { HERE, libraryMaterial, shapeOf, type Numbering, type Piece, type Place } from './piece';
 import { joined, partOf, turning, type Shape } from './shape';
 
@@ -11,6 +12,67 @@ import { joined, partOf, turning, type Shape } from './shape';
 const BARE = 'paint-grey';
 /** What one looks out through from inside. */
 const GLASS = new Set(['glass-clear', 'glass-tint']);
+
+/** A face looks into a room when what lies this far before it is in the room, m. */
+const BEFORE = 0.1;
+/** The inner side of a wall is this near to the room it is round, m: a drum's stands off from the boxes its room is made of. */
+const BEHIND = 1.2;
+/** The sides of a wall's openings belong to the room up to this far out of it, m. */
+const DEEP = 0.35;
+/** The cosine to the way to the room from which on a face looks along it. */
+const ASLANT = 0.35;
+
+/**
+ * The room a face of a thing's outer pieces looks into, of its own or by PARENT the one behind the door it is mounted with; null: it
+ * is seen from outside. A wall is round a room and outside at once, and each side of it has its own light.
+ */
+function lookingInto(form: FormDef): ((p: Vec3Tuple, n: Vec3Tuple, wall: boolean) => string | null) | null {
+  if (form.zones.length === 0) return null;
+  const doors = form.doors.flatMap((d) => {
+    const lip = d.zoneA === PARENT || d.zoneB === PARENT ? form.zones.find((z) => z.id === (d.zoneA === PARENT ? d.zoneB : d.zoneA)) : undefined;
+    if (!lip) return [];
+    const along = dot(sub(d.at, lip.pieces[0]!.at), d.up);
+    const off = sub(d.at, lip.pieces[0]!.at).map((c, a) => c - along * d.up[a]!) as Vec3Tuple;
+    return [{ at: d.at, way: off.map((c) => c / Math.hypot(...off)) as Vec3Tuple }];
+  });
+  return (p, n, wall) => {
+    const before = p.map((c, a) => c + n[a]! * BEFORE) as Vec3Tuple;
+    for (const z of form.zones) {
+      let [nearest, towards] = [Infinity, 0];
+      for (const { at, size } of z.pieces) {
+        const clamped = (q: Vec3Tuple): Vec3Tuple => q.map((c, a) => Math.max(at[a]! - size[a]! / 2, Math.min(at[a]! + size[a]! / 2, c)) - c) as Vec3Tuple;
+        if (Math.hypot(...clamped(before)) === 0) return z.id;
+        const to = clamped(p);
+        if (Math.hypot(...to) < nearest) [nearest, towards] = [Math.hypot(...to), dot(to, n)];
+      }
+      if (wall && ((nearest < BEHIND && towards > nearest * ASLANT) || (nearest < DEEP && towards >= -nearest * ASLANT))) return z.id;
+    }
+    return doors.some(({ at, way }) => dot(sub(before, at), way) > 0 && dot(n, way) > ASLANT) ? PARENT : null;
+  };
+}
+
+const dot = (a: Readonly<Vec3Tuple>, b: Readonly<Vec3Tuple>): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a: Readonly<Vec3Tuple>, b: Readonly<Vec3Tuple>): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/** The triangles of a shape by what `into` says of each: its middle and the way it looks, in the axes the shape is placed in. */
+function byRoom(shape: Shape, { p, q }: Place, into: (p: Vec3Tuple, n: Vec3Tuple) => string | null): Map<string | null, number[]> {
+  const turn = turning(q);
+  const placed = (a: ArrayLike<number>, t: number): Vec3Tuple => {
+    const middle = Float64Array.from([0, 1, 2], (axis) => [0, 1, 2].reduce((sum, c) => sum + a[shape.index[t * 3 + c]! * 3 + axis]! / 3, 0));
+    turn(middle.slice(), 0, middle, 0);
+    return [middle[0]!, middle[1]!, middle[2]!];
+  };
+  const out = new Map<string | null, number[]>();
+  for (let t = 0; t < shape.material.length; t++) {
+    const at = placed(shape.p, t).map((c, a) => c + p[a]!) as Vec3Tuple;
+    const n = placed(shape.n, t);
+    const room = into(at, n.map((c) => c / (Math.hypot(...n) || 1)) as Vec3Tuple);
+    const list = out.get(room);
+    if (list) list.push(t);
+    else out.set(room, [t]);
+  }
+  return out;
+}
 
 /** Pieces on one joint and in one room are one; glass is by itself: it is drawn after everything else. */
 export function thingPieces(form: FormDef, look: LookDef | null, numbers: Numbering): Piece[] {
@@ -22,12 +84,16 @@ export function thingPieces(form: FormDef, look: LookDef | null, numbers: Number
     groups.set(key, g);
   };
   if (look && 'kit' in look.model) {
+    const into = lookingInto(form);
     look.model.kit.forEach((piece, i) => {
       const shape = made(form, piece, i, numbers);
       // A pane is made with its frame, which stays when the glass does not.
       for (const glass of [false, true]) {
         const of = [...shape.material.keys()].filter((t) => GLASS.has(numbers.list[shape.material[t]!]!) === glass);
-        if (of.length > 0) add(piece.on ?? null, piece.zone, glass, partOf(shape, of), { p: piece.at, q: piece.turn });
+        if (of.length === 0) continue;
+        const [part, at] = [partOf(shape, of), { p: piece.at, q: piece.turn }];
+        if (!into || glass || piece.on !== undefined || piece.zone !== null) add(piece.on ?? null, piece.zone, glass, part, at);
+        else for (const [zone, those] of byRoom(part, at, (p, n) => into(p, n, piece.piece === 'wall'))) add(null, zone, false, partOf(part, those), at);
       }
     });
   } else if (look) {

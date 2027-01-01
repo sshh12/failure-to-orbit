@@ -3,7 +3,7 @@ import { GROUND_WGSL } from '../ground/shader';
 import { COMMON, FULL, INST } from './common';
 import { MESH_WGSL } from './mesh';
 
-export { FRAME_FIELDS, LITE_LIGHTS, LITE_MATERIALS } from './common';
+export { FRAME_FIELDS, LAMP_FLOATS, LITE_LIGHTS, LITE_MATERIALS, LITE_ROOM_LAMPS, LITE_ROOMS, ROOM_FLOATS } from './common';
 
 export const LITE_WGSL = {
   /** The sky by direction, 128 x 64: twenty steps a texel, once a frame. From above the air the upper half is the rim alone. */

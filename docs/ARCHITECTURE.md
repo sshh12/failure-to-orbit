@@ -302,6 +302,12 @@ feature asks each time. Full learns the new things in W6. What both must decide 
 people, where things stand) is plain TypeScript in `src/render/shared`; they differ in shaders only. See [RENDER_API.md](RENDER_API.md).
 Rendering never feeds back into the simulation. The ground that is drawn is the ground that is hit, because both read `src/terrain`.
 
+**Rooms** come out of the forms: zones are rooms, and sockets that lie on each other, doors, panes and tunnels are the openings between them
+(`src/render/shared/rooms.ts`). Drawn is what the eye sees through open openings. A room is lit by its own lamps (`lamps.ts`, kinds in
+`data/defs/render/lamps.json`), by what falls in through its openings and by the Sun where the shadow map reaches; a lamp never lights another
+room's walls, so it needs no shadow. Each room has its own exposure, held near the eye's: by day one reads inside and sees out. So far only lite
+draws rooms so.
+
 The gate (`src/gate`) says what a device can draw: `none`, `lite` or `full`. A **device class** (`src/app/device/tier.ts`, one table) then sets
 megapixels, frames a second, triangles, shadows and workers of lite, and the page's memory. A phone starts in the lowest class and climbs one
 after a visit that held its pace; within a visit a governor takes pixels, lamps and frames away and gives them back.
