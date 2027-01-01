@@ -7,10 +7,9 @@
  *       wreck, the dockings of one to four ferries at one station, the bump, the lander to rest and standing, a craft on its
  *       pad in its clamps, and the review's own scenes (contact-docking review 4's probe p-host: one, seven and fifteen
  *       collisions): behind in 0 passes at 833 and at 208, its pilots told nothing. WHAT IS NOT MET IS NAMED, with how far
- *       behind and for how long (the lead's decision, not a wider number): at 833 the FIFTEEN COLLISIONS (135 members: for a
- *       second their steps cost some 1,000 units each, over a tick's 833 - by the rules' cost that island cannot hold real
- *       time); at 208 the one, seven and fifteen collisions. Their figures are held below as measured, each with
- *       a ceiling a little above it (the flights are counts: the same on every machine).
+ *       behind and for how long (the lead's decision, not a wider number): at 208 the one, seven and fifteen collisions.
+ *       Their figures are held below as measured, each with a ceiling a little above it (the flights are counts: the same
+ *       on every machine).
  *   (b) A WRECK IS HELD BY ITS MEAN, AND WHAT ITS DEAREST STEP COSTS IS SAID: the wreck of tens (contact-docking's
  *       `wreckOfTens`, Ann's capsule and 34 pieces meeting a few at a time; its mean step some 316 units, its dearest 1,582 in
  *       this flight) at 833 - THE MOST TICKS IT IS EVER SHORT OF ITS CLOCK, THE PASSES UNTIL IT STANDS AT ITS CLOCK AGAIN, AND
@@ -270,10 +269,10 @@ interface Named {
 }
 
 describe('ordinary contact on a shared host at the allowance and at a quarter of it; the wreck of tens (request lead-26, the lead\'s first answer 5(a), (b))', () => {
-  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad, review 4's seven collisions - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the bump, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen collisions at ${QUARTER}`, async () => {
+  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad, review 4's seven and fifteen collisions - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the bump, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the one, seven and fifteen collisions at ${QUARTER}`, async () => {
     const setupOf = await lib();
     const lines: string[] = [];
-    const held = [ONE, SEVEN, docking(1), docking(2), docking(3), docking(4), BUMP, LANDER, PAD];
+    const held = [ONE, SEVEN, FIFTEEN, docking(1), docking(2), docking(3), docking(4), BUMP, LANDER, PAD];
     for (const scene of held) {
       const f = await fly(setupOf, scene, ALLOWANCE);
       lines.push(said(scene.name, ALLOWANCE, f));
@@ -291,12 +290,11 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
       if (scene === BUMP) expect(f.members, 'a bump at 3 m/s leaves both ferries whole').toBe(2);
     }
     // Named with how far behind and for how long, as measured (passes behind / ticks short at the most / ticks behind the live
-    // clock at the end): the fifteen collisions at the allowance 3 / 4 / 15 of 360 passes; at a quarter of it the one collision
-    // 2 / 1 / 4 of 900, the seven 55 / 6 / 472 of 360, the fifteen 89 / 8 / 848 of 360.
+    // clock at the end): at a quarter of the allowance the one collision 4 / 2 / 12 of 900 passes, the seven 47 / 5 / 413 of 360,
+    // the fifteen 50 / 6 / 401 of 360.
     // (A quarter is just what the wreck of one collision weighs a tick, 200 to 220 units: a few units of contact points more or
     // less move its passes far and its cost little.) Each is told 'behind' once, at its first fall.
     const named: Named[] = [
-      { scene: FIFTEEN, allowance: ALLOWANCE, behind: 5, mostShort: 5, lost: 20 },
       { scene: ONE, allowance: QUARTER, behind: 6, mostShort: 3, lost: 14 },
       { scene: SEVEN, allowance: QUARTER, behind: 65, mostShort: 8, lost: 560 },
       { scene: FIFTEEN, allowance: QUARTER, behind: 105, mostShort: 9, lost: 1_000 },
