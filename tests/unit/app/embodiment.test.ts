@@ -12,6 +12,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { profileOf } from '@/core/defs/controls';
+import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createInputSystem } from '@/input';
 import type { DockingCardView } from '@/ui';
@@ -388,6 +389,29 @@ it('whoever walks up to a car, far from any ship of theirs, has it in the pictur
   await g.until('station');
   expect(cars()).toEqual(all);
 }, 120_000);
+
+it('a car that has come to rest sets off every time its pedal is pressed, at whatever moment', async () => {
+  const { g, world } = await come();
+  await g.walkTo(0);
+  await g.tap('KeyF');
+  await g.until('station');
+  const car = g.shown.activeVesselId!;
+  const at = (): Vec3 => {
+    const earth = g.shown.bodies.find((b) => b.id === 'earth')!;
+    return quat.rotate(quat.conj(earth.qFixedToRoot), v3.sub(g.shown.vessels.find((v) => v.id === car)!.rRoot, earth.rRoot));
+  };
+  const went: number[] = [];
+  for (let press = 0; press < 8; press++) {
+    await world.run(2.5 + press / 60);
+    const from = at();
+    g.page.hold('KeyW', true);
+    await world.run(0.7);
+    g.page.hold('KeyW', false);
+    await world.run(1);
+    went.push(v3.dist(at(), from));
+  }
+  expect(Math.min(...went)).toBeGreaterThan(0.1);
+}, 180_000);
 
 it('by thumb: the button for the car sits them down and the pedal drives it, and neither the thumb that walked nor a second tap in a hurry does', async () => {
   const { g, world } = await come(true);
