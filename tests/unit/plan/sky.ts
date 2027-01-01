@@ -71,6 +71,13 @@ export class Sky {
         const by = others.map((id) => ({ id, away: v3.dist(this.craft(id, at.tick)!.r, at.r) })).sort((a, b) => a.away - b.away)[0];
         return by !== undefined && by.away < NEAR ? by.id : null;
       },
+      around: (id, tick, reach) =>
+        this.island.members.flatMap(({ vessel: { crafts } }) => {
+          const { craftId } = crafts[0]!;
+          if (crafts.some((c) => c.craftId === id) || v3.dist(this.craft(craftId, tick)!.r, this.craft(id, tick)!.r) >= reach) return [];
+          const pilot = this.pilots.find((p) => p.end === null && crafts.some((c) => c.craftId === p.craft));
+          return [{ craft: craftId, errand: pilot?.flyer.errand ?? null }];
+        }),
       ...about,
     });
     Object.defineProperty(this.world, 'liveTick', { get: () => island.tick - this.ahead });

@@ -6,7 +6,7 @@ import type { ActionArg } from '@/core/contracts/control';
 import type { BodyId, DefLibrary } from '@/core/contracts/defs';
 import type { CraftId, PrincipalId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenCraft, SeenThing, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Errand, Goal, GoalRecord, Leg, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenCraft, SeenThing, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Booking } from '@/core/contracts/things';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
@@ -106,6 +106,8 @@ export interface GoalFlight {
   readonly stopping: string | null;
   /** What is still to be done of its task: of a stay, what is left of it. */
   readonly goal: Goal;
+  /** What it does at another craft; null: nothing. */
+  readonly errand: Errand | null;
   /** One look, one word. An exception is this goal's alone. */
   step(look: GoalLook): GoalStep;
   left(look: CraftLook): { time: number; dv: number } | null;
@@ -199,6 +201,10 @@ class Pilot implements GoalFlight {
 
   get goal(): Goal {
     return this.flyer.stopping === null ? this.flyer.goal : this.record.tasks[this.record.task]!.goal;
+  }
+
+  get errand(): Errand | null {
+    return this.flyer.errand;
   }
 
   left(look: CraftLook): { time: number; dv: number } | null {

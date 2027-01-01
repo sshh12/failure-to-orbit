@@ -6,11 +6,10 @@
 import type { JointDef } from '@/core/contracts/form';
 import type { AeroElementDef } from '@/core/contracts/defs';
 import type { DiscModuleDef, DiscModuleState, SurfaceModuleState } from '@/core/contracts/machines';
-import { driveAfter, type DriveState, newDriveState } from '@/core/form/drive';
 import { jointPosition } from '@/core/form/pose';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { nearestTick, TICKS_PER_SECOND } from '../clock';
+import { nearestTick } from '../clock';
 import { channelDeclsOf, moduleFeet, publishModules } from '../modules';
 import { pullOf, type Pull } from '../modules/disc';
 import type { Probe, Structure } from '../vessel/structure';
@@ -55,21 +54,16 @@ export function vesselAir(parts: readonly PartRuntime[], stowed: ReadonlySet<num
   };
 }
 
-const drive: DriveState = newDriveState();
 let published = new Float64Array(32);
 
-/** The value of a channel of a part: what a module publishes, else where the drive of its joint is, else where the form rests. */
+/** The value of a channel of a part at a tick: what a module shows, else where the form rests. */
 function channelOf(p: PartRuntime, name: string): (tick: number) => number {
   const declared = channelDeclsOf(p.def);
   const i = declared.findIndex((c) => c.name === name);
   if (i >= 0) {
     if (published.length < declared.length) published = new Float64Array(declared.length);
-    return () => (publishModules(p, published), published[i]!);
+    return (tick) => (publishModules(p, published, tick), published[i]!);
   }
-  const joints = p.def.form?.joints ?? [];
-  const m = p.def.modules.findIndex((x) => x.type === 'drive' && joints.some((j) => j.id === x.joint && j.channel === name));
-  const [def, s] = [p.def.modules[m], p.modules[m]];
-  if (def?.type === 'drive' && s?.type === 'drive') return (tick) => driveAfter(s, def.soft, (tick - s.since) / TICKS_PER_SECOND, drive).q;
   const rest = p.def.form?.rest[name] ?? 0;
   return () => rest;
 }

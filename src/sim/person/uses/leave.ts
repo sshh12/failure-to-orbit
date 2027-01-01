@@ -1,8 +1,9 @@
 /** Out of the seat they hold. */
+import { pressureIn } from '@/core/form/air';
 import { v3 } from '@/core/math/vec3';
 import { samePart } from '../../vessel/ids';
 import { stationOf } from '../hold';
-import { nearOf, outOf, pressureIn, roomAt, THIN } from '../zones';
+import { nearOf, outOf, roomAt, THIN } from '../zones';
 import type { NearForm, UseContext, UseKind } from './registry';
 
 /** Faster than this over the ground nobody steps out by a slip of the finger, m/s, */

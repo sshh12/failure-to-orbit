@@ -18,6 +18,7 @@ import type { PersonWorld } from '../person/stride';
 import { aim, type Instant, solidOf, type Solid } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
 import { landed } from '../support/hold';
+import { moored } from '../support/moored';
 import type { SettlementSolid } from '../settlement/types';
 import type { GroundHit, NearPiece, SupportWorld } from '../support/types';
 import { type Ground, type Placed, placeSet, type Stand, StepSupport } from '../support/world';
@@ -27,7 +28,7 @@ import { findPart } from '../vessel/ids';
 import type { PartRuntime, Vessel } from '../vessel/types';
 import { groundOn, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
-import { channelsAt, doorOf, drivenAt, hasJoint, jointAt, underWay } from './joints';
+import { channelsAt, doorOf, drivenAt, hasJoint, jointAt, jointGoes } from './joints';
 import { fresh, type Rec } from './members';
 import { refAt } from './reference';
 
@@ -109,7 +110,7 @@ export class Surroundings implements PersonWorld {
   private readonly parts = new Map<string, Found | null>();
   private readonly crafts = new Map<string, Rec>();
   private solids: Solid[] = [];
-  private readonly stands = new WeakMap<Rec, { of: unknown; said: string; stand: Stand }>();
+  private readonly stands = new WeakMap<Rec, { of: unknown; moved: number; said: string; stand: Stand }>();
   /** The things at home about each of the people, as last looked for. */
   private readonly homesBy = new Map<PersonId, { term: number; p: Vec3; crafts: readonly string[] }>();
   private readonly homeStands = new Map<string, Stand>();
@@ -200,16 +201,26 @@ export class Surroundings implements PersonWorld {
       .flatMap((craft) => (homes!.built(craft)?.parts ?? []).map((part) => ({ key: { craft, part: part.instanceId }, part })));
   }
 
-  /** Where a frame will be in `seconds`: what is steered goes straight on, all else as it must. */
+  /** Where a frame will be in `seconds`: what is steered goes straight on, all else as it must; a ship that lies moored stays where she is. */
   later(ref: FrameRef, seconds: number): FrameState | null {
     const f = this.now(ref);
     if (f === null || seconds === 0) return f;
+    const tick = this.tick + seconds * TICKS_PER_SECOND;
     const rec = ref.kind === 'part' ? this.find(ref)!.rec : null;
-    if (rec === null || landed(rec.vessel)) return this.earlier(ref, this.tick + seconds * TICKS_PER_SECOND);
+    if (rec !== null && moored(rec.vessel)) return this.withBody(f, tick);
+    if (rec === null || landed(rec.vessel)) return this.earlier(ref, tick);
     return { ...f, o: v3.addScaled(f.o, f.v, seconds), r: quat.normalize(quat.mul(f.r, quat.fromRotVec(v3.scale(f.w, seconds)))) };
   }
 
-  /** Where a frame was at another tick, for whoever takes one step out of many: held things go with what holds them, free ones fall. */
+  /** Where the body has, at another tick, what stands on it as `f` does now. */
+  private withBody(f: FrameState, tick: number): FrameState {
+    const body = { kind: 'body', body: this.island.bodyId } as const;
+    const b = this.now(body)!;
+    const back = quat.conj(b.r);
+    return carried(this.free(body, tick)!, { p: quat.rotate(back, v3.sub(f.o, b.o)), q: quat.normalize(quat.mul(back, f.r)), v: v3.zero(), w: v3.zero() });
+  }
+
+  /** Where a frame was at another tick, for whoever takes one step out of many: held things go with what holds them, those afloat straight on, free ones fall. */
   earlier(ref: FrameRef, tick: number): FrameState | null {
     if (ref.kind !== 'part') return this.free(ref, tick);
     const f = this.find(ref);
@@ -227,15 +238,12 @@ export class Surroundings implements PersonWorld {
       const under = this.earlier(hold.frame, tick);
       return under === null ? null : carried(carried(under, { p: hold.p, q: hold.q, v: v3.zero(), w: v3.zero() }), asMotion(at));
     }
-    if (f.rec === null || hold !== null) {
-      const body = { kind: 'body', body: this.island.bodyId } as const;
-      const [a, b] = [this.free(body, tick)!, this.now(body)!];
-      const back = quat.conj(b.r);
-      const fixed: FrameState = { o: quat.rotate(back, v3.sub(thing.o, b.o)), r: quat.normalize(quat.mul(back, thing.r)), v: v3.zero(), w: v3.zero() };
-      return carried(carried(a, asMotion(fixed)), asMotion(at));
+    const lies = f.rec !== null && moored(f.rec.vessel);
+    if (f.rec === null || (hold !== null && !lies)) {
+      return carried(this.withBody(thing, tick), asMotion(at));
     }
     const dt = (this.tick - tick) / TICKS_PER_SECOND;
-    const g = this.gravity(thing.o, 4);
+    const g = lies ? v3.zero() : this.gravity(thing.o, 4);
     const was: FrameState = {
       o: v3.addScaled(v3.addScaled(thing.o, thing.v, -dt), g, (dt * dt) / 2),
       v: v3.addScaled(thing.v, g, -dt),
@@ -300,7 +308,7 @@ export class Surroundings implements PersonWorld {
     if (f === null || !hasJoint(f.part, ref.joint)) return null;
     const at = (tick: number): Pose => jointAt(f.part, f.at, ref.joint, this.channels(f, f.part, tick));
     const here = at(this.tick);
-    const moves = ref.joint !== undefined && (f.settlement === null ? underWay(f.part, this.tick) : true);
+    const moves = ref.joint !== undefined && (f.settlement === null ? jointGoes(f.part, ref.joint, this.tick) : true);
     const m = moves ? stateOfPoses(at(this.tick - LOOK), here, at(this.tick + LOOK), LOOK / TICKS_PER_SECOND) : still(here);
     return carried(this.thingAt(f), asMotion(m));
   }
@@ -344,7 +352,7 @@ export class Surroundings implements PersonWorld {
     // (What is folded away is no floor: which solids are there goes with the channels that fold them.)
     const said = vessel.parts.map((p) => (p.def.form?.solids.some((s) => s.when !== undefined) ? p.def.form.solids.map((s) => (present(p.def.form!, s.when, channelsAt(p, this.tick)) ? '1' : '0')).join('') : '')).join();
     const had = this.stands.get(rec);
-    if (had !== undefined && had.of === of && had.said === said) return had.stand;
+    if (had !== undefined && had.of === of && had.moved === of.moved && had.said === said) return had.stand;
     const stand: Stand = {
       carrier: -1,
       at: () => {
@@ -353,7 +361,7 @@ export class Surroundings implements PersonWorld {
       },
       placed: this.placedOf(vessel, (p) => vessel.crafts[p.craft]!.craftId),
     };
-    this.stands.set(rec, { of, said, stand });
+    this.stands.set(rec, { of, moved: of.moved, said, stand });
     return stand;
   }
 

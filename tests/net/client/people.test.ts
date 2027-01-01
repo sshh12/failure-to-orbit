@@ -18,16 +18,14 @@ import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { inForce, tickAt } from '@/client/link/clock';
-import { FrameTable } from '@/client/link/frames';
 import { ClientLink } from '@/client/link';
 import { createNetStores, NetSession } from '@/client/net';
 import { type Drawn, DrawnFrames, partFrame } from '@/client/net/frames';
 import { Oneself } from '@/client/net/oneself';
-import { PeopleSeen } from '@/client/net/people';
 import { DEG } from '@/core/math/scalar';
 import type { PersonKeyMessage, ServerMessage } from '@/core/contracts/wire';
-import { type ClientSession, createLoopbackPair, decodeFrame, encodeFrame, encodeMessage, HandleTableIn, HandleTableOut, injectTransport, PERSON_MODES } from '@/net';
-import { DelayLine, roundTripProfile } from '@/net/injector/model';
+import { type ClientSession, createLoopbackPair, injectTransport, PERSON_MODES } from '@/net';
+import { roundTripProfile } from '@/net/injector/model';
 import { utOfTick } from '@/sim/clock';
 import { applyPose, landedPose, statePose } from '@/sim/island/scenarioStart';
 import { assembleVessel, computeMassProps, seededCraftIds } from '@/sim/vessel';
@@ -49,6 +47,7 @@ import { giveInput } from '@/universe/host/journal';
 import { box, type BoxKind, DECK, DECK_TOP, yardSetup } from '../../unit/docking/stacks';
 import type { Setup } from '../../unit/sim-island/helpers';
 import { makeShardRig, type ShardRig } from './harness/shard';
+import { Told } from './harness/told';
 import { type Bot, library, profileOf, type ProfileName, World } from './harness/world';
 
 /** The ground is everywhere this deep under the sea, m. */
@@ -567,7 +566,7 @@ const asItIs = (yard: Yard): Drawing => ({
   tick: () => yard.island.tick,
   part(ref) {
     const { vessel } = yard.island.member('lander')!;
-    const state = partFrame(vessel, ref, { p: vessel.r, q: vessel.q, v: vessel.v, w: vessel.w });
+    const state = partFrame(vessel, ref, { p: vessel.r, q: vessel.q, v: vessel.v, w: vessel.w }, yard.island.tick);
     return state && { bodyId: yard.h.moon, state };
   },
   vessels() {
@@ -579,16 +578,10 @@ const asItIs = (yard: Yard): Drawing => ({
 
 /** A page of somebody in the yard: what the server says of the people about, 75 ms later, and the picture made of it. */
 class Page {
-  readonly table = new FrameTable();
   readonly places: DrawnFrames;
-  readonly seen: PeopleSeen;
+  private readonly page: Told;
   private readonly oneself: Oneself | null;
   shown: readonly PersonSnapshot[] = [];
-  bytes = 0;
-  private readonly line = new DelayLine(roundTripProfile(150).down, 5);
-  private readonly told_ = new HandleTableOut();
-  private readonly known = new HandleTableIn();
-  private readonly coming: { atMs: number; frame: Uint8Array }[] = [];
   private beat = 0;
   /** The picture they were last put into. */
   last!: SimSnapshot;
@@ -602,11 +595,9 @@ class Page {
     const { h } = yard;
     this.places = new DrawnFrames(h.host.frames, [(ref) => drawing.part(ref)]);
     const clock = () => inForce(clockState(yard.clock, String, () => false), h.time.upMs());
-    this.seen = new PeopleSeen({
-      accountId: name, table: this.table, places: this.places, form: (id) => h.defs.parts[id]?.form ?? null, clock, upNow: () => h.time.upMs(), now: () => h.time.upMs(),
-      gravity: (id, r) => h.system.body(id).mu / (r * r),
-      stands: () => null,
-    });
+    this.page = new Told({
+      accountId: name, places: this.places, form: (id) => h.defs.parts[id]?.form ?? null, rules: () => h.u.rules.person, clock, now: () => h.time.upMs(), gravity: (id, r) => h.system.body(id).mu / (r * r),
+    }, roundTripProfile(150).down, 5);
     this.oneself = foresees
       ? new Oneself({
           accountId: name, defs: h.defs, frames: h.host.frames, homes: { near: () => [], at: () => null, built: () => null }, town: () => null, rules: () => h.u.rules.person, island: () => yard.island,
@@ -615,37 +606,25 @@ class Page {
       : null;
   }
 
+  get bytes(): number {
+    return this.page.bytes;
+  }
+
+  say(messages: readonly ServerMessage[]): void {
+    this.page.say(messages);
+  }
+
   told(): void {
     const now = this.yard.h.time.upMs();
     const t = this.yard.stream.people(this.name, { modes: PERSON_MODES, pass: now, heard: 0, actsOnly: this.beat++ % 2 === 1 });
     this.say([t.persons, t.frames, ...t.ops, t.people, t.key].filter((m) => m !== null));
   }
 
-  say(messages: ServerMessage[]): void {
-    if (messages.length === 0) return;
-    for (const m of messages) encodeMessage(m, this.told_);
-    const names = this.told_.takePending();
-    const frame = encodeFrame(names ? [names, ...messages] : messages, this.told_);
-    this.bytes += frame.byteLength;
-    this.coming.push({ atMs: this.line.schedule(frame.byteLength, this.yard.h.time.upMs()).arriveMs, frame });
-  }
-
   picture(): void {
-    const { h } = this.yard;
-    while (this.coming.length > 0 && this.coming[0]!.atMs <= h.time.upMs()) {
-      const read = decodeFrame(this.coming.shift()!.frame, { source: 'server', handles: this.known });
-      if (!read.ok) throw new Error(JSON.stringify(read.error));
-      for (const m of read.messages as ServerMessage[]) {
-        if (m.type === 'frames') this.table.handlers.frames!(m);
-        else if (m.type === 'persons') this.seen.handlers.persons!(m);
-        else if (m.type === 'people') this.seen.handlers.people!(m);
-        else if (m.type === 'personOp') this.seen.handlers.personOp!(m);
-        else if (m.type === 'personKey') this.seen.body(m);
-      }
-    }
+    this.page.hear();
     this.places.tick = this.drawing.tick();
     this.last = this.snapshot();
-    this.shown = this.seen.snapshot(this.last, this.oneself?.body(this.last, 0) ?? null);
+    this.shown = this.page.seen.snapshot(this.last, this.oneself?.body(this.last, 0) ?? null);
   }
 
   /** The body and the ships in axes that do not turn. */
@@ -758,7 +737,7 @@ describe('people about a lander on the ground', () => {
     const { q: turn } = yard.island.member('lander')!.vessel;
     const ship = yard.island.stateOf('lander')!;
     const free: FrameRef = { kind: 'orbit', body: yard.h.moon };
-    const loose = { frame: free, p: v3.zero(), base: 9000, seenTurn: 0, pitch: 0, up: v3.normalize(v3.new(0.3, 0.8, -0.5)), timers: {} } as unknown as Person;
+    const loose = { frame: free, p: v3.zero(), base: 9000, seenTurn: 0, pitch: 0, q: null, up: v3.normalize(v3.new(0.3, 0.8, -0.5)), timers: {} } as unknown as Person;
     goAfloat(loose);
     const { q, up, base } = loose;
     const from = { p: quat.rotate(turn, v3.new(215, 6, 1.6)), v: quat.rotate(turn, v3.new(-3, 0.2, 0)) };
@@ -822,6 +801,44 @@ describe('people about a lander on the ground', () => {
         expect(v3.dist(last, seat), page.name).toBeLessThan(1e-3);
         // No leap on the way, which is 1.6 m long. (Whoever is only told of their own body hears of it once a second while it moves.)
         if (page === eve || foresees) expect(most, page.name).toBeLessThan(0.1);
+      }
+    }, 60_000);
+  }
+
+  // (A press is stamped as far ahead as the line of whoever presses is long, and by that their word and the step after it meet or do not.)
+  for (const ahead of [0, 4, 8]) {
+    it(`whoever takes the ladder from the ground, pressed ${ahead} ticks ahead, has hold of it all the way there for who is near and who is far`, async () => {
+      const yard = await Yard.begin();
+      const key = { craft: 'lander', part: 'sc-frame' }, ground: FrameRef = { kind: 'body', body: yard.h.moon };
+      const ladder = yard.h.defs.parts['straddle-lander']!.form!.ladders[0]!;
+      const [ship, moon] = [frameIn(yard.island, CABIN)!, frameIn(yard.island, ground)!];
+      const before = v3.add(ship.o, quat.rotate(ship.r, v3.add(v3.fromTuple(ladder.foot!), v3.new(0.3, 0, 0.5))));
+      const up = v3.normalize(quat.rotateInv(moon.r, v3.sub(before, moon.o)));
+      yard.comes('cat', ground, v3.scale(up, yard.h.system.body(yard.h.moon).radius + 0.02), up);
+      const off = yard.ground(-100, 0);
+      yard.comes('dan', ground, off, v3.normalize(off));
+      const pages = ['eve', 'dan'].map((name) => ({ page: yard.look(name), modes: new Set<string>(), last: null as Vec3 | null, most: 0 }));
+      yard.moves('cat', () => ({}));
+      await yard.run(2);
+      const action = controlProfiles(yard.h.defs).get('body')!.def.actions.findIndex((x) => x.id === 'use');
+      const press = { kind: 'act' as const, vesselId: '', station: 0, action, arg: { kind: 'use' as const, key, verb: 'climb' as const, item: ladder.id } };
+      expect(yard.h.host.input('cat', press, yard.h.u.tickOf(yard.clock) + ahead)).toMatchObject({ acceptance: { accepted: true } });
+      const each = (): void => {
+        for (const x of pages) {
+          const { mode, hold, poseRoot } = x.page.of('cat')!;
+          x.modes.add(mode);
+          if (mode !== 'stand') expect(hold?.item, x.page.name).toBe(ladder.id);
+          const v = x.page.last.vessels[0]!, p = quat.rotateInv(v.q, v3.sub(poseRoot.p, v.rRoot));
+          if (x.last !== null) x.most = Math.max(x.most, v3.dist(x.last, p));
+          x.last = p;
+        }
+      };
+      await yard.run(2, { each });
+      yard.moves('cat', () => ({ moveY: 1 }));
+      await yard.run(2, { each });
+      for (const { page, modes, most } of pages) {
+        expect(modes, page.name).toEqual(new Set(['stand', 'path', 'ladder']));
+        expect(most, page.name).toBeLessThan(0.1);
       }
     }, 60_000);
   }

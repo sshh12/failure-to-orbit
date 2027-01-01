@@ -1,0 +1,144 @@
+{
+ "what": "Island blobs of codec version 22 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
+ "scenes": {
+  "inputs": {
+   "bytes": 16073,
+   "at": {
+    "tick": 112588900035,
+    "members": {
+     "alpha": "bdbf04ec46adf9d7",
+     "beta": "ce9c7385777d6f3f",
+     "wreck-0~apex-cover": "a2f5c6c466cca925",
+     "wreck-1~apex-cover": "83872a2a14d8c140",
+     "wreck-2~apex-cover": "2b2cedb9c7759c7a",
+     "wreck-3~apex-cover": "daf8649d05a70547",
+     "wreck-4~apex-cover": "bcbf895310e5aa0f",
+     "wreck-5~apex-cover": "31e58861746b39a3",
+     "wreck-6~apex-cover": "6252ae8b8e784575",
+     "wreck-7~apex-cover": "e8fa4f2f779a5f07",
+     "wreck-8~les": "7e9dec2baf2cf4d4",
+     "wreck-9~fairing#panel0": "28cf50ae10884c66"
+    },
+    "queued": [
+     "act@+10",
+     "act@+6",
+     "add@+15",
+     "controls@+7",
+     "destruct@+16",
+     "helm@+8",
+     "mergeAt@+17",
+     "protect@+12",
+     "rate@+11",
+     "remove@+13",
+     "timer@+9"
+    ],
+    "seats": [
+     "pilot-d: alpha alpha null"
+    ]
+   },
+   "after": {
+    "tick": 112588900635,
+    "events": [
+     "helmChanged@+9",
+     "partDestroyed@+17",
+     "explosion@+17",
+     "partDestroyed@+17",
+     "vesselRemoved@+17"
+    ],
+    "members": {
+     "alpha": "c21fd165f72184fc",
+     "beta": "89ce269200f6af74",
+     "delta": "4dbfc934fdcee98e",
+     "wreck-0~apex-cover": "894ae7ff04f7572d",
+     "wreck-1~apex-cover": "7361e5dd894828a6",
+     "wreck-2~apex-cover": "6cc3ac98a3b49dc0",
+     "wreck-3~apex-cover": "64dd87088d45dfae",
+     "wreck-4~apex-cover": "034eaec2a20a89a0",
+     "wreck-5~apex-cover": "aa7abd02a05f9798",
+     "wreck-6~apex-cover": "72f13aaab5cc4dd1",
+     "wreck-7~apex-cover": "28ce24298ab4d244"
+    }
+   }
+  },
+  "identity": {
+   "bytes": 3405,
+   "at": {
+    "tick": 112588900014,
+    "members": {
+     "alpha~les": "8d0a66ef4f6bc7de",
+     "delta~les": "015144c35c02510f",
+     "gamma~apex-cover~2": "24fdbbf973fad0a2"
+    },
+    "queued": [
+     "destruct@+10"
+    ],
+    "seats": []
+   },
+   "after": {
+    "tick": 112588900254,
+    "events": [
+     "partDestroyed@+11",
+     "vesselRemoved@+11"
+    ],
+    "members": {
+     "alpha~les": "2fb636540a20ebdc",
+     "delta~les": "061196f10ffa2ae0"
+    }
+   }
+  },
+  "seats": {
+   "bytes": 3382,
+   "at": {
+    "tick": 112588900017,
+    "members": {
+     "alpha": "c074ebb7426311c4",
+     "bravo": "b69c1c1271624787"
+    },
+    "queued": [
+     "timer@+12",
+     "timer@+20",
+     "timer@+4",
+     "timer@+8"
+    ],
+    "seats": [
+     "pilot-a: alpha alpha null",
+     "pilot-b: bravo bravo null"
+    ]
+   },
+   "after": {
+    "tick": 112588900257,
+    "events": [],
+    "members": {
+     "alpha": "8de98382a91158c0",
+     "bravo": "5da2cb8871857ec7"
+    }
+   }
+  },
+  "jump": {
+   "bytes": 3107,
+   "at": {
+    "tick": 112588904000,
+    "members": {
+     "alpha": "d7dd711c86a58554",
+     "beta": "623819b92b210424"
+    },
+    "queued": [
+     "jump@+144000",
+     "rate@+652008"
+    ],
+    "seats": [
+     "pilot-c: alpha alpha null"
+    ]
+   },
+   "after": {
+    "tick": 112589556020,
+    "events": [],
+    "members": {
+     "alpha": "eb85d10c959bb33c",
+     "beta": "09e05219859540a7"
+    }
+   }
+  }
+ },
+ "defsHash": "ced25f4fa1c8633a"
+}

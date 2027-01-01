@@ -10,14 +10,16 @@ import type { BodyDef } from '@/core/contracts/defs';
 import type { AtmosphereSample, VesselEnvironment } from '@/core/contracts/simInternal';
 import { VACUUM } from '@/core/contracts/simInternal';
 import type { SurfaceKind, TerrainProvider } from '@/core/contracts/terrain';
-import { oceanSwellHeight } from '@/core/geo/oceanSwell';
+import { type Calm, calmFactor, seaHeight } from '@/core/geo/oceanSwell';
 import { quat, type Quat } from '@/core/math/quat';
-import type { Vec3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { atmosphereFunction } from '../bodies/atmosphere';
 import type { BodyInfo, BodySystem } from '../bodies/bodySystem';
 import { primeMeridianAngle } from '../bodies/rotation';
 import { hasNoSurface } from '../bodies/shape';
 import { TERRAIN_QUERY_CEILING } from '../dynamics/contact';
+import { toNearest } from '../settlement/fixture';
+import type { Fixture } from '../settlement/types';
 
 /** Altitude above which `surfaceKind` is decided from the band-limited surface instead of the collision surface, m. */
 const SURFACE_KIND_COLLISION_CEILING = 3000;
@@ -91,6 +93,8 @@ export interface BodyEnvBase extends GroundFacts {
   noSurface: boolean;
   atmosphereAt: (altitude: number) => AtmosphereSample;
   seaLevel: number;
+  /** Where its places lie sheltered from the swell. */
+  calms: readonly Calm[];
   surfaceGravity: number;
   /**
    * THE TOP of the body's ground, m above the reference radius: the highest elevation its definition declares
@@ -105,7 +109,7 @@ export interface BodyEnvBase extends GroundFacts {
 /** A home body that declares no bound: what every caller had of a body before the solar system's were served lazily. */
 const HOME_GROUND: GroundFacts = { home: true, aboveStable: null };
 
-export function bodyEnvBase(info: BodyInfo, ground: GroundFacts = HOME_GROUND): BodyEnvBase {
+export function bodyEnvBase(info: BodyInfo, ground: GroundFacts = HOME_GROUND, calms: readonly Calm[] = []): BodyEnvBase {
   const def = info.def;
   return {
     info,
@@ -114,6 +118,7 @@ export function bodyEnvBase(info: BodyInfo, ground: GroundFacts = HOME_GROUND): 
     noSurface: hasNoSurface(def),
     atmosphereAt: def.atmosphere ? atmosphereFunction(def) : NO_ATMOSPHERE,
     seaLevel: def.ocean ? def.ocean.seaLevel : 0,
+    calms,
     surfaceGravity: info.mu / (info.radius * info.radius),
     home: ground.home,
     aboveStable: ground.aboveStable,
@@ -187,6 +192,8 @@ export class IslandEnv implements VesselEnvironment {
   /** Altitude of the vessel this environment is aimed at (selects how surfaceKind is evaluated). */
   private vesselAltitude = 0;
   private base: BodyEnvBase | null = null;
+  /** The settlements near the vessel (the island's; an environment outside any island has none). */
+  fixtures: readonly Fixture[] = [];
   private readonly oceanImpl: NonNullable<VesselEnvironment['ocean']>;
 
   constructor(
@@ -199,8 +206,12 @@ export class IslandEnv implements VesselEnvironment {
       waterHeight: (dirFixed: Vec3): number => {
         const b = this.base!;
         const o = b.def.ocean!;
-        return o.seaLevel + oceanSwellHeight(o.swell, b.surfaceGravity, b.info.radius + o.seaLevel, dirFixed, this.ut);
+        return o.seaLevel + seaHeight(o.swell, b.calms, b.surfaceGravity, b.info.radius + o.seaLevel, dirFixed, this.ut);
       },
+      level: 0,
+      swell: [],
+      calm: (dirFixed: Vec3): number => calmFactor(this.base!.calms, this.base!.info.radius + this.base!.seaLevel, dirFixed),
+      toQuay: (dirFixed: Vec3): number => toNearest(this.fixtures, 'fender', v3.scale(dirFixed, this.base!.info.radius + this.base!.seaLevel)),
     };
   }
 
@@ -288,6 +299,8 @@ export class IslandEnv implements VesselEnvironment {
     this.ground = base.home;
     if (base.def.ocean) {
       this.oceanImpl.density = base.def.ocean.density;
+      this.oceanImpl.level = base.def.ocean.seaLevel;
+      this.oceanImpl.swell = base.def.ocean.swell;
       this.ocean = this.oceanImpl;
     } else this.ocean = null;
   }

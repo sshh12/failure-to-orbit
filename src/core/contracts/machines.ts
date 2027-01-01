@@ -114,7 +114,11 @@ export interface HullModuleDef extends ModuleDefBase {
 
 export interface HullModuleState {
   type: 'hull';
-  moor: 'none' | 'berth' | 'anchor';
+  /**
+   * What holds it: its lines at a quay, or its anchor. 'anchor' under way = told to drop it. 'free' = let go of the quay it is still
+   * at, which makes it fast again only when it has been clear of it or is asked back on to it.
+   */
+  moor: 'none' | 'berth' | 'anchor' | 'free';
   /** What its motion differed from the swell's answer when it was moored: heave, roll, pitch and their rates, and the tick then. It dies away by formula. */
   swing: number[];
   swingAt: number;
@@ -359,6 +363,8 @@ export interface CatapultModuleDef extends ModuleDefBase {
   jerkTime: number;
   capture: { distance: number; angleDeg: number };
   reset: number;
+  /** The joint that stands up behind whoever is on it and lies down when they are gone. */
+  shield?: string;
 }
 
 export interface CatapultModuleState {
@@ -405,12 +411,16 @@ export interface DriveModuleDef extends ModuleDefBase {
 
 export interface DriveModuleState {
   type: 'drive';
-  /** One move by the smooth law (src/core/form/drive.ts): from, to, at which rate, since which tick. */
+  /** One move by the smooth law (src/core/form/drive.ts): from, to, at which rate, since which tick. Rate 0: it was never sent anywhere, and stands as the form rests. */
   from: number;
   to: number;
   rate: number;
   since: number;
+  /** Where it goes on to once it has stopped at `to`: it was sent elsewhere on its way, or somebody was in it. */
+  next: number | null;
+  /** Somebody or something is in its way, or too much is on it: it comes to rest, and stands there until the server sends it on. */
   blocked: boolean;
+  /** It stands at `from` until what it waits for is so (`waits`) and the server sends it off. */
   waiting: boolean;
 }
 
@@ -430,6 +440,26 @@ export interface LatchModuleDef extends ModuleDefBase {
 export interface LatchModuleState {
   type: 'latch';
   closed: boolean;
+  /** The part it holds, `craftId/instanceId`; null while it is open. */
+  load: string | null;
+  /** Where that part stands in the axes of the joint `on` (of its own part without one): place and turn, x y z, x y z w. */
+  held: number[];
+}
+
+/** The foot of a jack: what a craft is set down on. It has no stroke, so it does not give way; what it comes down on too fast breaks its part. */
+export interface PadModuleDef extends ModuleDefBase {
+  type: 'pad';
+  /** Mark in the middle of its sole, and the joint that mark rides on. */
+  at: string;
+  on?: string;
+  /** How far the craft's keel may be over the sole, which is what the channel of that joint says, while the craft stands on it; absent = as far as the joint goes, m. */
+  out?: [number, number];
+  /** m/s */
+  crash: number;
+}
+
+export interface PadModuleState {
+  type: 'pad';
 }
 
 /** Where suits and tools hang: how many it is built with. */
@@ -519,6 +549,7 @@ export interface MachineKinds {
   launchBar: { def: LaunchBarModuleDef; state: LaunchBarModuleState };
   drive: { def: DriveModuleDef; state: DriveModuleState };
   latch: { def: LatchModuleDef; state: LatchModuleState };
+  pad: { def: PadModuleDef; state: PadModuleState };
   stand: { def: StandModuleDef; state: StandModuleState };
   battery: { def: BatteryModuleDef; state: BatteryModuleState };
   generator: { def: GeneratorModuleDef; state: GeneratorModuleState };

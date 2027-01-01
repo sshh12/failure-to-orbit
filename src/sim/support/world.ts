@@ -16,6 +16,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { hasNoSurface } from '../bodies/shape';
 import { newPiece, transformPiece, type Piece } from '../vessel/collide/convex';
 import { castGroup, newFloorHit, PATCH_SKIN } from './cast';
+import { findDevices, NOBODY, type PlacedDevice, type Taken } from './devices';
 import { boxTree, matrixOf, pieceBox, surfaceIndex, treeOverlap } from './set';
 import type { BoxTree, GroundHit, NearPiece, SupportGroup, SupportSet, SupportWorld } from './types';
 import type { Sea } from './water';
@@ -61,16 +62,6 @@ export interface Placed {
   q: Quat;
   /** It moves against the rest of the thing: where it is in island axes. `p` and `q` do not count then. Null = gone. */
   at?: (sub: number) => FrameState | null;
-}
-
-/** A device of a thing (a wire, a catapult, a fender), its line in the axes of the thing. */
-export interface PlacedDevice {
-  type: string;
-  key: DeviceHit['key'];
-  module: number;
-  a: Vec3;
-  b: Vec3;
-  taken: boolean;
 }
 
 /**
@@ -229,6 +220,7 @@ export class StepSupport implements SupportWorld {
   rider = 0;
 
   private stands: Ready[] = [];
+  private taken: Taken = NOBODY;
   private ground_: Ground | null = null;
   /** Seconds at the start of the tick. */
   private ut = 0;
@@ -256,10 +248,11 @@ export class StepSupport implements SupportWorld {
 
   /**
    * A new tick, which starts at `ut`: what is there in it, always in the same order. Of two supports level with each other the later
-   * one is met. A vessel's step that is taken again begins again.
+   * one is met. A vessel's step that is taken again begins again. `taken`: the devices somebody has hold of.
    */
-  begin(ut: number, ground: Ground | null, stands: readonly Stand[] = EMPTY): void {
+  begin(ut: number, ground: Ground | null, stands: readonly Stand[] = EMPTY, taken: Taken = NOBODY): void {
     this.ut = ut;
+    this.taken = taken;
     this.ground_ = ground;
     this.stands = stands.map(ready);
     this.bodyStates.fill(undefined);
@@ -654,25 +647,7 @@ export class StepSupport implements SupportWorld {
     for (const { stand } of this.stands) {
       if (!stand.devices?.some((d) => d.type === type)) continue;
       const f = stand.at(sub);
-      if (f === null) continue;
-      const p = quat.rotateInv(f.r, v3.sub(at, f.o));
-      for (const d of stand.devices) {
-        if (d.type !== type) continue;
-        const way = v3.sub(d.b, d.a);
-        const long = v3.lenSq(way);
-        const s = long > 0 ? Math.min(1, Math.max(0, v3.dot(v3.sub(p, d.a), way) / long)) : 0;
-        if (v3.dist(p, v3.addScaled(d.a, way, s)) > reach) continue;
-        const mid = v3.lerp(d.a, d.b, 0.5);
-        out[n++] = {
-          carrier: stand.carrier,
-          key: d.key,
-          module: d.module,
-          a: v3.add(f.o, quat.rotate(f.r, d.a)),
-          b: v3.add(f.o, quat.rotate(f.r, d.b)),
-          v: v3.add(f.v, quat.rotate(f.r, v3.cross(f.w, mid))),
-          taken: d.taken,
-        };
-      }
+      if (f !== null) n = findDevices(stand.devices, f, stand.carrier, this.taken, type, at, reach, out, n);
     }
     return n;
   }
