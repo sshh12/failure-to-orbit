@@ -50,6 +50,10 @@ import { type Grounds, SUPPORT_LEAN } from './supports';
 const TOUCH = 0.1;
 /** Within this of what it covers in the step a craft has the deck under its feet asked for, m. */
 const SIGHT = 1;
+/** So far beneath a craft a deck is the floor it comes down to, m. */
+const BENEATH = 50;
+/** Of a craft's whole ball over a deck: nearer than this its lowest point says how high it is, m. */
+const CLOSE = 1;
 /** Ships on ships on ships. */
 const DEEPEST = 8;
 const END = CONTACT_SUBSTEPS;
@@ -485,11 +489,52 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
   return on;
 }
 
+const soundings = new WeakMap<IslandImpl, StepSupport>();
+const sounded: SupportHit = { frame: { kind: 'body', body: '' }, gap: 0, at: v3.zero(), n: v3.zero(), v: v3.zero(), surface: 0, wet: false, carrier: -1 };
+
+/**
+ * How far a craft is over the decks beneath it, m; Infinity: there is none. As over the ground: its ball while it is high, the lowest
+ * of its points when it is near. A deck is what itself is borne by the ground or the sea, so nobody in orbit is over one.
+ */
+function heightOverDecks(island: IslandImpl, rec: Rec): number {
+  const v = rec.vessel;
+  if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.active.length < 2) return Infinity;
+  // (Who swims is at no height already, and a ship has all her cargo about her.)
+  if (v.contact.waterSubmersion > 0) return Infinity;
+  const radius = radiusOf(v);
+  const up = v3.normalize(v.r);
+  const under: Stand[] = [];
+  for (const other of island.active) {
+    const o = other.vessel;
+    if (other === rec || other.tier !== 'full' || other.removed || o.surface === 'none' || o.parts.length === 0) continue;
+    const d = v3.sub(v.r, o.r);
+    const high = v3.dot(d, up);
+    const reach = radius + radiusOf(o);
+    if (Math.abs(high - BENEATH / 2) > reach + BENEATH / 2 || v3.lenSq(d) - high * high > reach * reach) continue;
+    const { a, b } = orderedPair(v.id, o.id);
+    if (!carries(o) || exempt(island, a, b) || island.captures.some((c) => c.a === a && c.b === b) || tiedTo(island, o, rec)) continue;
+    under.push(standOf(island, other));
+  }
+  if (under.length === 0) return Infinity;
+  let support = soundings.get(island);
+  if (support === undefined) soundings.set(island, (support = new StepSupport({ at: () => null }, island.deps.rules.support.heavyRatio)));
+  support.begin(island.ut, null, under);
+  const q: SupportQuery = { probe: 'foot', from: v.r, dir: v3.neg(up), reach: BENEATH + radius, sub: 0, baseline: 0, self: -1 };
+  if (support.cast(q, sounded) && sounded.gap - radius > CLOSE) return sounded.gap - radius;
+  const st = structureOf(v);
+  let least = Infinity;
+  for (const p of [...st.probes, ...st.feet]) {
+    q.from = v3.add(v.r, quat.rotate(v.q, p));
+    if (support.cast(q, sounded)) least = Math.min(least, sounded.gap - p.radius);
+  }
+  return least;
+}
+
 const pose = newRelPose();
 
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
-  const n = meet(island, rec, env, as);
+  const n = overDecks(meet(island, rec, env, as), rec.vessel, env.origin === undefined ? heightOverDecks(island, rec) : Infinity);
   const near = env.origin === undefined ? decksNear(island, rec, as !== '') : NONE;
   if (near.length === 0) return n;
   const v = rec.vessel;
@@ -533,6 +578,13 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     id: v.id,
     parts: v.parts,
   };
+}
+
+/** The same, with the nearest deck beneath counted for what was built there. */
+function overDecks(n: Near | null, v: Vessel, height: number): Near | null {
+  if (height === Infinity) return n;
+  if (n === null) return { walls: [], shells: [], options: { clearance: height }, run: null, id: v.id, parts: v.parts };
+  return { ...n, options: { ...n.options, clearance: Math.min(height, n.options.clearance ?? Infinity) } };
 }
 
 function metOn(island: IslandImpl, on: Rec, rec: Rec): void {
