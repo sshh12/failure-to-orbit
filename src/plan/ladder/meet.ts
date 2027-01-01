@@ -7,16 +7,16 @@ import type { CraftId, PartKey } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, PlanState, PlanWorld, SeenCraft, SeenPort } from '@/core/contracts/plan';
 import { facesFit } from '@/core/defs/sockets';
-import { hashU32 } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
-import { DEG } from '@/core/math/scalar';
+import { clamp, DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
-import { makeOrbit } from '@/sim/orbit';
+import { makeOrbit, propagate } from '@/sim/orbit';
 import { apsidesOf, bodyOf, floorOf, inOrbit, lowOf } from '../body';
 import { before, berthOf, type Berth, gateOf, halfWidth, keepOut, keepsUp, kgToDock, outside, type Pair, thrustersOf, wayRound, weakest } from '../laws/approach';
 import { inTime } from '../laws/burn';
 import { apsesOf, toShip, trailing } from '../laws/meet';
+import { alongWith, beginsTurn, goesNow, hasSetOut, isUnderWay, nextTurn, othersAt, PLACE, placeByName, placeOf, QUEUE, roomAt, type Station } from '../laws/queue';
 import type { Beside } from '../legs/close-in';
 import { toBurn } from '../legs/burn';
 import { craftOf } from '../requirements';
@@ -35,25 +35,34 @@ const NEAR = 10e3;
 const SLOW = 10;
 /** An hour of waiting is worth this much, m/s. */
 const PATIENCE = 0.5;
-/** With a port taken it waits this far behind, m, and so much further for each of a few places in the queue; it looks again after this long, s, which makes a new plan; so far ahead, s, a promise is reckoned with. */
-const QUEUE = 1000;
-const PLACE = 200;
-const PLACES = 8;
+/** A port is to be free for this long, s; and so far ahead, s, a promise is reckoned with. */
 const LOOKS = 90;
 const PROMISED = 3600;
 /** From this gap between the faces, m, the last leg goes in; how near to it it may begin. */
 const STAND = 8;
 const ROOM = 2;
 const STRAIGHT = 5 * DEG;
+/** What waits for a piece of which nothing is to be seen looks again after this long, s, and rests until then. */
+export const SELDOM = 900;
+/** It waits for nobody any more once its thrusters have only this many times what docking takes: that can still be done then, or something else. */
+const KEEPS = 1.4;
 /** It has come to rest beside the other, m/s; m the way there ends beside its point. */
 const RESTS = 0.2;
 const BESIDE = 10;
-/** Two that go so nearly alike on one orbit, m/s, are as far apart hours before and after. */
+/** Two that go so nearly alike on one orbit, m/s, are about as far apart hours before and after: by so much, m, it may have slipped, else it makes a few steps, m, and tries again. */
 const ALIKE = 0.02;
+const SLIPS = 2500;
+const STEPS = 100;
+/** Whoever waits may drift this far from its place, m, before it goes back there, and with others about only this share of the way to the nearest: the next place is four times as far as the first of these, and the station itself further than the second. */
+const DRIFTS = 50;
+const DRIFTS_ALONE = 400;
+const DRIFTS_SHARE = 0.25;
 /** The line before a port may be begun this far beside it as long as that is outside the sphere, m. */
 const WIDE = 15;
 /** One second apart are two clocks. */
 const APART = 1;
+/** What a plan may begin with, before it goes anywhere (a stage that is left behind, room to that), takes no longer, s. */
+const SETS_OUT = 180;
 /** Room to what else floats there before it sets out, m. */
 const CLEAR = 50;
 /** An orbit to come up to another from ends this far under it, m. */
@@ -72,7 +81,7 @@ interface Sides {
 }
 
 /** A slot of a plan whose turn has not come. */
-export const AWAITED: No = { no: 'Another piece of the plan has to stand first.' };
+const AWAITED: No = { no: 'Another piece of the plan has to stand first.' };
 
 /** Who comes to whom, and by which ports where the goal says. */
 function sidesOf(goal: Meet, s: PlanState, w: PlanWorld): Sides | No {
@@ -181,13 +190,10 @@ function closing(scene: Scene, at: Beside): LegDraft {
   });
 }
 
-/** How far behind the other a craft waits its turn: each at a place of its own, by its name. */
-const queueOf = (s: PlanState): number => QUEUE + PLACE * ([...s.craft].reduce((h, c) => hashU32(h ^ c.charCodeAt(0)), 0) % PLACES);
-
 /** Whether it goes along with the other already, `distance` behind it. */
-function waits({ s, body, target }: Scene, distance: number, alike = RESTS): boolean {
+function waits({ s, body, target }: Scene, distance: number, alike = RESTS, beside = 2 * BESIDE): boolean {
   const { r0, v0 } = trailing(makeOrbit(s.body, body.mu, target.r, target.v, 0), distance, 0);
-  return v3.dist(s.r, r0) < 2 * BESIDE && v3.dist(s.v, v0) < alike;
+  return v3.dist(s.r, r0) < beside && v3.dist(s.v, v0) < alike;
 }
 
 /**
@@ -205,10 +211,10 @@ function lightened(s: PlanState, caps: Capabilities, w: PlanWorld, away: number,
 }
 
 /** From the orbit it is in to a point behind the other. */
-function engines({ s, caps, w, body, target }: Scene): LegDraft | No {
+function engines({ s, caps, w, body, target }: Scene, nth: Nth): LegDraft | No {
   const now = s.tick / TICKS_PER_SECOND;
   const own = makeOrbit(s.body, body.mu, s.r, s.v, now);
-  const to = trailing(makeOrbit(s.body, body.mu, target.r, target.v, now), BEHIND, now);
+  const to = trailing(makeOrbit(s.body, body.mu, target.r, target.v, now), reached(nth), now);
   const floor = body.radius + floorOf(body.def);
   const far = Math.max(apsesOf(own).ra, apsesOf(to).ra);
   const way = toShip(own, to, { from: now, floor, ceiling: Math.min(2 * far, (body.soiRadius ?? Infinity) / 2), slack: [SLACK, SLACK], patience: PATIENCE, can: inTime(s, caps, w) });
@@ -216,7 +222,132 @@ function engines({ s, caps, w, body, target }: Scene): LegDraft | No {
   return toBurn(s, caps, w, { why: way.first === way.match ? 'match' : v3.len(way.first.dv) < 5 ? 'correct' : 'meet', ...way.first });
 }
 
-const beside: Rung<Meet> = (state, caps, w, goal, began) => {
+/** Of a piece of a plan: how many come before it there. What comes for itself has none. */
+type Nth = number | null;
+
+/** The other craft and the way to it, for one that is joined to nothing but what it carries. */
+function sceneOf(state: PlanState, caps: Capabilities, w: PlanWorld, host: CraftId, target: SeenCraft): Scene | No {
+  const s = asOne(state);
+  const body = bodyOf(w, target.body);
+  if (body === null) return { no: 'Nobody knows the body it is at.' };
+  const theirs = apsidesOf(target, body);
+  if (theirs.pe < floorOf(body.def) || !Number.isFinite(theirs.ap)) return { no: 'That ship is in no orbit it stays in.' };
+  if (!(weakest(s, caps) > 0) && caps.next === undefined) return { no: 'It has no thrusters for every direction: it cannot come near another ship.' };
+  return { s, caps, w, body, host, target };
+}
+
+const isOrbiting = ({ s, body, target }: Scene): boolean => !s.landed && s.body === target.body && inOrbit(s, body);
+
+/** Into an orbit from which the other is met. */
+function up({ s, caps, w, body, host, target }: Scene, began: number): LegDraft | No | 'done' {
+  const orbit = Math.max(floorOf(body.def), Math.min(lowOf(body.def), apsidesOf(target, body).pe - UNDER));
+  return climb(ORBIT, s, caps, w, { kind: 'orbit', body: target.body, pe: orbit, ap: orbit, plane: { of: host } }, began);
+}
+
+/** So near and so slow that the thrusters have the rest. */
+function isNear({ s, target }: Scene): boolean {
+  return v3.dist(s.r, target.r) < NEAR && v3.dist(s.v, alongWith(target, s.r)) < SLOW;
+}
+
+/** m behind the other where the engines leave it: the pieces of a plan do not all come to one point. */
+const reached = (nth: Nth): number => BEHIND + PLACE * (nth ?? 0);
+
+/** Whether it would be behind the other as far as it has come, on everybody's clock now: what is left of its speed has carried it on for hours by then. */
+function isBehindNow({ s, w, body, host }: Scene, distance: number): boolean {
+  const target = w.craft(host, w.liveTick);
+  if (target === null || target.body !== s.body) return false;
+  const back = propagate(makeOrbit(s.body, body.mu, s.r, s.v, 0), (w.liveTick - s.tick) / TICKS_PER_SECOND);
+  const { r0 } = trailing(makeOrbit(s.body, body.mu, target.r, target.v, 0), distance, 0);
+  return v3.dist(back.r, r0) < SLIPS && v3.dist(back.v, alongWith(target, back.r)) < 2 * RESTS;
+}
+
+/** On a clock of its own. */
+const isAhead = ({ s, w }: Scene, began: number): boolean => began - w.liveTick > APART * TICKS_PER_SECOND && s.tick >= began;
+const home = ({ s, w }: Scene): LegDraft => leg('home', "Going back to everybody's time", "Go back to everybody's time", { entry: orbital(s.body), exit: { frame: s.frame }, clock: { warp: false, until: w.liveTick } });
+
+/** On a clock of its own it can come beside where the other will be, and no nearer: back on everybody's it is as far behind it. Null: it is on that. */
+function toEverybody(scene: Scene, began: number, nth: Nth): LegDraft | null {
+  if (!isAhead(scene, began)) return null;
+  const distance = reached(nth);
+  if (isBehindNow(scene, distance)) return home(scene);
+  // (This plan has brought it to rest there: what has pushed the other since then is not undone by doing it again.)
+  if (scene.s.tick - began > SETS_OUT * TICKS_PER_SECOND) return null;
+  // (Too much is left of its speed where it stands already: with a few steps more it comes to rest anew.)
+  return closing(scene, { kind: 'behind', distance: waits(scene, distance, ALIKE) ? distance + STEPS : distance });
+}
+
+/** From afar: with the engines; but what pushes the other while this one is ahead of it moves it by kilometres until then, and by nothing now. */
+const reaches = (scene: Scene, began: number, nth: Nth): LegDraft | No => (isAhead(scene, began) && isBehindNow(scene, reached(nth)) ? home(scene) : engines(scene, nth));
+
+/** What comes first where it is near: a stage that has to go, room to what floats beside it, and everybody's time. `docks`: the port of its own that has to be bare for that. */
+function settled(scene: Scene, began: number, nth: Nth, docks: { own: string | null } | null): LegDraft | No | null {
+  const { s, caps, w, host, target } = scene;
+  const away = v3.dist(s.r, target.r);
+  if (away <= outside(target, caps.size)) return toEverybody(scene, began, nth);
+  const lighter = lightened(s, caps, w, away, docks?.own ?? null, docks !== null && s.tick === began);
+  if (lighter !== null) return lighter;
+  const id = w.near(s);
+  const other = id === null || id === host ? null : w.craft(id, s.tick);
+  // (What it has just thrown off is in the way behind it.)
+  if (id === null || other === null || v3.dist(other.r, s.r) >= other.radius + caps.size.radius + CLEAR) return toEverybody(scene, began, nth);
+  const distance = other.radius + caps.size.radius + CLEAR;
+  return leg('clear-off', 'Backing away', 'Back away', { needs: ['slide', 'attitude'], at: { kind: 'craft', craft: id }, params: { from: id, distance: distance + 1 }, entry: orbital(s.body), exit: orbital(s.body) });
+}
+
+/** Out of the sphere round the other. */
+function out({ s, caps, host, target }: Scene): LegDraft {
+  const clear = outside(target, caps.size);
+  return leg('clear-off', 'Backing away', `Back away to ${metres(Math.round(clear))}`, {
+    needs: ['slide', 'attitude'],
+    at: { kind: 'craft', craft: host },
+    params: { from: host, distance: clear },
+    entry: orbital(s.body),
+    exit: { ...orbital(s.body), distance: [clear - 1, Infinity], speed: [0, RESTS] },
+  });
+}
+
+const stationOf = ({ s, w, body, host, target }: Scene): Station => ({ s, w, mu: body.mu, host, target });
+
+/** To its place behind the other; null: it is there. */
+function toQueue(scene: Scene, nth: number, began: number): LegDraft | null {
+  const { s, caps, target } = scene;
+  if (v3.dist(s.r, target.r) < keepOut(target, caps.size)) return out(scene);
+  const station = stationOf(scene);
+  const distance = placeOf(station, nth);
+  const isThere = waits(scene, distance) || (s.tick === began && waits(scene, distance, RESTS, clamp(DRIFTS_SHARE * roomAt(station), DRIFTS, DRIFTS_ALONE)));
+  return isThere ? null : closing(scene, { kind: 'behind', distance });
+}
+
+const waiting = (s: PlanState, now: string, next: string, until: number, rests = false): LegDraft => leg('wait-for', now, next, { params: { rests }, entry: orbital(s.body), exit: { frame: s.frame }, clock: { warp: false, until } });
+
+/** What the thrusters have, by what they need to dock from here and to come away again. */
+function lasts({ s, caps, w, target }: Scene): number {
+  const by = thrustersOf(s, caps, w);
+  const has = by.resource === null ? 0 : Math.min(s.resources[by.resource] ?? 0, caps.space?.rcsKg ?? 0);
+  return has / kgToDock(s, by, v3.dist(s.r, target.r));
+}
+
+/** To a station that has no port for it yet: behind that, until `awaited` is there, as long as what is left leads on from there as well. */
+export function waitBehind(state: PlanState, caps: Capabilities, w: PlanWorld, { host, nth, awaited }: { host: CraftId; nth: number; awaited: string }, began: number): LegDraft | No | 'done' {
+  const target = w.craft(host, state.tick);
+  if (target === null) return { no: 'That craft is not there any more.' };
+  const scene = sceneOf(state, caps, w, host, target);
+  if ('no' in scene) return scene;
+  if (!isOrbiting(scene)) return up(scene, began);
+  if (!isNear(scene)) return reaches(scene, began, nth);
+  const { s } = scene;
+  const first = settled(scene, began, nth, null) ?? toQueue(scene, nth, began);
+  // (What comes after the wait is another plan: it begins with that piece in its place.)
+  if (first !== null || s.tick !== began) return first ?? 'done';
+  if (lasts(scene) < KEEPS) return { no: `${awaited} has not come. It keeps what its thrusters have left, to dock or to come home.` };
+  // (With nobody on the way in or out it will not be there so soon.)
+  const station = stationOf(scene);
+  const isSoon = othersAt(station).some((x) => isUnderWay(station, x));
+  return waiting(s, `Waiting for ${awaited}`, `Wait for ${awaited}`, isSoon ? nextTurn(s.tick, nth) : s.tick + SELDOM * TICKS_PER_SECOND, !isSoon);
+}
+
+/** Beside another craft, or onto a port of it. */
+export function meet(nth: Nth, ...[state, caps, w, goal, began]: Parameters<Rung<Meet>>): LegDraft | No | 'done' {
   const sides = sidesOf(goal, state, w);
   if ('no' in sides) return sides;
   const { host, dock } = sides;
@@ -235,57 +366,25 @@ const beside: Rung<Meet> = (state, caps, w, goal, began) => {
     const { frame } = state;
     return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: hangs }, entry: { frame, engines: 'off' }, exit: { frame } });
   }
-  const s = asOne(state);
-  const body = bodyOf(w, target.body);
-  if (body === null) return { no: 'Nobody knows the body it is at.' };
-  const theirs = apsidesOf(target, body);
-  if (theirs.pe < floorOf(body.def) || !Number.isFinite(theirs.ap)) return { no: 'That ship is in no orbit it stays in.' };
-  if (!(weakest(s, caps) > 0) && caps.next === undefined) return { no: 'It has no thrusters for every direction: it cannot come near another ship.' };
-  const orbit = Math.max(floorOf(body.def), Math.min(lowOf(body.def), theirs.pe - UNDER));
-  if (s.landed || s.body !== target.body || !inOrbit(s, body)) return climb(ORBIT, s, caps, w, { kind: 'orbit', body: target.body, pe: orbit, ap: orbit, plane: { of: host } }, began);
+  const scene = sceneOf(state, caps, w, host, target);
+  if ('no' in scene) return scene;
+  if (!isOrbiting(scene)) return up(scene, began);
 
-  const scene: Scene = { s, caps, w, body, host, target };
+  const { s } = scene;
   const at = v3.sub(s.r, target.r);
   const away = v3.len(at);
-  const speed = v3.dist(s.v, target.v);
-  // (Two at rest behind each other on one orbit differ in speed: its direction turns on the way from one to the other.)
-  const round = v3.scale(v3.cross(target.r, target.v), 1 / v3.lenSq(target.r));
-  const isNear = away < NEAR && v3.dist(s.v, v3.add(target.v, v3.cross(round, at))) < SLOW;
-  // On a clock of its own it can come beside where the other will be, and no nearer: back on everybody's it is as far behind it.
-  if (began - w.liveTick > APART * TICKS_PER_SECOND && isNear && s.tick >= began) {
-    const isBehind = waits(scene, BEHIND, ALIKE);
-    if (!isBehind && s.tick === began) return closing(scene, { kind: 'behind', distance: BEHIND });
-    if (isBehind) return leg('home', "Going back to everybody's time", "Go back to everybody's time", { entry: orbital(s.body), exit: { frame: s.frame }, clock: { warp: false, until: w.liveTick } });
-  }
-  const clear = outside(target, caps.size);
-  if (isNear && away > clear) {
-    const lighter = lightened(s, caps, w, away, dock?.own?.craft === s.craft ? dock.own.part : null, dock !== null && !carries && s.tick === began);
-    if (lighter !== null) return lighter;
-    const id = w.near(s);
-    const other = id === null || id === host ? null : w.craft(id, s.tick);
-    // (What it has just thrown off is in the way behind it.)
-    if (id !== null && other !== null && v3.dist(other.r, s.r) < other.radius + caps.size.radius + CLEAR) {
-      const distance = other.radius + caps.size.radius + CLEAR;
-      return leg('clear-off', 'Backing away', 'Back away', { needs: ['slide', 'attitude'], at: { kind: 'craft', craft: id }, params: { from: id, distance: distance + 1 }, entry: orbital(s.body), exit: orbital(s.body) });
-    }
-  }
-  const out = (): LegDraft =>
-    leg('clear-off', 'Backing away', `Back away to ${metres(Math.round(clear))}`, {
-      needs: ['slide', 'attitude'],
-      at: { kind: 'craft', craft: host },
-      params: { from: host, distance: clear },
-      entry: orbital(s.body),
-      exit: { ...orbital(s.body), distance: [clear - 1, Infinity], speed: [0, RESTS] },
-    });
+  const near = isNear(scene);
+  const first = near ? settled(scene, began, nth, dock === null || carries ? null : { own: dock.own?.part ?? null }) : null;
+  if (first !== null) return first;
   if (dock === null) {
     const wanted = goal.kind === 'meet' ? goal.distance + target.radius + caps.size.radius : 0;
-    if (away <= Math.max(wanted, clear) + BESIDE && speed < RESTS) return 'done';
-    if (isNear && away < keepOut(target, caps.size)) return out();
-    return isNear ? closing(scene, { kind: 'beside', distance: wanted }) : engines(scene);
+    if (away <= Math.max(wanted, outside(target, caps.size)) + BESIDE && v3.dist(s.v, target.v) < RESTS) return 'done';
+    if (near && away < keepOut(target, caps.size)) return out(scene);
+    return near ? closing(scene, { kind: 'beside', distance: wanted }) : reaches(scene, began, nth);
   }
   const way = choose(s, caps, w, target, dock);
   if ('no' in way) return way;
-  if (!isNear) return engines(scene);
+  if (!near) return reaches(scene, began, nth);
   // (Before that a fairing may still lie over it, which goes on the way.)
   if (s.tick === began && ownPorts(s, caps, w, dock.own).some((p) => p.covered && p.key.part === way.own.part)) return { no: 'Its own port is covered.' };
   const { gap, inside } = way;
@@ -295,21 +394,27 @@ const beside: Rung<Meet> = (state, caps, w, goal, began) => {
   const booked = (seconds: number): LegDraft['book'] => ({ place, span: { ticks: [s.tick, later(s.tick, seconds)] } });
   const isFree = (tick: number): boolean => w.free(place, { ticks: [tick, later(tick, LOOKS)] });
   const most = later(began, PROMISED);
-  if (!inside && s.tick < most && !isFree(s.tick)) {
-    const distance = queueOf(s);
-    if (away < keepOut(target, caps.size)) return out();
-    if (!waits(scene, distance)) return closing(scene, { kind: 'behind', distance });
+  if (!inside && s.tick < most) {
+    const isTaken = !isFree(s.tick);
+    const mine = nth ?? placeByName(s.craft);
+    // (Two pieces that come from afar see nothing of each other: both stop first where they do. What has set out from there goes on.)
+    const comes = nth !== null && away > QUEUE - PLACE / 2 && !hasSetOut(stationOf(scene), nth);
+    const back = isTaken || comes ? toQueue(scene, mine, began) : null;
+    if (back !== null) return back;
+    // (Of the others it is known where they are now, and no more.)
+    const isTurn = !comes || (s.tick === began ? goesNow(stationOf(scene), nth, lasts(scene) < KEEPS) : beginsTurn(s.tick, nth));
     // (Another may be through sooner than it said: a wait that has begun is a short one.)
-    let until = later(s.tick, LOOKS);
-    while (s.tick !== began && until < most && !isFree(until)) until = later(until, LOOKS);
-    return leg('wait-for', 'Waiting for the port to be free', 'Wait for the port to be free', { entry: orbital(s.body), exit: { frame: s.frame }, clock: { warp: false, until } });
+    let until = nextTurn(s.tick, mine);
+    while (s.tick !== began && until < most && !isFree(until)) until = nextTurn(until, mine);
+    if (isTaken) return waiting(s, 'Waiting for the port to be free', 'Wait for the port to be free', until);
+    if (!isTurn) return waiting(s, 'Waiting for its turn to dock', 'Wait for its turn to dock', until);
   }
   const params = { pair, gap: STAND, by: thrustersOf(s, caps, w) };
   const common = { needs: ['slide', 'attitude'], at: place, params, entry: orbital(s.body) };
   if (inside && gap < STAND + ROOM && way.tilt < STRAIGHT) return leg('dock', 'Docking', 'Dock', { ...common, exit: { frame: s.frame, engines: 'off' }, book: booked(300) });
   if (inside) return leg('approach-axis', 'Flying in to the port', 'Fly in to the port', { ...common, exit: orbital(s.body), book: booked(gap + 200) });
-  if (away < keepOut(target, caps.size)) return out();
+  if (away < keepOut(target, caps.size)) return out(scene);
   return { ...closing(scene, { kind: 'port', pair }), book: booked(away / 2 + 600) };
-};
+}
 
-export const MEET: Ladder<Meet> = [beside];
+export const MEET: Ladder<Meet> = [(...at) => meet(null, ...at)];
