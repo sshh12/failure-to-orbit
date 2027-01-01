@@ -1,6 +1,7 @@
 /** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, useWord, thumbWords, type Called } from '@/app/thumbWords';
+import { createRollCoach } from '@/app/rollCoach';
+import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, rollFirst, useWord, thumbWords, type Called } from '@/app/thumbWords';
 import type { DockingOptions } from '@/app/docking';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { numberedProfiles } from '@/core/defs/controls';
@@ -189,6 +190,22 @@ describe('a rocket in the hands', () => {
     expect(translate.y).toBeGreaterThan(0);
     expect(yaw).toBe(0);
     expect(throttle).toBe(0);
+    // A thumb that comes down on the word Back pushes back, and does not have to move for it.
+    const { x, y } = t.control('lever')!;
+    t.up(1).up(2).down(3, { x, y: y + 50 });
+    await page!.frames(30);
+    expect(t.game.snapshot().appliedControls.translate.y).toBeLessThan(-0.15);
+    t.up(3);
+    await page!.frames(30);
+    expect(t.game.snapshot().appliedControls.translate.y).toBe(0);
+    // One that had the throttle there pushes nothing when the lever turns into this one under it.
+    await t.tap('b');
+    await page!.frames(40);
+    t.down(4, { x, y: y - 50 });
+    await page!.frames(4);
+    await t.tap('b');
+    await page!.frames(30);
+    expect(t.game.snapshot().appliedControls.translate.y).toBe(0);
     t.game.stop();
   });
 
@@ -359,15 +376,54 @@ describe('the words for thumbs', () => {
     expect(words('slide').namedIn(advice)).toEqual({ slot: 'lever', act: null, first: null });
     expect(words('turn').namedIn('Hands off.')).toBeNull();
     const card = { title: '', text: advice, tone: 'do', scope: null, action: null } as const;
-    expect(dockingForThumbs(card, called, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑: 0.1 to 0.3 m/s at the touch.');
-    expect(dockingForThumbs({ ...card, text: 'Too fast: slow down below 0.3 m/s with Push ↑ Push ↓.' }, called).text).toBe('Too fast: slow down below 0.3 m/s with Push ↓.');
+    const ahead = { way: 0, rolls: false, begun: false, held: false };
+    expect(dockingForThumbs(card, called, 'Slide', ahead).text).toBe('Tap Slide first. Close in with Push ↑: 0.1 to 0.3 m/s at the touch.');
+    expect(dockingForThumbs({ ...card, text: 'Too fast: slow down below 0.3 m/s with Push ↑ Push ↓.' }, called, null, ahead).text).toBe('Too fast: slow down below 0.3 m/s with Push ↓.');
     const roll = { ...card, text: 'Roll with Ball ← Ball → until the roll reads zero.' };
-    expect(dockingForThumbs(roll, called, null, -30).text).toBe('Twist the ball to the left and let go when the roll reads zero.');
-    expect(dockingForThumbs(roll, called, null, 30).text).toBe('Twist the ball to the right and let go when the roll reads zero.');
+    const turn = { way: -1, rolls: true, begun: true, held: true };
+    expect(dockingForThumbs(roll, called, 'Turn', turn).text).toBe('Tap Turn first. Twist the ball to the left until you read "Let go".');
+    expect(dockingForThumbs(roll, called, null, { ...turn, way: 1 }).text).toBe('Twist the ball to the right until you read "Let go".');
+    expect(dockingForThumbs(roll, called, 'Turn', { ...turn, way: 0 }).text).toBe('Let go now: the ship rolls on and stops by itself.');
+    expect(dockingForThumbs(roll, called, null, { ...turn, way: 0, held: false }).text).toBe('The ship rolls on and stops by itself. Wait for it.');
+    // A twist once begun is brought to its end, though the ship slides off meanwhile; but not past a warning.
+    const ball = 'Ball ← Ball →';
+    expect(rollFirst('Slide toward the dot with Slide ←.', turn, ball)).toBe(roll.text);
+    expect(rollFirst('Slide toward the dot with Slide ←.', { ...turn, begun: false }, ball)).toMatch(/^Slide/);
+    expect(rollFirst('Stop here and slide toward the dot with Slide ←.', turn, ball)).toMatch(/^Stop/);
+    expect(rollFirst(advice, { ...turn, begun: false }, ball)).toBe(roll.text);
+    expect(rollFirst(advice, ahead, ball)).toBe(advice);
     // The one button for it says which it is.
     expect(['Dock', 'Stop docking', 'Undock', 'Press again to undock'].map(useWord)).toEqual(['Dock', 'Cancel', 'Undock', 'Again']);
-    // (With a port on the ship's side a twist of the ball turns the two apart.)
+    // (With a port on the ship's side a twist of the ball turns the two apart, and Push takes her past it.)
     expect(dockingForThumbs(roll, called).text).not.toMatch(/Twist|left|right/);
+    expect(dockingForThumbs(card, called).text).toContain('Push ↑ ↓');
+  });
+
+  it('bring a docking ship round in one twist, or two, however hard the thumb twists and however fast the ship answers', () => {
+    const LATCHES = 5;
+    for (const grip of [1.5, 2.75, 5.4, 20])
+      for (const hard of [0.3, 0.87, 1])
+        for (const late of [0.2, 0.5])
+          for (const from of [45, -30, 12, -6]) {
+            const coach = createRollCoach();
+            let [toGo, rate, at, thumb, turns] = [from, 0, 0, 0, 0];
+            const told: { at: number; way: number }[] = [];
+            let settled = 0;
+            for (; at < 60 && settled < 2; at += 1 / 60) {
+              const push = thumb !== 0 ? thumb * hard : Math.max(-1, Math.min(1, -rate / (grip * 0.3)));
+              const now = coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, at })!;
+              told.push({ at, way: now.way });
+              const heard = told.findLast((t) => t.at <= at - late)?.way ?? 0;
+              if (heard !== 0 && heard !== thumb) turns++;
+              thumb = heard;
+              rate += push * grip / 60;
+              toGo -= rate / 60;
+              settled = now.way === 0 && !now.rolls ? settled + 1 / 60 : 0;
+            }
+            const what = `${from} degrees at ${hard} of ${grip}, heard after ${late} s`;
+            expect(Math.abs(toGo), what).toBeLessThanOrEqual(LATCHES);
+            expect(turns, what).toBeLessThanOrEqual(2);
+          }
   });
 
   it('never speak of a key', () => {

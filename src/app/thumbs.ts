@@ -7,14 +7,16 @@ import type { AxisAction } from '@/core/contracts/controls';
 import type { Driver } from '@/core/contracts/control';
 import { portPose } from '@/camera';
 import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { profileOf, schemeOf, sheetActs } from '@/core/defs/controls';
 import { whyNoHold, type Binding } from '@/input';
-import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
+import { createTouch, listenTouch, type Touch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, noSecondTap, type PlacedItem, type SheetAct } from '@/ui';
+import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, noSecondTap, type PlacedItem, type SheetAct, springPush } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, dockingWay, forThumbs, HOLDS, thumbWords, type ThumbPlace, useWord } from './thumbWords';
+import { createRollCoach, type Turn } from './rollCoach';
+import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, dockingWay, forThumbs, HOLDS, rollFirst, thumbWords, type ThumbPlace, useWord } from './thumbWords';
 
 /** What a seat of a craft is worked by, while a craft does not say it itself. */
 const SEAT_PROFILE = 'rocket';
@@ -31,6 +33,8 @@ const SHARED = 8;
 const HURRIED = 0.6;
 /** A push of the lever's keys that moves nothing: the word for "I fly now". */
 const NUDGE = 1e-6;
+/** What a second tap in a hurry finds after the flight is the first one's so long, ms. */
+const SETTLES = 1000;
 const FULL = { lever: 65535, stick: 127 };
 const FULL_SCREEN = 'page.full';
 const BALL = 'view.navball';
@@ -75,15 +79,25 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const groups = new Set(profile.channels.map((c) => c.group)).size;
 
   const holding = createHolding(uiRoot);
-  const touch = createTouch();
+  const fingers = createTouch();
+  /** A thumb comes down on a lever that springs back, where that lies, and pushes by where it is, for the ends of the lever say what they do. Null: by how far it goes. */
+  let spring: PlacedItem | null = null;
+  const touch: Touch = Object.create(fingers, {
+    pull: {
+      value(slot: string): number | null {
+        const grip = spring?.slot === slot ? fingers.grips.find((q) => q.slot === slot) : undefined;
+        return grip ? springPush(spring!, grip.fingerY) : fingers.pull(slot);
+      },
+    },
+  }) as Touch;
   const hands = createHands({ touch }, 'touch');
   const glass = createGlass();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
   // (All of the page while there is a flight. A thumb that goes to the stick or the lever, or a hand that looks round, stays down: only
   // what a tap would do is not meant.)
-  const once = noSecondTap([uiRoot, g.deps.canvas], ({ target, clientX: x, clientY: y }) => {
-    if (!flying) return true;
+  const once = noSecondTap([uiRoot, g.deps.canvas], ({ target, clientX: x, clientY: y, timeStamp: at }) => {
+    if (!flying && at - landed > SETTLES) return true;
     if (target !== glass.root) return target === g.deps.canvas && !mapped();
     const on = glass.placed.find((p) => Math.abs(x - p.x) <= p.w / 2 && Math.abs(y - p.y) <= p.h / 2);
     return on ? on.kind !== 'button' && on.kind !== 'ring' && on.kind !== 'strip' : !mapped();
@@ -100,6 +114,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   let byHand: boolean | null = null;
   let hud: HudImpl | null = null;
   let flying = inFlight;
+  /** When the flight was left, ms: the second tap of the one that left it comes down on what is there then. */
+  let landed = -Infinity;
   let seat: string | null = null;
   let number = 0;
   /** The throttle as the hands left it. */
@@ -153,26 +169,39 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     return { slot: 'strip', act: back, first: `More › ${called(back)}` };
   };
   const firstOf = (cap: string): string | null => reach(thumb.placeOf(cap))?.first ?? null;
+  const coach = createRollCoach();
+  let turn: Turn | null = null;
+  /** The docking ship's roll, for a port that looks along the nose: any other is not turned about itself by a roll. */
+  const coachRoll = (): Turn | null => {
+    const s = g.snapshot();
+    const d = s.readouts.docking;
+    const v = d && s.vessels.find((x) => x.id === s.activeVesselId);
+    const port = v && portPose(defs, v, d.ownPort);
+    if (!port || quat.rotateInv(v.q, port.axis).y <= 0.9) return coach(null);
+    return coach({ toGo: d.rollDeg, within: d.within.roll, rate: v.w.y / DEG, push: s.appliedControls.roll, held: touch.held('dial'), at: clock });
+  };
+  /** What the docking card says. */
+  const nearText = (): string | null => {
+    const text = g.embodiment?.docking.card?.text;
+    const ball = [-1, 1].flatMap((to) => thumb.bindings.filter((b) => b.kind === 'axis' && b.action === 'roll' && b.value === to).map((b) => b.code));
+    return text === undefined ? null : rollFirst(text, turn, ball.join(' '));
+  };
   /** The control the card speaks of. */
   const spokenOf = (): ThumbPlace | null => {
-    const near = g.embodiment?.docking.card;
-    if (near) return reach(thumb.namedIn(near.text));
+    const near = nearText();
+    if (near !== null) {
+      const place = thumb.namedIn(near);
+      // (Nothing is to be done with a ball that is to be let go.)
+      return place?.slot === 'dial' && turn?.rolls && turn.way === 0 ? null : reach(place);
+    }
     const cap = g.embodiment?.assist.card?.key?.caps[0];
     return cap ? reach(thumb.placeOf(cap)) : null;
   };
 
-  /** What the docking ship is to roll, degrees; null: a port that does not look along the nose is not turned about itself by a roll. */
-  const rollToGo = (): number | null => {
-    const s = g.snapshot();
-    const v = s.vessels.find((x) => x.id === s.activeVesselId);
-    const port = v && s.readouts.docking && portPose(defs, v, s.readouts.docking.ownPort);
-    return port && quat.rotateInv(v.q, port.axis).y > 0.9 ? s.readouts.docking!.rollDeg : null;
-  };
-
   /** Which way that control is to go, forward and clockwise 1; 0: nobody says. */
   const wayOf = (): number => {
-    const near = g.embodiment?.docking.card;
-    if (near) return dockingWay(near.text, rollToGo());
+    const near = nearText();
+    if (near !== null) return dockingWay(near, turn);
     const cap = g.embodiment?.assist.card?.key?.caps[0] ?? '';
     return /[→↑]$/.test(cap) ? 1 : /[←↓]$/.test(cap) ? -1 : 0;
   };
@@ -345,6 +374,13 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const others = g.embodiment?.friends.view;
     const lies = hud?.visible && (hud.phone.open || others?.list != null || others?.phrases != null);
     const placed = glass.lay(items, held.screen, lies ? (hud?.phone.boxes?.sheet ?? null) : null);
+    const lever = placed.find((p) => p.kind === 'springLever') ?? null;
+    if (!spring || !touch.held(spring.slot)) spring = lever && !touch.held(lever.slot) ? lever : null;
+    else if (lever?.y !== spring.y || lever.drawn.h !== spring.drawn.h) {
+      // (It has gone from under the thumb, which pushes nothing by that.)
+      touch.startOver(new Set([spring.slot]));
+      spring = null;
+    }
     if (placed === laid) return;
     laid = placed;
     touch.layout(held.screen.width, held.screen.height, placed.map((p): TouchControl => ({ slot: p.slot, kind: p.kind, x: p.x, y: p.y, w: p.w, h: p.h, round: p.round, ...(p.zone ? { zone: p.zone } : {}), sectors: p.sectors.length })));
@@ -360,6 +396,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       made.arrange(holding.now?.screen ?? null, holding.now?.text);
     },
     flight(on) {
+      if (flying && !on) landed = performance.now();
       flying = on;
       if (hud) hud.phone.open = false;
     },
@@ -374,7 +411,11 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const card = cardForThumbs(v, called, firstOf);
       return alone ? { ...card, text: card.text.replace('Touch the stick to take over', `${TAKE_OVER.label} gives you the ship`) } : card;
     },
-    docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null, rollToGo()) : v),
+    docking(v) {
+      if (!byHand || !v) return v;
+      const text = nearText() ?? v.text;
+      return dockingForThumbs({ ...v, text }, called, reach(thumb.namedIn(text))?.first ?? null, turn);
+    },
     get places() {
       return now ? glass.placed.map((p) => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, width: p.w, height: p.h })) : [];
     },
@@ -394,10 +435,12 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         if (now) hands.update(f.now / 1000, null, null);
         now = null;
         again = false;
+        turn = coach(null);
         return;
       }
       const wasAway = now === null;
       const plan = planned();
+      turn = coachRoll();
       const controller = g.embodiment?.controller;
       const place = placeNow();
       if (!plan && !tookIt && controller && controller.throttle !== left) hands.set('throttle', controller.throttle);

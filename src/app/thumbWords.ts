@@ -10,6 +10,7 @@ import { createTouch } from '@/input/devices/touch';
 import { createLabels, type PressLabel } from '@/input/labels';
 import type { Scheme } from '@/input/schemes';
 import type { DockingCardView, GuideCardView } from '@/ui';
+import type { Turn } from './rollCoach';
 
 /** The acts of a scheme by the page's own actions. */
 export const ACTIONS: Readonly<Record<string, ButtonAction | UiAction>> = {
@@ -176,18 +177,32 @@ export function forThumbs(text: string, called: Called): string {
   return out.replace(/(\S+) ([←→↑↓])((?: \1 [←→↑↓])+)/g, (_, name: string, first: string, more: string) => `${name} ${first}${more.replaceAll(`${name} `, '')}`);
 }
 
-/** Which way the control a docking card asks for is to go, forward and clockwise 1; 0: it does not say. `roll`: how far the ship is to roll, right positive. */
-export function dockingWay(text: string, roll: number | null): number {
-  if (/\bRoll with\b/.test(text)) return Math.sign(roll ?? 0);
+/**
+ * What a docking card says first to hands: a ship that rolls on, or would come to rest where it should not, is seen to before it closes
+ * in, and a twist that is begun is brought to its end. `ball`: the words of what rolls it.
+ */
+export function rollFirst(text: string, turn: Turn | null, ball: string): string {
+  if (!turn || !(turn.begun ? /^(Slide toward|Close in with|Lined up)\b/ : /^(Close in with|Lined up)\b/).test(text)) return text;
+  return turn.way !== 0 || turn.rolls ? `Roll with ${ball} until the roll reads zero.` : text;
+}
+
+/** Which way the control a docking card asks for is to go, forward and clockwise 1; 0: it does not say. `turn`: null for a port that does not look along the nose, which is what these ways are for. */
+export function dockingWay(text: string, turn: Turn | null): number {
+  if (!turn) return 0;
+  if (/\bRoll with\b/.test(text)) return turn.way;
   if (/\bClose in with\b/.test(text)) return 1;
   return /\b(Back off|slow down below [\d.]+ m\/s) with\b/.test(text) ? -1 : 0;
 }
 
 /** `first`: the control that has to be tapped before the one the text names is on the glass. */
-export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, roll: number | null = null): DockingCardView {
-  const way = dockingWay(v.text, roll);
+export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, turn: Turn | null = null): DockingCardView {
+  const way = dockingWay(v.text, turn);
+  if (turn?.rolls && way === 0 && /\bRoll with\b/.test(v.text)) first = null;
   const text = forThumbs(v.text, called)
-    .replace(/\bRoll with (\w+) ← → until\b/, (as, name: string) => (way === 0 ? as : `Twist the ${name.toLowerCase()} to the ${way < 0 ? 'left' : 'right'} and let go when`))
+    .replace(/\bRoll with (\w+) ← → until\b.*/, (as, name: string) => {
+      if (way !== 0) return `Twist the ${name.toLowerCase()} to the ${way < 0 ? 'left' : 'right'} until you read "Let go".`;
+      return !turn?.rolls ? as : turn.held ? 'Let go now: the ship rolls on and stops by itself.' : 'The ship rolls on and stops by itself. Wait for it.';
+    })
     .replace(/\bwith (\w+) ↑ ↓/, (as, name: string) => (way === 0 ? as : `with ${name} ${way < 0 ? '↓' : '↑'}`));
   return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${text}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
 }

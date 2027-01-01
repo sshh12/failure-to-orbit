@@ -1,4 +1,5 @@
 /** The controls on the glass, one drawing for each family. Each writes only what changed. */
+import { clamp } from '@/core/math/scalar';
 import { AttrSlot, classFlag, el, hiddenFlag, TextSlot, type Flag } from '../hud/dom';
 import { svgIcon } from '../icons';
 import { controlIcon } from './icons';
@@ -108,6 +109,14 @@ function stick(p: PlacedItem): Control {
 }
 
 /** One that springs back to its middle: ahead and back from there. */
+/** A whole push of a lever that springs back, in shares of its length from the middle, and how much of that is nothing yet. */
+const SPRING = { way: 0.36, dead: 0.12 };
+/** How hard a thumb at this height pushes it, -1..1: by where it is and not by how far it went, for the ends of the lever say what they do. */
+export function springPush(p: Pick<PlacedItem, 'y' | 'drawn'>, thumbY: number): number {
+  const out = (p.y - thumbY) / (p.drawn.h * SPRING.way);
+  return Math.sign(out) * clamp((Math.abs(out) - SPRING.dead) / (1 - SPRING.dead), 0, 1);
+}
+
 function springLever(p: PlacedItem): Control {
   const knob = el('i', 'g-knob', [word(p.label)]);
   const b = base(p, 'spring', [el('span', 'g-end', ['Forward']), knob, el('span', 'g-end', ['Back'])]);
@@ -126,7 +135,7 @@ function springLever(p: PlacedItem): Control {
       b.flags.lead.set(v.lead);
       ahead.set(v.lead && v.way > 0);
       back.set(v.lead && v.way < 0);
-      push(`translateY(${((v.lever?.asked ?? 0) * tall * -0.36).toFixed(1)}px)`);
+      push(`translateY(${((v.lever?.asked ?? 0) * tall * -SPRING.way).toFixed(1)}px)`);
     },
   };
 }
