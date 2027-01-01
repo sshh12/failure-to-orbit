@@ -17,6 +17,7 @@ import { portFrame } from '@/sim/contact/capture';
 import { computeAuthority } from '@/sim/control/allocation';
 import { isAboard } from '@/sim/control/stations';
 import { aeroOut, evalAero, refreshAeroCoefficients } from '@/sim/dynamics/aero';
+import { shipIn } from '@/sim/hull/afloat';
 import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, setRcsEnabled, shownRadarAltitude, stagingInfo, structureOf, switchedThrusters, thrustersAnswer, type PartRuntime, type Vessel } from '@/sim/vessel';
 import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
@@ -228,6 +229,15 @@ function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft
   };
 }
 
+/** What holds a ship, and how far a pier is from either side of her; null: nothing of it floats, or there is no sea. */
+function afloatOf(vessel: Vessel, env: VesselEnvironment): PlanState['afloat'] | null {
+  const ship = shipIn(vessel, env);
+  if (ship === null) return null;
+  const { hull, state, waterline } = ship;
+  const quay = (side: number): number => env.ocean!.toQuay(quat.rotateInv(env.qFixedToInertial, v3.normalize(v3.add(vessel.r, quat.rotate(vessel.q, { ...waterline, x: waterline.x + (side * hull.def.waterline.beam) / 2 })))));
+  return { held: vessel.hold?.kind !== 'moored' ? null : state.moor === 'berth' ? 'berth' : 'anchor', quay: [quay(-1), quay(1)] };
+}
+
 /** The state a plan is made from. `vessel` is in axes of the body it flies round, as every readout of a vessel takes it; `craft`: which of a docked pair. */
 export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number, craft: number = vessel.helm.craft): PlanState {
   const kg = flyingMass(vessel);
@@ -274,6 +284,8 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
   const burn = state.stages[0]?.lit ? drops[0]!.burn : null;
   const shell = burn === null ? 0 : shellOf(vessel, craft, burn.engines);
   if (shell > 0) state.shell = shell;
+  const afloat = afloatOf(vessel, env);
+  if (afloat) state.afloat = afloat;
   return opens === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, opens, drops) };
 }
 

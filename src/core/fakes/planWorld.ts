@@ -15,6 +15,7 @@ export function fakePlanWorld(about: Partial<PlanWorld> = {}): PlanWorld {
     free: () => true,
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
     route: (_use, _body, from, to) => ({ points: [v3.clone(from), v3.clone(to)], widths: [10, 10], unseen: 0 }),
+    room: (_use, _body, places, most) => places.map(() => most),
     ...about,
   };
 }

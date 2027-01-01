@@ -8,12 +8,13 @@ import type { FrameRef, FrameSource, FrameState, Pose } from '@/core/contracts/f
 import type { PartKey, PersonId } from '@/core/contracts/ids';
 import type { GearDef } from '@/core/contracts/person';
 import type { JointDrive } from '@/core/contracts/settlement';
+import { sameFrame } from '@/core/form/frame';
 import { present, zoneAt } from '@/core/form/zones';
 import { type Quat, quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND, utOfTick } from '../clock';
 import { carried, stateOfPoses } from '../frames/ref';
-import { placeIn, sameFrame } from '../person/frames';
+import { placeIn } from '../person/frames';
 import type { PersonWorld } from '../person/stride';
 import { aim, type Instant, solidOf, type Solid } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';

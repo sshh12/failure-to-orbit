@@ -23,7 +23,7 @@ export interface Built {
   walls: readonly Wall[];
 }
 
-/** The most room that is ever looked for beside a wall, m. */
+/** The most room that is looked for beside a road, m. Walls are found at once within that; only a ship asks for more. */
 export const WIDEST = 12;
 /** Corners sharper than this, rad, are rounded; at a vertex of a line that turns more it is a corner and no bend. */
 export const CORNER = 12 * DEG;
@@ -251,7 +251,7 @@ export class Walls {
     for (let k = 0; k < n; k++) {
       const p: Xy = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
       const q: Xy = [a[0] + ((b[0] - a[0]) * (k + 1)) / n, a[1] + ((b[1] - a[1]) * (k + 1)) / n];
-      squares(p, q, 0, BUCKET, (key) => {
+      squares(p, q, Math.max(0, most - WIDEST), BUCKET, (key) => {
         for (const i of this.at.get(key) ?? []) {
           const piece = this.pieces[i]!;
           const room = rooms?.get(piece.wall);
@@ -267,7 +267,7 @@ export class Walls {
   /** Walls closer to a point than `most`, and how close; below 0: it is within one. */
   around(p: Xy, most: number): Map<number, number> {
     const out = new Map<number, number>();
-    squares(p, p, 0, BUCKET, (key) => {
+    squares(p, p, Math.max(0, most - WIDEST), BUCKET, (key) => {
       for (const i of this.at.get(key) ?? []) {
         const { a, b, wall } = this.pieces[i]!;
         const d = toLine(p, a, b);

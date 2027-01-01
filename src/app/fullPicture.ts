@@ -2,7 +2,7 @@
 import { coreOf, createFullRenderer, DEFAULT_STREAMER_OPTIONS } from '@/render/full';
 import { createGpuBallast } from './ballast';
 import { createGameFeatures, type GameFeatures } from './features';
-import { prepareAppGraphics, startAppGraphics } from './graphics';
+import { foreseeAppGraphics, prepareAppGraphics, startAppGraphics } from './graphics';
 import type { Picture, PictureDeps } from './picture';
 
 export async function createPicture({ canvas, gpu, defs, settings, reportError }: PictureDeps): Promise<Picture> {
@@ -34,6 +34,7 @@ export async function createPicture({ canvas, gpu, defs, settings, reportError }
         return made;
       },
       prepareGraphics: prepareAppGraphics,
+      foreseeGraphics: (deps) => foreseeAppGraphics({ ...deps, renderer }),
       startGraphics: (deps) => startAppGraphics({ ...deps, renderer }),
       createBallast: createGpuBallast,
     },

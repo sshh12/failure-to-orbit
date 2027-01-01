@@ -2,6 +2,7 @@
  * Tunables of the cloud renderer: the free-form `params` record of CloudRenderDef
  * (data/defs/render/<body>.clouds.json) resolved against defaults, with validation. Pure data.
  */
+import { BILLOW_REACH, BILLOW_REACH_TALL } from './shaders/cloudField';
 import type { CloudRenderDef } from '@/core/contracts/defs';
 
 export interface CloudParams {
@@ -12,28 +13,30 @@ export interface CloudParams {
   coverageMap: string;
 
   // --- noise scales (tile sizes in metres)
-  baseNoiseScaleM: number;
-  detailNoiseScaleM: number;
+  highNoiseScaleM: number;
   mesoscaleScaleM: number;
   weatherScaleM: number;
 
   // --- low layer (cumulus / stratocumulus)
-  /** Depth of the low layer at full coverage, m (the map's cloud top can make it up to half as deep again, or shallower). */
+  /** How high single low clouds may grow, m (the map's cloud top can make it up to half as much again, or less); a closed deck is about a third as deep. */
   lowThicknessM: number;
   /** Extinction inside low cloud, 1 / m. */
   lowExtinction: number;
-  /** Width of the density ramp at a cloud edge, in units of the shape noise (the upper body's is two and a half times wider). */
+  /** Width of the density ramp at an edge of the upper body, in units of the shape noise x 2.5. */
   lowEdgeSoftness: number;
   /** Low-layer coverage per unit of map coverage. */
   lowCoverageGain: number;
   /** Coverage of fair-weather cumulus fields where the map is clear (weather-scale noise decides where). */
   fairWeatherCoverage: number;
-  /** How strongly the mesoscale noise breaks the map's texels into cells (0..1). */
-  mesoscaleAmplitude: number;
-  /**
-   * Strength of the detail erosion (how far it lowers the shape noise's excess over the threshold: deep
-   * enough to open holes) and the pixel footprint (m) beyond which it is skipped.
-   */
+  /** Size of the low clouds and of everything on them (1 = cumulus from some hundred metres to a few kilometres wide). */
+  lowScale: number;
+  /** How far their billows stand out (1 = cumulus, 0 = smooth bodies). */
+  lowBillow: number;
+  /** 0 = clouds with a surface, 1 = veils that are thickest in the middle. */
+  lowVeil: number;
+  /** Which of the single clouds stand: another number, others in the same clusters. */
+  seed: number;
+  /** Strength of the erosion of the upper body (deep enough to open holes) and the pixel footprint (m) from which it fades. */
   detailErosion: number;
   detailFadeFootprintM: number;
   /** Extinction of the thinnest cloud the map shows, as a share of `lowExtinction` (the map's coverage is an opacity too). */
@@ -44,15 +47,13 @@ export interface CloudParams {
   // --- upper body (altostratus, anvils) and where it reaches down to the low layer (nimbostratus, cumulonimbus)
   highThicknessMinM: number;
   highThicknessMaxM: number;
-  highExtinctionMin: number;
-  highExtinctionMax: number;
-  /** Map coverage at which the upper body appears / is complete (only where the map's cloud top leaves room above the low layer). */
-  highCoverageStart: number;
-  highCoverageFull: number;
+  /** Optical depth of its sheets under closed cover where they stand high: about the middle value (they spread from nothing to seven times this). */
+  highOpticalDepth: number;
+  /** Map coverage round which its sheets close (only where the map's cloud top leaves room above the low layer). */
+  highCoverage: number;
   /** Map coverage at which the upper body starts to reach down to the low layer / does. */
   deepCoverageStart: number;
   deepCoverageFull: number;
-  deepExtinction: number;
   /** Depth of the relief of the upper body's top, m (0.6 to 1.6 times this, growing with depth). */
   topReliefM: number;
 
@@ -82,25 +83,45 @@ export interface CloudParams {
   shadowHalfExtentM: number;
   shadowAltitudeGain: number;
   shadowMapSize: number;
-  /** Density steps along a line of the shadow map with the sun overhead (up to three times as many as it gets low). */
+  /** Density steps along a line of the shadow map with the sun overhead (up to twice as many as it gets low). */
   shadowSteps: number;
-  /** Optical depth at coverage 1 of the far (coverage-map) shadow term AS THE GROUND SEES IT (beam and diffuse light together). */
-  farShadowOpticalDepth: number;
 
   // --- motion (sim time)
-  /** Eastward drift of the coverage map and of the noise relative to it, m/s at the equator. */
-  coverageDriftMps: number;
+  /** Eastward drift of the clouds through the weather map, which stays where it is, m/s at the equator. */
   noiseDriftMps: number;
-  /** Shear of the noise with altitude (m of drift per m of altitude) and vertical evolution speed of the detail, m/s. */
+  /** Shear of the wind with altitude (m of drift per m of altitude), with which the clouds lean and the weather's sheets are drawn out, and vertical evolution speed of the detail, m/s. */
   windShear: number;
   detailRiseMps: number;
-  /** Clouds advance at most this many times faster than real time (time warp). */
+  /** Under a time warp of more than this the clouds of its beginning are held. */
   maxTimeRate: number;
 }
 
+/**
+ * Width (m) of a pixel from which on clouds are sheets for an eye `over` (m) above the roof of their shell: never for one under the roof.
+ * For clouds of the scale 1 it is `pixel`; an eye less than `rise` above them sees their sides, and they are sheets the further from it.
+ */
+export function sheetPixel(p: CloudParams, over: number, pixel: number, rise: number): number {
+  const scale = p.weatherScaleM / 350000;
+  return over <= 0 ? 1e30 : pixel * Math.max(scale, p.lowScale) * Math.max((rise * scale) / over, 1);
+}
+
+/** How far the shell has room for sheets over the low clouds: 0 for a shallow one, which is fog or a deck and nothing else (`sheetRoom` of the shaders). */
+export function sheetRoom(p: CloudParams): number {
+  const depth = p.topAltitude - p.bottomAltitude;
+  const from = 0.8 * p.highThicknessMinM;
+  const t = Math.min(Math.max((depth - Math.min(depth, 1.5 * p.lowThicknessM) - from) / Math.max(0.8 * p.highThicknessMaxM - from, 200), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** A low cloud that grows as high as it may, in units of `lowThicknessM`: 1.5 (the most that the shaders' cloudWeatherAt gives it) x 1.03 (the highest dome of a plume). */
+const GROWN = 1.55;
+/** How far its billows stand out at most (m). */
+const billows = (p: CloudParams): number => (BILLOW_REACH + BILLOW_REACH_TALL) * p.lowScale * Math.max(p.lowBillow, 1);
+/** Where the shell that is marched for low clouds ends, m of altitude. (The rise of a base is not counted: billows seldom stand out as far as they may.) */
+export const lowCeiling = (p: CloudParams): number => Math.min(p.bottomAltitude + GROWN * p.lowThicknessM + billows(p), p.topAltitude);
+
 const DEFAULTS: Omit<CloudParams, 'bottomAltitude' | 'topAltitude' | 'coverageMap'> = {
-  baseNoiseScaleM: 5200,
-  detailNoiseScaleM: 760,
+  highNoiseScaleM: 14000,
   mesoscaleScaleM: 46000,
   weatherScaleM: 350000,
   lowThicknessM: 1900,
@@ -108,20 +129,20 @@ const DEFAULTS: Omit<CloudParams, 'bottomAltitude' | 'topAltitude' | 'coverageMa
   lowEdgeSoftness: 0.05,
   lowCoverageGain: 1,
   fairWeatherCoverage: 0.2,
-  mesoscaleAmplitude: 0.3,
+  lowScale: 1,
+  lowBillow: 1,
+  lowVeil: 0,
+  seed: 7,
   detailErosion: 0.3,
   detailFadeFootprintM: 400,
   lowThinDensity: 0.2,
   lowDensityVariation: 1,
   highThicknessMinM: 600,
   highThicknessMaxM: 2600,
-  highExtinctionMin: 0.0015,
-  highExtinctionMax: 0.012,
-  highCoverageStart: 0.45,
-  highCoverageFull: 0.9,
+  highOpticalDepth: 12.4,
+  highCoverage: 0.64,
   deepCoverageStart: 0.72,
   deepCoverageFull: 0.95,
-  deepExtinction: 0.02,
   topReliefM: 600,
   phaseG1: 0.8,
   phaseG2: -0.3,
@@ -139,12 +160,10 @@ const DEFAULTS: Omit<CloudParams, 'bottomAltitude' | 'topAltitude' | 'coverageMa
   shadowAltitudeGain: 0.75,
   shadowMapSize: 1024,
   shadowSteps: 16,
-  farShadowOpticalDepth: 2,
-  coverageDriftMps: 6,
   noiseDriftMps: 8,
   windShear: 0.12,
   detailRiseMps: 1.5,
-  maxTimeRate: 4,
+  maxTimeRate: 12,
 };
 
 export const CLOUD_PARAM_KEYS = Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[];
@@ -153,7 +172,7 @@ export const CLOUD_PARAM_KEYS = Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)
 export function resolveCloudParams(def: CloudRenderDef): { params: CloudParams; problems: string[] } {
   const problems: string[] = [];
   const out: CloudParams = { ...DEFAULTS, bottomAltitude: def.bottomAltitude, topAltitude: def.topAltitude, coverageMap: def.coverageMap };
-  const signed = new Set<string>(['phaseG2', 'coverageDriftMps', 'noiseDriftMps', 'windShear', 'detailRiseMps']);
+  const signed = new Set<string>(['phaseG2', 'noiseDriftMps', 'windShear', 'detailRiseMps']);
   for (const [key, value] of Object.entries(def.params ?? {})) {
     if (!(key in DEFAULTS)) {
       problems.push(`unknown cloud parameter "${key}"`);
@@ -167,25 +186,27 @@ export function resolveCloudParams(def: CloudRenderDef): { params: CloudParams; 
   }
   if (!(out.topAltitude > out.bottomAltitude) || out.bottomAltitude < 0) problems.push(`cloud shell ${out.bottomAltitude}..${out.topAltitude} m is empty`);
   // Ranges outside which the model stops meaning anything (a threshold that never lets go, a sheet thicker
-  // than the shell, steps that cannot fit their budget): reported, and the default is used.
+  // than the shell, steps that cannot fit their budget): reported where the definition asks for it, and the default is
+  // used, or what of it fits.
   const range = (key: keyof typeof DEFAULTS, lo: number, hi: number): void => {
     const v = out[key];
     if (v < lo || v > hi) {
-      problems.push(`cloud parameter "${key}" = ${v} is outside ${lo}..${hi}`);
-      (out as unknown as Record<string, number>)[key] = DEFAULTS[key];
+      if (def.params?.[key] !== undefined) problems.push(`cloud parameter "${key}" = ${v} is outside ${lo}..${hi}`);
+      (out as unknown as Record<string, number>)[key] = Math.min(Math.max(DEFAULTS[key], lo), hi);
     }
   };
   range('lowEdgeSoftness', 0.01, 1);
   range('detailErosion', 0, 0.6);
   range('lowCoverageGain', 0, 2);
   range('fairWeatherCoverage', 0, 1);
-  range('mesoscaleAmplitude', 0, 1);
+  range('lowScale', 0.25, 4);
+  range('lowBillow', 0, 2);
+  range('lowVeil', 0, 1);
+  range('seed', 0, 2 ** 24);
   range('lowThinDensity', 0.01, 1);
   range('lowDensityVariation', 0, 3);
   range('lowExtinction', 1e-5, 1);
-  range('deepExtinction', 1e-5, 1);
-  range('highExtinctionMin', 1e-6, 1);
-  range('highExtinctionMax', out.highExtinctionMin, 1);
+  range('highOpticalDepth', 0.01, 1000);
   range('phaseG1', 0, 0.98);
   range('phaseG2', -0.98, 0);
   range('phaseMix', 0, 1);
@@ -195,13 +216,13 @@ export function resolveCloudParams(def: CloudRenderDef): { params: CloudParams; 
   range('stepMinM', 5, 2000);
   range('stepMaxM', out.stepMinM, 20000);
   range('shadowSteps', 4, 64);
-  range('maxTimeRate', 0, 1000);
+  range('maxTimeRate', 1, 1000);
   const depth = out.topAltitude - out.bottomAltitude;
-  range('lowThicknessM', 100, depth);
+  range('lowThicknessM', 100, Math.max(100, (depth - billows(out)) / GROWN));
   range('highThicknessMinM', 50, depth);
   range('highThicknessMaxM', out.highThicknessMinM, depth);
   range('topReliefM', 0, out.highThicknessMaxM);
-  for (const scale of ['baseNoiseScaleM', 'detailNoiseScaleM', 'mesoscaleScaleM', 'weatherScaleM', 'sunReachM', 'shadowHalfExtentM', 'detailFadeFootprintM'] as const) range(scale, 1, 1e8);
+  for (const scale of ['highNoiseScaleM', 'mesoscaleScaleM', 'weatherScaleM', 'sunReachM', 'shadowHalfExtentM', 'detailFadeFootprintM'] as const) range(scale, 1, 1e8);
   if (out.shadowMapSize < 64 || out.shadowMapSize > 4096 || (out.shadowMapSize & (out.shadowMapSize - 1)) !== 0) {
     problems.push(`shadowMapSize ${out.shadowMapSize} must be a power of two in 64..4096`);
     out.shadowMapSize = DEFAULTS.shadowMapSize;

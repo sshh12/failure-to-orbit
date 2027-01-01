@@ -448,14 +448,16 @@ export function withLitHints(m: MeterInput): MeterInput {
   const hints = (m.lit ?? []).filter((h) => h.luminance >= LUMINANCE_FLOOR && h.coverage > 0 && h.geometry !== true);
   if (hints.length === 0 || !(m.sampleCount > 0)) return m;
   const histogram = Float64Array.from(m.histogram);
+  const histogramScene = Float64Array.from(m.histogramScene ?? m.histogram);
   let share = 0;
   for (const h of hints) {
     const coverage = Math.min(1, h.coverage);
     const bin = luminanceBin(h.luminance);
     histogram[bin] = histogram[bin]! + coverage * m.sampleCount;
+    histogramScene[bin] = histogramScene[bin]! + coverage * m.sampleCount;
     share += coverage;
   }
-  return { ...m, histogram, sunLitFraction: Math.min(1, (m.sunLitFraction ?? 0) + share) };
+  return { ...m, histogram, histogramScene, sunLitFraction: Math.min(1, (m.sunLitFraction ?? 0) + share) };
 }
 /** Emitter coverage from which the prior exposes fully for the emitter (below it: in proportion). */
 export const EMISSIVE_FULL = 0.01;
@@ -604,6 +606,12 @@ export interface MeterInput {
   /** Histogram of all lit geometry and of geometry within INTERIOR_RANGE. */
   histogram: ArrayLike<number>;
   histogramNear: ArrayLike<number>;
+  /**
+   * The same pixels, water without what its waves mirror of the sun and of the bodies that shine: what an exterior frame is
+   * METERED by, so that the sun's path on the sea burns out. `histogram`, as shown, stays the evidence that the sun lights
+   * the frame: over a bare sea nothing else is as bright as a surface in its beam. Absent: `histogram`.
+   */
+  histogramScene?: ArrayLike<number>;
   /**
    * Histogram of the sky pixels between LUMINANCE_FLOOR and SKY_METER_MAX (absent: none): what an interior
    * view sees of the sky through its windows, and what lights an exterior frame at twilight (`skyInAir`).
@@ -789,13 +797,13 @@ export function outsideMeterInput(m: MeterInput): MeterInput {
   const sampled = Math.max(0, m.sampleCount);
   const samples = Math.max(1, sampled - Math.max(0, Math.min(sampled, m.cabinSamples ?? 0)));
   const scale = sampled > samples ? sampled / samples : 1;
-  const histogram = new Float64Array(HISTOGRAM_BINS);
-  for (let i = 0; i < HISTOGRAM_BINS; i++) histogram[i] = Math.max(0, (m.histogram[i] ?? 0) - (m.histogramNear[i] ?? 0));
+  const outside = (all: ArrayLike<number>): Float64Array => Float64Array.from({ length: HISTOGRAM_BINS }, (_, i) => Math.max(0, (all[i] ?? 0) - (m.histogramNear[i] ?? 0)));
   const { cabinSamples: _cabin, cabinTenth: _tenth, histogramDrawn: _panes, lit, emissive, ...rest } = m;
   return {
     ...rest,
     kind: 'external',
-    histogram,
+    histogram: outside(m.histogram),
+    ...(m.histogramScene ? { histogramScene: outside(m.histogramScene) } : {}),
     histogramNear: new Float64Array(HISTOGRAM_BINS),
     sampleCount: samples,
     sunLitFraction: Math.min(1, (m.sunLitFraction ?? 0) * scale),
@@ -1255,14 +1263,14 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
     seen = histogramStats(SEEN, m.sampleCount);
     if (total > 0) farLevel = binLuminance(percentileBin(SEEN, 0, total, 0.9));
   }
-  let histogram = m.histogram;
+  let histogram = interior ? m.histogram : (m.histogramScene ?? m.histogram);
   let emitterCoverage = 0;
   let emitterLargest = 0;
   let emitterLuminance = 0;
   // (METER2, rule 7: the luminance of the emitter that covers the most of the frame.)
   let largestLuminance = 0;
   if (!interior && m.emissive && m.emissive.length > 0) {
-    const h = Float64Array.from(m.histogram);
+    const h = Float64Array.from(histogram);
     for (const e of m.emissive) {
       if (e.inside || !(e.luminance >= LUMINANCE_FLOOR) || !(e.coverage > 0)) continue;
       const coverage = Math.min(1, e.coverage);

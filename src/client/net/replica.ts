@@ -844,6 +844,7 @@ export class PredictingReplica {
   /** The island the replica holds from now on, under the canonical cut when the replica is (`Island.canonicalCut` is a setting, not state: an island decoded from bytes has it unset). */
   private hold(island: Island): Island {
     island.canonicalCut = this.cut;
+    island.page = this.accountId;
     return island;
   }
 
@@ -2592,7 +2593,9 @@ export class PredictingReplica {
       // (Under the canonical cut the tick an input was given at is no landing: it is given the queue before the advance that passes it, `queueAhead`.)
       const at = e.late ?? (this.cut ? Infinity : e.queuedAt);
       if (at > now && at < next) next = at;
-      if (e.late === null && e.stamp > now && e.stamp < next) next = e.stamp;
+      // (Nor is the stamp of what somebody on foot does with their hands: the island takes it at the landing after it, `handsBefore`.)
+      const walks = this.cut && e.input.kind === 'controls' && e.input.station === 0 && !this.arrivedAtStamp(e);
+      if (e.late === null && !walks && e.stamp > now && e.stamp < next) next = e.stamp;
     }
     // (Where the clock's rate changes: the island is given it there, `applyAt`.)
     for (const r of this.rates) if (r.tick > now && r.tick < next) next = r.tick;

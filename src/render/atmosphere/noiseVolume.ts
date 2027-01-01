@@ -1,13 +1,8 @@
 /**
  * What is done with a cloud noise volume between its generation on the GPU and its texture, as one pure
  * function: the half floats decoded, the channels histogram-equalised, the mip levels by a 2 x 2 x 2 box filter,
- * the fade table of the shape channel, the bytes of every level. For the base volume (128^3, four channels) and
- * the detail volume (64^3) these were two tasks of about 90 ms on the page's main thread inside the atmosphere's
- * start (the app's run c10: "91 and 87 ms"); the cloud system runs them in a worker (noiseWorker.ts) and gets
- * the levels back as transferables.
- *
- * The same function on the same volume gives the same bytes wherever it runs
- * (tests/unit/atmosphere/noiseVolume.test.ts holds it to the steps as they stood in clouds.ts).
+ * the fade table of the shape channel, the bytes of every level. A volume of 128^3 takes some 90 ms: the cloud
+ * system runs this in a worker (noiseWorker.ts) and gets the levels back as transferables.
  */
 
 /**
