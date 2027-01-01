@@ -5,11 +5,11 @@
  */
 import type { AxisAction } from '@/core/contracts/controls';
 import type { Driver } from '@/core/contracts/control';
-import type { DockingReadout, VesselSnapshot } from '@/core/contracts/sim';
+import type { DockingReadout, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { portPose } from '@/camera';
 import { activeVesselOf, partKeyOf } from '@/core/access/snapshotAccess';
 import { quat } from '@/core/math/quat';
-import { DEG } from '@/core/math/scalar';
+import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { profileOf, schemeOf, sheetActs } from '@/core/defs/controls';
 import { whyNoHold, type Binding } from '@/input';
@@ -18,7 +18,7 @@ import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFram
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
 import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, noSecondTap, type PlacedItem, type SheetAct, springPush } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { createDockHands, createPushOfOther, type Beside } from './dockHands';
+import { createDockHands, type Beside } from './dockHands';
 import { createRollCoach, type Turn } from './rollCoach';
 import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, dockingWay, forThumbs, HOLDS, rollFirst, thumbWords, type ThumbPlace, useWord } from './thumbWords';
 
@@ -44,8 +44,16 @@ const CONE = 0.02;
 /** Behind the other port nothing counts as within: there the ship faces it when it is turned to it as nearly as this, degrees. */
 const TURNED = 15;
 const faces = (d: DockingReadout): boolean => d.within.angle || (d.axial < 0 && Math.hypot(...d.angleDeg) < TURNED);
+/** The thrusters are on, and have something to burn. */
+const pushes = (s: SimSnapshot): boolean => s.readouts.rcsEnabled && s.readouts.rcsFraction !== 0;
 /** A docking that ends under way: the ship stops beside the other one, within this, s, and is at rest below that, m/s. */
 const PARTS = { within: 60, still: 0.005 };
+/** Up to here a ship goes round with the other one's port, rad/s; not at all with one that turns twice as fast. */
+const SPINS = 1.5 * DEG;
+interface Moving {
+  r: Vec3;
+  v: Vec3;
+}
 const pushAxes = ['translateX', 'translateY', 'translateZ'] as const;
 /** A second tap this soon, s, after the one that gave Auto the ship or took it back is still the first one's, and undoes nothing. */
 const HURRIED = 0.6;
@@ -201,27 +209,29 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     return coach({ toGo: d.rollDeg, within: d.within.roll, rate: v.w.y / DEG, push: s.appliedControls.roll, held: touch.held('dial'), asked: /^Roll with\b/.test(asks() ?? ''), soon: d.axial < d.closing * TWISTS, at: clock });
   };
   const dockHands = createDockHands();
-  const pushOfOther = createPushOfOther();
   let near: (Omit<Beside, 'ask' | 'push' | 'at'> & { wide: number; other: string }) | null = null;
   /** The ship that it docked with a frame ago, and the one it has left off docking with under way: since when. */
   let wasNear: string | null = null;
   let parts: { me: string; from: string; since: number } | null = null;
-  /** A thumb that asked for a speed is still held, and the docking has ended under it: it is not turned into a push. */
-  let spent = false;
+  /** Pushes of a thumb that asked for a speed and is still held, and the docking has ended under it: they are not turned into thrust. */
+  let spent: readonly (typeof pushAxes)[number][] = [];
   /** Keys or a pad pushed last, for hands that have those too: theirs is a push, and the ship glides on. */
   let byKeys = false;
   /** Fine control was switched off for this docking: who switches it on again means it. */
   let freed = false;
   const eased = (): boolean => near !== null && !byKeys && !planned();
-  /** How a ship goes beside another, in her own axes; `turns`: which she goes round with. */
-  const going = (me: VesselSnapshot, other: VesselSnapshot, turns: boolean): Pick<Beside, 'speed' | 'given' | 'theirs'> => {
-    const apart = v3.sub(me.vRoot, other.vRoot);
-    const given = me.translationMode === 'integrated' ? me.properAccel : v3.zero();
+  /** How a ship goes beside another; `turns`: which she goes round with, unless it spins. */
+  const going = (me: VesselSnapshot, other: VesselSnapshot, turns: boolean): Pick<Beside, 'speed' | 'given' | 'apart' | 'q'> => {
+    // (By their middles: what is told of a ship is told of its first part, which swings as the ship turns.)
+    const [a, b] = [me, other].map((v) => ({ r: v3.add(v.rRoot, quat.rotate(v.q, v.comLocal)), v: v3.add(v.vRoot, quat.rotate(v.q, v3.cross(v.w, v.comLocal))) })) as [Moving, Moving];
+    const apart = v3.sub(a.v, b.v);
+    const round = turns ? clamp(2 - v3.len(other.w) / SPINS, 0, 1) : 0;
     return {
       // (The other ship may be turning: who stands still before its port goes round with it.)
-      speed: quat.rotateInv(me.q, turns ? v3.sub(apart, v3.cross(quat.rotate(other.q, other.w), v3.sub(me.rRoot, other.rRoot))) : apart),
-      given,
-      theirs: quat.rotateInv(me.q, pushOfOther(apart, quat.rotate(me.q, given), clock)),
+      speed: quat.rotateInv(me.q, v3.sub(apart, v3.scale(v3.cross(quat.rotate(other.q, other.w), v3.sub(a.r, b.r)), round))),
+      given: me.translationMode === 'integrated' ? me.properAccel : v3.zero(),
+      apart,
+      q: me.q,
     };
   };
   /** Where the other port is, for a ship that docks with the one on her nose while the hold keeps her facing it: the thumbs ask for a speed then. Null: for a push, as keys do. */
@@ -232,7 +242,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const other = d && s.vessels.find((v) => v.parts.some((p) => partKeyOf(v, p) === d.targetPort));
     const own = me && d && portPose(defs, me, d.ownPort);
     const port = other && portPose(defs, other, d.targetPort);
-    if (!turn || !own || !port || !g.embodiment?.docking.card?.scope || !s.readouts.sasEnabled || !s.readouts.rcsEnabled || !faces(d) || (d.phase !== 'approach' && d.phase !== 'far')) return null;
+    if (!turn || !own || !port || !g.embodiment?.docking.card?.scope || !s.readouts.sasEnabled || !pushes(s) || !faces(d) || (d.phase !== 'approach' && d.phase !== 'far')) return null;
     const [a, b] = [own.def.capture, port.def.capture];
     const wide = Math.max(1, (CONE * d.axial) / a.maxLateral);
     return {
@@ -250,7 +260,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const s = g.snapshot();
     const [me, other] = [activeVesselOf(s), s.vessels.find((v) => v.id === parts?.from)];
     const goes = parts && me?.id === parts.me && other && other !== me && clock - parts.since < PARTS.within && going(me, other, false);
-    if (goes && s.readouts.rcsEnabled && s.readouts.docking?.phase !== 'soft' && s.appliedControls.throttle === 0 && !planned() && v3.len(goes.speed) > PARTS.still) return { ...goes, off: v3.zero(), touch: 0, inLine: false, fits: false };
+    if (goes && pushes(s) && s.readouts.docking?.phase !== 'soft' && s.appliedControls.throttle === 0 && !planned() && v3.len(goes.speed) > PARTS.still) return { ...goes, off: v3.zero(), touch: 0, inLine: false, fits: false };
     parts = null;
     return null;
   };
@@ -259,7 +269,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     near = besidePort();
     if (near) parts = null;
     else if (wasNear !== null) {
-      spent = true;
+      spent = pushAxes;
       const me = g.snapshot().activeVesselId;
       parts = byKeys || me === null ? null : { me, from: wasNear, since: clock };
     }
@@ -274,13 +284,16 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   /** What the docking asks for, of a ship that far off is as good as in line. */
   const asks = (): string | undefined => {
     const text = g.embodiment?.docking.card?.text;
+    if (near && (g.snapshot().readouts.docking?.axial ?? 0) < 0) return `You are beside the port. Back off with ${named('translateY')}.`;
     if (!near?.inLine || !/^Slide toward\b/.test(text ?? '')) return text;
     return g.snapshot().readouts.docking?.within.roll ? `Close in with ${named('translateY')}.` : `Roll with ${named('roll')} until the roll reads zero.`;
   };
   /** What the docking card says. */
   const nearText = (): string | null => {
     const text = asks();
-    if (text !== undefined && PUSHES.test(text) && !g.snapshot().readouts.rcsEnabled) return `Switch the thrusters on with ${thumb.bindings.find((b) => b.kind === 'button' && b.action === 'toggleRcs')?.code}.`;
+    const { rcsEnabled, rcsFraction } = g.snapshot().readouts;
+    if (text !== undefined && PUSHES.test(text) && rcsFraction === 0) return 'Nothing is left for the thrusters. The other ship has to come to you.';
+    if (text !== undefined && PUSHES.test(text) && !rcsEnabled) return `Switch the thrusters on with ${thumb.bindings.find((b) => b.kind === 'button' && b.action === 'toggleRcs')?.code}.`;
     if (text === undefined) return null;
     const first = rollFirst(text, turn, named('roll'));
     // (A ship that is let go stops: what is in line is still to be held, and nobody is too fast.)
@@ -588,8 +601,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         const keys = f.input.axes;
         const thumbsPush = pushAxes.some((a) => moved[a] !== keys[a]);
         byKeys = pushAxes.some((a) => keys[a]) || (byKeys && !thumbsPush);
-        spent &&= thumbsPush && near === null;
-        if (spent) for (const a of pushAxes) moved[a] = keys[a];
+        // (Each until its own thumb lifts: one is on the stick, the other on the lever.)
+        const held = (a: (typeof pushAxes)[number]): boolean => (a === 'translateY' ? [a] : (['translateX', 'translateZ'] as const)).some((b) => moved[b] !== keys[b]);
+        spent = near ? [] : spent.filter(held);
+        for (const a of spent) moved[a] = keys[a];
         // (Also while the stick turns the ship: what was closing in comes to rest.)
         const ask = { x: moved.translateX, y: moved.translateY, z: moved.translateZ };
         if (v3.len(ask) > 0) parts = null;

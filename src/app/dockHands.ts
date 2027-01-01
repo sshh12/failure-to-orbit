@@ -2,9 +2,10 @@
  * WHAT A THUMB ASKS OF A SHIP THAT DOCKS. Thrusters are weak and a ship glides on: two hands on keys learn to push back in time, a
  * thumb on glass does not. So while the hold keeps the two ports facing each other, a thumb asks for a speed and not for a push:
  * held toward the other port the ship goes there and comes to rest in line with it, or meets it as the latches want it; let go, it stops.
- * The other ship may have such hands too: when it is seen to push this way it is let come, until a thumb asks here again.
+ * The other ship may have such hands too: what it has put into the speed since is let be, as far as this one can still stop in time.
  */
 import { clamp } from '@/core/math/scalar';
+import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createGrip } from './grip';
 
@@ -25,8 +26,11 @@ const KEEPS = 8;
 const MEANS = 0.7;
 /** In line, m: whoever holds on from there has come, and is not sent out on the other side. */
 const IN_LINE = 0.05;
-/** The other ship pushes: so hard at least, m/s2, and more than what is mistaken in the own push. Seen within `T`, s. */
-const PUSHES = { least: 0.004, own: 0.3, T: 1.5 };
+/** What the other ship has added counts from here, m/s, and when it is more than what may be mistaken in the own share. */
+const ADDS = { least: 0.03, own: 0.3 };
+/** A page that has slept longer than this, s, hears for so long what has happened meanwhile. */
+const SLEPT = 0.5;
+const WAKES = 2;
 const GRIP = { first: 0.05, least: 0.0005, most: 5, seen: 0.5 };
 
 /** All of it in the ship's own axes: right, along the nose, up. */
@@ -35,9 +39,11 @@ export interface Beside {
   off: Vec3;
   /** How fast the ship goes, as the other sees it, m/s: her middle, for what a turn does to her port ends with the turn. */
   speed: Vec3;
-  /** What her engines give her now, m/s2; and how hard the other ship is seen to push, counted as if this one did. */
+  /** What her engines give her now, m/s2. */
   given: Vec3;
-  theirs: Vec3;
+  /** Her speed against the other ship's whatever that one turns, in the axes of space, and how she lies in those. */
+  apart: Vec3;
+  q: Quat;
   /** How fast the latches want them to meet, m/s. */
   touch: number;
   /** In line with the other port; and turned as the latches take it, too. */
@@ -51,44 +57,40 @@ export interface Beside {
   at: number;
 }
 
-/** How hard the other ship pushes, m/s2: what two ships that fall side by side change in their speed, and the own engines have not done. */
-export function createPushOfOther(): (apart: Vec3, given: Vec3, at: number) => Vec3 {
-  let seen: { at: number; own: Vec3; slow: Vec3 } | null = null;
-  return (apart, given, at) => {
-    const dt = seen ? at - seen.at : 0;
-    if (!seen || dt < 0 || dt > 0.5) seen = { at, own: v3.zero(), slow: apart };
-    const own = v3.add(seen.own, v3.scale(given, dt > 0 && dt <= 0.5 ? dt : 0));
-    const rest = v3.sub(apart, own);
-    const slow = v3.add(seen.slow, v3.scale(v3.sub(rest, seen.slow), 1 - Math.exp(-Math.max(0, at - seen.at) / PUSHES.T)));
-    seen = { at, own, slow };
-    return v3.scale(v3.sub(rest, slow), 1 / PUSHES.T);
-  };
-}
-
 /** What to tell the thrusters for it; null: nothing. Null in: nobody docks. */
 export function createDockHands(): (now: Beside | null) => Vec3 | null {
   const grips = { x: createGrip(GRIP), y: createGrip(GRIP), z: createGrip(GRIP) };
   const sides = ['x', 'y', 'z'] as const;
   /** The way the thumb was held as the ship came in line. */
   let came: { x: number; z: number } | null = null;
-  /** What her engines have given her, m/s. */
+  /** What her engines have given her, m/s: in all, and since a thumb last asked or she last was at rest; and what the other ship has added since. */
   const given = v3.zero();
-  /** The ways on which the other ship comes. */
-  const comes = new Set<'x' | 'y' | 'z'>();
-  let was: number | null = null;
+  const own = v3.zero();
+  const added = v3.zero();
+  let was: { at: number; apart: Vec3 } | null = null;
+  let wakes = 0;
   return (now) => {
     if (!now) {
-      for (const i of sides) grips[i].breaks();
-      comes.clear();
+      for (const i of sides) {
+        grips[i].breaks();
+        own[i] = added[i] = 0;
+      }
       came = was = null;
       return null;
     }
     const { off, speed, ask, push, at } = now;
+    const dt = was ? at - was.at : 0;
+    if (dt > SLEPT) wakes = at + WAKES;
+    const more = quat.rotateInv(now.q, v3.sub(now.apart, was?.apart ?? now.apart));
     for (const i of sides) {
-      given[i] += now.given[i] * clamp(at - (was ?? at), 0, 0.5);
+      const gave = now.given[i] * clamp(dt, 0, SLEPT);
+      given[i] += gave;
+      own[i] += gave;
+      if (at >= wakes) added[i] += more[i] - gave;
       grips[i].see(push[i], given[i], at);
     }
-    was = at;
+    was = { at, apart: now.apart };
+    if (!ask || dt > SLEPT) for (const i of sides) own[i] = added[i] = 0;
     if (!ask) return null;
     /** The fastest from which the ship still comes down to `rest` on this way, m. */
     const from = (way: number, grip: number, rest = 0): number => Math.min(TOP, Math.sqrt(rest * rest + 2 * EASY * grip * Math.max(0, way)));
@@ -110,9 +112,14 @@ export function createDockHands(): (now: Beside | null) => Vec3 | null {
 
     /** `left`: nobody asks for anything on this way. */
     const told = (i: 'x' | 'y' | 'z', left: boolean): number => {
-      if (!left) comes.delete(i);
-      else if (now.theirs[i] * speed[i] > 0 && Math.abs(now.theirs[i]) > PUSHES.least + PUSHES.own * Math.abs(now.given[i])) comes.add(i);
-      return comes.has(i) || Math.abs(want[i] - speed[i]) < RIGHT ? 0 : clamp((want[i] - speed[i]) / (grips[i].value * SOON), -1, 1);
+      if (left) {
+        const comes = added[i] * off[i] > 0 && added[i] * speed[i] > 0 && Math.abs(added[i]) > ADDS.least + ADDS.own * Math.abs(own[i]);
+        const stops = i === 'y' ? from(off.y - LAST, grips.y.value, now.fits ? now.touch : 0) : from(Math.abs(off[i]), grips[i].value);
+        want[i] = comes ? Math.sign(speed[i]) * Math.min(Math.abs(added[i]), Math.abs(speed[i]), stops) : 0;
+      }
+      const right = Math.abs(want[i] - speed[i]) < RIGHT;
+      if (!left || (right && want[i] === 0)) own[i] = added[i] = 0;
+      return right ? 0 : clamp((want[i] - speed[i]) / (grips[i].value * SOON), -1, 1);
     };
     const adrift = out === 0 && !now.inLine;
     return { x: told('x', adrift), y: told('y', ask.y === 0), z: told('z', adrift) };

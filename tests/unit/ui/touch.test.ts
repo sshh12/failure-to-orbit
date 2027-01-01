@@ -1,10 +1,11 @@
 /** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createDockHands, createPushOfOther } from '@/app/dockHands';
+import { createDockHands } from '@/app/dockHands';
 import { createRollCoach } from '@/app/rollCoach';
 import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, rollFirst, useWord, thumbWords, type Called } from '@/app/thumbWords';
 import type { DockingOptions } from '@/app/docking';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { quat } from '@/core/math/quat';
 import { numberedProfiles } from '@/core/defs/controls';
 import type { ThumbScreen } from '@/core/defs/controlsSlots';
 import { CONDITIONS } from '@/input/hands';
@@ -467,7 +468,7 @@ describe('the words for thumbs', () => {
               asked.push({ at, ask: ask() });
               const heard = asked.findLast((a) => a.at <= at - late)?.ask ?? { x: 0, y: 0, z: 0 };
               const given = { x: push.x * grip, y: push.y * grip, z: push.z * grip };
-              push = hands({ off, speed, given, theirs: still, touch: 0.2, inLine: aside() < RING, fits: aside() < RING, ask: heard, push, at })!;
+              push = hands({ off, speed, given, apart: { ...speed }, q: quat.identity(), touch: 0.2, inLine: aside() < RING, fits: aside() < RING, ask: heard, push, at })!;
               for (const i of ['x', 'y', 'z'] as const) {
                 speed[i] += (push[i] * grip) / 30;
                 off[i] -= speed[i] / 30;
@@ -504,7 +505,6 @@ describe('the words for thumbs', () => {
     // A ship whose own pilot brings her here is not pushed back, whenever it begins.
     for (const rests of [0, 3]) {
       const waits = createDockHands();
-      const seen = createPushOfOther();
       const off = { x: 0.1, y: 9, z: 0 };
       const speed = { x: 0, y: 0, z: 0 };
       let push = still;
@@ -514,14 +514,62 @@ describe('the words for thumbs', () => {
         const theirs = at > rests && at < 20 && speed.y < 0.2 ? 0.03 : 0;
         speed.y += (theirs + given.y) / 30;
         off.y -= speed.y / 30;
-        push = waits({ off, speed, given, theirs: seen({ ...speed }, given, at), touch: 0.2, inLine: true, fits: true, ask: { ...still, y: at > 21 && at < 22 ? 1 : 0 }, push, at })!;
+        push = waits({ off, speed, given, apart: { ...speed }, q: quat.identity(), touch: 0.2, inLine: true, fits: true, ask: { ...still, y: at > 21 && at < 22 ? 1 : 0 }, push, at })!;
       }
       // (Once the own thumb has asked, letting go stops her as ever.)
       expect(Math.abs(speed.y)).toBeLessThan(0.005);
     }
+    // Two who both push and both let go stop each other, now or a second apart, and also when one page sleeps with the thumb down.
+    for (const [later, sleeps] of [[0, 0], [1, 0], [0, 3]] as const) {
+      const two = [createDockHands(), createDockHands()];
+      const pushes = [still, still];
+      const off = { x: 0, y: 15, z: 0 };
+      const speed = { x: 0, y: 0, z: 0 };
+      for (let at = 0; at < 40; at += 1 / 30) {
+        const gave = pushes.map((p) => p.y * 0.07);
+        speed.y += (gave[0]! + gave[1]!) / 30;
+        off.y -= speed.y / 30;
+        two.forEach((hands, i) => {
+          if (i === 1 && at > 3 && at < 3 + sleeps) return;
+          pushes[i] = hands({ off, speed, given: { x: 0, y: gave[i]!, z: 0 }, apart: { ...speed }, q: quat.identity(), touch: 0.2, inLine: true, fits: true, ask: { ...still, y: at < 3.5 + i * later ? 1 : 0 }, push: pushes[i]!, at })!;
+        });
+      }
+      expect(off.y, `${later} ${sleeps}`).toBeGreaterThan(5);
+      expect(Math.abs(speed.y), `${later} ${sleeps}`).toBeLessThan(0.02);
+    }
+    // Of a friend who pushes a little while she is let go, no more than that is kept.
+    {
+      const waits = createDockHands();
+      const off = { x: 0, y: 14, z: 0 };
+      const speed = { x: 0, y: 0, z: 0 };
+      let push = still;
+      for (let at = 0; at < 20; at += 1 / 30) {
+        const given = { x: 0, y: push.y * 0.07, z: 0 };
+        speed.y += (given.y + (at > 6 && at < 9 ? 0.04 : 0)) / 30;
+        off.y -= speed.y / 30;
+        push = waits({ off, speed, given, apart: { ...speed }, q: quat.identity(), touch: 0.2, inLine: true, fits: true, ask: { ...still, y: at < 7 ? 1 : 0 }, push, at })!;
+      }
+      expect(speed.y).toBeLessThan(0.1);
+      expect(off.y).toBeGreaterThan(5);
+    }
+    // Whoever comes back to a page that slept sees the ship where the page left it, and a moment later where it is: no push of the other.
+    {
+      const wakes = createDockHands();
+      const off = { x: 0, y: 14, z: 0 };
+      const speed = { x: 0, y: 0.1, z: 0 };
+      let push = still;
+      for (let at = 0; at < 20; at += 1 / 30) {
+        if (at > 2 && at < 5) continue;
+        speed.y += (push.y * 0.07) / 30;
+        if (Math.abs(at - 5.5) < 1 / 60) speed.y += 0.2;
+        off.y -= speed.y / 30;
+        push = wakes({ off, speed, given: { x: 0, y: push.y * 0.07, z: 0 }, apart: { ...speed }, q: quat.identity(), touch: 0.2, inLine: true, fits: true, ask: { ...still, y: at < 2 ? 1 : 0 }, push, at })!;
+      }
+      expect(Math.abs(speed.y)).toBeLessThan(0.01);
+    }
     // Out of line she waits before the port, however long the thumb pushes.
     const hands = createDockHands();
-    const before = { off: { x: 0.6, y: 3, z: 0 }, given: still, theirs: still, speed: { x: 0, y: 0.2, z: 0 }, touch: 0.2, inLine: false, ask: { x: 0, y: 1, z: 0 }, push: { x: 0, y: 0, z: 0 } };
+    const before = { off: { x: 0.6, y: 3, z: 0 }, given: still, apart: { x: 0, y: 0.2, z: 0 }, q: quat.identity(), speed: { x: 0, y: 0.2, z: 0 }, touch: 0.2, inLine: false, ask: { x: 0, y: 1, z: 0 }, push: { x: 0, y: 0, z: 0 } };
     expect(hands({ ...before, fits: false, at: 0 })!.y).toBeLessThan(0);
     expect(hands({ ...before, fits: true, at: 0.1 })!.y).toBe(0);
   });
