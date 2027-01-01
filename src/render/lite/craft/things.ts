@@ -72,6 +72,8 @@ export interface ThingStats {
   whole: number;
   /** Parts drawn by themselves because they move or have just moved. */
   moving: number;
+  /** Parts drawn, in a mesh or by themselves, of the things that are not drawn in one piece. */
+  parts: number;
   triangles: number;
   shadowTriangles: number;
 }
@@ -203,11 +205,13 @@ interface Plan {
   meshes: (LookMesh | null)[];
   /** Parts that are not in the mesh as they are now. */
   live: boolean[];
+  /** One that was too small to be in the mesh is large now: the eye has gone from afar to close by in one step. */
+  leapt: boolean;
   cost: number;
 }
 
 export class ThingDrawer {
-  readonly stats: ThingStats = { things: 0, waiting: 0, assembled: 0, whole: 0, moving: 0, triangles: 0, shadowTriangles: 0 };
+  readonly stats: ThingStats = { things: 0, waiting: 0, assembled: 0, whole: 0, moving: 0, parts: 0, triangles: 0, shadowTriangles: 0 };
   private readonly batch: LiteBatch;
   private readonly placer = new ThingPlacer();
   private readonly states = new Map<string, State>();
@@ -252,7 +256,7 @@ export class ThingDrawer {
     this.stale = 0;
     this.limits = this.allowed();
     const { stats } = this;
-    stats.waiting = stats.assembled = stats.whole = stats.moving = 0;
+    stats.waiting = stats.assembled = stats.whole = stats.moving = stats.parts = 0;
     this.batch.begin(frame);
     // A thing is drawn whole or not at all: until something of every part's look is in, it is not there.
     const ready = things.filter((t) => {
@@ -327,20 +331,22 @@ export class ThingDrawer {
 
   private plan(t: DrawnThing, placing: Placing): Plan {
     const s = this.stateOf(t.id);
-    if (placing.whole !== null) return { t, s, placing, rooms: false, meshes: [], live: [], cost: placing.triangles };
+    if (placing.whole !== null) return { t, s, placing, rooms: false, meshes: [], live: [], leapt: false, cost: placing.triangles };
     const rooms = Math.sqrt(t.origin.x ** 2 + t.origin.y ** 2 + t.origin.z ** 2) - t.radius < ROOM_REACH;
     let meshes = this.meshesOf(t, placing);
     if (s.refused) {
       if (s.refused.of !== keysOf(meshes) || this.meshes.fits(s.refused.bytes)) s.refused = null;
       else meshes = this.meshesOf(t, placing, 3);
     }
-    const live = t.parts.map((p, i) => meshes[i] !== null && s.shown?.parts.get(p.key)?.version !== p.version);
+    const leftOut = t.parts.map((p, i) => meshes[i] !== null && s.shown?.parts.get(p.key)?.mesh === '');
+    const live = t.parts.map((p, i) => leftOut[i]! || (meshes[i] !== null && s.shown?.parts.get(p.key)?.version !== p.version));
+    const leapt = leftOut.some((is, i) => is && placing.levels[i]! < 3);
     let cost = placing.triangles;
     if (s.shown?.made) {
       cost = s.shown.made.cost;
       live.forEach((is, i) => (cost += is ? meshes[i]!.triangles * 2 : 0));
     }
-    return { t, s, placing, rooms, meshes, live, cost };
+    return { t, s, placing, rooms, meshes, live, leapt, cost };
   }
 
   /** The looks of a thing's parts at the levels they need, or at a coarser one. */
@@ -375,6 +381,7 @@ export class ThingDrawer {
       this.look.fade = t.fade;
       const still = t.parts.map((p, i) => ({ nth: shown.parts.get(p.key)?.nth ?? -1, here: !live[i] }));
       this.drawMade(shown.made, still, t);
+      t.parts.forEach((p, i) => (this.stats.parts += live[i] || shown.parts.get(p.key)?.mesh ? 1 : 0));
       if (s.leaving) {
         const left = 1 - (this.now - s.leaving.from) / FADE_SECONDS;
         // (Two meshes of one thing are drawn at once only where the frame has room for both.)
@@ -495,9 +502,9 @@ export class ThingDrawer {
   // ----------------------------------------------------------------------------------------------- assembling
 
   /** Is the mesh a thing is drawn with no longer what it should be? */
-  private due({ t, s, placing, rooms, meshes, cost }: Plan): boolean {
+  private due({ t, s, placing, rooms, meshes, leapt, cost }: Plan): boolean {
     const { shown } = s;
-    let due = !shown?.made || shown.inside !== t.inside || shown.rooms !== rooms;
+    let due = !shown?.made || leapt || shown.inside !== t.inside || shown.rooms !== rooms;
     if (shown && !due) {
       const here = new Set(t.parts.map((p) => p.key));
       for (const key of shown.parts.keys()) due ||= !here.has(key);
@@ -508,14 +515,14 @@ export class ThingDrawer {
       const room = placing.triangles <= cost || this.load - cost + placing.triangles <= this.limits.triangles;
       due = t.parts.some((p, i) => {
         const was = shown!.parts.get(p.key);
-        if (this.now - p.changedAt < SETTLED) return false;
-        if ((room && (was?.mesh ?? '') !== (meshes[i]?.key ?? '')) || was?.version !== p.version) return true;
+        if (was?.version !== p.version) return this.now - p.changedAt >= SETTLED;
+        if (was.mesh !== (meshes[i]?.key ?? '') && (room || was.mesh === '')) return true;
         return Math.abs(was.soot * soot - p.soot) > WEAR_SLACK || Math.abs(was.frost * frost - p.frost) > WEAR_SLACK;
       });
     }
     if (!due) return false;
     // What is drawn finer than the frame has room for does not wait its turn.
-    const soon = !shown?.made || (this.load > this.limits.triangles && placing.triangles < cost);
+    const soon = !shown?.made || leapt || (this.load > this.limits.triangles && placing.triangles < cost);
     if (soon ? this.spent < FIRST_BUILD_MS : this.spent < BUILD_MS && this.now - s.builtAt >= REBUILD_EVERY) return true;
     this.stale++;
     return false;
@@ -538,7 +545,7 @@ export class ThingDrawer {
     const items: Item[] = [];
     t.parts.forEach((p, i) => {
       // (What moves now would be out of the mesh in the next frame; the first mesh takes everything as it is.)
-      if (s.shown?.made && this.now - p.changedAt < SETTLED) return;
+      if (s.shown?.made && s.shown.parts.get(p.key)?.version !== p.version && this.now - p.changedAt < SETTLED) return;
       const worn = { soot: share(p.soot, soot), frost: share(p.frost, frost) };
       parts.set(p.key, { nth: i, version: p.version, mesh: meshes[i]?.key ?? '', ...worn });
       const mine = meshes[i] ? this.itemsOf(p, i, meshes[i]!, t, rooms) : [];

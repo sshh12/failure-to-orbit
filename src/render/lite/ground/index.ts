@@ -13,7 +13,7 @@ import { calmsOf, type Calm } from '@/core/geo/oceanSwell';
 import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { bodyStrips } from '@/terrain/earthworks';
 import { frustumTangents, lensShiftOf } from '../../core/frame/math';
-import { fitLodScale, FADE_IN_SECONDS, GroundSpeed, capMorph, capRise, levelRange, lodK, morphWindow, smooth01, warpLevelCap } from '../../terrain/lod';
+import { fitLodScale, FADE_IN_SECONDS, FAST_FADE_SECONDS, FAST_FADE_WINDOW, GroundSpeed, capMorph, capRise, levelRange, lodK, morphWindow, smooth01, warpLevelCap } from '../../terrain/lod';
 import { NIGHT_SIZE } from '../../terrain/nightImage';
 import { STALE_FRAMES } from '../../terrain/poolPolicy';
 import { BodyQuadtree, NIGHT_DARK, TILE_EMPTY, TILE_LOADING, TILE_QUEUED, TILE_READY, TILE_UPLOADING, type LodObserverFixed, type TileNode, type ViewFrustum } from '../../terrain/quadtree';
@@ -125,7 +125,7 @@ interface Land {
   /** The paving, the roads and their markings. */
   paint: GroundPaint;
   detailLevel: number;
-  camera: { last: Vec3 | null; track: GroundSpeed; cap: number };
+  camera: { last: Vec3 | null; track: GroundSpeed; cap: number; cutAt: number };
   maxLevel: number;
   look: Look | null;
   K: number;
@@ -296,9 +296,12 @@ export class LiteGround {
     return this.opening.size === 0 && this.queue.size === 0 && this.arrived.length === 0 && this.workers.every((w) => w.ready && w.jobs.size === 0);
   }
 
-  /** Is the ground under a body-fixed direction drawn as fine as the view wants it? */
+  /**
+   * Is the ground under a body-fixed direction drawn as fine as the view wants it? A tile the picture does not show is not waited
+   * for: with the layers full it is not even asked for (`select`), and whoever waited would wait until the camera turned.
+   */
   settledAt(bodyId: string, dir: Vec3): boolean {
-    return this.lands.get(bodyId)?.tree.settledAt(dir, this.frameIndex) ?? false;
+    return this.lands.get(bodyId)?.tree.settledAt(dir, this.frameIndex, (n) => n.state === TILE_READY || this.inUse.has(n)) ?? false;
   }
 
   readyTileAt(bodyId: string, dir: Vec3): TileNode | null {
@@ -475,7 +478,7 @@ export class LiteGround {
           calms: calmsOf(Object.values(this.defs.sites).filter((s) => s.bodyId === def.id)),
           paint: new GroundPaint(bodyStrips(def, Object.values(this.defs.sites)), this.defs.surfaces, def.radius),
           detailLevel: Math.round(Math.log2(tree.faceSize / DETAIL_METRES)),
-          camera: { last: null, track: new GroundSpeed(), cap: maxLevel + 1 },
+          camera: { last: null, track: new GroundSpeed(), cap: maxLevel + 1, cutAt: 0 },
           maxLevel,
           look: null,
           K: 0,
@@ -547,6 +550,11 @@ export class LiteGround {
     this.dispatch();
   }
 
+  /** 2: somebody waits for the tile, 1: it is in view, 0: it is only near the camera. */
+  private need(n: TileNode): number {
+    return n.level === 0 ? 2 : !this.inUse.has(n) ? 0 : n.awaited > 0 ? 2 : 1;
+  }
+
   private dispatch(): void {
     while (this.queue.size > 0 && this.arrived.length < 2 * UPLOADS_A_FRAME + this.workers.length) {
       const free = this.workers.filter((w) => w.ready && w.jobs.size < JOBS_PER_WORKER).sort((a, b) => a.jobs.size - b.jobs.size);
@@ -555,7 +563,7 @@ export class LiteGround {
       let bestRank = -Infinity;
       for (const [n, land] of this.queue) {
         if (!this.readable.has(land.def.id)) continue;
-        const rank = n.level === 0 ? Infinity : (this.inUse.has(n) ? 1e8 : 0) + n.priority;
+        const rank = n.level === 0 ? Infinity : this.need(n) * 1e8 + n.priority;
         if (best === null || rank > bestRank) {
           best = n;
           bestRank = rank;
@@ -580,13 +588,12 @@ export class LiteGround {
 
   /** Tiles that arrived become meshes and layers, the needed ones first. */
   private take(): void {
-    const inView = (n: TileNode): boolean => n.level === 0 || this.inUse.has(n);
-    this.arrived.sort((p, q) => Number(inView(q.node)) - Number(inView(p.node)));
+    this.arrived.sort((p, q) => this.need(q.node) - this.need(p.node));
     let done = 0;
     for (let i = 0; i < this.arrived.length && done < UPLOADS_A_FRAME; ) {
       const a = this.arrived[i]!;
       const n = a.node;
-      const stale = !inView(n) && (n.lastTouched < this.frameIndex - STALE_FRAMES || !this.roomy());
+      const stale = this.need(n) === 0 && (n.lastTouched < this.frameIndex - STALE_FRAMES || !this.roomy());
       if (!stale && !this.room(a)) {
         i++;
         continue;
@@ -739,6 +746,9 @@ export class LiteGround {
     land.camera.last = v3.clone(cam);
     land.frame = frame.frameIndex;
     if (cut) land.eager = true;
+    // (Whoever waits for the ground right after a cut does not show it yet.)
+    const unseen = cut || (this.clock < land.camera.cutAt + FAST_FADE_WINDOW && tree.waitedFor(frame.frameIndex));
+    if (unseen) land.camera.cutAt = this.clock;
     const target = Math.max(1.25, lodK(frame.renderSize[1], frame.camera.fovY, PIXELS_PER_QUAD) * this.scale);
     land.K = land.K === 0 || cut ? target : land.K + (target - land.K) * (1 - Math.exp(-dt / 0.25));
     const observers: LodObserverFixed[] = [{ pos: cam, r, dir: v3.scale(cam, 1 / r), bias: 0, vessel: false, cap: land.camera.cap }];
@@ -756,7 +766,7 @@ export class LiteGround {
       maxLevel: land.maxLevel,
       frustum: view,
       occluderRadius,
-      fadeSeconds: cut ? 0 : FADE_IN_SECONDS,
+      fadeSeconds: unseen ? 0 : this.clock < land.camera.cutAt + FAST_FADE_WINDOW ? FAST_FADE_SECONDS : FADE_IN_SECONDS,
       prefetch: 0,
       relief: null,
       eager: land.eager,

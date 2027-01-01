@@ -201,4 +201,30 @@ describe('TileStreamer: the order of what is streamed', () => {
     expect(readFirst(true)).toEqual({ asked: 6, first: [dirToTile(craft.dir, 0).key.face] });
     expect(readFirst(false)).toEqual({ asked: 6, first: [] });
   });
+
+  it('of a view somebody waits for at a place, the ground over that place is read before the rest', () => {
+    const R = 1e6;
+    const camera = { pos: { x: 2 * R, y: 0, z: 0 }, r: 2 * R, dir: { x: 1, y: 0, z: 0 }, bias: 0, vessel: false, cap: 99 };
+    const place = { x: -0.8, y: 0.6, z: 0 };
+    const noImages = { format: 'webp', globalMaxLevel: -1, coverage: {} } as unknown as StreamBody['albedoLayer'];
+    const readFirst = (asked: boolean): number[] => {
+      const { ctx, defs } = setUp();
+      const streamer = new TileStreamer(ctx, defs, { workers: 2, tileLayers: 64, imageLayers: 64, nightLayers: 16 }, { kind: 'fetch', baseUrl: '/tiles' });
+      const body: StreamBody = { id: 'seen', tileset: 'seen', tree: new BodyQuadtree(R, -1e3, 1e3), albedoLayer: noImages, nightLayer: undefined };
+      streamer.start(['seen']);
+      streamer.addBody(body);
+      for (const w of RecordingWorker.made) w.onmessage!({ data: { type: 'ready' } });
+      for (const frame of [1, 2]) {
+        body.tree.wanted.length = 0;
+        body.tree.select({ frameIndex: frame, time: frame / 60, observers: [camera], K: 100, window: morphWindow(100), cap: 99, maxLevel: 6, frustum: null, occluderRadius: 0, fadeSeconds: 0, prefetch: 0, relief: { level: 3, range: 16 * R } });
+        if (asked) expect(body.tree.settledAt(place, frame)).toBe(false);
+      }
+      streamer.update(2);
+      const jobs = RecordingWorker.made.flatMap((w) => w.posted as (TileJob | WorkerInit)[]).filter((m): m is TileJob => m.type === 'tile');
+      streamer.dispose();
+      return jobs.filter((j) => j.first).map((j) => j.key.face);
+    };
+    expect(readFirst(true)).toEqual([dirToTile(place, 0).key.face]);
+    expect(readFirst(false)).toEqual([]);
+  });
 });
