@@ -31,8 +31,13 @@ const SHIP = 'fleet-carrier';
 /** The depth of the sea, m, and how far off the one who looks on is. */
 const DEEP = 4000;
 const AWAY = { x: 6900, y: 4000 };
-/** Everybody keeps to a field of their own on the deck, by the middle of it, m: what collides is the server's to tell. */
-const FIELD = { half: 14, ends: 38, car: -60, jet: 50, walker: -5 } as const;
+/**
+ * Everybody turns back at the edge of a field of their own on the deck, m: what collides is the server's to tell. `y`: its middle, `half`
+ * of its width and of its length (`ends`). The jet takes 12 m more to come about, and the deck is narrower there.
+ */
+const FIELD = { car: { y: -60, half: 14, ends: 38 }, jet: { y: 50, half: 6, ends: 22 }, walker: { y: -5, half: 14, ends: 38 } } as const;
+/** Where the car stands that the walker came in, across the deck, m. */
+const CART = 18;
 
 /** Who walks is shown as they were within so many ticks of the picture. */
 const ON_FOOT = { before: 72, after: 8 } as const;
@@ -134,14 +139,14 @@ export class Riders {
   /** Everybody comes to stand on the deck, and each has their page. */
   async board(seed: number, settles = 6): Promise<void> {
     const deck = this.island.member('ship')!.vessel;
-    this.enter(onDeck(this.sea, deck, this.top, 'jeep', 0, FIELD.car, 0, 'car'), PILOTS.car);
+    this.enter(onDeck(this.sea, deck, this.top, 'jeep', 0, FIELD.car.y, 0, 'car'), PILOTS.car);
     // (Whoever walks came in a car, which stands there from then on.)
-    this.enter(onDeck(this.sea, deck, this.top, 'jeep', FIELD.half + 4, FIELD.walker, 0, 'cart'), PILOTS.walker);
+    this.enter(onDeck(this.sea, deck, this.top, 'jeep', CART, FIELD.walker.y, 0, 'cart'), PILOTS.walker);
     const jet = assembleVessel(this.sea.defs, 'carrier-jet', { stagesAlreadyFired: 0, craft: { craftId: 'jet', ownerId: PILOTS.jet, joinedTick: TICK0, ids: seededCraftIds() } });
     jet.id = 'jet';
     computeMassProps(jet);
     jet.surface = 'none';
-    const at = { x: 0, y: FIELD.jet, z: this.top + standsAt(this.sea.defs, 'carrier-jet') };
+    const at = { x: 0, y: FIELD.jet.y, z: this.top + standsAt(this.sea.defs, 'carrier-jet') };
     jet.q = deck.q;
     jet.w = quat.rotateInv(jet.q, quat.rotate(deck.q, deck.w));
     jet.r = v3.add(deck.r, quat.rotate(deck.q, at));
@@ -176,7 +181,11 @@ export class Riders {
       advanced: () => {
         const { island } = this;
         const deck = island.member('ship')!.vessel;
-        for (const who of ['car', 'jet'] as const) this.ways.get(who)!.set(island.tick, quat.rotateInv(deck.q, v3.sub(island.member(who)!.vessel.r, deck.r)));
+        for (const who of ['car', 'jet'] as const) {
+          const m = island.member(who);
+          if (m === null) throw new Error(`${who} is not on the ship any more`);
+          this.ways.get(who)!.set(island.tick, quat.rotateInv(deck.q, v3.sub(m.vessel.r, deck.r)));
+        }
         // (Of somebody on foot the island keeps the last steps, also those it has taken anew.)
         for (const { tick, after } of (island as IslandImpl).walks.walk(PILOTS.walker).steps) if (after.frame.kind === 'part' && after.frame.craft === 'ship') this.ways.get('walker')!.set(tick, { ...after.p });
       },
@@ -220,7 +229,8 @@ export class Riders {
   /** What the hands of somebody do: now this way and now that, and back before the end of their field. */
   private hands(who: Rider, bot: Bot): (s: SimSnapshot) => void {
     const dice = new Prng(who === 'car' ? 5 : who === 'jet' ? 9 : 13);
-    const middle = { x: 0, y: FIELD[who], z: 0 };
+    const field = FIELD[who];
+    const middle = { x: 0, y: field.y, z: 0 };
     let next = 0;
     let [levers, turn, sway]: [Levers, number, number] = [{}, 0, 0];
     let pressed: { tick: number; values: string } | null = null;
@@ -236,7 +246,7 @@ export class Riders {
       const ahead = quat.rotate(quat.mul(quat.conj(deck.q), q), who === 'walker' ? v3.unitX() : v3.unitY());
       const back = v3.sub(middle, at);
       const side = ahead.x * back.y - ahead.y * back.x > 0 ? -1 : 1;
-      const out = Math.abs(at.x) > FIELD.half || Math.abs(back.y) > FIELD.ends;
+      const out = Math.abs(at.x) > field.half || Math.abs(back.y) > field.ends;
       const anew = tick >= next;
       if (anew) next = tick + 30 + Math.floor(dice.next() * 90);
       let now: Levers;
