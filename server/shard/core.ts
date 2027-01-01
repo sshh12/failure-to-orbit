@@ -987,12 +987,13 @@ export class ShardCore {
 
   /** A goal is given, held, taken up again or called off; how its plan went is told with the goals. */
   private goal(s: ShardSession, { ask, cmdId }: Extract<ClientMessage, { type: 'goal' }>): void {
-    if (this.sentAgain(s, cmdId)) return;
+    const by = { page: s.token, id: cmdId };
+    if (this.sentAgain(s, cmdId)) return this.house.again(s.accountId, by);
     const enter = ask.kind === 'set' || ask.kind === 'preview' ? ask.enter : null;
     // (A launch is judged as if its owner had asked for it themselves.)
     const no = enter === null ? null : refusalOf({ type: 'enter', reqId: 0, request: enter }, this.deps.defs, this.port.clocks);
     this.carried.add('goal');
-    const reason = no ?? this.house.ask(s.accountId, ask, { page: s.token, id: cmdId });
+    const reason = no ?? this.house.ask(s.accountId, ask, by);
     this.answerAct(s, { t: 'cmd', session: s.n, cmdId, ok: reason === null, appliedTick: null, reason, alternative: null });
     this.host.settle();
     this.dir.shipsDue(s.n);

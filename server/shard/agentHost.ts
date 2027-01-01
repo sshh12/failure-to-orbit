@@ -269,8 +269,8 @@ interface Owner {
   version: number;
   /** Of what changes all the time, the line of the step card. */
   line: number;
-  /** The last answers to commands, and with which version each came. */
-  news: { version: number; to: Command; goal: GoalId | null; answer: PlanAnswer }[];
+  /** The last answers to commands, with which version each came, and whether its page has been sent it. */
+  news: { version: number; to: Command; goal: GoalId | null; answer: PlanAnswer; sent: boolean }[];
 }
 
 const byId = (a: Run, b: Run): number => (a.record.id < b.record.id ? -1 : 1);
@@ -443,7 +443,7 @@ export class AgentHost implements Out {
     const o = this.ownerOf(owner);
     const version = ++o.version;
     if (run !== null && answer.ok) run.way = { version, answer };
-    if (to !== null) o.news = [...o.news.slice(1 - NEWS), { version, to, goal: run?.record.id ?? null, answer }];
+    if (to !== null) o.news = [...o.news.slice(1 - NEWS), { version, to, goal: run?.record.id ?? null, answer, sent: false }];
   }
 
   // ---------------------------------------------------------------------------------------------- what an owner is told
@@ -457,16 +457,26 @@ export class AgentHost implements Out {
 
   push(s: ShardSession, out: ServerMessage[]): void {
     const { version, line, news } = this.owners.get(s.accountId)!;
-    // (A socket that has come back is another session: what its page has asked is answered once more, for the line may have broken before it was heard.)
+    // (A socket that has come back is another session: it is told of every way anew.)
     const since = this.told.get(s)?.version ?? 0;
     this.told.set(s, { version, line });
     const runs = this.of(s.accountId);
     const goals = runs.map((r) => r.record);
-    const answers = news.filter((n) => n.version > since && n.to.page === s.token);
+    const answers = news.filter((n) => !n.sent && n.to.page === s.token);
+    for (const n of answers) n.sent = true;
     const ways = runs.flatMap(({ record: { id, state }, way }) => (way !== null && way.version > since && (state === 'flying' || state === 'waiting') && !answers.some((n) => n.version === way.version) ? [{ goal: id, cmdId: null, answer: way.answer }] : []));
     // (Those that came together are told one by one: somebody waits for each.)
     const plans = [...answers.map(({ to, goal, answer }) => ({ goal, cmdId: to.id, answer })), ...ways];
     for (const plan of plans.length > 0 ? plans : [null]) out.push({ type: 'goals', goals, plan });
+  }
+
+  /** A command is sent again over a new line: what came of it went to one that is gone. */
+  again(owner: AccountId, by: Command): void {
+    const o = this.owners.get(owner);
+    const unheard = o?.news.find((n) => same(n.to, by));
+    if (o === undefined || unheard === undefined) return;
+    unheard.sent = false;
+    o.version++;
   }
 
   private of(owner: AccountId): Run[] {
