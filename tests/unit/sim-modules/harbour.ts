@@ -30,7 +30,9 @@ export const FACE = 27.68;
 
 const LAT = 19;
 const LON = -158;
-const up = dirFromLatLon(LAT * DEG, LON * DEG);
+/** The middle of the pier, rad. */
+export const MIDDLE = { lat: LAT * DEG, lon: LON * DEG };
+const up = dirFromLatLon(MIDDLE.lat, MIDDLE.lon);
 const east = v3.normalize(v3.cross(v3.unitZ(), up));
 /** East, north and up of the harbour. */
 const Q: Quat = quat.fromBasis(east, v3.cross(up, east), up);
@@ -63,7 +65,7 @@ export function harbour(defs: DefLibrary, swell = 1, depth = 60, calm = true): H
 }
 
 /** Ten spans from south to north, their fenders to the east. */
-function pier(radius: number): SettlementDoc {
+export function pier(radius: number): SettlementDoc {
   const modules = Array.from({ length: 10 }, (_, k) => {
     const p = v3.addScaled(quat.rotate(Q, { x: 0, y: SPAN * (k - 4.5), z: DECK }), up, radius);
     return { ...moduleOfClass('dock-pier', `span-${k}`, 'harbour'), root: 'span', p: [p.x, p.y, p.z], q: [Q.x, Q.y, Q.z, Q.w] };
