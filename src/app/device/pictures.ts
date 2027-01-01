@@ -57,6 +57,8 @@ const HIDDEN_SHARE = 0.5;
 const STANDS_BACK_S = 5;
 /** What is still arriving is waited for so long at each of the two sizes, s. */
 const ARRIVING_WAIT_S = 60;
+/** And what the player may look at next so long, s. */
+const PLACE_WAIT_S = 10;
 /** The player who asked sees it after so long whatever is still missing, s. */
 const ASKED_WAIT_S = 10;
 /** A picture that changes in the wrong moment waits for a better one, s at most. */
@@ -123,6 +125,7 @@ export function createPictures(o: PicturesOptions): Pictures {
   let waitedFor = 0;
   /** The renderer to come has not drawn since it stood back: what it says of itself is of another view. */
   let missed = false;
+  let stoodBack = false;
 
   let blind = false;
   let lostAt: number | null = null;
@@ -253,7 +256,6 @@ export function createPictures(o: PicturesOptions): Pictures {
         await still(nextTurn());
       }
       step('its features started');
-      deps.arrivals.nextPicture(stage.features);
       await still(stage.startProfile(scene!));
       const { renderer } = stage.picture;
       await still(renderer.warm());
@@ -266,9 +268,16 @@ export function createPictures(o: PicturesOptions): Pictures {
         stage.share(1);
         step('unseen, with few pixels');
       }
-      const drawn = g.frames + 2 * HIDDEN_EVERY;
-      await still(when(() => g.frames >= drawn && there(), ARRIVING_WAIT_S));
-      step('unseen, whole');
+      do {
+        stoodBack = false;
+        const drawn = g.frames + 2 * HIDDEN_EVERY;
+        await still(when(() => g.frames >= drawn && there(), ARRIVING_WAIT_S));
+        step('unseen, whole');
+        // (Last, and only until it can be seen: its full maps may come long after.)
+        deps.arrivals.nextPicture(stage.features);
+        await still(when(() => hurried || deps.arrivals.nextPictureReady(), PLACE_WAIT_S));
+        step('the place the player is at');
+      } while (stoodBack);
       await still(when(() => hurried || calm(), CALM_WAIT_S));
       step('waited for a calm moment');
       carry(from, stage);
@@ -501,7 +510,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       renderer.render(f.shown, camera, observers, f.realDt);
       unseenFor += f.realDt;
       waitedFor = g.menu?.stageHeld() ? waitedFor + f.realDt : 0;
-      missed ||= standsBack();
+      if (standsBack()) missed = stoodBack = true;
       if (other && (other.part !== 'hidden' || (!standsBack() && g.frames % (hurried ? HIDDEN_EVERY_ASKED : HIDDEN_EVERY) === 0))) {
         const beside = other.stage.picture.renderer;
         try {

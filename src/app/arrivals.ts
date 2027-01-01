@@ -34,10 +34,10 @@ export interface Arrival {
   /** It is asked of the render features, which have to have started. */
   needsScene?: boolean;
   /**
-   * The features of a renderer that takes the place of another are asked for it too: 'first' before it is seen, 'then' once it
-   * is, for until then both are held and everything that was asked for is waited for. What belongs to the place the player is at is first as well.
+   * The features of a renderer that takes the place of another are asked for it too: 'before' it is seen, or 'behind' that, for until
+   * then both are held. What is of the place the player is at comes before, whatever it says here.
    */
-  ofPicture?: 'first' | 'then';
+  ofPicture?: 'before' | 'behind';
   /** Memory it holds when it is in, bytes: what only makes things better is left out where that does not fit. */
   holds?: number;
 }
@@ -61,8 +61,10 @@ export interface Arrivals {
   forget(...what: string[]): void;
   /** The player goes to a place, or is there: these rows are its. */
   goTo(...rows: Arrival[]): void;
-  /** Another renderer is made behind the one on the screen (null: no longer), or is `seen` from now on. Its features are asked for what the page has asked of the other's, one thing after another. */
+  /** Another renderer is about to take the place of the one on the screen (null: no longer), or is `seen` from now on. Its features are asked for what the page has asked of the other's: for what is due before at once, for the rest one thing after another. */
   nextPicture(of: PictureFeatures | null, seen?: boolean): void;
+  /** It has what it is asked for now. */
+  nextPictureReady(): boolean;
   /** Its answer is here. */
   isIn(what: string): boolean;
   report(): ArrivalReport[];
@@ -75,18 +77,19 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
   let scene = false;
   /** The rows of the place the player is at. */
   let here: ReadonlySet<string> = new Set();
-  let next: { of: PictureFeatures; seen: boolean; asked: Set<string>; busy: boolean } | null = null;
-  /** The next row, if any, that the coming renderer has not been asked for. */
+  let next: { of: PictureFeatures; seen: boolean; asked: Set<string>; out: number } | null = null;
+  /** What it has not been asked for yet. */
+  const due = (to: NonNullable<typeof next>) => rows.filter((r) => r.ofPicture && r.askedAt !== null && !to.asked.has(r.what) && (to.seen || r.ofPicture === 'before' || here.has(r.what)));
   const askNext = (calm: boolean): void => {
     const to = next;
-    if (!to || to.busy) return;
-    const due = rows.filter((r) => r.ofPicture && r.askedAt !== null && !to.asked.has(r.what) && (to.seen ? calm : r.ofPicture === 'first' || here.has(r.what)));
-    const row = due.sort((a, b) => Number(here.has(b.what)) - Number(here.has(a.what)) || MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment))[0];
-    if (!row) return;
-    to.asked.add(row.what);
-    to.busy = true;
-    const over = (): void => void (to.busy = false);
-    row.ask(to.of).then(over, over);
+    if (!to || (to.seen && (!calm || to.out > 0))) return;
+    const list = due(to).sort((a, b) => Number(here.has(b.what)) - Number(here.has(a.what)) || MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment));
+    const over = (): void => void to.out--;
+    for (const row of to.seen ? list.slice(0, 1) : list) {
+      to.asked.add(row.what);
+      to.out++;
+      row.ask(to.of).then(over, over);
+    }
   };
   /** Hand the queue what can be asked for, and what has become more pressing. */
   const hand = (): void => {
@@ -145,8 +148,9 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
     nextPicture(of, seen = false) {
       if (of === null) next = null;
       else if (next?.of === of) next.seen = seen;
-      else next = { of, seen, asked: new Set(), busy: false };
+      else next = { of, seen, asked: new Set(), out: 0 };
     },
+    nextPictureReady: () => next === null || (next.out === 0 && due(next).length === 0),
     isIn: (what) => rows.some((r) => r.what === what && r.inAt !== null),
     report: () => rows.map(({ what, moment, bytes, askedAt, inAt }) => ({ what, moment, bytes, askedAt, inAt })),
   };
