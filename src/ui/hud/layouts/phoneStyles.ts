@@ -59,7 +59,8 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .gcard.dock { display: flex; flex-direction: column; align-items: flex-start; padding-right: calc(10 * var(--pt)); }
 .hud[data-form] .gcard.dock > * { flex: none; }
 .hud[data-form] .gcard.dock .dk-scope { order: 1; width: 100%; }
-.hud[data-form] .gcard.dock .dk-do { order: 2; }
+/* (On the glass Use is this button, by the same name.) */
+.hud[data-form] .gcard.dock .dk-do { display: none; }
 .hud[data-form] .ghead { font-size: max(11px, 0.78em); }
 .hud[data-form] .gcard .ghead .gname { display: none; }
 .hud[data-form] .gcard .gclose { position: absolute; right: 0; top: 0; padding: 0; border: 0; background: none; font-size: 1.25em; color: var(--accent); }
@@ -102,7 +103,7 @@ export const PHONE_CSS = /* css */ `
 :has(> .fto-map-panel:not([hidden])) > .hud[data-form] .guide { display: none; }
 /* (And that panel makes way where the goals have the same place: two of them on one another can neither be read nor pressed.) */
 :has(> .goal:not([data-form="desk"]) > .goal-panel:not([hidden])) > .fto-map-panel { display: none; }
-/* (Without the room for it all: what to do, the dot, and the numbers one line has. Use on the glass is the button, and stands here only while there is no dot.) */
+/* (Without the room for it all: what to do, the dot, and the numbers one line has.) */
 .hud[data-tight] .gcard.dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(8 * var(--pt)); align-content: start; align-items: start; }
 .hud[data-tight] .gcard.dock .gtitle { grid-area: 1 / 1; }
 .hud[data-tight] .gcard.dock .gtext { grid-area: 2 / 1; }
@@ -111,8 +112,6 @@ export const PHONE_CSS = /* css */ `
 .hud[data-tight] .gcard.dock .dk-rows { grid-area: 3 / 1 / auto / -1; display: flex; gap: calc(9 * var(--pt)); white-space: nowrap; font-size: 0.92em; }
 .hud[data-tight] .gcard.dock .dk-row { gap: 0.35em; }
 .hud[data-tight] .gcard.dock :is(.dk-row:nth-child(3), .dk-row:nth-child(4), .dk-row:first-child > span) { display: none; }
-.hud[data-tight] .gcard.dock .dk-do { grid-area: 1 / 2 / 3; align-self: center; margin: 0; }
-.hud[data-tight] .gcard.dock .dk-scope:not([hidden]) + .gtext + .dk-do { display: none; }
 .hud[data-form="tall"][data-short] .ph-cards:has(.toast, .fr-prompt:not([hidden])):not(:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide, .hud[data-short] .notice { display: none; }
 .hud .ph-notes { display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--pt)); }
 /* (The app's own line has its places for a desk in its style.) */

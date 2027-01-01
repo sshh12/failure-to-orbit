@@ -214,13 +214,14 @@ for (const screen of [...SCREENS, { name: '734x343', width: 734, height: 343, sc
       const cards: CardName[] = ['guide', 'guide-long', 'guide-mode', 'dock', 'dock-mode', 'dock-offer'];
       for (const card of cards) {
         await emptyPage(page, percent);
-        const { hidden, text } = await page.evaluate(async (name) => {
+        const { hidden, text, twice } = await page.evaluate(async (name) => {
           const module = (await import(/* @vite-ignore */ `${location.origin}/tests/browser/touchPage.ts`)) as { mountCard: typeof mountCard };
           return module.mountCard(name);
         }, card);
         await saveScreenshot(page, 'touch', `${screen.name}-${card}-${percent}`);
         const { overlaps, outside, small, spilled } = await look(page);
         expect({ card, hidden, overlaps, outside, small, spilled }).toEqual({ card, hidden: [], overlaps: [], outside: [], small: [], spilled: [] });
+        expect(twice, `${card}: what its button does is on the glass already`).toEqual([]);
         if (percent > 100) expect(text, `${card}: larger than for somebody who asked for nothing`).toBeGreaterThan(1);
       }
       await context.close();

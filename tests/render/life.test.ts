@@ -7,7 +7,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { LiteBatch, type LiteLook } from '@/render/lite/meshes';
 import { BODY } from '@/render/shared/human';
-import { aboard, compose, DECK, facing, FLOOR, lookFrom, rounds, seated, somebody, suitsOf, throughOwnEyes } from './litePeople';
+import { aboard, compose, DECK, facing, FLOOR, lookFrom, PEOPLE_SCENES, rounds, seated, somebody, suitsOf, throughOwnEyes } from './litePeople';
 import { sceneOf, type Scene } from './liteScenes';
 import { D, defs, GROUND, MOST_DRAWS, MOST_TRIANGLES, PLAIN, stage, type Stage } from './liteStage';
 
@@ -242,6 +242,18 @@ describe.skipIf(!D)('people on a phone', () => {
       // (Nobody has to bend a knee for it.)
       expect(Math.abs(crown - soles - (top - high))).toBeLessThan(0.02);
     }
+  }, 60_000);
+
+  it('whoever walks on open ground throws a shadow as the ship beside them does, also for somebody who looks out level', async () => {
+    const scene = PEOPLE_SCENES['on-foot'].with(defs, sceneOf(defs, 'moon', () => GROUND), 0, () => GROUND);
+    await settle(scene);
+    s.most();
+    await s.frame(scene);
+    const cost = s.most();
+    const shadows = items.filter((d) => d.look.casterOnly && d.name.includes('.chest'));
+    for (const { id, poseRoot: { p } } of scene.snapshot.people!) expect(shadows.some((d) => v3.dist(v3.add(at(d), scene.camera.positionRoot), p) < 1.5), id).toBe(true);
+    expect(cost.draws).toBeLessThan(MOST_DRAWS);
+    expect(cost.triangles).toBeLessThan(MOST_TRIANGLES);
   }, 60_000);
 
   it('nobody is there before the ship they are on', async () => {

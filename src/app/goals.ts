@@ -450,7 +450,10 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
     }
     const lose = changeUntil((dv) => pathWith(body.mu, v.r, v.v, -dv).low < ground + lowest, v3.len(v.v));
     const atTop = Number.isFinite(top) ? descentDeltaV(body.mu, top, path.low, ground + lowest) : lose;
-    const wait = (r.timeToApoapsis ?? 0) - READY;
+    // (A path that ends before, at another body or out of the reach of this one, has no such point to wait for.)
+    const first = s.patches.current[0];
+    const ends = first !== undefined && first.tEnd > first.tStart && (first.endReason === 'soiExit' || first.endReason === 'soiEnter') ? first.tEnd - s.simUt : Infinity;
+    const wait = (r.timeToApoapsis ?? 0) < ends ? (r.timeToApoapsis ?? 0) - READY : 0;
     if (r.throttle === 0 && !pushes && lose > WASTE * atTop + WASTED && wait > 0) return [step(`The burn home is at the highest point of your path (Ap on the map), ${spanText(wait + READY)} from here: there it takes the least.`), ...(ride(wait) ?? [])];
     const burn = fire(lose, (most) => angle(-most) < DEADLY);
     return burn ? [...burns('retrograde', 'Point backwards along your path', burn), step('From there this card leads you down, one step at a time.')] : [step('Nothing is left to slow this ship down with: it stays up here.')];

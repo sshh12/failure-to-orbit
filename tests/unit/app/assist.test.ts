@@ -7,7 +7,7 @@ import { GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
 import { captureDeltaV, nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type ShipRecord } from '@/core/contracts/net';
-import type { SimSnapshot } from '@/core/contracts/sim';
+import type { Patch, SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { calledIn, cardForThumbs } from '@/app/thumbWords';
@@ -279,6 +279,19 @@ describe('in orbit', () => {
     expect(keys()).not.toContain('throttleFull');
     page.run(60);
     expect(keys()).toContain('throttleFull');
+  });
+
+  it('the way home waits for the highest point of the path, but not for one that the ship leaves for elsewhere before', async () => {
+    const page = await Page.open(defs, 'fleet-kestrel-entry');
+    page.run(1);
+    const s = page.snapshot, ship = page.ship!, body = defs.bodies[ship.bodyId]!;
+    const low = v3.len(ship.r), high = 1.2e9, a = (low + high) / 2;
+    const vessels = s.vessels.map((v) => (v === ship ? { ...v, v: v3.scale(v3.normalize(ship.v), Math.sqrt(body.mu * (2 / low - 1 / a))) } : v));
+    const timeToApoapsis = Math.PI * Math.sqrt(a ** 3 / body.mu);
+    const readouts = { ...s.readouts, apoapsisAltitude: high - body.radius, timeToApoapsis, periapsisAltitude: low - body.radius };
+    const first = (end: Partial<Patch>): string => nextGoals(defs, { ...s, vessels, readouts, patches: { ...s.patches, current: [{ ...s.patches.current[0]!, tStart: s.simUt, ...end }] } }, key)[0]!.steps.map((x) => x.text).join(' ');
+    expect(first({ endReason: 'closed', tEnd: s.simUt + 2 * timeToApoapsis })).toMatch(/highest point of your path/);
+    for (const endReason of ['soiExit', 'soiEnter'] as const) expect(first({ endReason, tEnd: s.simUt + 0.4 * timeToApoapsis }), endReason).not.toMatch(/highest point/);
   });
 
   it('the way home names the key of the thrusters only while they are off', async () => {
