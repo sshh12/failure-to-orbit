@@ -224,4 +224,13 @@ describe('the rooms of a town', () => {
       expect(Math.abs(light(kept) / light(fresh) - 1), `step ${i}`).toBeLessThan(0.03);
     }
   });
+
+  it('under a canopy it is as light as outside, by day and with the eye in the seat', () => {
+    for (const [vehicle, zone, eye] of [['carrier-jet', 'cockpit', { x: 0, y: 4.6, z: 1.1 }], ['pickup', 'cab', { x: 0, y: -0.3, z: 1.4 }], ['utility-plane', 'cabin', { x: 0, y: 0.4, z: 0.4 }]] as const) {
+      const s = seen([{ vehicle, at: v3.zero() }, { vehicle: 'module-hab', at: { x: 30, y: 0, z: 0 } }], eye, along, NOON);
+      const part = assembleVessel(defs, vehicle).parts[0]!;
+      expect(s.row(0, part.instanceId, zone), vehicle).toBe(0);
+      expect(s.rooms.eyeEv, vehicle).toBeNull();
+    }
+  });
 });
