@@ -19,12 +19,12 @@
       "type": "wheels",
       "tyre": "mud-245",
       "lateral": 0.72,
-      "bind": { "throttle": { "channel": "drive" }, "brake": { "channel": "brake" }, "steer": { "channel": "steer" }, "park": { "channel": "park" } },
+      "bind": { "throttle": { "channel": "drive" }, "brake": { "channel": "brake" }, "steer": { "channel": "wheel" }, "park": { "channel": "park" }, "aid": { "channel": "aid" } },
       "steer": { "max": 0.58, "rate": 0.9 },
-      "drive": { "power": 150000, "force": 16000, "topSpeed": 40, "eta": 0.85, "mode": "open", "needs": "oxygen", "burn": 9e-8 },
+      "drive": { "power": 150000, "force": 16000, "topSpeed": 40, "eta": 0.85, "mode": "open", "needs": "oxygen", "burn": 9e-8, "fuel": "Petrol" },
       "wheels": [
-        { "id": "w-front-l", "at": [-0.805, 1.18, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-front-r", "antiRoll": 8000, "steer": 1, "drive": true, "brake": 5300, "park": false },
-        { "id": "w-front-r", "at": [0.805, 1.18, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-front-l", "antiRoll": 8000, "steer": 1, "drive": true, "brake": 5300, "park": false },
+        { "id": "w-front-l", "at": [-0.805, 1.18, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-front-r", "antiRoll": 8000, "steer": 1, "drive": true, "brake": 7200, "park": false },
+        { "id": "w-front-r", "at": [0.805, 1.18, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-front-l", "antiRoll": 8000, "steer": 1, "drive": true, "brake": 7200, "park": false },
         { "id": "w-rear-l", "at": [-0.805, -1.28, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-rear-r", "antiRoll": 8000, "steer": 0, "drive": true, "brake": 3950, "park": true },
         { "id": "w-rear-r", "at": [0.805, -1.28, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-rear-l", "antiRoll": 8000, "steer": 0, "drive": true, "brake": 3950, "park": true }
       ]

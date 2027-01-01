@@ -15,7 +15,7 @@ import { fittingFaces } from '@/core/defs/sockets';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { ringsToClose } from '../assembly/close';
-import { beside, letGo } from '../support/hold';
+import { atRest, beside, letGo } from '../support/hold';
 import { linkRoll, takeAboard } from './assemble';
 import { assemblyId, findPartByKey, partKeyOf } from './ids';
 import { applyTensor, computeMassProps } from './massProps';
@@ -148,7 +148,7 @@ export function dockMerge(base: Vessel, other: Vessel, basePort: number, otherPo
   // Crew: what the command parts aboard say. A dose stays with its command part and is not shared.
   base.crewAlive = crewAliveOf(base.parts);
   base.gDose = gDoseOf(base.parts);
-  if (base.hold?.kind === 'asleep' && !rests) base.hold = null;
+  if (atRest(base.hold) && !rests) base.hold = null;
 
   // Momentum: the merged body moves with the common centre of mass and turns with w = I^-1 L.
   invalidateStructure(base);
@@ -232,7 +232,7 @@ export function undock(vessel: Vessel, link: number, impulse: number, ctx: StepC
         v.hold = { ...beside(held, was, { p: v.r, q: v.q }), kind };
         v.surface = surface;
       }
-    } else if (held?.kind === 'asleep') for (const v of all) letGo(v);
+    } else if (atRest(held)) for (const v of all) letGo(v);
     if (spring !== 0) {
       for (const v of all) {
         if (v.hold !== null) continue;

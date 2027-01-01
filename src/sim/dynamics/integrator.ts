@@ -24,14 +24,17 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { AIR_DAMPING, AIR_FORCE, AIR_TORQUE, type AirMotion } from '../air/airframe';
+import { airOnVessel, heightFelt } from '../air/vesselAir';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
-import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
+import { hangRuns, leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
 import type { ModuleStep } from '../modules/kind';
 import { dampRate, moveWithWater, reaction } from '../modules/reaction';
 import { CONTACT_SUBSTEPS, type Track } from '../frames/track';
 import { type Burden, fallAsleep, holdHere, laden, type Laid, landed, letGo, placeHold, rideBody } from '../support/hold';
+import { castOff, makeFast } from '../support/moored';
 import type { SupportWorld } from '../support/types';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
@@ -48,6 +51,9 @@ export const SPLASH_TIME = 3.0;
 const LIFT_MIN_Q = 10;
 
 // Scratch shared by the acceleration function (single-threaded, not re-entrant).
+/** The motion the wings are asked about, written anew by each step. */
+const wind: AirMotion = { density: 0, sound: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, cx: 0, cy: 0, cz: 0, height: 0, ux: 0, uy: 0, uz: 0 };
+
 let sEnv: VesselEnvironment;
 let sVessel: Vessel;
 let sSt: Structure;
@@ -390,7 +396,7 @@ export function substepForces(run: SubstepRun, i: number): void {
       tz += aeroOut.tz;
     }
     evalContact(run.vessel, run.st, env, b, qf, env.ut, run.h, i, run.footing, run.events, out);
-    const own = touchRuns(run.vessel, run.st, env, run.step, run.channel, run.support, b, qf, i, run.h);
+    const own = touchRuns(run.vessel, run.st, env, run.step, run.channel, run.support, run.footing?.surfaces ?? null, b, qf, i, run.h);
     if (own !== null) {
       fx += own.fx;
       fy += own.fy;
@@ -594,6 +600,7 @@ function standInAir(vessel: Vessel, env: VesselEnvironment): number {
   aero.density = atm.density;
   aero.pressure = atm.pressure;
   aero.temperature = atm.temperature;
+  moduleStep.oxygen = atm.oxygen;
   aero.airVelocity.x = aero.airVelocity.y = aero.airVelocity.z = 0;
   aero.force.x = aero.force.y = aero.force.z = 0;
   aero.torque.x = aero.torque.y = aero.torque.z = 0;
@@ -657,7 +664,7 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
 
   if (landed(vessel)) rideBody(vessel, env, dt);
   vessel.gLoad += (bearWeight(vessel, env) / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
-  vessel.surface = vessel.hold!.kind === 'clamps' ? 'prelaunch' : 'landed';
+  vessel.surface = vessel.hold!.kind === 'clamps' ? 'prelaunch' : vessel.hold!.kind === 'moored' ? 'splashed' : 'landed';
   ctx.path = 'held';
 }
 
@@ -701,6 +708,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
   // tick on - is the server's to the bit on every replica; the server's island tells it at its tick all the same (`awake`).
   if (vessel.hold?.kind === 'asleep' && leversWake(vessel, st, controls)) letGo(vessel);
+  if (vessel.hold?.kind === 'moored' && castOff(vessel)) letGo(vessel);
   const channels = opts?.channel ?? null;
   if (vessel.hold !== null) {
     stepHeld(vessel, st, env, controls, lever, dt, ctx, predict, channels);
@@ -788,6 +796,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   step.hz = hz;
   step.pressure = atm.pressure;
   step.density = atm.density;
+  step.oxygen = atm.oxygen;
   step.lever = lever;
   updateModules(vessel, st, step);
   updateRuns(vessel, st, env, step, channels);
@@ -803,7 +812,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   let btx = eng.tx + act.tx;
   let bty = eng.ty + act.ty;
   let btz = eng.tz + act.tz;
-  const single = pushRuns(vessel, st, env, step, channels);
+  const single = pushRuns(vessel, st, env, step, channels, opts?.support ?? null);
   let dx = 0;
   let dy = 0;
   let dz = 0;
@@ -828,6 +837,52 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     btx += about.x - (com.y * f.z - com.z * f.y);
     bty += about.y - (com.z * f.x - com.x * f.z);
     btz += about.z - (com.x * f.y - com.y * f.x);
+  }
+  // THE AIR ON WINGS is asked for once and held like the pushes: it damps the turning by itself (`dampRate`).
+  const { airframe } = st;
+  let wingsX = 0;
+  let wingsY = 0;
+  let wingsZ = 0;
+  let turnX = 0;
+  let turnY = 0;
+  let turnZ = 0;
+  if (inAir && airframe !== null) {
+    const u = { x: (m[0]! * arx + m[3]! * ary + m[6]! * arz) / rLen, y: (m[1]! * arx + m[4]! * ary + m[7]! * arz) / rLen, z: (m[2]! * arx + m[5]! * ary + m[8]! * arz) / rLen };
+    wind.density = rho;
+    wind.sound = atm.speedOfSound;
+    wind.vx = vax;
+    wind.vy = vay;
+    wind.vz = vaz;
+    wind.wx = w.x;
+    wind.wy = w.y;
+    wind.wz = w.z;
+    wind.cx = com.x;
+    wind.cy = com.y;
+    wind.cz = com.z;
+    wind.height = heightFelt(vessel, st, airframe.frame.refSpan, u);
+    wind.ux = u.x;
+    wind.uy = u.y;
+    wind.uz = u.z;
+    const o = airOnVessel(airframe, wind, env.ut);
+    wingsX = o[AIR_FORCE]!;
+    wingsY = o[AIR_FORCE + 1]!;
+    wingsZ = o[AIR_FORCE + 2]!;
+    turnX = o[AIR_TORQUE]!;
+    turnY = o[AIR_TORQUE + 1]!;
+    turnZ = o[AIR_TORQUE + 2]!;
+    const bx = o[AIR_DAMPING]!;
+    const by = o[AIR_DAMPING + 1]!;
+    const bz = o[AIR_DAMPING + 2]!;
+    bfx += wingsX;
+    bfy += wingsY;
+    bfz += wingsZ;
+    // (The torque has the whole of the damping in it, and half of it is taken at the end of the step.)
+    btx += turnX + bx * w.x;
+    bty += turnY + by * w.y;
+    btz += turnZ + bz * w.z;
+    dx += bx;
+    dy += by;
+    dz += bz;
   }
   const invMass = 1 / mp.mass;
   const gLocal = env.mu / (rLen * rLen);
@@ -857,18 +912,23 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
       if (ll > 1e-6 * Math.abs(along) && ll > 0) aero.liftDirVes = { x: lx / ll, y: ly / ll, z: lz / ll };
     }
   }
-  aero.force.x = afx;
-  aero.force.y = afy;
-  aero.force.z = afz;
-  aero.torque.x = atx;
-  aero.torque.y = aty;
-  aero.torque.z = atz;
+  aero.force.x = afx + wingsX;
+  aero.force.y = afy + wingsY;
+  aero.force.z = afz + wingsZ;
+  aero.torque.x = atx + turnX;
+  aero.torque.y = aty + turnY;
+  aero.torque.z = atz + turnZ;
 
   // What is solved for with the step (../modules/reaction.ts) is known when everything else is, and is held over it like the rest.
   const { added } = st.runs;
   if (added !== null) {
-    const k = -gLocal / rLen;
-    const g = { x: k * (m[0]! * arx + m[3]! * ary + m[6]! * arz), y: k * (m[1]! * arx + m[4]! * ary + m[7]! * arz), z: k * (m[2]! * arx + m[5]! * ary + m[8]! * arz) };
+    const k = -gLocal / rLen + sp.x * sp.x + sp.y * sp.y + sp.z * sp.z;
+    const along = sp.x * arx + sp.y * ary + sp.z * arz;
+    const gx = k * arx - along * sp.x;
+    const gy = k * ary - along * sp.y;
+    const gz = k * arz - along * sp.z;
+    // (Felt on the turning body: that is the pull the water itself is at rest under.)
+    const g = { x: m[0]! * gx + m[3]! * gy + m[6]! * gz, y: m[1]! * gx + m[4]! * gy + m[7]! * gz, z: m[2]! * gx + m[5]! * gy + m[8]! * gz };
     moveWithWater(mp.mass, mp.i, added, g, { x: vax, y: vay, z: vaz }, w, { x: bfx + afx, y: bfy + afy, z: bfz + afz }, { x: btx + atx, y: bty + aty, z: btz + atz }, { x: dx, y: dy, z: dz }, dt);
     bfx += reaction.fx;
     bfy += reaction.fy;
@@ -973,7 +1033,8 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     mNew = mat3.fromQuat(qNew) as number[];
     contact.anyContact = false;
     contact.maxForce = 0;
-    contact.waterSubmersion = 0;
+    contact.waterSubmersion = st.runs.afloat;
+    hangRuns(vessel, st, env, step, channels);
   } else {
     // -------------------------------------------------------------- contact / buoyancy sub-steps
     ctx.path = 'substep';
@@ -1063,7 +1124,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     ngz = run.sumz / CONTACT_SUBSTEPS;
     contact.anyContact = run.any;
     contact.maxForce = run.maxForce;
-    contact.waterSubmersion = st.buoyVolume > 0 ? run.submerged / st.buoyVolume : 0;
+    contact.waterSubmersion = st.buoyVolume > 0 ? run.submerged / st.buoyVolume : st.runs.afloat;
   }
 
   // ------------------------------------------------------------------ write back (origin from the CoM)
@@ -1193,5 +1254,6 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   } else {
     vessel.restTimer = 0;
   }
+  if (!predict && st.runs.afloat > 0 && !(opts !== undefined && opts.groupRest === true)) makeFast(vessel, env, dt, bare?.mp ?? mp);
   return ctx;
 }

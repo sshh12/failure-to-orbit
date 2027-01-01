@@ -14,7 +14,7 @@ import { solesOf } from '@/sim/person/afloat';
 import { addBox, emptyBox, overlap, type Standing } from '@/sim/settlement/build';
 import { SETTLEMENT_RULES } from '@/sim/settlement/ops';
 import { pieceBox } from '@/sim/support/set';
-import type { Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import { collidersOf } from '@/sim/vessel/collide/colliders';
 import { newPiece, SEGMENT } from '@/sim/vessel/collide/convex';
 import type { Present } from '../core';
@@ -86,7 +86,26 @@ function solidOf(rec: PortVessel, vessel: Vessel | null): Solid & { reach: numbe
     }
     boxes.set(set, box);
   }
-  return { pieces: set.pieces, box, reach: set.radius };
+  const tyres = tyresOf(vessel);
+  if (tyres.length === 0) return { pieces: set.pieces, box, reach: set.radius };
+  const around = box.slice();
+  for (const t of tyres) addBox(t.box, ONE, v3.zero(), around);
+  return { pieces: [...set.pieces, ...tyres.flatMap((t) => t.pieces)], box: around, reach: set.radius };
+}
+/** What it rolls on is no solid of its form: here it is a ball at each wheel, for what stands on its wheels stands there too. */
+function tyresOf(vessel: Vessel): Solid[] {
+  return structureOf(vessel).fitted.wheels.flatMap(({ def, state, hub, up }) =>
+    hub.flatMap((h, i) => {
+      if (state.broken[i]) return [];
+      const at = v3.addScaled(h, up[i]!, state.travel[i]!);
+      const piece = newPiece();
+      const { radius } = def.tread;
+      Object.assign(piece, { kind: SEGMENT, cx: at.x, cy: at.y, cz: at.z, hh: 0, margin: radius, bound: radius, thin: 2 * radius });
+      const box = new Float64Array(6);
+      pieceBox(piece, box);
+      return [{ pieces: [piece], box }];
+    }),
+  );
 }
 const ONE = mat3.fromQuat(quat.identity());
 

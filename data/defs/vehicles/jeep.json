@@ -2,12 +2,40 @@
   "id": "jeep",
   "name": "Dunlin",
   "kind": "ground",
-  "parts": [{ "id": "chassis", "def": "jeep", "parent": null, "stageGroup": "car" }],
-  "stageGroups": [{ "id": "car", "label": "Car" }],
+  "parts": [
+    {
+      "id": "chassis",
+      "def": "jeep",
+      "parent": null,
+      "stageGroup": "car"
+    }
+  ],
+  "stageGroups": [
+    {
+      "id": "car",
+      "label": "Car"
+    }
+  ],
   "stages": [],
   "abort": [],
   "actionGroups": {},
   "crew": [],
-  "cameras": { "chase": { "defaultDistance": 7, "minDistance": 2.5, "maxDistance": 200 } },
-  "cockpit": null
+  "cameras": {
+    "chase": {
+      "defaultDistance": 7,
+      "minDistance": 2.5,
+      "maxDistance": 200
+    }
+  },
+  "cockpit": null,
+  "handling": {
+    "wheelbase": 2.46,
+    "clearance": 0.487,
+    "topSpeed": 38.7,
+    "stoppingDistance": 85.6,
+    "range": 248000,
+    "turnDiameter": 8.86,
+    "grade": 0.454,
+    "roughSpeed": 38
+  }
 }
