@@ -284,9 +284,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   /** What the docking asks for, of a ship that far off is as good as in line. */
   const asks = (): string | undefined => {
     const text = g.embodiment?.docking.card?.text;
-    if (near && (g.snapshot().readouts.docking?.axial ?? 0) < 0) return `You are beside the port. Back off with ${named('translateY')}.`;
+    const d = g.snapshot().readouts.docking;
+    if (near && d?.targetArmed && d.axial < 0) return `You are beside the port. Back off with ${named('translateY')}.`;
     if (!near?.inLine || !/^Slide toward\b/.test(text ?? '')) return text;
-    return g.snapshot().readouts.docking?.within.roll ? `Close in with ${named('translateY')}.` : `Roll with ${named('roll')} until the roll reads zero.`;
+    return d?.within.roll ? `Close in with ${named('translateY')}.` : `Roll with ${named('roll')} until the roll reads zero.`;
   };
   /** What the docking card says. */
   const nearText = (): string | null => {

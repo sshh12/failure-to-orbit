@@ -537,6 +537,42 @@ describe('the words for thumbs', () => {
       expect(off.y, `${later} ${sleeps}`).toBeGreaterThan(5);
       expect(Math.abs(speed.y), `${later} ${sleeps}`).toBeLessThan(0.02);
     }
+    // A friend at keys who comes in as the latches take it is not held up by a phone that nobody touches, nor is one who leaves.
+    for (const [fits, comes] of [[true, true], [false, true], [true, false]] as const) {
+      const waits = createDockHands();
+      const off = { x: 0, y: comes ? 12 : 6, z: 0 };
+      const speed = { x: 0, y: 0, z: 0 };
+      let push = still;
+      let burnt = 0;
+      for (let at = 0; at < 60 && off.y > 0.5; at += 1 / 30) {
+        const given = { x: 0, y: push.y * 0.03, z: 0 };
+        const theirs = at > 2 && Math.abs(speed.y) < 0.25 ? 0.02 : 0;
+        speed.y += (given.y + (comes ? theirs : -theirs)) / 30;
+        off.y -= speed.y / 30;
+        burnt += Math.abs(push.y) / 30;
+        push = waits({ off, speed, given, apart: { ...speed }, q: quat.identity(), touch: 0.17, inLine: true, fits, ask: still, push, at })!;
+      }
+      if (comes) expect(off.y, `fits ${fits}`).toBeLessThan(0.51);
+      else expect(off.y).toBeGreaterThan(15);
+      expect(burnt, `fits ${fits}, comes ${comes}`).toBeLessThan(5);
+    }
+    // Two phones that lie there keep the ships in line without pushing against each other for ever.
+    {
+      const two = [createDockHands(), createDockHands()];
+      const pushes = [still, still];
+      const seen: { x: number; v: number }[] = [];
+      let [x, v, last] = [0.1, 0.01, 0];
+      for (let at = 0; at < 90; at += 1 / 30) {
+        v += ((pushes[0]!.x + pushes[1]!.x) * 0.035) / 30;
+        x -= v / 30;
+        seen.push({ x, v });
+        const late = seen[Math.max(0, seen.length - 1 - 18)]!;
+        two.forEach((hands, i) => (pushes[i] = hands({ off: { x: late.x, y: 9, z: 0 }, speed: { x: late.v, y: 0, z: 0 }, given: { x: pushes[i]!.x * 0.035, y: 0, z: 0 }, apart: { x: late.v, y: 0, z: 0 }, q: quat.identity(), touch: 0.17, inLine: true, fits: true, ask: still, push: pushes[i]!, at })!));
+        if (at > 60) last = Math.max(last, Math.abs(pushes[0]!.x));
+      }
+      expect(last).toBeLessThan(0.1);
+      expect(Math.abs(x)).toBeLessThan(0.1);
+    }
     // Of a friend who pushes a little while she is let go, no more than that is kept.
     {
       const waits = createDockHands();
