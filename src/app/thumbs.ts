@@ -29,6 +29,8 @@ const OVER_MAP: ReadonlySet<string> = new Set(['lever', 'main', 'menu', 'map', '
 const TAKE_OVER = { slot: 'auto', kind: 'button', label: 'Take over', icon: 'stick', act: 'auto', sectors: [], at: 'rudder' } as const;
 /** The climb to orbit has the ship back this long, s, after the hands let go. A goal leaves them what they took, and asks for it when it needs it. */
 const SHARED = 8;
+/** Ports that meet this soon, s, leave no time for a twist. */
+const TWISTS = 12;
 /** A second tap this soon, s, after the one that gave Auto the ship or took it back is still the first one's, and undoes nothing. */
 const HURRIED = 0.6;
 /** A push of the lever's keys that moves nothing: the word for "I fly now". */
@@ -178,7 +180,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const v = d && s.vessels.find((x) => x.id === s.activeVesselId);
     const port = v && portPose(defs, v, d.ownPort);
     if (!port || quat.rotateInv(v.q, port.axis).y <= 0.9) return coach(null);
-    return coach({ toGo: d.rollDeg, within: d.within.roll, rate: v.w.y / DEG, push: s.appliedControls.roll, held: touch.held('dial'), asked: /^Roll with\b/.test(g.embodiment?.docking.card?.text ?? ''), at: clock });
+    return coach({ toGo: d.rollDeg, within: d.within.roll, rate: v.w.y / DEG, push: s.appliedControls.roll, held: touch.held('dial'), asked: /^Roll with\b/.test(g.embodiment?.docking.card?.text ?? ''), soon: d.axial < d.closing * TWISTS, at: clock });
   };
   /** What the docking card says. */
   const nearText = (): string | null => {

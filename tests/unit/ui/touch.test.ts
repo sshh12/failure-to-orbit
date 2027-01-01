@@ -385,11 +385,16 @@ describe('the words for thumbs', () => {
     expect(dockingForThumbs(roll, called, null, { ...turn, way: 1 }).text).toBe('Twist the ball to the right until you read "Let go".');
     expect(dockingForThumbs(roll, called, 'Turn', { ...turn, way: 0 }).text).toBe('Let go now: the ship rolls on and stops by itself.');
     expect(dockingForThumbs(roll, called, null, { ...turn, way: 0, held: false }).text).toBe('The ship rolls on and stops by itself. Wait for it.');
-    // A twist once begun is brought to its end, though the ship slides off meanwhile; but not past a warning.
+    // A twist once begun is brought to its end, though the ship slides off meanwhile; but not when the ports are about to meet.
     const ball = 'Ball ← Ball →';
     expect(rollFirst('Slide toward the dot with Slide ←.', turn, ball)).toBe(roll.text);
     expect(rollFirst('Slide toward the dot with Slide ←.', { ...turn, begun: false }, ball)).toMatch(/^Slide/);
-    expect(rollFirst('Stop here and slide toward the dot with Slide ←.', turn, ball)).toMatch(/^Stop/);
+    const aside = 'Stop here and slide toward the dot with Slide ←.';
+    const coach = createRollCoach();
+    const twisted = { toGo: 20, within: false, rate: 3, push: 1, held: true, asked: false, soon: false };
+    coach({ ...twisted, rate: 0, asked: true, at: 0 });
+    expect(rollFirst(aside, coach({ ...twisted, at: 0.1 }), ball)).toBe(roll.text);
+    expect(rollFirst(aside, coach({ ...twisted, soon: true, at: 0.2 }), ball)).toBe(aside);
     expect(rollFirst(advice, { ...turn, begun: false }, ball)).toBe(roll.text);
     expect(rollFirst(advice, ahead, ball)).toBe(advice);
     // The one button for it says which it is.
@@ -401,20 +406,21 @@ describe('the words for thumbs', () => {
 
   it('bring a docking ship round in one twist, or two, however hard the thumb twists and however fast the ship answers', () => {
     const LATCHES = 5;
-    for (const grip of [1.5, 2.75, 5.4, 20])
+    for (const grip of [0.25, 1.5, 2.75, 5.4, 20])
       for (const hard of [0.3, 0.87, 1])
         for (const late of [0.2, 0.5])
           for (const from of [45, -30, 12, -6]) {
             const coach = createRollCoach();
             let [toGo, rate, at, thumb, turns] = [from, 0, 0, 0, 0];
             const told: { at: number; way: number }[] = [];
-            let settled = 0;
-            for (; at < 60 && settled < 2; at += 1 / 60) {
+            let [settled, unsaid] = [0, false];
+            for (; at < 90 && settled < 2; at += 1 / 60) {
               const push = thumb !== 0 ? thumb * hard : Math.max(-1, Math.min(1, -rate / (grip * 0.3)));
-              const now = coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, asked: true, at })!;
+              const now = coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, asked: Math.abs(toGo) > LATCHES, soon: false, at })!;
               told.push({ at, way: now.way });
               const heard = told.findLast((t) => t.at <= at - late)?.way ?? 0;
               if (heard !== 0 && heard !== thumb) turns++;
+              if (thumb !== 0 && now.way === 0) unsaid ||= !now.rolls || !now.begun;
               thumb = heard;
               rate += push * grip / 60;
               toGo -= rate / 60;
@@ -423,7 +429,13 @@ describe('the words for thumbs', () => {
             const what = `${from} degrees at ${hard} of ${grip}, heard after ${late} s`;
             expect(Math.abs(toGo), what).toBeLessThanOrEqual(LATCHES);
             expect(turns, what).toBeLessThanOrEqual(2);
+            expect(unsaid, `${what}: never told to let go`).toBe(false);
           }
+    // A ship that only turns to face the other, and comes to roll by that, is not to be twisted.
+    const coach = createRollCoach();
+    const turning = { rate: 0, push: 0, held: false, asked: false, soon: false };
+    coach({ ...turning, toGo: 44, within: false, at: 0 });
+    expect(coach({ ...turning, toGo: 2, within: true, at: 0.1 })).toMatchObject({ way: 0, begun: false });
   });
 
   it('never speak of a key', () => {

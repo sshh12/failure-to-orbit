@@ -182,7 +182,7 @@ export function forThumbs(text: string, called: Called): string {
  * in, and a twist that is begun is brought to its end. `ball`: the words of what rolls it.
  */
 export function rollFirst(text: string, turn: Turn | null, ball: string): string {
-  if (!turn || !(turn.begun ? /^(Slide toward|Close in with|Lined up)\b/ : /^(Close in with|Lined up)\b/).test(text)) return text;
+  if (!turn || !(turn.begun ? /^(Stop here and slide|Slide toward|Close in with|Lined up)\b/ : /^(Close in with|Lined up)\b/).test(text)) return text;
   return turn.way !== 0 || turn.rolls ? `Roll with ${ball} until the roll reads zero.` : text;
 }
 

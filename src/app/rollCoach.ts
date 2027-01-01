@@ -11,7 +11,7 @@ const STILL = 1;
 /** A thumb lifts this long after it is told to, s. */
 const HEARS = 0.4;
 /** How fast the thrusters turn the ship, degrees a second each second: what is taken for it until it has been seen, the bounds, and the push at full strength, s, that shows it. */
-const GRIP = { first: 3, least: 0.5, most: 60, seen: 0.15 };
+const GRIP = { first: 3, least: 0.05, most: 60, seen: 0.15 };
 
 export interface RollNow {
   /** What the ship is to roll yet, degrees, clockwise positive. */
@@ -25,6 +25,8 @@ export interface RollNow {
   held: boolean;
   /** The docking has come to where a roll is asked for. */
   asked: boolean;
+  /** The ports meet before a twist could be brought to its end. */
+  soon: boolean;
   /** Seconds of a steady clock. */
   at: number;
 }
@@ -32,7 +34,7 @@ export interface RollNow {
 export interface Turn {
   /** Twist now: clockwise 1; 0: not, or not any more. */
   way: number;
-  /** It rolls, and stops by itself. */
+  /** It rolls, and stops by itself; or a thumb that was told to twist is on the ball yet. */
   rolls: boolean;
   /** From when a twist was asked for until the ship stands still where it should: nothing else is asked for while the thumb is on its way. */
   begun: boolean;
@@ -73,8 +75,10 @@ export function createRollCoach(): (now: RollNow | null) => Turn | null {
     const still = Math.abs(rate) < STILL;
     if (way !== 0 && short * way < THERE) way = 0;
     // (From rest only: a thumb that has not lifted yet would answer an arrow that turns round, and the ship swing for good.)
-    if (way === 0 && still && !now.within) way = Math.sign(short);
-    begun = way !== 0 ? begun || now.asked : begun && !still;
-    return { way, rolls: !still, begun, held };
+    // (And when it is asked for only: a ship that still turns to face the other comes to roll by that.)
+    if (way === 0 && still && now.asked && !now.within) way = Math.sign(short);
+    const twisted = begun && held;
+    begun = !now.soon && (way !== 0 || twisted || (begun && !still));
+    return { way, rolls: !still || twisted, begun, held };
   };
 }
