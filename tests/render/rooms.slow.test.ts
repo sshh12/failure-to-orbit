@@ -12,6 +12,7 @@ function asPacked(): LookSource {
   const store = new LookStore(defs);
   return {
     async ask(look, level) {
+      if (!defs.parts[look] && !look.startsWith('vehicle:')) return null;
       const of = store.levels(look).levels.map(({ entry, bytes }) => ({ entry: entry as MeshEntry, bytes })).filter((l) => l.entry.level <= level);
       const best = of[of.length - 1];
       return best ? lookMesh({ ...best.entry, hash: best.entry.id }, new Uint8Array(best.bytes)) : null;
@@ -33,7 +34,6 @@ describe.skipIf(!D)('a town on a phone', () => {
         for (let i = 0; i < 90; i++) await s.frame({ ...scene, camera: { ...scene.camera, positionRoot: v3.addScaled(positionRoot, ahead, (way * (1 - Math.cos((i / 45) * Math.PI))) / 2) } });
         for (let i = 0; i < 90; i++) await s.frame({ ...scene, camera: { ...scene.camera, qViewToRoot: quat.mul(quat.fromAxisAngle(v3.normalize(positionRoot), (i / 90) * 2 * Math.PI), qViewToRoot) } });
         const { draws, triangles } = s.most();
-        console.log(id, draws, triangles, s.craft.vessels.stats);
         expect.soft(draws, id).toBeLessThan(MOST_DRAWS);
         expect.soft(triangles, id).toBeLessThan(MOST_TRIANGLES);
         expect.soft(s.craft.vessels.stats.things, id).toBeGreaterThan(0);
