@@ -168,10 +168,19 @@ describe('the guide card', () => {
     const sinking = v3.scale(high, -3 / v3.len(high));
     opened(high, v3.addScaled(sinking, nose, 6000));
     page.frame(['throttleFull']);
-    for (let i = 0; i < 2; i++) page.session.commands.stage(), page.run(3);
+    page.session.commands.stage();
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    const between = opened(high, v3.addScaled(sinking, nose, 6000));
+    expect(['Cut the engines', 'Drop all but the capsule'], 'sinks a little between two stages').not.toContain(between);
+    page.session.commands.stage();
     page.until((p) => p.snapshot.readouts.thrust > 0, 20);
+    const inAir = v3.scale(high, (v3.len(r) + 50_000) / v3.len(high));
+    expect(opened(inAir, v3.addScaled(v3.scale(inAir, 1200 / v3.len(inAir)), nose, -1500)), 'climbs, swung round by its staging').not.toBe('Cut the engines');
     expect(opened(high, v3.addScaled(sinking, nose, 6000)), 'sinks a little while it gains speed').not.toBe('Cut the engines');
     expect(opened(high, v3.addScaled(sinking, nose, -7700)), 'slows down out of its orbit').toBe('Cut the engines');
+    page.frame(['throttleCut', 'sas:retrograde']);
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    expect(opened(high, v3.addScaled(v3.neg(sinking), nose, -7700)), 'has slowed down and still rises a little').toBe('Drop all but the capsule');
   });
 
   it('leaves the engines off while the air still tears at a rocket that is too fast, and has them on again when it does not', async () => {

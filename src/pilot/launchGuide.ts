@@ -342,9 +342,12 @@ export class LaunchGuide {
   /** A flight that is joined in the air is on its way home and not on its way up: it sinks, or slows down for it out of the air. */
   private comesHome(s: SimSnapshot, v: VesselSnapshot): boolean {
     const r = s.readouts;
-    if (enginesThrust(v) > 0) return !fallsBackwards(s) && offPath(v) > (r.verticalSpeed < 0 ? Math.PI / 2 : Math.PI - NEAR_PATH);
-    // (Tail first is also how a capsule comes down: one that still has its first stage has not been up yet.)
-    return r.verticalSpeed < 0 && !(fallsBackwards(s) && engineReady(v) && s.staging.nextStage <= 1);
+    const sinks = r.verticalSpeed < 0;
+    // (One that still has its first stage has not been up yet, and one that rises in the air is on its way, whichever way its staging has swung it.)
+    if ((s.staging.nextStage <= 1 && engineReady(v)) || (v.situation === 'flying' && !sinks)) return false;
+    // (The lever and not the thrust: with an empty tank, or an engine that still lights, a ship is on the way it was on.)
+    if (r.throttle > 0) return !fallsBackwards(s) && offPath(v) > (sinks ? Math.PI / 2 : Math.PI - NEAR_PATH);
+    return sinks || r.sasMode === 'retrograde';
   }
 
   private onPad(s: SimSnapshot): GuideAdvice {
