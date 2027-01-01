@@ -1,7 +1,8 @@
+import type { CraftId } from '@/core/contracts/ids';
 import type { Leg, LegEnd, LegModel, LegOutput, PlanState, PlanView } from '@/core/contracts/plan';
 import { v3 } from '@/core/math/vec3';
 import { BURNS, burnt, climbOut, inSpace, later, needs, type Over, overGround, Switches, type Wings } from '../laws/air';
-import { astray, courseOf, GATE, glide, type Lie, lieOn, strips, type Way } from '../laws/funnel';
+import { astray, courseOf, GATE, glide, type Lie, lieOn, onStrip, strips, type Way } from '../laws/funnel';
 
 /** What the way down to a strip is told. */
 export interface Down {
@@ -10,6 +11,8 @@ export interface Down {
   /** It comes down on a deck, into a wire. */
   hook: boolean;
   fuel: string | null;
+  /** Who may be on the strip when it gets there. */
+  others: CraftId[];
 }
 
 /** Going round, a craft is rid of the strip so high over it, m; then it asks for the way on. */
@@ -47,10 +50,19 @@ export abstract class Descent {
   /** What is to be looked at on the way. */
   protected abstract down(view: PlanView, out: LegOutput, own: Over, lie: Lie): LegEnd;
 
+  /** Somebody has come on to the strip since the plan was made. */
+  protected isTaken(view: PlanView): boolean {
+    const { way, others } = this.d;
+    const at = strips(way, view.tick, (id) => view.craft(id));
+    return others.some((id) => onStrip(way, view.tick, view.craft(id), at) !== null);
+  }
+
   protected goRound(why: string, lie: Lie, own: Over): void {
     this.round = { why, course: courseOf(lie, own) };
   }
 }
+
+export const taken = (deck: boolean): string => `Somebody is on the ${deck ? 'deck' : 'runway'}: it goes round again.`;
 
 /** So long before the strip it is asked once more whether that is free, s. */
 const ASKS = 28;
@@ -58,12 +70,12 @@ const ASKS = 28;
 class Approach extends Descent {
   private far = false;
 
-  protected down(_view: PlanView, _out: LegOutput, own: Over, lie: Lie): LegEnd {
+  protected down(view: PlanView, _out: LegOutput, own: Over, lie: Lie): LegEnd {
     const { air, hook } = this.d;
     const asks = this.far && lie.left < ASKS * air.approach;
     this.far = lie.left > ASKS * air.approach;
     if (lie.height < GATE) {
-      const why = astray(lie, own.speed, air, hook);
+      const why = this.isTaken(view) ? taken(hook) : astray(lie, own.speed, air, hook);
       if (why === null) return 'done';
       this.goRound(why, lie, own);
     }

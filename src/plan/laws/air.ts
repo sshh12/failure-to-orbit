@@ -55,6 +55,11 @@ export function overGround(turns: Turns, { tick, r, v }: Pick<PlanState, 'tick' 
   return { p, v: own, up, height: v3.len(p) - turns.radius, speed: v3.len(own), climb: v3.dot(own, up), course: compass(up, own) };
 }
 
+/** With less than this under its wheels it is on them, m. */
+const ROLLS = 0.2;
+/** It stands or rolls on the ground. (A state is `landed` only once a craft has come to rest.) */
+export const onWheels = ({ landed, alt }: Pick<PlanState, 'landed' | 'alt'>): boolean => landed || alt < ROLLS;
+
 /** The other way: a place and a speed over the ground as the plan's axes have them. */
 export function inSpace(turns: Turns, tick: number, p: Vec3, v: Vec3): Pick<PlanState, 'r' | 'v'> {
   const axes = axesAt(turns, tick);

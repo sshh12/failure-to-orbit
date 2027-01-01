@@ -3,15 +3,17 @@
  * can also fly home from: whoever has not enough in the tanks for the way and some more is told so before they go, and is offered the
  * runway that is nearest.
  */
+import type { DefLibrary } from '@/core/contracts/defs';
+import type { CraftId } from '@/core/contracts/ids';
 import type { Capabilities, Goal, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { dirToLatLon } from '@/core/geo/cubeSphere';
 import { clamp } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies';
-import { stripsOfSite } from '@/sim/world/strips';
-import { between, burnt, corridor, cruiseHeight, fuelOf, inSpace, type Over, overGround, towards, turnRadius, turnsOf, type Wings } from '../laws/air';
-import { atGate, inFunnel, isOn, lieOn, linedUp, mouthOf, strips, wayTo, type Lie, type Way } from '../laws/funnel';
+import { stripsOfSite, stripsOfVehicle } from '@/sim/world/strips';
+import { between, BURNS, burnt, corridor, cruiseHeight, fuelOf, onWheels, type Over, overGround, towards, turnRadius, turnsOf, type Wings } from '../laws/air';
+import { atGate, clearAhead, inFunnel, isOn, lieOn, linedUp, mouthOf, onStrip, reachOf, strips, wayTo, type Lie, type Way } from '../laws/funnel';
 import type { Cruising } from '../legs/cruise';
 import type { Down } from '../legs/final';
 import { kilograms, metres, span } from '../say';
@@ -20,8 +22,10 @@ import { leg, type GoalOf, type Ladder, type LegDraft, type No } from './rung';
 type Reach = GoalOf<'reach'>;
 type At = { s: PlanState; caps: Capabilities; air: Wings; w: PlanWorld; own: Over; fuel: string | null; began: number };
 
-/** Above the ground of a place it is flown over and round, m, where nobody has said how high. */
+/** Above the ground of a place it is flown over and round, m, where nobody has said how high; no lower than this, and no nearer to its ceiling than this share of it. */
 const OVER = 600;
+const LOWEST = 100;
+const OF_CEILING = 0.9;
 /** It circles this much faster than its stall. */
 const LOITERS = 2;
 /** It is over a place when it is this near, m. */
@@ -38,23 +42,40 @@ const RUN = 1.3;
 const STILL = 1;
 /** Of a ship, against what stands on her deck. */
 const BIGGER = 4;
-/** A strip is looked over in steps of so many m; while somebody is on it, it is waited for so long at a time, s. */
-const LOOKS = 300;
+/** While somebody is on a strip, it is waited for so long at a time, s: in the air, and on the ground. */
 const WAITS = 90;
+const LOOKS = 5;
+/** It goes elsewhere while it still has this much more than the way there takes, s of a cruise; with less than this left the card says so. */
+const ELSEWHERE = 300;
+const SHORT = 600;
+/** Ships so far round it are looked at for a deck, m; and everybody near a strip that is no further than this. */
+const SHIPS = 60e3;
+const ABOUT_STRIPS = 25e3;
+/** s of the way down that are not on the glide path: the touch, and the roll. */
+const ROLLS = 30;
 /** Ground that reaches this much into the way down is none the map is sure of, m. */
 const UNSURE = 30;
 
 // ------------------------------------------------------------------------------------------------ ways
 
-/** s and kg to a place so far away, by a craft that stands on the ground or flies, and with the way down to a strip. */
-function takes({ air, s, own }: At, distance: number, down: boolean): { seconds: number; kg: number } {
+/** s and kg to a place so far away, by a craft that stands on the ground or flies, no lower than `over` m, and with the way down to a strip. */
+function takes({ air, s, own }: At, distance: number, down: boolean, over = 0): { seconds: number; kg: number } {
   const way = distance / air.cruise + (s.landed ? 60 : 0);
   const seconds = way + (down ? mouthOf(air) / air.approach + 60 : 0);
-  const kg = burnt(air, s.kg, (s.landed ? 3 : 1) * 60, Math.max(0, cruiseHeight(air, distance) - own.height)) + burnt(air, s.kg, seconds + (down ? mouthOf(air) / air.approach : 0));
+  const kg = burnt(air, s.kg, (s.landed ? 3 : 1) * 60, Math.max(0, over - own.height, cruiseHeight(air, distance) - own.height)) + burnt(air, s.kg, seconds + (down ? mouthOf(air) / air.approach : 0));
   return { seconds, kg };
 }
 
 const has = ({ s, fuel }: At): number => (fuel === null ? Infinity : (s.resources[fuel] ?? 0));
+
+/** In the funnel over a strip, or already past its mouth and low: what it needs from here is to come down. */
+const comesDown = ({ s, own, air }: At, way: Way, lie: Lie): { mouth: boolean; gate: boolean } =>
+  s.landed ? { mouth: false, gate: false } : { mouth: inFunnel(lie, own.speed, air), gate: own.speed < 1.3 * air.approach && atGate(lie, way) };
+const isComing = (at: At, way: Way, lie: Lie): boolean => Object.values(comesDown(at, way, lie)).some(Boolean);
+
+/** kg from where it is to where it stands on a strip: what is left of the way down, or the way there first. */
+const landing = (at: At, way: Way, lie: Lie): number =>
+  isComing(at, way, lie) ? burnt(at.air, 0, BURNS.down * (Math.max(0, lie.left) / at.air.approach + ROLLS)) : takes(at, between(at.own.p, lie.aim, way.turns.radius), true).kg;
 
 interface Field {
   at: PlaceRef;
@@ -63,19 +84,27 @@ interface Field {
   away: number;
 }
 
-/** The runways of a body that are long enough, from both ends, the nearest to `from` first and of its two ends the one a craft from there comes in straighter at. */
-function fields({ air, w, s, own }: At, from: Vec3): Field[] {
+const decks = new WeakMap<DefLibrary, readonly string[]>();
+/** What decks to land on are called, whatever has one. */
+function decksOf(defs: DefLibrary): readonly string[] {
+  let ids = decks.get(defs);
+  if (ids === undefined) decks.set(defs, (ids = [...new Set(Object.keys(defs.vehicles).flatMap((v) => stripsOfVehicle(defs, v).filter((x) => x.role === 'landing').map((x) => x.id)))]));
+  return ids;
+}
+
+const isLong = ({ length, frame }: Way, { hook, land }: Wings): boolean => length >= land || (hook && frame.kind === 'part');
+
+/** What it can come down on: the runways of a body and the decks of ships about it. The nearest to `from` first, and of a runway's two ends the one a craft from there comes in straighter at. */
+function fields({ air, w, s, own, began }: At, from: Vec3): Field[] {
   const system = w.system as BodySystem;
   const { def, radius } = system.body(s.body);
-  const all = Object.values(system.defs.sites).flatMap((site) => (site.bodyId !== s.body ? [] : stripsOfSite(def, site).filter((x) => x.way === 'runway').map(({ id }) => ({ site: site.id, id }))));
-  return all
-    .flatMap(({ site, id }) => {
-      const ends = (['start', 'end'] as const).flatMap((end): Field[] => {
-        const at: PlaceRef = { kind: 'strip', site, id, from: end };
+  const runways = Object.values(system.defs.sites).flatMap((site) => (site.bodyId !== s.body ? [] : stripsOfSite(def, site).filter((x) => x.way === 'runway').map(({ id }) => (['start', 'end'] as const).map((end): PlaceRef => ({ kind: 'strip', site: site.id, id, from: end })))));
+  const ships = w.around(s.craft, began, SHIPS).flatMap(({ craft }) => decksOf(system.defs).map((drive): PlaceRef[] => [{ kind: 'craft', craft, drive }]));
+  return [...runways, ...ships]
+    .flatMap((refs) => {
+      const ends = refs.flatMap((at): Field[] => {
         const way = wayTo(at, s.tick, w);
-        if (way === null || way.length < air.land) return [];
-        const lie = lieOn(way, own, strips(way, s.tick));
-        return [{ at, way, lie, away: 0 }];
+        return way === null || !isLong(way, air) ? [] : [{ at, way, lie: lieOn(way, own, strips(way, s.tick)), away: 0 }];
       });
       const away = Math.min(...ends.map(({ lie }) => between(from, lie.aim, radius)));
       const straight = ({ lie }: Field): number => v3.dot(towards(from, lie.aim), lie.along);
@@ -87,27 +116,44 @@ function fields({ air, w, s, own }: At, from: Vec3): Field[] {
 const nearest = (at: At, from: Vec3): Field | null => fields(at, from)[0] ?? null;
 
 /** Those it gets to with what it has. (Out at sea there may be none.) */
-const within = (at: At, from: Vec3): Field[] => fields(at, from).filter(({ away }) => at.fuel === null || (away / at.air.cruise + mouthOf(at.air) / at.air.approach) * at.air.burn < has(at));
+const within = (at: At, from: Vec3): Field[] =>
+  fields(at, from).filter(({ away, way, lie }) => at.fuel === null || (away / at.air.cruise + mouthOf(at.air) / at.air.approach) * at.air.burn < has(at) || (from === at.own.p && isComing(at, way, lie)));
 
-/** Null when there is enough in the tanks to go so far and then to a runway, or down on a strip; else why not. */
-function enough(at: At, distance: number, beyond: Vec3 | null): No | null {
+const lacks = (have: number, kg: number, way: string): string => `It has ${kilograms(have)} of fuel; the way ${way} takes ${kilograms(kg)}, and some must be left.`;
+
+/** A strip nobody is on, the nearest first. */
+const firstFree = (at: At, of: Field[]): Field | undefined => of.find((x) => !isTaken(at, x.way));
+
+/** Null when there is enough in the tanks to go so far at no less than `over` m, and then to a runway; else why not. */
+function enough(at: At, distance: number, beyond: Vec3, over: number): No | null {
   if (at.fuel === null || at.s.tick !== at.began) return null;
   const { own, air } = at;
   // (Where no runway is near enough now, none is asked of the place it goes to.)
-  const back = beyond === null || within(at, own.p).length === 0 ? null : nearest(at, beyond);
-  const way = takes(at, distance, beyond === null);
-  const kg = way.kg + (back ? back.away / air.cruise * air.burn + burnt(air, 0, mouthOf(air) / air.approach) : 0);
+  const back = within(at, own.p).length === 0 ? null : nearest(at, beyond);
+  const kg = takes(at, distance, false, over).kg + (back ? (back.away / air.cruise) * air.burn + burnt(air, 0, mouthOf(air) / air.approach) : 0);
   const have = has(at);
-  const short = kg + air.burn * SPARE - have;
-  if (short <= 0) return null;
-  const home = at.s.landed ? null : nearest(at, own.p);
-  const there = home && takes(at, home.away, true).kg;
-  // (Whoever has less than is wise and nowhere nearer to go gets there or nowhere.)
-  if (have >= kg && (home === null || there! > NEARER * kg) && beyond === null) return null;
-  return {
-    no: `It has ${kilograms(have)} of fuel; the way ${back === null ? 'there' : 'there and back'} takes ${kilograms(kg)}, and some must be left.`,
-    ...(home !== null && there! <= have ? { instead: { kind: 'reach', at: home.at, arrive: 'stop' } satisfies Goal } : {}),
-  };
+  if (have >= kg + air.burn * SPARE) return null;
+  const home = at.s.landed ? null : (firstFree(at, fields(at, own.p)) ?? null);
+  return { no: lacks(have, kg, back === null ? 'there' : 'there and back'), ...(home !== null && landing(at, home.way, home.lie) <= have && { instead: { kind: 'reach', at: home.at, arrive: 'stop' } satisfies Goal }) };
+}
+
+/**
+ * Whether what is in the tanks brings it down on a strip: null, a warning, or why it does not go. On the ground it has to have some to
+ * spare. In the air somebody has to fly it: it is refused a strip only where it can come down much nearer, or cannot get there at all.
+ */
+function enoughFor(at: At, way: Way, lie: Lie): No | string | null {
+  const { s, own, air } = at;
+  if (at.fuel === null || s.tick !== at.began) return null;
+  const [have, kg] = [has(at), landing(at, way, lie)];
+  const dry = `It may run dry on the way: it has ${kilograms(have)} of fuel, and the way takes up to ${kilograms(kg)}.`;
+  if (isComing(at, way, lie)) return have < kg ? dry : null;
+  if (have >= kg + air.burn * SPARE) return null;
+  const home = s.landed ? null : (firstFree(at, fields(at, own.p)) ?? null);
+  const there = home === null ? Infinity : landing(at, home.way, home.lie);
+  const glides = air.glide * Math.max(0, own.height + way.turns.radius - v3.len(lie.aim));
+  const reaches = (Math.max(0, between(own.p, lie.aim, way.turns.radius) - glides) / air.cruise) * air.burn < have;
+  if (!s.landed && reaches && (there > have || there > NEARER * kg)) return have < kg ? dry : 'There will be little fuel left when it is down.';
+  return { no: lacks(have, kg, 'there'), ...(home !== null && there <= have && { instead: { kind: 'reach', at: home.at, arrive: 'stop' } satisfies Goal }) };
 }
 
 // ------------------------------------------------------------------------------------------------ legs
@@ -121,19 +167,19 @@ function through(at: At, to: Pick<Cruising, 'way' | 'to' | 'circle'> & { height?
   const away = between(own.p, end, turns.radius);
   const over = corridor(w, s.body, turns.radius, own.p, end);
   const ground = Math.max(...over.tops);
-  const params: Cruising = { turns, air, over, fuel, way: to.way, to: to.to, circle: to.circle, speed: to.speed ?? air.cruise, height: to.height ?? Math.min(0.9 * air.ceiling, ground + cruiseHeight(air, away)) };
+  const params: Cruising = { turns, air, over, fuel, way: to.way, to: to.to, circle: to.circle, speed: to.speed ?? air.cruise, height: to.height ?? Math.min(OF_CEILING * air.ceiling, ground + cruiseHeight(air, away)) };
   return leg('cruise', ...words, { at: where, needs: STICKS, params: { ...params }, entry: { ...flying(s), landed: false }, exit: flying(s), clock: { warp: false, until } });
 }
 
-/** Round and round a place, `height` m over the ground there. */
-function circle(at: At, middle: Vec3, height: number, asked: number | undefined, until: number | null, words: [string, string]): LegDraft {
+/** Round and round a place, `height` m over the ground there, until a tick or until no more than `keeps` kg are left. */
+function circle(at: At, middle: Vec3, height: number, asked: number | undefined, until: number | null, words: [string, string], keeps = least(at, middle)): LegDraft {
   const { s, w, air, fuel } = at;
   const { radius } = turnsOf(w, s.body, s.tick);
   const speed = clamp(asked ?? 0, Math.min(LOITERS * air.stall, air.cruise), air.cruise);
   const round = turnRadius(speed);
   const ground = highest(at, middle, round);
   const end = Math.min(until ?? Infinity, fuel === null ? s.tick + LONGEST * TICKS_PER_SECOND : Infinity);
-  return through(at, { way: null, to: null, circle: { p: v3.toTuple(middle), radius: round, least: least(at, middle) }, speed, height: ground + height }, null, v3.scale(v3.normalize(middle), radius), words, Number.isFinite(end) ? end : null);
+  return through(at, { way: null, to: null, circle: { p: v3.toTuple(middle), radius: round, least: keeps }, speed, height: ground + height }, null, v3.scale(v3.normalize(middle), radius), words, Number.isFinite(end) ? end : null);
 }
 
 /** The highest ground within so many m of a place, m over the reference radius. */
@@ -162,7 +208,7 @@ const isLow = (at: At, middle: Vec3): boolean => (at.fuel === null ? at.s.tick -
 
 /** From where it stands into the air: along the runway it looks along, or off the catapult it stands at. */
 function off(at: At): LegDraft | No {
-  const { s, w, air, own, fuel, caps } = at;
+  const { s, w, air, own, fuel, caps, began } = at;
   const system = w.system as BodySystem;
   const body = system.body(s.body);
   const entry = { ...flying(s), landed: true };
@@ -178,7 +224,11 @@ function off(at: At): LegDraft | No {
         if (way === null || lie === null || !isOn(lie, way)) continue;
         stands = true;
         if (linedUp(s, way, lie) && lie.ahead >= RUN * air.takeoff) {
-          return leg('takeoff', 'Taking off', 'Take off', { at: ref, needs: STICKS, params: { way, air, fuel }, entry, exit: flying(s) });
+          const others = about(at, way);
+          if (s.tick === began && clearAhead(way, lie, s.tick, others.map((x) => w.craft(x, s.tick))) < Infinity) {
+            return leg('wait-for', 'Somebody is on the runway: it waits', 'Wait until the runway is free', { at: ref, entry, exit: entry, clock: { warp: false, until: s.tick + LOOKS * TICKS_PER_SECOND } });
+          }
+          return leg('takeoff', 'Taking off', 'Take off', { at: ref, needs: STICKS, params: { way, air, fuel, others }, entry, exit: flying(s) });
         }
       }
     }
@@ -195,20 +245,27 @@ function off(at: At): LegDraft | No {
 
 // ------------------------------------------------------------------------------------------------ down again
 
-/** Somebody else who is on a runway; a deck keeps its own order. */
-function isTaken({ s, w, own }: At, way: Way, lie: Lie): boolean {
-  if (way.frame.kind !== 'body') return false;
-  const near = new Set<string>();
-  for (let m = 0; m <= way.length; m += LOOKS) {
-    const p = v3.addScaled(v3.fromTuple(way.near), lie.along, m);
-    const id = w.near({ ...s, ...inSpace(way.turns, s.tick, p, v3.zero()) });
-    if (id !== null) near.add(id);
+/** Everybody who may come on to a strip while this one is at it: those who are near it now. */
+function about({ s, w, began }: At, way: Way): CraftId[] {
+  const own = w.craft(s.craft, began);
+  const reach = way.on !== null ? (w.craft(way.on.craft, began)?.radius ?? 0) : own === null ? Infinity : reachOf(way, overGround(way.turns, { ...own, tick: began }).p);
+  return reach > ABOUT_STRIPS ? [] : w.around(way.on?.craft ?? s.craft, began, reach).flatMap(({ craft }) => (craft === s.craft || s.loads.includes(craft) ? [] : [craft]));
+}
+
+const isTaken = (at: At, way: Way): boolean => about(at, way).some((id) => onStrip(way, at.s.tick, at.w.craft(id, at.s.tick)) !== null);
+
+/** Above a strip somebody is on. Before its tanks are too low for that it is told to go to another one. */
+function waits(at: At, way: Way, lie: Lie, what: string): LegDraft | No {
+  const { s, air } = at;
+  const lasts = (kg: number): boolean => has(at) > kg + air.burn * (WAITS + ELSEWHERE);
+  const free = at.fuel === null ? undefined : firstFree(at, within(at, at.own.p));
+  if (free !== undefined && !lasts(landing(at, free.way, free.lie))) {
+    return { no: `Somebody is on the ${what}, and it has not the fuel to wait any longer.`, instead: { kind: 'reach', at: free.at, arrive: 'stop' } };
   }
-  return [...near].some((id) => {
-    const other = w.craft(id, s.tick);
-    if (other === null) return false;
-    return isOn(lieOn(way, { ...own, p: overGround(way.turns, { tick: s.tick, r: other.r, v: other.v }).p }, strips(way, s.tick)), way);
-  });
+  const left = has(at) / air.burn;
+  const middle = v3.addScaled(lie.aim, lie.side, 2 * turnRadius(LOITERS * air.stall));
+  const now = `Somebody is on the ${what}: it waits above${left < SHORT ? `, with fuel for ${span(left)}` : ''}`;
+  return circle(at, middle, OVER, undefined, s.tick + WAITS * TICKS_PER_SECOND, [now, `Wait until the ${what} is free`], 0);
 }
 
 /** Hills that stand in the way down. */
@@ -227,43 +284,51 @@ function down(at: At, ref: PlaceRef, way: Way): LegDraft | No | 'done' {
   const lie = lieOn(way, own, strips(way, s.tick, (id) => at.w.craft(id, s.tick)));
   const hook = way.frame.kind === 'part' && caps.air!.hook;
   const what = way.frame.kind === 'part' ? 'deck' : 'runway';
-  const params: Down = { way, air, hook, fuel };
+  const params: Down = { way, air, hook, fuel, others: about(at, way) };
   const more = { at: ref, needs: ['attitude'], params: { ...params }, entry: flying(s) };
   const touch = (): LegDraft => leg('touch', `Landing on the ${what}`, `Land on the ${what}`, { ...more, exit: { ...flying(s), landed: true } });
   if (s.landed) {
     if (!isOn(lie, way)) return off(at);
     return lie.speed < STILL ? 'done' : touch();
   }
-  const ready = own.speed < 1.3 * air.approach;
-  const [mouth, gate] = [inFunnel(lie, own.speed, air), ready && atGate(lie, way)];
-  if ((mouth || gate) && s.tick === began && isTaken(at, way, lie)) {
-    const middle = v3.addScaled(lie.aim, lie.side, 2 * turnRadius(LOITERS * air.stall));
-    return circle(at, middle, OVER, undefined, s.tick + WAITS * TICKS_PER_SECOND, [`Somebody is on the ${what}: it waits above`, `Wait until the ${what} is free`]);
-  }
+  const { mouth, gate } = comesDown(at, way, lie);
+  const away = between(own.p, lie.aim, way.turns.radius);
+  if (s.tick === began && away < 2 * mouthOf(air) && isTaken(at, way)) return waits(at, way, lie, what);
   if (gate) return touch();
   if (mouth) return leg('final', `Coming down to the ${what}`, `Come down to the ${what}`, { ...more, exit: flying(s) });
   if (s.tick === began && isBarred(at, way, lie, air)) return { no: 'There are hills in the way down to it from that side.' };
-  const away = metres(between(own.p, lie.aim, way.turns.radius));
-  return through(at, { way, to: null, circle: null }, ref, lie.aim, [`Flying to the ${what}`, `Fly to the ${what}, ${away}`]);
+  return through(at, { way, to: null, circle: null }, ref, lie.aim, [`Flying to the ${what}`, `Fly to the ${what}, ${metres(away)}`]);
 }
 
-/** Down on the nearest runway: what is left when it cannot stay up. */
+/** Down on the nearest strip: what is left when it cannot stay up. */
 function home(at: At): LegDraft | No | 'done' {
-  const { s, own, air } = at;
+  const { s, own } = at;
   const all = s.landed ? fields(at, own.p) : within(at, own.p);
   // (What stands somewhere can be left there; what still rolls along a runway is stopped first.)
   if (s.landed) {
     const on = all.find(({ way, lie }) => isOn(lie, way) && linedUp(s, way, lie));
     return on ? down(at, on.at, on.way) : 'done';
   }
-  // (On its way down to one it goes on, whatever lies nearer.)
-  const to = all.find(({ way, lie }) => inFunnel(lie, own.speed, air) || atGate(lie, way)) ?? all[0];
+  // (On its way down to one it goes on, whatever lies nearer; where somebody stands only if there is no other.)
+  const free = s.tick === at.began ? all.filter(({ way }) => !isTaken(at, way)) : all;
+  const to = free.find(({ way, lie }) => isComing(at, way, lie)) ?? free[0] ?? all[0];
   if (to !== undefined) return down(at, to.at, to.way);
   // (As long as it stays up it does what it was told to; then it is for whoever flies it to say where it goes.)
   return s.tick === at.began ? { no: 'There is no runway that it could still get to.' } : 'done';
 }
 
 // ------------------------------------------------------------------------------------------------ goals
+
+/** Why nobody flies over a place at that height; null: it can. */
+function unflown({ air }: At, goal: Reach, height: number, ground: number): No | null {
+  const top = OF_CEILING * air.ceiling - ground;
+  if (height >= LOWEST && height <= top) return null;
+  if (height < LOWEST && top >= LOWEST) return { no: `That is too low: it flies at least ${metres(LOWEST)} above the ground.`, instead: { ...goal, height: LOWEST } };
+  if (top < LOWEST) return { no: 'The ground there is higher than it can fly.' };
+  const step = top < 1e4 ? 100 : 1000;
+  const most = Math.max(LOWEST, Math.floor(top / step) * step);
+  return { no: `It cannot fly that high: at most ${metres(most)} above the ground there.`, instead: { ...goal, height: most } };
+}
 
 function reach(at: At, goal: Reach): LegDraft | No | 'done' {
   const { s, w, air, own, began } = at;
@@ -274,8 +339,12 @@ function reach(at: At, goal: Reach): LegDraft | No | 'done' {
       const to = s.landed ? null : nearest(at, own.p);
       return { no: 'It can only come down on a runway or on a deck to land on.', ...(to && { instead: { kind: 'reach', at: to.at, arrive: 'stop' } satisfies Goal }) };
     }
+    if (!isLong(way, air)) return { no: `It is too short to land on: this aircraft needs ${metres(air.land)}.` };
     const lie = lieOn(way, own, strips(way, s.tick));
-    return (s.landed && isOn(lie, way) ? null : enough(at, between(own.p, lie.aim, turns.radius), null)) ?? down(at, goal.at, way);
+    const fuel = s.landed && isOn(lie, way) ? null : enoughFor(at, way, lie);
+    if (fuel !== null && typeof fuel !== 'string') return fuel;
+    const next = down(at, goal.at, way);
+    return fuel === null || next === 'done' || 'no' in next ? next : { ...next, warn: fuel };
   }
   const place = w.resolve(goal.at, s.tick);
   if (place === null || 'wait' in place || place.frame.kind !== 'body') return { no: 'That place is not under the same sky.' };
@@ -285,12 +354,12 @@ function reach(at: At, goal: Reach): LegDraft | No | 'done' {
   const speed = Math.min(LOITERS * air.stall, air.cruise);
   const near = goal.arrive === 'pass' ? PASSES : 3 * turnRadius(speed);
   if (goal.arrive === 'hold' && isLow(at, place.p)) return s.landed && s.tick === began ? { no: 'Its tanks are down to what the way back takes.' } : home(at);
-  const lacks = away < near ? null : enough(at, away, place.p);
-  if (lacks !== null) return lacks;
+  const ground = highest(at, place.p, goal.arrive === 'pass' ? PASSES : turnRadius(speed));
+  const no = s.tick !== began ? null : (unflown(at, goal, height, ground) ?? (away < near ? null : enough(at, away, place.p, ground + height)));
+  if (no !== null) return no;
   if (s.landed) return off(at);
   if (away > 1.1 * near) {
-    const ground = highest(at, place.p, 100);
-    return through(at, { way: null, to: { p: v3.toTuple(place.p), near }, circle: null, height: Math.max(ground + height, 0), ...(goal.speed !== undefined && { speed: clamp(goal.speed, speed, air.cruise) }) }, goal.at, place.p, ['Flying there', `Fly there, ${metres(away)}`]);
+    return through(at, { way: null, to: { p: v3.toTuple(place.p), near }, circle: null, height: ground + height, ...(goal.speed !== undefined && { speed: clamp(goal.speed, speed, air.cruise) }) }, goal.at, place.p, ['Flying there', `Fly there, ${metres(away)}`]);
   }
   return circle(at, place.p, height, goal.speed, null, ['Circling over the place', 'Circle over the place']);
 }
@@ -309,9 +378,11 @@ function hold(at: At, goal: GoalOf<'hold'>): LegDraft | No | 'done' {
 
 /** On wings: off the ground, there, and down on a runway or a deck. */
 export const AIR: Ladder = [
-  (s, caps, w, goal, began) => {
+  (state, caps, w, goal, began) => {
     const { air } = caps;
     if (air === null) return null;
+    // (One that still rolls is no more in the air than one that stands.)
+    const s = onWheels(state) ? { ...state, landed: true } : state;
     const at: At = { s, caps, air, w, own: overGround(turnsOf(w, s.body, s.tick), s), fuel: fuelOf(w, caps.vehicle), began };
     if (goal.kind === 'reach') return reach(at, goal);
     if (goal.kind === 'hold') return hold(at, goal);

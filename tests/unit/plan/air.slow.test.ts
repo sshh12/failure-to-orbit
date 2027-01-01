@@ -107,6 +107,18 @@ describe('an aircraft on its way', () => {
   }, 300_000);
 });
 
+describe('how high it goes', () => {
+  it.each([
+    { height: 60_000, says: 'It cannot fly that high: at most 11 km above the ground there.', instead: 11_000 },
+    { height: 20, says: 'That is too low: it flies at least 100 m above the ground.', instead: 100 },
+  ])('is refused at $height m, and offered at $instead m', ({ height, says, instead }) => {
+    const f = new Airfield(defs, country);
+    f.put('carrier-jet', 'a', strip('east-runway'), { out: 4000, over: 300 });
+    const goal: Goal = { kind: 'reach', at: { kind: 'point', body: 'earth', lat: 0.33, lon: -2.71 }, arrive: 'hold', height };
+    expect(f.sky.plan('a', goal)).toMatchObject({ ok: false, reason: says, instead: { ...goal, height: instead } });
+  });
+});
+
 describe('what is in the tanks', () => {
   it('says before it goes that the way is too long, and offers the nearest runway', () => {
     const f = new Airfield(defs, country);
@@ -126,6 +138,25 @@ describe('what is in the tanks', () => {
     expect(stands(f, pilot, strip('east-runway'), length) || stands(f, pilot, strip('east-runway', 'end'), length)).toBe(true);
     expect(fuel(f)).toBeGreaterThan(500);
   }, 300_000);
+
+  it.each([0.05, 0.015])('lands with what would not take it anywhere else, and says so before: %f of a full load', (share) => {
+    const f = new Airfield(defs, country);
+    const at = strip('east-runway');
+    const { parts } = f.put('carrier-jet', 'a', at, { out: 4000, speed: 75, fuel: share });
+    const { length } = parts;
+    const answer = f.sky.plan('a', landOn(at));
+    expect(answer).toMatchObject({ ok: true, plan: { warnings: share < 0.03 ? [expect.stringMatching(/^It may run dry on the way/)] : [] } });
+    const pilot = f.auto('a', landOn(at));
+    f.sky.run(LONG);
+    expect(stands(f, pilot, at, length)).toBe(true);
+    expect(pilot.legs).toEqual(['final', 'touch']);
+  }, 300_000);
+
+  it('keeps some to spare before it leaves the ground', () => {
+    const f = new Airfield(defs, country);
+    f.put('carrier-jet', 'a', strip('east-runway'), { out: 100, stands: true, fuel: 0.2 });
+    expect(f.sky.plan('a', landOn(strip('west-runway')))).toMatchObject({ ok: false, reason: expect.stringMatching(/some must be left\.$/) });
+  });
 
   it('burns no more than the plan has reckoned', () => {
     const f = new Airfield(defs, country);
@@ -159,6 +190,87 @@ describe('a runway', () => {
     f.sky.island.remove('b');
     f.sky.run(LONG, look);
     expect(stands(f, pilot, at, length)).toBe(true);
+  }, 300_000);
+
+  it('is not landed on while somebody stands on it between others who stand beside it', () => {
+    const f = new Airfield(defs, country);
+    const at = strip('east-runway');
+    f.put('utility-plane', 'b', at, { out: 0, stands: true });
+    f.put('utility-plane', 'c', at, { out: 150, off: 70, stands: true });
+    f.put('utility-plane', 'd', at, { out: -150, off: 70, stands: true });
+    f.put('carrier-jet', 'a', at, { out: 4000 });
+    const first = (): string | null => {
+      const answer = f.sky.plan('a', landOn(at));
+      return answer.ok ? answer.plan.legs[0]!.say.now : null;
+    };
+    expect(first()).toBe('Somebody is on the runway: it waits above');
+    f.sky.island.remove('b');
+    expect(first()).toBe('Coming down to the runway');
+  });
+
+  it('is left for another one before the tanks are too low to wait', () => {
+    const f = new Airfield(defs, country);
+    const at = strip('east-runway');
+    f.put('utility-plane', 'b', at, { out: 0, stands: true });
+    f.put('carrier-jet', 'a', at, { out: 4000, fuel: 0.1 });
+    expect(f.sky.plan('a', landOn(at))).toMatchObject({ ok: false, reason: 'Somebody is on the runway, and it has not the fuel to wait any longer.', instead: { kind: 'reach', at: { id: 'west-runway' }, arrive: 'stop' } });
+  });
+
+  it('is not taken off from while somebody stands on it, and is once they are gone', () => {
+    const f = new Airfield(defs, country);
+    const at = strip('east-runway');
+    f.put('utility-plane', 'b', at, { out: -900, stands: true });
+    f.put('carrier-jet', 'a', at, { out: 100, stands: true });
+    const pilot = f.auto('a', landOn(strip('west-runway')));
+    const { words, look } = told(pilot);
+    const began = f.lie('a', at).left;
+    f.sky.run(60, look);
+    expect(words).toEqual(['Somebody is on the runway: it waits']);
+    expect(Math.abs(f.lie('a', at).left - began)).toBeLessThan(1);
+    f.sky.island.remove('b');
+    f.sky.run(60, look);
+    expect(words).toContain('Taking off');
+    expect(f.sky.state('a').landed).toBe(false);
+  }, 300_000);
+
+  it('is stopped on by whoever gets no faster', () => {
+    const f = new Airfield(defs, country);
+    const at = strip('east-runway');
+    const v = f.put('carrier-jet', 'a', at, { out: 100, stands: true });
+    const { length } = v.parts;
+    const pilot = f.auto('a', landOn(strip('west-runway')));
+    const { words, look } = told(pilot);
+    let fastest = 0;
+    f.sky.run(200, () => {
+      look();
+      fastest = Math.max(fastest, f.over('a').speed);
+      // (Its engine is ill.)
+      for (const m of v.parts.flatMap((p) => p.modules)) if (m.type === 'airEngine') m.n1 = Math.min(m.n1, 0.45);
+    });
+    expect(fastest).toBeGreaterThan(15);
+    expect(words).toContain('It gets no faster and stops.');
+    expect(pilot.end?.kind).toBe('failed');
+    expect(f.sky.vessel('a')?.parts.length).toBe(length);
+    expect(f.over('a').speed).toBeLessThan(0.5);
+    expect(f.lie('a', at).ahead).toBeGreaterThan(0);
+  }, 300_000);
+
+  it('is stopped on before whoever comes on to it', () => {
+    const f = new Airfield(defs, country);
+    const at = strip('east-runway');
+    f.put('utility-plane', 'b', at, { out: -900, off: 70, stands: true });
+    f.put('carrier-jet', 'a', at, { out: 100, stands: true });
+    const pilot = f.auto('a', landOn(strip('west-runway')));
+    const { words, look } = told(pilot);
+    f.sky.run(60, () => {
+      look();
+      if (f.over('a').speed < 40 || f.lie('b', at).off < 60) return;
+      f.sky.island.remove('b');
+      f.put('utility-plane', 'b', at, { out: -900, stands: true });
+    });
+    expect(words).toEqual(['Taking off', 'Somebody is on the runway: it stops.', 'Somebody is on the runway: it waits']);
+    expect(f.over('a').speed).toBeLessThan(0.5);
+    expect(f.lie('a', at).left - f.lie('b', at).left).toBeGreaterThan(40);
   }, 300_000);
 
   /** From anywhere it may turn in to the glide path: beside it, over or under it, with any weight, and its nose not quite along it. */

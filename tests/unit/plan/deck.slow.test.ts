@@ -97,9 +97,9 @@ describe.each([
 });
 
 describe('a ship with a flight deck', () => {
-  it('sees an aircraft that no wire holds fly on, and come again', () => {
+  it.each([0.4, 0.08])('sees an aircraft that no wire holds fly on, and come again: %f of a full load', (fuel) => {
     const { f } = atSea(900);
-    const { length } = f.put(JET, 'a', DECK, { out: 3000, fuel: 0.4 }).parts;
+    const { length } = f.put(JET, 'a', DECK, { out: 3000, fuel }).parts;
     let low = Infinity;
     let missed = false;
     // (Its hook is stuck the first time.)
@@ -112,6 +112,38 @@ describe('a ship with a flight deck', () => {
     expect(rounds[0]).toBe('No wire held it: it goes round again.');
     expect(low).toBeGreaterThan(0);
     expect(stands, JSON.stringify(pilot.end)).toBe(true);
+  }, 300_000);
+
+  it('has nobody land on it while somebody stands there, and has them once the deck is free', () => {
+    const { f } = atSea(900);
+    const { length } = f.put(JET, 'b', DECK, { out: 3000, fuel: 0.4 }).parts;
+    const first = f.auto('b', LAND);
+    f.sky.run(200);
+    expect(first.end).toEqual({ kind: 'done' });
+    f.put(JET, 'a', DECK, { out: 3000, fuel: 0.4 });
+    const pilot = f.auto('a', LAND);
+    let low = Infinity;
+    f.sky.run(200, () => {
+      low = Math.min(low, f.lie('a', DECK).height);
+    });
+    expect(pilot.record.leg?.say).toBe('Somebody is on the deck: it waits above');
+    expect(low).toBeGreaterThan(100);
+    expect(f.sky.vessel('b')?.parts.length).toBe(length);
+    f.sky.island.remove('b');
+    f.sky.run(TIME);
+    expect(pilot.end).toEqual({ kind: 'done' });
+    expect(f.lie('a', DECK).speed).toBeLessThan(1);
+  }, 300_000);
+
+  it('is where one that circles at sea comes down when its tanks run low', () => {
+    const { f } = atSea(900);
+    const { length } = f.put(JET, 'a', DECK, { out: 6000, off: 1000, over: 300, fuel: 0.3 }).parts;
+    const pilot = f.auto('a', { kind: 'hold', seconds: null });
+    f.sky.run(TIME);
+    expect(pilot.end).toEqual({ kind: 'done' });
+    expect(f.sky.vessel('a')?.parts.length).toBe(length);
+    expect(f.lie('a', DECK).speed).toBeLessThan(1);
+    expect(Math.abs(f.lie('a', DECK).height)).toBeLessThan(5);
   }, 300_000);
 
   it('shoots one off, and has it back', () => {

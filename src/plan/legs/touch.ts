@@ -2,7 +2,7 @@ import type { Leg, LegEnd, LegModel, LegOutput, PlanView } from '@/core/contract
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Over } from '../laws/air';
 import { astray, isLast, type Lie } from '../laws/funnel';
-import { Descent, type Down, expected } from './final';
+import { Descent, type Down, expected, taken } from './final';
 
 /** Whoever is so far past the wires, m, and so high over the deck, has not been held. (Wheels that only brush a deck at speed tell nobody.) */
 const PAST = 80;
@@ -35,7 +35,7 @@ class Touch extends Descent {
     if (hook && lie.left < -PAST && lie.height > OFF) this.goRound('No wire held it: it goes round again.', lie, own);
     else if (!this.looked && isLast(lie)) {
       this.looked = true;
-      const why = astray(lie, own.speed, air, hook);
+      const why = this.isTaken(view) ? taken(hook) : astray(lie, own.speed, air, hook);
       if (why !== null) this.goRound(why, lie, own);
     }
     return 'going';

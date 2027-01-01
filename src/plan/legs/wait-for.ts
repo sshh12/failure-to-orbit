@@ -43,6 +43,8 @@ export const waitFor: LegModel = {
         begun ??= tick;
         if (floats !== null && warp && !state.landed) return floats.step(view, out);
         Object.assign(out.channels, { throttle: 0, pitch: 0, yaw: 0, roll: 0, slideX: 0, slideY: 0, slideZ: 0 });
+        // (An aircraft pulls a little even at idle.)
+        if (state.landed && view.caps.air !== null) Object.assign(out.channels, { power: 0, brake: 1 });
         if (tick >= (until ?? begun + LOOKS * TICKS_PER_SECOND)) return 'done';
         if ((warp || rests) && until !== null && tick - asked >= AGAIN * TICKS_PER_SECOND) {
           out.time = rests ? { kind: 'park', untilUpMs: null } : { kind: 'jump', tick: until };

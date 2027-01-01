@@ -11,7 +11,7 @@ import { quat, type Quat, type QuatTuple } from '@/core/math/quat';
 import { clamp, DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { lengthOf } from '@/sim/world/strips';
-import { axesAt, compass, type Over, type Turns, turnsOf, type Wings } from './air';
+import { axesAt, compass, type Over, overGround, type Turns, turnsOf, type Wings } from './air';
 
 /** A strip as the legs are told of it. Everything of it is in the axes of `frame`. */
 export interface Way {
@@ -193,6 +193,20 @@ export const atGate = ({ left, height, off }: Lie, way: Way): boolean => height 
 
 /** On the strip, wherever along it. */
 export const isOn = ({ off, left, ahead, height }: Lie, { width, length }: Way): boolean => Math.abs(off) < width / 2 + 5 && ahead > -5 && ahead < length + 5 && left > -length && Math.abs(height) < 20;
+
+/** How another craft lies to a strip it is on; null: it is not, or nobody knows of it. `at`: where the strip is then. */
+export function onStrip(way: Way, tick: number, other: SeenCraft | null, at = strips(way, tick)): Lie | null {
+  if (other === null) return null;
+  const lie = lieOn(way, overGround(way.turns, { tick, r: other.r, v: other.v }), at);
+  return isOn(lie, way) ? lie : null;
+}
+
+/** m along the strip from a craft on it to the next one ahead. Infinity: there is none. */
+export const clearAhead = (way: Way, { left }: Lie, tick: number, others: readonly (SeenCraft | null)[]): number =>
+  Math.min(Infinity, ...others.flatMap((x) => onStrip(way, tick, x) ?? []).map((x) => left - x.left).filter((m) => m > 0));
+
+/** Whoever is no further from a place than this, m, may be on a runway: to its further end, and some. */
+export const reachOf = ({ near, points }: Way, from: Vec3): number => 100 + Math.max(v3.dist(from, v3.fromTuple(near)), v3.dist(from, v3.fromTuple(points[2])));
 
 /** The glide path as the assist follows it. */
 export function glide({ frame, points }: Way, { approach }: Wings): SetPoint {
