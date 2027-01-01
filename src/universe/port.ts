@@ -60,6 +60,7 @@ type PortCall =
   | 'padAction'
   | 'padCleared'
   | 'padCounting'
+  | 'padLookDue'
   | 'padPoints'
   | 'padWarm'
   | 'peopleBack'

@@ -11,7 +11,7 @@ import type { AccountId, CraftId, PersonId } from '@/core/contracts/ids';
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { Person } from '@/core/contracts/person';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, padLookDue, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
 import { isBoardable, prepare, sendBack, tendStanding, type PrepareAnswer, type PrepareRequest } from './prepared';
 import { rangeSafety } from './range';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
@@ -732,6 +732,11 @@ export class Universe extends UniverseCore {
   padCounting(vesselId: string): boolean {
     const rec = this.vessels.get(vesselId);
     return rec !== undefined && intervalOf(this, rec)?.interval.countTick != null;
+  }
+
+  /** When the range looks at a vehicle on its pad next (`pads.padLookDue`). */
+  padLookDue(vesselId: string, tick: number, begun: boolean): number | null {
+    return padLookDue(this, vesselId, tick, begun);
   }
 
   /** The host has moved a towed vessel: where it stands now, exactly. */
