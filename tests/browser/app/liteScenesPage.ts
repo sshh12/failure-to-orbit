@@ -11,6 +11,7 @@ import { createTileSource } from '@/terrain/tileSource';
 import { createTerrainProvider } from '@/terrain';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { PEOPLE_SCENES } from '../../render/litePeople';
 import { sceneOf, type Scene, type SceneId, type SceneState } from '../../render/liteScenes';
 
 export interface Drawn {
@@ -26,8 +27,17 @@ export interface Drawn {
   notShown: number;
 }
 
+export interface DrawnPeople {
+  /** The most of a frame in a few seconds. */
+  draws: number;
+  triangles: number;
+  people: number;
+  /** Where the chest of everybody but oneself is in the picture, shares of its width and height, and how much of its height is a metre there. */
+  at: { id: string; x: number; y: number; metre: number }[];
+}
+
 /** `packs`: name -> address of the packs looks come from; null: they are made on the page. */
-export async function open(packs: Record<string, string> | null): Promise<{ draw(id: SceneId, state?: SceneState): Promise<Drawn>; said: string[] }> {
+export async function open(packs: Record<string, string> | null): Promise<{ draw(id: SceneId, state?: SceneState): Promise<Drawn>; people(name: keyof typeof PEOPLE_SCENES): Promise<DrawnPeople>; empty(): Promise<void>; said: string[] }> {
   const said: string[] = [];
   const frame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
   document.body.innerHTML = '<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas>';
@@ -46,7 +56,8 @@ export async function open(packs: Record<string, string> | null): Promise<{ draw
     if (!p) opened.set(of, (p = packs![of] ? fetch(packs![of]!).then(async (a) => (a.ok ? readPack(await a.arrayBuffer()) : null)) : Promise.resolve(null)));
     return p;
   };
-  const craft = createLiteCraft(r, defs, { groundHeight: () => null, painter: { pages: ['flight', 'orbit', 'systems'], paint: () => undefined }, ...(packs ? { looks: packLooks(fetched) } : {}) });
+  let onFoot = false;
+  const craft = createLiteCraft(r, defs, { groundHeight: (bodyId, dir) => (onFoot && terrain.bodyLoaded(bodyId) ? terrain.heightAt(bodyId, dir) : null), painter: { pages: ['flight', 'orbit', 'systems'], paint: () => undefined }, ...(packs ? { looks: packLooks(fetched) } : {}) });
   for (const f of [craft.vessels, craft.site, craft.effects]) await r.addFeature(f);
   const terrain = await createTerrainProvider(defs, createTileSource(delivery.spec), { preload: [] });
   /** The scene on the ground that is there: where it asks for a height the terrain is read first. */
@@ -62,10 +73,50 @@ export async function open(packs: Record<string, string> | null): Promise<{ draw
     await terrain.loadDisc(place.bodyId, place.dir, 500, id, 'stable');
     return sceneOf(defs, id, (bodyId, dir) => terrain.heightAt(bodyId, dir), state);
   };
+  let last: Scene | null = null;
   return {
     said,
+    async people(name) {
+      const { scene: id, state, with: live } = PEOPLE_SCENES[name];
+      const scene = await standing(id, state);
+      onFoot = true;
+      const at = (t: number): Scene => live(defs, { ...scene, snapshot: { ...scene.snapshot, ut: scene.snapshot.ut + t } }, t, (bodyId, dir) => terrain.heightAt(bodyId, dir));
+      const out: DrawnPeople = { draws: 0, triangles: 0, people: 0, at: [] };
+      const { stats } = craft.vessels;
+      const many = at(0).snapshot.people!.length;
+      for (let calm = 0, i = 0; calm < 60 && i < 3000; i++) {
+        await frame();
+        r.render(at(0).snapshot, at(0).camera, [], 1 / 60);
+        calm = r.isIdle() && stats.people >= many ? calm + 1 : 0;
+      }
+      for (let i = 0; i <= 200; i++) {
+        await frame();
+        last = at(i / 60);
+        r.render(last.snapshot, last.camera, [], 1 / 60);
+        out.draws = Math.max(out.draws, r.meshes.draws);
+        out.triangles = Math.max(out.triangles, r.meshes.triangles);
+      }
+      out.people = stats.people;
+      const { camera, snapshot } = last!, tan = Math.tan(camera.fovY / 2);
+      for (const { id: person, own, mode, poseRoot } of snapshot.people!) {
+        if (own) continue;
+        const chest = quat.rotateInv(camera.qViewToRoot, v3.sub(v3.addScaled(poseRoot.p, quat.rotate(poseRoot.q, v3.unitZ()), mode === 'station' || mode === 'float' ? 0.3 : 1.25), camera.positionRoot));
+        const metre = 1 / (-chest.z * tan * 2);
+        out.at.push({ id: person, x: 0.5 + (chest.x * metre * height) / width, y: 0.5 - chest.y * metre, metre });
+      }
+      return out;
+    },
+    /** The last of those pictures without anybody. */
+    async empty() {
+      const { camera, snapshot } = last!;
+      for (let i = 0; i < 3; i++) {
+        await frame();
+        r.render({ ...snapshot, people: [] }, camera, [], 1 / 60);
+      }
+    },
     async draw(id, state) {
       const scene = await standing(id, state);
+      onFoot = false;
       for (let calm = 0, i = 0; calm < 60 && i < 3000; i++) {
         await frame();
         r.render(scene.snapshot, scene.camera, [], 1 / 60);

@@ -223,6 +223,8 @@ const SLOTS: Record<string, [x: number, y: number, w: number, h: number]> = {
   map: [705, 28, 48, 48],
   steady: [97, 30, 64, 44],
 };
+/** Points from the middle of a lever that springs back to a whole push. */
+export const REACH = 76;
 const ROUND = new Set(['main', 'use', 'a', 'b', 'c', 'd', 'edge2', 'edge3', 'menu', 'map', 'dial']);
 export const middle = (slot: string): { x: number; y: number } => ({ x: SLOTS[slot]![0], y: SLOTS[slot]![1] });
 
@@ -271,7 +273,7 @@ export class Player {
     if (!mode || !this.place) return;
     const controls = glassOf(mode, this.place.has).map((c): TouchControl => {
       const [x, y, w, h] = SLOTS[c.slot]!;
-      return { slot: c.slot, kind: c.kind, x, y, w, h, round: ROUND.has(c.slot), sectors: c.sectors.length, ...(c.kind === 'stick' ? { zone: { x: 59, y: 56, w: 324, h: 316 } } : {}) };
+      return { slot: c.slot, kind: c.kind, x, y, w, h, round: ROUND.has(c.slot), sectors: c.sectors.length, ...(c.kind === 'stick' ? { zone: { x: 59, y: 56, w: 324, h: 316 } } : {}), ...(c.kind === 'springLever' ? { reach: REACH } : {}) };
     });
     this.touch.layout(GLASS.width, GLASS.height, controls);
   }

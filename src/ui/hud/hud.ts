@@ -91,6 +91,7 @@ import { HUD_BALL_LIP, HUD_BALL_RADIUS_FRACTION } from '../navball/navballMath';
 import type { NavballRendererImpl } from '../navball/navballRenderer';
 import { AttrSlot, bar, classFlag, el, FillSlot, Flag, hiddenFlag, hudButton, INTERACTIVE_ATTR, RevealSlot, TextSlot, ToneSlot } from './dom';
 import { DOCKING_CSS } from './docking';
+import { createPlaceHud, PLACE_CSS, type PlaceView } from './place';
 import type { FriendsHud } from './friends';
 import { FRIENDS_CSS } from './friendsStyles';
 import { HUD_CSS, HUD_STYLE_ID } from './hudStyles';
@@ -112,7 +113,6 @@ export interface HudKeyHelpEntry {
   group: string;
   text: string;
   keys: string[];
-  lockedKeys: string[];
   /**
    * The line of a SAS hold that the session serves only while it lists the mode (`Readouts.sasModesAvailable`:
    * the holds against a target): shown while it does (`keyHelpLineShown`), as the SAS row shows the button.
@@ -136,7 +136,7 @@ export interface HudOptions {
   releaseKeyboardCapture?: () => void;
   /** Show the keyboard-capture switch (default true; false for clean footage, see setCaptureControlVisible). */
   showCaptureControl?: boolean;
-  /** Key-help content generated from the binding table (keyHelpEntries(input.bindings)). */
+  /** What every key does, out of the control scheme (`setKeyHelp` for another place's). */
   keyHelp: readonly HudKeyHelpEntry[];
   /** Key label per ButtonAction for hints on buttons (e.g. { stage: 'Space' }). */
   keyFor?: (action: ButtonAction) => string | null;
@@ -203,6 +203,9 @@ export interface HudImpl extends Hud {
   /** Show or hide the keyboard-capture switch (clean footage); the key-help button stays. */
   setCaptureControlVisible(visible: boolean): void;
   toggleKeyHelp(force?: boolean): void;
+  setKeyHelp(entries: readonly HudKeyHelpEntry[]): void;
+  /** Where the player is, when it is no ship, and what Use does there. */
+  setPlace(v: PlaceView): void;
   readonly keyHelpOpen: boolean;
   /** CPU time of the last update and its running mean, ms (JavaScript only; see the hand-off for the full cost). */
   readonly lastUpdateMs: number;
@@ -417,7 +420,7 @@ export function createHud(opts: HudOptions): HudImpl {
   if (!document.getElementById(HUD_STYLE_ID)) {
     const style = document.createElement('style');
     style.id = HUD_STYLE_ID;
-    style.textContent = HUD_CSS + FRIENDS_CSS + DOCKING_CSS + PHONE_CSS;
+    style.textContent = HUD_CSS + FRIENDS_CSS + DOCKING_CSS + PLACE_CSS + PHONE_CSS;
     document.head.appendChild(style);
   }
 
@@ -504,7 +507,7 @@ export function createHud(opts: HudOptions): HudImpl {
 
   // ------------------------------------------------------------------------- top right: keyboard + help
   // One labelled switch, off by default: every flight key works uncaptured; on, the page is fullscreen with the
-  // keyboard lock (browser shortcuts such as Ctrl+W reach the game, Left Ctrl lowers the throttle too).
+  // keyboard lock (browser shortcuts such as Ctrl+W reach the game).
   let captureOn = false;
   const kbState = new TextSlot('OFF');
   const kbCapture = hudButton(
@@ -756,7 +759,7 @@ export function createHud(opts: HudOptions): HudImpl {
     'div',
     'panel speed',
     [el('span', 'spd', [el('span', 'mode', [speedMode.node]), el('b', 'sv', [speedValue.node])]), el('span', 'hd', [el('span', 'lbl', ['Hdg']), el('b', '', [hdg.node])], { title: 'Heading of the nose' })],
-    { [INTERACTIVE_ATTR]: '', title: 'Speed in the navball frame. Click: surface, orbit or target navball (Tab)' },
+    { [INTERACTIVE_ATTR]: '', title: `Speed in the navball frame. Click: surface, orbit or target navball (${keyFor('toggleNavballMode') ?? '-'})` },
   );
   speedPanel.addEventListener('click', () => dispatch('toggleNavballMode'));
   const ballCanvas = el('canvas', 'ballgl');
@@ -821,44 +824,40 @@ export function createHud(opts: HudOptions): HudImpl {
   const failedClass = classFlag(root, 'failed-state');
 
   // --------------------------------------------------------------------------------------- key help
-  const groups = new Map<string, HudKeyHelpEntry[]>();
-  for (const e of opts.keyHelp) {
-    const list = groups.get(e.group) ?? [];
-    list.push(e);
-    groups.set(e.group, list);
-  }
-  const groupEls: HTMLElement[] = [];
-  const groupHeights: number[] = [];
   /** The lines that are on the card only while the session lists their SAS mode (hidden until it does). */
-  const helpHoldLines: { entry: HudKeyHelpEntry; show: Flag }[] = [];
-  for (const [g, entries] of groups) {
-    const group = el('div', 'group', [el('h3', '', [g])]);
-    for (const e of entries) {
-      const keys = el('span', 'keys', [...e.keys.map((k) => keyCap(k)), ...e.lockedKeys.map((k) => keyCap(k, 'kbd locked', 'Only with Keyboard capture on (the switch at the top right)'))]);
-      const line = el('div', 'item', [el('span', '', [e.text]), keys]);
-      group.append(line);
-      if (e.sasMode !== undefined) {
-        const show = hiddenFlag(line);
-        show.set(false);
-        helpHoldLines.push({ entry: e, show });
+  let helpHoldLines: { entry: HudKeyHelpEntry; show: Flag }[] = [];
+  const cols = el('div', 'cols');
+  const setKeyHelp = (lines: readonly HudKeyHelpEntry[]): void => {
+    const groups = new Map<string, HudKeyHelpEntry[]>();
+    for (const e of lines) groups.set(e.group, [...(groups.get(e.group) ?? []), e]);
+    const groupEls: HTMLElement[] = [];
+    const groupHeights: number[] = [];
+    helpHoldLines = [];
+    for (const [g, entries] of groups) {
+      const group = el('div', 'group', [el('h3', '', [g])]);
+      for (const e of entries) {
+        const line = el('div', 'item', [el('span', '', [e.text]), el('span', 'keys', e.keys.map((k) => keyCap(k)))]);
+        group.append(line);
+        if (e.sasMode !== undefined) {
+          const show = hiddenFlag(line);
+          show.set(false);
+          helpHoldLines.push({ entry: e, show });
+        }
       }
+      groupEls.push(group);
+      // The columns are balanced for the lines that are always there.
+      groupHeights.push(entries.filter((e) => e.sasMode === undefined).length + 1.6);
     }
-    groupEls.push(group);
-    // The columns are balanced for the lines that are always there.
-    groupHeights.push(entries.filter((e) => e.sasMode === undefined).length + 1.6);
-  }
-  const cols = el(
-    'div',
-    'cols',
-    balanceColumns(groupHeights, 3).map((ids) => el('div', 'col', ids.map((i) => groupEls[i]!))),
-  );
+    cols.replaceChildren(...balanceColumns(groupHeights, 3).map((ids) => el('div', 'col', ids.map((i) => groupEls[i]!))));
+  };
+  setKeyHelp(opts.keyHelp);
   const help = el(
     'div',
     'help',
     [
       el('div', 'sheet', [
         el('div', 'head', [
-          el('div', '', [el('h2', '', ['Flight controls']), el('div', 'note', ['Every key works without capture; keys with an amber outline also need Keyboard capture on (the switch at the top right: fullscreen with keyboard lock, Esc leaves it).'])]),
+          el('div', '', [el('h2', '', ['Controls']), el('div', 'note', ['Every key works without Keyboard capture (the switch at the top right: fullscreen, and the browser keeps none of the keys; Esc leaves it).'])]),
           ...(opts.helpActions ?? []).map((a) => hudButton([a.label, ...(a.key ? [keyCap(a.key)] : [])], 'helpact', a.title ?? a.label, () => (toggleKeyHelp(false), a.run()))),
           hudButton(['Close'], '', 'Close key help (`)', () => toggleKeyHelp(false)),
         ]),
@@ -874,7 +873,9 @@ export function createHud(opts: HudOptions): HudImpl {
   helpShow.set(false);
   const helpClass = classFlag(root, 'help-open');
 
-  root.append(tc, tr, lcol, rcol, bottom, failed, help);
+  const place = createPlaceHud();
+  const noCraft = classFlag(root, 'no-craft');
+  root.append(tc, tr, lcol, rcol, bottom, place.root, failed, help);
   const { friends } = opts;
   if (friends) {
     root.prepend(friends.plates);
@@ -1514,7 +1515,9 @@ export function createHud(opts: HudOptions): HudImpl {
       node.start.set(nbv.startIn);
       nodeDvTone.set(nbv.insufficient ? 'warning' : 'accent');
     }
-    phone.read({ s, defs, viewer: null });
+    const c = { s, defs, viewer: s.viewer ?? null };
+    phone.read(c);
+    place.read(c);
   }
 
   // ------------------------------------------------------------------------- the later looks, rastered ahead
@@ -1724,6 +1727,11 @@ export function createHud(opts: HudOptions): HudImpl {
       kbCaptureShow.set(v);
     },
     toggleKeyHelp,
+    setKeyHelp,
+    setPlace(v) {
+      noCraft.set(!v.craft);
+      place.show(v);
+    },
     landingTargetRows: () => ltCurrentRows,
     notifications: () => toasts.map((t) => t.text),
     update(s: SimSnapshot, camera: CameraState, realDt: number) {

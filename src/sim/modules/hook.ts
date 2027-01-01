@@ -168,6 +168,7 @@ export const hook: KindOf<'hook'> = {
   publish: (_def, s, out, at) => void (out[at] = s.swing),
   grip: { on: (s) => (s.engaged === null ? null : { part: s.engaged, module: s.wire }), lose: letGo },
   busy: { words: 'hangs in a wire', now: (_def, s) => holds(s) },
+  handling: ({ at }) => ({ hookBehind: -at[1], hookBelow: -at[2] }),
   fit(_s, { p, def }): Fit {
     const pivot = partPoint(p, def.pivot);
     const shank = v3.sub(partPoint(p, def.at), pivot);

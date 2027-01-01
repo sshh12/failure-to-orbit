@@ -540,10 +540,14 @@ describe('the planner', () => {
     const circle: Goal = { kind: 'reach', at: { kind: 'point', body: 'earth', lat: 0, lon: 0 }, arrive: 'hold' };
     const [plane, both] = [{ ...rocket, air: wings, space: null, next: undefined }, { ...rocket, air: wings }];
     for (const goal of [stay, circle]) {
-      expect(why(low, plane, goal)).toBe('The autopilot cannot fly a plane yet.');
-      expect(why(low, both, goal)).toBe('The autopilot cannot fly a plane yet.');
-      expect(why(high, both, goal)).not.toBe('The autopilot cannot fly a plane yet.');
+      for (const caps of [plane, both]) {
+        const a = plan(low, caps, world(), goal, 0);
+        expect(a.ok && a.plan.legs[0]!.kind, a.ok ? '' : a.reason).toBe('cruise');
+      }
+      const a = plan(high, both, world(), goal, 0);
+      expect(a.ok && a.plan.legs.some((l) => l.kind === 'cruise')).toBe(false);
     }
+    expect(why(low, plane, { kind: 'meet', with: HOST, distance: 100 })).toBe('On its wings it can fly somewhere, circle and land, and nothing else.');
     // (What has no wings and falls broadside cannot climb out of the air: it comes down under its parachutes.)
     const fallen = plan(low, rocket, world(), stay, 0);
     expect(fallen.ok && fallen.plan.legs.map((l) => l.kind), fallen.ok ? '' : fallen.reason).toEqual(['configure', 'chutes']);
@@ -635,7 +639,7 @@ describe('what is offered for the thing one points at', () => {
 
   it('fits what rolls and what flies', () => {
     const base = caps('legs', true);
-    const car: Capabilities = { ...base, kind: 'ground', space: null, ports: [], next: undefined, ground: { wheelbase: 2, turnRadius: 5, road: 25, rough: 8, grade: 0.4, lateral: 0.6, clearance: 0.3, range: 4e5 } };
+    const car: Capabilities = { ...base, kind: 'ground', space: null, ports: [], next: undefined, ground: { wheelbase: 2, turnRadius: 5, road: 25, rough: 8, grade: 0.4, lateral: 0.6, clearance: 0.3, range: 4e5, fuel: null, axle: -1, ahead: 3, behind: 1, width: 2, over: 1 } };
     const jet: Capabilities = { ...car, kind: 'aircraft', ground: null, air: { stall: 60, rotate: 65, approach: 70, cruise: 200, max: 300, ceiling: 12e3, glide: 10, climb: 50, bank: 1, takeoff: 900, land: 1100, hook: false, launchBar: false, floats: false, burn: 1 } };
     const here = (water: boolean, slope: number): Target => ({ kind: 'point', body: 'earth', lat: 0, lon: 0, water, slope });
     expect(offers(here(false, 0.1), car)).toEqual(['Drive here']);

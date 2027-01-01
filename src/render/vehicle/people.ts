@@ -51,7 +51,7 @@ export interface Ride {
 export interface PeopleHost {
   defs: DefLibrary;
   /** What the camera sees, and the casters of the fine and of the coarse cascades. */
-  batches: { seen: MeshBatch; fine: MeshBatch; coarse: MeshBatch };
+  batches: Record<'seen' | 'fine' | 'coarse', Pick<MeshBatch, 'addRows'>>;
   /** How far from the line of light through the eye anything still casts into the cascades that are drawn every picture, m. */
   castReach: number;
   lods: LodSelector;
@@ -63,6 +63,8 @@ export interface PeopleHost {
   rideOf(craft: string): Ride | null;
   /** Metres from the middle of a body to its ground; null: not known. */
   ground?: (bodyId: string, dir: Vec3) => number | null;
+  /** Where every room has a light of its own: the number of the one that a place, against the eye, is in. Null: nobody looks into it. */
+  roomOf?: (at: Vec3) => number | null;
   /** For no more than this many there is room in a picture, but always for oneself. */
   most: number;
   report(message: string): void;
@@ -176,6 +178,8 @@ interface Candidate {
   casts: boolean;
   /** Round them are walls that the sky does not come through. */
   inRoom: boolean;
+  /** The room by whose light they are seen (`PeopleHost.roomOf`). */
+  litIn: number | undefined;
 }
 
 const sixteen = (): Float64Array[] => PIECES.map(() => new Float64Array(12));
@@ -339,7 +343,7 @@ export function createPeople(host: PeopleHost): People {
   const wasDrawn = (id: string): boolean => known.get(id)?.drawnIn === frameIndex - 1;
 
   // ---- one of them
-  const seenLook: InstanceLook & { fade: number } = { bodyFixed: false, castShadow: false, fade: 1 };
+  const seenLook: InstanceLook & { fade: number; room?: number } = { bodyFixed: false, castShadow: false, fade: 1 };
   const shade: InstanceLook = { bodyFixed: false, casterOnly: true };
   const body = new Float64Array(12);
   const limb = new Float64Array(12);
@@ -373,11 +377,11 @@ export function createPeople(host: PeopleHost): People {
       if (seenLook.fade < 1) stats.fading++;
     }
   };
-  const cast = (batch: MeshBatch, pieces: readonly Drawable[], { now }: Drawn, { widest }: Worn): void => {
+  const cast = (batch: Pick<MeshBatch, 'addRows'>, pieces: readonly Drawable[], { now }: Drawn, { widest }: Worn): void => {
     for (const { handle, piece, casts } of pieces) if (casts) batch.addRows(handle, now[piece]!, now[piece]!, widest, shade);
   };
 
-  const show = (frame: FrameContext, { person, px, room, seen, casts, inRoom }: Candidate, eyes: boolean): void => {
+  const show = (frame: FrameContext, { person, px, room, seen, casts, inRoom, litIn }: Candidate, eyes: boolean): void => {
     let one = known.get(person.id);
     if (!one) known.set(person.id, (one = newDrawn(person.id)));
     one.lastAt = frame.realTime;
@@ -426,6 +430,7 @@ export function createPeople(host: PeopleHost): People {
     if (!met) one.level = newLodState();
     const { solid, fading, fade } = lods.pick(one.level, px, LEVELS, LEVELS.length + 1);
     const { levels } = visorUp ?? worn.dress;
+    seenLook.room = litIn;
     if (seen) {
       see(levels[solid]!, one, before, worn, there, there * headThere);
       if (fading >= 0) see(levels[fading]!, one, before, worn, there * fade, there * fade * headThere);
@@ -475,7 +480,9 @@ export function createPeople(host: PeopleHost): People {
         }
         inRoom = room !== null || tunnelAt(v3.addScaled(p, up, CHEST));
       }
-      found.push({ person, px, rank, near: wasDrawn(person.id) ? px * STAYS : px, room: true, seen, casts, inRoom });
+      const litIn = host.roomOf?.(v3.addScaled(v3.sub(p, eye), up, hips ? CHEST_OVER_HIPS : CHEST));
+      if (litIn === null) continue;
+      found.push({ person, px, rank, near: wasDrawn(person.id) ? px * STAYS : px, room: true, seen, casts, inRoom, litIn });
     }
     found.sort((a, b) => b.rank - a.rank || b.near - a.near);
     // (Whoever has lost their place in the view, or has gone into the cabin that draws itself, is there until they are gone from it.)

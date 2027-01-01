@@ -51,6 +51,7 @@ import { Ledger } from '../ledger';
 import { Meter } from '../meter';
 import { Accounts } from '../gate/identity';
 import type { CensusAnswer, FromShard, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
+import { PerfReports } from '../pub/perfReports';
 import { PREFLIGHT, Publisher, type DocumentSource } from '../pub/publisher';
 import type { UniverseFigures } from '../shard/figures';
 import { ShardHost, type ShardInit } from '../shard/host';
@@ -747,11 +748,13 @@ const gameRole = {
       encodeCensus: (document) => encodeDocument(document),
       sent: (bytes, address, anonymous) => sentOn(anonymous ? 'documents' : 'documents.session', bytes, address),
     });
+    const perf = new PerfReports({ write, read: (fn) => db.use('reader', fn), secret: settings.opsToken, commit: ctx.build.commit });
     const api = new Api({
       settings: settings.api,
       now: () => Date.now(),
       accounts,
       field: new FieldReports(write),
+      perf,
       open: () => state === 'active',
       lobbies: () => publisher.lobbies(),
       liveSession,
@@ -764,7 +767,7 @@ const gameRole = {
       accountOf: (token) => gateway?.accountOfToken(token) ?? null,
     });
     const ops = new OpsRoutes({
-      name: ctx.name, build: ctx.build.buildId, instance, startedAt, settings, log, idle, leaving, ledger, meter, usage, egressBytes, cpuSeconds, publisher, api, planning, accounts, store, db, lease, shard, ask, seed, addressOf,
+      name: ctx.name, build: ctx.build.buildId, instance, startedAt, settings, log, idle, leaving, ledger, meter, usage, egressBytes, cpuSeconds, publisher, api, planning, perf, accounts, store, db, lease, shard, ask, seed, addressOf,
       admission,
       now: () => ({ state, gateway, metrics, ready, rules, defsHash, asideRows, foreignTails, versions, lastDrain, recovery, lastRecovery, recoveries, stalls, flushNows, silentMs: silence.ms, figures }),
     });
@@ -887,9 +890,11 @@ const gameRole = {
         if (r) return plain(res, r);
       }
       if (p.startsWith('/api/') || p === '/packs.json') {
+        // (Read first: a body that is too long takes the connection's address along.)
+        const address = addressOf(req);
         let body: unknown;
         if (req.method === 'POST') body = await readJson(req, mostBytes(p)).catch(() => undefined);
-        const r = await api.handle({ method: req.method ?? 'GET', path: p, body, authorization: req.headers.authorization ?? null, address: addressOf(req), acceptsGzip: /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) });
+        const r = await api.handle({ method: req.method ?? 'GET', path: p, body, authorization: req.headers.authorization ?? null, address, acceptsGzip: /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) });
         if (r) return plain(res, r);
       }
       if (p === '/metrics' || p === '/ops' || p === '/ops.json' || p.startsWith('/ops/')) return ops.handle(req, res, p);

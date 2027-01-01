@@ -30,7 +30,7 @@ const shows = (e: HTMLElement): HTMLElement => {
 };
 
 const nothing = (): void => undefined;
-const options = (o: Partial<FriendsHudOptions>): FriendsHudOptions => ({ keys: { list: null, accept: null }, timeRules: [], onList: nothing, onTarget: nothing, onMeet: nothing, onHome: nothing, onInviteLink: nothing, onCrews: nothing, onAnswer: nothing, onPhrase: nothing, onPhraseTo: nothing, onClearTarget: nothing, onPorts: nothing, ...o });
+const options = (o: Partial<FriendsHudOptions>): FriendsHudOptions => ({ keys: { list: null, accept: null, address: null }, timeRules: [], onList: nothing, onTarget: nothing, onMeet: nothing, onHome: nothing, onInviteLink: nothing, onCrews: nothing, onAnswer: nothing, onPhrase: nothing, onPhraseTo: nothing, onClearTarget: nothing, onPorts: nothing, ...o });
 
 describe('two presses at once', () => {
   beforeEach(() => void noSecondTap([page.uiRoot as unknown as HTMLElement]));

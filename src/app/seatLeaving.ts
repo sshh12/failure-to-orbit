@@ -13,6 +13,7 @@
  * hangar and its pad is free at once, one that stands on its pad stays there ready, one that flew stays where it is.
  */
 import type { UniverseCommands } from '@/core/contracts/session';
+import type { SimSnapshot } from '@/core/contracts/sim';
 
 /** Where the camera rises back from: the flight (the flight menu's Leave) or a transit (the shell's `riseBack`, with its reason; 'skip' only hurries the transit on). */
 export type RiseFrom = { kind: 'leave' } | { kind: 'riseBack'; reason: string | null };
@@ -34,6 +35,9 @@ export function seatToLeave(from: RiseFrom, activeVesselId: string | null, trans
   if (from.reason === 'skip') return null;
   return transitSeat !== null && transitSeat === activeVesselId ? activeVesselId : null;
 }
+
+/** The player is in the world: in a craft's seat, or on their own feet beside it, which a Leave takes them out of as well. */
+export const isThere = (s: SimSnapshot): boolean => s.activeVesselId !== null || s.viewer?.person != null;
 
 /** Leave the session's seat (the Leave's own command); a refusal or a failure is reported in words, never thrown. Resolves when the universe has answered. */
 export function leaveSeat(universe: Pick<UniverseCommands, 'detach'>, report: (message: string) => void): Promise<void> {

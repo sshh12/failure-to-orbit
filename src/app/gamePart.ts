@@ -25,11 +25,13 @@ import type { Delivery } from './delivery';
 import type { Embodiment } from './embodiment';
 import type { FlightSwitch } from './flightSwitch';
 import type { GoalDesk } from './goalDesk';
+import type { HandPlaces } from './handPlace';
 import type { HomeHeights } from './homeHeights';
 import type { HudPart } from './hudPart';
 import type { LoadingScreen } from './loading';
 import type { PageMemory } from './load';
 import type { MenuHost } from './menuScene';
+import type { PerformancePart } from '@/perf/game';
 import type { PicturePart, PictureSource } from './picture';
 import type { AppSettings } from './settings';
 import type { SoundSettings } from './sound';
@@ -92,6 +94,8 @@ export const MAX_FRAME_SECONDS = 0.1;
 export interface GameCore {
   readonly deps: GameDeps;
   readonly input: InputSystem;
+  /** Where the player's hands are, out of a snapshot. */
+  readonly places: HandPlaces;
   readonly timings: FrameTimings;
   /** The link to the shared universe; null on the direct path and on a page without a game server. */
   readonly link: UniverseLink | null;
@@ -129,6 +133,8 @@ export interface GameCore {
   hud: HudPart | null;
   goalDesk: GoalDesk | null;
   watching: Watching | null;
+  /** The performance test; null on the direct path. */
+  performance: PerformancePart | null;
 
   /** A line for the player, where a HUD is there to say it. */
   notify(message: string, tone?: 'caution' | 'info'): void;
@@ -141,7 +147,7 @@ export interface GameCore {
 }
 
 /** A game of which nothing is made yet. */
-export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'input' | 'timings' | 'link' | 'homeBodies' | 'turn' | 'from' | 'notify' | 'flightNow' | 'fail' | 'bootStep'> => ({
+export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'input' | 'places' | 'timings' | 'link' | 'homeBodies' | 'turn' | 'from' | 'notify' | 'flightNow' | 'fail' | 'bootStep'> => ({
   terrain: null,
   heights: null,
   menu: null,
@@ -159,6 +165,7 @@ export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'inpu
   hud: null,
   goalDesk: null,
   watching: null,
+  performance: null,
 });
 
 /** The game with its scene: the universe of this page, the sound, and what flies. */
@@ -174,8 +181,8 @@ export interface GameScene extends GameCore {
   readonly audio: GameAudioEngine;
   /** The last frame's snapshot. The first is taken when every part stands, right before the loop. */
   snapshot(): SimSnapshot;
-  /** A session of its own of another scenario, on this page's height authority. */
-  makeSession(scenarioId: string): LocalSession;
+  /** A session of its own of another scenario, of the library or made from one of its, on this page's height authority. */
+  makeSession(scenario: string | ScenarioDef): LocalSession;
   /** A scratch session that flies a launch ahead of the player's, with the same slices and the same analysis of the craft. */
   rehearse(launch: SpawnRequest): Rehearsal;
 }
@@ -218,4 +225,5 @@ export interface GameSlots {
   hud?: (g: GameScene) => HudPart;
   goalDesk?: (g: GameScene) => GoalDesk;
   watching?: (g: GameScene) => Watching;
+  performance?: (g: GameScene) => PerformancePart;
 }

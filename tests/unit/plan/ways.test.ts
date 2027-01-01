@@ -119,7 +119,7 @@ describe('the way of a jeep', () => {
   });
 
   it('leads what is wider than the road over open ground, and where that is too far the road is what is said to be too narrow', () => {
-    const wide = (to: Vec3): ReturnType<PlanWorld['route']> => world.route('road', 'earth', port.at(...PAD), to, { ...JEEP, size: { ...JEEP.size, width: 14 } });
+    const wide = (to: Vec3): ReturnType<PlanWorld['route']> => world.route('road', 'earth', port.at(...PAD), to, { ...JEEP, ground: { ...JEEP.ground!, width: 14 } });
     const way = wide(port.at(...FIELD));
     expect('widths' in way && way.widths.every((w) => w === 0 || w >= 14)).toBe(true);
     const west = stripsOfSite(defs.bodies['earth']!, defs.sites[SITE]!).filter((s) => s.way === 'road').flatMap((s) => s.axis).sort((a, b) => port.flat(a)[0] - port.flat(b)[0])[0]!;

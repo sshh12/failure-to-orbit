@@ -4,6 +4,7 @@ import { parentPort, receiveMessageOnPort, workerData } from 'node:worker_thread
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { plan } from '@/plan/plan';
+import { newAtlas } from '@/plan/routes';
 import { worldFrom, type WorldQuestion } from '@/plan/world';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import type { FromPlanner, PlannerInit, ToPlanner } from './planner';
@@ -13,6 +14,7 @@ export async function runPlanner(): Promise<void> {
   const port = parentPort!;
   const say = (m: FromPlanner): void => port.postMessage(m);
   const t0 = performance.now();
+  const atlas = newAtlas();
   const system = createBodySystem(await loadDefs(fsDefSource(path.resolve(defsDir))));
 
   const ask = (question: WorldQuestion): unknown => {
@@ -31,7 +33,7 @@ export async function runPlanner(): Promise<void> {
     if (m.t !== 'ask') return;
     const { state, caps, goal, now, liveTick } = m.ask;
     try {
-      say({ t: 'answer', answer: plan(state, caps, worldFrom(liveTick, system, ask), goal, now) });
+      say({ t: 'answer', answer: plan(state, caps, worldFrom(liveTick, system, ask, atlas), goal, now) });
     } catch (e) {
       say({ t: 'broke', error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
     }

@@ -10,7 +10,7 @@ import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
 import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
-import { keyLabel, type AxisBinding, type Binding, type FlightInputFrame, type UiAction } from '@/input';
+import type { ControlNames, FlightInputFrame, PushAxis } from '@/input';
 import { quat } from '@/core/math/quat';
 import { crewOf, DOUBT, fallIsSurvivable, fallNow, SCALE_HEIGHT } from '@/pilot/ascentLaw';
 import { LOW_ORBIT } from '@/pilot/generic/ascent';
@@ -27,12 +27,13 @@ export const GUIDE_PREFS_KEY = 'fto.guide.v1';
 export interface AssistOptions {
   defs: DefLibrary;
   session: Pick<FlightSession, 'peek' | 'setControls' | 'commands'>;
-  bindings: readonly Binding[];
+  /** What the player presses for each action, for the texts that name it. */
+  names: ControlNames;
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   notify(message: string, tone?: 'caution' | 'info'): void;
   /** What broke of the ship while it still flies (null: nothing). */
   damage?(): { cause: string } | null;
-  /** The throttle lever of the keyboard's controller: it starts where the autopilot left it. */
+  /** The player's throttle lever: it starts where the autopilot left it. */
   setThrottle(value: number): void;
   /** The goals' desk, where the game has goals for this flight: its button and its card stand before the assist's own. */
   goals?: GoalAssist;
@@ -95,51 +96,39 @@ const SPINS = 0.5;
 const TAKES_OVER: ReadonlySet<string> = new Set<ButtonAction>(['stage', 'abort', 'throttleFull', 'throttleCut', 'toggleSas', 'toggleRcs']);
 const takesOver = (a: string): boolean => TAKES_OVER.has(a) || a.startsWith('sas:');
 
-const STICK: Record<StickKey, { action: AxisBinding['action']; sign: 1 | -1 }> = {
+const STICK: Record<StickKey, { action: PushAxis; sign: 1 | -1 }> = {
   pitchUp: { action: 'pitch', sign: 1 },
   pitchDown: { action: 'pitch', sign: -1 },
   yawRight: { action: 'yaw', sign: 1 },
   yawLeft: { action: 'yaw', sign: -1 },
 };
 
-export function keyOf(bindings: readonly Binding[], action: ButtonAction | UiAction): string | null {
-  const b = bindings.find((x) => x.kind === 'button' && x.action === action && !x.requiresKeyboardLock);
-  return b ? keyLabel(b.code) : null;
-}
-
-/** The key that pushes a lever one way (null: unbound). */
-export function axisKeyOf(bindings: readonly Binding[], action: AxisBinding['action'], sign: 1 | -1): string | null {
-  const b = bindings.find((x) => x.kind === 'axis' && x.action === action && Math.sign(x.value) === sign && !x.requiresKeyboardLock);
-  return b ? keyLabel(b.code) : null;
-}
-
 /** The player's own keys for an act of the guide. */
-export function keysOfAct(bindings: readonly Binding[], act: GuideAct): GuideCardView['key'] {
-  const axis = (action: AxisBinding['action'], sign: 1 | -1): string | null => axisKeyOf(bindings, action, sign);
+export function keysOfAct(names: ControlNames, act: GuideAct): GuideCardView['key'] {
   const one = (verb: 'Press' | 'Hold' | 'Tap', label: string | null): GuideCardView['key'] => (label === null ? null : { verb, caps: [label] });
   switch (act.kind) {
     case 'throttle':
-      return one('Press', keyOf(bindings, act.lever === 1 ? 'throttleFull' : 'throttleCut'));
+      return one('Press', names.key(act.lever === 1 ? 'throttleFull' : 'throttleCut'));
     case 'throttleUp':
-      return one('Tap', axis('throttleRate', 1));
+      return one('Tap', names.axis('throttle', 1));
     case 'throttleDown':
-      return one('Tap', axis('throttleRate', -1));
+      return one('Tap', names.axis('throttle', -1));
     case 'stage':
-      return one('Press', keyOf(bindings, 'stage'));
+      return one('Press', names.key('stage'));
     case 'abort':
-      return one('Press', keyOf(bindings, 'abort'));
+      return one('Press', names.key('abort'));
     case 'sasOn':
-      return one('Press', keyOf(bindings, 'toggleSas'));
+      return one('Press', names.key('toggleSas'));
     case 'fineOn':
-      return one('Press', keyOf(bindings, 'toggleFineControl'));
+      return one('Press', names.key('toggleFineControl'));
     case 'rcsOn':
-      return one('Press', keyOf(bindings, 'toggleRcs'));
+      return one('Press', names.key('toggleRcs'));
     case 'sas':
-      return one('Press', keyOf(bindings, `sas:${act.mode}`));
+      return one('Press', names.key(`sas:${act.mode}`));
     case 'roll':
-      return one('Hold', axis('roll', act.way));
+      return one('Hold', names.axis('roll', act.way));
     case 'steer':
-      return one(act.hold ? 'Hold' : 'Tap', axis(STICK[act.key].action, STICK[act.key].sign));
+      return one(act.hold ? 'Hold' : 'Tap', names.axis(STICK[act.key].action, STICK[act.key].sign));
   }
 }
 
@@ -298,7 +287,7 @@ function aimOf(defs: DefLibrary, s: SimSnapshot, v: SimSnapshot['vessels'][numbe
 }
 
 export function createFlightAssist(o: AssistOptions): FlightAssist {
-  const { defs, session, bindings } = o;
+  const { defs, session, names } = o;
   let open = true;
   try {
     open = o.storage?.getItem(GUIDE_PREFS_KEY) !== 'hidden';
@@ -455,7 +444,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       if (warnedAt !== null) return clock - warnedAt < SAME_PRESS;
     } else if (engage(caps, { air, comeHome: 'The climb was broken off' }) !== null) return false;
     warnedAt = clock;
-    o.notify(`The fall from here is too hard for the crew. The autopilot slows the ship with its engines first, then lets the capsule go. Press ${keyOf(bindings, 'abort') ?? 'it'} once more to let it go at once.`);
+    o.notify(`The fall from here is too hard for the crew. The autopilot slows the ship with its engines first, then lets the capsule go. Press ${names.key('abort') ?? 'it'} once more to let it go at once.`);
     return true;
   };
 
@@ -483,7 +472,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   const brokenCard = (s: SimSnapshot, cause: string, goesOn: boolean, now: 'spins' | 'fires' | 'flies'): GuideCardView => {
     const own = s.vessels.find((x) => x.id === shipId);
     const canopies = own?.parts.some((p) => p.modules.some((m) => m.type === 'parachute')) ?? false;
-    const stage = keyOf(bindings, 'stage');
+    const stage = names.key('stage');
     const hope = goesOn
       ? `The part you are in has its own engine and can still reach orbit${{ spins: ': wait until the SAS has stopped the spin', fires: ': fire the next stage', flies: '' }[now]}.`
       : canopies
@@ -496,19 +485,19 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   const noKeys = { heading: 'Launch guide', stages: GUIDE_STAGES, goals: [] };
   const leads = (a: GuideAdvice, again: boolean): GuideCardView => {
     const back = isReturn(a.step);
-    return { ...noKeys, heading: back ? 'Way down' : noKeys.heading, stages: back ? [] : noKeys.stages, tone: a.tone, stage: a.stage, title: a.title, text: a.text, key: a.act ? keysOfAct(bindings, a.act) : null, progress: a.progress, again };
+    return { ...noKeys, heading: back ? 'Way down' : noKeys.heading, stages: back ? [] : noKeys.stages, tone: a.tone, stage: a.stage, title: a.title, text: a.text, key: a.act ? keysOfAct(names, a.act) : null, progress: a.progress, again };
   };
   const cardOf = (s: SimSnapshot): GuideCardView | null => {
     const { status, launchIn } = pilot;
     if (status && launchIn !== null && aim) {
-      const stage = keyOf(bindings, 'stage');
+      const stage = names.key('stage');
       return { ...noKeys, heading: 'Autopilot flies', tone: 'wait', stage: 0, title: status.now, text: `Lift-off in ${formatDuration(launchIn)}, when the pad passes under the orbit of ${s.readouts.target?.name ?? 'your target'}. To lift off now:`, key: stage ? { verb: 'Press', caps: [stage] } : null, progress: null };
     }
     if (status) return { ...noKeys, heading: 'Autopilot flies', tone: 'wait', stage: advice?.stage ?? 0, title: status.now, text: `Next: ${status.next}. Touch the stick to take over.`, key: null, progress: null };
     if (!open) return null;
     const situation = s.vessels.find((x) => x.id === shipId)?.situation;
     if ((inOrbit || comingDown) && (situation === 'landed' || situation === 'splashed')) return { ...noKeys, stages: [], tone: 'done', stage: 0, title: 'You are down', text: inOrbit ? 'From orbit back to the ground, in one piece.' : 'The ship is lost, and everyone on board is safe.', key: null, progress: null, again: !inOrbit };
-    if (burnDone) return { ...noKeys, stages: [], tone: 'do', stage: 0, title: 'Cut the engines', text: 'The burn you planned is done.', key: keysOfAct(bindings, { kind: 'throttle', lever: 0 }), progress: null };
+    if (burnDone) return { ...noKeys, stages: [], tone: 'do', stage: 0, title: 'Cut the engines', text: 'The burn you planned is done.', key: keysOfAct(names, { kind: 'throttle', lever: 0 }), progress: null };
     const broken = inOrbit ? null : (o.damage?.() ?? null);
     if (broken) {
       const can = advice !== null && canStillReach(s);
@@ -521,7 +510,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     }
     if (inOrbit && !guide?.urgent) {
       const at = advice?.step === 'orbit' ? advice : null;
-      return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => (a === 'throttleUp' ? axisKeyOf(bindings, 'throttleRate', 1) : a === 'push' ? axisKeyOf(bindings, 'translateY', 1) : keyOf(bindings, a)), trip) };
+      return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => (a === 'throttleUp' ? names.axis('throttle', 1) : a === 'push' ? names.axis('translateY', 1) : names.key(a)), trip) };
     }
     if (!advice) return null;
     return leads(advice, broken !== null || advice.step === 'spent');
@@ -531,7 +520,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     input(f, s) {
       if (f.ui.has('ui:guide')) toggleGuide();
       if (f.ui.has('ui:autopilot')) toggleAutopilot(true);
-      if (f.axes.throttleRate !== 0) pilot.release();
+      if (f.grabs) pilot.release();
       const back = new Set<ButtonAction>();
       // (A player who has put the card away knows; and on the way down, or where the card asks for it, the tank is to go.)
       const keepsTanks = open && guide !== null && !comingDown && advice?.act?.kind !== 'stage';
@@ -562,7 +551,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
           continue;
         }
         asked = { about, until: clock + CONFIRM_TIME };
-        o.notify(`${why} Press ${keyOf(bindings, action) ?? 'it'} once more to do it anyway.`);
+        o.notify(`${why} Press ${names.key(action) ?? 'it'} once more to do it anyway.`);
         back.add(action);
       }
       return back.size === 0 ? f : { ...f, pressed: new Set([...f.pressed].filter((a) => !back.has(a))) };
@@ -596,7 +585,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       makeReady(s, realDt);
       if (s.events.some((e) => e.type === 'nodeCompleted' && e.vesselId === shipId)) {
         burnDone = true;
-        if (!open && s.readouts.throttle > 0) o.notify(`The burn you planned is done: cut the engines (${keyOf(bindings, 'throttleCut') ?? 'throttle down'}).`);
+        if (!open && s.readouts.throttle > 0) o.notify(`The burn you planned is done: cut the engines (${names.key('throttleCut') ?? 'throttle down'}).`);
       }
       if (s.readouts.throttle === 0) burnDone = false;
       advice = guide ? guide.update(s, comingDown || (o.damage?.() != null ? !canStillReach(s) : fallsShort(s))) : null;

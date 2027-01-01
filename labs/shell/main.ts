@@ -50,7 +50,12 @@ import { createMenuFixture, menuRemovedFixture, menuShipsFixture } from '@/core/
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, MENU_EXPOSURE, MENU_ORBIT, menuExposureHint, menuEye, menuFraming, padFrameFixed, rootToFixed, transitExposure, transitPace, transitPathLength, transitPose, transitSample, transitTurnIn, type ExposureAsk, type EyePose, type MenuExposure, type TransitPlan } from '@/camera';
-import { createInputSystem, DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
+import type { ControlScheme } from '@/core/contracts/control';
+import { createInputSystem, keyCodesOf, keyHelpEntries, MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
+import { keyCap } from '@/input/labels';
+import { joinScheme } from '@/input/schemes';
+import common from '../../data/defs/schemes/common.json';
+import rocket from '../../data/defs/schemes/rocket.json';
 import { createLabApp, createLabPlanetFeature } from '@/render/core/lab';
 import { createSoundSettings } from '@/app/sound';
 import { pageStorage, readPrefs, writePrefs } from '@/shell/prefs';
@@ -614,7 +619,9 @@ async function boot(): Promise<void> {
   // switch), its `flightMenu` action opens the flight menu, its capture is the menu's fullscreen control. Created
   // BEFORE the shell, so its key listener runs first: the Esc that closes the flight menu is still the menu's when
   // it sees it, and is not read as the flight's a moment later. This lab has no flight controller: the axes go nowhere.
-  const input = createInputSystem(canvas, { served: { flightMenu: true } });
+  const flightKeys = joinScheme(rocket as unknown as ControlScheme, common as unknown as ControlScheme);
+  const input = createInputSystem(canvas, { scheme: flightKeys });
+  const nobody = { number: 1, profile: null, scheme: flightKeys, values: [], drivers: [], level: '', atRest: false, has: new Set<never>() };
   // Settings > Graphics: capability-settings' model over this page's renderer (settingsHost.ts), in place once the features declare their settings.
   const settingsHost: SettingsHost = { graphics: null, sound: createSoundSettings(null) };
   // The account: an existing one by default (Play goes straight to the deploy flow); &identity=new is the first Play.
@@ -631,10 +638,10 @@ async function boot(): Promise<void> {
     keys: {
       menu: MENU_BINDINGS,
       transit: TRANSIT_BINDINGS,
-      flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
-      pilotList: DEFAULT_BINDINGS.find((b) => b.action === 'toggleRoster')?.code ?? null,
-      label: keyLabel,
-      flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
+      flightMenu: keyCodesOf(flightKeys, 'view.menu'),
+      pilotList: keyCodesOf(flightKeys, 'view.people')[0] ?? null,
+      label: keyCap,
+      flightHelp: keyHelpEntries(flightKeys, { menu: true }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },
     lobby: fixture,
     practice,
@@ -977,8 +984,8 @@ async function boot(): Promise<void> {
         if (glide.t >= 1) glide = null;
       } else place(target, shift, heroHint(hero));
     }
-    // The flight table's `flightMenu` (Esc, P) opens the menu over the flight; in the menu and the transit the keys are the shell's.
-    if (input.sample().pressed.has('flightMenu') && shell.hooks().main === 'flight') shell.openFlightMenu();
+    // The flight's `flightMenu` (Esc) opens the menu over the flight; in the menu and the transit the keys are the shell's.
+    if (input.sample(performance.now() / 1000, { place: nobody, person: null }).pressed.has('flightMenu') && shell.hooks().main === 'flight') shell.openFlightMenu();
     fixture.advance(dt);
     practice.advance(dt);
     identity.advance(dt);

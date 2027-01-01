@@ -12,6 +12,8 @@ export const TOUCH_CSS = /* css */ `
 .g-c.round { border-radius: 50%; }
 .g-c svg { width: 44%; height: auto; max-height: 52%; flex: none; }
 .g-c .g-w { font-weight: 600; white-space: nowrap; }
+/* (It is called by what it does, which may take a few words.) */
+.g-c.use .g-w { white-space: normal; text-align: center; line-height: 1.05; }
 .g-c.square:not(.lever):not(.slider) svg { width: auto; height: 46%; }
 .g-c.main { border-color: rgba(85, 212, 255, 0.85); background: rgba(10, 44, 62, 0.72); font-size: 1.2em; }
 /* (The one thing to press while somebody else flies.) */

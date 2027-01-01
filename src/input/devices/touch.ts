@@ -26,6 +26,8 @@ export interface TouchControl {
   zone?: { x: number; y: number; w: number; h: number };
   /** ring: how many choices lie around it, the first at the top, clockwise. */
   sectors?: number;
+  /** springLever: points from its middle to a whole push. Its ends say what they do, so a thumb that comes down on it pushes by where it is, not by how far it goes. */
+  reach?: number;
 }
 
 /** A control under a finger, for drawing it. */
@@ -79,7 +81,7 @@ export interface Touch {
   startOver(slots?: ReadonlySet<string>): void;
   held(slot: string): boolean;
   stick(slot: string): { x: number; y: number; rim: boolean } | null;
-  /** How far a lever or slider is pulled from where it was taken, -1..1: for one that springs back. Null for every other control. */
+  /** How far a lever or slider is pulled from where it was taken, or pushed by where the thumb is (`reach`), -1..1: for one that springs back. Null for every other control. */
   pull(slot: string): number | null;
   /** Finger slid sideways from where it took a button, -1..1. */
   slide(slot: string): number | null;
@@ -98,6 +100,8 @@ const STICK = { radius: 56, dead: 0.08, rim: 0.8, beyond: 40 };
 const EDGE = { margin: 4, least: 8 };
 /** A lever's way in shares of its length: with its finger beside it five times as long. */
 const LEVER = { share: 0.85, fine: 0.2, beside: 12 };
+/** So much of a spring lever's reach is nothing yet. */
+const MIDDLE = 0.12;
 /** A whole twist is a sixth of a turn; near the middle a finger has no direction. */
 const TWIST = { full: Math.PI / 3, blind: 16 };
 const RING = { from: 36, to: 150 };
@@ -121,6 +125,8 @@ interface Finger {
   downY: number;
   at: number;
   pull: number;
+  /** It came down on a lever that is pushed by where the thumb is, and that has lain there since. */
+  there: boolean;
   /** Net way the stick's middle was dragged. */
   drag: { x: number; y: number };
   rim: boolean;
@@ -200,6 +206,7 @@ export function createTouch(): Touch {
     f.fromX = f.x;
     f.fromY = f.y;
     f.pull = 0;
+    f.there = false;
     f.drag.x = f.drag.y = 0;
     f.rim = false;
     f.angle = null;
@@ -268,6 +275,8 @@ export function createTouch(): Touch {
         if (!f.control) continue;
         const same = next.find((c) => c.slot === f.control!.slot && family(c.kind) === family(f.control!.kind));
         if (same) {
+          // (It has gone from under the thumb, which pushes nothing by that.)
+          if (f.there && (same.y !== f.control.y || same.reach !== f.control.reach)) begin(f);
           f.control = same;
           continue;
         }
@@ -278,7 +287,7 @@ export function createTouch(): Touch {
     },
     down(id, x, y, at) {
       touch.lose(id);
-      const f: Finger = { id, control: null, x, y, fromX: x, fromY: y, way: 0, downX: x, downY: y, at, pull: 0, drag: { x: 0, y: 0 }, rim: false, angle: null, turn: 0, dead: false };
+      const f: Finger = { id, control: null, x, y, fromX: x, fromY: y, way: 0, downX: x, downY: y, at, pull: 0, there: false, drag: { x: 0, y: 0 }, rim: false, angle: null, turn: 0, dead: false };
       if (ring && ring.finger === null) {
         // The ring stands open after a tap: a finger on it chooses, one elsewhere shuts it and does what it came for.
         const mine = Math.hypot(x - ring.x, y - ring.y) <= RING.to ? controls.find((c) => c.slot === ring!.slot) : undefined;
@@ -299,6 +308,7 @@ export function createTouch(): Touch {
       if (f.dead) return;
       if (f.control) {
         edges.push({ code: f.control.slot, to: 'down' });
+        f.there = f.control.reach !== undefined;
         if (f.control.kind === 'ring') ring = { slot: f.control.slot, x: f.control.x, y: f.control.y, sectors: f.control.sectors ?? 1, at: null, finger: id };
         if (f.control.kind === 'dial') {
           for (const other of fingers) if (other.control === f.control) other.angle = null;
@@ -413,7 +423,10 @@ export function createTouch(): Touch {
     },
     pull(slot) {
       const f = on(slot);
-      return f && (upright(f.control!.kind) || f.control!.kind === 'slider') ? clamp1(f.pull / pullOf(f, f.pull)) : null;
+      if (!f || !(upright(f.control!.kind) || f.control!.kind === 'slider')) return null;
+      if (!f.there) return clamp1(f.pull / pullOf(f, f.pull));
+      const out = (f.control!.y - f.y) / f.control!.reach!;
+      return Math.sign(out) * Math.max(0, Math.min(1, (Math.abs(out) - MIDDLE) / (1 - MIDDLE)));
     },
     slide(slot) {
       const f = on(slot);

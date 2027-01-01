@@ -366,7 +366,7 @@ async function padAndClimb(
     const pad = await page.evaluate(() => window.__app!.brief());
     await page.evaluate(() => window.__app!.startCpuTrace(1500));
     await page.evaluate(() => window.__test!.waitFrames(60));
-    for (const code of ['KeyZ', 'KeyT', 'Space']) {
+    for (const code of ['KeyC', 'KeyT', 'Space']) {
       await page.keyboard.press(code);
       await page.evaluate(() => window.__test!.waitFrames(2));
     }
@@ -418,7 +418,7 @@ test.describe('an engine burn away from terrain (1440p): what the slow main-thre
       // A trace across the engine start, 6 s of burn and the cut-off.
       await page.evaluate(() => window.__app!.startCpuTrace(1500));
       await page.evaluate(() => window.__test!.waitFrames(200));
-      await page.keyboard.press('KeyZ');
+      await page.keyboard.press('KeyC');
       try {
         await until(page, 'b.thrust > 0', 5_000);
       } catch {
@@ -443,7 +443,7 @@ test.describe('an engine burn away from terrain (1440p): what the slow main-thre
         return out;
       };
       await mfd('before the burn windows (since boot)');
-      await page.keyboard.press('KeyZ');
+      await page.keyboard.press('KeyC');
       await until(page, 'b.thrust > 0', 20_000);
       await page.evaluate(() => window.__test!.waitFrames(60));
       await page.evaluate(() => window.__app!.mfdPaintStats(true));

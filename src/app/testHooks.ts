@@ -243,6 +243,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     // (The commands of whichever session flies when one is given.)
     commands: new Proxy({} as PlayerCommands, { get: (_, name) => game.sim.commands[name as keyof PlayerCommands] }),
     sessionKind: () => (game.sim.active === game.home ? 'local' : 'net'),
+    enter: (request) => game.link?.universe.enter(request) ?? Promise.reject(new Error('This page has no game server')),
     // The shared universe's stores on a page that has one, else the page's own.
     stores: () => {
       const s = game.link?.stores ?? game.home.stores;
