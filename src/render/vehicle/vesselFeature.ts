@@ -1270,9 +1270,10 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         const at = v3.add(pose.originRelCam, quat.rotate(pose.q, p));
         const across = v3.dist(tunnel.rings[0]![0]!, tunnel.rings[1]![2]!);
         if (lodSelector.sizePxAt(at.x, at.y, at.z, across / 2) < BEGIN_PIXELS) continue;
+        // (It comes with the house it runs out of; the one somebody stands in waits for nothing.)
+        if (!stands.has(t.craft) && v3.len(at) >= across) continue;
         if (!model) {
-          // (It comes with the house it runs out of; the one somebody stands in waits for nothing.)
-          const made = (stands.has(t.craft) || v3.len(at) < across) && source.step(frame.frameIndex, () => {
+          const made = source.step(frame.frameIndex, () => {
             const { data, lodPixels } = tunnelModel(tunnel);
             tunnelModels.set(key, (model = { handle: coreOf(ctx).meshes.createModel(data, { lodPixels }), usedAt: frame.frameIndex }));
             void model.handle.requestTextures(true);

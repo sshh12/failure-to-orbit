@@ -666,6 +666,27 @@ describe('a town', () => {
     expect(drawn()).toHaveLength(1);
   });
 
+  it('a tunnel is there when its house is: none runs out of a house that is not in yet, and one behind the camera holds nothing up', async () => {
+    const c = crowd();
+    const ring = (x: number): Vec3[] => [[0.6, -1.05], [-0.6, -1.05], [-0.6, 1.05], [0.6, 1.05]].map(([y, z]) => ({ x, y: y!, z: z! }));
+    const tunnels = [[ring(8), ring(10.5)]];
+    const row = (more: Partial<Row> = {}): Row => houses(() => ({}), { each: () => ({ parts: house(), tunnels, radius: 12 }), ...more });
+    await c.settle({ distance: 30, standing: row() });
+    expect(named(c.of('vehicle'), 'tunnel')).toHaveLength(2);
+    // (A third house, of another kind, comes while the rest of the picture is not in.)
+    c.picture.whole = false;
+    const other = row({ things: 3, each: (i) => ({ parts: house(i === 2 ? 'module-ops' : HOUSE), tunnels, radius: 12 }) });
+    for (let i = 0; i < 30; i++) c.frame({ distance: 30, standing: other });
+    expect([c.feature.stats.standingDrawn, named(c.of('vehicle'), 'tunnel').length]).toEqual([2, 2]);
+    // Somebody who has looked away from a town since they came has a whole picture.
+    const away = crowd();
+    for (let i = 0; i < 200; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      away.frame({ distance: 300, ahead: false, standing: row() });
+    }
+    expect(away.complete()).toBe(true);
+  });
+
   /** Where a thing stands that is so many metres to the side of the row, under it and behind it. */
   const standsAt = (side: number, under: number, behind: number): StandingSnapshot['poseRoot'] => {
     const { rRoot, r } = base.vessels[0]!;
