@@ -14,7 +14,7 @@ import { dueInputMayStep } from './inputs';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { envAt, inBci } from './reference';
-import { sasHoldDirection, seatFor } from './seats';
+import { controlsOf, sasHoldDirection, seatFor } from './seats';
 
 /** In real time a piloted coast is stepped until the nose is this close to the direction the SAS holds (rad), at this rate at most (rad/s: the direction itself turns with the orbit). */
 const SETTLED_ERROR = 0.3 * DEG;
@@ -51,8 +51,17 @@ export function mustIntegrate(island: IslandImpl): boolean {
   // An input that is due and not applied yet may start a burn: the next step applies it and then knows. ONE THAT WILL
   // BE REFUSED FORCES NO STEP: a rails advance applies it (refuses it, told as ever).
   if (dueInputMayStep(island)) return true;
-  for (const rec of island.active) if (memberMustIntegrate(island, rec, envAt(island, rec, island.ut), island.ut) || turning(island, rec)) return true;
+  for (const rec of island.active) if (memberMustIntegrate(island, rec, envAt(island, rec, island.ut), island.ut) || turning(island, rec) || leverWaits(island, rec)) return true;
   return false;
+}
+
+/**
+ * The lever stands elsewhere than on the vessel, which takes it over as it is stepped. A sample that comes a moment after its tick finds an
+ * island at rest (on its clamps, coasting) past the step it would have made: it makes one now, or the lever would be told where it was.
+ */
+function leverWaits(island: IslandImpl, rec: Rec): boolean {
+  const asked = controlsOf(island, rec).throttle;
+  return rec.vessel.throttle !== (asked > 0 ? Math.min(1, asked) : 0);
 }
 
 /**
