@@ -476,7 +476,7 @@ describe('authority-aware anti-windup', () => {
     expect(alpha).toBeLessThan(21);
     expect(v.sas.hold[0]).toBeLessThan(0.05);
     expect(Math.abs(v.sas.externalTorque[0])).toBeGreaterThan(3 * v.authority[0]);
-    expect(worst).toBeLessThan(2.1);
+    expect(worst).toBeLessThan(2);
     // Steady: propellant use over the next 30 s is negligible.
     const prop0 = v.parts[0]!.resources[0]!;
     saturated = 0;
