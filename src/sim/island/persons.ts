@@ -43,6 +43,8 @@ import { goesIn, heardAt } from './walks';
 const STEP = CONTROL_TICKS / TICKS_PER_SECOND;
 /** The ground round somebody that is kept loaded, m. */
 const GROUND_ABOUT = 50;
+/** So near to its player, m, a page walks others too: about as far as two who run at each other go before a page hears of it. */
+const MEETS = 3;
 /** People this high over the highest ground need none of it, m. */
 const HIGH = 5000;
 
@@ -141,11 +143,11 @@ export function stepPersons(island: IslandImpl): void {
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
   // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
-  // (A page walks nobody but its own player and whoever is on a timed way: where the others are it is told.)
-  const told = ({ account, mode }: Person): boolean => island.page !== null && account !== island.page && mode !== 'path';
-  const due = island.persons.filter((s) => !told(s.person) && (stepsOf(island, s) > 0 || at.now(s.person.frame) === null));
-  if (due.length === 0) return;
+  const steps = island.persons.filter((s) => stepsOf(island, s) > 0 || at.now(s.person.frame) === null);
+  if (steps.length === 0) return;
   at.people = island.persons.flatMap(({ person }) => (person.mode === 'station' ? [] : [person]));
+  const due = island.page === null ? steps : steps.filter(walkedOn(island.page, island, at));
+  if (due.length === 0) return;
   at.begin();
   island.walks.anew();
   for (const s of due) {
@@ -156,6 +158,16 @@ export function stepPersons(island: IslandImpl): void {
   }
   at.own = null;
   if (island.mode === 'authoritative' && !island.replays) tendDoors(island, at, profile);
+}
+
+/**
+ * Whom a page walks: its own player, whoever is on a timed way, and who is on their feet so near that the player and they may part from
+ * each other before the server has said so. Where all the others are a page is told (src/client/net/others.ts).
+ */
+function walkedOn(page: string, island: IslandImpl, at: Surroundings): (s: Somebody) => boolean {
+  const own = onFoot(island, page)?.person;
+  const near = new Set(own === undefined ? [] : at.others(own.frame, own.p, MEETS).map((o) => o.id));
+  return ({ person: p }) => p.account === page || p.mode === 'path' || ((p.mode === 'stand' || p.mode === 'air') && near.has(p.id));
 }
 
 /** When everything of the tick is done, for the next step: another origin or another body in between takes nobody along. */

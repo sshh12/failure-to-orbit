@@ -960,7 +960,7 @@ export interface Island {
    * always landed.
    */
   canonicalCut: boolean;
-  /** Whose page predicts this island (that page's setting, not state); null: it is no page's. Others on foot are told to a page and not walked there. */
+  /** Whose page predicts this island (that page's setting, not state); null: it is no page's. A page is told where others on foot are, and walks only those beside its player. */
   page: string | null;
   /**
    * The island is made again from its journal, which has no word of how anybody walked: whoever moves by themselves is left alone,

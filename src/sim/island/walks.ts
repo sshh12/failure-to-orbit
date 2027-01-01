@@ -317,22 +317,30 @@ export function standPerson(at: Island, person: Person): boolean {
   return true;
 }
 
+/** Somebody as their step that ended at `tick` left them; null: they took none then, or it is forgotten. */
+export function stoodAt(island: Island, account: string, tick: number): Person | null {
+  if (!(island instanceof IslandImpl)) throw new Error('not an island of this module');
+  return leftAt(island, account, tick);
+}
+
 /**
- * Somebody was as `person` says at `tick`, and their steps since then are taken again with the hands they had. They after each of the
- * steps, in order; null: the island no longer knows them, or something else came in between, and nothing was changed.
+ * Somebody was as `person` says at `tick`, and their steps since then are taken again with the hands they had, or with those of `person`
+ * all along (`theirs`). They after each of the steps, in order; null: the island no longer knows them, or something else came in between,
+ * and nothing was changed.
  */
-export function walkPerson(at: Island, tick: number, person: Person): { tick: number; person: Person }[] | null {
+export function walkPerson(at: Island, tick: number, person: Person, theirs = false): { tick: number; person: Person }[] | null {
   const here = mine(at, person.account);
   if (here === null || person.mode === 'station') return null;
   const { island, s } = here;
-  const { values, body } = s.person;
+  const { body } = s.person;
+  const values = theirs ? [...person.values] : s.person.values;
   if (gridTicksIn(tick, island.tick, island.rate) === 0) {
     if (person.body.hurt !== body.hurt) return null;
     const stood = { ...clonePerson(person), values };
     changeAsThen(stood.body, (leftAt(island, person.account, tick) ?? s.person).body, body);
     return standPerson(island, stood) ? [] : null;
   }
-  if (again(island, s, tick, person, (x) => ({ values: x.before.values, since: x.since })) === null) return null;
+  if (again(island, s, tick, person, (x) => ({ values: theirs ? values : x.before.values, since: x.since })) === null) return null;
   s.person.values = values;
   return island.walks.walk(person.account).steps.filter((x) => x.tick > tick).map((x) => ({ tick: x.tick, person: clonePerson(x.after) }));
 }

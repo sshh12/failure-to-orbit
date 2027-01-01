@@ -76,6 +76,9 @@ interface Stance {
   seat: Seat | null;
 }
 
+/** What was said of somebody at the end of a step. */
+export type Word = Readonly<Pick<Mark, 'presence' | 'ref' | 'mode' | 'p' | 'v' | 'looks'>>;
+
 /** How somebody is turned, in the frame they are in. */
 interface Looks {
   heading: number;
@@ -156,6 +159,11 @@ export class PeopleSeen {
   clear(): void {
     this.slots.clear();
     this.all.clear();
+  }
+
+  /** The last word on where somebody is, of a step or before it; null: none is kept. */
+  word(id: string, presence: number): Word | null {
+    return this.all.get(id)?.marks.findLast((m) => m.presence <= presence) ?? null;
   }
 
   private persons(m: PersonsMessage): void {
