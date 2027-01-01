@@ -99,6 +99,45 @@ describe('a planned burn', () => {
     expect(s.readouts.thrust).toBeGreaterThan(THRUSTERS);
   }, 120_000);
 
+  it.each(['is flown to its end', 'is deleted while its thrust fades', 'is deleted while the ship turns to a change of it', 'loses its hold while the ship turns to a change of it'])('leaves the pilot a lever that lights the engine at the next pull, when it %s', async (how) => {
+    const sim = await inOrbit();
+    const id = sim.commands.addNode(sim.peek().simUt + 150);
+    sim.commands.setNode(id, { dv: { prograde: 300 }, cuts: true });
+    hold(sim);
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.timeToBurnStart! <= 0, 120 * 300);
+    // The lever in the hand goes down when the ship says that it is closed.
+    let hand = 1;
+    const frames = (seconds: number, until: () => boolean = () => false, pull = 0): void => {
+      for (let i = 0; i < seconds * 60 && !until(); i++) {
+        hand = Math.min(1, hand + pull / 60);
+        sim.setControls(controls({ throttle: hand }));
+        sim.step();
+        sim.step();
+        if (sim.snapshot().readouts.leverClosed) hand = 0;
+      }
+    };
+    if (how.includes('end')) frames(100, () => sim.peek().nodes.length === 0);
+    else if (how.includes('fades')) {
+      frames(5);
+      frames(100, () => sim.peek().appliedControls.throttle === 0);
+      expect(hand).toBe(1);
+      sim.commands.removeNode(id);
+    } else {
+      frames(100, () => sim.peek().readouts.nodeBurn!.dvRemainingMag < 10);
+      sim.commands.setNode(id, { dv: { prograde: 290, normal: 12 } });
+      frames(3);
+      expect([sim.peek().readouts.nodeBurn!.turns, hand]).toEqual([true, 1]);
+      if (how.includes('deleted')) sim.commands.removeNode(id);
+      else sim.commands.setSasMode('prograde');
+    }
+    frames(3);
+    expect([hand, sim.peek().appliedControls.throttle]).toEqual([0, 0]);
+    expect(sim.peek().readouts.thrust).toBeLessThan(THRUSTERS);
+    frames(2, undefined, 1);
+    expect(sim.peek().readouts.thrust).toBeGreaterThan(THRUSTERS);
+    sim.dispose();
+  }, 120_000);
+
   it('is the hand\'s to end once the lever was moved in it', async () => {
     const sim = await inOrbit();
     const id = sim.commands.addNode(sim.peek().simUt + 100);

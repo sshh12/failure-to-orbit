@@ -638,6 +638,8 @@ export interface Readouts {
   /** Launch-window helper while landed on the root body with a target set. */
   launchWindow: { timeToPlaneCrossing: number; launchAzimuthDeg: number } | null;
   nodeBurn: NodeBurnInfo | null;
+  /** The plan has closed the lever for the pilot and opens it no more by itself: the lever in the hand goes down with it, so that the next pull opens it. */
+  leverClosed?: true;
   /** Lift direction label for lifting capsules in atmosphere. */
   liftVectorUp: boolean | null;
   /** Tilt of the nose from local vertical, rad (landing). */

@@ -635,6 +635,12 @@ export class Planning {
     return this.lever.shut ? 0 : at;
   }
 
+  /** The lever was closed for the pilot, and nothing waits to open it again. */
+  leverClosed(s: PlanSubject): boolean {
+    const waits = this.burn !== null && (this.burn.shut || this.burn.turns !== null) && this.holdsBurn(s);
+    return this.lever.shut && !waits;
+  }
+
   /** Remove a node. True when it was there. */
   dropNode(id: string): boolean {
     const i = this.nodes.findIndex((n) => n.id === id);

@@ -329,13 +329,13 @@ const ENCOUNTER_SOI_PX = 64;
 /** Count badges "+1" .. "+31" (no per-frame strings). */
 const BADGES = Array.from({ length: 32 }, (_, i) => `+${i}`);
 
-/** The drawn line of patch `index` of a list (null when it is not drawn). */
-/** Whether the craft still flies along a list's path at `ut`: the present orbit is left where the first planned burn is lit. */
 /** The moment of the burn planned behind `node`: one does not pass the other by being moved along the path. */
 const nextBurn = (s: SimSnapshot, node: ManeuverNode): number => s.nodes.reduce((least, n) => (n.ut > node.ut ? Math.min(least, n.ut) : least), Infinity);
 
+/** Whether the craft still flies along a list's path at `ut`: the present orbit is left where the first planned burn is lit. */
 const isFlown = (scene: MapScene, list: 'current' | 'planned', ut: number): boolean => list !== 'current' || ut < scene.firstNodeUt;
 
+/** The drawn line of patch `index` of a list (null when it is not drawn). */
 function patchLine(scene: MapScene, list: 'current' | 'planned', index: number): LineRecord | null {
   for (const l of scene.lines) if (l.patchKey && l.patchKey.list === list && l.patchKey.index === index) return l;
   return null;

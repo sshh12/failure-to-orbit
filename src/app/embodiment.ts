@@ -261,8 +261,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     },
     frame(f) {
       const s = g.snapshot();
-      // A planned burn that cut itself leaves the lever in the pilot's hand where it stood: it goes down with the engine, so that the next pull opens it.
-      if (s.appliedControls.throttle === 0 && s.events.some((e) => e.type === 'nodeCompleted' && e.vesselId === s.activeVesselId)) controller.setThrottle(0);
+      if (s.readouts.leverClosed) controller.setThrottle(0);
       assist.update(s, f.realDt, !f.inMenu && !pilotFlies());
       friends.update(s, f.now / 1000, !f.inMenu);
       if (!f.menuCamera) docking.update(s, f.now / 1000);
