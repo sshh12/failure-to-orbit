@@ -19,6 +19,9 @@ import type { Quat, Vec3, Vec3Tuple } from '@/core/math';
 /** Default switch sizes (projected diameter, px): LOD 1 below the first, LOD 2 below the second. */
 export const DEFAULT_LOD_PIXELS: readonly number[] = [220, 60];
 
+/** What is less there than this casts no shadow. */
+export const CASTS_FROM = 0.5;
+
 /** Relative half-width of the hysteresis round a switch size. */
 const HYSTERESIS = 0.12;
 
@@ -78,7 +81,7 @@ export class LodSelector {
 
   /** The same for a sphere of radius `radius` whose centre is at (x, y, z), camera-relative. */
   sizePxAt(x: number, y: number, z: number, radius: number): number {
-    return (radius / Math.max(Math.hypot(x, y, z), 1e-3)) * this.pxScale;
+    return (radius / Math.max(Math.sqrt(x * x + y * y + z * z), 1e-3)) * this.pxScale;
   }
 
   /**

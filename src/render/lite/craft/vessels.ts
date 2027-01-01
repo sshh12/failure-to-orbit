@@ -8,6 +8,7 @@ import { craftIdOf, craftOf } from '@/core/access/snapshotAccess';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
 import type { FrameContext, RenderFeature } from '@/core/contracts/render';
 import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { StandingSnapshot } from '@/core/contracts/viewer';
 import { jointPose } from '@/core/form/pose';
 import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
 import { quat, type Quat } from '@/core/math/quat';
@@ -28,7 +29,7 @@ const FADE_SECONDS = 1.2;
 const UNFOLDS = 1.2;
 
 export interface LiteVesselStats extends ThingStats {
-  /** Craft of the snapshot with a part nobody has given a look. */
+  /** Vessels of the snapshot of which nothing can be drawn. */
   notShown: number;
   /** Looks on their way. */
   building: number;
@@ -63,12 +64,20 @@ interface Craft {
   vesselId: string;
 }
 
+/** A thing that stands about, as a vessel of one craft: another one when something of it is otherwise. */
+interface Stands {
+  of: Pick<StandingSnapshot, 'parts' | 'channels'>;
+  vessel: VesselSnapshot;
+  posed: boolean;
+}
+
 const alike = (a: PartAnim, b: PartAnim): boolean =>
   Math.abs(a.nozzleTemp - b.nozzleTemp) < 5 && Math.abs(a.soot - b.soot) < 0.02 && Math.abs(a.frost - b.frost) < 0.02 && a.clamp === b.clamp && a.antenna === b.antenna && a.lamp === b.lamp;
 
 export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated: GeneratedLooks, drawer: ThingDrawer): LiteVessels {
   const history = new PartHistory();
   const crafts = new Map<string, Craft>();
+  const stands = new Map<string, Stands>();
   const epochs = new FrameEpochTracker();
   let ghosts: { vessel: VesselSnapshot; since: number; ut: number }[] = [];
   let lastUt = NaN;
@@ -79,6 +88,8 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
 
   /** What a part is drawn from: a generator of its own, or its form and the look over it. */
   const byForm = (def: PartDef): boolean => !!def.form && (def.look ? !('generator' in def.look.model) : !def.visual);
+  /** (A part of a later library, or one nobody has given a look: the rest of its craft is there without it.) */
+  const drawable = ({ def }: PartSnapshot): boolean => defs.parts[def] !== undefined && (defs.parts[def].visual !== null || byForm(defs.parts[def]));
 
   const make = (snapshot: SimSnapshot, vessel: VesselSnapshot, id: string, list: readonly PartSnapshot[], key: string, before: Craft | undefined): Craft | null => {
     const known = new Map(before?.entries.map((e) => [e.drawn.key, e]));
@@ -114,10 +125,12 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
     return { key, entries, vesselId: vessel.id, thing: { id, origin: v3.zero(), q: quat.identity(), centre: v3.zero(), radius: 1, parts: entries.map((e) => e.drawn), whole: complete ? { look: `vehicle:${vehicle}`, from: 2 } : null, tint: null, ground: '', fade: 1, inside: false } };
   };
 
-  /** The craft of a vessel as they are now. */
-  const update = (frame: FrameContext, vessel: VesselSnapshot, at: { originRelCam: Vec3; q: Quat }, elapsed: number, fade: number, out: DrawnThing[]): void => {
+  /** The craft of a vessel as they are now; false: one of them waits for something. `still`: all of it is as it was. */
+  const update = (frame: FrameContext, vessel: VesselSnapshot, at: { originRelCam: Vec3; q: Quat }, elapsed: number, fade: number, out: DrawnThing[], still = false): boolean => {
+    let whole = true;
     const lists = new Map<string, PartSnapshot[]>();
     for (const p of vessel.parts) {
+      if (!drawable(p)) continue;
       const id = craftIdOf(vessel, p);
       const list = lists.get(id);
       if (list) list.push(p);
@@ -126,17 +139,20 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
     for (const [id, list] of lists) {
       const key = list.map((p) => p.instanceId).join();
       let craft = crafts.get(id);
+      let same = still;
       if (!craft || craft.key !== key) {
+        same = false;
         const made = make(frame.snapshot, vessel, id, list, key, craft);
         if (!made) {
           stats.waiting++;
+          whole = false;
           continue;
         }
         crafts.set(id, (craft = made));
       }
       craft.vesselId = vessel.id;
-      place(craft, list, frame.realTime);
-      for (let i = 0; i < list.length; i++) {
+      if (!same) place(craft, list, frame.realTime);
+      for (let i = 0; i < list.length && !same; i++) {
         const e = craft.entries[i]!;
         if (e.visual && fade === 1) wearOn(e.anim, e.visual, list[i]!, vessel, e.engines, elapsed);
         pose(e, list[i]!, frame.realTime);
@@ -149,6 +165,22 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       out.push(thing);
       for (const e of craft.entries) shine(frame, thing, e);
     }
+    return whole;
+  };
+
+  /** What stands about and is no vessel, drawn as one. */
+  const standAbout = (frame: FrameContext, out: DrawnThing[]): void => {
+    const { snapshot } = frame;
+    const there = new Set<string>();
+    for (const t of snapshot.standing ?? []) {
+      const at = frame.vesselPose(t.craft);
+      if (!at) continue;
+      there.add(t.craft);
+      let s = stands.get(t.craft);
+      if (s?.of.parts !== t.parts || s.of.channels !== t.channels) stands.set(t.craft, (s = { of: t, vessel: asVessel(t), posed: false }));
+      s.posed = update(frame, s.vessel, at, 0, 1, out, s.posed);
+    }
+    for (const id of stands.keys()) if (!there.has(id)) stands.delete(id);
   };
 
   /** Where the parts stand in the axes of the first one. */
@@ -248,9 +280,10 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       for (const vessel of snapshot.vessels) {
         const at = frame.vesselPose(vessel.id);
         if (!at) continue;
-        if (!isPresentableVessel(defs, vessel) && vessel.parts.some((p) => !defs.parts[p.def] || (!defs.parts[p.def]!.visual && !byForm(defs.parts[p.def]!)))) stats.notShown++;
+        if (!isPresentableVessel(defs, vessel)) stats.notShown++;
         else update(frame, vessel, at, elapsed, 1, things);
       }
+      standAbout(frame, things);
       const there = new Set(things.map((t) => t.id));
       for (const g of ghosts) {
         const originRelCam = v3.sub(v3.addScaled(g.vessel.rRoot, g.vessel.vRoot, snapshot.ut - g.ut), frame.camera.positionRoot);
@@ -276,8 +309,18 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
     parts = now;
     const there = new Set(things.map((t) => t.id));
     for (const id of crafts.keys()) if (!there.has(id)) crafts.delete(id);
-    history.prune(snapshot, ghosts.map((g) => g.vessel));
+    history.prune(snapshot, [...ghosts, ...stands.values()].map((g) => g.vessel));
   }
+}
+
+function asVessel({ craft, vehicleId, parts, channels }: StandingSnapshot): VesselSnapshot {
+  return {
+    id: craft,
+    vehicleId,
+    situation: 'landed',
+    crafts: [{ id: craft, vehicleId, name: '', parent: null }],
+    parts: parts.map((p) => ({ ...p, craftId: craft, ...(channels[p.instanceId] && p.channels ? { channels: { names: p.channels.names, values: Float64Array.from(channels[p.instanceId]!) } } : {}) })),
+  } as unknown as VesselSnapshot;
 }
 
 /** A ball that holds all of the balls. */

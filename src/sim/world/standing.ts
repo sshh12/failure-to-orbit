@@ -72,8 +72,10 @@ export class Standing {
   private readonly roster: WorldRoster;
   private readonly kinds = new Map<string, Kind>();
   private readonly outOfSight = new Map<string, OutOfSight>();
-  /** The ground under one thing is on its way. */
-  private asking = false;
+  /** The body whose ground is nearest to the eye: what stands on the ground of another cannot be seen, and its ground may not be there to be asked. */
+  private under = '';
+  /** The ground under one thing is on its way, held under this name. */
+  private asking: string | null = null;
   /** When the ground under a thing could not be had. */
   private readonly noGround = new Map<string, number>();
   /** Since when a thing is at home, and since when one that was is said to be out. */
@@ -90,7 +92,7 @@ export class Standing {
     const { terrain } = deps;
     this.roster = new WorldRoster(deps.defs, {
       slot: deps.slot,
-      ground: (body, dir) => (terrain.residency(body, dir).complete ? terrain.heightAt(body, dir) : null),
+      ground: (body, dir) => (body === this.under && terrain.residency(body, dir).complete ? terrain.heightAt(body, dir) : null),
       settlement: () => null,
     });
   }
@@ -129,6 +131,11 @@ export class Standing {
     if (!eye || this.roster.entries.length === 0) return NOTHING;
     const out: StandingSnapshot[] = [];
     const bodies: Look['bodies'] = new Map(s.bodies.map((b) => [b.id, { b, eye: quat.rotateInv(b.qFixedToRoot, v3.sub(eye, b.rRoot)) }]));
+    let nearest = Infinity;
+    for (const [id, body] of bodies) {
+      const height = v3.len(body.eye) - (this.deps.defs.bodies[id]?.radius ?? -Infinity);
+      if (height < nearest) [this.under, nearest] = [id, height];
+    }
     const crafts: Look['crafts'] = new Map(s.vessels.flatMap((v) => v.crafts.map((c) => [c.id, { body: v.bodyId, p: v.rRoot, q: v.q, parts: v.parts }])));
     const vessels = new Set(crafts.keys());
     const look: Look = { tick, bodies, crafts };
@@ -173,7 +180,7 @@ export class Standing {
       if (!this.home.has(key)) this.home.set(key, tick);
       return true;
     }
-    // (One that was at home for a moment only was so because the server had not said yet where it is: a line that has just come back.)
+    // (One that was at home for a moment only was so because the server had not said yet where it is: a page that has just opened.)
     const since = this.home.get(key);
     if (since !== undefined && !lately(since, tick, TAKEN)) this.taken.set(key, tick);
     this.home.delete(key);
@@ -205,14 +212,23 @@ export class Standing {
   /** The ground under one thing, for as long as it takes to say where the thing stands. */
   private ask(entry: string, k: number, body: string, dir: Vec3, tick: number): void {
     const slot = `standing/${entry}/${k}`;
-    this.asking = true;
+    this.asking = slot;
     const over = (ok: boolean): void => {
+      if (this.asking !== slot) return;
       const stands = ok && this.roster.homeInBody(entry, k, tick) !== null;
       this.deps.terrain.release(slot);
-      this.asking = false;
+      this.asking = null;
+      // (While the clock is held the next look is at the same moment.)
+      this.last = null;
       if (!stands) this.noGround.set(`${entry}/${k}`, tick);
     };
     this.deps.terrain.loadDisc(body, dir, GROUND, slot).then((r) => over(r.ok), () => over(false));
+  }
+
+  /** Nobody looks any more: ground that is on its way is let go of. */
+  dispose(): void {
+    if (this.asking !== null) this.deps.terrain.release(this.asking);
+    this.asking = null;
   }
 
   private kindOf(vehicle: string): Kind {

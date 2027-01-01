@@ -15,6 +15,7 @@ import { MeshBuilder, unifyMaterials, type BuiltMesh } from '../geom/builder';
 import { paintedAs } from '../../shared/paint';
 import { makeLook } from '../kit/make';
 import { isPane } from '../materials';
+import { closeRooms } from '../rooms';
 import type { PartModel, PartVisual, PoseOpts } from './types';
 
 const LEVELS = [0, 1, 2, 3] as const;
@@ -30,6 +31,10 @@ const ROOM_LEVEL = 1;
 
 const HERE: PoseOpts = {};
 const PANE: PoseOpts = { pane: true, castShadow: false };
+const MOVED: PoseOpts = { ...HERE, moved: true };
+const MOVED_PANE: PoseOpts = { ...PANE, moved: true };
+/** Nearer than this to where it is at rest a piece is there, m and half radians. */
+const AT_REST = 1e-3;
 
 /** The solids of a form as pieces of a look. */
 function solidPieces(form: FormDef): LookPiece[] {
@@ -122,10 +127,11 @@ function radiusOf(form: FormDef, meshes: readonly { joint: string | null; mesh: 
 const offAt = (level: number, radius: number): number => (level === 0 ? 0 : (LEVEL_ERROR_PIXELS / LEVEL_PIXELS[level - 1]!) * 2 * radius);
 
 function modelsOf(def: PartDef, form: FormDef, kit: readonly LookPiece[]): Record<string, PartModel> {
+  const shut = closeRooms(form);
   const chains = new Map<string, { piece: NonNullable<PartModel['piece']>; levels: { level: number; mesh: BuiltMesh }[] }>();
   let radius = LEAST_RADIUS;
   for (const level of LEVELS) {
-    const made = makeLook(kit, level, def.id);
+    const made = makeLook(kit, level, def.id, true);
     if (level === 0) radius = Math.max(LEAST_RADIUS, radiusOf(form, made));
     for (const { joint, zone, mesh } of made) {
       if (zone !== null && level > ROOM_LEVEL) continue;
@@ -133,6 +139,7 @@ function modelsOf(def: PartDef, form: FormDef, kit: readonly LookPiece[]): Recor
         // (Glass that is all in a room is no window of it: it is the cover of a lamp.)
         const of = facesOf(mesh, (id) => (zone === null && isPane(id)) === pane);
         if (!of) continue;
+        shut?.(of, joint, zone);
         const name = `${joint ?? ''}|${zone ?? ''}${pane ? '|pane' : ''}`;
         let chain = chains.get(name);
         if (!chain) chains.set(name, (chain = { piece: { joint, zone, pane }, levels: [] }));
@@ -173,6 +180,7 @@ export function kitPart(def: PartDef, form: FormDef): PartVisual {
   // (A pane is looked through wherever it is: the sight before a pilot's eyes too.)
   const kit = (model && 'kit' in model ? model.kit : solidPieces(form)).map((p) => (p.piece === 'pane' ? { ...p, zone: null } : p));
   const at = { p: v3.zero(), q: quat.identity() };
+  const rest = new Map(form.joints.map((j) => [j.id, jointPose(form, j.id, null, { p: v3.zero(), q: quat.identity() })]));
   const visual: PartVisual = {
     // (Without its geometry a look has no meshes to name: how it moves is asked of the models that came from the worker.)
     models: MeshBuilder.hollow ? {} : modelsOf(def, form, kit),
@@ -180,18 +188,22 @@ export function kitPart(def: PartDef, form: FormDef): PartVisual {
       let joint: string | null = null;
       let p: Vec3Tuple | null = null;
       let q: QuatTuple | null = null;
+      let moved = false;
       for (const name in visual.models) {
         const { piece } = visual.models[name]!;
         if (piece!.joint !== joint) {
           joint = piece!.joint;
+          moved = false;
           if (joint === null) p = q = null;
           else {
             jointPose(form, joint, channels ?? null, at);
             p = [at.p.x, at.p.y, at.p.z];
             q = [at.q.x, at.q.y, at.q.z, at.q.w];
+            const home = rest.get(joint)!;
+            moved = v3.dist(at.p, home.p) > AT_REST || Math.hypot(at.q.x - home.q.x, at.q.y - home.q.y, at.q.z - home.q.z, at.q.w - home.q.w) > AT_REST;
           }
         }
-        emit(name, p, q, piece!.pane ? PANE : HERE);
+        emit(name, p, q, piece!.pane ? (moved ? MOVED_PANE : PANE) : moved ? MOVED : HERE);
       }
     },
   };

@@ -1,7 +1,7 @@
 /**
  * The vehicle's and the site's geometry built off the main thread (src/render/vehicle/modelBuild.ts,
- * modelWorker.ts; cold-start, the lead's word for item 2b): for EVERY part of every presentable vehicle and
- * EVERY structure of every pad,
+ * modelWorker.ts; cold-start, the lead's word for item 2b): for EVERY part of every presentable vehicle,
+ * EVERY structure of every pad and every outfit that people wear,
  *
  *   - what crosses from the worker is THE SAME BYTES as the generator's models on the spot (every LOD's arrays;
  *     everything else of a model field for field), and every array of the message is handed over, none copied;
@@ -20,8 +20,12 @@ import type { ModuleState } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { padsOf } from '@/core/defs/sites';
+import { PIECES } from '@/render/shared/human';
+import { WARDROBE } from '@/render/shared/outfits';
 import { generatePart, generateStructure, NEUTRAL_ANIM, type PartAnim, type PartVisual, type PoseInput } from '@/render/vehicle';
+import { isPane } from '@/render/vehicle/materials';
 import { buildModels, hollowPart, hollowStructure, modelsTransfer, type BuiltModels, type ModelRequest } from '@/render/vehicle/modelBuild';
+import { outfitModels, type PersonModel } from '@/render/vehicle/outfitModels';
 import { LEVEL_GROUND } from '@/render/vehicle/site/survey';
 import type { SiteState } from '@/render/vehicle/site/types';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
@@ -102,6 +106,48 @@ describe("the worker's models", () => {
     expect(structures.length).toBeGreaterThan(10);
     console.log(`the site: ${structures.length} structures, ${arrays} arrays, ${(bytes / 1e6).toFixed(1)} MB: the worker's are the bytes generated on the spot`);
   }, 120_000);
+});
+
+describe('the people of the worker', () => {
+  const outfits = new Map([WARDROBE.clothes, WARDROBE.other, ...WARDROBE.suits.values()].map((o) => [o.id, o]));
+
+  it('are whole at every level, whatever they wear, and a limb on the left is the one on the right', () => {
+    for (const [outfit, { faces }] of outfits) {
+      const got = cross(buildModels(crossedDefs, { kind: 'person', outfit, open: false })) as Record<string, PersonModel>;
+      expectSameModels(got, outfitModels(outfit, false), outfit);
+      const models = Object.values(got);
+      for (const level of [0, 1, 2, 3]) {
+        const there = new Set(models.filter((m) => m.levels.includes(level)).map((m) => m.person.piece));
+        // (Far off the hands are the ends of the arms. Without a suit there is nothing to carry on the back.)
+        for (const piece of PIECES) if (!(piece === 'pack' && outfit === WARDROBE.clothes.id) && !(level === 3 && piece.startsWith('hand'))) expect(there, `${outfit}, level ${level}`).toContain(piece);
+      }
+      expect(got['bootL|plain']!.same).toEqual(got['bootR|plain']!.same);
+      expect(got['bootL|plain']!.same).not.toEqual(got['shinL|cloth']?.same ?? got['shinL|plain']!.same);
+      // Whoever has the visor up has a face behind it, near by.
+      const head = Object.values(buildModels(crossedDefs, { kind: 'person', outfit, open: true })) as PersonModel[];
+      expect(new Set(head.map((m) => m.person.piece))).toEqual(new Set(['head']));
+      expect(head.find((m) => m.person.dye === 'skin')!.levels.slice(0, 2)).toEqual([0, 1]);
+      expect(head.flatMap((m) => m.materials.map((x) => x.name))).toContain(faces.skin);
+    }
+  });
+
+  it('look out through a clear visor, not from behind a mirror', () => {
+    for (const [outfit, { faces }] of outfits) {
+      for (const open of [false, true]) {
+        const head = (Object.values(buildModels(crossedDefs, { kind: 'person', outfit, open })) as PersonModel[]).filter((m) => m.person.piece === 'head');
+        const near = (level: number): Set<string> => new Set(head.flatMap(({ levels, lods, materials }) => (levels.includes(level) ? lods[levels.indexOf(level)]!.groups.map((g) => materials[g.material]!.name) : [])));
+        for (const level of [0, 1]) {
+          // Whoever shows a face has no pane before it, and whoever shows none has a visor.
+          const seen = near(level), face = seen.has(faces.skin!);
+          expect([face || !open, face ? [...seen].filter(isPane) : seen.has(faces.visor!)], `${outfit}, level ${level}`).toEqual([true, face ? [] : true]);
+        }
+      }
+    }
+  });
+
+  it('are not to be had in an outfit nobody has described', () => {
+    expect(() => buildModels(crossedDefs, { kind: 'person', outfit: 'nothing', open: false })).toThrow('nothing');
+  });
 });
 
 describe("the worker's own file", () => {
