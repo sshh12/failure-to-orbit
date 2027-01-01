@@ -299,7 +299,7 @@ export class NearSet extends FarSet {
   private partDrawn(ref: Extract<FrameRef, { kind: 'part' }>): Drawn | null {
     const t = this.carrierOf(ref);
     const m = t === null ? null : this.drawnMotion(t);
-    const state = m === null ? null : partFrame(t!.object!.vessel, ref, m);
+    const state = m === null ? null : partFrame(t!.object!.vessel, ref, m, this.places.tick);
     return state === null ? null : { bodyId: t!.bodyId!, state };
   }
 
@@ -310,7 +310,7 @@ export class NearSet extends FarSet {
     this.deep++;
     try {
       const m = this.trueAt(t, tick);
-      return m === null ? null : partFrame(t.object!.vessel, ref as Extract<FrameRef, { kind: 'part' }>, m);
+      return m === null ? null : partFrame(t.object!.vessel, ref as Extract<FrameRef, { kind: 'part' }>, m, tick);
     } finally {
       this.deep--;
     }

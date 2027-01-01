@@ -8,6 +8,7 @@ import { MAX_DOCUMENT_PART_BYTES, type DocumentMessage, type WantMessage } from 
 import { shownValues } from '@/sim/modules/document';
 import { revisionOf, seenIn, seenOf, type StructureDoc } from '@/sim/settlement/structure';
 import { assembleVessel, type Vessel } from '@/sim/vessel';
+import { loadUnderWay } from '@/sim/vessel/branch';
 
 export type WantedKind = WantMessage['docs'][number]['kind'];
 
@@ -35,6 +36,7 @@ export interface Resting {
 interface Looked {
   parts: readonly { id: string; parent: number }[];
   set: string;
+  loads: string;
   built: Built;
 }
 
@@ -74,9 +76,11 @@ export class Structures {
     if (v.parts.length === 0) return null;
     const was = this.flying.get(v);
     const set = settingOf(v);
-    if (was !== undefined && was.set === set && was.parts.length === v.parts.length && v.parts.every((p, i) => p.instanceId === was.parts[i]!.id && p.parent === was.parts[i]!.parent)) return was.built;
+    // (One that a joint has on its way is told where it was until it has arrived: not anew at every step of it.)
+    const loads = was !== undefined && loadUnderWay(v) ? was.loads : loadsOf(v);
+    if (was !== undefined && was.set === set && was.loads === loads && was.parts.length === v.parts.length && v.parts.every((p, i) => p.instanceId === was.parts[i]!.id && p.parent === was.parts[i]!.parent)) return was.built;
     const built = this.built(v.id, seenOf(v, this.defs));
-    this.flying.set(v, { parts: v.parts.map((p) => ({ id: p.instanceId, parent: p.parent })), set, built });
+    this.flying.set(v, { parts: v.parts.map((p) => ({ id: p.instanceId, parent: p.parent })), set, loads, built });
     return built;
   }
 
@@ -106,6 +110,9 @@ function settingOf(v: Vessel): string {
   for (const p of v.parts) set += `${shownValues(p)}${p.command === null ? '' : p.command.crew.map((s) => `${s.seat}:${s.name}`).join()}|`;
   return set;
 }
+
+/** Where what its latches hold stands in a vessel. */
+const loadsOf = (v: Vessel): string => v.links.flatMap(({ b, join }) => (join === 'latch' ? [JSON.stringify([v.parts[b]!.pos, v.parts[b]!.rot])] : [])).join();
 
 // ------------------------------------------------------------------------------------------------ on their way
 

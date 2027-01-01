@@ -566,7 +566,7 @@ const asItIs = (yard: Yard): Drawing => ({
   tick: () => yard.island.tick,
   part(ref) {
     const { vessel } = yard.island.member('lander')!;
-    const state = partFrame(vessel, ref, { p: vessel.r, q: vessel.q, v: vessel.v, w: vessel.w });
+    const state = partFrame(vessel, ref, { p: vessel.r, q: vessel.q, v: vessel.v, w: vessel.w }, yard.island.tick);
     return state && { bodyId: yard.h.moon, state };
   },
   vessels() {

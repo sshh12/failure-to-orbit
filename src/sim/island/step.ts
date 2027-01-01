@@ -20,6 +20,7 @@ import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
+import { watchJoints } from './drives';
 import { IslandEnv } from './environment';
 import { blows, fixturesNear } from './fixtures';
 import { groundReady, terrainWork } from './ground';
@@ -395,6 +396,7 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
 /** Control-tick cadence, after the step: people, who go by what every vessel has done since; the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
 export function upkeep(island: IslandImpl): void {
   stepPersons(island);
+  watchJoints(island);
   checkFloor(island);
   fixturesNear(island);
   checkSoiIntegrated(island);

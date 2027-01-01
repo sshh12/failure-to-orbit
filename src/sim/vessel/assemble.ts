@@ -9,10 +9,11 @@ import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type LendPolicy } from '@/core/contracts/net';
 import type { LaunchBuild } from '@/core/defs/loads';
 import { childPose, parentsFirst, within } from '@/core/defs/placement';
-import { fittingFaces } from '@/core/defs/sockets';
+import { facesFit, facesOf, fittingFaces } from '@/core/defs/sockets';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { INITIAL_PART_TEMP, type CraftRuntime, type PartRuntime, type Vessel } from './types';
+import { closeLatch, linkOfLatch, takeHold } from './branch';
 import { assemblyId, assertIssuedId, assertLaunchName, type CraftIdSource } from './ids';
 import { createModuleRt, createModuleState, placeModules } from '../modules';
 import { copyState } from '../modules/fields';
@@ -307,6 +308,13 @@ export function buildLaunch(defs: DefLibrary, launch: LaunchBuild, identity: Cra
     const [pa, pb] = [partOf(a), partOf(b)];
     const face = fittingFaces(vessel.parts[pa]!.def, vessel.parts[pb]!.def)!.a.out;
     vessel.links.push({ a: pa, b: pb, roll: linkRoll(vessel.parts[pa]!, vessel.parts[pb]!, quat.rotate(vessel.parts[pa]!.rot, face)), join, gap: 0 });
+    if (join !== 'latch') continue;
+    // (What holds it lets it go again: the latch of that part that takes such a load.)
+    const { modules } = vessel.parts[pa]!.def;
+    const m = modules.findIndex((d) => d.type === 'latch' && facesOf(vessel.parts[pb]!.def).some((f) => facesFit({ cls: d.cls, mates: [] }, f)));
+    if (m < 0) continue;
+    closeLatch(vessel, pa, m, pb, 0);
+    takeHold(vessel, pa, m, linkOfLatch(vessel, pa, m), 0);
   }
   vessel.id = assemblyId(vessel.crafts[0]!.craftId, vessel.crafts[1]!.craftId, identity.joinedTick ?? 0);
   invalidateStructure(vessel);

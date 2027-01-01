@@ -1,12 +1,12 @@
 /** A TOWN MADE READY FOR ITS STATE, FROM ITS DOCUMENT: the server keeps the state by it, and a page reads by the same what the server said. */
 import type { PartKey } from '@/core/contracts/ids';
 import type { SettlementDoc } from '@/core/contracts/settlement';
+import { ROOM_AIR } from '@/core/form/air';
 import { drivePose, driveTime } from '@/core/form/drive';
 import { RAD } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import type { BodyFrames } from '../island/frames';
-import { ROOM_AIR } from '../person/zones';
 import { assemblyOf, standing, type Makers, type Standing } from './build';
 import { makeTown, siteDaylight, type Town } from './state';
 

@@ -22,6 +22,10 @@
     { "type": "drive", "id": "jack-a-l", "joint": "jack.a-l", "rate": 0.12, "soft": 0.4, "load": 40000 },
     { "type": "drive", "id": "jack-a-r", "joint": "jack.a-r", "rate": 0.12, "soft": 0.4, "load": 40000 },
     { "type": "drive", "id": "jack-b-l", "joint": "jack.b-l", "rate": 0.12, "soft": 0.4, "load": 40000 },
-    { "type": "drive", "id": "jack-b-r", "joint": "jack.b-r", "rate": 0.12, "soft": 0.4, "load": 40000 }
+    { "type": "drive", "id": "jack-b-r", "joint": "jack.b-r", "rate": 0.12, "soft": 0.4, "load": 40000 },
+    { "type": "pad", "id": "pad-a-l", "at": "jack.a-l", "out": [0.3, 1.35], "crash": 4 },
+    { "type": "pad", "id": "pad-a-r", "at": "jack.a-r", "out": [0.3, 1.35], "crash": 4 },
+    { "type": "pad", "id": "pad-b-l", "at": "jack.b-l", "out": [0.3, 1.35], "crash": 4 },
+    { "type": "pad", "id": "pad-b-r", "at": "jack.b-r", "out": [0.3, 1.35], "crash": 4 }
   ]
 }

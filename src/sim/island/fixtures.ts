@@ -223,7 +223,7 @@ export interface Near {
 
 const radiusOf = (v: Vessel): number => Math.max(collidersOf(v).radius, structureOf(v).boundingRadius);
 
-function groundAt(island: IslandImpl, env: IslandEnv): Ground {
+export function groundAt(island: IslandImpl, env: IslandEnv): Ground {
   let g = island.standing;
   if (g === null || g.now.tick !== island.tick || g.fixtures !== island.fixtures || g.bodyId !== island.bodyId) {
     const solids = island.fixtures.flatMap((f) => solidIn(f) ?? []);
