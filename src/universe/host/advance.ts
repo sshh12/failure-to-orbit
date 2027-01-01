@@ -169,7 +169,12 @@ export function railsAdvance(host: HostImpl, h: HostedIsland, far: FarSet, landi
   // the Armed tier's schedule as far as it was asked to; a replay must ask the same. Under the cut the row says where it began
   // (`from`): landings the rule implies may stand between it and the row before.
   if (!implied) writeRow(host, h, 'advance', h.island.tick, h.island.canonicalCut ? { to: landing, from } : { to: landing }, false);
-  if (h.island.tick === from) return null;
+  if (h.island.tick === from) {
+    // (What was due here is done all the same, and is told: who sat down in this tick would hear nothing of it.)
+    absorb(host, h, report);
+    settle(host);
+    return null;
+  }
   far.advanceTo(h.island.tick);
   afterAdvance(host, h, report, true, implied);
   return report;

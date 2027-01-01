@@ -230,3 +230,23 @@ it('a seat the server does not give leaves one standing, with the reason and wit
   expect(v3.dist(groundOf(g.shown, themselves(g.shown)), stood)).toBeGreaterThan(0.5);
   bob.session.dispose();
 }, 120_000);
+
+it('a press for the seat counts at whatever moment it comes, also of somebody who has just begun to walk', async () => {
+  const { g, world } = await come();
+  await g.walkTo(0);
+  const { session } = g.bot;
+  const sits = g.shown.viewer!.offers.find((o) => o.verb === 'sit')!;
+  const press = (verb: string): void => void session.act('use', { kind: 'use', key: sits.key, verb, item: sits.item });
+  const missed: string[] = [];
+  for (let frame = 0; frame < 12 && missed.length === 0; frame++) {
+    await world.run(1 + frame / 60);
+    g.page.hold('KeyW', true);
+    press('sit');
+    await world.run(5, () => themselves(g.shown).mode === 'station');
+    g.page.hold('KeyW', false);
+    if (themselves(g.shown).mode !== 'station') missed.push(`${frame} frames on`);
+    press('leave');
+    await world.run(5, () => themselves(g.shown).mode === 'stand');
+  }
+  expect(missed).toEqual([]);
+}, 180_000);
