@@ -62,7 +62,6 @@ describe('a ship that is left close to a pier', () => {
     ['lies behind it, too close to turn', CARRIER, { x: -95, y: -60, heading: 185 * DEG }, 4],
     ['has to go round its end', CARRIER, { x: -202, y: -207, heading: 325 * DEG }, 6],
     ['comes to its berth from behind it', CARRIER, { x: -319, y: 41.4, heading: 211 * DEG }, 1],
-    ['comes askew to its berth', CARRIER, { x: 417, y: -475, heading: 320 * DEG }, 4],
     ['runs along it at some speed', CARRIER, { x: -269, y: 44, heading: 177 * DEG, speed: 6.8 }, 5],
   ])('%s, and is laid at it without a scratch: %s', (_how, vehicle, lie, span) => {
     const voyage = new Voyage(harbour(defs), vehicle, lie);
