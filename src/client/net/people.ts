@@ -71,6 +71,7 @@ interface Stance {
   v: Vec3;
   heading: number;
   pitch: number;
+  /** As a pose of the picture has it: x ahead. */
   q: Quat | null;
   /** Null: they are in none, or it was not said yet in which. */
   seat: Seat | null;
@@ -116,6 +117,8 @@ export interface PeopleHost {
 
 const PLACE = { p: v3.zero(), q: quat.identity() };
 /** `b` in the axes of `a`. */
+/** An attitude of somebody afloat (x right, y ahead) as the picture has it (x ahead, y left). */
+const aheadIsX = (q: Quat | null): Quat | null => q && quat.mul(q, quat.fromAxisAngle(v3.unitZ(), Math.PI / 2));
 const inside = (a: Pose, b: Pose): Pose => ({ p: quat.rotateInv(a.q, v3.sub(b.p, a.p)), q: quat.mul(quat.conj(a.q), b.q) });
 const still = (p: Vec3, q: Quat): { p: Vec3; q: Quat; v: Vec3; w: Vec3 } => ({ p, q, v: v3.zero(), w: v3.zero() });
 const stateOf = ({ p, q }: Pose): FrameState => ({ o: p, r: q, v: v3.zero(), w: v3.zero() });
@@ -176,7 +179,7 @@ export class PeopleSeen {
       if (now !== null && newest !== undefined && moves(newest)) one.delay.note((now - newest.presence) / STEPS_PER_SECOND, this.h.now());
       const mode = PERSON_MODES[s.mode]!;
       const p = s.p === null ? v3.zero() : v3.add(this.h.table.anchor(s.frame) ?? v3.zero(), s.p);
-      mark(one, { presence: m.presence, ref, mode, flags: s.flags, p, v: s.v ?? v3.zero(), heading: s.heading, pitch: s.pitch, q: s.q, seat: mode === 'station' ? one.seat : null });
+      mark(one, { presence: m.presence, ref, mode, flags: s.flags, p, v: s.v ?? v3.zero(), heading: s.heading, pitch: s.pitch, q: aheadIsX(s.q), seat: mode === 'station' ? one.seat : null });
     }
   }
 
@@ -185,7 +188,7 @@ export class PeopleSeen {
     const one = this.all.get(person.id);
     if (one === undefined || person.mode === 'station') return;
     const { frame: ref, mode, body, p, pitch, q } = person;
-    mark(one, { presence, ref, mode, flags: flagsOf(body), p, v: v3.zero(), heading: headingOf(person), pitch, q, seat: null });
+    mark(one, { presence, ref, mode, flags: flagsOf(body), p, v: v3.zero(), heading: headingOf(person), pitch, q: aheadIsX(q), seat: null });
   }
 
   private op({ slot, tick, body }: PersonOpMessage): void {
@@ -198,8 +201,8 @@ export class PeopleSeen {
       mark(one, { presence, ref: o.frame, mode, flags: last?.flags ?? 0, p: o.p, v, heading: last?.heading ?? 0, pitch: last?.pitch ?? 0, q: null, seat: null });
     switch (body.op) {
       case 'frame':
-        // (Who is in a seat goes where it goes.)
-        if (last?.mode !== 'station') put(body, last?.mode ?? 'stand', body.v);
+        // (Who is in a seat goes where it goes. And how somebody afloat is turned the next sample says, and this does not.)
+        if (last?.mode !== 'station' && (last?.q ?? null) === null) put(body, last?.mode ?? 'stand', body.v);
         return;
       case 'station': {
         const ref: PartRef = { kind: 'part', craft: body.key.craft, part: body.key.part };
@@ -292,6 +295,8 @@ export class PeopleSeen {
     if (b === undefined) return { ...a, p: v3.addScaled(a.p, a.v, Math.min(ONWARD, at - a.presence) / STEPS_PER_SECOND), v: at - a.presence > ONWARD ? v3.zero() : a.v };
     if (a.mode === 'station') return a;
     if (b.mode === 'station') return { ...a, v: v3.zero() };
+    // (A place on the feet is told by the soles and one afloat by the hips: there is no way from the one to the other.)
+    if ((a.q === null) !== (b.q === null)) return { ...a, p: v3.addScaled(a.p, a.v, (at - a.presence) / STEPS_PER_SECOND) };
     const from = this.into(a, b, clock);
     // (Nobody knows where the two frames were: they are in the first until they are in the second.)
     if (from === null) return a;
@@ -388,7 +393,7 @@ function mark(one: One, m: Mark): void {
 function along(a: Mark, b: Mark, at: number): Stance {
   const u = (at - a.presence) / (b.presence - a.presence);
   const turned = (((b.heading - a.heading + TURN / 2) % TURN) + TURN) % TURN - TURN / 2;
-  const looks = { heading: a.heading + u * turned, pitch: a.pitch + u * (b.pitch - a.pitch), q: a.q !== null && b.q !== null ? quat.slerp(a.q, b.q, u) : b.q, seat: null };
+  const looks = { heading: a.heading + u * turned, pitch: a.pitch + u * (b.pitch - a.pitch), q: a.q && b.q && quat.slerp(a.q, b.q, u), seat: null };
   const { ref } = b;
   const { mode, flags } = a;
   const fast = Math.max(Math.abs(b.v.x), Math.abs(b.v.y), Math.abs(b.v.z)) >= HELD;
