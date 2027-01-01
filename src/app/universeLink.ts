@@ -29,11 +29,14 @@ import { otherGround } from '@/client/ground';
 import type { PlanningProvider } from '@/client/planning';
 import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, SeatResult, Store, Subscriptions, UniverseCommands } from '@/core/contracts/session';
+import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { flyableShips } from '@/core/crews';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
+import type { Vessel } from '@/sim/vessel';
 import type { FlightEnd, IdentityHost } from '@/shell';
 import { CALLSIGN_WORDS, callsignProblem, suggestCallsign } from './callsign';
 
@@ -76,6 +79,14 @@ export interface FlightParts {
   planner?(): PlanningProvider;
 }
 
+/** The ship the player sits in, with the craft of it they have the controls of: as the page flies it, at its tick. */
+export interface Aboard {
+  vessel: Vessel;
+  craft: CraftId;
+  env: VesselEnvironment;
+  tick: number;
+}
+
 export interface UniverseLink {
   readonly stores: ClientStores;
   readonly universe: UniverseCommands;
@@ -104,6 +115,8 @@ export interface UniverseLink {
   /** Take the account back from the tab or device that flies it. */
   takeBack(): void;
   setHidden(hidden: boolean): void;
+  /** Null: they have no controls in hand. */
+  aboard(): Aboard | null;
   /** The network session itself; null while the page has no account, no server or nothing to fly with yet. */
   readonly session: NetSession | null;
   dispose(): void;
@@ -559,8 +572,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   };
   const orders: Orders = {
     goals: stores.goals,
+    plans: stores.plans,
     upNow: () => line?.orders.upNow() ?? null,
-    goal: async (ask) => live().orders.goal(ask),
+    goal: async (ask, found) => live().orders.goal(ask, found),
     settle: async (settlement, op) => live().orders.settle(settlement, op),
   };
 
@@ -579,6 +593,14 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     get session() {
       return net;
+    },
+    aboard() {
+      if (net?.seatState.kind !== 'seated') return null;
+      const { island } = net;
+      const seat = island.seatOf(net.link.accountId);
+      const vessel = seat && island.member(seat.vesselId)?.vessel;
+      const env = seat && island.environmentOf(seat.vesselId);
+      return vessel && env && seat.craftId !== null && seat.profile !== null ? { vessel, craft: seat.craftId, env, tick: island.tick } : null;
     },
     async flightReady(parts) {
       const { NetSession: make } = await import('@/client/net/netSession');

@@ -38,6 +38,7 @@ function serverOf(fate: (slot: string, nth: number, again: boolean) => Fate, { n
   const page: Page = {
     orders: {
       goals: stores.goals,
+      plans: stores.plans,
       upNow: () => now * 1000,
       settle: () => Promise.resolve({ ok: true, founded: 'town' }),
       goal: (ask) => {

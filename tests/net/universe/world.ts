@@ -127,6 +127,7 @@ export class World implements Page {
 
   readonly orders: Orders = {
     goals: this.stores.goals,
+    plans: this.stores.plans,
     upNow: () => this.u.up,
     goal: (ask) => this.asks((cmdId) => ({ type: 'goal', cmdId, ask })),
     settle: (settlement, op) => this.asks((cmdId) => ({ type: 'manage', cmdId, ask: { kind: 'settlement', settlement, op } })),

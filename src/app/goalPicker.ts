@@ -1,22 +1,23 @@
 /**
  * WHERE TO, AND WHO FLIES THERE. What the player may pick, the plan for what they picked with its odds, and the card of the step under way
- * while Auto flies it, while they are led along it, or once they have taken the ship. The goals themselves are the session's: this asks for
- * them in the words of the wire and shows what comes back, and never says that something flies before the session does.
+ * while Auto flies it, while they are led along it, or once they have taken the ship. The goals themselves are kept elsewhere (goalPorts.ts):
+ * this asks for them and shows what comes back, and never says that something flies before it was told so.
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
-import type { FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
+import type { CraftId, GoalId } from '@/core/contracts/ids';
+import type { FlightPlan, Goal, GoalRecord } from '@/core/contracts/plan';
 import { floorOf, lowOf } from '@/plan/body';
 import { NO_RETURN } from '@/plan/flyer';
 import { oddsText, span, speed } from '@/plan/say';
-import { type Planner, practiceGoals } from '@/session/practiceGoal';
+import type { Planner } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
 import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
-import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
+import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type GoalView, type LegView, type StepAct, type StepView } from '@/ui/goal';
 import { axisKeyOf, keyOf, keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
+import { type GoalPort, isOver, type NoWay, practicePort, serverPort, type TakeBack, type Way } from './goalPorts';
 import { goalText, onPicture, placeBelow, pointedAt, type Spot, spotUnder } from './goalTargets';
 import { Guide } from './guide';
-import { createPlanner } from './planner';
 
 export interface GoalPicker {
   /** The one button of all this; null: nothing here could be flown. */
@@ -38,8 +39,7 @@ export interface GoalPicker {
   giveWay(): void;
   input(f: GameFrame): void;
   hands(controls: ControlInputs): ControlInputs;
-  /** `here`: the flight on the page is the one the goals are of. */
-  frame(f: GameFrame, here: boolean): void;
+  frame(f: GameFrame): void;
   stop(): void;
 }
 
@@ -47,14 +47,13 @@ export interface GoalPicker {
 interface Choice {
   goal: Goal;
   title: string;
-  answer: PlanAnswer | null;
+  answer: Way | null;
   /** Auto was pressed for something that hardly succeeds. */
   sure: boolean;
 }
 
-/** Frames between two looks at what there is to pick, and before a plan is made: "Working out the way" is on the glass by then. */
+/** Frames between two looks at what there is to pick. */
 const LOOKS = 10;
-const PAINTED = 2;
 /** Below these odds Auto is pressed twice. */
 const HARDLY = 0.05;
 /** A second press counts for this long, and what was done stands this long, ms. */
@@ -67,7 +66,8 @@ const WORKING = 'Working out the way';
 /** Who presses the round button again this soon, ms, has pressed it once: it says something else by then. */
 const HURRY_MS = 600;
 
-const text = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+/** Of the goals that are over so many are listed. */
+const OVER = 3;
 
 /** One press of a stepper, km: a tenth, in round numbers. */
 function stepOf(km: number): number {
@@ -81,94 +81,43 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   let frames = 0;
   let now = 0;
 
-  // ---------------------------------------------------------------------------------------------- plans, one a frame
-  let cmd = 0;
-  const beside = planner === undefined ? createPlanner(defs) : null;
-  const makes: Planner = (...ask) => {
-    const answer = (planner ?? beside!.plan)(...ask);
-    // (Two may come between two frames, and the session keeps the last one only.)
-    const read = (): void => void setTimeout(settle);
-    if (answer instanceof Promise) answer.then(read, read);
-    return answer;
-  };
-  /** A plan that is only looked at is made once its card is on the glass, for it may take longer than a frame, and one after another. */
-  let later = false;
-  let looking = false;
-  let queue: { cmd: number; at: number; run(): Promise<void> }[] = [];
-  const waiting = new Map<number, (answer: PlanAnswer) => void>();
-  const goals = practiceGoals(g.home, (...ask) => {
-    if (!later) return makes(...ask);
-    return new Promise((resolve, reject) => {
-      const run = async (): Promise<void> => {
-        try {
-          resolve(await makes(...ask));
-        } catch (e) {
-          reject(e as Error);
-        }
-      };
-      queue.push({ cmd, at: frames, run });
-    });
-  });
-  if (goals === null) return null;
-  const port = goals;
-
-  let read: typeof port.plan = null;
+  const practice = practicePort(g, planner);
+  const server = g.link ? serverPort(g, g.link) : null;
+  /** Who keeps the goals of the flight on the page. */
+  let port: GoalPort;
+  const first = practice ?? server;
+  if (first === null) return null;
+  port = first;
+  const keeper = (): GoalPort | null => (g.sim.active === g.home ? practice : server);
   /** The plan that is flown, whose it is, and the leg of it. */
-  let flown: { id: string; plan: FlightPlan; leg: number } | null = null;
-  const settle = (): void => {
-    const news = port.plan;
-    if (news === null || news === read) return;
-    read = news;
-    if (news.goal !== null && news.answer.ok) flown = { id: news.goal, plan: news.answer.plan, leg: 0 };
-    const take = news.cmdId === null ? undefined : waiting.get(news.cmdId);
-    if (news.cmdId !== null) waiting.delete(news.cmdId);
-    take?.(news.answer);
-  };
-  const ask = (what: Parameters<typeof port.ask>[0], take: (answer: PlanAnswer) => void): number => {
-    const id = ++cmd;
-    waiting.set(id, take);
-    const said = port.ask(what, id);
-    if (!said.ok) {
-      waiting.delete(id);
-      take({ ok: false, reason: said.reason ?? 'The ship does not take it.', missing: [], instead: null });
-    }
-    return id;
-  };
-  const preview = (goal: Goal, take: (answer: PlanAnswer) => void): number => {
-    later = true;
-    const id = ask({ kind: 'preview', enter: null, tasks: [{ craft: 'mine', goal }] }, take);
-    later = false;
-    return id;
-  };
-  const forget = (id: number | null): void => {
-    if (id === null) return;
-    waiting.delete(id);
-    queue = queue.filter((x) => x.cmd !== id);
-  };
+  let flown: { id: GoalId; plan: FlightPlan; leg: number } | null = null;
 
   // ---------------------------------------------------------------------------------------------- what is open
   let open = false;
   let spot: Spot | null = null;
   let below: Spot | null = null;
   let choice: Choice | null = null;
-  let asked: number | null = null;
+  /** A way is looked for, and this is how it is let go. */
+  let asked: TakeBack | null = null;
   let guide: Guide | null = null;
-  let guideAsks: number | null = null;
+  let guideAsks: TakeBack | null = null;
   let guideTitle = '';
-  /** What Auto was pressed for while its way is being worked out, `again` for one it had before: the ship is still whose it was. */
-  let wanted: { id: string; cmd: number; title: string; again: boolean } | null = null;
+  /** What Auto was pressed for while its way is being worked out: the ship is still whose it was. */
+  let wanted: { title: string; takeBack: TakeBack } | null = null;
   /** Heights the player has set, km, by row. */
   const heights = new Map<string, number[]>();
   let rows = new Map<string, Goal>();
   let sheet: AskView | null = null;
   /** The record whose last word the player has read. */
-  let readOf: string | null = null;
+  let readOf: GoalId | null = null;
   let endedAt: number | null = null;
   /** The craft whose controls the player has. */
-  let ship: string | null = null;
+  let ship: CraftId | null = null;
+  /** Of the listed goals, the one that is called off when that is pressed again, and until when. */
+  let doubted: { id: GoalId; until: number } | null = null;
   let shows = true;
 
-  const record = (): GoalRecord | null => port.goals[0] ?? null;
+  const record = (): GoalRecord | null => port.of(ship);
   const flies = (): boolean => record()?.state === 'flying';
   const buzz = (): void => void navigator.vibrate?.(BUZZ_MS);
   const words = (said: string): string => g.hud?.words(said) ?? said;
@@ -201,19 +150,45 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       }),
     }));
     const seated = groups.some((x) => x.rows.length > 0);
-    sheet = { kind: 'sheet', groups: groups.filter((x) => x.rows.length > 0), hint: seated ? 'Or tap the ground, here or on the map, to go to that place.' : 'You sit at no controls.' };
+    sheet = { kind: 'sheet', groups: groups.filter((x) => x.rows.length > 0), goals: listed(), hint: seated ? 'Or tap the ground, here or on the map, to go to that place.' : 'You sit at no controls.' };
+  };
+  /** Every goal of the player, those under way first: whose ship, where to, and what it is at. */
+  const listed = (): GoalView[] => {
+    if (port.all === null) return [];
+    const s = g.snapshot();
+    const now = port.all.upNow();
+    const all = [...port.all.goals()];
+    const stands = ({ state, reason, leg, dueUpMs }: GoalRecord): string => {
+      if (state === 'done') return 'Done.';
+      if (state === 'failed') return `Stopped: ${reason ?? 'nobody knows why.'}`;
+      const left = state === 'waiting' && dueUpMs !== null && now !== null ? (dueUpMs - now) / 1000 : 0;
+      return `${reason ?? (leg === null ? `${WORKING}.` : `${leg.say}.`)}${left > 0 ? ` Goes on in ${span(left)}.` : ''}`;
+    };
+    const over = all.filter(isOver).sort((a, b) => b.endsUpMs - a.endsUpMs).slice(0, OVER);
+    return [...all.filter((r) => !isOver(r)), ...over].map((r) => ({
+      id: r.id,
+      title: nameOf(r),
+      detail: `${goalText(r.tasks[r.task]!.goal, s, defs)}. ${words(stands(r))}`,
+      act: isOver(r) ? 'clear' : doubted?.id === r.id ? 'sure' : 'callOff',
+    }));
+  };
+  const nameOf = ({ craft, enter }: GoalRecord): string => {
+    const known = g.link?.stores.ships.get().find((x) => x.craftId === craft)?.name ?? g.snapshot().vessels.flatMap((v) => v.crafts).find((c) => c.id === craft)?.name;
+    const launched = enter?.kind === 'craft' ? (enter.name || defs.vehicles[enter.vehicle]?.name) : undefined;
+    return known ?? launched ?? 'A ship';
   };
   const planView = ({ title, answer, sure }: Choice): AskView => {
     const asked = wanted !== null;
-    if (answer === null) return { kind: 'plan', state: 'working', title, lead: WORKING, legs: [], lines: [], instead: null, sure: false, asked };
+    const guide = port.view !== null;
+    if (answer === null) return { kind: 'plan', state: 'working', title, lead: WORKING, legs: [], lines: [], instead: null, sure: false, asked, guide };
     if (!answer.ok) {
-      const { reason, missing, instead } = answer;
-      return { kind: 'plan', state: 'refused', title, lead: words(`Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false, asked };
+      const { reason, missing, instead, open } = answer;
+      return { kind: 'plan', state: 'refused', title, lead: words(open ? reason : `Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false, asked, guide };
     }
     const { plan } = answer;
     const { dv, reserve, time } = plan.total;
     const uses = dv > 0 ? [`Uses ${speed(dv)} of ${speed(dv + reserve)}, there in ${span(time)}.`] : time > 0 ? [`There in ${span(time)}.`] : [];
-    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure && !asked ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked };
+    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : words(oddsText(plan.odds)), legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure && !asked ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked, guide };
   };
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
@@ -224,31 +199,31 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
 
   /** The player means something else now: Auto does not come for the ship when the way is found after all. */
   const callOff = (): void => {
-    if (wanted === null) return;
-    const { id, cmd: of, again } = wanted;
+    const was = wanted;
     wanted = null;
-    forget(of);
-    port.ask({ kind: again ? 'hold' : 'cancel', id });
+    was?.takeBack();
   };
   const pick = (goal: Goal): void => {
     // (Looked for already.)
     if (asked !== null && choice?.goal === goal) return;
     callOff();
-    forget(asked);
+    asked?.();
     const mine: Choice = { goal, title: goalText(goal, g.snapshot(), defs), answer: null, sure: false };
     choice = mine;
     open = true;
-    asked = preview(goal, (answer) => {
+    asked = port.look(goal, (answer) => {
       mine.answer = answer;
       asked = null;
     });
+    // (Answered within the call.)
+    if (mine.answer !== null) asked = null;
     draw();
   };
   const show = (to: boolean): void => {
     callOff();
     open = to;
-    forget(asked);
-    asked = choice = sheet = null;
+    asked?.();
+    asked = choice = sheet = doubted = null;
     if (!to) spot = null;
     draw();
   };
@@ -260,18 +235,20 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   };
 
   const endGuide = (): void => {
-    forget(guideAsks);
+    guideAsks?.();
     guide = guideAsks = null;
   };
   const lead = (goal: Goal): void => {
+    const { view } = port;
+    if (view === null) return;
     alone();
     endGuide();
     const by: Guide = new Guide({
       goal,
-      look: () => port.look(),
+      look: view,
       plan: (to, take) => {
-        forget(guideAsks);
-        guideAsks = preview(to, (answer) => {
+        guideAsks?.();
+        guideAsks = port.look(to, (answer) => {
           guideAsks = null;
           if (guide === by) take(answer);
         });
@@ -299,6 +276,8 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   let warnedAt = -Infinity;
   /** A hand is moving the lever: one touch, from when it starts to move until it has rested. */
   let touching = false;
+  /** The goal that was told to let go of the ship, and has not been heard to: the player's hands are its hands meanwhile. */
+  let letGo: GoalId | null = null;
 
   /** The pilot that a launch from the menu may have brought along steps aside for a goal. */
   const alone = (): void => {
@@ -306,27 +285,26 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     if (!flies() && assist?.autopilot?.on === true) assist.toggleAutopilot();
   };
   /** Auto was pressed. Until its answer is here another press changes nothing: it would only begin to work out the same way again. */
-  const want = (title: string, id: string, again: boolean, what: Parameters<typeof port.ask>[0], take: (answer: PlanAnswer) => void): void => {
+  const want = (title: string, asks: (done: (no: NoWay | null) => void) => TakeBack, done: (no: NoWay | null) => void): void => {
     if (wanted !== null) return;
-    const mine = (wanted = { id, cmd: cmd + 1, title, again });
-    ask(what, (answer) => {
+    const mine = (wanted = { title, takeBack: (): void => undefined });
+    mine.takeBack = asks((no) => {
       if (wanted === mine) wanted = null;
-      take(answer);
+      done(no);
     });
-    if (waiting.has(mine.cmd)) settle();
   };
   const fly = (goal: Goal): void => {
     alone();
     const title = goalText(goal, g.snapshot(), defs);
-    const id = `auto-${cmd + 1}`;
-    want(title, id, false, { kind: 'set', id, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, (answer) => {
-      if (answer.ok) {
+    want(title, (done) => port.set(goal, done), (no) => {
+      if (no === null) {
         endGuide();
         show(false);
         return;
       }
-      readOf = record()?.id ?? null;
-      choice = { goal, title, answer, sure: false };
+      const at = record();
+      if (at !== null && at.state !== 'flying') readOf = at.id;
+      choice = { goal, title, answer: no, sure: false };
       open = true;
       draw();
     });
@@ -341,20 +319,22 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       buzz();
       return false;
     }
-    port.ask({ kind: 'hold', id: at.id });
+    port.hold(at.id);
+    if (flies()) letGo = at.id;
     return true;
   };
   const resume = ({ id, tasks, task }: GoalRecord): void => {
     readOf = null;
-    want(goalText(tasks[task]!.goal, g.snapshot(), defs), id, true, { kind: 'resume', id }, (answer) => {
-      if (!answer.ok) g.notify(answer.reason, 'caution');
+    want(goalText(tasks[task]!.goal, g.snapshot(), defs), (done) => port.resume(id, done), (no) => {
+      if (no !== null) g.notify(no.reason, 'caution');
     });
   };
 
   /** What stands on the step card: the goal under way, or the last word of one that is over, until it was read. */
   const current = (): GoalRecord | null => {
     const at = record();
-    return at !== null && at.craft === ship && at.id !== readOf && at.state !== 'waiting' ? at : null;
+    // (One that is still to take the ship has it in hand only where others than this page look after it, and not before its way was found.)
+    return at !== null && at.craft === ship && at.id !== readOf && (at.state !== 'waiting' || (port.all !== null && wanted === null)) ? at : null;
   };
   let pressedAt = -Infinity;
   const press = (byKey = false): void => {
@@ -383,8 +363,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     } else if (what === 'auto') press();
     else {
       if (guide !== null) endGuide();
-      else if (at !== null) {
-        if (at.state === 'held') port.ask({ kind: 'cancel', id: at.id });
+      // (Auto keeps what it is at until there is a way to somewhere else.)
+      else if (at !== null && !(what === 'other' && (at.state === 'flying' || at.state === 'waiting'))) {
+        if (!isOver(at)) port.cancel(at.id);
         readOf = at.id;
       }
       if (what === 'other') show(true);
@@ -420,6 +401,16 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       } else fly(choice.goal);
     },
     onGuide: () => choice !== null && lead(choice.goal),
+    onGoal(id) {
+      const at = port.all?.goals().find((r) => r.id === id);
+      if (at === undefined) return;
+      if (isOver(at) || doubted?.id === id) {
+        doubted = null;
+        port.cancel(id);
+      } else doubted = { id, until: now + SURE_MS };
+      sheet = null;
+      draw();
+    },
     onInstead: () => choice?.answer?.ok === false && choice.answer.instead !== null && pick(choice.answer.instead),
     onBack: back,
     onClose: () => show(false),
@@ -432,6 +423,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const stepView = (): StepView | null => {
     const v = goalView();
     if (wanted === null || open) return v;
+    if (v !== null && flies()) return { ...v, note: `${WORKING}: ${wanted.title}`, acts: ['never', 'takeOver'] };
     return { tone: 'yours', mode: 'YOU', title: wanted.title, now: WORKING, left: null, next: null, note: null, legs: [], acts: ['never'] };
   };
   const goalView = (): StepView | null => {
@@ -450,9 +442,10 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     if (at === null) return null;
     const title = goalText(at.tasks[at.task]!.goal, s, defs);
     const plan = flown?.id === at.id ? flown.plan : null;
+    const due = at.dueUpMs === null ? null : (port.all?.upNow() ?? null);
     switch (at.state) {
       case 'flying':
-        return { tone: 'flies', mode: 'AUTO', title, now: words(at.leg?.say ?? WORKING), left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason && words(at.reason), legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
+        return { tone: 'flies', mode: 'AUTO', title, now: words(at.leg?.say ?? WORKING), left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason && words(at.reason), legs: plan ? legsOf(plan, flown!.leg) : [], acts: port.all === null ? ['takeOver'] : ['takeOver', 'other'] };
       case 'held':
         return { tone: 'yours', mode: 'YOU', title, now: title, left: null, next: null, note: at.reason && words(at.reason), legs: [], acts: ['auto', 'other', 'drop'] };
       case 'done':
@@ -460,7 +453,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       case 'failed':
         return { tone: 'failed', mode: 'STOPPED', title, now: at.reason === null ? title : words(at.reason), left: null, next: null, note: null, legs: [], acts: ['auto', 'other', 'drop'] };
       case 'waiting':
-        return null;
+        return { tone: 'flies', mode: 'AUTO', title, now: at.reason === null ? WORKING : words(at.reason), left: due !== null && at.dueUpMs! > due ? formatDuration((at.dueUpMs! - due) / 1000) : null, next: null, note: null, legs: plan ? legsOf(plan, -1) : [], acts: ['other', 'callOff'] };
     }
   };
 
@@ -497,6 +490,16 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     draw();
   };
 
+  /** Another session flies: what was open and wanted was for the one before. */
+  const changes = (): void => {
+    const next = keeper();
+    if (next === null || next === port) return;
+    show(false);
+    endGuide();
+    port = next;
+    ship = flown = letGo = put = null;
+  };
+
   return {
     get button() {
       if (g.snapshot().activeVesselId === null) return null;
@@ -514,7 +517,8 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       return flies() ? null : guide?.card ?? undefined;
     },
     get onControlTick() {
-      if (flies()) return () => port.tick();
+      const { tick } = port;
+      if (flies()) return tick ?? undefined;
       return guide === null ? undefined : () => guide?.tick();
     },
     get lever() {
@@ -525,12 +529,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     giveWay() {
       endGuide();
       const at = record();
-      if (at !== null) port.ask({ kind: 'cancel', id: at.id });
+      if (at !== null && !isOver(at)) port.cancel(at.id);
       show(false);
     },
     input(f) {
       now = f.now;
-      settle();
+      changes();
+      port.settle();
       if (f.inMenu || f.held) return;
       if (open && f.input.pressed.has('flightMenu')) {
         // (A key that shuts what is open; on the glass it is the menu's own button.)
@@ -544,7 +549,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       point(f);
     },
     hands(controls) {
-      if (!flies()) {
+      if (!flies() || letGo !== null) {
+        // (From where the plan has left the lever.)
+        if (put !== null && controls.throttle !== put) put = null;
         // (A key that is down already when Auto begins was not meant for it.)
         touching = true;
         sent = controls.throttle;
@@ -562,12 +569,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       g.embodiment?.controller.setThrottle(put);
       return { ...controls, throttle: sent };
     },
-    frame(f, here) {
+    frame(f) {
       frames++;
       now = f.now;
-      shows = here && !f.menuCamera && !(g.menu?.flightMenuOpen ?? false);
+      changes();
+      shows = keeper() === port && !f.menuCamera && !(g.menu?.flightMenuOpen ?? false);
       const s = g.snapshot();
-      const mine = here ? (s.vessels.find((v) => v.id === s.activeVesselId)?.helm.craftId ?? null) : null;
+      const mine = keeper() === port ? port.ship(s) : null;
       if (mine !== ship) {
         // Another craft, or none: what was pointed at and who was led are of the last one.
         if (ship !== null) {
@@ -577,7 +585,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
         ship = mine;
         heights.clear();
       }
-      settle();
+      port.settle();
       landed();
       const was = put;
       if (was !== null && !flies()) {
@@ -586,7 +594,10 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
         g.embodiment?.controller.setThrottle(s.appliedControls.throttle);
         if (record()?.state === 'held') buzz();
       }
+      if (!flies()) letGo = null;
       const at = record();
+      const plan = at === null ? null : port.plan(at.id);
+      if (at !== null && plan !== null && flown?.plan !== plan) flown = { id: at.id, plan, leg: 0 };
       if (at?.state === 'flying' && flown?.id === at.id && at.leg !== null) {
         const next = flown.plan.legs.findIndex((l, i) => i >= flown!.leg && l.kind === at.leg!.kind);
         if (next >= 0) flown.leg = next;
@@ -597,13 +608,11 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       draw();
       step.show(shows ? stepView() : null);
       marks?.show(shows && guide !== null ? { nose: guide.nose, lever: guide.lever } : null);
-      if (!looking && wanted === null && queue[0] && frames - queue[0].at >= PAINTED) {
-        looking = true;
-        void queue.shift()!.run().finally(() => (looking = false));
-      }
+      if (doubted !== null && doubted.until < now) doubted = sheet = null;
+      port.frame(wanted === null);
     },
     stop() {
-      beside?.stop();
+      practice?.stop();
       panel.dispose();
       step.root.remove();
     },

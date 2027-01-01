@@ -11,7 +11,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 ## 1. What must always work
 
 1. Two browsers on different machines see each other's named ships launch, stage and orbit.
-2. A first-time player reaches orbit by following on-screen guidance, or by *Auto* (in practice a goal; on a server the climb to orbit until W2).
+2. A first-time player reaches orbit by following on-screen guidance, or by *Auto*, which flies the goal they pick.
 3. A reload, a lost connection and a server redeploy all give people back their ship, and later their place and their town (W2).
 4. A destroyed ship is one click away from another launch.
 5. A device that cannot draw the world says why; it still opens the menu.
@@ -167,8 +167,9 @@ input whose work is still to come have their bytes and answer "Not yet".
 is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
 thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`); in practice a worker of the page does the same (`src/app/planner`). That world, with the ways there, is made in one place for both (`src/plan/universe.ts`). A plan is a list of
 **legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
-key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
-mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
+key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). The page asks
+both in the same words (`src/app/goalPorts.ts`) and shows only what it was told; nobody is led on a server yet. It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
+mission is a script of `bots/`; the engine knows neither. A launch that is given to Auto in the menu is still flown to orbit by the page's own ascent autopilot (`src/pilot`).
 
 ## 8. Whose it is
 

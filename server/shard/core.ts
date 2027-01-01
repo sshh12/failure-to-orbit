@@ -991,6 +991,7 @@ export class ShardCore {
     // (A launch is judged as if its owner had asked for it themselves.)
     const no = enter === null ? null : refusalOf({ type: 'enter', reqId: 0, request: enter }, this.deps.defs, this.port.clocks);
     this.carried.add('goal');
+    this.house.asks(s);
     this.answer(s, cmdId, no ?? this.house.ask(s.accountId, ask, cmdId));
     this.host.settle();
     this.dir.shipsDue(s.n);

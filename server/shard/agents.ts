@@ -12,6 +12,7 @@ import type { Booking } from '@/core/contracts/things';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { Flyer, handsFor, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
+import { GIVEN_UP } from '@/plan/say';
 import { capabilitiesOf } from '@/plan/state';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { Profile } from '@/sim/control/stations';
@@ -115,7 +116,7 @@ export type Refusal = Extract<PlanAnswer, { ok: false }>;
 export const noWay = (reason: string): Refusal => ({ ok: false, reason, missing: [], instead: null });
 export const BROKEN = noWay('The way there could not be worked out.');
 /** To whoever is not answered any more, for they have asked again. */
-export const NEWER = 'Something else was asked for since.';
+export const NEWER = GIVEN_UP.newer;
 
 /** Who asks for a plan. `books`: all it needs is booked for them, if they still want it once it is made; false: it is only looked at. */
 export interface Asker {

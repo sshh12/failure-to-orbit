@@ -17,6 +17,7 @@ import type { StoredUniverse } from '@/core/contracts/universe';
 import { difference } from '@/plan/flyer';
 import { plan as planned } from '@/plan/plan';
 import { craftsOf, isCraftId, settleEntered, settleTask, type Crafts } from '@/plan/refs';
+import { GIVEN_UP } from '@/plan/say';
 import { carry, type CraftAt, seenAs, type WorldDeps, worldOf } from '@/plan/universe';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
@@ -99,7 +100,7 @@ const SAVED_EVERY_MS = 1000;
 const MOST_TASKS = 64;
 const ID_MAX = 200;
 
-const YOURS = 'You have the ship. Auto takes it back from here.';
+const { yours: YOURS, over: OVER, calledOff: CALLED_OFF } = GIVEN_UP;
 const LOST = 'The ship is lost.';
 const TOO_LONG = 'It took far longer than planned.';
 const NO_GOAL = 'There is no such goal.';
@@ -108,8 +109,6 @@ const NOT_YOURS = 'That ship is not yours to send.';
 const NO_CONTROLS = 'Nobody can fly it: it has no controls.';
 const NOT_BEGUN = 'It has not begun yet: call it off instead.';
 const HAS_GOAL = 'Another goal has that ship.';
-const OVER = 'That goal is over.';
-const CALLED_OFF = 'It was called off.';
 const NO_GROUND = 'The ground there could not be loaded in time.';
 const TURN = 'Waits for its turn.';
 const UPDATE = 'The server is about to be updated: it goes on after that.';
@@ -284,7 +283,8 @@ export class AgentHost implements Out {
   /** Those of them that are not over. */
   private readonly going = new Set<Run>();
   private readonly owners = new Map<AccountId, Owner>();
-  private readonly told = new WeakMap<ShardSession, { version: number; line: number }>();
+  /** By session: what it was last sent (-1: nothing yet), and the version whose answers it has had or has not waited for. */
+  private readonly told = new WeakMap<ShardSession, { version: number; line: number; heard: number }>();
   private readonly beat = new Beat(() => 1000);
   private readonly pilot: PilotDeps;
   private up = 0;
@@ -431,12 +431,24 @@ export class AgentHost implements Out {
 
   push(s: ShardSession, out: ServerMessage[]): void {
     const { version, line, news } = this.owners.get(s.accountId)!;
-    const heard = this.told.get(s)?.version ?? version;
-    this.told.set(s, { version, line });
+    const told = this.told.get(s);
+    const heard = told?.heard ?? version;
+    this.told.set(s, { version, line, heard: version });
     const goals = this.of(s.accountId).map((r) => r.record);
     // (Answers that came together are told one by one: somebody waits for each.)
-    const unheard = news.filter((n) => n.version > heard);
-    for (const plan of unheard.length > 0 ? unheard.map((n) => n.plan) : [news.at(-1)?.plan ?? null]) out.push({ type: 'goals', goals, plan });
+    const plans = [...(told === undefined || told.version < 0 ? this.known(news, heard) : []), ...news.filter((n) => n.version > heard).map((n) => n.plan)];
+    for (const plan of plans.length > 0 ? plans : [null]) out.push({ type: 'goals', goals, plan });
+  }
+
+  /** The newest way of each goal under way, for a page that has just come. It answers nothing that page has asked: every page counts its commands from 1. */
+  private known(news: Owner['news'], until: number): GoalsMessage['plan'][] {
+    const ways = new Map(news.flatMap(({ version, plan }) => (version <= until && plan !== null && plan.goal !== null && plan.answer.ok ? [[plan.goal, plan] as const] : [])));
+    return [...ways.values()].filter(({ goal }) => [...this.going].some((run) => run.record.id === goal)).map((plan) => ({ ...plan, cmdId: null }));
+  }
+
+  /** A session asks: every answer from here on is for it to hear, and none of before. */
+  asks(s: ShardSession): void {
+    if (!this.told.has(s)) this.told.set(s, { version: -1, line: -1, heard: this.owners.get(s.accountId)?.version ?? 0 });
   }
 
   private of(owner: AccountId): Run[] {

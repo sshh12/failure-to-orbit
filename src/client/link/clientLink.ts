@@ -21,7 +21,7 @@ import { launchOf, seatOf, spawnOf } from './enter';
 import { FrameTable } from './frames';
 import { handOver, type Handlers } from './handlers';
 import { inflate } from './inflate';
-import type { Orders, SettledResult } from './orders';
+import type { Orders, PlanFound, SettledResult } from './orders';
 import { People } from './people';
 import { applyStoreMessage, type NetStores } from './stores';
 import { Viewing } from './view';
@@ -120,6 +120,8 @@ export class ClientLink {
   private seatTurnTimer: TimerHandle | null = null;
   private readonly seatWaits = new Map<number, (r: EnteredMessage['result']) => void>();
   private readonly resultWaits = new Map<number, (r: SettledResult) => void>();
+  /** Who waits for a way, by the command that asked for it: its answer comes with the goals, before the command's own or after it. */
+  private readonly planWaits = new Map<number, PlanFound>();
   private spawnReq: { reqId: number; request: SpawnRequest; resolve: (r: SeatResult) => void } | null = null;
   /** The last answers nobody waited for yet: a session that cannot ask (over its own rate, taken over, refused) answers inside the call. */
   private earlyResult: { id: number; result: SettledResult } | null = null;
@@ -154,7 +156,8 @@ export class ClientLink {
     this.orders = {
       goals: this.stores.goals,
       upNow: () => (this.welcome === null ? null : this.upNow()),
-      goal: (ask) => new Promise((resolve) => this.command((s) => s.goal(ask), resolve)),
+      plans: this.stores.plans,
+      goal: (ask, found) => new Promise((resolve) => this.command((s) => s.goal(ask), resolve, found)),
       settle: (settlement, op) => new Promise((resolve) => this.command((s) => s.manage({ kind: 'settlement', settlement, op }), resolve)),
     };
   }
@@ -285,6 +288,7 @@ export class ClientLink {
         this.people.clear();
         this.viewing.clear();
         this.near.clear();
+        this.noPlans();
         if (m.resumed !== null) return;
         this.ownClock = null;
         this.liveClock = null;
@@ -294,6 +298,7 @@ export class ClientLink {
         this.stores.removedShips.set([]);
         this.stores.movedShips.set([]);
         this.stores.goals.set([]);
+        this.stores.plans.set(new Map());
         this.crews.clear();
         this.census.forgetRelevant();
         this.stores.census.set(this.census.get());
@@ -343,6 +348,14 @@ export class ClientLink {
         this.resultWaits.delete(m.cmdId);
         if (wait) wait(result);
         else this.earlyResult = { id: m.cmdId, result };
+        return;
+      }
+      case 'goals': {
+        const { plan } = m;
+        if (plan === null || plan.cmdId === null) return;
+        const found = this.planWaits.get(plan.cmdId);
+        this.planWaits.delete(plan.cmdId);
+        found?.(plan.answer, plan.goal);
         return;
       }
       case 'rateLimited':
@@ -468,17 +481,31 @@ export class ClientLink {
     this.seatWaits.clear();
     for (const [, resolve] of this.resultWaits) resolve(refused(reason));
     this.resultWaits.clear();
+    this.noPlans();
     this.spawnReq = null;
     this.stores.launchQueue.set(null);
   }
 
-  private command(ask: (s: ClientSession) => number, resolve: (r: SettledResult) => void): void {
+  private command(ask: (s: ClientSession) => number, resolve: (r: SettledResult) => void, found?: PlanFound): void {
     if (this.over !== null) return resolve(refused(this.over));
     let cmdId = 0;
     this.earlyResult = null;
     this.driver.enter((s) => (cmdId = ask(s)));
-    if (this.earlyResult !== null && (this.earlyResult as { id: number }).id === cmdId) resolve((this.earlyResult as { result: SettledResult }).result);
-    else this.resultWaits.set(cmdId, resolve);
+    if (this.earlyResult !== null && (this.earlyResult as { id: number }).id === cmdId) return resolve((this.earlyResult as { result: SettledResult }).result);
+    if (found) this.planWaits.set(cmdId, found);
+    this.resultWaits.set(cmdId, (r) => {
+      if (!r.ok) this.planWaits.delete(cmdId);
+      resolve(r);
+    });
+  }
+
+  /** What the server has taken on and said nothing of yet: its word went to a line that is gone. (A command without an answer is asked again, or refused.) */
+  private noPlans(): void {
+    for (const [id, found] of [...this.planWaits]) {
+      if (this.resultWaits.has(id)) continue;
+      this.planWaits.delete(id);
+      found(null, null);
+    }
   }
 
   private makeUniverse(): UniverseCommands {

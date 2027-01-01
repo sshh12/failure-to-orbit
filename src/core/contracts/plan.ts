@@ -135,7 +135,7 @@ export interface FlightPlan {
   warnings: string[];
 }
 
-/** p is at most 0.99. `flown` < 5: the page says "no flight like this yet". */
+/** p is at most 0.99. `flown`, `succeeded`: the record of the weakest leg; below 5 flights the page calls the odds an estimate. */
 export interface Odds {
   p: number;
   flown: number;

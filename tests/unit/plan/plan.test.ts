@@ -392,7 +392,7 @@ describe('the planner', () => {
     expect(whole.plan).toMatchObject({ madeAt: 77, books: [{ leg: 0, place: { id: 'corridor' } }], total: { time: 1200 } });
     expect(whole.plan.total.dv).toBeGreaterThan(9200);
     expect(whole.plan.odds.p).toBeGreaterThan(0.9);
-    expect(whole.plan.odds.weakest).toMatchObject({ leg: 0, why: expect.stringMatching(/^climb, [\d,]+ m\/s in hand$/) });
+    expect(whole.plan.odds.weakest).toMatchObject({ leg: 0, why: 'climb' });
 
     const low = { ...pad.s, landed: false, ...circular(system.body('earth').radius + LOW) };
     const rest = go(low, pad.caps, world(), HIGH, 78);
@@ -647,10 +647,12 @@ describe('what is offered for the thing one points at', () => {
   });
 
   it('is put in words a person says', () => {
-    expect(chance(0.95)).toBe('about 19 in 20');
-    expect(chance(0.3)).toBe('more likely to fail than not');
-    expect(oddsText({ p: 0.91, flown: 2, succeeded: 2, weakest: { leg: 1, why: 'land, 170 m/s in hand' } })).toBe('about 9 in 10, no flight like this yet; most likely to fail: land, 170 m/s in hand');
-    expect(oddsText({ p: 0.7, flown: 20, succeeded: 14, weakest: null })).toBe('about 3 in 4, 14 of 20 went well');
+    expect(chance(0.95)).toBe('about 19 in 20 to get there');
+    // (Never surer than the number.)
+    expect(chance(0.949)).toBe('about 9 in 10 to get there');
+    expect(chance(0.49)).toBe('more likely to fail than not');
+    expect(oddsText({ p: 0.91, flown: 2, succeeded: 2, weakest: { leg: 1, why: 'land' } })).toBe('About 9 in 10 to get there, by estimate. Riskiest part: land.');
+    expect(oddsText({ p: 0.7, flown: 20, succeeded: 14, weakest: { leg: 0, why: 'climb' } })).toBe('About 2 in 3 to get there. Riskiest part: climb, 14 of 20 went well.');
     expect(kilograms(1287.3)).toBe('1,300 kg');
     expect(kilograms(3.2)).toBe('4 kg');
   });
