@@ -319,7 +319,7 @@ const READOUT_FIELDS: Record<keyof Readouts, true> = {
   heatFlux: true, ablatorFraction: true, maxTempFraction: true, sasEnabled: true, sasMode: true, sasModesAvailable: true,
   rcsEnabled: true, fineControl: true, legsDeployed: true, lightsOn: true, chuteEnvelope: true, rcsFraction: true,
   deltaVTotal: true, targetRelativeInclination: true, launchWindow: true,
-  nodeBurn: true, liftVectorUp: true, tiltFromVertical: true, landingTarget: true, target: true, docking: true,
+  nodeBurn: true, leverClosed: true, liftVectorUp: true, tiltFromVertical: true, landingTarget: true, target: true, docking: true,
 };
 const NAVBALL_FIELDS: Record<keyof NavballState, true> = { mode: true, qVesselToHorizon: true, markers: true, pitchDeg: true, headingDeg: true, rollDeg: true };
 const WARP_FIELDS: Record<keyof WarpState, true> = { index: true, factor: true, maxIndex: true, limitedBy: true, onRails: true };

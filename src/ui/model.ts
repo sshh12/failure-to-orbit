@@ -4,7 +4,7 @@
  */
 import type { NavballMode, SasMode } from '@/core/contracts/controls';
 import type { DefLibrary, MilestoneRuleDef, ParachuteEnvelope } from '@/core/contracts/defs';
-import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { PatchEndReason, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { activeVesselOf, craftIdOf, craftOf, craftsOf, followedVesselOf, targetBodyOf, targetNameOf } from '@/core/access/snapshotAccess';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { latLonToDir } from '@/core/geo/cubeSphere';
@@ -512,10 +512,9 @@ export interface OrbitView {
 }
 
 /**
- * The two apsides of the osculating orbit AS A PLAYER IS SHOWN THEM: above the body's surface of reference under
- * the apsis point (the spheroid of its shape, less the sea level), `Readouts.apoapsisAltitudeAsl` and
- * `periapsisAltitudeAsl`. That is what the altimeter will read there, and it is the convention of the atmosphere's
- * top and of a giant's floor. Every apsis the HUD and the MFD show, and every judgement that hangs on one
+ * The two apsides of the osculating orbit AS A PLAYER IS SHOWN THEM (src/core/defs/heights.ts): `Readouts.apoapsisAltitudeAsl`
+ * and `periapsisAltitudeAsl`. The lower one is the lowest that the altimeter reads anywhere along the orbit, so it is above the
+ * atmosphere's top or a giant's floor when the whole path is. Every apsis the HUD and the MFD show, and every judgement that hangs on one
  * ("meets the surface", "stays inside the air"), reads this pair and no other.
  *
  * The reference-radius pair (`Readouts.apoapsisAltitude`, `periapsisAltitude`) is the orbital element's
@@ -536,14 +535,21 @@ export const ORBIT_COUNTDOWN_MIN_REAL_SECONDS = 4;
 
 /**
  * The osculating orbit as the HUD and the MFD show it (the apsides of `shownApsides`). A path whose periapsis
- * lies below the surface never reaches it and has no period to fly (both '—'), and coming down on such a path
- * the vessel meets the surface before its next apoapsis (no time to it either). While the time warp races the
+ * lies below the surface, or that meets the ground on the way, never reaches it and has no period to fly (both '—'), and
+ * coming down on such a path the vessel meets the surface before its next apoapsis (no time to it either). While the time warp races the
  * orbit round in under `ORBIT_COUNTDOWN_MIN_REAL_SECONDS` of real time, neither countdown is shown ('—').
  */
 export function describeOrbit(s: SimSnapshot): OrbitView {
   const r = s.readouts;
   const { apoapsis, periapsis } = shownApsides(s);
-  const closed = r.eccentricity < 1 && Number.isFinite(apoapsis) && apoapsis > -1e30;
+  // (A ship that leaves the body's sphere, comes into another or meets the ground before she is there does not come to that point:
+  // without a highest one there is no way round either. Of a path that comes into the air the lowest point is still told: it is how
+  // deep she goes.)
+  const first = s.patches.current[0];
+  const before = (time: number | null, ...ends: PatchEndReason[]): boolean => first !== undefined && first.tEnd > first.tStart && ends.includes(first.endReason) && time !== null && s.simUt + time > first.tEnd;
+  const gone = (time: number | null): boolean => before(time, 'soiExit', 'soiEnter', 'impact');
+  const leaves = before(r.timeToApoapsis, 'soiExit');
+  const closed = r.eccentricity < 1 && Number.isFinite(apoapsis) && apoapsis > -1e30 && !leaves;
   const meetsSurface = periapsis < 0;
   // Past its apoapsis on this pass (falling, or more than half a period from the next one: the time from periapsis
   // to apoapsis is half the period on every ellipse), the vessel meets the surface first.
@@ -553,12 +559,12 @@ export function describeOrbit(s: SimSnapshot): OrbitView {
   const racing = r.period !== null && s.warp.factor > 1 && r.period / s.warp.factor < ORBIT_COUNTDOWN_MIN_REAL_SECONDS;
   return {
     apoapsis: closed ? formatApsis(apoapsis) : 'escape',
-    apoapsisTime: r.timeToApoapsis !== null && !comingDown && !racing ? formatCountdown(r.timeToApoapsis) : '—',
+    apoapsisTime: r.timeToApoapsis !== null && !comingDown && !racing && !gone(r.timeToApoapsis) && !before(r.timeToApoapsis, 'atmosphere') ? formatCountdown(r.timeToApoapsis) : '—',
     periapsis: formatApsis(periapsis),
-    periapsisTime: r.timeToPeriapsis !== null && !meetsSurface && !racing ? formatCountdown(r.timeToPeriapsis) : '—',
+    periapsisTime: r.timeToPeriapsis !== null && !meetsSurface && !racing && !gone(r.timeToPeriapsis) ? formatCountdown(r.timeToPeriapsis) : '—',
     inclination: formatRadAsDeg(r.inclination, 2),
     eccentricity: formatNumber(r.eccentricity, 4),
-    period: r.period !== null && !meetsSurface ? formatDuration(r.period) : '—',
+    period: r.period !== null && !meetsSurface && !leaves && first?.endReason !== 'impact' ? formatDuration(r.period) : '—',
     closed,
     meetsSurface,
   };
@@ -576,7 +582,7 @@ export interface OrbitPhase {
 /**
  * What the orbit readout means in the current flight phase. During a powered ascent or inside the atmosphere a
  * periapsis below the surface is expected (amber, "suborbital"); coasting above the atmosphere it is an impact
- * (red). A vessel falling through the atmosphere on a suborbital path (entry, parachutes) has no orbit to show.
+ * (red), and so is a path that meets high ground above a periapsis that clears the surface. A vessel falling through the atmosphere on a suborbital path (entry, parachutes) has no orbit to show.
  * The periapsis is the shown one (`shownApsides`): above the surface under it, as the atmosphere's top is.
  */
 export function orbitPhase(s: SimSnapshot, defs: DefLibrary): OrbitPhase {
@@ -589,10 +595,11 @@ export function orbitPhase(s: SimSnapshot, defs: DefLibrary): OrbitPhase {
   const { periapsis } = shownApsides(s);
   const below = periapsis < 0;
   const suborbital = below && (inAtmosphere || powered);
+  const strikes = below || s.patches.current[0]?.endReason === 'impact';
   return {
     show: !(inAtmosphere && below && r.verticalSpeed < 0),
     suborbital,
-    periapsisTone: below ? (suborbital ? 'caution' : 'warning') : atmTop > 0 && periapsis < atmTop ? 'caution' : 'normal',
+    periapsisTone: strikes ? (inAtmosphere || powered ? 'caution' : 'warning') : atmTop > 0 && periapsis < atmTop ? 'caution' : 'normal',
   };
 }
 
@@ -735,15 +742,16 @@ export interface StagesView {
   deltaVTotal: string;
 }
 
+/** The active stage, or -1: the latest fired one that the sim still reports numbers for (the owner of the running engines). */
+function activeStage(st: SimSnapshot['staging']): number {
+  for (let i = Math.min(st.nextStage, st.stages.length) - 1; i >= 0; i--) if (st.stages[i]!.fired && st.stages[i]!.propellantFraction !== null) return i;
+  return -1;
+}
+
 /** `defs` gives the local gravity (below WEAK_GRAVITY a tile shows its acceleration); without it every tile shows the thrust-to-weight ratio. */
 export function describeStages(s: SimSnapshot, defs?: DefLibrary): StagesView {
   const st = s.staging;
-  // The active stage: the latest fired stage the sim still reports numbers for (the owner of the running engines).
-  let active = -1;
-  for (let i = Math.min(st.nextStage, st.stages.length) - 1; i >= 0 && active < 0; i--) {
-    const info = st.stages[i]!;
-    if (info.fired && info.propellantFraction !== null) active = i;
-  }
+  const active = activeStage(st);
   // Local gravity at the vessel (the sim's TWR is at it): below WEAK_GRAVITY the tiles give the acceleration.
   const v = activeVesselOf(s);
   const body = defs && v ? defs.bodies[v.bodyId] : undefined;
@@ -1209,18 +1217,22 @@ export function terrainPendingFor(prev: number, pending: boolean, realDt: number
 /**
  * What the burn of the next node is doing (flight-view round 2: the burn panel read "BURNING T+ 2:56" with the
  * throttle at 0 % after the injection had ended, because its word followed the node's start time alone):
- *  - 'coasting': its start is still ahead (the panel: "Burn in T- mm:ss");
+ *  - 'coasting': its start is still ahead (the panel: "Burn in T- mm:ss"), or the engine waits for the nose ("Turning");
  *  - 'burning': thrust is on and the node's burn is under way - its start has come, or some of its delta-v is
  *    delivered (an early ignition) ("Burning T+ mm:ss", from the planned start);
- *  - 'done': thrust is off and what remains is no more than NODE_BURN_DONE_SHARE of the node's planned delta-v
- *    (the residual a burn leaves; "Burn done");
- *  - 'overdue': thrust is off, its start has passed and more than that share remains - not started, or stopped
+ *  - 'done': thrust is off and what remains is no more than NODE_BURN_DONE_SHARE of the node's planned delta-v and
+ *    NODE_BURN_DONE_MAX (the residual a burn leaves; "Burn done");
+ *  - 'overdue': thrust is off, its start has passed and more than that remains - not started, or stopped
  *    short ("Overdue T+ mm:ss").
  * Without an engine (no burn time) the node's own time stands for the start.
  */
 export type NodeBurnPhase = 'coasting' | 'burning' | 'done' | 'overdue';
 /** A node's burn is done once what remains of it is at most this share of its planned delta-v. */
 export const NODE_BURN_DONE_SHARE = 0.01;
+/** ...and no more than this, m/s: a hundredth of a burn to another world is what decides where the ship passes it. */
+export const NODE_BURN_DONE_MAX = 1;
+/** A thrust under this share of what the engines give is that of the thrusters. */
+const HOLDING_SHARE = 0.02;
 
 /** The burn panel's word for each phase. */
 export const NODE_BURN_WORD: Readonly<Record<NodeBurnPhase, string>> = { coasting: 'Burn in', burning: 'Burning', done: 'Burn done', overdue: 'Overdue' };
@@ -1244,11 +1256,17 @@ export function nodeBurnPhase(s: SimSnapshot): NodeBurnPhase | null {
   if (!nb) return null;
   const node = s.nodes.find((n) => n.id === nb.nodeId);
   const planned = node ? Math.hypot(node.dv.prograde, node.dv.normal, node.dv.radial) : nb.dvRemainingMag;
+  if (nb.turns) return 'coasting';
   const left = nb.dvRemainingMag;
   const due = nb.timeToBurnStart ?? nb.timeToNode;
   const delivered = planned > 0 ? 1 - left / planned : 0;
-  if (s.readouts.thrust > 0 && (due <= 0 || delivered >= NODE_BURN_DONE_SHARE)) return 'burning';
-  if (planned > 0 && left <= NODE_BURN_DONE_SHARE * planned) return 'done';
+  // (The thrusters that hold the nose on the node push a little all the time: that is no burn, unless the pilot pushes with them.)
+  const { translate } = s.appliedControls;
+  const stage = s.staging.stages[activeStage(s.staging)];
+  const engine = stage && stage.propellantFraction! > 0 ? stage : null;
+  const pushes = s.readouts.thrust > 0 && (translate.x !== 0 || translate.y !== 0 || translate.z !== 0 || (engine !== null && (s.readouts.throttle > 0 || s.readouts.thrust > HOLDING_SHARE * engine.thrustVac)));
+  if (pushes && (due <= 0 || delivered >= NODE_BURN_DONE_SHARE)) return 'burning';
+  if (planned > 0 && left <= Math.min(NODE_BURN_DONE_SHARE * planned, NODE_BURN_DONE_MAX)) return 'done';
   return due < 0 ? 'overdue' : 'coasting';
 }
 
@@ -1260,10 +1278,10 @@ export function describeNodeBurn(s: SimSnapshot): NodeBurnView | null {
   return {
     deltaV: formatDeltaV(nb.dvRemainingMag),
     burnTime: nb.burnTime === null ? 'no engine' : nb.burnTime < 10 ? `${formatNumber(nb.burnTime, 1)}${NBSP}s` : formatDuration(nb.burnTime),
-    startIn: phase === 'done' ? '' : t !== null ? formatCountdown(t) : '—',
+    startIn: phase === 'done' || nb.turns ? '' : t !== null ? formatCountdown(t) : '—',
     imminent: phase === 'coasting' && t !== null && t >= 0 && t < 10,
     phase,
-    word: NODE_BURN_WORD[phase],
+    word: nb.turns ? 'Turning' : NODE_BURN_WORD[phase],
     insufficient: nb.insufficientDeltaV,
   };
 }

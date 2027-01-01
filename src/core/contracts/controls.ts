@@ -105,6 +105,8 @@ export interface CommandResult {
 export interface NodeEdit {
   ut?: number;
   dv?: Partial<ManeuverNode['dv']>;
+  /** The engine is cut when the push is made, for as long as the 'maneuver' hold is on. Absent = as it was; a new node has it off. */
+  cuts?: boolean;
 }
 
 /** Discrete player actions. Every one is reachable from a key or an on-screen control. */

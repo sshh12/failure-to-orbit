@@ -246,8 +246,9 @@ interface Guide {
 }
 
 /** The way to a ship that is far off: into its plane, then along its orbit until the paths meet. */
-function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, aimed, stays, lighter, push, late }: Guide): GuideGoalStep[] {
+function approach(s: SimSnapshot, v: VesselSnapshot, body: BodyDef, { step, pass, aimed, stays, lighter, push, late }: Guide): GuideGoalStep[] {
   const r = s.readouts;
+  const { mu } = body;
   const t = r.target!;
   const it = targetOf(s);
   if (!it || it.bodyId !== v.bodyId || t.relativeInclination === null) return [step('It is at another world. Fly there first.')];
@@ -273,7 +274,8 @@ function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, a
   const flat = t.relativeInclination * radius < BESIDE;
   if (r.throttle > 0 && /normal/.test(r.sasMode) && (flat || tilt < late(r.throttle))) return [step('Cut the engines.', 'throttleCut')];
   if (meeting ? t.relativeInclination > SAME_PLANE : !flat) {
-    if (tilt > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${Math.round(t.relativeInclination / DEG)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
+    const degrees = t.relativeInclination / DEG;
+    if (tilt > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${degrees < 10 ? Number(degrees.toPrecision(2)) : Math.round(degrees)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
     // (The ship rises through the other plane on the far side of this line. A crossing just behind is still the one to burn at.)
     const down = turn(v3.cross(own, v3.normalize(v3.cross(it.r, it.v))));
     const sinks = down > -Math.PI / 4 && down < (3 * Math.PI) / 4;
@@ -299,18 +301,19 @@ function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, a
   // (One wait is all that a ship that stays behind is to cost: the paths are made to meet at once.)
   if (left > IN_SIGHT && (left < (stays ? 0 : MANY) || (gap > 0 && !sink))) return pass(s.simUt + (left - IN_SIGHT + 0.5) * period, `You gain on it with every orbit, and about ${Math.round(left)} are left.`);
   // (Two paths meet only where they are equally high: a burn anywhere else moves the meeting and brings it no nearer.)
-  const height = v3.len(it.r) - radius + r.altitudeAsl;
-  const below = r.apoapsisAltitudeAsl < height - CLOSE / 2;
-  if (below || r.periapsisAltitudeAsl > height + CLOSE / 2)
-    return burn(below ? 'prograde' : 'retrograde', `Your path does not reach its height yet. Point ${below ? 'forward' : 'backwards'}`, step(`Open the throttle a little, and cut when ${below ? 'Ap' : 'Pe'} on the map reads ${Math.round(height / 1000)} km.`, 'throttleUp', 'throttleCut'));
+  const theirs = v3.len(it.r);
+  const [highest, lowest] = [body.radius + r.apoapsisAltitude, body.radius + r.periapsisAltitude];
+  const below = highest < theirs - CLOSE / 2;
+  if (below || lowest > theirs + CLOSE / 2)
+    return burn(below ? 'prograde' : 'retrograde', `Your path does not reach its height yet. Point ${below ? 'forward' : 'backwards'}`, step(`Open the throttle a little, and cut when ${below ? 'Ap' : 'Pe'} on the map reads ${Math.round((theirs - lowest + r.periapsisAltitudeAsl) / 1000)} km.`, 'throttleUp', 'throttleCut'));
   // (Past each other in less than one time round, two ships are not where their paths are equally high at the same time: more of the same never brings them there.)
   const fast = left > 0 && left < 1;
   const way = sink !== fast ? 'retrograde' : 'prograde';
-  const equal = Math.abs(r.altitudeAsl - height) < (burning ? 2 * CLOSE : CLOSE / 2);
+  const equal = Math.abs(radius - theirs) < (burning ? 2 * CLOSE : CLOSE / 2);
   if (!equal) {
     const orbit = makeOrbit(v.bodyId, mu, v.r, v.v, s.simUt);
     const { p, e } = orbit.conic;
-    const there = clamp(radius + height - r.altitudeAsl, p / (1 + e) + 1, p / (1 - e) - 1);
+    const there = clamp(theirs, p / (1 + e) + 1, p / (1 - e) - 1);
     const at = Math.min(...([1, -1] as const).map((d) => nextRadiusCrossing(orbit, there, d, s.simUt) ?? Infinity));
     if (at - s.simUt > READY) return pass(at - READY, `The next burn is where you are as high as it is, ${spanText(at - s.simUt)} from here.`);
   }
@@ -377,7 +380,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const away = base !== undefined && base !== v.bodyId ? defs.bodies[base] : undefined;
   const radius = v3.len(v.r);
   const ground = radius - r.altitudeAsl;
-  const top = Number.isFinite(r.apoapsisAltitudeAsl) ? ground + r.apoapsisAltitudeAsl : Infinity;
+  const top = body.radius + r.apoapsisAltitude;
   const fresh = engineReady(v) || !ahead.some((x) => x.thrustVac > 0 && x.deltaVVac > 0) ? [] : [step('The tank in use is empty: fire the next stage.', 'stage')];
   const inUse = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
   /** The stage in use left behind, where the engine above it takes over. (Only with the nose where the next burn goes: a ship that flies back runs into it.) */
@@ -506,7 +509,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   else {
     const strong = lighter && (push < LEAST_PUSH || inUse!.thrustVac / r.mass > TOO_STRONG) ? lighter : null;
     if (!strong) meet.push(...fresh);
-    if (t.range > CLOSE) meet.push(...approach(s, v, body.mu, { step, pass, aimed, stays, lighter: strong, push, late }));
+    if (t.range > CLOSE) meet.push(...approach(s, v, body, { step, pass, aimed, stays, lighter: strong, push, late }));
     else {
       if (s.navball.mode !== 'target') meet.push(step('Press until the navball says Target: the ball and the holds then go by your drift against the other ship.', 'toggleNavballMode'));
       const speed = t.relSpeed!;
@@ -538,7 +541,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
 
   const kms = (x: number): string => `${(x / 1000).toFixed(1)} km/s`;
   if (away && (r.eccentricity >= 1 || (r.throttle > 0 && r.sasMode === 'retrograde'))) {
-    const lowest = ground + r.periapsisAltitudeAsl;
+    const lowest = body.radius + r.periapsisAltitude;
     const brake = Math.max(0, Math.sqrt((body.mu * (1 + r.eccentricity)) / lowest) - Math.sqrt((body.mu * (1 + RING)) / lowest));
     const engines = stages.slice(Math.max(0, nextStage - 1)).find((x) => x.thrustVac > 0);
     const early = brake / 2 / ((engines?.thrustVac ?? 0) / r.mass);

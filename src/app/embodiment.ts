@@ -82,7 +82,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const inShared = (): boolean => sim.active !== home;
   const pilotFlies = (): boolean => g.goalDesk?.pilot.engaged ?? false;
 
-  const loss = new FlightLossWatch();
+  const loss = new FlightLossWatch(defs.bodies);
   const controller = createFlightController({ notify: (m) => g.notify(m) });
   const assist = createFlightAssist({ defs, session: sim, bindings, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores, goals: goalAssist(g) });
   const friends = createFriends({
@@ -133,7 +133,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
   // The chase rig frames its subject in the rectangle the HUD's panels leave clear: the whole picture while it is hidden.
   const chase = createChaseRig({ defs, terrain, freeArea: () => g.hud?.hud.freeArea() ?? null });
   const cockpit = createCockpitRig({ defs });
-  const map = createMapRig({ defs });
+  const map = createMapRig({ defs, aspect: () => canvas.clientWidth / Math.max(1, canvas.clientHeight) });
   const air: AirOfBody = (body, height) => atmosphereAt(body, height).pressure;
   const views = createViewManager([chase, cockpit, createPortRig({ defs }), map], { defs, terrain, air, initialMode: settings.view });
   const mapper = createCameraInputMapper();
@@ -205,7 +205,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const s = g.snapshot();
       if (!f.inMenu) f.input = friends.input(f.input, s, f.now / 1000);
       const { ui } = f.input;
-      if (ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
+      if (ui.has('ui:resetCamera')) {
+        if (views.mode === 'chase') chase.resetView();
+        else if (views.mode === 'map') map.resetView();
+      }
       if (ui.has('ui:nextSeat') && views.mode === 'cockpit') {
         const seat = cockpit.cycleSeat();
         const vessel = s.vessels.find((v) => v.id === s.activeVesselId);
@@ -222,7 +225,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const onMap = !f.inMenu && camera?.kind === 'map';
       features?.map.setActive(onMap);
       pointed = onMap && features ? features.map.update(s, camera, sim.commands, keys.pointer, [canvas.clientWidth, canvas.clientHeight]) : NO_MAP;
-      if (onMap && g.frames % OBSTACLE_INTERVAL === 0) features?.map.setObstacles(g.hud?.obstacles() ?? []);
+      if (onMap && g.frames % OBSTACLE_INTERVAL === 0) {
+        features?.map.setObstacles(g.hud?.obstacles() ?? []);
+        features?.map.setCompany(new Set((sim.active.stores?.crews?.get()?.mine ?? []).flatMap((c) => [c.id, ...Object.keys(c.members)])));
+      }
       g.timings.mark('map');
       // The keyboard (and the test API's held axes) unless the scripted pilot flies; nothing while paused.
       if (camera && !g.paused && !f.held && !pilotFlies() && !f.inMenu) {
@@ -255,6 +261,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     },
     frame(f) {
       const s = g.snapshot();
+      if (s.readouts.leverClosed) controller.setThrottle(0);
       assist.update(s, f.realDt, !f.inMenu && !pilotFlies());
       friends.update(s, f.now / 1000, !f.inMenu);
       if (!f.menuCamera) docking.update(s, f.now / 1000);

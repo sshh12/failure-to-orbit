@@ -16,6 +16,9 @@ import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS, type DefLibrary, type ScenarioDef } from '@/core/contracts/defs';
 import type { CommandResult } from '@/core/contracts/controls';
 import { TOLERANCE } from '@/client/net/replica';
+import { conicFromState } from '@/core/math/conic';
+import type { Vec3 } from '@/core/math/vec3';
+import { roundTripProfile } from '@/net';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
 
 let defs: DefLibrary;
@@ -27,10 +30,10 @@ beforeAll(async () => {
   defs = { ...base, scenarios: { ...base.scenarios, [scenario.id]: scenario } };
 });
 
-async function inOrbit(): Promise<{ world: World; bot: Bot; vesselId: string }> {
+async function inOrbit(line = profileOf('rtt150', 5)): Promise<{ world: World; bot: Bot; vesselId: string }> {
   const world = await World.create({ scenario: 'net-leo', defs });
   const craft = await world.server.addScenarioCraft('net-leo', 'ann', { seated: false });
-  const bot = world.addBot('ann', profileOf('rtt150', 5));
+  const bot = world.addBot('ann', line);
   await world.seat(bot, craft.vesselId);
   await world.run(1);
   return { world, bot, vesselId: craft.vesselId };
@@ -81,6 +84,89 @@ describe('a cruise above the physics warp at 150 ms', () => {
     expect(s.correctionLog.filter((c) => c.size > TOLERANCE.position)).toEqual([]);
     // (The stop: the island was entered at the tick the display was held at, or after it.)
     expect(stats.enters).toBe(2);
+    s.dispose();
+  }, 120_000);
+
+  it.each([false, true])('ends half a minute before the next planned burn, says why, and is refused from there on until the plan is gone (tab hidden meanwhile: %s)', async (hidden) => {
+    const { world, bot } = await inOrbit();
+    const s = bot.session;
+    const said: string[] = [];
+    bot.onFrame = (snapshot) => {
+      for (const e of snapshot.events) if (e.type === 'warpChanged' && e.reason !== null) said.push(e.reason);
+    };
+    const id = s.commands.addNode(s.peek().simUt + 1800);
+    s.commands.setNode(id, { dv: { prograde: 50 } });
+    await world.run(0.2);
+    const begins = s.peek().simUt + s.peek().readouts.nodeBurn!.timeToBurnStart!;
+    s.commands.setWarpLevel(WARP_LEVELS.indexOf(50));
+    await world.run(1);
+    bot.hidden = hidden;
+    await world.run(45);
+    bot.hidden = false;
+    await world.run(5);
+    expect(s.peek().time!.rate).toBe(1);
+    expect(begins - s.peek().simUt).toBeLessThan(30.1);
+    expect(begins - s.peek().simUt).toBeGreaterThan(0);
+    expect(said).toEqual(['Maneuver node ahead']);
+    expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(50))).toEqual({ ok: false, reason: 'Maneuver node ahead' });
+    s.commands.removeNode(id);
+    expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(50)).ok).toBe(true);
+    await world.run(1);
+    expect(s.peek().time!.rate).toBeGreaterThan(PHYSICS);
+    s.dispose();
+  }, 120_000);
+
+  it.each(['as it is', 'with the tab hidden before its end', 'with three times the pace asked for in the middle of it', 'lit at four times the pace over a slow line'])('a planned burn under the hold ends where the map promised, with the lever still open, on the server as on the page: %s', async (how) => {
+    const { world, bot, vesselId } = await inOrbit(how.startsWith('lit at four') ? roundTripProfile(300, { seed: 1 }) : undefined);
+    const s = bot.session;
+    const apoapsis = (r: Vec3, v: Vec3): number => {
+      const c = conicFromState(defs.bodies[s.peek().vessels.find((x) => x.id === vesselId)!.bodyId]!.mu, r, v, 0);
+      return c.p / (1 - c.e);
+    };
+    s.commands.setSasEnabled(true);
+    const id = s.commands.addNode(s.peek().simUt + 90);
+    s.commands.setNode(id, { dv: { prograde: 60 }, cuts: true });
+    s.commands.setSasMode('maneuver');
+    await world.run(0.2);
+    const plan = s.peek().patches.planned[0]!.conic;
+    const promised = plan.p / (1 - plan.e);
+    const untilLight = async (seconds: number): Promise<void> => {
+      for (let i = 0; i < 3000 && s.peek().readouts.nodeBurn!.timeToBurnStart! > seconds; i++) await world.run(1 / 30);
+    };
+    if (how.startsWith('lit at four')) {
+      await untilLight(8);
+      expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(4)).ok).toBe(true);
+    }
+    await untilLight(0);
+    s.setControls({ ...NEUTRAL_CONTROLS, throttle: 1, translate: { ...NEUTRAL_CONTROLS.translate } });
+    let burnt = false;
+    for (let i = 0; i < 600 && s.peek().nodes.length > 0; i++) {
+      await world.run(0.1);
+      if (!burnt && s.peek().readouts.thrust > 0) {
+        burnt = true;
+        if (how.startsWith('with three')) expect(s.commands.setWarpLevel(WARP_LEVELS.indexOf(3)).ok).toBe(true);
+        if (how.startsWith('with the tab')) {
+          bot.hidden = true;
+          await world.run(60);
+          bot.hidden = false;
+        }
+      }
+    }
+    expect(burnt).toBe(true);
+    expect(s.peek().nodes).toEqual([]);
+    await world.run(2);
+    // (What is left are the thrusters that hold the nose.)
+    expect(s.peek().readouts).toMatchObject({ throttle: 0 });
+    expect(s.peek().readouts.thrust).toBeLessThan(5e3);
+    const there = serverVessel(world, vesselId)!;
+    const here = s.peek().vessels.find((x) => x.id === vesselId)!;
+    const before = apoapsis(here.r, here.v);
+    expect(Math.abs(apoapsis(there.r, there.v) - before)).toBeLessThan(50);
+    expect(Math.abs(before - promised)).toBeLessThan(1500);
+    // (A change of pace is the server's, and its islands are entered anew after a hidden tab: nothing that can be seen. At four times the
+    // pace over a slow line it takes a lever later than the page did.)
+    const seen = how === 'as it is' ? TOLERANCE.position : how.startsWith('lit at four') ? 3 : 0.1;
+    expect(s.correctionLog.filter((c) => c.size > seen)).toEqual([]);
     s.dispose();
   }, 120_000);
 
@@ -149,4 +235,24 @@ describe('a cruise above the physics warp at 150 ms', () => {
     expect(s.peek().readouts.sasEnabled, text).toBe(true);
     s.dispose();
   }, 120_000);
+});
+
+describe('a plan at 150 ms', () => {
+  it('stays with the craft it was made for when the pilot sits down in another one', async () => {
+    const { world, bot } = await inOrbit();
+    const other = await world.server.addScenarioCraft('net-leo', 'ann', { seated: false });
+    await world.run(1);
+    const s = bot.session;
+    s.commands.setNode(s.commands.addNode(s.peek().simUt + 240), { dv: { prograde: 100 }, cuts: true });
+    await world.run(0.5);
+    expect(s.peek().nodes.length).toBe(1);
+    void s.universe.detach();
+    await world.run(1);
+    await world.seat(bot, other.vesselId);
+    await world.run(1);
+    expect(s.peek().activeVesselId).toBe(other.vesselId);
+    expect(s.peek().nodes).toEqual([]);
+    expect(s.peek().readouts.nodeBurn).toBeNull();
+    s.dispose();
+  }, 60_000);
 });

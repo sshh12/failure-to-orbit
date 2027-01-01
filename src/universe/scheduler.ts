@@ -122,14 +122,15 @@ export function planIslands(u: UniverseCore, budget: StepBudget, factsOf: (islan
  * Where an input of a pilot stamped for `stampTick` is applied on an island that stands at `islandTick`
  * (6.2): at its stamp when the island has not stepped it yet, else at the island's tick (re-timed). Dropped
  * when the island is unknown, when the sender's epoch is fenced, and when the stamp lies beyond
- * `clock(up) + roundTripAllowance`: the server never accepts a time the clock cannot have shown.
+ * `clock(up) + roundTripAllowance`, which is up-time and so counts more ticks the faster the clock runs: the server never accepts a
+ * time the clock cannot have shown.
  */
 export function acceptInput(u: UniverseCore, islandId: string, epoch: number, stampTick: number, islandTick: number, budget: StepBudget): InputAcceptance {
   const island = u.islands.get(islandId);
   const clock = island ? u.clocks.get(island.clockId) : null;
   if (!island || !clock || island.dissolved) return { accepted: false, reason: 'unknownIsland' };
   if (epoch !== island.epoch) return { accepted: false, reason: 'fenced' };
-  const horizon = Math.max(islandTick, scheduleTick(clock, budget.upMs)) + ticksOf(u.rules.time.roundTripAllowance);
+  const horizon = Math.max(islandTick, scheduleTick(clock, budget.upMs)) + ticksOf(u.rules.time.roundTripAllowance) * Math.max(1, clock.rate);
   if (!Number.isFinite(stampTick) || stampTick > horizon) return { accepted: false, reason: 'beyondClock' };
   return stampTick >= islandTick ? { accepted: true, appliedTick: stampTick, retimed: false } : { accepted: true, appliedTick: islandTick, retimed: true };
 }

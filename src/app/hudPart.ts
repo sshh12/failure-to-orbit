@@ -24,6 +24,8 @@ export interface HudPart extends GamePart {
   readonly hud: HudImpl;
   /** What the player presses for each action, for the texts that name it: keys, or words on the glass. */
   readonly bindings: readonly Binding[];
+  /** A sentence as the hands that hold the page read it: every text that tells the player what to do goes through here. */
+  words(text: string): string;
   /** The boxes of the HUD's panels on the picture, CSS px. */
   obstacles(): Rect[];
   /** A card of another part: over the guide's, or on a phone where its news stands. */
@@ -93,10 +95,18 @@ export function createHudPart(g: GameScene): HudPart {
   hud.setVisible(onMenuPath ? false : settings.hud);
   hud.setKeyboardLocked(input.keyboardLocked, input.fullscreen);
   const unsubscribeLock = input.onKeyboardLockChange((locked, fullscreen) => hud.setKeyboardLocked(locked, fullscreen));
-  const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => g.embodiment?.assist.toggleGuide(false), onAutopilot: () => g.embodiment?.assist.toggleAutopilot(), ...(onMenuPath ? { onFlyAgain: () => g.menu?.flyAgain() } : {}) });
+  /** The climb to orbit is given the ship and gives it back with one button: two clicks at once are one. (The goals see to that themselves.) */
+  let turnedAt = -Infinity;
+  const flyOrTake = (): void => {
+    const now = performance.now();
+    if (g.goalDesk?.goals == null && now - turnedAt < 600) return;
+    turnedAt = now;
+    g.embodiment?.assist.toggleAutopilot();
+  };
+  const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => g.embodiment?.assist.toggleGuide(false), onAutopilot: () => flyOrTake(), ...(onMenuPath ? { onFlyAgain: () => g.menu?.flyAgain() } : {}) });
   hud.phone.card(guideCard.root);
   const nameplates = createNameplates({ defs });
-  const dockingCard = createDockingCard({ key: keyFor('ui:dock'), onAction: () => g.embodiment?.docking.press() });
+  const dockingCard = createDockingCard({ key: keyFor('ui:dock'), onAction: () => void (thumbs.offered() && g.embodiment?.docking.press()) });
   guideCard.root.prepend(dockingCard.root);
   hud.root.append(dockingCard.sight);
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
@@ -107,11 +117,14 @@ export function createHudPart(g: GameScene): HudPart {
   /** Whether the HUD was shown when the flight menu opened over the flight (it comes back as it was); null while none is open. */
   let underMenu: boolean | null = null;
   let platesClearOf: Rect[] = [];
+  /** What was open over the picture a frame ago. */
+  let lately = '';
 
   const obstacles = (): Rect[] => {
     const out: Rect[] = [];
     const origin = canvas.getBoundingClientRect();
-    for (const e of hud.root.querySelectorAll(HUD_OBSTACLE_SELECTOR)) {
+    // (On a phone the status line stands in the HUD, among its news, and so does what others say.)
+    for (const e of hud.root.querySelectorAll(`${HUD_OBSTACLE_SELECTOR}, [data-app-status], .hud[data-form] .fr-line`)) {
       if (e.getClientRects().length === 0 || getComputedStyle(e).visibility === 'hidden') continue;
       const r = e.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) out.push({ x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
@@ -122,6 +135,7 @@ export function createHudPart(g: GameScene): HudPart {
   return {
     hud,
     bindings: thumbs.bindings,
+    words: thumbs.words,
     obstacles,
     card: (root) => void cards.push(root),
     input(frame) {
@@ -146,8 +160,12 @@ export function createHudPart(g: GameScene): HudPart {
       // Between a cabin and the map the eye passes outside: the panels go straight to the map's, and no craft is named on the way.
       const camera = view.camera.mode === 'map' ? { ...view.camera, kind: 'map' as const } : view.camera;
       if (embodiment) friendsHud.show(embodiment.friends.view);
-      if (hud.visible && g.frames % OBSTACLE_INTERVAL === 0) platesClearOf = s.vessels.length > 1 ? obstacles() : [];
-      friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, obstacles: platesClearOf, free: hud.freeArea(), now: f.now / 1000 }) : null);
+      // (On a phone what opens covers half the picture, and controls come back as it shuts: not a frame later.)
+      const opened = `${hud.phone.open} ${embodiment?.friends.view?.list != null} ${embodiment?.friends.view?.phrases != null} ${thumbs.held ? thumbs.places.length : 0}`;
+      const others = thumbs.held && opened !== lately;
+      lately = opened;
+      if (hud.visible && (others || g.frames % OBSTACLE_INTERVAL === 0)) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];
+      friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, phone: hud.phone.boxes ?? undefined, obstacles: platesClearOf, free: hud.phone.boxes?.arrow ?? hud.freeArea(), now: f.now / 1000 }) : null);
       if (embodiment) {
         const { assist, docking } = embodiment;
         dockingCard.show(thumbs.docking(docking.card));
@@ -163,6 +181,9 @@ export function createHudPart(g: GameScene): HudPart {
       const pilot = g.goalDesk?.pilot;
       const stands = (hud.visible && hud.phone.news) || uiRoot;
       if (status.element.parentElement !== stands) stands.prepend(status.element);
+      // (On an upright phone the way back to the HUD is where the line would be.)
+      const { boxes } = hud.phone;
+      status.at(stands === uiRoot && boxes?.form === 'tall' ? boxes.notes.y : null);
       // (PAUSED stays on the line for as long as it lasts: a note would fade while the game stands still.)
       status.update({ paused: g.paused, pilotPhase: pilot?.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: notice });
     },

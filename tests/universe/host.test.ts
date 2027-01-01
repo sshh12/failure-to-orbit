@@ -5,6 +5,7 @@
  * reproduces the island hash, reservation results and timer-derived inputs included.
  */
 import { describe, expect, it } from 'vitest';
+import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { replayJournal } from '@/universe/host';
 import { controls } from '../unit/sim-island/helpers';
@@ -79,6 +80,21 @@ describe('UniverseHost: the island lifecycle behind the effects (6.1)', () => {
     expect(island.seatOf('ann')!.controls.throttle).toBe(1);
     expect(island.mustIntegrate()).toBe(true);
     expect(rg.u.vessel('ferry')!.integrated).toBe(true);
+  });
+
+  it('on a clock that runs faster a lever that had the same way to go is taken too: a round trip is more ticks there', async () => {
+    const rg = await hostRig();
+    rg.parked('ann-1', 'ann', 0, EPOCH + 3600 * TPS);
+    rg.seat('ann', 'ann-1');
+    const clock = rg.u.clocks.get(rg.u.pilots.get('ann')!.clockId!)!;
+    const rate = WARP_LEVELS[MAX_PHYSICS_WARP_INDEX]!;
+    expect(rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: MAX_PHYSICS_WARP_INDEX })).toMatchObject({ ok: true, rate });
+    rg.run(1);
+    const way = Math.round(rg.u.rules.time.roundTripAllowance * TPS * rate);
+    const lever = (stamp: number) => rg.host.input('ann', { kind: 'controls', vesselId: 'ann-1', controls: controls({ throttle: 1 }), sasHold: null }, stamp).acceptance;
+    const now = rg.u.tickOf(clock);
+    expect(lever(now + way + 1)).toEqual({ accepted: false, reason: 'beyondClock' });
+    expect(lever(now + way)).toEqual({ accepted: true, appliedTick: now + way, retimed: false });
   });
 
   it('a replay of the journal on a checkpoint reproduces the island hash: controls, a command, timer-derived inputs and rails landings', async () => {

@@ -30,7 +30,9 @@ const SCENARIO = 'slots-landing';
 function landing(base: DefLibrary, height: number): DefLibrary {
   const from = base.scenarios['qa-powered-descent']!;
   const bodyId = stateBodyOf(from);
-  const scenario: ScenarioDef = { ...from, id: SCENARIO, milestones: [], start: { kind: 'state', bodyId, r: [0, 0, base.bodies[bodyId]!.radius + height], v: [0, 0, 0], attitude: 'radialOut' } };
+  // What it breaks into, and when, hangs on its load: its own, and not that of the recorded flight.
+  const resources = { capsule: { RCSProp: 150, Ablator: 150 }, 'ascent-stage': { LOX: 8452.174, CH4: 2347.826, RCSProp: 228.84 }, 'descent-stage': { LOX: 17966.04, CH4: 4990.567, RCSProp: 133.825 } };
+  const scenario: ScenarioDef = { ...from, id: SCENARIO, milestones: [], resources, start: { kind: 'state', bodyId, r: [0, 0, base.bodies[bodyId]!.radius + height], v: [0, 0, 0], attitude: 'radialOut' } };
   return { ...base, scenarios: { ...base.scenarios, [SCENARIO]: scenario } };
 }
 

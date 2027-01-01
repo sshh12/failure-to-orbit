@@ -525,6 +525,35 @@ describe('display models', () => {
     }
   });
 
+  it('the orbit page marks a highest point only where the rows name one: not on an ellipse that leaves the sphere before it', () => {
+    const orbitPage = (s: SimSnapshot): string[] => {
+      const texts: string[] = [];
+      const gradient = { addColorStop: () => undefined };
+      const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+        get: (t, prop) => (prop in t ? t[prop] : prop === 'measureText' ? (x: string) => ({ width: x.length * 15 }) : prop === 'createLinearGradient' || prop === 'createRadialGradient' ? () => gradient : prop === 'fillText' ? (x: string) => void texts.push(x) : () => undefined),
+      }) as unknown as OffscreenCanvasRenderingContext2D;
+      createMfdPainter().paint(ctx, 1024, 768, 'orbit', s, defs);
+      return texts;
+    };
+    const s = snap('lowOrbit');
+    expect(orbitPage(s)).toEqual(expect.arrayContaining(['Pe', 'Ap']));
+    const [first, ...rest] = s.patches.current;
+    const soi = s.bodies.find((b) => b.id === s.vessels[0]!.bodyId)!.soiRadius!;
+    const c = first!.conic;
+    const a = soi;
+    const e = 1 - (c.a * (1 - c.e)) / a;
+    const leaving: SimSnapshot = {
+      ...s,
+      readouts: { ...s.readouts, eccentricity: e, apoapsisAltitude: a * (1 + e), timeToApoapsis: 9e5 },
+      patches: { ...s.patches, current: [{ ...first!, conic: { ...c, a, e, p: a * (1 - e * e) }, tStart: s.simUt, tEnd: s.simUt + 4e5, endReason: 'soiExit' }, ...rest] },
+    };
+    const texts = orbitPage(leaving);
+    expect(texts).toContain('escape');
+    expect(texts).toContain('Pe');
+    expect(texts).not.toContain('Ap');
+    expect(texts.some((t) => t.includes('ESCAPE'))).toBe(true);
+  });
+
   it('describes stages and the warp limit', () => {
     const sim = createFakeSim(defs, { scene: 'ascent' });
     sim.commands.stage();

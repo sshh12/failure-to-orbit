@@ -155,7 +155,7 @@ export interface HudOptions {
   helpActions?: readonly HudFailureAction[];
   /** A press on the sheet of the phone's layout. */
   onAct?: (act: string) => void;
-  /** The words of a note as this player's hands know them. */
+  /** A sentence as this player's hands read it. */
   words?: (text: string) => string;
   /**
    * Raster the HUD's later looks ahead, once, at `mount` (src/core/ui/warmRoots.ts and `warm` below).
@@ -197,7 +197,7 @@ export interface HudImpl extends Hud {
    * The HUD for a screen held in the hands (layouts/phone.ts), or for a desk (null). `text`: the player's size of text, 1 to 2.
    */
   arrange(on: ThumbScreen | null, text?: number): void;
-  readonly phone: Pick<PhoneHud, 'boxes' | 'news' | 'card' | 'offer' | 'open'>;
+  readonly phone: Pick<PhoneHud, 'boxes' | 'news' | 'card' | 'offer' | 'open' | 'twist'>;
   /** A notification: 'caution' (default, amber edge: refusals, failures) or 'info' (a seat change, a milestone). */
   notify(message: string, tone?: 'caution' | 'info'): void;
   /** Show or hide the keyboard-capture switch (clean footage); the key-help button stays. */
@@ -803,6 +803,7 @@ export function createHud(opts: HudOptions): HudImpl {
   // ---------------------------------------------------------------------------------------- centre
   // The ship is lost: its cause over the dimmed, inert flight panels (the clock stays), what to do differently, and
   // the next steps the app shell offers (HudOptions.failureActions).
+  const say = opts.words ?? ((text: string): string => text);
   const lossOf = opts.loss ?? ((s: SimSnapshot): HudLoss | null => (s.mission.failed ? { cause: s.mission.failureReason ?? 'The ship is lost', advice: null } : null));
   let loss: HudLoss | null = null;
   const failReason = new TextSlot('');
@@ -931,7 +932,7 @@ export function createHud(opts: HudOptions): HudImpl {
   /** Incremented at the end of every update: notifications between two updates belong to one frame. */
   let frameNo = 0;
   const notify = (said: string, tone: 'caution' | 'info' = 'caution'): Toast => {
-    const message = opts.words?.(said) ?? said;
+    const message = say(said);
     const existing = toasts.find((t) => t.text === message);
     if (existing) {
       // The same message reported twice for one event (e.g. a command result and a sim event) is one toast.
@@ -994,7 +995,8 @@ export function createHud(opts: HudOptions): HudImpl {
         notify(`Crew lost: ${e.cause}`);
         break;
       case 'clampsHeld':
-        if (e.vesselId === s.followedVesselId) notify('The engines did not reach lift-off thrust: the clamps held and shut them down. Set full throttle and fire the stage again.');
+        // (A lever pushed up after the button is full by now: nobody is told to do what they have done.)
+        if (e.vesselId === s.followedVesselId) notify(`The engines did not reach lift-off thrust: the clamps held and shut them down. ${s.readouts.throttle > 0.99 ? 'Fire' : 'Set full throttle and fire'} the stage again.`);
         break;
       case 'partDestroyed':
         // (Of the vessel the view follows: the craft the viewer sits in, or the one it watches.)
@@ -1275,7 +1277,7 @@ export function createHud(opts: HudOptions): HudImpl {
     padSuggestShow.set(launch !== null && launch.none && launch.offered.length > 0);
     padNameShow.set(launch !== null && launch.name !== null);
     padHintShow.set(launch !== null && launch.hint !== null);
-    if (launch?.hint) padHintText.set(LAUNCH_HINT[launch.hint]);
+    if (launch?.hint) padHintText.set(say(LAUNCH_HINT[launch.hint]));
     const launchRows = launch !== null && launch.rows;
     relIncShow.set(launchRows && r.targetRelativeInclination !== null);
     crossShow.set(launchRows && r.launchWindow !== null);
@@ -1291,7 +1293,7 @@ export function createHud(opts: HudOptions): HudImpl {
     failedClass.set(loss !== null);
     if (loss) {
       failReason.set(loss.cause);
-      failAdvice.set(loss.advice ?? '');
+      failAdvice.set(say(loss.advice ?? ''));
       failAdviceShow.set(loss.advice !== null);
     }
     // The g-dose line reads a dim 0 % until a dose builds up (it is always there: the tubes never move).

@@ -642,6 +642,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     setHidden(on) {
       hidden = on;
+      net?.away(on);
       poller.setHidden(on);
       // (What is still under way was asked before the page was looked away from, perhaps hours ago: it is asked anew after it.)
       if (!on) void (carrying ? carrying.then(carry) : carry());

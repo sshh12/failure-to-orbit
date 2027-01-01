@@ -9,6 +9,8 @@ import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { controlProfiles } from '@/sim/control/stations';
 import type { UniverseHost } from '@/universe/host';
+import { giveTo } from '@/universe/keep';
+import { shipsOf } from '@/universe/messages';
 import type { Universe } from '@/universe/universe';
 import type { StoreBatch } from '../../server/db/store';
 import { makeRig, type Rig } from '../unit/server/rig';
@@ -297,6 +299,26 @@ describe('somebody who goes over the side of a ship of the world on her round', 
 });
 
 describe('a car that stands there', () => {
+  it('is not flown by whoever only stands beside it', async () => {
+    const g = await Game.new();
+    await g.come('ann', QUAY);
+    expect(await g.use('ann', 'cars#0', 'chassis', 'sit', 'driver')).toBe(null);
+    await g.a.run(6);
+    const id = g.u.pilots.get('ann')!.vesselId!;
+    const rec = g.u.vessel(id)!;
+    giveTo(g.u, rec, rec.crafts[0]!, 'ann');
+    const flown = (): number => shipsOf(g.u, 'ann', []).ships.find((s) => s.vesselId === id)!.lastFlownWallMs;
+    expect(await g.leaveSeat('ann')).toBe(null);
+    await g.come('ann', FIELD);
+    await g.a.run(12);
+    const left = flown();
+    await g.come('bob', QUAY);
+    await g.a.run(5);
+    await g.come('bob', FIELD);
+    await g.a.run(12);
+    expect(flown()).toBe(left);
+  });
+
   it('is theirs to climb into, to drive and to get out of', async () => {
     const g = await Game.new();
     await g.come('ann', QUAY);

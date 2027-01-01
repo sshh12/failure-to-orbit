@@ -15,7 +15,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
-import type { Readouts, SimSnapshot } from '@/core/contracts/sim';
+import type { PatchEndReason, Readouts, SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { homeBodyId } from '@/core/defs/home';
 import { loadDefs } from '@/core/defs/loader';
@@ -172,6 +172,21 @@ describe('the apsides a player is shown are above the true surface of an oblate 
     expect(pe.length, 'the row and the label under the Pe diamond').toBe(2);
     for (const t of pe) expect(t.color, 'the periapsis is not painted as an impact').not.toBe(UI_COLORS.warning);
     expect(texts.filter((t) => t.text.includes(n(formatApsis(-2083 * KM)))).map((t) => t.text)).toEqual([]);
+  });
+
+  it('a path that meets high ground before a periapsis that clears the surface counts down to no point behind it, and reads as an impact', () => {
+    const s = orbitAtJupiter(JUPITER.equatorial + 600 * KM, JUPITER.equatorial + 9_000 * KM, 'equator', { verticalSpeed: -300, altitudeAsl: 5_000 * KM, timeToPeriapsis: 3000, timeToApoapsis: 9000 });
+    const ending = (endReason: PatchEndReason, after: number): SimSnapshot => ({ ...s, patches: { current: [{ ...s.patches.current[0]!, tStart: s.simUt, tEnd: s.simUt + after, endReason }], planned: [] } });
+    const ground = ending('impact', 2900);
+    expect(describeOrbit(ground)).toMatchObject({ periapsisTime: '—', apoapsisTime: '—', period: '—' });
+    expect(orbitPhase(ground, defs).periapsisTone).toBe('warning');
+    // Into the air: how deep it goes and when is told, the way up again is not.
+    const air = describeOrbit(ending('atmosphere', 2500));
+    expect(air.periapsisTime).not.toBe('—');
+    expect(air.apoapsisTime).toBe('—');
+    const free = ending('closed', 12_000);
+    expect(describeOrbit(free).apoapsisTime).not.toBe('—');
+    expect(orbitPhase(free, defs).periapsisTone).toBe('normal');
   });
 
   it('a periapsis below the true surface still reads as one: the surface is judged where the apsis lies', () => {

@@ -38,6 +38,8 @@ export const CLIP_DEPTH_REL = 1e-5;
 /** Trajectory line width and the analytic anti-aliasing ramp. */
 export const LINE_WIDTH_PX = 2.5;
 export const FAINT_LINE_WIDTH_PX = 1.5;
+/** The stretch of a planned path that is flown under power. */
+export const BURN_LINE_WIDTH_PX = 5;
 /** Zone outlines lying on a body. */
 export const ZONE_LINE_WIDTH_PX = 2;
 /** Orbit of the hovered vessel or debris: one step wider than the faint orbits, in the hover colour. */
@@ -93,6 +95,13 @@ export const HIT_TOLERANCE_PX = 10;
 /** A press that moves less than this before release is a click, not a drag. */
 export const CLICK_SLOP_PX = 4;
 /**
+ * The same for a finger, CSS px: what is meant lies somewhere under it, it rolls while it taps, and what it can grab goes before the
+ * line below, on which it would set a new node.
+ */
+export const FINGER_REACH_PX = 22;
+export const FINGER_LINE_REACH_PX = 14;
+export const FINGER_SLOP_PX = 12;
+/**
  * A click on a body sets the target only after this long without a second click (ms): the first click of a
  * double click (focus) must not retarget. 500 ms is the Windows default double-click time and the longest
  * interval browsers use for dblclick.
@@ -104,7 +113,7 @@ export const DOUBLE_CLICK_MS = 500;
  * and the panel's nearest edge (outside the gizmo: handle distance + handle radius + margin).
  */
 export const PANEL_WIDTH_PX = 248;
-export const PANEL_HEIGHT_PX = 286;
+export const PANEL_HEIGHT_PX = 290;
 export const PANEL_GAP_PX = 86;
 /** Hover tooltip offset from the pointer. */
 export const TOOLTIP_OFFSET_PX = 18;
@@ -183,6 +192,10 @@ export const MARKER_RADIUS_PX = 6.5;
 export const FADE_FLOOR = 0.72;
 /** Current trajectory after the first maneuver node is drawn at this fraction of its alpha. */
 export const AFTER_NODE_DIM = 0.45;
+/** The most that is drawn of a leg nobody can count on. */
+export const UNSURE_DIM = 0.3;
+/** A body the path visits is drawn a second time, where it will be then, when that is this far from where it is now. */
+export const GHOST_APART_PX = 14;
 
 /** Label text (HUD type family, theme.ts). */
 export const FONT_PX = 13;
@@ -213,6 +226,8 @@ export const COLORS = {
   bodyOrbit: hex('#9aa6e0', 0.55),
   soi: hex('#9aa6e0', 0.28),
   ghost: hex('#9aa6e0', 0.6),
+  /** The plan a burn is flown for. */
+  kept: hex('#fff2c4', 0.5),
   recovery: hex('#5fd38d', 0.9),
   landing: hex('#ff6b6b'),
   site: hex('#ffd54f'),

@@ -81,6 +81,20 @@
         width: calc(min(1vh, 0.5625vw) * 92);
         max-width: 92vw;
       }
+      /* (On a screen in the hands a hundredth of its height is too small a unit for words.) */
+      @media (pointer: coarse) {
+        #boot-splash > div {
+          width: auto;
+          text-align: center;
+        }
+        #boot-splash div div:first-child {
+          font-size: max(13px, calc(min(1vh, 0.5625vw) * 1.5));
+        }
+        #boot-splash div div:last-child {
+          font-size: max(20px, calc(min(1vh, 0.5625vw) * 3.3));
+          margin-top: 8px;
+        }
+      }
       /* Where no script takes the boot screen away (a browser too old to read the gate, scripts switched off,
          a boot module that never arrives) it says what the game needs, by CSS alone, after 12 s. */
       #boot-splash > p,

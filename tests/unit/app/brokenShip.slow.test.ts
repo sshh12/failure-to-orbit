@@ -22,7 +22,7 @@ it('what is left of a ship flies on to orbit by the keys of the card', async () 
   const defs = { ...library, parts: { ...library.parts, [stage.id]: { ...stage, joint: { ...stage.joint, maxAccelG: 7 } } } };
   const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
   await session.ready;
-  const loss = new FlightLossWatch();
+  const loss = new FlightLossWatch(defs.bodies);
   const assist = createFlightAssist({ defs, session, bindings: DEFAULT_BINDINGS, storage: null, notify: () => {}, damage: () => loss.damage, setThrottle: () => {}, stores: () => session.stores });
   const guide = new LaunchGuide();
   // Upper stage: neither steered nor eased, until the ship breaks. From there the hand has only the keys the card shows.

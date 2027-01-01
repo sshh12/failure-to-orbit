@@ -69,6 +69,17 @@ describe('another pilot on the map', () => {
     expect(r.texts()).toEqual(expect.arrayContaining(['MIRA', expect.stringMatching(/^You · /)]));
   });
 
+  it('a target, and a ship of the crew, keep their orbits', () => {
+    const r = map();
+    const orbit = (): boolean => r.m.currentScene!.lines.some((l) => l.id === 'vessel:mira-ship');
+    r.aim();
+    expect(orbit()).toBe(true);
+    const q = map();
+    q.m.setCompany(new Set(['acc-MIRA']));
+    q.frame({});
+    expect(q.m.currentScene!.lines.some((l) => l.id === 'vessel:mira-ship')).toBe(true);
+  });
+
   it('a click on the ship makes it the target once no second click followed; a double click only looks at it', () => {
     const r = map();
     const { x, y } = r.vessel();
@@ -84,14 +95,19 @@ describe('another pilot on the map', () => {
     expect(q.target()).toBeNull();
   });
 
-  it('their orbit says whose it is under the pointer, and takes the click as the ship does', () => {
+  it('their orbit shows under the pointer, says whose it is, and takes the click as the ship does', () => {
     const r = map();
+    const orbit = (): boolean => r.m.currentScene!.lines.some((l) => l.id === 'vessel:mira-ship');
+    expect(orbit()).toBe(false);
+    const { x, y } = r.vessel();
+    r.frame({ x, y });
+    expect(orbit()).toBe(true);
     const scene = r.m.currentScene!;
     const line = scene.lines.find((l) => l.id === 'vessel:mira-ship')!;
     const i = line.start + Math.floor(line.count / 4);
     const at = { x: scene.verts.sx[i]!, y: scene.verts.sy[i]! };
     r.frame(at);
-    r.wait(1000);
+    r.clock.t += 1000;
     r.frame(at);
     expect(r.texts()).toEqual(expect.arrayContaining(['Flies Curlew 7', 'Click to target']));
     r.frame({ ...at, pressed: true, released: true });
