@@ -119,8 +119,10 @@ export function station({ plan: planId, site }: StationChoice): Mission {
     /** One look: what is missing or has failed is set again. Returns when to look again, s; null: everything is done. */
     async function looksIn(): Promise<number | null> {
       const by = new Map<string, GoalRecord>();
+      const first = new Set(plan.slots.filter((s) => s.join.length === 0).map((s) => s.id));
       for (const slot of inOrder(plan)) {
-        const goal = await tended(slot.id, slot.after.map((a) => by.get(a)!));
+        // (They go up together and wait up there for the piece they come to. Only where the station is has to be known first.)
+        const goal = await tended(slot.id, slot.join.length === 0 ? [] : [...by].flatMap(([id, g]) => (first.has(id) ? [g] : [])));
         by.set(slot.id, goal);
         const word = `${slot.id}: ${doing(goal)}`;
         if (said.get(slot.id) !== word) journal.note(word, { goal: goal.id, craft: goal.craft });
@@ -131,10 +133,13 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       // (One that was just given can have failed already.)
       if (all.some((g) => g.state === 'flying' || g.state === 'failed')) return FLYING_S;
       // (One that waits for another goal goes when that one is through.)
-      const waiting = all.filter((g) => !isOver(g) && g.after.length === 0);
+      const due = all.filter((g) => !isOver(g) && g.after.length === 0);
+      // (A piece that waits up there for one that is still to be launched goes on when that has come.)
+      const launches = due.filter((g) => g.craft === null);
+      const waiting = launches.length > 0 ? launches : due;
       const now = owner.page.orders.upNow();
-      const due = Math.min(...waiting.map((g) => g.dueUpMs ?? -Infinity));
-      return now === null || !Number.isFinite(due) ? WAITING_S : Math.min(LONGEST_S, FLYING_S + Math.max(0, (due - now) / 1000));
+      const next = Math.min(...waiting.map((g) => g.dueUpMs ?? -Infinity));
+      return now === null || !Number.isFinite(next) ? WAITING_S : Math.min(LONGEST_S, FLYING_S + Math.max(0, (next - now) / 1000));
     }
 
     /** The goal that brings the piece of a slot: the one there is, or a new one when that has failed or waits for one that has. */
@@ -160,7 +165,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
         journal.note(`${slot}: ${last.reason ?? 'it failed'}`, { goal: last.id, craft: last.craft });
         if (ship !== undefined && ship.surface === null && mine.length < GOES && !again.has(ship.craftId)) {
           again.add(ship.craftId);
-          const goal = await given(() => owner.order({ kind: 'set', id: null, enter: null, tasks: last.tasks, after, coast: 'live' }));
+          const goal = await given(() => owner.order({ kind: 'set', id: null, enter: null, tasks: last.tasks, after, coast: 'soon' }));
           const taken = (): GoalRecord | undefined => owner.goals.find((g) => g.id === goal?.id);
           // (While its way is looked for the list has it.)
           if (goal !== null) await told('whether there is a way', () => taken()?.state !== 'waiting');
@@ -181,7 +186,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
             { craft: 'mine', goal: { kind: 'dispose' } },
           ],
           after,
-          coast: 'live',
+          coast: 'soon',
         }),
       );
       if (goal === null) throw new Error(`${owner.callsign} is not told of the goal for ${slot}`);
@@ -245,7 +250,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       const theirs = seen.filter((s) => s.ownerIds.includes(accountId));
       const one = theirs.find((s) => s.craftIds.length === slots.length && s.ownerIds.every((o) => o === accountId));
       // (One that was given up with its piece on it is nobody's, and only the piece is still theirs.)
-      const tugs = theirs.filter((s) => s !== one && s.kind !== 'debris' && s.vehicleId === TUG && s.ownerIds.every((o) => o === accountId));
+      const tugs = theirs.filter((s) => s !== one && (s.kind === 'ship' || s.kind === 'assembly') && s.vehicleId === TUG && s.ownerIds.every((o) => o === accountId));
       return [
         ...(one ? [] : [`no vessel of ${slots.length} crafts belongs to ${owner!.callsign}`]),
         ...(one && !(one.orbit && one.orbit.low > (defs.bodies[one.bodyId]!.atmosphere?.simTop ?? 0)) ? ['the station is in no orbit that stays up'] : []),

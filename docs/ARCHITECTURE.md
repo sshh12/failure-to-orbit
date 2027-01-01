@@ -41,7 +41,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 | Path | What it is |
 |---|---|
 | `src/core` | Contracts, maths, geodesy, definition loading, forms and joints, `rights.ts` |
-| `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. Beside them, not stepped yet: `assembly`, `settlement`, `person`, hulls |
+| `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. `hull`: ships on the swell. Beside them, not stepped yet: `assembly`, `settlement`, `person` |
 | `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; practice flies by it |
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
@@ -86,7 +86,7 @@ their forms by `npm run things`; the game steps none of them yet (W3). Rockets a
 A **part** does what its **modules** do. A module kind declares its fields, its channels and its phases in one file of
 `src/sim/modules`; codec, wire, documents and snapshot read that table. No switch knows the kinds.
 
-Crafts that are joined are one **assembly**: parts, crafts and the links between them. A link is a dock; a latch or a weld (W1);
+Crafts that are joined are one **assembly**: parts, crafts and the links between them. A link is a dock or a latch; a weld (W1);
 a load stowed in a bay by its port, which its carrier takes along where it would leave a ship that docked there. What
 walks, flows, conducts or breathes through an assembly is one question, `reach`, with another word for what passes. A cargo is a
 craft with its own id from the pad on, in a rocket's bay, on a truck, in a town (W1). An assembly has one of two carriers:
@@ -115,7 +115,17 @@ near, and is put away when nobody has looked at it for a while.
 Every position is in a **frame**: orbit, body, a part or joint of a craft, a settlement. Wheels, legs, hulls, hooks and feet ask
 one question of the world, `support.cast`, and get a surface with its velocity, whether it is ground, a town's floor (W1) or a deck
 in a turn (W2). There is no rider mode. What rests on something is **held** by it: it sends nothing and costs nothing until it is
-disturbed (on the ground; on what moves: W2; ships, lifts and latches: W3).
+disturbed (on the ground; on what moves: W2).
+
+A **ship** floats by the formulas of `src/sim/hull`, which her modules (hull, screw, rudder) put to work. Lying still along a pier's fenders or
+told to anchor she is held: where she lies then follows from the swell by formula (`src/sim/support/moored.ts`), so she moves and
+costs nothing to say. The law `sail` keeps her heading and speed and lays her along a berth with the harbour's tugs; it needs the
+`handling` of her vehicle, which `npm run trials` measures.
+
+A powered joint takes along whoever is held on it and, as a branch of its vessel, whatever its latches hold. Where all of that is follows
+from what the joint was last sent to do and from the tick, so nothing is told while it moves. Only the server judges whether a load
+is too heavy or somebody is in the way, and says so with an input; so it does when one that had to wait or was stopped goes on. Until
+then it stands, what is on it lies on something at rest, and its island need not be stepped.
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
 float or sleep. A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a

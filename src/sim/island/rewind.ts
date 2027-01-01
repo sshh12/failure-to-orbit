@@ -11,6 +11,7 @@
  * exactly where the first one did.
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
+import type { DriveModuleState } from '@/core/contracts/machines';
 import type { Hold } from '@/core/contracts/support';
 import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
@@ -19,10 +20,12 @@ import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { PairMemory } from '../contact/memory';
 import { stepStations } from '../control/stations';
 import type { Trodden } from '../frames/track';
+import { NOBODY, takenBy } from '../support/devices';
+import { moored } from '../support/moored';
 import { structureOf, type Vessel } from '../vessel';
 import { collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
 import { heldUnder, readVesselState, StateBuffer, writeVesselState } from '../vessel/state';
-import type { IslandInput } from './api';
+import type { AdvanceReport, IslandInput } from './api';
 import { beginTrack, goesWith, nominalMass, unfeeling } from './carriers';
 import { encodeMember, memberVessel } from './codec';
 import { applyOne } from './inputs';
@@ -58,7 +61,7 @@ const ABOUT = ['mode', 'coastTime', 'forceIntegrate', 'nearOther', 'terrainRegim
 
 interface Past {
   /** The build the states are of. */
-  of: object;
+  of: Build;
   kept: Kept[];
   /** What the steps are taken again with; null: it has not gone back yet. */
   double: Vessel | null;
@@ -71,7 +74,9 @@ interface Past {
 
 /** Another member at the start of a tick, and its way through it. */
 interface Was {
-  of: object | null;
+  of: Build;
+  /** What its joints did, where that was written down. */
+  joints: DriveModuleState[] | null;
   hold: Hold | null;
   at: { r: Vec3; v: Vec3; q: Quat; w: Vec3 } | null;
   track: Trodden | null;
@@ -87,6 +92,16 @@ interface Times {
 
 const times = new WeakMap<IslandImpl, Times>();
 
+/** The structure of a vessel, and how often a load in it has been moved. */
+type Build = Readonly<{ st: Vessel['struct']; moved: number }>;
+const buildOf = (v: Vessel): Build => ({ st: v.struct, moved: v.struct === null ? 0 : structureOf(v).moved });
+const isStill = (b: Build, v: Vessel): boolean => b.st !== null && b.st === v.struct && b.moved === structureOf(v).moved;
+
+/** What moves a joint writes down where it sets out and where to: where it was before that is then not known any more. */
+const jointsOf = (v: Vessel): DriveModuleState[] => (v.struct === null ? [] : structureOf(v).fitted.drive.map(({ state }) => ({ ...state })));
+const DOES = ['from', 'to', 'rate', 'since', 'next', 'blocked', 'waiting'] as const;
+const sameJoints = (had: readonly DriveModuleState[], v: Vessel): boolean => structureOf(v).fitted.drive.every(({ state }, i) => DOES.every((k) => state[k] === had[i]![k]));
+
 const controlTick = (tick: number): number => Math.floor(tick / CONTROL_TICKS);
 
 /** From here on `rec` does not go back behind now; without it: nobody of the island does. */
@@ -98,15 +113,31 @@ export function forgetPast(island: IslandImpl, rec?: Rec): void {
   if (t.pasts.size === 0) t.moments.clear();
 }
 
-/** What an input did to a craft besides its own step: a sample is remembered with its tick, anything else ends what is kept. */
-export function notePast(island: IslandImpl, rec: Rec | null, input: IslandInput): void {
+/**
+ * What an input did to a craft besides its own step: a sample is remembered with its tick, anything else ends what is kept. `made`: what
+ * the island judged to come of it.
+ */
+export function notePast(island: IslandImpl, rec: Rec | null, input: IslandInput, made?: AdvanceReport): void {
+  noteDeeds(island, input.kind === 'person' ? [input] : made?.deeds);
   if (input.kind === 'controls') {
     if (rec !== null) times.get(island)?.pasts.get(rec)?.given.push({ tick: island.tick, input });
   } else if (ELSEWHERE.has(input.kind)) return;
   else forgetPast(island, OF_ONE.has(input.kind) ? (rec ?? undefined) : undefined);
 }
+/**
+ * A REPLAY IS GIVEN WHAT WAS JUDGED HERE AS INPUTS, each after the step that it was judged in. So that it goes back where the first one
+ * did, a deed ends the same here as there: of a person, who may have got on or off a craft, what was begun at this very tick; any other,
+ * which moves a craft, all.
+ */
+function noteDeeds(island: IslandImpl, deeds: AdvanceReport['deeds']): void {
+  const t = times.get(island);
+  const now = deeds?.filter((d) => d.tick === island.tick) ?? [];
+  if (t === undefined || now.length === 0) return;
+  if (now.some((d) => d.kind !== 'person')) forgetPast(island);
+  else for (const [rec, { kept }] of t.pasts) if (kept[0]!.tick === island.tick) forgetPast(island, rec);
+}
 /** Kinds that change the one craft they are about. */
-const OF_ONE: ReadonlySet<IslandInput['kind']> = new Set(['act', 'engage', 'joint', 'helm', 'timer', 'upright'] as const);
+const OF_ONE: ReadonlySet<IslandInput['kind']> = new Set(['act', 'engage', 'helm', 'timer'] as const);
 /** Kinds that no craft's motion asks about. */
 const ELSEWHERE: ReadonlySet<IslandInput['kind']> = new Set(['enter', 'person', 'rate', 'mergeAt', 'jump', 'reservation', 'protect', 'clearing'] as const);
 
@@ -115,13 +146,16 @@ function goesAlone(island: IslandImpl, rec: Rec): boolean {
   const v = rec.vessel;
   if (rec.removed || rec.tier !== 'full' || v.struct === null || v.destroyed || v.links.length > 0 || v.flows.length > 0 || rec.laid.length > 0) return false;
   if (v.hold !== null ? v.hold.kind !== 'asleep' : rec.mode !== 'integrated' || v.airborneTime > ALOFT) return false;
-  if (island.captures.some((c) => c.a === v.id || c.b === v.id)) return false;
+  if (island.captures.some((c) => c.a === v.id || c.b === v.id) || takesHold(rec)) return false;
   // (Tied down on something that is light enough to feel it.)
   const under = v.hold !== null && v.hold.frame.kind === 'part' ? goesWith(island, rec) : null;
   if (under !== null && nominalMass(v) * island.deps.rules.support.heavyRatio >= nominalMass(under.vessel)) return false;
   for (const other of island.active) if (other !== rec && carries(other, rec)) return false;
   return !island.persons.some(({ person: { account, frame } }) => frame.kind === 'part' && v.crafts.some((c) => c.craftId === frame.craft) && onFoot(island, account) !== null);
 }
+
+/** It has a wire, a catapult or a line: what others do with that goes by it. */
+const takesHold = (rec: Rec): boolean => takenBy([rec], false) !== NOBODY;
 
 /** `rider` stands, lies or is tied down on `rec`, or has pressed on it. */
 function carries(rider: Rec, rec: Rec): boolean {
@@ -136,6 +170,11 @@ const touched = (island: IslandImpl, tick: number, id: string): boolean => islan
 /** The end of a step: what could be taken back, and where everybody was who might carry it. */
 export function keepForRewind(island: IslandImpl): void {
   if (island.mode !== 'authoritative') return;
+  keepAll(island);
+  noteDeeds(island, island.report.deeds);
+}
+
+function keepAll(island: IslandImpl): void {
   const { tick } = island;
   let t = times.get(island);
   const steered = new Set<Rec>();
@@ -154,7 +193,7 @@ export function keepForRewind(island: IslandImpl): void {
   // (It did not come here by a step: what lies between is not known.)
   if (t.tick !== tick - 1) forgetPast(island);
   t.tick = tick;
-  for (const rec of t.pasts.keys()) if (!steered.has(rec) || t.pasts.get(rec)!.of !== rec.vessel.struct) t.pasts.delete(rec);
+  for (const rec of t.pasts.keys()) if (!steered.has(rec) || !isStill(t.pasts.get(rec)!.of, rec.vessel)) t.pasts.delete(rec);
   if (tick % CONTROL_TICKS === 0) for (const rec of steered) keep(t, rec, tick, reach(island));
   if (t.pasts.size === 0) {
     t.moments.clear();
@@ -172,8 +211,8 @@ const momentOf = (island: IslandImpl): Map<Rec, Was> => {
   const whole = island.tick % CONTROL_TICKS === 0;
   return new Map(
     island.active.map((rec) => {
-      const { struct, hold, r, v, q, w } = rec.vessel;
-      return [rec, { of: struct as object | null, hold, at: whole ? { r: v3.clone(r), v: v3.clone(v), q: quat.clone(q), w: v3.clone(w) } : null, track: null }];
+      const { hold, r, v, q, w } = rec.vessel;
+      return [rec, { of: buildOf(rec.vessel), joints: whole ? jointsOf(rec.vessel) : null, hold, at: whole ? { r: v3.clone(r), v: v3.clone(v), q: quat.clone(q), w: v3.clone(w) } : null, track: null }];
     }),
   );
 };
@@ -206,7 +245,7 @@ function putBack(island: IslandImpl, rec: Rec, { state, about: then }: Kept): vo
 
 function keep(t: Times, rec: Rec, tick: number, reach: number): void {
   let p = t.pasts.get(rec);
-  if (p === undefined) t.pasts.set(rec, (p = { of: rec.vessel.struct!, kept: [], double: null, given: [], steps: 0, at: NaN }));
+  if (p === undefined) t.pasts.set(rec, (p = { of: buildOf(rec.vessel), kept: [], double: null, given: [], steps: 0, at: NaN }));
   // (One state a control tick, and the one before the oldest stamp.)
   const spare = p.kept.length > reach / CONTROL_TICKS ? p.kept.shift()!.state : undefined;
   p.kept.push(copyOf(rec, tick, spare));
@@ -230,7 +269,10 @@ function othersSince(island: IslandImpl, t: Times, rec: Rec, first: number): Rea
   for (let tick = first; tick < island.tick; tick++) {
     const m = t.moments.get(tick);
     if (m === undefined) return null;
-    for (const { vessel: v, ...o } of heavy.map((h) => ({ vessel: h.vessel, was: m.get(h) }))) if (o.was === undefined || o.was.of !== v.struct || o.was.hold !== v.hold || (v.hold === null && o.was.track === null)) return null;
+    for (const { vessel: v, ...o } of heavy.map((h) => ({ vessel: h.vessel, was: m.get(h) }))) {
+      if (o.was === undefined || !isStill(o.was.of, v) || o.was.hold !== v.hold || ((v.hold === null || moored(v)) && o.was.track === null)) return null;
+      if (o.was.joints !== null && !sameJoints(o.was.joints, v)) return null;
+    }
     out.push(m);
   }
   return out;
@@ -254,7 +296,7 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
   const t = times.get(island);
   const past = t?.pasts.get(rec);
   const now = island.tick;
-  if (t === undefined || past === undefined || t.tick !== now || island.midStep || island.reference !== null || past.of !== rec.vessel.struct || input.tick < now - reach(island)) return false;
+  if (t === undefined || past === undefined || t.tick !== now || island.midStep || island.reference !== null || !isStill(past.of, rec.vessel) || !goesAlone(island, rec) || input.tick < now - reach(island)) return false;
   const start = past.kept.findLastIndex((k) => k.tick <= input.tick);
   const from = past.kept[start];
   if (from === undefined) return false;
@@ -270,11 +312,11 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
   const untouched = { ...rec };
   const own = rec.track?.trodden() ?? null;
   const others = island.active.filter((o) => o !== rec);
-  const present = new Map(others.map((o): [Rec, Was] => [o, { of: null, hold: null, at: poseOf(o.vessel), track: o.track?.trodden() ?? null }]));
+  const present = new Map(others.map((o): [Rec, Was] => [o, { of: buildOf(o.vessel), joints: null, hold: null, at: poseOf(o.vessel), track: o.track?.trodden() ?? null }]));
   const memory = island.pass.memory().map((m): PairMemory => ({ ...m, points: m.points.map((p) => ({ ...p })) }));
   const told = { outcomes: island.outcomes.get(rec), now: island.toldAtTick.has(rec) };
   const { report, carrying } = island;
-  const clock = carrying.now;
+  const { now: clock, taken } = carrying;
   const { hold } = vessel;
   const twin = following(island) ? island.shadows.get(rec) : undefined;
   const exact = twin !== undefined && twin.ok && shadowIs(island, rec, twin);
@@ -286,7 +328,10 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
   try {
     rec.vessel = past.double ??= memberVessel(island, encodeMember(island, rec));
     Object.assign(rec, { prevR: v3.clone(rec.prevR), prevV: v3.clone(rec.prevV), prevQ: quat.clone(rec.prevQ), prevW: v3.clone(rec.prevW) });
-    const build = structureOf(rec.vessel);
+    structureOf(rec.vessel);
+    const build = buildOf(rec.vessel);
+    // (What somebody has hold of by now was free then, perhaps: who takes hold of it on the way is not taken back.)
+    carrying.taken = NOBODY;
     putBack(island, rec, from);
     well = ways.every((m, k) => {
       const tick = from.tick + k;
@@ -300,12 +345,13 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
     });
     putAt(others, present);
     well &&= said.events.length + said.ops.length + said.arrivals.length + said.departures.length + (said.strikes?.length ?? 0) === 0;
-    well &&= rec.vessel.struct === build && rec.laid.length === 0 && (rec.vessel.hold === null || hold !== null) && clearOf(island, rec, others);
+    well &&= isStill(build, rec.vessel) && rec.laid.length === 0 && (rec.vessel.hold === null || hold !== null) && clearOf(island, rec, others);
     if (well) arrived = copyOf(rec, now);
   } finally {
     island.tick = now;
     island.report = report;
     carrying.now = clock;
+    carrying.taken = taken;
     putAt(others, present);
     rec.vessel = vessel;
     if (arrived !== null) putBack(island, rec, arrived);
@@ -362,7 +408,7 @@ function stepAgain(island: IslandImpl, rec: Rec, tick: number, given: Past['give
   island.pass.settle(tick);
   island.tick = tick + 1;
   rec.vessel.age = (tick + 1 - rec.bornTick) / TICKS_PER_SECOND;
-  return moved && !met && rec.mode !== 'rails';
+  return moved && !met && rec.mode !== 'rails' && !takesHold(rec);
 }
 
 const pose = newRelPose();

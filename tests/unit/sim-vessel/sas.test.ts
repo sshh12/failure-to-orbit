@@ -4,7 +4,7 @@
  * anti-windup that lets a lifting capsule ride its aerodynamic trim.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, ModuleDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -18,8 +18,8 @@ beforeAll(async () => {
 
 const nose = (v: Vessel): Vec3 => quat.rotate(v.q, { x: 0, y: 1, z: 0 });
 
-function inOrbit(fired: number, env: FakeEnv, vehicle = VEHICLE): Vessel {
-  const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: fired });
+function inOrbit(fired: number, env: FakeEnv, vehicle = VEHICLE, library = defs): Vessel {
+  const v = assembleVessel(library, vehicle, { stagesAlreadyFired: fired });
   v.hold = null;
   v.r = { x: 0, y: env.radius + 400000, z: 0 };
   v.v = { x: 7600, y: 0, z: 0 };
@@ -322,18 +322,84 @@ describe('modes and overrides', () => {
     expect(prop).toBeLessThan(150);
   });
 
-  it('holding a direction in space costs next to no propellant, whatever the craft', () => {
+  /** Turn five degrees, come to rest there (within what the craft's own thrusters and mass need for it), and hold. */
+  function holds(v: Vessel, env: FakeEnv, where: string): { spent(seconds: number): number; error(): number } {
+    const aboard = (): number => v.parts.reduce((sum, p) => sum + p.resources.reduce((a, b) => a + b, 0), 0);
+    const aim = quat.rotate(v.q, { x: 0, y: Math.cos(5 * DEG), z: Math.sin(5 * DEG) });
+    const error = (): number => v3.angle(nose(v), aim) / DEG;
+    setSasMode(v, 'prograde');
+    setSasHoldDirection(v, aim);
+    run(v, env, 1, controls());
+    const shortest = 2 * Math.sqrt((5 * DEG * v.mp.i[0]) / v.authority[0]);
+    // (The last tenth of a degree takes any craft some seconds, however strong its thrusters.)
+    let left = 1.3 * shortest + 25;
+    while (left > 0 && (error() > 0.05 || v3.len(v.w) / DEG > 0.003)) {
+      run(v, env, 1, controls());
+      left--;
+    }
+    expect(left, `${where} comes to rest`).toBeGreaterThan(0);
+    return {
+      error,
+      spent(seconds) {
+        const before = aboard();
+        run(v, env, seconds, controls());
+        return before - aboard();
+      },
+    };
+  }
+
+  it('holding a direction in space costs next to no propellant, whatever the craft, and nothing in the long run', () => {
     const env = makeEnv({});
     for (const [vehicle, def] of Object.entries(defs.vehicles)) {
       for (let fired = 1; fired <= def.stages.length; fired++) {
+        const where = `${vehicle} after stage ${fired}`;
+        const craft = holds(inOrbit(fired, env, vehicle), env, where);
+        expect(craft.spent(90), where).toBeLessThan(1);
+        // (A hold that threw the craft from one side of the mark to the other would spend up to two kilograms a minute here.)
+        expect(craft.spent(120), `${where}, later`).toBeLessThan(0.05);
+        expect(craft.error(), where).toBeLessThan(0.055);
+      }
+    }
+  });
+
+  it('without wheels, thrusters much too weak or much too strong for the craft hold it as exactly, and as cheaply', () => {
+    for (const [fired, strength] of [[2, 0.1], [5, 10], [9, 1]] as const) {
+      const altered = structuredClone(defs) as DefLibrary;
+      for (const part of Object.values(altered.parts) as { modules: ModuleDef[] }[]) {
+        part.modules = part.modules.filter((m) => m.type !== 'reactionWheel');
+        for (const m of part.modules) if (m.type === 'rcs') for (const t of m.thrusters as { thrust: number }[]) t.thrust *= strength;
+      }
+      const env = makeEnv({});
+      const where = `after stage ${fired}, thrusters x ${strength}`;
+      const craft = holds(inOrbit(fired, env, VEHICLE, altered), env, where);
+      craft.spent(90);
+      expect(craft.spent(120), where).toBeLessThan(0.05);
+      expect(craft.error(), where).toBeLessThan(0.055);
+    }
+  });
+
+  it('a turn that is not about one axis of the craft ends at the mark as well: no craft swings past it by a tenth of a degree and back', () => {
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const env = makeEnv({});
         const v = inOrbit(fired, env, vehicle);
-        const aboard = (): number => v.parts.reduce((sum, p) => sum + p.resources.reduce((a, b) => a + b, 0), 0);
+        const [off, side] = [5 * DEG, 34 * DEG];
+        const aim = quat.rotate(v.q, { x: Math.sin(off) * Math.sin(side), y: Math.cos(off), z: Math.sin(off) * Math.cos(side) });
         setSasMode(v, 'prograde');
-        setSasHoldDirection(v, quat.rotate(v.q, { x: 0, y: Math.cos(5 * DEG), z: Math.sin(5 * DEG) }));
-        run(v, env, 90, controls());
-        const turned = aboard();
-        run(v, env, 90, controls());
-        expect(turned - aboard(), `${vehicle} after stage ${fired}`).toBeLessThan(1);
+        setSasHoldDirection(v, aim);
+        run(v, env, 1, controls());
+        // (A craft left with nothing to turn it has no turn to end.)
+        if (!(v.authority[0] > 0 && v.authority[2] > 0)) continue;
+        let reached = false;
+        let past = 0;
+        // (Two axes may have to share the same thrusters: twice the shortest turn about one of them, and half as long again.)
+        run(v, env, 3 * 2 * Math.sqrt((off * v.mp.i[0]) / v.authority[0]) + 15, controls(), () => {
+          const error = v3.angle(nose(v), aim) / DEG;
+          if (error < 0.05) reached = true;
+          if (reached) past = Math.max(past, error);
+        });
+        expect(reached, `${vehicle} after stage ${fired} gets there`).toBe(true);
+        expect(past, `${vehicle} after stage ${fired}`).toBeLessThan(0.09);
       }
     }
   });

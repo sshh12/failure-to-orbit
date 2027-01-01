@@ -139,14 +139,14 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
         takeHold(island, s, partFrame(key, on), (q) => {
           const form = at.thing(key)!.form!;
           if (ladderOf(form, item) !== null) onLadder(q, form, key, item, along, rules);
-          else onRail(q, key, item, along);
+          else onRail(q, form, key, item, along, rules);
         }),
       letGo: () => letGo(p),
       joint: (key, joint, to) => {
         const f = at.find(key);
         const d = f === null ? null : at.drive(f, joint);
         const want = typeof to === 'number' ? to : d?.def.presets?.[to];
-        if (want !== undefined) swing(island, p.account, { key, joint, to: want });
+        return want === undefined ? 'Nothing moves that' : swing(island, p.account, { key, joint, to: want });
       },
     },
   };
@@ -183,8 +183,7 @@ function handsOf(island: IslandImpl, s: Somebody): OwnHands {
     use: (key, verb, item) => {
       const c = reachOf(island, s);
       const why = judge(c, key, verb, item);
-      if (why === null) useOf(verb)!.run(c, key, item);
-      return why;
+      return why ?? useOf(verb)!.run(c, key, item) ?? null;
     },
     rescue: () => {
       const way = fetchedTo(island, s);

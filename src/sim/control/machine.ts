@@ -4,7 +4,9 @@
  */
 import type { ActionDef, ControlProfile } from '@/core/contracts/control';
 import { SAS_MODES, SAS_TARGET_MODES, type SasMode } from '@/core/contracts/controls';
+import type { DriveModuleState, HookModuleState, HullModuleState } from '@/core/contracts/machines';
 import type { SimEvent } from '@/core/contracts/sim';
+import { aimOf, type DriveOf, drivesOf, driveState, sendDriveAt } from '../modules/drive';
 import { legsDeployed, setFineControl, setRcsEnabled, thrustersAnswer, toggleLegs, toggleLights } from '../vessel/staging';
 import { structureOf } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
@@ -17,7 +19,8 @@ export const HOLD_MODES: readonly SasMode[] = [...SAS_MODES, ...SAS_TARGET_MODES
 export interface MachineSwitch {
   /** It moves the whole vessel, and so belongs to whoever steers it; else it is the craft's own. */
   readonly whole: boolean;
-  read(vessel: Vessel, craft: number): number;
+  /** `full`: the greatest number of the channel, for a switch that modules listen to as well. */
+  read(vessel: Vessel, craft: number, full?: number): number;
   /** Null when it is so now, else why not. */
   write(vessel: Vessel, craft: number, value: number, ut: number, emit: (event: SimEvent) => void): string | null;
 }
@@ -35,6 +38,27 @@ const lampsOf = (vessel: Vessel, craft: number): boolean => {
   }
   return lamps === 0 && vessel.lightsOn;
 };
+
+function hullOf(vessel: Vessel, craft: number): HullModuleState | null {
+  for (const p of vessel.parts) if (p.craft === craft) for (const m of p.modules) if (m.type === 'hull') return m;
+  return null;
+}
+
+const hooksOf = (vessel: Vessel, craft: number): HookModuleState[] => vessel.parts.flatMap((p) => (p.craft === craft ? p.modules.filter((m) => m.type === 'hook') : []));
+
+/** The drives of a craft that listen to a switch, and where each goes for a value of it from 0 to 1. */
+const drivesBy = (vessel: Vessel, craft: number, channel: string): { of: DriveOf; state: DriveModuleState; to(value: number): number }[] =>
+  vessel.parts.flatMap((p) =>
+    p.craft !== craft
+      ? []
+      : drivesOf(p.def).flatMap((of) => {
+          const bound = of.def.bind?.['to'];
+          return bound?.channel === channel ? [{ of, state: driveState(p, of), to: (value: number) => (bound.gain ?? 1) * value + (bound.offset ?? 0) }] : [];
+        }),
+  );
+
+/** A drive is where it is sent to within this, of its channel. */
+const SAME = 1e-3;
 
 const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   mode: {
@@ -59,12 +83,43 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   },
   gear: {
     whole: false,
-    read: (vessel, craft) => (legsDeployed(vessel, craft) === true ? 1 : 0),
+    // (Legs are down at 1. Gear that folds is where its drives are bound to be, whichever way that is.)
+    read: (vessel, craft, full = 1) => {
+      const on = legsDeployed(vessel, craft) ?? drivesBy(vessel, craft, 'gear').some((d) => Math.abs(aimOf(d.of, d.state) - d.to(1)) < Math.abs(aimOf(d.of, d.state) - d.to(0)));
+      return on ? full : 0;
+    },
     write: (vessel, craft, value, ut, emit) => {
       const down = legsDeployed(vessel, craft);
-      if (down === null) return 'No landing legs';
+      if (down === null) {
+        const drives = drivesBy(vessel, craft, 'gear').map((d) => ({ ...d, end: d.to(value !== 0 ? 1 : 0) }));
+        // (It would fold under the craft's weight, or come out into the ground.)
+        const stands = vessel.hold !== null || vessel.contact.anyContact;
+        if (stands && drives.some((d) => d.of.bears && Math.abs(aimOf(d.of, d.state) - d.end) > SAME)) return 'The gear moves only in the air';
+        for (const d of drives) sendDriveAt(d.of, d.state, d.end, ut);
+        return drives.length > 0 ? null : 'No landing legs';
+      }
       if (down !== (value !== 0)) for (const e of toggleLegs(vessel, ut, craft)) emit(e);
       return null;
+    },
+  },
+  anchor: {
+    whole: true,
+    read: (vessel, craft) => (hullOf(vessel, craft)?.moor === 'anchor' ? 1 : 0),
+    write: (vessel, craft, value) => {
+      const hull = hullOf(vessel, craft);
+      if (hull === null) return 'No anchor';
+      if (hull.moor === 'berth') return 'She lies at her berth';
+      if ((hull.moor === 'anchor') !== (value !== 0)) hull.moor = value !== 0 ? 'anchor' : 'none';
+      return null;
+    },
+  },
+  hook: {
+    whole: false,
+    read: (vessel, craft) => (hooksOf(vessel, craft).some((h) => h.down) ? 1 : 0),
+    write: (vessel, craft, value) => {
+      const hooks = hooksOf(vessel, craft);
+      for (const h of hooks) h.down = value !== 0;
+      return hooks.length === 0 ? 'No hook' : null;
     },
   },
   lights: {

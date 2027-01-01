@@ -113,7 +113,7 @@ import { restsAs } from './footprint';
 import { farSetNumber, FrameTable, islandNumber } from './frameTable';
 import { anchorCraft, expiryOf, isClaimable, slotsUsed, sweep, sweepDue } from './keep';
 import { Interests } from './interest';
-import { isCraft } from './kinds';
+import { hasCraft, isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
@@ -474,10 +474,12 @@ export function censusEntryOf(u: Universe, rec: VesselRec, viewer: string | null
   const limit = limitTickFor(u, rec, viewer);
   // (Past its owners' date it is nobody's to whoever reads it, until one of them is seen or somebody takes it.)
   const anybodys = isClaimable(u, rec);
+  // (What is left of a ship keeps its row, and is as little a ship to others as in its owner's list.)
+  const isLeft = (rec.kind === 'ship' || rec.kind === 'assembly') && !hasCraft(u, rec);
   return {
     vesselId: rec.id,
     craftIds: rec.crafts.map((c) => c.craftId),
-    kind: rec.kind,
+    kind: isLeft ? (rec.landed ? 'wreck' : 'debris') : rec.kind,
     name: name ?? rec.crafts[0]?.name ?? rec.id,
     vehicleId: rec.crafts[0]?.vehicleId ?? '',
     ownerIds: rec.crafts.map((c) => (anybodys ? null : c.ownerId)),

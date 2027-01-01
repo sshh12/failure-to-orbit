@@ -86,7 +86,7 @@ interface Case {
   rate?: number;
 }
 /** Kinds no island takes yet. */
-const TO_COME: ReadonlySet<string> = new Set(['enter', 'person', 'joint', 'upright', 'flow']);
+const TO_COME: ReadonlySet<string> = new Set(['enter', 'person', 'joint', 'upright', 'flow', 'latch']);
 
 const APPLIED: readonly Case[] = [
   { name: 'controls', input: () => ({ i: { kind: 'controls', vesselId: 'alpha', controls: controls({ roll: 0.25 }), sasHold: null }, account: PILOT }) },
