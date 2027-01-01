@@ -1,5 +1,5 @@
 /**
- * The view from a station (mode 'eyes'): a driver's seat, a wheel on a bridge, a crane's cab. `viewer.eye` is the eye of the station
+ * The view from a seat (mode 'eyes'): a driver's or the one beside it, a wheel on a bridge, a crane's cab. `viewer.eye` is the eye of the station
  * and the way it looks; the player turns the head from there, and a craft that is thrown about throws it. A cabin with a layout of
  * its own has the cockpit rig.
  */
@@ -11,7 +11,7 @@ import { clamp, DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import type { FlightCameraRig } from './cameraMath';
 import { HeadSway, turnedHead } from './head';
-import { bodyUnder, vesselOfFrame } from './looker';
+import { bodyUnder, isSeated, vesselOfFrame } from './looker';
 
 export interface StationRigOptions {
   defs: DefLibrary;
@@ -23,8 +23,9 @@ const FOV = 70 * DEG;
 const FOV_RANGE = [25 * DEG, 85 * DEG] as const;
 const LOOK = { across: 150 * DEG, up: 80 * DEG };
 
-type Seated = ViewerSnapshot & { station: NonNullable<ViewerSnapshot['station']> };
-const seated = (s: SimSnapshot): Seated | null => (s.viewer?.station ? (s.viewer as Seated) : null);
+const seated = (s: SimSnapshot): ViewerSnapshot | null => (s.viewer && isSeated(s.viewer) ? s.viewer : null);
+/** Which seat it is, as far as the picture says. */
+const seatOf = ({ station, frame }: ViewerSnapshot): string => JSON.stringify(station ? [station.key.craft, station.key.part, station.station] : frame);
 
 export function createStationRig(o: StationRigOptions): FlightCameraRig {
   const wide = o.fovY ?? FOV;
@@ -48,8 +49,7 @@ export function createStationRig(o: StationRigOptions): FlightCameraRig {
     update(s, input, realDt) {
       const viewer = seated(s);
       if (viewer === null) throw new Error('a view from a station needs somebody in one: ask isAvailable() first');
-      const { key, station } = viewer.station;
-      const now = `${key.craft}/${key.part}/${station}`;
+      const now = seatOf(viewer);
       if (now !== place) ahead();
       place = now;
       yaw = clamp(yaw + input.yaw, -LOOK.across, LOOK.across);

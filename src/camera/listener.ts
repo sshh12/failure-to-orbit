@@ -10,7 +10,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { bodyById, vesselComRoot, viewForward, viewUp } from './cameraMath';
-import { bodyUnder, vesselOfFrame } from './looker';
+import { bodyUnder, isSeated, vesselOfFrame } from './looker';
 
 /** Vessels closer than this to a surface are LOD observers (terrain under the gear at full detail). */
 export const OBSERVER_SURFACE_DISTANCE = 2000;
@@ -151,7 +151,7 @@ export function buildLodObservers(defs: DefLibrary, s: SimSnapshot, camera: Came
   const out: LodObserver[] = [{ positionRoot: v3.clone(camera.positionRoot), radiusBias: 0 }];
   const { viewer } = s;
   // (The terrain takes the first few observers: none is spent on ground that the craft in view keeps anyway.)
-  const seatIn = viewer?.station ? vesselOfFrame(s, viewer.frame) : null;
+  const seatIn = viewer && isSeated(viewer) ? vesselOfFrame(s, viewer.frame) : null;
   const kept = seatIn !== null && (seatIn.id === s.activeVesselId || seatIn.id === s.followedVesselId);
   if (viewer?.person && !kept && v3.dist(viewer.eyeRoot.p, camera.positionRoot) > BESIDE_THEM) out.push({ positionRoot: v3.clone(viewer.eyeRoot.p), radiusBias: 0 });
   for (const v of s.vessels) {

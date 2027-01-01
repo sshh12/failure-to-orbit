@@ -27,18 +27,20 @@ export function groundOf(s: SimSnapshot, who: PersonSnapshot): Vec3 {
 
 export class Feet {
   private turn = 0;
+  private tilt = 0;
 
   constructor(
     private readonly defs: DefLibrary,
     private readonly session: SimSession,
   ) {}
 
-  /** `ahead`, `right`: of a walk; `turn`: by so many steps more. */
-  go(ahead: number, right = 0, turn = 0): void {
+  /** `ahead`, `right`: of a walk; `turn`, `tilt`: by so many steps more, to the right and up. */
+  go(ahead: number, right = 0, turn = 0, tilt = 0): void {
     this.turn = (this.turn + turn + TURN) % TURN;
+    this.tilt = (this.tilt + tilt + TURN) % TURN;
     const { def, number } = controlProfiles(this.defs).get(personRulesOf(this.defs).profile)!;
     const hand: Partial<Record<string, number>> = { moveX: right, moveY: ahead };
-    const controls: Controls = { profile: number, values: def.channels.map((c) => (c.id === 'turn' ? this.turn : c.range === 'angle' || c.range === 'flags' ? 0 : stepsOf(c, hand[c.id] ?? 0))) };
+    const controls: Controls = { profile: number, values: def.channels.map((c) => (c.id === 'turn' ? this.turn : c.id === 'tilt' ? this.tilt : c.range === 'angle' || c.range === 'flags' ? 0 : stepsOf(c, hand[c.id] ?? 0))) };
     this.session.setHands(controls);
   }
 

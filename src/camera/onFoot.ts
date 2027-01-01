@@ -11,7 +11,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { clamp, DEG, smoothstep } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { approach, bodyById, slerpDir, smoothBlend } from './cameraMath';
-import { axesOfFrame, bodyUnder, eyeLeftBehind, vesselOfFrame } from './looker';
+import { axesOfFrame, bodyUnder, eyeLeftBehind, isSeated, vesselOfFrame } from './looker';
 
 /** Of a deck's roll and pitch the picture takes this much, unless the player has it otherwise. */
 export const DECK_SHARE = 0.3;
@@ -47,7 +47,7 @@ export interface Stance {
 /** A view with the look up or down taken out of it. */
 const upright = (look: Quat, pitch: number): Quat => quat.mul(look, quat.fromAxisAngle(v3.unitX(), -pitch));
 
-export const onFoot = (s: SimSnapshot): ViewerSnapshot | null => (s.viewer?.person && s.viewer.station === null ? s.viewer : null);
+export const onFoot = (s: SimSnapshot): ViewerSnapshot | null => (s.viewer?.person && !isSeated(s.viewer) ? s.viewer : null);
 
 /** How far the eye is from where the body has it: it comes back there without swinging past. ROOT axes. */
 class Give {

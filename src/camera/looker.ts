@@ -15,6 +15,9 @@ export function sameRef(a: FrameRef, b: FrameRef): boolean {
   return a.kind === b.kind && a.body === b.body;
 }
 
+/** They sit: at the controls of a station, or along for the ride in a seat that has none. */
+export const isSeated = ({ station, person }: ViewerSnapshot): boolean => station !== null || person?.mode === 'station';
+
 /** The vessel a frame is a part of; null: it is none of the vessels in the picture (a thing that stands, the ground, free space). */
 export const vesselOfFrame = (s: SimSnapshot, ref: FrameRef): VesselSnapshot | null => (ref.kind === 'part' ? (s.vessels.find((v) => v.crafts.some((c) => c.id === ref.craft)) ?? null) : null);
 
