@@ -25,6 +25,8 @@ export interface GoalDesk extends GamePart {
   hands(controls: ControlInputs): ControlInputs;
   /** After the simulation has moved. */
   frame(f: GameFrame): void;
+  /** Once the frame has its camera. */
+  view(): void;
 }
 
 /** A file that did not arrive is asked for again after so many seconds, each time after twice as many. */
@@ -90,6 +92,7 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
       const p = pilot.pilot;
       g.notify(p?.failure ? `Test pilot gave up: ${p.failure}` : 'Test pilot finished');
     },
+    view: () => made?.view(),
     stop() {
       stopped = true;
       made?.stop();

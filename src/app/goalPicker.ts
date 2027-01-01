@@ -42,6 +42,8 @@ export interface GoalPicker {
   input(f: GameFrame): void;
   hands(controls: ControlInputs): ControlInputs;
   frame(f: GameFrame): void;
+  /** Once the frame has its camera: seen from the one before, the ground has turned some metres on with its world. */
+  view(): void;
   stop(): void;
 }
 
@@ -197,6 +199,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
     panel.show(!open || !shows ? null : choice === null ? sheet : planView(choice));
+  };
+  /** The flag on the place that was pointed at. */
+  const mark = (): void => {
     const camera = g.view?.camera;
     panel.flag(open && shows && spot !== null && camera ? onPicture(g.snapshot(), defs, g.terrain, camera, spot, canvas.clientWidth, canvas.clientHeight) : null);
   };
@@ -629,6 +634,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       if (doubted !== null && doubted.until < now) doubted = sheet = null;
       port.frame(wanted === null);
     },
+    view: mark,
     stop() {
       wanted = null;
       practice?.stop();

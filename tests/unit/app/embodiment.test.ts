@@ -95,21 +95,29 @@ class AtTheKeys {
     if (desk) Object.assign(scene, { goalDesk: desk });
     const person = (this.person = createEmbodiment(scene));
     Object.assign(scene, { embodiment: person });
+    let begun: GameFrame | null = null;
     bot.onFrame = (snapshot) => {
-      const s = (this.shown = { ...snapshot, readouts: { ...snapshot.readouts, ...this.told } });
+      this.shown = { ...snapshot, readouts: { ...snapshot.readouts, ...this.told } };
+      // (As in the game: the hands of a frame go by the picture before it, then the world moves, then the frame is drawn.)
+      if (begun) {
+        begun.shown = this.shown;
+        desk?.frame(begun);
+        person.view(begun);
+        desk?.view();
+        person.frame(begun);
+        this.card = glass ? glass.docking(person.docking.card) : person.docking.card;
+        glass?.frame();
+      }
+      begun = null;
       if (this.led) return;
       const now = (++this.frames * 1000) / 60;
       const seat = person.take(now);
-      const f = { now, realDt: 1 / 60, displayMs: 1000 / 60, held: false, inMenu: false, input: this.input.sample(now / 1000, seat), flightMenuPressed: false, advancing: true, shown: s, menuCamera: null } as GameFrame;
+      const f = { now, realDt: 1 / 60, displayMs: 1000 / 60, held: false, inMenu: false, input: this.input.sample(now / 1000, seat), flightMenuPressed: false, advancing: true, shown: this.shown, menuCamera: null } as GameFrame;
       person.input(f);
       glass?.input(f);
       desk?.input(f);
       person.steer(f);
-      person.view(f);
-      desk?.frame(f);
-      person.frame(f);
-      this.card = glass ? glass.docking(person.docking.card) : person.docking.card;
-      glass?.frame();
+      begun = f;
     };
   }
 
@@ -130,6 +138,12 @@ class AtTheKeys {
   get sheet(): string {
     const panel = this.page.uiRoot.querySelector('.goal-panel');
     return panel === null || panel.hidden ? '' : panel.written();
+  }
+  /** Where the flag of the place that was pointed at stands on the picture, px; null: there is none. */
+  get flag(): { x: number; y: number } | null {
+    const flag = this.page.uiRoot.querySelector('.goal-flag') as unknown as HTMLElement | null;
+    const at = flag === null || flag.hidden ? null : /translate\((\S+)px, (\S+)px\)/.exec(flag.style.transform);
+    return at && { x: Number(at[1]), y: Number(at[2]) };
   }
   /** One of its buttons. */
   async pick(what: string): Promise<void> {
@@ -642,7 +656,7 @@ it('at the wheel of a car Auto asks where to, drives there while the hands rest,
   await g.tap('F4');
   expect(g.notes).toEqual([]);
   expect(g.sheet).toContain('tap the ground');
-  await g.click(0.5, 0.58);
+  await g.click(0.3, 0.4);
   expect(g.sheet).toContain('Drive here');
   await g.pick('row spot reach');
   await world.run(5, () => g.sheet.includes('there in'));
@@ -669,6 +683,21 @@ it('at the wheel of a car Auto asks where to, drives there while the hands rest,
   g.page.hold('KeyS', false);
   g.page.hold('KeyA', false);
   expect(g.notes).toEqual([]);
+}, 180_000);
+
+it('at the wheel of a car the flag stands on the ground that was clicked', async () => {
+  const { g, world } = await come(false, true);
+  await g.walkTo(0);
+  await g.tap('KeyF');
+  await g.until('station');
+  await loaded(g);
+  await g.tap('F4');
+  await world.run(1);
+  for (const [x, y] of [[0.5, 0.58], [0.7, 0.5], [0.3, 0.4], [0.8, 0.8]] as const) {
+    await g.click(x, y);
+    expect(g.flag, `${x}, ${y}`).not.toBeNull();
+    expect(Math.hypot(g.flag!.x - x * 852, g.flag!.y - y * 393), `${x}, ${y}`).toBeLessThan(3);
+  }
 }, 180_000);
 
 it('by thumb: Auto is on the glass at a wheel and asks where to, and on their feet nobody has it', async () => {
