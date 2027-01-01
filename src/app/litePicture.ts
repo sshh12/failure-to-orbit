@@ -42,7 +42,7 @@ export const ahead: NonNullable<PictureModule['ahead']> = async (defs, parts, re
 
 export async function createPicture({ canvas, gpu, defs, settings, tileSource, readerReady, memory, budget, reportError }: PictureDeps): Promise<Picture> {
   const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory, scenePixels: budget.megapixels * 1e6, triangles: budget.triangles, shadowSize: budget.shadow, tileWorkers: budget.tileWorkers });
-  const governor = createLiteGovernor(budget);
+  let governor = createLiteGovernor(budget);
   const pinned = settings.governorOff || settings.deterministic;
   const { pipelines, meshes } = lite;
   const ctx = lite.context;
@@ -50,6 +50,11 @@ export async function createPicture({ canvas, gpu, defs, settings, tileSource, r
     holding: false,
     renderExact: () => Promise.reject(new Error('renderExact: reference pictures are of the full renderer (graphics=full)')),
   });
+
+  const load = (): void => {
+    const { megapixels, lamps } = governor.load;
+    lite.setLoad({ scenePixels: megapixels * 1e6, lamps });
+  };
 
   const features = (deps: PictureFeatureDeps): PictureFeatures => {
     let made: Promise<LiteCraft> | null = null;
@@ -164,12 +169,20 @@ export async function createPicture({ canvas, gpu, defs, settings, tileSource, r
         return pinned ? Infinity : governor.load.hz;
       },
       drawn(frame) {
-        if (pinned || !governor.frame({ ...frame, triangles: meshes.triangles })) return;
-        const { megapixels, lamps } = governor.load;
-        lite.setLoad({ scenePixels: megapixels * 1e6, lamps });
+        if (!pinned && governor.frame({ ...frame, triangles: meshes.triangles })) load();
       },
       atFloor: () => !pinned && governor.atFloor,
       steady: () => !pinned && governor.steps === 0 && !governor.saving,
+      now: () => ({ ...governor.load }),
+      apart() {
+        const before = governor;
+        governor = createLiteGovernor(budget);
+        if (!pinned) load();
+        return () => {
+          governor = before;
+          if (!pinned) load();
+        };
+      },
     },
     full: null,
   };

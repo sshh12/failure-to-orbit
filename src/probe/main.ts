@@ -1,13 +1,17 @@
 /**
  * The probe's page (/probe.html): on a phone that nobody of ours can hold, its owner presses Start, puts it down, and sends the
- * text that stands there afterwards. Linked from nowhere, asks for no account and sends nothing.
+ * text that stands there afterwards, by hand or with a button that first shows what it sends. Linked from nowhere, asks for no
+ * account and sends nothing by itself.
  */
 import { loadDefs } from '@/core/defs/loader';
 import { bundledDefinitions } from '@/core/defs/bundle';
 import { acquireGpu } from '@/core/gpu/device';
 import { definitionsAhead } from '@/app/defsAhead';
 import { servedByDevServer } from '@/app/deliveryAhead';
+import { reportText } from '@/core/perf/report';
+import { sendReport } from '@/perf/send';
 import { holdDevice, whoIs } from './device';
+import { perfReportOf } from './send';
 import { codeOf, newReport, shelf, textOf, type Report } from './report';
 import { readSwitches } from './switches';
 
@@ -36,7 +40,7 @@ function show(report: Report): void {
   const ended = report.at === null;
   part('title').textContent = ended ? 'DONE' : 'The page did not come to its end';
   now.textContent = ended ? '' : `It stopped while ${report.at}. If you did not close it, that is the answer we need.`;
-  part('about').textContent = 'Copy the report and send it back. It says what this device is and how it drew, and nothing about you.';
+  part('about').textContent = 'Send the report with the button, or copy it and send it back. It says what this device is and how it drew, and nothing about you.';
   part('code').textContent = report.code;
   part('code').hidden = false;
   const text = part<HTMLTextAreaElement>('report');
@@ -44,7 +48,41 @@ function show(report: Report): void {
   text.hidden = false;
   part('copy').hidden = false;
   part('copy').textContent = 'Copy report';
+  offer(report);
   part('start').textContent = 'Start again';
+}
+
+/** The first press shows word for word what the second one sends. */
+function offer(report: Report): void {
+  const button = part<HTMLButtonElement>('send');
+  const sent = perfReportOf(report);
+  const text = reportText(sent);
+  button.hidden = false;
+  button.disabled = false;
+  button.textContent = 'Send report';
+  button.onclick = () => {
+    part<HTMLTextAreaElement>('report').value = text;
+    now.textContent = 'This is what will be sent, and nothing else.';
+    button.textContent = 'Send this';
+    button.onclick = () => {
+      button.disabled = true;
+      now.textContent = 'Sending the report.';
+      void apiHere()
+        .then((api) => sendReport(api, sent.id, text))
+        .then((r) => {
+          now.textContent = r.ok ? 'The report was sent. Thank you.' : `The report was not sent. ${r.why}`;
+          button.disabled = r.ok;
+        });
+    };
+  };
+}
+
+/** The game server of this page; null: it has none. */
+async function apiHere(): Promise<string | null> {
+  if (servedByDevServer()) return null;
+  const { resolveDelivery } = await import('@/app/delivery');
+  const api = (await resolveDelivery({ fetch: window.fetch.bind(window), pageUrl: location.href, askEndpoints: true }).catch(() => null))?.endpoints?.api[0];
+  return api === undefined ? null : new URL(api, location.href).href;
 }
 
 async function copy(): Promise<void> {

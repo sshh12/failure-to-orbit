@@ -21,6 +21,7 @@ import type { Ledger } from '../ledger';
 import type { FromShard, IslandLine, Seed, SeedAnswer, ShardMetrics } from '../link/messages';
 import type { Meter } from '../meter';
 import { dayLines, goalText, metricsText, opsText, triggersOf, universeLines, type BudgetLine, type DocumentLine } from '../ops';
+import type { PerfReports } from '../pub/perfReports';
 import type { Publisher } from '../pub/publisher';
 import type { UniverseFigures } from '../shard/figures';
 import type { ShardHost } from '../shard/host';
@@ -76,6 +77,7 @@ export interface OpsDeps {
   publisher: Publisher;
   api: Api;
   planning: PlanThread;
+  perf: PerfReports;
   accounts: Accounts;
   store: PgStore;
   db: Db;
@@ -419,6 +421,20 @@ export class OpsRoutes {
       const until = new Date(admission.queue.allow(address, sessions, Date.now())).toISOString();
       log.warn('allowance', { address, sessions, until });
       return send(res, 200, { address, sessions, until });
+    }
+    if (p === '/ops/perf') {
+      // WHAT PLAYERS' PERFORMANCE TESTS FOUND, and the key of a round of tests (tools/dev/perf-reports.ts).
+      if (this.deps.now().state !== 'active') return send(res, 503, { error: 'standby' });
+      if (req.method === 'POST') {
+        const { batch, reports, hours } = ((await readJson(req, 1024).catch(() => undefined)) ?? {}) as { batch?: unknown; reports?: unknown; hours?: unknown };
+        const made = this.deps.perf.makeRun(batch, reports, hours, Date.now());
+        if (!made.ok) return send(res, 400, { error: made.reason });
+        log.info('perf-run', { batch, reports, until: new Date(made.until).toISOString() });
+        return send(res, 200, { batch, run: made.run, until: made.until });
+      }
+      const asked = new URL(req.url ?? '/', 'http://ops').searchParams;
+      const before = Number(asked.get('before') ?? NaN);
+      return send(res, 200, await this.deps.perf.list(asked.get('batch'), Number.isSafeInteger(before) ? before : null));
     }
     if (p === '/ops/workspace' && req.method === 'POST') {
       // The workspace reading that `deploy/stage.mjs status --push` posts (27): kept as posted, shown with its date.

@@ -52,7 +52,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 | `src/render` (`lite`, `shared`, the rest is full), `src/ui`, `src/map`, `src/audio`, `src/camera`, `src/input` | Presentation |
 | `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, until `src/plan` has replaced them (W7) |
 | `src/sw` | The service worker: which files of a build a browser keeps, and when it answers with them |
-| `src/gate`, `src/bench`, `src/probe` | Device check, automatic graphics settings, the page that measures any device |
+| `src/gate`, `src/bench`, `src/probe`, `src/perf` | Device check, automatic graphics settings, the page that measures any device, the performance test a player can send in |
 | `server` | Gateway, shard, Postgres store, public documents, sleep; the house of goals (W2) |
 | `bots` | Players without a page: missions that send only what a page can send |
 | `deploy` | One image and its roles, the local stack, Railway scripts |

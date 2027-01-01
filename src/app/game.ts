@@ -20,6 +20,7 @@ import { planBodiesOf, workerProvider } from '@/client/planning';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { startWorker } from '@/core/pageWorker';
 import { createInputSystem, installUnloadGuard } from '@/input';
+import { createPerformance } from '@/perf/game';
 import { createSession, rehearse, type SessionOptions } from '@/session';
 import { shouldGuardUnload } from '@/shell';
 import { afterJobs } from './afterJobs';
@@ -55,6 +56,7 @@ export const SLOTS: GameSlots = {
   hud: createHudPart,
   goalDesk: createGoalDesk,
   watching: createWatching,
+  performance: createPerformance,
 };
 
 /**
@@ -158,7 +160,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
       if (!latest) throw new Error('the game has not taken its first look yet');
       return latest;
     },
-    makeSession: (id: string) => createSession(defs, id, { terrain }),
+    makeSession: (made: string | ScenarioDef) => (typeof made === 'string' ? createSession(defs, made, { terrain }) : createSession({ ...defs, scenarios: { ...defs.scenarios, [made.id]: made } }, made.id, { terrain })),
     rehearse: (launch: Parameters<GameScene['rehearse']>[0]) => rehearse(defs, scenarioId, { terrain, ...launches, launch, presses: 1 }),
   });
   g.begin?.sessionMade(scene);
@@ -175,6 +177,10 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
   // --------------------------------------------------------------------------------------------- the frame
   latest = sim.snapshot();
   g.view = g.embodiment?.look() ?? null;
+  if (deps.menu && slots.performance) {
+    const test = (g.performance = slots.performance(scene));
+    deps.menu.entry.settings.performance = { open: () => test.open(), unavailable: () => test.unavailable() };
+  }
   if (g.deterministic) g.picture?.renderer.setDeterministic(true);
   let last = performance.now();
   const { timings } = g;
@@ -222,8 +228,11 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     timings.mark('input');
 
     if (g.watching?.shot(f)) {
-      workDone(functionFrom);
+      const functionMs = workDone(functionFrom);
+      // (A shot of the calibration has the renderer pinned; the performance test wants the pace a player has.)
+      if (g.performance?.scene()) g.picture?.drawn(f, functionMs);
       g.frames++;
+      g.performance?.frame(f, functionMs);
       deps.onFrameDone();
       return;
     }
@@ -263,6 +272,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
     g.picture?.drawn(f, functionMs);
     g.begin?.spare(functionMs);
     g.frames++;
+    g.performance?.frame(f, functionMs);
     deps.onFrameDone();
   };
 
@@ -322,7 +332,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
       g.running = false;
       removeGuard();
       sound.unlisten();
-      for (const part of [g.begin, g.watching, g.goalDesk, g.embodiment]) part?.stop?.();
+      for (const part of [g.performance, g.begin, g.watching, g.goalDesk, g.embodiment]) part?.stop?.();
       g.heights?.release();
       input.dispose();
       g.hud?.stop?.();
