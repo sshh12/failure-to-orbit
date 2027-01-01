@@ -88,9 +88,29 @@ interface Under {
   way: Way;
 }
 
+/** The body as the tick under way began. How it was turned is worked out when something is asked for that stands on it: a craft in flight by itself asks for nothing. */
+class Beginning {
+  private turned: Quat | null = null;
+
+  constructor(
+    private readonly island: IslandImpl,
+    private readonly bodyId: string,
+    readonly tick: number,
+    private readonly ut: number,
+  ) {}
+
+  get q(): Quat {
+    return (this.turned ??= this.island.frames.orientAt(this.bodyId, this.ut));
+  }
+
+  get spin(): Vec3 {
+    return this.island.frames.base(this.bodyId).info.spin;
+  }
+}
+
 /** What an island knows of its carriers in the tick under way. Not state. */
 export interface Carrying {
-  now: { tick: number; q: Quat; spin: Vec3 };
+  now: { readonly tick: number; readonly q: Quat; readonly spin: Vec3 };
   bodyId: string;
   movers: readonly Rec[];
   frames: Carriers<Rec>;
@@ -234,7 +254,7 @@ export function solveBoth(island: IslandImpl, pairs: Iterable<readonly [Rec, Rec
 /** Before anybody is stepped: where the frames that no member's step decides are through this tick, and where each member begins it. */
 export function layTracks(island: IslandImpl): void {
   const c = island.carrying;
-  c.now = { tick: island.tick, q: island.frames.orientAt(island.bodyId, island.ut), spin: island.frames.base(island.bodyId).info.spin };
+  c.now = new Beginning(island, island.bodyId, island.tick, island.ut);
   c.bodyId = island.reference === null ? island.bodyId : '';
   c.most = 0;
   // (To empty what is empty is no small thing at every tick of every island.)

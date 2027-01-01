@@ -12,7 +12,7 @@ import { isCraft } from '../kinds';
 import { DIRECTORY_ACCOUNT, TPS } from '../records';
 import { absorb } from './absorb';
 import { onClock } from './advance';
-import { byId, type HostedIsland } from './api';
+import { byId, type HostedIsland, inIdOrder } from './api';
 import { drain } from './effects';
 import { epochOf, giveInput, writeRow } from './journal';
 import { admitStrangers, putNear, restingBy } from './neighbours';
@@ -76,13 +76,13 @@ export function reportIsland(host: HostImpl, h: HostedIsland): boolean {
   const island = h.island;
   const reports: VesselReport[] = [];
   // (By vessel id: the order of a record's set is the order things happened in, which a restored directory does not have.)
-  for (const id of [...rec.vessels].sort(byId)) {
+  for (const id of inIdOrder(rec.vessels)) {
     const replan = h.replan.has(id);
     if (!replan && island.tierOf(id) === 'armed') continue;
     const m = island.member(id);
     if (m) reports.push(reportOf(host, island, m, replan));
   }
-  h.replan.clear();
+  if (h.replan.size > 0) h.replan.clear();
   touch(host, h);
   let ok = host.u.holder.report(h.id, rec.epoch, island.tick, reports, island.thresholdWatch());
   if (!ok && rec.heldFor.has('reservation')) {

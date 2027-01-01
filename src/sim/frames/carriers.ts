@@ -28,7 +28,7 @@ type PartOf<M extends Mover> = M['vessel']['parts'][number];
 export interface FrameHost<M extends Mover> {
   bodyId: string;
   /** The start of the tick: the attitude of the body and its spin, island axes. */
-  now: { tick: number; q: Quat; spin: Vec3 };
+  now: { readonly tick: number; readonly q: Quat; readonly spin: Vec3 };
   movers: readonly M[];
   /** Where a part, or a joint of it, is in the axes of its vessel. */
   place(part: PartOf<M>, joint?: string): Pose;

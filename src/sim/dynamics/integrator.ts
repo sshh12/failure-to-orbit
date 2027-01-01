@@ -669,7 +669,7 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
 }
 
 export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: ControlInputs, dt: number, opts?: StepOptions): StepResult {
-  const { burden } = opts ?? {};
+  const burden = opts?.burden;
   if (burden === undefined || burden.length === 0) return takeStep(vessel, env, controls, dt, opts);
   const bare = { st: null as Structure | null, mp: vessel.mp };
   const res = takeStep(vessel, env, controls, dt, opts, bare);
