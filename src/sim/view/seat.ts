@@ -271,7 +271,15 @@ export class PilotSeat {
     h.plan.ensurePatches(h.view.subject());
     if (controlTick) this.hintImpact();
     this.sendHold();
+    this.coasted = this.onConic();
     return h.view.present && h.plan.burn ? quat.clone(this.craft.q) : null;
+  }
+
+  /** Whether the craft was on its conic when the step in hand began. */
+  private coasted = false;
+
+  private onConic(): boolean {
+    return (this.h.island.member(this.craft.id)?.orbit ?? null) !== null;
   }
 
   /** After that step: the burn's remaining delta-v falls by the thrust acceleration of the step. */
@@ -279,6 +287,8 @@ export class PilotSeat {
     // (The step may have been the vessel's last: nothing of it is read, and no burn is counted on.)
     if (this.gone()) return;
     const a = this.craft;
+    // (Thrusters that only turn a coasting craft push it sideways a little. It stays on its conic, so that push is no part of the burn.)
+    if (this.coasted && this.onConic()) return;
     if (qStart && this.h.view.present && a.thrust > 0) this.h.plan.burnStep(quat.rotate(qStart, a.properAccel), PHYSICS_DT);
   }
 

@@ -101,7 +101,8 @@ describe('trans-Earth corrections', () => {
     const f = await start();
     expect(await f.drive(() => f.pilot.report['tec1SplashMiss'] !== undefined, 60 * 600)).toBeGreaterThan(0);
     const settled = arrival(f.sim.peek());
-    expect(Math.abs(settled.perigee - PERIGEE)).toBeLessThan(1000);
+    // (A burn is over with 0.1 m/s left, which moves the perigee by up to 6 km from here: the pilot takes 2.5 km as on the mark.)
+    expect(Math.abs(settled.perigee - PERIGEE)).toBeLessThan(2500);
     expect(f.sim.peek().readouts.altitudeAsl).toBeGreaterThan(2e8);
     // Half a metre per second across the line of sight to the Earth and a metre per second along it: the
     // perigee moves by tens of kilometres, the arrival time by minutes (the Earth turns 28 km a minute).
