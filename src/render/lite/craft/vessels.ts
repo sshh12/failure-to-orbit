@@ -4,7 +4,7 @@
  */
 import { isPresentableVessel, presentableVehicles } from '@/core/access/presentable';
 import { observeFrame, rebaseHeldAt } from '@/core/access/frameAccess';
-import { craftIdOf, craftOf } from '@/core/access/snapshotAccess';
+import { cabinOf, craftIdOf, craftOf } from '@/core/access/snapshotAccess';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
 import type { FrameContext, RenderFeature } from '@/core/contracts/render';
 import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
@@ -16,6 +16,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { engineMounts } from '../../vehicle/mounts';
 import { PartHistory } from '../../vehicle/partHistory';
 import { channelsAlike, posedAlike, type PartAnim, type PartVisual, type PoseInput } from '../../vehicle/parts/types';
+import type { Ride } from '../../vehicle/people';
 import { departedVessels, fairingPanelOf } from '../../vehicle/vesselFeature';
 import type { LookStore } from '../../shared/looks';
 import type { Passage } from '../../shared/rooms';
@@ -24,6 +25,7 @@ import type { LiteEffects } from '../renderer';
 import type { HousePart, LiteRooms } from '../rooms';
 import type { GeneratedLooks } from './generated';
 import { glowOfLamps } from './lamps';
+import type { LitePeople } from './people';
 import { moved, posedAt, roomsShow, setPose, type DrawnPart, type DrawnThing, type Posed, type ThingDrawer, type ThingStats } from './things';
 import { LiteTunnels, tunnelKey } from './tunnels';
 import { wearOn } from './wear';
@@ -38,6 +40,8 @@ export interface LiteVesselStats extends ThingStats {
   notShown: number;
   /** Looks on their way. */
   building: number;
+  /** People in the picture. */
+  people: number;
 }
 
 export interface LiteVessels extends RenderFeature {
@@ -81,7 +85,7 @@ interface Stands {
 const alike = (a: PartAnim, b: PartAnim): boolean =>
   Math.abs(a.nozzleTemp - b.nozzleTemp) < 5 && Math.abs(a.soot - b.soot) < 0.02 && Math.abs(a.frost - b.frost) < 0.02 && a.clamp === b.clamp && a.antenna === b.antenna && a.lamp === b.lamp;
 
-export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated: GeneratedLooks, drawer: ThingDrawer, { rooms, effects, meshes }: { rooms: LiteRooms; effects: Pick<LiteEffects, 'sprite'>; meshes: LiteMeshes }): LiteVessels {
+export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated: GeneratedLooks, drawer: ThingDrawer, { rooms, effects, meshes, people }: { rooms: LiteRooms; effects: Pick<LiteEffects, 'sprite'>; meshes: LiteMeshes; people: LitePeople }): LiteVessels {
   const tunnels = new LiteTunnels(defs, meshes, rooms);
   const history = new PartHistory();
   const crafts = new Map<string, Craft>();
@@ -92,7 +96,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
   let parts = 0;
   const wholeVehicles = new Map<string, string>();
   for (const v of Object.values(defs.vehicles)) wholeVehicles.set(v.id, v.parts.map((p) => p.def).sort().join());
-  const stats: LiteVesselStats = Object.assign(drawer.stats, { notShown: 0, building: 0 });
+  const stats: LiteVesselStats = Object.assign(drawer.stats, { notShown: 0, building: 0, people: 0 });
 
   /** What a part is drawn from: a generator of its own, or its form and the look over it. */
   const byForm = (def: PartDef): boolean => !!def.form && (def.look ? !('generator' in def.look.model) : !def.visual);
@@ -201,6 +205,20 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       if (roomsShow({ origin: at.originRelCam, radius: t.radius })) t.tunnels?.forEach((rings, i) => passages.push({ key: tunnelKey(t.craft, i), rings: rings.map((ring) => ring.map((x) => v3.add(at.originRelCam, quat.rotate(at.q, x)))) }));
     }
     for (const id of stands.keys()) if (!there.has(id)) stands.delete(id);
+  };
+
+  /** What carries whoever is on a craft; null: nothing of it is in this picture. */
+  const rideOf = ({ snapshot, camera, vesselPose }: FrameContext, craft: string): Ride | null => {
+    const vessel = snapshot.vessels.find((v) => v.crafts.some((c) => c.id === craft)) ?? stands.get(craft)?.vessel;
+    const made = drawer.has(craft) ? crafts.get(craft) : undefined, at = vessel && vesselPose(vessel.id);
+    if (!vessel || !made || !at) return null;
+    const cabin = vessel.id === camera.insideVesselId ? cabinOf(vessel) : null;
+    return {
+      pose: { p: v3.add(camera.positionRoot, at.originRelCam), q: at.q },
+      parts: vessel.parts.filter((p) => craftIdOf(vessel, p) === craft).map((p) => ({ instanceId: p.instanceId, def: defs.parts[p.def] ?? {}, part: p, input: p })),
+      roomsShown: roomsShow(made.thing),
+      cabin: cabin?.craft.id === craft ? cabin.part.instanceId : null,
+    };
   };
 
   /** Where the parts stand in the axes of the first one. */
@@ -317,20 +335,25 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       tunnels.draw(frame, snapshot.standing ?? []);
       drawer.draw(frame, things);
       stats.waiting += unmade;
+      people.draw(frame, (craft) => rideOf(frame, craft), stats.waiting > 0);
+      stats.people = people.stats.people;
       stats.building = looks.pending;
       forget(snapshot, things);
     },
     drawShadow(_frame, pass) {
       drawer.drawShadow(pass);
       tunnels.batch.drawShadow(pass);
+      people.batch.drawShadow(pass);
     },
     drawGBuffer(_frame, pass) {
       drawer.drawPicture(pass);
       tunnels.batch.drawGBuffer(pass);
+      people.batch.drawGBuffer(pass);
     },
     isIdle: () => drawer.idle && stats.waiting === 0 && looks.pending === 0 && generated.idle,
     dispose() {
       tunnels.dispose();
+      people.dispose();
       drawer.dispose();
     },
   };

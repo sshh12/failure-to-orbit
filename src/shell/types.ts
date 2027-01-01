@@ -178,6 +178,12 @@ export interface GraphicsHost {
 export interface SettingsHost {
   graphics: GraphicsHost | null;
   sound: SoundHost;
+  /** The performance test; absent until there is a picture to test. */
+  performance?: {
+    open(): void;
+    /** Why it cannot run now; null: it can. */
+    unavailable(): string | null;
+  };
 }
 
 /** The sound's volume (0..1, as the slider shows it) and mute; the host keeps them. */

@@ -110,10 +110,11 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const display = row('sec-display', 'sh-none', 'Display', byHand() ? 'The size of the menu, motion, where a flight starts' : 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
   const controls = row('sec-controls', 'sh-none', 'Controls', 'Every key of the flight and of the menu', null, null, () => x.openControls());
   const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here, and the recovery code', '', null, () => x.open('callsign'));
+  const test = row('sec-performance', 'sh-none', 'Performance test', '', '', null, () => deps.settings?.performance?.open(), true);
   const sound = row('sec-sound', 'sh-none', 'Sound', 'How loud the game is', '', null, () => x.open('sound'));
   // (Fingers have no keys to look up, and no room for a tab of credits.)
   const credits = byHand() && ctx.state.main === 'hub' ? row('sec-credits', 'sh-none', 'Credits', 'The data, sound and type this game is made with', null, null, () => ctx.send({ type: 'tab', tab: 'credits' })).row : null;
-  list.append(graphics.row, display.row, sound.row, ...(hasKeys() ? [controls.row] : []), callsign.row, ...(credits ? [credits] : []));
+  list.append(graphics.row, test.row, display.row, sound.row, ...(hasKeys() ? [controls.row] : []), callsign.row, ...(credits ? [credits] : []));
   const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list));
   const live = (): void => {
     if (g) {
@@ -122,6 +123,10 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
       setText(graphics.value, w.headline);
       setText(graphics.caption, g.overrides().length > 0 ? 'your own' : g.origin() === 'calibration' ? 'calibrated' : g.calibration.shots.length > 0 ? 'not calibrated' : '');
     }
+    const p = deps.settings?.performance;
+    const no = p ? p.unavailable() : 'When the game has loaded';
+    setText(test.sub, no ?? 'How this device draws the game, and what to change');
+    test.row.setAttribute('aria-disabled', String(no !== null));
     setText(display.value, `${Math.round(ctx.scale * 100)} %`);
     setText(sound.value, deps.settings ? soundWords(deps.settings.sound) : '');
     const name = deps.identity?.callsign() ?? null;

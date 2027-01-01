@@ -297,6 +297,11 @@ export class ThingDrawer {
     this.forget();
   }
 
+  /** Something of a thing is on the screen, or would be if it were in the view. */
+  has(id: string): boolean {
+    return !!this.states.get(id)?.shown;
+  }
+
   /** The materials of looks are on the screen, or cannot be had. */
   async mapsOf(look: string, level: Level, ground: string): Promise<void> {
     const mesh = await this.looks.ask(look, level);

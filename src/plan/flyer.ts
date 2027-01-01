@@ -8,11 +8,12 @@
 import type { ActionArg, ActionDef, SetPoint, StationState } from '@/core/contracts/control';
 import type { CraftId, PartKey } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Envelope, Errand, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, SeenCraft, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Envelope, Errand, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, SeenCraft, SeenThing, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { stepsOf } from '@/core/controls/bind';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
+import { gearMoves } from '@/sim/control/machine';
 import type { Profile } from '@/sim/control/stations';
 import type { Vessel } from '@/sim/vessel';
 import { findPart, nameOfPart } from '@/sim/vessel/ids';
@@ -122,6 +123,8 @@ export class Flyer {
   private flight: Flight | null = null;
   /** The leg flown last: its kind, and how long it lasted at the least. */
   private last: { kind: string; from: number } | null = null;
+  /** How often a leg that may be tried only so often was begun. */
+  private readonly tried = new Map<string, number>();
   /** Asked for and not here yet: for the next leg, or to see whether a hand still leads somewhere. */
   private asked: { check: boolean; stale: boolean } | null = null;
   /** What it flies is to give way to a new plan, though it flies on until that is here. */
@@ -225,7 +228,7 @@ export class Flyer {
     this.began ??= plan.madeAt;
     const again = first.kind !== 'wait-for' && this.last?.kind === first.kind && plan.madeAt - this.last.from < ticks(SHORT);
     this.vain = again ? this.vain + 1 : 0;
-    if (this.vain >= MOST_VAIN) {
+    if (this.vain >= MOST_VAIN || plan.legs.some(({ kind }) => (this.tried.get(kind) ?? 0) >= (this.legs.get(kind)?.tries ?? Infinity))) {
       if (this.giving === null) this.giveUp(NO_FURTHER);
       else this.end = { kind: 'failed', why: this.giving };
       return;
@@ -308,6 +311,7 @@ export class Flyer {
     if (model === undefined) throw new Error(`no leg "${leg.kind}"`);
     this.flight = { leg, law: model.fly(leg), from: tick, past: new Map() };
     this.last = { kind: leg.kind, from: tick };
+    this.tried.set(leg.kind, (this.tried.get(leg.kind) ?? 0) + 1);
     this.at = errandOf(leg, tick, this.at);
     this.shared = this.deadline = this.rests = null;
     this.reaches = true;
@@ -335,6 +339,7 @@ export class Flyer {
       this.due = true;
     }
     const word = flight.law.step(view, out);
+    this.note = out.say ?? null;
     this.share(view, leg, out, wishes);
     if (this.end !== null) return;
     this.watch(view, flight);
@@ -344,6 +349,7 @@ export class Flyer {
     if (out.time !== null && this.shared === null) this.ask(out.time, view.tick, wishes);
     if (out.ask) wishes.push({ kind: 'ask', ask: out.ask });
     if (word === 'done') this.ended(view, leg);
+    else if (word === 'again') this.due = true;
     else if (word !== 'going') this.leadsNowhere(view, leg, word.no);
   }
 
@@ -573,7 +579,7 @@ export interface Seen {
   state: PlanState;
   caps: Capabilities;
   body: BodyInfo;
-  station: Pick<StationState, 'drivers' | 'level' | 'setPoints'> & { warned: number };
+  station: Pick<StationState, 'drivers' | 'level' | 'setPoints'> & Partial<Pick<StationState, 'controls'>> & { warned: number };
   profile: Profile;
   /** Seconds its clock is ahead of everybody's. */
   ahead: number;
@@ -581,23 +587,34 @@ export interface Seen {
   craft?: number;
   /** Any craft as it is at the tick of `state`. */
   others(id: CraftId): SeenCraft | null;
+  /** What may be within so many metres of it (`PlanView.about`). */
+  about?(reach: number): Iterable<SeenThing>;
 }
 
 const HANDS = 'hands:';
+const SWITCH = 'switch:';
 
 /**
  * What a flyer sees of a craft, the same from a server, a practice session and a page. Quantities by name beside those a guard may have:
  * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'lock' (s for which its stack takes
  * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
- * plan does not have it, 0: it does); any other is NaN.
+ * plan does not have it, 0: it does), 'switch:' with a channel (1: it is thrown; NaN: it has none), 'bar' (of a launch bar: 0 up, 1 on a
+ * catapult, 2 shot off by it); any other is NaN.
  */
-export function seen({ vessel, state, caps, body, station, profile, ahead, others, craft = vessel.helm.craft }: Seen): FlyerView {
+export function seen({ vessel, state, caps, body, station, profile, ahead, others, about, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
     if (name.startsWith(HANDS)) {
       const g = profile.groups.indexOf(name.slice(HANDS.length));
       return g < 0 ? NaN : Number(station.drivers[g] !== 'plan');
     }
+    if (name.startsWith(SWITCH)) {
+      if (name === `${SWITCH}gear` && !gearMoves(vessel, craft)) return NaN;
+      const at = station.controls?.values[profile.def.channels.findIndex((c) => c.id === name.slice(SWITCH.length))];
+      return at === undefined ? NaN : Number(at !== 0);
+    }
     switch (name) {
+      case 'bar':
+        return barOf(vessel, craft);
       case 'fine':
         return Number(vessel.fineControl);
       case 'stage':
@@ -619,8 +636,15 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
     }
   };
   const manned = vessel.parts.some((p) => p.craft === craft && p.stations?.some((s) => s.manned) === true);
-  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, kept: station.setPoints.map((p) => p.id), manned, warned: station.warned > 0, value, craft: others };
+  return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, kept: station.setPoints.map((p) => p.id), manned, warned: station.warned > 0, value, craft: others, ...(about && { about }) };
 }
+
+/** What the launch bar of a craft does, in the order of its words; NaN: it has none. */
+function barOf(vessel: Vessel, craft: number): number {
+  const bar = vessel.parts.flatMap((p) => (p.craft === craft ? p.modules : [])).find((m) => m.type === 'launchBar');
+  return bar === undefined ? NaN : BAR.indexOf(bar.phase);
+}
+const BAR: readonly string[] = ['off', 'on', 'stroke'];
 
 /** (In air an engine gives a little less than its number: what guards this looks for less than half.) */
 function thrustShare(vessel: Vessel, { stages: [engine] }: PlanState): number {

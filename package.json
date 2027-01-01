@@ -27,6 +27,7 @@
     "things": "tsx tools/things/check.ts",
     "golden": "tsx tools/dev/gen-golden.ts",
     "trials": "tsx tools/plan/trials.ts",
+    "perf:reports": "tsx tools/dev/perf-reports.ts",
     "check:secrets": "node tools/dev/check-secrets.mjs && node deploy/ci/secret-patterns.mjs",
     "check:boundaries": "vitest run tools/dev/boundaries.test.ts",
     "check": "npm run check:secrets && npm run typecheck && npm test && npm run build"

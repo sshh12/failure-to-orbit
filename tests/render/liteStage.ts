@@ -8,7 +8,7 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { readPack, type Pack } from '@/core/packs';
 import { createLiteRenderer, type LiteRenderer } from '@/render/lite';
-import { createLiteCraft, type LiteCraft } from '@/render/lite/craft';
+import { createLiteCraft, type LiteCraft, type LiteCraftOptions } from '@/render/lite/craft';
 import { packLooks, type LookSource } from '@/render/shared/looks';
 import { directModelSource, type ModelSource } from '@/render/vehicle/modelSource';
 import { canvasOf, dawn, OffscreenCanvasStub, phone, PHONES, TileWorkerStub } from '../unit/render-lite/phone';
@@ -106,13 +106,14 @@ export interface Stage {
   most(): { draws: number; triangles: number };
 }
 
-export async function stage(device: string, looks?: LookSource): Promise<Stage> {
+/** `groundHeight`: where the true ground is, if the drawn one is to be held against it. */
+export async function stage(device: string, looks?: LookSource, groundHeight: LiteCraftOptions['groundHeight'] = () => null): Promise<Stage> {
   const p = await phone(D!, device);
   const said: string[] = [];
   const r = await createLiteRenderer(canvasOf(p.device, 1688, 780), { device: p.device, canvasFormat: 'bgra8unorm' } as GpuHandle, defs, { onError: (m) => said.push(m), tileSource: { kind: 'fetch', baseUrl: '/tiles' }, makeSource: tiles });
   await r.warm();
   r.resize(1688, 780);
-  const craft = createLiteCraft(r, defs, { groundHeight: () => null, painter: { pages: ['flight', 'orbit', 'systems'], paint: () => undefined }, models, ...(looks ? { looks } : {}) });
+  const craft = createLiteCraft(r, defs, { groundHeight, painter: { pages: ['flight', 'orbit', 'systems'], paint: () => undefined }, models, ...(looks ? { looks } : {}) });
   for (const f of [craft.vessels, craft.site, craft.effects]) await r.addFeature(f);
   const cost = { draws: 0, triangles: 0 };
   const frame: Stage['frame'] = async ({ snapshot, camera }, dt = 1 / 30) => {

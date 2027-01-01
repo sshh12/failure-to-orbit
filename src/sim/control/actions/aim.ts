@@ -1,4 +1,6 @@
 import type { ActionArg, SetPoint } from '@/core/contracts/control';
+import { ON_DECK } from '@/core/form/glide';
+import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3Tuple } from '@/core/math/vec3';
 import type { PartRuntime } from '../../vessel/types';
 import { put } from './setPoint';
@@ -7,8 +9,11 @@ import type { ActionContext, ActionHandler } from './types';
 /** How far out of a port the way in to it begins, m. */
 const WAY_IN = 10;
 
-/** The two ends of the way to a thing, in its part's own axes; null when the part has nothing of the kind. */
-type Way = (part: PartRuntime, item: string | undefined) => [Vec3Tuple, Vec3Tuple] | null;
+/** The way in to a strip begins so far out, m: it says how steep that is, and not how long. */
+const GLIDES_FROM = 1000;
+
+/** The places of the way to a thing, in its part's own axes; null when the part has nothing of the kind. */
+type Way = (part: PartRuntime, item: string | undefined) => Vec3Tuple[] | null;
 
 const landing: Way = (part, item) => {
   const found = part.def.form?.drive.find((d) => d.role === 'landing' && d.axis !== undefined && d.axis.length > 1 && (item === undefined || d.id === item));
@@ -16,8 +21,10 @@ const landing: Way = (part, item) => {
   const [first, second] = [found.axis![0]!, found.axis![1]!];
   const last = found.axis![found.axis!.length - 1]!;
   const along = v3.sub(v3.fromTuple(second), v3.fromTuple(first));
-  const aim = v3.addScaled(v3.fromTuple(first), v3.normalize(along), Math.min(found.aim ?? 0, v3.len(along)));
-  return [[aim.x, aim.y, aim.z], last];
+  const ahead = v3.normalize(along);
+  const aim = v3.addScaled(v3.fromTuple(first), ahead, Math.min(found.aim ?? ON_DECK.aim, v3.len(along)));
+  const begin = v3.addScaled(v3.addScaled(aim, ahead, -GLIDES_FROM), v3.unitZ(), GLIDES_FROM * Math.tan((found.glide ?? ON_DECK.glideDeg) * DEG));
+  return [[begin.x, begin.y, begin.z], [aim.x, aim.y, aim.z], last];
 };
 
 /** A berth is where there are fenders to lie against. */
@@ -47,7 +54,7 @@ function pointAt(ctx: ActionContext, set: string, arg: ActionArg): SetPoint | nu
   const points = part === null ? null : (WAYS[set]?.(part, arg.item) ?? null);
   if (points === null) return null;
   const speed = set === 'final' ? (ctx.vessel.crafts[ctx.craft]!.vehicle.handling?.['approachSpeed'] ?? 0) : 0;
-  return { kind: 'path', id: set, frame: { kind: 'part', craft: arg.key.craft, part: arg.key.part }, points, speeds: [speed, 0] };
+  return { kind: 'path', id: set, frame: { kind: 'part', craft: arg.key.craft, part: arg.key.part }, points, speeds: points.map((_, i) => (i < points.length - 1 ? speed : 0)) };
 }
 
 /**
