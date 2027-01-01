@@ -86,6 +86,8 @@ export const PHONE_CSS = /* css */ `
 .hud[data-tight] .ggoals:not(:has([aria-expanded="true"])) { flex-direction: row; gap: calc(6 * var(--pt)); margin-top: calc(4 * var(--pt)); }
 .hud[data-tight] .ggoals:not(:has([aria-expanded="true"])) > * { flex: 1 1 0; min-width: 0; display: flex; }
 .hud[data-tight] .ggoals .ggoal[aria-expanded="false"] { min-width: 0; padding: 2px calc(5 * var(--pt)); font-size: max(11px, 0.86em); line-height: 1.12; text-align: center; overflow: hidden; }
+/* (On a small glass held upright the word on the line or the pause takes their room, and nothing is chosen meanwhile.) */
+.hud[data-form="tall"][data-short]:has([data-app-status]:not([hidden])) .ggoals:not(:has([aria-expanded="true"])) { display: none; }
 /* (How one of them is done: held across, as far as the sheet reaches while no news stands there; upright, down to the controls, under the news. Whoever reads it works them at the same time.) */
 .hud[data-tight] .gcard:has(.ggoal[aria-expanded="true"]) { padding-right: calc(10 * var(--pt)); }
 .hud[data-tight] .ggoals:has([aria-expanded="true"]) { margin: 0; }
