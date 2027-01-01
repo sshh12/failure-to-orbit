@@ -579,6 +579,8 @@ var<private> waterGlintScale: f32 = 1.0;
 // field's pass sets it where the colour it hands in is a BED the terrain drew, not the colour of
 // water: there the bed is seen through the column by the bottom term, and the column takes nothing of its colour.
 var<private> waterTintScale: f32 = 1.0;
+// What of the last brdfWaterDirect was the mirror of its light in the waves, per lux (its value less body and foam).
+var<private> waterMirrored: f32 = 0.0;
 
 /// The cloud terms of the sky a water surface mirrors, from the cloud light of the scene's lighting (cl = cloudLight:
 /// the share of the sun's illuminance in the direct beam, and the share that arrives at all), the sun's illuminance
@@ -1095,6 +1097,7 @@ fn brdfWaterDirect(s: Surface, l: vec3f) -> vec3f {
   var nFoam = normalize(pt.n + s.up);
   if (s.clearcoatRoughness > 0.5) { nFoam = s.t; }
   let foam = waterFoamAlbedo(s) / PI * waterFoamCos(s, nFoam, l);
+  waterMirrored = spec * (1.0 - c);
   return (vec3f(spec) + body) * (1.0 - c) + vec3f(foam * c);
 }
 

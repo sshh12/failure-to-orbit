@@ -13,7 +13,7 @@ import { comeDown } from './land';
 import { ORBIT } from './orbit';
 import { comeDownThrough } from './return';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type Rung } from './rung';
-import { SEA } from './sea';
+import { sails, SEA } from './sea';
 
 /** Room between hulls after letting go of a port, m. */
 const BACK_OFF = 100;
@@ -24,9 +24,10 @@ const BACK_OFF = 100;
  */
 export const HOLD: Ladder<GoalOf<'hold'>> = [
   (s, caps, w, goal, began) => {
+    // (What floats is down whether it lies still or not.)
+    if (caps.sea) return sails(s, caps, w) ? climb(SEA, s, caps, w, goal, began) : null;
     if (s.landed) return null;
     if (caps.ground) return climb(GROUND, s, caps, w, goal, began);
-    if (caps.sea) return climb(SEA, s, caps, w, goal, began);
     const body = bodyOf(w, s.body);
     if (onWings(s, caps, body)) return climb(AIR, s, caps, w, goal, began);
     if (body === null || inOrbit(s, body)) return null;

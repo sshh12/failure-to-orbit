@@ -382,6 +382,7 @@ describe('a cut between views', () => {
     const h = harness((w) => {
       w[bin] = 256;
       w[HISTOGRAM_BINS + bin] = 256;
+      w[HISTOGRAM_BINS * 4 + 5 + bin] = 256; // the scene's own histogram, behind the drawn one
     });
     for (let i = 0; i < 12; i++) {
       h.meter.evaluate({ ...world, kind: 'external' }, DT);

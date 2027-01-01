@@ -192,8 +192,11 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
       }
       if (!host.islands.has(h.id)) return;
     }
-    // (Beside whoever walks there it stays, and makes no island of its own.)
-    for (const id of besideWalkers(host, h)) keep.add(id);
+    // (Beside whoever walks there it stays, with the copies of what it is linked to, and makes no island of its own.)
+    for (const id of besideWalkers(host, h)) {
+      keep.add(id);
+      for (const x of island.linkedTo(id)) if (rec.copies.has(x)) keep.add(x);
+    }
     const beside = besideThoseThatStay(host, h, far, keep);
     for (const m of members.slice()) {
       const v = m.vessel;

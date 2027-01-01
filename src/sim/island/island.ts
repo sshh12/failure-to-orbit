@@ -155,6 +155,8 @@ export class IslandImpl implements Island {
   recordOps = false;
   /** THE CANONICAL CUT (`Island.canonicalCut`; the host's setting, not state). */
   canonicalCut = false;
+  /** Whose page predicts it (`Island.page`). */
+  page: string | null = null;
   /** Write the state-only form of a contact's outcome where it is exact (`Island.compactOutcomes`; not state). */
   compactOutcomes = false;
   /** Members that had a threshold outcome in the step under way (authoritative, `recordOps`): their `outcome` operations are written when all have stepped. */

@@ -76,6 +76,9 @@ function modulePartsOf(cls: string): PartRuntime[] {
 const SURFACES = { default: 'metal', classes: { metal: {} } } as unknown as SurfaceLibrary;
 const solidOf = (p: PartRuntime): SupportSet => (p.def.form ? setOfForm({ ...p.def, form: p.def.form }, SURFACES) : setOfPart(p, 0));
 
+/** What a document tells of a drive that has come to rest. */
+const stoodAt = (to: number): { from: number; to: number; rate: number } => ({ from: to, to, rate: 0.12 });
+
 /** `defs`: vehicles of the library stand beside the modules of this kit. */
 export function makersOf(defs?: DefLibrary): Makers {
   return {
@@ -88,8 +91,8 @@ export function makersOf(defs?: DefLibrary): Makers {
       const parts = kept.map((p) => ({ ...p, parent: p.parent < 0 ? -1 : kept.indexOf(all[p.parent]!) }));
       for (const p of parts) {
         p.def.modules.forEach((m, i) => {
-          const q = m.type === 'drive' ? doc.parts[p.instanceId]?.state?.[m.id!]?.q : undefined;
-          if (typeof q === 'number') p.modules[i] = { ...(p.modules[i] as DriveModuleState), from: q, to: q };
+          const told = m.type === 'drive' ? doc.parts[p.instanceId]?.state?.[m.id!] : undefined;
+          if (told !== undefined) p.modules[i] = { ...(p.modules[i] as DriveModuleState), ...told };
         });
       }
       return { parts, craft };
@@ -113,10 +116,10 @@ export const documentOf: DocumentOf = (vessel, i) => {
   const parts: CraftDoc['parts'] = {};
   for (const id of c.vehicle.parts.length > 1 ? c.vehicle.parts.map((p) => p.id) : modulePartsOf(c.vehicleId).map((p) => p.instanceId)) if (!own.some((p) => p.instanceId === id)) parts[id] = { gone: true };
   for (const p of own) {
-    const state: Record<string, { q: number }> = {};
+    const state: Record<string, ReturnType<typeof stoodAt>> = {};
     p.def.modules.forEach((m, k) => {
       const to = m.type === 'drive' ? (p.modules[k] as DriveModuleState).to : 0;
-      if (to !== 0) state[m.id!] = { q: to };
+      if (to !== 0) state[m.id!] = stoodAt(to);
     });
     if (Object.keys(state).length > 0) parts[p.instanceId] = { state };
   }
@@ -127,7 +130,7 @@ export const documentOf: DocumentOf = (vessel, i) => {
 
 /** A module of a class with its jacks `out` m out, standing nowhere yet. */
 export function moduleOfClass(cls: string, craft: string, owner: string, jacks: readonly number[] = []): SettlementModule {
-  const state = Object.fromEntries(jacks.map((q, i) => [`jack-${i}`, { q }]));
+  const state = Object.fromEntries(jacks.map((q, i) => [`jack-${i}`, stoodAt(q)]));
   return { craft, vehicle: cls, name: craft, owner, access: DEFAULT_ACCESS.structure, placedBy: owner, parent: null, root: 'hull', nextStage: 0, parts: jacks.length > 0 ? { hull: { state } } : {}, p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
 }
 

@@ -163,7 +163,7 @@ is already bound.
 | `drawShadow(frame, pass, cascade)` | one shadow cascade | Depth only; section 11. |
 | `drawGBuffer(frame, pass)` | six colour targets and depth | Compare `greater`; section 8. |
 | *core* | | Copies depth to `scene.depthOpaque`; occlusion, contact shadows, deferred lighting; copies colour to `scene.colorCopy` if someone requires it. |
-| `drawWater(frame, pass)` | HDR and velocity | Depth writable, compare `greater-equal`. The pass is skipped when every feature with the hook answers `hasWater()` false. |
+| `drawWater(frame, pass)` | HDR, velocity and `SUN_LIT_FORMAT` (green alone) | Depth writable, compare `greater-equal`. The pass is skipped when every feature with the hook answers `hasWater()` false. |
 | *core* | | Copies depth to `scene.depth` and builds `scene.depthHalf`. |
 | `drawBackground(frame, pass)` | HDR | Depth read-only; compare `equal` at clip z = 0 touches sky pixels only. |
 | `compositeAtmosphere(frame, encoder, hdrTarget)` | your own passes, the last into `hdrTarget` | Load it, never clear it. |
@@ -177,7 +177,7 @@ Rules that hold everywhere:
 
 - **Never sample a live attachment.** Use the published copies. WebGPU rejects the whole pass otherwise.
 - **Every HDR write goes through `writeHdr()`.** One NaN spreads through bloom and the temporal history.
-- Pipelines must match the pass exactly: six colour targets in `drawGBuffer`, two in `drawWater`, one elsewhere, formats
+- Pipelines must match the pass exactly: six colour targets in `drawGBuffer`, three in `drawWater`, one elsewhere, formats
   from `RENDER_FORMATS`.
 - Restore the scissor and viewport if you change them in a pass the core opened.
 - The internal resolution changes while the game runs. Size your targets with `core.createTarget` and rebuild bind groups
@@ -529,6 +529,9 @@ batch.finish();          // once per frame, in prepare
 - Per instance: `temperature` (glows above 500 K), `soot`, `frost`, `wetness`, `fade`, `emissiveScale`, `sky` (how much of the sky's light comes
   to where it is), `tint` (a livery: linear rgb over the paint of `standard` materials, and its strength; bare metal keeps its colour).
 - `addRows` takes the place as a 3x4 matrix, for a caller that keeps its items' matrices.
+- What stands in numbers (a town, a parked fleet) goes into `meshes.createStands(label)` and not into a batch: a `stand()` a thing, whose
+  pieces are `put` in its own axes and stay on the card. `draw` lists what each layer (`SEEN`, `FINE`, `COARSE`) takes of it, again only after
+  `clear()`; a frame says where the thing is (`show`). Its models have one level each: whoever lists picks it.
 - `ModelData`: LOD 0 first, all sharing one material list, counter-clockwise front faces. The switches are by projected size
   (220, 60 and 16 pixels unless you pass `lodPixels`) and are dithered.
 - `PbrMaterialDef`: `emissive` in cd/m². Normal maps have +Y up. `orm` is occlusion, roughness, metal. `alphaCutoff` makes a

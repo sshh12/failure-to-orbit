@@ -1525,7 +1525,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
         'drawWater',
         (_load, ts) => ({
           label: 'water',
-          colorAttachments: [color(T.views.hdr, true), color(T.views.velocity, true)],
+          colorAttachments: [color(T.views.hdr, true), color(T.views.velocity, true), color(T.views.sunLit, true)],
           depthStencilAttachment: { view: T.views.depth, depthLoadOp: 'load', depthStoreOp: 'store' },
           timestampWrites: perf.gpuPass(ts),
         }),

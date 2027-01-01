@@ -239,7 +239,9 @@ export const BRDF_WATER_WGSL = /* wgsl */ `
 //   fn brdfWaterDirect(s: Surface, l: vec3f) -> vec3f
 //   fn brdfWaterAmbient(s: Surface, a: AmbientInput) -> vec3f
 // s.param = encodeWaterDepth(depth), s.albedo = imagery colour of the water, s.roughness = resolved roughness.
+// brdfWaterDirect leaves in 'waterMirrored' what of its value is the mirror of the light in the waves, per lux.
 // Default: GGX with F0 0.02 and the Cox-Munk unresolved slope variance, sky reflection, depth colour.
+var<private> waterMirrored: f32 = 0.0;
 
 /// GGX alpha of the unresolved sea-surface slopes: sigma^2 = 0.003 + 0.00512 U10 (Cox-Munk).
 fn waterAlpha(s: Surface) -> f32 {
@@ -259,12 +261,14 @@ fn waterBodyColor(s: Surface) -> vec3f {
 }
 fn brdfWaterDirect(s: Surface, l: vec3f) -> vec3f {
   let NoL = dot(s.n, l);
+  waterMirrored = 0.0;
   if (NoL <= 0.0) { return vec3f(0.0); }
   let h = normalize(s.v + l);
   let NoV = max(dot(s.n, s.v), 1e-4);
   let a = sqrt(sq(waterAlpha(s)) + sq(s.lightAlpha));
   let f = 0.02 + 0.98 * pow5(1.0 - saturate(dot(l, h)));
   let spec = D_GGX(saturate(dot(s.n, h)), a) * V_SmithGGXCorrelated(NoV, NoL, a) * f;
+  waterMirrored = spec * NoL;
   return (waterBodyColor(s) * ((1.0 - f) / PI) + vec3f(spec)) * NoL;
 }
 fn brdfWaterAmbient(s: Surface, a: AmbientInput) -> vec3f {
@@ -348,6 +352,13 @@ fn shineVisibility(posRelCam: vec3f, sh: ShineLight) -> f32 {
     vis *= discVisibleFraction(rs, ro, sep);
   }
   return vis;
+}
+
+/// Lux on level ground of body 'i' under 'up' from the other bodies that shine on it, as if it had no air.
+fn shineOnGround(i: u32, up: vec3f) -> vec3f {
+  let a = frame.shine[2u * i];
+  let b = frame.shine[2u * i + 1u];
+  return a.illuminance.rgb * saturate(dot(up, a.dir.xyz)) + b.illuminance.rgb * saturate(dot(up, b.dir.xyz));
 }
 `;
 

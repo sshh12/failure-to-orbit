@@ -284,6 +284,16 @@ export function bodyOf(doc: SettlementDoc, make: Makers): SettlementBody {
   return body;
 }
 
+/** A module's solids with those of its tunnels: one list as long as each of them is the same one, for what is made from it is kept by it (fixture.ts). */
+const joined = new WeakMap<Standing['sets'], Standing['sets']>();
+function withTunnels(own: Standing['sets'], tunnels: Standing['sets']): Standing['sets'] {
+  const had = joined.get(own);
+  if (had !== undefined && had.length === own.length + tunnels.length && tunnels.every(({ set }, i) => had[own.length + i]!.set === set)) return had;
+  const sets = [...own, ...tunnels];
+  joined.set(own, sets);
+  return sets;
+}
+
 function made(doc: SettlementDoc, make: Makers): SettlementBody {
   const all = new Map(doc.modules.map((m) => [m.craft, standing(m, make)]));
   const tunnels = new Map<CraftId, { said: string; sets: Standing['sets'] }>();
@@ -302,7 +312,7 @@ function made(doc: SettlementDoc, make: Makers): SettlementBody {
     const s = all.get(m.craft)!;
     const more = tunnels.get(m.craft);
     const said = JSON.stringify([m.vehicle, m.design ?? null, m.parts]) + (more?.said ?? '');
-    return { craft: m.craft, p: v3.fromTuple(m.p), q: quat.fromTuple(m.q), sets: more ? [...s.sets, ...more.sets] : s.sets, mass: s.mass, key: parseInt(hashText(said).slice(0, 8), 16) };
+    return { craft: m.craft, p: v3.fromTuple(m.p), q: quat.fromTuple(m.q), sets: more ? withTunnels(s.sets, more.sets) : s.sets, mass: s.mass, key: parseInt(hashText(said).slice(0, 8), 16) };
   });
   const boxes = modules.map((m) => {
     const s = all.get(m.craft)!;

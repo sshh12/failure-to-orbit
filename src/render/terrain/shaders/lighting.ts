@@ -22,7 +22,8 @@
  *    a block is about a fifth of the sunlit soil around it, the ground under an overhang a third). A surface
  *    receives the sun's illuminance on level ground (E mu_sun) times a share that grows with how much of the
  *    lit ground it faces: `bounceFlat` for level ground inside a shadow (lit clods and slopes around it),
- *    rising linearly with (1 - n . up) / 2 to `bounceDown` for a face that looks straight down.
+ *    rising linearly with (1 - n . up) / 2 to `bounceDown` for a face that looks straight down. By night the bodies that
+ *    shine on the ground (frame.shine) take the sun's part: shadows by Earthlight are as open as those by day.
  */
 export interface RegolithLightParams {
   bounceFlat: number;
@@ -78,7 +79,9 @@ fn brdfTerrainAmbient(s: Surface, a: AmbientInput) -> vec3f {
   var irradiance = a.skyIrradiance;
   if (facing > 1e-3 && s.bodyIndex >= 0) {
     let muS = saturate(dot(s.up, frame.bodies[s.bodyIndex].sunDir.xyz));
-    let ground = 0.1 * (1.0 + 4.0 * saturate(2.0 * muS));
+    // (By night the beam of a moon or a planet takes the sun's part, as far as it is more than what the sky has of anything.)
+    let beam = luminance(shineOnGround(u32(s.bodyIndex), s.up)) * facing / max(luminance(irradiance), 1e-9);
+    let ground = 0.1 * (1.0 + max(4.0 * saturate(2.0 * muS), min(beam, 4.0)));
     irradiance *= 1.0 + ground * (1.0 - facing) / facing + 0.5 * s.metallic;
   }
   return (m.rgb * irradiance / PI + a.skyReflection * (0.04 * dfg.x + dfg.y)) * s.ao;
@@ -147,7 +150,7 @@ fn brdfRegolithAmbient(s: Surface, a: AmbientInput) -> vec3f {
     // Light off the sunlit ground around the pixel (see the header of shaders/lighting.ts).
     let muS = saturate(dot(s.up, frame.bodies[s.bodyIndex].sunDir.xyz));
     let down = 0.5 * (1.0 - dot(s.n, s.up));
-    e += frame.sunIlluminance.rgb * (muS * mix(REGOLITH_BOUNCE_FLAT, REGOLITH_BOUNCE_DOWN, down));
+    e += (frame.sunIlluminance.rgb * muS + shineOnGround(u32(s.bodyIndex), s.up)) * mix(REGOLITH_BOUNCE_FLAT, REGOLITH_BOUNCE_DOWN, down);
   }
   return s.albedo * e * (s.ao / PI);
 }

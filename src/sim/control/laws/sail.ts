@@ -44,7 +44,7 @@ const NEAR = 0.8;
 const GENTLY = 0.14;
 const LEAN = 0.05;
 /** She is abreast of a span of the pier when it is within this share of her length from her middle. She goes there no faster than this, m/s, and not before she lies along the pier as well as this, rad. */
-const ABREAST = 0.3;
+export const ABREAST = 0.3;
 const ALONG = 1.5;
 const LEVEL = 0.2;
 /** With more way on than this, m/s, she is not laid against it. */

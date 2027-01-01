@@ -31,7 +31,7 @@ import { TERRAIN_LOADING, terrainRefusalText, type TerrainProvider, type Terrain
 import type { ActionArg, Controls } from '@/core/contracts/control';
 import type { FrameRef } from '@/core/contracts/frames';
 import type { View } from '@/core/contracts/view';
-import type { ClientMessage, EnteredMessage, InputDroppedMessage, IslandDeltaMessage, IslandOpMessage, ManageMessage, RateLimitedMessage, ServerMessage } from '@/core/contracts/wire';
+import type { ClientMessage, EnteredMessage, InputDroppedMessage, IslandDeltaMessage, IslandOpMessage, ManageMessage, PersonKeyMessage, RateLimitedMessage, ServerMessage } from '@/core/contracts/wire';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { flyableShips } from '@/core/crews';
 import { quat, type Quat } from '@/core/math/quat';
@@ -66,6 +66,7 @@ import { Documents } from './documents';
 import { partFrame, type Drawn } from './frames';
 import { PageHomes } from './homes';
 import { Oneself } from './oneself';
+import { OthersOnFoot } from './others';
 import { ownBodyFor, type PersonRing } from './personRing';
 import { Onlooker } from './viewer';
 
@@ -398,6 +399,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   readonly replica: PredictingReplica;
   /** The player's own body on foot, and what is drawn beside its place while a correction fades (`offset`). */
   readonly ownBody: PersonRing;
+  /** Whoever else is on foot in the player's island, where the server has them (./others.ts). */
+  private readonly others: OthersOnFoot;
   /** The place the player has, on foot or in a seat, and their own body (./oneself.ts). */
   readonly oneself: Oneself;
   private readonly homes: PageHomes;
@@ -681,7 +684,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
     this.ownBody = ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island });
-    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: this.ownBody });
+    this.others = new OthersOnFoot({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island, clock: () => this.clockNow(), word: (id, presence) => this.people.word(id, presence) });
+    const onFeet = {
+      step: (tick: number): void => (this.ownBody.step(tick), this.others.step()),
+      back: (tick: number, sent: boolean): void => (this.ownBody.back(tick, sent), this.others.back(tick)),
+      judge: (key: PersonKeyMessage): void => this.ownBody.judge(key),
+    };
+    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: onFeet });
     this.oneself = new Oneself({
       accountId: this.accountId, defs: opts.defs, frames: this.frames, homes: this.homes, town: (ref, tick) => this.towns.partAt(ref, tick), rules: () => this.rules.person, island: () => this.replica.island,
       aside: (tick) => this.ownBody.offset(tick), before: (tick) => this.ownBody.before(tick), callsignOf: (id) => this.callsignOf(id),
@@ -2715,6 +2724,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         return;
       default:
         if (handOver(this.near.handlers, m) || handOver(this.people.handlers, m) || handOver(this.documents.handlers, m) || SEEN.has(m.type)) this.touch();
+        if (m.type === 'people') this.others.step();
     }
   }
 

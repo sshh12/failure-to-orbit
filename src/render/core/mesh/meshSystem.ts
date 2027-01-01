@@ -4,7 +4,9 @@
  * per-instance transforms (current + previous), per-instance parameters, LOD pick by projected size with
  * dithered cross-fade, Kaplanyan specular AA, and the body-fixed / moving caster split.
  *
- * Bind groups of the G-buffer pipeline: 0 frame, 1 batch (instances), 2 material.
+ * What stands keeps its instances on the card (stands.ts); the same shaders draw both.
+ *
+ * Bind groups of the G-buffer pipeline: 0 frame, 1 batch (instances, places, what is drawn), 2 material.
  * Bind groups of the shadow pipeline:   0 frame, 1 core shadow pass (cascade matrix), 2 batch.
  */
 import { blackbodyRadiance } from './blackbody';
@@ -15,6 +17,7 @@ import type { CoreShaderLibrary, Tracked } from '../shaders/library';
 import { heldInTurn } from '../shadows/cascadeMath';
 import { createBufferChecked, f32ToF16 } from '../util/gpu';
 import { instanceRows } from './instanceRows';
+import { createStandBatch, type StandBatch } from './stands';
 import type { TextureUploadFrame, TextureUploadStats } from './textureLoads';
 import type { ProceduralTexture, TextureManager, TextureRef } from './textures';
 
@@ -50,16 +53,40 @@ fn cutoutThreshold(cutoff: f32, alphaWidth: f32, texelsPerPixel: f32, noise: f32
 }
 `;
 
-const INSTANCE_WGSL = /* wgsl */ `
+/** Numbers of a place: the rows of a 3x4 transform now, and those of the frame before. */
+export const PLACE_FLOATS = 24;
+/** Where an instance holds the number of its place. */
+export const INSTANCE_PLACE = 28;
+
+/** The instances of a batch in bind group `group`: `placed` says where one is. */
+const instanceWgsl = (group: number): string => /* wgsl */ `
 struct MeshInstance {
-  m0: vec4f, m1: vec4f, m2: vec4f,   // rows of the 3x4 local -> camera-relative transform (ROOT axes)
-  p0: vec4f, p1: vec4f, p2: vec4f,   // the same for the previous frame, relative to the PREVIOUS eye
+  m0: vec4f, m1: vec4f, m2: vec4f,   // rows of the 3x4 transform local -> the axes of its place
+  p0: vec4f, p1: vec4f, p2: vec4f,   // the same for the previous frame
   params: vec4f,                     // temperature (K), soot, frost, wetness
-  params2: vec4f,                    // dither fade (1 = solid), inverted dither pattern (0 / 1), emissive scale, share of the sky's light
+  params2: vec4f,                    // number of its place, unused, emissive scale, share of the sky's light
   tint: vec4f,                       // rgb the paint is multiplied by, a = how much of it (0 = the material as it is)
 }
-fn instancePos(m0: vec4f, m1: vec4f, m2: vec4f, p: vec3f) -> vec3f {
-  return vec3f(dot(m0.xyz, p) + m0.w, dot(m1.xyz, p) + m1.w, dot(m2.xyz, p) + m2.w);
+/// A place -> camera-relative (ROOT axes) now, and relative to the PREVIOUS eye in the frame before. Place 0 is the eye's own.
+struct MeshPlace { m0: vec4f, m1: vec4f, m2: vec4f, p0: vec4f, p1: vec4f, p2: vec4f }
+/// One that a draw takes: its dither fade (1 = solid) is negative for the inverted pattern.
+struct MeshDrawn { instance: u32, fade: f32 }
+@group(${group}) @binding(0) var<storage, read> instances: array<MeshInstance>;
+@group(${group}) @binding(3) var<storage, read> places: array<MeshPlace>;
+@group(${group}) @binding(4) var<storage, read> drawn: array<MeshDrawn>;
+fn rowIn(o: vec4f, m0: vec4f, m1: vec4f, m2: vec4f) -> vec4f { return o.x * m0 + o.y * m1 + o.z * m2 + vec4f(0.0, 0.0, 0.0, o.w); }
+fn placedNow(i: u32) -> array<vec4f, 3> {
+  let I = instances[i];
+  let P = places[u32(I.params2.x)];
+  return array<vec4f, 3>(rowIn(P.m0, I.m0, I.m1, I.m2), rowIn(P.m1, I.m0, I.m1, I.m2), rowIn(P.m2, I.m0, I.m1, I.m2));
+}
+fn placedBefore(i: u32) -> array<vec4f, 3> {
+  let I = instances[i];
+  let P = places[u32(I.params2.x)];
+  return array<vec4f, 3>(rowIn(P.p0, I.p0, I.p1, I.p2), rowIn(P.p1, I.p0, I.p1, I.p2), rowIn(P.p2, I.p0, I.p1, I.p2));
+}
+fn instancePos(m: array<vec4f, 3>, p: vec3f) -> vec3f {
+  return vec3f(dot(m[0].xyz, p) + m[0].w, dot(m[1].xyz, p) + m[1].w, dot(m[2].xyz, p) + m[2].w);
 }
 `;
 
@@ -67,9 +94,8 @@ const GBUFFER_SHADER = /* wgsl */ `
 #include "frame"
 #include "noise"
 #include "gbuffer"
-${INSTANCE_WGSL}
+${instanceWgsl(1)}
 ${CUTOUT_WGSL}
-@group(1) @binding(0) var<storage, read> instances: array<MeshInstance>;
 @group(1) @binding(1) var blackbodyLut: texture_2d<f32>;
 // 'ocean.wetness' (src/core/contracts/render.ts): the water at the vessels that float or are entering it.
 struct OceanVesselWater { plane: vec4f, normal: vec4f, params: vec4f }
@@ -105,6 +131,7 @@ struct VOut {
   @location(4) currClip: vec4f,
   @location(5) prevClip: vec4f,
   @location(6) @interpolate(flat) inst: u32,
+  @location(9) @interpolate(flat) fade: f32,
   @location(7) pos: vec3f,           // camera-relative position (ROOT axes, m)
   @location(8) share: vec2f,         // of a mark: how far from its middle, along and across, in halves of its size
 }
@@ -113,9 +140,8 @@ struct VOut {
 // three is dots to the resolve, however bright: as a strip a pixel wide, as much fainter, it is in every frame.
 /// A little over a pixel: between two strips of exactly one a rounding would leave a gap.
 const MARK_PIXEL = 1.05;
-fn markClip(i: u32, v: vec3f, w: f32) -> vec4f {
-  let I = instances[i];
-  return frame.viewProj * vec4f(dot(I.m0, vec4f(v, w)), dot(I.m1, vec4f(v, w)), dot(I.m2, vec4f(v, w)), w);
+fn markClip(m: array<vec4f, 3>, v: vec3f, w: f32) -> vec4f {
+  return frame.viewProj * vec4f(dot(m[0], vec4f(v, w)), dot(m[1], vec4f(v, w)), dot(m[2], vec4f(v, w)), w);
 }
 /// Pixels on the screen of a metre in the direction 'ct' at the point 'c' (both in clip space).
 fn markPixels(c: vec4f, ct: vec4f) -> vec2f { return (ct.xy * c.w - c.xy * ct.w) * 0.5 * frame.renderSize.xy / (c.w * c.w); }
@@ -144,7 +170,8 @@ fn markReach(c: vec4f, mid: vec4f, ct: vec4f, cb: vec4f, at: vec2f, size: vec2f)
 }
 
 @vertex fn vs(v: VIn) -> VOut {
-  let I = instances[v.inst];
+  let D = drawn[v.inst];
+  let m = placedNow(D.instance);
   var at = v.pos;
   var o: VOut;
   o.share = vec2f(0.0);
@@ -152,23 +179,24 @@ fn markReach(c: vec4f, mid: vec4f, ct: vec4f, cb: vec4f, at: vec2f, size: vec2f)
     let size = vec2f(abs(v.tangent.w), length(v.tangent.xyz));
     let along = v.tangent.xyz / size.y;
     let across = cross(v.normal, along) * sign(v.tangent.w);
-    let reach = markReach(markClip(v.inst, v.pos, 1.0), markClip(v.inst, v.pos - along * v.uv.x - across * v.uv.y, 1.0),
-                          markClip(v.inst, along, 0.0), markClip(v.inst, across, 0.0), v.uv, size);
+    let reach = markReach(markClip(m, v.pos, 1.0), markClip(m, v.pos - along * v.uv.x - across * v.uv.y, 1.0),
+                          markClip(m, along, 0.0), markClip(m, across, 0.0), v.uv, size);
     at += along * reach.x + across * reach.y;
     o.share = reach.zw / size;
   }
-  let p = instancePos(I.m0, I.m1, I.m2, at);
-  let q = instancePos(I.p0, I.p1, I.p2, at);
+  let p = instancePos(m, at);
+  let q = instancePos(placedBefore(D.instance), at);
   o.clip = frame.viewProj * vec4f(p, 1.0);
   o.currClip = frame.viewProjUnjittered * vec4f(p, 1.0);
   o.prevClip = frame.prevViewProj * vec4f(q, 1.0);
   // Normals transform with the cofactor matrix (correct under non-uniform scale).
-  let r0 = I.m0.xyz; let r1 = I.m1.xyz; let r2 = I.m2.xyz;
+  let r0 = m[0].xyz; let r1 = m[1].xyz; let r2 = m[2].xyz;
   o.n = normalize(vec3f(dot(cross(r1, r2), v.normal), dot(cross(r2, r0), v.normal), dot(cross(r0, r1), v.normal)));
   o.t = vec4f(normalize(vec3f(dot(r0, v.tangent.xyz), dot(r1, v.tangent.xyz), dot(r2, v.tangent.xyz))), sign(v.tangent.w));
   o.uv = v.uv * material.misc.zw;
   o.masks = v.masks;
-  o.inst = v.inst;
+  o.inst = D.instance;
+  o.fade = D.fade;
   o.pos = p;
   return o;
 }
@@ -219,10 +247,9 @@ fn blackbody(T: f32) -> vec3f {
 
 @fragment fn fs(v: VOut, @builtin(front_facing) front: bool) -> GBufferOut {
   let I = instances[v.inst];
-  let fade = I.params2.x;
-  if (fade < 1.0) {
+  if (abs(v.fade) < 1.0) {
     let nz = blueNoise(vec2u(v.clip.xy)).a;
-    if (select(nz, 1.0 - nz, I.params2.y > 0.5) >= fade) { discard; }
+    if (select(nz, 1.0 - nz, v.fade < 0.0) >= abs(v.fade)) { discard; }
   }
   let base = textureSample(baseColorTex, anisoRepeat, v.uv);
   // Alpha test of cut-out materials. (Derivatives first: they need uniform control flow.)
@@ -336,11 +363,9 @@ fn blackbody(T: f32) -> vec3f {
 const SHADOW_SHADER = /* wgsl */ `
 #include "frame"
 #include "shadow_pass"
-${INSTANCE_WGSL}
-@group(2) @binding(0) var<storage, read> instances: array<MeshInstance>;
+${instanceWgsl(2)}
 @vertex fn vs(@location(0) pos: vec3f, @builtin(instance_index) inst: u32) -> @builtin(position) vec4f {
-  let I = instances[inst];
-  return shadowPass.viewProj * vec4f(instancePos(I.m0, I.m1, I.m2, pos), 1.0);
+  return shadowPass.viewProj * vec4f(instancePos(placedNow(drawn[inst].instance), pos), 1.0);
 }
 `;
 
@@ -348,8 +373,7 @@ ${INSTANCE_WGSL}
 const SHADOW_CUTOUT_SHADER = /* wgsl */ `
 #include "frame"
 #include "shadow_pass"
-${INSTANCE_WGSL}
-@group(2) @binding(0) var<storage, read> instances: array<MeshInstance>;
+${instanceWgsl(2)}
 struct Material { baseColor: vec4f, params: vec4f, emissive: vec4f, misc: vec4f, cutout: vec4f }
 @group(3) @binding(0) var<uniform> material: Material;
 @group(3) @binding(1) var baseColorTex: texture_2d<f32>;
@@ -358,9 +382,8 @@ struct SOut {
   @location(0) uv: vec2f,
 }
 @vertex fn vs(@location(0) pos: vec3f, @location(1) uv: vec2f, @builtin(instance_index) inst: u32) -> SOut {
-  let I = instances[inst];
   var o: SOut;
-  o.clip = shadowPass.viewProj * vec4f(instancePos(I.m0, I.m1, I.m2, pos), 1.0);
+  o.clip = shadowPass.viewProj * vec4f(instancePos(placedNow(drawn[inst].instance), pos), 1.0);
   o.uv = uv * material.misc.zw;
   return o;
 }
@@ -484,6 +507,8 @@ export interface MeshSystem {
   /** Register a procedural texture that PbrMaterialDef.textures can name by id. */
   registerProceduralTexture(id: string, texture: ProceduralTexture): void;
   createBatch(label: string): MeshBatch;
+  /** A batch for what stands: its instances stay on the card (stands.ts). Models of one level only. */
+  createStands(label: string): StandBatch;
   /** Draw every live batch's casters into a spot-light shadow map (the core's own pass). */
   drawSpotShadows(pass: GPURenderPassEncoder, viewProj: Mat4, frameIndex: number): void;
   /**
@@ -594,6 +619,8 @@ class Group {
   flags = new Uint8Array(8);
   /** How far each comes over the body in a frame, m: 0 for what is fixed to it. */
   moved = new Float32Array(8);
+  /** Dither fade, negative for the inverted pattern. */
+  fades = new Float32Array(8);
   count = 0;
   first = 0;
   constructor(
@@ -615,6 +642,9 @@ class Group {
     const m = new Float32Array(cap);
     m.set(this.moved);
     this.moved = m;
+    const k = new Float32Array(cap);
+    k.set(this.fades);
+    this.fades = k;
   }
 }
 
@@ -636,6 +666,8 @@ export function createMeshSystem(args: {
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ],
   });
   const materialLayout = device.createBindGroupLayout({
@@ -658,6 +690,22 @@ export function createMeshSystem(args: {
   const bbTex = device.createTexture({ label: 'mesh.blackbody', format: 'rgba16float', size: [256, 1], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
   device.queue.writeTexture({ texture: bbTex }, bb, {}, [256, 1]);
   const bbView = bbTex.createView();
+  /** What a batch is drawn from, in one of its groups. */
+  const batchGroup = (label: string, instances: GPUBuffer, places: GPUBuffer, drawn: GPUBuffer): GPUBindGroup =>
+    device.createBindGroup({
+      label: `mesh.batch.${label}`,
+      layout: batchLayout,
+      entries: [
+        { binding: 0, resource: { buffer: instances } },
+        { binding: 1, resource: bbView },
+        { binding: 2, resource: { buffer: resources.get('ocean.wetness') } },
+        { binding: 3, resource: { buffer: places } },
+        { binding: 4, resource: { buffer: drawn } },
+      ],
+    });
+  /** The place of everything that is placed anew in every frame: the eye's own axes. */
+  const atEye = device.createBuffer({ label: 'mesh.at-eye', size: PLACE_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(atEye, 0, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]));
 
   const gbufferTargets: GPUColorTargetState[] = [
     { format: RENDER_FORMATS.gbufferAlbedo },
@@ -748,9 +796,63 @@ export function createMeshSystem(args: {
     return m.bindGroup;
   };
 
+  /** Instances `first` .. `first + n` of a level of a model in the G-buffer; `bound`: its buffers are. */
+  const drawSeen = (pass: GPURenderPassEncoder, model: ModelImpl, lod: GpuLod, first: number, n: number, bound: boolean): void => {
+    const pipes = gbufferPipelines.get();
+    if (!bound) {
+      for (let b = 0; b < VERTEX_LAYOUT.length; b++) pass.setVertexBuffer(b, lod.buffer, lod.at[b]!);
+      pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
+    }
+    for (const mg of lod.groups) {
+      // A material group without indices draws nothing (see `casters`).
+      if (mg.count === 0) continue;
+      const mat = model.materials[mg.material]!;
+      pass.setPipeline(mat.def.laid ? pipes.mark : mat.def.doubleSided ? pipes.none : pipes.back);
+      pass.setBindGroup(2, materialBindGroup(mat));
+      pass.drawIndexed(mg.count, n, mg.start, 0, first);
+    }
+  };
+  /** Draws the casters of one pass, whose batch is `group`, run by run: model by model, a model's runs one after the other. */
+  const casters = (pass: GPURenderPassEncoder, group: GPUBindGroup): ((model: ModelImpl, lod: GpuLod, first: number, n: number) => void) => {
+    let plain = false;
+    let bound: GpuLod | null = null;
+    return (model, lod, first, n) => {
+      if (!model.cutout) {
+        if (!plain) {
+          pass.setPipeline(shadowPipeline.get());
+          pass.setBindGroup(2, group);
+          plain = true;
+        }
+        if (bound !== lod) {
+          pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
+          pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
+          bound = lod;
+        }
+        pass.drawIndexed(lod.indexCount, n, 0, 0, first);
+        return;
+      }
+      // Per material group: cut-out materials through the alpha-tested pipeline.
+      for (const mg of lod.groups) {
+        if (mg.count === 0) continue;
+        const mat = model.materials[mg.material]!;
+        const cut = (mat.def.alphaCutoff ?? 0) > 0;
+        pass.setPipeline(cut ? shadowCutoutPipeline.get() : shadowPipeline.get());
+        pass.setBindGroup(2, group);
+        if (cut) pass.setBindGroup(3, materialBindGroup(mat));
+        pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
+        if (cut) pass.setVertexBuffer(1, lod.buffer, lod.at[3]!);
+        pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
+        pass.drawIndexed(mg.count, n, mg.start, 0, first);
+      }
+      // The next opaque model rebinds the plain pipeline.
+      plain = false;
+      bound = null;
+    };
+  };
+
   let nextModelUid = 1;
   /** Every live batch: the core draws them all into the spot-light shadow maps. */
-  const batches = new Set<MeshBatch>();
+  const batches = new Set<Pick<MeshBatch, 'drawSpotShadow'>>();
   const system: MeshSystem = {
     drawSpotShadows(pass, viewProj, frameIndex) {
       for (const b of batches) b.drawSpotShadow(pass, viewProj, frameIndex);
@@ -831,6 +933,8 @@ export function createMeshSystem(args: {
       let bindGroup: GPUBindGroup | null = null;
       let boundWetness = -1;
       let upload = new Float32Array(INSTANCE_FLOATS * 64);
+      let drawnBuffer: GPUBuffer | null = null;
+      let drawn = new Float32Array(2 * 64);
       let frame: FrameContext | null = null;
       let pxScale = 1;
       let tanX = 1;
@@ -858,7 +962,7 @@ export function createMeshSystem(args: {
         return g;
       };
 
-      const push = (g: Group, rows: Float64Array, prevRows: Float64Array, inst: InstanceLook, cx: number, cy: number, cz: number, radius: number, inView: boolean, fade: number, invert: number): void => {
+      const push = (g: Group, rows: Float64Array, prevRows: Float64Array, inst: InstanceLook, cx: number, cy: number, cz: number, radius: number, inView: boolean, fade: number, invert: boolean): void => {
         if (g.count === g.flags.length) g.grow();
         const o = g.count * INSTANCE_FLOATS;
         const d = g.data;
@@ -869,8 +973,6 @@ export function createMeshSystem(args: {
           d[o + 25] = inst.soot ?? 0;
           d[o + 26] = inst.frost ?? 0;
           d[o + 27] = inst.wetness ?? 0;
-          d[o + 28] = fade;
-          d[o + 29] = invert;
           d[o + 30] = inst.emissiveScale ?? 1;
           d[o + 31] = inst.sky ?? 1;
           const tint = inst.tint;
@@ -879,6 +981,8 @@ export function createMeshSystem(args: {
           d[o + 34] = tint ? tint[2] : 1;
           d[o + 35] = tint ? tint[3] : 0;
         }
+        d[o + INSTANCE_PLACE] = 0;
+        g.fades[g.count] = invert ? -fade : fade;
         const s = g.count * 4;
         g.spheres[s] = cx;
         g.spheres[s + 1] = cy;
@@ -945,7 +1049,7 @@ export function createMeshSystem(args: {
           if (!inView && inst.castShadow === false) return;
           const fade = inst.fade ?? 1;
           if (model.lodCount === 1) {
-            push(groupOf(model, 0, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade, 0);
+            push(groupOf(model, 0, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade, false);
             return;
           }
           const dist = Math.max(Math.sqrt(cx * cx + cy * cy + cz * cz), 1e-3);
@@ -957,10 +1061,10 @@ export function createMeshSystem(args: {
           const t = lod < model.lodCount - 1 ? (model.lodPixels[lod] ?? 0) : 0;
           if (t > 0 && sizePx < t * (1 + LOD_FADE_BAND)) {
             const k = (sizePx - t * (1 - LOD_FADE_BAND)) / (2 * LOD_FADE_BAND * t);
-            push(groupOf(model, lod, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade * k, 0);
-            push(groupOf(model, lod + 1, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade * (1 - k), 1);
+            push(groupOf(model, lod, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade * k, false);
+            push(groupOf(model, lod + 1, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade * (1 - k), true);
           } else {
-            push(groupOf(model, lod, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade, 0);
+            push(groupOf(model, lod, inst.bodyFixed), rows, prevRows, inst, cx, cy, cz, radius, inView, fade, false);
           }
         },
 
@@ -972,33 +1076,37 @@ export function createMeshSystem(args: {
           }
           stats.instances = total;
           if (total === 0) return;
-          if (upload.length < total * INSTANCE_FLOATS) upload = new Float32Array(Math.max(total * INSTANCE_FLOATS, upload.length * 2));
-          for (const g of groups.values()) upload.set(g.data.subarray(0, g.count * INSTANCE_FLOATS), g.first * INSTANCE_FLOATS);
+          if (upload.length < total * INSTANCE_FLOATS) {
+            upload = new Float32Array(Math.max(total * INSTANCE_FLOATS, upload.length * 2));
+            drawn = new Float32Array((2 * upload.length) / INSTANCE_FLOATS);
+          }
+          const numbers = new Uint32Array(drawn.buffer);
+          for (const g of groups.values()) {
+            upload.set(g.data.subarray(0, g.count * INSTANCE_FLOATS), g.first * INSTANCE_FLOATS);
+            for (let i = 0, n = g.first; i < g.count; i++, n++) {
+              numbers[2 * n] = n;
+              drawn[2 * n + 1] = g.fades[i]!;
+            }
+          }
           const wetnessVersion = resources.version('ocean.wetness');
-          if (!buffer || capacity < total || wetnessVersion !== boundWetness) {
-            if (!buffer || capacity < total) {
+          if (!buffer || !drawnBuffer || capacity < total || wetnessVersion !== boundWetness) {
+            if (!buffer || !drawnBuffer || capacity < total) {
               buffer?.destroy();
+              drawnBuffer?.destroy();
               capacity = Math.max(64, 2 ** Math.ceil(Math.log2(total)));
               buffer = createBufferChecked(device, { label: `mesh.batch.${label}`, size: capacity * INSTANCE_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }, reportError);
+              drawnBuffer = createBufferChecked(device, { label: `mesh.drawn.${label}`, size: capacity * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }, reportError);
             }
             boundWetness = wetnessVersion;
-            bindGroup = device.createBindGroup({
-              label: `mesh.batch.${label}`,
-              layout: batchLayout,
-              entries: [
-                { binding: 0, resource: { buffer } },
-                { binding: 1, resource: bbView },
-                { binding: 2, resource: { buffer: resources.get('ocean.wetness') } },
-              ],
-            });
+            bindGroup = batchGroup(label, buffer, atEye, drawnBuffer);
           }
           device.queue.writeBuffer(buffer, 0, upload, 0, total * INSTANCE_FLOATS);
+          device.queue.writeBuffer(drawnBuffer, 0, drawn, 0, 2 * total);
         },
 
         drawGBuffer(pass) {
           stats.triangles = 0;
           if (!bindGroup || stats.instances === 0) return;
-          const pipes = gbufferPipelines.get();
           pass.setBindGroup(1, bindGroup);
           for (const g of groups.values()) {
             if (g.count === 0) continue;
@@ -1012,19 +1120,8 @@ export function createMeshSystem(args: {
               }
               let j = i + 1;
               while (j < g.count && g.flags[j]! & 1) j++;
-              if (!bound) {
-                for (let b = 0; b < VERTEX_LAYOUT.length; b++) pass.setVertexBuffer(b, lod.buffer, lod.at[b]!);
-                pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
-                bound = true;
-              }
-              for (const mg of lod.groups) {
-                // A material group without indices draws nothing (see drawCasters).
-                if (mg.count === 0) continue;
-                const mat = g.model.materials[mg.material]!;
-                pass.setPipeline(mat.def.laid ? pipes.mark : mat.def.doubleSided ? pipes.none : pipes.back);
-                pass.setBindGroup(2, materialBindGroup(mat));
-                pass.drawIndexed(mg.count, j - i, mg.start, 0, g.first + i);
-              }
+              drawSeen(pass, g.model, lod, g.first + i, j - i, bound);
+              bound = true;
               stats.triangles += (lod.indexCount / 3) * (j - i);
               i = j;
             }
@@ -1077,7 +1174,8 @@ export function createMeshSystem(args: {
         destroy() {
           batches.delete(batch);
           buffer?.destroy();
-          buffer = null;
+          drawnBuffer?.destroy();
+          buffer = drawnBuffer = null;
           bindGroup = null;
           groups.clear();
         },
@@ -1086,7 +1184,7 @@ export function createMeshSystem(args: {
       /** Draw the shadow casters that `visibleIn` keeps (castShadow flag first). */
       const drawCasters = (pass: GPURenderPassEncoder, visibleIn: (g: Group, k: number) => boolean): void => {
           if (!bindGroup || stats.instances === 0) return;
-          let pipelineSet = false;
+          const draw = casters(pass, bindGroup);
           for (const g of groups.values()) {
             if (g.count === 0) continue;
             const lod = g.model.lods[g.lod]!;
@@ -1096,7 +1194,6 @@ export function createMeshSystem(args: {
             // the G-buffer walks the material groups and an empty LOD has none, so only the shadow passes did it).
             if (lod.indexCount === 0) continue;
             const visible = (k: number): boolean => (g.flags[k]! & 2) !== 0 && visibleIn(g, k);
-            let bound = false;
             let i = 0;
             while (i < g.count) {
               if (!visible(i)) {
@@ -1105,36 +1202,7 @@ export function createMeshSystem(args: {
               }
               let j = i + 1;
               while (j < g.count && visible(j)) j++;
-              if (g.model.cutout) {
-                // Per material group: cut-out materials through the alpha-tested pipeline.
-                for (const mg of lod.groups) {
-                  if (mg.count === 0) continue;
-                  const mat = g.model.materials[mg.material]!;
-                  const cut = (mat.def.alphaCutoff ?? 0) > 0;
-                  pass.setPipeline(cut ? shadowCutoutPipeline.get() : shadowPipeline.get());
-                  pass.setBindGroup(2, bindGroup);
-                  if (cut) pass.setBindGroup(3, materialBindGroup(mat));
-                  pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
-                  if (cut) pass.setVertexBuffer(1, lod.buffer, lod.at[3]!);
-                  pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
-                  pass.drawIndexed(mg.count, j - i, mg.start, 0, g.first + i);
-                }
-                // The next opaque model rebinds the plain pipeline.
-                pipelineSet = false;
-                bound = false;
-              } else {
-                if (!pipelineSet) {
-                  pass.setPipeline(shadowPipeline.get());
-                  pass.setBindGroup(2, bindGroup);
-                  pipelineSet = true;
-                }
-                if (!bound) {
-                  pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
-                  pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
-                  bound = true;
-                }
-                pass.drawIndexed(lod.indexCount, j - i, 0, 0, g.first + i);
-              }
+              draw(g.model, lod, g.first + i, j - i);
               stats.shadowTriangles += (lod.indexCount / 3) * (j - i);
               i = j;
             }
@@ -1142,6 +1210,24 @@ export function createMeshSystem(args: {
       };
       batches.add(batch);
       return batch;
+    },
+
+    createStands(label) {
+      const stands = createStandBatch<ModelImpl>({
+        device, label, reportError,
+        version: () => resources.version('ocean.wetness'),
+        group: batchGroup,
+        seen(pass, group) {
+          pass.setBindGroup(1, group);
+          return (model, first, n) => drawSeen(pass, model, model.lods[0]!, first, n, false);
+        },
+        casters(pass, group) {
+          const draw = casters(pass, group);
+          return (model, first, n) => draw(model, model.lods[0]!, first, n);
+        },
+      });
+      batches.add(stands);
+      return { ...stands, destroy: () => void (batches.delete(stands), stands.destroy()) };
     },
   };
   return system;

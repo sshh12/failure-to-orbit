@@ -5,11 +5,12 @@
  */
 import type { FrameRef, FrameState, Motion } from '@/core/contracts/frames';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import { sameFrame } from '@/core/form/frame';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import { propagate, type Orbit } from '@/sim/orbit/kepler';
-import { passing, placeIn, sameFrame, speedIn } from '@/sim/person/frames';
+import { passing, placeIn, speedIn } from '@/sim/person/frames';
 
 /** Kept of each thing: three seconds of the fastest stream. */
 const KEPT = 32;
