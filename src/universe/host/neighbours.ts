@@ -346,7 +346,7 @@ function stillLook(host: HostImpl, clockId: string, vesselId: string, bodyId: st
   if (!o?.resting || o.bodyId !== bodyId) return null;
   const v = o.vessel;
   const seen = { stage: v.crafts[v.helm.craft]?.nextStage ?? 0, throttle: v.appliedControls.throttle };
-  if (v.hold !== null) return { orbit: null, p: v.anchor!.rFixed, v: v3.zero(), q: v.anchor!.qFixed, ...seen };
+  if (v.hold !== null) return { orbit: null, p: v.hold.p, v: v3.zero(), q: v.hold.q, ...seen };
   const com = v.mp.com;
   return { orbit: o.orbit, p: v3.neg(quat.rotate(v.q, com)), v: v3.neg(quat.rotate(v.q, v3.cross(v.w, com))), q: v.q, ...seen };
 }

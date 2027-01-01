@@ -984,6 +984,9 @@ export function createHud(opts: HudOptions): HudImpl {
       case 'crewLost':
         notify(`Crew lost: ${e.cause}`);
         break;
+      case 'clampsHeld':
+        if (e.vesselId === s.followedVesselId) notify('The engines did not reach lift-off thrust: the clamps held and shut them down. Set full throttle and fire the stage again.');
+        break;
       case 'partDestroyed':
         // (Of the vessel the view follows: the craft the viewer sits in, or the one it watches.)
         if (e.vesselId === s.followedVesselId) notify(`Part destroyed (${e.cause})`);

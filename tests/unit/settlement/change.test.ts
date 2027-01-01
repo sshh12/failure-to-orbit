@@ -33,7 +33,7 @@ function inSlotOf(doc: SettlementDoc, slotId: string, craft: string, owner = 'an
   const q = quat.mul(at.q, quat.fromAxisAngle(v3.new(0, 0, 1), turnDeg * DEG));
   return { ...moduleOfClass(cls, craft, owner, jacksAt({ p, q }, stanceOf(folded, make), ground)), p: v3.toTuple(p), q: quat.toTuple(q) };
 }
-const candidate = (m: SettlementModule, more: Partial<Candidate> = {}): Candidate => ({ vessel: vesselOf(m, make), documentOf, ahead: 0, body: 'moon', on: null, held: null, pumping: false, ...more });
+const candidate = (m: SettlementModule, more: Partial<Candidate> = {}): Candidate => ({ vessel: vesselOf(m, 'moon', make), documentOf, ahead: 0, body: 'moon', on: null, held: null, pumping: false, ...more });
 const anchorOp = (what: Candidate, slot: string | null): Decidable => ({ op: 'anchor', vesselId: what.vessel.id, settlement: 'town', slot, what });
 
 function done(doc: SettlementDoc, op: Decidable, facts: Facts = factsFor('ann', plan, make)): SettlementDoc {
@@ -126,8 +126,8 @@ describe('from vessel to town and back', () => {
     const ids = new Set<string>();
     let now = m;
     for (let k = 0; k < 4; k++) {
-      const vessel = vesselOf(now, make);
-      expect(vessel).toMatchObject({ hold: 'asleep', surface: 'landed' });
+      const vessel = vesselOf(now, 'moon', make);
+      expect(vessel).toMatchObject({ hold: { kind: 'asleep' }, surface: 'landed' });
       ids.add(vessel.id);
       now = moduleOf(vessel, 0, documentOf, make);
       expect([now.craft, now.p, now.q, now.parts]).toEqual([m.craft, m.p, m.q, m.parts]);
@@ -142,13 +142,13 @@ describe('from vessel to town and back', () => {
     const at = { rFixed: v3.new(MOON, 5, 7), qFixed: quat.fromAxisAngle(v3.normalize(v3.new(1, 2, 3)), 0.7) };
     const doc = documentOf(whole, 0);
     const m: SettlementModule = { ...doc, parts: { [doc.root]: { gone: true } }, p: v3.toTuple(at.rFixed), q: quat.toTuple(at.qFixed), slot: null };
-    const vessel = vesselOf(m, makeAll);
+    const vessel = vesselOf(m, 'moon', makeAll);
     expect(vessel.parts).toHaveLength(whole.parts.length - 1);
     expect(vessel.parts[0]!.pos).toEqual(v3.zero());
     const last = whole.parts.at(-1)!;
     const now = vessel.parts.find((p) => p.instanceId === last.instanceId)!;
     const inBody = (o: { rFixed: Vec3; qFixed: typeof at.qFixed }, p: Vec3): Vec3 => v3.add(o.rFixed, quat.rotate(o.qFixed, p));
-    expect(v3.dist(inBody(vessel.anchor!, now.pos), inBody(at, last.pos))).toBeLessThan(1e-6);
+    expect(v3.dist(inBody({ rFixed: vessel.hold!.p, qFixed: vessel.hold!.q }, now.pos), inBody(at, last.pos))).toBeLessThan(1e-6);
     const back = moduleOf(vessel, 0, documentOf, makeAll);
     expect(v3.dist(v3.fromTuple(back.p), at.rFixed)).toBeLessThan(1e-6);
   });

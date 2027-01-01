@@ -23,6 +23,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { belowFloor } from '../bodies/shape';
 import { ceilTick, nearestTick, SUN_SAMPLE_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import { propagate, type Orbit } from '../orbit/kepler';
+import { landed, letGo } from '../support/hold';
 import { isControllable, rideBody, stepVesselReduced, structureOf, type Vessel } from '../vessel';
 import { REDUCED_DT, type Island, type IslandMember } from './api';
 import { IslandEnv } from './environment';
@@ -348,6 +349,8 @@ export class FarSet {
    */
   add(vessel: Vessel, bodyId: string, tick: number, from: { bornTick: number; revision: number; orbit: Orbit | null; railsEvent: RailsEvent | null; order: number }): FarObject {
     if (!(vessel.mp.mass > 0)) structureOf(vessel);
+    // (Outside an island nothing carries it.)
+    if (vessel.hold !== null && !landed(vessel)) letGo(vessel);
     const o: FarObject = { vessel, bodyId, tier: 'rails', orbit: null, railsEvent: null, reducedTick: tick, bornTick: from.bornTick, revision: from.revision, controllable: isControllable(vessel), env: new IslandEnv(this.frames.terrain, null), removed: false, waiting: false, order: from.order, resting: vessel.hold !== null, ground: false };
     o.env.sunDir = vessel.sun.dir;
     o.env.sunVisibility = vessel.sun.visibility;

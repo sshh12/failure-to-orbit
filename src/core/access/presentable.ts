@@ -1,13 +1,13 @@
 /**
- * Which vehicles of a library can be SHOWN (lead decision of 2026-11-24).
+ * Which vehicles of a library can be SHOWN.
  *
  * A vehicle is PRESENTABLE when every one of its parts has a visual definition (`PartDef.visual`, which is
  * null until the part's model is authored: the fleet's data lands a wave before its models). This is derived
  * from the definitions HERE and nowhere else: no list of names, no flag in a file. Everything that shows a
  * vehicle goes by it:
- *   - the vessel feature warms and builds the models of presentable vehicles only, and does not draw a vessel
- *     one of whose parts has no visual (it says so once per vehicle, in its `status()`);
- *   - the effects follow the vessels that are shown (`isPresentableVessel`);
+ *   - the vessel feature warms and builds the models of presentable vehicles only. It draws every part that has a
+ *     visual or a form, whatever vehicle it is of, and names the others in its `status()`;
+ *   - the effects follow the vessels of which anything is drawn (`isPresentableVessel`);
  *   - the menu offers presentable vehicles only (`presentableVehicleIds`);
  *   - a lab or a test that wants "a vehicle of the library" takes the first presentable one
  *     (`firstPresentableVehicleId`) or names its own; one that wants only what can be shown takes
@@ -80,12 +80,15 @@ export function firstPresentableVehicleId(defs: DefLibrary): string | null {
 }
 
 /**
- * True when a vessel of a snapshot can be shown: every part it has has a visual definition. (A vessel is
- * judged by its own parts, not by its vehicle id: a piece of a vehicle, or an assembly of several craft, is
- * what its part list says.) No allocation: called per vessel and frame.
+ * True when anything of a vessel of a snapshot can be drawn: a part with a visual definition, or with a form.
+ * (A vessel is judged by its own parts, not by its vehicle id: a piece of a vehicle, or an
+ * assembly of several craft, is what its part list says.) No allocation: called per vessel and frame.
  */
 export function isPresentableVessel(defs: DefLibrary, vessel: { readonly parts: readonly { readonly def: string }[] }): boolean {
-  const none = partsMissingVisual(defs);
-  for (const p of vessel.parts) if (none.has(p.def) || defs.parts[p.def] === undefined) return false;
-  return true;
+  if (vessel.parts.length === 0) return true;
+  for (const p of vessel.parts) {
+    const def = defs.parts[p.def];
+    if (def && (def.visual !== null || def.form)) return true;
+  }
+  return false;
 }

@@ -309,6 +309,8 @@ export interface DockingPortModuleDef extends ModuleDefBase {
   /** Ports mate only with the same type (an adapter part joins two types). */
   portType: string;
   gender: 'androgynous' | 'active' | 'passive';
+  /** It takes whoever comes from the beginning (absent: once somebody aboard has armed it). For crafts that nobody can sit at the controls of. */
+  armed?: boolean;
   /**
    * Capture envelope, measured between the two port frames when the faces come within `range` (m):
    * lateral offset (m), misalignment and roll to the nearest step (deg; `rollStepDeg` 0 = any roll),

@@ -36,6 +36,8 @@ export interface PartModel extends ModelData {
   /** Of a part made from its look (./kit.ts): the level each LOD was made at, and what of the look it is. */
   levels?: readonly number[];
   piece?: { joint: string | null; zone: string | null; pane: boolean };
+  /** By LOD: what it is alone, geometry and materials. Two with the same word are one model on the GPU. */
+  same?: readonly string[];
 }
 
 /** Presentation state the feature keeps per part instance (history the snapshot does not carry). */
@@ -127,6 +129,8 @@ export function carriedBy(def: PartDef, joint: string): ((input: PoseInput) => {
 }
 
 export interface PoseOpts {
+  /** It hangs on a joint that has carried it from where it is at rest. */
+  moved?: boolean;
   /** Temperature of this item, K (the feature uses the larger of this and the part's skin temperature). */
   temperature?: number;
   /** This item never glows with heat, whatever the part's temperature (glazing, lamp lenses). */

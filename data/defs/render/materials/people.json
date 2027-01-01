@@ -1,0 +1,5 @@
+[
+  { "id": "skin", "$comment": "White: it is dyed in the tone of whoever has it.", "color": [1, 1, 1], "metallic": 0, "roughness": 0.52, "lite": [-1, -1] },
+  { "id": "hair", "$comment": "Dyed with the skin it grows on: brown on the fairest, black on the darkest.", "color": [0.2, 0.17, 0.15], "metallic": 0, "roughness": 0.6, "lite": [-1, -1] },
+  { "id": "jumpsuit", "$comment": "White cloth, dyed in the colour somebody wears.", "color": [1, 1, 1], "metallic": 0, "roughness": 0.9, "tile": [0.12, 0.12], "tex": { "n": "carbon_n" }, "lite": [-1, 6] }
+]

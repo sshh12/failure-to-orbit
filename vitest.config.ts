@@ -16,7 +16,7 @@ const repoRoot = path.dirname(fileURLToPath(import.meta.url));
  * Node and stand behind a switch their npm scripts set: MISSION=1 (npm run test:mission, the whole flight) and
  * NET=1 (npm run test:net, real processes inside a local stack).
  */
-const UNIT = ['src/**/', 'server/**/', 'tools/**/', 'tests/unit/**/', 'tests/universe/**/', 'tests/render/**/'];
+const UNIT = ['src/**/', 'server/**/', 'tools/**/', 'tests/unit/**/', 'tests/universe/**/', 'tests/net/universe/**/', 'tests/render/**/'];
 const tier = (name: string, include: string[], exclude: string[] = []) => ({ extends: true as const, test: { name, include, exclude: [...configDefaults.exclude, ...exclude] } });
 
 const suite = process.env.MISSION ? 'mission' : process.env.NET ? 'net' : 'unit';
@@ -45,6 +45,6 @@ export default defineConfig({
     projects:
       suite === 'unit'
         ? [tier('fast', UNIT.map((d) => `${d}*.test.ts`), ['**/*.slow.test.ts']), tier('slow', UNIT.map((d) => `${d}*.slow.test.ts`))]
-        : [tier(suite, [`tests/${suite}/**/*.test.ts`])],
+        : [tier(suite, [`tests/${suite}/**/*.test.ts`], UNIT.map((d) => `${d}*.test.ts`))],
   },
 });

@@ -9,6 +9,7 @@ import { TICKS_PER_SECOND, utOfTick } from '../clock';
 import { type CollisionPlan, planCollision } from '../contact/damage';
 import type { PairImpacts } from '../contact/pass';
 import { blastTime, destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
+import { holdHere } from '../support/hold';
 import { isControllable, settleStored, type StepResult, type Vessel } from '../vessel';
 import { eventPartId, findPartOfLineage, partKeyOf } from '../vessel/ids';
 import { computeMassProps } from '../vessel/massProps';
@@ -28,10 +29,20 @@ import { reseat } from './seats';
 import { following, shadowFrom } from './twins';
 import { ownersOf } from './welds';
 
+/** A part by what does not move: another blow of the tick may have changed the list it stands in. */
+interface PartName {
+  craftId: string;
+  instanceId: string;
+}
+const namesOf = (v: Vessel, parts: readonly number[]): PartName[] => parts.map((i) => ({ craftId: v.crafts[v.parts[i]!.craft]!.craftId, instanceId: v.parts[i]!.instanceId }));
+const partsNamed = (v: Vessel, names: readonly PartName[]): number[] => names.map((n) => findPartOfLineage(v, n.craftId, n.instanceId)).filter((i) => i >= 0).sort((p, q) => p - q);
+
 /** What a group's collisions leave to do once its vessels' steps are closed (`collide`). */
 export interface Collided {
   /** Parts to destroy on vessels that the collisions brought into being (by index in the piece), in the order they were decided. */
   later: Map<Vessel, number[]>;
+  /** What the blows do to members that were not solved with the one that struck them. */
+  struck: { vessel: Vessel; destroy: PartName[]; cut: PartName[]; crew: PartName[] }[];
   /** The members of the destructive collisions. */
   whole: Rec[];
 }
@@ -49,14 +60,11 @@ function atStepEnd(ctx: StepContext, ut: number): StepContext {
 
 /** A piece of a vessel that was held when a joint broke: asleep pieces wake, a piece without a closed clamp is no longer held by the clamps. */
 function releaseHold(v: Vessel, held: Vessel['hold']): void {
-  if (held === 'asleep') {
-    v.hold = null;
-    v.anchor = null;
-  } else if (held === 'clamps') {
+  if (held?.kind === 'asleep') v.hold = null;
+  else if (held?.kind === 'clamps') {
     const clamped = v.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp' && !m.released));
-    v.hold = clamped ? 'clamps' : null;
+    v.hold = clamped ? holdHere('clamps') : null;
     if (!clamped) v.surface = 'none';
-    v.anchor = null;
     // (Off the clamps an antenna is out on its own: `settleStored`.)
     settleStored(v);
   }
@@ -129,7 +137,7 @@ export function collide(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], r
     }
   }
   if (planned.length === 0) return null;
-  const out: Collided = { later: new Map(), whole: [] };
+  const out: Collided = { later: new Map(), struck: [], whole: [] };
   for (const p of planned) {
     const made: Vessel[] = [];
     for (const rec of [p.a, p.b]) {
@@ -168,26 +176,28 @@ function keepLargest(island: IslandImpl, made: readonly Vessel[], out: Collided)
 }
 
 /**
- * The same law for a craft that ran into what is fixed to the ground: `by` stands for it, heavier than anything. What it does to
- * `by` is not made here. `was`: the parts of the craft as the impacts name them; those it has lost since are no longer its own.
+ * The same law for a craft that ran into what does not feel it: `by` is that, or stands for what was built. What the blow does to
+ * something built is not made here; of a member of the island it destroys what it would have if the two had been solved together. `was`:
+ * the parts of the craft as the impacts name them; those it has lost since are no longer its own.
  */
-export function struckFixed(island: IslandImpl, rec: Rec, hits: readonly { id: string; by: Vessel; hit: PairImpacts }[], was: Vessel['parts'], res: StepResult, ut: number): Collided | null {
+export function struckFixed(island: IslandImpl, rec: Rec, hits: readonly { id: string; by: Vessel; hit: PairImpacts; member?: boolean }[], was: Vessel['parts'], res: StepResult, ut: number): Collided | null {
   const v = rec.vessel;
   if (v.destroyed || v.parts.length === 0) return null;
   const destroy = new Set<number>();
   const cut = new Set<number>();
   const crew = new Set<number>();
-  const told: { id: string; plan: CollisionPlan; speed: number; meet: number; names: string[] }[] = [];
-  for (const { id, by, hit } of hits) {
+  const out: Collided = { later: new Map(), struck: [], whole: [] };
+  const told: { id: string; plan: CollisionPlan; speed: number; meet: number; names: string[]; member: boolean }[] = [];
+  for (const { id, by, hit, member = false } of hits) {
     for (const im of hit.impacts) im.partA = v.parts.indexOf(was[im.partA]!);
     const plan = planCollision(island.deps.rules, v, by, hit);
-    told.push({ id, plan, speed: hit.relSpeed, meet: Math.max(...hit.impacts.map((i) => i.speed)), names: plan.destroyA.map((i) => partKeyOf(v, i)) });
+    told.push({ id, plan, speed: hit.relSpeed, meet: Math.max(...hit.impacts.map((i) => i.speed)), names: [...plan.destroyA.map((i) => partKeyOf(v, i)), ...(member ? plan.destroyB.map((i) => partKeyOf(by, i)) : [])], member });
+    if (member && plan.destroyB.length + plan.cutB.length + plan.crewB.length > 0) out.struck.push({ vessel: by, destroy: namesOf(by, plan.destroyB), cut: namesOf(by, plan.cutB), crew: namesOf(by, plan.crewB) });
     for (const i of plan.destroyA) destroy.add(i);
     for (const i of plan.cutA) cut.add(i);
     for (const i of plan.crewA) crew.add(i);
   }
   const vesselId = v.id;
-  const out: Collided = { later: new Map(), whole: [] };
   const made: Vessel[] = [];
   const up = (s: Set<number>): number[] => [...s].sort((x, y) => x - y);
   applyPlan(island, v, atStepEnd(res as StepContext, ut), up(destroy), up(cut).filter((i) => !destroy.has(i) && !destroy.has(v.parts[i]!.parent)), up(crew).filter((i) => !destroy.has(i)), out.later, made);
@@ -195,7 +205,9 @@ export function struckFixed(island: IslandImpl, rec: Rec, hits: readonly { id: s
   for (const t of told) {
     const broke = destroy.size + cut.size + crew.size > 0;
     if (broke) out.whole[0] = rec;
-    if (island.pass.tells(vesselId, t.id, island.tick, t.meet) || broke) island.report.events.push({ type: 'collision', ut, vesselId, otherVesselId: t.id, relSpeed: t.speed, partsDestroyed: t.names });
+    if (!island.pass.tells(vesselId, t.id, island.tick, t.meet) && !broke) continue;
+    island.report.events.push({ type: 'collision', ut, vesselId, otherVesselId: t.id, relSpeed: t.speed, partsDestroyed: t.names });
+    if (t.member) island.report.events.push({ type: 'collision', ut, vesselId: t.id, otherVesselId: vesselId, relSpeed: t.speed, partsDestroyed: t.names.slice() });
   }
   return out;
 }
@@ -208,18 +220,11 @@ export function struckFixed(island: IslandImpl, rec: Rec, hits: readonly { id: s
  * not found, and flew on whole in the piece while both players were told it was destroyed).
  */
 function applyPlan(island: IslandImpl, v: Vessel, ctx: StepContext, destroy: readonly number[], cut: readonly number[], crew: readonly number[], later: Map<Vessel, number[]>, made: Vessel[]): void {
-  if (crew.length > 0) {
-    // The crews the blow takes (the plan's `crewA` / `crewB`: the crew's rule 3), on the vessel as the plan saw it.
-    for (const i of crew) for (const m of v.parts[i]!.modules) if (m.type === 'command' && m.crew > 0) m.crewAlive = false;
-    v.crewAlive = crewAliveOf(v.parts);
-    // (The structure names the seats the load is felt in: the living crews'.)
-    v.struct = null;
-    ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId: v.id, cause: 'Collision' });
-  }
+  if (crew.length > 0) takeCrews(v, crew, ctx.ut, ctx.events);
   if (destroy.length === 0 && cut.length === 0) return;
   const before = ctx.spawned.length;
-  const names = destroy.map((i) => ({ craftId: v.crafts[v.parts[i]!.craft]!.craftId, instanceId: v.parts[i]!.instanceId }));
-  const on = (x: Vessel): number[] => names.map((n) => findPartOfLineage(x, n.craftId, n.instanceId)).filter((i) => i >= 0).sort((p, q) => p - q);
+  const names = namesOf(v, destroy);
+  const on = (x: Vessel): number[] => partsNamed(x, names);
   let pieces: Vessel[] = [];
   if (cut.length > 0) {
     const held = v.hold;
@@ -239,7 +244,36 @@ function applyPlan(island: IslandImpl, v: Vessel, ctx: StepContext, destroy: rea
   for (let k = before; k < ctx.spawned.length; k++) made.push(ctx.spawned[k]!);
 }
 
+/** The crews a blow takes (the plan's `crewA` / `crewB`: the crew's rule 3), on the vessel as the plan saw it. */
+function takeCrews(v: Vessel, crew: readonly number[], ut: number, events: SimEvent[]): void {
+  for (const i of crew) for (const m of v.parts[i]!.modules) if (m.type === 'command' && m.crew > 0) m.crewAlive = false;
+  v.crewAlive = crewAliveOf(v.parts);
+  // (The structure names the seats the load is felt in: the living crews'.)
+  v.struct = null;
+  events.push({ type: 'crewLost', ut, vesselId: v.id, cause: 'Collision' });
+}
+
+/** What a blow does to a member whose own step is over. */
+function strike(island: IslandImpl, rec: Rec, s: Collided['struck'][number]): void {
+  const v = rec.vessel;
+  const [crew, cut] = [partsNamed(v, s.crew), partsNamed(v, s.cut).filter((i) => v.parts[i]!.parent >= 0)];
+  if (crew.length > 0) {
+    takeCrews(v, crew, utOfTick(island.tick + 1), island.report.events);
+    rec.controllable = isControllable(v);
+    if (island.recordOps && !island.outcomes.has(rec)) island.outcomes.set(rec, []);
+  }
+  const all = [rec, ...(cut.length > 0 ? breakJoints(island, rec, cut, true) : [])];
+  for (const r of all) {
+    const there = partsNamed(r.vessel, s.destroy);
+    if (there.length > 0 && !r.removed) destroyMember(island, r, there);
+  }
+}
+
 export function afterCollisions(island: IslandImpl, c: Collided): void {
+  for (const s of c.struck) {
+    const rec = island.byVesselId.get(s.vessel.id);
+    if (rec && !rec.removed && rec.vessel === s.vessel) strike(island, rec, s);
+  }
   for (const [vessel, parts] of c.later) {
     const rec = island.byVesselId.get(vessel.id);
     if (rec && !rec.removed && rec.vessel === vessel) destroyMember(island, rec, parts);
@@ -279,9 +313,9 @@ function destroyMember(island: IslandImpl, rec: Rec, parts: readonly number[]): 
 /**
  * Break joints of a member outside its own step (a blast from another vessel): the pieces become members,
  * the operation is the island's (`split`), stamped with the end of the step under way, or with the tick
- * when no step is.
+ * when no step is. Returns the pieces.
  */
-function breakJoints(island: IslandImpl, rec: Rec, cut: readonly number[], inStep: boolean): void {
+function breakJoints(island: IslandImpl, rec: Rec, cut: readonly number[], inStep: boolean): Rec[] {
   const v = rec.vessel;
   const ctx: StepContext = { ut: inStep ? utOfTick(island.tick + 1) : island.ut, env: envAt(island, rec, island.ut), instant: false, events: [], spawned: [] };
   if (island.recordOps) ctx.records = [];
@@ -312,6 +346,7 @@ function breakJoints(island: IslandImpl, rec: Rec, cut: readonly number[], inSte
   if (adopted.length > 0 && island.seats.size > 0) reseat(island, rec, adopted, null);
   afterStructureChange(island, rec);
   if (whole) island.outcomes.set(rec, OUTCOME_ORDER.filter((o) => o === 'jointBroken' || (island.outcomes.get(rec) ?? []).includes(o)));
+  return adopted;
 }
 
 export function queueBlast(island: IslandImpl, source: Rec, events: readonly SimEvent[], pieces: readonly Vessel[]): void {

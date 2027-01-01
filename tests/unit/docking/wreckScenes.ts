@@ -82,7 +82,6 @@ export function debrisOf(piece: Vessel, wreck: string, at: Vec3, dv: Vec3 = v3.z
   v.v = v3.add({ x: 0, y: LEO_SPEED, z: 0 }, dv);
   v.w = v3.clone(spin);
   v.hold = null;
-  v.anchor = null;
   v.surface = 'none';
   computeMassProps(v);
   return v;

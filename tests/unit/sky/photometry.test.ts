@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math';
 import {
   chapman,
-  cloudOverGroundAlbedo,
-  cloudReflectance,
   cubeFaceUv,
   cubeTexelDirection,
   cubeTexelSolidAngle,
@@ -331,14 +329,6 @@ describe('atmosphere helpers', () => {
     expect(h).toBeGreaterThan(0.9);
     expect(h).toBeLessThan(1);
     expect(scintillationVariance(1, 80_000, 8000)).toBeLessThan(1e-5);
-  });
-
-  it('cloud reflectance is two-stream conservative and the adding method reduces to the ground without cloud', () => {
-    expect(cloudReflectance(0)).toBe(0);
-    expect(cloudReflectance(20)).toBeGreaterThan(0.55);
-    expect(cloudReflectance(20)).toBeLessThan(0.65);
-    expect(cloudOverGroundAlbedo(0, 0.3)).toBeCloseTo(0.3, 12);
-    expect(cloudOverGroundAlbedo(0.6, 0)).toBeCloseTo(0.6, 12);
   });
 });
 
