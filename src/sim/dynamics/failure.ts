@@ -22,7 +22,7 @@ import { applyImpulse, separateVessel } from '../vessel/split';
 import { crewAliveOf } from '../vessel/split';
 import { invalidateStructure, partPoint, settleStored, STRUCTURAL_CRASH_TOLERANCE, structureOf } from '../vessel/structure';
 import { G_DOSE_LIMIT, type PartRuntime, type StepContext, type Vessel } from '../vessel/types';
-import { holdHere } from '../support/hold';
+import { atRest, holdHere } from '../support/hold';
 
 /**
  * THE BLOW A CREW SURVIVES, m/s: the fastest its command part may meet anything at by its definition - its own
@@ -172,7 +172,7 @@ export function destroyParts(vessel: Vessel, indices: readonly number[], cause: 
       if (!clamped) v.surface = 'none';
       // (Off the clamps an antenna is out on its own: `settleStored`.)
       settleStored(v);
-    } else if (hadHold?.kind === 'asleep') v.hold = null;
+    } else if (atRest(hadHold)) v.hold = null;
     if (v.parts.length > 0 && v.mp.mass <= 0) computeMassProps(v);
     // Radial blast on every surviving piece.
     if (blasts.length === 0 || v.hold !== null || !(v.mp.mass > 0)) continue;
@@ -265,7 +265,7 @@ export function checkLoads(vessel: Vessel, dt: number, ctx: StepContext): void {
     const hadHold = vessel.hold;
     const created = separateVessel(vessel, [worst], [], ctx);
     for (const v of [vessel, ...created]) {
-      if (hadHold?.kind === 'asleep') v.hold = null;
+      if (atRest(hadHold)) v.hold = null;
     }
     ctx.events.push({ type: 'jointBroken', ut: ctx.ut, vesselId: vessel.id, partId: id });
   }

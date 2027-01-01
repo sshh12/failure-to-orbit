@@ -181,6 +181,39 @@ it('two pages without a ship stand, walk, meet, take a wheel, are where they wer
   for (const { bot } of [ann, bob]) bot.session.dispose();
 });
 
+it.each([
+  { stalled: 800, held: 0.3 },
+  { stalled: 1100, held: 0.6 },
+  { stalled: 1400, held: 0.9 },
+])('who lets go of a key while the line holds everything up for $stalled ms stands still, on their page as on the server', async ({ stalled, held }) => {
+  const g = await Scene.new();
+  const ann = g.page('ann');
+  await g.come(ann, QUAY);
+  let mine: Person | null = null;
+  const seen = ann.bot.onFrame;
+  ann.bot.onFrame = (s, page) => {
+    seen?.(s, page);
+    mine = page.replica.island?.person('ann')?.person ?? null;
+  };
+  ann.bot.socket.stall('up', stalled);
+  ann.feet.go(1);
+  await g.run(held);
+  ann.feet.go(0);
+  await g.run(4);
+  const stood = groundOf(ann.bot.last!, themselves(ann.bot.last!));
+  let furthest = 0;
+  await g.run(4, () => {
+    furthest = Math.max(furthest, v3.dist(groundOf(ann.bot.last!, themselves(ann.bot.last!)), stood));
+    return false;
+  });
+  const theirs = [...g.world.server.host.islands.values()][0]!.island.person('ann')!.person;
+  expect(mine!.values).toEqual(theirs.values);
+  expect(theirs.values.every((v) => v === 0)).toBe(true);
+  expect(v3.dist(mine!.p, theirs.p)).toBeLessThan(1e-3);
+  expect(furthest).toBeLessThan(1e-3);
+  ann.bot.session.dispose();
+});
+
 // (Up to a kilometre apart they are in one island, and beyond it each in their own.)
 for (const { where, place, islands, within } of [
   { where: 'beside each other', place: 'quay', islands: 1, within: 0.01 },

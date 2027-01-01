@@ -16,6 +16,7 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { stateOfPoses } from '../frames/ref';
+import { type PlacedDevice, placeDevices, toDevice } from '../support/devices';
 import { holdHere } from '../support/hold';
 import { boxTree, treeOverlap } from '../support/set';
 import { NO_ZONE, type BoxTree, type SupportGroup } from '../support/types';
@@ -24,7 +25,7 @@ import { colliderSet, type ColliderSet } from '../vessel/collide/colliders';
 import { BOX, newClosest, newPiece, partedBeyond, pieceDistance, transformPiece, type Piece } from '../vessel/collide/convex';
 import type { PartRuntime, Vessel } from '../vessel/types';
 import { addBox, emptyBox } from './build';
-import type { SettlementBody, SettlementSolid } from './types';
+import type { Fixture, SettlementBody, SettlementSolid } from './types';
 
 /** Contact sub-steps of a tick, and the length of one, s. */
 const SUBSTEPS = 4;
@@ -238,6 +239,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
   const { centre } = body;
   const solid: Solid = { id, blocks: [], tree: body.tree, centre, radius: body.radius, stand: { carrier: -1, at: () => null, placed: [] }, states: [], moved: [], now: null };
   const placed: Placed[] = [];
+  const devices: PlacedDevice[] = [];
   const boxes = body.modules.map((module) => {
     const cast = castFor(id, module, drives);
     const block: Block = { module, targets: cast.targets, box: cast.box, runs: cast.runs, shells: [] };
@@ -245,6 +247,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
     block.shells = [...shells.values()];
     solid.moved.push(...block.shells);
     solid.blocks.push(block);
+    const own = { p: v3.sub(module.p, centre), q: module.q };
     for (const { frame, group, at } of cast.floors) {
       if ('set' in at) {
         // (A joint with patches and no solids has a place of its own too.)
@@ -253,9 +256,13 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
         const track = shell;
         placed.push({ frame, group, p: v3.zero(), q: quat.identity(), at: (sub) => frameOf(track, sub) });
       } else {
-        const { p, q } = chain({ p: v3.sub(module.p, centre), q: module.q }, at);
+        const { p, q } = chain(own, at);
         placed.push({ frame, group, p, q });
       }
+    }
+    for (const { part, of, p, q } of module.sets) {
+      const at = chain(own, { p, q });
+      devices.push(...placeDevices(of.def, module.craft, part, at.p, at.q));
     }
     const out = emptyBox();
     if (cast.box[0]! <= cast.box[3]!) addBox(cast.box, mat3.fromQuat(module.q), module.p, out);
@@ -264,7 +271,7 @@ function made(id: SettlementId, body: SettlementBody, drives: readonly JointDriv
   const { x, y, z } = centre;
   for (const b of boxes) if (b[0]! <= b[3]!) solid.radius = Math.max(solid.radius, Math.hypot(Math.max(x - b[0]!, b[3]! - x), Math.max(y - b[1]!, b[4]! - y), Math.max(z - b[2]!, b[5]! - z)));
   solid.tree = boxTree(boxes.length, (i, out) => out.set(boxes[i]!));
-  solid.stand = { carrier: -1, at: (sub) => middleOf(solid, sub), placed };
+  solid.stand = { carrier: -1, at: (sub) => middleOf(solid, sub), placed, devices };
   return solid;
 }
 
@@ -332,6 +339,17 @@ export function distanceTo(block: Block, at: Vec3): number {
   const { box: b, module } = block;
   const l = quat.rotateInv(module.q, v3.sub(at, module.p));
   return Math.hypot(Math.max(b[0]! - l.x, 0, l.x - b[3]!), Math.max(b[1]! - l.y, 0, l.y - b[4]!), Math.max(b[2]! - l.z, 0, l.z - b[5]!));
+}
+
+/** From a point (axes of the body) to the nearest device of a type in some settlements, m; Infinity: they have none. */
+export function toNearest(fixtures: readonly Fixture[], type: string, at: Vec3): number {
+  let least = Infinity;
+  for (const { id, body, drives } of fixtures) {
+    if (body === null || v3.dist(at, body.centre) - body.radius >= least) continue;
+    const p = v3.sub(at, body.centre);
+    for (const d of solidOf(id, body, drives).stand.devices!) if (d.type === type) least = Math.min(least, toDevice(d, p));
+  }
+  return least;
 }
 
 const stack = new Int32Array(256);

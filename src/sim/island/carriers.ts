@@ -30,7 +30,9 @@ import { CONTACT_SUBSTEPS, Track } from '../frames/track';
 import { channelsOf } from '../modules';
 import { frameOf } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
-import { type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt } from '../support/hold';
+import { placeDevices } from '../support/devices';
+import { atRest, type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt, stock } from '../support/hold';
+import { moored } from '../support/moored';
 import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
 import { partDryMass } from '../vessel/massProps';
@@ -39,7 +41,7 @@ import { eachTouch } from '../vessel/collide/vessels';
 import { struckFixed, type Collided } from './breakage';
 import type { IslandEnv } from './environment';
 import { isDebris } from './far';
-import { alone, type Near, meet, onItsPad, surfacesOf } from './fixtures';
+import { alone, groundOn, type Near, meet, onItsPad, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { exempt, orderedPair } from './pairs';
@@ -50,6 +52,10 @@ import { type Grounds, SUPPORT_LEAN } from './supports';
 const TOUCH = 0.1;
 /** Within this of what it covers in the step a craft has the deck under its feet asked for, m. */
 const SIGHT = 1;
+/** So far beneath a craft a deck is the floor it comes down to, m. */
+const BENEATH = 50;
+/** Of a craft's whole ball over a deck: nearer than this its lowest point says how high it is, m. */
+const CLOSE = 1;
 /** Ships on ships on ships. */
 const DEEPEST = 8;
 const END = CONTACT_SUBSTEPS;
@@ -167,10 +173,10 @@ export function tiedTo(island: IslandImpl, v: Vessel, carrier: Rec): boolean {
  */
 const carries = (v: Vessel): boolean => !(v.crafts.length === 1 && v.crafts[0]!.parent !== null && isDebris(v));
 
-/** It is held on the body, and no blow wakes it. (What sleeps wakes, and is felt with the craft that woke it.) */
+/** It is held on the body, and no blow wakes it. (What sleeps or lies moored wakes, and is felt with the craft that woke it.) */
 export function firm(v: Vessel): boolean {
   const at = standsAt(v);
-  return at !== null && at.kind !== 'asleep';
+  return at !== null && !atRest(at);
 }
 
 const outweighs = (island: IslandImpl, under: Vessel, rider: Vessel): boolean => nominalMass(rider) * island.deps.rules.support.heavyRatio < nominalMass(under);
@@ -260,7 +266,7 @@ export function layTracks(island: IslandImpl): void {
 
 /** A member that goes its own way in the tick under way is followed through it. */
 export function beginTrack(island: IslandImpl, rec: Rec): void {
-  if (rec.vessel.hold === null && island.carrying.now.tick === island.tick) (rec.track ??= new Track()).begin(island.tick, rec.vessel);
+  if ((rec.vessel.hold === null || moored(rec.vessel)) && island.carrying.now.tick === island.tick) (rec.track ??= new Track()).begin(island.tick, rec.vessel);
 }
 
 /** What a rider is on in the end, through all that it is held on; null: something that was built, or nothing any more. */
@@ -377,7 +383,8 @@ function standOf(island: IslandImpl, rec: Rec): Stand {
       return (sub) => frames.at(ref, sub);
     });
   });
-  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, nominalMass: nominalMass(rec.vessel) };
+  const devices = parts.flatMap((p) => placeDevices(p.def, crafts[p.craft]!.craftId, p.instanceId, p.pos, p.rot));
+  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, devices, nominalMass: nominalMass(rec.vessel) };
   stands.set(rec, { st, stand });
   return stand;
 }
@@ -395,7 +402,7 @@ class Floors extends StepSupport {
     /** What a twin lays down nobody feels: its member does it. */
     private readonly twin: boolean,
   ) {
-    super({ at: () => null }, island.deps.rules.support.heavyRatio);
+    super(island.carrying.frames, island.deps.rules.support.heavyRatio);
   }
 
   tread(near: readonly Under[]): void {
@@ -429,7 +436,7 @@ class Floors extends StepSupport {
   override cast(q: SupportQuery, out: SupportHit): boolean {
     this.sub = q.sub;
     const met = super.cast(q, out);
-    if (met && (this.nearest === null || out.gap < this.nearest.gap)) this.nearest = { frame: out.frame, gap: out.gap, deck: out.carrier >= 0 };
+    if (met && out.frame.kind === 'part' && (this.nearest === null || out.gap < this.nearest.gap)) this.nearest = { frame: out.frame, gap: out.gap, deck: out.carrier >= 0 };
     return met;
   }
 }
@@ -477,7 +484,7 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
   const next = (r: Rec): Rec | null => (r.vessel.hold !== null ? carrierOf(island, r.vessel) : r.on);
   let on = next(rec);
   for (let k = 0; on !== null && k < DEEPEST; k++) {
-    if (on.removed || landed(on.vessel)) return null;
+    if (on.removed || stock(on.vessel)) return null;
     const under = next(on);
     if (under === null) return on;
     on = under;
@@ -485,21 +492,66 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
   return on;
 }
 
+const soundings = new WeakMap<IslandImpl, StepSupport>();
+const sounded: SupportHit = { frame: { kind: 'body', body: '' }, gap: 0, at: v3.zero(), n: v3.zero(), v: v3.zero(), surface: 0, wet: false, carrier: -1 };
+
+/**
+ * How far a craft is over the decks beneath it, m; Infinity: there is none. As over the ground: its ball while it is high, the lowest
+ * of its points when it is near. A deck is what itself is borne by the ground or the sea, so nobody in orbit is over one.
+ */
+function heightOverDecks(island: IslandImpl, rec: Rec): number {
+  const v = rec.vessel;
+  if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.active.length < 2) return Infinity;
+  // (Who swims is at no height already, and a ship has all her cargo about her.)
+  if (v.contact.waterSubmersion > 0) return Infinity;
+  const radius = radiusOf(v);
+  const up = v3.normalize(v.r);
+  const under: Stand[] = [];
+  for (const other of island.active) {
+    const o = other.vessel;
+    if (other === rec || other.tier !== 'full' || other.removed || o.surface === 'none' || o.parts.length === 0) continue;
+    const d = v3.sub(v.r, o.r);
+    const high = v3.dot(d, up);
+    const reach = radius + radiusOf(o);
+    if (Math.abs(high - BENEATH / 2) > reach + BENEATH / 2 || v3.lenSq(d) - high * high > reach * reach) continue;
+    const { a, b } = orderedPair(v.id, o.id);
+    if (!carries(o) || exempt(island, a, b) || island.captures.some((c) => c.a === a && c.b === b) || tiedTo(island, o, rec)) continue;
+    under.push(standOf(island, other));
+  }
+  if (under.length === 0) return Infinity;
+  let support = soundings.get(island);
+  if (support === undefined) soundings.set(island, (support = new StepSupport({ at: () => null }, island.deps.rules.support.heavyRatio)));
+  support.begin(island.ut, null, under);
+  const q: SupportQuery = { probe: 'foot', from: v.r, dir: v3.neg(up), reach: BENEATH + radius, sub: 0, baseline: 0, self: -1 };
+  if (support.cast(q, sounded) && sounded.gap - radius > CLOSE) return sounded.gap - radius;
+  const st = structureOf(v);
+  let least = Infinity;
+  for (const p of [...st.probes, ...st.feet]) {
+    q.from = v3.add(v.r, quat.rotate(v.q, p));
+    if (support.cast(q, sounded)) least = Math.min(least, sounded.gap - p.radius);
+  }
+  return least;
+}
+
 const pose = newRelPose();
 
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
-  const n = meet(island, rec, env, as);
-  const near = env.origin === undefined ? decksNear(island, rec, as !== '') : NONE;
-  if (near.length === 0) return n;
+  const n = overDecks(meet(island, rec, env, as), rec.vessel, env.origin === undefined ? heightOverDecks(island, rec) : Infinity);
+  if (env.origin !== undefined || rec.vessel.hold !== null) return n;
+  const near = decksNear(island, rec, as !== '');
   const v = rec.vessel;
+  // (Pads meet the ground by themselves. What rolls asks for it here, and is given it as soon as it could be there.)
+  const rolls = structureOf(v).runs.contact.length > 0;
+  const ground = rolls && v3.len(v.r) - env.radius - radiusOf(v) < env.groundCeiling ? groundOn(island, island.bodyId) : null;
+  if (near.length === 0 && ground === null) return n;
   const own = collidersOf(v);
   const m = mat3.fromQuat(v.q);
   const decks: Deck[] = [];
   const list: Stand[] = [];
   const under: Under[] = [];
   // (What reaches down to a deck out of the hull may meet it before the hull does.)
-  let touching = n?.options.pairContact === true || structureOf(v).runs.contact.length > 0;
+  let touching = n?.options.pairContact === true;
   for (const d of near) {
     const set = collidersOf(d.rec.vessel);
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
@@ -513,26 +565,36 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     if (gap > most + SIGHT) continue;
     list.push(standOf(island, d.rec));
     under.push(d);
-    if (gap > most) continue;
+    if (gap > most) {
+      touching ||= rolls;
+      continue;
+    }
     touching = true;
     if (as === '' && island.recordOps && island.mode === 'authoritative') metOn(island, d.rec, rec);
     // (What is a wall only because it is held is met as what was built is, from tick to tick anew: so a page has it to the bit.)
     if (d.way === 'wall') decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '' && outweighs(island, d.rec.vessel, v), set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });
   }
-  if (list.length === 0) return n;
+  if (list.length === 0 && ground === null) return n;
   let support = floors.get(rec);
   if (support === undefined) floors.set(rec, (support = new Floors(island, as !== '')));
   support.tread(under);
-  support.begin(island.ut, null, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list]);
+  support.begin(island.ut, ground, [...(n?.options.support === undefined ? [] : island.standing!.solids.map((s) => s.stand)), ...list]);
   return {
     walls: [...(n?.walls ?? []), ...decks.map((d) => d.wall)],
     shells: n?.shells ?? [],
-    decks,
-    options: { ...n?.options, pairContact: touching, support, surfaces: surfacesOf(island) },
+    ...(list.length > 0 && { decks }),
+    options: { ...n?.options, ...(touching && { pairContact: true }), support, surfaces: surfacesOf(island) },
     run: null,
     id: v.id,
     parts: v.parts,
   };
+}
+
+/** The same, with the nearest deck beneath counted for what was built there. */
+function overDecks(n: Near | null, v: Vessel, height: number): Near | null {
+  if (height === Infinity) return n;
+  if (n === null) return { walls: [], shells: [], options: { clearance: height }, run: null, id: v.id, parts: v.parts };
+  return { ...n, options: { ...n.options, clearance: Math.min(height, n.options.clearance ?? Infinity) } };
 }
 
 function metOn(island: IslandImpl, on: Rec, rec: Rec): void {
@@ -672,7 +734,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
   const known: (Floor | null | undefined)[] = group.map(() => undefined);
   let loads: { from: number; to: number; load: number }[] | null = null;
   const floor = (rec: Rec, frame: Floor['frame']): Floor | null => {
-    const state = landed(rec.vessel) ? null : frames.at(frame, END);
+    const state = stock(rec.vessel) ? null : frames.at(frame, END);
     return state === null ? null : { frame, rec, state };
   };
   /** Undefined: it touches neither the ground, nor what was built, nor a deck. */
@@ -706,7 +768,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     return mover === undefined ? null : floor(mover, under.frame);
   };
   /** Itself at rest on something, so that what lies on it rests on that, however light it is. */
-  const atRest = (k: number): boolean => group[k]!.vessel.hold !== null || rested[k]! > 0;
+  const resting = (k: number): boolean => group[k]!.vessel.hold !== null || rested[k]! > 0;
   const of = (k: number, way: readonly number[]): Floor | null => {
     const had = known[k];
     if (had !== undefined) return had;
@@ -718,7 +780,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     let best = -1;
     let most = 0;
     for (const { from, to, load } of loads) {
-      if (to !== k || !(load > most) || way.includes(from) || !(atRest(from) || nominalMass(group[from]!.vessel) >= LEAST_CARRIER * nominalMass(v))) continue;
+      if (to !== k || !(load > most) || way.includes(from) || !(resting(from) || nominalMass(group[from]!.vessel) >= LEAST_CARRIER * nominalMass(v))) continue;
       best = from;
       most = load;
     }
@@ -726,7 +788,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     const p = group[best]!;
     const under = of(best, [...way, k]);
     // (Not remembered while the way there leads through others: they would have asked another way.)
-    const mine = atRest(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
+    const mine = resting(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
     if (way.length === 0) known[k] = mine;
     return mine;
   };
@@ -880,7 +942,7 @@ export function rideOn(island: IslandImpl, rec: Rec, look: boolean): Hold | 'loo
   const mover = frames.moverOf(hold.frame)?.mover;
   if (mover === undefined) return frames.at(hold.frame, END) === null ? 'loose' : null;
   const under = mover.vessel.hold === null ? null : landed(mover.vessel) ? mover : bottomOf(island, mover.vessel);
-  const still = under === null ? null : standsAt(under.vessel);
+  const still = under === null || !stock(under.vessel) ? null : standsAt(under.vessel);
   if (still !== null) {
     const at = placeOn(island, v, under!);
     if (at === null) return null;

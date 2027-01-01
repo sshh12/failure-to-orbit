@@ -373,6 +373,10 @@ function heldFrom(e: OwnEntry): number {
   return e.inQueue !== null && e.inQueue < e.queuedAt ? e.inQueue : e.queuedAt;
 }
 
+/** `newer` is a sample of the hands given after `older`, which the server took at a later tick than `newer` counts from. */
+const overtakes = (newer: OwnEntry, older: OwnEntry): boolean =>
+  newer.input.kind === 'controls' && older.input.kind === 'controls' && !newer.pending && older.late !== null && newer.order > older.order && (newer.late ?? newer.stamp) < older.late;
+
 /** A pose the server stated for the member at `slot` at a tick. */
 interface PoseSample {
   slot: number;
@@ -2248,6 +2252,14 @@ export class PredictingReplica {
     return false;
   }
 
+  /**
+   * HANDS HOLD THE NEWEST SAMPLE GIVEN. The server takes a sample that came late where it can at its stamp, and one that came too late for
+   * that when it comes: so an older one may count from a later tick than a newer one. There the newer one is in the hands already.
+   */
+  private overtaken(e: OwnEntry): boolean {
+    return this.own.some((x) => overtakes(x, e));
+  }
+
   /** What the hands gave, as the island takes it at `tick`. */
   private given(e: OwnEntry, tick: number): IslandInput {
     const { vesselId: _, ...input } = e.input;
@@ -2508,7 +2520,7 @@ export class PredictingReplica {
     for (const e of this.own) {
       if (e.pending) continue;
       if (e.late !== null) {
-        if (e.late === tick) this.applyOwnNow(e);
+        if (e.late === tick && !this.overtaken(e)) this.applyOwnNow(e);
       } else if (this.arrivedAtStamp(e)) {
         if (e.stamp === tick) this.applyOwnNow(e);
       } else if (e.queuedAt === tick && e.inQueue === null) this.queueOwn(e);
@@ -2823,7 +2835,9 @@ export class PredictingReplica {
     // (An input the server never answers, dropped by a rate limit or with a session that ended, steers nothing after the gateway's buffer span.)
     const forgotten = horizon - Math.ceil((WIRE_CONSTANTS.inputBufferMs * TICKS_PER_SECOND) / 1000);
     if (this.own.length > 0) {
-      const kept = (e: OwnEntry): boolean => (e.late ?? e.stamp) >= (e.confirmed ? horizon : forgotten);
+      const due = (e: OwnEntry): boolean => (e.late ?? e.stamp) >= (e.confirmed ? horizon : forgotten);
+      // (A sample that keeps an older one out of the hands stays as long as that one.)
+      const kept = (e: OwnEntry): boolean => due(e) || this.own.some((x) => overtakes(e, x) && due(x));
       this.letGoMarked(this.own.filter((e) => !kept(e)));
       this.own = this.own.filter(kept);
     }
@@ -2977,7 +2991,7 @@ export class PredictingReplica {
     }
     for (const e of this.own) {
       if (e.pending) continue;
-      if (e.late === tick || (e.late === null && e.stamp === tick && this.arrivedAtStamp(e))) out.push({ input: this.given(e, tick) });
+      if ((e.late === tick && !this.overtaken(e)) || (e.late === null && e.stamp === tick && this.arrivedAtStamp(e))) out.push({ input: this.given(e, tick) });
     }
     return out;
   }
