@@ -43,6 +43,6 @@ export const open: UseKind = {
   run(c, key, item) {
     const n = nearOf(c, key)!;
     const d = driveOf(c, n, n.form.doors.find((x) => x.id === item)!)!;
-    c.do.joint(key, d.def.joint, sentOpen(d) ? d.shut : d.open);
+    return c.do.joint(key, d.def.joint, sentOpen(d) ? d.shut : d.open);
   },
 };

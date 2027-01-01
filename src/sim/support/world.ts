@@ -16,7 +16,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { hasNoSurface } from '../bodies/shape';
 import { newPiece, transformPiece, type Piece } from '../vessel/collide/convex';
 import { castGroup, newFloorHit, PATCH_SKIN } from './cast';
-import { findDevices, type PlacedDevice } from './devices';
+import { findDevices, NOBODY, type PlacedDevice, type Taken } from './devices';
 import { boxTree, matrixOf, pieceBox, surfaceIndex, treeOverlap } from './set';
 import type { BoxTree, GroundHit, NearPiece, SupportGroup, SupportSet, SupportWorld } from './types';
 import type { Sea } from './water';
@@ -220,6 +220,7 @@ export class StepSupport implements SupportWorld {
   rider = 0;
 
   private stands: Ready[] = [];
+  private taken: Taken = NOBODY;
   private ground_: Ground | null = null;
   /** Seconds at the start of the tick. */
   private ut = 0;
@@ -247,10 +248,11 @@ export class StepSupport implements SupportWorld {
 
   /**
    * A new tick, which starts at `ut`: what is there in it, always in the same order. Of two supports level with each other the later
-   * one is met. A vessel's step that is taken again begins again.
+   * one is met. A vessel's step that is taken again begins again. `taken`: the devices somebody has hold of.
    */
-  begin(ut: number, ground: Ground | null, stands: readonly Stand[] = EMPTY): void {
+  begin(ut: number, ground: Ground | null, stands: readonly Stand[] = EMPTY, taken: Taken = NOBODY): void {
     this.ut = ut;
+    this.taken = taken;
     this.ground_ = ground;
     this.stands = stands.map(ready);
     this.bodyStates.fill(undefined);
@@ -645,7 +647,7 @@ export class StepSupport implements SupportWorld {
     for (const { stand } of this.stands) {
       if (!stand.devices?.some((d) => d.type === type)) continue;
       const f = stand.at(sub);
-      if (f !== null) n = findDevices(stand.devices, f, stand.carrier, type, at, reach, out, n);
+      if (f !== null) n = findDevices(stand.devices, f, stand.carrier, this.taken, type, at, reach, out, n);
     }
     return n;
   }
