@@ -67,8 +67,8 @@ const STYLE_UI = `
 .fto-map-panel .hdr button { flex: 0 0 22px; font-size: 14px; }
 .fto-map-panel .btns { display: grid; grid-template-columns: 1fr 1fr 34px; gap: 5px; margin-top: 8px; }
 .fto-map-panel .btns [data-action="delete"] { color: ${HUD.warning}; }
-.fto-map-panel .cuts { width: 100%; margin-top: 6px; font-size: 12px; text-transform: none; letter-spacing: 0; }
-.fto-map-panel .cuts i { width: 9px; height: 9px; border: 1px solid ${HUD.label}; border-radius: 2px; }
+.fto-map-panel .cuts { width: 100%; margin-top: 6px; padding: 0 8px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.fto-map-panel .cuts i { flex: none; width: 9px; height: 9px; border: 1px solid ${HUD.label}; border-radius: 2px; }
 .fto-map-panel .cuts[aria-pressed="true"] i { background: ${HUD.accent}; border-color: ${HUD.accent}; }
 .fto-map-panel .cuts.waits[aria-pressed="true"] i { background: none; border-color: ${HUD.warning}; }
 .fto-map-panel .told { height: 32px; margin-bottom: 5px; line-height: 16px; text-align: center; white-space: pre; font-size: 12px; }
@@ -319,7 +319,7 @@ export class NodePanel {
     this.buttons.cuts.style.visibility = st.cuts === null ? 'hidden' : '';
     this.buttons.cuts.setAttribute('aria-pressed', String(st.cuts === true));
     this.buttons.cuts.classList.toggle('waits', !st.held);
-    this.setText(this.cutsText, st.cuts !== true ? 'Cut at the end is off' : st.held ? 'Engine cuts at the end' : 'No cut yet: set SAS to Maneuver');
+    this.setText(this.cutsText, st.cuts !== true ? 'Cut at the end is off' : st.held ? 'Engine cuts at the end' : `No cut yet: ${this.finger ? 'turn Hold to Node' : 'set SAS to Maneuver'}`);
     this.element.classList.toggle('astray', st.astray);
     this.setText(this.told, toldOf(st));
     const rescaled = st.scale !== this.scale;
