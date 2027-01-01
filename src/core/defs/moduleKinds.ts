@@ -184,6 +184,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       node: text,
       portType: text,
       gender: oneOf('androgynous', 'active', 'passive'),
+      armed: optional(flag),
       capture: record({ range: positive, maxLateral: from0, maxAngleDeg: from0, maxRollDeg: from0, rollStepDeg: from0, minClosing: number, maxClosing: positive, maxLateralSpeed: from0, maxRateDegPerS: from0 }),
       soft: record({ frequencyHz: positive, damping: from0, maxForce: positive, maxTorque: positive, retractRate: positive, timeout: positive }),
       hard: record({ maxForce: positive, maxTorque: positive }),

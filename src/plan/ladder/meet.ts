@@ -229,6 +229,7 @@ const beside: Rung<Meet> = (state, caps, w, goal, began) => {
   if (state.tick !== began && state.dockedTo === host) return 'done';
   const carries = own !== null && own.craft !== state.craft;
   if (carries && state.tick === began && state.dockedTo === null) return { no: 'What it is to bring is not on this craft.' };
+  if (carries && dockedPeer(w.craft(own.craft, state.tick), own.part)?.craft === state.craft) return { no: 'It holds what it brings by the port that is to dock.' };
   const hangs = hostOf(state);
   if (hangs !== null && !(carries && hangs === own.craft)) {
     const { frame } = state;

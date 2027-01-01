@@ -11,20 +11,21 @@ import { computeMassProps } from '../vessel/massProps';
 import { settleStored } from '../vessel/structure';
 import type { PartRuntime, Vessel } from '../vessel/types';
 import type { Makers } from './build';
+import { holdOn, standsAt } from '../support/hold';
 
 /** The document of one craft of a vessel. */
 export type DocumentOf = (vessel: Vessel, craft: number) => CraftDoc;
 
 /** Craft `craft` of a vessel at rest on a body, as a module that stands where it stands. */
 export function moduleOf(vessel: Vessel, craft: number, documentOf: DocumentOf, make: Makers): SettlementModule {
-  const { anchor } = vessel;
-  if (anchor === null) throw new Error(`"${vessel.id}" is not at rest on the ground`);
+  const at = standsAt(vessel);
+  if (at === null) throw new Error(`"${vessel.id}" is not at rest on the ground`);
   const doc = documentOf(vessel, craft);
   const root = vessel.parts.find((p) => p.craft === craft && p.instanceId === doc.root) ?? lostRoot(vessel, craft, doc, make);
-  // (The first part's place is the anchor's to the bit: turning by nothing would cost the last digit.)
+  // (The first part's place is the hold's to the bit: turning by nothing would cost the last digit.)
   const there = root.pos.x === 0 && root.pos.y === 0 && root.pos.z === 0 && root.rot.w === 1;
-  const p = there ? anchor.rFixed : v3.add(anchor.rFixed, quat.rotate(anchor.qFixed, root.pos));
-  const q = there ? anchor.qFixed : quat.normalize(quat.mul(anchor.qFixed, root.rot));
+  const p = there ? at.p : v3.add(at.p, quat.rotate(at.q, root.pos));
+  const q = there ? at.q : quat.normalize(quat.mul(at.q, root.rot));
   return { ...doc, p: v3.toTuple(p), q: quat.toTuple(q), slot: null };
 }
 
@@ -47,10 +48,10 @@ export function modulesOf(vessel: Vessel, documentOf: DocumentOf, make: Makers):
 }
 
 /**
- * The module as a vessel of its own, asleep where it stands; whoever takes it up puts it on a clock. Its vessel id is a new one:
+ * The module as a vessel of its own, asleep where it stands on `body`; whoever takes it up puts it on a clock. Its vessel id is a new one:
  * the count of its root part goes up as at every division, so no id is ever borne twice.
  */
-export function vesselOf(module: SettlementModule, make: Makers): Vessel {
+export function vesselOf(module: SettlementModule, body: string, make: Makers): Vessel {
   const { parts, craft: record } = make.craft(module);
   const craft = { ...record };
   const first = parts[0];
@@ -62,9 +63,8 @@ export function vesselOf(module: SettlementModule, make: Makers): Vessel {
   vessel.parts = parts.map((p) => ({ ...p, craft: 0, ...(there ? {} : { pos: quat.rotate(back, v3.sub(p.pos, first.pos)), rot: quat.normalize(quat.mul(back, p.rot)) }) }));
   const p = v3.fromTuple(module.p);
   const q = quat.fromTuple(module.q);
-  vessel.hold = 'asleep';
+  vessel.hold = holdOn('asleep', { kind: 'body', body }, there ? p : v3.add(p, quat.rotate(q, first.pos)), there ? q : quat.normalize(quat.mul(q, first.rot)));
   vessel.surface = 'landed';
-  vessel.anchor = there ? { rFixed: p, qFixed: q } : { rFixed: v3.add(p, quat.rotate(q, first.pos)), qFixed: quat.normalize(quat.mul(q, first.rot)) };
 
   const own = vessel.parts[parts.indexOf(root)]!;
   const origin = originOf(vessel, own);

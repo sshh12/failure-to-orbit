@@ -16,10 +16,12 @@ import { flatTerrain, loadLibrary } from '../unit/session/fixtures';
 import { LEVEL, yard } from './yard';
 
 let defs: DefLibrary;
+let whole: DefLibrary;
 let body: string;
 
 beforeAll(async () => {
-  defs = yard(await loadLibrary());
+  whole = await loadLibrary();
+  defs = yard(whole);
   body = defs.sites['yard']!.bodyId;
 });
 
@@ -28,6 +30,11 @@ class Game {
   private count = 100;
 
   constructor(readonly a: Rig) {}
+
+  /** The world as it is, with the sea wherever its ships are. */
+  static async atSea(): Promise<Game> {
+    return new Game(await makeRig(null, { defs: whole, upMs: 3_600_000, terrain: flatTerrain(whole, { [body]: -80 }) }));
+  }
 
   static async new(): Promise<Game> {
     return new Game(await makeRig(null, { defs, upMs: 3_600_000, terrain: flatTerrain(defs, { [body]: LEVEL }) }));
@@ -114,7 +121,7 @@ class Game {
     const { seenTurn } = this.person(who);
     const out = new Uint8Array(MAX_CONTROLS_BYTES);
     const send = (h: Partial<Record<string, number>>): void => {
-      const values = def.channels.map((c) => (c.id === 'turn' ? seenTurn : c.range === 'flags' ? 0 : wire(c, h[c.id] ?? 0)));
+      const values = def.channels.map((c) => (c.id === 'turn' ? seenTurn : c.range === 'flags' ? (h[c.id] ?? 0) : wire(c, h[c.id] ?? 0)));
       this.a.client(this.sessions.get(who)!, { type: 'input', presence: false, samples: [{ seq: ++this.count, applyTick: this.now + 4, station: 0, controls: out.slice(0, packControls(def, values, out)) }] });
     };
     for (let t = 0; t < seconds; t += 1 / 30) {
@@ -136,6 +143,17 @@ class Game {
     const said = this.a.said.filter((m) => m.t === 'cmd' && m.cmdId === cmdId);
     if (said.length !== 1 || said[0]!.t !== 'cmd') throw new Error(`${who} was answered ${said.length} times`);
     return said[0]!.ok ? null : said[0]!.reason!;
+  }
+
+  /** They ask to be fetched. What they read when nobody came. */
+  async help(who: string): Promise<string | null> {
+    const cmdId = ++this.count;
+    const { actions } = controlProfiles(defs).get(this.u.rules.person!.profile)!.def;
+    this.a.client(this.sessions.get(who)!, { type: 'act', cmdId, tick: this.now, station: 0, action: actions.findIndex((x) => x.does === 'rescue'), arg: { kind: 'none' } } as never);
+    await this.a.run(0.2);
+    const said = this.a.said.find((m) => m.t === 'cmd' && m.cmdId === cmdId);
+    if (said?.t !== 'cmd') throw new Error(`${who} was not answered`);
+    return said.ok ? null : said.reason!;
   }
 
   /** In how many passes of so many seconds the server does anything for the islands, and how often it tells somebody of theirs. (It looks at one that rests every few seconds.) */
@@ -256,6 +274,26 @@ describe('somebody without a ship', () => {
     for (let i = 0; i < 150; i++) await g.a.jump(5);
     expect((await g.a.state()).resting).toBe(true);
   });
+});
+
+describe('somebody who goes over the side of a ship of the world on her round', () => {
+  it('swims, asks, and is aboard her again', async () => {
+    const g = await Game.atSea();
+    await g.come('ann', { kind: 'last' });
+    const { frame } = g.person('ann');
+    expect(frame).toMatchObject({ kind: 'part' });
+    // (Who runs may go over an edge.)
+    for (let i = 0; i < 40 && g.person('ann').mode !== 'swim'; i++) await g.hold('ann', { moveX: 1, buttons: 2 }, 0.5);
+    expect(g.person('ann')).toMatchObject({ mode: 'swim', frame: { kind: 'body', body } });
+    expect(await g.help('ann')).toBeNull();
+    await g.a.run(3);
+    expect(g.person('ann')).toMatchObject({ mode: 'stand', frame: { kind: 'part', craft: (frame as { craft: string }).craft } });
+    expect(g.u.persons.get('ann')!.doc.frame).toEqual(g.person('ann').frame);
+    // She rides on with her.
+    const { p } = g.person('ann');
+    await g.a.run(10);
+    expect(v3.dist(g.person('ann').p, p)).toBeLessThan(0.05);
+  }, 60_000);
 });
 
 describe('a car that stands there', () => {

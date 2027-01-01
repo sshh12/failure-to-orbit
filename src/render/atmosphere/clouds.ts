@@ -1017,7 +1017,9 @@ export class CloudSystem {
       tallDepth: depthOf(params.deepExtinction, params.topAltitude - params.bottomAltitude - params.lowThicknessM),
     };
     u.set('far', far.layerRadius);
-    this.placement = this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
+    // (Of a body beside the picture nothing is drawn that its near shadow could fall on; the far law stays, for the light probe asks it.)
+    if (body.bounds === null) this.dropShadow(u);
+    this.placement = body.bounds === null ? null : this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
     this.shadowOn = this.placement !== null;
     const p = this.placement;
     this.core.setCloudShadowParams({
@@ -1025,6 +1027,12 @@ export class CloudSystem {
       far,
     });
     return body.bodyIndex;
+  }
+
+  /** No near shadow map this frame, and nothing kept of the last one. */
+  private dropShadow(u: AtmoUniforms): void {
+    u.set('shadowOrigin', 0, 0, 0, 0);
+    this.shadowValid = false;
   }
 
   /**
@@ -1073,8 +1081,7 @@ export class CloudSystem {
     const upA = quat.rotate(q, v3.normalize(anchor));
     const sinE = v3.dot(upA, pose.sunDir);
     if (sinE < Math.sin(SHADOW_OFF_ELEVATION)) {
-      u.set('shadowOrigin', 0, 0, 0, 0);
-      this.shadowValid = false;
+      this.dropShadow(u);
       return null;
     }
     let dir = pose.sunDir;

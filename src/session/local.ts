@@ -51,6 +51,8 @@ import { Presenter, type HostBlocks, type PresentedHost } from '@/sim/view/prese
 import { PilotSeat, type SeatHost } from '@/sim/view/seat';
 import { comOf, situationOf } from '@/sim/view/snapshot';
 import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, settleRequests, warmStartSurface } from '@/sim/island/start';
+import { Standing } from '@/sim/world/standing';
+import { landed } from '@/sim/support/hold';
 import { UniverseHost, type HostFate, type HostedIsland } from '@/universe/host';
 import { ObjectivesObserver, vesselOfCraft } from '@/universe/objectives';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
@@ -311,6 +313,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
 
   /** Every vessel of the session in the order it came into being (the order of the snapshot and of the state hash). */
   roster: Vessel[] = [];
+  /** What stands in the world and is no vessel. */
+  private readonly things: Standing;
   /**
    * The pilot's vessel: the craft she sits in, the craft she left, the piece that is followed, the vessel that was
    * lost. NULL: THE SESSION HAS NO VESSEL AND NEVER HAD ONE (a scenario whose start is of kind 'none', until the
@@ -364,6 +368,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     if (this.startCraftId !== null) this.mission = this.objectivesFor(scenario, this.startCraftId);
     this.siteTargets = this.mission ? this.mission.surfaceTargets : buildSurfaceTargets(defs, scenario);
     this.debris = new DebrisLog(this, startPad);
+    this.things = new Standing({ defs, terrain: opts.terrain, slot: (entry, k) => this.directory.roster.slot(entry, k) });
     this.plan = new Planning(this.frames);
     this.plan.targetBodyId = scenario.target && defs.bodies[scenario.target] ? scenario.target : null;
     this.plan.onPatches = () => this.relimit();
@@ -451,6 +456,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     if (this.disposed) return;
     this.disposed = true;
     this.withdraw('The session ended before the launch was answered');
+    this.things.dispose();
     this.releaseTerrain();
     this.universeHost.listener = {};
     this.universeHost.dispose();
@@ -868,7 +874,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   /** Where every other vessel of the session that is held on the surface of `bodyId` stands (the objectives' "left on the surface"). */
   private *restingOn(bodyId: string, exceptVesselId: string): Iterable<Vec3> {
     for (const v of this.roster) {
-      if (v.id === exceptVesselId || v.hold === null) continue;
+      if (v.id === exceptVesselId || !landed(v)) continue;
       const e = this.view.entry(v);
       if (e && e.bodyId === bodyId) yield v.r;
     }
@@ -1634,14 +1640,19 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
 
   snapshot(): SimSnapshot {
     this.live();
-    return this.view.snapshot(this.pacer.lag);
+    return this.withThings(this.view.snapshot(this.pacer.lag));
   }
 
   peek(): SimSnapshot {
     this.live();
     // (The peek is kept by the state's serial: a held clock whose sentence is another now is a new state.)
     this.restateHold();
-    return this.view.peek();
+    return this.withThings(this.view.peek());
+  }
+
+  private withThings(s: SimSnapshot): SimSnapshot {
+    s.standing = this.things.at(s);
+    return s;
   }
 
   stateHash(): string {

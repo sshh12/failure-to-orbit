@@ -8,6 +8,7 @@
 import { AERIAL_SIZE, MULTISCATTER_LUT_SIZE, SKY_IRRADIANCE_LUT_SIZE, SKY_VIEW_LUT_SIZE, TRANSMITTANCE_LUT_SIZE } from '../math';
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
 import { CLOUDED_SOURCE_WGSL } from './march';
+import { OVERHEAD_WGSL } from './overhead';
 
 const HEADER = /* wgsl */ `
 #include "atmosphere_model"
@@ -217,7 +218,7 @@ struct SkyPath {
   T: vec3f,      // transmittance
 }
 /// In-scatter and transmittance of body 'bi' along the whole path of 'ray' with n samples placed by the importance
-/// distribution, each at the middle of its stratum. 'passed' = what the clouds leave of the sun's light under them.
+/// distribution, each at the middle of its stratum. 'passed' = what the clouds leave of the light under them.
 fn skyIntegrate(bi: u32, layer: i32, d: vec3f, ray: AtmoRay, n: i32, passed: f32, split: f32) -> SkyPath {
   var path = SkyPath(vec3f(0.0), vec3f(0.0), vec3f(1.0));
   if (ray.len <= 0.0) { return path; }
@@ -296,7 +297,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // The low layer's cover as the density model has it on average (fair-weather fields included).
     let cover = cloudCoverOf(c);
     let muS = dot(upC, sunDir);
-    passed = cloudFarLight(c, max(muS, 0.05)).y;
+    // (Once the sun is set the light comes from high overhead: what is left of the sky's, and a moon's.)
+    passed = mix(cloudFarLight(c, max(muS, 0.05)).y, cloudFarLight(c, 1.0).y, smoothstep(0.0, 0.035, -muS));
     // (Inside the layer the base fades with the cloud left above the eye.)
     let above = 1.0 - smoothstep(0.0, atmo.cloudLow.x, h0 - atmo.cloudShell.z);
     if (above > 0.0 && mu > 0.0) {
@@ -308,7 +310,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let passes = 1.0 / (1.0 + atmo.cloudLight.y * tau) + CLOUD_FILL;
       let sun = frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, rc, muS) * (atmoHorizonVisibility(rc, rb, muS) * saturate(muS) * passes);
       let sky = textureSampleLevel(irradianceLut, linearClamp, skyIrradianceUvFromRMuS(rc, muS, rb, frame.bodies[bi].prevCenter.w), layer + atmo.layers.z, 0.0).rgb;
-      base = (sun + 0.5 * sky) * (atmoOtherVisibility(pos, sunDir, bi) / PI) * exp(-atmoMedium(bi, 0.5 * (h0 + atmo.cloudShell.z)).ext * tc);
+      let shine = shineOnLevel(transLut, bi, rc, upC, sky) * passes + 0.5 * skyShineIrradiance(irradianceLut, bi, rc, upC, sky).e;
+      // (What hides the sun hides no moon.)
+      base = ((sun + 0.5 * sky) * atmoOtherVisibility(pos, sunDir, bi) + shine) / PI * exp(-atmoMedium(bi, 0.5 * (h0 + atmo.cloudShell.z)).ext * tc);
     }
   }
   let path = skyIntegrate(bi, layer, d, atmoRay(bi, d), i32(atmo.steps.z), passed, split);
@@ -333,7 +337,7 @@ ${HEADER}
 @group(1) @binding(5) var outTex: texture_storage_3d<rgba16float, write>;
 @group(1) @binding(6) var outTransTex: texture_storage_3d<rgba16float, write>;
 #include "atmosphere_cloud_shadow"
-
+${OVERHEAD_WGSL}
 const SLICES = ${AERIAL_SIZE};
 
 @compute @workgroup_size(8, 8, 1)
@@ -344,6 +348,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var rays: array<AtmoRay, 2>;
   var phases: array<vec2f, 2>;
   var others: array<vec2f, 2>;   // eclipses by other bodies at the two ends of each path
+  var overhead: array<AtmoOverhead, 2>;
   for (var a = 0; a < 2; a++) {
     rays[a].len = -1.0;
     let bix = atmo.bodies[a];
@@ -353,6 +358,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     others[a] = vec2f(atmoOtherVisibility(d * rays[a].t0, frame.bodies[bi].sunDir.xyz, bi), atmoOtherVisibility(d * (rays[a].t0 + max(rays[a].len, 0.0)), frame.bodies[bi].sunDir.xyz, bi));
     let cosSun = dot(d, frame.bodies[bi].sunDir.xyz);
     phases[a] = vec2f(atmoPhaseR(cosSun), atmoPhaseM(cosSun, frame.bodies[bi].mie.w));
+    overhead[a] = atmoOverhead(bi, d, rays[a], max(rays[a].len, 1.0));
   }
   var L = vec3f(0.0);
   var T = vec3f(1.0);
@@ -372,7 +378,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         if (s <= 0.0 || s >= rays[a].len) { continue; }
         let bi = u32(atmo.bodies[a]);
         let o = atmoSampleAt(transLut, msLut, bi, atmo.layers[a], d, rays[a], s, phases[a], mix(others[a].x, others[a].y, s / rays[a].len));
-        src += atmoCloudedSource(o.direct, o.multi, atmoCloudPassOnRay(bi, d, rays[a], s, dt));
+        src += atmoOverheadSource(overhead[a], bi, d, rays[a], s, dt, s, rays[a].len, o);
         ext += o.ext;
       }
       L += T * src * atmoSegment(ext, dt);

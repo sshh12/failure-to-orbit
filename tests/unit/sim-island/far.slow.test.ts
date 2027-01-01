@@ -11,6 +11,7 @@
  *    these flights it is the live set in every field and in everything the next advances do; `add` would decide
  *    another tier in the request's two cases, which are flown here.
  */
+import { holdHere } from '@/sim/support/hold';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { PartDef } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -295,7 +296,6 @@ describe('the far set', () => {
     v.v = { x: 0, y: Math.sqrt((2 * mu * rp) / (ra * (ra + rp))), z: 0 };
     v.hold = null;
     v.surface = 'none';
-    v.anchor = null;
     return v;
   }
 
@@ -471,7 +471,7 @@ describe('the far set', () => {
     expect(() => far.adopt(free(), 'earth', { ...base, orbit: conic, tier: 'reduced' })).toThrow(/a conic is that of a free vessel/);
     expect(() => far.adopt(free(), 'earth', { ...base, tier: 'reduced', waiting: true })).toThrow(/does not wait/);
     const held = free();
-    held.hold = 'ground';
+    held.hold = holdHere('fixed');
     expect(() => far.adopt(held, 'earth', { ...base, waiting: true })).toThrow(/held on its body/);
     expect(far.objects).toHaveLength(0);
     // In vacuum, far above the air, in an order of its own: as given, whatever `add` would have made of it.

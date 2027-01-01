@@ -16,7 +16,7 @@ import { meshContent, type Content } from './writePack';
 const SELF = fileURLToPath(import.meta.url);
 const HERE = path.dirname(SELF);
 export const LOOKS_ROOT = path.join(repoRoot, 'out', 'bake', 'looks');
-const MAKERS = ['look.ts', 'piece.ts', 'shape.ts', 'simplify.ts', 'thing.ts', 'writePack.ts', '../../src/core/packs/format.ts', '../../src/core/packs/mesh.ts'];
+const MAKERS = ['look.ts', 'piece.ts', 'shape.ts', 'simplify.ts', 'thing.ts', 'writePack.ts', '../../src/render/shared/paint.ts', '../../src/core/packs/format.ts', '../../src/core/packs/mesh.ts'];
 
 /** What programs do, in a word: their text without the lines that are only comment. Paths from this directory. */
 export const codePrint = (files: readonly string[]): string =>
@@ -52,9 +52,9 @@ export class LookStore {
     let print = this.prints.get(id);
     if (print !== undefined) return print;
     if (id.startsWith('vehicle:')) {
-      // Of its parts and where they are: putting it together is slow.
+      // Of its parts, their colours and where they are: putting it together is slow.
       const parts = vesselPartSnapshots(assembleVessel(this.defs, id.slice('vehicle:'.length)));
-      print = contentHashOf(Buffer.from(JSON.stringify(parts.map((p) => [this.print(p.def), p.localPos, p.localRot]))));
+      print = contentHashOf(Buffer.from(JSON.stringify(parts.map((p) => [this.print(p.def), this.defs.parts[p.def]!.look?.paint, p.localPos, p.localRot]))));
     } else print = printOf(this.look(id));
     this.prints.set(id, print);
     return print;

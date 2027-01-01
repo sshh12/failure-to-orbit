@@ -184,7 +184,7 @@ function quietAfter(started: (last: AdvanceReport) => boolean, quiet = 2 * TPS):
     if (!on && started(last)) on = true;
     if (!on) return false;
     if (island.members.length === 0) return true;
-    if (island.members.every((m) => m.vessel.hold === 'asleep')) {
+    if (island.members.every((m) => m.vessel.hold?.kind === 'asleep')) {
       if (since < 0) since = k;
       return k - since >= quiet;
     }

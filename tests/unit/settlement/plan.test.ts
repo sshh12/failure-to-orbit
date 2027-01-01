@@ -33,7 +33,7 @@ function place(doc: SettlementDoc, slotId: string, ground: Ground, off: { x: num
   const q = quat.mul(there.q, quat.fromAxisAngle(v3.new(0, 0, 1), off.turnDeg * DEG));
   const p = v3.add(there.p, quat.rotate(there.q, v3.new(off.x, off.y, 0)));
   const jacks = jacksAt({ p, q }, stanceOf(folded, make), ground);
-  const vessel = vesselOf({ ...moduleOfClass(slot.accepts[0]!, `m-${slotId}`, 'ann', jacks), p: v3.toTuple(p), q: quat.toTuple(q) }, make);
+  const vessel = vesselOf({ ...moduleOfClass(slot.accepts[0]!, `m-${slotId}`, 'ann', jacks), p: v3.toTuple(p), q: quat.toTuple(q) }, 'moon', make);
   const change = decide(doc, { op: 'anchor', vesselId: vessel.id, settlement: doc.id, slot: slotId, what: { vessel, documentOf, ahead: 0, body: 'moon', on: null, held: null, pumping: false } }, factsFor('ann', town, make));
   return typeof change === 'string' ? change : applyChange(doc, change);
 }
