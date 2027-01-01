@@ -10,7 +10,7 @@ import { DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { ABREAST } from '@/sim/control/laws/sail';
 import { Helm, NO_SEA } from '../laws/helm';
-import { afloatAt, broughtTo, exactly, laidIn, lieAt, type Quay, type Ship, type Turning, wayOf } from '../laws/sea';
+import { afloatAt, broughtTo, exactly, laidIn, type Lie, lieAt, type Quay, type Ship, type Turning, wayOf } from '../laws/sea';
 
 export interface Berthing extends Turning {
   quay: Quay;
@@ -26,7 +26,9 @@ const TURNED = 1 * DEG;
 const LOOKS = 90;
 const TRIES = 3;
 /** Of what she may lie off the middle of the berth: from here on she lies well. */
-const WELL = 0.7;
+const WELL = 0.4;
+/** With less water than this, m, between her and the fenders she is not moved along them any more, unless her lines find nothing there. */
+const CLOSE = 3;
 /** s for which her berth is not named before it is named again. */
 const PAUSE = 1;
 
@@ -63,11 +65,11 @@ class Berths {
    * The line she is laid along, a short piece of that of the fenders. The assist stops as soon as she is abreast of it: it is so far past the
    * middle of the berth that she is at the middle then. (At the head of a pier her lines would find nothing else.)
    */
-  private point(along: number): SetPoint {
+  private point({ along, clear }: Lie): SetPoint {
     const { part, ends, quay, ship } = this.b;
     const most = exactly(quay, ship);
-    if (Math.abs(along) > most) this.side = Math.sign(along);
-    else if (this.side * along < WELL * most) this.side = 0;
+    if (this.side * along < WELL * most) this.side = 0;
+    if (Math.abs(along) > most && (clear > CLOSE || this.tries > 0)) this.side = Math.sign(along);
     const [a, b] = ends.map(v3.fromTuple) as [Vec3, Vec3];
     const at = quay.half - this.side * ABREAST * ship.length;
     const points = [at - 1, at + 1].map((m) => v3.toTuple(v3.lerp(a, b, m / (2 * quay.half))));
@@ -91,7 +93,7 @@ class Berths {
     }
     const lie = lieAt(now, this.b.quay, this.b.ship);
     this.helm.keeps(view, out, mine ? null : now.heading + lie.turn, 0);
-    if (mine && this.helm.ready(tick) && tick >= this.pause) out.setPoints.push(this.point(lie.along));
+    if (mine && this.helm.ready(tick) && tick >= this.pause) out.setPoints.push(this.point(lie));
     return 'going';
   }
 }
