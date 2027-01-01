@@ -20,8 +20,8 @@
  * document's shape, the pack's length and hash) are what they were: this module reads only the two addresses
  * it needs out of the document and decides nothing.
  *
- * THE PACK'S BYTES ARE READ HERE AS THEY ARRIVE (a response nobody reads stalls when the browser's pipe is full)
- * and handed over whole.
+ * THE PACK'S BYTES ARE READ HERE AS THEY ARRIVE (a response nobody reads stalls when the browser's pipe is full), and the
+ * delivery reads a copy beside them: it has to see that they come.
  *
  * Part of the entry chunk: it imports nothing of the program (tests/unit/app/entry.test.ts).
  */
@@ -114,17 +114,12 @@ export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** Fa
       const pack = doc?.bootPack?.url;
       if (opts.bootPack && typeof pack === 'string') {
         const packUrl = new URL(pack, pageUrl).href;
-        // THE PACK, WHEN THE PROGRAM HAS ARRIVED (not awaited here: `issued` is the two small requests). Read whole
-        // as it arrives, and handed over as a response of its own with the same status.
+        // THE PACK, WHEN THE PROGRAM HAS ARRIVED (not awaited here: `issued` is the two small requests).
         void arrived.then(() => {
           if (passed.has(packUrl)) return;
-          keep(
-            packUrl,
-            measured(
-              "the boot pack's bytes (asked for by the entry when the program had arrived)",
-              platform(packUrl).then(async (got) => new Response(got.ok ? await got.arrayBuffer() : null, { status: got.status, statusText: got.statusText })),
-            ),
-          );
+          const answer = platform(packUrl);
+          keep(packUrl, answer.then((got) => got.clone()));
+          measured("the boot pack's bytes (asked for by the entry when the program had arrived)", answer.then((got) => got.body?.pipeTo(new WritableStream()))).catch(() => undefined);
         });
       }
     })
