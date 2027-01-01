@@ -1281,11 +1281,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return this.onTime(this.replica.tick + ahead, now) ? ahead : now - this.replica.tick;
   }
 
-  /** The most ticks after the tick the replica stands at that the server still takes an input for, when it arrives there: its allowance counts in ticks, whatever the rate. */
+  /** The most ticks after the tick the replica stands at that the server still takes an input for, when it arrives there. */
   private stampRoom(): number {
     const { clock } = this.client;
-    const way = ((clock ? clock.rttMs / 2 - STAMP_SPARE_MS : 0) * TICKS_PER_SECOND * (this.clockNow()?.rate ?? 1)) / 1000;
-    return Math.floor(this.serverTick() + way + this.rules.time.roundTripAllowance * TICKS_PER_SECOND) - STAMP_SPARE_TICKS - this.replica.tick;
+    const rate = this.clockNow()?.rate ?? 1;
+    const way = ((clock ? clock.rttMs / 2 - STAMP_SPARE_MS : 0) * TICKS_PER_SECOND * rate) / 1000;
+    return Math.floor(this.serverTick() + way + this.rules.time.roundTripAllowance * TICKS_PER_SECOND * Math.max(1, rate)) - STAMP_SPARE_TICKS - this.replica.tick;
   }
 
   // ------------------------------------------------------------------------------------ the frame
