@@ -141,7 +141,9 @@ export function stepPersons(island: IslandImpl): void {
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
   // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
-  const due = island.persons.filter((s) => stepsOf(island, s) > 0 || at.now(s.person.frame) === null);
+  // (A page walks nobody but its own player and whoever is on a timed way: where the others are it is told.)
+  const told = ({ account, mode }: Person): boolean => island.page !== null && account !== island.page && mode !== 'path';
+  const due = island.persons.filter((s) => !told(s.person) && (stepsOf(island, s) > 0 || at.now(s.person.frame) === null));
   if (due.length === 0) return;
   at.people = island.persons.flatMap(({ person }) => (person.mode === 'station' ? [] : [person]));
   at.begin();

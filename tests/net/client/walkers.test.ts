@@ -35,10 +35,16 @@ class Scene {
 
   private constructor(readonly world: World<ShardRig>) {}
 
-  static async new(): Promise<Scene> {
+  /** `parked`: ships that nobody is aboard of, so many m east of the quay. */
+  static async new(...parked: number[]): Promise<Scene> {
     const defs = yard(await library());
+    const { bodyId, location: { latDeg, lonDeg } } = defs.sites['yard']!;
+    const lander = defs.scenarios['qa-lunar-surface']!;
+    const eastDeg = (m: number): number => m / (defs.bodies[bodyId]!.radius * Math.cos(latDeg * DEG)) / DEG;
+    defs.scenarios = { ...defs.scenarios, ...Object.fromEntries(parked.map((m) => [`at-${m}`, { ...lander, startUt: defs.scenarios['qa-leo']!.startUt, start: { kind: 'landed', bodyId, latDeg, lonDeg: lonDeg + eastDeg(m) } }])) };
     const world = await World.on({ scenario: 'qa-leo', defs, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
     await world.server.start();
+    for (const m of parked) await world.server.addScenarioCraft(`at-${m}`, 'cat', { seated: false });
     return new Scene(world);
   }
 
@@ -213,6 +219,15 @@ for (const { where, place, islands, within } of [
     ann.feet.go(0);
     bob.feet.go(0);
     await g.run(2);
+    // Whoever looks round as they go has other hands in every picture, and their page does not go over the walk again for each of them.
+    const again = (): number[] => [ann, bob].map(({ bot }) => bot.session.replica.stats.rollbacks);
+    const were = again();
+    await g.run(2, () => {
+      ann.feet.go(1, 0, 90);
+      bob.feet.go(0.5, 0.5, -90);
+      return false;
+    });
+    for (const [i, n] of again().entries()) expect(n - were[i]!).toBeLessThan(5);
     for (const [name, { off, way, pictures }] of seen) {
       console.log(`${where}: ${name} went ${way.toFixed(1)} m in ${pictures} pictures of the other page, at most ${(off * 1000).toFixed(1)} mm off their way`);
       expect(pictures, name).toBeGreaterThan(300);
@@ -222,6 +237,28 @@ for (const { where, place, islands, within } of [
     for (const { bot } of [ann, bob]) bot.session.dispose();
   }, 120_000);
 }
+
+it('whoever walks where ships stand about is told of them once', async () => {
+  const g = await Scene.new(60, 300);
+  const ann = g.page('ann');
+  await g.come(ann, QUAY);
+  // (The car they got out of stays with them, and a ship that it reaches may be out of theirs.)
+  await g.come(ann, { kind: 'station', craft: 'cars#0', station: 'mate' });
+  await g.run(2);
+  ann.feet.use(ann.bot.last!, 'leave');
+  await g.run(5);
+  const { replica } = ann.bot.session;
+  expect(replica.island!.members).toHaveLength(3);
+  const sent = (): number => [...g.world.server.feed.entersOf('ann').values()].reduce((a, b) => a + b, 0);
+  const [began, were] = [groundOf(ann.bot.last!, themselves(ann.bot.last!)), sent()];
+  ann.feet.go(-1);
+  await g.run(5);
+  expect(v3.dist(groundOf(ann.bot.last!, themselves(ann.bot.last!)), began)).toBeGreaterThan(3);
+  expect(g.off().largest).toBeLessThan(UNSEEN);
+  expect(replica.island!.members).toHaveLength(3);
+  expect(sent()).toBe(were);
+  ann.bot.session.dispose();
+}, 60_000);
 
 it('a page whose player only rides along gets them up again, and says why when a press comes to nothing', async () => {
   const g = await Scene.new();

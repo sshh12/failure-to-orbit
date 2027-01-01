@@ -537,6 +537,34 @@ describe('on a ladder and in a seat', () => {
   });
 });
 
+describe('the island of a page', () => {
+  it('walks its own player; the others stay where they were told to be, float on and get to their seats', () => {
+    const at = siteOn(s, 'earth');
+    const sill = v3.fromTuple(cab().stations.find((x) => x.id === 'pilot')!.paths[0]!.points[0]!);
+    const orbit = lowOrbit(s.defs, 'earth', 400e3);
+    const [theirs, mine] = [null, 'ann'].map((page) => {
+      const island = islandAt(s, 'earth');
+      island.page = page;
+      island.add(landerAt(at, 'ship', 0, 0));
+      to(island, island.tick + 5 * 120);
+      for (const [name, x] of [['ann', 20], ['bob', 24]] as const) enter(island, somebody(name, { kind: 'body', body: 'earth' }, inSite(at, x, 0, 0), at.up));
+      enter(island, somebody('eve', part('ship', FRAME), sill, v3.unitY()));
+      enter(island, somebody('dan', { kind: 'orbit', body: 'earth' }, v3.clone(orbit.r), v3.normalize(orbit.r), { mode: 'float', q: quat.identity(), v: v3.clone(orbit.v) }));
+      for (const name of ['ann', 'bob']) ask(island, name, { moveY: 1 });
+      expect(sitDown(island, 'eve', 'ship', 'pilot')).toMatchObject({ accepted: true });
+      to(island, island.tick + 5 * 120);
+      return island;
+    }) as [Island, Island];
+    const way = (island: Island, name: string, x: number): number => v3.dist(personOf(island, name).p, inSite(at, x, 0, 0));
+    for (const [name, x] of [['ann', 20], ['bob', 24]] as const) expect(way(theirs, name, x), name).toBeGreaterThan(5);
+    expect(personOf(mine, 'ann')).toEqual(personOf(theirs, 'ann'));
+    expect(way(mine, 'bob', 24)).toBeLessThan(0.1);
+    expect(v3.dist(personOf(mine, 'dan').p, personOf(theirs, 'dan').p)).toBeLessThan(0.001);
+    expect(v3.dist(personOf(mine, 'dan').p, orbit.r)).toBeGreaterThan(30_000);
+    for (const island of [theirs, mine]) expect(island.seatOf('eve')).toMatchObject({ item: 'pilot' });
+  });
+});
+
 describe('the server is killed', () => {
   it('fifty seconds after a checkpoint: seats, doors and ships are as everybody saw them, and who walked is within a second of their place', () => {
     const site = siteOn(s, 'moon');
