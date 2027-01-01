@@ -1651,7 +1651,9 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   }
 
   private withThings(s: SimSnapshot): SimSnapshot {
-    s.standing = this.things.at(s);
+    const about = this.things.at(s);
+    if (about.length > 0) s.standing = about;
+    else delete s.standing;
     return s;
   }
 
