@@ -29,7 +29,7 @@ export const RAILS_FRAME = 1 / 60;
 
 export type LoggedCommand =
   | { name: 'stage' | 'abort' | 'toggleLegs' | 'toggleLights' }
-  | { name: 'setSasEnabled' | 'setRcsEnabled' | 'setFineControl'; on: boolean }
+  | { name: 'setSasEnabled' | 'setRcsEnabled' | 'setFineControl' | 'armTower'; on: boolean }
   | { name: 'setSasMode'; mode: SasMode }
   | { name: 'setNavballMode'; mode: NavballMode }
   | { name: 'setWarpLevel'; index: number }
@@ -143,6 +143,7 @@ function recordingCommands(target: PlayerCommands, sink: LoggedCommand[]): Playe
     toggleLegs: (): CommandResult => note({ name: 'toggleLegs' }, target.toggleLegs()),
     toggleLights: (): CommandResult => note({ name: 'toggleLights' }, target.toggleLights()),
     setFineControl: (on: boolean): CommandResult => note({ name: 'setFineControl', on }, target.setFineControl(on)),
+    armTower: (on: boolean): CommandResult => note({ name: 'armTower', on }, target.armTower(on)),
     setNavballMode: (mode: NavballMode): CommandResult => note({ name: 'setNavballMode', mode }, target.setNavballMode(mode)),
     setWarpLevel: (index: number): CommandResult => note({ name: 'setWarpLevel', index }, target.setWarpLevel(index)),
     addNode: (ut: number): string => note({ name: 'addNode', ut }, target.addNode(ut)),
@@ -176,6 +177,9 @@ function applyLogged(commands: PlayerCommands, c: LoggedCommand): void {
       break;
     case 'setFineControl':
       commands.setFineControl(c.on);
+      break;
+    case 'armTower':
+      commands.armTower(c.on);
       break;
     case 'setSasMode':
       commands.setSasMode(c.mode);

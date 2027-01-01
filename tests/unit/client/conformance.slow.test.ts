@@ -89,6 +89,18 @@ const DIFFERENCES: readonly Difference[] = [
     only: ['lowOrbit', 'translunar', 'lunarOrbit', 'reentry'],
     reason: 'the same step evaluated the flow about the craft (in vacuum: its velocity against the rotating frame, of no meaning there); a craft that has never been stepped states zeros',
   },
+  {
+    path: /^vessels\[\]\.q\.[xyzw]$|^navball\.((qVesselToHorizon|markers)\.|(pitch|heading|roll)Deg$)|^readouts\.tiltFromVertical$/,
+    only: ['lowOrbit', 'translunar', 'lunarOrbit', 'reentry'],
+    within: 1e-13,
+    reason: 'the same step brings the attitude to length one again, which may move its last digit',
+  },
+  {
+    path: /^vessels\[\]\.(aero\.(airDensity|pressure)|parts\[\]\.modules\[\]\.ambientPressure)$/,
+    only: ['homeGround', 'thinAir'],
+    within: 1e-10,
+    reason: 'the height of a ship at rest on a body that turns flickers in its last digit from tick to tick, in either session',
+  },
   // (UNDER DRAG the conic is predicted again every 12 steps: counted from the first step of a LocalSession, on the
   // tick grid in a NetSession, so that two clients that watch one craft draw one line. The canopies' start is put on
   // that grid here (`ON_THE_GRID`), the two counts fall on the same ticks, and the patches agree as the others do.)

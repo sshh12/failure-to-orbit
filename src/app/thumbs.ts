@@ -10,7 +10,7 @@ import type { Binding } from '@/input';
 import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
+import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct, towerArmed } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
 import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
 
@@ -34,6 +34,7 @@ const NUDGE = 1e-6;
 const FULL = { lever: 65535, stick: 127 };
 const FULL_SCREEN = 'page.full';
 const BALL = 'view.navball';
+const TOWER = 'tower';
 
 export interface Thumbs {
   /** The page is held in the hands. */
@@ -189,6 +190,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       showsBall = !showsBall;
       hud?.root.classList.toggle('ph-noball', !showsBall);
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
+    else if (name === TOWER) g.sim.commands.armTower(towerArmed(g.snapshot()) !== true);
     else if (name === 'auto') {
       if ((again = frames - pressed.in < 2)) return;
       const plan = planned();
@@ -256,6 +258,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     // (Without a seat only what every scheme has; 'all' is the common scheme's one mode.)
     const acts = seat === null ? common.acts.filter((a) => a.touch === 'sheet') : sheetActs(seatDef, 'touch', mode);
     const list = acts.filter((a) => (a.act in ACTIONS || a.act === BALL) && (can[a.act] ?? true)).map(({ act: id, label, icon }) => ({ act: id, label, icon }));
+    if (seat !== null && towerArmed(g.snapshot()) !== null) list.push({ act: TOWER, label: 'Tower', icon: 'abort' });
     if (document.fullscreenEnabled) list.push({ act: FULL_SCREEN, label: input.fullscreen ? 'Window' : 'Full', icon: 'expand' });
     return list;
   };
@@ -282,6 +285,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         return mapped();
       case 'view.guide':
         return g.embodiment?.assist.card != null;
+      case TOWER:
+        return towerArmed(g.snapshot()) === true;
       case BALL:
         return showsBall;
       case FULL_SCREEN:

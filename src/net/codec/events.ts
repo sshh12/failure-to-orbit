@@ -60,4 +60,5 @@ export const simEvent: Codec<SimEvent> = union<SimEvent, 'type'>('type', {
   resynced: { ...base, size: f64, cause: enumOf(['correction', 'island'] as const) },
   flowEnded: { ...base, from: id, to: id, why: enumOf(['done', 'empty', 'full', 'burn', 'parted', 'stopped'] as const), resource: nullable(id) },
   clampsHeld: { ...base },
+  escape: { ...base },
 });

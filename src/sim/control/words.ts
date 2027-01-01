@@ -20,6 +20,8 @@ export type SeatCommand =
   | { kind: 'legs' }
   | { kind: 'lights' }
   | { kind: 'fineControl'; on: boolean }
+  /** Whether the escape tower fires by itself. */
+  | { kind: 'tower'; on: boolean }
   | { kind: 'armPort'; portId: string; armed: boolean }
   | { kind: 'undock'; portId: string }
   /** "Control from here"; null = the craft's own command part. */
@@ -81,6 +83,7 @@ const WORDS: { readonly [K in SeatCommand['kind']]: readonly [does: string, chan
   legs: ['switch', 'gear'],
   lights: ['switch', 'lights'],
   fineControl: ['switch', 'fine'],
+  tower: ['switch', 'tower'],
   armPort: ['armPort'],
   undock: ['undock'],
   controlPoint: ['controlPoint'],
@@ -96,6 +99,7 @@ function argOf(profile: ControlProfile, c: SeatCommand): ActionArg {
       return number(HOLD_MODES.indexOf(c.mode));
     case 'rcs':
     case 'fineControl':
+    case 'tower':
       return number(c.on ? 1 : 0);
     case 'reference':
       return number(c.reference === 'orbit' ? 1 : 0);
@@ -136,6 +140,7 @@ export function commandOf(profile: ControlProfile, act: StationAct): SeatCommand
     }
     case 'rcs':
     case 'fineControl':
+    case 'tower':
       return arg.kind === 'number' ? { kind, on: value !== 0 } : null;
     case 'reference':
       return { kind, reference: value !== 0 ? 'orbit' : 'surface' };

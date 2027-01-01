@@ -2959,6 +2959,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       toggleLegs: () => seatCommand({ kind: 'legs' }),
       toggleLights: () => seatCommand({ kind: 'lights' }),
       setFineControl: (on) => seatCommand({ kind: 'fineControl', on }),
+      armTower: (on) => seatCommand({ kind: 'tower', on }),
       // DOCKING (the shard takes the three as island commands since
       // 4d0f6f94, and a pilot over the wire had no way to send them). The island executes them for the pilot at the
       // helm, and the replica's island takes each as the server's will: a port armed and "control from here" are

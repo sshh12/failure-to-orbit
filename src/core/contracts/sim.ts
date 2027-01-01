@@ -836,6 +836,8 @@ export type SimEventV2 =
   | (EventBase & { type: 'captureLost'; partId: string; otherVesselId: string; reason: 'envelope' | 'occupied' | 'clamped' | 'timeout'; limit?: CaptureLimit })
   /** A pump between two crafts of the vessel ended: all that was asked for, a tank of `resource` empty or full, an engine lit, no pipe any more, or somebody stopped it. */
   | (EventBase & { type: 'flowEnded'; from: string; to: string; why: 'done' | 'empty' | 'full' | 'burn' | 'parted' | 'stopped'; resource: ResourceId | null })
+  /** The stack broke under an armed escape tower: the craft's abort runs by itself. */
+  | (EventBase & { type: 'escape' })
   /** `vesselId` keeps the helm's craft; `newVesselIds` are the other pieces. */
   | (EventBase & { type: 'undocked'; partId: string; otherPartId: string; newVesselIds: string[] })
   /** Contact above crash tolerance between two vessels, with the same numbers for both: relative speed m/s, part keys destroyed on either side. */

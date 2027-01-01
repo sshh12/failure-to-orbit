@@ -570,6 +570,7 @@ export class FakeSession implements LocalSession {
       },
       toggleLights: () => ((this.lightsOn = !this.lightsOn), ok()),
       setFineControl: (on) => ((this.fineControl = on), ok()),
+      armTower: () => ok(),
       setNavballMode: (mode) => {
         if (mode === 'target' && (this.target === null || this.target.kind === 'body')) return needsTarget;
         this.navballMode = mode;
