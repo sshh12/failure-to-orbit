@@ -48,6 +48,7 @@ import { applyOp, applyReported, checksumOf } from './ops';
 import { contactTolerance, inContact, outcomeLost, outcomePending, replicaLost } from './outcomes';
 import { refreshMargins, setCapture, setClearing, setNascent } from './pairs';
 import { wakeUnsupported } from './rest';
+import { forgetPast } from './rewind';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
 import { type Somebody, putPeople, somebody } from './persons';
@@ -63,7 +64,7 @@ import { step } from './step';
 import { TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
 import { Supports } from './supports';
 import type { Shadow } from './twins';
-import { thresholdWatch } from './watch';
+import { isWatched, thresholdWatch } from './watch';
 import { Walks } from './walks';
 import { weldable } from './welds';
 
@@ -324,6 +325,7 @@ export class IslandImpl implements Island {
     if (!(state instanceof SavedState)) throw new IslandStateError('foreign', `island ${this.id}: the state is not one of saveState`);
     const kept = this.stateKept;
     restoreIslandState(this, state, kept);
+    forgetPast(this);
     for (let slot = 0; slot < this.recs.length; slot++) {
       const rec = this.recs[slot]!;
       // Command authority goes with the parts and the crew, and both replace the structure cache when they change.
@@ -475,6 +477,15 @@ export class IslandImpl implements Island {
 
   thresholdWatch(): boolean {
     return thresholdWatch(this);
+  }
+
+  closeToOutcome(vesselId: string): boolean {
+    const rec = this.byVesselId.get(vesselId);
+    return rec !== undefined && isWatched(this, rec);
+  }
+
+  letPastGo(): void {
+    forgetPast(this);
   }
 
   hintImpact(vesselId: string, point: { bodyId: string; latitude: number; longitude: number } | null): void {

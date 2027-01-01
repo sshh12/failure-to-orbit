@@ -40,8 +40,9 @@ const followsDebris = (server: Island): boolean => server.members.some((m) => (s
 function wrongWith(server: Island, replica: Island): string | null {
   const wrong = replicaAgrees(server, replica);
   if (wrong !== null) return `the replica does not agree with the server: ${wrong}`;
-  // (No hash holds it: whether a client may show what is about to break hangs on it.)
-  for (const m of server.members) if (replica.member(m.vessel.id)?.thresholdWatch !== m.thresholdWatch) return `"${m.vessel.id}" is near a limit on one side alone`;
+  // (No hash holds it: whether a client may show what is about to break hangs on it. A piece that is held within the tolerance of its
+  // contact is judged by where each side has it: about such a one, and no other, they may disagree.)
+  for (const m of server.members) if (server.contactTolerance(m.vessel.id) === null && replica.member(m.vessel.id)?.thresholdWatch !== m.thresholdWatch) return `"${m.vessel.id}" is near a limit on one side alone`;
   return followsDebris(server) || replica.replicatedHash() === server.replicatedHash() ? null : 'the replica is not the server, and the server follows no piece of debris through a contact';
 }
 
