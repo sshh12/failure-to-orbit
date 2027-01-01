@@ -37,7 +37,7 @@ const FIELDS = [
   ['cloudLow2', 'vec4f', 'x = fair-weather coverage; z, w = erosion of the upper body: strength, fade footprint (m)'],
   ['cloudLow3', 'vec4f', 'low layer: extinction factor of the thinnest cloud the map shows, mesoscale variation of the extinction (octaves, +-); z = how many times longer the march steps of the quality level are (1 = as the definition says); w = no low cloud is higher than this (m)'],
   ['cloudHigh', 'vec4f', 'upper body: thickness min, thickness max (m), middle optical depth of its closed sheets, map coverage round which they close'],
-  ['cloudHigh2', 'vec4f', 'x, y = coverage where the upper body starts to reach down to the low layer, where it does'],
+  ['cloudHigh2', 'vec4f', 'x, y = coverage where the upper body starts to reach down to the low layer, where it does; z = width (m) of a pixel from which on clouds are sheets'],
   ['cloudDeep', 'vec4f', 'x = ground albedo for the bounce, y = ambient scale, z = multi-scatter octave gain'],
   ['cloudLight', 'vec4f', 'strength of the diffuse (high-order) sun term, two-stream attenuation coefficient 0.75 (1 - g), relief of the top of the upper body (m), quality scale of the governor'],
   ['cloudPhase', 'vec4f', 'forward g, backward g, lobe mix, sun reach of the cone samples (m)'],

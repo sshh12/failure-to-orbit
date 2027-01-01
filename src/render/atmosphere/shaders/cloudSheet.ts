@@ -144,13 +144,8 @@ fn sheetPlaceAt(bi: u32, pos: vec3f, d: vec3f, width: f32) -> SheetAt {
   o.ay = cloudNoiseVec(bi, level) * o.along;
   return o;
 }
-/// Width (m) of a pixel from which on clouds of the scale 1 are sheets.
-const SHEET_PIXEL = 220.0;
-/// How far from the eye (m) clouds are sheets: where a pixel is wider than their billows, and the further the less the eye is above them all.
-fn sheetFrom(bi: u32, pixelAngle: f32) -> f32 {
-  let over = select(frame.bodies[bi].sunDir.w, atmo.shapeAlt[bi], atmoShaped(bi)) - atmo.cloudShell.w;
-  return select(SHEET_PIXEL * max(sheetScale(), field.look.x) / pixelAngle * max(40000.0 * sheetScale() / max(over, 1.0), 1.0), 1.0e30, over <= 0.0);
-}
+/// How far from the eye (m) clouds are sheets, for a pixel of this angle.
+fn sheetFrom(pixelAngle: f32) -> f32 { return atmo.cloudHigh2.z / pixelAngle; }
 /// Of the light that drops throw out of its way most goes on ahead, by less than a pixel from here: what lies under a cloud is seen
 /// through this share of its optical depth.
 fn cloudAhead() -> f32 {

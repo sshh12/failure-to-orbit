@@ -287,9 +287,6 @@ fn cloudWeatherAt(bi: u32, pos: vec3f, q: vec3f, footprint: f32, hLow: f32) -> C
 fn cloudUpperFloor(base: f32, top: f32) -> f32 { return base - 200.0 - 0.33 * min(top - base, 1500.0); }
 /// No low cloud is higher than this (m).
 fn cloudLowCeiling() -> f32 { return atmo.cloudLow3.w; }
-/// A level of quality whose steps are at least half as long again: it also lights clouds with fewer samples and goes by
-/// distances that are only likely.
-fn cloudCoarse() -> bool { return atmo.cloudLow3.z > 1.5; }
 /// 1 under a low sun, where the shadow map is marched wider and has to be read wider.
 fn cloudLowSun() -> f32 { return 1.0 - smoothstep(0.2, 0.45, atmo.shadowV.w); }
 `;
@@ -730,7 +727,13 @@ fn cloudStackStep(st: ptr<function, CloudStack>, frac: f32, seg: f32) {
 }
 `;
 
-const CLOUD_HEADER = /* wgsl */ `
+/**
+ * A level of quality whose steps are at least half as long again: it also lights clouds with fewer samples and goes by
+ * distances that are only likely. `coarse` = of a pipeline for such levels alone, or for the others alone: what it does not
+ * do takes no registers from it then.
+ */
+const cloudCoarseWgsl = (coarse?: boolean): string => `fn cloudCoarse() -> bool { return ${coarse ?? 'atmo.cloudLow3.z > 1.5'}; }`;
+const cloudHeader = (coarse?: boolean): string => /* wgsl */ `
 #include "atmosphere_model"
 ${ATMO_UNIFORM_WGSL}
 @group(1) @binding(0) var<uniform> atmo: AtmoU;
@@ -748,6 +751,7 @@ ${ATMO_UNIFORM_WGSL}
 ${CLOUD_FIELD_UNIFORM_WGSL}
 ${CLOUD_FIELD_FRAME_WGSL}
 #include "atmosphere_cloud_density"
+${cloudCoarseWgsl(coarse)}
 ${CLOUD_FIELD_WEATHER_WGSL}
 ${CLOUD_FIELD_CLUSTERS_WGSL}
 ${CLOUD_FIELD_BODY_WGSL}
@@ -775,7 +779,7 @@ ${CLOUD_FIELD_FRAME_WGSL}
 })();
 
 /** The march of a cloud ray through what is near, and its light. */
-const CLOUD_NEAR_WGSL = /* wgsl */ `
+const cloudNearWgsl = (coarse: boolean): string => /* wgsl */ `
 @group(1) @binding(6) var atmoShadowTex: texture_2d<f32>;
 #include "atmosphere_cloud_shadow"
 // Cumulative fractions of the sun reach at which the six cone samples end.
@@ -853,8 +857,13 @@ fn cloudLight(bi: u32, ray: AtmoRay, d: vec3f, s: f32, x: f32, look: vec4f, phas
     let fq = max(footprint, 0.5 * dq);
     d0 = cloudDensityAt(col, hl, ql, fq, true);
     dS = cloudDensityAt(col, hl + muS * dq, ql + sunNoise * dq, fq, true);
-    let dA = cloudDensityAt(col, hl + dot(across, up) * dq, ql + cloudNoiseVec(bi, across) * dq, fq, true);
-    let dT = cloudDensityAt(col, hl + dot(third, up) * dq, ql + cloudNoiseVec(bi, third) * dq, fq, true);
+    // (A coarse level knows the slope towards the sun alone.)
+    var dA = d0;
+    var dT = d0;
+    if (!cloudCoarse()) {
+      dA = cloudDensityAt(col, hl + dot(across, up) * dq, ql + cloudNoiseVec(bi, across) * dq, fq, true);
+      dT = cloudDensityAt(col, hl + dot(third, up) * dq, ql + cloudNoiseVec(bi, third) * dq, fq, true);
+    }
     let s0 = d0.sigma * d0.frac;
     grad = vec3f(dS.sigma * dS.frac - s0, dA.sigma * dA.frac - s0, dT.sigma * dT.frac - s0);
     let gs = length(grad);
@@ -1039,9 +1048,10 @@ fn cloudMeanDepth(x: f32) -> f32 {
 }
 
 /// Transmittance at which a cloud counts as opaque and its ray ends.
-const CLOUD_OPAQUE = 0.015;
-/// Most stretches of cloud of a ray that are lit apart: the last one only of a near cloud. One alone where the steps are half as long again.
-const CLOUD_LIGHTS = 3;
+const CLOUD_OPAQUE = ${coarse ? 0.05 : 0.015};
+/// Most stretches of cloud of a ray that are lit apart: the last one only of a near cloud. One alone at a coarse level: what else the
+/// ray meets is a small part of its pixel.
+const CLOUD_LIGHTS = ${coarse ? 1 : 3};
 /// A cloud nearer than this, m, is large in the picture: half steps, and one lit stretch more.
 const CLOUD_NEAR = 3000.0;
 
@@ -1327,7 +1337,7 @@ fn cloudMarchNear(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, phas
           deepHit = select(0.0, den.deep, den.known > 0.99);
           fineness = 0.1 * dt;
           sinceSurface = 0.0;
-          seek = 12;
+          seek = select(12, 4, cloudCoarse());
           continue;
         }
         // (Not between two ordinary steps among clouds of a few pixels: a ray along the horizon meets dozens of edges.)
@@ -1347,8 +1357,7 @@ fn cloudMarchNear(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, phas
     // The stretch goes on unless it holds enough already (a layer of fractions looks the same throughout) or
     // clear air lies in between. (The last one takes what is left, lit with the first cloud in it that
     // outweighs all that can still come.)
-    // (One stretch only at a level of quality with steps half as long again: what else the ray meets is a small part of its pixel.)
-    let lights = select(select(CLOUD_LIGHTS - 2, CLOUD_LIGHTS - 1, tFront < CLOUD_NEAR), 0, cloudCoarse());
+    let lights = min(select(1, 2, tFront < CLOUD_NEAR), CLOUD_LIGHTS - 1);
     let apart = sIn - sLast > 1.0;
     if (apart) { merged = false; }
     sLast = s;
@@ -1413,7 +1422,7 @@ const CLOUD_BOTH_WGSL = /* wgsl */ `
 /// The clouds of a ray: marched as far as their shapes can be seen, and as sheets from there on when the eye is above them.
 fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> CloudRay {
   let ray = atmoRay(bi, d);
-  let tFar = sheetFrom(bi, pixelAngle) * mix(0.8, 1.25, xi);
+  let tFar = sheetFrom(pixelAngle) * mix(0.8, 1.25, xi);
   let sheets = ray.len > 0.0 && tFar < min(ray.t0 + ray.len, tScene);
   var near: CloudRay;
   near.color = vec4f(0.0, 0.0, 0.0, 1.0);
@@ -1425,7 +1434,7 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> Cl
     march = tFar > ray.t0 + shell.x;
   }
   let phase = cloudPhases(dot(d, frame.bodies[bi].sunDir.xyz));
-  if (march) { near = cloudMarchNear(bi, d, select(tScene, tFar, sheets), xi, pixelAngle, phase, sheetFrom(bi, pixelAngle)); }
+  if (march) { near = cloudMarchNear(bi, d, select(tScene, tFar, sheets), xi, pixelAngle, phase, sheetFrom(pixelAngle)); }
   if (!sheets || near.color.a <= 0.0) { return near; }
   let far = cloudSheets(bi, d, ray, tFar, tScene, pixelAngle, phase);
   if (far.geom.z > 1.0e37) { return near; }
@@ -1491,10 +1500,10 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> Cl
  * afar (see marchFsWgsl), where every cloud is a sheet. No temporal filter stands behind this path, so the
  * pixel is anti-aliased here.
  */
-export function cloudMarchFsWgsl(eye: 'below' | 'above' | 'far'): string {
+export function cloudMarchFsWgsl(eye: 'below' | 'above' | 'far', coarse = false): string {
   const fine = eye === 'far';
   return /* wgsl */ `
-${CLOUD_HEADER}
+${fine ? cloudHeader() : cloudHeader(coarse)}
 @group(1) @binding(4) var transLut: texture_2d_array<f32>;
 @group(1) @binding(5) var irradianceLut: texture_2d_array<f32>;
 ${fine ? '@group(1) @binding(7) var sceneDepthTex: texture_depth_2d;' : '@group(1) @binding(7) var depthHalfTex: texture_2d<f32>;'}
@@ -1529,7 +1538,7 @@ struct CloudRay {
 }
 
 ${eye === 'below' ? '' : CLOUD_SHEET_RAY_WGSL}
-${fine ? '' : CLOUD_NEAR_WGSL}
+${fine ? '' : cloudNearWgsl(coarse)}
 ${fine ? '' : eye === 'below' ? CLOUD_BELOW_WGSL : CLOUD_BOTH_WGSL}
 @fragment fn fs(in: FullscreenOut) -> CloudMarchOut {
   var o: CloudMarchOut;
@@ -1874,7 +1883,7 @@ fn shadowTurnTexel(at: vec2i) -> vec2i {
  */
 export function cloudShadowFsWgsl(packed: boolean): string {
   return /* wgsl */ `
-${CLOUD_HEADER}
+${cloudHeader()}
 ${SHADOW_TURN_WGSL}
 
 struct ShadowOut {
@@ -1932,7 +1941,7 @@ struct ShadowOut {
   var sCol = 0.0;
   let along = sqrt(max(1.0 - atmo.shadowV.w * atmo.shadowV.w, 0.0));
   // (Where the eye sees sheets, their shade: each kind where the line meets its surface.)
-  let sheets = length(p0 + dir * sMid) > sheetFrom(bi, atmo.shadowL.w) * mix(0.8, 1.25, blueNoise(vec2u(pix)).x);
+  let sheets = length(p0 + dir * sMid) > sheetFrom(atmo.shadowL.w) * mix(0.8, 1.25, blueNoise(vec2u(pix)).x);
   for (var kind = 0; kind < select(0, 2, sheets); kind++) {
     var s = select(sMid, sTop, kind == 0);
     var at: SheetAt;
