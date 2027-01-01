@@ -13,7 +13,9 @@ const TURN = 65536;
 
 /** The greatest integer of a channel: full throw, every flag, the last step of a turn. */
 export function fullSteps(c: Scale): number {
-  return c.range === 'signed' ? 2 ** (c.bits - 1) - 1 : 2 ** c.bits - 1;
+  const bits = c.range === 'signed' ? c.bits - 1 : c.bits;
+  // (Asked for every lever at every tick: a shift, as far as one goes.)
+  return bits < 31 ? (1 << bits) - 1 : 2 ** bits - 1;
 }
 
 /** What an integer of the channel stands for: -1..1, 0..1, rad, or the flags themselves. A direction has `directionOf`. */

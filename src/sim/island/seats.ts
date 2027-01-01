@@ -64,8 +64,11 @@ export class Seat implements Seated {
 
   /** The profile with its numbers. */
   get flown(): Profile | null {
-    const s = this.station;
-    return s === null ? null : (profileNumbered(this.#island, s.controls.profile) ?? null);
+    return this.flownAt(this.station);
+  }
+  /** The same for who has the station at hand already: to look for it goes through the vessel. */
+  flownAt(station: StationRuntime | null): Profile | null {
+    return station === null ? null : (profileNumbered(this.#island, station.controls.profile) ?? null);
   }
 
   /** The craft is flown from here, when the helm is given to who sits here. */
@@ -93,10 +96,12 @@ export class Seat implements Seated {
 
   /** Where the law of the station itself points the nose: it goes before what the instruments hold it to. */
   get steered(): Vec3 | null {
-    const s = this.station;
-    const p = this.profile;
-    const i = p?.channels.findIndex((c) => c.range === 'dir') ?? -1;
-    return i < 0 || s!.applied[i] === s!.controls.values[i] ? null : holdOf(p!, s!.applied);
+    return this.steeredAt(this.station);
+  }
+  steeredAt(s: StationRuntime | null): Vec3 | null {
+    const p = this.flownAt(s);
+    const i = p === null ? -1 : p.direction;
+    return i < 0 || s!.applied[i] === s!.controls.values[i] ? null : holdOf(p!.def, s!.applied);
   }
 
   get hand(): { controls: ControlInputs; sasHold: Vec3 | null } {
@@ -279,8 +284,8 @@ function controlPointIn(island: IslandImpl, rec: Rec, seat: Seat): string | null
 export function controlsOf(island: IslandImpl, rec: Rec): ControlInputs {
   const seat = seatFor(island, rec);
   const station = seat?.station ?? null;
-  const profile = seat?.profile ?? null;
-  return station === null || profile === null ? NEUTRAL_CONTROLS : leversOf(profile, station.applied);
+  const profile = seat?.flownAt(station) ?? null;
+  return profile === null ? NEUTRAL_CONTROLS : leversOf(profile.def, station!.applied);
 }
 
 const listening = new WeakMap<PartDef, boolean>();
@@ -292,10 +297,20 @@ function listens(def: PartDef): boolean {
   return known;
 }
 
+const heard = new WeakMap<object, boolean>();
+/** Some part of a vessel does. Kept by its structure: it has another as soon as a part is not where it was. */
+function anyListens({ struct, parts }: Vessel): boolean {
+  let known = struct === null ? undefined : heard.get(struct as object);
+  if (known !== undefined) return known;
+  known = parts.some((p) => listens(p.def));
+  if (struct !== null) heard.set(struct as object, known);
+  return known;
+}
+
 /** Where the channels of a member's stations stand for its modules; null = none of them listens. */
 export function channelsOf(island: IslandImpl, rec: Rec): ChannelSource | null {
   const v = rec.vessel;
-  if (!v.parts.some((p) => listens(p.def))) return null;
+  if (!anyListens(v)) return null;
   return channelsAt(v, profilesOf(island), seatFor(island, rec)?.station ?? null, (channel) => leverOf(v, channel));
 }
 
