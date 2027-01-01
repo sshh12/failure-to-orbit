@@ -5,45 +5,17 @@
  *   npm run e2e:multiplayer -- tests/browser/start     (pictures: out/screens/start)
  */
 import fs from 'node:fs';
-import type { BrowserContext, Page } from '@playwright/test';
-import { quat } from '../../../src/core/math/quat';
-import { v3, type Vec3 } from '../../../src/core/math/vec3';
+import type { BrowserContext } from '@playwright/test';
+import { v3 } from '../../../src/core/math/vec3';
 import { appUrl, assertDiscreteGpu, expect, saveScreenshot } from '../harness';
 import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 import { flight, press, test } from '../multiplayer/players';
+import { begin, firstVisit, LINK, stands, whereabouts } from './arrive';
+import { emulate, LINES } from './line';
 
 const SHOTS = 'start';
-const PLACE = 'west-field';
-/** What a phone has on a bad day. */
-const SLOW = { bits: 1.6e6, latency: 150 };
 
 const told = <T>(file: string): T => JSON.parse(fs.readFileSync(process.env[file]!, 'utf8')) as T;
-
-const reads = (page: Page) => page.locator('[data-testid="begin"]');
-/** Somebody is on their feet, and it is them that the keys move. */
-const stands = (page: Page): Promise<unknown> =>
-  page.waitForFunction(() => window.__menu?.hooks()['main'] === 'flight' && window.__test?.state()?.viewer?.person?.mode === 'stand', undefined, { polling: 50, timeout: 120_000 });
-
-/** Where they are on the ground, which turns. */
-async function whereabouts(page: Page): Promise<Vec3> {
-  const at = await page.evaluate(() => {
-    const s = window.__test!.state()!;
-    const own = s.people!.find((p) => p.own)!;
-    const body = s.bodies.find((b) => own.frame.kind === 'body' && b.id === own.frame.body)!;
-    return { p: own.poseRoot.p, r: body.rRoot, q: body.qFixedToRoot };
-  });
-  return quat.rotate(quat.conj(at.q), v3.sub(at.p, at.r));
-}
-
-async function firstVisit(page: Page, callsign: string): Promise<void> {
-  await page.goto(appUrl(`/?mute=1&at=${PLACE}`), { waitUntil: 'commit' });
-  await reads(page).waitFor({ state: 'visible', timeout: 60_000 });
-  await page.keyboard.press('Enter');
-  const field = page.locator('[data-focus="callsign"]');
-  await field.waitFor({ state: 'visible', timeout: 60_000 });
-  await field.fill(callsign);
-  await page.locator('[data-focus="callsign-confirm"]:not([aria-disabled="true"])').click({ timeout: 30_000 });
-}
 
 /** Neither the bucket nor the page's own server hands out a file of the planet; what was asked for in vain. */
 async function blocked(context: BrowserContext): Promise<string[]> {
@@ -136,39 +108,25 @@ test('over a slow line the title can be pressed and the player stands at the pla
     await new Promise((resolve) => setTimeout(resolve, 11_000));
 
     const page = await context.newPage();
-    const line = await context.newCDPSession(page);
-    await line.send('Network.enable');
-    await line.send('Network.clearBrowserCache');
-    await line.send('Network.emulateNetworkConditions', { offline: false, downloadThroughput: SLOW.bits / 8, uploadThroughput: SLOW.bits / 8, latency: SLOW.latency });
-    const files = new Map<string, { url: string; bytes: number; done: number }>();
+    await (await context.newCDPSession(page)).send('Network.clearBrowserCache');
+    const line = await emulate(page, LINES['slow 4G']);
     const t0 = Date.now();
-    line.on('Network.requestWillBeSent', (e) => {
-      if (e.request.url.startsWith('http')) files.set(e.requestId, { url: new URL(e.request.url).pathname, bytes: 0, done: 0 });
-    });
-    line.on('Network.dataReceived', (e) => {
-      const f = files.get(e.requestId);
-      if (f) f.bytes += e.encodedDataLength;
-    });
-    line.on('Network.loadingFinished', (e) => {
-      const f = files.get(e.requestId);
-      if (f) Object.assign(f, { bytes: Math.max(f.bytes, e.encodedDataLength), done: Date.now() - t0 });
-    });
     const now = (what: string) => {
-      const all = [...files.values()];
-      const moment = { what, seconds: (Date.now() - t0) / 1000, kilobytes: all.reduce((n, f) => n + f.bytes, 0) / 1000, requests: all.length };
+      const moment = { what, seconds: (Date.now() - t0) / 1000, kilobytes: line.kilobytes(), requests: line.files.length };
       console.log(`${what}: ${moment.seconds.toFixed(1)} s, ${moment.kilobytes.toFixed(0)} kB, ${moment.requests} requests`);
       return moment;
     };
-    await page.goto(appUrl(`/?mute=1&at=${PLACE}`), { waitUntil: 'commit' });
-    await reads(page).waitFor({ state: 'visible', timeout: 60_000 });
+    await page.goto(appUrl(LINK), { waitUntil: 'commit' });
+    await begin(page).waitFor({ state: 'visible', timeout: 60_000 });
     const title = now('the title can be pressed');
     await page.keyboard.press('Enter');
     await stands(page);
     const control = now('the player stands');
-    for (const f of [...files.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 40)) console.log(`  ${(f.bytes / 1000).toFixed(0).padStart(6)} kB  ${f.done === 0 ? 'on its way' : `${(f.done / 1000).toFixed(1)} s`}  ${f.url}`);
+    const files = line.files.sort((a, b) => b.bytes - a.bytes);
+    for (const f of files.slice(0, 40)) console.log(`  ${(f.bytes / 1000).toFixed(0).padStart(6)} kB  ${f.done === 0 ? 'on its way' : `${((f.done - t0) / 1000).toFixed(1)} s`}  ${f.url}`);
     await saveScreenshot(page, SHOTS, 'slow-stands');
     fs.mkdirSync('out/start', { recursive: true });
-    fs.writeFileSync('out/start/begin.json', JSON.stringify({ title, control, files: [...files.values()] }, null, 2));
+    fs.writeFileSync('out/start/begin.json', JSON.stringify({ title, control, files }, null, 2));
     // (Just above what it is today: most of the wait for control is the program itself.)
     expect(title.kilobytes).toBeLessThan(400);
     expect(title.seconds).toBeLessThan(3);

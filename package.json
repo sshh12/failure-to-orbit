@@ -22,6 +22,7 @@
     "e2e:perf": "playwright test --project=perf",
     "e2e:mission": "playwright test --project=mission",
     "e2e:multiplayer": "node tools/dev/stack.mjs --page=build --fresh -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test --project=multiplayer",
+    "loading": "node tools/dev/loading.mjs",
     "stack": "node tools/dev/stack.mjs",
     "stack:client": "node tools/dev/heavy.mjs --class=cpu -- node tools/dev/build-client.mjs --target=stack",
     "things": "tsx tools/things/check.ts",
