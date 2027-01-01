@@ -302,6 +302,8 @@ export interface SeenCraft {
   w: Vec3;
   body: BodyId;
   radius: number;
+  /** What it takes up of the water, about `r` and along `q`, m. Absent: it has no hull. */
+  waterline?: { length: number; beam: number };
   ports: SeenPort[];
 }
 
@@ -344,6 +346,8 @@ export interface PlanWorld {
    * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
    */
   route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[]; unseen: number } | { why: string };
+  /** From each of these places to the nearest thing built that is in the way of that use, or `most`, m; 0: it stands there. */
+  room(use: 'taxi' | 'road' | 'sea', body: BodyId, places: readonly Vec3[], most: number): number[];
 }
 
 /** The planner: pure, whole, called again at every engage, failed guard, leg end and change of goal. */

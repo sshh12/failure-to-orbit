@@ -57,11 +57,11 @@ export class Voyage {
     readonly h: Harbour,
     readonly vehicle: string,
     lie: Lie,
-    /** One that lies still from the beginning. */
-    other: { vehicle: string; lie: Lie } | null = null,
+    /** Those that lie still from the beginning. */
+    ...others: { vehicle: string; lie: Lie }[]
   ) {
     this.island = seaAt(h);
-    if (other) this.island.add(ship(h, other.vehicle, other.vehicle, other.lie));
+    for (const other of others) this.island.add(ship(h, other.vehicle, other.vehicle, other.lie));
     this.island.add(ship(h, vehicle, vehicle, lie));
     this.profile = controlProfiles(h.defs).get('ship')!;
     ({ length: this.length, beam: this.beam } = h.defs.vehicles[vehicle]!.handling! as { length: number; beam: number });
@@ -83,13 +83,14 @@ export class Voyage {
     return stateOf(this.vessel, this.island.environmentOf(this.vehicle)!, this.island.tick);
   }
 
-  /** m between her side and the fenders at her bow and at her stern, or as near to these as the pier goes; less than nothing: pressed in. */
+  /** m between her side and the fenders at her bow and at her stern, or as near to these as the pier goes; less than nothing: pressed in; Infinity: no part of her is before it. */
   private get ends(): [number, number] {
     const { x, y, heading } = this.place;
     const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
     const at = (end: number): number => {
       const far = (end * this.length) / 2;
-      const beside = Math.abs(cos) < 0.5 ? far : (clamp(y + far * cos, -PIER.y, PIER.y) - y) / cos;
+      const beside = (clamp(y + far * cos, -PIER.y, PIER.y) - y) / cos;
+      if (Math.abs(beside) > this.length / 2) return Infinity;
       return x + beside * sin - (this.beam / 2) * Math.abs(cos) - FACE;
     };
     return [at(1), at(-1)];
@@ -113,7 +114,7 @@ export class Voyage {
     if (Math.hypot(x, y) > PIER.y + this.length + 50) return;
     const now = this.ends;
     now.forEach((m, i) => {
-      if (m < TOUCHES && this.was[i]! >= TOUCHES && x > 0) this.touch = Math.max(this.touch, (this.was[i]! - m) * 120);
+      if (m < TOUCHES && this.was[i]! >= TOUCHES && this.was[i]! < Infinity && x > 0) this.touch = Math.max(this.touch, (this.was[i]! - m) * 120);
     });
     this.was = now;
     if (this.island.tick % 30 === 0) this.nearest = Math.min(this.nearest, this.clear);

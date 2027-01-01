@@ -10,7 +10,7 @@ import { DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { ABREAST } from '@/sim/control/laws/sail';
 import { Helm, NO_SEA } from '../laws/helm';
-import { afloatAt, broughtTo, exactly, laidIn, type Lie, lieAt, type Quay, type Ship, type Turning, wayOf } from '../laws/sea';
+import { afloatAt, broughtTo, exactly, isBefore, laidIn, type Lie, lieAt, type Quay, type Ship, type Turning, wayOf } from '../laws/sea';
 
 export interface Berthing extends Turning {
   quay: Quay;
@@ -27,6 +27,8 @@ const LOOKS = 90;
 const TRIES = 3;
 /** Of what she may lie off the middle of the berth: from here on she lies well. */
 const WELL = 0.4;
+/** Half of the piece of the fenders she is laid along, m. She is brought on until she is that near to it: a good deal nearer than she has to be, for the swell takes the last of it from her again. */
+const PIECE = 0.25;
 /** With less water than this, m, between her and the fenders she is not moved along them any more, unless her lines find nothing there. */
 const CLOSE = 3;
 /** s for which her berth is not named before it is named again. */
@@ -53,6 +55,7 @@ export const berth: LegModel = {
 
 class Berths {
   private readonly helm = new Helm();
+  private begun = false;
   /** On which side of the middle of the berth she is too far off, along it; 0: on neither. */
   private side = 0;
   private last: { tick: number; p: Vec3; heading: number } | null = null;
@@ -72,7 +75,7 @@ class Berths {
     if (Math.abs(along) > most && (clear > CLOSE || this.tries > 0)) this.side = Math.sign(along);
     const [a, b] = ends.map(v3.fromTuple) as [Vec3, Vec3];
     const at = quay.half - this.side * ABREAST * ship.length;
-    const points = [at - 1, at + 1].map((m) => v3.toTuple(v3.lerp(a, b, m / (2 * quay.half))));
+    const points = [at - PIECE, at + PIECE].map((m) => v3.toTuple(v3.lerp(a, b, m / (2 * quay.half))));
     return { kind: 'path', id: 'berth', frame: { kind: 'part', craft: part.craft, part: part.part }, points, speeds: [0, 0] };
   }
 
@@ -82,6 +85,10 @@ class Berths {
     this.helm.stop(tick, out);
     if (state.afloat.held === 'berth') return 'done';
     const now = afloatAt(state, this.b);
+    const lie = lieAt(now, this.b.quay, this.b.ship);
+    // (The way here was to be asked for again before its end: from where she is another plan leads on.)
+    if (!this.begun && !isBefore(lie, this.b.ship)) return 'done';
+    this.begun = true;
     // (Who pushes her with a stick of their own brings her there themselves: she is only kept along the pier.)
     const mine = view.value('hands:side') === 0 && view.value('hands:course') === 0;
     if (!mine) this.last = null;
@@ -91,7 +98,6 @@ class Berths {
       this.last = null;
       this.pause = tick + PAUSE * TICKS_PER_SECOND;
     }
-    const lie = lieAt(now, this.b.quay, this.b.ship);
     this.helm.keeps(view, out, mine ? null : now.heading + lie.turn, 0);
     if (mine && this.helm.ready(tick) && tick >= this.pause) out.setPoints.push(this.point(lie));
     return 'going';

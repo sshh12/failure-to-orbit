@@ -1,13 +1,13 @@
-/** LINES OFF: the anchor up, or away from the quay by the tugs, as far as it takes to turn there without a look back. */
+/** LINES OFF: the anchor up, or aside by the tugs, away from a quay, as far as it takes to turn there without a look back. */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { LegModel } from '@/core/contracts/plan';
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { Helm, NO_SEA } from '../laws/helm';
 import { afloatAt, broughtTo, movedIn, type Ship, type Turning, wayOf } from '../laws/sea';
 
 export interface CastingOff extends Turning {
-  /** m between her side and the quay that will do. */
-  clear: number;
+  /** m to starboard that she is taken; less than nothing: to port; 0: she is only let go. */
+  aside: number;
   ship: Ship;
 }
 
@@ -22,22 +22,20 @@ const casting = (params: Record<string, unknown>): CastingOff => params as unkno
 
 export const castOff: LegModel = {
   kind: 'cast-off',
-  applies: (s, caps) => (caps.sea === null ? 'It is no ship.' : s.afloat?.held == null ? 'Nothing holds it.' : null),
+  applies: (s, caps) => (caps.sea === null ? 'It is no ship.' : s.afloat === undefined ? NO_SEA : null),
   predict: (s, leg) => {
-    const { clear, ship, ...sea } = casting(leg.params);
+    const { aside, ship, ...sea } = casting(leg.params);
     const { p, heading } = afloatAt(s, sea);
     const [port, starboard] = s.afloat!.quay;
-    const gone = s.afloat!.held === 'berth' ? clear : 0;
-    const time = LINES + (gone > 0 ? movedIn(gone, ship, s.kg) : 0);
-    const to = v3.addScaled(p, wayOf(p, heading + Math.PI / 2), port < starboard ? gone : -gone);
-    const after = broughtTo(s, sea, to, heading, 0, time);
+    const gone = Math.abs(aside);
+    const time = (s.afloat!.held === null ? 0 : LINES) + (gone > 0 ? movedIn(gone, ship, s.kg) : 0);
+    const after = broughtTo(s, sea, v3.addScaled(p, wayOf(p, heading + Math.PI / 2), aside), heading, 0, time);
     return { after: { ...after, afloat: { held: null, quay: [port + gone, starboard + gone] } }, need: { dv: { mean: 0, sigma: 0 }, time, ignitions: 0, kg: {} } };
   },
   fly: (leg) => {
-    const { clear, ...sea } = casting(leg.params);
+    const { aside, ship: _ship, ...sea } = casting(leg.params);
     const helm = new Helm();
-    let away: number | null = null;
-    let heading: number | null = null;
+    let from: { p: Vec3; heading: number } | null = null;
     let heaved = -Infinity;
     return {
       step: (view, out) => {
@@ -52,15 +50,13 @@ export const castOff: LegModel = {
           }
           return 'going';
         }
-        // (At no berth: the anchor is up, or a hand has let go of her.)
-        if (away === null && afloat.held === null) return 'done';
-        const [port, starboard] = afloat.quay;
-        away ??= port < starboard ? 1 : -1;
-        if (afloat.held === null && Math.min(port, starboard) >= clear) return 'done';
+        const now = afloatAt(state, sea);
+        from ??= now;
+        const gone = v3.dot(v3.sub(now.p, from.p), wayOf(from.p, from.heading + Math.PI / 2)) * Math.sign(aside);
+        if (afloat.held === null && gone >= Math.abs(aside)) return 'done';
         if (since > PATIENCE) return { no: 'The tugs do not get it off the quay.' };
-        heading ??= afloatAt(state, sea).heading;
-        out.channels['sway'] = away;
-        helm.keeps(view, out, heading, null);
+        out.channels['sway'] = Math.sign(aside);
+        helm.keeps(view, out, from.heading, null);
         return 'going';
       },
     };

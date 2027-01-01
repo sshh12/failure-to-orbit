@@ -10,6 +10,7 @@ import { quat, type Quat, type QuatTuple } from '@/core/math/quat';
 import { clamp, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { HARBOUR_ASSIST, stoppable } from '@/sim/hull/assist';
+import { lengthOf } from '@/sim/world/strips';
 
 export type Ship = NonNullable<Capabilities['sea']>;
 
@@ -57,7 +58,7 @@ export function afloatAt({ tick, r, v, q }: Pick<PlanState, 'tick' | 'r' | 'v' |
 // ------------------------------------------------------------------------------------------------ along a line
 
 /** Ship lengths ahead of her to the place of the line she steers for: the end of the line from so far off, and never nearer than that. In a harbour it is the first: she cuts no corner of a pier. */
-const LOOK = [1, 2] as const;
+const LOOK = [0.5, 2] as const;
 
 export interface Course {
   /** m along the line, and from there to its end. */
@@ -111,8 +112,63 @@ export const hasTugs = (quay: number): boolean => quay < HARBOUR_ASSIST.reach - 
 /** The fastest she goes `quay` m off a pier, so that she comes into its harbour slowly. */
 export const byQuay = (quay: number, ship: Ship): number => IN_HARBOUR + stopsIn(quay - harbourOf(ship), ship);
 
-/** Off her course by more than this, rad, she stops and is turned on the spot where tugs are, until it is less than that. */
-export const TURNS = [0.8, 0.3] as const;
+/** Off her course by more than this, rad, she stops and is turned on the spot where tugs are, until it is less than that; or than that, where she has no room to come round under way. */
+export const TURNS = [0.8, 0.3, 0.1] as const;
+
+// ------------------------------------------------------------------------------------------------ room to turn
+
+/** Under way she answers her rudder after so many of her lengths, and comes round with that part of her fastest turn. */
+const ANSWERS = 0.8;
+const TURNS_WITH = 0.8;
+/** On her course, rad; and for so many lengths after that she is still looked at, who comes back to the line. So many turning circles are the most she takes for it. */
+const ON = 0.1;
+const AFTER = 2;
+const ROUNDS = 1;
+/** Ship lengths and rad from one look at her to the next. */
+const PACE = 0.25;
+const SWEEP = 0.15;
+
+/** Places along her keel from bow to stern, as close as she is wide. */
+export function keelOf({ p, heading }: Pick<Afloat, 'p' | 'heading'>, { length, beam }: Pick<Ship, 'length' | 'beam'>): Vec3[] {
+  const way = wayOf(p, heading);
+  const n = Math.ceil(length / beam);
+  return Array.from({ length: n + 1 }, (_, k) => v3.addScaled(p, way, (k / n - 0.5) * length));
+}
+
+/** Where her keel passes over while she comes on to a line under way, or goes `through` to its end: it is the same at any speed, for a faster ship turns as much faster. */
+export function comesOn(line: readonly Vec3[], from: Pick<Afloat, 'p' | 'heading'>, ship: Ship, through = false): Vec3[] {
+  const pace = PACE * ship.length;
+  const turns = (pace * TURNS_WITH) / ship.turnRadius;
+  const out = keelOf(from, ship);
+  let { p, heading } = from;
+  let at = 0;
+  const most = (through ? 2 * lengthOf(line) : 0) + AFTER * ship.length + (ROUNDS * 2 * Math.PI * ship.turnRadius) / TURNS_WITH;
+  for (let [s, on] = [0, 0]; (through || on < AFTER * ship.length) && s < most; s += pace) {
+    const course = courseOn(line, at, p, ship, true);
+    at = course.at;
+    if (course.left < ship.length / 2) break;
+    const left = wrapPi(course.heading - heading);
+    const turn = s < ANSWERS * ship.length ? 0 : clamp(left, -turns, turns);
+    p = v3.addScaled(p, wayOf(p, heading + turn / 2), pace);
+    heading += turn;
+    on = Math.abs(left) < ON ? on + pace : 0;
+    out.push(...keelOf({ p, heading }, ship));
+  }
+  return out;
+}
+
+/** Where her bow and her stern pass over while she is turned by so much on the spot. */
+export function sweeps({ p, heading }: Pick<Afloat, 'p' | 'heading'>, turn: number, { length }: Pick<Ship, 'length'>): Vec3[] {
+  const n = Math.max(1, Math.ceil(Math.abs(turn) / SWEEP));
+  return Array.from({ length: n + 1 }, (_, k) => wayOf(p, heading + (k / n) * turn)).flatMap((way) => [v3.addScaled(p, way, length / 2), v3.addScaled(p, way, -length / 2)]);
+}
+
+/** m she runs on who is stopped. */
+export const runsOn = (speed: number, { max, stop }: Ship): number => stop * (speed / max) ** 2 + (LATE * stop * speed) / max;
+
+/** Water between her and what is built, where there is more than she has already, m and ship lengths. */
+const KEEPS = [5, 0.05] as const;
+export const keeps = ({ length }: Ship): number => Math.max(KEEPS[0], KEEPS[1] * length);
 
 // ------------------------------------------------------------------------------------------------ at a berth
 
@@ -134,14 +190,16 @@ export function lieAt({ p, heading }: Pick<Afloat, 'p' | 'heading'>, quay: Quay,
   return { along: v3.dot(from, along), off, turn, clear: off - (beam * Math.cos(turn)) / 2 - (length / 2) * Math.abs(Math.sin(turn)) };
 }
 
-/** m from her side to the line at which she still lies at it. */
-const TOUCHES = 2;
-/** Whether who is made fast is so at this berth: along the middle of it, or with her middle before it. */
-export const isAt = (lie: Lie, { half }: Quay, { length, beam }: Ship): boolean => Math.abs(lie.along) <= Math.max(half, length / 2) && lie.off > 0 && lie.off < beam / 2 + TOUCHES;
-
 /** m and ship lengths her middle may lie from that of the berth, unless all of her has room in it anyway. */
 const EXACT = [2, 0.05] as const;
 export const exactly = ({ half }: Quay, { length }: Ship): number => Math.max(EXACT[0], EXACT[1] * length, half - length / 2);
+
+/** m from her side to the line at which she still lies at it. */
+const TOUCHES = 2;
+/** So many times as far from its middle as she is laid she still lies at a berth: nobody casts off for the rest. */
+const NEARLY = 2.5;
+/** Whether who is made fast is so at this berth: with her middle before it, or, where she is longer than that, not far from there. */
+export const isAt = (lie: Lie, quay: Quay, ship: Ship): boolean => Math.abs(lie.along) <= Math.max(quay.half, NEARLY * exactly(quay, ship)) && lie.off > 0 && lie.off < ship.beam / 2 + TOUCHES;
 
 /** Room between a ship that comes to her berth and the pier, m: as much as the widest that lies there takes up, and some. */
 const ROOM = 60;

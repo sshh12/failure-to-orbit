@@ -30,7 +30,7 @@ import { carried, craftIdOf, type WorldRoster } from '@/sim/world/roster';
 import { directed, pointAt, stripsOfSite, stripsOfVehicle } from '@/sim/world/strips';
 import type { Wall } from '@/sim/world/walls';
 import { hasGround } from './body';
-import { type Built, type Country, countryOf, type Use } from './country';
+import { type Built, type Country, countryOf, onPlane, type Use } from './country';
 import { type Lie, lieOf } from './lie';
 import { pitchFor } from './open';
 import { isWith, portsSeen } from './state';
@@ -135,7 +135,11 @@ export function carry(system: BodySystem, at: CraftAt, tick: number): CraftAt {
 export function seenAs(at: CraftAt): SeenCraft {
   const { vessel, craft, body, v, q } = at;
   const { com } = vessel.mp;
-  return { r: middleOf(at), v: v3.add(v, quat.rotate(q, v3.cross(vessel.w, com))), q, w: { ...vessel.w }, body, radius: structureOf(vessel).boundingRadius, ports: portsSeen(vessel, craft) };
+  const hull = vessel.parts.flatMap((p) => p.def.modules).find((m) => m.type === 'hull');
+  return {
+    r: middleOf(at), v: v3.add(v, quat.rotate(q, v3.cross(vessel.w, com))), q, w: { ...vessel.w }, body, radius: structureOf(vessel).boundingRadius, ports: portsSeen(vessel, craft),
+    ...(hull && { waterline: { length: hull.waterline.length, beam: hull.waterline.beam } }),
+  };
 }
 
 /** Compass heading of a direction at a point of a body, rad. */
@@ -453,6 +457,12 @@ export function worldOf(deps: WorldDeps): PlanWorld {
       if (!body || !hasGround(body)) return { why: 'There is no ground there.' };
       if (!terrain.bodyLoaded(id)) return { why: 'The ground there is not known yet.' };
       return wayOver(...countryAt(body, from, to, use, pitchFor(use, widthOf(use, caps))), use, from, to, caps);
+    },
+    room: (use, id, places, most) => {
+      const body = defs.bodies[id];
+      if (!body || places.length === 0 || !terrain.bodyLoaded(id)) return places.map(() => most);
+      const [{ plane, walls }] = countryAt(body, places[0]!, places[places.length - 1]!, use, pitchFor(use, 0));
+      return places.map((p) => Math.max(0, Math.min(most, ...walls.around(onPlane(plane, body.radius, p), most).values())));
     },
   };
 }
