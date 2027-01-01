@@ -179,6 +179,9 @@ export function present(frames: BodyFrames, e: ViewVessel, snap: VesselSnapshot,
     snap.r = v3.addScaled(v.r, v.v, -lag);
   } else if (e.tier === 'reduced') {
     snap.r = v3.addScaled(v.r, v.v, utP - utOfTick(e.reducedTick));
+  } else if (e.heldOffset === null) {
+    // (Woken, or come to this tick by a leap, and not stepped since: as it goes there, or it stands a metre beside the ground it is on.)
+    snap.r = v3.addScaled(v.r, v.v, -lag);
   } else return;
   snap.rRoot = v3.add(bodyRoot, snap.r);
   snap.vRoot = v3.add(bodyVel, snap.v);

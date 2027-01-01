@@ -67,8 +67,8 @@ export class Riders {
   private readonly ways = new Map<Rider, Map<number, Vec3>>(RIDERS.map((r) => [r, new Map()]));
   /** What each page showed of each, the one on the other ship as 'looker'. */
   private readonly shown = new Map<string, Shown[]>();
-  /** Ticks from a hand on a lever to the tick at which one's own craft has it. */
-  readonly lag: number[] = [];
+  /** Of each movement of a hand on the levers of a craft, the ticks until the craft has it, or what the hand did after it: also of one that it never had. */
+  readonly lag = { car: [] as number[], jet: [] as number[] };
   /** How far each went on the deck, m, and how many samples of theirs came too late for their tick. */
   readonly went = new Map<Rider, number>(RIDERS.map((r) => [r, 0]));
   late = 0;
@@ -79,18 +79,12 @@ export class Riders {
     private readonly looker: Bot | null,
   ) {}
 
-  /**
-   * `looks`: somebody looks on from another ship. `settles`: so long the ships lie in the swell before anybody comes, s.
-   *
-   * THE PICTURE IS NOT LET FALL BACK UNDER A WATCH (`drainUnderWatch`): behind the server nothing can come late, and nobody would see
-   * here whether late hands are put right without a jump.
-   */
+  /** `looks`: somebody looks on from another ship. `settles`: so long the ships lie in the swell before anybody comes, s. */
   static async begin(seed: number, { looks = true, settles = 20 }: { looks?: boolean; settles?: number } = {}): Promise<Riders> {
     const open = harbour(await library(), 1, DEEP, false);
     const sea = { ...open, deps: { ...open.deps, rules: { ...open.deps.rules, person: personRulesOf(open.defs) } } };
     const world = await World.on({ scenario: 'qa-leo', defs: sea.defs, rules: { ...DEFAULT_UNIVERSE_RULES, person: personRulesOf(sea.defs) }, heights: { [SEA]: -DEEP } }, makeShardRig);
     await world.server.start();
-    world.botOptions = () => ({ drainUnderWatch: false });
     const all = new Riders(world, sea, looks ? world.addBot('looker', lineOf(seed)) : null);
     for (const [id, lie, bot] of [['ship', { x: 0, y: 0, heading: 30 * DEG, speed: 14 }, world.addBot('helm', roundTripProfile(50))], ['other', { ...AWAY, heading: 200 * DEG, speed: 10 }, all.looker]] as const) {
       if (bot === null) continue;
@@ -233,8 +227,12 @@ export class Riders {
     const middle = { x: 0, y: field.y, z: 0 };
     let next = 0;
     let [levers, turn, sway]: [Levers, number, number] = [{}, 0, 0];
-    let pressed: { tick: number; values: string } | null = null;
+    /** Every way the hand has been, and from when; and the first of them the craft was not seen to have yet. */
+    const held: { at: string; tick: number }[] = [];
+    let first = 0;
     const profile = [...controlProfiles(this.sea.defs).values()].find((p) => p.def.id === { car: 'road', jet: 'aircraft', walker: 'body' }[who])!;
+    // (What a button moves stands where the craft has it, whatever the hand is at.)
+    const ofHand = (values: readonly number[]): string => String(profile.def.channels.map((c, i) => (c.by === undefined ? values[i] : '')));
     return (s) => {
       const deck = s.vessels.find((v) => v.id === 'ship');
       const { myTick: tick } = s.time;
@@ -264,13 +262,13 @@ export class Riders {
       const station = bot.session.replica.island?.seatOf(bot.accountId)?.station ?? null;
       const values = sampleOf(profile.def, now, station?.controls.values);
       if (who !== 'walker') {
-        // (The hand is on the lever at a tick, and the craft has it at the first tick of its own that does.)
-        if (pressed !== null && String(station?.controls.values) === pressed.values) {
-          this.lag.push(bot.session.replica.tick - pressed.tick);
-          pressed = null;
-        }
-        if (pressed === null && String(station?.controls.values) !== String(values)) pressed = { tick: bot.session.replica.tick, values: String(values) };
-        else if (pressed !== null && pressed.values !== String(values)) pressed = null;
+        const { tick: at } = bot.session.replica;
+        const lag = this.lag[who];
+        const has = ofHand(station?.controls.values ?? []);
+        for (let k = first; k < held.length; k++) lag[k] = at - held[k]!.tick;
+        if (held.at(-1)?.at === has) first = held.length;
+        else first = Math.max(first, held.findIndex((h, k) => k >= first && h.at === has) + 1);
+        if (held.at(-1)?.at !== ofHand(values)) held.push({ at: ofHand(values), tick: at });
       }
       bot.session.setHands({ profile: profile.number, values });
     };

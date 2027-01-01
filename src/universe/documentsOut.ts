@@ -47,10 +47,8 @@ interface Looked {
  */
 export class Structures {
   private readonly flying = new WeakMap<Vessel, Looked>();
-  private readonly resting = new WeakMap<Resting, Built>();
+  private readonly resting = new WeakMap<Resting, { built: Built; pieces: Uint8Array | null }>();
   private readonly asNew = new Map<VehicleId, string>();
-  /** Where the pieces of what rests stand. */
-  private readonly left = new WeakMap<Resting, Uint8Array | null>();
 
   constructor(
     private readonly defs: DefLibrary,
@@ -60,23 +58,15 @@ export class Structures {
   of(vesselId: string): Built | null {
     const held = this.heldAs(vesselId);
     if (held === null) return null;
-    if (!('text' in held)) return this.ofFlying(held);
-    let b = this.resting.get(held);
-    if (b === undefined) {
-      const { crafts, links, place } = JSON.parse(held.text) as VesselDoc;
-      this.resting.set(held, (b = this.built(vesselId, seenIn(vesselId, { crafts, links, place }, this.defs))));
-    }
-    return b;
+    return 'text' in held ? this.ofResting(vesselId, held).built : this.ofFlying(held);
   }
 
   /** Where the moving pieces of a vessel stand, as others are told it (`piecesAt`); of one in flight at its tick. */
   pieces(vesselId: string, tick: number): Uint8Array | null {
     const held = this.heldAs(vesselId);
     if (held === null) return null;
-    if (!('text' in held)) return held.parts.length === 0 ? null : piecesAt(held, tick);
-    let at = this.left.get(held);
-    if (at === undefined) this.left.set(held, (at = piecesAt(joined(vesselId, '', JSON.parse(held.text) as VesselDoc, this.defs).vessel, Infinity)));
-    return at;
+    if ('text' in held) return this.ofResting(vesselId, held).pieces;
+    return held.parts.length === 0 ? null : piecesAt(held, tick);
   }
 
   /** The documents of the vessels that are not as new. */
@@ -84,6 +74,17 @@ export class Structures {
     const b = this.of(id);
     return b === null || b.revision === 0 ? null : b;
   };
+
+  /** All there is to tell of a document is read off it at once: it is put together for that, which is most of the work. */
+  private ofResting(vesselId: string, held: Resting): { built: Built; pieces: Uint8Array | null } {
+    let b = this.resting.get(held);
+    if (b === undefined) {
+      const { crafts, links, place } = JSON.parse(held.text) as VesselDoc;
+      const { vessel } = joined(vesselId, '', { crafts, links, place }, this.defs);
+      this.resting.set(held, (b = { built: this.built(vesselId, seenIn({ crafts, links, place }, vessel)), pieces: piecesAt(vessel, Infinity) }));
+    }
+    return b;
+  }
 
   private ofFlying(v: Vessel): Built | null {
     if (v.parts.length === 0) return null;

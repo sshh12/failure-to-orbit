@@ -4,7 +4,6 @@
  * byte of each one named. Both ends count the channels off the same structure.
  */
 import { clamp } from '@/core/math/scalar';
-import { type Structure, structureOf } from '../vessel/structure';
 import type { PartRuntime, Vessel } from '../vessel/types';
 import { channelDeclsOf, channelsOf, showChannels } from './registry';
 
@@ -22,15 +21,15 @@ const STEPS = 255;
 /** A joint that goes all the way round has no far side. */
 const ROUND = 360;
 
-const known = new WeakMap<Structure, readonly Seen[]>();
+/** By the derived structure of a vessel, which is another whenever its parts are. */
+const known = new WeakMap<object, readonly Seen[]>();
 
-function seenOf(vessel: Vessel): readonly Seen[] {
-  const st = structureOf(vessel);
-  let list = known.get(st);
-  if (list === undefined) {
-    list = vessel.parts.flatMap((p, part) => channelDeclsOf(p.def).flatMap((c, at) => (c.near === true && c.max > c.min ? [{ part, at, min: c.min, range: c.max - c.min }] : []))).slice(0, MOST);
-    known.set(st, list);
-  }
+/** (A vessel put together only to be told of has no structure, and is not worth one: it is counted off its parts.) */
+function seenOf({ parts, struct }: Vessel): readonly Seen[] {
+  const had = struct === null ? undefined : known.get(struct as object);
+  if (had !== undefined) return had;
+  const list = parts.flatMap((p, part) => channelDeclsOf(p.def).flatMap((c, at) => (c.near === true && c.max > c.min ? [{ part, at, min: c.min, range: c.max - c.min }] : []))).slice(0, MOST);
+  if (struct !== null) known.set(struct as object, list);
   return list;
 }
 

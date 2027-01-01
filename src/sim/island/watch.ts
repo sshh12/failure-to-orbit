@@ -16,6 +16,7 @@ import { distanceTo, frameOf } from '../settlement/fixture';
 import { structureOf } from '../vessel';
 import { collidersOf, newNear, newPairHit, newRelPose, type ColliderSet } from '../vessel/collide/colliders';
 import { reachAlong } from '../vessel/collide/convex';
+import type { Probe } from '../vessel/structure';
 import type { IslandEnv } from './environment';
 import { FLOOR_LEAN, groundAt, SCRATCH } from './fixtures';
 import type { IslandImpl } from './island';
@@ -120,6 +121,20 @@ function bearsThere(island: IslandImpl, v: Vessel, towards: Vec3, part: number |
   return met === undefined ? Infinity : bears(island, met);
 }
 
+/**
+ * What swims has met the sea, and goes up and down with it unharmed: only what of it is dry yet can still strike the water too hard.
+ * (A ship in a swell falls all the time, and would be steered through the lag of a watch for as long as she is at sea.)
+ */
+function plungesHard(island: IslandImpl, v: Vessel, over: Vec3, time: number): boolean {
+  const down = v3.scale(v.r, -1 / v3.len(v.r));
+  const falls = v3.dot(over, down);
+  if (falls <= GENTLE) return false;
+  const most = atTheBlow(falls, v3.dot(bends(island, v), down), time);
+  const { probes, feet } = structureOf(v);
+  const strikes = (p: Probe): boolean => !p.s.wet && most > WATCH_BLOW_FRACTION * p.crashWater;
+  return probes.some(strikes) || feet.some(strikes);
+}
+
 /** The ground, the sea or something built is within the watch time of it on its way, and it comes in faster than it can bear. */
 function landsHard(island: IslandImpl, rec: Rec): boolean {
   const { vessel: v } = rec;
@@ -129,7 +144,7 @@ function landsHard(island: IslandImpl, rec: Rec): boolean {
   const speed = v3.len(over);
   if (speed <= GENTLE) return false;
   const time = island.deps.rules.time.watchGroundTime;
-  if (!v.contact.anyContact && v.groundClearance < time * speed && fallsHard(island, v, env, over, time)) return true;
+  if (v.contact.waterSubmersion > 0 ? plungesHard(island, v, over, time) : !v.contact.anyContact && v.groundClearance < time * speed && fallsHard(island, v, env, over, time)) return true;
   return runsIntoWalls(island, rec, env, over, time);
 }
 

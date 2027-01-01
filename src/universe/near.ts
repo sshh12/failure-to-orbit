@@ -346,12 +346,25 @@ export class NearView {
     }
     const turns: Turn[] = [];
     const orbits = new Set<number>();
+    const { things, bearers } = interests.gather(eye.bodyId, eye.clockId);
+    const distanceTo = (thing: Moving | Resting): number => (thing.motion === 'arc' ? v3.dist(thing.r, eye.r) : v3.dist(thing.at, at));
+    const isSeen = (thing: Moving | Resting, distance: number): boolean => distance <= reach || thing.piloted || eye.followed.has(thing.id);
+    // WHAT BEARS SOMETHING THAT IS TOLD IS TOLD WITH IT, however far off and whoever's it is, and as often: the place of that is in its frame.
+    const followed = new Set(eye.followed);
+    const bears = new Set<string>();
+    if (bearers.size > 0) {
+      for (const thing of things) {
+        if (!bearers.has(thing.id) || !isSeen(thing, distanceTo(thing))) continue;
+        const along = eye.followed.has(thing.id) ? followed : bears;
+        for (let id = bearers.get(thing.id); id !== undefined && !along.has(id); id = bearers.get(id)) along.add(id);
+      }
+    }
     const consider = (thing: Moving | Resting): void => {
       if (thing.islandId !== null && thing.islandId === sent) return;
       const moves = thing.motion === 'arc';
-      const distance = moves ? v3.dist(thing.r, eye.r) : v3.dist(thing.at, at);
-      const followed = eye.followed.has(thing.id);
-      if (distance > reach && !thing.piloted && !followed) return;
+      const distance = distanceTo(thing);
+      const isFollowed = followed.has(thing.id);
+      if (!isSeen(thing, distance) && !isFollowed && !bears.has(thing.id)) return;
       if (here.has(thing.id)) return;
       // (Whoever drifts out into the other band has not left.)
       here.add(thing.id);
@@ -361,17 +374,17 @@ export class NearView {
       const since = told && told.sampledMs >= 0 ? (nowMs - told.sampledMs) / 1000 : LONGEST_S;
       if (!moves) {
         if (told?.stamp === thing.stamp && told.card === card) return;
-      } else if (distance > nearBand || (!('parts' in thing.vessel) && !followed)) {
+      } else if (distance > nearBand || (!('parts' in thing.vessel) && !isFollowed)) {
         // (What is far off, and what its last sample still says the way of.)
         if (!slow || (!due && since < CAUGHT_UP_S)) return;
       }
       const d = Math.max(1, distance - thing.radius);
       const closing = moves ? v3.dist(thing.v, eye.v) : v3.len(drift);
-      const relation = followed ? FOLLOWED : interests.owns(this.accountId, thing.id) ? OWN : thing.piloted ? PILOTED : 1;
+      const relation = isFollowed ? FOLLOWED : interests.owns(this.accountId, thing.id) ? OWN : thing.piloted ? PILOTED : 1;
       const score = Math.max(1e-5, Math.min(1, thing.radius / d)) * (1 + Math.min(4, closing / d / CROSSING)) * relation * since;
-      turns.push({ thing, told, card, distance, first: followed ? 2 : since >= LONGEST_S ? 1 : 0, score });
+      turns.push({ thing, told, card, distance, first: isFollowed ? 2 : since >= LONGEST_S ? 1 : 0, score });
     };
-    for (const thing of interests.gather(eye.bodyId, eye.clockId)) consider(thing);
+    for (const thing of things) consider(thing);
     const coasting = (within: number, followed: readonly string[]): void => {
       for (const s of host.stillNear({ clockId: eye.clockId, bodyId: eye.bodyId, at: eye.r, tick: eye.tick, reach: within, resting: false, followed })) if (s.coasts) consider(interests.coasting(eye.clockId, s));
     };
@@ -382,8 +395,8 @@ export class NearView {
       for (const thing of due ? interests.parked(eye.bodyId, eye.clockId, at, reach, also) : this.waiting.slice(0, CATCH_UP)) consider(thing);
     } else {
       // (What coasts is where its last sample says it will be: the slow turn is often enough for all but what is followed.)
-      const followed = [...eye.followed].filter((id) => !here.has(id));
-      if (followed.length > 0) coasting(0, followed);
+      const missing = [...eye.followed].filter((id) => !here.has(id));
+      if (missing.length > 0) coasting(0, missing);
     }
     turns.sort((a, b) => b.first - a.first || b.score - a.score);
 
@@ -414,9 +427,10 @@ export class NearView {
       this.told.set(thing.id, t);
       if (thing.motion === 'resting') {
         t.stamp = thing.stamp;
-        entries.push({ is: 'rest', id: thing.id, frame: place!.frame, p: place!.p, q: thing.q, channels: thing.pieces && sayPieces(thing.pieces, new Int16Array(thing.pieces.length).fill(-1), Infinity) });
+        const pieces = interests.piecesAtRest(thing, eye.tick);
+        entries.push({ is: 'rest', id: thing.id, frame: place!.frame, p: place!.p, q: thing.q, channels: pieces && sayPieces(pieces, new Int16Array(pieces.length).fill(-1), Infinity) });
         t.piecesMs = -Infinity;
-        left -= REST_BYTES + (thing.pieces?.length ?? 0);
+        left -= REST_BYTES + (pieces?.length ?? 0);
         continue;
       }
       t.stamp = 0;
