@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import type { Capabilities, Goal, PlanAnswer, PlanState, PlanWorld } from '@/core/contracts/plan';
+import { GIVEN_UP } from '@/plan/say';
 import { answerTo, type WorldQuestion } from '@/plan/world';
 import { NEWER, noWay, type PlanFrom, type Planner, type PlanTurn, type Refusal } from './agents';
 import { PLANNER_KIND } from './entry';
@@ -23,7 +24,7 @@ const MOST_LOOKS = 8;
 /** It works with 60 MB; the small young generation keeps it from taking twice as much. */
 const HEAP = { maxOldGenerationSizeMb: 160, maxYoungGenerationSizeMb: 16 };
 
-const CROWDED = 'Too many ask for a way at once: ask again in a moment.';
+const CROWDED = GIVEN_UP.crowded;
 
 export interface PlannerInit {
   kind: typeof PLANNER_KIND;

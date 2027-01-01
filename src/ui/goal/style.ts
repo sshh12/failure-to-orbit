@@ -53,6 +53,11 @@ export const GOAL_CSS = /* css */ `
 .goal-row:has(.goal-heights) { flex-wrap: wrap; }
 /* (What the row does is read before its numbers: they go to the next line where there is no room for both.) */
 .goal-row:has(.goal-heights) > button.pick { flex-basis: calc(110 * var(--g)); min-width: calc(110 * var(--g)); }
+.goal-given { align-items: center; padding-left: calc(4 * var(--g)); }
+.goal-says { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: calc(4 * var(--g)) 0; }
+.goal-says b { font-weight: 600; }
+.goal-says span { font-size: 0.9em; color: ${C.label}; }
+.goal-given > button { flex: none; }
 .goal-hint { margin: calc(10 * var(--g)) calc(4 * var(--g)) 0; font-size: 0.9em; color: ${C.label}; }
 .goal-lead { margin: calc(8 * var(--g)) calc(4 * var(--g)) calc(6 * var(--g)); font-weight: 600; }
 .goal-panel[data-state="refused"] .goal-lead { color: ${C.caution}; }
@@ -105,7 +110,7 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep-note { padding-bottom: calc(6 * var(--g)); }
 .hud[data-form] .gstep-acts { margin: 0; }
 .hud[data-form] .gstep-acts button { margin-bottom: calc(6 * var(--g)); }
-.hud[data-form] .gstep-more, .hud[data-form] .gstep:not([data-all]) :is(.gstep-next, [data-act="takeOver"], [data-act="alone"]), .hud[data-form] .gstep:not([data-all]):not([data-tone="failed"]) [data-act="auto"] { display: none; }
+.hud[data-form] .gstep-more, .hud[data-form] .gstep:not([data-all]) :is(.gstep-next, [data-act="takeOver"], [data-act="alone"], [data-act="callOff"]), .hud[data-form] .gstep[data-tone="flies"]:not([data-all]) [data-act="other"], .hud[data-form] .gstep:not([data-all]):not([data-tone="failed"]) [data-act="auto"] { display: none; }
 .hud[data-form] .gstep[data-all] { flex: 0 1 auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: calc(4 * var(--g)); }
 .hud[data-form] .gstep[data-all] .gstep-line::after { transform: rotate(-135deg); margin-bottom: calc(-4 * var(--g)); }
 .hud[data-form] .gstep[data-all] .gstep-all { max-height: none; }

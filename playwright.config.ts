@@ -8,7 +8,7 @@ import { chromeArgs } from './tests/browser/chromeArgs';
  *   functional  everything that asserts no time
  *   perf        *.perf.spec.ts; each test wraps its measurement in withGpuLock()
  *   mission     tests/browser/mission; the long real-time flight
- *   multiplayer tests/browser/multiplayer; two players on the whole local stack (npm run e2e:multiplayer)
+ *   multiplayer tests/browser/multiplayer and tests/browser/start; players on the whole local stack (npm run e2e:multiplayer)
  *
  * tests/browser/globalSetup.ts serves the pages; tests open them with appUrl(). Two WebGPU browsers at once can take the
  * graphics driver down, so start every run through `node tools/dev/heavy.mjs --class=gpu -- ...`.
@@ -38,9 +38,9 @@ export default defineConfig({
     video: 'off',
   },
   projects: [
-    { name: 'functional', testIgnore: ['**/*.perf.spec.ts', 'mission/**', 'multiplayer/**'] },
+    { name: 'functional', testIgnore: ['**/*.perf.spec.ts', 'mission/**', 'multiplayer/**', 'start/**'] },
     { name: 'perf', testMatch: ['**/*.perf.spec.ts'] },
     { name: 'mission', testMatch: ['mission/**/*.spec.ts'], timeout: 3 * 60 * 60_000 },
-    { name: 'multiplayer', testMatch: ['multiplayer/**/*.spec.ts'], timeout: 20 * 60_000 },
+    { name: 'multiplayer', testMatch: ['multiplayer/**/*.spec.ts', 'start/**/*.spec.ts'], timeout: 20 * 60_000 },
   ],
 });

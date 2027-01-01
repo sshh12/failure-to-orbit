@@ -29,13 +29,12 @@ export const list = (words: readonly string[]): string => (words.length < 2 ? (w
 
 /** Odds as people say them, never better than the number: from the bound on. */
 const CHANCES: readonly (readonly [from: number, words: string])[] = [
-  [0.985, 'nearly certain'],
-  [0.94, 'about 19 in 20'],
-  [0.87, 'about 9 in 10'],
-  [0.78, 'about 4 in 5'],
-  [0.7, 'about 3 in 4'],
-  [0.6, 'about 2 in 3'],
-  [0.4, 'about even'],
+  [0.95, 'about 19 in 20 to get there'],
+  [0.9, 'about 9 in 10 to get there'],
+  [0.8, 'about 4 in 5 to get there'],
+  [0.75, 'about 3 in 4 to get there'],
+  [2 / 3, 'about 2 in 3 to get there'],
+  [0.5, 'about 1 in 2 to get there'],
   [0.05, 'more likely to fail than not'],
   [0, 'almost certain to fail'],
 ];
@@ -45,8 +44,20 @@ export const chance = (p: number): string => CHANCES.find(([from]) => p >= from)
 /** Flights of a leg before its record says anything. */
 export const FEW_FLIGHTS = 5;
 
-/** The line under the odds: how they are known, and what is most likely to go wrong. */
-export function oddsText(odds: Odds): string {
-  const known = odds.flown < FEW_FLIGHTS ? 'no flight like this yet' : `${count(odds.succeeded)} of ${count(odds.flown)} went well`;
-  return odds.weakest ? `${chance(odds.p)}, ${known}; most likely to fail: ${odds.weakest.why}` : `${chance(odds.p)}, ${known}`;
+/** The odds in two short sentences: how likely it is, and the part that is most likely to go wrong, with how often that went well before. */
+export function oddsText({ p, flown, succeeded, weakest }: Odds): string {
+  const words = chance(p);
+  const known = flown >= FEW_FLIGHTS;
+  const part = weakest === null ? '' : ` Riskiest part: ${weakest.why}${known ? `, ${count(succeeded)} of ${count(flown)} went well` : ''}.`;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${known ? '' : ', by estimate'}.${part}`;
 }
+
+/** Why nothing came of what was asked, though nothing speaks against the way itself: whoever still wants it may ask again. */
+export const GIVEN_UP = {
+  newer: 'Something else was asked for since.',
+  calledOff: 'It was called off.',
+  yours: 'You have the ship. Auto takes it back from here.',
+  over: 'That goal is over.',
+  crowded: 'Too many ask for a way at once: ask again in a moment.',
+} as const;
+export const isGivenUp = (reason: string): boolean => (Object.values(GIVEN_UP) as readonly string[]).includes(reason);

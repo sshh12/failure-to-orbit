@@ -18,9 +18,20 @@ export interface GroupView {
   rows: readonly RowView[];
 }
 
+/** A goal that has been given, whatever ship it is of. */
+export interface GoalView {
+  id: string;
+  title: string;
+  /** Where to, and what it is at. */
+  detail: string;
+  /** What a press does: asks whether that is meant, calls it off, or clears away what is over. */
+  act: 'callOff' | 'sure' | 'clear';
+}
+
 export interface SheetView {
   kind: 'sheet';
   groups: readonly GroupView[];
+  goals: readonly GoalView[];
   /** What a tap elsewhere would do. */
   hint: string | null;
 }
@@ -48,11 +59,13 @@ export interface PlanView {
   sure: boolean;
   /** Auto is to fly it, and works out the way from where the ship is by now: there is nothing more to press. */
   asked: boolean;
+  /** The player can be shown how to fly it. */
+  guide: boolean;
 }
 
 export type AskView = SheetView | PlanView;
 
-export type StepAct = 'takeOver' | 'auto' | 'skip' | 'alone' | 'other' | 'drop' | 'never';
+export type StepAct = 'takeOver' | 'auto' | 'skip' | 'alone' | 'other' | 'drop' | 'never' | 'callOff';
 
 export interface StepView {
   tone: 'flies' | 'led' | 'yours' | 'done' | 'failed';

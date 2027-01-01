@@ -258,6 +258,7 @@ export async function gameDeps(page: HeadlessPage, defs: DefLibrary, query: stri
         link: linkEntry,
         platform: null,
         invitedBy: null,
+        opensAt: null,
         progress: () => ({ steps: progress.steps(), pictureFinal: !progress.active }),
         trouble: null,
         waiting: () => null,

@@ -139,6 +139,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
         manage({ kind: 'crew', crew: null, name: 'n' }, ['crew', 'name', 'invite']),
         manage({ kind: 'prepare', vehicle: 'meridian-lunar', site: 'ka-lae', pad: null, name: 'n', access: 'owner' }, ['vehicle', 'site', 'pad', 'name', 'access', 'load']),
         { name: 'goal', make: () => ({ type: 'goal', cmdId: ++id, ask: { kind: 'cancel', id: 'g' } }), fields: [['cmdId'], ['ask', 'id'], ['ask', 'kind']] },
+        { name: 'goal taken back', make: () => ({ type: 'goal', cmdId: ++id, ask: { kind: 'takeBack', cmdId: 1 } }), fields: [['ask', 'cmdId']] },
         { name: 'want', make: () => ({ type: 'want', docs: [{ kind: 'thing', id: 'c', revision: 0 }] }), fields: [['docs', 0, 'id'], ['docs', 0, 'kind'], ['docs', 0, 'revision']] },
         { name: 'away', make: () => ({ type: 'away', on: true }), fields: [['on']] },
         { name: 'view follow', make: () => ({ type: 'view', seq: ++id, view: { mode: 'follow', craft: 'c' } }), fields: [['seq'], ['view', 'mode'], ['view', 'craft']] },

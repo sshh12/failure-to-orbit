@@ -169,7 +169,9 @@ export interface GoalMessage {
   ask:
     | { kind: 'set'; id: GoalId | null; enter: EnterRequest | null; tasks: Task[]; after: GoalId[]; coast: 'soon' | 'live' }
     | { kind: 'preview'; enter: EnterRequest | null; tasks: Task[] }
-    | { kind: 'resume' | 'hold' | 'cancel'; id: GoalId };
+    | { kind: 'resume' | 'hold' | 'cancel'; id: GoalId }
+    /** What was asked for with that command of the same session is wanted no more: the ship goes on as if it had never been asked, also where the way had been found by then. */
+    | { kind: 'takeBack'; cmdId: number };
 }
 
 /** 22, up: documents the client does not have. */

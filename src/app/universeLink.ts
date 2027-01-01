@@ -29,11 +29,14 @@ import { otherGround } from '@/client/ground';
 import type { PlanningProvider } from '@/client/planning';
 import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, SeatResult, Store, Subscriptions, UniverseCommands } from '@/core/contracts/session';
+import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { flyableShips } from '@/core/crews';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
+import type { Vessel } from '@/sim/vessel';
 import type { FlightEnd, IdentityHost } from '@/shell';
 import { CALLSIGN_WORDS, callsignProblem, suggestCallsign } from './callsign';
 
@@ -76,6 +79,20 @@ export interface FlightParts {
   planner?(): PlanningProvider;
 }
 
+/** The ship the player sits in, with the craft of it they have the controls of: as the page flies it, at its tick. */
+export interface Aboard {
+  vessel: Vessel;
+  craft: CraftId;
+  env: VesselEnvironment;
+  tick: number;
+}
+
+/** Where the player is in the shared universe: in the seat of a craft, or (`vesselId` null) where their person is, at a place of this name. */
+export interface InUniverse {
+  vesselId: string | null;
+  name: string;
+}
+
 export interface UniverseLink {
   readonly stores: ClientStores;
   readonly universe: UniverseCommands;
@@ -90,10 +107,10 @@ export interface UniverseLink {
   flightReady(parts: FlightParts): Promise<void>;
   /** The live clock's time now, s since J2000, as the server last stated it: a whole tick, for a session starts at no other time; null before it has. */
   liveUt(): number | null;
-  /** The session that flies `vesselId`, once its island and the ground it asks for are here and it holds the pilot's seat; null while it is on its way. A seat that will never be is the flight's end. */
-  seatedIn(vesselId: string): FlightSession | null;
-  /** The player flies this craft from now (null: no longer); the link then watches over the flight. */
-  fly(craft: { vesselId: string; name: string } | null): void;
+  /** The session that flies `vesselId`, once its island is here, it holds the pilot's seat and has the ground to move on; null while it is on its way. A seat that will never be is the flight's end. `vesselId` null: that of a player who has come in, wherever they are. */
+  seatedIn(vesselId: string | null): FlightSession | null;
+  /** The player is in the universe from now (null: no longer); the link then watches over it. */
+  fly(into: InUniverse | null): void;
   /**
    * A frame of the session on its way to the pilot's seat, before it is drawn: a seat taken in a ship the page still
    * holds counts from a tick of its island, which has to be reached. The drawn session is the game's to advance.
@@ -104,6 +121,8 @@ export interface UniverseLink {
   /** Take the account back from the tab or device that flies it. */
   takeBack(): void;
   setHidden(hidden: boolean): void;
+  /** Null: they have no controls in hand. */
+  aboard(): Aboard | null;
   /** The network session itself; null while the page has no account, no server or nothing to fly with yet. */
   readonly session: NetSession | null;
   dispose(): void;
@@ -114,6 +133,8 @@ const PATIENCE_MS = 10_000;
 const RETRY_MS = 5_000;
 const RELOADED_FOR = 'fto.reloadedFor';
 
+/** What a flight that could not be taken up again was: a ship flew on without its pilot, somebody on foot left nothing behind. */
+const notBack = (into: InUniverse): FlightEnd['cause'] => (into.vesselId === null ? 'notLetIn' : 'sessionLost');
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
@@ -165,7 +186,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   /** The session the game draws, and sessions that ended while it did: their last picture stands until another one is drawn. */
   let drawn: FlightSession | null = null;
   const retired: NetSession[] = [];
-  let flying: { vesselId: string; name: string; token: string | null; checking: boolean } | null = null;
+  let flying: (InUniverse & { token: string | null; checking: boolean }) | null = null;
   /** The link was lost since the server's status was last read. */
   let away = false;
   /** The account between a browser and the page installed from it; null where they are one. */
@@ -386,9 +407,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       forgotten = true;
       close();
       if (flying) {
-        const { name } = flying;
+        const was = flying;
         flying = null;
-        o.onFlightEnd({ cause: 'sessionLost', craftName: name, reason: link.reason });
+        o.onFlightEnd({ cause: notBack(was), craftName: was.name, reason: link.reason });
       }
       o.reportError(`universe: ${link.reason ?? 'the server does not know this account'}`);
       say('online');
@@ -434,9 +455,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     const lost = (reason: string | null): void => {
       if (flying !== f) return;
       flying = null;
-      o.onFlightEnd({ cause: 'sessionLost', craftName: f.name, reason });
+      o.onFlightEnd({ cause: notBack(f), craftName: f.name, reason });
     };
-    on.universe.attach(f.vesselId).then(
+    // (This is said in the middle of the welcome: what is asked before its end has no number yet, and its answer finds nobody.)
+    const asked = Promise.resolve().then((): Promise<{ ok: true } | { ok: false; reason: string }> => (f.vesselId === null ? on.universe.enter({ kind: 'last' }) : on.universe.attach(f.vesselId)));
+    asked.then(
       (r) => {
         f.checking = false;
         if (!r.ok) lost(r.reason);
@@ -559,8 +582,10 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   };
   const orders: Orders = {
     goals: stores.goals,
+    plans: stores.plans,
     upNow: () => line?.orders.upNow() ?? null,
-    goal: async (ask) => live().orders.goal(ask),
+    goal: async (ask, found) => live().orders.goal(ask, found),
+    takeBack: async (found) => live().orders.takeBack(found),
     settle: async (settlement, op) => live().orders.settle(settlement, op),
   };
 
@@ -579,6 +604,14 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     get session() {
       return net;
+    },
+    aboard() {
+      if (net?.seatState.kind !== 'seated') return null;
+      const { island } = net;
+      const seat = island.seatOf(net.link.accountId);
+      const vessel = seat && island.member(seat.vesselId)?.vessel;
+      const env = seat && island.environmentOf(seat.vesselId);
+      return vessel && env && seat.craftId !== null && seat.profile !== null ? { vessel, craft: seat.craftId, env, tick: island.tick } : null;
     },
     async flightReady(parts) {
       const { NetSession: make } = await import('@/client/net/netSession');
@@ -603,18 +636,18 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     seatedIn(vesselId) {
       if (!net) return null;
       const s = net.seatState;
-      if (s.kind === 'seated' && s.vesselId === vesselId) {
+      if (vesselId === null ? s.kind === 'onFoot' || s.kind === 'seated' : s.kind === 'seated' && s.vesselId === vesselId) {
         // (Its first picture asks for the height under the craft: after a reload nothing of the body is in memory yet.)
-        if (net === drawn || net.terrainPending() === null) return net;
+        if (net === drawn || net.mayMove()) return net;
         const refusal = net.terrainRefusal();
         if (refusal && flying) {
           const { name } = flying;
           flying = null;
-          o.onFlightEnd({ cause: 'resumeRefused', craftName: name, reason: terrainRefusalText(refusal) });
+          o.onFlightEnd({ cause: vesselId === null ? 'notLetIn' : 'resumeRefused', craftName: name, reason: terrainRefusalText(refusal) });
         }
         return null;
       }
-      if ((s.kind === 'refused' || s.kind === 'gone') && s.vesselId === vesselId && flying && net !== drawn) {
+      if (vesselId !== null && (s.kind === 'refused' || s.kind === 'gone') && s.vesselId === vesselId && flying && net !== drawn) {
         const { name } = flying;
         flying = null;
         o.onFlightEnd({ cause: 'resumeRefused', craftName: name, reason: s.kind === 'gone' ? net.peek().mission.failureReason : 'The craft is no longer there to sit in.' });

@@ -8,7 +8,7 @@
  * between the program has arrived (`join`): it is told which ship and pad to load, and has the keys.
  */
 import type { UniverseRules } from '@/core/contracts/net';
-import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
+import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { flyableShips } from '@/core/crews';
@@ -17,14 +17,14 @@ import { keyCodesOf, keyHelpEntries } from '@/input/bindings';
 import { MENU_BINDINGS, TRANSIT_BINDINGS, type InputContextName } from '@/input/contexts';
 import { keyCap } from '@/input/labels';
 import { joinScheme } from '@/input/schemes';
-import { createShell, loadShellFonts, pageStorage, type BootStep, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession } from '@/shell';
+import { createShell, loadShellFonts, pageStorage, type BootStep, type ComesIn, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession } from '@/shell';
 import type { MenuFacts } from '@/shell/facts';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
 import type { ComeBack, FlightBefore } from '../comeBack';
 import { createCrewDesk, type CrewDesk } from '../crews';
 import { joinLink } from '../joinLink';
 import { createPendingSession, type PendingSession } from '../pendingSession';
-import { leaveSeat } from '../seatLeaving';
+import { joiningWords, leaveSeat } from '../seatLeaving';
 import { createSoundSettings, type SoundSettings } from '../sound';
 import type { UniverseLink, UniversePlatform } from '../universeLink';
 import { createWakeLock } from '../wakeLock';
@@ -55,13 +55,15 @@ export interface AskedLaunch {
   autopilot: boolean;
 }
 
-/** A ship taken up again: its seat, asked for already. */
-export interface AskedShip {
-  vesselId: string;
+/** A ship taken up again, or (`vesselId` null) somebody on their way in on foot: asked for already. */
+export interface AskedWay {
+  vesselId: string | null;
+  /** Where they come in: a place by its id; null: in the ship, or where they were. */
+  place: string | null;
   name: string | null;
-  seat: Promise<SeatResult>;
-  /** The server has given it. */
-  seated: boolean;
+  answer: Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** The server has let them in. */
+  there: boolean;
 }
 
 /** What the program does for the menu from the moment it is there. */
@@ -71,8 +73,10 @@ export interface MenuProgram {
   captured(): boolean;
   /** The craft and the pad the player is looking at: their data is asked for now. */
   focusMoved(vehicleId: string | null, siteId: string | null, padId: string | null): void;
-  /** The player has the seat of this craft of the shared universe. */
-  takeSeat(vesselId: string, name: string): void;
+  /** The player has the seat of this craft of the shared universe, or (null) is there on foot. */
+  takeSeat(vesselId: string | null, name: string): void;
+  /** The ground of this place is asked for now. */
+  goingTo(place: string): void;
   leaveSeat(): void;
   capabilities: ShellDeps['capabilities'];
 }
@@ -93,7 +97,7 @@ export interface Meanwhile {
   frame: FrameIntent | null;
   scrim: readonly ScrimRect[];
   launch: AskedLaunch | null;
-  ship: AskedShip | null;
+  way: AskedWay | null;
 }
 
 export interface MenuEntry {
@@ -111,8 +115,8 @@ export interface MenuEntry {
   readonly type: Promise<void>;
   /** The page is on its way to a newer version of itself: the browser's question before leaving is not asked. */
   readonly leaving: boolean;
-  /** A launch or a ship taken up waits for the scene. */
-  readonly waiting: 'launch' | 'ship' | null;
+  /** A launch, or the way to a ship or a place, waits for the scene. */
+  readonly waiting: 'launch' | 'way' | null;
   join(program: MenuProgram): void;
   enter(stage: MenuStage): Meanwhile;
   /** The shell's own step of a frame. From `join` on the program calls it. */
@@ -132,6 +136,8 @@ export interface MenuOptions {
   platform: ((reload: () => void) => UniversePlatform) | null;
   /** The callsign of the friend whose link opened the page. */
   invitedBy: string | null;
+  /** The place the link that opened the page names, by its id. */
+  opensAt: string | null;
   /** How far the program and the picture have come, for the title's status line. */
   progress(): { steps: readonly BootStep[]; pictureFinal: boolean };
   /** Why this device draws no picture; null: it does. */
@@ -186,6 +192,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
         ...universe,
         spawn: (...asked) => (trouble === null ? universe.spawn(...asked) : Promise.resolve({ ok: false, reason: trouble, alternative: null })),
         attach: (...asked) => (trouble === null ? universe.attach(...asked) : Promise.resolve({ ok: false, reason: trouble, alternative: null })),
+        enter: (...asked) => (trouble === null ? universe.enter(...asked) : Promise.resolve({ ok: false, reason: trouble, instead: null })),
         prepare: (...asked) => (trouble === null ? universe.prepare(...asked) : Promise.resolve({ ok: false, reason: trouble })),
       },
     };
@@ -201,46 +208,54 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   const sound = createSoundSettings(pageStorage(), o.silent);
   const settings: SettingsHost = { graphics: null, sound };
 
+  let disposed = false;
   let program: MenuProgram | null = null;
   let stage: MenuStage | null = null;
   let context: InputContextName = 'menu';
   const keepLit = createWakeLock();
-  const meanwhile: Meanwhile = { reduced: o.reducedMotion ?? false, frame: null, scrim: [], launch: null, ship: null };
+  const meanwhile: Meanwhile = { reduced: o.reducedMotion ?? false, frame: null, scrim: [], launch: null, way: null };
   const { capabilities } = facts;
   const report = (m: string): void => o.reportError(`menu: ${m}`);
   const universeOf = (l: AskedLaunch): UniverseCommands => (l.practice ? practice.universe : lobby.universe);
 
   const focusMoved = (vehicleId: string | null, siteId: string | null, padId: string | null): void => program?.focusMoved(vehicleId !== null && facts.library.shown.includes(vehicleId) ? vehicleId : null, siteId, padId);
   /** (The link asks for the seat again by itself when the server comes back as another: it is told whose it is at once.) */
-  const takeSeat = (vesselId: string, name: string): void => (program ? program.takeSeat(vesselId, name) : link?.fly({ vesselId, name }));
+  const takeSeat = (vesselId: string | null, name: string): void => (program ? program.takeSeat(vesselId, name) : link?.fly({ vesselId, name }));
   const letGo = (): void => (program ? program.leaveSeat() : link?.fly(null));
 
-  const takeUp = (vesselId: string): void => {
-    const name = [...flyableShips(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
-    const ship: AskedShip = { vesselId, name, seat: lobby.universe.attach(vesselId), seated: false };
-    meanwhile.ship = ship;
+  const setOut = (way: AskedWay): void => {
+    meanwhile.way = way;
     const refused = (reason: string): void => {
-      if (stage || meanwhile.ship !== ship) return;
-      meanwhile.ship = null;
-      shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
+      if (disposed || stage || meanwhile.way !== way) return;
+      meanwhile.way = null;
+      shell.flightEnded({ cause: way.vesselId === null ? 'notLetIn' : 'resumeRefused', craftName: way.name, reason });
     };
-    ship.seat.then(
+    way.answer.then(
       (r) => {
-        if (stage || meanwhile.ship !== ship) return;
+        if (stage || meanwhile.way !== way) return;
         if (r.ok) {
-          ship.seated = true;
-          takeSeat(vesselId, name ?? 'Your ship');
+          way.there = true;
+          takeSeat(way.vesselId, way.name ?? 'Your ship');
         } else refused(r.reason);
       },
       (e: unknown) => refused(e instanceof Error ? e.message : String(e)),
     );
   };
+  const takeUp = (vesselId: string): void => {
+    const name = [...flyableShips(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    setOut({ vesselId, place: null, name, answer: lobby.universe.attach(vesselId), there: false });
+  };
+  const comeIn = ({ place, name }: ComesIn): void => {
+    if (place !== null) program?.goingTo(place);
+    setOut({ vesselId: null, place, name, answer: lobby.universe.enter(place === null ? { kind: 'last' } : { kind: 'place', place }), there: false });
+  };
   const turnBack = (): void => {
-    const { launch, ship } = meanwhile;
-    if (!launch && !ship) return;
+    const { launch, way } = meanwhile;
+    if (!launch && !way) return;
     meanwhile.launch = null;
-    meanwhile.ship = null;
+    meanwhile.way = null;
     letGo();
+    if (way?.vesselId === null) void leaveSeat(lobby.universe, report);
     if (launch && launch.vesselId !== null) void leaveSeat(universeOf(launch), report);
   };
 
@@ -286,6 +301,9 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       case 'resume':
         takeUp(i.vesselId);
         return;
+      case 'comeIn':
+        comeIn(i);
+        return;
       case 'motion':
         meanwhile.reduced = i.reduced;
         return;
@@ -296,6 +314,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   };
 
   const crews = link ? createCrewDesk({ host: o.uiRoot, stores: link.stores, universe: link.universe, defs: facts.library, callsign: () => link.identity.callsign() }) : null;
+  // (A page that was loaded anew under a flight stands at the same address still: the flight goes first.)
+  const opensAt = link && o.opensAt !== null && o.comeBack.flight === null && facts.library.places[o.opensAt] !== undefined ? { place: o.opensAt, name: facts.library.places[o.opensAt]! } : null;
   const nothing = { vehicleId: null, siteId: null, padId: null };
   const shell: Shell = createShell({
     root: o.uiRoot,
@@ -314,6 +334,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     practice: seatsOf(practice),
     ...(link ? { friends: { join: o.invitedBy, link: (name: string) => joinLink(location, name), copy: (text: string) => navigator.clipboard.writeText(text) } } : {}),
     ...(crews ? { crews } : {}),
+    // (Who is on the way to a place sees no screen of the menu: nothing is read for one.)
+    ...(opensAt ? { opensAt, warmAhead: false } : {}),
     publishScrim(rects) {
       if (stage) stage.publishScrim(rects);
       else meanwhile.scrim = rects;
@@ -359,13 +381,15 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     } else if (main === 'deploy' || main === 'transit' || main === 'flight' || soughtFor > SHIP_SOUGHT_S) o.comeBack.taken();
     else if (lobby.stores.link.get().state === 'online') {
       soughtFor += realDt;
-      if (flyableShips(lobby.stores).some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
+      if (flight.vesselId === null) {
+        if (shell.comeIn({ place: null, name: flight.name })) o.comeBack.taken();
+      } else if (flyableShips(lobby.stores).some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
     }
   };
   const update = (realDt: number): void => {
-    const { launch, ship } = meanwhile;
-    if (!stage && (launch || ship)) {
-      const words = ship ? 'Joining your ship' : launch!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
+    const { launch, way } = meanwhile;
+    if (!stage && (launch || way)) {
+      const words = way ? joiningWords(way.vesselId) : launch!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
       shell.transitStatus(launch?.autopilot ? `${words} · The autopilot flies from the pad` : words, true);
     }
     shell.update(realDt);
@@ -374,7 +398,6 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     if (o.comeBack.flight !== null && trouble === null) takeUpAgain(o.comeBack.flight, realDt);
   };
 
-  let disposed = false;
   let last = performance.now();
   const tick = (now: number): void => {
     if (disposed || program) return;
@@ -398,17 +421,19 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       return leaving;
     },
     get waiting() {
-      return stage ? null : meanwhile.launch ? 'launch' : meanwhile.ship ? 'ship' : null;
+      return stage ? null : meanwhile.launch ? 'launch' : meanwhile.way ? 'way' : null;
     },
     join(p) {
       program = p;
       p.setContext(context);
-      const { launch, ship, frame } = meanwhile;
+      const { launch, way, frame } = meanwhile;
       if (launch) {
         focusMoved(launch.request.vehicleId, launch.request.site, launch.request.pad);
         if (launch.vesselId !== null && !launch.practice) p.takeSeat(launch.vesselId, launch.request.name);
       } else if (frame) focusMoved(frame.vehicleId, frame.siteId, frame.padId);
-      if (ship?.seated) p.takeSeat(ship.vesselId, ship.name ?? 'Your ship');
+      const place = way ? way.place : (opensAt?.place ?? null);
+      if (place !== null) p.goingTo(place);
+      if (way?.there) p.takeSeat(way.vesselId, way.name ?? 'Your ship');
     },
     enter(s) {
       stage = s;
@@ -418,13 +443,13 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     cannotDraw(why) {
       if (program) return false;
       trouble = why;
-      const { launch, ship } = meanwhile;
-      if (launch || ship) {
-        const craftName = ship?.name ?? launch?.request.name ?? null;
+      const { launch, way } = meanwhile;
+      if (launch || way) {
+        const craftName = way?.name ?? launch?.request.name ?? null;
         // (No session will come to answer it.)
         if (launch?.practice) void practice.universe.cancelSpawn();
         turnBack();
-        shell.flightEnded({ cause: 'resumeRefused', craftName, reason: why });
+        shell.flightEnded({ cause: way?.vesselId === null ? 'notLetIn' : 'resumeRefused', craftName, reason: why });
       }
       return true;
     },

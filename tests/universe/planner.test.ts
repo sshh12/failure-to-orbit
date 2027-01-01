@@ -331,6 +331,34 @@ describe('a wish that has no plan yet', () => {
     }
   });
 
+  it('leaves that goal done when it is taken back, before there is a way to it and after', async () => {
+    for (const found of [false, true]) {
+      const { u, cmd, goals, answers } = await asItEnds(HIGHER);
+      if (found) await answers(5);
+      expect(goals()).toMatchObject([{ tasks: [{ goal: found ? HIGHER : HOLDS }] }]);
+      u.ask(1, { kind: 'takeBack', cmdId: cmd });
+      await u.rig.run(0.1);
+      await answers(5);
+      await u.rig.run(4);
+      expect(goals()).toMatchObject([{ state: 'done', tasks: [{ goal: HOLDS }] }]);
+    }
+  });
+
+  it('is taken back alone: the one after it goes on, and when that cannot be the ship flies on as it did', async () => {
+    const FIRST = { ...EASY, pe: 400e3, ap: 400e3 };
+    for (const [after, flown] of [[HIGHER, HIGHER], [IMPOSSIBLE, FIRST]] as const) {
+      const { u, ship, goals, answers } = await under(FIRST);
+      const [first, second] = [u.sends(1, ship, EASY), u.sends(1, ship, after)];
+      await u.rig.run(0.1);
+      u.ask(1, { kind: 'takeBack', cmdId: first });
+      await u.rig.run(0.1);
+      await answers(5);
+      expect(u.told(1, first)).toMatchObject([{ ok: false }]);
+      expect(u.told(1, second)).toMatchObject([{ ok: after === HIGHER }]);
+      expect(goals()).toMatchObject([{ state: 'flying', tasks: [{ goal: flown }] }]);
+    }
+  });
+
   it('is for the task the goal is at when the plan comes', async () => {
     const { u, goals, answers, waiting } = await under(HOLDS, HIGHER);
     for (let i = 0; i < 40 && waiting.length === 0; i++) await u.rig.run(0.25);

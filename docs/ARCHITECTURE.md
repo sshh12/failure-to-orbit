@@ -11,7 +11,7 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 ## 1. What must always work
 
 1. Two browsers on different machines see each other's named ships launch, stage and orbit.
-2. A first-time player reaches orbit by following on-screen guidance, or by *Auto* (in practice a goal; on a server the climb to orbit until W2).
+2. A first-time player reaches orbit by following on-screen guidance, or by *Auto*, which flies the goal they pick.
 3. A reload, a lost connection and a server redeploy all give people back their ship, and later their place and their town (W2).
 4. A destroyed ship is one click away from another launch.
 5. A device that cannot draw the world says why; it still opens the menu.
@@ -168,8 +168,10 @@ input whose work is still to come have their bytes and answer "Not yet".
 is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
 thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`); in practice a worker of the page does the same (`src/app/planner`). That world, with the ways there, is made in one place for both (`src/plan/universe.ts`). A way on wheels holds its turns too, keeps to the right of a road and leads round whatever stands there; for people and for what moves, whoever drives looks out on the way. To look for one takes the time of many passes, so the thread does that itself and asks the shard only for the ground, a few ms at a time (`src/plan/routes.ts`). A plan is a list of
 **legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
-key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
-mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
+key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). The page asks
+both in the same words (`src/app/goalPorts.ts`) and shows only what it was told; nobody is led on a server yet. What a page has asked for is a command it can take back until it has heard
+the answer, and the ship is then at what it was at before. It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
+mission is a script of `bots/`; the engine knows neither. A launch that is given to Auto in the menu is still flown to orbit by the page's own ascent autopilot (`src/pilot`).
 
 ## 8. Whose it is
 
@@ -359,6 +361,16 @@ no simulation and no definitions: one signs in, sees ships, places and friends, 
 scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
 behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
 journey is loaded in the same way before one gets there (W5).
+
+**Nobody waits for the planet to move.** Round every pad and every place people come in at, the heights of the ground are a small pack of
+their own (`ground:<place>`, 35 to 65 kB) from the page's own server. `src/terrain/region.ts` lays them over the height authority of a page
+that a server tells where it stands: a seat, or somebody on foot, waits for that pack alone, and the tiles take over when they are in. It is
+believed as far from the middle as the bake found it to be the ground itself, to 5 cm (120 to 400 m round a pad, 16 to 50 m on open ground), and
+over the deep sea; further out one waits for tiles, and somebody on foot is where the server has them. Practice, where the page decides itself, has the
+tiles alone. Nor does anybody wait for the picture: who has pressed is in after a moment, and the planet is drawn when its files come.
+
+`/?at=<place>` opens the game for a place: the first press on the title leads there. `UniverseCommands.enter` carries somebody in on foot, and
+a page whose session ended asks to be let in where they were (`{kind: 'last'}`).
 
 ## 14. Tests
 

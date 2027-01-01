@@ -21,7 +21,7 @@ import { presentableVehicles } from '@/core/access/presentable';
 import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
 import type { PadClass, UniverseRules } from '@/core/contracts/net';
 import type { CameraState } from '@/core/contracts/render';
-import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
+import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { BodySnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
@@ -62,15 +62,15 @@ import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects } from '@/render/core/post/scrim';
 import type { PictureRenderer } from './picture';
 import { presentationVessel } from '@/session';
-import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession } from '@/shell';
+import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type ComesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
-import { isThere, leaveSeat, seatToLeave } from './seatLeaving';
+import { isThere, joiningWords, leaveSeat, seatToLeave } from './seatLeaving';
 import { isMissionScenario } from './settings';
-import type { MenuEntry } from './start/menuEntry';
+import type { AskedWay, MenuEntry } from './start/menuEntry';
 
 const DEG = Math.PI / 180;
 /** Seconds the stage pieces of the turntable's craft take to draw apart or to close (the Hangar's stage view). */
@@ -149,9 +149,9 @@ export interface MenuDeps {
   /** The menu as it stands: its shell, and the universes the player chooses in. */
   entry: MenuEntry;
   /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
-  takeSeat(vesselId: string, name: string): void;
+  takeSeat(vesselId: string | null, name: string): void;
   /** True once the picture is that session's, with the pilot in this craft. */
-  seated(vesselId: string): boolean;
+  seated(vesselId: string | null): boolean;
   /** The camera is back at the menu: the page's own scene is shown again. */
   leaveSeat(): void;
   /** The height authority, once it exists (null before: a pad's height is then the site file's, or 0). */
@@ -167,6 +167,8 @@ export interface MenuDeps {
    * ground, structures and maps, the craft's).
    */
   transitBegins?(request: SpawnRequest): void;
+  /** Somebody is on their way in at this place. */
+  goingTo?(place: string): void;
   /**
    * THE SHELL'S FOCUS MOVED (every `frame` intent: the craft, the site and the pad its screen is about - the craft
    * "Choose a craft" opens on or the player moves to, the pad "Choose a pad" recommends or the player picks): their
@@ -303,7 +305,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /** The universe of the seat the transit goes to or the flight is in. */
   let seatIn: ShellSession = lobby;
   /** A ship whose seat is taken and whose session is not in the picture yet. */
-  let resuming: string | null = null;
+  let resuming: AskedWay | null = null;
 
   /** The snapshot of the frame on screen (`frame()` is given it); null until the first frame. */
   let snap: SimSnapshot | null = null;
@@ -847,32 +849,39 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // rule a transit turned round follows too).
     if (snap && isThere(snap)) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
   };
-  /** A resume: the seat is taken (`asked`: it has been asked for already), then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
-  const resume = (vesselId: string, asked: Promise<SeatResult> | null = null): void => {
+  /** Back to a ship, or into the world on foot: it has been asked for; once its session is in the picture the view flies to wherever that is and the flight's rigs have it. */
+  const setOut = (way: AskedWay): void => {
     // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
     settleGlide();
     seatIn = lobby;
-    const name = [...flyableShips(seatIn.stores), ...(seatIn.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
       resuming = null;
-      shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
+      shell.flightEnded({ cause: way.vesselId === null ? 'notLetIn' : 'resumeRefused', craftName: way.name, reason });
     };
-    resuming = vesselId;
-    (asked ?? seatIn.universe.attach(vesselId)).then(
+    resuming = way;
+    way.answer.then(
       (r) => {
-        if (resuming !== vesselId) return;
+        if (resuming !== way) return;
         if (!r.ok) refused(r.reason);
         else {
-          acknowledged.push(vesselId);
-          deps.takeSeat(vesselId, name ?? 'Your ship');
+          if (way.vesselId !== null) acknowledged.push(way.vesselId);
+          deps.takeSeat(way.vesselId, way.name ?? 'Your ship');
         }
       },
       (e: unknown) => refused(e instanceof Error ? e.message : String(e)),
     );
   };
-  const resumed = (vesselId: string): void => {
+  const resume = (vesselId: string): void => {
+    const name = [...flyableShips(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    setOut({ vesselId, place: null, name, answer: lobby.universe.attach(vesselId), there: false });
+  };
+  const comeIn = ({ place, name }: ComesIn): void => {
+    if (place !== null) deps.goingTo?.(place);
+    setOut({ vesselId: null, place, name, answer: lobby.universe.enter(place === null ? { kind: 'last' } : { kind: 'place', place }), there: false });
+  };
+  const arrived = (way: AskedWay): void => {
     resuming = null;
-    flown = vesselId;
+    flown = way.vesselId;
     owns = false;
     deps.handOver(cameraState(), reduced ? 0 : RESUME_BLEND_S, () => shell.handOver(), null, 'chase');
   };
@@ -952,8 +961,11 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           startGlide(() => deps.leaveSeat());
           if (held !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
         } else if (resuming !== null) {
+          const onFoot = resuming.vesselId === null;
           resuming = null;
           deps.leaveSeat();
+          // (Nobody is left standing there; a ship's seat waits for the account as before.)
+          if (onFoot) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
         }
         return;
       case 'autopilot':
@@ -964,6 +976,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         return;
       case 'resume':
         resume(i.vesselId);
+        return;
+      case 'comeIn':
+        comeIn(i);
         return;
       case 'turntable':
         turntable.yaw += i.turn * (Math.PI / 6);
@@ -986,6 +1001,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     captured: () => input.fullscreen,
     focusMoved: (vehicleId, siteId, padId) => deps.focusMoved?.(vehicleId, siteId, padId),
     takeSeat: (vesselId, name) => deps.takeSeat(vesselId, name),
+    goingTo: (place) => deps.goingTo?.(place),
     leaveSeat: () => deps.leaveSeat(),
     capabilities,
   });
@@ -1015,7 +1031,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       startTransit(request, startView);
       Object.assign(transit!, { acknowledged: vesselId !== null, vesselId, autopilot });
       if (vesselId !== null) acknowledged.push(vesselId);
-    } else if (due.ship) resume(due.ship.vesselId, due.ship.seat);
+    } else if (due.way) setOut(due.way);
   };
 
   const leftTitle = (): boolean => !['boot', 'gate', 'title'].includes(shell.machine.state().main);
@@ -1337,10 +1353,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       }
       // The turntable turns by itself, but for players who asked for less motion.
       if (hero.subject === 'turntable' && !reduced) turntable.drift += realDt * 3 * DEG;
-      if (resuming !== null && deps.seated(resuming)) resumed(resuming);
+      if (resuming !== null && deps.seated(resuming.vesselId)) arrived(resuming);
       else if (transit) transitFrame(transit, realDt, frameMs);
       else {
-        if (resuming !== null) shell.transitStatus('Joining your ship', true);
+        if (resuming !== null) shell.transitStatus(joiningWords(resuming.vesselId), true);
         menuFrame(realDt);
       }
       return owns ? cameraState() : null;
