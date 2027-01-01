@@ -61,7 +61,7 @@ export const TOUCH_CSS = /* css */ `
 /* ------------------------------------------------------------ dial: the instrument itself is drawn by the HUD */
 .g-c.dial { background: none; border-color: transparent; }
 .g-c.dial.held { border-color: ${UI_COLORS.accent}; background: none; }
-.g-c.dial .g-w { display: none; }
+.g-c.dial svg, .g-c.dial .g-w { display: none; }
 /* The strip is the HUD's; this is its place while there is no HUD. */
 .g-c.strip { background: none; border-color: transparent; }
 .g-c.strip svg, .g-c.strip .g-w { display: none; }
