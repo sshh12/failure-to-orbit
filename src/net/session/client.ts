@@ -543,6 +543,8 @@ export class ClientSession {
     this.rates = m.rates;
     this.attempt = 0;
     this.lostAt = null;
+    // (Whoever waited for it behind another page has the time to come back to it.)
+    if (this.queues()) this.needed();
     this.admissionQueue = null;
     this.refusal = null;
     this.nextCandidate = false;

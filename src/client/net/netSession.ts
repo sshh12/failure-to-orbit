@@ -2196,6 +2196,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       return;
     }
     if (this.client.phase !== 'online' || this.replica.islandNumber === null) return;
+    if ((this.clockNow()?.rate ?? 0) > PHYSICS_WARP_RATE) {
+      // (On rails the ship is in no island: the one that comes when the warp ends serves every need.)
+      this.resyncStanding = this.resyncKept = null;
+      return;
+    }
     const s = this.resyncStanding;
     if (s !== null) {
       if (this.scheduler.now() < s.deadlineMs) return;
