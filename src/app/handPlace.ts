@@ -6,6 +6,7 @@
 import type { ControlProfile, Driver } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
+import { looksOn } from '@/camera';
 import { numberedProfiles, personRulesOf, profileOf } from '@/core/defs/controls';
 import { ACTIONS, isFlown, LEVER_STEPS } from '@/input';
 import type { Condition, HandPerson, HandPlace } from '@/input/hands';
@@ -14,6 +15,7 @@ import { joinScheme, type Scheme } from '@/input/schemes';
 /** What a craft is flown by whose snapshot states no station. */
 const CRAFT_PROFILE = 'rocket';
 const COMMON = 'common';
+const WATCHER = 'observer';
 
 export type SeatKind =
   /** A craft is flown by the page's own commands. */
@@ -22,6 +24,8 @@ export type SeatKind =
   | 'station'
   /** On their feet, or riding along without anything in the hands. */
   | 'body'
+  /** Nobody: a camera that only looks on. */
+  | 'watcher'
   /** Nowhere: the picture, the map and the clock are all there is. */
   | 'none';
 
@@ -48,8 +52,12 @@ export interface HandPlaces {
   numberOf(profile: ControlProfile): number;
 }
 
+/** What only a camera that flies by itself does (lookingOn.ts). */
+const CAMERA: ReadonlySet<string> = new Set(['view.focus', 'view.follow', 'view.keep', 'view.back']);
+
 /** Something answers an act at a place: the page, the ship that is flown, or what is sat in. */
 export function answers(seat: Seat | null, act: string): boolean {
+  if (seat?.kind === 'watcher' && CAMERA.has(act)) return true;
   if (seat === null || seat.kind === 'craft' || act === 'use' || /^(view|time)\./.test(act)) return act in ACTIONS || act === 'ring:holdMode';
   if (act.startsWith('set:')) return true;
   const action = seat.place.profile?.actions.find((a) => a.id === act);
@@ -102,6 +110,7 @@ export function createHandPlaces(defs: DefLibrary): HandPlaces {
     craft: schemeOf(craft.scheme),
     numberOf: (profile) => numbered.indexOf(profile),
     at(s, now) {
+      if (looksOn(s)) return { kind: 'watcher', person: null, place: { number: numberFor('looking on'), profile: null, scheme: schemeOf(WATCHER), values: [], drivers: [], level: '', atRest: false, has: new Set() } };
       const station = s.viewer?.station ?? null;
       const person = s.viewer?.person ?? null;
       if (!now.idle && station !== null) {

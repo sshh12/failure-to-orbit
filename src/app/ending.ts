@@ -13,6 +13,8 @@ import type { GameCore, GameScene } from './gamePart';
 export function createEnding(deps: GameCore['deps'], game: () => GameCore, scene: () => GameScene): Pick<GameCore, 'flightNow' | 'fail'> {
   const flightNow = (): FlightBefore => {
     const g = game();
+    // (Whoever only looked on left nothing that goes on without them.)
+    if (g.seat?.watches) return null;
     if (!g.up) return g.seat;
     const { sim, home, snapshot } = scene();
     const s = snapshot();

@@ -1,6 +1,6 @@
 /**
- * Public API of src/camera: the rigs of flight (cockpit, chase, port, map), of people (walk, follow, station), the view manager with blended
- * switching, LOD observers and the audio listener.
+ * Public API of src/camera: the rigs of flight (cockpit, chase, port, map), of people (walk, follow, station) and of whoever
+ * only looks on (free, orbit), the view manager with blended switching, LOD observers and the audio listener.
  *  */
 export { followedVessel, lookRotation, smoothBlend, vesselComRoot, viewForward, viewUp, type FlightCameraRig } from './cameraMath';
 export { COCKPIT_REST_PITCH, cockpitDefaultSeatId, cockpitHost, cockpitSeatOrder, createCockpitRig, findCockpitSeat, resolveSeatPose, type CockpitHost, type CockpitRig, type CockpitRigOptions, type CockpitSeat, type SeatPose } from './cockpitRig';
@@ -65,6 +65,9 @@ export { FRAME_FACTOR, mapFraming, MIN_REACH_RADII, ORBIT_VIEW_ELEVATION, type M
 export { createFollowRig, createWalkRig, HEAD_SHARE, type FollowRigOptions, type FootRigOptions, type WalkRigOptions } from './walkRig';
 export { DECK_SHARE } from './onFoot';
 export { createStationRig, type StationRigOptions } from './stationRig';
+export { sightOf, sightsIn, type Aim, type Sight } from './aims';
+export { createFreeRig, looksOn, type FreeRig, type FreeRigOptions } from './freeRig';
+export { createOrbitRig, type OrbitRig, type OrbitRigOptions } from './orbitRig';
 export { createPortRig, portPose, type PortPose } from './portRig';
 export { createViewManager, VIEW_BLEND_SECONDS, type ViewFrame, type ViewManager, type ViewManagerOptions } from './viewManager';
 export { buildAudioListener, buildLodObservers, OBSERVER_CAMERA_RANGE, OBSERVER_FOOTPRINT_MARGIN, OBSERVER_SURFACE_DISTANCE, pressureAtCamera, vesselGroundObserver, type AirOfBody } from './listener';

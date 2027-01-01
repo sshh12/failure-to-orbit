@@ -1,6 +1,6 @@
-/** What a person reads of themselves: the air and the push left in their pack, the room they are in, what they hold still to. */
+/** What a person reads of themselves: the air and the push left in their pack, the room they are in, what they hold still to. And what a camera reads that flies by itself. */
 import { personRulesOf } from '@/core/defs/controls';
-import { formatNumber, NBSP } from '../../format';
+import { formatAltitude, formatNumber, formatSpeed, NBSP } from '../../format';
 import { leftText } from './left';
 import type { Instrument, InstrumentContext } from '../registry';
 
@@ -38,10 +38,12 @@ export const BODY_INSTRUMENTS: readonly Instrument[] = [
     id: 'place',
     label: 'In',
     read(c) {
-      const p = person(c);
+      const p = person(c) ?? c.camera;
       return p ? { value: p.zone ? words(p.zone) : 'Outside' } : null;
     },
   },
+  { id: 'viewSpeed', label: 'Speed', read: (c) => (c.camera ? { value: formatSpeed(c.camera.speed) } : null) },
+  { id: 'viewHeight', label: 'Height', read: (c) => (c.camera ? { value: formatAltitude(c.camera.height) } : null) },
   {
     id: 'relative',
     label: 'Holding to',

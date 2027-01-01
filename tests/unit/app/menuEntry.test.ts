@@ -5,6 +5,8 @@ import { openMenu, type MenuEntry, type MenuOptions, type MenuProgram, type Menu
 import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import { memoryStorage, pageCookie } from '@/client/identity';
 import { DEFAULT_UNIVERSE_RULES, type ShipRecord } from '@/core/contracts/net';
+import type { SimSnapshot } from '@/core/contracts/sim';
+import { createFakeSim } from '@/core/fakes/fakeSim';
 import type { MenuFacts } from '@/shell/facts';
 import { menuFacts } from '../../../tools/server/menuFacts';
 import { TICKET_LIFE_S } from '../../../server/gate/identity';
@@ -264,7 +266,7 @@ async function toThePad(): Promise<void> {
 
 describe('the menu while the game is still loading', { timeout: 60_000 }, () => {
   /** A program that keeps what it is told, and a scene. */
-  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
+  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), watch: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
   const scene = () => ({ snapshot: () => null, heroShown: () => ({ subject: 'earth', vehicleId: null, siteId: null, padId: null, arriving: null }) as const, project: () => null, projectGeo: () => null, publishScrim: vi.fn(), intent: vi.fn() }) satisfies MenuStage;
 
   it('holds the pad of a launch at once, and hands the scene the craft that stands on it', async () => {
@@ -284,6 +286,82 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     const { launch } = menu.enter(scene());
     expect(launch).toMatchObject({ vesselId: mine.vesselId, practice: false });
     expect(menu.waiting).toBeNull();
+  });
+
+  /** A browser whose server lists its universe. */
+  const listed: MenuOptions['platform'] = (reload) => {
+    const platform = rigPlatform(world, service, null, memoryStorage(), reload);
+    const universe = { id: 'live', name: 'Live', kind: 'public', region: 'here', rttMs: null, online: 1, softCap: 20, flying: 0, shipsSaved: 0, stations: 0, liveTick: 1, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: 1, timeModelSummary: '', status: 'open', position: null, etaSeconds: null };
+    return {
+      ...platform,
+      async fetch(url, init) {
+        const res = await platform.fetch(url, init);
+        return url.endsWith('/live.json') ? { ...res, json: async () => ({ ...((await res.json()) as object), lobbies: [universe] }) } : res;
+      },
+    };
+  };
+
+  it('a player who only looks around is on a line that only watches, and the program is told what from until they turn back', async () => {
+    const menu = await open({ trouble: null, platform: listed });
+    await signIn(menu, 'heron-1');
+    page.key('Enter');
+    await reads('Look around');
+    page.press('look-around');
+    await until(world, () => menu.waiting === 'way', 5, { each: () => page.frame(33) });
+    await reads('Opening the view');
+    const online = (): boolean => menu.lobby.stores.link.get().state === 'online';
+    const { stats } = world.server.gateway!;
+    await until(world, () => online() && stats.watching === 1, 10, { each: () => page.frame(33) });
+
+    const game = program();
+    menu.join(game);
+    expect(game.watch).toHaveBeenCalledWith({ site: site().id, pad: site().pads[0]!.id }, site().name);
+    expect(game.takeSeat).not.toHaveBeenCalled();
+    for (let t = 0; t < 30 && !page.text().includes('Back to the menu'); t += 0.1) menu.update(0.1);
+    page.key('Escape');
+    for (let i = 0; i < 90; i++) menu.update(0.033);
+    expect(menu.waiting).toBeNull();
+    expect(game.leaveSeat).toHaveBeenCalled();
+  });
+
+  it('the menu over the picture tells whoever only looks on that they do, and speaks of no craft of theirs', async () => {
+    const menu = await open({ trouble: null, platform: listed });
+    await signIn(menu, 'heron-1');
+    page.key('Enter');
+    await reads('Look around');
+    page.press('look-around');
+    await until(world, () => menu.waiting === 'way' && page.text().includes('Opening the view'), 5, { each: () => page.frame(33) });
+    const shown = createFakeSim(world.defs, { scene: 'pad' }).snapshot();
+    const eye = { p: { x: 0, y: 0, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 } };
+    const watched: SimSnapshot = { ...shown, activeVesselId: null, vessels: [], viewer: { mode: 'free', frame: { kind: 'body', body: 'earth' }, eye, eyeRoot: eye, personId: null, station: null, offers: [], person: null, next: null } };
+    menu.join(program());
+    menu.enter({ ...scene(), snapshot: () => watched });
+    menu.shell.handOver();
+    menu.shell.openFlightMenu();
+    menu.update(0.1);
+    await reads('You are only looking on', 'Back to the view', 'Back to the menu', 'If you leave now Nothing changes: you are not there yourself.');
+    expect(page.text()).not.toMatch(/your craft|the flight/i);
+  });
+
+  it('a player who turns back before the program is there is a pilot again, and one whose device draws nothing is told so', async () => {
+    const menu = await open({ trouble: null, platform: listed });
+    await signIn(menu, 'heron-1');
+    page.key('Enter');
+    await reads('Look around');
+    page.press('look-around');
+    const online = (): boolean => menu.lobby.stores.link.get().state === 'online';
+    const { stats } = world.server.gateway!;
+    await until(world, () => online() && stats.watching === 1 && page.text().includes('Back to the menu'), 10, { each: () => page.frame(100) });
+    page.key('Escape');
+    await until(world, () => menu.waiting === null && online() && stats.watching === 0, 10, { each: () => page.frame(33) });
+    expect(menu.link!.identity.callsign()).toBe('HERON-1');
+
+    expect(menu.cannotDraw(TROUBLE)).toBe(true);
+    await reads('Look around');
+    page.press('look-around');
+    await reads(TROUBLE);
+    expect(menu.waiting).toBeNull();
+    expect(stats.watching).toBe(0);
   });
 
   it('gives the pad back when the player turns round before the scene is there', async () => {

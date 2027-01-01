@@ -15,6 +15,8 @@ import { profileOf } from '@/core/defs/controls';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createInputSystem } from '@/input';
+import { WATCH_RATES } from '@/client/net';
+import type { WatchedFrom } from '@/shell';
 import type { DockingCardView } from '@/ui';
 import { WorldRoster } from '@/sim/world/roster';
 import { Feet, groundOf, themselves } from '../../net/client/harness/feet';
@@ -25,6 +27,7 @@ import { openPage, type HeadlessPage } from '../../support/headlessPage';
 import type { HostImpl } from '@/universe/host';
 import { walksIn } from '@/universe/host/inputs';
 import { LEVEL, yard } from '../../universe/yard';
+import { menuCamera } from '../camera/onlook';
 import { EGRET, meet, portState, waits, type Friend } from '../client/meetScene';
 
 let fleet: DefLibrary;
@@ -57,7 +60,7 @@ class AtTheKeys {
   constructor(
     readonly world: World<ShardRig>,
     readonly bot: Bot,
-    { defs: known = defs, callsign = null, led = null, byHand = false }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null; byHand?: boolean } = {},
+    { defs: known = defs, callsign = null, led = null, byHand = false, watches }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null; byHand?: boolean; watches?: WatchedFrom } = {},
   ) {
     const { session } = bot;
     this.shown = bot.last!;
@@ -65,7 +68,7 @@ class AtTheKeys {
     const places = createHandPlaces(known);
     const canvas = this.page.canvas as unknown as HTMLCanvasElement;
     this.input = createInputSystem(canvas, { scheme: places.craft });
-    const link = callsign === null ? null : new Proxy(session, { get: (at, name) => (name === 'identity' ? { callsign: () => callsign } : ((it: unknown) => (typeof it === 'function' ? it.bind(at) : it))(Reflect.get(at, name, at))) });
+    const link = callsign === null ? null : new Proxy(session, { get: (at, name) => (name === 'identity' ? { callsign: () => callsign } : name === 'session' ? at : ((it: unknown) => (typeof it === 'function' ? it.bind(at) : it))(Reflect.get(at, name, at))) });
     const sim = new Proxy(session, {
       get: (at, name) => {
         if (name === 'active') return at;
@@ -77,6 +80,7 @@ class AtTheKeys {
     const scene = {
       deps: { canvas, uiRoot: this.page.uiRoot, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false } },
       input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: null, view: null, paused: false, deterministic: false, frames: 0,
+      seat: watches ? { vesselId: null, name: 'the pad', watches } : null,
       timings: { mark: () => undefined },
       notify: (m: string) => void this.notes.push(m),
       snapshot: () => this.shown,
@@ -531,4 +535,42 @@ it.each(['keys', 'pad', 'thumb'])('the lever in the hand goes down when the plan
   if (device === 'thumb') g.fingers.up(2);
   await pull();
   expect(hand()).toBeCloseTo(first, 1);
+}, 120_000);
+
+it('by thumb: whoever only looks on flies a camera from the pad, and has no hand in anything', async () => {
+  const world = await World.on({ scenario: 'qa-leo', defs: fleet, heights: { earth: LEVEL } }, makeShardRig);
+  await world.server.start();
+  world.botOptions = () => ({ rates: WATCH_RATES });
+  const bot = world.addBot('eve', lineOf('rtt50'));
+  await world.run(2);
+  const g = (open = new AtTheKeys(world, bot, { defs: fleet, callsign: 'eve', byHand: true, watches: { site: 'ka-lae', pad: 'lc-1' } }));
+  const { person, fingers } = g;
+  let arrived = false;
+  const earth = g.shown.bodies.find((b) => b.id === 'earth')!.rRoot;
+  person.handOver(menuCamera({ ...earth, x: earth.x + 9e6 }, quat.fromTo(v3.unitZ(), v3.unitX())), 3, () => (arrived = true), 'chase');
+  await world.run(4);
+  expect(arrived).toBe(true);
+  expect([person.seat!.kind, person.views.mode, person.lookingOn.reading.speed]).toEqual(['watcher', 'free', expect.closeTo(0, 1)]);
+  const pad = person.lookingOn.reading.height;
+  expect(pad).toBeLessThan(200);
+  expect([g.says('stick'), g.says('lever'), g.says('c'), g.says('use'), g.says('auto')]).toEqual(['Fly', 'Speed', 'Up', 'Focus', 'Follow']);
+
+  const from = v3.sub(person.views.camera!.positionRoot, earth);
+  fingers.down(1, 'c');
+  await world.run(3);
+  expect(person.lookingOn.reading.speed).toBeGreaterThan(30);
+  fingers.up(1);
+  fingers.down(2, 'stick').by(2, 0, -50);
+  await world.run(3);
+  fingers.up(2);
+  await world.run(1);
+  expect(person.lookingOn.reading.speed).toBeCloseTo(0, 1);
+  expect(person.lookingOn.reading.height).toBeGreaterThan(pad + 50);
+  expect(v3.dist(v3.sub(person.views.camera!.positionRoot, earth), from)).toBeGreaterThan(200);
+
+  // Her ground is still held, and of a pilot there is nothing.
+  expect(bot.session.whereabouts()).toMatchObject({ bodyId: 'earth' });
+  expect(g.sent.filter((c) => c !== null)).toEqual([]);
+  expect([world.server.u.pilots.size, world.server.host.islands.size]).toEqual([0, 0]);
+  expect(g.notes).toEqual([]);
 }, 120_000);

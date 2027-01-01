@@ -50,9 +50,7 @@ const ARM: Record<string, Arm> = {
       { id: 'drogues+3s', trigger: { event: 'chuteDeployed', active: true, match: { mode: 'drogue' } }, seconds: 3 },
       { id: 'mains', trigger: { event: 'chuteDeployed', active: true, match: { mode: 'main' } } },
       { id: 'mains+8s', trigger: { event: 'chuteDeployed', active: true, match: { mode: 'main' } }, seconds: 8 },
-      // (qa-entry-day comes down on land - its first flight on 2e0ecfc5's pages read "Altitude · radar · landed": no
-      // splash. The splash is the `splash` arm's.)
-      { id: 'touchdown+1s', trigger: { event: 'touchdown', active: true }, seconds: 1 },
+      // (It comes down on high land, harder than its crew can take: the way to the ground is the other arms'.)
     ],
   },
   splash: {

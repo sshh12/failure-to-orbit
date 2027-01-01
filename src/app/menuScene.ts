@@ -62,7 +62,7 @@ import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects } from '@/render/core/post/scrim';
 import type { PictureRenderer } from './picture';
 import { presentationVessel } from '@/session';
-import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type ComesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession } from '@/shell';
+import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type ComesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession, type WatchedFrom } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
@@ -150,6 +150,8 @@ export interface MenuDeps {
   entry: MenuEntry;
   /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
   takeSeat(vesselId: string | null, name: string): void;
+  /** The player only looks on, from there. */
+  watch(from: WatchedFrom, name: string): void;
   /** True once the picture is that session's, with the pilot in this craft. */
   seated(vesselId: string | null): boolean;
   /** The camera is back at the menu: the page's own scene is shown again. */
@@ -863,6 +865,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       (r) => {
         if (resuming !== way) return;
         if (!r.ok) refused(r.reason);
+        else if (way.watches) deps.watch(way.watches, way.name ?? '');
         else {
           if (way.vesselId !== null) acknowledged.push(way.vesselId);
           deps.takeSeat(way.vesselId, way.name ?? 'Your ship');
@@ -961,7 +964,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           startGlide(() => deps.leaveSeat());
           if (held !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
         } else if (resuming !== null) {
-          const onFoot = resuming.vesselId === null;
+          const onFoot = resuming.vesselId === null && !resuming.watches;
           resuming = null;
           deps.leaveSeat();
           // (Nobody is left standing there; a ship's seat waits for the account as before.)
@@ -980,6 +983,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       case 'comeIn':
         comeIn(i);
         return;
+      case 'watch':
+        // (Nothing is asked of the server for it but another line.)
+        setOut({ vesselId: null, place: null, name: i.name, answer: Promise.resolve({ ok: true }), there: false, watches: i.from });
+        return;
       case 'turntable':
         turntable.yaw += i.turn * (Math.PI / 6);
         turntable.zoom = Math.min(2.5, Math.max(0.45, turntable.zoom * 0.8 ** i.zoom));
@@ -988,7 +995,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         reduced = i.reduced;
         return;
       default:
-        // 'context' and 'capture' are the entry's; 'watchPad' and 'trackShip': this page has no spectate view (`ShellDeps.spectate` is absent, so the menu offers neither).
+        // 'context' and 'capture' are the entry's.
         return;
     }
   };
@@ -1001,6 +1008,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     captured: () => input.fullscreen,
     focusMoved: (vehicleId, siteId, padId) => deps.focusMoved?.(vehicleId, siteId, padId),
     takeSeat: (vesselId, name) => deps.takeSeat(vesselId, name),
+    watch: (from, name) => deps.watch(from, name),
     goingTo: (place) => deps.goingTo?.(place),
     leaveSeat: () => deps.leaveSeat(),
     capabilities,
@@ -1356,7 +1364,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (resuming !== null && deps.seated(resuming.vesselId)) arrived(resuming);
       else if (transit) transitFrame(transit, realDt, frameMs);
       else {
-        if (resuming !== null) shell.transitStatus(joiningWords(resuming.vesselId), true);
+        if (resuming !== null) shell.transitStatus(joiningWords(resuming.vesselId, resuming.watches !== undefined), true);
         menuFrame(realDt);
       }
       return owns ? cameraState() : null;

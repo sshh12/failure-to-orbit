@@ -245,7 +245,8 @@ server's clock, so that all of it lies between two samples. When the craft it fo
 the wreck and whoever flew beside it are still there. So does the view of a pilot whose own ship ended, for some minutes or until they
 leave. A session is a watcher's when its link asks for `WATCH_RATES`; `SimSnapshot.viewer` says from where it looks, and of a player where they
 stand or sit and what their hands do. The page's link turns to watching and back (`UniverseLink.watch`, `takeBack`), also after another
-device took the account over; nothing on the page asks for it yet (W3). Each session has a budget of bytes; when it is short, what is far
+device took the account over; the menu asks for it, and `src/app/lookingOn.ts` flies the camera. No island holds the ground for a watcher, so the
+session does: of any body they come near. Each session has a budget of bytes; when it is short, what is far
 waits. A device says what it wants to be sent (`src/client/link/rates.ts`) and the server keeps to it within the rules: one that asks for
 less than they allow gets no more in any ten seconds, except the islands it is sent whole and the records of a wreck that cannot wait. Each
 part of what a session is told is a file of `server/shard/out`.
