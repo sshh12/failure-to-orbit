@@ -247,7 +247,7 @@ export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions 
       // it stands first.
       if ((host.u.islands.get(h.id)?.tick ?? h.island.tick) < h.island.tick) reportIsland(host, h);
       host.u.holder.fallBehind(h.id, Math.min(dilationOf(asked, h.island.tick - from), 1 - Number.EPSILON), 'overload', epochOf(host, h.id));
-      if (plan.overBudget) keepOut(host, h);
+      if (plan.overBudget && !slower) keepOut(host, h);
     } else if (!short && h.behind && onTime) {
       h.behind = false;
       // (As at the fall: its clock runs again from where it stands, not from its last report.)
