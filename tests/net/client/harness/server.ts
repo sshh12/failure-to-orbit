@@ -33,6 +33,7 @@ import { MemoryStorage } from '@/universe/memory';
 import { carriedByInput, clockMessageOf, commandResultOf, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/messages';
 import { Universe } from '@/universe/universe';
 import { OutcomeLog, ServerTicks, type ServerTick } from './compare';
+import { goesOn } from './record';
 
 export interface ServerOptions {
   defs: DefLibrary;
@@ -181,7 +182,7 @@ export class InProcessServer implements ServerHost {
    * absence that the server made, shown at that tick or later, are the server's.
    */
   readonly welded: { vesselId: string; tick: number; parts: number }[] = [];
-  readonly ended: { vesselId: string; tick: number }[] = [];
+  readonly ended: { vesselId: string; tick: number; goesOn: boolean }[] = [];
   /**
    * A WELD THE ISLAND BROKE AGAIN: a member that came into being at a tick at which a body a weld had made lost
    * parts (the body, the new piece, the tick, and how many ticks after that body's last weld). Since
@@ -335,7 +336,7 @@ export class InProcessServer implements ServerHost {
         // (A member that was none before, at a tick at which a welded body lost parts: a weld that was broken again.)
         if (!before.has(id) && broken.length > 0) this.brokeOff.push({ fromId: broken[0]!.id, vesselId: id, tick: island.tick, afterWeldTicks: island.tick - broken[0]!.weldTick });
       }
-      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick });
+      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick, goesOn: goesOn(this.host.u, id) });
       if (this.welded.length > 4096) this.welded.splice(0, 2048);
       if (this.ended.length > 4096) this.ended.splice(0, 2048);
     }

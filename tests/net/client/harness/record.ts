@@ -16,6 +16,9 @@ import { carriedByInput } from '@/universe/messages';
 import { OutcomeLog, ServerTicks } from './compare';
 import type { ServerPose } from './server';
 
+/** A vessel that is no member of an island any more is one of its own, not destroyed nor welded into another. */
+export const goesOn = (u: UniverseHost['u'], id: string): boolean => (u.vessels.get(id)?.status ?? 'tombstone') !== 'tombstone';
+
 export class IslandRecord {
   readonly hashes = new Map<string, string>();
   readonly poses = new Map<string, ServerPose>();
@@ -27,7 +30,7 @@ export class IslandRecord {
   readonly islandParts = new Map<string, number>();
   readonly contactTicks = new Set<string>();
   readonly welded: { vesselId: string; tick: number; parts: number }[] = [];
-  readonly ended: { vesselId: string; tick: number }[] = [];
+  readonly ended: { vesselId: string; tick: number; goesOn: boolean }[] = [];
   readonly merges: { islandId: string; vesselId: string; tick: number; afterContact: boolean }[] = [];
   readonly events: { tick: number; event: SimEvent }[] = [];
   /** The inputs the islands took of a kind the operation carries, in the call and queued. */
@@ -37,7 +40,7 @@ export class IslandRecord {
   private readonly membersOf = new Map<string, Map<string, number>>();
 
   /** Kept from `host`'s taps from now on (`carries`: the host's stream carries the island's inputs, as the shard's does). */
-  constructor(host: UniverseHost, carries: boolean) {
+  constructor(private readonly host: UniverseHost, carries: boolean) {
     host.taps.push({
       inputTaken: (islandId, input, receipt) => {
         if (!receipt.accepted) return;
@@ -82,7 +85,7 @@ export class IslandRecord {
     for (const m of island.members) now.set(m.vessel.id, m.vessel.parts.length);
     if (before) {
       for (const [id, n] of now) if ((before.get(id) ?? n) < n) this.welded.push({ vesselId: id, tick: island.tick, parts: n });
-      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick });
+      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick, goesOn: goesOn(this.host.u, id) });
       if (this.welded.length > 4096) this.welded.splice(0, 2048);
       if (this.ended.length > 4096) this.ended.splice(0, 2048);
     }
