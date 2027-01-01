@@ -11,6 +11,14 @@ import { waitMain, waitState } from './menuDriver';
 
 test.setTimeout(12 * 60_000);
 
+/** A card builds the picture of a page for some seconds after that is closed, and the next page waits only so long for its answer before it opens without one. */
+test.beforeEach(async ({ browser }) => {
+  const before = await browser.newPage();
+  await before.goto(appUrl('/defs/'));
+  await before.evaluate(async () => void (await navigator.gpu.requestAdapter()));
+  await before.close();
+});
+
 const seat = (page: Page): Promise<{ seat: string | null; vessels: number }> =>
   page.evaluate(() => {
     const s = window.__test!.state()!;
