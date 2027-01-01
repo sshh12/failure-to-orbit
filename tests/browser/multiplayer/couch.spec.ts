@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, saveScreenshot } from '../harness';
-import { heroSettled, settle, waitState } from '../app/menuDriver';
+import { settle, waitState } from '../app/menuDriver';
 import { arrive, choosesCallsign, inFlight, press, SHOTS, test } from './players';
 
 const SHIP = 'meridian-egret';
@@ -16,6 +16,8 @@ const now = (page: Page) =>
     const s = window.__test!.state()!;
     return { station: s.viewer?.station?.station ?? null, stands: s.viewer?.person !== null && s.viewer?.station === null, pitch: s.appliedControls.pitch, view: window.__test!.camera!()?.mode ?? null };
   });
+/** The instruments of a place that is no ship. */
+const reads = (page: Page) => page.locator('[data-testid="place-reads"]');
 const line = (page: Page) => page.locator('[data-testid="use-line"]');
 
 test('CLARA gets up in the cabin of her ship and sits down again by keys, and the key she holds steers nothing', async ({ browser }) => {
@@ -26,10 +28,10 @@ test('CLARA gets up in the cabin of her ship and sits down again by keys, and th
   await choosesCallsign(clara);
   await waitState(page, 'deploy/vehicle');
   await press(page, `vehicle-${SHIP}`);
-  await heroSettled(page);
+  await settle(page, 30);
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/pad');
-  await heroSettled(page);
+  await settle(page, 30);
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/briefing');
   await press(page, 'launch-commit');
@@ -39,15 +41,15 @@ test('CLARA gets up in the cabin of her ship and sits down again by keys, and th
   await expect.poll(async () => (await now(page)).station, { timeout: 30_000 }).not.toBeNull();
   const couch = (await now(page)).station;
   await expect(line(page)).toBeVisible();
-  await expect(page.locator('.hud .bottom')).toBeVisible();
+  await expect(reads(page)).toBeHidden();
   await settle(page, 60);
   await saveScreenshot(page, SHOTS, 'couch-1-sits');
 
   // Up.
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await now(page)).stands, { timeout: 20_000, message: 'she stands' }).toBe(true);
+  await expect(reads(page)).toBeVisible();
   await expect(page.locator('.hud .bottom')).toBeHidden();
-  await expect(page.locator('[data-testid="place-reads"]')).toBeVisible();
   await expect.poll(async () => (await now(page)).view).toBe('walk');
   await settle(page, 90);
   await saveScreenshot(page, SHOTS, 'couch-2-stands');
@@ -57,7 +59,7 @@ test('CLARA gets up in the cabin of her ship and sits down again by keys, and th
   await page.keyboard.down('KeyW');
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await now(page)).station, { timeout: 20_000, message: 'she sits' }).not.toBeNull();
-  await expect(page.locator('.hud .bottom')).toBeVisible();
+  await expect(reads(page)).toBeHidden();
   for (let i = 0; i < 10; i++) {
     await settle(page, 12);
     expect((await now(page)).pitch, 'the key she held while she sat down').toBe(0);
