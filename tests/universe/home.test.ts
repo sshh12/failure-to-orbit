@@ -90,7 +90,7 @@ async function yard(): Promise<Yard> {
       rg.u.persons.set(doc.id, { doc, island: null, goneUpMs: null });
     },
     at(id) {
-      const p = rg.host.vesselOf(id)!.vessel.anchor!.rFixed;
+      const p = rg.host.vesselOf(id)!.vessel.hold!.p;
       return { east: (Math.atan2(p.y, p.x) - 0.3) * radius, up: v3.len(p) - radius };
     },
   };

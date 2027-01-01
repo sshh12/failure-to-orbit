@@ -52,8 +52,11 @@ import { Flags, readFields, readFlagFields, readFlags, writeFields } from '../mo
 import { ruinPart } from './ruin';
 import { nameStations, readStationBytes, writeStationBytes } from './stationState';
 import type { Flow } from '@/core/contracts/assembly';
+import type { FrameRef } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
-import { JOINS, type CarriedState, type CommandRuntime, type CraftRuntime, type HoldKind, type PartRuntime, type PendingAction, type SurfaceState, type Vessel } from './types';
+import type { Hold } from '@/core/contracts/support';
+import type { HoldKind } from '../support/hold';
+import { JOINS, type CarriedState, type CommandRuntime, type CraftRuntime, type PartRuntime, type PendingAction, type SurfaceState, type Vessel } from './types';
 
 /**
  * The one layout this build writes and reads; raise it with any change of the bytes. A blob of another version is
@@ -71,7 +74,7 @@ import { JOINS, type CarriedState, type CommandRuntime, type CraftRuntime, type 
  * (ascending), its join and its gap. It is written only when there is one. The FLOWS block (after JOINS) holds the pumps that run,
  * and is written only when one does.
  */
-export const CODEC_VERSION = 10;
+export const CODEC_VERSION = 11;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -545,7 +548,8 @@ function embeddedDesign(json: string, craftId: string): VehicleDef {
 
 // ------------------------------------------------------------------------------------------------ encode
 
-const HOLDS: readonly (HoldKind | null)[] = [null, 'clamps', 'ground', 'asleep'];
+const HOLDS: readonly (HoldKind | null)[] = [null, 'clamps', 'fixed', 'asleep', 'moored', 'berth'];
+const FRAMES: readonly FrameRef['kind'][] = ['body', 'part', 'orbit'];
 const SURFACES: readonly SurfaceState[] = ['none', 'prelaunch', 'landed', 'splashed'];
 
 const vec = (w: Writer, v: { x: number; y: number; z: number }): void => {
@@ -609,6 +613,34 @@ function writeCrafts(st: Strings, crafts: readonly CraftRuntime[], refs: Vehicle
   return w;
 }
 
+function holdOut(w: Writer, st: Strings, h: Hold | null): void {
+  w.u8(HOLDS.indexOf(h === null ? null : h.kind));
+  if (h === null) return;
+  const f = h.frame;
+  w.u8(FRAMES.indexOf(f.kind));
+  if (f.kind === 'part') {
+    w.uint(st.ref(f.craft));
+    w.uint(st.ref(f.part));
+    optStr(w, st, f.joint ?? null);
+  } else w.uint(st.ref(f.body));
+  vec(w, h.p);
+  quatOut(w, h.q);
+  w.bool(h.grip !== null);
+  if (h.grip !== null) {
+    vec(w, h.grip.n);
+    w.f64(h.grip.limit);
+  }
+  w.bool(h.berth !== null);
+  if (h.berth !== null) {
+    for (const k of [h.berth.own, h.berth.host]) {
+      w.uint(st.ref(k.craft));
+      w.uint(st.ref(k.part));
+    }
+    w.f64(h.berth.roll);
+    w.f64(h.berth.gap);
+  }
+}
+
 function writeVesselCore(st: Strings, v: Vessel): Writer {
   const w = new Writer();
   w.uint(st.ref(v.id));
@@ -647,12 +679,7 @@ function writeVesselCore(st: Strings, v: Vessel): Writer {
   w.bool(v.lightsOn);
   w.num(v.throttle);
   controlsOut(w, v.appliedControls);
-  w.u8(HOLDS.indexOf(v.hold));
-  w.bool(v.anchor !== null);
-  if (v.anchor) {
-    vec(w, v.anchor.rFixed);
-    quatOut(w, v.anchor.qFixed);
-  }
+  holdOut(w, st, v.hold);
   w.u8(SURFACES.indexOf(v.surface));
   w.f64(v.mp.mass);
   vec(w, v.mp.com);
@@ -1012,6 +1039,24 @@ const optStrIn = (r: Reader, strings: readonly string[]): string | null => {
   return i === 0 ? null : str(strings, i - 1);
 };
 
+function holdIn(r: Reader, strings: readonly string[]): Hold | null {
+  const kind = enumOf(HOLDS, r.u8(), 'hold');
+  if (kind === null) return null;
+  const on = enumOf(FRAMES, r.u8(), 'frame');
+  const name = (): string => str(strings, r.uint());
+  let frame: FrameRef;
+  if (on === 'part') {
+    const [craft, part, joint] = [name(), name(), optStrIn(r, strings)];
+    frame = joint === null ? { kind: on, craft, part } : { kind: on, craft, part, joint };
+  } else frame = { kind: on, body: name() };
+  const p = vecIn(r);
+  const q = quatIn(r);
+  const grip = r.bool() ? { n: vecIn(r), limit: r.f64() } : null;
+  const key = (): PartKey => ({ craft: name(), part: name() });
+  const berth = r.bool() ? { own: key(), host: key(), roll: r.f64(), gap: r.f64() } : null;
+  return { kind, frame, p, q, grip, berth };
+}
+
 /** Read the header of a blob without decoding it: its version, the library hash it was written under, and where the body starts. */
 export function readHeader(bytes: Uint8Array): { version: number; defsHash: string; bodyAt: number } {
   const r = new Reader(bytes);
@@ -1137,8 +1182,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   v.lightsOn = vr.bool();
   v.throttle = vr.num();
   v.appliedControls = { pitch: vr.num(), yaw: vr.num(), roll: vr.num(), translate: { x: vr.num(), y: vr.num(), z: vr.num() }, throttle: vr.num() };
-  v.hold = enumOf(HOLDS, vr.u8(), 'hold');
-  v.anchor = vr.bool() ? { rFixed: vecIn(vr), qFixed: quatIn(vr) } : null;
+  v.hold = holdIn(vr, strings);
   v.surface = enumOf(SURFACES, vr.u8(), 'surface state');
   v.mp.mass = vr.f64();
   v.mp.com = vecIn(vr);

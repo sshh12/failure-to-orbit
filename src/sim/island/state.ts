@@ -51,6 +51,7 @@ import { hasVesselShape, readVesselState, sameVesselShape, StateBuffer, vesselSh
 import type { CaptureConstraint, ClearingPair, IslandInput, IslandState, IslandShape, MemberMode, NascentOrigin, NascentPair, ReservationState } from './api';
 import { inputOrder } from './inputs';
 import type { IslandImpl } from './island';
+import type { Rec } from './members';
 import { setReference } from './reference';
 import { Seat } from './seats';
 import type { RailsEventKind } from './rails';
@@ -257,6 +258,7 @@ function writeMemberItems(island: IslandImpl, b: StateBuffer, slot: number): voi
   a[n++] = ev === null ? 0 : EVENT_KINDS.indexOf(ev.kind);
   b.refs[b.r++] = ev === null ? null : ev.nextBodyId;
   a[n++] = rec.protected ? 1 : 0;
+  b.refs[b.r++] = rec.laid;
   b.n = n;
 }
 
@@ -439,6 +441,7 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
       }
       n += 3;
       rec.protected = a[n++] !== 0;
+      rec.laid = refs[b.r++] as Rec['laid'];
       b.n = n;
       kept[slot] = readVesselState(b, rec.vessel);
     }

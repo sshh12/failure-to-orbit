@@ -6,6 +6,7 @@ import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
+import { holdHere } from '@/sim/support/hold';
 import { assembleVessel, computeMassProps, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { flatTerrain } from '../session/fixtures';
 import { islandAt, setup, TICK0, type Setup } from '../sim-island/helpers';
@@ -30,8 +31,12 @@ export const DECK: Size = [40, 300, 20];
 /** Height of the deck over the hull's origin, m. */
 export const DECK_TOP = 15;
 
-const FLOATS: { pos: Size; radius: number }[] = [];
-for (let i = 0; i < 12; i++) for (const side of [-1, 1]) FLOATS.push({ pos: [12.5 * side, -137.5 + 25 * i, -2], radius: 12.47 });
+/** A hull of the deck's size that floats, whatever it weighs. */
+export function hullOf(mass: number): BoxKind {
+  const buoyancy: { pos: Size; radius: number }[] = [];
+  for (let i = 0; i < 12; i++) for (const side of [-1, 1]) buoyancy.push({ pos: [12.5 * side, -137.5 + 25 * i, -2], radius: 12.47 * Math.cbrt(mass / 1e8) });
+  return { mass, size: DECK, buoyancy };
+}
 
 export function withBoxes(base: DefLibrary, kinds: Record<string, BoxKind>): DefLibrary {
   const parts: Record<string, PartDef> = { ...base.parts };
@@ -87,7 +92,7 @@ export function rocketTruck(base: DefLibrary): BoxKind {
 }
 
 export const yardSetup = (base: DefLibrary, kinds: Record<string, BoxKind> = {}): Setup => {
-  const defs = withBoxes(base, { container: CONTAINER, hull: { mass: 1e8, size: DECK, buoyancy: FLOATS }, ...kinds });
+  const defs = withBoxes(base, { container: CONTAINER, hull: hullOf(1e8), ...kinds });
   const s = setup(defs);
   return { ...s, deps: { ...s.deps, terrain: flatTerrain(defs, { earth: -4000 }) } };
 };
@@ -97,7 +102,6 @@ export function box(s: Setup, bodyId: string, vehicle: string, id: string, heigh
   const v = assembleVessel(s.defs, vehicle, { stagesAlreadyFired: 0, craft: { craftId: id, ownerId: `o-${id}`, joinedTick: TICK0, ids: seededCraftIds() } });
   computeMassProps(v);
   v.surface = 'none';
-  v.anchor = null;
   v.hold = null;
   const body = s.system.body(bodyId);
   if (over === undefined) {
@@ -119,7 +123,7 @@ export function box(s: Setup, bodyId: string, vehicle: string, id: string, heigh
 export function heldHull(s: Setup, bodyId: string): Island {
   const island = islandAt(s, bodyId);
   const hull = box(s, bodyId, 'hull', 'hull', 5.5);
-  hull.hold = 'ground';
+  hull.hold = holdHere('fixed');
   hull.surface = 'landed';
   island.add(hull);
   return island;
@@ -146,6 +150,16 @@ export function stackOn(s: Setup, bodyId: string, island: Island, kinds: readonl
     top += GAP + h;
     return id;
   });
+}
+
+/** One more on the hull's deck, let down from 2 cm, `x` across and `y` along it. */
+export function setDown(s: Setup, island: Island, kind: string, id: string, x: number, y: number): void {
+  const hull = island.member('hull')!.vessel;
+  const v = box(s, 'earth', kind, id, DECK_TOP + GAP + heightOf(s, kind) / 2, hull);
+  const over = quat.rotate(hull.q, { x, y, z: 0 });
+  v.r = v3.add(v.r, over);
+  v.v = v3.add(v.v, v3.cross(quat.rotate(hull.q, hull.w), over));
+  island.add(v);
 }
 
 /** Where a member's origin is in another's axes. */

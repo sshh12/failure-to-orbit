@@ -23,6 +23,7 @@ import { makeOrbit, propagate } from '@/sim/orbit';
 import { standing } from '@/sim/settlement/build';
 import { makersFor } from '@/sim/settlement/makers';
 import { inSlot, keepOut, resolveSlot } from '@/sim/settlement/plan';
+import { landed } from '@/sim/support/hold';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { findPart } from '@/sim/vessel/ids';
 import { carried, craftIdOf, type WorldRoster } from '@/sim/world/roster';
@@ -150,7 +151,7 @@ interface Placed {
   body: string;
   at: Motion;
   vehicle: string;
-  /** Rides on nothing but its own keel or wheels. */
+  /** Rides on nothing but its own keel or wheels, or on something that does. */
   loose: boolean;
 }
 
@@ -200,7 +201,7 @@ export function worldOf(deps: WorldDeps): PlanWorld {
       const key = { craft, part: part ?? own.root };
       const p = vessel.parts[findPart(vessel, key)];
       const at = onBody(system, out);
-      const loose = vessel.hold === null && (vessel.surface === 'splashed' || v3.len(at.v) >= STANDS);
+      const loose = vessel.hold === null ? vessel.surface === 'splashed' || v3.len(at.v) >= STANDS : !landed(vessel);
       return p ? { key, body, at: carried(at, { p: p.pos, q: p.rot }, AT_ORIGIN), vehicle: own.vehicleId, loose } : null;
     }
     const home = roster.find(craft);

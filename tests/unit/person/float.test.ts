@@ -19,6 +19,7 @@ import { placeIn } from '@/sim/person/frames';
 import { facing } from '@/sim/person/heading';
 import { stepPerson } from '@/sim/person/step';
 import type { BodyInput, PersonEvents, PersonWorld } from '@/sim/person/stride';
+import { holdHere } from '@/sim/support/hold';
 import { assembleVessel, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { flatTerrain } from '../session/fixtures';
 import { input, islandAt, loadLibrary, orbiter, setup, TICK0, type Setup } from '../sim-island/helpers';
@@ -491,7 +492,7 @@ describe('overboard', () => {
       boat.q = quat.fromTo(v3.unitZ(), up);
       boat.w = quat.rotateInv(boat.q, sea.system.spin('earth'));
       // (Made fast: what is asked here is who fetches whom, and not how she lies in the water.)
-      boat.hold = 'clamps';
+      boat.hold = holdHere('clamps');
       boat.surface = 'prelaunch';
       i.add(boat, { pilot: 'skipper', attended: true });
     }
@@ -594,7 +595,7 @@ describe('the places a ship takes people back at', () => {
     ship.q = quat.fromTo(v3.unitZ(), v3.normalize(ship.r));
     ship.v = v3.cross(s.system.spin('earth'), ship.r);
     ship.w = quat.rotateInv(ship.q, s.system.spin('earth'));
-    ship.hold = 'clamps';
+    ship.hold = holdHere('clamps');
     ship.surface = 'prelaunch';
     i.add(ship);
     expect(i.applyInput(input(i.tick, { kind: 'enter', person: encodePerson(newPerson({ id: 'ann', account: 'ann', frame, p: at })) } as never, 'ann'))).toMatchObject({ accepted: true });

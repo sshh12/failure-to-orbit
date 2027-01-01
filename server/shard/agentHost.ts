@@ -21,6 +21,7 @@ import { carry, type CraftAt, seenAs, type WorldDeps, worldOf } from '@/plan/uni
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
+import { standsAt } from '@/sim/support/hold';
 import type { Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { quat, type Quat } from '@/core/math/quat';
@@ -715,8 +716,9 @@ export class AgentHost implements Out {
   }
 
   /** (What lies on its body turns with it, and is only turned when somebody comes near.) */
-  private attitude({ q, hold, anchor }: Vessel, body: string, tick: number): Quat {
-    return hold === null || anchor === null ? q : quat.normalize(quat.mul(this.deps.u.system.orientation(body, utOfTick(tick)), anchor.qFixed));
+  private attitude(v: Vessel, body: string, tick: number): Quat {
+    const at = standsAt(v);
+    return at === null ? v.q : quat.normalize(quat.mul(this.deps.u.system.orientation(body, utOfTick(tick)), at.q));
   }
 
   private craftAt(id: CraftId, tick: number): CraftAt | null {

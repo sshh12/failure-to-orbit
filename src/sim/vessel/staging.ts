@@ -20,6 +20,7 @@ import { springOf, undock } from './dock';
 import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
 import { canOperate, operateModules } from '../modules';
+import { holdHere, letGo } from '../support/hold';
 import { actionParts, applyImpulse, jettisonPanels, mergeVessels, separateVessel } from './split';
 import { invalidateStructure, partPoint, settleStored, structureOf, type Structure } from './structure';
 import { STAGE_LOCKOUT, type CraftRuntime, type PartRuntime, type StepContext, type Vessel } from './types';
@@ -42,11 +43,7 @@ export function anyPending(vessel: Vessel): boolean {
 }
 
 function wake(vessel: Vessel): void {
-  if (vessel.hold === 'asleep') {
-    vessel.hold = null;
-    vessel.anchor = null;
-    vessel.restTimer = 0;
-  }
+  if (vessel.hold?.kind === 'asleep') letGo(vessel);
 }
 
 /** Unit vector (BCI) from the decoupler part toward its parent along the decoupler axis. */
@@ -84,18 +81,13 @@ function decouplePart(vessel: Vessel, index: number, impulse: number, sepY: numb
 
 /** After a split, only the piece that still owns an unreleased launch clamp stays held. */
 function fixHold(v: Vessel, previous: Vessel['hold']): void {
-  if (previous === 'clamps') {
+  if (previous?.kind === 'clamps') {
     const clamped = v.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp' && !m.released));
-    v.hold = clamped ? 'clamps' : null;
+    v.hold = clamped ? holdHere('clamps') : null;
     v.surface = clamped ? 'prelaunch' : 'none';
-    v.anchor = null;
     // (Off the clamps an antenna is out on its own: `settleStored`.)
     settleStored(v);
-  } else if (previous === 'asleep') {
-    v.hold = null;
-    v.anchor = null;
-    v.restTimer = 0;
-  }
+  } else if (previous?.kind === 'asleep') letGo(v);
 }
 
 /**
@@ -161,16 +153,14 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
           if (at >= 0) ctx.spawned.splice(at, 1);
         }
         baseV.name = 'Launch clamps';
-        baseV.hold = 'ground';
-        baseV.anchor = null;
+        baseV.hold = holdHere('fixed');
         baseV.surface = 'landed';
         for (const c of baseV.crafts) c.pending = [];
         baseV.sas.enabled = false;
       }
       const stillClamped = vessel.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp' && !m.released));
-      if (!stillClamped && vessel.hold === 'clamps') {
+      if (!stillClamped && vessel.hold?.kind === 'clamps') {
         vessel.hold = null;
-        vessel.anchor = null;
         vessel.surface = 'none';
       }
       invalidateStructure(vessel);

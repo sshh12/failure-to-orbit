@@ -67,7 +67,6 @@ export function craftOf(defs: DefLibrary, kind: CraftKind): Vessel {
   }
   v.hold = null;
   v.surface = 'none';
-  v.anchor = null;
   return v;
 }
 
@@ -77,7 +76,6 @@ export function stackOf(defs: DefLibrary, fired: number): Vessel {
   const v = assembleVessel(defs, sc.vehicle, { stagesAlreadyFired: fired, craft: { craftId: `stack-${fired}`, joinedTick: 0, ids: seededCraftIds() } });
   v.hold = null;
   v.surface = 'none';
-  v.anchor = null;
   return v;
 }
 
@@ -382,7 +380,7 @@ export function fall(defs: DefLibrary, d: Drop): FallResult {
     for (const m of island.members) {
       const v = m.vessel;
       if (v.destroyed || v.parts.length === 0) continue;
-      if (v.hold !== 'asleep') allQuiet = false;
+      if (v.hold?.kind !== 'asleep') allQuiet = false;
       const state = island.stateOf(v.id)!;
       // Legs: a newly collapsed leg, with the length its strut was crushed by.
       for (const p of v.parts) {
@@ -461,7 +459,7 @@ export function fall(defs: DefLibrary, d: Drop): FallResult {
     const v = m.vessel;
     const state = island.stateOf(v.id)!;
     const low = Math.min(...probesOf(v, state, spin, body.radius, surface, island.ut).map((x) => x.gap));
-    return { id: v.id, parts: v.parts.length, hold: v.hold, crew: v.crewAlive, lowest: low, speed: v3.len(v3.sub(state.v, v3.cross(spin, state.r))) };
+    return { id: v.id, parts: v.parts.length, hold: v.hold?.kind ?? null, crew: v.crewAlive, lowest: low, speed: v3.len(v3.sub(state.v, v3.cross(spin, state.r))) };
   });
   const where = `${d.water ? 'sea' : d.body}${d.equator ? ' equator' : ''}${d.slopeDeg ? ` slope ${d.slopeDeg} deg` : ''}`;
   const label =
@@ -567,7 +565,6 @@ export function meeting(s: Setup, lightIn: Vessel, heavyIn: Vessel, closing: num
     v.crafts[0]!.parent = null;
     v.id = singleCraftVesselId(v.crafts[0]!);
     v.hold = null;
-    v.anchor = null;
     v.surface = 'none';
     v.w = v3.zero();
     v.q = quat.identity();

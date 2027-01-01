@@ -32,7 +32,6 @@ function capsule(defs: DefLibrary, craftId: string, owner: string, r: Vec3, v: V
   vessel.v = v3.clone(v);
   vessel.hold = null;
   vessel.surface = 'none';
-  vessel.anchor = null;
   for (const c of vessel.crafts) c.ownerId = owner;
   return vessel;
 }

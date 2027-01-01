@@ -131,8 +131,8 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
     put(id, vehicle, owner, east, north, days = 0) {
       const { doc, bottom } = built(id, vehicle, owner);
       const at = spot(east, north, -bottom);
-      const vessel = vesselOf({ ...doc, name: `${owner} ${id}`, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, make);
-      vessel.r = vessel.anchor!.rFixed;
+      const vessel = vesselOf({ ...doc, name: `${owner} ${id}`, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, body, make);
+      vessel.r = vessel.hold!.p;
       enter(id, vessel, rg.u.liveTick() + days * DAY);
       return vessel;
     },
@@ -140,9 +140,8 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
       const { doc, bottom } = built(id, vehicle, owner);
       const at = spot(east, north, height - bottom);
       const tick = rg.u.tickOf(rg.u.clocks.get(clockId)!);
-      const vessel = vesselOf({ ...doc, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, make);
+      const vessel = vesselOf({ ...doc, p: v3.toTuple(at.p), q: quat.toTuple(at.q) }, body, make);
       vessel.hold = null;
-      vessel.anchor = null;
       vessel.surface = 'none';
       const turned = rg.host.frames.orientAt(body, tick / TPS);
       vessel.r = at.p;
@@ -209,7 +208,8 @@ describe.each(['moon', 'air'] as const)('a town on a world: %s', (world) => {
     rg.seat('bob', 'car-bob', clockId);
     rg.seat('cat', 'car-cat');
     await s.go(6);
-    expect(rg.island('car-bob')!.tick - rg.island('car-cat')!.tick).toBe(3 * DAY);
+    // (An island whose crafts sleep stands at the tick at which they fell asleep: the clocks say how far apart they are.)
+    expect(rg.u.tickOf(rg.u.clocks.get(clockId)!) - rg.u.liveTick()).toBe(3 * DAY);
     for (const id of ['car-bob', 'car-cat']) expect(rg.island(id)!.fixtures.map((f) => [f.id, f.revision])).toEqual([[townOf(s).id, townOf(s).revision]]);
     expect(s.high('car-bob')).toBeGreaterThan(top + 0.5);
     expect(s.high('car-bob')).toBeCloseTo(s.high('car-cat'), 2);
@@ -278,7 +278,7 @@ describe.each(['moon', 'air'] as const)('a town on a world: %s', (world) => {
   it('lifts a module once, however often it is asked, and it can be anchored again', async () => {
     const s = await site(world);
     const { rg } = s;
-    const was = s.put('hab', HAB, 'ann', 0, 0).anchor!.rFixed;
+    const was = s.put('hab', HAB, 'ann', 0, 0).hold!.p;
     expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
     const { id } = townOf(s);
     expect(said(s.ask('ann', id, { op: 'lift', craft: 'hab' }))).toBe('done');
@@ -286,7 +286,7 @@ describe.each(['moon', 'air'] as const)('a town on a world: %s', (world) => {
     const there = [...rg.u.vessels.values()].filter((v) => v.crafts.some((c) => c.craftId === 'hab'));
     expect(there).toHaveLength(1);
     expect(there[0]!.crafts[0]).toMatchObject({ ownerId: 'ann' });
-    expect(v3.dist(rg.host.vesselOf(there[0]!.id)!.vessel.anchor!.rFixed, was)).toBeLessThan(1e-6);
+    expect(v3.dist(rg.host.vesselOf(there[0]!.id)!.vessel.hold!.p, was)).toBeLessThan(1e-6);
     await s.go(1);
     expect(said(s.ask('ann', null, anchor(there[0]!.id)))).toBe('done');
     expect(townOf(s)).toMatchObject({ id, modules: [{ craft: 'hab', owner: 'ann' }] });
@@ -814,7 +814,6 @@ describe('a station', () => {
       v.r = v3.scale(node, r);
       v.v = v3.scale(way, Math.sqrt(body.mu / r));
       v.hold = null;
-      v.anchor = null;
       v.surface = 'none';
       computeMassProps(v);
       return v;
@@ -876,10 +875,10 @@ describe('on the server', () => {
       const doc: SettlementModule = { ...craftDocOf(defs, v, 0), p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
       const up = v3.normalize(v3.new(1, east / u.system.body(body).radius, 0.2));
       const p = v3.scale(up, u.system.body(body).radius - standing(doc, make).box[2]!);
-      const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, make);
+      const vessel = vesselOf({ ...doc, p: v3.toTuple(p), q: quat.toTuple(quat.fromTo(v3.new(0, 0, 1), up)) }, body, make);
       vessel.id = id;
       delete vessel.crafts[0]!.solo;
-      vessel.r = quat.rotate(host.frames.orientAt(body, u.liveTick() / TPS), vessel.anchor!.rFixed);
+      vessel.r = quat.rotate(host.frames.orientAt(body, u.liveTick() / TPS), vessel.hold!.p);
       host.enter(vessel, body, u.liveTick());
     }
     a.client(1, board(1, 'car'));

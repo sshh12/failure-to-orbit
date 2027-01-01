@@ -3,6 +3,7 @@
  * contact without tunnelling, the three damage regimes as operations and events, explosions that reach a
  * neighbour, a checkpoint in the middle of a contact, and a replica that follows the server through one.
  */
+import { holdHere } from '@/sim/support/hold';
 import { said } from '../../support/said';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -356,13 +357,11 @@ describe('state', () => {
     };
     // The station's body stands on the ground and is held there; a capsule is let go 20 cm above its forward port.
     const base = stand(STATION, 'base', 4, 0);
-    base.hold = 'ground';
+    base.hold = holdHere('fixed');
     base.surface = 'landed';
-    base.anchor = null;
     const piece = stand(FERRY, 'piece', 6, 12.1 + 0.2);
     piece.hold = null;
     piece.surface = 'none';
-    piece.anchor = null;
     const server = islandAt(s, 'earth');
     server.recordOps = true;
     server.add(base);
@@ -380,30 +379,26 @@ describe('state', () => {
     };
     let before = 0;
     let after = 0;
-    let bytesBefore = 0;
     let asleepAt = -1;
-    let sunk = 0;
+    let sunk = Infinity;
     for (let i = 0; i < 20 * 120; i++) {
       const both = stepBoth(server, replica, pending);
       const written = both.server.ops.filter((o) => o.body.op === 'outcome');
       if (asleepAt < 0) {
         before += written.length;
-        for (const o of written) if (o.body.op === 'outcome') bytesBefore += o.body.member.length;
-        if (server.member('piece')!.vessel.hold === 'asleep') asleepAt = i;
-        // Resting but still awake (2 s in): a replica 150 ms ahead has let it fall through its support.
-        if (i === 240) sunk = drawn(18);
+        if (server.member('piece')!.vessel.hold?.kind === 'asleep') asleepAt = i;
+        // Resting but still awake (1.5 s in): a replica 150 ms ahead has it on its support, which is as solid there.
+        if (i === 180) sunk = drawn(18);
       } else if (i > asleepAt + 4) after += written.length;
       // (The control tick after it fell asleep carries its last outcome, the one that says 'asleep'.)
       if (server.tick % 4 === 0) expect(replica.replicatedHash(), `control tick ${server.tick - TICK0}`).toBe(server.replicatedHash());
     }
-    // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps two seconds later.
-    expect(asleepAt).toBeGreaterThan(240);
+    // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps a second and a half later.
+    expect(asleepAt).toBeGreaterThan(180);
     expect(asleepAt).toBeLessThan(8 * 120);
-    // While it settles: one outcome per control tick for the piece (the held base is never sent), 12 cm sunk at 150 ms.
-    expect(before).toBeLessThanOrEqual(Math.ceil((asleepAt + 1) / 4) + 2);
-    expect(bytesBefore).toBeGreaterThan(0);
-    expect(sunk).toBeGreaterThan(0.08);
-    expect(sunk).toBeLessThan(0.2);
+    // While it settles there is nothing to tell: what is held on the ground is a wall to a replica too.
+    expect(before).toBeLessThanOrEqual(1);
+    expect(sunk).toBe(0);
     // Asleep: nothing more on the wire, nothing sub-stepped, and the replica holds it where the server put it.
     expect(after).toBe(0);
     expect(drawn(0)).toBe(0);
