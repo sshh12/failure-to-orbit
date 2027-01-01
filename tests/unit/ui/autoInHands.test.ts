@@ -53,6 +53,20 @@ async function touched(t: Thumbs): Promise<void> {
   await page.frames(3);
 }
 
+/** The map so near that there is ground all over the glass. */
+async function closeIn(t: Thumbs): Promise<void> {
+  for (let i = 0; i < 12; i++) {
+    t.down(1, { x: 180, y: 420 }).down(2, { x: 210, y: 420 });
+    await page.frames(1);
+    for (let k = 1; k <= 10; k++) {
+      t.by(1, -15, 0).by(2, 15, 0);
+      await page.frames(1);
+    }
+    t.up(1).up(2);
+    await page.frames(2);
+  }
+}
+
 /** Two taps, the second finger down so many frames after the first; and time enough to see what becomes of them. */
 async function twice(t: Thumbs, at: { x: number; y: number }, apart: number, ms = 1000 / 60): Promise<void> {
   t.down(1, at);
@@ -136,20 +150,40 @@ describe('Auto flies a phone that is held upright', () => {
     await tap(on('auto'));
     await t.tap('map');
     await page.frames(120);
-    // So near that there is ground all over the glass.
-    for (let i = 0; i < 12; i++) {
-      t.down(1, { x: 180, y: 420 }).down(2, { x: 210, y: 420 });
-      await page.frames(1);
-      for (let k = 1; k <= 10; k++) {
-        t.by(1, -15, 0).by(2, 15, 0);
-        await page.frames(1);
-      }
-      t.up(1).up(2);
-      await page.frames(2);
-    }
+    await closeIn(t);
     await twice(t, t.control('auto')!, apart);
     expect(flies()).toBe(false);
     expect(sees('.goal-panel')).toBe('');
+    t.game.stop();
+  });
+
+  it('but a tap elsewhere on the map right after it is one on the map', async () => {
+    const { t } = await flyInHands(defs, LANDER, UPRIGHT);
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    await t.tap('map');
+    await page.frames(120);
+    await closeIn(t);
+    await t.tap('auto');
+    expect(flies()).toBe(false);
+    await t.tap({ x: 195, y: 330 });
+    await page.frames(60);
+    expect(sees('.goal-panel')).toContain('Where to?');
+    t.game.stop();
+  });
+
+  it('nor is anything lost on a phone held across, where that button stands elsewhere than the one that gave the ship to Auto', async () => {
+    const { t } = await flyInHands(defs, PAD, { width: 852, height: 393 });
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    await page.frames(40);
+    find(on('auto'))!.click();
+    await page.frames(4);
+    expect(flies()).toBe(true);
+    await t.tap('auto');
+    await page.frames(30);
+    expect(flies()).toBe(false);
     t.game.stop();
   });
 

@@ -944,7 +944,10 @@ function drawOrbitDiagram(ctx: Ctx, env: PaintEnv, f: Frame, x: number, y: numbe
     return;
   }
   // The conic as a polyline (clipped outside the body; hyperbolas within their asymptotes).
-  const nuMax = closed ? Math.PI : Math.acos(-1 / conic.e) * 0.96;
+  // (An ellipse that leaves the body's sphere before its highest point is flown as far as the sphere, and has no way round.)
+  const round = describeOrbit(s).closed;
+  const edge = closed && !round ? (bodySnap?.soiRadius ?? Infinity) : Infinity;
+  const nuMax = ra > edge ? Math.acos(Math.max(-1, Math.min(1, (conic.p / edge - 1) / conic.e))) : closed ? Math.PI : Math.acos(-1 / conic.e) * 0.96;
   const steps = 240;
   const pt = (nu: number): [number, number] => {
     const rr = conic.p / (1 + conic.e * Math.cos(nu));
@@ -965,7 +968,7 @@ function drawOrbitDiagram(ctx: Ctx, env: PaintEnv, f: Frame, x: number, y: numbe
     if (i === 0) ctx.moveTo(px0, py0);
     else ctx.lineTo(px0, py0);
   }
-  if (closed) ctx.closePath();
+  if (nuMax === Math.PI) ctx.closePath();
   ctx.stroke();
   ctx.restore();
   // Apsides: diamonds with labels and values (Pe right, Ap left).
@@ -1002,13 +1005,13 @@ function drawOrbitDiagram(ctx: Ctx, env: PaintEnv, f: Frame, x: number, y: numbe
   // and of the HUD; the diagram's own radii are about the body's reference radius, which is its disc.
   const shown = shownApsides(s);
   apsis(0, 'Pe', shown.periapsis, 'right');
-  if (closed && Number.isFinite(shown.apoapsis)) apsis(Math.PI, 'Ap', shown.apoapsis, 'left');
+  if (round && Number.isFinite(shown.apoapsis)) apsis(Math.PI, 'Ap', shown.apoapsis, 'left');
   // Vessel: true anomaly from the current position.
   const nu = Math.atan2(v.r.x * conic.Q.x + v.r.y * conic.Q.y + v.r.z * conic.Q.z, v.r.x * conic.P.x + v.r.y * conic.P.y + v.r.z * conic.P.z);
   const [vx, vy] = pt(nu);
   drawIcon(ctx, MARKER_ICONS.prograde, vx, vy, f.h * 0.06, MARKER_COLORS.prograde);
   setFont(ctx, 600, px(f, MIN_TEXT));
-  const caption = !closed ? 'ESCAPE TRAJECTORY' : exaggeration > 1.5 ? `ALTITUDE EXAGGERATED ×${formatNumber(exaggeration, 0)}` : 'TRUE SCALE';
+  const caption = !round ? 'ESCAPE TRAJECTORY' : exaggeration > 1.5 ? `ALTITUDE EXAGGERATED ×${formatNumber(exaggeration, 0)}` : 'TRUE SCALE';
   text(ctx, `${name} · ${caption}`, cx, y + h * 0.97, 'center', 'middle', LABEL, w);
 }
 

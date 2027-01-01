@@ -21,6 +21,10 @@ import { createPlanner } from './planner';
 export interface GoalPicker {
   /** The one button of all this; null: nothing here could be flown. */
   readonly button: GuideAutopilotView | null;
+  /** The list or a plan is on the page. */
+  readonly open: boolean;
+  /** Auto was pressed, and the way is still being worked out. */
+  readonly busy: boolean;
   /** The guide's card while the player is led; null while Auto flies; undefined: neither. */
   readonly card: GuideCardView | null | undefined;
   readonly onControlTick: (() => void) | undefined;
@@ -59,6 +63,9 @@ const DONE_MS = 12_000;
 /** What still is a tap: px, ms; and how long the map waits for a second one. */
 const TAP = { px: 12, ms: 500, second: 500 };
 const BUZZ_MS = 60;
+const WORKING = 'Working out the way';
+/** Who presses the round button again this soon, ms, has pressed it once: it says something else by then. */
+const HURRY_MS = 600;
 
 const text = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -148,6 +155,8 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   let guide: Guide | null = null;
   let guideAsks: number | null = null;
   let guideTitle = '';
+  /** What Auto was pressed for while its way is being worked out, `again` for one it had before: the ship is still whose it was. */
+  let wanted: { id: string; cmd: number; title: string; again: boolean } | null = null;
   /** Heights the player has set, km, by row. */
   const heights = new Map<string, number[]>();
   let rows = new Map<string, Goal>();
@@ -162,6 +171,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const record = (): GoalRecord | null => port.goals[0] ?? null;
   const flies = (): boolean => record()?.state === 'flying';
   const buzz = (): void => void navigator.vibrate?.(BUZZ_MS);
+  const words = (said: string): string => g.hud?.words(said) ?? said;
 
   const heightsOf = (row: string, goal: Goal): number[] => {
     if (goal.kind !== 'orbit') return [];
@@ -194,15 +204,16 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     sheet = { kind: 'sheet', groups: groups.filter((x) => x.rows.length > 0), hint: seated ? 'Or tap the ground, here or on the map, to go to that place.' : 'You sit at no controls.' };
   };
   const planView = ({ title, answer, sure }: Choice): AskView => {
-    if (answer === null) return { kind: 'plan', state: 'working', title, lead: 'Working out the way', legs: [], lines: [], instead: null, sure: false };
+    const asked = wanted !== null;
+    if (answer === null) return { kind: 'plan', state: 'working', title, lead: WORKING, legs: [], lines: [], instead: null, sure: false, asked };
     if (!answer.ok) {
       const { reason, missing, instead } = answer;
-      return { kind: 'plan', state: 'refused', title, lead: `Not possible. ${reason}`, legs: [], lines: missing.filter((x) => x !== reason), instead: instead && goalText(instead, g.snapshot(), defs), sure: false };
+      return { kind: 'plan', state: 'refused', title, lead: words(`Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false, asked };
     }
     const { plan } = answer;
     const { dv, reserve, time } = plan.total;
     const uses = dv > 0 ? [`Uses ${speed(dv)} of ${speed(dv + reserve)}, there in ${span(time)}.`] : time > 0 ? [`There in ${span(time)}.`] : [];
-    return { kind: 'plan', state: 'ready', title, lead: `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure ? ['This will hardly go well. Press again if you mean it.'] : [])], instead: null, sure };
+    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : `${text(oddsText(plan.odds))}.`, legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure && !asked ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked };
   };
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
@@ -211,7 +222,18 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     panel.flag(open && shows && spot !== null && camera ? onPicture(g.snapshot(), defs, g.terrain, camera, spot, canvas.clientWidth, canvas.clientHeight) : null);
   };
 
+  /** The player means something else now: Auto does not come for the ship when the way is found after all. */
+  const callOff = (): void => {
+    if (wanted === null) return;
+    const { id, cmd: of, again } = wanted;
+    wanted = null;
+    forget(of);
+    port.ask({ kind: again ? 'hold' : 'cancel', id });
+  };
   const pick = (goal: Goal): void => {
+    // (Looked for already.)
+    if (asked !== null && choice?.goal === goal) return;
+    callOff();
     forget(asked);
     const mine: Choice = { goal, title: goalText(goal, g.snapshot(), defs), answer: null, sure: false };
     choice = mine;
@@ -223,6 +245,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     draw();
   };
   const show = (to: boolean): void => {
+    callOff();
     open = to;
     forget(asked);
     asked = choice = sheet = null;
@@ -282,10 +305,21 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const assist = g.embodiment?.assist;
     if (!flies() && assist?.autopilot?.on === true) assist.toggleAutopilot();
   };
+  /** Auto was pressed. Until its answer is here another press changes nothing: it would only begin to work out the same way again. */
+  const want = (title: string, id: string, again: boolean, what: Parameters<typeof port.ask>[0], take: (answer: PlanAnswer) => void): void => {
+    if (wanted !== null) return;
+    const mine = (wanted = { id, cmd: cmd + 1, title, again });
+    ask(what, (answer) => {
+      if (wanted === mine) wanted = null;
+      take(answer);
+    });
+    if (waiting.has(mine.cmd)) settle();
+  };
   const fly = (goal: Goal): void => {
     alone();
     const title = goalText(goal, g.snapshot(), defs);
-    const id = ask({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, (answer) => {
+    const id = `auto-${cmd + 1}`;
+    want(title, id, false, { kind: 'set', id, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, (answer) => {
       if (answer.ok) {
         endGuide();
         show(false);
@@ -296,7 +330,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       open = true;
       draw();
     });
-    if (waiting.has(id)) settle();
+    draw();
   };
   const takeOver = (): boolean => {
     const at = record();
@@ -310,12 +344,11 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     port.ask({ kind: 'hold', id: at.id });
     return true;
   };
-  const resume = (id: string): void => {
+  const resume = ({ id, tasks, task }: GoalRecord): void => {
     readOf = null;
-    ask({ kind: 'resume', id }, (answer) => {
+    want(goalText(tasks[task]!.goal, g.snapshot(), defs), id, true, { kind: 'resume', id }, (answer) => {
       if (!answer.ok) g.notify(answer.reason, 'caution');
     });
-    settle();
   };
 
   /** What stands on the step card: the goal under way, or the last word of one that is over, until it was read. */
@@ -323,23 +356,30 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const at = record();
     return at !== null && at.craft === ship && at.id !== readOf && at.state !== 'waiting' ? at : null;
   };
+  let pressedAt = -Infinity;
   const press = (byKey = false): void => {
+    if (now - pressedAt < HURRY_MS) return;
+    pressedAt = now;
     const at = current();
-    if (flies()) takeOver();
+    if (flies()) {
+      // (Where it only asked whether that is meant, the next press is the answer.)
+      if (!takeOver()) pressedAt = -Infinity;
+    } else if (wanted !== null) return;
     else if (guide !== null) fly(guide.goal);
-    else if (!open && at?.state === 'held') resume(at.id);
+    else if (!open && at?.state === 'held') resume(at);
     else show(!open);
     if (byKey && open) panel.focus();
   };
   const act = (what: StepAct): void => {
     const at = current();
     if (what === 'takeOver') takeOver();
+    else if (what === 'never') callOff();
     else if (what === 'skip' && guide !== null && guide.skip !== null) g.sim.commands.warpTo?.(guide.skip);
     else if (what === 'auto' && guide === null && at?.state === 'failed') pick(at.tasks[at.task]!.goal);
     // (The card takes the ship back also while the list is open, which the round button only shuts.)
     else if (what === 'auto' && guide === null && at?.state === 'held') {
       show(false);
-      resume(at.id);
+      resume(at);
     } else if (what === 'auto') press();
     else {
       if (guide !== null) endGuide();
@@ -390,6 +430,11 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const marks = g.hud ? createGuideMarks(g.hud.hud.root) : null;
 
   const stepView = (): StepView | null => {
+    const v = goalView();
+    if (wanted === null || open) return v;
+    return { tone: 'yours', mode: 'YOU', title: wanted.title, now: WORKING, left: null, next: null, note: null, legs: [], acts: ['never'] };
+  };
+  const goalView = (): StepView | null => {
     const s = g.snapshot();
     const leftTo = (endsAt: number | null | undefined): string | null => {
       const left = endsAt == null ? 0 : utOfTick(endsAt) - s.simUt;
@@ -407,13 +452,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const plan = flown?.id === at.id ? flown.plan : null;
     switch (at.state) {
       case 'flying':
-        return { tone: 'flies', mode: 'AUTO', title, now: at.leg?.say ?? 'Working out the way', left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason, legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
+        return { tone: 'flies', mode: 'AUTO', title, now: words(at.leg?.say ?? WORKING), left: leftTo(at.leg?.endsAt), next: plan?.legs[flown!.leg + 1]?.say.next ?? null, note: at.reason && words(at.reason), legs: plan ? legsOf(plan, flown!.leg) : [], acts: ['takeOver'] };
       case 'held':
-        return { tone: 'yours', mode: 'YOU', title, now: title, left: null, next: null, note: at.reason, legs: [], acts: ['auto', 'other', 'drop'] };
+        return { tone: 'yours', mode: 'YOU', title, now: title, left: null, next: null, note: at.reason && words(at.reason), legs: [], acts: ['auto', 'other', 'drop'] };
       case 'done':
         return { tone: 'done', mode: 'DONE', title, now: title, left: null, next: null, note: null, legs: [], acts: ['other', 'drop'] };
       case 'failed':
-        return { tone: 'failed', mode: 'STOPPED', title, now: at.reason ?? title, left: null, next: null, note: null, legs: [], acts: ['auto', 'other', 'drop'] };
+        return { tone: 'failed', mode: 'STOPPED', title, now: at.reason === null ? title : words(at.reason), left: null, next: null, note: null, legs: [], acts: ['auto', 'other', 'drop'] };
       case 'waiting':
         return null;
     }
@@ -427,13 +472,14 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const { pointer } = f.input;
     const camera = g.view?.camera;
     if (pointer.pressed) down = pointer.overUi ? null : { x: pointer.x, y: pointer.y, at: now };
-    if (pointer.doubleClick) tapped = null;
     if (pointer.released && down !== null && camera && !camera.insideVesselId) {
       const tap = Math.hypot(pointer.x - down.x, pointer.y - down.y) < TAP.px && now - down.at < TAP.ms;
       const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
       down = null;
       if (at !== null && (open || !flies())) tapped = { spot: at, at: now };
     }
+    // (Last: the second click is let go and is a double one in the same frame.)
+    if (pointer.doubleClick) tapped = null;
   };
   /** Once the map has had its look at the frame's pointer. */
   const landed = (): void => {
@@ -456,7 +502,14 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     get button() {
       if (g.snapshot().activeVesselId === null) return null;
       if (flies()) return { on: true, label: 'Take over', title: 'Auto flies: take the ship back' };
+      if (wanted !== null) return { on: false, label: WORKING, title: 'Auto takes the ship once it has found one' };
       return { on: false, label: 'Auto', title: guide ? 'Auto flies on from here' : 'Say where to go, and Auto flies there' };
+    },
+    get open() {
+      return open;
+    },
+    get busy() {
+      return wanted !== null;
     },
     get card() {
       return flies() ? null : guide?.card ?? undefined;
@@ -545,7 +598,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       draw();
       step.show(shows ? stepView() : null);
       marks?.show(shows && guide !== null ? { nose: guide.nose, lever: guide.lever } : null);
-      if (!looking && queue[0] && frames - queue[0].at >= PAINTED) {
+      if (!looking && wanted === null && queue[0] && frames - queue[0].at >= PAINTED) {
         looking = true;
         void queue.shift()!.run().finally(() => (looking = false));
       }

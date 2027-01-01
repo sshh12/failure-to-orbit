@@ -4,7 +4,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { targetNameOf } from '@/core/access/snapshotAccess';
-import { formatAngleDeg, formatDistance, formatLatLon, formatSpeed, formatTimeTo } from './format';
+import { formatAbout, formatAngleDeg, formatDistance, formatDv, formatLatLon, formatSpeed, formatTimeTo } from './format';
 import type { LabelSource, MarkerItem } from './scene';
 
 const NAMES: Record<MarkerItem['kind'], string> = {
@@ -21,7 +21,6 @@ const NAMES: Record<MarkerItem['kind'], string> = {
   maneuverNode: 'Maneuver node',
   impactSurface: 'Impact point',
   entrySurface: 'Entry point',
-  patchStart: 'Patch start',
 };
 
 const SHORT: Record<MarkerItem['kind'], string> = {
@@ -38,15 +37,14 @@ const SHORT: Record<MarkerItem['kind'], string> = {
   maneuverNode: 'Node',
   impactSurface: 'Impact',
   entrySurface: 'Entry',
-  patchStart: 'Start',
 };
 
 const bodyName = (defs: DefLibrary, id: string | undefined): string => (id ? defs.bodies[id]?.name ?? id : '');
 
 /*
- * EVERY ALTITUDE A LABEL SHOWS is above the body's surface of reference under the point (the spheroid of its
- * shape, less the sea level): `Marker.altitudeAsl` and `Marker.vacuumPeriapsisAltitudeAsl`, the convention of the
- * altimeter, of the atmosphere's top and of the HUD's apsides (src/ui/model.ts, `shownApsides`). The members
+ * EVERY ALTITUDE A LABEL SHOWS is `Marker.altitudeAsl` or `Marker.vacuumPeriapsisAltitudeAsl`: an apsis as an orbit's height is
+ * counted (src/core/defs/heights.ts, as the HUD's apsides), anything else above the body's surface of reference under the point
+ * (the spheroid of its shape, less the sea level: the convention of the altimeter and of the atmosphere's top). The members
  * without `Asl` are about the reference radius: a planner's numbers, never a label's (on an oblate body they are
  * off by the bulge: an entry over Jupiter's pole at the top of the air, 474 km up, has `altitude` -2,583 km). A
  * producer states the `Asl` member on every marker that states the other; a marker without it shows no altitude.
@@ -54,18 +52,18 @@ const bodyName = (defs: DefLibrary, id: string | undefined): string => (id ? def
 export const markerLabels: LabelSource = {
   markerLabel(item, { snapshot, defs }) {
     const m = item.marker;
-    const dt = m.ut - snapshot.ut;
-    const when = formatTimeTo(dt);
     const details: string[] = [NAMES[item.kind]];
     let head = SHORT[item.kind];
+    const length = (x: number, style?: 'apsis'): string => (item.about ? formatAbout(x) : formatDistance(x, style));
     const patch = (item.patchKey.list === 'current' ? snapshot.patches.current : snapshot.patches.planned)[item.patchKey.index];
     const body = bodyName(defs, m.bodyId);
+    const when = formatTimeTo(item.ut - snapshot.ut);
     switch (item.kind) {
       case 'apoapsis':
       case 'periapsis':
         if (m.altitudeAsl !== undefined) {
-          head += ` ${formatDistance(m.altitudeAsl, 'apsis')}`;
-          details.push(`Altitude ${formatDistance(m.altitudeAsl, 'apsis')} (${body})`);
+          head += ` ${length(m.altitudeAsl, 'apsis')}`;
+          details.push(`Altitude ${length(m.altitudeAsl, 'apsis')} (${body})`);
         }
         break;
       case 'ascendingNode':
@@ -87,8 +85,8 @@ export const markerLabels: LabelSource = {
       case 'impactSurface': {
         const ll = m.latitude !== undefined && m.longitude !== undefined ? formatLatLon(m.latitude, m.longitude) : null;
         if (ll) {
-          if (item.kind === 'impact') head += ` ${ll}`;
-          details.push(`${body} ${ll}`);
+          if (item.kind === 'impact' && !item.about) head += ` ${ll}`;
+          details.push(`${body} ${item.about ? 'about ' : ''}${ll}`);
         }
         const miss = missFor(snapshot, 'impact', m.bodyId, m.ut);
         if (miss) {
@@ -103,7 +101,7 @@ export const markerLabels: LabelSource = {
         if (item.kind === 'atmosphereEntry' && m.value !== undefined) head += ` ${formatSpeed(m.value)}`;
         if (m.value !== undefined) details.push(`Speed ${formatSpeed(m.value)}`);
         if (m.flightPathAngle !== undefined) details.push(`Flight-path angle ${formatAngleDeg(m.flightPathAngle, 2)}`);
-        if (m.vacuumPeriapsisAltitudeAsl !== undefined) details.push(`Vacuum periapsis ${formatDistance(m.vacuumPeriapsisAltitudeAsl, 'apsis')}`);
+        if (m.vacuumPeriapsisAltitudeAsl !== undefined) details.push(`Vacuum periapsis ${length(m.vacuumPeriapsisAltitudeAsl, 'apsis')}`);
         if (m.latitude !== undefined && m.longitude !== undefined) details.push(`${body} ${formatLatLon(m.latitude, m.longitude)}`);
         if (m.altitudeAsl !== undefined) details.push(`Interface altitude ${formatDistance(m.altitudeAsl, 'altitude')}`);
         const miss = missFor(snapshot, 'entry', m.bodyId, m.ut);
@@ -112,9 +110,9 @@ export const markerLabels: LabelSource = {
       }
       case 'closestApproach':
         if (m.value !== undefined) {
-          head += ` ${formatDistance(m.value)}`;
+          head += ` ${length(m.value)}`;
           const from = targetNameOf(snapshot);
-          details.push(`Separation ${formatDistance(m.value)}${from !== null ? ` from ${from}` : ''}`);
+          details.push(`Separation ${length(m.value)}${from !== null ? ` from ${from}` : ''}`);
         }
         break;
       case 'targetApproach': {
@@ -122,14 +120,18 @@ export const markerLabels: LabelSource = {
         // target's place then is its forecast and not committed history.
         const other = m.otherVesselId !== undefined ? (snapshot.vessels.find((v) => v.id === m.otherVesselId)?.name ?? targetNameOf(snapshot)) : targetNameOf(snapshot);
         if (m.value !== undefined) {
-          head += ` ${formatDistance(m.value)}`;
-          details.push(`Separation ${formatDistance(m.value)}${other !== null ? ` from ${other}` : ''}`);
+          head += ` ${length(m.value)}`;
+          details.push(`Separation ${length(m.value)}${other !== null ? ` from ${other}` : ''}`);
         }
         if (m.relSpeed !== undefined) details.push(`Relative speed ${formatSpeed(m.relSpeed)}`);
         if (m.onForecast) details.push('Target position forecast');
         break;
       }
       case 'maneuverNode':
+        if (m.by !== undefined) {
+          head = m.value === undefined ? m.by : `${m.by} ${formatDv(m.value)}`;
+          details[0] = `Burn by ${m.by}`;
+        }
         break;
     }
     details.push(when);
@@ -178,6 +180,8 @@ export interface LabelBox {
   altWidth: number;
   /** Placed in its short form. */
   short: boolean;
+  /** Its outer ring of candidates lies this much further out instead of `farRing` (an anchor among the handles of a burn), device px. */
+  out?: number;
 }
 
 /** The outer ring of candidates lies this many device px (per interface px) further out. */
@@ -381,7 +385,8 @@ export function declutter(
     }
     // The obstacles and icons that can matter to any of its candidates (within the reach of the outer ring and
     // the label's size, with room for the foreign-icon and connector tests): each candidate tests only these.
-    const reachBox = l.clear + gap + (rings - 1) * farRing + Math.max(l.width, l.altWidth) + l.height + 30 * scale;
+    const outer = l.out ?? farRing;
+    const reachBox = l.clear + gap + (rings - 1) * outer + Math.max(l.width, l.altWidth) + l.height + 30 * scale;
     let nNear = 0;
     for (let k = 0; k < n; k++) {
       const o = 4 * k;
@@ -441,7 +446,7 @@ export function declutter(
           }
           const rank = ring * 8 + r;
           if (step >= 0 && best <= rank) break;
-          const d = l.clear + gap + ring * farRing;
+          const d = l.clear + gap + ring * outer;
           const e = d * 0.75;
           const c = seq[r]!;
           let x: number;

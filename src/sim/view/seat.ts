@@ -250,12 +250,13 @@ export class PilotSeat {
     return s.speed;
   }
 
-  /** Remove a node: the event of a flown one, the SAS mode that has nothing left to hold. */
+  /** Remove a node: the event of a flown one, the SAS mode that has nothing left to hold. (Under power the nose does not swing over to the next burn, which is still to come.) */
   dropNode(id: string, completed: boolean): void {
     const h = this.h;
+    const broken = h.plan.burn?.nodeId === id && h.view.present && this.craft.throttle > 0;
     if (!h.plan.dropNode(id)) return;
     if (completed) h.view.push({ type: 'nodeCompleted', ut: h.island.ut, vesselId: this.craft.id, nodeId: id });
-    if (h.plan.nodes.length === 0 && h.view.present && this.craft.sas.mode === 'maneuver') this.input({ kind: 'command', command: { kind: 'sasMode', mode: 'stability' } });
+    if ((h.plan.nodes.length === 0 || broken) && h.view.present && this.craft.sas.mode === 'maneuver') this.input({ kind: 'command', command: { kind: 'sasMode', mode: 'stability' } });
     h.relimit();
     h.touch();
   }

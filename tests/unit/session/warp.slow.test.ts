@@ -144,8 +144,12 @@ describe('warp never passes an event', () => {
     sim.commands.setNode(id, { dv: { prograde: 120 } });
     const s1 = sim.peek();
     expect(s1.patches.planned.length).toBeGreaterThan(0);
-    expect(s1.patches.planned[0]!.tStart).toBeCloseTo(nodeUt, 6);
-    expect(s1.patches.planned[0]!.afterNodeId).toBe(id);
+    const plan = s1.patches.planned[0]!;
+    expect(plan.afterNodeId).toBe(id);
+    // The planned path begins where the burn round the node ends.
+    expect(plan.burn!.tStart).toBeLessThan(nodeUt);
+    expect(plan.tStart).toBeGreaterThan(nodeUt);
+    expect(plan.tStart).toBe(plan.burn!.tEnd);
     // The current patch is followed to the node over several revolutions.
     const cur = s1.patches.current[0]!;
     expect(cur.endReason).toBe('maneuver');
@@ -186,6 +190,7 @@ describe('warp at 100 000x', () => {
     const id = sim.commands.addNode(nodeUt);
     sim.commands.setNode(id, { dv: { prograde: -40 } });
     const burn = sim.peek().readouts.nodeBurn!;
+    const planStart = sim.peek().patches.planned[0]!.tStart;
     const lead = s0.simUt + burn.timeToBurnStart! - 30;
     // The top level is requested in every frame. At 250 000 km the altitude limits allow every level of the table
     // (the Earth's highest limit is 25 radii, 159 275 km), so the level is the look-ahead's: the highest that
@@ -204,7 +209,7 @@ describe('warp at 100 000x', () => {
       // Never a rails level whose four seconds the leg no longer has.
       if (s.warp.index > MAX_PHYSICS_WARP_INDEX) expect(remaining / WARP_LEVELS[s.warp.index]!).toBeGreaterThanOrEqual(WARP_LOOKAHEAD_REAL_SECONDS);
       expect(s.simUt).toBeLessThanOrEqual(lead + 1e-6 + (s.warp.onRails ? 0 : 1));
-      expect(s.patches.planned[0]!.tStart).toBeCloseTo(nodeUt, 5);
+      expect(s.patches.planned[0]!.tStart).toBeCloseTo(planStart, 5);
       if (s.simUt >= lead - 1e-6) break;
     }
     // 48 days in a few thousand frames, most of them at 100 000x, the last ones stepping down. The leg is

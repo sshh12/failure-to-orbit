@@ -305,14 +305,15 @@ export interface SharedResourceMap {
    * (the near map follows the camera), so the publishing feature passes it to the render core in `prepare`,
    * every frame, with `coreOf(ctx).setCloudShadowParams({ near, far })` (src/render/core public API, types
    * `CloudShadowNear` / `CloudShadowFar`). The core writes it into the frame
-   * uniforms (`cloudNear0..2`, `cloudFar`) after all `prepare` hooks; `null` switches a term off, which is
+   * uniforms (`cloudNear0..2`, `cloudFar`, `cloudCover`) after all `prepare` hooks; `null` switches a term off, which is
    * also the default. This is the only path: there is no 'clouds.shadowParams' key.
    */
   'clouds.shadowMap': GPUTextureView;
   /**
    * Global cloud coverage (equirect, row 0 = north, column 0 = longitude -180 deg, r = coverage) for
-   * far-field shadows and the environment probe. Layer radius, optical depth and longitude advection: the
-   * `far` member of `setCloudShadowParams` (see 'clouds.shadowMap').
+   * far-field shadows and the environment probe. Layer radius, optical depth and how the value counts as cover: the
+   * `far` member of `setCloudShadowParams` (see 'clouds.shadowMap'); what the clouds leave of the sun's light is
+   * `cloudFarLight` of the core's chunk "atmosphere_common".
    */
   'clouds.coverageMap': GPUTextureView;
   /**
@@ -783,7 +784,8 @@ export interface RenderFeature {
    */
   drawGBuffer?(frame: FrameContext, pass: GPURenderPassEncoder): void;
   /**
-   * Forward water after deferred lighting. Colour targets: HDR (blending allowed) and RT3 velocity; the
+   * Forward water after deferred lighting. Colour targets: HDR (blending allowed), RT3 velocity and the core's
+   * SUN_LIT_FORMAT (green: the share of the light that the waves mirror of the sun and the moons, for the meter); the
    * depth attachment is writable (compare 'greater-equal'). Sample the seabed from 'scene.depthOpaque' and
    * 'scene.colorCopy', never from the live targets. The G-buffer inputs of the pixel underneath (the far
    * sheet's imagery colour, encoded depth, normal and roughness, or the seabed's) are readable through

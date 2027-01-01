@@ -73,7 +73,7 @@ const drawn = (defs: DefLibrary, s: SimSnapshot, camera: CameraState): string[] 
 /** The body-orbit lines a scene holds (those the view does not cull), by body id. */
 function sceneLines(defs: DefLibrary, s: SimSnapshot, camera: CameraState): string[] {
   const labels = new Proxy({}, { get: () => () => ({ label: [], details: [] }) }) as ConstructorParameters<typeof SceneBuilder>[1];
-  const scene = new SceneBuilder(defs, labels).build(s, camera, { width: 1280, height: 720, pxScale: 1 }, { atIntercept: false, debrisOrbits: false, highlightVesselId: null });
+  const scene = new SceneBuilder(defs, labels).build(s, camera, { width: 1280, height: 720, pxScale: 1 }, { debrisOrbits: false, highlightVesselId: null });
   return scene.lines
     .filter((l) => l.kind === 'bodyOrbit')
     .map((l) => l.id.replace(/^orbit:/, ''))

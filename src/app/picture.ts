@@ -175,6 +175,8 @@ export interface FullPicture {
   readonly features: GameFeatures | null;
   /** The profile of this adapter (graphics.ts): its waits, and its start when the features are there. */
   prepareGraphics(canvas: HTMLCanvasElement): PreparedGraphics;
+  /** Its levels as far as they can be known before the features start, in force when it ends. */
+  foreseeGraphics(deps: Pick<AppGraphicsDeps, 'gpu' | 'canvas' | 'prepared'>): Promise<void>;
   startGraphics(deps: Omit<AppGraphicsDeps, 'renderer'>): Promise<AppGraphics>;
   createBallast(iterations: number): GpuBallast;
 }

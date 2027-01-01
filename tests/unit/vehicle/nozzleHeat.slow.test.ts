@@ -30,6 +30,7 @@ import { generatePart } from '@/render/vehicle/parts';
 import { Params } from '@/render/vehicle/parts/types';
 import { createVesselVisualFeature } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
+import { standsInBatches } from './onCard';
 
 let defs: DefLibrary;
 /** Every part whose visual is an `engine.liquid`, with its wall. */
@@ -126,6 +127,7 @@ function emptyStore(): { meshes: unknown } {
   const meshes = {
     createModel: (data: ModelData) => ({ name: data.name, lodCount: data.lods.length, boundsCenter: [0, 0, 0], boundsRadius: 1, triangles: [], requestTextures() {}, destroy() {} }),
     createBatch: () => ({ begin() {}, add() {}, addRows() {}, finish() {}, drawGBuffer() {}, drawShadow() {}, drawSpotShadow() {}, destroy() {}, stats: { instances: 0, triangles: 0, shadowTriangles: 0 } }),
+    createStands: standsInBatches(() => undefined),
     registerCoarseTexture() {},
     isIdle: () => true,
     takeUploadBytes: () => true,

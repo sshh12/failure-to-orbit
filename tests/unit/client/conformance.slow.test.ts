@@ -19,10 +19,12 @@
  * ascent is held to the SHAPE of the snapshot (the same fields, of the same kinds) and no value.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, ScenarioStart } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
+import { quat } from '@/core/math/quat';
 import { utOfTick } from '@/sim/clock';
+import { statePose } from '@/sim/island/scenarioStart';
 import { buildSurfaceTargets } from '@/sim/nav';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
 import { flatTerrain, makeSim, settleTerrain } from '../session/fixtures';
@@ -46,6 +48,21 @@ const LANDED_IN_AIR = { 'landed-earth': { bodyId: 'earth', latDeg: 10, lonDeg: 2
 /** Starts moved by less than a tenth of a second onto the ticks both sessions predict a craft under drag at. */
 const ON_THE_GRID = [SITUATIONS.chutes];
 const PREDICT_TICKS = 12;
+
+/**
+ * A start in flight, its velocity changed by less than a part in a billion until the attitude along it keeps every bit when it is
+ * normalized again. The one step the seat's craft makes does that, and one attitude in ten has other last digits after it.
+ */
+function steady(start: ScenarioStart): ScenarioStart {
+  if (start.kind !== 'state') return start;
+  for (let k = 0; k < 1000; k++) {
+    const moved: typeof start = { ...start, v: [start.v[0] * (1 + k * 1e-12), start.v[1], start.v[2]] };
+    const { q } = statePose(moved);
+    const again = quat.normalize(q);
+    if (q.x === again.x && q.y === again.y && q.z === again.z && q.w === again.w) return moved;
+  }
+  throw new Error('no attitude near this start keeps its bits');
+}
 
 interface Difference {
   /** The path of the field with every array index replaced by `[]`. */
@@ -107,6 +124,7 @@ beforeAll(async () => {
   defs = await library();
   const base = defs.scenarios[SITUATIONS.lunarSurface]!;
   for (const id of ON_THE_GRID) defs.scenarios[id] = { ...defs.scenarios[id]!, startUt: utOfTick(Math.round((defs.scenarios[id]!.startUt * TICKS_PER_SECOND) / PREDICT_TICKS) * PREDICT_TICKS) };
+  for (const id of Object.values(SITUATIONS)) if (defs.scenarios[id]) defs.scenarios[id] = { ...defs.scenarios[id]!, start: steady(defs.scenarios[id]!.start) };
   for (const [id, at] of Object.entries(LANDED_IN_AIR)) defs.scenarios[id] = { ...base, id, start: { kind: 'landed', ...at }, target: null, suggestedLanding: null };
 });
 

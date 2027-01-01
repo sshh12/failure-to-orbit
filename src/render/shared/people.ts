@@ -8,6 +8,7 @@
 import type { FormDef, JointDef, LadderDef, PartChannels, RailDef, StationDef } from '@/core/contracts/form';
 import type { FrameRef, Pose } from '@/core/contracts/frames';
 import type { PersonSnapshot } from '@/core/contracts/viewer';
+import { sameFrame } from '@/core/form/frame';
 import { channelValue, jointPose, jointPosition } from '@/core/form/pose';
 import { quat, type Quat } from '@/core/math/quat';
 import { clamp, DEG, lerp, saturate, smoothstep } from '@/core/math/scalar';
@@ -124,11 +125,6 @@ const level = (a: Vec3, up: Vec3): Vec3 => v3.normalize(v3.reject(a, up));
 function upright(ahead: Vec3, up: Vec3): Quat {
   const x = level(ahead, up);
   return quat.fromBasis(x, v3.cross(up, x), up);
-}
-
-function sameFrame(a: FrameRef, b: FrameRef): boolean {
-  if (a.kind === 'part') return b.kind === 'part' && a.craft === b.craft && a.part === b.part && (a.joint ?? '') === (b.joint ?? '');
-  return a.kind === b.kind && a.body === (b as { body: string }).body;
 }
 
 /** The frame itself in ROOT: a part, or the piece of it that a joint moves. */

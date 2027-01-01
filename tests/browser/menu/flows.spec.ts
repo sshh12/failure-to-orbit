@@ -856,7 +856,10 @@ test('review 2, N10: while a link banner offers its action on F, no control of t
   const banner = page.locator('[data-testid="link-banner"]');
   await expect(banner).toContainText('The lobby is full');
   await expect(banner.locator('.sh-key')).toHaveText('F');
-  for (const tab of ['hangar', 'ships', 'universe', 'settings']) await press(page, 'KeyE', `hub/${tab}`);
+  for (const tab of ['hangar', 'ships', 'universe', 'settings']) {
+    await press(page, 'KeyE', `hub/${tab}`);
+    await expect(banner).toContainText('You are 214th in line');
+  }
   await page.locator('[data-focus="sec-graphics"]').click();
   await page.waitForFunction(() => window.__shell!.hooks().settings === 'graphics');
   // Graphics has an F of its own ("Run the calibration again"): its cap is not shown and the bar does not state it.

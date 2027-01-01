@@ -19,9 +19,11 @@
  *    vehicle definition.
  *  - A craft whose body and shadow are both out of the picture is not posed (`viewCull.ts`); its lamps and
  *    the state of its parts are kept.
- *  - A craft AT REST on its body (`VesselPose.atRest`) is posed once and placed from that until a part of it
- *    looks different (parts/types.ts `POSED_STATE`), and is a body-fixed shadow caster like a structure. One that
- *    moves is a MOVING caster: it is drawn only into cascades that are captured every frame.
+ *  - A craft AT REST on its body (`VesselPose.atRest`) is posed once, until a part of it looks different (parts/types.ts
+ *    `POSED_STATE`), and keeps its pieces on the card (core/mesh/stands.ts): a frame sends its place. What is drawn of it, at which
+ *    level, is listed anew when it looks different or when the eye has come so far that a piece may change its level
+ *    (`Kept`). It is a body-fixed shadow caster like a structure. One that moves is a MOVING caster: it is drawn only into
+ *    cascades that are captured every frame.
  *  - WHAT STANDS ABOUT AND IS NO VESSEL (`SimSnapshot.standing`) goes the same way, and hundreds may: a thing that is out of
  *    the picture or smaller than a dot costs its pose and a test, only the parts of it whose joints have moved are posed
  *    again, and parts are asked for when the first thing with them can be seen.
@@ -56,6 +58,7 @@ import { quat, v3, type Quat, type Vec3 } from '@/core/math';
 import type { InstanceLook, MeshBatch, ModelHandle } from '@/render/core';
 import { coreOf, type TemporalFeature } from '@/render/core/coreApi';
 import { instanceRows } from '@/render/core/mesh/instanceRows';
+import { COARSE, FINE, SEEN, type Layer, type Stand as OnCard, type StandBatch } from '@/render/core/mesh/stands';
 import { CASCADE_RADII, LONGEST_TURN } from '@/render/core/shadows/cascadeMath';
 import type { FarItem, Tint } from './farModel';
 import { composeItem, newItemPose, newItemState, rowsMul, stoodBefore, type ItemState, type PosePair } from './instancePose';
@@ -114,6 +117,8 @@ export interface VesselVisualStats {
   /** Vessels and things drawn as one far model, and those at rest placed from the items posed before. */
   far: number;
   resting: number;
+  /** Craft at rest and things of which something else is drawn than in the picture before. */
+  listed: number;
   instances: number;
   /** Triangles submitted to the G-buffer / to shadow cascades in the last frame. */
   triangles: number;
@@ -305,11 +310,33 @@ interface PosedFrom {
   parts: { modules: PoseInput['modules']; channels: readonly number[]; pos: Vec3; rot: Quat; anim: PartAnim; tint: Tint | null }[];
 }
 
-/** The items of a craft at rest, those of its `i`th part from `first[i]` on. */
+/** The items of a craft at rest, those of its `i`th part from `first[i]` on; `version` counts the times some were posed again. */
 interface Rest {
   items: RestItem[];
   first: number[];
   from: PosedFrom;
+  version: number;
+}
+
+/** What a craft at rest keeps on the card (core/mesh/stands.ts), and what it was listed from: it is shown as it is for as long as that holds. */
+interface Kept {
+  stand: OnCard;
+  from: readonly unknown[];
+  tint: Tint | null;
+  /** Where the eye was in the craft's axes, and how large the lens showed things (`distanceAt(1, 1)`). */
+  eye: Vec3;
+  lens: number;
+  /** How far the eye may go before something of it changes its level, m, and by which share the lens may change. */
+  slack: number;
+  share: number;
+  /** Something of it fades, moves, glows or is still to be made: it is listed anew in the next picture. */
+  again: boolean;
+  /** The pictures it was listed in and last shown in. */
+  listedAt: number;
+  shownAt: number;
+  /** Something of it is drawn; and what that adds to the numbers of a picture. */
+  drawn: boolean;
+  adds: { instances: number; fading: number; far: number; resting: number };
 }
 
 /** A far model, one for all the craft that are the same thing in the same pose. */
@@ -345,6 +372,7 @@ interface VesselPlan {
   drawnAt: number;
   roomsShown: boolean;
   rest: Rest | null;
+  kept: Kept | null;
   /** `model` is drawn; `next` shows the craft as it was at `from` and takes its place when it is written. */
   far: { model: FarModel | null; next: FarModel | null; from: PosedFrom | null; lod: LodState; checkAt: number };
 }
@@ -362,9 +390,20 @@ export interface VesselVisualStatus {
 }
 
 /** The tunnels that run out of a thing, as they were made of its parts. */
+interface TunnelDraw {
+  solid: ModelHandle | null;
+  fading: ModelHandle | null;
+  fade: number;
+}
+
 interface Tunnels {
+  from: StandingSnapshot['tunnels'];
   parts: readonly PartSnapshot[];
   each: ReturnType<typeof placeTunnels>;
+  /** The level of each, and what is drawn of them, as the card has it. */
+  lods: LodState[];
+  stand: OnCard | null;
+  listed: readonly TunnelDraw[];
 }
 
 interface Ghost {
@@ -464,6 +503,8 @@ function onBody(s: SimSnapshot, bodyId: string | null, p: Vec3): Vec3 | null {
 /** The vessel in its own axes: an item composed with it is where it is in the vessel. */
 const AT_VESSEL: PosePair = { originRelCam: v3.zero(), q: { x: 0, y: 0, z: 0, w: 1 }, prevOriginRelCam: v3.zero(), prevQ: { x: 0, y: 0, z: 0, w: 1 } };
 
+const NO_TUNNEL: TunnelDraw = { solid: null, fading: null, fade: 0 };
+
 export function createVesselVisualFeature(options: VesselVisualOptions = {}): VesselVisualFeature {
   const exteriorGlass = options.exteriorGlass ?? true;
   const fadeSeconds = options.fadeSeconds ?? 1.2;
@@ -474,6 +515,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** Shadow casters for the fine and for the coarse every-frame cascades (never drawn into the G-buffer). */
   let fineBatch: MeshBatch;
   let coarseBatch: MeshBatch;
+  /** What rests, and what stands about. */
+  let onCard: StandBatch;
   /** Null until there is something to draw with. */
   let people: People | null = null;
   /** The part whose cabin the cockpit draws in this picture. */
@@ -502,8 +545,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** The things that stand about and have been in the picture, by craft. */
   let stands = new Map<string, Stand>();
   /** The tunnels of the towns by their shape, and those of each thing, by the list it gives them in. */
-  const tunnelModels = new Map<string, { handle: ModelHandle; usedAt: number }>();
-  const tunnels = new WeakMap<object, Tunnels>();
+  const tunnelModels = new Map<string, { levels: ModelHandle[]; pixels: number[]; usedAt: number }>();
+  let tunnels = new Map<string, Tunnels>();
   /** Things whose items may still be made in this frame. */
   let posesLeft = 0;
   /** The meshes that are one model for all the parts that have them. */
@@ -540,6 +583,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     people: 0,
     far: 0,
     resting: 0,
+    listed: 0,
     instances: 0,
     triangles: 0,
     shadowTriangles: 0,
@@ -705,7 +749,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const panel = fairingPanelOf(part);
       entries.push({ craftId: part.craftId, instanceId: part.instanceId, def, models: v, visual: v.visual, anim, lodStates: [], engineAnims, panel, input: { def, modules: part.modules, panel, anim }, seen: false, part: null, tint: null, beside: false, joints: null });
     }
-    return { key, entries, shown: entries.length > 0, centre: v3.zero(), radius: -1, stirred: false, tint: null, mixedTint: false, broken: isBroken(vessel), seenAt: -Infinity, drawnAt: -Infinity, roomsShown: false, rest: null, far: { model: null, next: null, from: null, lod: newLodState(), checkAt: 0 } };
+    return { key, entries, shown: entries.length > 0, centre: v3.zero(), radius: -1, stirred: false, tint: null, mixedTint: false, broken: isBroken(vessel), seenAt: -Infinity, drawnAt: -Infinity, roomsShown: false, rest: null, kept: null, far: { model: null, next: null, from: null, lod: newLodState(), checkAt: 0 } };
   };
 
   /** Advance the presentation state of one part from its module states. */
@@ -796,6 +840,12 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   let pixelsPerMetre = 0;
   /** Its items may only be made while the frame has poses left: it stands about, and not where the eye is. */
   let canWait = false;
+  /**
+   * It rests and is being listed: what is drawn goes onto its stand and not into the batches of this frame. `piece` is the number of the
+   * item at hand, `at` and `before` where that stands in the craft, now and in the picture before, and `moved` how far it has just come there.
+   */
+  let listing: Kept | null = null;
+  const item: { piece: number; at: Float64Array; before: Float64Array; moved: number } = { piece: 0, at: new Float64Array(12), before: new Float64Array(12), moved: 0 };
 
   /** This frame's parts of a vessel, in the plan's order, with their states advanced; their liveries. */
   const advance = (vessel: DrawnVessel, plan: VesselPlan, dt: number, live: boolean): void => {
@@ -916,11 +966,21 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** What the lamps of the craft at hand get of what they ask for; undefined: nobody said. */
   let power: number | undefined;
 
-  /** Add what casts the shadow of the item whose place `rows` holds. */
-  const addCaster = (casters: MeshBatch, handle: ModelHandle, scale: number): void => {
-    shade.bodyFixed = look.bodyFixed;
-    shade.moved = look.moved;
-    casters.addRows(handle, rows, rows, scale, shade);
+  /** Add the item at hand as the camera sees it, or as what casts its shadow. */
+  const add = (layer: Layer, handle: ModelHandle, scale: number): void => {
+    if (listing) listing.stand.draw(layer, handle, item.piece, scale, layer === SEEN ? look.fade : 1, item.moved);
+    else if (layer === SEEN) batch.addRows(handle, rows, prevRows, scale, look);
+    else {
+      shade.bodyFixed = look.bodyFixed;
+      shade.moved = look.moved;
+      (layer === FINE ? fineBatch : coarseBatch).addRows(handle, rows, rows, scale, shade);
+    }
+  };
+  /** What is listed is no longer so when the eye, `at` metres off, has gone `by` metres or the lens does as much. */
+  const holdsFor = (by: number, at: number): void => {
+    if (!listing || by === Infinity) return;
+    listing.slack = Math.min(listing.slack, by);
+    listing.share = Math.min(listing.share, by / (at + by));
   };
 
   /**
@@ -935,6 +995,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const size = lodSelector.sizePxAt(rows[0]! * x + rows[1]! * y + rows[2]! * z + rows[3]!, rows[4]! * x + rows[5]! * y + rows[6]! * z + rows[7]!, rows[8]! * x + rows[9]! * y + rows[10]! * z + rows[11]!, boundsRadius * scale);
     if (inView) {
       const draw = lodSelector.pick(state, size, pixels, pixels.length + 1);
+      holdsFor(lodSelector.margin(state, size, boundsRadius * scale, pixels, pixels.length + 1), lodSelector.distanceAt(size, boundsRadius * scale));
       const solid = lods[draw.solid];
       // (Too small to be seen, and nothing is left of the fade it went with.)
       if (!solid && draw.fading < 0) return;
@@ -944,17 +1005,27 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       look.fade = itemFade;
       look.emissiveScale = opts.emissive ?? power;
       look.tint = e.tint;
-      if (solid) batch.addRows(solid, rows, prevRows, scale, look);
+      if (listing) {
+        listing.stand.put(item.piece, item.at, item.before, look);
+        if (draw.fading >= 0) listing.again = true;
+      }
+      if (solid) add(SEEN, solid, scale);
       if (itemFade < 1 || draw.fading >= 0) stats.fading++;
       if (draw.fading >= 0 && draw.fade > 0.01) {
         look.fade = itemFade * draw.fade;
-        batch.addRows(lods[draw.fading]!, rows, prevRows, scale, look);
+        add(SEEN, lods[draw.fading]!, scale);
       }
-    } else if (size < pixels[pixels.length - 1]!) return;
+    } else {
+      const least = pixels[pixels.length - 1]!;
+      const at = lodSelector.distanceAt(size, boundsRadius * scale);
+      holdsFor(Math.abs(at - lodSelector.distanceAt(least, boundsRadius * scale)), at);
+      if (size < least) return;
+      listing?.stand.put(item.piece, item.at, item.at, null);
+    }
     if (casts && opts.castShadow !== false && itemFade >= CASTS_FROM) {
-      if (fineCasts) addCaster(fineBatch, fine, scale);
+      if (fineCasts) add(FINE, fine, scale);
       // (The hull round a room casts its shadow at that scale.)
-      if (!inRoom) addCaster(coarseBatch, coarse, scale);
+      if (!inRoom) add(COARSE, coarse, scale);
     }
     stats.instances++;
   };
@@ -965,7 +1036,13 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
    * Whether an item is drawn beside a far model: what shines, and what a joint has moved. Craft of one design have such pieces where
    * each has put them, and one far model between them.
    */
-  const isBeside = (e: PartEntry, model: string, opts: PoseOpts): boolean => shining(opts) || (opts.moved === true && drawnOf(e, model).lods[0]!.boundsRadius * largest(opts.scale) * pixelsPerMetre >= BESIDE_PIXELS);
+  const isBeside = (e: PartEntry, model: string, opts: PoseOpts): boolean => {
+    if (shining(opts) || opts.moved !== true) return shining(opts);
+    const radius = drawnOf(e, model).lods[0]!.boundsRadius * largest(opts.scale);
+    const at = lodSelector.distanceAt(pixelsPerMetre, 1);
+    holdsFor(Math.abs(at - lodSelector.distanceAt(BESIDE_PIXELS, radius)), at);
+    return radius * pixelsPerMetre >= BESIDE_PIXELS;
+  };
 
   /** The craft from its parts, posed now; `beside`: what is drawn beside a far model. */
   const drawPosed = (plan: VesselPlan, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, beside: boolean): void => {
@@ -1020,6 +1097,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       it.opts = { ...opts };
     });
     if (!same || k !== end) return false;
+    rest.version++;
     rest.from.parts[i] = partFrom(entry);
     return true;
   };
@@ -1041,36 +1119,41 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       });
       return start;
     });
-    return (plan.rest = { items, first: [...starts, items.length], from: posedFrom(plan, glass) });
+    return (plan.rest = { items, first: [...starts, items.length], from: posedFrom(plan, glass), version: 0 });
   };
 
-  /** The same from the items it has. False: they are still to be made, in a later frame. */
+  /** Lists the craft from the items it has. False: they are still to be made, in a later frame. */
   const drawResting = (plan: VesselPlan, glass: boolean, casts: boolean, fineCasts: boolean, fade: number, beside: boolean): boolean => {
     if (!plan.rest && canWait) {
       if (posesLeft <= 0) {
-        behind = true;
+        behind = listing!.again = true;
         return false;
       }
       posesLeft--;
     }
     const { items } = restOf(plan, glass);
+    const kept = listing!;
     plan.stirred = false;
-    const { bodyFixed, moved } = look;
-    for (const it of items) {
+    for (const [i, it] of items.entries()) {
       const { entry, model, opts } = it;
       const { part } = entry;
       if (!part || (opts.pane && (eyeIn || !inView))) continue;
       if (beside && !isBeside(entry, model, opts)) continue;
+      item.piece = i + 1;
+      item.at = it.rows;
       // What moves in a craft that rests is no part of the ground: a shadow map that is taken in turn would keep it where it was.
-      if (frameIndex - it.movedAt < LONGEST_TURN) {
-        look.bodyFixed = false;
-        look.moved = bodyFixed ? Math.max(moved ?? 0, it.step) : moved;
+      const stirs = frameIndex - it.movedAt < LONGEST_TURN;
+      item.moved = stirs ? it.step : 0;
+      kept.again ||= stirs;
+      if (inView) {
+        // (It was drawn in every picture since it was listed.)
+        if (it.state.frame === kept.listedAt && kept.shownAt === frameIndex - 1) it.state.frame = frameIndex - 1;
+        item.before = stoodBefore(it.state, frameIndex, model, it.rows);
+        // (What is told to have come a step is told in the next picture that it stands.)
+        kept.again ||= it.state.moved;
       }
-      if (inView) placeItem(it.rows, it.state, model);
-      else rowsMul(rows, vesselRows, it.rows);
+      rowsMul(rows, vesselRows, it.rows);
       addItem(entry, part, it.drawn, it.state, it.scale, opts, fade, casts && (!beside || opts.moved === true), fineCasts);
-      look.bodyFixed = bodyFixed;
-      look.moved = moved;
     }
     return true;
   };
@@ -1149,6 +1232,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     }
   };
 
+  const farRows = new Float64Array(12);
   const drawFar = (far: FarModel, plan: VesselPlan, parent: PosePair, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, rests: boolean): void => {
     const handle = far.handle!;
     far.usedAt = frameIndex;
@@ -1163,11 +1247,17 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     look.fade = fade;
     look.emissiveScale = undefined;
     look.tint = plan.tint;
-    if (inView) batch.addRows(handle, rows, prevRows, 1, look);
+    if (listing) {
+      item.piece = 0;
+      item.moved = 0;
+      instanceRows((item.at = farRows), anchor, AT_VESSEL.q, 1, 1, 1);
+      listing.stand.put(0, farRows, farRows, look);
+    }
+    if (inView) add(SEEN, handle, 1);
     if (fade < 1) stats.fading++;
     if (casts && fade >= CASTS_FROM) {
-      if (fineCasts) addCaster(fineBatch, handle, 1);
-      addCaster(coarseBatch, handle, 1);
+      if (fineCasts) add(FINE, handle, 1);
+      add(COARSE, handle, 1);
     }
     stats.instances++;
     stats.far++;
@@ -1249,13 +1339,46 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         if (drawResting(plan, glass, casts, fineCasts, coverage, false)) stats.resting++;
         else if (far.model?.handle) drawFar(far.model, plan, parent, glass, coverage, casts, fineCasts, rests);
         else plan.drawnAt = -Infinity;
-      } else {
-        plan.rest = null;
-        drawPosed(plan, glass, coverage, casts, fineCasts, false);
-      }
+      } else drawPosed(plan, glass, coverage, casts, fineCasts, false);
     };
-    at(solid, fade, true);
-    if (inView && fading >= 0 && over > 0.01) at(fading, over, false);
+    const all = (): void => {
+      at(solid, fade, true);
+      if (inView && fading >= 0 && over > 0.01) at(fading, over, false);
+    };
+    if (!rests) {
+      plan.rest = plan.kept = null;
+      all();
+      return;
+    }
+    // ---- at rest: what the card has of it is shown, and listed first where that is no longer so
+    if (!plan.kept || plan.kept.stand.gone) plan.kept = { stand: onCard.stand(), from: [], tint: null, eye: v3.zero(), lens: 1, slack: 0, share: 0, again: true, listedAt: -Infinity, shownAt: -Infinity, drawn: false, adds: { instances: 0, fading: 0, far: 0, resting: 0 } };
+    const kept = plan.kept;
+    const parts = solid !== 1 || fading === 0 || plan.entries.some((e) => e.beside);
+    const rest = parts && plan.rest ? restOf(plan, glass) : null;
+    const from = [parts, solid, fading, fade, glows, inView, roomsShown, eyeIn, glass, fineCasts, power, solid === 1 || fading === 1 ? far.model : null, rest, rest?.version];
+    const eye = quat.rotateInv(parent.q, v3.neg(parent.originRelCam));
+    const lens = lodSelector.distanceAt(1, 1);
+    const holds = v3.dist(eye, kept.eye) / kept.slack + Math.abs(lens / kept.lens - 1) / kept.share < 1;
+    if (kept.again || glows || fading >= 0 || !sameTint(kept.tint, plan.tint) || from.some((x, i) => x !== kept.from[i]) || !holds) {
+      const before = { ...stats };
+      Object.assign(kept, { from, tint: plan.tint, eye, lens, slack: Infinity, share: Infinity, again: false });
+      kept.stand.clear();
+      listing = kept;
+      all();
+      listing = null;
+      // (Its items may have been made by this.)
+      kept.from = [...from.slice(0, -2), plan.rest && parts ? plan.rest : null, parts ? plan.rest?.version : undefined];
+      kept.listedAt = frameIndex;
+      kept.drawn = plan.drawnAt === frameIndex;
+      for (const k of ['instances', 'fading', 'far', 'resting'] as const) kept.adds[k] = stats[k] - before[k];
+      stats.listed++;
+    } else {
+      plan.drawnAt = kept.drawn ? frameIndex : -Infinity;
+      if (far.model && kept.adds.far > 0) far.model.usedAt = frameIndex;
+      for (const k of ['instances', 'fading', 'far', 'resting'] as const) stats[k] += kept.adds[k];
+    }
+    kept.shownAt = frameIndex;
+    kept.stand.show(vesselRows, prevVesselRows, atRest ? 0 : (moved ?? Infinity));
   };
 
   /** The lamps of a craft: also of one that is out of the picture, whose light may be in it. */
@@ -1278,44 +1401,65 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
 
   /** The tunnels between the houses of the towns: each shape is made once, when it is first to be seen. */
   const drawTunnels = (frame: FrameContext, things: readonly StandingSnapshot[]): void => {
+    const before = tunnels;
+    tunnels = new Map();
     for (const t of things) {
       const pose = t.tunnels && frame.vesselPose(t.craft);
       if (!pose) continue;
-      let own = tunnels.get(t.tunnels!);
-      if (own?.parts !== t.parts) {
+      let own = before.get(t.craft);
+      if (!own || own.from !== t.tunnels || own.parts !== t.parts) {
         const made = tunnelLookOf(t.parts.map((p) => defs.parts[p.def]));
-        tunnels.set(t.tunnels!, (own = { parts: t.parts, each: made ? placeTunnels(t.tunnels!, made) : [] }));
+        own = { from: t.tunnels, parts: t.parts, each: made ? placeTunnels(t.tunnels!, made) : [], lods: [], stand: own?.stand ?? null, listed: [] };
       }
-      instanceRows(vesselRows, pose.originRelCam, pose.q, 1, 1, 1);
-      instanceRows(prevVesselRows, pose.prevOriginRelCam, pose.prevQ, 1, 1, 1);
-      const still = { bodyFixed: pose.atRest === true, moved: pose.moved };
-      for (const { key, tunnel, p, q } of own!.each) {
+      tunnels.set(t.craft, own);
+      const { each, lods } = own;
+      const shown = each.map(({ key, tunnel, p, q }, i): TunnelDraw => {
         let model = tunnelModels.get(key);
         if (model) model.usedAt = frame.frameIndex;
         const at = v3.add(pose.originRelCam, quat.rotate(pose.q, p));
         const across = v3.dist(tunnel.rings[0]![0]!, tunnel.rings[1]![2]!);
-        if (lodSelector.sizePxAt(at.x, at.y, at.z, across / 2) < BEGIN_PIXELS) continue;
+        if (lodSelector.sizePxAt(at.x, at.y, at.z, across / 2) < BEGIN_PIXELS) return NO_TUNNEL;
         // (It comes with the house it runs out of; the one somebody stands in waits for nothing.)
-        if (!stands.has(t.craft) && v3.len(at) >= across) continue;
+        if (!stands.has(t.craft) && v3.len(at) >= across) return NO_TUNNEL;
         if (!model) {
           const made = source.step(frame.frameIndex, () => {
             const { data, lodPixels } = tunnelModel(tunnel);
-            tunnelModels.set(key, (model = { handle: coreOf(ctx).meshes.createModel(data, { lodPixels }), usedAt: frame.frameIndex }));
-            void model.handle.requestTextures(true);
+            const levels = data.lods.map((lod, l) => coreOf(ctx).meshes.createModel({ ...data, name: `${data.name}.lod${l}`, lods: [lod] }));
+            tunnelModels.set(key, (model = { levels, pixels: lodPixels, usedAt: frame.frameIndex }));
+            for (const level of levels) void level.requestTextures(true);
           });
           if (!made) behind = true;
         }
-        if (!model) continue;
-        instanceRows(ownRows, p, q, 1, 1, 1);
-        rowsMul(rows, vesselRows, ownRows);
-        rowsMul(prevRows, prevVesselRows, ownRows);
-        batch.addRows(model.handle, rows, prevRows, 1, { ...still, castShadow: false });
-        for (const casters of [fineBatch, coarseBatch]) casters.addRows(model.handle, rows, rows, 1, { ...still, casterOnly: true });
+        if (!model) return NO_TUNNEL;
+        const { levels, pixels } = model;
+        const { boundsCenter, boundsRadius } = levels[0]!;
+        const turned = quat.mul(pose.q, q);
+        const draw = lodSelector.pick((lods[i] ??= newLodState()), lodSelector.sizePx(at, turned, boundsCenter, boundsRadius), pixels, levels.length);
+        // (Out of the picture it keeps no level: turned to, it stands at its own, as a craft does, and fades from none.)
+        if (!viewCull.visible(v3.add(at, quat.rotate(turned, v3.fromTuple(boundsCenter))), boundsRadius, v3.zero(), 0)) lods[i] = newLodState();
+        return { solid: levels[draw.solid]!, fading: draw.fading >= 0 && draw.fade > 0.01 ? levels[draw.fading]! : null, fade: draw.fade };
+      });
+      if (shown.every((d) => !d.solid)) continue;
+      instanceRows(vesselRows, pose.originRelCam, pose.q, 1, 1, 1);
+      instanceRows(prevVesselRows, pose.prevOriginRelCam, pose.prevQ, 1, 1, 1);
+      if (!own.stand || own.stand.gone) Object.assign(own, { stand: onCard.stand(), listed: [] });
+      const { stand, listed } = own;
+      if (shown.length !== listed.length || shown.some((d, i) => d.solid !== listed[i]!.solid || d.fading !== listed[i]!.fading || d.fade !== listed[i]!.fade)) {
+        own.listed = shown;
+        stand!.clear();
+        for (const [i, { solid, fading, fade }] of shown.entries()) {
+          if (!solid) continue;
+          instanceRows(ownRows, each[i]!.p, each[i]!.q, 1, 1, 1);
+          stand!.put(i, ownRows, ownRows, {});
+          for (const layer of [SEEN, FINE, COARSE] as const) stand!.draw(layer, solid, i, 1, 1, 0);
+          if (fading) stand!.draw(SEEN, fading, i, 1, fade, 0);
+        }
       }
+      stand!.show(vesselRows, prevVesselRows, pose.atRest === true ? 0 : (pose.moved ?? Infinity));
     }
-    for (const [key, { handle, usedAt }] of tunnelModels) {
+    for (const [key, { levels, usedAt }] of tunnelModels) {
       if (usedAt === frame.frameIndex) continue;
-      handle.destroy();
+      for (const level of levels) level.destroy();
       tunnelModels.delete(key);
     }
   };
@@ -1325,6 +1469,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     for (const e of plan.entries) for (const state of e.lodStates) Object.assign(state, newLodState(), { frame: -2 });
     plan.far.lod = newLodState();
     plan.far.checkAt = 0;
+    if (plan.kept) plan.kept.again = true;
   };
 
   /** A thing that is built otherwise than it was goes on at the levels its parts have, and as its far model until there is the new one. */
@@ -1462,6 +1607,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       batch = coreOf(c).meshes.createBatch('vehicle');
       fineBatch = coreOf(c).meshes.createBatch('vehicle-casters-fine');
       coarseBatch = coreOf(c).meshes.createBatch('vehicle-casters-coarse');
+      onCard = coreOf(c).meshes.createStands('standing');
       registerCoarseTextures(coreOf(c).meshes);
       coreOf(c).completeWhen(() => building.size === 0 && farDue.size === 0 && !behind && people!.complete() && coreOf(c).meshes.loads().behind === 0);
       // NOTHING IS GENERATED HERE (the start built every part of every presentable vehicle on the main thread:
@@ -1494,6 +1640,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       batch.begin(frame);
       fineBatch.begin(frame);
       coarseBatch.begin(frame);
+      onCard.begin(frame);
       stats.instances = 0;
       stats.fading = 0;
       stats.vessels = 0;
@@ -1502,6 +1649,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       stats.standingDrawn = 0;
       stats.far = 0;
       stats.resting = 0;
+      stats.listed = 0;
       stats.lights = 0;
       stats.notShown = 0;
       stats.waiting = 0;
@@ -1597,6 +1745,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       batch.finish();
       fineBatch.finish();
       coarseBatch.finish();
+      onCard.finish();
       stats.ghosts = ghosts.length;
       ctx.perf.cpuEnd('vehicle.instances');
       stats.updateMs = performance.now() - t0;
@@ -1605,15 +1754,19 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
 
     drawGBuffer(_frame, pass) {
       batch.drawGBuffer(pass);
-      stats.triangles = batch.stats.triangles;
+      onCard.drawGBuffer(pass);
+      stats.triangles = batch.stats.triangles + onCard.stats.triangles;
       ctx.perf.counter('vehicle.triangles', stats.triangles);
     },
 
     drawShadow(_frame, pass, cascade: ShadowCascadeView) {
-      const casters = cascade.texelSize <= FINE_CASTER_TEXEL ? fineBatch : coarseBatch;
-      const before = casters.stats.shadowTriangles;
+      const fine = cascade.texelSize <= FINE_CASTER_TEXEL;
+      const casters = fine ? fineBatch : coarseBatch;
+      const before = casters.stats.shadowTriangles + onCard.stats.shadowTriangles;
       casters.drawShadow(pass, cascade);
-      stats.shadowTriangles += casters.stats.shadowTriangles - before;    },
+      onCard.drawShadow(pass, cascade, fine ? FINE : COARSE);
+      stats.shadowTriangles += casters.stats.shadowTriangles + onCard.stats.shadowTriangles - before;
+    },
 
     // (Busy while a part that was asked for is on its way: a picture is not taken of a scene whose craft is not in.)
     isIdle: () => [...building.values(), ...farDue].every((x) => x.behind) && !farPutOff && coreOf(ctx).meshes.isIdle(),
@@ -1624,6 +1777,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
      */
     resetTemporal() {
       for (const plan of [...plans.values(), ...[...stands.values(), ...ghosts].map((x) => x.plan)]) freshLods(plan);
+      tunnels = new Map();
       people?.forget();
     },
 
@@ -1631,6 +1785,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       batch.destroy();
       fineBatch.destroy();
       coarseBatch.destroy();
+      onCard.destroy();
       for (const h of new Set([...visuals.values()].flatMap((v) => Object.values(v.models).flatMap((m) => m.lods)).concat([...shared.values()]))) h.destroy();
       visuals.clear();
       people?.forget();
@@ -1640,7 +1795,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       farDue.clear();
       plans.clear();
       stands.clear();
-      for (const { handle } of tunnelModels.values()) handle.destroy();
+      for (const { levels } of tunnelModels.values()) for (const level of levels) level.destroy();
       tunnelModels.clear();
       history.clear();
       latest = null;

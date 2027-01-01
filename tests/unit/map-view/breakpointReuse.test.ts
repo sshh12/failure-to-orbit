@@ -253,7 +253,7 @@ describe('breakpoint re-use in the scene builder', () => {
     map.setDebrisOrbits(true); // the load case: every debris orbit drawn
     const focus = earthOf(snapshot);
     map.frame(snapshot, orbitCamera(focus, 0.4, 0.5, 9e7), CSS);
-    const lines = map.stats().lines.length;
+    const lines = map.currentScene!.lines.filter((l) => l.curve).length;
     expect(map.stats().reuse).toEqual({ resampled: 0, fresh: lines });
     // The scene is rebuilt only when the camera or the snapshot changes: turn the view a little.
     map.frame(snapshot, orbitCamera(focus, 0.401, 0.5, 9e7), CSS);

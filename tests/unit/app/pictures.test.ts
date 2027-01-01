@@ -61,6 +61,14 @@ describe('the simple picture and the full one', () => {
     h.game.stop();
   });
 
+  it('no part of the full one starts before the levels this card will have are in force', async () => {
+    const h = await open('', { goesOn: true });
+    const ofLite = h.picture.started.length;
+    expect(await page.until(() => h.picture.last!.by === 'full', 3000)).toBe(true);
+    expect(h.picture.startedBeforeLevels).toBe(ofLite);
+    expect(h.picture.started.length).toBe(2 * ofLite);
+  });
+
   it('the full one has the craft and the pad of the menu before it is seen, and only then the whole fleet and the other pads', async () => {
     const h = await open('', { goesOn: true });
     const times = (): Record<string, number> => {

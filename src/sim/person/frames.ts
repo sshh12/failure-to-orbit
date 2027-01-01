@@ -8,10 +8,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { faceAlong, facing } from './heading';
 
-export function sameFrame(a: FrameRef, b: FrameRef): boolean {
-  if (a.kind === 'part') return b.kind === 'part' && a.craft === b.craft && a.part === b.part && (a.joint ?? '') === (b.joint ?? '');
-  return a.kind === b.kind && a.body === (b as { body: string }).body;
-}
+export { sameFrame } from '@/core/form/frame';
 
 /** A point of the frame in island axes. */
 export const placeIn = (f: FrameState, p: Vec3): Vec3 => v3.add(f.o, quat.rotate(f.r, p));

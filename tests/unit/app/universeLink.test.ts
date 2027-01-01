@@ -52,6 +52,8 @@ class Site {
   private readonly sockets = new Set<Transport>();
   private readonly links: UniverseLink[] = [];
   private readonly drawn = new Map<UniverseLink, NonNullable<UniverseLink['session']>>();
+  /** Pages nobody sees: their displays ask for no frame. */
+  private readonly unseen = new Set<UniverseLink>();
 
   private constructor(readonly world: World) {
     this.runs = world.server as unknown as { build: string; defsHash: string };
@@ -117,6 +119,13 @@ class Site {
     link.shown(session);
   }
 
+  /** The page of `link` is put away, or taken out again. */
+  hide(link: UniverseLink, on: boolean): void {
+    if (on) this.unseen.add(link);
+    else this.unseen.delete(link);
+    link.setHidden(on);
+  }
+
   /** Time passes, with the frames of every page as the game makes them, until `until`; false when it did not come. */
   async run(seconds: number, until?: () => boolean): Promise<boolean> {
     // Keys and signatures take real time: on a slow machine the virtual clock would run out before they are made.
@@ -127,6 +136,7 @@ class Site {
       // (WebCrypto and the JSON of a document answer outside the virtual clock.)
       await new Promise((resolve) => setImmediate(resolve));
       for (const l of this.links) {
+        if (this.unseen.has(l)) continue;
         l.advance(1 / 30);
         const drawn = this.drawn.get(l);
         drawn?.advance(1 / 30);
@@ -507,6 +517,32 @@ describe('a pilot in flight', () => {
     expect(seat).toMatchObject({ ok: true });
     p.link.fly({ vesselId: p.vesselId, name: 'Kite' });
     expect(await site.run(5, () => p.link.seatedIn(p.vesselId) !== null)).toBe(true);
+    expect(p.ends).toEqual([]);
+  });
+
+  it.each([
+    ['pushes her ship toward a friend', { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 1, z: 0 } }],
+    ['has let go and the ship still brakes', { pitch: 0, yaw: 0, roll: 0, translate: { x: 0.1, y: -1, z: -0.3 } }],
+    ['turns her', { pitch: 1, yaw: -0.5, roll: 0.5, translate: { x: 0, y: 0, z: 0 } }],
+  ])('PUTS THE PHONE AWAY while she %s: nothing pushes or turns the ship from then on, and the engine stays as she left it', async (_, sticks) => {
+    site = await Site.open();
+    const p = await inFlight();
+    const atServer = () => site.world.server.host.islandOfMember(p.vesselId)!.island.seatOf(site.service.tables.account[0]!.id)!.controls;
+    p.link.session!.setControls({ ...sticks, throttle: 0.4 });
+    const held = (x: number): unknown => expect.closeTo(x, 1);
+    const hers = { pitch: held(sticks.pitch), yaw: held(sticks.yaw), roll: held(sticks.roll), translate: { x: held(sticks.translate.x), y: held(sticks.translate.y), z: held(sticks.translate.z) }, throttle: held(0.4) };
+    await site.run(1);
+    expect(atServer()).toMatchObject(hers);
+    site.hide(p.link, true);
+    await site.run(1);
+    expect(atServer()).toMatchObject({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: held(0.4) });
+    await site.run(5);
+    expect(atServer()).toMatchObject({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: held(0.4) });
+    // Taken out again, the ship is hers as before.
+    site.hide(p.link, false);
+    p.link.session!.setControls({ ...sticks, throttle: 0.4 });
+    await site.run(2);
+    expect(atServer()).toMatchObject(hers);
     expect(p.ends).toEqual([]);
   });
 

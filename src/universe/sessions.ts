@@ -393,6 +393,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: C
     release();
     return { ok: true };
   }
+  rec.expiryBaseWallMs = u.wall;
   if (pilot.holding) {
     // At hold the vessel is passive already.
     clock.members.delete(who);

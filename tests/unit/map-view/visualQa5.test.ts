@@ -39,14 +39,13 @@ function labCamera(s: SimSnapshot, bodyId: string, dist: number): CameraState {
   const moon = s.bodies.find((b) => b.id === homeMoonId(defs))!;
   const active = s.vessels.find((v) => v.id === s.activeVesselId)!;
   const d = v3.normalize(v3.add(moon.orbit!.W, v3.scale(v3.normalize(active.rRoot), -0.35)));
-  return orbitCamera(body.rRoot, Math.atan2(d.y, d.x), Math.asin(d.z), dist);
+  return { ...orbitCamera(body.rRoot, Math.atan2(d.y, d.x), Math.asin(d.z), dist), focusBodyId: bodyId };
 }
 
-function synthetic(dist: number, focus: 'earth' | 'moon', selected: string | null, atIntercept = false): { map: MapController; list: DrawList; scene: MapScene } {
+function synthetic(dist: number, focus: 'earth' | 'moon', selected: string | null): { map: MapController; list: DrawList; scene: MapScene } {
   const s = fx.snapshot;
   const map = new MapController(defs);
   map.setActive(true);
-  map.setDrawAtIntercept(atIntercept);
   if (selected) map.selectNode(selected);
   const moonId = s.bodies.find((b) => b.id === homeMoonId(defs))!.id;
   const list = map.frame(s, labCamera(s, focus === 'earth' ? fx.rootId : moonId, dist), CSS)!;
@@ -277,23 +276,22 @@ describe('labels off the lines (photo 3, 5 / artifact 4, 6)', () => {
 
 describe('clusters, badges, the selection and the HUD (photo 4, 6, 7, 8, 12 / artifact 4, 8)', () => {
   it('at-intercept overview: the encounter folds into its ghost (one icon with a badge and its name), no knot of icons', () => {
-    const { list, scene } = synthetic(8.2e8, 'earth', null, true);
+    const { list, scene } = synthetic(8.2e8, 'earth', null);
     const ghost = scene.bodies.find((b) => b.ghost)!;
     expect(ghost).toBeDefined();
     // icons drawn within the encounter's sphere of influence on screen, other than the ghost itself
     const inside = list.icons[0].filter((i) => i.shape !== ICON.plate && i.shape !== ICON.roundRect && i.shape !== ICON.bar && i.shape !== ICON.debris && i.shape !== ICON.bodyRing && Math.hypot(i.x - ghost.x, i.y - ghost.y) < ghost.soiPx * 0.8);
     expect(inside.map((i) => i.shape)).toEqual([]);
-    expect(list.texts[0].some((t) => t.text.startsWith('Moon (encounter)') || t.text.includes('(encounter)'))).toBe(true);
+    expect(list.texts[0].some((t) => t.text.startsWith('Moon at T'))).toBe(true);
     expect(list.texts[0].some((t) => /^\+\d+$/.test(t.text))).toBe(true);
   });
 
   it('a count badge covers no other icon and sits on a corner of its own', () => {
-    for (const [dist, focus, sel, ai] of [
-      [8.2e8, 'earth', null, false],
-      [8.2e8, 'earth', null, true],
-      [9e7, 'earth', 'node-b', false],
+    for (const [dist, focus, sel] of [
+      [8.2e8, 'earth', null],
+      [9e7, 'earth', 'node-b'],
     ] as const) {
-      const { list } = synthetic(dist, focus, sel, ai);
+      const { list } = synthetic(dist, focus, sel);
       const icons = list.icons[0];
       const badges = icons.filter((i) => i.shape === ICON.roundRect);
       for (const b of badges) {

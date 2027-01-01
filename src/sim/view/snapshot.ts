@@ -312,6 +312,7 @@ export function buildReadouts(frames: BodyFrames, a: ViewVessel, env: VesselEnvi
     sasModesAvailable: planning.sasModesAvailable(),
     launchWindow,
     nodeBurn: planning.nodeBurnReadout(subject),
+    ...(planning.leverClosed(subject) && { leverClosed: true as const }),
     landingTarget: computeLandingTargetReadout(surfaceTargets, a.bodyId, dirFixed, track, base.info.radius, planning.patches.current),
   };
 }

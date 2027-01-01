@@ -1135,7 +1135,7 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
         deltaVRemaining: deltaV,
         nodesSaved: 0,
         flownHere,
-        lastFlownWallMs: Math.round(u.accounts.get(accountId)?.lastSessionWallMs ?? rec.expiryBaseWallMs),
+        lastFlownWallMs: Math.round(aboard.includes(accountId) ? u.wall : rec.expiryBaseWallMs),
         flownBy,
         presence: u.headOf(rec) > live ? 'recordedEcho' : 'solid',
       }),

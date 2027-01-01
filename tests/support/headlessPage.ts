@@ -502,6 +502,8 @@ export function openPage(query = '', size = { width: 1600, height: 900 }): Headl
     getElementById: (id: string) => html.querySelector(`#${id}`),
     querySelector: (s: string) => html.querySelector(s),
     querySelectorAll: (s: string) => html.querySelectorAll(s),
+    // (Nothing is laid out here: a test that asks for a place says what lies there.)
+    elementFromPoint: () => null,
   });
   const requestAnimationFrame = (call: (t: number) => void): number => {
     due.set(nextId, call);

@@ -91,9 +91,10 @@ function landingNeeds(body: BodyId, s: PlanState, caps: Capabilities, w: PlanWor
 
 function reachNeeds(goal: GoalOf<'reach'>, s: PlanState, caps: Capabilities, w: PlanWorld): (string | null)[] {
   const on = goal.at.kind === 'craft' ? goal.at.craft : goal.at.kind === 'port' ? goal.at.key.craft : null;
-  const gone = on === null ? null : missing(on, s, w);
-  if (gone !== null) return [gone];
   const body = bodyAt(w, goal.at, s.tick);
+  // (What a town is built of is no craft that is out, and has its place all the same.)
+  const gone = on === null || body !== null ? null : missing(on, s, w);
+  if (gone !== null) return [gone];
   // (What is still to come is waited for: its ladder says how.)
   if (body === null) return [isAwaited(w, goal.at, s.tick) ? null : NO_PLACE];
   const info = bodyOf(w, body);

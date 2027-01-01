@@ -42,9 +42,9 @@ beforeAll(async () => {
 const FOV = (50 * Math.PI) / 180;
 const labels = new Proxy({}, { get: () => () => ({ label: [], details: [] }) }) as ConstructorParameters<typeof SceneBuilder>[1];
 
-function sceneOf(defs: DefLibrary, s: SimSnapshot, eye: Vec3, lookAt: Vec3, up: Vec3, atIntercept = false): MapScene {
-  const camera = { mode: 'map', kind: 'map', positionRoot: eye, qViewToRoot: lookRotation(v3.sub(lookAt, eye), up), fovY: FOV, insideVesselId: null, focusVesselId: null, focusBodyId: s.frame.origin.bodyId, exposureCompensation: 0, minEv100: null, fillLight: 0 } as CameraState;
-  return new SceneBuilder(defs, labels).build(s, camera, { width: 1280, height: 720, pxScale: 1 }, { atIntercept, debrisOrbits: false, highlightVesselId: null });
+function sceneOf(defs: DefLibrary, s: SimSnapshot, eye: Vec3, lookAt: Vec3, up: Vec3, focusBodyId = s.frame.origin.bodyId): MapScene {
+  const camera = { mode: 'map', kind: 'map', positionRoot: eye, qViewToRoot: lookRotation(v3.sub(lookAt, eye), up), fovY: FOV, insideVesselId: null, focusVesselId: null, focusBodyId, exposureCompensation: 0, minEv100: null, fillLight: 0 } as CameraState;
+  return new SceneBuilder(defs, labels).build(s, camera, { width: 1280, height: 720, pxScale: 1 }, { debrisOrbits: false, highlightVesselId: null });
 }
 
 /** Of ROOT points: how many every occluder hides, how many the shader's list hides, and how many have another weight by the two. */
@@ -196,7 +196,7 @@ describe("the map's occluders", () => {
     }
   });
 
-  it('the at-intercept drawing: a pass behind a ghost is hidden by the shader as by the twin, on both libraries', async () => {
+  it('a pass behind the Moon as it will be is hidden by the shader as by the twin, on both libraries', async () => {
     for (const defs of [three, live]) {
       const moon = homeMoonId(defs)!;
       const sim = await makeSim(defs, 'qa-translunar', flatTerrain(defs));
@@ -208,9 +208,9 @@ describe("the map's occluders", () => {
       const up: Vec3 = { x: 0, y: 0, z: 1 };
       // A first scene to learn where the ghost stands; then the camera 20,000 km from it, on the side away
       // from the periapsis of the pass.
-      const ghost = sceneOf(defs, s, v3.add(craft.rRoot, { x: 0, y: 0, z: 5e8 }), craft.rRoot, { x: 0, y: 1, z: 0 }, true).ghosts.find((g) => g.bodyId === moon)!;
+      const ghost = sceneOf(defs, s, v3.add(craft.rRoot, { x: 0, y: 0, z: 5e8 }), craft.rRoot, { x: 0, y: 1, z: 0 }).ghosts.find((g) => g.bodyId === moon)!;
       const peri = conicPosition(pass.conic, 0);
-      const scene = sceneOf(defs, s, v3.add(ghost.pos, v3.scale(v3.normalize(peri), -2e7)), ghost.pos, up, true);
+      const scene = sceneOf(defs, s, v3.add(ghost.pos, v3.scale(v3.normalize(peri), -2e7)), ghost.pos, up, homeBodyId(defs));
       const points: Vec3[] = [];
       for (let k = -200; k <= 200; k++) {
         const nu = (k / 200) * 1.6;

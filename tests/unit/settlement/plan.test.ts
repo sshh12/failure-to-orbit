@@ -6,14 +6,17 @@ import type { TownPlan } from '@/core/contracts/townPlan';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { checkPlan } from '@/core/defs/plans';
+import { jointPose } from '@/core/form/pose';
+import { mat3 } from '@/core/math/mat';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { vesselOf } from '@/sim/settlement/anchor';
-import { bodyOf, facing, portAt, standing } from '@/sim/settlement/build';
+import { addBox, bodyOf, emptyBox, facing, portAt, standing } from '@/sim/settlement/build';
 import { applyChange } from '@/sim/settlement/change';
+import { makersFor } from '@/sim/settlement/makers';
 import { decide, filledByDock, type Flyer } from '@/sim/settlement/ops';
-import { fits, jacksAt, keepOut, placeOnMap, placePose, resolveSlot, setDown, stanceOf, type Ground } from '@/sim/settlement/plan';
+import { fits, jacksAt, keepOut, placeOnMap, placePose, resolveSlot, setDown, stand, stanceOf, type Ground } from '@/sim/settlement/plan';
 import { joinsOf, LANDING, measure, overlaps, realGround } from '../../../tools/plan/site';
 import { repoRoot } from '../../../tools/sim/realWorld';
 import { documentOf, factsFor, makersOf, moduleOfClass, MOON, random, rolling, townOf } from './kit';
@@ -100,6 +103,53 @@ describe('the plan of the first town', () => {
     const slope: Ground = { radius: MOON, height: (d) => 0.4 * d.z * MOON };
     const node = town.slots.find((s) => s.id === 'node-1')!;
     expect(setDown(townOf(town), town, node, standing(moduleOfClass('node', 'n', 'ann'), make), slope, make)).toBe('The ground is too steep here');
+  });
+});
+
+describe('a house of the game with its arms out', () => {
+  const houses = Object.values(defs.vehicles).filter((v) => v.parts.some((p) => defs.parts[p.def]!.modules.some((m) => m.type === 'drive' && m.presets?.['out'] !== undefined)));
+  /** What a document tells of drives that have come to rest. */
+  const rests = (at: Readonly<Record<string, number>>) => Object.fromEntries(Object.entries(at).map(([id, to]) => [id, { from: to, to, rate: 0.1 }]));
+
+  it('has every foot on sloping ground, each where its own arm holds it', () => {
+    const slope: Ground = { radius: MOON, height: (d) => 0.07 * MOON * d.y };
+    const site = { lat: 0, lon: 0, heading: 0 };
+    let feet = 0;
+    for (const { id } of houses) {
+      const games = makersFor(defs);
+      const bare = moduleOfClass(id, 'house', 'ann');
+      const hull = standing(bare, games).parts.find((p) => p.def.modules.some((m) => m.type === 'drive'))!;
+      const form = hull.def.form!;
+      const drives = hull.def.modules.flatMap((m) => (m.type === 'drive' ? [m] : []));
+      const arms = Object.fromEntries(drives.flatMap((m) => (m.presets?.['out'] === undefined ? [] : [[m.id!, m.presets['out']]])));
+      const house = standing({ ...bare, parts: { [hull.instanceId]: { state: rests(arms) } } }, games);
+      const stance = stanceOf(house, games);
+      if (stance.feet.length === 0) continue;
+      const place = { at: [0, 0] as const, headingDeg: 0 };
+      const span = stand(site, place, stance, slope)!;
+      const pose = placePose(site, place, MOON, (span.lo + span.hi) / 2);
+      const out = jacksAt(pose, stance, slope);
+
+      const jacks = drives.filter((m) => m.id!.startsWith('jack')).map((m) => form.joints.findIndex((j) => j.id === m.joint));
+      expect(jacks.length, id).toBe(out.length);
+      const { set } = house.sets[house.parts.findIndex((p) => p.instanceId === hull.instanceId)]!;
+      /** The foot of a jack that has run out `q`, its middle and its sole in the axes of the house. */
+      const footAt = (joint: number, q: number) => {
+        const names = [...drives.filter((m) => m.id! in arms).map((m) => form.joints.find((j) => j.id === m.joint)!.channel), form.joints[joint]!.channel];
+        const own = jointPose(form, form.joints[joint]!.id, { names, values: Float64Array.from([...Object.values(arms), q]) }, { p: v3.zero(), q: quat.identity() });
+        const box = emptyBox();
+        for (const g of set.groups) if (g.joint === joint + 1 && g.pieces.length > 0) addBox(g.tree.bounds, mat3.fromQuat(quat.mul(hull.rot, own.q)), v3.add(hull.pos, quat.rotate(hull.rot, own.p)), box);
+        return v3.new((box[0]! + box[3]!) / 2, (box[1]! + box[4]!) / 2, box[2]!);
+      };
+      for (const joint of jacks) {
+        const here = footAt(joint, 0);
+        const off = stance.feet.map((f) => Math.hypot(f.x - here.x, f.y - here.y));
+        const foot = v3.add(pose.p, quat.rotate(pose.q, footAt(joint, out[off.indexOf(Math.min(...off))]!)));
+        expect(Math.abs(v3.len(foot) - MOON - slope.height(v3.normalize(foot))), `${id}: ${form.joints[joint]!.id}`).toBeLessThan(0.01);
+        feet++;
+      }
+    }
+    expect(feet).toBeGreaterThan(4);
   });
 });
 

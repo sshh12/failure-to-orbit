@@ -114,7 +114,7 @@ export function gotUp(u: UniverseCore, islandId: string, account: AccountId, tic
   delete pilot.seatAt;
   u.touch('session', pilot.principal);
   u.effect({ kind: 'seat', accountId: pilot.principal, vesselId: null, clockId: clock.id });
-  u.touchRow(rec);
+  rec.expiryBaseWallMs = u.wall;
   const others = u.pilotsAboard(rec.id);
   if (others.length > 0) return companyChanged(u, others);
   rec.status = 'unattended';

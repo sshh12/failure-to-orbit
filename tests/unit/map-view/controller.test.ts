@@ -135,6 +135,85 @@ describe('adding nodes', () => {
   });
 });
 
+describe('with a finger', () => {
+  const pinch = (r: Rig, from: { x: number; y: number }): void => {
+    r.frame(pointer({ ...from, pressed: true, buttons: 1 }));
+    for (let i = 1; i <= 3; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1 }));
+    // (The camera has it from the moment the fingers are seen to spread.)
+    expect(r.frame(pointer({ x: from.x + 60, y: from.y, dx: 15, buttons: 1, wheel: -1 })).consumed).toBe(false);
+    for (let i = 5; i <= 8; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1, wheel: i % 2 ? 0 : -1 }));
+    r.frame(pointer({ x: from.x + 120, y: from.y, released: true }));
+  };
+  const tap = (r: Rig, x: number, y: number, roll = 0, endsOnPanel = false): void => {
+    r.frame(pointer({ x, y, pressed: true, buttons: 1 }));
+    r.frame(pointer({ x: x + roll, y, buttons: 1, dx: roll }));
+    r.frame(pointer({ x: x + roll, y, released: true, overUi: endsOnPanel }));
+    r.frame(pointer({ x: x + roll, y }));
+  };
+
+  it('a tap that rolls a little still plans a burn, one beside the node takes that node, and a mark is read before a burn is planned on it', () => {
+    const r = rig();
+    r.map.setFinger(true);
+    const scene = r.map.currentScene!;
+    const line = scene.lines.find((l) => l.id === 'current/0')!;
+    const i = line.start + Math.round(0.3 * line.count);
+    const [x, y] = [scene.verts.sx[i]!, scene.verts.sy[i]!];
+    tap(r, x, y, 8);
+    expect(r.snap.nodes).toHaveLength(1);
+    const first = r.map.selectedNodeId!;
+    const node = el(r.map, 'node', first);
+    tap(r, node.x + 18, node.y);
+    expect(r.snap.nodes).toHaveLength(1);
+    expect(r.map.selectedNodeId).toBe(first);
+
+    // (Of the marks behind the burn those of the new orbit: the old one is not flown there.)
+    const mark = r.map.currentScene!.markers.find((m) => m.id === 'planned/0/apoapsis' && m.front && m.hidden < 0.5)!;
+    tap(r, mark.x, mark.y);
+    expect(r.snap.nodes).toHaveLength(1);
+    tap(r, mark.x, mark.y, 0, true);
+    expect(r.snap.nodes).toHaveLength(2);
+    expect(r.snap.nodes.find((q) => q.id !== first)!.ut).toBeCloseTo(mark.marker.ut, 3);
+  });
+
+  it('two fingers that zoom change no burn and plan none, whatever the first of them came down on', () => {
+    const r = rig();
+    r.map.setFinger(true);
+    const scene = r.map.currentScene!;
+    const line = scene.lines.find((l) => l.id === 'current/0')!;
+    const at = (share: number): { x: number; y: number } => {
+      const i = line.start + Math.round(share * line.count);
+      return { x: scene.verts.sx[i]!, y: scene.verts.sy[i]! };
+    };
+    const first = at(0.3);
+    tap(r, first.x, first.y);
+    const id = r.map.selectedNodeId!;
+    r.sim.commands.setNode(id, { dv: { prograde: 100 } });
+    r.snap = r.sim.snapshot();
+    r.map.frame(r.snap, r.camera, CSS);
+    const before = { ...r.snap.nodes[0]!, dv: { ...r.snap.nodes[0]!.dv } };
+
+    const scene2 = r.map.currentScene!;
+    pinch(r, r.map.handleLayout(scene2.nodes[0]!, scene2).find((h) => h.name === 'prograde')!);
+    pinch(r, el(r.map, 'node', id));
+    r.map.selectNode(null);
+    pinch(r, at(0.6));
+    expect(r.snap.nodes).toEqual([before]);
+  });
+
+  it('a mark tells of itself when it is tapped, not when two fingers that zoom come down on it', () => {
+    const r = rig();
+    r.map.setFinger(true);
+    const mark = r.map.currentScene!.markers.find((m) => m.id === 'current/0/apoapsis')!;
+    const told = (): boolean => r.map.frame(r.snap, r.camera, CSS)!.texts.flat().some((t) => t.text === mark.details[0]);
+    pinch(r, mark);
+    r.frame(pointer({ x: -1, y: -1, overUi: true }));
+    expect(told()).toBe(false);
+    tap(r, mark.x, mark.y);
+    r.frame(pointer({ x: -1, y: -1, overUi: true }));
+    expect(told()).toBe(true);
+  });
+});
+
 describe('hit-testing', () => {
   it('picks the nearest element within 10 px of its drawn edge', () => {
     const r = rig();
@@ -317,6 +396,24 @@ describe('sliding a node along its orbit', () => {
     r.frame(pointer({ x: scene.verts.sx[k + 24]!, y: scene.verts.sy[k + 24]!, released: true }));
     for (let i = 1; i < uts.length; i++) expect(uts[i]!).toBeGreaterThan(uts[i - 1]!);
   });
+
+  it('keeps the lap of a node that is laps ahead', () => {
+    const r = rig();
+    const c = r.snap.patches.current[0]!.conic;
+    const id = r.sim.commands.addNode(r.snap.ut + 2.4 * c.period!);
+    r.sim.commands.setNode(id, { dv: { prograde: 20 } });
+    r.frame(pointer());
+    r.map.selectNode(id);
+    r.frame(pointer());
+    const ut0 = r.snap.nodes[0]!.ut;
+    const { x, y } = r.map.currentScene!.nodes[0]!;
+    r.frame(pointer({ x, y, pressed: true, buttons: 1 }));
+    for (const share of [-0.05, 0.02, 0.08]) {
+      const q = r.map.currentScene!.proj.projectRoot(conicPosition(c, trueAnomalyAt(c, ut0 + share * c.period!)));
+      r.frame(pointer({ x: q.x, y: q.y, buttons: 1 }));
+      expect((r.snap.nodes[0]!.ut - ut0) / c.period!).toBeCloseTo(share, 2);
+    }
+  });
 });
 
 describe('focus requests', () => {
@@ -336,6 +433,29 @@ describe('focus requests', () => {
     expect(focus[0]!.focus).toEqual({ bodyId: r.snap.vessels[0]!.bodyId });
     const v = el(r.map, 'vessel', r.snap.vessels[0]!.id);
     expect(r.frame(pointer({ x: v.x, y: v.y, doubleClick: true })).focus).toEqual({ vesselId: r.snap.vessels[0]!.id });
+  });
+
+  it('a double click on a body looks at it and plans nothing where the path passes in front, and a burn planned there before stays', () => {
+    const r = rig('lowOrbit', (s) => {
+      const body = s.bodies.find((b) => b.id === s.vessels[0]!.bodyId)!;
+      const out = v3.normalize(v3.add(v3.normalize(s.vessels[0]!.r), v3.scale(s.patches.current[0]!.conic.W, 0.3)));
+      return lookAtCamera(v3.addScaled(body.rRoot, out, 3e7), body.rRoot, (50 * Math.PI) / 180, s.patches.current[0]!.conic.W);
+    });
+    const id = r.snap.vessels[0]!.bodyId;
+    const c = r.snap.patches.current[0]!.conic;
+    const at = r.map.currentScene!.proj.projectRoot(conicPosition(c, trueAnomalyAt(c, r.snap.ut + 300)));
+    const twice = (): ReturnType<MapController['update']>[] => [
+      r.frame(pointer({ x: at.x, y: at.y, pressed: true, released: true })),
+      r.frame(pointer({ x: at.x, y: at.y })),
+      r.frame(pointer({ x: at.x, y: at.y, pressed: true, released: true, doubleClick: true })),
+      r.frame(pointer({ x: at.x, y: at.y })),
+    ];
+    expect(twice().find((x) => x.focus)?.focus).toEqual({ bodyId: id });
+    expect(r.snap.nodes).toEqual([]);
+    const node = r.sim.commands.addNode(r.snap.ut + 300);
+    r.frame(pointer());
+    twice();
+    expect(r.snap.nodes.map((n) => n.id)).toEqual([node]);
   });
 
   /** translunar, seen from above the Earth with the Moon's orbit around it: both bodies are on screen. */
@@ -432,40 +552,28 @@ describe('multi-revolution patches', () => {
     expect(nodeB.loc.approximateFrame).toBe(false);
   });
 
-  it('at intercept, the encounter is drawn around the body where it was at the SOI entry: the chain is continuous', () => {
+  it('an encounter is drawn about the body where it will be: the lines join, and a node of the pass lies on them', () => {
     const fx = createSyntheticFixture(defs);
     const s = fx.snapshot;
     const map = new MapController(defs);
     map.setActive(true);
-    const cam = lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 });
-    const ends = () => {
-      const scene = map.currentScene!;
-      const dep = scene.lines.find((l) => l.id === 'current/0')!;
-      const enc = scene.lines.find((l) => l.id === 'current/1')!;
-      const v = scene.verts;
-      const i = dep.start + dep.count - 1;
-      return { gap: Math.hypot(v.sx[i]! - v.sx[enc.start]!, v.sy[i]! - v.sy[enc.start]!), scene };
-    };
-    map.frame(s, cam, CSS);
-    expect(ends().gap).toBeGreaterThan(5); // current-position drawing: the Moon has moved on since the encounter
-    map.setDrawAtIntercept(true);
-    map.frame(s, cam, CSS);
-    const { gap, scene } = ends();
-    expect(gap).toBeLessThan(1e-6);
-    // The ghost is the Moon's true position at the SOI entry (fixture ephemeris).
-    const anchor = scene.ghostAnchors.get(`${fx.moonId}@intercept`)!;
-    expect(v3.dist(anchor, fx.bodyPosition(fx.moonId, s.patches.current[1]!.tStart))).toBeLessThan(1);
-    expect(scene.bodies.some((b) => b.id === `${fx.moonId}@intercept`)).toBe(true);
-    // Node A (on the encounter patch) and the planned flyby after it share that anchor: one ghost only.
-    expect(scene.ghosts.map((g) => g.id)).toEqual([`${fx.moonId}@intercept`]);
+    map.frame(s, { ...lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 }), focusBodyId: fx.rootId }, CSS);
+    const scene = map.currentScene!;
+    const v = scene.verts;
+    const line = (id: string) => scene.lines.find((l) => l.id === id)!;
+    const [dep, enc, flyby] = [line('current/0'), line('current/1'), line('planned/0')];
+    const i = dep.start + dep.count - 1;
+    expect(Math.hypot(v.sx[i]! - v.sx[enc.start]!, v.sy[i]! - v.sy[enc.start]!)).toBeLessThan(1e-3);
+    // One Moon to come, at its place when the craft is nearest.
+    expect(scene.ghosts.map((g) => g.bodyId)).toEqual([fx.moonId]);
+    expect(v3.dist(scene.ghosts[0]!.pos, fx.bodyPosition(fx.moonId, scene.ghosts[0]!.ut))).toBeLessThan(1);
     const nodeA = scene.nodes.find((n) => n.id === fx.nodeA.id)!;
-    const flyby = scene.lines.find((l) => l.id === 'planned/0')!;
-    expect(Math.hypot(nodeA.x - scene.verts.sx[flyby.start]!, nodeA.y - scene.verts.sy[flyby.start]!)).toBeLessThan(1e-6);
+    expect(Math.hypot(nodeA.x - v.sx[flyby.start]!, nodeA.y - v.sy[flyby.start]!)).toBeLessThan(1e-3);
   });
 
-  it('at intercept, a planned encounter at another time than the current one gets its own anchor and ghost', () => {
-    // A mid-course correction that shifts the arrival: the current chain is the fixture at ut, the planned
-    // chain (after a node on the departure arc) the fixture built 4 h later, whose Moon arrival differs.
+  it('a course correction that shifts the arrival: the Moon is drawn where the corrected flight meets it, and only there', () => {
+    // The current chain is the fixture at ut, the planned one (after a node on the departure arc) the fixture built 4 h
+    // later, whose arrival differs.
     const ut = 8.89e8;
     const a = createSyntheticFixture(defs, { ut });
     const b = createSyntheticFixture(defs, { ut: ut + 4 * 3600 });
@@ -474,35 +582,16 @@ describe('multi-revolution patches', () => {
     const preNode = { ...dep, markers: [...dep.markers, { kind: 'maneuverNode' as const, ut: mcc.ut, bodyId: dep.bodyId, r: conicPosition(dep.conic, trueAnomalyAt(dep.conic, mcc.ut)), nodeId: mcc.id }] };
     const planned = b.snapshot.patches.current.map((p) => ({ ...p, afterNodeId: mcc.id }));
     const s: SimSnapshot = { ...a.snapshot, nodes: [mcc], patches: { current: [preNode, a.snapshot.patches.current[1]!], planned } };
-    const arrivalA = s.patches.current[1]!.tStart;
-    const arrivalB = planned[1]!.tStart;
-    expect(Math.abs(arrivalB - arrivalA)).toBeGreaterThan(3600);
+    expect(Math.abs(planned[1]!.tStart - s.patches.current[1]!.tStart)).toBeGreaterThan(3600);
     const map = new MapController(defs);
     map.setActive(true);
-    map.setDrawAtIntercept(true);
-    map.frame(s, lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 }), CSS);
+    map.frame(s, { ...lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 }), focusBodyId: a.rootId }, CSS);
     const scene = map.currentScene!;
-    const gap = (from: string, to: string): number => {
-      const l0 = scene.lines.find((l) => l.id === from)!;
-      const l1 = scene.lines.find((l) => l.id === to)!;
-      const i = l0.start + l0.count - 1;
-      return Math.hypot(scene.verts.sx[i]! - scene.verts.sx[l1.start]!, scene.verts.sy[i]! - scene.verts.sy[l1.start]!);
-    };
-    // Both chains are continuous at their own intercept...
-    expect(gap('current/0', 'current/1')).toBeLessThan(1e-6);
-    expect(gap('planned/0', 'planned/1')).toBeLessThan(1e-6);
-    // ... each encounter has its ghost where the Moon is at that encounter's SOI entry.
-    expect(scene.ghosts.map((g) => [g.id, g.plannedOnly])).toEqual([
-      [`${a.moonId}@intercept`, false],
-      [`${a.moonId}@intercept#2`, true],
-    ]);
-    expect(v3.dist(scene.ghostAnchors.get(`${a.moonId}@intercept`)!, a.bodyPosition(a.moonId, arrivalA))).toBeLessThan(1);
-    expect(v3.dist(scene.ghostAnchors.get(`${a.moonId}@intercept#2`)!, b.bodyPosition(b.moonId, arrivalB))).toBeLessThan(1);
-    expect(scene.bodies.filter((x) => x.ghost).map((x) => x.label)).toEqual(['Moon (encounter)', 'Moon (planned encounter)'].map((l) => l.replace('Moon', defs.bodies[a.moonId]!.name)));
-    // The planned impact marker lies on the surface of its own ghost.
+    expect(scene.ghosts.map((g) => g.id)).toEqual([`${a.moonId}@planned/1`]);
+    expect(v3.dist(scene.ghosts[0]!.pos, b.bodyPosition(b.moonId, scene.ghosts[0]!.ut))).toBeLessThan(1);
+    // The planned impact lies on the Moon drawn there.
     const impact = scene.markers.find((m) => m.id === 'planned/1/impact')!;
-    const ghost2 = scene.proj.toView(scene.ghostAnchors.get(`${a.moonId}@intercept#2`)!);
-    expect(v3.dist(impact.view, ghost2)).toBeCloseTo(defs.bodies[a.moonId]!.radius, -1);
+    expect(v3.dist(impact.view, scene.proj.toView(scene.ghosts[0]!.pos))).toBeCloseTo(defs.bodies[a.moonId]!.radius, -1);
   });
 
   it('+1 orbit moves a node one period later and delete removes it (panel actions)', () => {
@@ -518,7 +607,7 @@ describe('multi-revolution patches', () => {
     expect(r.snap.nodes[0]!.ut).toBeCloseTo(ut0 + period, 6);
     // the node is still drawn on the orbit (placed from the sim's maneuverNode marker)
     expect(r.map.currentScene!.nodes.map((n) => n.id)).toEqual([id]);
-    expect(r.map.panelSetValue('prograde', 25)).toBe(true);
+    expect(r.map.panelSetValue(id, 'prograde', 25)).toBe(true);
     r.snap = r.sim.snapshot();
     expect(r.snap.nodes[0]!.dv.prograde).toBe(25);
     r.map.frame(r.snap, r.camera, CSS);
@@ -544,38 +633,77 @@ describe('node panel', () => {
     };
     const dv = () => r.snap.nodes.find((n) => n.id === id)!.dv;
     refresh();
-    expect(r.map.panelSetValue('total', 10)).toBe(true); // a zero burn becomes prograde
+    expect(r.map.panelSetValue(id, 'total', 10)).toBe(true); // a zero burn becomes prograde
     refresh();
     expect(dv()).toEqual({ prograde: 10, normal: 0, radial: 0 });
-    expect(r.map.panelSetValue('normal', -10)).toBe(true);
+    expect(r.map.panelSetValue(id, 'normal', -10)).toBe(true);
     refresh();
     expect(r.map.panelState()!.total).toBeCloseTo(10 * Math.SQRT2, 9);
-    expect(r.map.panelSetValue('total', 5 * Math.SQRT2)).toBe(true);
+    expect(r.map.panelSetValue(id, 'total', 5 * Math.SQRT2)).toBe(true);
     refresh();
     expect(dv().prograde).toBeCloseTo(5, 9);
     expect(dv().normal).toBeCloseTo(-5, 9);
     expect(dv().radial).toBe(0);
-    expect(r.map.panelSetValue('total', -1)).toBe(false);
-    expect(r.map.panelSetValue('timeTo', 600)).toBe(true);
+    expect(r.map.panelSetValue(id, 'total', -1)).toBe(false);
+    expect(r.map.panelSetValue(id, 'timeTo', 600)).toBe(true);
     refresh();
     expect(r.snap.nodes.find((n) => n.id === id)!.ut).toBeCloseTo(r.snap.ut + 600, 6);
     expect(r.map.panelState()!.timeTo).toBeCloseTo(600, 6);
-    expect(r.map.panelSetValue('timeTo', -5)).toBe(false);
-    expect(r.map.panelSetValue('ut', r.snap.ut - 1)).toBe(false);
+    expect(r.map.panelSetValue(id, 'timeTo', -5)).toBe(false);
+    expect(r.map.panelSetValue(id, 'ut', r.snap.ut - 1)).toBe(false);
+  });
+
+  it('wherever on the orbit a burn is planned, the panel leaves the instruments free', () => {
+    const r = rig();
+    // The flight display round the map: clock and orbit, height, the navball with its buttons, the guide, the switches at the top.
+    const hud = [
+      [10, 10, 184, 228], [554, 10, 172, 68], [383, 516, 515, 197], [751, 542, 150, 65], [10, 498, 288, 180], [1068, 11, 202, 21],
+    ].map(([x, y, width, height]) => ({ x: x!, y: y!, width: width!, height: height! }));
+    r.map.setObstacles(hud);
+    for (let i = 0; i < 12; i++) {
+      clickOrbit(r, 0.04 + i * 0.08);
+      r.snap = r.sim.snapshot();
+      r.map.frame(r.snap, r.camera, CSS);
+      const at = r.map.panelState()!;
+      const over = hud.filter((o) => at.x < o.x + o.width && at.x + PANEL_WIDTH_PX > o.x && at.y < o.y + o.height && at.y + PANEL_HEIGHT_PX > o.y);
+      expect(over, `burn ${i}, panel at ${at.x},${at.y}`).toEqual([]);
+      r.map.panelAction('delete');
+      r.snap = r.sim.snapshot();
+      r.map.frame(r.snap, r.camera, CSS);
+    }
+  });
+
+  it('the Moon stays in sight when a burn is planned that leads to it', () => {
+    for (const turn of [0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.2, 4.9, 5.6]) {
+      const r = rig('lowOrbit', (s) => {
+        const body = s.bodies.find((b) => b.id === s.vessels[0]!.bodyId)!;
+        const W = s.patches.current[0]!.conic.W;
+        const side = v3.anyOrthogonal(W);
+        const up = v3.add(v3.scale(side, Math.cos(turn)), v3.scale(v3.cross(W, side), Math.sin(turn)));
+        return lookAtCamera(v3.add(body.rRoot, v3.scale(W, 1.4e9)), body.rRoot, (50 * Math.PI) / 180, up);
+      });
+      const id = r.sim.commands.addNode(r.snap.ut + 1500)!;
+      r.snap = r.sim.snapshot();
+      r.map.frame(r.snap, r.camera, CSS);
+      r.map.selectNode(id);
+      r.map.frame(r.snap, r.camera, CSS);
+      const at = r.map.panelState()!;
+      const moons = r.map.currentScene!.bodies.filter((b) => b.front && b.bodyId !== r.snap.vessels[0]!.bodyId && b.x > 0 && b.x < CSS[0] && b.y > 0 && b.y < CSS[1]);
+      expect(moons.length, `turned by ${turn}`).toBeGreaterThan(0);
+      for (const m of moons) expect(m.x > at.x && m.x < at.x + PANEL_WIDTH_PX && m.y > at.y && m.y < at.y + PANEL_HEIGHT_PX, `turned by ${turn}: ${m.bodyId} under the panel`).toBe(false);
+    }
   });
 
   it('map labels keep clear of the node panel', () => {
-    // The synthetic Moon close-up at intercept with node A selected: Ap and AN labels fall where the panel goes.
+    // The synthetic Moon close-up with node A selected: the impact's label falls where the panel goes.
     const fx = createSyntheticFixture(defs);
     const s = fx.snapshot;
     const map = new MapController(defs);
     map.setActive(true);
-    map.setDrawAtIntercept(true);
     const active = s.vessels.find((v) => v.id === s.activeVesselId)!;
     const moon = s.bodies.find((b) => b.id === fx.moonId)!;
     const dir = v3.normalize(v3.add(moon.orbit!.W, v3.scale(v3.normalize(active.rRoot), -0.35)));
-    const ghost = fx.bodyPosition(fx.moonId, s.patches.current[1]!.tStart);
-    const cam = orbitCamera(ghost, Math.atan2(dir.y, dir.x), Math.asin(dir.z), 1.4e8);
+    const cam = { ...orbitCamera(moon.rRoot, Math.atan2(dir.y, dir.x) + 0.6, Math.asin(dir.z), 1.4e8), focusBodyId: fx.moonId };
     const overlapping = (list: ReturnType<MapController['frame']>, rect: { x0: number; y0: number; x1: number; y1: number }): string[] =>
       list!.texts[0].filter((t) => t.x < rect.x1 && t.x + t.text.length * 6.6 > rect.x0 && t.y < rect.y1 && t.y + 15 > rect.y0).map((t) => t.text);
     map.update(s, cam, createFakeSim(defs, { scene: 'lowOrbit' }).commands, pointer({ x: 5, y: 5 }), CSS);
@@ -724,7 +852,7 @@ describe('the scene cache and the lens shift (CameraState.lensShift)', () => {
   });
 });
 
-describe('at-intercept anchors in a frame whose origin is not the body the vessel leaves (presentation-sweep)', () => {
+describe('a snapshot whose frame has another origin', () => {
   /**
    * The fixture's snapshot (ROOT about the root body, which stands still at the origin) as a session states
    * it about the Moon: every ROOT position minus the Moon's now, and `bodyPosAtEnd` of every patch the place
@@ -748,7 +876,6 @@ describe('at-intercept anchors in a frame whose origin is not the body the vesse
   const drawn = (s: SimSnapshot, camera: CameraState): MapScene => {
     const map = new MapController(defs);
     map.setActive(true);
-    map.setDrawAtIntercept(true);
     map.frame(s, camera, CSS);
     return map.currentScene!;
   };
@@ -758,22 +885,14 @@ describe('at-intercept anchors in a frame whose origin is not the body the vesse
     return { x0: scene.verts.sx[l.start]!, y0: scene.verts.sy[l.start]!, x1: scene.verts.sx[i]!, y1: scene.verts.sy[i]! };
   };
 
-  it('the encounter is drawn where the Moon stands at the intercept relative to the Earth AS DRAWN: the same picture as about the root body, and a continuous chain', () => {
+  it('the picture is the same as about the root body', () => {
     const fx = createSyntheticFixture(defs);
     const { snapshot, offset } = aboutTheMoon(fx);
-    const camera = lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 });
+    const camera = { ...lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 }), focusBodyId: fx.rootId };
     const root = drawn(fx.snapshot, camera);
     const moon = drawn(snapshot, { ...camera, positionRoot: v3.add(camera.positionRoot, offset) });
-    const id = `${fx.moonId}@intercept`;
-    expect(moon.ghosts.map((g) => g.id)).toEqual([id]);
-    // The ghost: where it is about the root body, moved with everything else (the Moon at the SOI entry).
-    const anchor = moon.ghostAnchors.get(id)!;
-    expect(v3.dist(anchor, v3.add(root.ghostAnchors.get(id)!, offset))).toBeLessThan(1e-3);
-    expect(v3.dist(anchor, v3.add(fx.bodyPosition(fx.moonId, snapshot.patches.current[1]!.tStart), offset))).toBeLessThan(1);
-    // The chain is continuous at the intercept, and every trajectory line begins and ends on the same pixel.
-    const dep = ends(moon, 'current/0');
-    const enc = ends(moon, 'current/1');
-    expect(Math.hypot(dep.x1 - enc.x0, dep.y1 - enc.y0)).toBeLessThan(1e-6);
+    expect(moon.ghosts.map((g) => g.id)).toEqual(root.ghosts.map((g) => g.id));
+    expect(v3.dist(moon.ghosts[0]!.pos, v3.add(root.ghosts[0]!.pos, offset))).toBeLessThan(1e-3);
     const trajectories = root.lines.filter((l) => l.id.startsWith('current/') || l.id.startsWith('planned/')).map((l) => l.id);
     expect(trajectories.length).toBeGreaterThanOrEqual(4);
     for (const line of trajectories) {
@@ -782,36 +901,5 @@ describe('at-intercept anchors in a frame whose origin is not the body the vesse
       expect(Math.hypot(a.x0 - b.x0, a.y0 - b.y0), `${line} start`).toBeLessThan(1e-3);
       expect(Math.hypot(a.x1 - b.x1, a.y1 - b.y1), `${line} end`).toBeLessThan(1e-3);
     }
-    // What `bodyPosAtEnd` of the patch before the run gives in this frame is the Moon's own place (the origin),
-    // a third of a million kilometres from where the Earth's patch is drawn to end.
-    const prev = snapshot.patches.current[0]!;
-    const first = snapshot.patches.current[1]!;
-    const aboutOriginThen = v3.sub(v3.add(prev.bodyPosAtEnd, conicPosition(prev.conic, prev.nuEnd)), conicPosition(first.conic, first.nuStart));
-    expect(v3.len(aboutOriginThen)).toBeLessThan(1);
-    expect(v3.dist(anchor, aboutOriginThen)).toBeGreaterThan(1e7);
-  });
-
-  it('a planned list that starts about the body at the origin, with no current patch to continue, stays about that body: no ghost on top of it', () => {
-    const fx = createSyntheticFixture(defs);
-    const { snapshot, offset } = aboutTheMoon(fx);
-    const camera = lookAtCamera({ x: 2e8, y: -3e8, z: 9e8 }, { x: 1e8, y: 0, z: 0 });
-    // Only the planned patches about the Moon, cut loose from the current list (which ends before the encounter).
-    const cut = (s: SimSnapshot): SimSnapshot => {
-      const flyby = s.patches.planned.filter((p, i) => i === 0 && p.bodyId === fx.moonId);
-      expect(flyby).toHaveLength(1);
-      return { ...s, patches: { current: [s.patches.current[0]!], planned: flyby } };
-    };
-    // About the root body the Moon has a place at the end of that patch: a ghost there.
-    const root = drawn(cut(fx.snapshot), camera);
-    expect(root.ghosts.map((g) => [g.id, g.plannedOnly])).toEqual([[`${fx.moonId}@intercept`, true]]);
-    expect(v3.dist(root.ghosts[0]!.pos, fx.snapshot.patches.planned[0]!.bodyPosAtEnd)).toBe(0);
-    // About the Moon itself that place is the origin, where the Moon is drawn: the patch stays about the body.
-    const moon = drawn(cut(snapshot), { ...camera, positionRoot: v3.add(camera.positionRoot, offset) });
-    expect(moon.ghosts).toEqual([]);
-    const at = (scene: MapScene): { x: number; y: number } => scene.bodies.find((b) => b.id === fx.moonId)!;
-    const line = ends(moon, 'planned/0');
-    const reach = Math.hypot(line.x0 - at(moon).x, line.y0 - at(moon).y);
-    expect(reach).toBeGreaterThan(0);
-    expect(reach).toBeLessThan(moon.proj.width);
   });
 });

@@ -6,13 +6,14 @@
  * the speed relative to the body at it).
  */
 import type { Patch, Readouts, TargetReadout } from '../../core/contracts/sim';
-import { conicTrueAnomaly, conicVelocity } from '../../core/math/conic';
+import { conicTrueAnomaly, conicVelocity, type ConicElements } from '../../core/math/conic';
 import { quat } from '../../core/math/quat';
 import { v3, type Vec3 } from '../../core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import { surfaceVelocity } from '../frames/bodyFrames';
 import { nextApsisTime, surfaceRadiusInertial } from '../orbit/events';
 import { makeOrbit } from '../orbit/kepler';
+import { orbitDatum } from '../orbit/patches';
 import { relativeInclination } from '../orbit/relative';
 
 export type OrbitalReadouts = Pick<
@@ -138,12 +139,9 @@ export function closestApproachToBody(system: BodySystem, patches: readonly Patc
 }
 
 /**
- * The two apsides of the osculating orbit as the altimeter will read them there
- * (review 1, finding 4): above the body's SURFACE OF REFERENCE under the apsis point (the spheroid of its shape at
- * that latitude; less the sea level where the body has an ocean), the convention of `Readouts.altitudeAsl`, of
- * the atmosphere and of the floor. `apoapsisAltitude` and `periapsisAltitude` of `computeOrbitalReadouts` are
- * above the reference radius (the orbital element's convention, which pilots read); on a body without a shape
- * the two pairs are equal. An open orbit has no apoapsis: Infinity, as there.
+ * The two apsides of the osculating orbit as a pilot is shown them (src/core/defs/heights.ts). `apoapsisAltitude` and
+ * `periapsisAltitude` of `computeOrbitalReadouts` are above the reference radius (which pilots and planners read); on a body without a
+ * shape the two pairs are equal. An open orbit has no apoapsis: Infinity, as there.
  */
 export function apsisAltitudesAsl(system: BodySystem, bodyId: string, r: Vec3, v: Vec3, ut: number): { apoapsisAltitudeAsl: number; periapsisAltitudeAsl: number } {
   const body = system.body(bodyId);
@@ -151,12 +149,12 @@ export function apsisAltitudesAsl(system: BodySystem, bodyId: string, r: Vec3, v
   const c = o.conic;
   const rp = c.p / (1 + c.e);
   const ra = o.period !== null ? 2 / o.alpha - rp : Infinity;
-  const sea = body.def.ocean ? body.def.ocean.seaLevel : 0;
-  // the periapsis lies along P, the apoapsis opposite it (a spheroid about the spin axis is the same under both latitudes' mirror)
-  return {
-    apoapsisAltitudeAsl: ra - surfaceRadiusInertial(system, bodyId, v3.neg(c.P)) - sea,
-    periapsisAltitudeAsl: rp - surfaceRadiusInertial(system, bodyId, c.P) - sea,
-  };
+  return shownApsides(system, c, bodyId, ra - body.radius, rp - body.radius);
+}
+
+function shownApsides(system: BodySystem, c: ConicElements, bodyId: string, apoapsis: number, periapsis: number): { apoapsisAltitudeAsl: number; periapsisAltitudeAsl: number } {
+  const datum = orbitDatum(system, bodyId, c);
+  return { apoapsisAltitudeAsl: apoapsis - datum, periapsisAltitudeAsl: periapsis - datum };
 }
 
 export function computeOrbitalReadouts(input: OrbitalReadoutInput): OrbitalReadouts {
@@ -210,10 +208,7 @@ export function computeOrbitalReadouts(input: OrbitalReadoutInput): OrbitalReado
     horizontalSpeed: v3.len(v3.reject(vs, up)),
     apoapsisAltitude: ra - R,
     periapsisAltitude: rp - R,
-    // the same apsides above the surface of reference under them (`apsisAltitudesAsl`, from the conic already made):
-    // the periapsis lies along P, the apoapsis opposite it; the same bits as the pair above on a body without a shape
-    apoapsisAltitudeAsl: ra - surfaceRadiusInertial(system, bodyId, v3.neg(c.P)) - (def.ocean ? def.ocean.seaLevel : 0),
-    periapsisAltitudeAsl: rp - surfaceRadiusInertial(system, bodyId, c.P) - (def.ocean ? def.ocean.seaLevel : 0),
+    ...shownApsides(system, c, bodyId, ra - R, rp - R),
     timeToApoapsis: tAp === null ? null : tAp - ut,
     timeToPeriapsis: tPe === null ? null : tPe - ut,
     inclination: v3.angle(c.W, pole),
