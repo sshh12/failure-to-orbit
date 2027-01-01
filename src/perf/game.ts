@@ -229,7 +229,7 @@ export function createPerformance(g: GameScene): PerformancePart {
         const { renderer, work } = picture();
         const e = renderer.exposureInfo();
         const busy = renderer.isIdle() ? [] : (g.begin?.busy() ?? []);
-        return [...(renderer.isIdle() || busy.length > 0 ? busy : ['the renderer']), ...(work.meshes.isIdle() ? [] : ['models']), ...(Math.abs(e.ev100 - e.targetEv100) <= SETTLED_EV ? [] : ['light'])];
+        return [...(renderer.isIdle() || busy.length > 0 ? busy : ['the renderer']), ...(work.meshes.isIdle() ? [] : ['models']), ...(Math.abs(e.ev100 - (e.override ?? e.hint?.targetEv100 ?? e.targetEv100)) <= SETTLED_EV ? [] : ['light'])];
       },
       go() {
         flying = true;

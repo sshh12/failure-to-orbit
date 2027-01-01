@@ -49,7 +49,8 @@ export interface PictureRenderer extends Renderer {
   readonly holding: boolean;
   /** Resolves when the pipelines exist; `first`: those the title's first picture draws with, by their labels. */
   warm(options?: { first?: (label: string) => boolean }): Promise<void>;
-  exposureInfo(): { ev100: number; targetEv100: number; override: number | null };
+  /** `targetEv100`: what the meter wants; a picture whose camera or page says how bright it is follows `hint` or `override` instead. */
+  exposureInfo(): { ev100: number; targetEv100: number; override: number | null; hint?: { targetEv100: number } | null };
   setDeterministic(on: boolean): void;
   /** Hold the exposure at a value; null: metered. */
   setExposureOverride(ev100: number | null): void;

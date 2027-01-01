@@ -157,6 +157,7 @@ test('the full renderer plays every scene; a test that is left in the middle lea
   await saveScreenshot(page, 'perf-test', 'full-report');
   expect(r.rounds[0]).toMatchObject({ renderer: 'full', own: true });
   expect(r.rounds[0]!.scenes.every((s) => s.cut === null || s.cut === 'loading')).toBe(true);
+  expect(r.rounds[0]!.scenes[0], 'the menu stood there before the test began').toMatchObject({ id: 'menu', cut: null });
   if (process.env.STACK_ENDPOINTS) {
     await page.getByRole('button', { name: 'Send report' }).click();
     await page.waitForFunction(() => document.documentElement.dataset['perf'] === 'sent', undefined, { timeout: 30_000 });
