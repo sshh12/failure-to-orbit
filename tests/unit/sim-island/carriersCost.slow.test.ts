@@ -1,10 +1,11 @@
 /** A deck full of cargo is stepped 120 times a second for as long as the ship is under way, on the server and on the page. */
-import { expect, it } from 'vitest';
+import { expect } from 'vitest';
 import type { Island } from '@/sim/island';
+import { timed } from '../../support/speed';
 import { floatingHull, setDown, yardSetup } from '../docking/stacks';
 import { loadLibrary } from './helpers';
 
-it('twenty craft asleep on a raft in the swell cost it less than 60 us a tick', async () => {
+timed('twenty craft asleep on a raft in the swell cost it less than 60 us a tick', async () => {
   const s = yardSetup(await loadLibrary(), { crate: { mass: 1250, size: [2.5, 2.5, 1] } });
   const [bare, full] = [floatingHull(s, 20), floatingHull(s, 20)];
   for (let k = 0; k < 20; k++) setDown(s, full, 'crate', `c${k}`, -15 + 10 * (k % 4), -100 + 50 * Math.floor(k / 4));
