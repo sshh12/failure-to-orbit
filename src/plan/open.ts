@@ -1,7 +1,7 @@
 /**
  * OPEN GROUND AND OPEN WATER as one vehicle finds them on one errand: whether it can go straight, and the way round what is in between.
  * A search looks ahead coarsely; whatever it takes is felt at full detail before it goes on from there, over the whole width of the
- * vehicle, so what it finds can be driven. All that is asked for one way comes out of one allowance: some shard waits for the answer.
+ * vehicle, so what it finds can be driven. All that is asked for one way comes out of one allowance: somebody waits for the answer.
  */
 import { away, type Country, toLine, type Use, WIDEST, within, type Xy } from './country';
 import type { Lie } from './lie';
@@ -50,10 +50,20 @@ const PEEK = 300;
 const PEEKED = 0.25;
 /** Who is led round rough ground finds more in the way, and may feel so many times as much. */
 const WINDING = 2;
+/** The share of it that goes to the best of several places at the most: where that is hard to find, straight to the end of the way may not be. */
+const TO_ONE = 0.25;
 /** The most cells between the ends of a search: a longer way has larger ones. */
 const CELLS = 60;
 /** What a stretch may cost beside the cells it stands for. */
 const AS_GOOD = 1.03;
+
+export interface Allowance {
+  /** What is left of it. */
+  left: number;
+  /** Ends of the way from which no road was come to, round whatever: with more in the way there is none either. */
+  readonly roadless: Set<'begins' | 'ends'>;
+}
+export const allowanceOf = ({ use, rough }: Mover): Allowance => ({ left: (rough < Infinity ? WINDING : 1) * ALLOWANCE[use], roadless: new Set() });
 
 /** m between the corners of the grid the ground is felt at: what is wider than one and a half of them is not missed. */
 export const pitchFor = (use: Use, width: number): number => (use === 'sea' ? Math.min(16, Math.max(4, 2 ** Math.floor(Math.log2(width / 2)))) : 4);
@@ -64,7 +74,6 @@ const START = -1;
 export class Open {
   /** What was in the way so far. */
   readonly met = new Set<No>();
-  private left: number;
   private readonly rooms: Map<number, number>;
   private readonly clear: number;
   /** One of its ends is on a runway: then it has business there. */
@@ -80,8 +89,9 @@ export class Open {
     private readonly lie: Lie,
     private readonly from: Xy,
     private readonly to: Xy,
+    /** Shared by all that are made for one way. */
+    private readonly allowance: Allowance,
   ) {
-    this.left = (m.rough < Infinity ? WINDING : 1) * ALLOWANCE[m.use];
     this.clear = m.width / 2 + ROOM;
     this.sea = c.body.ocean?.seaLevel ?? -Infinity;
     this.dry = this.sea + DRY;
@@ -114,8 +124,12 @@ export class Open {
     if (paved && m.use !== 'sea') return PAVED;
     // (The coarse map has nothing between two corners of the grid.)
     if (m.use === 'sea' && lie.step(p) > lie.pitch) return lie.at(p) > m.bed ? 'shallow' : 1;
-    const [i, k] = [Math.floor(p[0] / lie.pitch), Math.floor(p[1] / lie.pitch)];
-    const [a, b, d, e] = [lie.corner(i, k), lie.corner(i + 1, k), lie.corner(i, k + 1), lie.corner(i + 1, k + 1)];
+    const i = Math.floor(p[0] / lie.pitch);
+    const k = Math.floor(p[1] / lie.pitch);
+    const a = lie.corner(i, k);
+    const b = lie.corner(i + 1, k);
+    const d = lie.corner(i, k + 1);
+    const e = lie.corner(i + 1, k + 1);
     // (Where only some of the corners are bad the point itself decides.)
     if (m.use === 'sea') return Math.max(a, b, d, e) > m.bed && (Math.min(a, b, d, e) > m.bed || lie.at(p) > m.bed) ? 'shallow' : 1;
     if (Math.min(a, b, d, e) < dry && (Math.max(a, b, d, e) < dry || lie.at(p) < dry)) return 'water';
@@ -150,11 +164,16 @@ export class Open {
     return false;
   }
 
+  /** Nothing that only stands there is too close to a straight stretch, or closer than `room`, m. */
+  isClear(a: Xy, b: Xy, room = this.clear): boolean {
+    return this.c.walls.nearStanding(a, b, room, this.rooms) >= room;
+  }
+
   /** Straight on, whatever that takes: it is done once and first. */
   ahead(): number | null {
-    const { left } = this;
+    const { left } = this.allowance;
     const cost = this.straight(this.from, this.to);
-    this.left = left;
+    this.allowance.left = left;
     return cost;
   }
 
@@ -174,7 +193,7 @@ export class Open {
       const step = Math.min(l - s, lie.step(p));
       s = l - s - step < 1e-6 ? l : s + step;
       p = [a[0] + ue * s, a[1] + un * s];
-      this.left--;
+      this.allowance.left--;
       const gone = away(p, from);
       const here = gone < lie.pitch ? m.bare : this.feel(p);
       if (typeof here === 'string') return this.no(here);
@@ -188,7 +207,7 @@ export class Open {
         const same = off < lie.pitch;
         for (const q of [[p[0] - un * off, p[1] + ue * off], [p[0] + un * off, p[1] - ue * off]] as const) {
           if (same && Math.floor(q[0] / lie.pitch) === Math.floor(p[0] / lie.pitch) && Math.floor(q[1] / lie.pitch) === Math.floor(p[1] / lie.pitch)) continue;
-          this.left--;
+          this.allowance.left--;
           const there = this.feel(q, false);
           if (typeof there === 'string') return this.no(there);
         }
@@ -206,17 +225,21 @@ export class Open {
   round(a: Xy, b: Xy, room = 0, most = Infinity): Leg | 'enclosed' | 'lost' {
     for (let finer = 1; ; finer *= 2) {
       // (Whoever wants to a place that is walled in would search the whole country for its gate. From within that is soon known.)
-      const back = this.search(b, [a], finer, room, most, PEEK, (1 - PEEKED) * this.left);
+      const back = this.search(b, [a], finer, room, most, PEEK, (1 - PEEKED) * this.allowance.left);
       if (typeof back === 'object') return { points: back.points.reverse(), cost: back.cost };
       const there = back === 'enclosed' ? back : this.search(a, [b], finer, room, most);
       if (there !== 'enclosed' || this.cellOf(away(a, b), finer * 2) < this.lie.pitch) return there;
     }
   }
 
-  /** To the best of several places. (It leaves half of the allowance to whatever is tried after it.) */
-  toOne(a: Xy, goals: readonly Xy[], most: number): (Leg & { goal: number }) | null {
-    const there = this.search(a, goals, 1, 0, most, Infinity, this.left / 2);
-    return typeof there === 'object' ? there : null;
+  /** From an end of the way to the best of several places on the roads. */
+  toRoad(end: 'begins' | 'ends', goals: readonly Xy[]): (Leg & { goal: number }) | null {
+    const { left, roadless } = this.allowance;
+    if (roadless.has(end)) return null;
+    const there = this.search(end === 'begins' ? this.from : this.to, goals, 1, 0, Infinity, Infinity, (1 - TO_ONE) * left);
+    if (typeof there === 'object') return there;
+    roadless.add(end);
+    return null;
   }
 
   private cellOf(l: number, finer: number): number {
@@ -241,6 +264,13 @@ export class Open {
     /** The cheapest a place that was not come to yet seems to be, and from where it cannot be come to. */
     const seems = new Map<number, number>();
     const shut = new Map<number, number[]>();
+    /** What each of them costs: it is come to from all sides. */
+    const felt = new Map<number, number | No>();
+    const feels = (id: number, p: Xy): number | No => {
+      let each = felt.get(id);
+      if (each === undefined) felt.set(id, (each = this.feel(p)));
+      return each;
+    };
     let dear = false;
     const queue = new Queue();
     const offer = (id: number, by: number, now: number, p: Xy): void => {
@@ -269,13 +299,13 @@ export class Open {
       const p = place(id);
       if (!next.sure) {
         const real = this.straight(place(next.from), p, room);
-        if (this.left <= spare) return 'lost';
+        if (this.allowance.left <= spare) return 'lost';
         if (real === null) {
           const not = shut.get(id) ?? [];
           not.push(next.from);
           shut.set(id, not);
           seems.delete(id);
-          const each = this.feel(p);
+          const each = feels(id, p);
           if (typeof each === 'string') continue;
           let [by, least] = [0, Infinity];
           for (const other of beside(id, p)) {
@@ -302,8 +332,8 @@ export class Open {
       for (const other of beside(id, p)) {
         if (cost.has(other)) continue;
         const q = place(other);
-        this.left--;
-        const each = this.feel(q);
+        this.allowance.left--;
+        const each = feels(other, q);
         if (typeof each === 'string') this.met.add(each);
         else offer(other, id, next.cost + each * away(p, q), q);
       }

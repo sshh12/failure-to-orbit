@@ -365,9 +365,9 @@ export interface PlanWorld {
    * Along roads or taxiways, over open ground to them and off them again, or over water. All in the axes that turn with the body, the ends
    * as they were asked for. widths: of the paving at each point, m; 0: open ground. unseen: m of it over ground or water that is not in yet
    * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
-   * `as`: for what turns on wheels, as it stands or goes there. Its turns are then part of the way, which leads round craft that stand
-   * about; the ends are places of the axle it turns about. back: whether it goes backwards from each point to the next.
-   * rough: m by which the ground from each point to the next is off even, by its stones and hollows; 0 on a paving. loose: it gives way
+   * `as`: for what turns on wheels, as it stands or goes there. Its turns are then part of the way, which keeps to the right of a road and
+   * leads round craft that stand about; the ends are places of the axle it turns about. back: whether it goes backwards from each point to
+   * the next. rough: m by which the ground from each point to the next is off even, by its stones and hollows; 0 on a paving. loose: it gives way
    * under a wheel there. slides: so does the stand it goes to, and on a slope: whoever stops before it slides aside when they go on.
    */
   route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities, as?: Turning): { points: Vec3[]; widths: number[]; unseen: number; back?: boolean[]; rough?: number[]; loose?: boolean[]; slides?: boolean } | { why: string };

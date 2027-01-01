@@ -58,7 +58,7 @@ export function landOf(defs: DefLibrary): TerrainProvider {
   return { ...flatTerrain(defs), heightAt: height, stableHeightAt: height };
 }
 
-export function worldIn(defs: DefLibrary, more: Partial<WorldDeps> = {}): PlanWorld {
+export function worldIn(defs: DefLibrary, more: Partial<WorldDeps> = {}): ReturnType<typeof worldOf> {
   const terrain = more.terrain ?? landOf(defs);
   return worldOf({
     defs, terrain,

@@ -2,6 +2,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import { workerArrived } from '@/core/pageWorker';
 import { plan } from '@/plan/plan';
+import { newAtlas } from '@/plan/routes';
 import { worldFrom, type WorldQuestion } from '@/plan/world';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { COUNT, type FromPlanner, LENGTH, TEXT, type ToPlanner, UNTOLD } from './protocol';
@@ -10,6 +11,7 @@ workerArrived();
 const say = (m: FromPlanner): void => self.postMessage(m);
 let system: BodySystem;
 let told: SharedArrayBuffer;
+const atlas = newAtlas();
 
 function ask(question: WorldQuestion): unknown {
   const head = new Int32Array(told, 0, 2);
@@ -31,7 +33,7 @@ self.onmessage = ({ data }: MessageEvent) => {
   }
   const { state, caps, goal, now, liveTick } = m.ask;
   try {
-    say({ t: 'answer', answer: plan(state, caps, worldFrom(liveTick, system, ask), goal, now) });
+    say({ t: 'answer', answer: plan(state, caps, worldFrom(liveTick, system, ask, atlas), goal, now) });
   } catch (e) {
     say({ t: 'broke', error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }

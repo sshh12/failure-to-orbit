@@ -30,11 +30,10 @@ import { carried, craftIdOf, type WorldRoster } from '@/sim/world/roster';
 import { directed, pointAt, stripsOfSite, stripsOfVehicle } from '@/sim/world/strips';
 import type { Wall } from '@/sim/world/walls';
 import { hasGround } from './body';
-import { type Built, type Country, countryOf, onPlane, type Use, Walls } from './country';
-import { type Lie, lieOf } from './lie';
-import { pitchFor } from './open';
+import type { Built, Country, Use } from './country';
+import { feelerOf, type Lie } from './lie';
+import { type Grounds, keptIn, routesOver } from './routes';
 import { extentOf, isWith, portsSeen } from './state';
-import { wayOver, widthOf } from './way';
 import { groundOf } from './world';
 
 /** Craft further away than this, m, are in nobody's way. */
@@ -46,8 +45,6 @@ const STANDS = 0.05;
 /** What stands about a way is looked for so far round it, m, and no farther than this from its middle. */
 const ROUND = 150;
 const FAR = 2000;
-/** Countries that are kept: of the places somebody drives about now. */
-const KEPT = 8;
 
 /** Where a craft is and what it consists of, for a plan that is not its own. */
 export interface CraftAt {
@@ -168,15 +165,10 @@ const countries = new WeakMap<DefLibrary, Map<string, Country>>();
 /** The ground of the same places as it was felt: it is the provider's. */
 const lies = new WeakMap<TerrainProvider, Map<string, Lie>>();
 
-/** What a map keeps under a key, made where it is not there; what was asked for longest ago goes. */
-function keptIn<K extends object, T>(all: WeakMap<K, Map<string, T>>, of: K, key: string, make: () => T): T {
+function mapOf<K extends object, T>(all: WeakMap<K, Map<string, T>>, of: K): Map<string, T> {
   let known = all.get(of);
   if (known === undefined) all.set(of, (known = new Map()));
-  const it = known.get(key) ?? make();
-  known.delete(key);
-  known.set(key, it);
-  if (known.size > KEPT) known.delete(known.keys().next().value!);
-  return it;
+  return known;
 }
 
 const built = new WeakMap<DefLibrary, Map<string, Vessel>>();
@@ -198,11 +190,11 @@ function footOf(vessel: Vessel, p: Vec3, q: Quat): Vec3[] {
 const AT_ORIGIN: Motion = { p: v3.zero(), q: quat.identity(), v: v3.zero(), w: v3.zero() };
 
 /** The universe as an argument of the planner. */
-export function worldOf(deps: WorldDeps): PlanWorld {
+export function worldOf(deps: WorldDeps): PlanWorld & { ways: Grounds } {
   const { defs, system, terrain, liveTick, about, town, towns, roster, empty, free } = deps;
   const make = makersFor(defs);
   /** (One for all of its kind, to be looked at only.) */
-  const builtAs = (vehicle: string): Vessel => keptIn(built, defs, vehicle, () => assembleVessel(defs, vehicle));
+  const builtAs = (vehicle: string): Vessel => keptIn(mapOf(built, defs), vehicle, () => assembleVessel(defs, vehicle));
   const loaded = (body: string, dir: Vec3): boolean => terrain.bodyLoaded(body) && terrain.residency(body, dir).complete;
   const craftAt = (id: CraftId, tick: number): CraftAt | null => {
     const at = deps.craftAt(id, tick);
@@ -406,40 +398,51 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     return { lanes, walls };
   };
 
-  /** The country between two places, and its ground at a grid of that pitch. */
-  const countryAt = (body: BodyDef, from: Vec3, to: Vec3, use: Use, pitch: number): [Country, Lie] => {
+  /** What is built near one of two places, and a point near both. */
+  const nearby = (use: Use, body: BodyDef, from: Vec3, to: Vec3): { sites: LaunchSiteDef[]; docs: SettlementDoc[]; middle: Vec3 } => {
     const near = (p: Vec3): boolean => [from, to].some((end) => v3.dist(v3.normalize(end), p) * body.radius <= ROADS);
     const sites = sitesOn(body.id).filter((s) => near(latLonToDir(s.location.latDeg * DEG, s.location.lonDeg * DEG)));
     const docs = towns().filter((d) => d.site !== null && d.body === body.id && near(latLonToDir(d.site.lat, d.site.lon))).sort((a, b) => (a.id < b.id ? -1 : 1));
     const town = docs[0]?.site;
     const middle = sites[0] ? latLonToDir(sites[0].location.latDeg * DEG, sites[0].location.lonDeg * DEG) : town ? latLonToDir(town.lat, town.lon) : v3.normalize(use === 'road' ? to : v3.add(from, to));
-    const lie = (c: Country): Lie => lieOf(terrain, body.id, body.radius, c.plane, pitch, c.worked);
-    // (Without a site or a town there is nothing to keep: open ground is asked about each time.)
-    if (sites.length === 0 && docs.length === 0) {
-      const country = countryOf(body, middle, [], { lanes: [], walls: [] }, use);
-      return [country, lie(country)];
-    }
-    const place = [body.id, sites.map((s) => s.id), v3.toTuple(middle)];
-    const key = JSON.stringify([place, use, docs.map((d) => [d.id, d.revision, ...d.claims.map((c) => c.slot + (c.untilUpMs > deps.upMs() ? '' : '-'))])]);
-    const country = keptIn(countries, defs, key, () => countryOf(body, middle, sites, builtIn(docs, body, use), use));
-    return [country, keptIn(lies, terrain, JSON.stringify([place, pitch]), () => lie(country))];
+    return { sites, docs, middle };
   };
 
   /** What stands about a way and may be gone again tomorrow, as walls: craft that are out, and the world's own things at home. */
   const standingAbout = (body: BodyDef, from: Vec3, to: Vec3, but: CraftId): Wall[] => {
     const tick = liveTick();
-    const middle = v3.lerp(from, to, 0.5);
-    const reach = Math.min(FAR, v3.dist(from, to) / 2 + ROUND);
-    const out: Wall[] = [];
-    const add = (vessel: Vessel, { p, q, v }: Pick<Motion, 'p' | 'q' | 'v'>): void => {
-      if (v3.len(v) < STANDS) out.push({ line: footOf(vessel, p, q), solid: true, bridged: false, into: [] });
+    const out = new Map<CraftId, Wall>();
+    const add = (craft: CraftId, vessel: Vessel, { p, q, v }: Pick<Motion, 'p' | 'q' | 'v'>): void => {
+      if (v3.len(v) < STANDS) out.set(craft, { line: footOf(vessel, p, q), solid: true, bridged: false, into: [] });
     };
-    for (const id of about(body.id, quat.rotate(system.orientation(body.id, utOf(tick)), middle), tick, reach, but)) {
-      const at = craftAt(id, tick);
-      if (at !== null && isDown(at)) add(at.vessel, onBody(system, at));
+    // (Of a long way only its ends: what stands in between is found by whoever comes there.)
+    const all = v3.dist(from, to) / 2 + ROUND;
+    for (const [middle, reach] of all <= FAR ? ([[v3.lerp(from, to, 0.5), all]] as const) : ([[from, FAR], [to, FAR]] as const)) {
+      for (const id of about(body.id, quat.rotate(system.orientation(body.id, utOf(tick)), middle), tick, reach, but)) {
+        const at = craftAt(id, tick);
+        if (at !== null && isDown(at)) add(id, at.vessel, onBody(system, at));
+      }
+      for (const { entry, craft, at } of roster.near(body.id, middle, reach, tick)) if (craft !== but) add(craft, builtAs(roster.entries.find((e) => e.id === entry)!.vehicle), at);
     }
-    for (const { entry, craft, at } of roster.near(body.id, middle, reach, tick)) if (craft !== but) add(builtAs(roster.entries.find((e) => e.id === entry)!.vehicle), at);
-    return out;
+    return [...out.values()];
+  };
+
+  const ways: Grounds = {
+    scene: (use, id, from, to, but) => {
+      const body = defs.bodies[id];
+      if (!body || !hasGround(body)) return { why: 'There is no ground there.' };
+      if (!terrain.bodyLoaded(id)) return { why: 'The ground there is not known yet.' };
+      const { sites, docs, middle } = nearby(use, body, from, to);
+      const ground = JSON.stringify([id, sites.map((s) => s.id), v3.toTuple(middle)]);
+      const country = JSON.stringify([ground, use, docs.map((d) => [d.id, d.revision, ...d.claims.map((c) => c.slot + (c.untilUpMs > deps.upMs() ? '' : '-'))])]);
+      return { middle, key: sites.length === 0 && docs.length === 0 ? null : { country, ground }, things: but === null ? [] : standingAbout(body, from, to, but) };
+    },
+    built: (use, id, from, to) => {
+      const body = defs.bodies[id]!;
+      const { sites, docs } = nearby(use, body, from, to);
+      return { sites, built: builtIn(docs, body, use) };
+    },
+    feel: (id, middle, pitch, what, at) => feelerOf(terrain, id, defs.bodies[id]!.radius, tangentFrame(middle), pitch)(what, at),
   };
 
   return {
@@ -492,15 +495,8 @@ export function worldOf(deps: WorldDeps): PlanWorld {
     empty,
     free,
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),
-    route: (use, id, from, to, caps, as) => {
-      const body = defs.bodies[id];
-      if (!body || !hasGround(body)) return { why: 'There is no ground there.' };
-      if (!terrain.bodyLoaded(id)) return { why: 'The ground there is not known yet.' };
-      const [country, lie] = countryAt(body, from, to, use, pitchFor(use, widthOf(use, caps)));
-      const things = as === undefined ? [] : standingAbout(body, from, to, as.craft);
-      const c = things.length === 0 ? country : { ...country, walls: new Walls(things, (p) => onPlane(country.plane, body.radius, p), country.walls) };
-      return wayOver(c, lie, use, from, to, caps, as);
-    },
+    ways,
+    route: routesOver(ways, (id) => defs.bodies[id], { country: (...at) => keptIn(mapOf(countries, defs), ...at), lie: (...at) => keptIn(mapOf(lies, terrain), ...at) }, 1),
   };
 }
 

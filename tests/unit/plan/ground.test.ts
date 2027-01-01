@@ -1,11 +1,13 @@
 /** A car without a driver among others on level land: how it comes to its stand, what it does about who is in its way, and what it says when it cannot go. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { Goal, SeenThing } from '@/core/contracts/plan';
+import type { Goal, LegEnd, SeenThing } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { signed } from '@/plan/laws/path';
+import { LEGS } from '@/plan/legs';
+import type { Driving } from '@/plan/legs/drive';
 import { countryDefs, DEG, landOf, type Place, placeOf } from './country';
 import { along, type Stand, standing, Yard } from './yard';
 
@@ -31,7 +33,7 @@ const goTo = ({ p, heading }: { p: Vec3; heading?: number }): Goal => {
   const up = v3.normalize(p);
   return { kind: 'reach', at: { kind: 'point', body: 'earth', lat: Math.asin(up.z), lon: Math.atan2(up.y, up.x), ...(heading !== undefined && { heading }) }, arrive: 'stop' };
 };
-/** Cars in the field, the first of them one that is given goals. */
+/** Cars that stand about, the first of them one that is given goals. */
 function field(...cars: Stand[]): Yard {
   return new Yard(defs, land, 'earth', cars.map((stand, i) => standing(defs, land, 'earth', 'jeep', stand, i === 0 ? 'car' : `other-${i}`))).rest(2);
 }
@@ -70,6 +72,41 @@ describe('a car that nobody drives', () => {
     expectOn(yard, to);
     expect(closest).toBeGreaterThan(2);
     expect(yard.at('other-1').speed).toBeLessThan(0.05);
+  });
+
+  describe('on the road along the coast', () => {
+    /** On its northern end, and its direction there as one drives south; and a place far down it. */
+    const north = (): Stand => ({ p: port.at(899, -120), heading: -146 * DEG });
+    const south = (): Stand => ({ p: port.at(505, -710), heading: 34 * DEG });
+
+    it.each([['along it, and keeps to the paving', -146, 2, 5], ['across it, over the ground beside it', -56, 2.5, 30]])('comes past a car that stands %s', (_, heading, least, most) => {
+      const block = { p: port.at(755, -336), heading: heading * DEG };
+      const yard = field(north(), block);
+      const pilot = yard.sky.auto('car', goTo(south()));
+      let closest = Infinity;
+      yard.run(150, () => (closest = Math.min(closest, v3.dist(yard.at('car').p, block.p))));
+      expect(pilot.end).toEqual({ kind: 'done' });
+      expectOn(yard, south());
+      expect(closest).toBeGreaterThan(least);
+      expect(closest).toBeLessThan(most);
+      expect(v3.dist(yard.at('other-1').p, block.p)).toBeLessThan(0.5);
+    });
+
+    it('passes one that comes towards it, and neither stops', () => {
+      const yard = field(north(), south());
+      // (Each to a place behind the other.)
+      const pilots = [yard.sky.auto('car', goTo({ p: port.at(470, -766) })), yard.sky.auto('other-1', goTo({ p: port.at(929, -72) }))];
+      let [closest, slowest] = [Infinity, Infinity];
+      yard.run(90, () => {
+        const [a, b] = [yard.at('car'), yard.at('other-1')];
+        const off = v3.dist(a.p, b.p);
+        closest = Math.min(closest, off);
+        if (off < 100) slowest = Math.min(slowest, a.speed, b.speed);
+      });
+      expect(pilots.map((p) => p.end)).toEqual([{ kind: 'done' }, { kind: 'done' }]);
+      expect(closest).toBeGreaterThan(2.5);
+      expect(slowest).toBeGreaterThan(10);
+    });
   });
 
   it('stops before somebody on foot, says that it waits, and goes on when they have gone', () => {
@@ -141,8 +178,26 @@ describe('a car that nobody drives', () => {
     // (20 m over the ground: on the deck of a ship, which may be under way.)
     const aloft = new Yard(defs, land, 'earth', [standing(defs, land, 'earth', 'jeep', { p: port.at(FIELD, 0, 30), heading: NORTH })]);
     expect(aloft.sky.plan('car', goTo({ p: at(0, 400) }))).toMatchObject({ ok: false, reason: 'It stands on a deck: it can only be driven off that by hand.' });
+    for (const speed of [0, 1e-9, -5]) expect(yard.sky.plan('car', { ...goTo({ p: at(0, 100) }), speed } as Goal)).toMatchObject({ ok: false, reason: 'It does not drive slower than 0.5 m/s.' });
     for (const part of yard.sky.vessel('car')!.parts) part.resources.fill(0.01);
     const answer = yard.sky.plan('car', goTo({ p: at(0, 400) }));
     expect(answer).toMatchObject({ ok: false, reason: expect.stringMatching(/^It has fuel for \d+ m, and it is \d+ m to there\.$/) });
+  });
+
+  it('gives up a way on which it gets nowhere, however slowly it was to go', () => {
+    const yard = field({ p: at(0, 0), heading: NORTH });
+    const { sky } = yard;
+    const answer = sky.plan('car', goTo({ p: at(0, 100) }));
+    if (!answer.ok) throw new Error(answer.reason);
+    const leg = structuredClone(answer.plan.legs[0]!);
+    for (const stretch of (leg.params as unknown as Driving).stretches) stretch.speeds.fill(1e-9);
+    const law = LEGS.get(leg.kind)!.fly(leg);
+    let end: LegEnd = 'going';
+    for (let t = 0; t < 180 && end === 'going'; t++) {
+      yard.rest(1);
+      const state = sky.state('car');
+      end = law.step({ tick: state.tick, state, caps: sky.caps('car'), drivers: [], value: () => 0, craft: () => null }, { channels: {}, setPoints: [], acts: [], time: null });
+    }
+    expect(end).toEqual({ no: 'It does not get away from where it stands.' });
   });
 });

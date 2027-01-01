@@ -66,7 +66,7 @@ export const onPlane = ({ east, north }: TangentFrame, radius: number, p: Vec3):
   return [v3.dot(p, east) * l, v3.dot(p, north) * l];
 };
 
-export const away = (a: Xy, b: Xy): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export const away = (a: Xy, b: Xy): number => Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
 
 /** What a place is like for whoever comes through, made once from its files. `middle`: any point near it. */
 export function countryOf(body: BodyDef, middle: Vec3, sites: readonly LaunchSiteDef[], built: Built, use: Use): Country {
@@ -225,8 +225,8 @@ export class Walls {
   private readonly first: number;
   readonly count: number;
 
-  /** `others`: these stand besides, for the one way that is asked for. */
-  constructor(walls: readonly Wall[], flat: (p: Vec3) => Xy, private readonly others: Walls | null = null) {
+  /** `others`: these are there besides, for the one way that is asked for. `stand`: they are craft and things that stand about and may be gone tomorrow. */
+  constructor(walls: readonly Wall[], flat: (p: Vec3) => Xy, private readonly others: Walls | null = null, private readonly stand = false) {
     const first = (this.first = others?.count ?? 0);
     this.count = first + walls.length;
     this.grounds = walls.flatMap(({ into }, i) => into.map((ring) => ({ wall: first + i, ring: ring.map(flat) })));
@@ -253,7 +253,16 @@ export class Walls {
 
   /** The nearest a straight stretch comes to a wall, m, or `most`. `rooms`: walls that may be passed closer than others, or, below 0, through. */
   near(a: Xy, b: Xy, most: number, rooms?: ReadonlyMap<number, number>): number {
-    let least = this.others === null ? most : this.others.near(a, b, most, rooms);
+    return this.toOwn(a, b, this.others === null ? most : this.others.near(a, b, most, rooms), rooms);
+  }
+
+  /** The same to what only stands there. */
+  nearStanding(a: Xy, b: Xy, most: number, rooms?: ReadonlyMap<number, number>): number {
+    const least = this.others === null ? most : this.others.nearStanding(a, b, most, rooms);
+    return this.stand ? this.toOwn(a, b, least, rooms) : least;
+  }
+
+  private toOwn(a: Xy, b: Xy, least: number, rooms: ReadonlyMap<number, number> | undefined): number {
     const n = Math.max(1, Math.ceil(away(a, b) / BUCKET));
     for (let k = 0; k < n; k++) {
       const p: Xy = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
@@ -287,9 +296,9 @@ export class Walls {
     return out;
   }
 
-  /** A point lies in what stands there besides. */
+  /** Something stands on a point. */
   held(p: Xy): boolean {
-    return this.others !== null && this.rings.some((ring) => ring !== null && holds(ring, p));
+    return (this.stand && this.rings.some((ring) => ring !== null && holds(ring, p))) || this.others?.held(p) === true;
   }
 
   /** The walls that let in whoever is bound for that point. */

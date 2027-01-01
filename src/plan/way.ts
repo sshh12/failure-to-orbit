@@ -11,7 +11,8 @@ import { cut, lengthOf } from '@/sim/world/strips';
 import { away, CORNER, type Country, type Lane, onPlane, type Use, Walls, type Xy } from './country';
 import type { Pose } from './laws/path';
 import { type Lie, STEP } from './lie';
-import { type Leg, type Mover, type No, Open } from './open';
+import { type Allowance, allowanceOf, type Leg, type Mover, type No, Open } from './open';
+import { Road } from './roadside';
 import { type Point, rounds, turned } from './turn';
 import { Turnabout, type Turned } from './turnabout';
 import { standsOn, underfoot } from './underfoot';
@@ -134,12 +135,12 @@ function accessTo(c: Country, open: Open, p: Xy, lanes: readonly Near[], outward
 }
 
 /** The same round what is in the way. */
-function accessRound(open: Open, p: Xy, lanes: readonly Near[], outward: boolean): Access[] {
+function accessRound(open: Open, end: 'begins' | 'ends', lanes: readonly Near[]): Access[] {
   const near = lanes.slice(0, LOOKS);
-  const leg = near.length === 0 ? null : open.toOne(p, near.map((x) => x.p), Infinity);
+  const leg = near.length === 0 ? null : open.toRoad(end, near.map((x) => x.p));
   if (leg === null) return [];
   const { lane, at } = near[leg.goal]!;
-  return [{ lane, at, leg: { cost: leg.cost, points: outward ? leg.points : leg.points.reverse() } }];
+  return [{ lane, at, leg: { cost: leg.cost, points: end === 'begins' ? leg.points : leg.points.reverse() } }];
 }
 
 type Near = { lane: number } & ReturnType<typeof nearest>;
@@ -245,15 +246,16 @@ function drive(c: Country, m: Mover, firsts: readonly Access[], lasts: readonly 
 export function wayOver(c: Country, lie: Lie, use: Use, from: Vec3, to: Vec3, caps: Capabilities, as?: Turning): Way {
   lie.begin();
   const m = moverOf(use, caps, c.body.ocean?.seaLevel ?? 0, as !== undefined);
-  if (as === undefined || !caps.ground) return wayFor(c, lie, m, from, to, caps, as);
+  const allowance = allowanceOf(m);
+  if (as === undefined || !caps.ground) return wayFor(c, lie, m, allowance, from, to, caps, null);
   const flat = (p: Vec3): Xy => onPlane(c.plane, c.body.radius, p);
+  const stands = standsOn(lie, underAt(to, as.to, m, caps.ground).map(flat), m.rough);
   let { walls } = c;
   let none = ROUGH_THERE;
   // (What it does not come over is found on the way that leads over it: each time it is led round all that is known by then.)
   for (let n = 0; n < AGAIN; n++) {
-    const way = wayFor({ ...c, walls }, lie, m, from, to, caps, as);
+    const way = wayFor({ ...c, walls }, lie, m, allowance, from, to, caps, { as, stands });
     if ('why' in way) return n === 0 ? way : { why: none };
-    if (n === 0 && !standsOn(lie, underAt(to, as.to, m, caps.ground).map(flat), m.rough)) return { why: TOO_ROUGH };
     const { rough, loose, bad } = underfoot(lie, way.points.map((p, i) => ({ p, at: flat(p), width: way.widths[i]! })), m);
     if (bad.length === 0) return { ...way, rough, loose };
     none = ROUGH_ROUND;
@@ -272,20 +274,22 @@ function underAt(p: Vec3, heading: number | null, { width }: Mover, { ahead, beh
   return Array.from({ length: n + 1 }, (_, i) => v3.addScaled(p, nose, from + ((to - from) * i) / n)).flatMap((at) => [-width / 2, 0, width / 2].map((x) => v3.addScaled(at, right, x)));
 }
 
-function wayFor(c: Country, lie: Lie, m: Mover, from: Vec3, to: Vec3, caps: Capabilities, as?: Turning): Way {
+/** `turning`: how it stands and is to stand, and whether the ground at its end bears it as it is to stand. */
+function wayFor(c: Country, lie: Lie, m: Mover, allowance: Allowance, from: Vec3, to: Vec3, caps: Capabilities, turning: { as: Turning; stands: boolean } | null): Way {
   const { use } = m;
   const { radius, ocean } = c.body;
   const flat = (p: Vec3): Xy => onPlane(c.plane, radius, p);
   const [a, b] = [flat(from), flat(to)];
   if (use === 'sea' && ocean === undefined) return { why: 'There is no sea there.' };
-  const open = new Open(c, m, lie, a, b);
+  const open = new Open(c, m, lie, a, b, allowance);
   const lay = (at: Xy): Vec3 => v3.scale(overPlane(c.plane, radius, ...at), radius + open.height(at));
   const { ground } = caps;
-  if (as === undefined || !ground) {
-    const line = lineOver(c, open, m, from, to, [a, b], lay);
+  if (turning === null || !ground) {
+    const line = lineOver(c, open, m, from, to, [a, b], lay, null);
     return 'why' in line ? line : { points: line.map((x) => v3.clone(x.p)), widths: line.map((x) => x.width), unseen: unseenOf(line, lie) };
   }
 
+  const { as, stands } = turning;
   const pose = (p: Vec3, at: Xy, heading: number): Pose => {
     const { east, north } = tangentFrame(v3.normalize(p));
     const [e, n] = flat(v3.add(p, v3.addScaled(v3.scale(east, Math.sin(heading)), north, Math.cos(heading))));
@@ -303,12 +307,12 @@ function wayFor(c: Country, lie: Lie, m: Mover, from: Vec3, to: Vec3, caps: Capa
   };
   if (c.walls.held(b)) return { why: 'Something stands there already.' };
   const near = turns.between(begins, ends);
-  if (near !== null) return answer(near);
+  if (near !== null) return stands ? answer(near) : { why: TOO_ROUGH };
   let why = TURNLESS;
   // (Where its nose would swing into something beside the way, one for a wider vehicle has the room.)
   for (const room of [0, SWING]) {
     const wide = { ...m, width: m.width + room };
-    const line = lineOver(c, room === 0 ? open : new Open(c, wide, lie, a, b), wide, from, to, [a, b], lay);
+    const line = lineOver(c, room === 0 ? open : new Open(c, wide, lie, a, b, allowance), wide, from, to, [a, b], lay, stands);
     if ('why' in line) {
       why = room === 0 ? line.why : why;
       break;
@@ -319,8 +323,8 @@ function wayFor(c: Country, lie: Lie, m: Mover, from: Vec3, to: Vec3, caps: Capa
   return { why };
 }
 
-/** The line of a way, with the corners rounded; or why there is none. */
-function lineOver(c: Country, open: Open, m: Mover, from: Vec3, to: Vec3, [a, b]: readonly [Xy, Xy], lay: (at: Xy) => Vec3): Point[] | { why: string } {
+/** The line of a way, with the corners rounded; or why there is none. `stands`: null for who has no turns; else it keeps to the right on the roads, and past what stands there, if the ground at its end bears it. */
+function lineOver(c: Country, open: Open, m: Mover, from: Vec3, to: Vec3, [a, b]: readonly [Xy, Xy], lay: (at: Xy) => Vec3, stands: boolean | null): Point[] | { why: string } {
   const { use } = m;
   const distance = away(a, b);
   const over = ({ points }: Leg): Point[] => points.map((at, i) => ({ at, p: i === 0 && at === a ? from : i === points.length - 1 && at === b ? to : lay(at), width: 0 }));
@@ -330,6 +334,8 @@ function lineOver(c: Country, open: Open, m: Mover, from: Vec3, to: Vec3, [a, b]
   if (use !== 'sea' && [...c.walls.around(b, 0)].some(([wall, d]) => d < 0 && !inside.includes(wall) && !c.walls.around(a, 0).has(wall))) return { why: WALLED };
   const there = open.feel(b);
   if (typeof there === 'string') return { why: there === 'steep' ? 'It is too steep to stand there.' : there === 'rough' ? TOO_ROUGH : there === 'shallow' ? 'The water there is too shallow for it.' : 'That place is under water.' };
+  if (stands === false) return { why: TOO_ROUGH };
+  const drives = stands !== null;
 
   const straight = distance <= (use === 'sea' ? AT_SEA : TO_ROAD) ? open.ahead() : null;
   const ahead: Point[] = [{ at: a, p: from, width: 0 }, { at: b, p: to, width: 0 }];
@@ -345,8 +351,8 @@ function lineOver(c: Country, open: Open, m: Mover, from: Vec3, to: Vec3, [a, b]
       road = drive(c, m, firsts, lasts, usable, true);
       // (Rough ground is gone round on the way to a road even by who could go straight on over what there is.)
       if (road === null && (straight === null || m.rough < Infinity) && near.length > 0 && far.length > 0) {
-        const begins = firsts.length > 0 ? firsts : accessRound(open, a, near, true);
-        const ends = begins.length === 0 ? [] : lasts.length > 0 ? lasts : accessRound(open, b, far, false);
+        const begins = firsts.length > 0 ? firsts : accessRound(open, 'begins', near);
+        const ends = begins.length === 0 ? [] : lasts.length > 0 ? lasts : accessRound(open, 'ends', far);
         if (firsts.length === 0 || lasts.length === 0) road = drive(c, m, begins, ends, usable, true);
       }
     }
@@ -374,8 +380,23 @@ function lineOver(c: Country, open: Open, m: Mover, from: Vec3, to: Vec3, [a, b]
   const nearby = distance <= CLOSE || (m.rough < Infinity && distance <= OVERLAND && road !== null && road.cost > DETOUR * m.bare * distance);
   const beside = straight === null && road !== null && nearby ? round(road.cost) : 'lost';
   if (typeof beside === 'object') return beside;
-  // (Where the open ground meets the road, the road says how high it is.)
-  const way = road && answer([...over(road.first.leg).slice(0, -1), ...alongRoad(c, road), ...over(road.last.leg).slice(1)]);
+  const byRoad = (on: Drive): Point[] | null => {
+    // (Where the open ground meets the road, the road says how high it is.)
+    const joined = (line: readonly Point[]): Point[] | null => answer([...over(on.first.leg).slice(0, -1), ...line, ...over(on.last.leg).slice(1)]);
+    const middle = alongRoad(c, on, !drives);
+    if (!drives || middle.length < 2) return joined(middle);
+    const isOn = ({ leg }: Access): boolean => leg.points.length === 0;
+    const way = new Road(middle, m, isOn(on.first) ? a : null, isOn(on.last) ? b : null, (at, high) => v3.scale(overPlane(c.plane, c.body.radius, ...at), high));
+    const blocked = way.blocked(open);
+    for (const room of blocked.length === 0 ? [] : [0, WIDE * m.radius]) {
+      const line = way.past(blocked, open, (p, q) => legOf(open.round(p, q, room)), lay);
+      const free = line && joined(line);
+      if (free !== null) return free;
+    }
+    // (Where nothing leads past it, it drives up to what stands there: that may be gone by then.)
+    return joined(way.line);
+  };
+  const way = road && byRoad(road);
   if (way !== null) return way;
   if (straight !== null) return answer(ahead)!;
   if (road === null && distance > (use === 'sea' ? AT_SEA : OVERLAND)) return { why: refused ?? TOO_FAR };
@@ -417,15 +438,17 @@ function unseenOf(way: readonly Point[], lie: Lie): number {
   return sum;
 }
 
-/** The middle of the lanes from the first to the last. Whoever stands beside it comes to it at a slant and does not turn on the spot. */
-function alongRoad(c: Country, { stretches, first, last }: Drive): Point[] {
+const legOf = (found: ReturnType<Open['round']>): Leg | null => (typeof found === 'string' ? null : found);
+
+/** The middle of the lanes from the first to the last. `slants`: whoever stands beside it comes to it at a slant and does not turn on the spot. */
+function alongRoad(c: Country, { stretches, first, last }: Drive, slants: boolean): Point[] {
   const flat = (p: Vec3): Xy => onPlane(c.plane, c.body.radius, p);
   return stretches.flatMap(({ lane, from, to }, i): Point[] => {
     const { points, width } = c.lanes[lane]!;
     const length = lengthOf(points);
     const forth = to >= from ? 1 : -1;
     const room = Math.abs(to - from) / 2;
-    const slant = (at: Access | null): number => (at !== null && at.leg.points.length === 0 ? Math.min(room, 4 * at.leg.cost) : 0);
+    const slant = (at: Access | null): number => (slants && at !== null && at.leg.points.length === 0 ? Math.min(room, 4 * at.leg.cost) : 0);
     const [s, e] = [from + forth * slant(i === 0 ? first : null), to - forth * slant(i === stretches.length - 1 ? last : null)];
     const [low, high] = [clamp(Math.min(s, e), 0, length), clamp(Math.max(s, e), 0, length)];
     if (high - low < 1e-6) return [];

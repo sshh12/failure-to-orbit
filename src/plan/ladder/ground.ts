@@ -1,6 +1,6 @@
 /**
- * ON WHEELS. Read backwards: it stands where it was to; straight before its stand, or straight beyond it, it rolls in; else it drives
- * there, by road where there is one, with the turns that takes. What rolls and cannot go on from there is stopped first.
+ * ON WHEELS. Read backwards: it stands where it was to; beside its stand it sets itself right, and straight before it or beyond it it rolls
+ * in; else it drives there, by road where there is one, with the turns that takes. What rolls and cannot go on from there is stopped first.
  */
 import type { Capabilities, Goal, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
@@ -24,15 +24,18 @@ const SQUARE = 3 * DEG;
 const SQUARE_ON_SLIDES = 6 * DEG;
 const AT_PLACE = 3;
 const PASSED = 10;
-/** Nearer than this to its end a way without turns is rolled, m; a longer one is driven up to so far before the stand. */
+/** Nearer than this to its end a way without turns is rolled, m; and so are the last metres of a longer one: a line that a stop breaks off is not found again. */
 const ROLLED = 15;
 const LEAD = 7;
-/** On a slope of loose ground it does not stop before the stand, for it slides aside as it sets out again; from so near, m, it only sets itself right. */
+/** So near its stand, m, and with no longer a way to it than that, it only sets itself right; on a slope of loose ground from farther off. */
+const BESIDE = 3;
 const SETS_RIGHT = 60;
 const STRAIGHT = 15 * DEG;
 /** No faster than this backwards and coming by, m/s. */
 const BACKWARDS = 2;
 const COMES_BY = 10;
+/** Nobody can ask for less, m/s. */
+const SLOWEST = 0.5;
 /** Stones and hollows of so much of its clearance do not slow it down; worse ones do, by this power of them. */
 const EVEN = 0.165;
 const JOLTS = 1.5;
@@ -72,6 +75,7 @@ const ALOFT = 'That cannot be driven to.';
 const MOVING = 'That is under way: it can only be driven to where it stands.';
 const ON_DECK = 'It stands on a deck: it can only be driven off that by hand.';
 const BY_HAND = 'It can only be hitched and unhitched by hand.';
+const TOO_SLOW = `It does not drive slower than ${SLOWEST} m/s.`;
 
 /** A place on the ground of a body, in the axes that turn with it. `heading`: how it is to stand there, by the compass; null: as it comes. */
 interface Place {
@@ -250,6 +254,8 @@ const toThere: Rung = (s, caps, w, goal, began) => {
   const passes = goal.kind === 'reach' && goal.arrive === 'pass';
   if (passes ? between(on.own, place.p) <= PASSED : !moves && isThere(on, place)) return 'done';
 
+  const top = (goal.kind === 'reach' ? goal.speed : undefined) ?? Infinity;
+  if (!(top >= SLOWEST)) return { no: TOO_SLOW };
   const quick = Math.abs(on.speed) > CRAWLS;
   const route = (p: Vec3, heading: number | null): ReturnType<PlanWorld['route']> =>
     w.route('road', s.body, on.axle, heading === null ? p : v3.addScaled(p, along(p, heading), ground.axle), caps, { craft: s.craft, from: on.heading, to: heading, rolls: quick ? on.speed ** 2 / (IN_BENDS * on.pull) : null });
@@ -267,7 +273,6 @@ const toThere: Rung = (s, caps, w, goal, began) => {
   const range = IN_HAND * rangeOf(s, caps);
   if (far > range) return { no: `It has fuel for ${metres(range)}, and it is ${metres(far)} to there.` };
 
-  const top = (goal.kind === 'reach' ? goal.speed : undefined) ?? Infinity;
   const [paved, bare] = [Math.min(top, ON_ROAD * ground.road), Math.min(top, ON_GROUND * ground.rough * Math.min(1, Math.sqrt(on.pull / G0)))];
   const rollsIn = Math.min(ROLLS_IN, top, loose[points.length - 2] ? CREEPS * on.pull : Infinity);
   const overAt = (i: number): number => Math.min(1, (EVEN * ground.clearance) / (rough[i] ?? 0)) ** JOLTS;
@@ -286,31 +291,21 @@ const toThere: Rung = (s, caps, w, goal, began) => {
   }
 
   const stretches: Stretch[] = [];
-  const less = place.heading === null || slides ? 0 : LEAD;
   for (let from = 0; from < points.length - 1; ) {
     let to = from + 1;
     while (to < points.length - 1 && back[to] === back[from]) to++;
     const last = to === points.length - 1;
-    const line = last && less > 0 ? shortened(points.slice(from), less) : points.slice(from, to + 1);
+    const line = points.slice(from, to + 1);
     const most = line.map((_, i) => mostAt(Math.min(from + i, points.length - 2)));
-    const pace: Pace = { side: (loose.slice(from, to).includes(true) ? ON_LOOSE : IN_BENDS) * on.pull, slow: EASY * on.pull, end: last && passes ? Math.min(COMES_BY, paved) : 0 };
-    if (line.length > 1 && endOf(trackOf(line, most)) > OVER) stretches.push(stretchOf(line, most, pace, back[from] ?? false));
+    const pace: Pace = { side: (loose.slice(from, to).includes(true) ? ON_LOOSE : IN_BENDS) * on.pull, slow: EASY * on.pull, end: last && passes ? Math.min(COMES_BY, paved) : 0, ...(last && place.heading !== null && { last: { over: LEAD, most: rollsIn, slow: GENTLE } }) };
+    if (endOf(trackOf(line, most)) > OVER) stretches.push(stretchOf(line, most, pace, back[from] ?? false));
     from = to;
   }
   if (stretches.length === 0) return { no: 'I find no way from here.' };
-  const driving = { at, needs: NEEDS, params: { ...drivingOf(s, caps, on, stretches, { ends: passes ? 'passing' : less > 0 ? 'stopped' : 'parked', unseen: way.unseen > 0 }) }, entry: frameOf(s), exit: frameOf(s) };
-  if (slides && far <= SETS_RIGHT) return leg('park', 'Setting itself right on its stand', 'Set itself right on its stand', driving);
+  const driving = { at, needs: NEEDS, params: { ...drivingOf(s, caps, on, stretches, { ends: passes ? 'passing' : 'parked', unseen: way.unseen > 0 }) }, entry: frameOf(s), exit: frameOf(s) };
+  if (place.heading !== null && far <= SETS_RIGHT && (slides || between(on.own, place.p) <= BESIDE)) return leg('park', 'Setting itself right on its stand', 'Set itself right on its stand', driving);
   return leg('drive', passes ? 'Driving by there' : 'Driving there', `Drive ${metres(far)}`, driving);
 };
-
-/** A line without its last metres. */
-function shortened(points: readonly Vec3[], less: number): Vec3[] {
-  const { at } = trackOf(points, []);
-  const end = at[at.length - 1]! - less;
-  const i = at.findIndex((s) => s > end);
-  if (end <= 0 || i < 1) return [];
-  return [...points.slice(0, i), v3.lerp(points[i - 1]!, points[i]!, (end - at[i - 1]!) / (at[i]! - at[i - 1]!))];
-}
 
 /** On wheels, to a place, a stand or another craft; for a stay to a stop. */
 export const GROUND: Ladder = [toThere];

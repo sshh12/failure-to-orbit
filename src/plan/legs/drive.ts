@@ -33,7 +33,7 @@ export interface Driving {
   /** m/s^2 it gathers speed with. */
   gathers: number;
   /** What it does at the end: on with the parking brake, or nothing, for it only comes by. */
-  ends: 'parked' | 'passing' | 'stopped';
+  ends: 'parked' | 'passing';
   /** Some of the way has only been felt by the coarse map. */
   unseen: boolean;
 }
@@ -52,10 +52,11 @@ const POINTS = 8;
 const USED = 3;
 /** Farther beside its line than this, m, it is not on it any more. */
 const STRAY = 4;
-/** It should be going, m/s, and comes no farther than this, m (with a wheel in the air it may rock where it is): s until that is said. */
-const GOES = 0.15;
+/** It comes no farther than this, m (with a wheel in the air it may rock where it is): s until that is said, where it should be going, m/s, and where it is to creep. */
 const FARTHER = 0.5;
+const GOES = 0.15;
 const STUCK = 15;
+const CREEPS = 60;
 /** Slower than this, m/s, it rests. */
 const MOVES = 0.05;
 /** Between two looks at what is in the way, ticks; looked at is the way it takes to stop and so much more, m and s. */
@@ -195,7 +196,7 @@ class Drives {
           this.next();
           return this.step(view, out);
         }
-        if (p.ends !== 'parked' || this.brakes(true, view, out)) return 'done';
+        if (this.brakes(true, view, out)) return 'done';
       }
     } else {
       this.there = null;
@@ -249,9 +250,9 @@ class Drives {
     const rests = Math.abs(goes) < MOVES;
     this.moved ||= !rests;
     this.blocked = this.free - this.s < NEAR && rests ? (this.blocked ?? tick) : rests && this.free !== Infinity ? this.blocked : null;
-    if (this.blocked !== null || placeOn(this.track, this.s - this.from).speed <= GOES) this.stuck = null;
+    if (this.blocked !== null) this.stuck = null;
     else if (this.stuck === null || Math.abs(this.s - this.stuck.s) > FARTHER) this.stuck = { tick, s: this.s };
-    if (this.stuck !== null && tick - this.stuck.tick > ticks(STUCK)) return { no: 'It does not get away from where it stands.' };
+    if (this.stuck !== null && tick - this.stuck.tick > ticks(placeOn(this.track, this.s - this.from).speed > GOES ? STUCK : CREEPS)) return { no: 'It does not get away from where it stands.' };
     if (this.blocked !== null) {
       const since = tick - this.blocked;
       if (since > ticks(SAYS)) out.say = BLOCKED;

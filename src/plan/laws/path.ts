@@ -155,11 +155,12 @@ export function nearestOn(track: Track, p: Vec3, from = 0, to = Infinity): { at:
   return best;
 }
 
-/** What bounds the speed on a line: m/s^2 to the side in its bends, and for slowing down; m/s at its end. */
+/** What bounds the speed on a line: m/s^2 to the side in its bends, and for slowing down; m/s at its end. `last`: over so many m before that, no faster than so much, and slowing down more gently. */
 export interface Pace {
   side: number;
   slow: number;
   end: number;
+  last?: { over: number; most: number; slow: number };
 }
 
 /** Points of a line lie no farther apart than this, m, while its speeds are worked out, and ever closer before its end. */
@@ -173,7 +174,7 @@ const HIGH = 0.4;
 const SHARE = 0.07;
 
 /** A line with the speed at every place: at most `most` there, slower in bends and before them, and with no more points than it takes. */
-export function pacedOn(points: readonly Vec3[], most: readonly number[], { side, slow, end }: Pace): Track {
+export function pacedOn(points: readonly Vec3[], most: readonly number[], { side, slow, end, last }: Pace): Track {
   const line: Vec3[] = [points[0]!];
   const cap: number[] = [most[0]!];
   const whole = trackOf(points, most);
@@ -195,6 +196,7 @@ export function pacedOn(points: readonly Vec3[], most: readonly number[], { side
     cap[i] = Math.min(cap[i]!, Math.sqrt((side * BEND) / Math.max(sum, 1e-9)));
   }
   cap[line.length - 1] = Math.min(cap[line.length - 1]!, end);
+  for (let i = line.length - 1; last && i >= 0 && at[line.length - 1]! - at[i]! <= last.over; i--) cap[i] = Math.min(cap[i]!, last.most, Math.sqrt(end ** 2 + 2 * last.slow * (at[line.length - 1]! - at[i]!)));
   for (let i = line.length - 2; i >= 0; i--) cap[i] = Math.min(cap[i]!, Math.sqrt(cap[i + 1]! ** 2 + 2 * slow * (at[i + 1]! - at[i]!)));
   return thinned(line, cap);
 }

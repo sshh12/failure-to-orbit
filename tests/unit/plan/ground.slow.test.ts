@@ -99,6 +99,18 @@ describe('a car that nobody drives', () => {
     expect(been.events).toEqual([]);
   }, 900_000);
 
+  it.skipIf(!baked('earth'))('has a way to a stand among stones, and does not look for the last metres of it over and over', async () => {
+    const defs = await countryDefs();
+    const port = placeOf(defs);
+    const { ground, at } = await countryRound(defs, 'earth', v3.normalize(port.at(0, 0)));
+    const { sky } = new Yard(defs, ground, 'earth', [standing(defs, ground, 'earth', 'jeep', { p: at(954, -40), heading: 0 })]).rest(2);
+    for (const [east, north, heading] of [[7.28735, 78.49572, 2.71259], [-847.13671, 173.36354, 1.46893]] as const) {
+      const answer = sky.plan('car', goalTo('earth', { p: at(east, north), heading }));
+      expect(answer).toMatchObject({ ok: true });
+      expect(answer.ok && answer.plan.legs.length).toBeLessThan(4);
+    }
+  }, 60_000);
+
   it.skipIf(!baked('earth')).each(['jeep', 'pickup'])('takes the road from the quay to the airfield, and stays on it: a %s', async (vehicle) => {
     const defs = await countryDefs();
     const port = placeOf(defs);

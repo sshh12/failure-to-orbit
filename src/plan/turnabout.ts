@@ -83,6 +83,12 @@ class Line {
     const t = l > 0 ? (s - this.s[i]!) / l : 0;
     return { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], th: thOf(a, b) };
   }
+  /** What it costs from a place on, a metre on a road for one and beside it for `bare`. */
+  rest(s: number, bare: number): number {
+    let cost = 0;
+    for (let i = this.points.length - 1; i > 0 && this.s[i]! > s; i--) cost += (this.s[i]! - Math.max(s, this.s[i - 1]!)) * (this.points[i]!.width > 0 && this.points[i - 1]!.width > 0 ? 1 : bare);
+    return cost;
+  }
   /** Its points between two places. */
   between(from: number, to: number): Point[] {
     return this.points.filter((_, i) => this.s[i]! > from + SWINGS && this.s[i]! < to - SWINGS);
@@ -108,7 +114,7 @@ export class Turnabout {
 
   constructor(
     private readonly open: Open,
-    m: Mover,
+    private readonly m: Mover,
     private readonly turns: Turns,
     private readonly lay: (at: Xy) => Vec3,
   ) {
@@ -205,14 +211,16 @@ export class Turnabout {
       if (Math.abs(signed(thOf(from.at, soon.at) - from.th)) <= ALONG) return { cost: 0, onto: 0, spots: () => [{ ...from, back: false }] };
     }
     const tries: Try[] = [];
+    const { bare } = this.m;
+    const rests = ONTO.map((by) => line.rest(by * radius, bare));
     for (const first of firsts ?? this.departures()) {
       const begins = spotsOf(from, first, radius).at(-1)!;
-      for (const by of ONTO) {
+      for (const [i, by] of ONTO.entries()) {
         const onto = by * radius;
         if (onto > most) break;
         for (const rest of curves(begins, line.at(onto), radius)) {
           const moves = [...first, ...rest];
-          tries.push({ cost: costOf(moves) + line.length - onto, onto, spots: () => spotsOf(from, moves, radius) });
+          tries.push({ cost: bare * costOf(moves) + rests[i]!, onto, spots: () => spotsOf(from, moves, radius) });
         }
       }
     }
