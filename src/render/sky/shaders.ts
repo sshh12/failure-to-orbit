@@ -814,8 +814,8 @@ fn viewTransmittance(bi: u32, d: vec3f, rp: f32, np: vec3f, probeR: f32, probeUp
 /// the layer (a texel's footprint grows with the distance and stretches towards the limb), each tap at the mip
 /// that matches the tap spacing where the map has mips. A single tap is a point sample of a 5 km map texel under
 /// a footprint of tens to hundreds of km: isolated white texels and a dashed limb in mirror reflections.
-/// x = that cover, yz = the shares that clouds of the optical depths 'tau' at full cover pass, averaged as well.
-fn coverageOver(bi: u32, n: vec3f, view: vec3f, rLayer: f32, across: f32, along: f32, tau: vec2f) -> vec3f {
+/// x = the cover of the clouds there, yz = the shares that they leave of two lights whose heights have the sines 'm'.
+fn coverageOver(bi: u32, n: vec3f, view: vec3f, rLayer: f32, across: f32, along: f32, m: vec2f) -> vec3f {
   var ta = view - n * dot(view, n);
   let tl = length(ta);
   if (tl < 1e-4) {
@@ -831,9 +831,9 @@ fn coverageOver(bi: u32, n: vec3f, view: vec3f, rLayer: f32, across: f32, along:
   for (var j = 0; j < 4; j++) {
     for (var i = 0; i < 4; i++) {
       let o = (vec2f(f32(i), f32(j)) + vec2f(0.5)) * 0.25 - vec2f(0.5);
-      let m = normalize(n + (ta * (o.x * al) + tb * (o.y * across)) / rLayer);
-      let c = textureSampleLevel(cloudCoverageMapTex, linearRepeat, equirectUv(bi, m, frame.cloudFar.w), lod).r;
-      sum += vec3f(c, exp(-c * tau));
+      let at = normalize(n + (ta * (o.x * al) + tb * (o.y * across)) / rLayer);
+      let map = textureSampleLevel(cloudCoverageMapTex, linearRepeat, equirectUv(bi, at, 0.0), lod).r;
+      sum += vec3f(cloudCoverOf(map), cloudFarLight(map, m.x).y, cloudFarLight(map, m.y).y);
     }
   }
   return sum / 16.0;
@@ -923,7 +923,7 @@ fn bodyRadiance(i: u32, d: vec3f, t: f32, texelAngle: f32) -> vec3f {
     let q = d * tc;
     let nq = normalize(q - pb.centre.xyz);
     let muTop = dot(nq, sunDir);
-    let through = coverageOver(bi, nq, d, rTop, tc * texelAngle, tc * texelAngle / max(dot(nq, -d), 0.05), frame.cloudFar.z / vec2f(max(muTop, 0.05), CLOUD_DIFFUSE_MU)).yz;
+    let through = coverageOver(bi, nq, d, rTop, tc * texelAngle, tc * texelAngle / max(dot(nq, -d), 0.05), vec2f(max(muTop, 0.05), CLOUD_DIFFUSE_MU)).yz;
     let back = 1.0 - through.y;
     let tops = sunDirect(bi, i, q, nq, rTop) * max(muTop, 0.0) * (1.0 - through.x) + surfaceAmbient(bi, nq, rTop) * back;
     let below = (direct * max(muS, 0.0) * through.x + ambient * through.y) * through.y * albedo / (vec3f(1.0) - back * albedo);
@@ -932,12 +932,11 @@ fn bodyRadiance(i: u32, d: vec3f, t: f32, texelAngle: f32) -> vec3f {
   if (under < 1.0) {
     var beam = direct;
     if (clouds) {
-      // Below the layer: the far cloud shadow of the render core, exp(-coverage tau / max(mu_s, 0.05)), over the
-      // texel's footprint on the ground. Only the direct sun is shadowed; sky light and planetshine pass (the sky
-      // table already holds the clouds' absence).
+      // Below the layer: the far cloud shadow of the render core, over the texel's footprint on the ground. Only the direct
+      // sun is shadowed; sky light and planetshine pass (the sky table already holds the clouds' absence).
       let ts = sphereCross(sunDir, pb.centre.xyz - p, frame.cloudFar.y, true);
       let nq = normalize(p + sunDir * ts - pb.centre.xyz);
-      beam *= exp(-coverageOver(bi, nq, d, frame.cloudFar.y, footprintAcross, footprintAcross / max(muV, 0.05), vec2f(0.0)).x * frame.cloudFar.z / max(muS, 0.05));
+      beam *= coverageOver(bi, nq, d, frame.cloudFar.y, footprintAcross, footprintAcross / max(muV, 0.05), vec2f(max(muS, 0.05), 1.0)).y;
     }
     var reflected = (beam * max(muS, 0.0) + ambient) * albedo / PI;
     if ((bodyFlags(bi) & BODY_FLAG_HAPKE) != 0u) {
@@ -971,22 +970,24 @@ fn missRadiance(d: vec3f, texelAngle: f32) -> vec3f {
       let tc = sphereCross(d, pb.centre.xyz, rLayer, true);
       let q = d * tc;
       let nq = normalize(q - pb.centre.xyz);
-      let tau = coverageOver(bi, nq, d, rLayer, tc * texelAngle, tc * texelAngle / max(dot(d, nq), 0.05), vec2f(0.0)).x * frame.cloudFar.z;
-      let shut = roof * (1.0 - exp(-tau / max(dot(d, nq), 0.02)));
+      let cover = coverageOver(bi, nq, d, rLayer, tc * texelAngle, tc * texelAngle / max(dot(d, nq), 0.05), vec2f(1.0)).x;
+      // (As the sky table has it: under a broken cover the sides of the clouds close the view towards the horizon.)
+      let shut = roof * (1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, nq), 0.2)));
       T *= 1.0 - shut;
-      // For a camera under the clouds' base the sky table holds these same clouds, and a second layer over them
-      // would be one too many. For a camera above the base it holds none, and the probe may still lie under them.
+      // For a camera under the clouds' base the sky table holds these same clouds, and a second layer over them would be one
+      // too many. The higher it stands in them the less of them the table holds, and the probe may still lie under them.
       // (The probe is made before the frame's sky table: the one it reads is the last frame's, from the last eye.)
-      if (length(b.prevCenter.xyz) >= b.misc.z) {
+      let bare = layerUnder(bi, length(b.prevCenter.xyz));
+      if (bare > 0.0) {
         // Their under-side, close to what the table draws: the share of the sun's light that a closed layer passes on
-        // (cloudFar.z is the optical depth of that light, not of the cloud) and half the sky's light from its sides.
+        // and half the sky's light from its sides.
         // In front of it lies the air of the way there, whose own light is the clear sky's.
         let muS = dot(nq, b.sunDir.xyz);
         let sky = textureSampleLevel(skyIrradianceLut, linearClamp, skyIrradianceUvFromRMuS(rLayer, muS, b.center.w, b.prevCenter.w), i32(b.fixedX.w), 0.0).rgb;
-        let beams = sunDirect(bi, i, q, nq, rLayer) * max(muS, 0.0) + shineOnLevel(transmittanceLut, bi, rLayer, nq, sky);
-        let base = beams * exp(-frame.cloudFar.z) + 0.5 * (sky + skyShineIrradiance(skyIrradianceLut, bi, rLayer, nq, sky).e);
+        let beams = sunDirect(bi, i, q, nq, rLayer) * (max(muS, 0.0) * cloudFarLight(1.0, max(muS, 0.05)).y) + shineOnLevel(transmittanceLut, bi, rLayer, nq, sky) * cloudFarLight(1.0, CLOUD_DIFFUSE_MU).y;
+        let base = beams + 0.5 * (sky + skyShineIrradiance(skyIrradianceLut, bi, rLayer, nq, sky).e);
         let front = min(air / max(atmosphereSunTransmittance(transmittanceLut, bi, rLayer, dot(d, nq)), vec3f(1e-6)), vec3f(1.0));
-        L = mix(L, base / PI, shut * front);
+        L = mix(L, base / PI, shut * bare * front);
       }
     }
   }
