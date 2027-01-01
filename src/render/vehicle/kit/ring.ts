@@ -16,11 +16,13 @@ function web(b: MeshBuilder, r: number, segs: number, hole: readonly P2[], y: nu
 
 export const ringPieces: readonly PieceDef[] = [
   {
-    // `door`: width and height of the doorway in its middle. Without one it is open from edge to edge.
+    // `door`: width and height of the doorway in its middle. Without one it is open from edge to edge. `sleeve`: it only fills the gap round
+    // what it is put over, which nobody sees from afar.
     id: 'ring',
     faces: ['body', 'seal', 'mark'],
-    args: { radius: { is: 'number', over: 0 }, depth: { is: 'number', over: 0 }, door: { is: 'numbers', size: 2, or: [0, 0] } },
+    args: { radius: { is: 'number', over: 0 }, depth: { is: 'number', over: 0 }, door: { is: 'numbers', size: 2, or: [0, 0] }, sleeve: { is: 'flag', or: false } },
     make(args, ctx, b) {
+      if (args['sleeve'] === true && ctx.level > 1) return;
       const { radius: R, depth, door } = args as { radius: number; depth: number; door: P2 };
       const walled = door[0] > 0 && door[1] > 0;
       const corner = Math.hypot(door[0], door[1]) / 2;
