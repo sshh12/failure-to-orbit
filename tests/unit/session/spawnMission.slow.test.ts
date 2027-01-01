@@ -142,7 +142,8 @@ describe('objectives by craft (flat terrain)', () => {
     climb(sim, 40);
     expect(ids(sim.peek())).toEqual(['LIFTOFF']);
     const firstLiftoff = sim.peek().milestones[0]!.ut;
-    // The engines are shut down 40 m up: the stack falls back onto its pad and is destroyed there.
+    // The engines are shut down 40 m up, the escape tower switched off: the stack falls back onto its pad and is destroyed there.
+    expect(sim.commands.armTower(false).ok).toBe(true);
     sim.setControls(controls({ throttle: 0 }));
     for (let k = 0; k < 120 * 60 && !sim.peek().mission.failed; k++) sim.step();
     for (let k = 0; k < 120 * 5; k++) sim.step();
