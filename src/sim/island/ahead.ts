@@ -93,7 +93,7 @@ export class StationsAhead {
       // (A catapult leaves the levers as they are: nothing of it has to be told ahead.)
       devices: () => [],
       shield: () => undefined,
-      someoneNear: () => false,
+      inTheWay: () => null,
       gravity: () => 0,
       air: () => v3.zero(),
       stage: never,

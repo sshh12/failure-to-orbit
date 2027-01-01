@@ -23,6 +23,8 @@ export interface WheelDef {
   stroke: number;
   compress: number;
   rebound: number;
+  /** N that hold the strut out at full droop: less does not press it in. */
+  preload?: number;
   /** The other wheel of the axle, and N/m against it. */
   pair?: string;
   antiRoll?: number;

@@ -181,6 +181,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     : null;
   const hidden = (): void => link?.setHidden(document.hidden);
   document.addEventListener('visibilitychange', hidden);
+  // (One that is opened behind another page, as by a browser that starts again, never hears that it is hidden.)
+  if (document.hidden) hidden();
 
   const practice = createPendingSession(facts.library);
   /** On a device that draws nothing no seat is taken: a ship nobody can see is not flown. */

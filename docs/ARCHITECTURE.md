@@ -244,9 +244,11 @@ nothing is stepped for it, it takes no pilot's place, and it is let go while its
 server's clock, so that all of it lies between two samples. When the craft it follows is no more the view goes on from where that was, for
 the wreck and whoever flew beside it are still there. So does the view of a pilot whose own ship ended, for some minutes or until they
 leave. A session is a watcher's when its link asks for `WATCH_RATES`; `SimSnapshot.viewer` says from where it looks, and of a player where they
-stand or sit and what their hands do; the page has no way in for a watcher yet (W3). A device says what it wants to be sent and the server
-keeps to it within the rules. Each
-session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
+stand or sit and what their hands do. The page's link turns to watching and back (`UniverseLink.watch`, `takeBack`), also after another
+device took the account over; nothing on the page asks for it yet (W3). Each session has a budget of bytes; when it is short, what is far
+waits. A device says what it wants to be sent (`src/client/link/rates.ts`) and the server keeps to it within the rules: one that asks for
+less than they allow gets no more in any ten seconds, except the islands it is sent whole and the records of a wreck that cannot wait. Each
+part of what a session is told is a file of `server/shard/out`.
 
 **Who is about** on foot or in a seat is said once, with every seat they take and leave; where they are is said in the frame of what
 carries them, often near by, less often further off, once a second while they rest. Their places count their own steps, thirty a second of
@@ -254,14 +256,21 @@ real time at any rate of the clock (`src/sim/person/presence.ts`): nobody walks 
 are drawn a moment in the past, on the deck as it is drawn now, so their feet do not slide. Of whoever is in a room that no open door leads
 out of, only those aboard are told. One's own body on foot is said whole, once a second, against what the page foresaw.
 
-**A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
-no autopilot of the page steers by it. It tries again every two seconds while the seat is held. When the link is back the picture goes to
-the island the server sends, backwards too if the server's clock stood. The server meanwhile releases an absent pilot's stick; a ship whose
-attitude hold is off is held where it points. Its engines are shut as soon as it stays out of the air without them for as long as the seat
-is held, so a climb goes on until its pilot can find it still up there, and a burn in orbit does not run on. A clock of their own above 1x
-stands while they are alone on it. Nobody else's time stops with theirs. All of it goes by whose hands are on the levers, not by the link: a
-second page takes the session over and opens in its menu, and the ship is an absent pilot's until that page goes back to it. A page that
-is hidden while its link stands makes no frame: it lets go of the stick in that moment, and its throttle stays where it is.
+**A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and no
+autopilot of the page steers by it. It tries again after half a second, one and two while the seat is held, and then ever less often. When
+the link is back the picture goes to the island the server sends, backwards too if the server's clock stood. The server meanwhile releases
+an absent pilot's stick; a ship whose attitude hold is off is held where it points. Its engines are shut as soon as it stays out of the air
+without them for as long as the seat is held, so a climb goes on until its pilot can find it still up there, and a burn in orbit does not
+run on. A clock of their own above 1x stands while they are alone on it. Nobody else's time stops with theirs. All of it goes by whose hands
+are on the levers, not by the link: a second page takes the session over and opens in its menu, and the ship is an absent pilot's until that
+page goes back to it.
+
+**A hidden page** (a locked phone, another tab) makes no frame. It lets go of the stick in that moment, its throttle stays where it is, and
+it says so: the server sends it what happens and nothing of what there is to see. After a minute it closes its line itself, so that a page
+that was forgotten costs nothing and keeps no server awake; only a place in a queue or a planned burn keeps the line longer. From there its
+ship is an absent pilot's. Shown again it connects at once and is sent its island whole. While the seat is held it has its session back;
+later it is a new one and asks to be where its person was (`enter` with `last`), and is told when that is somewhere else. An engine that the
+server shut meanwhile stays shut, whatever the lever on the page says.
 
 A pilot whose ship ended keeps being sent its island until they leave it or it closes: the page draws the others where the server has them.
 

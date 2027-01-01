@@ -7,7 +7,7 @@ import type { AssistLaw, AssistView, SetPoint, StationState } from '@/core/contr
 import { stepsOf, valueOf } from '@/core/controls/bind';
 import { clamp, DEG } from '@/core/math/scalar';
 import { final } from './final';
-import { type Hands, handsMean, kept, STICK_MEMORY, type StickMemory, takeUp } from './stick';
+import { type Hands, handsMean, kept, leverOf, STICK_MEMORY, type StickMemory, takeUp } from './stick';
 import { type AirView, flyWings, loadNow, onWheels, stallSpeed, WINGS_MEMORY, type WingsMemory } from './wings';
 
 const OWN_MEMORY = ['flown', 'aloft', 'idle', 'lever'] as const;
@@ -36,6 +36,8 @@ const BOUNCE = 2.5;
 const SINKS_BACK = -1.5 * DEG;
 /** What moves the lever, of its way: it has been left alone until then. */
 const LEVER_MOVED = 0.03;
+/** It is put where it means the speed that is kept when it stands off that by more than this, of its way. */
+const LEVER_OFF = 0.01;
 /** Flaps are in by the second of these many times the speed of an approach, and begin to come in at the first. */
 const FLAPS_IN = [1.2, 1.7] as const;
 /** The speed of an approach over that of the stall, of a craft nobody has measured. */
@@ -80,6 +82,11 @@ function leversOf(state: StationState, view: AssistView, applied: number[]) {
     set(name: string, value: number): void {
       const p = known.get(name);
       if (p !== undefined) applied[p.at] = stepsOf(channels[p.at]!, value);
+    },
+    /** The lever itself goes there, for whoever takes it next. */
+    put(name: string, value: number): void {
+      const p = known.get(name);
+      if (p !== undefined) state.controls.values[p.at] = stepsOf(channels[p.at]!, value);
     },
     driver: (name: string) => state.drivers[known.get(name)?.group ?? -1],
   };
@@ -142,6 +149,12 @@ function fly(view: AssistView, air: AirView, m: Memory, hands: Hands, levers: Le
   if (m.idle === 1) {
     wish.speed = null;
     if (!(hands.pitch > 0)) wish.path = Math.min(wish.path, SINKS_BACK);
+  }
+  const speed = kept(state, 'speed');
+  if (speed !== null && levers.driver('power') === 'assist') {
+    // (Else it stands where it was for the climb: pushed there again for a landing that is given up, it would have moved nothing.)
+    const lever = leverOf(speed, view, stall);
+    if (Math.abs(lever - levers.asked('power')) > LEVER_OFF) levers.put('power', lever);
   }
   const got = flyWings(view, air, wish, m);
   // (A stick held on does not ask for ever more than she can fly: let go, she stays where she got to.)
@@ -225,6 +238,12 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
 export const flight: AssistLaw = {
   id: 'flight',
   setPoints: ['heading', 'path', 'altitude', 'climb', 'speed', 'bank', ...final.setPoints],
+  // (A climb says how fast she goes to a height.)
+  either: [
+    ['path', 'altitude'],
+    ['path', 'climb'],
+    ['heading', 'bank'],
+  ],
   memory: [...OWN_MEMORY, ...STICK_MEMORY, ...WINGS_MEMORY, ...final.memory],
   needs: [],
   step,

@@ -271,6 +271,22 @@ describe('the replica alone: a lander falls onto the ground with the replica a w
     expect(f.corrections.length, line).toBeGreaterThan(0);
   });
 
+  it('IT LOOKS AHEAD ALSO PAST THE TICK OF A MERGE, which a replica that runs ahead always comes to before the word of it: the stand is where it is without one', () => {
+    const f = new Fall();
+    const merge = breakTick - 4;
+    for (const island of [f.server, f.replica.island!]) island.applyInput(said({ kind: 'mergeAt', mergeTick: merge, tick: island.tick, accountId: '', seq: 0 }));
+    f.run(merge - f.server.tick);
+    expect(f.replica.tick).toBe(breakTick - 1);
+    expect(f.replica.standing?.tick).toBe(breakTick - 1);
+    // (The other island had nobody near: what is left of the merge is that it is over.)
+    f.server.applyInput(said({ kind: 'mergeAt', mergeTick: null, tick: merge, accountId: '', seq: 0 }));
+    f.run(LEAD + 3 * WAY);
+    expect(f.replica.stats.foresight).toMatchObject({ letGo: 0 });
+    expect(f.breaksLate[0]).toBeLessThan(0);
+    expect(f.ownEvents.filter((t) => THRESHOLD.has(t))).toEqual([]);
+    expect(f.replica.needsResync).toBeNull();
+  });
+
   it('NO FRAME COMES (a stall): the stand is the caller\'s to end; let go, the replica steps on as it did before the rule, and the break arrives for the past', () => {
     const f = new Fall();
     f.run(breakTick - 1 - LEAD - f.server.tick);

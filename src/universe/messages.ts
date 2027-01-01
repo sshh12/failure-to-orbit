@@ -21,7 +21,8 @@
  *                 THE SAMPLE IS APPLIED AT that names that one member with that one station. A replica lays it over its own
  *                 when it stands at that tick. A button goes in the `input` operation;
  *   event         `stageFired` and `legsToggled` of a member carry another pilot's stage and legs commands:
- *                 their tick is the tick the command was applied at (`inputOfCommandEvent`).
+ *                 their tick is the tick the command was applied at (`inputOfCommandEvent`). Gear without legs makes
+ *                 no such event: its button goes in the `input` operation.
  *
  * ORDER IS THE RULE: the island of an `islandEnter` holds everything that precedes it in the session's
  * stream (inputs acknowledged, operations, control frames, events); what follows it is applied on top.
@@ -101,7 +102,7 @@ import { controlProfiles, placesOf } from '@/sim/control/stations';
 import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import type { Vessel } from '@/sim/vessel';
+import { legsDeployed, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { accessOf, craftToFly, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
@@ -1496,15 +1497,19 @@ export type Uncarried = (typeof UNCARRIED)[number];
  * The inputs the `input` operation carries: every one a replica applies as the island did, but the samples (the control frames carry
  * them, and a refused one is no landing) and the stage and the legs (events of the island tell of them).
  */
-export function carriedByInput(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
+export function carriedByInput(island: Island, input: IslandInput): boolean {
   return INPUT_REPLICATION[input.kind].replica === 'apply' && input.kind !== 'controls' && !byEvent(island, input);
 }
 
-/** Told by the island's own events, at the tick they are applied at. */
-function byEvent(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
+/** Told by the island's own events, at the tick they are applied at. (Gear that drives fold in makes none: only legs do.) */
+function byEvent(island: Island, input: IslandInput): boolean {
   if (input.kind !== 'act') return false;
   const word = island.wordOf(input);
-  return word?.kind === 'command' && (word.command.kind === 'stage' || word.command.kind === 'legs');
+  if (word?.kind !== 'command') return false;
+  if (word.command.kind !== 'legs') return word.command.kind === 'stage';
+  const vessel = memberOf(island, input.accountId)?.vessel;
+  const craftId = island.seatOf(input.accountId)?.craftId;
+  return vessel !== undefined && legsDeployed(vessel, vessel.crafts.findIndex((c) => c.craftId === craftId)) !== null;
 }
 
 /** The member an input is for: where its principal sits, or will by the queue; a goal's, where it has a station. */
@@ -1856,7 +1861,7 @@ export class IslandStream implements HostListener {
     if (h && input.kind === 'person') for (const f of this.feeds.values()) f.people.act(personId(input.account), h.island.tick, input.op);
     if (!h || !carriedByInput(h.island, input)) return;
     const l = this.log(islandId);
-    const tick = Math.max(input.tick, h.island.tick);
+    const tick = Math.max(input.tick, receipt.appliedTick);
     const applied: IslandInput = input.tick === tick ? input : { ...input, tick };
     const vesselId = 'vesselId' in applied ? applied.vesselId : applied.kind === 'act' || applied.kind === 'exit' ? (receipt.outcome?.vesselId ?? receipt.left ?? memberOf(h.island, applied.accountId)?.vessel.id ?? '') : '';
     // THE ROUTE (protocol 11, `ahead`; request lead-25, universe-directory-49 A): the stamp less the tick the island stood at
@@ -1864,7 +1869,7 @@ export class IslandStream implements HostListener {
     // moves no island: so 0 for an input taken in the call (a late one restamped at the island's tick among them) and the
     // queue's lead for a queued one. THE ONE SENDER of an `input` operation (the codec, the shard and the session layer
     // carry it as it is; tests/universe/input-carrier.test.ts 'THE ROUTE STATED').
-    const message: IslandOpMessage = { type: 'islandOp', island: islandNumber(islandId), epoch: this.port.islands.get(islandId)?.epoch ?? 0, tick, seq: ++h.opSeq, vesselId, body: { op: 'input', input: encodeIslandInput(applied), ahead: tick - h.island.tick }, checksum: null };
+    const message: IslandOpMessage = { type: 'islandOp', island: islandNumber(islandId), epoch: this.port.islands.get(islandId)?.epoch ?? 0, tick, seq: ++h.opSeq, vesselId, body: { op: 'input', input: encodeIslandInput(applied), ahead: Math.max(0, tick - h.island.tick) }, checksum: null };
     l.ops.push(message);
     if (input.kind === 'act') this.commandAuthors.set(message, input.accountId);
   }

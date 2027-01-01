@@ -14,7 +14,7 @@ import { corotationVelocity } from '../frames/bodyFrames';
 import { abort as abortVessel, fireNextStage } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
 import { findPart, partKeyOf } from '../vessel/ids';
-import { devicesNear, moveShield, someoneNear } from './carriers';
+import { devicesNear, inTheWay, moveShield } from './carriers';
 import { issue, originOf } from './divisions';
 import { afterUndocked, undockPort } from './docking';
 import type { IslandImpl } from './island';
@@ -88,7 +88,7 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
     },
     devices: (type, at, reach) => devicesNear(island, type, at, reach),
     shield: (on, up) => moveShield(island, on, up),
-    someoneNear: (a, b, reach) => someoneNear(island, a, b, reach),
+    inTheWay: (on, a, b, up, half) => inTheWay(island, v, on, a, b, up, half),
     gravity: () => island.frames.base(island.bodyId).info.mu / v3.lenSq(v.r),
     air: () => corotationVelocity(v.r, island.frames.base(island.bodyId).info.spin),
     stage: () => fire(island, rec, craft, false),

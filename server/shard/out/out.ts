@@ -15,6 +15,8 @@ export interface ShardSession {
   readonly watches?: string;
   /** What its device is sent at, within the rules; absent until the gateway has said it: the rules'. */
   rates?: SessionRates;
+  /** Its page is hidden. */
+  away?: boolean;
 }
 
 export interface Out {

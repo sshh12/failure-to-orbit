@@ -11,8 +11,8 @@
   "actions": [
     { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
     { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
-    { "id": "heading", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "heading" } },
-    { "id": "cruise", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "speed" } },
+    { "id": "heading", "does": "setPoint", "arg": "number", "optional": true, "authority": "station", "predict": "now", "params": { "set": "heading" } },
+    { "id": "cruise", "does": "setPoint", "arg": "number", "optional": true, "authority": "station", "predict": "now", "params": { "set": "speed" } },
     { "id": "anchor", "does": "switch", "arg": "number", "optional": true, "authority": "station", "predict": "now", "params": { "channel": "anchor" } },
     { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
     { "id": "follow", "does": "setPath", "arg": "path", "optional": true, "authority": "station", "predict": "now", "params": { "set": "path" } },

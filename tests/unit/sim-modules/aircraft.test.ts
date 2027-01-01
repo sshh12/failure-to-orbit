@@ -240,10 +240,42 @@ describe('whoever has the stick', () => {
     expect(s.heading).toBeCloseTo(1, 2);
     expect(Math.abs(s.height - 1700)).toBeLessThan(3);
     expect(Math.abs(s.speed - speed)).toBeLessThan(1);
-    f.hands({ power: 0.6, roll: 0.5 });
+    f.hands({ roll: 0.5 });
     f.fly(3);
     expect(f.read().bank).toBeCloseTo(0.52, 1);
     expect(f.station!.setPoints.map((p) => p.id).sort()).toEqual(['altitude', 'speed']);
+  });
+
+  it.each(CASES)('has all the power of the %s when they push the lever to full, though it stood there when they asked for a speed', (id, speed) => {
+    const f = aloft(id, speed);
+    f.hands({ power: 1 });
+    f.fly(0.5);
+    f.keep('holdSpeed', speed);
+    f.fly(20);
+    f.hands({ roll: 0.1 });
+    f.fly(1);
+    f.hands({});
+    f.fly(1);
+    // (The stick alone takes no speed away.)
+    expect(f.station!.setPoints.map((p) => p.id)).toEqual(['speed']);
+    expect(Math.abs(f.read().speed - speed)).toBeLessThan(2);
+    f.hands({ power: 1 });
+    f.fly(4);
+    expect([f.given('power'), f.station!.setPoints]).toEqual([1, []]);
+    expect(f.read().speed - speed).toBeGreaterThan(id === JET ? 15 : 2);
+  });
+
+  it('goes down a way in place of keeping a height, and keeps neither once that is taken off', () => {
+    const f = aloft(JET, 120);
+    f.keep('holdAltitude', 1500);
+    f.keep('holdHeading', 0);
+    f.fly(3);
+    f.keep('holdPath', -3 * DEG);
+    f.fly(10);
+    expect(pathOf(f.read())).toBeCloseTo(-3 * DEG, 2);
+    expect(f.station!.setPoints.map((p) => p.id)).toEqual(['heading', 'path']);
+    expect([f.press('holdPath'), f.press('holdHeading')]).toEqual([null, null]);
+    expect(f.station!.setPoints).toEqual([]);
   });
 
   it('has the elevator itself at the lowest level', () => {
@@ -253,6 +285,23 @@ describe('whoever has the stick', () => {
     f.fly(0.2);
     expect([f.given('pitch'), f.given('roll'), f.given('power')].map((x) => Number(x.toFixed(2)))).toEqual([0.25, -0.5, 0.5]);
   });
+});
+
+it('flaps that were let out notch by notch are wholly in again after as many', () => {
+  const f = aloft(JET, 75);
+  const asked = (): number => f.station!.controls.values[f.channel('flaps')]! / 255;
+  const seen = ['flapsOut', 'flapsOut', 'flapsOut', 'flapsIn', 'flapsIn', 'flapsIn'].map((key) => (f.press(key), asked()));
+  expect(seen).toEqual([expect.closeTo(0.5, 2), 1, 1, expect.closeTo(0.5, 2), 0, 0]);
+});
+
+it('a switch that is thrown at speed does not let the flaps out that the wind holds in', () => {
+  const f = aloft(JET, 170);
+  f.press('flapsOut');
+  f.fly(1);
+  expect(f.given('flaps')).toBe(0);
+  f.press('gear');
+  f.island.step();
+  expect(f.given('flaps')).toBe(0);
 });
 
 describe('the quick flaps of the jet', () => {
@@ -298,6 +347,38 @@ describe('the quick flaps of the jet', () => {
     fast.fly(1);
     expect(fast.given('lift')).toBe(0);
   });
+});
+
+it('the jet set down as hard as on a ship stays down: its legs take the blow and do not throw it back', () => {
+  const f = flight(defs, JET, { height: 80, speed: 70, pitch: 0.08, levers: { engine: 1, flaps: 1, gear: 0, power: 0.3 } });
+  f.keep('holdSpeed', 70);
+  f.keep('holdPath', -3.4 * DEG);
+  expect(f.fly(60, (s) => s.stands)).toBe(true);
+  const sank = -f.read().climb;
+  let back = 0;
+  f.fly(1, (s) => ((back = Math.max(back, s.climb)), false));
+  expect(sank).toBeGreaterThan(3);
+  expect(back / sank).toBeLessThan(0.4);
+});
+
+it('a light jet that brakes in a turn goes round it as it would if its struts gave way at once: both wheels brake', () => {
+  const part = defs.parts[JET]!;
+  const loose = { ...part, modules: part.modules.map((m) => (m.type === 'wheels' ? { ...m, wheels: m.wheels.map((w) => ({ ...w, preload: 0 })) } : m)) };
+  const [turned, loosely] = [defs, { ...defs, parts: { ...defs.parts, [JET]: loose } }].map((of) => {
+    const f = flight(of, JET, { height: standsAt(of, JET), speed: 0, fuel: 0.1, levers: { engine: 1, flaps: 0 } });
+    f.fly(5);
+    f.hands({ power: 0.7 });
+    f.fly(30, (s) => s.pace > 12);
+    f.hands({ power: 0, roll: 1 });
+    f.fly(1);
+    const { heading } = f.read();
+    f.hands({ power: 0, roll: 1, brake: 0.5 });
+    expect(f.fly(20, (s) => s.pace < 0.5)).toBe(true);
+    return f.read().heading - heading;
+  }) as [number, number];
+  expect(loosely).toBeGreaterThan(25 * DEG);
+  expect(turned / loosely).toBeGreaterThan(0.9);
+  expect(turned / loosely).toBeLessThan(1.1);
 });
 
 describe('a jet engine', () => {

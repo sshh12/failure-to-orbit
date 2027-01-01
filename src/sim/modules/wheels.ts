@@ -43,6 +43,10 @@ export interface WheelsRef {
   down: boolean[];
   /** How many of them the motor drives. */
   driven: number;
+  /** In this sub-step: the way each wheel points, VES, what is under it, and how far down its strut from the hub at full droop, m; Infinity: out of reach. */
+  ways: Vec3[];
+  met: SupportHit[];
+  gaps: number[];
   /** N all their brakes hold together; and of its own what each is given in this sub-step. */
   brakes: number;
   eased: number[];
@@ -115,11 +119,9 @@ function groundOn(s: SurfaceDef): Ground {
 const under: SupportQuery = { probe: 'wheel', from: v3.zero(), dir: v3.zero(), reach: 0, sub: 0, baseline: 0, self: -1 };
 const beside: SupportQuery = { ...under, built: true };
 const newHit = (): SupportHit => ({ frame: { kind: 'orbit', body: '' }, gap: 0, at: v3.zero(), n: v3.zero(), v: v3.zero(), surface: -1, wet: false, carrier: -1 });
-let hit = newHit();
 let other = newHit();
 
-const heading = v3.zero();
-const place: WheelPlace = { hub: v3.zero(), up: v3.zero(), heading };
+const place: WheelPlace = { hub: v3.zero(), up: v3.zero(), heading: v3.zero() };
 const motion: WheelMotion = { v: v3.zero(), w: v3.zero() };
 const footing: Footing = { distance: 0, n: v3.zero(), v: v3.zero(), ground: null as never, wet: false };
 const ask: WheelAsk = { drive: 0, brake: 0, limit: true, mass: 0, pairTravel: 0 };
@@ -182,18 +184,62 @@ const brakeOf = (f: WheelsRef, i: number): number => {
 /**
  * What the brake pedal asks is shared out by what each wheel carries, as its strut stands. Else the axle that is let up would slide
  * before the other one holds, and the vehicle turn its tail to the front: a touch of the pedal does that where it weighs little.
+ * (A strut with a preload does not move before it carries that much: until then only its tyre tells.)
  */
 function shareBrakes(f: WheelsRef): void {
-  const { wheels: list } = f.def;
+  const { wheels: list, tread } = f.def;
   const { travel } = f.state;
   let all = 0;
   for (let i = 0; i < list.length; i++) {
-    const { spring, antiRoll = 0, brake } = list[i]!;
+    const { spring, preload = 0, antiRoll = 0, brake } = list[i]!;
     const lean = f.pair[i]! < 0 ? 0 : travel[i]! - travel[f.pair[i]!]!;
-    f.eased[i] = brake > 0 && f.aid ? Math.max(0, spring * travel[i]! + antiRoll * lean) : 0;
+    const held = preload > 0 ? clamp(tread.stiffness * (tread.radius - f.gaps[i]!), 0, preload) : 0;
+    f.eased[i] = brake > 0 && f.aid ? Math.max(0, held + spring * travel[i]! + antiRoll * lean) : 0;
     all += f.eased[i]!;
   }
   for (let i = 0; i < list.length; i++) f.eased[i] = all > 0 && list[i]!.brake > 0 ? Math.min(1, ((f.eased[i]! / all) * f.brakes) / list[i]!.brake) : 1;
+}
+
+/** Which way each wheel points, and what it finds down its strut. `under` and `beside` are of this sub-step. */
+function lookDown(f: WheelsRef, { rx, ry, rz, m }: BodyState, com: Vec3, support: ModuleContext['support']): void {
+  const { def, state: s } = f;
+  const r = def.tread.radius;
+  const { from, dir } = under;
+  beside.dir = dir;
+  for (let i = 0; i < f.hub.length; i++) {
+    f.gaps[i] = Infinity;
+    if (s.broken[i]) continue;
+    const heading = f.ways[i]!;
+    const a = s.steer * def.wheels[i]!.steer + s.crab;
+    const [ahead, right] = a === 0 ? [1, 0] : [Math.cos(a), Math.sin(a)];
+    heading.x = ahead * f.fore[i]!.x + right * f.side[i]!.x;
+    heading.y = ahead * f.fore[i]!.y + right * f.side[i]!.y;
+    heading.z = ahead * f.fore[i]!.z + right * f.side[i]!.z;
+    if (support === null || !f.down[i]) continue;
+
+    const hub = f.hub[i]!;
+    const up = f.up[i]!;
+    const x = hub.x - com.x;
+    const y = hub.y - com.y;
+    const z = hub.z - com.z;
+    from.x = rx + m[0]! * x + m[1]! * y + m[2]! * z;
+    from.y = ry + m[3]! * x + m[4]! * y + m[5]! * z;
+    from.z = rz + m[6]! * x + m[7]! * y + m[8]! * z;
+    dir.x = -(m[0]! * up.x + m[1]! * up.y + m[2]! * up.z);
+    dir.y = -(m[3]! * up.x + m[4]! * up.y + m[5]! * up.z);
+    dir.z = -(m[6]! * up.x + m[7]! * up.y + m[8]! * up.z);
+    if (support.cast(under, f.met[i]!)) f.gaps[i] = f.met[i]!.gap;
+    // An edge of what was built meets a wheel before it is under its hub.
+    for (let k = -1; k < 2; k += 2) {
+      const by = k * EDGE * r;
+      beside.from.x = from.x + by * (m[0]! * heading.x + m[1]! * heading.y + m[2]! * heading.z);
+      beside.from.y = from.y + by * (m[3]! * heading.x + m[4]! * heading.y + m[5]! * heading.z);
+      beside.from.z = from.z + by * (m[6]! * heading.x + m[7]! * heading.y + m[8]! * heading.z);
+      if (!support.cast(beside, other) || other.gap + EDGE_LIFT * r >= f.gaps[i]!) continue;
+      f.gaps[i] = other.gap + EDGE_LIFT * r;
+      [f.met[i], other] = [other, f.met[i]!];
+    }
+  }
 }
 
 /** N m the motor gives wheel `i`; `mean`: the spin of all that it drives. */
@@ -406,6 +452,9 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       pair: list.map((w) => (w.pair === undefined ? -1 : list.findIndex((o) => o.id === w.pair))),
       probes: list.map(() => newProbe(part, v3.zero(), 0, NaN, NaN, NaN, STRUCTURAL_CRASH_TOLERANCE, STRUCTURAL_CRASH_TOLERANCE)),
       down: [],
+      ways: list.map(() => v3.zero()),
+      met: list.map(newHit),
+      gaps: list.map(() => Infinity),
       driven: list.filter((w) => w.drive).length,
       brakes: list.reduce((sum, w) => sum + w.brake, 0),
       eased: list.map(() => 1),
@@ -488,6 +537,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     beside.reach = r * (1 - EDGE_LIFT);
     // (The axle's other wheel is taken as the sub-step found it.)
     for (let i = 0; i < f.hub.length; i++) before[i] = s.travel[i]!;
+    lookDown(f, b, com, surfaces === null ? null : support);
     shareBrakes(f);
 
     let most = 0;
@@ -502,45 +552,14 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
         s.spin[i] = 0;
         continue;
       }
-      const hub = f.hub[i]!;
-      const up = f.up[i]!;
-      const x = hub.x - com.x;
-      const y = hub.y - com.y;
-      const z = hub.z - com.z;
-      const a = s.steer * def.wheels[i]!.steer + s.crab;
-      const [ahead, right] = a === 0 ? [1, 0] : [Math.cos(a), Math.sin(a)];
-      heading.x = ahead * f.fore[i]!.x + right * f.side[i]!.x;
-      heading.y = ahead * f.fore[i]!.y + right * f.side[i]!.y;
-      heading.z = ahead * f.fore[i]!.z + right * f.side[i]!.z;
-
-      let distance = Infinity;
-      if (support !== null && surfaces !== null && f.down[i]) {
-        const { from, dir } = under;
-        from.x = b.rx + m[0]! * x + m[1]! * y + m[2]! * z;
-        from.y = b.ry + m[3]! * x + m[4]! * y + m[5]! * z;
-        from.z = b.rz + m[6]! * x + m[7]! * y + m[8]! * z;
-        dir.x = -(m[0]! * up.x + m[1]! * up.y + m[2]! * up.z);
-        dir.y = -(m[3]! * up.x + m[4]! * up.y + m[5]! * up.z);
-        dir.z = -(m[6]! * up.x + m[7]! * up.y + m[8]! * up.z);
-        if (support.cast(under, hit)) distance = hit.gap;
-        // An edge of what was built meets a wheel before it is under its hub.
-        beside.dir = dir;
-        for (let k = -1; k < 2; k += 2) {
-          const by = k * EDGE * r;
-          beside.from.x = from.x + by * (m[0]! * heading.x + m[1]! * heading.y + m[2]! * heading.z);
-          beside.from.y = from.y + by * (m[3]! * heading.x + m[4]! * heading.y + m[5]! * heading.z);
-          beside.from.z = from.z + by * (m[6]! * heading.x + m[7]! * heading.y + m[8]! * heading.z);
-          if (!support.cast(beside, other) || other.gap + EDGE_LIFT * r >= distance) continue;
-          distance = other.gap + EDGE_LIFT * r;
-          [hit, other] = [other, hit];
-        }
-      }
+      const distance = f.gaps[i]!;
       if (!(distance < r)) {
         hang(f, i, pairTravel, mean, h);
         touch.inContact = false;
         continue;
       }
 
+      const hit = f.met[i]!;
       const { n, v } = hit;
       footing.distance = distance;
       footing.n.x = m[0]! * n.x + m[3]! * n.y + m[6]! * n.z;
@@ -552,10 +571,11 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       footing.ground = groundOn(surfaces![hit.surface]!);
       footing.wet = hit.wet;
       place.hub = at;
-      at.x = x;
-      at.y = y;
-      at.z = z;
-      place.up = up;
+      at.x = f.hub[i]!.x - com.x;
+      at.y = f.hub[i]!.y - com.y;
+      at.z = f.hub[i]!.z - com.z;
+      place.up = f.up[i]!;
+      place.heading = f.ways[i]!;
       ask.drive = driveOf(f, i, mean);
       ask.brake = brakeOf(f, i);
       ask.pairTravel = pairTravel;

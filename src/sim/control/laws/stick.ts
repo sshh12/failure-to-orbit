@@ -124,16 +124,27 @@ function takeUpPath(view: AssistView, m: StickMemory, speed: number): void {
   m.level = 0;
 }
 
+/** The speeds that the lever means from one end to the other, m/s. */
+function speedsOf(view: AssistView, stall: number): { slowest: number; fastest: number } {
+  const slowest = SLOWEST_FLOWN * stall;
+  const { topSpeed, stall: known } = view.handling;
+  // (Measured near the ground: higher up a craft flies and stalls faster by the same share.)
+  return { slowest, fastest: Math.max(1.5 * slowest, topSpeed !== undefined && known !== undefined ? topSpeed * Math.max(1, stall / known) : PLAIN_TOP * stall) };
+}
+
+/** Where the lever means `speed`. */
+export function leverOf(speed: number, view: AssistView, stall: number): number {
+  const { slowest, fastest } = speedsOf(view, stall);
+  return fastest > slowest ? clamp((speed - slowest) / (fastest - slowest), 0, FULL_LEVER) : 0;
+}
+
 /** What hands and set-points ask of the wings. `stall`: the speed of it as she stands, m/s. */
 export function handsMean(state: StationState, view: AssistView, air: AirView, m: StickMemory, hands: Hands, stall: number): Wish {
   const speed = Math.max(1, air.speed);
   const g = air.weight / view.mass;
   const asked = kept(state, 'speed');
   const lever = clamp(hands.power, 0, 1);
-  const slowest = SLOWEST_FLOWN * stall;
-  const { topSpeed, stall: known } = view.handling;
-  // (Measured near the ground: higher up a craft flies and stalls faster by the same share.)
-  const fastest = Math.max(1.5 * slowest, topSpeed !== undefined && known !== undefined ? topSpeed * Math.max(1, stall / known) : PLAIN_TOP * stall);
+  const { slowest, fastest } = speedsOf(view, stall);
   return {
     bank: bankOf(state, view, m, hands, speed, g),
     path: pathOf(state, view, m, hands, speed),

@@ -17,12 +17,14 @@ import { channelsOf } from '@/sim/modules';
 import { aimOf, driveFor, driveState } from '@/sim/modules/drive';
 import { encodePerson } from '@/sim/person/codec';
 import { holdOn } from '@/sim/support/hold';
-import type { Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import { standsAt } from '../../../tools/plan/ground';
 import { box, DECK_TOP, floatingHull, hullOf, yardSetup } from '../docking/stacks';
 import { input, loadLibrary, PILOT, stepBoth, type Setup } from '../sim-island/helpers';
 import { form } from '../support/scene';
+import { DeckPilot } from './deckPilot';
 import { type CastorsDef, registerRig, type TowDef, type WingsDef } from './rig';
+import { deckOf, openSea, seatIn, seenIn, standing as parkedOn, underWay } from './twoShips';
 
 registerRig();
 
@@ -493,6 +495,28 @@ describe('a catapult', () => {
     expect(v3.len(vessel(island, 'a').aero.airVelocity)).toBeGreaterThan(150);
   });
 
+  it('of a ship under way lets the wheels of the jet roll as fast as it goes over the deck, also the one that stands on the shuttle', async () => {
+    const sea = openSea(await loadLibrary());
+    const island = underWay(sea, { a: { x: 0, y: 0, heading: 120 * DEG, speed: 9 }, b: { x: 9850, y: -1740, heading: 45 * DEG, speed: 6 } });
+    island.add(parkedOn(sea, island, 'jet', 'a', 8.3, 40, 3 * DEG, 0.8), { pilot: 'pilot', attended: true });
+    const decks = { a: deckOf(sea.defs), b: deckOf(sea.defs) };
+    const pilot = new DeckPilot(seatIn(sea, island, 'pilot'), { from: 'a', to: 'b', approach: 70 });
+    let rolled = 0;
+    for (let i = 0; i < 60 * 120 && pilot.stage !== 'climb'; i++) {
+      island.step();
+      if (i % 2 === 0) pilot.see(seenIn(sea, island, 'jet', decks));
+      if (pilot.stage !== 'shot') continue;
+      const over = v3.dist(vessel(island, 'jet').v, vessel(island, 'a').v);
+      for (const { state } of structureOf(vessel(island, 'jet')).fitted.wheels) {
+        if (state.surface === 0) continue;
+        rolled++;
+        expect(Math.abs(Math.hypot(state.ahead, state.aside) - over), `at ${over.toFixed(1)} m/s`).toBeLessThan(0.5);
+      }
+    }
+    expect(pilot.stage).toBe('climb');
+    expect(rolled).toBeGreaterThan(300);
+  });
+
   it('takes only who stands on the shuttle and in line, one at a time, and nobody is shot off while somebody stands before the wheels', () => {
     const { island } = under('hull');
     onShuttle(island, 'launched', 'far', { catapult: 0, off: 3 });
@@ -539,6 +563,42 @@ describe('a catapult', () => {
     expect(press(island, 'catapult', 'dan')).toBeNull();
     expect(gear(island, 'd', 'launchBar')).toMatchObject({ phase: 'off', engaged: null });
     expect(shield(island)).toBe(0);
+  });
+
+  it('shoots nobody off while a wing would take somebody along, or another craft stands on the way', () => {
+    const { island } = under('hull');
+    onShuttle(island, JET, 'a');
+    flapsOut(island, 'a');
+    run(island, 1);
+    expect(press(island, 'catapult')).toBeNull();
+    power(island, 1);
+    const [from, to] = track(0);
+    const way = v3.normalize(v3.sub(to, from));
+    const wing = s.defs.parts[JET]!.bounds.radius;
+    /** Somebody comes so far to the side of the track. */
+    const beside = (who: string, off: number): void => {
+      const at = v3.addScaled(v3.lerp(from, to, 0.3), v3.cross(way, v3.unitZ()), off);
+      expect(island.applyInput(input(island.tick, { kind: 'enter', person: encodePerson(onFoot(who, at)) } as never, who))).toMatchObject({ accepted: true });
+      run(island, 0.1);
+    };
+    for (const side of [-1, 1]) {
+      beside('eve', side * wing * 0.9);
+      expect(press(island, 'launch')).toBe('Somebody is on the track');
+      expect(island.applyInput(input(island.tick, { kind: 'exit', account: 'eve' } as never, 'eve'))).toMatchObject({ accepted: true });
+    }
+    onShuttle(island, 'launched', 'parked', { off: -0.5 * v3.dist(from, to), pilot: 'bea' });
+    run(island, 0.1);
+    expect(press(island, 'launch')).toBe('Something stands on the track');
+    island.remove('parked', 'removed');
+    // Who watches from a step beyond the wings is in nobody's way, and neither is the next one on the other catapult.
+    onShuttle(island, 'launched', 'next', { catapult: 1, pilot: 'bea' });
+    beside('eve', wing + 1.5);
+    beside('ivo', -wing - 1.5);
+    const stood = island.persons.map(({ person }) => ({ ...person.p }));
+    expect(press(island, 'launch')).toBeNull();
+    run(island, 4);
+    expect(onDeck(island, 'a').y).toBeGreaterThan(to.y);
+    for (const { person } of island.persons) expect(v3.dist(person.p, stood.shift()!)).toBeLessThan(1e-3);
   });
 
   /** It is at rest where it stands: on the deck, or, with its nose wheel on it, on the shuttle. */
