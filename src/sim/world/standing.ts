@@ -75,7 +75,7 @@ const lately = (then: number | undefined, now: number, seconds: number): boolean
 
 export class Standing {
   private readonly roster: WorldRoster;
-  /** The ways ships have come, and when that was looked up. */
+  /** The ways ships have come, and up to when. */
   private readonly ways = new Map<string, { tick: number; came: Way }>();
   private readonly kinds = new Map<string, Kind>();
   private readonly outOfSight = new Map<string, OutOfSight>();
@@ -179,11 +179,13 @@ export class Standing {
     return out;
   }
 
-  /** The way a ship on her route has come. */
-  private wayOf(entry: string, k: number, tick: number): Way {
+  /** The way a ship on her route has come, by points of fixed times: the same for everybody, whenever they began to look. */
+  private wayOf(entry: string, k: number, now: number): Way {
     const key = `${entry}/${k}`;
+    const again = AGAIN * TICKS_PER_SECOND;
+    const tick = Math.floor(now / again) * again;
     let way = this.ways.get(key);
-    if (!way || !lately(way.tick, tick, AGAIN)) {
+    if (way?.tick !== tick) {
       const came = Array.from({ length: CAME / CAME_STEP }, (_, i) => tick - i * CAME_STEP * TICKS_PER_SECOND).flatMap((then) => {
         const at = this.roster.homeInBody(entry, k, then);
         return at ? [{ ...at, ut: then / TICKS_PER_SECOND }] : [];
