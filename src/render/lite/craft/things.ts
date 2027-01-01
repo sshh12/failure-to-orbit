@@ -89,6 +89,8 @@ const FIRST_BUILD_MS = 12;
 const WEAR_SLACK = 0.1;
 /** Frames a mesh that nothing draws is kept. */
 const KEPT_FRAMES = 240;
+/** Steps in a metre by which things are told apart from afar: houses whose legs reach a hand deeper into the ground share a far look. */
+const FAR_STEPS = 5;
 /** Rooms are drawn from this near, m: further off nothing of them is seen through a pane. */
 const ROOM_REACH = 40;
 /** A lamp shines from this share of its light on. */
@@ -532,6 +534,7 @@ export class ThingDrawer {
     const parts: Shown['parts'] = new Map();
     let key = `${t.ground}|${rooms}|${t.inside}`;
     let content = '';
+    let fromAfar = '';
     const items: Item[] = [];
     t.parts.forEach((p, i) => {
       // (What moves now would be out of the mesh in the next frame; the first mesh takes everything as it is.)
@@ -541,9 +544,12 @@ export class ThingDrawer {
       const mine = meshes[i] ? this.itemsOf(p, i, meshes[i]!, t, rooms) : [];
       items.push(...mine);
       const place = placeOf(p);
-      const at = (r: Float64Array): string => Array.from(r, (v, k) => Math.round(v * (k % 4 === 3 ? 1e3 : 1e4))).join();
-      content += `;${p.look},${worn.soot},${worn.frost},${at(place)}`;
-      for (const x of p.posed ?? []) content += `/${x.joint},${kindOf(p, x)},${x.soot ?? ''},${x.frost ?? ''},${at(x.rows)}`;
+      const said = (steps: number): string => {
+        const at = (r: Float64Array): string => Array.from(r, (v, k) => Math.round(v * (k % 4 === 3 ? steps : steps * 10))).join();
+        return `;${p.look},${worn.soot},${worn.frost},${at(place)}${(p.posed ?? []).map((x) => `/${x.joint},${kindOf(p, x)},${x.soot ?? ''},${x.frost ?? ''},${at(x.rows)}`).join('')}`;
+      };
+      content += said(1e3);
+      fromAfar += said(FAR_STEPS);
       // (The number too: a mesh says by it which of its indices are whose.)
       key += `|${i}:${meshes[i]?.key ?? ''}`;
     });
@@ -563,7 +569,7 @@ export class ThingDrawer {
     if (s.shown?.made?.model && s.shown.made !== made && !live.some(Boolean)) s.leaving = { made: s.shown.made, from: this.now };
     s.shown = { made, parts, soot, frost, inside: t.inside, rooms, middle: made.model?.boundsCenter ?? [0, 0, 0], atRest: t.whole !== null && t.parts.every((p) => this.atRest(p)) };
     s.builtAt = this.now;
-    s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(t.parts.reduce((name, p) => `${name}|${this.farMesh(p)?.key ?? ''}`, content)), () => this.farPieces(t)) : null;
+    s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(t.parts.reduce((name, p) => `${name}|${this.farMesh(p)?.key ?? ''}`, fromAfar)), () => this.farPieces(t)) : null;
     this.load += made.cost - cost;
     live.forEach((is, i) => (this.load += is ? meshes[i]!.triangles * 2 : 0));
     return true;
