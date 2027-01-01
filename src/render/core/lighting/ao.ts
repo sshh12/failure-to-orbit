@@ -152,17 +152,28 @@ struct ContactTap {
   delta: f32,   // view depth by which the sample lies behind the surface drawn at its pixel (negative: in front of it)
   w: f32,       // the sample's view depth; 0 = off screen or behind the near plane (the march ends)
   h: f32,       // height of that surface point over the receiver's tangent plane (m)
+  at: vec2i,    // that pixel
 }
 fn contactTap(S: vec3f, P: vec3f, N: vec3f, size: vec2i) -> ContactTap {
   let c = projectToUv(S);
-  if (c.w <= frame.cameraForward.w) { return ContactTap(0.0, 0.0, 0.0); }
+  if (c.w <= frame.cameraForward.w) { return ContactTap(0.0, 0.0, 0.0, vec2i(0)); }
   // Depth was rasterised with the jittered projection.
   let uv = c.xy + frame.jitter.zw * vec2f(0.5, -0.5);
-  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) { return ContactTap(0.0, 0.0, 0.0); }
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) { return ContactTap(0.0, 0.0, 0.0, vec2i(0)); }
   let ip = vec2i(uv * frame.renderSize.xy);
   let sd = loadDepth(ip, size);
-  if (sd == 0.0) { return ContactTap(-1.0e9, c.w, 0.0); }
-  return ContactTap(c.w - viewZFromDepth(sd), c.w, dot(posAt(ip, sd) - P, N));
+  if (sd == 0.0) { return ContactTap(-1.0e9, c.w, 0.0, ip); }
+  return ContactTap(c.w - viewZFromDepth(sd), c.w, dot(posAt(ip, sd) - P, N), ip);
+}
+/// Whether what a sample lies behind is a line: beside it, two pixels to either side, the sample would be seen.
+fn contactLine(tap: ContactTap, size: vec2i) -> bool {
+  for (var k = 0; k < 2; k++) {
+    let o = select(vec2i(0, 2), vec2i(2, 0), k == 0);
+    // (Reversed depth: the smaller is the farther, and the sky 0.)
+    let near = max(loadDepth(tap.at + o, size), loadDepth(tap.at - o, size));
+    if (near == 0.0 || viewZFromDepth(near) > tap.w) { return true; }
+  }
+  return false;
 }
 /// Whether the sample is behind a surface that can be in the ray's way. 'hRay' is the smaller of the ray's
 /// and the camera's height over the receiver's plane: a surface point between the camera and the sample
@@ -292,8 +303,9 @@ const CONTACT_NEAR = /* wgsl */ `
       if (tap.w == 0.0) { break; }
       let behind = contactBehind(tap, min(lift + t * NoL, hCam), rules, margin);
       if ((rules & 6u) == 0u) {
-        // Every sample on its own: shadowed when it lies behind a surface by less than the thickness.
-        if (behind && tap.delta < thickness) {
+        // Every sample on its own: shadowed when it lies behind a surface by less than the thickness; and a rail is no
+        // thicker than it is wide.
+        if (behind && tap.delta < thickness && (tap.delta * pxPerMetre < 4.0 || !contactLine(tap, size))) {
           contact = 0.0;
           break;
         }
