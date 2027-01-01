@@ -84,7 +84,7 @@ const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))'
 const STYLE_FINGER = `
 .fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 54px); left: calc(var(--safe-left, 0px) + 6px) !important; top: var(--top) !important; width: 232px; padding: 6px;
   max-height: calc(100% - var(--top) - var(--safe-bottom, 0px) - 6px); overflow-y: auto; touch-action: pan-y;
-  grid-template: auto auto / 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
+  display: grid; grid-template: auto auto / 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
 @media (orientation: portrait) { .fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 106px); } }
 .fto-map-panel.finger .hdr, .fto-map-panel.finger .row, .fto-map-panel.finger .btns { display: contents; }
 .fto-map-panel.finger .tot, .fto-map-panel.finger .sep, .fto-map-panel.finger .at, .fto-map-panel.finger .u { display: none; }
@@ -105,6 +105,7 @@ const STYLE_FINGER = `
 .fto-map-panel.finger .cuts { grid-column: 1 / 3; grid-row: 7; margin: 0; }
 .fto-map-panel.finger.many .cuts { grid-column: 2; }
 .fto-map-panel.finger [data-action="delete"] { grid-column: 3; grid-row: 7; }
+.fto-map-panel[hidden] { display: none; }
 `;
 /** A nudge button that is held goes on: after so long, so often, and after so many ten times as far. */
 const HOLD_MS = 400;
@@ -169,7 +170,7 @@ export class NodePanel {
     el.className = finger ? 'fto-map-panel finger' : 'fto-map-panel';
     el.dataset['mapPanel'] = '1';
     el.style.position = fixed ? 'fixed' : 'absolute';
-    el.style.display = 'none';
+    el.hidden = true;
     const input = (field: PanelField, title: string, cls = ''): string =>
       `<input data-field="${field}"${cls ? ` class="${cls}"` : ''} inputmode="${finger ? 'text' : 'decimal'}" enterkeyhint="done" spellcheck="false" autocomplete="off" title="${title}">`;
     const axisRow = (cls: string, comp: DvComponent, caption: string, minus: string, plus: string): string =>
@@ -286,7 +287,7 @@ export class NodePanel {
   sync(st: PanelState | null): void {
     if (!st) {
       if (this.visible) {
-        this.element.style.display = 'none';
+        this.element.hidden = true;
         this.visible = false;
         this.controller.setPanelHover(false);
         if (this.element.contains(this.element.ownerDocument.activeElement)) (this.element.ownerDocument.activeElement as HTMLElement).blur();
@@ -329,7 +330,7 @@ export class NodePanel {
     }
     if (!this.visible || rescaled || this.moved) {
       this.moved = false;
-      this.element.style.display = this.finger ? 'grid' : 'block';
+      this.element.hidden = false;
       this.visible = true;
       // Its real size (CSS px), for the placement and for keeping map labels out from under it.
       this.controller.setPanelSize(this.element.offsetWidth, this.element.offsetHeight, this.finger ? { x: this.element.offsetLeft, y: this.element.offsetTop } : null);

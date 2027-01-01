@@ -66,6 +66,8 @@ test('on a phone every part of the panel has room for a finger, none lies over a
     await expect(panel).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 30_000 });
   await saveScreenshot(page, 'map-panel', 'phone');
+  // (The card of what to do next stands where the panel is: no strip of it looks out from under it.)
+  await expect(page.locator('.hud .guide:visible')).toHaveCount(0);
 
   const { inside, parts } = await page.evaluate(() => {
     const el = document.querySelector('.fto-map-panel')!;
