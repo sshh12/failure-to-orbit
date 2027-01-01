@@ -180,6 +180,17 @@ describe('the rooms of a town', () => {
     expect(light(1.6, NOON)).toBeLessThan(day / 20);
   });
 
+  it('a shutter that is run before the window is seen by the light of the room from within, and by day from outside', () => {
+    const lightOfShutter = (eye: Vec3, ahead: Vec3): { shutter: number; room: number } => {
+      const s = seen([{ vehicle: 'module-commons', at: v3.zero(), shutter: 1.6 }], eye, ahead, NOON);
+      return { shutter: s.rooms.ofJoint({ key: '0/hull', form: defs.parts['module-commons']!.form! }, 'shutter'), room: s.row(0, 'hull', ROOM) };
+    };
+    const within = lightOfShutter({ x: -0.8, y: 0, z: EYES }, { x: 1, y: 0, z: 0 });
+    expect(within.room).toBeGreaterThan(0);
+    expect(within.shutter).toBe(within.room);
+    expect(lightOfShutter({ x: 8, y: 1.2, z: 0 }, { x: -1, y: 0, z: 0 }).shutter).toBe(0);
+  });
+
   it('the lamps of a ship\'s hangar light its floor, and its stairs go on into the island on her deck', () => {
     const ship = (lamps: number): Module[] => [{ vehicle: 'fleet-carrier', at: v3.zero(), more: { 'lamps.on': lamps, 'stair-door.leaf': 95 } }];
     const inHangar: Vec3 = { x: 0, y: 60, z: 10.2 };

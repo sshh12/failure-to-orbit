@@ -122,7 +122,7 @@ export class House {
   readonly rooms: Room[] = [];
   readonly openings: Opening[] = [];
   private readonly byName = new Map<string, number>();
-  /** Doors by part and the channel that moves them. */
+  /** Doors, and windows with a shutter before them, by part and the channel that moves them. */
   private readonly doors = new Map<string, Opening>();
 
   constructor(parts: readonly RoomPart[], passages: readonly Passage[] = []) {
@@ -142,7 +142,7 @@ export class House {
     return zone === null ? OPEN : (this.byName.get(`${key}|${zone}`) ?? OPEN);
   }
 
-  /** The rooms before and behind the door of a part that a joint is of, the eye's side first. Null: the joint is of no door. */
+  /** The rooms before and behind the door or the shutter of a part that a joint is of, the eye's side first. Null: the joint is of none. */
   byDoor({ key, form }: Pick<RoomPart, 'key' | 'form'>, joint: string, eye: Vec3): [number, number] | null {
     const channel = form.joints.find((j) => j.id === joint)?.channel;
     const door = channel === undefined ? undefined : this.doors.get(`${key}|${channel}`);
@@ -240,7 +240,11 @@ export class House {
       const zone = form.zones.find((z) => z.id === this.rooms[own]!.zone)!;
       const [mid, n] = [v3.fromTuple(pane.at), v3.fromTuple(pane.normal)];
       const way = v3.dot(v3.sub(mid, v3.fromTuple(zone.pieces[0]!.at)), n) < 0 ? v3.neg(n) : n;
-      this.add({ a: own, b: to, at: toHouse(part, mid), way: quat.rotate(part.q, way), up: quat.rotate(part.q, v3.fromTuple(pane.up)), width: pane.width, height: pane.height, open: 1 - covered(part, mid, way, pane), clear: pane.clear, pane: true });
+      const { share, by } = covered(part, mid, way, pane);
+      const opening = this.add({ a: own, b: to, at: toHouse(part, mid), way: quat.rotate(part.q, way), up: quat.rotate(part.q, v3.fromTuple(pane.up)), width: pane.width, height: pane.height, open: 1 - share, clear: pane.clear, pane: true });
+      // (From within one sees a shutter by the light of the room, as a door.)
+      const channel = form.joints.find((j) => j.id === by)?.channel;
+      if (channel !== undefined) this.doors.set(`${part.key}|${channel}`, opening);
     }
     for (const s of form.sockets) {
       const [at, way] = [toHouse(part, v3.fromTuple(s.at)), quat.rotate(part.q, v3.fromTuple(s.out))];
@@ -415,12 +419,12 @@ function carriedBy(form: FormDef): Span[] {
   return list;
 }
 
-/** The share of a pane that something stands before: a shutter that is run over it. */
-function covered({ form, channels }: RoomPart, mid: Vec3, way: Vec3, pane: { up: Vec3Tuple; width: number; height: number }): number {
+/** The share of a pane that something stands before, and the joint it moves with: a shutter that is run over it. */
+function covered({ form, channels }: RoomPart, mid: Vec3, way: Vec3, pane: { up: Vec3Tuple; width: number; height: number }): { share: number; by: string | null } {
   const up = v3.fromTuple(pane.up);
   const side = v3.cross(up, way);
   const points = [-0.4, 0, 0.4].flatMap((u) => [-0.4, 0, 0.4].map((v) => v3.addScaled(v3.addScaled(mid, side, u * pane.width), up, v * pane.height)));
-  let most = 0;
+  let most: { share: number; by: string | null } = { share: 0, by: null };
   for (const { joint, min, max } of carriedBy(form)) {
     const pose = jointPose(form, joint, channels, { p: v3.zero(), q: quat.identity() });
     const hit = points.filter((p) =>
@@ -429,7 +433,7 @@ function covered({ form, channels }: RoomPart, mid: Vec3, way: Vec3, pane: { up:
         return AXES.every((axis) => o[axis] >= min[axis] - 0.02 && o[axis] <= max[axis] + 0.02);
       }),
     );
-    most = Math.max(most, hit.length / points.length);
+    if (hit.length / points.length > most.share) most = { share: hit.length / points.length, by: joint };
   }
   return most;
 }

@@ -28,7 +28,7 @@ export interface SceneState {
   /** The inner doors of a town are shut, and so are its shutters. */
   shut?: boolean;
   shutters?: boolean;
-  /** Modules (by row and place) that have no power; a ship is 'ship'. */
+  /** Modules (by row and place) that have no power; a ship is named by its vehicle. */
   dark?: readonly string[];
   night?: boolean;
   /** How far the eye is from a ship, m. */
@@ -176,7 +176,8 @@ export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string
   } else if (ship) {
     const ground = groundAt(bodyId, fixedPosition(lat * DEG, lon * DEG, 1)) + ON_SLIP;
     vessels = [];
-    standing = [stands('ship', ship.vehicle, at(0, 0, ground), 180, () => false)];
+    // (A craft never becomes another: each ship has a name of its own.)
+    standing = [stands(ship.vehicle, ship.vehicle, at(0, 0, ground), 180, () => false)];
     const off = ship.far === null ? ship.from : v3.addScaled(ship.at, v3.normalize(ship.from), far ?? ship.far);
     [from, to] = [at(off.x, off.y, ground + off.z), at(ship.at.x, ship.at.y, ground + ship.at.z)];
   } else if (inTown) {

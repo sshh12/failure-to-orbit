@@ -75,7 +75,14 @@ test('a town and ships with rooms are inside a frame\'s cost inside and outside,
   await picture('deck', 'deck-night', { night: true });
   await picture('bridge', 'bridge');
   await picture('bridge', 'bridge-far', { far: 120 });
-  await picture('hangar', 'hangar');
+  // Overhead and underfoot there is the hangar, by the light of its own lamps, where outside there would be a black sky.
+  for (const [name, state] of [['hangar', {}], ['hangar-night', { night: true }]] as const) {
+    const hangar = await picture('hangar', name, state);
+    expect.soft(brightness(hangar, [0.1, 0.02], [0.9, 0.25]), `${name}: overhead`).toBeGreaterThan(25);
+    expect.soft(brightness(hangar, [0.1, 0.75], [0.9, 0.98]), `${name}: underfoot`).toBeGreaterThan(25);
+  }
+  const hangarDark = await picture('hangar', 'hangar-dark', { night: true, dark: ['fleet-carrier'] });
+  expect.soft(brightness(hangarDark, [0.1, 0.02], [0.9, 0.25]), 'overhead without power').toBeLessThan(15);
   expect(await page.evaluate(() => (window as unknown as { stage: { said: string[] } }).stage.said)).toEqual([]);
   await context.close();
 });
