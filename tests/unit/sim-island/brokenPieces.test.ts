@@ -59,6 +59,24 @@ describe('a piece that broke off a ship', () => {
     return island;
   }
 
+  it('is nothing she has landed on while both fly through the air, one pressed against the other', () => {
+    const island = climbing(260);
+    const ship = island.member('x')!.vessel;
+    // (Her escape tower would carry her off.)
+    island.applyInput(input(island.tick, { kind: 'command', vesselId: 'x', command: { kind: 'tower', on: false } }));
+    island.applyInput({ ...input(island.tick, { kind: 'controls', vesselId: 'x', controls: controls({ throttle: 1 }), sasHold: null }), seq: 9 });
+    steps(island, 240);
+    const [stage] = breaks(island, 'lv-m3');
+    const before = island.counters.contactPoints;
+    let landed = 0;
+    for (let k = 0; k < 240; k++) {
+      island.step();
+      if (ship.surface !== 'none' || stage!.surface !== 'none') landed++;
+    }
+    expect(island.counters.contactPoints - before).toBeGreaterThan(100);
+    expect(landed).toBe(0);
+  });
+
   it('is no stranger to the stage she has dropped: it does not burst in the ring she was sliding out of', () => {
     const island = climbing(450);
     island.applyInput(input(island.tick, { kind: 'controls', vesselId: 'x', controls: controls({ throttle: 1 }), sasHold: null }));
