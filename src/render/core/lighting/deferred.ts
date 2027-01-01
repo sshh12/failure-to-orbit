@@ -76,8 +76,11 @@ export function buildHapkeLut(p: HapkeParams, n = 256): Float32Array {
  * target is cleared every frame). The exposure meter counts it (exposureMeter.ts): the share of the frame that is
  * sunlit surface, which METER2 rule 8 (b) weighs by. The HDR colour is the same to the bit (the same products in the
  * same order: the sun's term is read off the sum, not added again).
+ * Its green is the share that is the mirror of the sun and of the bodies that shine in the waves of water, 0 on everything
+ * else: a picture is exposed for the scene, and the sun's path on the sea burns out (`MeterInput.histogramScene`). The near
+ * sea writes it for its own pixels (ocean/shaders/surfaceWgsl.ts).
  */
-export const SUN_LIT_FORMAT: GPUTextureFormat = 'r8unorm';
+export const SUN_LIT_FORMAT: GPUTextureFormat = 'rg8unorm';
 
 /** Texels of a ring's optical-depth row at level 0 and its levels (down to one texel). */
 export const RING_DEPTH_WIDTH = 512;
@@ -208,6 +211,8 @@ ${AMBIENT_INPUT}
   var near = lightsNear(pos);
   // (What the sun's beam alone gives the pixel, slot 0's product: the meter's share of sunlit geometry, SUN_LIT_TARGET.)
   var sunLight = vec3f(0.0);
+  // (Luminance of what water mirrors of the sun and of the bodies that shine; 'waterMirrored' is 0 on every other material.)
+  var beams = 0.0;
   for (var slot = 0u; ; slot++) {
     var lightOn = false;
     var lightDir = vec3f(0.0);
@@ -262,7 +267,10 @@ ${AMBIENT_INPUT}
         lightK = ll.w * spotVis;
       }
     }
-    if (lightOn) { lit += brdfDirect(s, lightDir) * lightE * lightK; }
+    if (lightOn) {
+      lit += brdfDirect(s, lightDir) * lightE * lightK;
+      if (slot < 3u) { beams += waterMirrored * luminance(lightE) * lightK; }
+    }
     if (slot == 0u) {
       sunLight = lit;
       s.lightAlpha = 0.0;
@@ -588,7 +596,8 @@ ${lightsSum()}
   // and the contact shadow): emitters and what the local lights, the planetshine and the sky light count nothing.
   let shown = luminance(preExposed);
   let sunShare = select(0.0, saturate(luminance(sunLight) * frame.exposure.x / shown), shown > 0.0);
-  return LightingOut(vec4f(writeHdr(preExposed), 1.0), vec4f(sunShare, 0.0, 0.0, 0.0));
+  let mirrorShare = select(0.0, saturate(beams * frame.exposure.x / shown), shown > 0.0);
+  return LightingOut(vec4f(writeHdr(preExposed), 1.0), vec4f(sunShare, mirrorShare, 0.0, 0.0));
 }
 `;
 

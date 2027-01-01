@@ -659,6 +659,7 @@ struct VsOut {
 struct FsOut {
   @location(0) color: vec4f,
   @location(1) velocity: vec2f,
+  @location(2) sunLit: vec4f,   // g of 'scene.sunLit' (core/lighting/deferred.ts), blended as the colour; left 0, what lies there stays
 }
 
 @fragment fn fs(in: VsOut) -> FsOut {
@@ -1621,6 +1622,7 @@ ${
   var lit = vec3f(0.0);
   var bottomFar = vec3f(0.0);
   var sunEff = vec3f(0.0);
+  var beams = 0.0;   // luminance of the mirror of the sun and of the bodies that shine
   // Clouds, as the deferred lighting applies them to the far sheet: the direct beam is the
   // sun term; what the cloud passes on diffusely is white light from the cloud base, ambient.
   var cl = vec2f(1.0);
@@ -1653,7 +1655,10 @@ ${
     if (shaded && (prof & 128u) == 0u) { shadow = sampleSunShadowHard(posRel, s.n); }
     if (shadow > 0.0) {
       s.lightAlpha = 0.6 * frame.sunDir.w;
-      if ((prof & 1024u) == 0u) { lit += brdfWaterDirect(s, sunDir) * sunE * shadow; }
+      if ((prof & 1024u) == 0u) {
+        lit += brdfWaterDirect(s, sunDir) * sunE * shadow;
+        beams += waterMirrored * luminance(sunE) * shadow;
+      }
       if (seeBottom) { bottomFar += waterBodyDirect(s, sunDir).bottom * sunE * shadow; }
       sunEff = sunE * shadow;
     }
@@ -1713,6 +1718,7 @@ ${
       if (shade < 1.0) { shade = mix(1.0, shade, cloudBeamShare(posRel, bi, length(posRel - b.center.xyz), max(dot(s.up, sh.dir.xyz), 0.05), sh.dir.xyz)); }
       let shE = sh.illuminance.rgb * (shVis * shade);
       lit += brdfWaterDirect(s, sh.dir.xyz) * shE;
+      beams += waterMirrored * luminance(shE);
       if (seeBottom) { bottomFar += waterBodyDirect(s, sh.dir.xyz).bottom * shE; }
     }
   }
@@ -1998,6 +2004,7 @@ ${measure ? '      // whiteCard, foamRadiance, surfAge, impact: the measuring pi
 
   var o: FsOut;
   o.color = vec4f(writeHdr(lit * frame.exposure.x) * opacity, opacity);
+  o.sunLit = vec4f(0.0, saturate(beams / max(luminance(lit), 1e-12)), 0.0, 1.0) * opacity;
   // Motion vectors of the surface itself (water particle motion, swell, body rotation, camera). The evolving
   // wave pattern has no single motion vector (dispersive, many directions): TAA treats it like any change.
   o.velocity = velocityFromClip(in.currClip, in.prevClip);

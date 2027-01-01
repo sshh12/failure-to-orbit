@@ -8,7 +8,7 @@ import { RENDER_FORMATS, type FrameContext, type RenderContext, type RenderFeatu
 import { oceanSwellHeight } from '@/core/geo/oceanSwell';
 import { quat, v3, type Vec3 } from '@/core/math';
 import { startWorker, type PageWorker } from '@/core/pageWorker';
-import { coreOf, createSceneBindings, f32ToF16, lensShiftOf, MAX_BODIES, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
+import { coreOf, createSceneBindings, f32ToF16, lensShiftOf, MAX_BODIES, SUN_LIT_FORMAT, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { longSlopeVariance, type OceanCascadeSet } from './cascades';
 import { buildFarWaves } from './farWaves';
 import { OceanFft } from './fft';
@@ -960,7 +960,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         label: 'ocean.surface',
         layout,
         vertex: { module, entryPoint: 'vs', buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }] },
-        fragment: { module, entryPoint: 'fs', targets: [{ format: RENDER_FORMATS.hdr, blend }, { format: RENDER_FORMATS.gbufferVelocity }] },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: RENDER_FORMATS.hdr, blend }, { format: RENDER_FORMATS.gbufferVelocity }, { format: SUN_LIT_FORMAT, blend, writeMask: GPUColorWrite.GREEN }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
         depthStencil: { format: RENDER_FORMATS.depth, depthWriteEnabled: true, depthCompare: 'greater-equal' },
       });

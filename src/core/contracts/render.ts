@@ -783,7 +783,8 @@ export interface RenderFeature {
    */
   drawGBuffer?(frame: FrameContext, pass: GPURenderPassEncoder): void;
   /**
-   * Forward water after deferred lighting. Colour targets: HDR (blending allowed) and RT3 velocity; the
+   * Forward water after deferred lighting. Colour targets: HDR (blending allowed), RT3 velocity and the core's
+   * SUN_LIT_FORMAT (green: the share of the light that the waves mirror of the sun and the moons, for the meter); the
    * depth attachment is writable (compare 'greater-equal'). Sample the seabed from 'scene.depthOpaque' and
    * 'scene.colorCopy', never from the live targets. The G-buffer inputs of the pixel underneath (the far
    * sheet's imagery colour, encoded depth, normal and roughness, or the seabed's) are readable through
