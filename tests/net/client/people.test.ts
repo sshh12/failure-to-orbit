@@ -18,16 +18,14 @@ import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { inForce, tickAt } from '@/client/link/clock';
-import { FrameTable } from '@/client/link/frames';
 import { ClientLink } from '@/client/link';
 import { createNetStores, NetSession } from '@/client/net';
 import { type Drawn, DrawnFrames, partFrame } from '@/client/net/frames';
 import { Oneself } from '@/client/net/oneself';
-import { PeopleSeen } from '@/client/net/people';
 import { DEG } from '@/core/math/scalar';
 import type { PersonKeyMessage, ServerMessage } from '@/core/contracts/wire';
-import { type ClientSession, createLoopbackPair, decodeFrame, encodeFrame, encodeMessage, HandleTableIn, HandleTableOut, injectTransport, PERSON_MODES } from '@/net';
-import { DelayLine, roundTripProfile } from '@/net/injector/model';
+import { type ClientSession, createLoopbackPair, injectTransport, PERSON_MODES } from '@/net';
+import { roundTripProfile } from '@/net/injector/model';
 import { utOfTick } from '@/sim/clock';
 import { applyPose, landedPose, statePose } from '@/sim/island/scenarioStart';
 import { assembleVessel, computeMassProps, seededCraftIds } from '@/sim/vessel';
@@ -49,6 +47,7 @@ import { giveInput } from '@/universe/host/journal';
 import { box, type BoxKind, DECK, DECK_TOP, yardSetup } from '../../unit/docking/stacks';
 import type { Setup } from '../../unit/sim-island/helpers';
 import { makeShardRig, type ShardRig } from './harness/shard';
+import { Told } from './harness/told';
 import { type Bot, library, profileOf, type ProfileName, World } from './harness/world';
 
 /** The ground is everywhere this deep under the sea, m. */
@@ -579,16 +578,10 @@ const asItIs = (yard: Yard): Drawing => ({
 
 /** A page of somebody in the yard: what the server says of the people about, 75 ms later, and the picture made of it. */
 class Page {
-  readonly table = new FrameTable();
   readonly places: DrawnFrames;
-  readonly seen: PeopleSeen;
+  private readonly page: Told;
   private readonly oneself: Oneself | null;
   shown: readonly PersonSnapshot[] = [];
-  bytes = 0;
-  private readonly line = new DelayLine(roundTripProfile(150).down, 5);
-  private readonly told_ = new HandleTableOut();
-  private readonly known = new HandleTableIn();
-  private readonly coming: { atMs: number; frame: Uint8Array }[] = [];
   private beat = 0;
   /** The picture they were last put into. */
   last!: SimSnapshot;
@@ -602,11 +595,9 @@ class Page {
     const { h } = yard;
     this.places = new DrawnFrames(h.host.frames, [(ref) => drawing.part(ref)]);
     const clock = () => inForce(clockState(yard.clock, String, () => false), h.time.upMs());
-    this.seen = new PeopleSeen({
-      accountId: name, table: this.table, places: this.places, form: (id) => h.defs.parts[id]?.form ?? null, clock, upNow: () => h.time.upMs(), now: () => h.time.upMs(),
-      gravity: (id, r) => h.system.body(id).mu / (r * r),
-      stands: () => null,
-    });
+    this.page = new Told({
+      accountId: name, places: this.places, form: (id) => h.defs.parts[id]?.form ?? null, rules: () => h.u.rules.person, clock, now: () => h.time.upMs(), gravity: (id, r) => h.system.body(id).mu / (r * r),
+    }, roundTripProfile(150).down, 5);
     this.oneself = foresees
       ? new Oneself({
           accountId: name, defs: h.defs, frames: h.host.frames, homes: { near: () => [], at: () => null, built: () => null }, town: () => null, rules: () => h.u.rules.person, island: () => yard.island,
@@ -615,37 +606,25 @@ class Page {
       : null;
   }
 
+  get bytes(): number {
+    return this.page.bytes;
+  }
+
+  say(messages: readonly ServerMessage[]): void {
+    this.page.say(messages);
+  }
+
   told(): void {
     const now = this.yard.h.time.upMs();
     const t = this.yard.stream.people(this.name, { modes: PERSON_MODES, pass: now, heard: 0, actsOnly: this.beat++ % 2 === 1 });
     this.say([t.persons, t.frames, ...t.ops, t.people, t.key].filter((m) => m !== null));
   }
 
-  say(messages: ServerMessage[]): void {
-    if (messages.length === 0) return;
-    for (const m of messages) encodeMessage(m, this.told_);
-    const names = this.told_.takePending();
-    const frame = encodeFrame(names ? [names, ...messages] : messages, this.told_);
-    this.bytes += frame.byteLength;
-    this.coming.push({ atMs: this.line.schedule(frame.byteLength, this.yard.h.time.upMs()).arriveMs, frame });
-  }
-
   picture(): void {
-    const { h } = this.yard;
-    while (this.coming.length > 0 && this.coming[0]!.atMs <= h.time.upMs()) {
-      const read = decodeFrame(this.coming.shift()!.frame, { source: 'server', handles: this.known });
-      if (!read.ok) throw new Error(JSON.stringify(read.error));
-      for (const m of read.messages as ServerMessage[]) {
-        if (m.type === 'frames') this.table.handlers.frames!(m);
-        else if (m.type === 'persons') this.seen.handlers.persons!(m);
-        else if (m.type === 'people') this.seen.handlers.people!(m);
-        else if (m.type === 'personOp') this.seen.handlers.personOp!(m);
-        else if (m.type === 'personKey') this.seen.body(m);
-      }
-    }
+    this.page.hear();
     this.places.tick = this.drawing.tick();
     this.last = this.snapshot();
-    this.shown = this.seen.snapshot(this.last, this.oneself?.body(this.last, 0) ?? null);
+    this.shown = this.page.seen.snapshot(this.last, this.oneself?.body(this.last, 0) ?? null);
   }
 
   /** The body and the ships in axes that do not turn. */
