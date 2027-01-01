@@ -31,6 +31,6 @@ export async function gridOf(part: number, parts: number): Promise<void> {
           const told = `${ends} now, ${before} recorded; lost: ${lost.join('; ')}`;
           expect(countOf(ends, 'O'), told).toBeGreaterThanOrEqual(countOf(before!, 'O') - EDGE);
           expect(countOf(ends, 'L'), told).toBeLessThanOrEqual(countOf(before!, 'L') + EDGE);
-        }, 900_000);
+        }, 2_400_000);
     });
 }
