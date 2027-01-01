@@ -19,6 +19,7 @@ export { ArmedAuditError } from './armed';
 export { cutStride, followSchedule, joinRuns, landingsBetween, nextControlTick, nextGridTick, ScheduleError, steppedAt, type FollowOptions, type JumpRecord, type RateRecord, type ScheduleLog } from './schedule';
 export { inputOfCommandEvent, type SeatWord, type StationWord } from './wire';
 export { LAST_STATION } from './inputs';
+export { ALOFT } from './rewind';
 export { StationsAhead } from './ahead';
 export { ROTATION_WARP_LIMIT, SAS_TRACK_ERROR } from './advance';
 export { pairReach, reachTime } from './links';
@@ -26,7 +27,6 @@ export { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '..
 export { needsHelm } from '../control/machine';
 export { NOT_YET } from '../control/actions';
 export type { Seat } from './seats';
-export { underThresholdWatch } from './watch';
 export { bears } from './supports';
 export { frameIn, lastStep, standPerson, stoodAt, walkPerson } from './walks';
 

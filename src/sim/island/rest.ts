@@ -17,11 +17,11 @@ import { SUPPORT_LEAN } from './supports';
 export function wakeNow(island: IslandImpl, rec: Rec): void {
   letGo(rec.vessel);
   beginTrack(island, rec);
-  tell(island, rec, 'awake');
+  changedHold(island, rec, 'awake');
 }
 
 /** What holds a member is told at the end of the step, whole. */
-function tell(island: IslandImpl, rec: Rec, what: 'asleep' | 'awake'): void {
+export function changedHold(island: IslandImpl, rec: Rec, what: 'asleep' | 'awake'): void {
   if (!island.recordOps || island.mode !== 'authoritative') return;
   const had = island.outcomes.get(rec);
   island.outcomes.set(rec, had ? OUTCOME_ORDER.filter((o) => had.includes(o) || o === what) : [what]);
@@ -31,7 +31,7 @@ function tell(island: IslandImpl, rec: Rec, what: 'asleep' | 'awake'): void {
 /** A sleeper is held on something else than it was, where it lies. */
 export function movesOver(island: IslandImpl, rec: Rec, hold: Hold): void {
   rec.vessel.hold = hold;
-  if (hold.kind === 'asleep') tell(island, rec, 'asleep');
+  if (hold.kind === 'asleep') changedHold(island, rec, 'asleep');
 }
 
 /**

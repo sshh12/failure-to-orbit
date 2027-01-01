@@ -2,4 +2,4 @@
 export { createGoalPanel, type GoalPanel, type GoalPanelOptions } from './panel';
 export { createStepCard, type StepCard } from './step';
 export { createGuideMarks, type GuideMarks } from './marks';
-export type { AskView, GroupView, LegView, MarksView, PlanView, RowView, SheetView, StepAct, StepView } from './view';
+export type { AskView, GoalView, GroupView, LegView, MarksView, PlanView, RowView, SheetView, StepAct, StepView } from './view';

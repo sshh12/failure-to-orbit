@@ -4,6 +4,7 @@
  */
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import type { Pose } from '@/core/contracts/frames';
 
 /** How long an offset takes to fade, ms. */
 export const FADE_MS = 150;
@@ -11,10 +12,18 @@ export const FADE_MS = 150;
 export const JUMP_SIZE = 5;
 export const JUMP_ANGLE = 0.5;
 
-/** What was drawn minus what is right: a way, and a turn as axis times angle, both in the axes of the picture. */
+/** What was drawn minus what is right: a way, and a turn as axis times angle, both in the axes of the picture, or of what it is borne by (`on`). */
 export interface Offset {
   move: Vec3;
   turn: Vec3;
+  on?: string;
+}
+
+/** A craft of a picture. */
+interface Thing {
+  id: string;
+  rRoot: Vec3;
+  q: Quat;
 }
 
 interface Fading extends Offset {
@@ -32,14 +41,16 @@ export class Offsets {
 
   /** A correction moved `id` by `offset` at `nowMs`, on top of what is left of the last one. False: too far to blend, and it is drawn where it is. */
   add(id: string, offset: Offset, nowMs: number): boolean {
-    const old = this.held.get(id);
+    // (What is left of an offset against something else is dropped: the craft has come onto it or left it, which is a bump anyway.)
+    const last = this.held.get(id);
+    const old = last !== undefined && last.on === offset.on ? last : undefined;
     const k = old === undefined ? 0 : left((nowMs - old.atMs) / FADE_MS);
     if (v3.len(offset.move) > JUMP_SIZE || v3.len(offset.turn) > JUMP_ANGLE) {
       this.held.delete(id);
       return false;
     }
     // (Turns this small add up as ways do.)
-    this.held.set(id, { move: old ? v3.addScaled(offset.move, old.move, k) : offset.move, turn: old ? v3.addScaled(offset.turn, old.turn, k) : offset.turn, atMs: nowMs });
+    this.held.set(id, { move: old ? v3.addScaled(offset.move, old.move, k) : offset.move, turn: old ? v3.addScaled(offset.turn, old.turn, k) : offset.turn, atMs: nowMs, ...(offset.on === undefined ? {} : { on: offset.on }) });
     return true;
   }
 
@@ -51,19 +62,45 @@ export class Offsets {
     this.held.clear();
   }
 
-  /** The things of a picture, drawn at `nowMs`. */
-  draw(things: Iterable<{ id: string; rRoot: Vec3; q: Quat }>, nowMs: number): void {
+  /** The things of a picture, drawn at `nowMs`. Who is borne by another (`on`) is drawn on it, wherever that is drawn. */
+  draw(things: Iterable<Thing>, nowMs: number, on: (id: string) => string | null = () => null): void {
     if (this.held.size === 0) return;
-    for (const thing of things) {
-      const o = this.held.get(thing.id);
-      if (o === undefined) continue;
-      const k = left((nowMs - o.atMs) / FADE_MS);
-      if (k === 0) {
-        this.held.delete(thing.id);
-        continue;
-      }
-      thing.rRoot = v3.addScaled(thing.rRoot, o.move, k);
-      thing.q = quat.normalize(quat.mul(quat.fromRotVec(v3.scale(o.turn, k)), thing.q));
+    const all = [...things];
+    /** What bears somebody, as it is and as it is drawn. */
+    const bears = new Map<string, { is: Pose; drawn: Pose }>();
+    for (const thing of all) {
+      const o = this.left(thing.id, nowMs);
+      if (o === null || o.on !== undefined || on(thing.id) !== null) continue;
+      const is = { p: thing.rRoot, q: thing.q };
+      const drawn = { p: v3.add(is.p, o.move), q: quat.normalize(quat.mul(quat.fromRotVec(o.turn), is.q)) };
+      bears.set(thing.id, { is, drawn });
+      thing.rRoot = drawn.p;
+      thing.q = drawn.q;
     }
+    for (const thing of all) {
+      const o = this.left(thing.id, nowMs);
+      const under = o?.on ?? on(thing.id);
+      if (under === null || under === undefined) continue;
+      const own = o !== null && o.on === under ? o : null;
+      const bearer = bears.get(under);
+      if (own === null && bearer === undefined) continue;
+      const ship = all.find((t) => t.id === under);
+      if (ship === undefined) continue;
+      const { is, drawn } = bearer ?? { is: { p: ship.rRoot, q: ship.q }, drawn: { p: ship.rRoot, q: ship.q } };
+      const at = v3.add(quat.rotateInv(is.q, v3.sub(thing.rRoot, is.p)), own?.move ?? v3.zero());
+      const turned = quat.mul(quat.fromRotVec(own?.turn ?? v3.zero()), quat.mul(quat.conj(is.q), thing.q));
+      thing.rRoot = v3.add(drawn.p, quat.rotate(drawn.q, at));
+      thing.q = quat.normalize(quat.mul(drawn.q, turned));
+    }
+  }
+
+  /** What is left of an offset at `nowMs`; one that has faded is let go. */
+  private left(id: string, nowMs: number): Offset | null {
+    const o = this.held.get(id);
+    if (o === undefined) return null;
+    const k = left((nowMs - o.atMs) / FADE_MS);
+    if (k !== 0) return { move: v3.scale(o.move, k), turn: v3.scale(o.turn, k), ...(o.on === undefined ? {} : { on: o.on }) };
+    this.held.delete(id);
+    return null;
   }
 }

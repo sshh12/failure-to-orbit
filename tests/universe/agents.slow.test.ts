@@ -151,6 +151,11 @@ class Player {
     return this.rig.messages.get(this.session)?.filter((m): m is GoalsMessage => m.type === 'goals').at(-1);
   }
 
+  /** The last answer to somebody who asked for a way, or the way that was last changed: it is told once. */
+  get way(): GoalsMessage['plan'] {
+    return this.rig.messages.get(this.session)?.findLast((m): m is GoalsMessage => m.type === 'goals' && m.plan !== null)?.plan ?? null;
+  }
+
   /** The goals as they are written down: what is left of them when the server ends now. */
   get kept(): GoalRecord[] {
     return [...(this.rig.stored.rows.get('goal')?.values() ?? [])].flatMap((row) => (row === null ? [] : [JSON.parse(String(row)) as GoalRecord])).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en', { numeric: true }));
@@ -400,7 +405,7 @@ describe('goals for a ship in orbit', () => {
     const { id, craft } = await ann.orbits();
     for (let i = 0; i < 5; i++) ann.sends(craft!, { ...LOW, pe: 50e3, ap: 60e3 } as Goal);
     await ann.rig.run(2);
-    expect(ann.told!.plan).toMatchObject({ goal: null, answer: { ok: false } });
+    expect(ann.way).toMatchObject({ goal: null, answer: { ok: false } });
     expect(ann.told!.goals.map((g) => g.id)).toEqual([id]);
     expect(ann.kept.map((g) => g.id)).toEqual([id]);
 
@@ -498,7 +503,7 @@ describe('a goal on its pad', () => {
       for (let i = 0; i < 20; i++) {
         const cmd = ann.ask({ kind: 'preview', enter, tasks: [{ craft: 'mine', goal }] });
         await ann.rig.run(1);
-        if (ann.answer(cmd)!.ok) return ann.told!.plan;
+        if (ann.answer(cmd)!.ok) return ann.way;
       }
       return null;
     };

@@ -46,9 +46,9 @@ const TOUCH = 0.1;
 /** Ticks for which the blows of one craft on one module are one. */
 const STRIKE_TICKS = 12;
 /** Of a crash tolerance: below this share of it a blow leaves nothing. */
-const SCRATCH = 0.3;
+export const SCRATCH = 0.3;
 /** What is this steep and no steeper is a floor to a landing gear: cosine to the vertical. */
-const FLOOR_LEAN = Math.cos((50 * Math.PI) / 180);
+export const FLOOR_LEAN = Math.cos((50 * Math.PI) / 180);
 /** How far round the pad's way a leg may be met by the floor its pad stands on, m. */
 const FOOT_ROOM = 0.1;
 
