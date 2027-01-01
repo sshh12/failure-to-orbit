@@ -9,6 +9,7 @@ import type { NetSession } from '@/client/net';
 import { stepsOf } from '@/core/controls/bind';
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -350,7 +351,7 @@ describe('a page that is put away and taken out again', () => {
     expect(page.ends).toEqual([]);
   });
 
-  it.each([40, 90])('after %i s: whoever lost their ship meanwhile is told so, and sees the world go on', async (away) => {
+  it.each([40, 90, 300])('after %i s: whoever lost their ship meanwhile is told so, and sees the world go on', async (away) => {
     const { world, page, who } = await begin();
     // (The crew dies of it, and what is left of her flies on.)
     const vesselId = await atTheHelm(page, who, 1_500, -3e6);
@@ -359,9 +360,15 @@ describe('a page that is put away and taken out again', () => {
     await page.runs(1);
     expect(page.net.seatState).toEqual({ kind: 'gone', vesselId });
     expect(page.link.stores.feed.get().map((f) => f.text)).toContainEqual(expect.stringContaining('lost its crew'));
+    const late = (): number => world.server.u.liveTick() / TICKS_PER_SECOND - page.last!.simUt;
+    await page.runs(0.5);
+    // (As it is now, and not what the page would have made of the fall by itself.)
+    expect(Math.abs(late())).toBeLessThan(0.5);
+    expect(page.last!.vessels.filter((v) => v.parts.length > 0 && !world.server.u.vessels.has(v.id)).map((v) => v.id)).toEqual([]);
     const at = page.last!.simUt;
     await page.runs(3);
-    expect(page.last!.simUt - at).toBeGreaterThan(2.5);
+    expect(page.last!.simUt - at).toBeGreaterThan(2.9);
+    expect(Math.abs(late())).toBeLessThan(0.5);
   });
 
   it('flicked through on the way to another app, it is what it was left as', async () => {

@@ -1253,10 +1253,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     let over = DRAIN_TAIL_MS;
     if (this.drainUnderWatch && island && this.client.phase === 'online') {
       const hold = TICKS_PER_SECOND * DRAIN_HOLD_SECONDS;
-      if (island.tick - this.lastWatchTick <= hold) {
+      if (this.replica.tick - this.lastWatchTick <= hold) {
         target = this.drainWhole(lead);
         // (The ground ahead of a member that is under the watch NOW: the time it has left, on the pilot's clock.)
-        if (this.groundAhead !== null && island.tick - this.lastWatchTick <= CONTROL_TICK_STEPS) {
+        if (this.groundAhead !== null && this.replica.tick - this.lastWatchTick <= CONTROL_TICK_STEPS) {
           const c = this.clockNow();
           over = Math.max(dt, (this.groundAhead * 1000) / (c && c.rate > 0 ? c.rate : 1));
         }
@@ -1373,6 +1373,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     }
     // (A request that stands is sent again past its deadline; a need kept while the link was down is asked now: `resyncDue`.)
     this.resyncDue();
+    if ((this.ownGone || this.ownEnd !== null) && this.client.phase === 'online' && !this.watches()) this.islandClosed();
     if (this.awaitingIsland) {
       if (this.resyncStanding !== null && this.client.phase === 'online') return this.handWhileStanding();
       this.awaitingIsland = false;
@@ -2159,6 +2160,17 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   }
 
   /**
+   * The pilot's ship is lost and its island has closed. What else flew in it is seen from here on as all that is near is, as the server
+   * tells it: flown on here it would be where a page that was away left it, and the picture would run after the clock through all that time.
+   */
+  private islandClosed(): void {
+    if (!this.ownGone) this.syncRoster();
+    if (!this.ownGone || this.replica.isEmpty) return;
+    this.replica.closed();
+    this.syncRoster();
+  }
+
+  /**
    * PROTOCOL 7: the `resync` message (the answer is the `islandEnter` of the session's next frame; one for an island or an epoch
    * the session is no longer in is dropped by the shard, the enter of the new one being on its way). The socket stays, and so do
    * the time sync and the subscriptions. The request stands until an island enters or its deadline passes (`resyncDue`): one
@@ -2228,7 +2240,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const margin = this.client.inputMarginMs;
     if (margin === null || margin <= 0) return false;
     const unheard = Math.ceil(((this.leadMs + (this.client.clock ? this.client.clock.rttMs : 0)) * TICKS_PER_SECOND) / 1000) + 2 * CONTROL_TICK_STEPS;
-    if (island.tick - this.lastWatchTick <= unheard) return false;
+    if (this.replica.tick - this.lastWatchTick <= unheard) return false;
     for (const m of island.members) {
       if (m.pilot !== null && m.pilot !== this.accountId) return false;
       for (const c of m.vessel.crafts) if (c.ownerId !== null && c.ownerId !== this.accountId) return false;
@@ -2862,7 +2874,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         // AN EVENT OF A TICK THE PICTURE HAS NOT REACHED WAITS FOR IT (a picture that stands before a foreseen outcome,
         // or is drained behind the server's frames, hears of a break a frame or two before it draws the tick): the
         // effect of a break and the broken craft are then in ONE frame. Never longer than `EVENT_WAIT_MS`.
-        if (this.eventsWaiting.length > 0 || (this.replica.island !== null && m.tick > this.replica.tick)) this.eventsWaiting.push({ tick: m.tick, atMs: this.scheduler.now(), event: m.event });
+        // (Of a ship whose island is not sent any more nothing brings the picture to its end.)
+        const ended = m.event.type === 'vesselRemoved' && m.event.vesselId === this.activeId && !this.watches() && !this.cruising();
+        if (ended) this.showDue(true);
+        if (!ended && (this.eventsWaiting.length > 0 || (this.replica.island !== null && m.tick > this.replica.tick))) this.eventsWaiting.push({ tick: m.tick, atMs: this.scheduler.now(), event: m.event });
         else this.serverEvent(m.event, m.tick);
         return;
       case 'commandResult':
@@ -3303,7 +3318,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   nearStates(): { tick: number; states: ReturnType<NearSet['statesAt']> } | null {
     const island = this.replica.island;
     if (!island && !this.onlooker) return null;
-    const tick = this.onlooker?.tick ?? island!.tick;
+    const tick = this.onlooker?.tick ?? this.replica.tick;
     const states = this.near.statesAt(tick);
     if (island) for (const id of [...states.keys()]) if (island.member(id) !== null) states.delete(id);
     return { tick, states };
