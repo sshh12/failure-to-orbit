@@ -333,6 +333,8 @@ export function createShell(deps: ShellDeps): Shell {
     if (tab !== undefined && tab !== 'play') machine.send({ type: 'tab', tab });
     dirty = true;
     byScreen = true;
+    // (Who is on the way to a place is not shown the hub for a frame, and its pictures are not loaded.)
+    leadOn();
     if (screenName(machine.state()) !== shown) render();
   };
 
