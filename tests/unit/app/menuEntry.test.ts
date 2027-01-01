@@ -158,7 +158,7 @@ describe('the first start of a page installed from the browser', { timeout: 60_0
     const again = createUniverseLink({ defs: { hash: facts.defsHash, rules: facts.library.rules }, platform: pageOf(false, jar, storage)(() => undefined), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
     await until(world, () => service.tables.device_ticket.some((t) => t.expires > service.now), 5);
     again.dispose();
-    menu.link!.setHidden(false);
+    (document as unknown as { hear(type: string, e: unknown): void }).hear('visibilitychange', {});
     await cardGone();
     expect(menu.link!.identity.callsign()).toBe('HERON-1');
     page.key('Enter');

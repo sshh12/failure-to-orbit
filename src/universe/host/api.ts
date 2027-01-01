@@ -260,3 +260,10 @@ export interface HostedIsland {
 }
 
 export const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Ids in that order, for what is asked at every control tick: most often they came in it. */
+export function inIdOrder(ids: Iterable<string>): string[] {
+  const out = [...ids];
+  for (let i = 1; i < out.length; i++) if (byId(out[i - 1]!, out[i]!) > 0) return out.sort(byId);
+  return out;
+}

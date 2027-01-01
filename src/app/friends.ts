@@ -300,8 +300,11 @@ export function createFriends(o: FriendsOptions): Friends {
     } else {
       rows.push({ label: t.rangeRate <= 0 ? 'Closing' : 'Opening', value: formatSpeed(Math.abs(t.rangeRate)) });
       if (t.relSpeed !== null) rows.push({ label: 'Relative speed', value: formatSpeed(t.relSpeed) });
-      const next = t.closestApproaches.find((a) => a.ut > s.ut);
-      if (next) rows.push({ label: 'Closest', value: `${formatDistance(next.distance)} in ${formatDuration(next.ut - s.ut)}` });
+      const passes = t.closestApproaches.filter((a) => a.ut > s.ut).sort((a, b) => a.ut - b.ut);
+      const nearest = [...passes].sort((a, b) => a.distance - b.distance)[0];
+      const pass = (label: string, a: (typeof passes)[number]): void => void rows.push({ label, value: `${formatDistance(a.distance)} in ${formatDuration(a.ut - s.ut)}` });
+      if (passes[0] && passes[0] !== nearest) pass('Next pass', passes[0]);
+      if (nearest) pass('Closest', nearest);
       if (t.relativeInclination !== null && t.range > PORT_RANGE) rows.push({ label: 'Plane angle', value: formatDeg((t.relativeInclination * 180) / Math.PI) });
     }
     const me = activeVesselOf(s);

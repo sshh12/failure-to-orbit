@@ -30,7 +30,7 @@ async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host:
   glass.lay(glassOf(scheme.modes.find((m) => m.id === mode)!, new Set(CONDITIONS)), holding.now!.screen, null);
   glass.setVisible(true);
   glass.setBare(bare);
-  glass.draw({ grips: [], pushes: {}, levers: {}, on: new Set(), lead: null, holding: null, ring: null });
+  glass.draw({ grips: [], pushes: {}, levers: {}, on: new Set(), lead: null, way: 0, aim: null, holding: null, ring: null });
   return { host, holding, called: calledIn(scheme) };
 }
 

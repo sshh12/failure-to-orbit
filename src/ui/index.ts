@@ -10,9 +10,11 @@ export { INTERACTIVE_ATTR } from './hud/dom';
 export { type SheetAct } from './hud/layouts/phone';
 export { INSTRUMENTS, readInstruments, type Instrument, type InstrumentContext, type Reading } from './hud/registry';
 export { createGlass, type Glass, type GlassView, type GripView, type RingView } from './touch/layer';
+export { springReach } from './touch/controls';
 export { formOf, placeGlass, type GlassItem, type PlacedItem } from './touch/place';
 export type { LeverView } from './touch/controls';
 export { createHolding, type Holding } from './touch/holding';
+export { noSecondTap } from './touch/second';
 export { createNavballRenderer, markerInstances, NAVBALL_FORMAT, NAVBALL_TEXTURE_SIZE, type MarkerInstance, type NavballRendererImpl, type NavballRendererOptions } from './navball/navballRenderer';
 export {
   BALL_RADIUS_FRACTION,

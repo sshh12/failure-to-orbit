@@ -86,6 +86,10 @@ const look = (page: Page): Promise<Found> =>
       const [w, b] = [words.getBoundingClientRect(), e.getBoundingClientRect()];
       return w.left < b.left || w.right > b.right;
     }).map((e) => e.textContent!);
+    for (const word of [...document.querySelectorAll('.glass :is(.g-w, .g-end)')].filter(seen)) {
+      const [w, b] = [word.getBoundingClientRect(), word.closest('.g-c')!.getBoundingClientRect()];
+      if (w.left < b.left || w.right > b.right) spilled.push(word.textContent!);
+    }
     return { overlaps, outside, small, spilled, text: document.getElementById('ui-root')!.innerText, width: W };
   });
 

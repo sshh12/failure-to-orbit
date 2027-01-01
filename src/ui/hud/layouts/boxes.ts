@@ -9,6 +9,8 @@ export interface PhoneBoxes {
   form: 'wide' | 'tall';
   /** Under 1 on a screen smaller than the layout has room on: everything shrinks alike. */
   k: number;
+  /** What the HUD measures by (`--u` of phoneStyles.ts), CSS px. */
+  unit: number;
   /** How many instruments the strip has room for at the size of the text. */
   readings: 1 | 2 | 3;
   strip: Box;
@@ -21,6 +23,10 @@ export interface PhoneBoxes {
   sheet: Box;
   /** What the hands and the card leave of the picture: the craft stands in it. */
   free: { width: number; height: number; x0: number; y0: number; x1: number; y1: number };
+  /** Where the arrow to a ship out of the picture may stand: never down between the controls. */
+  arrow: PhoneBoxes['free'];
+  /** All of the glass inside its margins: where nothing else has room, the arrow stands at the edge of this. */
+  glass: Pick<PhoneBoxes['free'], 'x0' | 'y0' | 'x1' | 'y1'>;
   /** The card has no room for a line of its own that names the control. */
   short: boolean;
   /** Nor the docking card for its scope between the words and the button. */
@@ -53,12 +59,14 @@ export function phoneBoxes(on: ThumbScreen, text = 1): PhoneBoxes {
   const dial = boxOf('dial', on);
   const steady = boxOf('steady', on);
   const k = steady.w / 56;
+  const unit = 7 * k * text;
   const gap = GAP * k;
   const left = on.left + 10 * k;
   const right = on.width - on.right - 10 * k;
   const bottom = on.height - on.bottom - 10 * k;
   const under = strip.y + strip.h + gap;
   const { width, height } = on;
+  const glass = { x0: left, y0: on.top + 10 * k, x1: right, y1: bottom };
   const readings = text > 1.5 ? 1 : text > 1.05 ? 2 : 3;
   if (form === 'wide') {
     const stick = boxOf('stick', on);
@@ -70,12 +78,13 @@ export function phoneBoxes(on: ThumbScreen, text = 1): PhoneBoxes {
     const notes: Box = { x: from, y: under, w: end - from, h: dial.y - gap - under };
     const across = Math.min(SHEET.most, Math.max(SHEET.least * k, right - (dial.x + dial.w + gap)));
     const free = { width, height, x0: notes.x, y0: notes.y, x1: notes.x + notes.w, y1: notes.y + notes.h };
-    return { form, k, readings, strip, dial, card, notes, free, ...room(card, k * text), sheet: { x: right - across, y: under, w: across, h: bottom - under } };
+    return { form, k, unit, readings, strip, dial, card, notes, free, arrow: free, glass, ...room(card, k * text), sheet: { x: right - across, y: under, w: across, h: bottom - under } };
   }
   const top = boxOf('d', on).y;
   const card: Box = { x: left, y: under, w: right - left, h: Math.min(240 * text, top - 4 * k - gap - under) };
   // Over the hands, and under the card where that leaves enough; on a small screen the craft is seen behind the controls.
   const y0 = Math.max(under, Math.min(under + 110, dial.y - 160));
-  const free = { width, height, x0: 0, y0, x1: width, y1: dial.y - y0 < 150 ? boxOf('main', on).y : dial.y };
-  return { form, k, readings, strip, dial, card, notes: card, free, ...room(card, k * text), sheet: { x: left, y: under, w: right - left, h: on.height - on.bottom - FLYING * k - gap - under } };
+  const low = dial.y - y0 < 150;
+  const free = { width, height, x0: 0, y0, x1: width, y1: low ? boxOf('main', on).y : dial.y };
+  return { form, k, unit, readings, strip, dial, card, notes: card, free, arrow: low ? { ...free, y1: top } : free, glass, ...room(card, k * text), sheet: { x: left, y: under, w: right - left, h: on.height - on.bottom - FLYING * k - gap - under } };
 }

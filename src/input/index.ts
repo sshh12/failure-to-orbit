@@ -18,5 +18,5 @@ export {
 } from './contexts';
 export { createInputCore, isFlown, LEVER_STEPS, NO_AXES, type FlightInputFrame, type HandSeat, type InputCore } from './inputCore';
 export { createInputSystem, type InputSystem, type InputSystemOptions } from './inputSystem';
-export { createFlightController, type FlightController, type FlightControllerOptions } from './flightController';
+export { createFlightController, whyNoHold, type FlightController, type FlightControllerOptions } from './flightController';
 export { installUnloadGuard } from './unloadGuard';

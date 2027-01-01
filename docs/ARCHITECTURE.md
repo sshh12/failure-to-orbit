@@ -258,7 +258,8 @@ the island the server sends, backwards too if the server's clock stood. The serv
 attitude hold is off is held where it points. Its engines are shut as soon as it stays out of the air without them for as long as the seat
 is held, so a climb goes on until its pilot can find it still up there, and a burn in orbit does not run on. A clock of their own above 1x
 stands while they are alone on it. Nobody else's time stops with theirs. All of it goes by whose hands are on the levers, not by the link: a
-second page takes the session over and opens in its menu, and the ship is an absent pilot's until that page goes back to it.
+second page takes the session over and opens in its menu, and the ship is an absent pilot's until that page goes back to it. A page that
+is hidden while its link stands makes no frame: it lets go of the stick in that moment, and its throttle stays where it is.
 
 A pilot whose ship ended keeps being sent its island until they leave it or it closes: the page draws the others where the server has them.
 

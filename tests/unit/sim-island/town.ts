@@ -64,12 +64,18 @@ export const withTown = (s: Setup, docs: Documents): Setup => ({ ...s, deps: { .
 
 export const near = (island: Island, revision: number | null, id = TOWN): ReturnType<Island['applyInput']> => island.applyInput(input(island.tick, { kind: 'fixture', id, revision } as never, 'host'));
 
+/** What is in the lander's tanks just before it stands, kg. Its own, and not that of the recorded flight: a flight recorded anew is no other craft here. */
+const TOUCHDOWN_LOAD = {
+  capsule: { RCSProp: 150, Ablator: 150 },
+  'ascent-stage': { LOX: 8452.174, CH4: 2347.826, RCSProp: 228.89 },
+  'descent-stage': { LOX: 1257.508, CH4: 349.308, RCSProp: 133.192 },
+};
+
 /** The lander at touchdown mass, its pads `height` m over the ground at the site's x and y, going at `v` (east, north, up) against it. */
 export function lander(s: Setup, site: Site, x: number, y: number, height: number, v: Vec3, id = 'lander'): Vessel {
   const sc = s.defs.scenarios['qa-powered-descent']!;
   const vessel = assembleVessel(s.defs, sc.vehicle, { stagesAlreadyFired: 6, craft: { craftId: id, joinedTick: 0, ids: seededCraftIds() } });
-  if (sc.resources) applyStartResources(vessel, sc.resources);
-  for (const p of vessel.parts) if (p.def.id === 'heron-descent-stage') p.resources = p.resources.map((a, i) => (i < 2 ? a * 0.07 : a));
+  applyStartResources(vessel, TOUCHDOWN_LOAD);
   computeMassProps(vessel);
   vessel.hold = null;
   vessel.surface = 'none';

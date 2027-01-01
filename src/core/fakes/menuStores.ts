@@ -246,6 +246,9 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     { id: 'f3', wallMs: 0, tick: 0, kind: 'docked', text: 'ATLAS-1 and KESTREL docked', vesselIds: [], callsigns: ['ATLAS', 'KESTREL'], provisional: false },
   ];
 
+  /** Whoever waits for a place is told their own by their link. */
+  const linkAt = (state: LinkState['state'], reason: string | null = null): LinkState => link(state, reason, state === 'queued' ? { queuePosition: admission.position, queueEtaSeconds: admission.etaSeconds } : {});
+
   const removedShips = new MenuStore<readonly RemovedShip[]>(opts.removed ?? []);
   const movedShips = new MenuStore<readonly MovedShip[]>(opts.moved ?? []);
   const stores: ClientStores & { [K in keyof ClientStores]-?: MenuStore<ReturnType<NonNullable<ClientStores[K]>['get']>> } = {
@@ -263,7 +266,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     presence: new MenuStore<{ lobbies: readonly LobbySummary[]; summary: PresenceSummary }>({ lobbies: [lobby()], summary: summary() }),
     feed: new MenuStore<readonly FeedEvent[]>(feed),
     prompts: new MenuStore<readonly Prompt[]>([]),
-    link: new MenuStore<LinkState>(link(opts.link ?? 'online', null)),
+    link: new MenuStore<LinkState>(linkAt(admission.status === 'queued' ? 'queued' : (opts.link ?? 'online'))),
     launchQueue: new MenuStore<LaunchQueueEntry | null>(null),
   };
 
@@ -451,7 +454,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
       } else if (time >= waiting.ackAt) seat(waiting.request);
     },
     setLink(state, reason = null) {
-      stores.link.set(link(state, reason, state === 'queued' ? { queuePosition: admission.position, queueEtaSeconds: admission.etaSeconds } : {}));
+      stores.link.set(linkAt(state, reason));
       if (waiting && (state === 'takenOver' || state === 'offline')) {
         finish({ ok: false, reason: state === 'takenOver' ? 'This flight is now flown from another session.' : 'The connection was lost past the reconnect grace.', alternative: null });
       }
@@ -463,6 +466,9 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     setAdmission(a) {
       admission = a;
       stores.presence.set({ lobbies: [lobby()], summary: summary() });
+      // The one who waits is not in: the line is the link's own state, and it ends with a place.
+      if (a.status === 'queued') stores.link.set(linkAt('queued'));
+      else if (stores.link.get().state === 'queued') stores.link.set(linkAt('online'));
     },
     refuseNext(reason, alternative) {
       refusal = { reason, alternative };

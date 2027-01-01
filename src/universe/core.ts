@@ -1013,6 +1013,7 @@ export class UniverseCore {
     const rec = this.vessels.get(id);
     if (!rec || rec.status !== 'tombstone') throw new Error(`universe: "${id}" is not a tombstone`);
     rec.status = 'passive';
+    rec.expiryBaseWallMs = this.wall;
     rec.kind = v.kind;
     rec.crafts = v.crafts;
     this.indexOwners(rec);

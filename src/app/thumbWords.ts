@@ -3,12 +3,13 @@
  * ask by the names of the page's actions, as they do for keys; here the answers are the words on the glass.
  */
 import type { ControlProfile } from '@/core/contracts/control';
-import { ACTIONS, AXES, HOLDS, type ControlNames, type PageAction } from '@/input';
+import { ACTIONS, AXES, HOLDS, isFlown, type ControlNames, type PageAction } from '@/input';
 import { createHands, CONDITIONS, type HandPlace } from '@/input/hands';
 import { createTouch } from '@/input/devices/touch';
 import { createLabels, type PressLabel } from '@/input/labels';
 import type { Scheme } from '@/input/schemes';
 import type { DockingCardView, GuideCardView } from '@/ui';
+import type { Turn } from './rollCoach';
 
 export interface ThumbPlace {
   /** The control, or the strip for what lies behind it. */
@@ -38,19 +39,20 @@ export function thumbWords(profile: ControlProfile | null, scheme: Scheme): (mod
     hands.update(i, place, null);
     return new Map(asked.flatMap((what): [string, PressLabel][] => ((label) => (label?.slot ? [[what, label]] : []))(labels.of(what))));
   });
-  const all = new Map(scheme.modes.map((mode, i) => [mode.id, wordsOf(found[i]!, found)]));
+  const all = new Map(scheme.modes.map((mode, i) => [mode.id, wordsOf(found[i]!, found, isFlown(profile))]));
   return (mode) => all.get(mode) ?? all.get(scheme.modes[0]!.id)!;
 }
 
-/** `own`: what the mode itself has; what it has not is called as in the first of `modes` that has it. */
-function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyMap<string, PressLabel>[]): ThumbWords {
+/** `own`: what the mode itself has; what it has not is called as in the first of `modes` that has it. `docks`: of a craft that is flown. */
+function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyMap<string, PressLabel>[], docks: boolean): ThumbWords {
   const change = own.get('mode.next');
   const places = new Map<string, ThumbPlace>();
   const word = (what: string): string | null => {
     const label = own.get(what) ?? modes.find((m) => m.has(what))?.get(what);
     if (!label) return null;
     const sheet = label.slot === 'sheet';
-    const said = sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
+    // (The button for what is at hand says what it does: to dock is all that a text ever asks of it.)
+    const said = what === 'use' && docks ? 'Dock' : sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
     if (own.has(what)) places.set(said, { slot: sheet ? 'strip' : label.slot!, act: sheet ? what : null, first: null });
     else if (change && !places.has(said)) places.set(said, { slot: change.slot!, act: null, first: change.text });
     return said;
@@ -113,10 +115,16 @@ const SAID: readonly (readonly [RegExp, string | { act: string }])[] = [
   [/\b(any |the )?stick keys?\b/g, 'the stick'],
   [/\bkeys\b/g, 'controls'],
   [/\bkey\b/g, 'control'],
+  // (No more than what is said of a mouse: a pilot may be called Click.)
+  [/\bclick (it|your orbit)\b/g, 'tap $1'],
+  [/\bwith a click on\b/g, 'with a tap on'],
   [/\bPress\b/g, 'Tap'],
   [/\bpress\b/g, 'tap'],
   [/ +([.,:;])/g, '$1'],
 ];
+
+/** What the button for the thing at hand is called: by what it does now. ("Stop" would be taken for a brake.) */
+export const useWord = (label: string): string => (/\bagain\b/.test(label) ? 'Again' : label.startsWith('Stop') ? 'Cancel' : label);
 
 /** A text written for keys, for one who has none. */
 export function forThumbs(text: string, called: Called): string {
@@ -129,9 +137,41 @@ export function forThumbs(text: string, called: Called): string {
   return out.replace(/(\S+) ([←→↑↓])((?: \1 [←→↑↓])+)/g, (_, name: string, first: string, more: string) => `${name} ${first}${more.replaceAll(`${name} `, '')}`);
 }
 
-/** `first`: the control that has to be tapped before the one the text names is on the glass. */
-export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null): DockingCardView {
-  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${forThumbs(v.text, called)}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
+/**
+ * What a docking card says first to hands: a ship that rolls on, or would come to rest where it should not, is seen to before it closes
+ * in, and a twist that is begun is brought to its end. `ball`: the words of what rolls it.
+ */
+export function rollFirst(text: string, turn: Turn | null, ball: string): string {
+  if (!turn || !(turn.begun ? /^(Stop here and slide|Slide toward|Close in with|Lined up)\b/ : /^(Close in with|Lined up)\b/).test(text)) return text;
+  return turn.way !== 0 || turn.rolls ? `Roll with ${ball} until the roll reads zero.` : text;
+}
+
+/** Which way the control a docking card asks for is to go, forward and clockwise 1; 0: it does not say. `turn`: null for a port that does not look along the nose, which is what these ways are for. */
+export function dockingWay(text: string, turn: Turn | null): number {
+  if (!turn) return 0;
+  if (/\bRoll with\b/.test(text)) return turn.way;
+  if (/\bClose in with\b/.test(text)) return 1;
+  return /\b(Back off|slow down below [\d.]+ m\/s) with\b/.test(text) ? -1 : 0;
+}
+
+/** What a docking card asks, where the thumbs ask for a speed (dockHands.ts): a control is held, and the ship does the rest. */
+const HELD: readonly (readonly [RegExp, string])[] = [
+  [/^(?:Stop here and slide|Slide) toward the dot\b.*/, 'Hold the stick toward the dot. Let go when it is in the ring: the ship stops.'],
+  [/^Close in with (\w+)\b.*/, 'Hold $1 forward until the ships touch. The ship slows down by itself.'],
+  [/\bBack off with (\w+)\b.*/, 'Hold $1 back.'],
+];
+
+/** `first`: the control that has to be tapped before the one the text names is on the glass. `eased`: the thumbs ask for a speed. */
+export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, turn: Turn | null = null, eased = false): DockingCardView {
+  const way = dockingWay(v.text, turn);
+  if (turn?.rolls && way === 0 && /\bRoll with\b/.test(v.text)) first = null;
+  const text = (eased ? HELD : []).reduce((t, [from, to]) => t.replace(from, to), forThumbs(v.text, called))
+    .replace(/\bRoll with (\w+) ← → until\b.*/, (as, name: string) => {
+      if (way !== 0) return `Drag the ${name.toLowerCase()} ${way < 0 ? 'left' : 'right'} along the arrow. Hold on until you read "Let go".`;
+      return !turn?.rolls ? as : turn.held ? 'Let go now: the ship rolls on and stops by itself.' : 'The ship rolls on and stops by itself. Wait for it.';
+    })
+    .replace(/\bwith (\w+) ↑ ↓/, (as, name: string) => (way === 0 ? as : `with ${name} ${way < 0 ? '↓' : '↑'}`));
+  return { ...v, text: `${first === null ? '' : `Tap ${first} first. `}${text}`, action: v.action && { ...v.action, label: forThumbs(v.action.label, called) } };
 }
 
 /** `firstOf`: the control that has to be tapped before the one of this name is on the glass; null: it is there. */
@@ -140,7 +180,7 @@ export function cardForThumbs(v: GuideCardView, called: Called, firstOf: (cap: s
   const first = v.key ? firstOf(cap) : null;
   const way = ARROW.exec(cap)?.[0];
   const turns = way === '←' || way === '→';
-  const does = !way ? 'Tap' : v.key?.verb === 'Tap' ? 'Nudge' : v.key?.verb === 'Press' ? 'Pull' : turns && cap.startsWith('Ball') ? 'Twist' : 'Push';
+  const does = called.held.has(cap) ? 'Hold' : !way ? 'Tap' : v.key?.verb === 'Tap' ? 'Nudge' : v.key?.verb === 'Press' ? 'Pull' : turns && cap.startsWith('Ball') ? 'Twist' : 'Push';
   // (A control may be called by what is done with it.)
   const verb = cap.startsWith(`${does} `) ? 'Hold' : does;
   // (A card that asks for one of the holds means the hold, not the button that switches them all off.)

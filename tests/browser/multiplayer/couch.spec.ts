@@ -22,7 +22,7 @@ const now = (page: Page) =>
   page.evaluate((drive) => {
     const s = window.__test!.state()!;
     const station = s.viewer?.station ?? null;
-    return { at: station?.key.craft ?? null, drive: station?.controls.values[drive] ?? null, stands: s.viewer?.person?.mode === 'stand', view: window.__test!.camera!()?.mode ?? null };
+    return { at: station?.key.craft ?? null, drive: station?.controls.values[drive] ?? null, stands: s.viewer?.person?.mode === 'stand', speed: s.readouts.speedSurface, view: window.__test!.camera!()?.mode ?? null };
   }, DRIVE);
 /** The instruments of a place that is no ship, those of a ship, and what F does. */
 const reads = (page: Page) => page.locator('[data-testid="place-reads"]');
@@ -80,7 +80,11 @@ test('CLARA walks to a car, sits down at its wheel and gets out by keys, and the
   await settle(page, 12);
   await page.keyboard.down('KeyW');
   await expect.poll(async () => (await now(page)).drive, { timeout: 10_000, message: 'pressed anew it drives' }).toBeGreaterThan(100);
+  await expect.poll(async () => (await now(page)).speed, { timeout: 10_000, message: 'and off she goes' }).toBeGreaterThan(2);
   await page.keyboard.up('KeyW');
+  await page.keyboard.down('Space');
+  await expect(line(page)).not.toContainText('hold', { timeout: 20_000 });
+  await page.keyboard.up('Space');
 
   // And out, by the same key.
   await page.keyboard.press('KeyF');

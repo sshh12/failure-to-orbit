@@ -19,6 +19,8 @@ import type { Orbit } from '../orbit/kepler';
 /** Where the origin is: the centre of a body, or the point of a reference orbit about one (evaluated as the island evaluates it). */
 type Origin = { kind: 'body'; bodyId: string } | { kind: 'orbit'; bodyId: string; reference: ReferenceOrbit; orbit: Orbit };
 
+type Predicted = SimSnapshot['patches'];
+
 const sameOrigin = (a: Origin, b: Origin): boolean =>
   a.bodyId === b.bodyId && (a.kind === 'body' ? b.kind === 'body' : b.kind === 'orbit' && a.reference.tick === b.reference.tick && v3.dist(a.reference.r0, b.reference.r0) === 0 && v3.dist(a.reference.v0, b.reference.v0) === 0);
 
@@ -32,7 +34,7 @@ export class RenderRoot {
   private seenOrigin: Origin;
   /** The origin an event's ROOT position was produced about (the vessel package works in the frame of its island). */
   private readonly eventOrigin = new WeakMap<SimEvent, Origin>();
-  private shiftedPatches: { source: { current: Patch[]; planned: Patch[] }; origin: Origin; out: { current: Patch[]; planned: Patch[] } } | null = null;
+  private shiftedPatches: { source: Predicted; origin: Origin; out: Predicted } | null = null;
 
   constructor(
     private readonly frames: BodyFrames,
@@ -154,14 +156,14 @@ export class RenderRoot {
    * The predicted patches in the render root: `bodyPosAtEnd` is the position of the patch's body at the end
    * of the patch relative to where the frame's origin is then (zero for a patch about the origin body).
    */
-  patchesInFrame(patches: { current: Patch[]; planned: Patch[] }): { current: Patch[]; planned: Patch[] } {
+  patchesInFrame(patches: Predicted): Predicted {
     const o = this.origin;
-    if (o.kind === 'body' && o.bodyId === this.frames.system.rootId) return { current: patches.current, planned: patches.planned };
+    if (o.kind === 'body' && o.bodyId === this.frames.system.rootId) return { ...patches };
     const cache = this.shiftedPatches;
-    if (cache && cache.source === patches && sameOrigin(cache.origin, o)) return { current: cache.out.current, planned: cache.out.planned };
+    if (cache && cache.source === patches && sameOrigin(cache.origin, o)) return { ...cache.out };
     const move = (p: Patch): Patch => ({ ...p, bodyPosAtEnd: o.kind === 'body' && p.bodyId === o.bodyId ? v3.zero() : this.between({ kind: 'body', bodyId: p.bodyId }, o, p.tEnd).offset });
-    const out = { current: patches.current.map(move), planned: patches.planned.map(move) };
+    const out: Predicted = { current: patches.current.map(move), planned: patches.planned.map(move), ...(patches.kept && { kept: patches.kept.map(move) }) };
     this.shiftedPatches = { source: patches, origin: o, out };
-    return { current: out.current, planned: out.planned };
+    return { ...out };
   }
 }

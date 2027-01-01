@@ -40,6 +40,8 @@ export interface Profile {
   readonly groups: readonly string[];
   /** By channel: its group. */
   readonly groupOf: readonly number[];
+  /** The channel that is the way its instruments hold to; -1: none. */
+  readonly direction: number;
 }
 export type Profiles = ReadonlyMap<string, Profile>;
 
@@ -54,7 +56,7 @@ export function controlProfiles(defs: DefLibrary): Profiles {
     known = new Map(
       numberedProfiles(defs).map((def, number) => {
         const groups = [...new Set(def.channels.map((c) => c.group))];
-        return [def.id, { def, number, groups, groupOf: def.channels.map((c) => groups.indexOf(c.group)) }];
+        return [def.id, { def, number, groups, groupOf: def.channels.map((c) => groups.indexOf(c.group)), direction: def.channels.findIndex((c) => c.range === 'dir') }];
       }),
     );
     profilesOf.set(defs.controls, known);
@@ -348,14 +350,31 @@ export function showSwitches(vessel: Vessel, profiles: Profiles): void {
   }
 }
 
+/** The law of the station adds to what is asked, and answers at the control tick only. */
+function answersLater(s: StationRuntime, { def: { assist } }: Profile): boolean {
+  const law = assist && lawOf(assist.law);
+  return law !== null && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false);
+}
+
+/** Somebody holds a stick or a pedal off its rest where that is answered later. */
+export function awaitsLaw(vessel: Vessel, profiles: Profiles): boolean {
+  for (const part of vessel.parts) {
+    if (part.stations === undefined) continue;
+    for (const s of part.stations) {
+      const profile = s.manned || s.goal !== null ? profileAt(part, s.station, profiles) : null;
+      if (profile !== null && answersLater(s, profile) && profile.def.channels.some((c, i) => c.rest === 'spring' && c.by === undefined && s.controls.values[i] !== 0)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * What is asked is answered at once where the law adds nothing to it; elsewhere it is stepped at the control tick only. A switch of the
  * machine is never a law's: what a module listens to changes with it, or the module would set it back until then.
  */
 function answer(s: StationRuntime, profile: Profile): void {
-  const { assist, channels } = profile.def;
-  const law = assist && lawOf(assist.law);
-  const stepped = law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false);
+  const { channels } = profile.def;
+  const stepped = answersLater(s, profile);
   for (let i = 0; i < channels.length; i++) if (!stepped || channels[i]!.by === 'act') s.applied[i] = s.controls.values[i]!;
 }
 
@@ -385,7 +404,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
 }
 
 /** Its law flies the craft by itself: it remembers, and the station has no direction for the vessel's own attitude hold, which would add to it else. */
-const answersItself = ({ def }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0 && !def.channels.some((c) => c.range === 'dir');
+const answersItself = ({ def, direction }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0 && direction < 0;
 
 /** Where a channel of a craft stands at whose stations nobody is. */
 function restOf(vessel: Vessel, profiles: Profiles, craft: number, channel: string): number {

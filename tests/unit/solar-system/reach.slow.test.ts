@@ -121,7 +121,7 @@ describe('deltaVToOrbit', () => {
   });
 
   it('the Lambert window is within reach of Hohmann for Mars and Jupiter, and Mercury costs more than 12 km/s', () => {
-    const mars = deltaVToOrbit(w.defs, 'mars', { aerobrake: false });
+    const mars = deltaVToOrbit(w.defs, 'mars');
     const marsH = deltaVToOrbit(w.defs, 'mars', { method: 'hohmann', aerobrake: false });
     expect(mars.total / marsH.total).toBeGreaterThan(0.9);
     expect(mars.total / marsH.total).toBeLessThan(1.3);
@@ -131,7 +131,7 @@ describe('deltaVToOrbit', () => {
     expect(jup.aerobraked).toBe(false);
     expect(deltaVToOrbit(w.defs, 'mercury').total).toBeGreaterThan(11000);
     // aerobraking at Mars saves most of the capture
-    expect(deltaVToOrbit(w.defs, 'mars').total).toBeLessThan(mars.total - 500);
+    expect(deltaVToOrbit(w.defs, 'mars', { aerobrake: true }).total).toBeLessThan(mars.total - 500);
   });
 
   it('every body of the list has a finite profile; the table with and without a refuel point', () => {

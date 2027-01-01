@@ -6,7 +6,7 @@
  * The directory never steps anything. An island's host (a shard, or the in-process session) steps it and
  * REPORTS; the directory answers with effects: stamped inputs for the island, hand-overs, notices.
  */
-import type { PersonId } from '@/core/contracts/ids';
+import { WORLD_OWNER, type PersonId } from '@/core/contracts/ids';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
 import { admitUnder, beginClearing, refreshHold, releaseCopy, tickClaims, tickClearing } from './claims';
@@ -15,7 +15,7 @@ import type { PersonRec, UniverseCore } from './core';
 import { watchFate } from './fates';
 import { sameFoot, type Footing } from './footprint';
 import { sendHome } from './homecoming';
-import { hasCraft } from './kinds';
+import { hasCraft, isCraft } from './kinds';
 import { onClock } from './persons';
 import { sessionOf } from './principal';
 import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
@@ -318,9 +318,12 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   return true;
 }
 
-/** What is kept from when it was left counts from here: a piece that stayed beside its ship for hours does not go in the first sweep after it parts. */
+/**
+ * What is kept from when it was left counts from here: a piece that stayed beside its ship for hours does not go in the first sweep after it
+ * parts. A ship that somebody owns was left when its last pilot got up (`sessions.leaveSeat`): who walks past it, or a fall that ends, is no flight.
+ */
 function leftEveryIsland(u: UniverseCore, rec: VesselRec): void {
-  rec.expiryBaseWallMs = u.wall;
+  if (!rec.crafts.some((c) => c.ownerId !== null && c.ownerId !== WORLD_OWNER && isCraft(u, c))) rec.expiryBaseWallMs = u.wall;
 }
 
 /** A fragment (under `contact.fragmentMassLimit`, no command aboard) whose `contact.fragmentLifetime` of simulation is over at `tick`: its age counts from the tick its youngest craft became part of it (the separation that made it). */

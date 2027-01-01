@@ -109,6 +109,13 @@ export class Oneself {
     if (hands === null) this.zero = null;
   }
 
+  /** The hands are taken away: what springs back does, and every other lever stands where it was left. */
+  letGo(): void {
+    const { hands } = this;
+    const profile = hands && [...controlProfiles(this.h.defs).values()].find((p) => p.number === hands.profile);
+    if (profile) this.hands = { profile: hands.profile, values: hands.values.map((x, i) => (profile.def.channels[i]?.rest === 'spring' ? 0 : x)) };
+  }
+
   /** What the hands do at the place there is, and how it goes out; null: nothing was said for it. */
   handOf(place: Place): { station: number; controls: Controls; bytes: Uint8Array } | null {
     const { hands } = this;

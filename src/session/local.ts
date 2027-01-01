@@ -746,7 +746,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     // (A session without a seat has nothing to steer: it left its craft, or follows a piece nobody can be seated in.
     // Nor has one whose craft has not entered its island yet: the levers given meanwhile are dropped, `seatWaits`.)
     if (this.noSeat || this.seatWaits || this.sayHands()) return;
-    this.seat.setControls(inputs);
+    this.seat.setControls({ ...inputs, throttle: this.plan.leverAt(inputs.throttle, this.ut) });
   }
 
   /** What was last said with `setHands`. */
@@ -1091,6 +1091,10 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     // loop that never awaits passes its frames and the clock stands, as it does while the session is held.)
     if (!this.started || this.held) return;
     this.noticeLoss();
+    if (!this.noSeat && this.plan.cutIn(this.view.subject(), 0.5) !== null) {
+      this.plan.shutLever();
+      this.seat.setControls({ ...this.island.seatOf(PILOT_ACCOUNT)!.controls, throttle: 0 });
+    }
     const burnFrom = this.noSeat ? null : this.seat.beforeStep(this.tick % CONTROL_TICK_STEPS === 0);
     const ut0 = this.ut;
     const h = this.hostedIsland();

@@ -14,7 +14,7 @@ import { isCraft } from '../kinds';
 import type { PortVessel } from '../port';
 import { TPS, type VesselRec } from '../records';
 import { builtThing, isThing } from '../rosterKeeper';
-import { byId, type HostedIsland, type HostFate } from './api';
+import { byId, type HostedIsland, type HostFate, inIdOrder } from './api';
 import type { Away, Figures } from './documents';
 import { drain, farSaid, settle } from './effects';
 import { comesToCoast, lookOf, stillAt } from './neighbours';
@@ -353,7 +353,11 @@ export function reportFar(host: HostImpl, clockId: string, tick: number): void {
   const clock = host.u.clocks.get(clockId);
   if (!far || !clock) return;
   host.unwrittenFars.add(clockId);
-  for (const id of [...clock.vessels].sort(byId)) {
+  // (At most control ticks there is none, and nothing to put in order.)
+  let any = false;
+  for (const o of far.objects) if (host.u.vessels.get(o.vessel.id)?.status === 'reduced') any = true;
+  if (!any) return;
+  for (const id of inIdOrder(clock.vessels)) {
     const row = host.u.vessels.get(id);
     if (!row || row.status !== 'reduced') continue;
     const o = far.find(id);

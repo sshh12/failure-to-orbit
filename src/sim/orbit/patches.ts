@@ -22,7 +22,8 @@
  */
 import type { ManeuverNode, Marker, Patch, PatchEndReason } from '../../core/contracts/sim';
 import type { StateVector } from '../../core/contracts/simInternal';
-import { conicPosition } from '../../core/math/conic';
+import { apsisDatum } from '../../core/defs/heights';
+import { conicPosition, type ConicElements } from '../../core/math/conic';
 import { quat } from '../../core/math/quat';
 import { TWO_PI } from '../../core/math/scalar';
 import { v3, type Vec3 } from '../../core/math/vec3';
@@ -309,6 +310,21 @@ function runChain(
   return { items };
 }
 
+/** Where the conic `o` passes through the plane with the unit normal `normal` between two instants: AN and DN towards what moves in that plane. */
+export function planeMarkers(o: Orbit, tStart: number, tEnd: number, normal: Vec3): Marker[] {
+  const nodes = o.nearRadial ? null : nodesVersusPlane(o.conic, normal);
+  const out: Marker[] = [];
+  if (!nodes) return out;
+  for (const [kind, nu] of [
+    ['ascendingNode', nodes.nuAscending],
+    ['descendingNode', nodes.nuDescending],
+  ] as const) {
+    const ut = timeOfTrueAnomaly(o, nu, tStart - 1e-6);
+    if (ut !== null && ut <= tEnd) out.push({ kind, ut, bodyId: o.bodyId, r: conicPosition(o.conic, nu), value: nodes.relativeInclination });
+  }
+  return out;
+}
+
 function buildMarkers(
   system: BodySystem,
   o: Orbit,
@@ -343,31 +359,20 @@ function buildMarkers(
   if (targetId !== null && targetId !== bodyId) {
     const target = system.body(targetId);
     if (target.parentId === bodyId && target.ephemeris) {
-      const nodes = o.nearRadial ? null : nodesVersusPlane(c, target.ephemeris.normalAt(tStart));
-      if (nodes) {
-        for (const [kind, nu] of [
-          ['ascendingNode', nodes.nuAscending],
-          ['descendingNode', nodes.nuDescending],
-        ] as const) {
-          const tn = timeOfTrueAnomaly(o, nu, tStart - eps);
-          if (tn !== null && tn <= tEnd) markers.push({ kind, ut: tn, bodyId, r: conicPosition(c, nu), value: nodes.relativeInclination });
-        }
-      }
+      markers.push(...planeMarkers(o, tStart, tEnd, target.ephemeris.normalAt(tStart)));
       if (!(reason === 'soiEnter' && nextBodyId === targetId)) {
         for (const ca of closestApproaches(system, o, targetId, tStart, tEnd, opts.closestApproachSamples ?? 64, 2)) {
-          markers.push({ kind: 'closestApproach', ut: ca.t, bodyId, r: ca.r, value: ca.distance });
+          markers.push({ kind: 'closestApproach', ut: ca.t, bodyId, r: ca.r, value: ca.distance, otherBodyId: targetId, otherR: system.stateRelParent(targetId, ca.t).r });
         }
       }
     }
   }
 
   // maneuver node
-  if (mode === 'current') {
-    if (nextNode && nextNode.ut >= tStart && nextNode.ut <= tEnd) {
-      markers.push({ kind: 'maneuverNode', ut: nextNode.ut, bodyId, r: propagate(o, nextNode.ut).r, nodeId: nextNode.id });
-    }
-  } else if (reason === 'maneuver' && nextNode) {
-    markers.push({ kind: 'maneuverNode', ut: tEnd, bodyId, r: end.r, nodeId: nextNode.id });
+  if (nextNode && (mode === 'current' ? nextNode.ut >= tStart && nextNode.ut <= tEnd : reason === 'maneuver')) {
+    const ut = mode === 'current' ? nextNode.ut : tEnd;
+    const about = body.ephemeris ? { otherBodyId: bodyId, otherR: system.stateRelParent(bodyId, ut).r } : {};
+    markers.push({ kind: 'maneuverNode', ut, bodyId, r: mode === 'current' ? propagate(o, ut).r : end.r, nodeId: nextNode.id, ...about });
   }
 
   // end events
@@ -390,42 +395,83 @@ function buildMarkers(
       ...latLonOf(system, bodyId, end.r, tEnd),
     });
   }
-  // The same points as the altimeter will read them there (review 1, finding 4): beside
-  // every `altitude`, the altitude above the surface of reference under the point; beside the vacuum periapsis of
-  // an entry, the same above the surface under the periapsis.
+  // The same points as a pilot is shown them: beside every `altitude` what `markerAltitudeAsl` says of it; beside the vacuum
+  // periapsis of an entry, what the label of that periapsis would say.
   for (const m of markers) {
-    const asl = markerAltitudeAsl(system, m);
+    const asl = markerAltitudeAsl(system, m, c);
     if (asl !== undefined) m.altitudeAsl = asl;
-    if (m.vacuumPeriapsisAltitude !== undefined) m.vacuumPeriapsisAltitudeAsl = c.p / (1 + c.e) - surfaceRadiusInertial(system, bodyId, c.P) - (body.def.ocean ? body.def.ocean.seaLevel : 0);
+    if (m.vacuumPeriapsisAltitude !== undefined) m.vacuumPeriapsisAltitudeAsl = m.vacuumPeriapsisAltitude - orbitDatum(system, bodyId, c);
   }
   markers.sort((a, b) => a.ut - b.ut);
   return markers;
 }
 
+/** The level that the heights of both apsides of the orbit `c` count from, above the body's radius (src/core/defs/heights.ts). */
+export function orbitDatum(system: BodySystem, bodyId: string, c: ConicElements): number {
+  const { def, rotation } = system.body(bodyId);
+  return apsisDatum(def, c, rotation.kind === 'uniform' ? rotation.pole : { x: 0, y: 0, z: 1 });
+}
+
 /**
- * A marker's altitude as the altimeter will read it there (review 1, finding 4):
- * above the body's surface of reference under the marker's point (the spheroid of its shape; less the sea level
- * where the body has an ocean), where `Marker.altitude` is above the reference radius. Undefined for a marker
- * that states no altitude. An impact marker's `altitude` is the height of the ground it meets above the
- * reference radius: its altitude here is that ground's height above the surface of reference.
+ * The altitude of a marker of a path on the conic `c` as a pilot is shown it: of an apsis the height of an orbit (`orbitDatum`), of any
+ * other point what the altimeter will read there, above the body's surface of reference under it (the spheroid of its shape; less the
+ * sea level where the body has an ocean), where `Marker.altitude` is above the reference radius. Undefined for a marker that states no
+ * altitude. An impact marker's `altitude` is the height of the ground it meets above the reference radius: its altitude here is that
+ * ground's height above the surface of reference.
  */
-export function markerAltitudeAsl(system: BodySystem, m: Marker): number | undefined {
+export function markerAltitudeAsl(system: BodySystem, m: Marker, c: ConicElements): number | undefined {
   if (m.altitude === undefined) return undefined;
+  if (m.kind === 'apoapsis' || m.kind === 'periapsis') return m.altitude - orbitDatum(system, m.bodyId, c);
   const body = system.body(m.bodyId);
   const sea = body.def.ocean ? body.def.ocean.seaLevel : 0;
   // altitude - (surface - radius): the same bits as `altitude` on a body without a shape
   return m.altitude - (surfaceRadiusInertial(system, m.bodyId, m.r) - body.radius) - sea;
 }
 
+/** One coast alone, for whoever puts a path together out of coasts and burns that take their time (src/sim/nav/flightPath.ts); it reaches `node`, and marks it. */
+export function predictChain(system: BodySystem, state: TrajectoryState, ut: number, node: { id: string; ut: number } | null, opts: PredictOptions = {}): PatchWithOrbit[] {
+  return runChain(system, state, ut, node ? [{ ...node, dv: { prograde: 0, normal: 0, radial: 0 } }] : [], 'current', opts, undefined).items;
+}
+
 /**
- * The vacuum periapsis of a patch above the surface of reference under the periapsis point (the companion of
- * `Marker.vacuumPeriapsisAltitude`, which is above the reference radius), m.
+ * `items` up to `ut`, where an engine is lit: the last patch ends there with 'maneuver' and keeps the mark of the node it is lit for,
+ * which may lie beyond its end. A node inside a sphere that the craft enters only after the light keeps its place, and its directions,
+ * on a leg of its own without length.
  */
-export function vacuumPeriapsisAltitudeAsl(system: BodySystem, patch: Patch): number {
-  const c = patch.conic;
-  const body = system.body(patch.bodyId);
-  const sea = body.def.ocean ? body.def.ocean.seaLevel : 0;
-  return c.p / (1 + c.e) - surfaceRadiusInertial(system, patch.bodyId, c.P) - sea;
+export function chainUpTo(system: BodySystem, items: readonly PatchWithOrbit[], ut: number): PatchWithOrbit[] {
+  const out: PatchWithOrbit[] = [];
+  const isNode = (m: Marker): boolean => m.kind === 'maneuverNode';
+  const until = ({ patch, orbit }: PatchWithOrbit, tStart: number, tEnd: number, markers: Marker[]): PatchWithOrbit => {
+    const nuAt = (t: number): number => (orbit.radial ? Math.PI : unwrappedNuEnd(orbit, patch.tStart, patch.nuStart, t, propagate(orbit, t).r));
+    const cut: Patch = { ...patch, tStart, tEnd, nuStart: tStart === patch.tStart ? patch.nuStart : nuAt(tStart), nuEnd: nuAt(tEnd), endReason: 'maneuver', bodyPosAtEnd: system.stateRoot(patch.bodyId, tEnd).r, markers };
+    delete cut.nextBodyId;
+    if (tEnd > tStart && patch.endReason !== 'closed' && patch.endReason !== 'horizon' && patch.endReason !== 'maneuver') cut.wouldEnd = patch.tEnd;
+    return { patch: cut, orbit };
+  };
+  for (const [i, x] of items.entries()) {
+    const { patch } = x;
+    if (patch.tStart >= ut) break;
+    if (patch.tEnd < ut) {
+      out.push(x);
+      continue;
+    }
+    out.push(until(x, patch.tStart, ut, patch.markers.filter((m) => isNode(m) || (m.ut <= ut && m.ut !== patch.tEnd))));
+    for (const later of items.slice(i + 1)) {
+      const mark = later.patch.markers.find(isNode);
+      if (mark) out.push(until(later, mark.ut, mark.ut, [mark]));
+    }
+    break;
+  }
+  return out;
+}
+
+/** The end of a path at the very place: an engine that still ran has brought the craft into the air, or to the ground. */
+export function pathEnd(system: BodySystem, at: TrajectoryState, ut: number, endReason: 'atmosphere' | 'impact'): PatchWithOrbit {
+  const { bodyId, r, v } = at;
+  const orbit = makeOrbit(bodyId, system.body(bodyId).mu, r, v, ut);
+  const nu = orbit.radial ? Math.PI : Math.atan2(v3.dot(r, orbit.conic.Q), v3.dot(r, orbit.conic.P));
+  const markers = buildMarkers(system, orbit, ut, ut, endReason, undefined, { r, v }, null, 'current', undefined, null, {});
+  return { patch: { bodyId, conic: orbit.conic, tStart: ut, tEnd: ut, nuStart: nu, nuEnd: nu, endReason, bodyPosAtEnd: system.stateRoot(bodyId, ut).r, markers }, orbit };
 }
 
 /**

@@ -162,7 +162,7 @@ describe('the consumers the contract names ignore a vessel with presentation: tr
     const { base, withIt, camera } = await scene();
     const labels = new Proxy({}, { get: () => () => ({ label: [], details: [] }) }) as ConstructorParameters<typeof SceneBuilder>[1];
     const view = { ...camera, mode: 'map', kind: 'map' } as unknown as CameraState;
-    const build = (s: SimSnapshot, debrisOrbits: boolean) => new SceneBuilder(defs, labels).build(s, view, { width: 1280, height: 720, pxScale: 1 }, { atIntercept: false, debrisOrbits, highlightVesselId: null });
+    const build = (s: SimSnapshot, debrisOrbits: boolean) => new SceneBuilder(defs, labels).build(s, view, { width: 1280, height: 720, pxScale: 1 }, { debrisOrbits, highlightVesselId: null });
     const id = presentationVesselId(active(base).vehicleId);
     for (const debrisOrbits of [false, true]) {
       const alone = build(base, debrisOrbits);

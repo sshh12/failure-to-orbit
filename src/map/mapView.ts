@@ -45,12 +45,11 @@ export interface MapViewOptions {
 }
 
 export interface MapViewApi extends MapView {
-  /** Toggle: draw encounter patches around their body's position at intercept (a ghost of the body where it stands then relative to the body the vessel comes from). */
-  setDrawAtIntercept(on: boolean): void;
-  readonly drawAtIntercept: boolean;
   /** Toggle: draw every debris orbit (default off: debris are dots, the hovered one shows its orbit). */
   setDebrisOrbits(on: boolean): void;
   readonly debrisOrbits: boolean;
+  /** The pilot's crews and crewmates (account and crew ids): their ships keep their orbits in the picture, as the pilot's own do. */
+  setCompany(ids: ReadonlySet<string>): void;
   /**
    * Screen areas (CSS px of the canvas) that other UI covers, e.g. the HUD panels. Map labels, the node panel
    * and tooltips keep clear of them. Call again whenever the HUD layout changes; [] clears them.
@@ -103,7 +102,9 @@ export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOpt
 
   const hasDom = typeof document !== 'undefined';
   const root = opts.uiRoot ?? (hasDom ? document.body : null);
-  const panel = root ? new NodePanel(controller, root, opts.uiRoot === undefined) : null;
+  const finger = hasDom && window.matchMedia?.('(pointer: coarse)').matches === true;
+  controller.setFinger(finger);
+  const panel = root ? new NodePanel(controller, root, opts.uiRoot === undefined, finger) : null;
 
   const feature: RenderFeature = {
     id: 'map',
@@ -155,14 +156,11 @@ export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOpt
     },
     update: (snapshot, camera, commands, pointer, displaySize) => controller.update(snapshot, camera, commands, pointer, displaySize),
     describe: () => controller.describe(),
-    setDrawAtIntercept: (on) => controller.setDrawAtIntercept(on),
-    get drawAtIntercept() {
-      return controller.drawAtIntercept;
-    },
     setDebrisOrbits: (on) => controller.setDebrisOrbits(on),
     get debrisOrbits() {
       return controller.debrisOrbitsShown;
     },
+    setCompany: (ids) => controller.setCompany(ids),
     setObstacles: (rects) => controller.setObstacles(rects),
     get isActive() {
       return controller.isActive;

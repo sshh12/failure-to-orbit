@@ -219,7 +219,6 @@ export function createPictures(o: PicturesOptions): Pictures {
     for (let i = 0; i < Math.min(a.displayCount, b.displayCount); i++) b.setPage(i, a.page(i));
     const before = from.features.map;
     const map = to.features.map;
-    map.setDrawAtIntercept(before.drawAtIntercept);
     map.setDebrisOrbits(before.debrisOrbits);
     if (before.selectedNodeId !== null) map.selectNode(before.selectedNodeId);
   };

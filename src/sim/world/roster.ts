@@ -243,10 +243,10 @@ export class WorldRoster {
   }
 
   private onStand(e: RosterEntry, carrier: string, craft: string, spot: string): Home {
-    const { part, stand } = standOf(this.defs.vehicles[this.entry(carrier).vehicle]!, this.defs.parts, spot)!;
     const key = `${e.id}/${spot}/${craft}`;
     const known = this.fixed.get(key);
     if (known) return known;
+    const { part, stand } = standOf(this.defs.vehicles[this.entry(carrier).vehicle]!, this.defs.parts, spot)!;
     const own = this.build(this.entry(carrier).vehicle);
     const upright = quat.rotateInv(own.parts.get(part)!.q, own.onTail ? v3.unitY() : v3.unitZ());
     const axis = stand.axis!;

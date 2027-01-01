@@ -47,7 +47,8 @@ export const ringPieces: readonly PieceDef[] = [
       };
       b.begin(true, 'ring');
       const back: P2 = [inner, -depth];
-      const outside: P2[] = [back, [R - lip, -depth], [R, -depth + lip], [R, -lip], [R - lip, 0]];
+      // (Its broken edges are seen from near by alone.)
+      const outside: P2[] = ctx.level === 0 ? [back, [R - lip, -depth], [R, -depth + lip], [R, -lip], [R - lip, 0]] : [back, [R, -depth], [R, 0]];
       const inside: P2[] = walled ? [] : [[inner, -step], back];
       if (ctx.level < 2) {
         turn('body', [...outside, [r1, 0], [r1, -step / 2]]);
@@ -56,7 +57,7 @@ export const ringPieces: readonly PieceDef[] = [
         turn('mark', [[r2, -step], [r3, -step]]);
         if (!walled) turn('body', [[r3, -step], ...inside]);
       } else {
-        turn('body', [back, [R, -depth], [R, 0], [r1, 0]]);
+        turn('body', [...outside, [r1, 0]]);
         turn('mark', [[r1, 0], [r3, -step]]);
         if (!walled) turn('body', [[r3, -step], ...inside]);
       }

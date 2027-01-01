@@ -56,6 +56,7 @@ function eventKeys(s: SimSnapshot): string[] {
  * left out of the hashed blocks, so the recording stands and every member it holds is still compared to the bit.
  * The added members have their own tests (tests/unit/solar-system/oblateAltitudes.test.ts: on the bodies of these
  * scenarios, which have no shape, each equals its reference-radius twin to the bit).
+ * So is where the body of a planned burn is then, which only a body that goes round another has (tests/unit/map-view/onePath.test.ts).
  */
 function recordedReadouts(r: SimSnapshot['readouts']): unknown {
   const { apoapsisAltitudeAsl: _a, periapsisAltitudeAsl: _p, ...recorded } = r;
@@ -67,7 +68,9 @@ function recordedPatches(p: SimSnapshot['patches']): unknown {
       ...patch,
       markers: patch.markers.map((m) => {
         const { altitudeAsl: _a, vacuumPeriapsisAltitudeAsl: _v, ...recorded } = m;
-        return recorded;
+        if (m.kind !== 'maneuverNode') return recorded;
+        const { otherBodyId: _b, otherR: _r, ...burn } = recorded;
+        return burn;
       }),
     }));
   return { ...p, current: list(p.current), planned: list(p.planned) };

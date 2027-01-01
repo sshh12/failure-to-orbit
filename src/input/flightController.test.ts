@@ -57,8 +57,10 @@ describe('flight controller', () => {
     expect(snap.warp.index).toBe(2);
     press('warpStop');
     expect(snap.warp.index).toBe(0);
-    press('sas:maneuver');
-    expect(messages.some((m) => /maneuver/i.test(m))).toBe(true);
+    const { sasMode } = snap.readouts;
+    press('sas:maneuver', 'sas:target', 'sas:portAlign');
+    expect(messages).toEqual(expect.arrayContaining(['This hold needs a planned burn.', 'This hold needs a ship as the target.', 'This hold needs a docking port as the target.']));
+    expect(snap.readouts.sasMode).toBe(sasMode);
   });
 
   it('slower and stop are said at 1x too: they take back a warp that another pilot was asked for', () => {

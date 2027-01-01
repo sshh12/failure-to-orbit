@@ -45,6 +45,10 @@ const NO_MAP: MapUpdateResult = { consumed: false };
 const LEVER_PRESSES: readonly ButtonAction[] = ['throttleFull', 'throttleCut'];
 /** A second press of Use this soon after the place changed was still meant for the first one, ms. */
 const SETTLED = 250;
+/** A second tap on the button for the thing at hand, this soon after one that has changed what it says, does not mean that, ms. */
+const HURRIED = 600;
+/** What the button is called where a port is to be opened. */
+const OPENS = 'Dock';
 
 /** What a press of Use does now: the key, its line on the HUD and the control on the glass all go by this. */
 export interface UseNow {
@@ -54,6 +58,8 @@ export interface UseNow {
   hold: number;
   /** Something here is waiting for it. */
   wanted: boolean;
+  /** What a card calls it, for the button on the glass; null: it is there to use something. */
+  says: string | null;
   press(): void;
 }
 
@@ -73,6 +79,8 @@ export interface Embodiment extends GamePart {
   readonly seat: Seat | null;
   /** What Use does there; null before the first frame. */
   readonly use: UseNow | null;
+  /** The docking card's own button. */
+  pressCard(): void;
   /** A pilot of the page has the ship: the autopilot, a goal's, the test's. */
   readonly planned: boolean;
   /** Before the frame's keys are read: the place they are for. */
@@ -108,7 +116,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const inShared = (): boolean => sim.active !== home;
   const pilotFlies = (): boolean => g.goalDesk?.pilot.engaged ?? false;
 
-  const loss = new FlightLossWatch();
+  const loss = new FlightLossWatch(defs.bodies);
   const controller = createFlightController({ notify: (m) => g.notify(m) });
   const assist = createFlightAssist({ defs, session: sim, names, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores, goals: goalAssist(g) });
   const friends = createFriends({
@@ -159,7 +167,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
   // The chase rig frames its subject in the rectangle the HUD's panels leave clear: the whole picture while it is hidden.
   const chase = createChaseRig({ defs, terrain, freeArea: () => g.hud?.hud.freeArea() ?? null });
   const cockpit = createCockpitRig({ defs });
-  const map = createMapRig({ defs });
+  const map = createMapRig({ defs, aspect: () => canvas.clientWidth / Math.max(1, canvas.clientHeight) });
   const air: AirOfBody = (body, height) => atmosphereAt(body, height).pressure;
   const views = createViewManager([chase, cockpit, createPortRig({ defs }), createStationRig({ defs }), createWalkRig({ defs }), createFollowRig({ defs }), map], { defs, terrain, air, initialMode: settings.view });
   /** What the pointer did in the map in this frame. */
@@ -175,17 +183,28 @@ export function createEmbodiment(g: GameScene): Embodiment {
   let left = NaN;
   const planned = (): boolean => (assist.autopilot?.on ?? false) || pilotFlies();
 
+  /** When the frame began, ms. */
+  let clock = 0;
+  /** What a tap on the button for the thing at hand, wherever that button is, was for last. */
+  let tapped = { what: '', at: -Infinity };
+  const isMeant = (what: string): boolean => {
+    if (what !== tapped.what && clock - tapped.at < HURRIED) return false;
+    tapped = { what, at: clock };
+    return true;
+  };
+
   /** Use: what a card asks for, else what the place offers (sit, get up, open, take), else the next couch of a cabin one looks out of. */
   const useAt = ({ kind }: Seat, s: SimSnapshot): UseNow => {
     const flies = kind === 'craft';
-    const silent = (press: () => void, wanted = true): UseNow => ({ line: null, hold: 0, wanted, press });
+    const silent = (press: () => void, wanted = true, says: string | null = null): UseNow => ({ line: null, hold: 0, wanted, says, press });
     const port = flies ? g.goalDesk?.goals?.port : null;
-    if (port) return silent(() => controller.report('Opening the port', sim.commands.armPort?.(partKey(port.craft, port.part), true) ?? { ok: false }));
-    if (flies && docking.card?.action) return silent(() => docking.press());
+    if (port) return silent(() => controller.report('Opening the port', sim.commands.armPort?.(partKey(port.craft, port.part), true) ?? { ok: false }), true, OPENS);
+    const action = flies ? docking.card?.action : null;
+    if (action) return silent(() => docking.press(), true, action.label);
     const offer = s.viewer?.offers[0];
     if (offer) {
       const { say, label, blocked, hold, key, verb, item } = offer;
-      return { line: { text: `${say} ${label}`.trim(), blocked }, hold, wanted: true, press: () => (blocked ? g.notify(blocked, 'caution') : controller.report(say, sim.act('use', { kind: 'use', key, verb, item }))) };
+      return { line: { text: `${say} ${label}`.trim(), blocked }, hold, wanted: true, says: null, press: () => (blocked ? g.notify(blocked, 'caution') : controller.report(say, sim.act('use', { kind: 'use', key, verb, item }))) };
     }
     if (flies && views.mode === 'cockpit')
       return silent(() => {
@@ -288,6 +307,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
     get use() {
       return seat && useAt(seat, g.snapshot());
     },
+    pressCard() {
+      const action = docking.card?.action;
+      if (action && isMeant(action.label)) docking.press();
+    },
     get planned() {
       return planned();
     },
@@ -297,6 +320,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
       return views.update(s, NEUTRAL_CAMERA_INPUT, 0);
     },
     take(now) {
+      clock = now;
       const s = g.snapshot();
       const afoot = s.viewer?.person != null && s.viewer.station === null;
       // (On foot the mouse turns the body: who has the map before them stands still and works that.)
@@ -316,9 +340,15 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const { ui, hands: h } = f.input;
       if (h.mode !== '') handsOf = seat?.place.number ?? 0;
       if (f.inMenu) return;
-      if (ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
+      if (ui.has('ui:resetCamera')) {
+        if (views.mode === 'chase') chase.resetView();
+        else if (views.mode === 'map') map.resetView();
+      }
       // (A second press that comes as the place changes was still meant for the last one.)
-      if (ui.has('ui:use') && seat && f.now - seatedAt >= SETTLED) useAt(seat, s).press();
+      if (ui.has('ui:use') && seat && f.now - seatedAt >= SETTLED) {
+        const use = useAt(seat, s);
+        if (h.device !== 'touch' || isMeant(use.says ?? use.line?.text ?? '')) use.press();
+      }
       if (seat?.kind === 'station' || seat?.kind === 'body') {
         if (ui.has('ui:autopilot')) g.notify('There is no autopilot for this yet.', 'info');
       } else if (h.device !== 'keys' && h.page.includes('mode.next') && h.mode === seat?.place.scheme.modes[0]?.id && !s.readouts.rcsEnabled) {
@@ -335,7 +365,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const onMap = !f.inMenu && camera?.kind === 'map';
       features?.map.setActive(onMap);
       pointed = onMap && features ? features.map.update(s, camera, sim.commands, keys.pointer, [canvas.clientWidth, canvas.clientHeight]) : NO_MAP;
-      if (onMap && g.frames % OBSTACLE_INTERVAL === 0) features?.map.setObstacles(g.hud?.obstacles() ?? []);
+      if (onMap && g.frames % OBSTACLE_INTERVAL === 0) {
+        features?.map.setObstacles(g.hud?.obstacles() ?? []);
+        features?.map.setCompany(new Set((sim.active.stores?.crews?.get()?.mine ?? []).flatMap((c) => [c.id, ...Object.keys(c.members)])));
+      }
       g.timings.mark('map');
       // The hands (and the test API's held axes) unless the scripted pilot flies; nothing while paused.
       if (camera && !g.paused && !f.held && !pilotFlies() && !f.inMenu) {
@@ -391,6 +424,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     },
     frame(f) {
       const s = g.snapshot();
+      if (s.readouts.leverClosed) controller.setThrottle(0);
       // (The guide and the autopilot are for ships: there is none for a wheel, or for two feet.)
       assist.update(s, f.realDt, !f.inMenu && !pilotFlies() && seat?.kind !== 'station' && seat?.kind !== 'body');
       friends.update(s, f.now / 1000, !f.inMenu);

@@ -14,6 +14,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { comStateOf, decodeIsland, type Island } from '@/sim/island';
+import { holdHere } from '@/sim/support/hold';
 import { controls, input, islandAt, loadLibrary, orbiter, PILOT, setup, TICK0, type Setup } from './helpers';
 
 describe('inputs and seats', () => {
@@ -111,6 +112,32 @@ describe('inputs and seats', () => {
     expect(v3.angle(nose(), v3.neg(v3.normalize(island.stateOf('alpha')!.v))) / DEG).toBeLessThan(1);
     expect(island.mustIntegrate()).toBe(false);
     expect(island.member('alpha')!.orbit).toEqual(orbit);
+  });
+
+  it.each(['held by its clamps', 'coasting'])('a throttle moved on a ship %s stands where the hand left it, though the last sample comes late, and the ship rests again', (where) => {
+    const island = islandAt(s, 'earth');
+    // (No stage is fired: none of its engines burns.)
+    const ship = orbiter(s.defs, 'alpha', 0, mu, leo);
+    if (where !== 'coasting') ship.hold = holdHere('clamps');
+    island.add(ship, { pilot: PILOT, attended: true });
+    island.settle('alpha');
+    const lever = (tick: number, throttle: number): boolean => island.applyInput(input(tick, { kind: 'controls', vesselId: 'alpha', controls: controls({ throttle }), sasHold: null })).accepted;
+    const shown = (): number => island.member('alpha')!.vessel.throttle;
+    const atRest = (): void => {
+      for (let guard = 0; guard < 20 && island.mustIntegrate(); guard++) island.step();
+      expect(island.mustIntegrate()).toBe(false);
+    };
+    atRest();
+    // Two samples of one tick, the second behind the step that took the first; then one that is long past.
+    const at = island.tick + 2;
+    expect(lever(at, 0.5)).toBe(true);
+    while (island.tick <= at) island.step();
+    expect(shown()).toBeCloseTo(0.5, 3);
+    for (const [late, throttle] of [[1, 1], [40, 0.25], [40, 0]] as const) {
+      expect(lever(island.tick - late, throttle)).toBe(true);
+      atRest();
+      expect(shown()).toBeCloseTo(throttle, 3);
+    }
   });
 
   it('inputs of one tick are applied by (account, sequence), whichever arrived first, and the queue is hashed in that order', () => {

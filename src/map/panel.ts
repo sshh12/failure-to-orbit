@@ -13,7 +13,7 @@
  * window-level key bindings never see them.
  */
 import type { DvComponent, MapController, PanelField, PanelState } from './controller';
-import { formatDurationField, formatUtDate, parseDuration, parseNumber, parseUtDate } from './format';
+import { formatClock, formatDurationField, formatSpan, formatTimeTo, formatUtDate, parseDuration, parseNumber, parseUtDate } from './format';
 import { HUD, MAP_FONT_FAMILY } from './theme';
 
 /** Axis glyphs of the gizmo handles (gpu/shaders.ts shapes 14-19) as inline SVG, 14 px. */
@@ -67,10 +67,52 @@ const STYLE_UI = `
 .fto-map-panel .hdr button { flex: 0 0 22px; font-size: 14px; }
 .fto-map-panel .btns { display: grid; grid-template-columns: 1fr 1fr 34px; gap: 5px; margin-top: 8px; }
 .fto-map-panel .btns [data-action="delete"] { color: ${HUD.warning}; }
+.fto-map-panel .cuts { width: 100%; margin-top: 6px; padding: 0 8px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.fto-map-panel .cuts i { flex: none; width: 9px; height: 9px; border: 1px solid ${HUD.label}; border-radius: 2px; }
+.fto-map-panel .cuts[aria-pressed="true"] i { background: ${HUD.accent}; border-color: ${HUD.accent}; }
+.fto-map-panel .cuts.waits[aria-pressed="true"] i { background: none; border-color: ${HUD.warning}; }
+.fto-map-panel .told { height: 32px; margin-bottom: 5px; line-height: 16px; text-align: center; white-space: pre; font-size: 12px; }
 .fto-map-panel svg { width: 14px; height: 14px; }
-.fto-map-panel .hint { margin-top: 6px; font-size: 10px; line-height: 1.35; font-weight: 500; letter-spacing: 0.04em; color: ${HUD.dim}; text-align: center; }
 `;
 const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))');
+
+/**
+ * For a finger: every part 44 px or more, the panel at the left edge under the hold and the autopilot, which stay in reach over the map,
+ * and only what a finger can use: five rows and two lines of text, as many as a phone on its side has room for (it scrolls where there is less).
+ * With a third line, which says which burn of several it is, the rows stand closer.
+ * The name of each field stands in the field. Another burn is chosen on the map, or by the one button for it that is there when there are several.
+ */
+const STYLE_FINGER = `
+.fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 54px); left: calc(var(--safe-left, 0px) + 6px) !important; top: var(--top) !important; width: 232px; padding: 6px;
+  max-height: calc(100% - var(--top) - var(--safe-bottom, 0px) - 6px); overflow-y: auto; touch-action: pan-y;
+  display: grid; grid-template: auto auto / 44px 1fr 44px; grid-auto-rows: 44px; gap: 4px; }
+@media (orientation: portrait) { .fto-map-panel.finger { --top: calc(var(--safe-top, 0px) + 106px); } }
+.fto-map-panel.finger .hdr, .fto-map-panel.finger .row, .fto-map-panel.finger .btns { display: contents; }
+.fto-map-panel.finger .tot, .fto-map-panel.finger .sep, .fto-map-panel.finger .at, .fto-map-panel.finger .u { display: none; }
+.fto-map-panel.finger button, .fto-map-panel.finger .row button { width: 100%; height: 44px; font-size: 12px; border-radius: 6px; }
+.fto-map-panel.finger .hdr .cap { grid-area: 1 / 1 / 2 / 4; text-align: center; font-size: 12px; }
+.fto-map-panel.finger:not(.many, .astray) .hdr .cap { display: none; }
+.fto-map-panel.finger:is(.many, .astray) { row-gap: 2px; padding-block: 4px; }
+.fto-map-panel.finger .told { grid-area: 2 / 1 / 3 / 4; margin: 0; }
+.fto-map-panel.finger [data-action="previous"], .fto-map-panel.finger:not(.many) [data-action="next"] { display: none; }
+.fto-map-panel.finger [data-action="next"] { grid-column: 1; grid-row: 7; font-size: 22px; }
+.fto-map-panel.finger .row button svg, .fto-map-panel.finger .btns button svg { width: 22px; height: 22px; }
+.fto-map-panel.finger .row input { grid-column: 2; height: 44px; padding: 14px 8px 0; font-size: 16px; border-radius: 6px; }
+.fto-map-panel.finger .row .cap { grid-column: 2; align-self: start; padding: 5px 8px 0; font-size: 10px; pointer-events: none; z-index: 1; }
+.fto-map-panel.finger .pro > * { grid-row: 3; } .fto-map-panel.finger .nrm > * { grid-row: 4; } .fto-map-panel.finger .rad > * { grid-row: 5; } .fto-map-panel.finger .in > * { grid-row: 6; }
+.fto-map-panel.finger [data-nudge$=":-1"], .fto-map-panel.finger [data-action="minusOrbit"] { grid-column: 1; }
+.fto-map-panel.finger [data-nudge$=":1"], .fto-map-panel.finger [data-action="plusOrbit"] { grid-column: 3; }
+.fto-map-panel.finger [data-action$="Orbit"] { grid-row: 6; }
+.fto-map-panel.finger [data-action$="Orbit"] svg { display: none; }
+.fto-map-panel.finger .cuts { grid-column: 1 / 3; grid-row: 7; margin: 0; }
+.fto-map-panel.finger.many .cuts { grid-column: 2; }
+.fto-map-panel.finger [data-action="delete"] { grid-column: 3; grid-row: 7; }
+.fto-map-panel[hidden] { display: none; }
+`;
+/** A nudge button that is held goes on: after so long, so often, and after so many ten times as far. */
+const HOLD_MS = 400;
+const HOLD_EVERY_MS = 100;
+const HOLD_COARSE_AFTER = 10;
 
 const FIELDS: readonly PanelField[] = ['prograde', 'normal', 'radial', 'total', 'ut', 'timeTo'];
 
@@ -84,64 +126,86 @@ const parseField = (field: PanelField, text: string): number => {
   return parseNumber(text, 'm/s');
 };
 
+/** What a burn asks of the pilot and what comes of it: the field below it states the middle of the burn, and the engine is lit before that. */
+const toldOf = ({ astray, starts, lasts, after }: PanelState): string => {
+  if (astray) return '';
+  const long = lasts === null ? '' : lasts < 10 ? `${lasts.toFixed(1)} s` : formatClock(lasts);
+  const engine = starts === null || lasts === null ? '' : starts >= 0 ? `Engine on ${formatTimeTo(starts)}, for ${long}` : `Engine on now, ${long} to go`;
+  return [engine, after ? `Then ${formatSpan(after.low, after.high, after.about)} high` : ''].filter(Boolean).join('\n');
+};
+
 export class NodePanel {
   readonly element: HTMLDivElement;
   private readonly inputs: Record<PanelField, HTMLInputElement>;
   private readonly title: HTMLSpanElement;
-  private readonly buttons: Record<'plusOrbit' | 'minusOrbit' | 'delete' | 'next' | 'previous', HTMLButtonElement>;
+  private readonly cutsText: HTMLSpanElement;
+  private readonly told: HTMLDivElement;
+  private readonly buttons: Record<'plusOrbit' | 'minusOrbit' | 'delete' | 'next' | 'previous' | 'cuts', HTMLButtonElement>;
   /** Per field: the text that stands for the node's current value (last shown, or last applied by typing). */
   private readonly committed = new Map<PanelField, string>();
   private visible = false;
   private nodeId: string | null = null;
   /** Interface scale the panel is laid out at (--mu). */
   private scale = 1;
+  /** The page has another size since the panel said where it is. */
+  private moved = false;
+  private readonly onResize = (): void => void (this.moved = true);
+  private readonly onLetGo = (): void => {
+    const { activeElement } = this.element.ownerDocument;
+    if (activeElement instanceof HTMLButtonElement && this.element.contains(activeElement)) activeElement.blur();
+  };
 
   constructor(
     private readonly controller: MapController,
     root: HTMLElement,
     fixed: boolean,
+    private readonly finger = false,
   ) {
     const doc = root.ownerDocument;
     if (!doc.getElementById('fto-map-panel-style')) {
       const st = doc.createElement('style');
       st.id = 'fto-map-panel-style';
-      st.textContent = STYLE;
+      st.textContent = STYLE + STYLE_FINGER;
       doc.head.appendChild(st);
     }
     const el = doc.createElement('div');
-    el.className = 'fto-map-panel';
+    el.className = finger ? 'fto-map-panel finger' : 'fto-map-panel';
     el.dataset['mapPanel'] = '1';
     el.style.position = fixed ? 'fixed' : 'absolute';
-    el.style.display = 'none';
+    el.hidden = true;
     const input = (field: PanelField, title: string, cls = ''): string =>
-      `<input data-field="${field}"${cls ? ` class="${cls}"` : ''} inputmode="decimal" spellcheck="false" autocomplete="off" title="${title}">`;
+      `<input data-field="${field}"${cls ? ` class="${cls}"` : ''} inputmode="${finger ? 'text' : 'decimal'}" enterkeyhint="done" spellcheck="false" autocomplete="off" title="${title}">`;
     const axisRow = (cls: string, comp: DvComponent, caption: string, minus: string, plus: string): string =>
       `<div class="row ${cls}"><span class="cap k">${caption}</span>` +
       `<button data-nudge="${comp}:-1" title="${caption}: -1 m/s (Shift 0.1, Ctrl 10)">${svg(minus)}</button>` +
       `${input(comp, `${caption} delta-v, m/s`)}` +
       `<button data-nudge="${comp}:1" title="${caption}: +1 m/s (Shift 0.1, Ctrl 10)">${svg(plus)}</button><span class="u">m/s</span></div>`;
     el.innerHTML = `
-      <div class="hdr"><button data-action="previous" title="Previous node">&lsaquo;</button><span class="cap">Maneuver <span class="title"></span></span><button data-action="next" title="Next node">&rsaquo;</button></div>
+      <div class="hdr"><button data-action="previous" title="Previous node">&lsaquo;</button><span class="cap" title="Drag a handle on the map, or turn the wheel over it (0.1 m/s). Shift: fine, Ctrl: coarse">Maneuver <span class="title"></span></span><button data-action="next" title="Next node">&rsaquo;</button></div>
+      <div class="told"></div>
       ${axisRow('pro', 'prograde', 'Prograde', 'retrograde', 'prograde')}
       ${axisRow('nrm', 'normal', 'Normal', 'antinormal', 'normal')}
       ${axisRow('rad', 'radial', 'Radial', 'radialIn', 'radialOut')}
       <div class="row tot"><span class="cap">Total Δv</span>${input('total', 'Total delta-v, m/s: rescales the burn, keeping its direction', 'span3')}<span class="u">m/s</span></div>
       <div class="sep"></div>
-      <div class="row time"><span class="cap">In</span>${input('timeTo', 'Time to the node: T− 1:02:03, 1h 02m 03s, 90 (seconds)', 'span4')}</div>
-      <div class="row time"><span class="cap">UT</span>${input('ut', 'Node time (UTC): 2028-03-03 20:26:40', 'span3')}<span class="u">UTC</span></div>
-      <div class="btns"><button data-action="minusOrbit" title="One orbit earlier">${ICONS.minusOrbit}<span>&minus;1 orbit</span></button><button data-action="plusOrbit" title="One orbit later"><span>+1 orbit</span>${ICONS.plusOrbit}</button><button data-action="delete" title="Delete node">${ICONS.delete}</button></div>
-      <div class="hint">Drag a handle &middot; Wheel 0.1 m/s<br>Shift fine &middot; Ctrl coarse</div>`;
+      <div class="row time in"><span class="cap">Middle</span>${input('timeTo', 'Time to the middle of the burn: T− 1:02:03, 1h 02m 03s, 90 (seconds)', 'span4')}</div>
+      <div class="row time at"><span class="cap">UT</span>${input('ut', 'Node time (UTC): 2028-03-03 20:26:40', 'span3')}<span class="u">UTC</span></div>
+      <button class="cuts" data-action="cuts" title="With the hold on the maneuver, the engine is cut when the burn is done. Move the throttle to do it yourself"><i></i><span></span></button>
+      <div class="btns"><button data-action="minusOrbit" title="One orbit earlier">${ICONS.minusOrbit}<span>&minus;1 orbit</span></button><button data-action="plusOrbit" title="One orbit later"><span>+1 orbit</span>${ICONS.plusOrbit}</button><button data-action="delete" title="Delete node">${ICONS.delete}</button></div>`;
     root.appendChild(el);
     this.element = el;
     const q = <T extends Element>(sel: string): T => el.querySelector(sel) as T;
     this.inputs = Object.fromEntries(FIELDS.map((f) => [f, q<HTMLInputElement>(`input[data-field="${f}"]`)])) as Record<PanelField, HTMLInputElement>;
     this.title = q('.title');
+    this.cutsText = q('.cuts span');
+    this.told = q('.told');
     this.buttons = {
       plusOrbit: q('button[data-action="plusOrbit"]'),
       minusOrbit: q('button[data-action="minusOrbit"]'),
       delete: q('button[data-action="delete"]'),
       next: q('button[data-action="next"]'),
       previous: q('button[data-action="previous"]'),
+      cuts: q('button[data-action="cuts"]'),
     };
     for (const [name, b] of Object.entries(this.buttons)) {
       b.addEventListener('click', (e) => {
@@ -152,10 +216,25 @@ export class NodePanel {
     }
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-nudge]')) {
       const [comp, sign] = b.dataset['nudge']!.split(':') as [DvComponent, string];
+      const nudge = (factor: number): boolean => this.controller.panelNudge(comp, sign === '1' ? 1 : -1, factor);
+      const factorOf = (e: MouseEvent): number => (e.shiftKey ? 0.1 : e.ctrlKey ? 10 : 1);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let n = 0;
+      const again = (factor: number): void => {
+        if (nudge(n++ < HOLD_COARSE_AFTER ? factor : 10 * factor)) timer = setTimeout(again, HOLD_EVERY_MS, factor);
+      };
+      b.addEventListener('pointerdown', (e) => {
+        n = 0;
+        clearTimeout(timer);
+        if (e.button === 0) timer = setTimeout(again, HOLD_MS, factorOf(e));
+      });
+      for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) b.addEventListener(type, () => clearTimeout(timer));
       b.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.controller.panelNudge(comp, sign === '1' ? 1 : -1, e.shiftKey ? 0.1 : e.ctrlKey ? 10 : 1);
+        // (What a held button did is done.)
+        if (n === 0) nudge(factorOf(e));
+        n = 0;
       });
     }
     for (const field of FIELDS) {
@@ -166,10 +245,17 @@ export class NodePanel {
         const text = input.value.trim();
         if (text === this.committed.get(field)) return;
         const value = parseField(field, text);
-        if (Number.isFinite(value) && this.controller.panelSetValue(field, value)) this.committed.set(field, text);
+        if (Number.isFinite(value) && this.nodeId !== null && this.controller.panelSetValue(this.nodeId, field, value)) this.committed.set(field, text);
         else input.value = this.committed.get(field) ?? '';
       };
       input.addEventListener('change', apply);
+      // What is typed into a field that was just pressed takes the place of what stood there; a second press sets the caret.
+      let fresh = false;
+      input.addEventListener('focus', () => void (fresh = true));
+      input.addEventListener('click', () => {
+        if (fresh && input.selectionStart === input.selectionEnd) input.select();
+        fresh = false;
+      });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           apply();
@@ -181,10 +267,12 @@ export class NodePanel {
         }
       });
     }
-    // (A pressed button would keep the keys and the camera from the flight until something else is pressed.)
+    // (A pressed button would keep the keys and the camera from the flight until something else is pressed. It may be let go beside it.)
     el.addEventListener('click', (e) => {
       if (e.detail > 0 && e.target instanceof Element && e.target.closest('button')) (doc.activeElement as HTMLElement | null)?.blur();
     }, true);
+    doc.addEventListener('pointerup', this.onLetGo, true);
+    doc.addEventListener('pointercancel', this.onLetGo, true);
     // Typing must not reach the flight key bindings; pointer events must not reach the scene.
     for (const type of ['keydown', 'keyup', 'keypress'] as const) el.addEventListener(type, (e) => e.stopPropagation());
     el.addEventListener('pointerenter', () => this.controller.setPanelHover(true));
@@ -194,13 +282,14 @@ export class NodePanel {
       queueMicrotask(() => this.controller.setPanelFocus(el.contains(doc.activeElement)));
     });
     el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    doc.defaultView?.addEventListener('resize', this.onResize);
   }
 
   /** Mirror the controller's panel state into the DOM (the field being edited is left alone). */
   sync(st: PanelState | null): void {
     if (!st) {
       if (this.visible) {
-        this.element.style.display = 'none';
+        this.element.hidden = true;
         this.visible = false;
         this.controller.setPanelHover(false);
         if (this.element.contains(this.element.ownerDocument.activeElement)) (this.element.ownerDocument.activeElement as HTMLElement).blur();
@@ -209,36 +298,52 @@ export class NodePanel {
       return;
     }
     if (this.nodeId !== st.nodeId) {
+      // (What is typed belongs to the node it was typed for: the field is left, and applies it, before the panel turns to the next.)
+      const { activeElement } = this.element.ownerDocument;
+      if (activeElement && this.element.contains(activeElement)) (activeElement as HTMLElement).blur();
       this.nodeId = st.nodeId;
       this.committed.clear();
     }
     this.element.style.left = `${Math.round(st.x)}px`;
     this.element.style.top = `${Math.round(st.y)}px`;
-    this.setText(this.title, `Node ${st.index + 1} / ${st.count}`);
+    this.element.classList.toggle('many', st.count > 1);
+    this.setText(this.title, st.astray ? 'off the path' : `Node ${st.index + 1} / ${st.count}`);
     this.setField('prograde', st.dv.prograde.toFixed(1));
     this.setField('normal', st.dv.normal.toFixed(1));
     this.setField('radial', st.dv.radial.toFixed(1));
     this.setField('total', st.total.toFixed(1));
     this.setField('ut', formatUtDate(st.ut));
-    this.setField('timeTo', formatDurationField(st.timeTo));
-    this.buttons.plusOrbit.disabled = st.period === null;
+    // (Tenths are for the wheel and the keys.)
+    this.setField('timeTo', this.finger ? formatDurationField(st.timeTo).replace(/\.\d$/, '') : formatDurationField(st.timeTo));
+    this.buttons.plusOrbit.disabled = !st.canPlusOrbit;
     this.buttons.minusOrbit.disabled = !st.canMinusOrbit;
     this.buttons.next.disabled = st.count < 2;
     this.buttons.previous.disabled = st.count < 2;
+    this.buttons.cuts.style.visibility = st.cuts === null ? 'hidden' : '';
+    this.buttons.cuts.setAttribute('aria-pressed', String(st.cuts === true));
+    this.buttons.cuts.classList.toggle('waits', !st.held);
+    this.setText(this.cutsText, st.cuts !== true ? 'Cut at the end is off' : st.held ? 'Engine cuts at the end' : `No cut yet: ${this.finger ? 'turn Hold to Node' : 'set SAS to Maneuver'}`);
+    this.element.classList.toggle('astray', st.astray);
+    this.setText(this.told, toldOf(st));
     const rescaled = st.scale !== this.scale;
     if (rescaled) {
       this.scale = st.scale;
       this.element.style.setProperty('--mu', `${st.scale}px`);
     }
-    if (!this.visible || rescaled) {
-      this.element.style.display = 'block';
+    if (!this.visible || rescaled || this.moved) {
+      this.moved = false;
+      this.element.hidden = false;
       this.visible = true;
       // Its real size (CSS px), for the placement and for keeping map labels out from under it.
-      this.controller.setPanelSize(this.element.offsetWidth, this.element.offsetHeight);
+      this.controller.setPanelSize(this.element.offsetWidth, this.element.offsetHeight, this.finger ? { x: this.element.offsetLeft, y: this.element.offsetTop } : null);
     }
   }
 
   dispose(): void {
+    const doc = this.element.ownerDocument;
+    doc.removeEventListener('pointerup', this.onLetGo, true);
+    doc.removeEventListener('pointercancel', this.onLetGo, true);
+    doc.defaultView?.removeEventListener('resize', this.onResize);
     this.element.remove();
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { middle, Player } from './player';
+import { GLASS, middle, Player, REACH } from './player';
 
 /** Seeded, so that a trembling thumb trembles the same way in every run. */
 function trembling(seed: number): () => number {
@@ -162,6 +162,21 @@ describe('two thumbs on a phone', () => {
     expect(p.fired()).toEqual([]);
   });
 
+  it('one finger that taps clicks on what lies there; two that tap together, and one the system takes away, do not', () => {
+    const p = new Player('touch').go('rocket');
+    const [here, there] = [{ x: 450, y: 130 }, { x: 520, y: 130 }];
+    p.finger(1, here).wait(0.05).lift(1).wait(1 / 60);
+    expect(p.frame.pointer).toMatchObject({ x: 450, y: 130, released: true });
+    p.wait(1).finger(1, here).wait(0.02).finger(2, there).wait(0.05).lift(1).wait(1 / 60);
+    expect(p.frame.pointer.released).toBe(false);
+    p.lift(2).wait(1 / 60);
+    expect(p.frame.pointer.released).toBe(false);
+    p.wait(1).finger(1, here).wait(0.05);
+    p.touch.lose(1);
+    p.wait(1 / 60);
+    expect(p.frame.pointer.released).toBe(false);
+  });
+
   it('two fingers: a tap changes the view, a pinch the distance, a twist on the ball rolls', () => {
     const p = new Player('touch').go('rocket');
     p.finger(1, { x: 450, y: 130 }).finger(2, { x: 520, y: 130 }).wait(0.1).lift(1).lift(2).wait(0.05);
@@ -189,6 +204,37 @@ describe('two thumbs on a phone', () => {
     expect(p.value('drive')).toBe(-1);
     p.lift(2).wait(0.1);
     expect(p.value('drive')).toBeGreaterThan(0.5);
+  });
+});
+
+describe('a lever that springs back', () => {
+  const { x, y } = middle('lever');
+
+  it('is pushed by where the thumb comes down, for its ends say what they do, and rests at the middle', () => {
+    const p = new Player('touch').go('jeep');
+    p.finger(1, { x, y: y + REACH }).wait(0.1);
+    expect(p.value('drive')).toBe(-1);
+    p.drag(1, 0, REACH).wait(0.1);
+    expect(p.value('drive')).toBe(0);
+    p.drag(1, 0, REACH / 2).wait(0.1);
+    expect(p.value('drive')).toBeCloseTo(0.43, 1);
+    p.lift(1).wait(0.1);
+    expect(p.value('drive')).toBe(0);
+  });
+
+  it('pushes nothing by lying elsewhere all at once under the thumb, nor for who has just sat down with the thumb on it', () => {
+    const p = new Player('touch').go('jeep');
+    p.finger(1, 'lever').wait(0.1);
+    p.touch.layout(GLASS.width, GLASS.height, [{ slot: 'lever', kind: 'springLever', x, y: y - 60, w: 56, h: 212, reach: REACH }]);
+    p.wait(0.1);
+    expect(p.value('drive')).toBe(0);
+    p.drag(1, 0, 90).wait(0.1);
+    expect(p.value('drive')).toBeGreaterThan(0.5);
+
+    p.go('jeep').wait(0.1);
+    expect(p.value('drive')).toBe(0);
+    p.lift(1).finger(1, { x, y: y - REACH }).wait(0.1);
+    expect(p.value('drive')).toBe(1);
   });
 });
 
@@ -693,6 +739,22 @@ describe('acts', () => {
     expect(p.fired()).toEqual([]);
     p.tapKey('Backspace');
     expect(p.fired()).toEqual(['abort']);
+  });
+
+  it('a short press of what must be held is told as the first of two, however short it was', () => {
+    const p = new Player('touch').go('rocket', { has: new Set(['abortable']) }).wait(1.1);
+    p.finger(1, 'd').lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual(['abort', []]);
+    p.wait(1 / 60);
+    expect(p.frame.armed).toBeNull();
+    p.finger(1, 'd').lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual([null, ['abort']]);
+    // Both between two frames: it is done, and there is nothing to tell.
+    p.wait(5).finger(1, 'd').lift(1).finger(1, 'd').lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual([null, ['abort']]);
+    // Slid off, the press is taken back.
+    p.wait(5).finger(1, 'd').wait(0.1).drag(1, 0, 90).lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual([null, []]);
   });
 
   it('B on the pad cuts the engine; held it aborts, and cutting twice does not', () => {

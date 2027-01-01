@@ -86,9 +86,9 @@ export interface Marker {
   /** Altitude above the reference radius, m (apsides, impact, entry). */
   altitude?: number;
   /**
-   * The same point above the body's SURFACE OF REFERENCE under it (the convention of `Readouts.altitudeAsl`: the
-   * spheroid of `BodyDef.shape` at that latitude, less the sea level where the body has an ocean), m: on every
-   * marker that states `altitude`, and equal to it on a body without a shape. THE MAP'S LABELS SHOW THIS ONE.
+   * The height a pilot is shown, m: on every marker that states `altitude`, and equal to it on a body without a shape. Of an apsis,
+   * the height of an orbit (src/core/defs/heights.ts); else that above the body's SURFACE OF REFERENCE under the point (the
+   * convention of `Readouts.altitudeAsl`: the spheroid of `BodyDef.shape` at that latitude, less the sea level).
    */
   altitudeAsl?: number;
   /** Kind-specific number: relative inclination (rad) for AN/DN, separation (m) for closestApproach, speed for entry. */
@@ -96,7 +96,7 @@ export interface Marker {
   /** For atmosphereEntry: flight-path angle (rad, negative = descending) and vacuum periapsis altitude (m). */
   flightPathAngle?: number;
   vacuumPeriapsisAltitude?: number;
-  /** For atmosphereEntry: the vacuum periapsis above the surface of reference under the periapsis point (the convention of `altitudeAsl`), m. THE MAP SHOWS THIS ONE. */
+  /** For atmosphereEntry: the vacuum periapsis as the height of an orbit (the convention of an apsis' `altitudeAsl`), m. THE MAP SHOWS THIS ONE. */
   vacuumPeriapsisAltitudeAsl?: number;
   /**
    * For impact and atmosphereEntry (optional on apsides): planetocentric latitude and east longitude (rad)
@@ -106,11 +106,16 @@ export interface Marker {
   latitude?: number;
   longitude?: number;
   nodeId?: string;
+  /** For the maneuverNode of an `OrderedBurn`: whose it is (`value`: its size, m/s). */
+  by?: string;
   /**
    * For targetApproach (v2): the targeted vessel, the body whose BCI frame its position is in (the pair may
    * straddle a sphere-of-influence boundary) and that position at `ut`; `value` is the separation, m, and
    * `relSpeed` the relative speed there, m/s. `onForecast` is true when the target's position lies on its
    * forecast (after its head) and not on committed history.
+   *
+   * For closestApproach: the targeted body, and where its centre is at `ut` in the frame of `r`. For maneuverNode at a body that goes
+   * round another: that body itself, and where it is then about the other.
    */
   otherVesselId?: string;
   otherBodyId?: string;
@@ -138,10 +143,14 @@ export interface Patch {
   nuStart: number;
   nuEnd: number;
   endReason: PatchEndReason;
+  /** On a patch that a burn cuts short: when the coast would end by itself, in another sphere, the air or the ground, UT. */
+  wouldEnd?: number;
   /** Body entered/returned to when endReason is soiEnter / soiExit. */
   nextBodyId?: string;
   /** Set on patches downstream of a maneuver node (drawn dashed). */
   afterNodeId?: string;
+  /** On the first patch behind a node whose push takes its time: the stretch under power that ends where the patch begins. */
+  burn?: BurnArc;
   /**
    * ROOT-frame position of `bodyId` at tEnd (lets the map draw encounters "at intercept").
    *
@@ -157,11 +166,36 @@ export interface Patch {
   markers: Marker[];
 }
 
+/** A stretch of a planned path that is flown under power: from the light of the engine until its thrust is gone. */
+export interface BurnArc {
+  nodeId: string;
+  bodyId: string;
+  tStart: number;
+  tEnd: number;
+  /** The way, in time order, BCI of `bodyId`: the first point is where the engine is lit, the last where the patch behind it begins. */
+  points: { ut: number; r: Vec3 }[];
+}
+
 export interface ManeuverNode {
   id: string;
   ut: number;
   /** m/s in the node frame: prograde = v/|v|, normal = (r x v)/|r x v|, radial = prograde x normal (outward). */
   dv: { prograde: number; normal: number; radial: number };
+}
+
+/**
+ * A burn that somebody else flies for the pilot: a goal of the autopilot. It bends the planned path as a node does, the map writes
+ * `by` beside it, and nobody edits it.
+ */
+export interface OrderedBurn {
+  id: string;
+  /** The middle of its push. */
+  ut: number;
+  /** Which way and how much: inertial axes (those of `Patch.conic`), m/s. */
+  dv: Vec3;
+  done: boolean;
+  /** Whose it is, as the map says it. */
+  by: string;
 }
 
 /** Burn bookkeeping for the next node (information only). */
@@ -176,6 +210,10 @@ export interface NodeBurnInfo {
   timeToBurnStart: number | null;
   timeToNode: number;
   insufficientDeltaV: boolean;
+  /** The engine is cut at the end of this burn, without the pilot (`NodeEdit.cuts`). */
+  cuts?: boolean;
+  /** It waits, with the engine out, until the craft has turned to what is left. */
+  turns?: boolean;
 }
 
 // ----------------------------------------------------------------------------------------------- vessels
@@ -538,13 +576,11 @@ export interface Readouts {
   apoapsisAltitude: number;
   periapsisAltitude: number;
   /**
-   * The same two apsides as the altimeter will read them there: above the body's SURFACE OF REFERENCE under the
-   * apsis point (the spheroid of `BodyDef.shape` at that latitude, less the sea level where the body has an
-   * ocean), the convention of `altitudeAsl`, of the atmosphere and of the floor. Equal to the two fields above
-   * on a body without a shape and without a sea level other than 0; on an oblate body they differ by the bulge
-   * (an equatorial circle 774 km above Jupiter's 1-bar level reads 2,355 km above the reference radius). THE HUD
-   * AND THE MAP SHOW THESE; pilots and planners keep reading the reference-radius pair
-   * (review 1 of solar-system-sim, finding 4).
+   * The same two apsides as a pilot is shown them, on the HUD and on the map alike (src/core/defs/heights.ts): the lowest
+   * that the altimeter reads anywhere along the orbit, and the highest point counted from the same level. Equal to the two
+   * fields above on a body without a shape and without a sea level other than 0; on an oblate body they differ by the
+   * bulge (an equatorial circle 774 km above Jupiter's 1-bar level reads 2,355 km above the reference radius). Pilots and
+   * planners read the reference-radius pair.
    */
   apoapsisAltitudeAsl: number;
   periapsisAltitudeAsl: number;
@@ -602,6 +638,8 @@ export interface Readouts {
   /** Launch-window helper while landed on the root body with a target set. */
   launchWindow: { timeToPlaneCrossing: number; launchAzimuthDeg: number } | null;
   nodeBurn: NodeBurnInfo | null;
+  /** The plan has closed the lever for the pilot and opens it no more by itself: the lever in the hand goes down with it, so that the next pull opens it. */
+  leverClosed?: true;
   /** Lift direction label for lifting capsules in atmosphere. */
   liftVectorUp: boolean | null;
   /** Tilt of the nose from local vertical, rad (landing). */
@@ -982,13 +1020,15 @@ export interface SimSnapshot {
   staging: { nextStage: number; stages: StageInfo[]; lockout: boolean };
   /**
    * Predicted trajectory of the active vessel. `current` ignores maneuver nodes. `planned` is empty without
-   * a node; otherwise it STARTS AT the first future node: `planned[0].tStart = nodes[0].ut`, from the state
-   * on the current trajectory at that time plus the node's delta-v, and every planned patch carries
-   * `afterNodeId` (the latest node applied before it). The arc from now to the first node is not repeated
-   * in `planned`: it is the part of `current` before `nodes[0].ut`. A planned patch that runs into a later
-   * node ends there with endReason 'maneuver'.
+   * a node; otherwise it is what the craft does from the first node on, flown with the engines it has: it STARTS
+   * WHERE THE THRUST OF THAT BURN ENDS (`planned[0].burn` is the way there; without an engine the push comes at once,
+   * at the node), and every planned patch carries `afterNodeId` (the latest node applied before it). The arc from
+   * now to the light of the engine is not repeated in `planned`: it is the part of `current` before it. A planned
+   * patch that runs into a later node ends with endReason 'maneuver' where the engine is lit for that one.
+   * While a burn is flown `planned` is where the rest of it takes the craft FROM WHERE IT IS NOW, and `kept` is
+   * the plan as it stood when the burn came near (absent at any other time): how far the two are apart is how well it is flown.
    */
-  patches: { current: Patch[]; planned: Patch[] };
+  patches: { current: Patch[]; planned: Patch[]; kept?: Patch[] };
   nodes: ManeuverNode[];
   /** Events since the previous snapshot() call, in time order. */
   events: SimEvent[];
