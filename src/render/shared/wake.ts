@@ -130,6 +130,8 @@ export interface HullPose {
   /** Speed with which it pushes water aside, m/s. */
   through: number;
   ut: number;
+  /** Where its origin was before and which way it pointed, the latest first, where that is known. */
+  came?: () => readonly { at: Vec3; ahead: Vec3; ut: number }[];
 }
 
 /** What went through the water at one moment: both ends of the hull, and the speed of the one that leaves the track. */
@@ -264,6 +266,17 @@ export class Track {
    * quarter of a circle, paler towards its end.
    */
   private before(p: TrackPoint, velocity: Vec3, pose: HullPose, length: number): TrackPoint[] {
+    const { stern, bow } = this.outline;
+    const [tail, nose] = length < 0 ? [bow, stern] : [stern, bow];
+    const told: TrackPoint[] = [];
+    let last = p;
+    for (const c of pose.came?.() ?? []) {
+      const at = v3.addScaled(c.at, c.ahead, tail);
+      const way = v3.dist(at, last.at);
+      if (c.ut >= last.ut || way < 1) continue;
+      told.push((last = { at, lead: v3.addScaled(c.at, c.ahead, nose), speed: way / (last.ut - c.ut), ut: c.ut, come: last.come - way / this.streak, left: 1 }));
+    }
+    if (told.length > 0) return told;
     if (p.speed < UNDER_WAY) return [p];
     const w = pose.turning;
     const e1 = v3.scale(velocity, 1 / p.speed);
@@ -471,8 +484,8 @@ class Line {
       const a = tx[i]! * dy - ty[i]! * dx;
       const b = tx[i + 1]! * dy - ty[i + 1]! * dx;
       const room = 0.9 * (dx * dx + dy * dy);
-      const left = Math.max(0, -a) + Math.max(0, b);
-      const right = Math.max(0, a) + Math.max(0, -b);
+      const left = Math.max(0, b - a);
+      const right = Math.max(0, a - b);
       for (const k of [i, i + 1]) {
         if (left > 0) port[k] = Math.min(port[k]!, room / left);
         if (right > 0) starboard[k] = Math.min(starboard[k]!, room / right);

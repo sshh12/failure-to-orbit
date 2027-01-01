@@ -82,6 +82,8 @@ export interface OceanFrameData {
   vessels: readonly OceanVesselZone[];
   /** Something in the air may throw its shadow on the sea far from every craft in the water. */
   aloft: boolean;
+  /** A hull's image in the water is made of four mirrored rays instead of seven. */
+  fewRays: boolean;
   ripples: readonly OceanRippleSource[];
   ripple: { k: number; lifetime: number; groupSpeed: number; omega: number };
   /** Ring-wave height at the hull's radius as a fraction of that radius; lifetime (s) and spread (hull radii) of an impact's foam. */
@@ -147,7 +149,7 @@ export function packOceanUniforms(d: OceanFrameData, f: Float32Array, u: Uint32A
   u[o] = d.swell.count;
   u[o + 1] = Math.min(d.vessels.length, MAX_VESSELS);
   u[o + 2] = Math.min(d.ripples.length, MAX_RIPPLES);
-  u[o + 3] = ((d.debugView & 15) << 8) | ((d.layerMask & 31) << 16) | (d.aloft ? 2 : 0) | (d.wakes.arms ? 1 : 0);
+  u[o + 3] = ((d.debugView & 15) << 8) | ((d.layerMask & 31) << 16) | (d.fewRays ? 4 : 0) | (d.aloft ? 2 : 0) | (d.wakes.arms ? 1 : 0);
   o += 4;
   WAKE_STACKS.forEach((levels, s) => {
     const stack = d.wakes.stacks[s];

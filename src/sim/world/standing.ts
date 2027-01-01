@@ -35,6 +35,9 @@ const GROUND = 30;
 const AGAIN = 20;
 /** What a page is ahead of the server by is given up, or taken up again, by this share of the time that passes: no ship jumps. */
 const EASE = 0.1;
+/** The way a ship has come is told so far back and in such steps, s: as long as her wake can be seen. */
+const CAME = 900;
+const CAME_STEP = 10;
 /** What somebody has taken stands where it stood until it is here as the vessel it is now, whose parts may have to be told first, for this long at most, s. */
 const TAKEN = 2;
 
@@ -64,12 +67,16 @@ interface Look {
   crafts: Map<string, (Placed & { parts: readonly PartSnapshot[] }) | null>;
 }
 
+type Way = NonNullable<StandingSnapshot['sails']>['came'];
+
 const NOTHING: readonly StandingSnapshot[] = [];
 
 const lately = (then: number | undefined, now: number, seconds: number): boolean => then !== undefined && Math.abs(now - then) < seconds * TICKS_PER_SECOND;
 
 export class Standing {
   private readonly roster: WorldRoster;
+  /** The ways ships have come, and when that was looked up. */
+  private readonly ways = new Map<string, { tick: number; came: Way }>();
   private readonly kinds = new Map<string, Kind>();
   private readonly outOfSight = new Map<string, OutOfSight>();
   /** The body whose ground is nearest to the eye: what stands on the ground of another cannot be seen, and its ground may not be there to be asked. */
@@ -164,12 +171,26 @@ export class Standing {
           continue;
         }
         this.outOfSight.delete(key);
-        if (at) out.push({ craft, settlement: null, vehicleId: e.vehicle, body: at.body, poseRoot: { p: at.p, q: at.q }, radius: kind.radius, parts: kind.parts, channels: {}, revision: 0 });
+        if (at) out.push({ craft, settlement: null, vehicleId: e.vehicle, body: at.body, poseRoot: { p: at.p, q: at.q }, radius: kind.radius, parts: kind.parts, channels: {}, revision: 0, ...('route' in e.home ? { sails: { ut: tick / TICKS_PER_SECOND, came: this.wayOf(e.id, k, tick) } } : {}) });
         else if (!lately(this.noGround.get(key), tick, AGAIN) && (!due || distance < due.distance)) due = { entry: e.id, k, body: ground!.body, dir: ground!.dir, distance };
       }
     }
     if (due && !this.asking) this.ask(due.entry, due.k, due.body, due.dir, tick);
     return out;
+  }
+
+  /** The way a ship on her route has come. */
+  private wayOf(entry: string, k: number, tick: number): Way {
+    const key = `${entry}/${k}`;
+    let way = this.ways.get(key);
+    if (!way || !lately(way.tick, tick, AGAIN)) {
+      const came = Array.from({ length: CAME / CAME_STEP }, (_, i) => tick - i * CAME_STEP * TICKS_PER_SECOND).flatMap((then) => {
+        const at = this.roster.homeInBody(entry, k, then);
+        return at ? [{ ...at, ut: then / TICKS_PER_SECOND }] : [];
+      });
+      this.ways.set(key, (way = { tick, came }));
+    }
+    return way.came;
   }
 
   /** Whether a thing is where it belongs: at home, or taken a moment ago and not here yet as the vessel it is now. */
