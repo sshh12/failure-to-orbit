@@ -75,6 +75,8 @@ export interface PictureWork {
     compilations(): { pending: number; total: number };
     pendingCompilations(): number;
     compilingOnly(which: (label: string) => boolean): boolean;
+    /** Shader source goes to the card in portions, one a `turn`; null: all of it at once. The lite renderer has little of it. */
+    paceBy?(turn: (() => Promise<void>) | null): void;
   };
   quality: { params(id: string, declaration: NonNullable<RenderFeature['quality']>): unknown };
 }

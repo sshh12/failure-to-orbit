@@ -253,6 +253,8 @@ export function createPictures(o: PicturesOptions): Pictures {
       stage = await makeStage(module, from.gpu);
       goesOnWith(mine);
       step('made');
+      const { shaders } = stage.picture.work;
+      shaders.paceBy?.(nextTurn);
       stage.furnish(scene!);
       for (const f of stage.features.list) {
         await still(stage.add(f));
@@ -288,6 +290,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       await still(nextFrame());
       await still(nextFrame());
       now = stage;
+      shaders.paceBy?.(null);
       deps.arrivals.nextPicture(stage.features, true);
       other = { stage: from, part: 'goes' };
       easing = { ev: from.picture.renderer.exposureInfo().ev100, left: EXPOSURE_S };
