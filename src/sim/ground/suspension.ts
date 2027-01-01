@@ -1,7 +1,7 @@
 /** The strut of a wheel: a spring and a damper in line with the tyre's own give, between the chassis and the ground. */
 import type { WheelDef } from '@/core/contracts/machines';
 
-export type StrutDef = Pick<WheelDef, 'spring' | 'stroke' | 'compress' | 'rebound' | 'antiRoll'>;
+export type StrutDef = Pick<WheelDef, 'spring' | 'stroke' | 'compress' | 'rebound' | 'preload' | 'antiRoll'>;
 
 /** What the strut still gives past its end, over what it would without one. */
 const BUMP = 0.1;
@@ -16,7 +16,7 @@ const BUMP = 0.1;
  */
 export function strutTravel(strut: StrutDef, tyreStiffness: number, overlap: number, was: number, pairWas: number, h: number): number {
   const bar = strut.antiRoll ?? 0;
-  const t = balance(strut, strut.spring + bar + tyreStiffness, tyreStiffness * overlap + bar * pairWas, was, h);
+  const t = balance(strut, strut.spring + bar + tyreStiffness, tyreStiffness * overlap + bar * pairWas - (strut.preload ?? 0), was, h);
   return Math.max(0, t > strut.stroke ? strut.stroke + BUMP * (t - strut.stroke) : t);
 }
 

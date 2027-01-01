@@ -188,9 +188,9 @@ function shareBrakes(f: WheelsRef): void {
   const { travel } = f.state;
   let all = 0;
   for (let i = 0; i < list.length; i++) {
-    const { spring, antiRoll = 0, brake } = list[i]!;
+    const { spring, preload = 0, antiRoll = 0, brake } = list[i]!;
     const lean = f.pair[i]! < 0 ? 0 : travel[i]! - travel[f.pair[i]!]!;
-    f.eased[i] = brake > 0 && f.aid ? Math.max(0, spring * travel[i]! + antiRoll * lean) : 0;
+    f.eased[i] = brake > 0 && f.aid ? Math.max(0, (travel[i]! > 0 ? preload : 0) + spring * travel[i]! + antiRoll * lean) : 0;
     all += f.eased[i]!;
   }
   for (let i = 0; i < list.length; i++) f.eased[i] = all > 0 && list[i]!.brake > 0 ? Math.min(1, ((f.eased[i]! / all) * f.brakes) / list[i]!.brake) : 1;

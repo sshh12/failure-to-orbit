@@ -15,11 +15,13 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, utOfTick } from '@/sim/clock';
 import type { IslandImpl } from '@/sim/island/island';
 import { level } from '@/sim/island/jacks';
-import { driveAt, driveFor, drivesOf, driveState } from '@/sim/modules/drive';
+import { jointAt, partMotion } from '@/sim/island/joints';
+import { channelsOf } from '@/sim/modules';
+import { driveAt, driveFor, drivesOf, driveState, sendDrive } from '@/sim/modules/drive';
 import { type AppliedOp, createIsland, decodeIsland, decodeIslandInput, encodeIslandInput, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
 import { encodePerson } from '@/sim/person/codec';
 import { holdHere } from '@/sim/support/hold';
-import { encodeVessel, type Vessel } from '@/sim/vessel';
+import { assembleVessel, encodeVessel, type Vessel } from '@/sim/vessel';
 import { buildLaunch } from '@/sim/vessel/assemble';
 import { nameOfPart, seededCraftIds } from '@/sim/vessel/ids';
 import { parkedOf, vesselOf } from '@/universe/documents';
@@ -233,6 +235,29 @@ const press = (pair: Pair, account: string): InputReceipt => {
 
 /** So far down the floor of the lift, half a metre thick, meets the roof of a jeep that stands under it, m. */
 const MET = 11 - 1.2 - 0.5;
+
+describe('whoever stands on a part that moves', () => {
+  it.each(['fleet-carrier', 'carrier-jet'])('of the %s is where that is drawn, and nobody works out the rest of it for them', async (id) => {
+    const p = assembleVessel(await loadLibrary(), id).parts[0]!;
+    // All that can move is half way to its other end, each at a time of its own.
+    for (const [i, d] of drivesOf(p.def).entries()) {
+      const [low, high] = d.hung.range ?? [0, 1];
+      const from = driveAt(d, driveState(p, d), TICK0).q;
+      sendDrive(d, driveState(p, d), high - from > from - low ? high : low, TICK0 - 30 * i);
+    }
+    const own = { p: p.pos, q: p.rot };
+    const states = p.modules;
+    for (const j of p.def.form!.joints) {
+      const drawn = jointAt(p, own, j.id, channelsOf(p, TICK0 + 60));
+      const asked = new Set<string>();
+      p.modules = new Proxy(states, { get: (t, k, r) => (typeof k === 'string' && /^\d+$/.test(k) && asked.add(k), Reflect.get(t, k, r) as unknown) });
+      const stands = partMotion(p, j.id, TICK0 + 60, 1);
+      p.modules = states;
+      expect([stands.p, stands.q], j.id).toEqual([drawn.p, drawn.q]);
+      expect(asked.size, j.id).toBeLessThan(states.length / 2);
+    }
+  });
+});
 
 describe('a lift', () => {
   it('takes two sleeping jets down eleven metres and up again, asleep all the way, on the page as on the server', () => {

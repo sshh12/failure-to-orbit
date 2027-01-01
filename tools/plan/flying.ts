@@ -62,7 +62,6 @@ export class Flight {
   readonly events: SimEvent[] = [];
   /** Everything that was asked, for a second island that is to be asked the same. */
   readonly asked: IslandInput[] = [];
-  readonly #levers: Record<string, number> = {};
   readonly #start: Vec3;
   readonly #body: { radius: number; spin: Vec3 };
   readonly #from: number;
@@ -114,7 +113,6 @@ export class Flight {
     for (const [name, value] of Object.entries(start.levers ?? {})) {
       const i = this.channel(name);
       station.controls.values[i] = station.applied[i] = stepsOf(profile.def.channels[i]!, value);
-      this.#levers[name] = value;
     }
   }
 
@@ -140,11 +138,14 @@ export class Flight {
     this.asked.push(input);
     return this.island.applyInput(input);
   }
-  /** Hands on these from now on, -1..1 or 0..1: a stick that is not named is let go, a lever stays where it is. */
+  /** Hands on these from now on, -1..1 or 0..1: a stick that is not named is let go, a lever stays where it is, be it there by the assist. */
   hands(levers: Readonly<Record<string, number>>): void {
-    for (const c of this.profile.def.channels) if (c.rest === 'spring') delete this.#levers[c.id];
-    Object.assign(this.#levers, levers);
-    const values = this.profile.def.channels.map((c) => (c.by === undefined ? stepsOf(c, this.#levers[c.id] ?? 0) : 0));
+    const stands = this.station!.controls.values;
+    const values = this.profile.def.channels.map((c, i) => {
+      if (c.by !== undefined) return 0;
+      const hand = levers[c.id];
+      return hand !== undefined ? stepsOf(c, hand) : c.rest === 'latched' ? stands[i]! : 0;
+    });
     const got = this.say({ kind: 'controls', station: 1, controls: { profile: this.profile.number, values } });
     if (!got.accepted) throw new Error(`the hands were not heard: ${got.reason ?? ''}`);
   }

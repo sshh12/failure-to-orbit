@@ -367,14 +367,27 @@ describe('a plan moves the throttle', () => {
     const p = new Player('touch').go('rocket', { drivers: ['assist', 'assist', 'assist', 'hand'] }).wait(0.1);
     let t = 0;
     p.wait(5, () => {
+      const put = p.place!.values[0]! / 65535;
+      if (t > 1 / 60) expect(p.value('throttle')).toBeCloseTo(put, 4);
+      expect(p.frame.takes).toEqual([]);
       asked(p, 0.6 + 0.3 * Math.sin((t += 1 / 60)));
-      expect(p.value('throttle')).toBe(0);
     });
     asked(p, 0.8);
     p.wait(0.1).finger(1, 'lever').drag(1, 0, -5).wait(0.1);
-    expect(p.value('throttle')).toBe(0);
+    expect(p.frame.takes).toEqual([]);
+    expect(p.value('throttle')).toBeCloseTo(0.8, 4);
     p.drag(1, 0, -13).wait(0.1);
     expect(p.value('throttle')).toBeCloseTo(0.7, 1);
+  });
+
+  it('a press for full power is a move even where the hand had left the lever at full before an assist took it back', () => {
+    const p = new Player().go('rocket').wait(0.1).keyDown('KeyC').wait(0.1).keyUp('KeyC').wait(1);
+    expect(p.value('throttle')).toBe(1);
+    asked(p, 0.2, ['assist', 'assist', 'assist', 'hand']);
+    p.wait(1);
+    const before = p.value('throttle');
+    p.keyDown('KeyC').wait(0.1);
+    expect([before, p.value('throttle')]).toEqual([expect.closeTo(0.2, 3), 1]);
   });
 
   it('cutting the engine is heard even where the hand had left the throttle at 0', () => {

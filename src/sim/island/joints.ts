@@ -10,7 +10,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { turnRate } from '../frames/ref';
-import { channelsOf } from '../modules';
+import { channelsOf, channelsOfJoint } from '../modules';
 import { aimOf, driveAt, drivenChannels, driveFor, type DriveOf, drivesOf, driveState, goes, hinderDrive, runDrives, sendDrive, sendOn, underWay } from '../modules/drive';
 import type { Driven } from '../person/uses';
 import { moveBranches } from '../vessel/branch';
@@ -82,9 +82,9 @@ export function jointStirs(p: PartRuntime, joint: string | undefined, tick: numb
 export function partMotion(p: PartRuntime, joint: string | undefined, tick: number, ahead: number): Pose & Partial<Pick<Motion, 'v' | 'w'>> {
   const own = { p: p.pos, q: p.rot };
   if (joint === undefined || !p.def.form) return own;
-  const now = jointAt(p, own, joint, channelsOf(p, tick));
+  const now = jointAt(p, own, joint, channelsOfJoint(p, joint, tick));
   if (!jointGoes(p, joint, tick)) return now;
-  const then = jointAt(p, own, joint, channelsOf(p, tick + ahead));
+  const then = jointAt(p, own, joint, channelsOfJoint(p, joint, tick + ahead));
   const dt = ahead / TICKS_PER_SECOND;
   const w = turnRate(now.q, then.q, dt);
   const d = v3.scale(v3.sub(then.p, now.p), 1 / dt);

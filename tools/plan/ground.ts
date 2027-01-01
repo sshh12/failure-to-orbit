@@ -89,7 +89,8 @@ export function onWheels(defs: DefLibrary, vehicle: string, tick: number, id: st
   v.hold = null;
   let lowest = Infinity;
   for (const { def, state, hub } of structureOf(v).fitted.wheels) {
-    state.travel.forEach((x, i) => void (state.travel[i] = Math.fround(x * pull)));
+    const held = def.wheels.map((w) => (w.preload ?? 0) / w.spring);
+    state.travel.forEach((x, i) => void (state.travel[i] = Math.fround(Math.max(0, x * pull - held[i]! * (1 - pull)))));
     hub.forEach((h, i) => void (lowest = Math.min(lowest, h.z + state.travel[i]! - def.tread.radius)));
   }
   return { v, lowest };

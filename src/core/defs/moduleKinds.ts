@@ -206,6 +206,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
           stroke: positive,
           compress: from0,
           rebound: from0,
+          preload: optional(from0),
           pair: optional(text),
           antiRoll: optional(from0),
           steer: share,

@@ -1,11 +1,14 @@
 import type { ActionArg, SetPoint } from '@/core/contracts/control';
 import type { StationRuntime } from '../../vessel/types';
+import { lawOf } from '../laws';
 import type { Profile } from '../stations';
 import type { ActionHandler } from './types';
 
-/** Puts a set-point in place of the one of its name (null: takes that away), and gives the assist what no hand is on. */
+/** Puts a set-point in place of the one of its name and of those it goes against (null: takes it away), and gives the assist what no hand is on. */
 export function put(station: StationRuntime, profile: Profile, id: string, point: SetPoint | null): void {
-  const others = station.setPoints.filter((p) => p.id !== id);
+  const { assist } = profile.def;
+  const against = point === null || assist === null ? [] : (lawOf(assist.law).either ?? []).filter((pair) => pair.includes(id)).flat();
+  const others = station.setPoints.filter((p) => p.id !== id && !against.includes(p.id));
   station.setPoints = point === null ? others : [...others, point].sort((a, b) => (a.id < b.id ? -1 : 1));
   if (point === null) return;
   profile.groups.forEach((_, g) => {
@@ -36,14 +39,13 @@ export const setPath: ActionHandler = {
   },
 };
 
-/** What the assist shall keep: a heading, a height, a speed. No number: nothing any more. */
+/** What the assist shall keep: a heading, a height, a speed. Without a number: nothing any more. */
 export const setPoint: ActionHandler = {
   does: 'setPoint',
-  check: (_ctx, def, arg) => (arg.kind === 'number' && typeof def.params?.['set'] === 'string' && Math.abs(arg.value) !== Infinity ? null : 'Not a number to keep'),
+  check: (_ctx, def, arg) => (typeof def.params?.['set'] === 'string' && (arg.kind === 'none' || (arg.kind === 'number' && Number.isFinite(arg.value))) ? null : 'Not a number to keep'),
   run(ctx, def, arg) {
     const id = String(def.params!['set']);
-    const value = arg.kind === 'number' ? arg.value : NaN;
-    put(ctx.station, ctx.profile, id, Number.isNaN(value) ? null : { kind: 'value', id, value });
+    put(ctx.station, ctx.profile, id, arg.kind === 'number' ? { kind: 'value', id, value: arg.value } : null);
     return null;
   },
 };

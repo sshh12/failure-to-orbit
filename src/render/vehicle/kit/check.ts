@@ -845,7 +845,7 @@ class Check {
   private wheels(m: Extract<PartDef['modules'][number], { type: 'wheels' }>): void {
     const { form, thing } = this;
     const tyre = thing.world.tyres[m.tyre]!;
-    const loads: { id: string; at: V; k: number; travel: number; foot: V }[] = [];
+    const loads: { id: string; at: V; k: number; travel: number; held: number; foot: V }[] = [];
     for (const w of m.wheels) {
       const j = form.joints.find((x) => x.channel === `${w.id}.travel`);
       if (!j) {
@@ -858,8 +858,9 @@ class Check {
       const travel = jointPosition(j, form.rest[j.channel] ?? 0);
       const rest = placeAt(form, j.id, form.rest);
       // The tyre gives under the load that has pressed its spring in.
-      const reach = tyre.radius - (w.spring * travel) / tyre.stiffness;
-      loads.push({ id: w.id, at: w.at, k: w.spring, travel, foot: add([rest[3]!, rest[7]!, rest[11]!], this.up, -reach) });
+      const held = (w.preload ?? 0) / w.spring;
+      const reach = tyre.radius - (w.spring * (held + travel)) / tyre.stiffness;
+      loads.push({ id: w.id, at: w.at, k: w.spring, travel, held, foot: add([rest[3]!, rest[7]!, rest[11]!], this.up, -reach) });
     }
     // A road vehicle is drawn over the ground it stands on. Any other stands on a plane of its own, level or not.
     const plane = thing.kind === 'ground' ? { n: this.up, d: 0 } : planeThrough(loads.map((l) => l.foot), this.up);
@@ -885,7 +886,7 @@ class Check {
     const middle = resources.reduce<V>((s, r) => add(s, [0, r.tankBottomY + r.tankHeight / 2, 0], r.capacity / full), add([0, 0, 0], comOffset, dryMass / full));
     const worst = (off: readonly number[]): number => Math.max(...off.map(Math.abs));
     const off = [pressed(dryMass, comOffset), pressed(full, middle)]
-      .flatMap((per) => (per ? thing.world.gravities.map((g) => loads.map((l, i) => l.travel - per[i]! * g)) : []))
+      .flatMap((per) => (per ? thing.world.gravities.map((g) => loads.map((l, i) => l.travel + l.held - per[i]! * g)) : []))
       .reduce<number[] | null>((best, x) => (best && worst(best) <= worst(x) ? best : x), null);
     off?.forEach((x, i) => {
       if (Math.abs(x) > 0.02) this.fault('physics', `wheel "${loads[i]!.id}"`, `at rest its spring is pressed in ${cm(Math.abs(x))} too ${x > 0 ? 'far' : 'little'} for the weight on it, on whichever world comes nearest`);
