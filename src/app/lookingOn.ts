@@ -151,6 +151,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
       for (const word of page) {
         if (word === 'view.focus' || word === 'view.follow') {
           if (word === 'view.follow' && views.mode === 'orbit') {
+            still = null;
             views.setMode('free', s);
             continue;
           }
@@ -165,7 +166,10 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
             next = near(all);
           }
           if (next) go(next.aim, next.name, s, views, false);
-          else notify('There is nothing else near.', 'info');
+          else {
+            still = null;
+            notify('There is nothing else near.', 'info');
+          }
         } else if (word === 'view.keep' && views.mode !== 'free') {
           notify('The view goes round it already. Follow lets go of it.', 'info');
         } else if (word === 'view.keep') {
@@ -178,7 +182,10 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
           if (free.back(s)) continue;
           const beside = free.behind(s);
           if (beside) sought = { ...beside, for: 0, back: true };
-          else notify('There is nowhere to go back to yet.', 'info');
+          else {
+            still = null;
+            notify('There is nowhere to go back to yet.', 'info');
+          }
         }
       }
     },
