@@ -175,6 +175,7 @@ describe('a station by goals', () => {
     expect(missing(seen('a~2', 'tug-medium', ['tug', 'node'], [null, 'acc']))).toEqual([]);
     expect(missing(seen('a~2', 'tug-medium', ['tug', 'node'], ['acc', 'acc']))).toEqual(['the tug a~2 is still there']);
     expect(missing(seen('v3', 'tug-medium', ['tug'], ['acc']))).toEqual(['the tug v3 is still there']);
+    for (const kind of ['debris', 'wreck'] as const) expect(missing({ ...seen('v3', 'tug-medium', ['tug'], ['acc']), kind })).toEqual([]);
   });
 
   it('goes on when the server is away for some looks, however many', async () => {

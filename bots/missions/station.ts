@@ -250,7 +250,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
       const theirs = seen.filter((s) => s.ownerIds.includes(accountId));
       const one = theirs.find((s) => s.craftIds.length === slots.length && s.ownerIds.every((o) => o === accountId));
       // (One that was given up with its piece on it is nobody's, and only the piece is still theirs.)
-      const tugs = theirs.filter((s) => s !== one && s.kind !== 'debris' && s.vehicleId === TUG && s.ownerIds.every((o) => o === accountId));
+      const tugs = theirs.filter((s) => s !== one && (s.kind === 'ship' || s.kind === 'assembly') && s.vehicleId === TUG && s.ownerIds.every((o) => o === accountId));
       return [
         ...(one ? [] : [`no vessel of ${slots.length} crafts belongs to ${owner!.callsign}`]),
         ...(one && !(one.orbit && one.orbit.low > (defs.bodies[one.bodyId]!.atmosphere?.simTop ?? 0)) ? ['the station is in no orbit that stays up'] : []),
