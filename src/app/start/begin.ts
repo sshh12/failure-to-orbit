@@ -13,6 +13,7 @@
  */
 import type { CameraState, RenderFeature } from '@/core/contracts/render';
 import { ROLLED_BACK } from '@/client/net';
+import { firmSpotOf } from '@/core/packs';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { buildAudioListener, buildLodObservers } from '@/camera';
 import type { TerrainAuthority } from '@/terrain';
@@ -26,12 +27,16 @@ import { createMenuHost } from '../menuScene';
 import { stageStarts, type StagedStart } from '../stagedStart';
 import { keyPipeline, titlePicturePipeline } from '../startStages';
 import { createBootLog, type BootTimeline, type LongInterval } from './bootLog';
+import type { FirmGround } from './firmGround';
 import { createFirstPicture, featureWords, type FirstPicture } from './firstPicture';
 import { menuDeps } from './menuDeps';
 
+/** So long the scene is held back for its picture from somebody who is on their way into it, ms. */
+const PICTURE_PATIENCE_MS = 1500;
+
 export interface Begin extends GamePart {
   /** The height authority exists (menu path): what waits for it is asked for. */
-  groundIn(terrain: TerrainAuthority, heights: HomeHeights): void;
+  groundIn(terrain: TerrainAuthority, heights: HomeHeights, firm: FirmGround): void;
   rendererMade(): void;
   /** The page's own universe is made: Practice is that session from here. */
   sessionMade(scene: GameScene): void;
@@ -81,7 +86,8 @@ export function createBegin(g: GameCore): Begin {
   };
 
   // WHAT THE PAGE ASKS FOR, AND WHEN: the one table (arrivals.ts, arrivalTable.ts).
-  let haveGround: (ground: { terrain: TerrainAuthority; heights: HomeHeights }) => void = () => undefined;
+  let haveGround: (ground: Awaited<ArrivalSources['ground']>) => void = () => undefined;
+  let firm: FirmGround | null = null;
   const sources: ArrivalSources = {
     defs,
     delivery,
@@ -101,14 +107,25 @@ export function createBegin(g: GameCore): Begin {
   let starts: StagedStart | null = null;
   /** The features' starts are over and what a craft and its pad are drawn with is compiled (once so, it stays so). */
   let compiled = false;
+  /**
+   * What the title's picture still waited for when a player went on without it: the planet's files may be a minute away, or not to be
+   * had. It starts whenever they come; nobody and no craft waits for it.
+   */
+  let late: ReadonlySet<string> = new Set();
+  const allStarted = (): boolean => starts !== null && starts.starting().every((id) => late.has(id));
   const drawable = (): boolean => {
-    compiled ||= starts !== null && starts.complete && starts.starting().length === 0 && !(g.picture?.work.shaders.compilingOnly(keyPipeline) ?? false);
+    compiled ||= allStarted() && !(g.picture?.work.shaders.compilingOnly(keyPipeline) ?? false);
     return compiled;
   };
   /** The shell is ticked by a loop of its own until the frame loop exists. */
   let shellTicking = false;
+  /** Since when a player waits for the scene, by the page's clock; null: nobody does. */
+  let waitsSince: number | null = null;
+  let goOn: () => void = () => undefined;
+  /** Somebody has waited for the title's picture for as long as they should. */
+  const waitedEnough = new Promise<void>((resolve) => (goOn = resolve));
   if (page) {
-    const menu = createMenuHost(menuDeps(g, page.entry, { scene: () => scene, goingTo, drawable, flightBegins: () => rehearsal?.end() }));
+    const menu = createMenuHost(menuDeps(g, page.entry, { scene: () => scene, goingTo, standingAt: (place) => void sources.ground.then((ground) => ground.firm.ask(firmSpotOf(defs, place))), drawable, flightBegins: () => rehearsal?.end() }));
     g.menu = menu;
     shellTicking = true;
     let lastTick = performance.now();
@@ -116,6 +133,8 @@ export function createBegin(g: GameCore): Begin {
       if (!shellTicking || !g.menu) return;
       g.menu.update(Math.min(MAX_FRAME_SECONDS, Math.max(0, (now - lastTick) / 1000)), false);
       lastTick = now;
+      waitsSince = page.entry.waiting === null ? null : (waitsSince ?? now);
+      if (waitsSince !== null && now - waitsSince > PICTURE_PATIENCE_MS) goOn();
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -170,7 +189,7 @@ export function createBegin(g: GameCore): Begin {
   const askWhatIsDue = (): void => {
     const { menu } = g;
     if (!menu) return;
-    const canTake = g.picture !== null && starts !== null && starts.starting().length === 0;
+    const canTake = g.picture !== null && allStarted();
     if (canTake && !openingAsked) {
       openingAsked = true;
       // (A player who has gone on has chosen, or is about to: what the shell's focus is on comes first then.)
@@ -219,7 +238,10 @@ export function createBegin(g: GameCore): Begin {
   const busy = (): string[] => (starts && g.picture ? g.picture.busy(starts.started) : []);
 
   return {
-    groundIn: (terrain, heights) => haveGround({ terrain, heights }),
+    groundIn(terrain, heights, places) {
+      firm = places;
+      haveGround({ terrain, heights, firm });
+    },
     rendererMade: () => log.rendererMade(),
     sessionMade(own) {
       scene = own;
@@ -258,10 +280,17 @@ export function createBegin(g: GameCore): Begin {
         },
         start: startOne,
       }));
-      return staged.first.then(() => {
+      const first = staged.first.then(() => {
+        if (late.size > 0) return undefined;
         g.bootStep(page ? "the starts of the title's picture, side by side (terrain, ocean, sky, atmosphere)" : 'the starts of every feature, one after the other', from);
         return staged.complete ? startBallast() : undefined;
       });
+      if (!page) return first;
+      const without = waitedEnough.then(() => {
+        late = new Set(staged.starting().filter((id) => picture?.features.titlePicture.has(id)));
+        if (late.size > 0) first.catch((e: unknown) => g.fail(`start: ${e instanceof Error ? e.message : String(e)}`, true));
+      });
+      return Promise.race([first, without]);
     },
     async warm() {
       const { picture } = g;
@@ -293,7 +322,9 @@ export function createBegin(g: GameCore): Begin {
     },
     join(f) {
       const { seat } = g;
-      if (!link || seat === null || !(g.heights?.ready ?? false)) return;
+      if (!link || seat === null) return;
+      const at = link.session?.whereabouts() ?? null;
+      if (at) firm?.under(at.bodyId, at.dir);
       if (f.advancing) link.advance(f.realDt);
       const { sim } = theScene();
       const seated = link.seatedIn(seat.vesselId);
@@ -313,7 +344,7 @@ export function createBegin(g: GameCore): Begin {
       const camera: CameraState | null = menu.frame(f.shown, f.realDt, f.displayMs);
       f.menuCamera = camera;
       if (!camera) return;
-      const observers = buildLodObservers(defs, f.shown, camera, theScene().terrain);
+      const observers = buildLodObservers(defs, f.shown, camera, theScene().footing);
       // (Right after the camera: the terrain takes the first few, and other craft may stand around.)
       const awaited = menu.awaitedAt;
       if (awaited) observers.splice(1, 0, { positionRoot: awaited, radiusBias: 0 });

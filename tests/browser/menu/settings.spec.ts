@@ -60,7 +60,7 @@ test('Settings > Graphics: the profile of this machine, a change applied to the 
   await expect(page.locator('[data-focus="sec-graphics"]')).toContainText('Chosen for this machine');
   await expect(page.locator('[data-focus="sec-graphics"]')).toContainText('Ultra');
   await expect(page.locator('[data-focus="sec-sound"]')).toContainText('100 %');
-  await expect(page.locator('[data-focus^="sec-"]')).toHaveCount(5);
+  await expect(page.locator('[data-focus^="sec-"]')).toHaveCount(6);
   await shot(page, 'settings-list-1280');
   expect(await clipped(page)).toEqual([]);
 

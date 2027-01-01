@@ -6,6 +6,7 @@
 import { spanText } from '@/core/spans';
 import { refusalWords } from '@/gate/refusal';
 import { shouldGuardUnload } from '@/shell';
+import { isThere } from './seatLeaving';
 import { stoppedScreen, type FlightBefore } from './comeBack';
 import type { GameCore, GameScene } from './gamePart';
 
@@ -18,7 +19,7 @@ export function createEnding(deps: GameCore['deps'], game: () => GameCore, scene
     if (g.seat === null) return deps.menu && shouldGuardUnload(s) ? 'practice' : null;
     if (sim.active === home) return g.seat;
     // (The ship may have become another vessel since: a stage that fell away, a dock.)
-    return s.activeVesselId !== null ? { vesselId: s.activeVesselId, name: g.seat.name } : null;
+    return isThere(s) ? { vesselId: s.activeVesselId, name: g.seat.name } : null;
   };
   return {
     flightNow,

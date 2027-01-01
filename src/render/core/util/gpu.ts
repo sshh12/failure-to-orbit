@@ -34,6 +34,16 @@ export function f16ToF32(h: number): number {
   return sign * 2 ** (exp - 15) * (1 + mant / 1024);
 }
 
+/** What the innermost error scope caught. (A card that is lost under it answers nothing: that is told by `device.lost`, and is no fault of what was being made.) */
+function caught(device: GPUDevice, onError: (message: string) => void, what: string): void {
+  device.popErrorScope().then(
+    (e) => {
+      if (e) onError(`${what}: ${e.message}`);
+    },
+    () => undefined,
+  );
+}
+
 /**
  * Create a texture inside out-of-memory and validation error scopes; failures are reported through
  * `onError` instead of surfacing as uncaptured errors later. Use for every large allocation.
@@ -42,21 +52,15 @@ export function createTextureChecked(device: GPUDevice, desc: GPUTextureDescript
   device.pushErrorScope('out-of-memory');
   device.pushErrorScope('validation');
   const tex = device.createTexture(desc);
-  void device.popErrorScope().then((e) => {
-    if (e) onError(`texture ${desc.label ?? '(unnamed)'}: validation error: ${e.message}`);
-  });
-  void device.popErrorScope().then((e) => {
-    if (e) onError(`texture ${desc.label ?? '(unnamed)'}: out of GPU memory: ${e.message}`);
-  });
+  caught(device, onError, `texture ${desc.label ?? '(unnamed)'}: validation error`);
+  caught(device, onError, `texture ${desc.label ?? '(unnamed)'}: out of GPU memory`);
   return tex;
 }
 
 export function createBufferChecked(device: GPUDevice, desc: GPUBufferDescriptor, onError: (message: string) => void): GPUBuffer {
   device.pushErrorScope('out-of-memory');
   const buf = device.createBuffer(desc);
-  void device.popErrorScope().then((e) => {
-    if (e) onError(`buffer ${desc.label ?? '(unnamed)'}: out of GPU memory: ${e.message}`);
-  });
+  caught(device, onError, `buffer ${desc.label ?? '(unnamed)'}: out of GPU memory`);
   return buf;
 }
 

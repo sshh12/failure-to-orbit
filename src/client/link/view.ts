@@ -1,10 +1,7 @@
 /** WHAT THE SESSION LOOKS AT, told to the server, and the things of the world it tells of that are not where they began. */
 import type { RosterSlot } from '@/core/contracts/things';
-import type { SessionRates, View } from '@/core/contracts/view';
+import type { View } from '@/core/contracts/view';
 import type { Handlers } from './handlers';
-
-/** What a device that only watches asks for: nothing is stepped for it, and what it sees comes twice as often. */
-export const WATCH_RATES: SessionRates = { kind: 'watch', budget: 30_000, islandHz: 10, nearHz: 20, peopleHz: 10 };
 
 const asAsked = (view: View): View => view;
 

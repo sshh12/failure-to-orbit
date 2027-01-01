@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DefLibrary } from '../../src/core/contracts/defs';
 import { padsOf } from '../../src/core/defs/sites';
-import { FAR_TRIANGLES, kindOf, MID_TRIANGLES, PACK_LIMITS, type ListedPack, type PackList } from '../../src/core/packs';
+import { FAR_TRIANGLES, firmSpots, groundPackOf, kindOf, MID_TRIANGLES, PACK_LIMITS, type FirmSpot, type ListedPack, type PackList } from '../../src/core/packs';
 import { createTerrainProvider } from '../../src/terrain';
 import { createFsTileSource } from '../../src/terrain/fsTileSource';
 import { loadLibrary, repoRoot, tilesRoot } from '../sim/realWorld';
+import { bakeFirm, firmPrint } from './firm';
 import { bakeKit, kitPrint, type KitSources } from './kit';
 import { structureLookId, structuresOf, vehicleLookId } from './look';
 import { codePrint, LookStore, warm } from './lookStore';
@@ -20,14 +21,16 @@ const KIT: KitSources = { assets: path.join(repoRoot, 'public', 'assets'), stars
 /** The programs that make them, beside those of the looks. */
 const KIT_MAKERS = ['kit.ts', 'images.ts', 'images.py', 'writePack.ts'];
 const PLACE_MAKERS = ['place.ts', 'ground.ts', 'images.ts', 'images.py', '../../src/core/packs/rings.ts'];
+const FIRM_MAKERS = ['firm.ts', 'ground.ts', '../../src/core/packs/rings.ts', '../../src/core/packs/firmSpots.ts'];
 /** Terrain at full detail within 600 m and coarser to 35 km. */
 const TERRAIN_BYTES = 768 * 2 ** 20;
 
-/** One pack there should be: the looks it holds, or the spot it is of. */
+/** One pack there should be: the looks it holds, or the spot it is of, or the place one can stand at. */
 interface Wanted {
   of: string;
   looks: string[];
   spot?: Spot;
+  firm?: FirmSpot;
 }
 
 /** Everything the library calls for, what others need first. */
@@ -42,6 +45,7 @@ export function wantedPacks(defs: DefLibrary, extra: readonly Spot[] = []): Want
     ...pads.map(({ site, pad }) => ({ of: `look:${padLooksId(site, pad)}`, looks: structuresOf(defs, site, pad).map((i) => structureLookId(site, pad, i)) })).filter((p) => p.looks.length > 0),
     { of: 'far', looks: [...parts, ...vehicles] },
     ...[...spotsOf(defs, defs.world?.places), ...extra].map((spot) => ({ of: `place:${spot.id}`, looks: [], spot })),
+    ...firmSpots(defs).map((firm) => ({ of: groundPackOf(firm), looks: [], firm })),
   ];
 }
 
@@ -59,20 +63,23 @@ class Bakery {
     return terrain.tileset;
   }
 
-  async print({ of, looks, spot }: Wanted): Promise<string> {
+  async print({ of, looks, spot, firm }: Wanted): Promise<string> {
     const word = (...of: string[]): string => contentHashOf(Buffer.from(of.join()));
     if (of === 'kit') return word(codePrint(KIT_MAKERS), kitPrint(KIT));
     if (spot) return word(this.looks.makers, codePrint(PLACE_MAKERS), placePrint(this.defs, spot, this.looks, (await this.source.manifest(this.tileset(spot.body))).contentHash));
+    if (firm) return word(codePrint(FIRM_MAKERS), firmPrint(this.defs, firm, (await this.source.manifest(this.tileset(firm.body))).contentHash));
     return word(this.looks.makers, ...looks.map((id) => this.looks.print(id)));
   }
 
-  async bake({ of, looks, spot }: Wanted, packs: PlaceSources['packs']): Promise<BakedPack> {
+  async bake({ of, looks, spot, firm }: Wanted, packs: PlaceSources['packs']): Promise<BakedPack> {
     if (of === 'kit') return bakeKit(KIT);
-    if (spot) {
+    const at = spot ?? firm;
+    if (at) {
       // A provider of its own: one that still held tiles of another place would answer from those, and the same place come out another pack.
-      const terrain = await createTerrainProvider(this.defs, this.source, { bodies: [spot.body], cacheBytes: TERRAIN_BYTES });
-      const set = this.tileset(spot.body);
-      return bakePlace(this.defs, spot, { terrain, manifest: await this.source.manifest(set), tiles: path.join(tilesRoot, set), looks: this.looks, packs });
+      const terrain = await createTerrainProvider(this.defs, this.source, { bodies: [at.body], cacheBytes: TERRAIN_BYTES });
+      const set = this.tileset(at.body);
+      const ground = { terrain, manifest: await this.source.manifest(set), tiles: path.join(tilesRoot, set) };
+      return firm ? bakeFirm(this.defs, firm, ground) : bakePlace(this.defs, spot!, { ...ground, looks: this.looks, packs });
     }
     const made = looks.map((id) => ({ id, ...this.looks.levels(id) }));
     const levels = made.flatMap((m) => (of === 'far' ? m.levels.filter((l) => (l.entry as { level: number }).level === 3) : m.levels));

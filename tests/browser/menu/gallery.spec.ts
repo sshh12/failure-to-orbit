@@ -96,6 +96,7 @@ for (const [w, h] of SIZES) {
       await look('hub-settings-graphics-row');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => window.__shell!.hooks().settings === 'list');
+      await press(page, 'ArrowDown', undefined, 'sec-performance');
       await press(page, 'ArrowDown', undefined, 'sec-display');
       await press(page, 'Enter', undefined, 'set-scale');
       await look('hub-settings-display');

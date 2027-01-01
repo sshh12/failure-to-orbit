@@ -123,6 +123,12 @@ export interface CoreShaderLibrary extends ShaderLibrary {
   warmedOnly(named: (label: string) => boolean): Promise<void>;
   /** Whether `warmedOnly(named)` would wait now, or a module's compilation info is still to come. */
   compilingOnly(named: (label: string) => boolean): boolean;
+  /**
+   * From now on `warm` waits for a `turn` whenever it has handed the device a portion of source. The browser reads a module's source on the
+   * thread that also puts pictures on the screen: while another renderer is shown, all of a feature's at once would hold that one up. Null:
+   * everything at once.
+   */
+  paceBy(turn: (() => Promise<void>) | null): void;
   /** Pipelines `warm` is creating now and has started creating so far, for a progress display. */
   warming(): { pending: number; total: number };
 }
@@ -151,6 +157,9 @@ function standIn(): unknown {
  * the count anew: the pipelines are those of another source.
  */
 const WARM_ROUNDS = 8;
+
+/** Characters of source between two turns (`paceBy`): about two pictures' time on a fast computer. */
+const PORTION = 120_000;
 
 type AnyPipeline = GPURenderPipeline | GPUComputePipeline;
 interface WarmEntry {
@@ -213,6 +222,15 @@ export function createShaderLibrary(device: GPUDevice, reportError: (message: st
   const warmModules = new Map<string, GPUShaderModule>();
   let warmPending = 0;
   let warmTotal = 0;
+  /** `paceBy`, the turn that is waited for, and how much source was handed over since the last. */
+  let turn: (() => Promise<void>) | null = null;
+  let awaited: Promise<void> | null = null;
+  let handed = 0;
+  const portion = (): Promise<void> =>
+    (awaited ??= turn!().then(() => {
+      awaited = null;
+      handed = 0;
+    }));
   let allWarm: Promise<void> = Promise.resolve();
   /** The chunks that are defaults (`declareDefaults`), and whether the host holds (`hold` / `release`). */
   const defaults = new Set<string>();
@@ -363,6 +381,7 @@ export function createShaderLibrary(device: GPUDevice, reportError: (message: st
       const key = warms > 0 ? `${label}\n${expanded.code}` : null;
       const known = key === null ? undefined : warmModules.get(key);
       if (known) return known;
+      handed += expanded.code.length;
       const module = device.createShaderModule({ label, code: expanded.code });
       if (key !== null) warmModules.set(key, module);
       pending++;
@@ -433,6 +452,7 @@ export function createShaderLibrary(device: GPUDevice, reportError: (message: st
           me.work = work;
           for (;;) {
             for (const w of work) {
+              while (turn && handed > PORTION) await portion();
               // Built meanwhile by its owner (a frame was rendered): nothing left to find.
               if (w.item.current()) continue;
               // A chunk of the build was replaced while its pipelines were being created: those are of the
@@ -493,6 +513,10 @@ export function createShaderLibrary(device: GPUDevice, reportError: (message: st
       while (waitsFor(named)) await new Promise<void>((resolve) => watchers.push(resolve));
     },
     compilingOnly: (named) => pending > 0 || waitsFor(named),
+    paceBy(next) {
+      turn = next;
+      handed = 0;
+    },
     warming: () => ({ pending: warmPending, total: warmTotal }),
   };
   return lib;

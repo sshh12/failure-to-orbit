@@ -265,6 +265,21 @@ describe('ears and ground', () => {
     expect(listener).toMatchObject({ insideVesselId: null, attachedVesselId: 'ship', ambientPressure: expect.closeTo(before.ambientPressure, -1) as number });
   });
 
+  it('a view that is asked for before the seat has said which it has is the one they get; with nothing asked it is the seat\'s first', () => {
+    for (const asks of [true, false]) {
+      const v = aboard();
+      v.station = SEAT;
+      v.followed = 'ship';
+      const views = manager();
+      const s = v.picture(0);
+      views.update(s, IDLE, 0);
+      if (asks) expect(views.setMode('eyes', s)).toBe(true);
+      views.offer(['chase', 'eyes'], s);
+      for (let i = 0; i < 90; i++) views.update(s, IDLE, 1 / 30);
+      expect(views.mode).toBe(asks ? 'eyes' : 'chase');
+    }
+  });
+
   it('the ground under somebody on foot keeps its detail while they look at the map', () => {
     const v = new Voyage(defs, [], somebody(GROUND, { x: 0, y: 0, z: 0 }));
     const views = manager();

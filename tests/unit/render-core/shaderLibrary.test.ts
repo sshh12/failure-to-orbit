@@ -453,6 +453,27 @@ describe('warm', () => {
     expect([chain.generation, lit.generation, other.generation]).toEqual([1, 1, 1]);
   });
 
+  it('hands its source over in portions where a picture is shown meanwhile, and everything is built at the end', async () => {
+    const d = fakeDevice();
+    const lib = createShaderLibrary(d.device, () => {});
+    const turns: (() => void)[] = [];
+    lib.paceBy(() => new Promise((resolve) => turns.push(resolve)));
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const items = names.map((n) => lib.tracked(() => render(d.device, n, lib.createModule(n, `// ${n}${'.'.repeat(50_000)}`))));
+    const warms = [lib.warm(items.slice(0, 3)), lib.warm(items.slice(3))];
+    await d.settle();
+    expect(d.modules).toEqual(['a', 'b', 'c']);
+    expect(lib.pendingCompilations()).toBeGreaterThan(0);
+    for (let i = 0; i < 4; i++) {
+      for (const t of turns.splice(0)) t();
+      await d.settle();
+    }
+    await Promise.all(warms);
+    expect([...d.modules].sort()).toEqual(names);
+    expect(d.log.filter((l) => l.startsWith('async')).length).toBe(6);
+    expect(lib.pendingCompilations()).toBe(0);
+  });
+
   it('warmed() waits for every warm started so far', async () => {
     const d = fakeDevice();
     const lib = createShaderLibrary(d.device, () => {});
