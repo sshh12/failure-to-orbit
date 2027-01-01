@@ -157,12 +157,12 @@ const lately = (then: number | undefined, now: number, seconds: number): boolean
 
 export class Standing {
   private readonly roster: WorldRoster;
-  private readonly things: readonly Thing[];
-  private overview: Overview | null = null;
-  /** The ways ships have come, and when that was looked up. */
+  /** The ways ships have come, and up to when. */
   private readonly ways = new Map<string, { tick: number; came: Way }>();
   private readonly kinds = new Map<string, Kind>();
   private readonly outOfSight = new Map<string, OutOfSight>();
+  private readonly things: readonly Thing[];
+  private overview: Overview | null = null;
   private looking: Look | null = null;
   /** The ground under one thing is on its way, held under this name. */
   private asking: string | null = null;
@@ -279,26 +279,13 @@ export class Standing {
     return out;
   }
 
-  /** Whether the server says of every thing what it said at the last look. */
-  private toldTheSame(): boolean {
-    let same = true;
-    for (const thing of this.things) {
-      const slot = this.deps.slot(thing.entry.id, thing.k);
-      const n = slot === null ? thing.k : slot.n;
-      const state = slot === null ? 'home' : slot.state;
-      if (n === thing.n && state === thing.state) continue;
-      thing.n = n;
-      thing.state = state;
-      same = false;
-    }
-    return same;
-  }
-
-  /** The way a ship on her route has come. */
-  private wayOf(entry: string, k: number, tick: number): Way {
+  /** The way a ship on her route has come, by points of fixed times: the same for everybody, whenever they began to look. */
+  private wayOf(entry: string, k: number, now: number): Way {
     const key = `${entry}/${k}`;
+    const again = AGAIN * TICKS_PER_SECOND;
+    const tick = Math.floor(now / again) * again;
     let way = this.ways.get(key);
-    if (!way || !lately(way.tick, tick, AGAIN)) {
+    if (way?.tick !== tick) {
       const came = Array.from({ length: CAME / CAME_STEP }, (_, i) => tick - i * CAME_STEP * TICKS_PER_SECOND).flatMap((then) => {
         const at = this.roster.homeInBody(entry, k, then);
         return at ? [{ ...at, ut: then / TICKS_PER_SECOND }] : [];
@@ -321,6 +308,21 @@ export class Standing {
     if (since !== undefined && !lately(since, tick, TAKEN)) this.taken.set(key, tick);
     this.home.delete(key);
     return state === 'out' && lately(this.taken.get(key), tick, TAKEN);
+  }
+
+  /** Whether the server says of every thing what it said at the last look. */
+  private toldTheSame(): boolean {
+    let same = true;
+    for (const thing of this.things) {
+      const slot = this.deps.slot(thing.entry.id, thing.k);
+      const n = slot === null ? thing.k : slot.n;
+      const state = slot === null ? 'home' : slot.state;
+      if (n === thing.n && state === thing.state) continue;
+      thing.n = n;
+      thing.state = state;
+      same = false;
+    }
+    return same;
   }
 
   /** Where a thing at home is; null: nobody can say. */
