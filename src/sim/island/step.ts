@@ -8,6 +8,7 @@ import { belowFloor, floorAltitude } from '../bodies/shape';
 import { CONTROL_TICKS, SUN_SAMPLE_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { StepOptions } from '../dynamics/integrator';
 import { isControllable, needsIntegration as vesselNeedsIntegration, type StepResult, stepVessel, structureOf, type Vessel } from '../vessel';
+import { airWork } from '../air/vesselAir';
 import { moduleWork } from '../modules';
 import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
@@ -38,7 +39,7 @@ import { begin, end, reportRecords } from './report';
 import { restGroup, ridersRest, wakeNow, wakeUnsupported } from './rest';
 import { keepForRewind } from './rewind';
 import { stepStations } from '../control/stations';
-import { channelsOf, controlsOf, helmFollowsLife, profilesOf, reseat, seatFor, updateSasHold } from './seats';
+import { channelsNow, channelsOf, controlsOf, helmFollowsLife, profilesOf, reseat, seatFor, updateSasHold } from './seats';
 import type { Surroundings } from './surroundings';
 import { following, followOps, shadowFrom, stepShadows } from './twins';
 import { watchThresholds } from './watch';
@@ -85,7 +86,7 @@ export function step(island: IslandImpl): AdvanceReport {
   if (island.tick % CONTROL_TICKS === 0) terrainWork(island);
   if (island.tick % CONTROL_TICKS === 0) {
     let at: Surroundings | null = null;
-    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref) => (at ??= around(island)).now(ref), CONTROL_TICKS * dt);
+    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref, ahead) => (at ??= around(island)).later(ref, ahead), CONTROL_TICKS * dt);
   }
   // The hold direction is the helm's: the seat of the member's pilot, members in slot order (never the order seats were made in).
   for (const rec of island.active) {
@@ -98,6 +99,7 @@ export function step(island: IslandImpl): AdvanceReport {
   if (follow) {
     for (const [rec, s] of island.shadows) {
       s.controls = controlsOf(island, rec);
+      s.channel = channelsNow(island, rec);
       s.seat = seatFor(island, rec);
     }
   }
@@ -313,7 +315,7 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
   if (v.id !== pre.id || res.spawned.length > 0) issue(island, rec, pre.id, res.spawned, res.events, res.records);
   const env = pre.env;
   const must = pre.must;
-  if (res.path !== 'none') island.counters.moduleWork += moduleWork(v);
+  if (res.path !== 'none') island.counters.moduleWork += moduleWork(v) + airWork(structureOf(v).airframe);
   if (res.path === 'free') island.counters.freeSteps++;
   // (A member held on the body - asleep, in its clamps - visited and not integrated: `HeldStepCounters`.)
   else if (res.path === 'held') island.counters.heldSteps++;

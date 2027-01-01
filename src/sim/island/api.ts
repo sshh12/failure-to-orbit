@@ -305,7 +305,9 @@ export type IslandInput =
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
   | (InputBase & { kind: 'person'; account: string; op: PersonOp })
   /** The same of a joint of a craft: it moves to `to`. */
-  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number });
+  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number })
+  /** And of a vehicle that lay on its side or its roof: hands turn it over onto its wheels. */
+  | (InputBase & { kind: 'upright'; key: PartKey });
 
 /**
  * The account of the input an island's own call makes (`Island.settle`, `Island.setClearing`): such an input is applied at once where the island stands, before anything queued for that tick
@@ -377,6 +379,7 @@ export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputRepl
   enter: { replica: 'apply', steps: 'always', what: 'who is in the island on their feet' },
   person: { replica: 'apply', steps: 'always', what: 'what came of what somebody did' },
   joint: { replica: 'apply', steps: 'always', what: 'where a joint of a craft goes' },
+  upright: { replica: 'apply', steps: 'always', what: 'how long hands still turn a vehicle over, which is awake for it' },
   fixture: { replica: 'apply', steps: 'always', what: 'the settlements near the island and their revisions' },
   fixtureState: { replica: 'apply', steps: 'always', what: 'the doors and lifts of a settlement near the island' },
   flow: { replica: 'apply', steps: 'always', what: 'the pumps that run' },
@@ -627,7 +630,7 @@ export interface AdvanceReport {
    * WHAT CAME OF WHAT PEOPLE DID, judged and done here already, each stamped with the tick it holds from: for the journal and for the
    * replicas, who apply it and judge nothing. Absent when nobody did anything, and in predict mode.
    */
-  deeds?: Extract<IslandInput, { kind: 'person' | 'joint' }>[];
+  deeds?: Extract<IslandInput, { kind: 'person' | 'joint' | 'upright' }>[];
   /**
    * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF SETTLEMENTS, judged already, for whoever keeps those. Nothing of it is applied
    * here: it comes back as the state of the settlement (the `fixtureState` input). Absent when nobody did anything, and in predict mode.

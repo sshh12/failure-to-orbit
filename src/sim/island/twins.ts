@@ -13,6 +13,8 @@ import { vesselLeaves } from '../vessel/leaves';
 import { computeMassProps } from '../vessel/massProps';
 import { applyImpulse, separateVessel } from '../vessel/split';
 import type { StepContext, StructuralRecord } from '../vessel/types';
+import type { StepOptions } from '../dynamics/integrator';
+import type { ChannelSource } from '../modules';
 import type { SeatCommand } from '../control/words';
 import type { IslandInput, ReferenceOrbit } from './api';
 import { encodeMember, memberVessel } from './codec';
@@ -21,7 +23,7 @@ import { burdenOf, lone, meetAll } from './carriers';
 import type { IslandImpl } from './island';
 import { byId, fresh, newRec, type Rec } from './members';
 import { envAt, refreshSun } from './reference';
-import { controlsOf, type Seat, seatFor, updateSasHold } from './seats';
+import { channelsNow, channelsOf, controlsOf, type Seat, seatFor, updateSasHold } from './seats';
 
 /**
  * What a replica holds of a member in contact (`contactOutcomes`): the member as its last outcome
@@ -45,6 +47,8 @@ export interface Shadow {
   from: Rec | null;
   /** The member's controls and helm seat as the step under way began with them (a member that leaves inside the step loses its seat; a replica stepped it with them). */
   controls: ControlInputs | null;
+  /** And where the channels of its stations stood. */
+  channel: ChannelSource | null;
   seat: Seat | null;
   /** The tick until which the member is followed whatever else holds (the rules' `outcomeFollowTime` after a threshold outcome or a break it was cut by). */
   until: number;
@@ -105,7 +109,7 @@ function shadowOf(island: IslandImpl, rec: Rec, vessel: Vessel, bornTick: number
   const twin = newRec(island, vessel, { bornTick });
   twin.env.sunDir = vessel.sun.dir;
   twin.env.sunVisibility = vessel.sun.visibility;
-  const s: Shadow = { rec: twin, parts: vessel.parts.length, id: vessel.id, reference: island.reference, bodyId: island.bodyId, ok: true, tick: island.tick, touch: false, own: null, from, controls: controlsOf(island, rec), seat: seatFor(island, rec), until: from !== null ? island.tick + island.followTicks : 0 };
+  const s: Shadow = { rec: twin, parts: vessel.parts.length, id: vessel.id, reference: island.reference, bodyId: island.bodyId, ok: true, tick: island.tick, touch: false, own: null, from, controls: controlsOf(island, rec), channel: channelsNow(island, rec), seat: seatFor(island, rec), until: from !== null ? island.tick + island.followTicks : 0 };
   island.shadows.set(rec, s);
   return s;
 }
@@ -122,6 +126,8 @@ export function following(island: IslandImpl): boolean {
 
 /** What a twin runs into is not what its member runs into (`meet`). */
 const TWIN = '~twin';
+
+const heard = (channel: ChannelSource | null): Partial<StepOptions> => (channel === null ? {} : { channel });
 
 /** One step of every shadow, as a replica steps the member it stands for: alone, in the predict mode, under the member's controls. */
 export function stepShadows(island: IslandImpl, ut0: number, dt: number): void {
@@ -144,7 +150,7 @@ export function stepShadows(island: IslandImpl, ut0: number, dt: number): void {
     // (The hold direction is the helm's, made at the head of a step from the member's own state: the replica's from its own.)
     const seat = follow ? s.seat : seatFor(island, rec);
     if (seat) updateSasHold(island, s.rec, seat);
-    const res = stepVessel(twin, env, follow && s.controls !== null ? s.controls : controlsOf(island, rec), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...burdenOf(island, rec), ...lone(island, s.rec, meetAll(island, s.rec, env, TWIN)).options });
+    const res = stepVessel(twin, env, follow && s.controls !== null ? s.controls : controlsOf(island, rec), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...burdenOf(island, rec), ...lone(island, s.rec, meetAll(island, s.rec, env, TWIN)).options, ...heard(follow && s.controls !== null ? s.channel : channelsOf(island, rec)) });
     twin.age = (island.tick + 1 - s.rec.bornTick) / TICKS_PER_SECOND;
     s.tick = island.tick + 1;
     if (res.broken || twin.id !== s.id || twin.destroyed || (!follow && (twin.hold !== null || res.spawned.length > 0))) s.ok = false;
@@ -159,7 +165,7 @@ export function stepShadows(island: IslandImpl, ut0: number, dt: number): void {
         const t = shadowOf(island, child, piece, island.tick, rec);
         const pieceEnv = envAt(island, t.rec, ut0);
         if (island.tick % SUN_SAMPLE_TICKS === 0) refreshSun(island, t.rec, ut0);
-        const r2 = stepVessel(piece, pieceEnv, controlsOf(island, child), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...lone(island, t.rec, meetAll(island, t.rec, pieceEnv, TWIN)).options });
+        const r2 = stepVessel(piece, pieceEnv, controlsOf(island, child), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...lone(island, t.rec, meetAll(island, t.rec, pieceEnv, TWIN)).options, ...heard(channelsOf(island, child)) });
         piece.age = 1 / TICKS_PER_SECOND;
         t.tick = island.tick + 1;
         if (r2.spawned.length > 0 || piece.id !== t.id || piece.destroyed || piece.hold !== null) t.ok = false;
@@ -213,7 +219,7 @@ export function followOps(island: IslandImpl, from: number): void {
     const twin = newRec(island, piece, { bornTick: island.tick });
     twin.env.sunDir = piece.sun.dir;
     twin.env.sunVisibility = piece.sun.visibility;
-    const t: Shadow = { rec: twin, parts: piece.parts.length, id: piece.id, reference: parent.reference, bodyId: parent.bodyId, ok: true, tick: island.tick, touch: false, own: null, from: source, controls: null, seat: null, until: island.tick + island.followTicks };
+    const t: Shadow = { rec: twin, parts: piece.parts.length, id: piece.id, reference: parent.reference, bodyId: parent.bodyId, ok: true, tick: island.tick, touch: false, own: null, from: source, controls: null, channel: null, seat: null, until: island.tick + island.followTicks };
     t.moved = true;
     byId.set(piece.id, t);
     born.push({ s: t, id: piece.id });

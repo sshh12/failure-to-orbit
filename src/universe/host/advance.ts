@@ -14,6 +14,7 @@ import { upkeep } from './formation';
 import { appliedQueued } from './inputs';
 import { flushRun, giveInput, writeRow } from './journal';
 import { coastingBy, restingBy } from './neighbours';
+import { rangeLookDue } from './range';
 import { farStateAt, memberStateAt } from './states';
 import { batchDue, checkpointDue, touch, writeCheckpoint } from './store';
 import { waitsForTerrain } from './terrain';
@@ -115,21 +116,24 @@ export function landJump(host: HostImpl, h: HostedIsland): boolean {
  *   5. a pilot's input reaches it (`rouse`: it is brought to its clock's tick first, so the input is judged against the tick it is
  *      given at);
  *   6. somebody in it moves by themselves, or it holds more than one vessel and not all of them stand held on their ground (`apart`): the tests of its Armed members are the island's own schedule, which it does not show;
- *   7. it pumps from or to a tank that is not in it: how far it has come is booked there when the line parts, whoever parts it.
+ *   7. it pumps from or to a tank that is not in it: how far it has come is booked there when the line parts, whoever parts it;
+ *   8. the range must look at a launch that begins, counts or is called off on its pad (`rangeLookDue`).
  * OTHERWISE IT RESTS: it stands at the tick of its last landing and is, with everything a session draws of it, a pure function of
  * that state. Nothing is journaled, reported or written; the next call on it is ONE rails advance to whichever of the above comes
  * first. It is not behind (U18) while it rests. True when island `h` rests up to `limit`.
  * Not asked: the run of a ship of its clock that meets the air. The directory starts that run by its own timer before any island is
  * moved, and a ship that must wait for it waits AT ITS ENTRY TICK whatever tick the far set is brought to.
  */
-export function rests(h: HostedIsland, limit: number): boolean {
+export function rests(host: HostImpl, h: HostedIsland, limit: number): boolean {
   const island = h.island;
   if (!apart(island) || island.mergeTick !== null || h.behind || !island.everybodyRests()) return false;
   if (island.members.some((m) => m.vessel.flows.some((f) => f.line !== undefined && f.rate > 0))) return false;
   // (What somebody on foot is about to do is no landing of the island's own: it is done at the next one.)
   if (island.persons.length > 0 && island.queued().some((i) => i.tick <= limit)) return false;
   const next = island.nextEvent();
-  return next === null || next.tick > limit;
+  if (next !== null && next.tick <= limit) return false;
+  const look = rangeLookDue(host, h);
+  return look === null || look > limit;
 }
 
 /** Its vessels are nothing to each other for as long as nothing is done to them: there is one, or each is held where it stands. */

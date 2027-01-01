@@ -92,6 +92,7 @@ export function inBci<T>(island: IslandImpl, rec: Rec, ut: number, fn: () => T):
 
 export function envAt(island: IslandImpl, rec: Rec, ut: number): IslandEnv {
   const env = island.frames.aim(rec.env, island.bodyId, posOf(island, rec, ut), ut);
+  env.fixtures = island.fixtures;
   env.origin = island.reference === null ? undefined : refAt(island, ut);
   if (!env.ground) env.ground = memberHasGround(island, rec, ut);
   return env;
@@ -105,6 +106,7 @@ export function environmentOf(island: IslandImpl, vesselId: string): VesselEnvir
   const env = (rec.viewEnv ??= new IslandEnv(island.deps.terrain, island.deps.rules.terrain.requestRadarAltitude));
   const ut = island.ut;
   island.frames.aim(env, island.bodyId, posOf(island, rec, ut), ut);
+  env.fixtures = island.fixtures;
   env.origin = island.reference === null ? undefined : refAt(island, ut);
   if (!env.ground) env.ground = memberHasGround(island, rec, ut);
   env.sunDir = rec.vessel.sun.dir;

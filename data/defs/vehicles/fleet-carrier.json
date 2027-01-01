@@ -8,6 +8,7 @@
   "abort": [],
   "actionGroups": {},
   "crew": [],
+  "handling": { "length": 317, "beam": 40.8, "topSpeed": 15.9, "stoppingDistance": 1570, "turnDiameter": 1060, "sideForce": 3530000, "sideAccel": 0.0193, "turnAccel": 0.000389 },
   "cameras": { "chase": { "defaultDistance": 420, "minDistance": 40, "maxDistance": 3000 } },
   "cockpit": null
 }

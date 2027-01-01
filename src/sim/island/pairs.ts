@@ -20,7 +20,7 @@ import { flyOver } from './flyOver';
 import type { IslandImpl } from './island';
 import { reach } from './links';
 import { arm, byId, fresh, type Rec } from './members';
-import { landed } from '../support/hold';
+import { atRest, stock } from '../support/hold';
 import { restGroup, wakeNow } from './rest';
 import { controlsOf, seatFor } from './seats';
 import { postStep, preStep, stepOptions, withChannels } from './step';
@@ -219,8 +219,8 @@ function feltTogether(island: IslandImpl, pairs: [Rec, Rec][], light: readonly [
  * the step's end), and the step that follows the decision integrates it with the pair.
  */
 function wakeByContact(island: IslandImpl, a: Rec, b: Rec): void {
-  const asleepA = a.vessel.hold?.kind === 'asleep';
-  if (asleepA === (b.vessel.hold?.kind === 'asleep')) return;
+  const asleepA = atRest(a.vessel.hold);
+  if (asleepA === atRest(b.vessel.hold)) return;
   const sleeper = asleepA ? a : b;
   const other = asleepA ? b : a;
   if (other.vessel.hold !== null) return;
@@ -264,7 +264,7 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   const pairFree = walls.length === 0 && group.every((rec) => rec.vessel.hold === null && !(rec.vessel.groundClearance < 10 + 2 * structureOf(rec.vessel).boundingRadius));
   const indexed: [number, number][] = [];
   for (const [a, b] of pairs) if (group.includes(a)) indexed.push([group.indexOf(a), group.indexOf(b)]);
-  const rides: PairGroup['rides'] = (k, sub) => (landed(group[k]!.vessel) ? null : island.carrying.frames.of(group[k]!, sub));
+  const rides: PairGroup['rides'] = (k, sub) => (stock(group[k]!.vessel) ? null : island.carrying.frames.of(group[k]!, sub));
   const spares: PairGroup['spares'] = (k, other, part, p, nx, ny, nz) => {
     const run = runs[k];
     return run != null && standsOn(island, group[k]!, group[other]!) && onItsPad(run, part, p, nx, ny, nz);

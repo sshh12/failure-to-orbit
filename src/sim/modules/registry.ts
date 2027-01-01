@@ -6,13 +6,13 @@
  * summed in it and the thrusters fill in for what comes before them. A new kind goes at the end unless it must act before another.
  */
 import type { ControlInputs } from '@/core/contracts/controls';
-import type { PartDef, VehicleDef } from '@/core/contracts/defs';
+import type { PartDef, SurfaceDef, VehicleDef } from '@/core/contracts/defs';
 import type { PartChannels } from '@/core/contracts/form';
 import type { ChannelDecl, ModuleAction, ModuleDef, ModuleDefBase, ModuleState, ModuleType } from '@/core/contracts/modules';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { describeModuleKind } from '@/core/defs/moduleKinds';
-import type { Quat } from '@/core/math/quat';
+import { quat, type Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodyState, ContactOut } from '../dynamics/contact';
 import type { SupportWorld } from '../support/types';
@@ -21,7 +21,7 @@ import { OFF_IN_A_LOAD, stowedCrafts } from '../vessel/stowed';
 import type { Fittings, Probe, Structure, TankRef } from '../vessel/structure';
 import type { ModuleRt, PartRuntime, StepContext, Vessel } from '../vessel/types';
 import { copyState, homeOf, layoutOf, NUMBERS, putValue, readCopy, writeCopy, type Layout } from './fields';
-import type { ActionHook, AddedMass, Authority, Effect, Fitted, Force, ForceSink, KindSet, ModuleAir, ModuleContact, ModuleContext, ModuleKind, ModuleStep, PartFit, Phase, Wrench } from './kind';
+import type { ActionHook, AddedMass, Authority, Effect, Fitted, Force, ForceSink, KindSet, ModuleAir, ModuleContact, ModuleContext, ModuleKind, ModuleStep, PartFit, Phase, Stance, Wrench } from './kind';
 
 /**
  * A kind as the drivers below hold it. Which definition, state and record go together is what the assembler and the decoder
@@ -232,11 +232,17 @@ export interface ModuleRuns {
   /** Those a law can ask what they would give. */
   effect: ModuleRun[];
   feet: ModuleRun[];
+  /** Those that hang when no surface is near. */
+  aloft: ModuleRun[];
+  /** Those a law can ask what the vessel stands on. */
+  stance: ModuleRun[];
   /** Water that moves with the vessel; null = it is stepped as a body in the open. */
   added: AddedMass | null;
+  /** How much of the hull is in the water, 0..1, as the step found it; 0 = there is none, or it is not afloat. */
+  afloat: number;
 }
 
-export const emptyRuns = (): ModuleRuns => ({ update: [], control: [], medium: [], contact: [], busy: [], effect: [], feet: [], added: null });
+export const emptyRuns = (): ModuleRuns => ({ update: [], control: [], medium: [], contact: [], busy: [], effect: [], feet: [], aloft: [], stance: [], added: null, afloat: 0 });
 
 /** Give the modules of a part their places in a new structure; those that are off in a load have none in one. */
 export function fitModules(s: Structure, p: PartRuntime, part: number, fit: PartFit, stowed: boolean): void {
@@ -264,13 +270,15 @@ export function fitModules(s: Structure, p: PartRuntime, part: number, fit: Part
     if (kind.busy !== undefined) runs.busy.push(run);
     if (kind.effect !== undefined) runs.effect.push(run);
     if (kind.feet !== undefined) runs.feet.push(run);
+    if (kind.aloft !== undefined) runs.aloft.push(run);
+    if (kind.stance !== undefined) runs.stance.push(run);
   }
 }
 
 // ------------------------------------------------------------------------------ the vessel stepped, kind by kind
 
 /** The one step's figures and sums, written anew by each step. */
-export const moduleStep: ModuleStep = { dt: 0, ut: 0, events: [], predict: false, altitude: 0, mach: 0, speed: 0, q: 0, hx: 0, hy: 0, hz: 0, pressure: 0, density: 0, lever: 0 };
+export const moduleStep: ModuleStep = { dt: 0, ut: 0, events: [], predict: false, altitude: 0, mach: 0, speed: 0, q: 0, hx: 0, hy: 0, hz: 0, pressure: 0, density: 0, oxygen: 0, lever: 0 };
 const pushed: Wrench = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, thrust: 0 };
 const acted: Wrench = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, thrust: 0 };
 
@@ -406,6 +414,7 @@ const context: ModuleContext = {
   env: null as never,
   step: moduleStep,
   support: null,
+  surfaces: null,
   body: null,
   qf: { x: 0, y: 0, z: 0, w: 1 },
   sub: 0,
@@ -474,22 +483,27 @@ function within(env: VesselEnvironment, step: ModuleStep, channels: ChannelSourc
   context.step = step;
   context.predict = step.predict;
   context.support = null;
+  context.surfaces = null;
   context.body = null;
   context.qf = env.qFixedToInertial;
   context.sub = 0;
   context.dt = step.dt;
 }
 
-export function updateRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null): void {
-  const list = st.runs.update;
+function each(list: readonly ModuleRun[], hook: 'update' | 'aloft', vessel: Vessel, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null): void {
   if (list.length === 0) return;
   within(env, step, channels);
   for (let i = 0; i < list.length; i++) {
     const run = list[i]!;
     at(run, vessel);
-    run.kind.update!(context, run.def, run.state);
+    run.kind[hook]!(context, run.def, run.state);
   }
 }
+
+export const updateRuns = (vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null): void => each(st.runs.update, 'update', vessel, env, step, channels);
+
+/** The step had no surface near (`ModuleKind.aloft`). */
+export const hangRuns = (vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null): void => each(st.runs.aloft, 'aloft', vessel, env, step, channels);
 
 const cleared = (): void => {
   clear(sum);
@@ -506,23 +520,25 @@ function forcesOf(list: readonly ModuleRun[], vessel: Vessel, phase: Phase): voi
 }
 
 /** What the single modules give through this step (phases control and medium); null = there are none. The object is the next call's too. */
-export function pushRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null): RunSum | null {
+export function pushRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null, support: SupportWorld | null = null): RunSum | null {
   const { control, medium } = st.runs;
   if (control.length === 0 && medium.length === 0) return null;
   cleared();
   within(env, step, channels);
+  context.support = support;
   forcesOf(control, vessel, 'control');
   forcesOf(medium, vessel, 'medium');
   return sum;
 }
 
 /** What the single modules give at a sub-step of a vessel near a surface (phase contact); null = there are none. The object is the next call's too. */
-export function touchRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null, support: SupportWorld | null, body: BodyState, qf: Quat, sub: number, h: number): RunSum | null {
+export function touchRuns(vessel: Vessel, st: Structure, env: VesselEnvironment, step: ModuleStep, channels: ChannelSource | null, support: SupportWorld | null, surfaces: readonly SurfaceDef[] | null, body: BodyState, qf: Quat, sub: number, h: number): RunSum | null {
   const list = st.runs.contact;
   if (list.length === 0) return null;
   cleared();
   within(env, step, channels);
   context.support = support;
+  context.surfaces = surfaces;
   context.body = body;
   context.qf = qf;
   context.sub = sub;
@@ -562,6 +578,21 @@ export function channelEffect(vessel: Vessel, st: Structure, craft: number, chan
     }
   }
   return any;
+}
+
+/** What a craft's vessel stood on by the first of its modules that did, `over` in the vessel's axes; null = on nothing they know of. */
+export function stanceOf(vessel: Vessel, st: Structure, craft: number): Stance | null {
+  const out: Stance = { grip: 0, over: { x: 0, y: 0, z: 0 }, way: 0, tips: { side: 0, ahead: 0, astern: 0 } };
+  for (const run of st.runs.stance) if (run.p.craft === craft && run.kind.stance!(vessel, run.fit, run.def, run.state, out)) return { ...out, over: quat.rotate(run.p.rot, out.over) };
+  return null;
+}
+
+const builds = new WeakMap<PartDef, Readonly<Record<string, number>>>();
+/** What the modules of a part say of their build to a law (`ModuleKind.handling`). */
+export function buildOf(def: PartDef): Readonly<Record<string, number>> {
+  let b = builds.get(def);
+  if (b === undefined) builds.set(def, (b = Object.assign({}, ...def.modules.map((m) => kindOf(m.type).handling?.(m) ?? {})) as Record<string, number>));
+  return b;
 }
 
 // --------------------------------------------------------------------------------------------- the stages

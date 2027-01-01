@@ -33,6 +33,8 @@ export interface FakeEnvOptions {
   atmosphere?: { rho0: number; scaleHeight: number; temperature?: number; top?: number };
   /** Piecewise-exponential density table [altitude m, density kg/m^3] (takes precedence over the exponential model); vacuum above the last row. */
   densityTable?: readonly (readonly [number, number])[];
+  /** Mole fraction of oxygen in the air (default: that of the Earth). */
+  oxygen?: number;
   /** Terrain height above the reference radius for a body-fixed unit direction (default: 0 everywhere). */
   terrain?: (dir: Vec3) => number;
   /** Ocean with a still or user-supplied surface (height above the reference radius). */
@@ -55,6 +57,10 @@ export function makeEnv(o: FakeEnvOptions = {}): FakeEnv {
   const atm = o.atmosphere;
   const temperature = atm?.temperature ?? 250;
   const speedOfSound = Math.sqrt(1.4 * 287.053 * temperature);
+  const air = (density: number): AtmosphereSample => {
+    const pressure = density * 287.053 * temperature;
+    return { density, pressure, temperature, speedOfSound, oxygen: pressure * (o.oxygen ?? 0.2095) };
+  };
   const env: FakeEnv = {
     ut: 0,
     bodyId: 'test-body',
@@ -74,11 +80,11 @@ export function makeEnv(o: FakeEnvOptions = {}): FakeEnv {
         // Exponential between rows (and below the first one).
         const t = (altitude - a[0]) / (b[0] - a[0]);
         const density = a[1] * Math.pow(b[1] / a[1], t);
-        return { density, pressure: density * 287.053 * temperature, temperature, speedOfSound };
+        return air(density);
       }
       if (!atm || altitude > (atm.top ?? 140000)) return VACUUM;
       const density = atm.rho0 * Math.exp(-Math.max(altitude, -500) / atm.scaleHeight);
-      return { density, pressure: density * 287.053 * temperature, temperature, speedOfSound };
+      return air(density);
     },
     heating: o.heating ?? null,
     terrainHeight: (dir: Vec3) => terrain(dir),
@@ -99,7 +105,7 @@ export function makeEnv(o: FakeEnvOptions = {}): FakeEnv {
     },
     surfaceKind: (dir: Vec3) => (o.ocean && terrain(dir) < (o.ocean.height ? o.ocean.height(dir, env.ut) : 0) ? 'water' : 'land'),
     surfaceFriction: o.friction ?? 0.8,
-    ocean: o.ocean ? { density: o.ocean.density, waterHeight: (dir: Vec3) => (o.ocean!.height ? o.ocean!.height(dir, env.ut) : 0) } : null,
+    ocean: o.ocean ? { density: o.ocean.density, waterHeight: (dir: Vec3) => (o.ocean!.height ? o.ocean!.height(dir, env.ut) : 0), level: 0, swell: [], calm: () => 1, toQuay: () => Infinity } : null,
     sunDir: { x: 1, y: 0, z: 0 },
     sunVisibility: 1,
     advance(dt: number): void {

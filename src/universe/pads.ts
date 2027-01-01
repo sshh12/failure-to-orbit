@@ -1177,6 +1177,19 @@ export function padAction(u: UniverseCore, vesselId: string, tick: number, armed
   if (count !== null && (begins || (again && rec.landed))) clearForLaunch(u, pad, rec, interval.clockId, tick, begins);
 }
 
+/**
+ * The tick by which the range looks at a vehicle that stands on its pad at `tick`: this one when its count says otherwise than
+ * `begun` (armed or burning); while it counts, the next whole second, for what was still moving near the pad may have come to
+ * rest. Null: it has nothing to look for.
+ */
+export function padLookDue(u: UniverseCore, vesselId: string, tick: number, begun: boolean): number | null {
+  const rec = u.vessels.get(vesselId);
+  const interval = rec ? intervalOf(u, rec)?.interval : undefined;
+  if (!interval || (interval.phase !== 'occupied' && interval.phase !== 'reserved')) return null;
+  if (begun !== (interval.countTick !== null)) return tick;
+  return begun ? (Math.floor(tick / TPS) + 1) * TPS : null;
+}
+
 /** The clamps of a vehicle on its pad let go at `tick`. */
 export function liftedOff(u: UniverseCore, vesselId: string, tick: number): void {
   const rec = u.vessels.get(vesselId);
