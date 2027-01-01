@@ -301,9 +301,12 @@ export function layTracks(island: IslandImpl): void {
 /** As the step begins: what is held, and who of two that took one thing in the last tick has it. */
 export function settleHolds(island: IslandImpl): void {
   const { carrying } = island;
-  for (const state of carrying.pulled) pulled.delete(state);
-  carrying.pulled.length = 0;
+  if (carrying.pulled.length > 0) {
+    for (const state of carrying.pulled) pulled.delete(state);
+    carrying.pulled.length = 0;
+  }
   carrying.taken = takenBy(island.active, true);
+  if (carrying.taken.size === 0) return;
   for (const { part, module, by, state } of carrying.taken.values()) {
     for (const { vessel: on } of island.active) {
       const p = on.parts[findPartByKey(on, part)];
