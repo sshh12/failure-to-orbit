@@ -162,6 +162,21 @@ describe('two thumbs on a phone', () => {
     expect(p.fired()).toEqual([]);
   });
 
+  it('one finger that taps clicks on what lies there; two that tap together, and one the system takes away, do not', () => {
+    const p = new Player('touch').go('rocket');
+    const [here, there] = [{ x: 450, y: 130 }, { x: 520, y: 130 }];
+    p.finger(1, here).wait(0.05).lift(1).wait(1 / 60);
+    expect(p.frame.pointer).toMatchObject({ x: 450, y: 130, released: true });
+    p.wait(1).finger(1, here).wait(0.02).finger(2, there).wait(0.05).lift(1).wait(1 / 60);
+    expect(p.frame.pointer.released).toBe(false);
+    p.lift(2).wait(1 / 60);
+    expect(p.frame.pointer.released).toBe(false);
+    p.wait(1).finger(1, here).wait(0.05);
+    p.touch.lose(1);
+    p.wait(1 / 60);
+    expect(p.frame.pointer.released).toBe(false);
+  });
+
   it('two fingers: a tap changes the view, a pinch the distance, a twist on the ball rolls', () => {
     const p = new Player('touch').go('rocket');
     p.finger(1, { x: 450, y: 130 }).finger(2, { x: 520, y: 130 }).wait(0.1).lift(1).lift(2).wait(0.05);

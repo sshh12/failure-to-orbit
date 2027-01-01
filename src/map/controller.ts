@@ -1134,6 +1134,7 @@ export class MapController implements MapView {
   /** The press was none: what it pulled at goes back to where it was. */
   private letGo(): void {
     const d = this.drag;
+    if (this.pending?.type === 'mark') this.told = null;
     if (d?.type === 'handle' && d.value !== d.from) this.commands?.setNode(d.nodeId, { dv: { [d.comp]: d.from } });
     if (d?.type === 'node' && d.lastUt !== d.from) this.commands?.setNode(d.nodeId, { ut: d.from });
     this.drag = null;

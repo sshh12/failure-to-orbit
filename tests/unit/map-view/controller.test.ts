@@ -136,6 +136,14 @@ describe('adding nodes', () => {
 });
 
 describe('with a finger', () => {
+  const pinch = (r: Rig, from: { x: number; y: number }): void => {
+    r.frame(pointer({ ...from, pressed: true, buttons: 1 }));
+    for (let i = 1; i <= 3; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1 }));
+    // (The camera has it from the moment the fingers are seen to spread.)
+    expect(r.frame(pointer({ x: from.x + 60, y: from.y, dx: 15, buttons: 1, wheel: -1 })).consumed).toBe(false);
+    for (let i = 5; i <= 8; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1, wheel: i % 2 ? 0 : -1 }));
+    r.frame(pointer({ x: from.x + 120, y: from.y, released: true }));
+  };
   const tap = (r: Rig, x: number, y: number, roll = 0, endsOnPanel = false): void => {
     r.frame(pointer({ x, y, pressed: true, buttons: 1 }));
     r.frame(pointer({ x: x + roll, y, buttons: 1, dx: roll }));
@@ -184,20 +192,25 @@ describe('with a finger', () => {
     r.map.frame(r.snap, r.camera, CSS);
     const before = { ...r.snap.nodes[0]!, dv: { ...r.snap.nodes[0]!.dv } };
 
-    const pinch = (from: { x: number; y: number }): void => {
-      r.frame(pointer({ ...from, pressed: true, buttons: 1 }));
-      for (let i = 1; i <= 3; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1 }));
-      // (The camera has it from the moment the fingers are seen to spread.)
-      expect(r.frame(pointer({ x: from.x + 60, y: from.y, dx: 15, buttons: 1, wheel: -1 })).consumed).toBe(false);
-      for (let i = 5; i <= 8; i++) r.frame(pointer({ x: from.x + 15 * i, y: from.y, dx: 15, buttons: 1, wheel: i % 2 ? 0 : -1 }));
-      r.frame(pointer({ x: from.x + 120, y: from.y, released: true }));
-    };
     const scene2 = r.map.currentScene!;
-    pinch(r.map.handleLayout(scene2.nodes[0]!, scene2).find((h) => h.name === 'prograde')!);
-    pinch(el(r.map, 'node', id));
+    pinch(r, r.map.handleLayout(scene2.nodes[0]!, scene2).find((h) => h.name === 'prograde')!);
+    pinch(r, el(r.map, 'node', id));
     r.map.selectNode(null);
-    pinch(at(0.6));
+    pinch(r, at(0.6));
     expect(r.snap.nodes).toEqual([before]);
+  });
+
+  it('a mark tells of itself when it is tapped, not when two fingers that zoom come down on it', () => {
+    const r = rig();
+    r.map.setFinger(true);
+    const mark = r.map.currentScene!.markers.find((m) => m.id === 'current/0/apoapsis')!;
+    const told = (): boolean => r.map.frame(r.snap, r.camera, CSS)!.texts.flat().some((t) => t.text === mark.details[0]);
+    pinch(r, mark);
+    r.frame(pointer({ x: -1, y: -1, overUi: true }));
+    expect(told()).toBe(false);
+    tap(r, mark.x, mark.y);
+    r.frame(pointer({ x: -1, y: -1, overUi: true }));
+    expect(told()).toBe(true);
   });
 });
 

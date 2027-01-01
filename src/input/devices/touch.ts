@@ -153,8 +153,8 @@ export function createTouch(): Touch {
   /** Free fingers of the present touch that were all short taps, until the last of them lifts. */
   let taps = 0;
   const lastTap = { slot: '', at: -1, x: 0, y: 0 };
-  /** The free finger that is told on as a pointer; `id` null: none. */
-  const pointer = { id: null as number | null, x: 0, y: 0, dx: 0, dy: 0, pressed: false, released: false, double: false, wheel: 0, used: false };
+  /** The free finger that is told on as a pointer; `id` null: none. `alone`: no other free finger has come down since. */
+  const pointer = { id: null as number | null, alone: true, x: 0, y: 0, dx: 0, dy: 0, pressed: false, released: false, double: false, wheel: 0, used: false };
   let pinched = 0;
 
   const on = (slot: string): Finger | undefined => fingers.find((f) => f.control?.slot === slot && !f.dead);
@@ -228,7 +228,9 @@ export function createTouch(): Touch {
       if (pointer.id === f.id) {
         // (A second free finger does not carry the pointer on: it would leap.)
         pointer.id = null;
-        pointer.released = pointer.used = true;
+        pointer.used = true;
+        // (What the system took away, and what was one of two fingers, was let go of nowhere: it is no click there.)
+        pointer.released = to === 'up' && pointer.alone;
       }
       const tap = to === 'up' && f.way < TAP.way && at - f.at < TAP.seconds;
       taps = tap ? taps + 1 : -9;
@@ -306,8 +308,8 @@ export function createTouch(): Touch {
       }
       if (free().length === 1) {
         taps = 0;
-        Object.assign(pointer, { id, x, y, pressed: true, used: true });
-      }
+        Object.assign(pointer, { id, alone: true, x, y, pressed: true, used: true });
+      } else pointer.alone = false;
       regroup();
     },
     move(id, x, y) {
