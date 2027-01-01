@@ -68,9 +68,9 @@ import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
-import { isThere, leaveSeat, seatToLeave } from './seatLeaving';
+import { isThere, joiningWords, leaveSeat, seatToLeave } from './seatLeaving';
 import { isMissionScenario } from './settings';
-import { joiningWords, type AskedWay, type MenuEntry } from './start/menuEntry';
+import type { AskedWay, MenuEntry } from './start/menuEntry';
 
 const DEG = Math.PI / 180;
 /** Seconds the stage pieces of the turntable's craft take to draw apart or to close (the Hangar's stage view). */

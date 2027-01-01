@@ -24,7 +24,7 @@ import type { ComeBack, FlightBefore } from '../comeBack';
 import { createCrewDesk, type CrewDesk } from '../crews';
 import { joinLink } from '../joinLink';
 import { createPendingSession, type PendingSession } from '../pendingSession';
-import { leaveSeat } from '../seatLeaving';
+import { joiningWords, leaveSeat } from '../seatLeaving';
 import { createSoundSettings, type SoundSettings } from '../sound';
 import type { UniverseLink, UniversePlatform } from '../universeLink';
 import { createWakeLock } from '../wakeLock';
@@ -42,9 +42,6 @@ const SHIP_SOUGHT_S = 20;
 const LONGEST_STEP = 0.1;
 /** The menu waits this long for its type faces, then stands in the browser's own, ms. */
 const TYPE_MS = 800;
-
-/** What a player reads while their session is on its way. */
-export const joiningWords = (vesselId: string | null): string => (vesselId === null ? 'Waiting for the ground to stand on' : 'Joining your ship');
 
 export type FrameIntent = Extract<ShellIntent, { kind: 'frame' }>;
 
