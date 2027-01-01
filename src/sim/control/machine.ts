@@ -18,7 +18,8 @@ export const HOLD_MODES: readonly SasMode[] = [...SAS_MODES, ...SAS_TARGET_MODES
 export interface MachineSwitch {
   /** It moves the whole vessel, and so belongs to whoever steers it; else it is the craft's own. */
   readonly whole: boolean;
-  read(vessel: Vessel, craft: number): number;
+  /** Null: on this craft it is the station's own. */
+  read(vessel: Vessel, craft: number): number | null;
   /** Null when it is so now, else why not. */
   write(vessel: Vessel, craft: number, value: number, ut: number, emit: (event: SimEvent) => void): string | null;
 }
@@ -44,6 +45,9 @@ function hullOf(vessel: Vessel, craft: number): HullModuleState | null {
 
 const hooksOf = (vessel: Vessel, craft: number): HookModuleState[] => vessel.parts.flatMap((p) => (p.craft === craft ? p.modules.filter((m) => m.type === 'hook') : []));
 
+/** Wheels that a station folds away by itself: no leg of the craft, and no switch of the machine. */
+const foldsWheels = (vessel: Vessel, craft: number): boolean => vessel.parts.some((p) => p.craft === craft && p.def.modules.some((m) => m.type === 'drive' && m.bind?.to?.channel === 'gear'));
+
 const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   mode: {
     whole: true,
@@ -67,7 +71,10 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   },
   gear: {
     whole: false,
-    read: (vessel, craft) => (legsDeployed(vessel, craft) === true ? 1 : 0),
+    read: (vessel, craft) => {
+      const down = legsDeployed(vessel, craft);
+      return down === null && foldsWheels(vessel, craft) ? null : Number(down === true);
+    },
     write: (vessel, craft, value, ut, emit) => {
       const down = legsDeployed(vessel, craft);
       if (down === null) return 'No landing legs';

@@ -328,6 +328,7 @@ export class Flyer {
       this.due = true;
     }
     const word = flight.law.step(view, out);
+    this.note = out.say ?? null;
     this.share(view, leg, out, wishes);
     if (this.end !== null) return;
     this.watch(view, flight);
@@ -337,6 +338,7 @@ export class Flyer {
     if (out.time !== null && this.shared === null) this.ask(out.time, view.tick, wishes);
     if (out.ask) wishes.push({ kind: 'ask', ask: out.ask });
     if (word === 'done') this.ended(view, leg);
+    else if (word === 'again') this.due = true;
     else if (word !== 'going') this.leadsNowhere(view, leg, word.no);
   }
 
@@ -556,7 +558,7 @@ export interface Seen {
   state: PlanState;
   caps: Capabilities;
   body: BodyInfo;
-  station: Pick<StationState, 'drivers' | 'level' | 'setPoints'> & { warned: number };
+  station: Pick<StationState, 'drivers' | 'level' | 'setPoints'> & Partial<Pick<StationState, 'controls'>> & { warned: number };
   profile: Profile;
   /** Seconds its clock is ahead of everybody's. */
   ahead: number;
@@ -567,12 +569,14 @@ export interface Seen {
 }
 
 const HANDS = 'hands:';
+const SWITCH = 'switch:';
 
 /**
  * What a flyer sees of a craft, the same from a server, a practice session and a page. Quantities by name beside those a guard may have:
  * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'lock' (s for which its stack takes
  * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
- * plan does not have it, 0: it does); any other is NaN.
+ * plan does not have it, 0: it does), 'switch:' with a channel (1: it is thrown), 'bar' (of a launch bar: 0 up, 1 on a catapult, 2 shot off
+ * by it); any other is NaN.
  */
 export function seen({ vessel, state, caps, body, station, profile, ahead, others, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
@@ -580,7 +584,13 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
       const g = profile.groups.indexOf(name.slice(HANDS.length));
       return g < 0 ? NaN : Number(station.drivers[g] !== 'plan');
     }
+    if (name.startsWith(SWITCH)) {
+      const at = station.controls?.values[profile.def.channels.findIndex((c) => c.id === name.slice(SWITCH.length))];
+      return at === undefined ? NaN : Number(at !== 0);
+    }
     switch (name) {
+      case 'bar':
+        return barOf(vessel, craft);
       case 'fine':
         return Number(vessel.fineControl);
       case 'stage':
@@ -604,6 +614,13 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
   const manned = vessel.parts.some((p) => p.craft === craft && p.stations?.some((s) => s.manned) === true);
   return { tick: state.tick, state, caps, drivers: station.drivers, profile, level: station.level, kept: station.setPoints.map((p) => p.id), manned, warned: station.warned > 0, value, craft: others };
 }
+
+/** What the launch bar of a craft does, in the order of its words; NaN: it has none. */
+function barOf(vessel: Vessel, craft: number): number {
+  const bar = vessel.parts.flatMap((p) => (p.craft === craft ? p.modules : [])).find((m) => m.type === 'launchBar');
+  return bar === undefined ? NaN : BAR.indexOf(bar.phase);
+}
+const BAR: readonly string[] = ['off', 'on', 'stroke'];
 
 /** (In air an engine gives a little less than its number: what guards this looks for less than half.) */
 function thrustShare(vessel: Vessel, { stages: [engine] }: PlanState): number {

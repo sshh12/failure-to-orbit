@@ -14,7 +14,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 
 /** Where a pilot aims, m, and how steeply they come down, where the data does not say. A deck is short and its wires are near its beginning. */
 const ON_GROUND = { aim: 150, glideDeg: 3 };
-const ON_DECK = { aim: 57, glideDeg: 3.5 };
+export const ON_DECK = { aim: 57, glideDeg: 3.5 };
 /** Ends of lanes this near to each other are one place, m. */
 const SAME = 1;
 /** Two ways this far above each other do not meet: one is a bridge. */

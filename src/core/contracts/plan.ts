@@ -344,8 +344,11 @@ export interface PlanView {
   craft(id: CraftId): SeenCraft | null;
 }
 
-/** `no`: it leads nowhere, and why in one sentence. The first time another way is looked for, the second time the goal fails with that. */
-export type LegEnd = 'going' | 'done' | { no: string };
+/**
+ * `again`: it goes on, and a new plan is to take its place as soon as there is one. `no`: it leads nowhere, and why in one sentence. The
+ * first time another way is looked for, the second time the goal fails with that.
+ */
+export type LegEnd = 'going' | 'again' | 'done' | { no: string };
 
 export interface LegModel {
   readonly kind: string;
@@ -362,6 +365,8 @@ export interface LegOutput {
   setPoints: SetPoint[];
   acts: { action: string; arg: ActionArg }[];
   time: TimeWish | null;
+  /** On the step card in place of the leg's own words. */
+  say?: string;
   /** What it turns to: an axis of the craft, and where that is to point. For whoever shows the way; the sticks are in `channels`. */
   aims?: { axis: Vec3Tuple; dir: Vec3Tuple };
   /** What only the books of a place can do, asked in the name of whoever gave the goal. */

@@ -13,6 +13,7 @@ import { type Quat, quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND, utOfTick } from '../clock';
 import { carried, stateOfPoses } from '../frames/ref';
+import { onward } from '../hull/onward';
 import { placeIn, sameFrame } from '../person/frames';
 import type { PersonWorld } from '../person/stride';
 import { aim, type Instant, solidOf, type Solid } from '../settlement/fixture';
@@ -30,7 +31,7 @@ import { groundOn, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
 import { channelsAt, doorOf, drivenAt, hasJoint, jointAt, underWay } from './joints';
 import { fresh, type Rec } from './members';
-import { refAt } from './reference';
+import { envAt, refAt } from './reference';
 
 /** Ticks either side of now from which the speed of a joint is taken. */
 const LOOK = 1 / 16;
@@ -201,14 +202,20 @@ export class Surroundings implements PersonWorld {
       .flatMap((craft) => (homes!.built(craft)?.parts ?? []).map((part) => ({ key: { craft, part: part.instanceId }, part })));
   }
 
-  /** Where a frame will be in `seconds`: what is steered goes straight on, all else as it must; a ship that lies moored stays where she is. */
+  /** Where a frame will be in `seconds`: what is steered goes straight on, a ship with the swell as well, all else as it must; a ship that lies moored stays where she is. */
   later(ref: FrameRef, seconds: number): FrameState | null {
     const f = this.now(ref);
     if (f === null || seconds === 0) return f;
     const tick = this.tick + seconds * TICKS_PER_SECOND;
     const rec = ref.kind === 'part' ? this.find(ref)!.rec : null;
     if (rec !== null && moored(rec.vessel)) return this.withBody(f, tick);
-    if (rec === null || landed(rec.vessel)) return this.earlier(ref, tick);
+    if (rec === null || ref.kind !== 'part' || landed(rec.vessel)) return this.earlier(ref, tick);
+    const sails = onward(rec.vessel, envAt(this.island, rec, this.island.ut), seconds);
+    if (sails !== null) {
+      const thing = this.thingAt(this.find(ref)!);
+      const back = quat.conj(thing.r);
+      return carried(carried(this.free({ kind: 'body', body: this.island.bodyId }, tick)!, sails), { p: quat.rotate(back, v3.sub(f.o, thing.o)), q: quat.normalize(quat.mul(back, f.r)), v: v3.zero(), w: v3.zero() });
+    }
     return { ...f, o: v3.addScaled(f.o, f.v, seconds), r: quat.normalize(quat.mul(f.r, quat.fromRotVec(v3.scale(f.w, seconds)))) };
   }
 

@@ -86,7 +86,7 @@ export interface WorldDeps {
 const middleOf = ({ vessel, r, q }: CraftAt): Vec3 => v3.add(r, quat.rotate(q, vessel.mp.com));
 
 /** It stands, floats or sails: its ground carries it round with it. */
-const isDown = ({ vessel }: CraftAt): boolean => vessel.hold !== null || vessel.surface !== 'none';
+const isDown = ({ vessel }: CraftAt): boolean => vessel.hold !== null || vessel.surface !== 'none' || vessel.contact.waterSubmersion > 0;
 
 const utOf = (tick: number): number => tick / TICKS_PER_SECOND;
 
