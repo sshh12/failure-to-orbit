@@ -12,7 +12,7 @@
  */
 import { structureOf } from '../structure';
 import type { Vessel } from '../types';
-import { newClosest, newPiece, partedBeyond, pieceDistance, transformPiece, type Closest, type Piece } from './convex';
+import { newClosest, newPiece, partedBeyond, pieceDistance, sunkBeyond, transformPiece, type Closest, type Piece } from './convex';
 import { partPieces } from './shapes';
 
 export interface ColliderSet {
@@ -165,11 +165,13 @@ export const newPairHit = (): PairHit => ({ ...newClosest(), pieceA: -1, pieceB:
 let moved: Piece[] = [];
 let movedStamp = new Int32Array(0);
 let stamp = 0;
+/** A piece of a query of one pair (`gapOf`), in the first set's frame. */
+const lone = newPiece();
 const stackA = new Int32Array(256);
 const stackB = new Int32Array(256);
 const hit = newPairHit();
 
-/** Counters of the queries since `resetQueryCounters` (diagnostics and the cost tests): `parted` = the piece pairs the pre-test showed farther apart than the limit (not measured). */
+/** Counters of the queries since `resetQueryCounters` (diagnostics and the cost tests): `parted` = the piece pairs a pre-test settled: farther apart than the limit, or deeper in each other than was asked (not measured). */
 export const queryCounters = { queries: 0, nodePairs: 0, piecePairs: 0, parted: 0, gjkIterations: 0 };
 export function resetQueryCounters(): void {
   queryCounters.queries = 0;
@@ -201,13 +203,20 @@ function begin(B: ColliderSet): void {
   stamp++;
 }
 
-/** One pair of pieces of a query, visited when it is closer than `limit`; the limit to go on with. */
-function measure(A: ColliderSet, B: ColliderSet, pose: RelPose, ia: number, ib: number, limit: number, visit: (h: PairHit, moved: Piece) => number): number {
+/** One pair of pieces of a query, visited when it is closer than `limit`; the limit to go on with. One that stands deeper than `deep` may be told at -Infinity, unmeasured. */
+function measure(A: ColliderSet, B: ColliderSet, pose: RelPose, ia: number, ib: number, limit: number, visit: (h: PairHit, moved: Piece) => number, deep: number): number {
   if (movedStamp[ib] !== stamp) {
     transformPiece(B.pieces[ib]!, pose.R, pose.tx, pose.ty, pose.tz, moved[ib]!);
     movedStamp[ib] = stamp;
   }
   queryCounters.piecePairs++;
+  if (deep < Infinity && sunkBeyond(A.pieces[ia]!, moved[ib]!, deep)) {
+    queryCounters.parted++;
+    hit.dist = -Infinity;
+    hit.pieceA = ia;
+    hit.pieceB = ib;
+    return visit(hit, moved[ib]!);
+  }
   // (A pair an axis shows farther apart than the limit is one the distance would report so: it is not measured.)
   if (preTest && partedBeyond(A.pieces[ia]!, moved[ib]!, limit)) {
     queryCounters.parted++;
@@ -219,6 +228,16 @@ function measure(A: ColliderSet, B: ColliderSet, pose: RelPose, ia: number, ib: 
   hit.pieceA = ia;
   hit.pieceB = ib;
   return visit(hit, moved[ib]!);
+}
+
+/** The distance of one pair of pieces of two sets, as a walk would report it. */
+export function gapOf(A: ColliderSet, B: ColliderSet, pose: RelPose, ia: number, ib: number): number {
+  transformPiece(B.pieces[ib]!, pose.R, pose.tx, pose.ty, pose.tz, lone);
+  queryCounters.queries++;
+  queryCounters.piecePairs++;
+  const d = pieceDistance(A.pieces[ia]!, lone, hit);
+  queryCounters.gjkIterations += hit.iterations;
+  return d;
 }
 
 /**
@@ -255,7 +274,7 @@ export function foundNear(near: Near, h: PairHit): void {
 const NEAR_GUARD = 1e-6;
 
 /** `walkPairs` told from `near`: the same visits in the same order. False, and nothing visited: it does not reach that far. */
-export function walkNear(near: Near, A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number): boolean {
+export function walkNear(near: Near, A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number, deep = Infinity): boolean {
   if (near.A !== A || near.B !== B) return false;
   // No point of the second set has moved farther against the first than this.
   let turn = 0;
@@ -264,7 +283,11 @@ export function walkNear(near: Near, A: ColliderSet, B: ColliderSet, pose: RelPo
   if (!(limit + shift <= near.limit)) return false;
   begin(B);
   const { pairs } = near;
-  for (let k = 0; k < pairs.length; k += 3) if (pairs[k + 2]! - shift <= limit) limit = measure(A, B, pose, pairs[k]!, pairs[k + 1]!, limit, visit);
+  for (let k = 0; k < pairs.length; k += 3) {
+    const d = pairs[k + 2]!;
+    // (What lay deeper than `deep` by more than the two have moved lies deeper than it still: nobody asks about it.)
+    if (d - shift <= limit && !(d > -Infinity && d + shift < -deep)) limit = measure(A, B, pose, pairs[k]!, pairs[k + 1]!, limit, visit, deep);
+  }
   return true;
 }
 
@@ -273,9 +296,10 @@ export function walkNear(near: Near, A: ColliderSet, B: ColliderSet, pose: RelPo
  * pieces): `visit` is given each such pair with its distance, normal and closest points and returns the limit
  * to go on with (the same, or a smaller one: a search for the minimum hands back the distance it found), and the second
  * set's piece as it stands in the first's frame (the walk's own object, good until the visit returns).
- * Pairs are met in a fixed order (the trees', which are functions of the two states).
+ * Pairs are met in a fixed order (the trees', which are functions of the two states). `deep`: who does not care how much
+ * deeper than this two pieces lie in each other is told of them at a distance of -Infinity, with no points and no normal.
  */
-export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number): void {
+export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number, deep = Infinity): void {
   if (A.pieces.length === 0 || B.pieces.length === 0) return;
   begin(B);
   const R = pose.R;
@@ -303,7 +327,7 @@ export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: 
     const la = A.left[na]!;
     const lb = B.left[nb]!;
     if (la < 0 && lb < 0) {
-      limit = measure(A, B, pose, -1 - la, -1 - lb, limit, visit);
+      limit = measure(A, B, pose, -1 - la, -1 - lb, limit, visit, deep);
       continue;
     }
     if (top + 2 > stackA.length) throw new Error('walkPairs: the collider trees are deeper than the traversal stack');

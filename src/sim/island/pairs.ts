@@ -6,8 +6,9 @@ import { PHYSICS_DT } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { BLOW_LEVER, motionBound, type PairGroup } from '../contact/pass';
 import { substepForces, substepIntegrate, type SubstepRun } from '../dynamics/integrator';
-import { type StepResult, stepVessel, structureOf, type Vessel, vesselClearance } from '../vessel';
+import { type StepResult, stepVessel, structureOf, type Vessel } from '../vessel';
 import { collidersOf } from '../vessel/collide/colliders';
+import { vesselsWithin } from '../vessel/collide/vessels';
 import { type CaptureConstraint, type ClearingPair, ISLAND_CALL_ACCOUNT, type NascentOrigin, type NascentPair, type PairRef } from './api';
 import { afterCollisions, collide } from './breakage';
 import { asCarrier, blowsOnDecks, carryAlong, feelNow, firm, floorsUnder, leftBehind, liesOn, meetAll, nominalMass, solveBoth, standsOn, stood, tiedTo, unfeeling } from './carriers';
@@ -135,7 +136,7 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
       if (reach < depth) continue;
       const apart = v3.dist(a.vessel.r, b.vessel.r) - collidersOf(a.vessel).radius - collidersOf(b.vessel).radius;
       if (apart > reach + motionBound(a.vessel, b.vessel) * PHYSICS_DT) continue;
-      if (vesselClearance(a.vessel, b.vessel) >= -depth) {
+      if (!vesselsWithin(a.vessel, b.vessel, -depth)) {
         island.nascentPairs = island.nascentPairs.map((p) => (p.a === a.vessel.id && p.b === b.vessel.id ? { ...p, origin: 'met' } : p));
         if (island.pass.regime(a, b, island.tick) !== 'contact') continue;
       } else island.pass.nascent(a.vessel.id, b.vessel.id, island.tick, depth);
@@ -459,6 +460,6 @@ export function clearNascent(island: IslandImpl): void {
     // the current deployment), and a lander that left its adapter with the legs down would be let go of while the
     // leg cylinder still stands in the adapter: the pass would then move the two apart at its correction speed.
     if (v3.dist(a.vessel.r, b.vessel.r) - collidersOf(a.vessel).radius - collidersOf(b.vessel).radius >= clearance) return false;
-    return vesselClearance(a.vessel, b.vessel) < clearance;
+    return vesselsWithin(a.vessel, b.vessel, clearance);
   });
 }

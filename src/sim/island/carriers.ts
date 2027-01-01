@@ -727,10 +727,11 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
     const most = 2 * (v3.len(d.u) + turning * radiusOf(v)) * PHYSICS_DT + TOUCH;
     relPoseOf(m, mat3.fromQuat(d.at.r), d.at.o.x - v.r.x, d.at.o.y - v.r.y, d.at.o.z - v.r.z, pose);
+    // (Whether it is in sight, and whether it may touch: no more is asked, so nothing farther than that is measured.)
     let gap = Infinity;
     walkPairs(own, set, pose, most + sight, (h) => {
       gap = Math.min(gap, h.dist);
-      return Math.min(gap, most + sight);
+      return gap <= most ? -Infinity : most;
     });
     const stand = standOf(island, d.rec);
     // (The solids of a vessel are those that stay where they are in it: a lift is known by its floor alone.)
