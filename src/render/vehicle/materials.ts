@@ -14,13 +14,14 @@ import type { PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3Tuple } from '@/core/math';
 import base from '../../../data/defs/render/materials/base.json';
 import paints from '../../../data/defs/render/materials/paints.json';
+import people from '../../../data/defs/render/materials/people.json';
 import rockets from '../../../data/defs/render/materials/rockets.json';
 import { isLaid, PAINTED, unlaid } from '../shared/paint';
 
 const T = (name: string): string => `vehicle/${name}.png`;
 
 /** The library by name. A renderer needs it before the definitions are there and in its worker, so it is part of the program; the loader reads the same files. */
-const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([...(rockets as unknown as MaterialDef[]), ...(base as unknown as MaterialDef[])].map((m) => [m.id, m]));
+const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([rockets, base, people].flatMap((of) => of as unknown as MaterialDef[]).map((m) => [m.id, m]));
 
 /** Name of a material of the library; `@slot`: a face in the colour its owner chooses; or `paint/<colour>`: a face that has it. */
 export type MatId = string;

@@ -103,7 +103,21 @@ drawn by the vessel feature too, and `frame.vesselPose(craft)` has its pose. No 
 works out where the world's things at home are, as the server does; the modules of a town are in the list too. Hundreds may stand
 about, so all that share one list of `parts` are planned once between them, and a joint that moves is told by `channels`: only the
 parts it says something new of are posed again. A room with every door shut gets a tenth of the sky's light until it has its own. They come in behind the first picture of a flight, which never waits for them.
-A feature that brings something in that way leaves it out of its `isIdle()`, asks for its textures with `requestTextures(true)`, and
+
+**People** (`SimSnapshot.people`) are drawn by the vessel feature as well (`src/render/vehicle/people.ts`), for they stand and sit in
+what it draws: nobody is in a picture before the craft that carries them is. Where a body is and how it holds itself is worked out in
+`src/render/shared/people.ts`, without a renderer; what a suit looks like and in which colours people come is
+`data/defs/render/people.json`. Every piece of a body says where it was drawn in the last picture, whatever carried it then. Their limbs
+move by the clock on the wall at any warp, as their steps do. Options of the feature: `people` (there is room for no more than so many:
+oneself, then the nearest in the view, then those who only cast a shadow into it), and `groundHeight` (as the effects have it: the height of
+the ground over the reference radius), without which feet stand on uneven ground as on a floor. One's own head is left out where the
+camera's mode is `walk`, `eyes` or `cockpit`, unless the camera is still on its way there, and in every other view one's own body gives way
+to an eye that comes too near; both keep their shadow. `head()` says how far the head was drawn from `viewer.eyeRoot`, for a camera that
+goes along with it. Nobody is drawn in the one cabin that the cockpit draws (`cabinsInTurn`): whoever goes in is gone in a third of a
+second. The snapshot also tells of a lamp that is on and of a tool in the hand, which are not drawn yet, and the crew of the craft the view
+follows is not seen from outside when its cabin is the one the cockpit draws.
+
+A feature that brings something in behind the first picture leaves it out of its `isIdle()`, asks for its textures with `requestTextures(true)`, and
 says with `coreOf(ctx).completeWhen(...)` how to ask whether all of it is in. Whoever takes a picture of the whole scene waits for both
 (`CoreRenderer.isIdle`).
 
@@ -512,8 +526,8 @@ batch.finish();          // once per frame, in prepare
 - `bodyFixed` decides the shadow cascades (section 11): true for structures on the ground and craft at rest
   (`VesselPose.atRest`), false for anything that flies.
 - For a body, pass `{ originRelCam: p.centerRelCam, q: p.qFixedToRoot, prevOriginRelCam: p.prevCenterRelCam, prevQ: p.prevQFixedToRoot }`.
-- Per instance: `temperature` (glows above 500 K), `soot`, `frost`, `wetness`, `fade`, `emissiveScale`, `displayBrightness`, `tint` (a livery:
-  linear rgb over the paint of `standard` materials, and its strength; bare metal keeps its colour).
+- Per instance: `temperature` (glows above 500 K), `soot`, `frost`, `wetness`, `fade`, `emissiveScale`, `sky` (how much of the sky's light comes
+  to where it is), `tint` (a livery: linear rgb over the paint of `standard` materials, and its strength; bare metal keeps its colour).
 - `addRows` takes the place as a 3x4 matrix, for a caller that keeps its items' matrices.
 - `ModelData`: LOD 0 first, all sharing one material list, counter-clockwise front faces. The switches are by projected size
   (220, 60 and 16 pixels unless you pass `lodPixels`) and are dithered.

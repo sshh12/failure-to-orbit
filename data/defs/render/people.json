@@ -1,0 +1,49 @@
+{
+  "$comment": "What people look like. An outfit says how the kit piece of a person is made and what its faces are drawn with; `suits` says which `look` of a suit is which outfit, the first of them for every suit that is not named. Colours are linear and multiply the material of the face: cloth its own, skin (and the hair over it) the wearer's. Which of them somebody has comes from their id, unless their `look` names one. `girth` is against the middle build.",
+  "builds": [
+    { "id": "slim", "girth": 0.93 },
+    { "id": "middle", "girth": 1 },
+    { "id": "broad", "girth": 1.08 },
+    { "id": "stout", "girth": 1.16 }
+  ],
+  "skin": [
+    { "id": "fair", "color": [0.62, 0.42, 0.33] },
+    { "id": "light", "color": [0.52, 0.335, 0.245] },
+    { "id": "olive", "color": [0.4, 0.25, 0.165] },
+    { "id": "tan", "color": [0.29, 0.165, 0.1] },
+    { "id": "brown", "color": [0.17, 0.088, 0.052] },
+    { "id": "dark", "color": [0.085, 0.045, 0.029] }
+  ],
+  "cloth": [
+    { "id": "white", "color": [0.92, 0.92, 0.9] },
+    { "id": "grey", "color": [0.3, 0.32, 0.34] },
+    { "id": "sand", "color": [0.45, 0.36, 0.22] },
+    { "id": "blue", "color": [0.035, 0.1, 0.3] },
+    { "id": "navy", "color": [0.018, 0.032, 0.085] },
+    { "id": "teal", "color": [0.02, 0.17, 0.18] },
+    { "id": "green", "color": [0.05, 0.13, 0.055] },
+    { "id": "orange", "color": [0.72, 0.17, 0.02] },
+    { "id": "red", "color": [0.36, 0.025, 0.02] },
+    { "id": "ivory", "color": [0.95, 0.91, 0.82] },
+    { "id": "silver", "color": [0.7, 0.73, 0.76] }
+  ],
+  "clothes": "jumpsuit",
+  "suits": { "suit-soft": "soft-suit", "suit-moon": "hard-suit" },
+  "outfits": {
+    "jumpsuit": {
+      "wear": "clothes",
+      "faces": { "cloth": "jumpsuit", "hard": "boot", "visor": "glass-clear", "skin": "skin", "hair": "hair", "trim": "fabric" },
+      "cloth": ["blue", "navy", "grey", "sand", "teal", "green", "orange", "red"]
+    },
+    "soft-suit": {
+      "wear": "soft-suit",
+      "faces": { "cloth": "jumpsuit", "hard": "panel-grey", "visor": "glass-clear", "skin": "skin", "hair": "hair", "trim": "webbing" },
+      "cloth": ["orange", "white", "blue"]
+    },
+    "hard-suit": {
+      "wear": "hard-suit",
+      "faces": { "cloth": "blanket-white", "hard": "panel-white", "visor": "glass-gold", "skin": "skin", "hair": "hair", "trim": "paint/red" },
+      "cloth": ["white", "ivory", "silver"]
+    }
+  }
+}

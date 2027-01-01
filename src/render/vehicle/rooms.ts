@@ -1,11 +1,11 @@
 /**
  * THE ROOMS OF A PART as whoever draws it needs them: which of its models stand in a room nobody can look into while its doors are
- * shut, whether a door stands open, and which faces look into a room the sky does not reach.
+ * shut, who is in such a room, whether a door stands open, and which faces look into a room the sky does not reach.
  */
 import type { DoorDef, FormDef, PaneDef, PartChannels, ZoneDef } from '@/core/contracts/form';
 import type { Pose } from '@/core/contracts/frames';
 import { channelValue, jointPose, jointPosition } from '@/core/form/pose';
-import { inZone } from '@/core/form/zones';
+import { inZone, present } from '@/core/form/zones';
 import { quat, v3, type Vec3, type Vec3Tuple } from '@/core/math';
 import type { BuiltMesh } from './geom/builder';
 
@@ -17,12 +17,19 @@ const AJAR = 0.01;
 /** What lies between a part's own door and the outside: open to whoever stands before it. */
 const outer = (form: FormDef, zone: string): boolean => form.doors.some((d) => (d.zoneA === PARENT && d.zoneB === zone) || (d.zoneB === PARENT && d.zoneA === zone));
 
-/** The rooms that can be seen into only through a door that stands open. */
-const shutRooms = (form: FormDef): ZoneDef[] => form.zones.filter((z) => z.sealed && !outer(form, z.id));
+const known = new WeakMap<FormDef, ZoneDef[]>();
+/** The rooms that can be seen into only through a door that stands open. (Asked for every person in every picture.) */
+export function shutRoomsOf(form: FormDef): readonly ZoneDef[] {
+  let rooms = known.get(form);
+  if (!rooms) known.set(form, (rooms = form.zones.filter((z) => z.sealed && !outer(form, z.id))));
+  return rooms;
+}
+/** Whether a point of a part is in such a room. */
+export const inShutRoom = (form: FormDef, p: Vec3, channels: PartChannels | null): boolean => shutRoomsOf(form).some((z) => present(form, z.when, channels) && inZone(z, p));
 
 /** The models of a part that stand in such a room, by name. */
 export function modelsInRooms(form: FormDef | null | undefined, models: Readonly<Record<string, { piece?: { zone: string | null } }>>): ReadonlySet<string> {
-  const rooms = new Set(form ? shutRooms(form).map((z) => z.id) : []);
+  const rooms = new Set(form ? shutRoomsOf(form).map((z) => z.id) : []);
   return new Set(Object.keys(models).filter((name) => rooms.has(models[name]!.piece?.zone ?? '')));
 }
 
@@ -124,7 +131,7 @@ const SPREAD = [[1, 1, 1], [3, 1, 1], [1, 3, 1], [1, 1, 3], [2, 2, 1], [2, 1, 2]
 
 /** Takes the sky from the faces of a part that look into a shut room of its own or of the part it is mounted on. Null: it has none. */
 export function closeRooms(form: FormDef): ((mesh: BuiltMesh, joint: string | null, zone: string | null) => void) | null {
-  const rooms = shutRooms(form);
+  const rooms = shutRoomsOf(form);
   const inward = form.doors.flatMap((d) => (d.zoneA === PARENT || d.zoneB === PARENT ? (behindDoor(form, d) ?? []) : []));
   if (rooms.length === 0 && inward.length === 0) return null;
   const panes = form.panes.flatMap((pane) => throughPane(rooms, pane) ?? []);

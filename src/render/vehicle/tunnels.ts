@@ -98,6 +98,21 @@ function lay(b: MeshBuilder, { rings, look }: Tunnel, folded: boolean): void {
   b.quad(ids[0]!, ids[1]!, ids[2]!, ids[3]!);
 }
 
+/** The rooms at both ends of a tunnel end this far before it, m: the wall and the port lie between. */
+export const DOORWAY = 0.8;
+/** Whether a point is in a tunnel or in the doorway at one of its ends, in the axes its rings are given in. */
+export function inTunnel([near, far]: Tunnel['rings'], p: Vec3): boolean {
+  const middle = (ring: readonly Vec3[]): Vec3 => v3.lerp(ring[0]!, ring[2]!, 0.5);
+  const from = middle(near!), way = v3.sub(middle(far!), from), length = v3.len(way);
+  const off = v3.sub(p, from), along = v3.dot(off, way) / length;
+  if (!(along > -DOORWAY && along < length + DOORWAY)) return false;
+  const aside = v3.addScaled(off, way, -along / length);
+  return [near![1]!, near![3]!].every((corner) => {
+    const side = v3.sub(corner, near![0]!);
+    return Math.abs(v3.dot(aside, side)) < v3.lenSq(side) / 2;
+  });
+}
+
 /** Tunnels in the axes of the thing they run out of, each as a shape that others may have too (`key`) and where that stands. */
 export function placeTunnels(rings: readonly Tunnel['rings'][], look: TunnelLook): { key: string; tunnel: Tunnel; p: Vec3; q: Quat }[] {
   return rings.map((of) => {

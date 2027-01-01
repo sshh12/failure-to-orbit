@@ -11,6 +11,7 @@ import { makeLook, type LookMesh } from '@/render/vehicle/kit/make';
 import { MATERIAL_IDS, isMatId, materialDef, materialTextureFiles } from '@/render/vehicle/materials';
 import base from '../../../data/defs/render/materials/base.json';
 import paints from '../../../data/defs/render/materials/paints.json';
+import people from '../../../data/defs/render/materials/people.json';
 import rockets from '../../../data/defs/render/materials/rockets.json';
 import jeep from './jeep.look.json';
 import jet from './jet.look.json';
@@ -233,14 +234,14 @@ describe('the materials', () => {
   });
 
   it('have a name of their own and their maps on disk', () => {
-    expect(MATERIAL_IDS).toHaveLength(rockets.length + base.length + paints.length);
+    expect(MATERIAL_IDS).toHaveLength(rockets.length + base.length + people.length + paints.length);
     for (const f of materialTextureFiles()) expect(fs.existsSync(path.join('public/assets', f)), f).toBe(true);
     expect(isMatId('steal')).toBe(false);
   });
 
   it('share the 24 colour and 24 normal layers of the small renderer, a map in each', () => {
     const maps = [new Map<number, string>(), new Map<number, string>()] as const;
-    for (const m of [...rockets, ...base] as { id: string; tex?: { a?: string; n?: string }; lite: number[] }[]) {
+    for (const m of [...rockets, ...base, ...people] as { id: string; tex?: { a?: string; n?: string }; lite: number[] }[]) {
       [m.tex?.a, m.tex?.n].forEach((map, k) => {
         const layer = m.lite[k]!;
         if (layer < 0) return;

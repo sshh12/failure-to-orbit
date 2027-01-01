@@ -16,6 +16,7 @@ import type { ModelData } from '@/core/contracts/render';
 import { padsOf } from '@/core/defs/sites';
 import type { FarItem } from './farModel';
 import { withoutGeometry, type BuiltMesh } from './geom/builder';
+import { outfitModels } from './outfitModels';
 import { generatePart, type PartModel, type PartVisual } from './parts';
 import { generateStructure, type SiteVisual } from './site';
 import { LEVEL_GROUND } from './site/survey';
@@ -25,6 +26,12 @@ import { LEVEL_GROUND } from './site/survey';
  * structure list; `levelGround`: on the level stand-in surface, SiteFeatureOptions.levelGround).
  */
 export type ModelRequest = { kind: 'part'; defId: string } | { kind: 'structure'; siteId: string; padId: string; index: number; levelGround: boolean };
+/** Those of the people who wear an outfit of data/defs/render/people.json; `open`: the head alone, its visor up. */
+export interface PersonRequest {
+  kind: 'person';
+  outfit: string;
+  open: boolean;
+}
 
 /** A generator's models: every LOD's arrays, the materials, the LOD switch sizes. */
 export type BuiltModels = Record<string, PartModel>;
@@ -33,7 +40,7 @@ export type BuiltModels = Record<string, PartModel>;
 export type ModelAnswer = { id: number; ok: true; models: BuiltModels } | { id: number; ok: true; far: ModelData | null } | { id: number; ok: false; error: string };
 
 /** What the worker is sent: the definitions once, then requests. */
-export type ModelMessage = { t: 'defs'; defs: DefLibrary } | { t: 'build'; id: number; request: ModelRequest } | { t: 'far'; id: number; items: FarItem[] };
+export type ModelMessage = { t: 'defs'; defs: DefLibrary } | { t: 'build'; id: number; request: ModelRequest | PersonRequest } | { t: 'far'; id: number; items: FarItem[] };
 
 function structureOf(defs: DefLibrary, req: Extract<ModelRequest, { kind: 'structure' }>): { site: LaunchSiteDef; pad: PadDef; structure: PadDef['structures'][number] } {
   const site = defs.sites[req.siteId];
@@ -73,11 +80,11 @@ function wordOf({ positions, normals, tangents, uvs, masks, indices, groups, mat
 }
 
 /** The whole generator, for its models (the worker's side; also what a page without a worker runs). */
-export function buildModels(defs: DefLibrary, request: ModelRequest): BuiltModels {
+export function buildModels(defs: DefLibrary, request: ModelRequest | PersonRequest): BuiltModels {
   if (request.kind === 'structure') return structureVisual(defs, request).models;
-  const { models } = partVisual(defs, request.defId);
-  // (Looks are made of the same few pieces, and what is on a joint is often one of them alone.)
-  for (const model of Object.values(models)) if (model.piece) model.same = model.lods.map(wordOf);
+  const models: BuiltModels = request.kind === 'person' ? outfitModels(request.outfit, request.open) : partVisual(defs, request.defId).models;
+  // (Looks are made of the same few pieces, and what is on a joint is often one of them alone; people have two arms.)
+  for (const model of Object.values(models)) if (model.piece || request.kind === 'person') model.same = model.lods.map(wordOf);
   return models;
 }
 

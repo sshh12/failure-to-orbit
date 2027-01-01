@@ -31,6 +31,8 @@
  *  - Meshes that are equal are ONE model whatever parts they are of (`PartModel.same`): the legs, doors and ends of all the
  *    houses of a town go in one draw each.
  *  - A room that is shut is not drawn for an eye outside it (rooms.ts).
+ *  - Whoever is on foot or in a seat is drawn here too (people.ts), into the same batches: what carries them, how its joints stand and
+ *    whether one can look into their room is known here.
  *  - Every LOD of a model is a single-LOD model of its own and the feature picks which to draw (lod.ts):
  *    by projected size with hysteresis, and a switch is a quarter-second cross-fade in time, so no part is
  *    left half-dithered because of where the camera happens to stand.
@@ -47,7 +49,7 @@ import type { FormDef, PartChannels } from '@/core/contracts/form';
 import type { StandingSnapshot } from '@/core/contracts/viewer';
 import { observeFrame, rebaseHeldAt } from '@/core/access/frameAccess';
 import { presentableVehicles } from '@/core/access/presentable';
-import { craftIdOf, partKeyOf } from '@/core/access/snapshotAccess';
+import { cabinsInTurn, craftIdOf, partKeyOf } from '@/core/access/snapshotAccess';
 import { inZone, present } from '@/core/form/zones';
 import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
 import { quat, v3, type Quat, type Vec3 } from '@/core/math';
@@ -57,14 +59,15 @@ import { instanceRows } from '@/render/core/mesh/instanceRows';
 import { CASCADE_RADII, LONGEST_TURN } from '@/render/core/shadows/cascadeMath';
 import type { FarItem, Tint } from './farModel';
 import { composeItem, newItemPose, newItemState, rowsMul, stoodBefore, type ItemState, type PosePair } from './instancePose';
-import { DEFAULT_LOD_PIXELS, LodSelector, newLodState, type LodState } from './lod';
+import { CASTS_FROM, DEFAULT_LOD_PIXELS, LodSelector, newLodState, type LodState } from './lod';
 import { registerCoarseTextures } from './materials';
 import { hollowPart, type BuiltModels } from './modelBuild';
-import { sharedModelSource, type ModelSource } from './modelSource';
+import { sharedModelSource, writeSome, type ModelSource } from './modelSource';
 import { engineMounts } from './mounts';
 import { nozzleEquilibrium, stepNozzleTemp } from './nozzleHeat';
 import { PartHistory } from './partHistory';
 import { canBeDrawn } from './parts';
+import { createPeople, type People, type Ride } from './people';
 import { channelsAlike, NEUTRAL_ANIM, posedAlike, type PartAnim, type PartModel, type PartVisual, type PoseInput, type PoseOpts, type PoseSink } from './parts/types';
 import { ajar, modelsInRooms } from './rooms';
 import { placeTunnels, tunnelLookOf, tunnelModel } from './tunnels';
@@ -90,6 +93,13 @@ export interface VesselVisualOptions {
    * feature (`sharedModelSource`); a unit test or a headless count passes `directModelSource(defs)`.
    */
   models?: ModelSource;
+  /** There is room for so many people in a picture (default 40): oneself always, then the nearest of those in the view, then those who only cast a shadow into it. */
+  people?: number;
+  /**
+   * The height of the ground over the reference radius of a body in a unit direction of its own axes, m, as the terrain has it; null while
+   * that is not known. For feet on uneven ground: without it they stand as on a floor.
+   */
+  groundHeight?: (bodyId: string, dir: Vec3) => number | null;
 }
 
 export interface VesselVisualStats {
@@ -99,6 +109,8 @@ export interface VesselVisualStats {
   /** Things that stand about, and those of them that are drawn. */
   standing: number;
   standingDrawn: number;
+  /** People who are drawn, or their shadow. */
+  people: number;
   /** Vessels and things drawn as one far model, and those at rest placed from the items posed before. */
   far: number;
   resting: number;
@@ -153,6 +165,11 @@ export interface VesselVisualFeature extends RenderFeature, TemporalFeature {
    * included) is dropped again in the next frame.
    */
   anim(craftId: string, instanceId: string): PartAnim;
+  /**
+   * How far the middle of one's own head was drawn in the last picture from where `viewer.eyeRoot` had the eyes: ahead, to the left and up
+   * for the body, m. Null: one's own body was not in it.
+   */
+  head(): Vec3 | null;
 }
 
 /** One model of a part: what the camera sees of it, and what casts its shadow. */
@@ -201,11 +218,8 @@ const FINE_CASTER_TEXEL = 0.1;
 /** Nothing further than this from the line of sunlight through the eye casts into those cascades, m (the corner of the largest, and its drift). */
 const FINE_CASTER_REACH = CASCADE_RADII[1]! * 1.6;
 
-/** What is less there than this casts no shadow. */
-const CASTS_FROM = 0.5;
-
-/** One step of writing models into buffers ends after this, ms: a jet is some two hundred meshes. */
-const WRITE_MS = 2;
+/** More people than this take more of a picture's script than there is for them: some 0.01 ms each. */
+const MOST_PEOPLE = 40;
 
 /** A craft whose parts were not asked for yet is not begun while it is smaller than this, px. */
 const BEGIN_PIXELS = 2;
@@ -326,6 +340,9 @@ interface VesselPlan {
   broken: boolean;
   /** It was in the view, itself and not only its shadow, in this picture. */
   seenAt: number;
+  /** The last picture in which something of it went into a batch, and whether one could look into its rooms then. */
+  drawnAt: number;
+  roomsShown: boolean;
   rest: Rest | null;
   /** `model` is drawn; `next` shows the craft as it was at `from` and takes its place when it is written. */
   far: { model: FarModel | null; next: FarModel | null; from: PosedFrom | null; lod: LodState; checkAt: number };
@@ -456,6 +473,10 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** Shadow casters for the fine and for the coarse every-frame cascades (never drawn into the G-buffer). */
   let fineBatch: MeshBatch;
   let coarseBatch: MeshBatch;
+  /** Null until there is something to draw with. */
+  let people: People | null = null;
+  /** The part whose cabin the cockpit draws in this picture. */
+  let cabin: PartSnapshot | null = null;
   const visuals = new Map<string, PartModels>();
   /** Where the parts' geometry is built (VesselVisualOptions.models; the page's shared worker from `init` on). */
   let source: ModelSource;
@@ -515,6 +536,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     culled: 0,
     standing: 0,
     standingDrawn: 0,
+    people: 0,
     far: 0,
     resting: 0,
     instances: 0,
@@ -561,6 +583,14 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     coreOf(ctx).reportError(`vehicle: part "${defId}": ${e instanceof Error ? e.message : String(e)}`);
   };
 
+  /** One LOD of a model on the card. */
+  const handleOf = (model: PartModel, i: number): ModelHandle => {
+    const same = model.same?.[i];
+    const handle = (same && shared.get(same)) || coreOf(ctx).meshes.createModel(lodOf(model, i));
+    if (same) shared.set(same, handle);
+    return handle;
+  };
+
   /**
    * Once a frame: the next steps of the parts on their way, in the frame's share of the page's main thread
    * (ModelSource.step). First every part's functions (they wait for nobody), then, part by part as the
@@ -585,21 +615,13 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const { done } = part;
       const left = Object.entries(built).filter(([name]) => !done[name]);
       const inRooms = modelsInRooms(defs.parts[defId]!.form, built);
-      const write = (): void => {
-        const from = performance.now();
-        do {
-          const [name, model] = left.shift()!;
-          const list = model.lods.map((_, i) => {
-            const same = model.same?.[i];
-            const handle = (same && shared.get(same)) || coreOf(ctx).meshes.createModel(lodOf(model, i));
-            if (same) shared.set(same, handle);
-            return handle;
-          });
+      const write = (): void =>
+        writeSome(left, ([name, model]) => {
+          const list = model.lods.map((_, i) => handleOf(model, i));
           const [fine, coarse] = model.casters ?? [Math.min(1, list.length - 1), list.length - 1];
           const pixels = [...(model.lodPixels ?? DEFAULT_LOD_PIXELS).slice(0, list.length - 1), model.leastPixels ?? 0];
           done[name] = { lods: list, pixels, fine: list[fine]!, coarse: list[coarse]!, inRoom: inRooms.has(name) };
-        } while (left.length > 0 && performance.now() - from < WRITE_MS);
-      };
+        });
       while (left.length > 0) if (!source.step(frameIndex, write)) return;
       // (The part's visual whole again: the functions of the hollow run with the models of the worker's.)
       hollow.models = built;
@@ -682,7 +704,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const panel = fairingPanelOf(part);
       entries.push({ craftId: part.craftId, instanceId: part.instanceId, def, models: v, visual: v.visual, anim, lodStates: [], engineAnims, panel, input: { def, modules: part.modules, panel, anim }, seen: false, part: null, tint: null, beside: false, joints: null });
     }
-    return { key, entries, shown: entries.length > 0, centre: v3.zero(), radius: -1, stirred: false, tint: null, mixedTint: false, broken: isBroken(vessel), seenAt: -Infinity, rest: null, far: { model: null, next: null, from: null, lod: newLodState(), checkAt: 0 } };
+    return { key, entries, shown: entries.length > 0, centre: v3.zero(), radius: -1, stirred: false, tint: null, mixedTint: false, broken: isBroken(vessel), seenAt: -Infinity, drawnAt: -Infinity, roomsShown: false, rest: null, far: { model: null, next: null, from: null, lod: newLodState(), checkAt: 0 } };
   };
 
   /** Advance the presentation state of one part from its module states. */
@@ -1194,7 +1216,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const light = frame.shadowDirRoot ?? frame.sun.dirRoot;
     const fineCasts = v3.len(v3.addScaled(centre, light, -v3.dot(centre, light))) - plan.radius * BOUNDS_SLACK < FINE_CASTER_REACH;
     eyeIn = near && plan.entries.some((e) => eyeWithin(e, parent));
-    roomsShown = inside || eyeIn || plan.broken || plan.entries.some(({ def: { form }, input }) => form && ajar(form, input.channels ?? null));
+    plan.roomsShown = roomsShown = inside || eyeIn || plan.broken || plan.entries.some(({ def: { form }, input }) => form && ajar(form, input.channels ?? null));
     // ---- far or not
     const far = plan.far;
     const size = lodSelector.sizePxAt(centre.x, centre.y, centre.z, plan.radius);
@@ -1220,10 +1242,12 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     const rests = atRest || standing;
     canWait = standing && !near;
     const at = (lod: number, coverage: number, casts: boolean): void => {
+      plan.drawnAt = frameIndex;
       if (lod === 1) drawFar(far.model!, plan, parent, glass, coverage, casts, fineCasts, rests);
       else if (rests) {
         if (drawResting(plan, glass, casts, fineCasts, coverage, false)) stats.resting++;
         else if (far.model?.handle) drawFar(far.model, plan, parent, glass, coverage, casts, fineCasts, rests);
+        else plan.drawnAt = -Infinity;
       } else {
         plan.rest = null;
         drawPosed(plan, glass, coverage, casts, fineCasts, false);
@@ -1375,6 +1399,16 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     }
   };
 
+  /** What carries whoever is on a craft; null: nothing of it is in this picture. */
+  const rideOf = (craft: string): Ride | null => {
+    const vessel = latest!.vessels.find((v) => v.crafts.some((c) => c.id === craft));
+    const plan = vessel ? plans.get(vessel.id) : stands.get(craft)?.plan;
+    if (plan?.drawnAt !== frameIndex) return null;
+    const { entries, roomsShown } = plan;
+    if (!vessel) return { pose: latest!.standing!.find((t) => t.craft === craft)!.poseRoot, parts: entries, roomsShown, cabin: null };
+    return { pose: { p: vessel.rRoot, q: vessel.q }, parts: entries.filter((e) => e.craftId === craft), roomsShown, cabin: cabin?.craftId === craft ? cabin.instanceId : null };
+  };
+
   const collectGhosts = (frame: FrameContext, snapshot: SimSnapshot): void => {
     const prev = frame.prevSnapshot;
     if (prev === snapshot || prev.vessels.length === 0) return;
@@ -1419,6 +1453,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       pruneDue = true;
       return history.byId(latest, craftId, instanceId);
     },
+    head: () => people?.head() ?? null,
 
     init(c) {
       ctx = c;
@@ -1427,12 +1462,21 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       fineBatch = coreOf(c).meshes.createBatch('vehicle-casters-fine');
       coarseBatch = coreOf(c).meshes.createBatch('vehicle-casters-coarse');
       registerCoarseTextures(coreOf(c).meshes);
-      coreOf(c).completeWhen(() => building.size === 0 && farDue.size === 0 && !behind && coreOf(c).meshes.loads().behind === 0);
+      coreOf(c).completeWhen(() => building.size === 0 && farDue.size === 0 && !behind && people!.complete() && coreOf(c).meshes.loads().behind === 0);
       // NOTHING IS GENERATED HERE (the start built every part of every presentable vehicle on the main thread:
       // 25 parts in 0.49 s for a menu that shows no craft). A part is asked for when the first vessel that has
       // it is in the scene, or ahead by `askTextures`: every part of that craft at once, so staging builds no
       // geometry in a frame either.
       source = options.models ?? sharedModelSource(defs);
+      const { groundHeight } = options;
+      const ground = groundHeight && ((bodyId: string, dir: Vec3): number | null => {
+        const height = groundHeight(bodyId, dir);
+        return height === null ? null : defs.bodies[bodyId]!.radius + height;
+      });
+      people = createPeople({
+        defs, batches: { seen: batch, fine: fineBatch, coarse: coarseBatch }, castReach: FINE_CASTER_REACH, lods: lodSelector, cull: viewCull, source, handleOf, rideOf,
+        ground, most: options.people ?? MOST_PEOPLE, report: (message) => coreOf(c).reportError(message),
+      });
     },
 
     prepare(frame) {
@@ -1516,6 +1560,12 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       }
       drawStanding(frame, snapshot);
       drawTunnels(frame, snapshot.standing ?? []);
+      cabin = snapshot.people?.length ? (cabinsInTurn(snapshot, frame.camera.insideVesselId)[0]?.cabin.part ?? null) : null;
+      people!.draw(frame, stats.waiting > 0 || stats.building > 0);
+      const { stats: drawn } = people!;
+      stats.people = drawn.people;
+      stats.instances += drawn.instances;
+      stats.fading += drawn.fading;
       // Expired vessels coast on their last velocity while they dither out.
       if (ghosts.length > 0) {
         const eye = frame.camera.positionRoot;
@@ -1573,14 +1623,16 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
      */
     resetTemporal() {
       for (const plan of [...plans.values(), ...[...stands.values(), ...ghosts].map((x) => x.plan)]) freshLods(plan);
+      people?.forget();
     },
 
     dispose() {
       batch.destroy();
       fineBatch.destroy();
       coarseBatch.destroy();
-      for (const h of new Set([...visuals.values()].flatMap((v) => Object.values(v.models).flatMap((m) => m.lods)))) h.destroy();
+      for (const h of new Set([...visuals.values()].flatMap((v) => Object.values(v.models).flatMap((m) => m.lods)).concat([...shared.values()]))) h.destroy();
       visuals.clear();
+      people?.forget();
       shared.clear();
       for (const f of farModels.values()) f.handle?.destroy();
       farModels.clear();

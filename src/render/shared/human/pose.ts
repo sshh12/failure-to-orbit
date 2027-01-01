@@ -12,11 +12,11 @@ import { advance, land, lookFor, stepFeet, writeFeet, type Tread } from './steps
 import type { HumanInput, HumanMemory, HumanSeat } from './types';
 
 /** Under this weight, m/s^2, nothing holds feet to a floor. */
-const WEIGHTLESS = 0.3;
+export const WEIGHTLESS = 0.3;
 /** The rungs are this far in front of a climber, m. */
 export const LADDER_AHEAD = 0.36;
 /** Seconds between two calls after which somebody is met anew instead of moved on. */
-const FORGOTTEN = 0.6;
+export const FORGOTTEN = 0.6;
 /** Radians the trunk goes after a grip that is out of reach. */
 const STOOPS = 0.35;
 
@@ -110,7 +110,8 @@ export function poseHuman(i: HumanInput, m: HumanMemory, out: Float32Array): voi
 /** The hips come down, and hands that hold nothing with them. */
 function lower(o: Posture, i: HumanInput, m: HumanMemory, by: number): void {
   o[HIPS + 2]! -= by;
-  for (const side of SIDES) if (!i.hold?.rail || side !== nearSide(i.hold.rail)) o[HAND + side * HAND_SIZE + 2]! -= by * (1 - m.reaching[side]!);
+  const rail = i.hold?.rail ?? null;
+  for (const side of SIDES) if (rail === null || (i.mode !== 'ladder' && side !== nearSide(rail))) o[HAND + side * HAND_SIZE + 2]! -= by * (1 - m.reaching[side]!);
 }
 const SEAT_POSES = ['sit', 'stand', 'lie'];
 const SPRAWLING: readonly PersonMode[] = ['down', 'swim', 'float'];

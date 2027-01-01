@@ -55,7 +55,7 @@ struct MeshInstance {
   m0: vec4f, m1: vec4f, m2: vec4f,   // rows of the 3x4 local -> camera-relative transform (ROOT axes)
   p0: vec4f, p1: vec4f, p2: vec4f,   // the same for the previous frame, relative to the PREVIOUS eye
   params: vec4f,                     // temperature (K), soot, frost, wetness
-  params2: vec4f,                    // dither fade (1 = solid), inverted dither pattern (0 / 1), emissive scale, display brightness
+  params2: vec4f,                    // dither fade (1 = solid), inverted dither pattern (0 / 1), emissive scale, share of the sky's light
   tint: vec4f,                       // rgb the paint is multiplied by, a = how much of it (0 = the material as it is)
 }
 fn instancePos(m0: vec4f, m1: vec4f, m2: vec4f, p: vec3f) -> vec3f {
@@ -254,7 +254,7 @@ fn blackbody(T: f32) -> vec3f {
   var albedo = base.rgb * material.baseColor.rgb;
   var roughness = clamp(material.params.x * orm.g, 0.02, 1.0);
   var metallic = saturate(material.baseColor.a * orm.b);
-  let ao = orm.r * v.masks.g;
+  let ao = orm.r * v.masks.g * I.params2.w;
   let shading = u32(material.params.y + 0.5);
   var param = material.params.z;
 
@@ -306,7 +306,7 @@ fn blackbody(T: f32) -> vec3f {
     param = max(param, max(I.params.w, hullWetness(v.pos)));
   } else if (shading == MATERIAL_DISPLAY) {
     // RT2.a of a display is its brightness; the deferred pass scales the emitted image (RT5) by it.
-    param = saturate(param * I.params2.w);
+    param = saturate(param);
   }
 
   // Kaplanyan-Hill geometric specular anti-aliasing: widen the lobe by the normal variance in the pixel.
@@ -410,8 +410,8 @@ export interface MeshInstance {
   fade?: number;
   /** Multiplier on the material's emissive luminance (default 1). */
   emissiveScale?: number;
-  /** Brightness 0..1 of a 'display' material (default 1): written to RT2.a, applied to the emitted image by the deferred pass. */
-  displayBrightness?: number;
+  /** Of the sky's light, how much comes to where it is, 0..1 (default 1): a room shut off from the sky has little of it, and so has who stands in it. */
+  sky?: number;
   /** A livery: linear rgb that multiplies the paint of 'standard' materials (not their metal), and its strength 0..1. Absent = the materials' own colours. */
   tint?: readonly [r: number, g: number, b: number, strength: number] | null;
 }
@@ -872,7 +872,7 @@ export function createMeshSystem(args: {
           d[o + 28] = fade;
           d[o + 29] = invert;
           d[o + 30] = inst.emissiveScale ?? 1;
-          d[o + 31] = inst.displayBrightness ?? 1;
+          d[o + 31] = inst.sky ?? 1;
           const tint = inst.tint;
           d[o + 32] = tint ? tint[0] : 1;
           d[o + 33] = tint ? tint[1] : 1;

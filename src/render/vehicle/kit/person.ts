@@ -43,8 +43,6 @@ const OUTFITS = {
   'hard-suit': { hip: 0.112, thigh: 0.112, knee: 0.092, calf: 0.094, ankle: 0.078, shoulder: 0.1, upper: 0.09, elbow: 0.076, fore: 0.074, wrist: 0.056, folds: 0.065 },
 } as const satisfies Record<string, Outfit>;
 type Wear = keyof typeof OUTFITS;
-/** Girth against the middle build. */
-const BUILDS = { slim: 0.92, middle: 1, broad: 1.09, stout: 1.18 } as const;
 
 /** A cross-section: how far along, its middle beside the axis, its half widths. */
 type Row = readonly [s: number, x: number, y: number, rx: number, ry: number];
@@ -150,8 +148,6 @@ interface Doing {
   level: number;
   wear: Wear;
   o: Outfit;
-  /** Girth of the trunk. */
-  g: number;
   /** 1 on the left, -1 on the right. */
   side: number;
   open: boolean;
@@ -312,12 +308,12 @@ function laid(d: Doing, rows: readonly Row[], square: number, y: readonly [numbe
   });
 }
 
-/** Half widths front to back and across, scaled by the girth of the trunk. */
-const wide = (g: number, rows: readonly (readonly [number, number, number, number])[]): Row[] => rows.map(([z, x, rx, ry]): Row => [z, x, 0, rx * g, ry * g]);
+/** Half widths front to back and across, `fat` times as much. */
+const wide = (fat: number, rows: readonly (readonly [number, number, number, number])[]): Row[] => rows.map(([z, x, rx, ry]): Row => [z, x, 0, rx * fat, ry * fat]);
 
 function hips(d: Doing): void {
-  const { b, level, g } = d;
-  const fat = { clothes: 1, 'soft-suit': 1.14, 'hard-suit': 1.22 }[d.wear] * g;
+  const { b, level } = d;
+  const fat = { clothes: 1, 'soft-suit': 1.14, 'hard-suit': 1.22 }[d.wear];
   paint(d, 'cloth');
   body(b, level, wide(fat, [[-0.085, -0.004, 0.08, 0.1], [-0.03, -0.012, 0.104, 0.146], [0.05, -0.008, 0.102, 0.143], [0.13, 0, 0.09, 0.125]]), { square: 2.3, ends: [0.045, 0.1], round: 2, segs: [18, 10, 6, 4][level]!, tag: 'hips' });
   if (level > (d.wear === 'hard-suit' ? 0 : 1)) return;
@@ -328,30 +324,30 @@ function hips(d: Doing): void {
 }
 
 function chest(d: Doing): void {
-  const { b, level, g } = d;
+  const { b, level } = d;
   const segs = [20, 10, 6, 4][level]!;
   if (d.wear === 'hard-suit') {
     // A shell from the waist to the neck, and the soft waist under it.
     paint(d, 'cloth');
-    if (level < 3) body(b, level, wide(1.2 * g, [[-0.19, 0, 0.095, 0.13], [-0.08, 0, 0.1, 0.138]]), { square: 2.4, ends: [0.09, 0.03], round: level === 0 ? 2 : 0, segs, tag: 'waist' });
+    if (level < 3) body(b, level, wide(1.2, [[-0.19, 0, 0.095, 0.13], [-0.08, 0, 0.1, 0.138]]), { square: 2.4, ends: [0.09, 0.03], round: level === 0 ? 2 : 0, segs, tag: 'waist' });
     paint(d, 'hard', 0.25);
-    body(b, level, wide(g, [[-0.12, 0.004, 0.13, 0.168], [-0.02, 0.012, 0.15, 0.192], [0.1, 0.008, 0.15, 0.2], [0.17, 0, 0.132, 0.17]]), { square: 2.9, ends: [0.02, 0.055], round: 2, segs, tag: 'shell' });
+    body(b, level, wide(1, [[-0.12, 0.004, 0.13, 0.168], [-0.02, 0.012, 0.15, 0.192], [0.1, 0.008, 0.15, 0.2], [0.17, 0, 0.132, 0.17]]), { square: 2.9, ends: [0.02, 0.055], round: 2, segs, tag: 'shell' });
     if (level > 1) return;
-    softBox(b, 2 * level, [0.07, 0.2, 0.13], [0.165 * g, 0, -0.03], 0.012, 'controls');
+    softBox(b, 2 * level, [0.07, 0.2, 0.13], [0.165, 0, -0.03], 0.012, 'controls');
     if (level > 0) return;
-    const panel = 0.165 * g + 0.035;
+    const panel = 0.2;
     paint(d, 'trim', 0.2);
     for (let i = 0; i < 3; i++) box(b, 0.012, 0.03, 0.02, [panel + 0.003, (i - 1) * 0.052, 0.005], 'switch');
     box(b, 0.006, 0.15, 0.035, [panel + 0.001, 0, -0.05], 'readout');
     paint(d, 'hard', 0.3);
     for (const s of [-1, 1]) {
-      tube(b, [[0.165 * g, s * 0.075, -0.07], [0.19 * g, s * 0.13, -0.1], [0.12 * g, s * 0.2 * g, -0.07], [-0.06 * g, s * 0.2 * g, -0.02]], 0.013, { segs: 7, tag: 'hose' });
-      rod(b, [0, s * 0.165 * g, 0.15], [0, s * 0.2 * g, 0.15], d.o.shoulder * 1.1, 14, 'arm-ring');
+      tube(b, [[0.165, s * 0.075, -0.07], [0.19, s * 0.13, -0.1], [0.12, s * 0.2, -0.07], [-0.06, s * 0.2, -0.02]], 0.013, { segs: 7, tag: 'hose' });
+      rod(b, [0, s * 0.165, 0.15], [0, s * 0.2, 0.15], d.o.shoulder * 1.1, 14, 'arm-ring');
     }
     return;
   }
   const suited = d.wear === 'soft-suit';
-  const fat = (suited ? 1.12 : 1) * g;
+  const fat = suited ? 1.12 : 1;
   paint(d, 'cloth');
   const rows = wide(fat, [[-0.19, 0.002, 0.092, 0.127], [-0.08, 0.006, 0.1, 0.136], [0.03, 0.012, 0.114, 0.16], [0.1, 0.008, 0.112, 0.18], [0.15, -0.002, 0.098, 0.19], [0.2, -0.008, 0.074, 0.176], [0.222, -0.01, 0.06, 0.11]]);
   const square = 2.3;
@@ -361,14 +357,14 @@ function chest(d: Doing): void {
     paint(d, 'hard', 0.3);
     for (const s of [-1, 1]) b.at(xf.along([0.108 * fat, s * 0.065, 0.02], [1, s * 0.25, -0.1]), () => lathe(b, Profile.at(0, 0).corner(0.024, 0).corner(0.024, 0.02).corner(0.016, 0.026).corner(0, 0.026), { segs: 10, tag: 'connector' }));
     paint(d, 'trim');
-    for (const s of [-1, 1]) laid(d, rows, square, [s * 0.115 * g - 0.014, s * 0.115 * g + 0.014], [-0.13, 0.19], 1, 0.007, 'strap');
+    for (const s of [-1, 1]) laid(d, rows, square, [s * 0.115 - 0.014, s * 0.115 + 0.014], [-0.13, 0.19], 1, 0.007, 'strap');
     return;
   }
   // Collar, zip and breast pockets.
   const [r, tall] = [0.064, 0.034];
   const collar = Profile.at(0.84 * r, 0).corner(r, 0).corner(r, tall).corner(0.84 * r, tall).corner(0.84 * r, 0).close();
   b.at(xf.mul(xf.translate(-0.01, 0, 0.209), STOOD_UP), () => lathe(b, collar, { segs: 20, tag: 'collar' }));
-  for (const s of [-1, 1]) laid(d, rows, square, [s * 0.07 * g - 0.0375, s * 0.07 * g + 0.0375], [-0.005, 0.08], 2, 0.005, 'pocket');
+  for (const s of [-1, 1]) laid(d, rows, square, [s * 0.07 - 0.0375, s * 0.07 + 0.0375], [-0.005, 0.08], 2, 0.005, 'pocket');
   paint(d, 'hard', 0.2);
   laid(d, rows, square, [-0.004, 0.004], [-0.17, 0.205], 1, 0.003, 'zip');
 }
@@ -578,12 +574,9 @@ function pack(d: Doing): void {
 const MAKERS: Record<string, (d: Doing) => void> = { hips, chest, head, pack, arm, fore, hand, thigh, shin, boot };
 
 function personPart(args: Readonly<Record<string, unknown>>, ctx: PieceContext, b: MeshBuilder): void {
-  const { part, build, wear, open } = args as { part: Part; build: keyof typeof BUILDS; wear: Wear; open: boolean };
-  const g = BUILDS[build];
-  // Limbs grow with the build by half: a stout person has stouter arms, not logs.
-  const o = Object.fromEntries(Object.entries(OUTFITS[wear]).map(([k, r]) => [k, k === 'folds' ? r : r * (1 + (g - 1) / 2)])) as unknown as Outfit;
+  const { part, wear, open } = args as { part: Part; wear: Wear; open: boolean };
   const side = part.endsWith('L') ? 1 : part.endsWith('R') ? -1 : 0;
-  MAKERS[side === 0 ? part : part.slice(0, -1)]!({ b, ctx, level: ctx.level, wear, o, g, side, open });
+  MAKERS[side === 0 ? part : part.slice(0, -1)]!({ b, ctx, level: ctx.level, wear, o: OUTFITS[wear], side, open });
 }
 
 export const personPieces: readonly PieceDef[] = [
@@ -591,7 +584,7 @@ export const personPieces: readonly PieceDef[] = [
     // `open`: the visor is up. Skin is seen where nothing covers it; `trim` is the cap in clothes, the band of a suit.
     id: 'person-part',
     faces: FACES,
-    args: { part: { is: 'word', of: PARTS }, wear: { is: 'word', of: Object.keys(OUTFITS) }, build: { is: 'word', of: Object.keys(BUILDS), or: 'middle' }, open: { is: 'flag', or: false } },
+    args: { part: { is: 'word', of: PARTS }, wear: { is: 'word', of: Object.keys(OUTFITS) }, open: { is: 'flag', or: false } },
     make: personPart,
   },
 ];
