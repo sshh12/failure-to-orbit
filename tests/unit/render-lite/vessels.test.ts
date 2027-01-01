@@ -11,6 +11,7 @@ import { createFakeSim } from '@/core/fakes/fakeSim';
 import { quat, v3 } from '@/core/math';
 import type { GeneratedLooks } from '@/render/lite/craft/generated';
 import type { DrawnThing, ThingDrawer } from '@/render/lite/craft/things';
+import type { LitePeople } from '@/render/lite/craft/people';
 import { createLiteVessels, type LiteVessels } from '@/render/lite/craft/vessels';
 import type { LiteMeshes } from '@/render/lite/meshes';
 import type { LiteRooms } from '@/render/lite/rooms';
@@ -44,7 +45,7 @@ function phone(): { vessels: LiteVessels; picture: (more: Partial<SimSnapshot>) 
   const looks = { begin() {}, at: () => null, pending: 0 } as unknown as LookStore;
   const generated = { finish() {}, step() {}, poser: () => ({ pose() {} }), idle: true } as unknown as GeneratedLooks;
   const drawer = { stats: { waiting: 0 }, idle: true, draw: (_: FrameContext, things: DrawnThing[]) => void (drawn = things.map((t) => ({ ...t, parts: [...t.parts] }))) } as unknown as ThingDrawer;
-  const vessels = createLiteVessels(defs, looks, generated, drawer, { rooms: { look: () => [] } as unknown as LiteRooms, effects: { sprite() {} }, meshes: { createBatch: () => ({ begin() {}, finish() {} }) } as unknown as LiteMeshes });
+  const vessels = createLiteVessels(defs, looks, generated, drawer, { rooms: { look: () => [] } as unknown as LiteRooms, effects: { sprite() {} }, meshes: { createBatch: () => ({ begin() {}, finish() {} }) } as unknown as LiteMeshes, people: { draw() {}, stats: { people: 0 } } as unknown as LitePeople });
   const frames = new LiteFrames(defs, null);
   const at = base.vessels[0]!.rRoot;
   const camera: CameraState = { mode: 'chase', kind: 'external', positionRoot: v3.addScaled(at, v3.normalize(at), 100), qViewToRoot: quat.identity(), fovY: 0.9, insideVesselId: null, focusVesselId: null, focusBodyId: null, exposureCompensation: 0, minEv100: null, fillLight: 0 };

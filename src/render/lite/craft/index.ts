@@ -9,13 +9,14 @@ import type { Vec3Tuple } from '@/core/math/vec3';
 import { LookStore, type LookSource } from '../../shared/looks';
 import type { PlaceLimits } from '../../shared/placeThings';
 import { registerCoarseTextures } from '../../vehicle/materials';
-import type { ModelSource } from '../../vehicle/modelSource';
+import { sharedModelSource, type ModelSource } from '../../vehicle/modelSource';
 import { coreOf } from '../../core/coreApi';
 import type { LiteRenderer } from '../renderer';
 import { createLiteCabinFeature, type CabinSource, type LiteCabinFeature } from './cabin';
 import { createLiteEffectsFeature, type EffectsOptions, type LiteEffectsFeature } from './effects';
 import { keptLooks, materialOf } from './generated';
 import { createLitePads, onGround, type LitePads } from './pads';
+import { LitePeople } from './people';
 import { ThingDrawer } from './things';
 import { createLiteVessels, type LiteVessels } from './vessels';
 
@@ -59,10 +60,11 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
   const drawer = (label: string, most: PlaceLimits, taken: () => number): ThingDrawer =>
     new ThingDrawer(label, meshes, looks, generated, () => ({ ...most, triangles: Math.min(most.triangles, Math.max(meshes.room - taken(), 0)) }), material, renderer.rooms);
   const cabin = createLiteCabinFeature(renderer, defs, options.painter, options.cabins);
+  const people = new LitePeople(defs, renderer, options.models ?? sharedModelSource(defs), options.groundHeight, report);
   // Craft first: a pad's towers make do with what they leave.
-  const craft = drawer('vehicle', CRAFT, () => cabin.triangles);
-  const vessels = createLiteVessels(defs, looks, generated, craft, renderer);
-  const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS, () => cabin.triangles + craft.load), meshes, tones, report);
+  const craft = drawer('vehicle', CRAFT, () => cabin.triangles + people.triangles);
+  const vessels = createLiteVessels(defs, looks, generated, craft, { rooms: renderer.rooms, effects: renderer.effects, meshes, people });
+  const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS, () => cabin.triangles + people.triangles + craft.load), meshes, tones, report);
   const effects = createLiteEffectsFeature(renderer, options);
   return { vessels, site, effects, cabin, list: [vessels, site, effects, cabin] };
 }

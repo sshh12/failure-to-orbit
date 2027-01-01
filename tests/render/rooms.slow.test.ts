@@ -6,6 +6,7 @@ import type { MeshEntry } from '@/core/packs';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { GeneratedLooks } from '@/render/lite/craft/generated';
+import type { LitePeople } from '@/render/lite/craft/people';
 import { ThingDrawer } from '@/render/lite/craft/things';
 import { createLiteVessels } from '@/render/lite/craft/vessels';
 import { LiteFrames } from '@/render/lite/frame';
@@ -250,7 +251,7 @@ function drawnByPhone(): { look(vehicle: string, eye: Vec3, at: Vec3): Promise<S
   const looks = new LookSources([asPacked()], () => undefined);
   const rooms = new LiteRooms({ buffer: () => ({}) as GPUBuffer, device: { queue: { writeBuffer() {} } } as unknown as GPUDevice });
   const drawer = new ThingDrawer('ship', meshes, looks, generated, () => ({ nearest: 100, triangles: Infinity }), () => ({}) as PbrMaterialDef, rooms);
-  const vessels = createLiteVessels(defs, looks, generated, drawer, { rooms, effects: { sprite() {} }, meshes });
+  const vessels = createLiteVessels(defs, looks, generated, drawer, { rooms, effects: { sprite() {} }, meshes, people: { draw() {}, stats: { people: 0 } } as unknown as LitePeople });
   const frames = new LiteFrames(defs, null);
   const scene = sceneOf(defs, 'moon', () => GROUND);
   const stands = scene.snapshot.vessels[0]!;
