@@ -31,12 +31,13 @@ export interface FlightPath {
   nodes: FlownNode[];
 }
 
-/** The burn in hand: what is left of the push (inertial axes, m/s), whether some of it is made, and the share of its thrust the engine gives (null: it is not lit). */
+/** The burn in hand: what is left of the push (inertial axes, m/s), whether some of it is made, and the share of its thrust the engine gives (null: it is not lit). `lever`: the pilot holds the engine at this share of it, and `up` is of that. */
 export interface BurnInHand {
   nodeId: string;
   left: Vec3;
   begun: boolean;
   up: number | null;
+  lever?: number;
 }
 
 const ordered = (n: ManeuverNode | OrderedBurn): n is OrderedBurn => 'by' in n;
@@ -165,7 +166,10 @@ export function flightPath(system: BodySystem, state: TrajectoryState, ut: numbe
     if (!at) break;
     const push = mine ? mine.left : ordered(node) ? node.dv : nodeDeltaVInertial(node.dv, at.r, at.v);
     const dv = v3.len(push);
-    const burn: Burn | null = dv > 0 ? planBurn(tanks, dv, mine?.up ?? null) : null;
+    const [stage, ...others] = tanks;
+    const held = stage && mine?.lever !== undefined ? { ...stage, thrust: mine.lever * stage.thrust } : null;
+    const engines = held ? [held, ...others] : tanks;
+    const burn: Burn | null = dv > 0 ? planBurn(engines, dv, mine?.up ?? null) : null;
     const runs = mine !== null && mine.up !== null;
     const lit = burn && runs ? since : Math.max(since, node.ut - (burn?.middle ?? 0));
     const from = stateOnPatches(coast, lit);
@@ -178,7 +182,9 @@ export function flightPath(system: BodySystem, state: TrajectoryState, ut: numbe
       const seen = (s: PushState): void => void points.push({ ut: s.ut, r: s.bodyId === from.bodyId ? s.r : v3.add(s.r, system.stateRelative(s.bodyId, from.bodyId, s.ut).r) });
       ({ at: after, met } = flyBurn(surroundings(system, lit + burn.out, dv, opts), { ...from, ut: lit }, v3.scale(push, 1 / dv), burn, seen));
       arc = { nodeId: node.id, bodyId: from.bodyId, tStart: lit, tEnd: after.ut, points };
-      tanks = stagesAfter(tanks, burn);
+      tanks = stagesAfter(engines, burn);
+      // (The next burn is planned with the lever open.)
+      if (held && burn.pieces.at(-1)?.stage === held) tanks = [{ ...tanks[0]!, thrust: stage!.thrust }, ...tanks.slice(1)];
     }
     const out = after.ut;
     if (i > 0) planned.push(...chainUpTo(system, coast, lit));

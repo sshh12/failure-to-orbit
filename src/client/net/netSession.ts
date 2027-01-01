@@ -2612,7 +2612,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         if (seat.ok) {
           const { vesselId } = seat;
           // (A seat in another vessel than the one she sat in: the view is told when its island holds it, `syncRoster`.)
-          if (vesselId !== this.activeId) this.seatTaken = true;
+          if (vesselId !== this.activeId) {
+            this.seatTaken = true;
+            // (What was planned was planned for the other craft.)
+            this.plan.clear();
+          }
           this.activeId = vesselId;
         // (THE SEAT IS AN INPUT OF THE ISLAND, NOT YET APPLIED: followed to what the island makes of it, `syncSeat`.)
           const from = this.seatRequestedFrom ?? { island: this.replica.islandId, enters: this.replica.stats.enters };

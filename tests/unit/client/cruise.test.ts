@@ -236,3 +236,23 @@ describe('a cruise above the physics warp at 150 ms', () => {
     s.dispose();
   }, 120_000);
 });
+
+describe('a plan at 150 ms', () => {
+  it('stays with the craft it was made for when the pilot sits down in another one', async () => {
+    const { world, bot } = await inOrbit();
+    const other = await world.server.addScenarioCraft('net-leo', 'ann', { seated: false });
+    await world.run(1);
+    const s = bot.session;
+    s.commands.setNode(s.commands.addNode(s.peek().simUt + 240), { dv: { prograde: 100 }, cuts: true });
+    await world.run(0.5);
+    expect(s.peek().nodes.length).toBe(1);
+    void s.universe.detach();
+    await world.run(1);
+    await world.seat(bot, other.vesselId);
+    await world.run(1);
+    expect(s.peek().activeVesselId).toBe(other.vesselId);
+    expect(s.peek().nodes).toEqual([]);
+    expect(s.peek().readouts.nodeBurn).toBeNull();
+    s.dispose();
+  }, 60_000);
+});

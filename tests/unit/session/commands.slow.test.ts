@@ -45,14 +45,14 @@ describe('maneuver nodes', () => {
     const nb = s.readouts.nodeBurn!;
     expect(nb.nodeId).toBe(id);
     expect(nb.dvRemainingMag).toBeCloseTo(Math.hypot(60, 8), 6);
-    // Burn time by the rocket equation with the armed Vela-2V (1 MN, 452 s), and what its thrust takes to come and go (to a hundredth of a second).
+    // Burn time by the rocket equation with the armed Vela-2V (1 MN, 452 s), and what its thrust takes to come and go (to a twentieth of a second: an engine goes out altogether before it has died away).
     const engine = defs.parts['vela-2v']!.modules.find((m) => m.type === 'engine')!;
     const ve = 452 * G0;
     const full = ((s.readouts.mass - s.readouts.mass * Math.exp(-nb.dvRemainingMag / ve)) * ve) / 1e6;
     expect(nb.burnTime!).toBeCloseTo(engine.spoolUp + full - engine.spoolDown, 2);
-    expect(plan.burn!.tEnd - plan.burn!.tStart).toBeCloseTo(engine.spoolUp + full, 2);
+    expect(plan.burn!.tEnd - plan.burn!.tStart).toBeCloseTo(engine.spoolUp + full, 1);
     // The middle of the push on the node, not the middle of the time.
-    expect(nb.timeToBurnStart!).toBeCloseTo(400 - engine.spoolUp - ((s.readouts.mass * ve) / 1e6 - (full * ve) / nb.dvRemainingMag), 2);
+    expect(nb.timeToBurnStart!).toBeCloseTo(400 - engine.spoolUp - ((s.readouts.mass * ve) / 1e6 - (full * ve) / nb.dvRemainingMag), 1);
     expect(nb.insufficientDeltaV).toBe(false);
     expect(s.navball.markers.maneuver).not.toBeNull();
     // Hold the maneuver marker and fly the burn by hand.

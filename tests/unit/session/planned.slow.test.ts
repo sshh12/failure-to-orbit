@@ -197,6 +197,77 @@ describe('a planned burn', () => {
     expect(Math.abs(sim.peek().readouts.apoapsisAltitude - promised)).toBeLessThan(THRUSTERS);
   }, 120_000);
 
+  it('gives its whole push though the next one is lit right after it', async () => {
+    const sim = await inOrbit();
+    const now = sim.peek().simUt;
+    const ids = [260, 295].map((ahead) => sim.commands.addNode(now + ahead));
+    sim.commands.setNode(ids[0]!, { dv: { prograde: 100 }, cuts: true });
+    sim.commands.setNode(ids[1]!, { dv: { normal: 80 }, cuts: true });
+    const promised = apoapsis(sim.peek().patches.planned.at(-1));
+    hold(sim);
+    const ended: string[] = [];
+    for (const id of ids) {
+      frames(sim, 0, 300, () => sim.peek().readouts.nodeBurn!.nodeId === id && sim.peek().readouts.nodeBurn!.timeToBurnStart! <= 0);
+      frames(sim, 1, 60, () => !sim.peek().nodes.some((n) => n.id === id));
+      ended.push(...sim.snapshot().events.flatMap((e) => (e.type === 'nodeCompleted' ? [e.nodeId] : [])));
+    }
+    frames(sim, 0, 2);
+    expect(ended).toEqual(ids);
+    expect(Math.abs(sim.peek().readouts.apoapsisAltitude / promised - 1)).toBeLessThan(0.002);
+  }, 120_000);
+
+  it('ends also on a ship that only its engine can turn', async () => {
+    const sim = await makeSim(defs, orbitScenario(defs.scenarios['fleet-heavy-lander']!, 't-engine-alone', 'earth', 200e3, 220e3, 3), flatTerrain(defs));
+    const id = sim.commands.addNode(sim.peek().simUt + 300);
+    sim.commands.setNode(id, { dv: { prograde: 30 }, cuts: true });
+    hold(sim);
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.timeToBurnStart! <= 0, 120 * 400);
+    frames(sim, 1, 30, () => sim.peek().nodes.length === 0);
+    expect(sim.peek().nodes).toEqual([]);
+    // The lever is the pilot's again.
+    frames(sim, 0, 0.1);
+    frames(sim, 1, 5);
+    expect(sim.peek().readouts.thrust).toBeGreaterThan(THRUSTERS);
+  }, 120_000);
+
+  it('is not touched by what the pilot does with the engine for something else minutes before it', async () => {
+    const sim = await inOrbit();
+    const id = sim.commands.addNode(sim.peek().simUt + 250);
+    sim.commands.setNode(id, { dv: { prograde: 100 }, cuts: true });
+    // A push across the orbit by hand,
+    sim.commands.setSasEnabled(true);
+    sim.commands.setRcsEnabled(true);
+    sim.commands.setNavballMode('orbit');
+    sim.commands.setSasMode('normal');
+    frames(sim, 0, 20);
+    frames(sim, 1, 4);
+    frames(sim, 0, 3);
+    expect(sim.peek().nodes[0]!.dv).toEqual({ prograde: 100, normal: 0, radial: 0 });
+    // and a burn that is broken off with the lever open: the ship does not turn to the next one and fly that.
+    const other = sim.commands.addNode(sim.peek().simUt + 40);
+    sim.commands.setNode(other, { dv: { radial: 200 }, cuts: true });
+    sim.commands.setSasMode('maneuver');
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.nodeId === other && s.readouts.nodeBurn!.timeToBurnStart! <= 0, 120 * 60);
+    frames(sim, 1, 4);
+    sim.commands.removeNode(other);
+    frames(sim, 1, 4);
+    const s = sim.peek();
+    expect(s.readouts.sasMode).toBe('stability');
+    expect(s.readouts.nodeBurn!.dvRemainingMag).toBeCloseTo(100, 6);
+  }, 120_000);
+
+  it('says how long it takes with the lever where the pilot holds it', async () => {
+    const sim = await inOrbit();
+    sim.commands.setNode(sim.commands.addNode(sim.peek().simUt + 150), { dv: { prograde: 200 }, cuts: true });
+    hold(sim);
+    stepUntil(sim, (s) => s.readouts.nodeBurn!.timeToBurnStart! <= 0, 120 * 300);
+    frames(sim, 0.4, 3);
+    const { burnTime } = sim.peek().readouts.nodeBurn!;
+    const from = sim.peek().simUt;
+    frames(sim, 0.4, 200, () => sim.peek().readouts.thrust < THRUSTERS);
+    expect(Math.abs((sim.peek().simUt - from) / burnTime! - 1)).toBeLessThan(0.05);
+  }, 120_000);
+
   it('is smaller by what was pushed minutes before it, ends by itself all the same, and comes after what is planned before it', async () => {
     const sim = await inOrbit();
     const later = sim.commands.addNode(sim.peek().simUt + 290);
