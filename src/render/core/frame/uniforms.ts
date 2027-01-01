@@ -35,8 +35,9 @@ export const OFFSET = {
   cloudNear1: 156,
   cloudNear2: 160,
   cloudFar: 164,
-  bodies: 168,
-  shine: 168 + MAX_BODIES * BODY_UNIFORM_FLOATS,
+  cloudCover: 168,
+  bodies: 172,
+  shine: 172 + MAX_BODIES * BODY_UNIFORM_FLOATS,
 } as const;
 export const FRAME_UNIFORM_FLOATS = OFFSET.shine + SHINE_RECEIVERS * SHINE_PER_RECEIVER * 8;
 
@@ -66,10 +67,14 @@ export interface CloudShadowFar {
   bodyIndex: number;
   /** Radius of the layer mid-height, m. */
   layerRadius: number;
-  /** Vertical optical depth at coverage 1. */
+  /** Vertical depth of a closed deck to the light that it passes on: the ground under it gets 1 / (1 + depth / 2) and a little. */
   opticalDepth: number;
-  /** Longitude advection of the coverage map, rad (added to the body-fixed longitude before sampling). */
-  longitudeOffset: number;
+  /** Cover per unit of the map, and the mean cover of the clouds that the map does not show where it is clear. */
+  coverageGain: number;
+  fairWeather: number;
+  /** The map's value from which on systems are tall, and the depth that they add by the value 1. */
+  tallFrom: number;
+  tallDepth: number;
 }
 
 export interface CloudShadowParams {
@@ -219,7 +224,7 @@ export function packFrameUniforms(f: Float32Array, u: Uint32Array, frame: FrameC
     f.fill(0, OFFSET.cloudNear0, OFFSET.cloudNear0 + 12);
   }
   const cf = x.cloudShadow.far;
-  f.set(cf ? [cf.bodyIndex, cf.layerRadius, cf.opticalDepth, cf.longitudeOffset] : [-1, 0, 0, 0], OFFSET.cloudFar);
+  f.set(cf ? [cf.bodyIndex, cf.layerRadius, cf.opticalDepth, 0, cf.coverageGain, cf.fairWeather, cf.tallFrom, cf.tallDepth / Math.max(1 - cf.tallFrom, 1e-3)] : [-1, 0, 0, 0, 0, 0, 1, 0], OFFSET.cloudFar);
 
   f.fill(0, OFFSET.shine, FRAME_UNIFORM_FLOATS);
   for (let r = 0; r < SHINE_RECEIVERS; r++) {

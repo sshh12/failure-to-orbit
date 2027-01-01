@@ -8,15 +8,19 @@ import type { BodyDef } from '@/core/contracts/defs';
 import type { BodyPose, FrameContext, RenderContext } from '@/core/contracts/render';
 import { DEG, mat3, quat, v3, type Mat3, type Vec3 } from '@/core/math';
 import { startWorker, type PageWorker } from '@/core/pageWorker';
-import { addFullscreenPipeline, cameraBasis, coreOf, f16ToF32, readTexturePixels, taaJitter, type CoreApi, type FullscreenPipelineDesc, type ManagedTarget, type PipelineSet, type Tracked } from '@/render/core';
+import { addFullscreenPipeline, cameraBasis, coreOf, f16ToF32, readTexturePixels, taaJitter, type CoreApi, type FullscreenPipelineDesc, type ManagedTarget, PipelineSet, type Tracked } from '@/render/core';
 import { resolveCoverageMap, urlCoverageFiles, type CoverageFiles } from './coverageSource';
 import type { NoiseAnswer, NoiseVolume, NoiseVolumeRequest } from './noiseVolume';
+import type { SheetTileAnswer, SheetTileRequest } from './sheetTile';
 import { ATMOSPHERE_QUALITY } from './quality';
-import { resolveCloudParams, type CloudParams } from './params';
+import { lowCeiling, sheetPixel, sheetRoom, resolveCloudParams, type CloudParams } from './params';
+import { cameraInSphereSpace } from './shape';
+import { FAIR_MEAN } from './shaders/cloudField';
 import type { MarchBody } from './select';
 import { FINE_TILE_SIZE, scissorOf } from './select';
-import { CLOUD_DENSITY_WGSL, cloudMarchFsWgsl, CLOUD_NOISE_COMPUTE_WGSL, CLOUD_RESOLVE_FS_WGSL, CLOUD_SHADOW_BLIT_FS_WGSL, CLOUD_SHADOW_FILTER_FS_WGSL, CLOUD_SHADOW_MIP_FS_WGSL, cloudShadowFsWgsl } from './shaders/clouds';
+import { CLOUD_DENSITY_WGSL, cloudMarchFsWgsl, CLOUD_NOISE_COMPUTE_WGSL, CLOUD_RESOLVE_FS_WGSL, CLOUD_SHADOW_PLACE_FS_WGSL, CLOUD_SHADOW_FILTER_FS_WGSL, CLOUD_SHADOW_MIP_FS_WGSL, cloudShadowFsWgsl } from './shaders/clouds';
 import type { AtmoUniforms } from './uniforms';
+import { CloudField } from './cloudField';
 
 /** Equirectangular coverage map: row 0 = north, column 0 = longitude -180 deg; two bytes per texel (coverage, cloud top / 50 m). */
 export interface CoverageImage {
@@ -24,8 +28,6 @@ export interface CoverageImage {
   height: number;
   data: Uint8Array<ArrayBuffer>;
 }
-
-export { channelStd, downsampleVolume, equalise } from './noiseVolume';
 
 export interface CloudSystemOptions {
   id: string;
@@ -82,9 +84,9 @@ function coveragePackWgsl(greyAlpha: boolean): string {
 
 /**
  * The two passes of a wide coverage map (CloudSystem.buildCoverageWide): level 0 from the map's blocks
- * (`first`), each further level from the one before. `k` is the optical depth the ground sees under cover 1.
+ * (`first`), each further level from the one before.
  */
-function coverageWideWgsl(k: string, first: boolean): string {
+function coverageWideWgsl(first: boolean): string {
   const B = COVERAGE_WIDE_BLOCK;
   return first
     ? /* wgsl */ `
@@ -97,11 +99,10 @@ function coverageWideWgsl(k: string, first: boolean): string {
           for (var y = 0; y < ${B}; y++) {
             for (var x = 0; x < ${B}; x++) {
               let t = textureLoad(src, min(base + vec2i(x, y), size - 1), 0);
-              sum += vec3f(exp(-${k} * t.r), t.r * t.r, t.r * t.g);
+              sum += vec3f(t.r, t.r * t.r, t.r * t.g);
             }
           }
-          let mean = sum / ${B * B}.0;
-          return vec4f(saturate(-log(max(mean.x, 1e-6)) / ${k}), mean.y, mean.z, 1.0);
+          return vec4f(sum / ${B * B}.0, 1.0);
         }`
     : /* wgsl */ `
         @group(0) @binding(0) var src: texture_2d<f32>;
@@ -111,11 +112,9 @@ function coverageWideWgsl(k: string, first: boolean): string {
           let base = vec2i(p.xy) * 2;
           var sum = vec3f(0.0);
           for (var j = 0; j < 4; j++) {
-            let t = textureLoad(src, min(base + vec2i(j & 1, j >> 1), size - 1), 0);
-            sum += vec3f(exp(-${k} * t.r), t.g, t.b);
+            sum += textureLoad(src, min(base + vec2i(j & 1, j >> 1), size - 1), 0).rgb;
           }
-          let mean = sum * 0.25;
-          return vec4f(saturate(-log(max(mean.x, 1e-6)) / ${k}), mean.y, mean.z, 1.0);
+          return vec4f(sum * 0.25, 1.0);
         }`;
 }
 
@@ -133,7 +132,8 @@ export interface CloudShadowPlacement {
 }
 
 const BASE_SIZE = 128;
-const DETAIL_SIZE = 64;
+const BILLOW_SIZE = 128;
+const WARP_SIZE = 64;
 /** The projection of the shadow map is kept at least this far above the horizon of the map centre. */
 const SHADOW_MIN_ELEVATION = 3 * DEG;
 /** Below this sun elevation at the map centre the near map is switched off (the ground is unlit). */
@@ -143,26 +143,28 @@ const SHADOW_MAX_HALF_EXTENT = 2.5e6;
 const SHADOW_TARGETS: GPUColorTargetState[] = [{ format: 'rgba32float' }, { format: 'rgba16float' }];
 /**
  * Levels of the moment map: the air and the far side of a cloud read it blurred (a shadow hundreds of
- * metres from the cloud that casts it has a penumbra, and 24 samples of a sight line cannot carry edges).
+ * metres from the cloud that casts it has a penumbra, and 24 samples of a sight line cannot carry edges: towards the
+ * horizon each stands for kilometres).
  */
-const MOMENT_MIPS = 4;
-/** Step budget for which the definition's step rule is written. */
-const FULL_STEPS = 96;
+const MOMENT_MIPS = 7;
 /** Most marches of a pixel that its radiance averages: in the game, and in a deterministic still. */
 const HISTORY_MARCHES = 8;
 const HISTORY_MARCHES_STILL = 32;
+/** From a jump of the clouds' time of more than this, s, they count as other clouds: nothing of the last frame's holds. */
+const OTHER_CLOUDS_S = 60;
 /** Change of the sun's direction over four frames (rad) from which a cloud pixel keeps no history at all. */
 const LIGHT_CHANGE_FULL = 0.2 * DEG;
 
 const mod = (x: number, m: number): number => ((x % m) + m) % m;
 
 /**
- * The clock the clouds move by: simulation time, but never more than `maxRate` times faster than real time
- * (under time warp the weather does not race), and never backwards. `lastUt` = null on the first frame.
+ * The time whose clouds are shown: the simulation's, so that everyone sees the same cloud in the same place.
+ * While it runs more than `maxRate` times faster than real time the clouds of its beginning are held: they would
+ * race past, another picture in every frame. That is so in a time warp (`warp` = its factor), also in a frame in which
+ * the clock stands, and after a page has hung. `lastUt` = null on the first frame.
  */
-export function advanceCloudClock(cloudTime: number, lastUt: number | null, ut: number, realDt: number, maxRate: number): number {
-  if (lastUt === null) return ut;
-  return cloudTime + Math.max(0, Math.min(ut - lastUt, realDt * maxRate));
+export function cloudClock(shown: number, lastUt: number | null, ut: number, realDt: number, maxRate: number, warp: number): number {
+  return lastUt !== null && ut >= lastUt && (warp > maxRate || ut - lastUt > realDt * maxRate) ? shown : ut;
 }
 
 /**
@@ -204,6 +206,9 @@ export function cloudShadowAxes(up: Vec3, dir: Vec3, spin: Vec3): { u: Vec3; v: 
   return { u, v: v3.cross(dir, u) };
 }
 
+/** Angle (rad) of a pixel of the half-resolution cloud buffers. */
+const halfPixelAngle = (frame: FrameContext): number => (2 * Math.tan(frame.camera.fovY / 2)) / Math.ceil(frame.renderSize[1] / 2);
+
 export class CloudSystem {
   private readonly ctx: RenderContext;
   private readonly core: CoreApi;
@@ -214,7 +219,16 @@ export class CloudSystem {
 
   // --- noise
   private baseNoise: GPUTextureView;
-  private detailNoise: GPUTextureView;
+  /** The billows and the waves that bend the low clouds (shaders/cloudField.ts). */
+  private billowNoise: GPUTextureView;
+  private readonly noiseTextures: GPUTexture[] = [];
+  private warpNoise: GPUTextureView;
+  /** The tiles that the far clouds are made of (shaders/cloudSheet.ts) and what samples them. */
+  private windTile: GPUTextureView;
+  private puffTile: GPUTextureView;
+  private readonly sheetSampler: GPUSampler;
+  private readonly tileWorkers: PageWorker[] = [];
+  private readonly field: CloudField;
   private noiseReady = false;
   private noiseWorker: PageWorker | null = null;
   private disposed = false;
@@ -230,8 +244,9 @@ export class CloudSystem {
   private readonly coverageLayout: GPUBindGroupLayout;
   /** A map's file packed into (cover, cloud top): from grey + alpha, from colour. Created ahead (the set). */
   private readonly packPipelines: { greyAlpha: Tracked<GPURenderPipeline>; colour: Tracked<GPURenderPipeline> };
-  /** The two passes of a wide map, by the far shadow's optical depth their source is written for (see `widePipelinesFor`). */
-  private readonly widePipelines = new Map<string, { first: Tracked<GPURenderPipeline>; next: Tracked<GPURenderPipeline> }>();
+  /** The two passes of a wide map (see `buildCoverageWide`). */
+  private readonly wideFirst: Tracked<GPURenderPipeline>;
+  private readonly wideNext: Tracked<GPURenderPipeline>;
   private readonly coverage = new Map<string, CoverageEntry>();
   private readonly neutralCoverage: GPUTextureView;
   private coverageNow: GPUTextureView;
@@ -274,30 +289,37 @@ export class CloudSystem {
   private shadowSize = 0;
   /** The shadow map is marched with half the density steps per line (the camera is far away). */
   private shadowCoarse = false;
+  /** Angle of the half-resolution pixel that the map was marched for. */
+  private shadowPixel = 0;
 
   // --- pipelines
   private readonly marchLayout: GPUBindGroupLayout;
   private readonly marchFineLayout: GPUBindGroupLayout;
   private readonly resolveLayout: GPUBindGroupLayout;
   private readonly shadowLayout: GPUBindGroupLayout;
-  private readonly shadowInPlaceLayout: GPUBindGroupLayout;
-  private readonly shadowBlitLayout: GPUBindGroupLayout;
+  private readonly shadowPlaceLayout: GPUBindGroupLayout;
   private readonly shadowFilterLayout: GPUBindGroupLayout;
   private readonly shadowFilterPipeline: Tracked<GPURenderPipeline>;
   private readonly momentMipLayout: GPUBindGroupLayout;
   private readonly momentMipPipeline: Tracked<GPURenderPipeline>;
-  private readonly marchPipeline: Tracked<GPURenderPipeline>;
+  /** The march of the clouds near by, for the fine levels of quality and for the coarse ones, and the clouds so far away that they are sheets. */
+  private readonly marchPipelines: Record<'fine' | 'coarse', Tracked<GPURenderPipeline>>;
+  private readonly sheetPipeline: Tracked<GPURenderPipeline>;
+  /** Those of the coarse levels, created when such a level is first chosen: the fine ones draw until they are there. */
+  private readonly coarsePipes: PipelineSet;
+  private marchLevel: 'fine' | 'coarse' = 'fine';
+  /** ... which is so now. */
+  private settling = false;
   private readonly marchFinePipeline: Tracked<GPURenderPipeline>;
   private readonly resolvePipeline: Tracked<GPURenderPipeline>;
   private readonly shadowPipeline: Tracked<GPURenderPipeline>;
-  private readonly shadowInPlacePipeline: Tracked<GPURenderPipeline>;
-  private readonly shadowBlitPipeline: Tracked<GPURenderPipeline>;
+  private readonly shadowPackedPipeline: Tracked<GPURenderPipeline>;
+  private readonly shadowPlacePipeline: Tracked<GPURenderPipeline>;
   private marchGroup: GPUBindGroup | null = null;
   private marchFineGroup: GPUBindGroup | null = null;
   private resolveGroups: GPUBindGroup[] = [];
   private shadowGroup: GPUBindGroup | null = null;
-  private shadowInPlaceGroup: GPUBindGroup | null = null;
-  private shadowBlitGroup: GPUBindGroup | null = null;
+  private shadowPlaceGroup: GPUBindGroup | null = null;
   private shadowFilterGroup: GPUBindGroup | null = null;
   private groupKey = '';
   private resourceVersion = 0;
@@ -305,10 +327,7 @@ export class CloudSystem {
   // --- per-frame state
   private readonly params = new Map<string, CloudParams>();
   private bodyId: string | null = null;
-  private current: CloudParams | null = null;
   private cloudTime = 0;
-  private lastNoiseAngle = 0;
-  private lonOffset = 0;
   private lastUt: number | null = null;
   private lastMarchFrame = -10;
   private lastTargetKey = '';
@@ -329,9 +348,18 @@ export class CloudSystem {
   private shadowIJ: [number, number] = [0, 0];
   private shadowValid = false;
   private shadowOn = false;
-  /** This frame re-marches the whole map / has moved its origin by whole texels. */
+  /** This frame marches the whole map again. */
   private shadowFull = false;
-  private shadowShifted = false;
+  /** By how many texels its origin has moved since the last frame. */
+  private shadowShift: [number, number] = [0, 0];
+  /** In how many rounds of 16 turns each of its texels is marched again (a turn is two frames, in a time warp one). */
+  private shadowRounds = 1;
+  /** Nothing of the shadow map is due this frame. */
+  private shadowRests = false;
+  /** The body is near, but beside the picture: nothing of its clouds is drawn. */
+  private beside = false;
+  /** The eye is over the roof of the clouds, where far ones are sheets. */
+  private overRoof = true;
   private placement: CloudShadowPlacement | null = null;
 
   constructor(
@@ -351,10 +379,11 @@ export class CloudSystem {
       return t.createView();
     };
     this.baseNoise = neutral3d(`${id}.cloudNoise.pending`);
-    this.detailNoise = this.baseNoise;
+    this.billowNoise = this.warpNoise = this.baseNoise;
     const cov = device.createTexture({ label: `${id}.coverage.neutral`, format: 'rg8unorm', size: [1, 1], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: cov }, new Uint8Array([0, 0, 0, 0]), {}, [1, 1]);
-    this.neutralCoverage = this.coverageNow = this.coverageCore = cov.createView();
+    this.neutralCoverage = this.coverageNow = this.coverageCore = this.windTile = this.puffTile = cov.createView();
+    this.sheetSampler = device.createSampler({ label: `${id}.cloudTile`, addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
     const covWide = device.createTexture({ label: `${id}.coverage.wide.neutral`, format: 'rgba8unorm', size: [1, 1], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: covWide }, new Uint8Array([0, 0, 0, 0]), {}, [1, 1]);
     this.neutralCoverageWide = this.coverageWideNow = covWide.createView();
@@ -381,11 +410,11 @@ export class CloudSystem {
     const uniform: GPUBindGroupLayoutEntry = { binding: 0, visibility: F, buffer: { type: 'uniform' } };
     this.marchLayout = device.createBindGroupLayout({
       label: `${id}.cloudMarch`,
-      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(3, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(6), tex(7, 'unfilterable-float'), tex(9)],
+      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(6), tex(7, 'unfilterable-float'), tex(9), tex(15), { binding: 16, visibility: F, sampler: {} }, tex(17), ...CloudField.layoutEntries(F)],
     });
     this.marchFineLayout = device.createBindGroupLayout({
       label: `${id}.cloudMarchFine`,
-      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(3, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(6), tex(7, 'depth'), tex(9)],
+      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(7, 'depth'), tex(9), tex(15), { binding: 16, visibility: F, sampler: {} }, tex(17), ...CloudField.layoutEntries(F)],
     });
     this.resolveLayout = device.createBindGroupLayout({
       label: `${id}.cloudResolve`,
@@ -393,16 +422,26 @@ export class CloudSystem {
     });
     this.shadowLayout = device.createBindGroupLayout({
       label: `${id}.cloudShadow`,
-      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(3, 'float', '3d'), tex(4, 'unfilterable-float'), tex(5, 'unfilterable-float'), tex(9)],
+      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(9), tex(15), { binding: 16, visibility: F, sampler: {} }, tex(17), ...CloudField.layoutEntries(F)],
     });
     // Every pipeline of the clouds is added to the feature's set (created ahead, asynchronously; none in a
     // frame, none when a map arrives): the passes over a whole target as the core's fullscreenPipeline builds them.
     const pipes = (this.pipes = options.pipes);
+    this.field = new CloudField(ctx, this.core, id, pipes);
     const fullscreenPipeline = (desc: FullscreenPipelineDesc): Tracked<GPURenderPipeline> => addFullscreenPipeline(pipes.add, ctx, desc);
-    this.marchPipeline = fullscreenPipeline({ label: `${id}.cloudMarch`, fragment: cloudMarchFsWgsl(false), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
-    this.marchFinePipeline = fullscreenPipeline({ label: `${id}.cloudMarchFine`, fragment: cloudMarchFsWgsl(true), layouts: [this.marchFineLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
-    this.shadowInPlaceLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowInPlace`, entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(3, 'float', '3d'), tex(9)] });
-    this.shadowBlitLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowBlit`, entries: [tex(0, 'unfilterable-float'), tex(1, 'unfilterable-float')] });
+    this.coarsePipes = new PipelineSet(this.core.shaders, `${id}, the clouds of a coarse level`, this.core.reportError);
+    const march = (set: PipelineSet, coarse: boolean): Tracked<GPURenderPipeline> =>
+      addFullscreenPipeline(set.add, ctx, {
+        label: `${id}.cloudMarch${coarse ? '.coarse' : ''}`,
+        fragment: cloudMarchFsWgsl('bodies', coarse),
+        layouts: [this.marchLayout],
+        // (Over the sheets: what they send comes through as far as the cloud in front lets it. The distances are those of the cloud in front.)
+        targets: [{ format: 'rgba16float', blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'src-alpha' } } }, { format: 'rgba32float' }],
+      });
+    this.marchPipelines = { fine: march(pipes, false), coarse: march(this.coarsePipes, true) };
+    this.sheetPipeline = fullscreenPipeline({ label: `${id}.cloudSheets`, fragment: cloudMarchFsWgsl('sheets'), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
+    this.marchFinePipeline = fullscreenPipeline({ label: `${id}.cloudMarchFine`, fragment: cloudMarchFsWgsl('far'), layouts: [this.marchFineLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
+    this.shadowPlaceLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowPlace`, entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float')] });
     this.resolvePipeline = fullscreenPipeline({
       label: `${id}.cloudResolve`,
       fragment: CLOUD_RESOLVE_FS_WGSL,
@@ -410,15 +449,14 @@ export class CloudSystem {
       targets: [{ format: 'rgba16float' }, { format: 'rg32float' }, { format: 'rgba32float' }, { format: 'rgba16float' }, { format: 'rgba16float' }],
     });
     this.shadowPipeline = fullscreenPipeline({ label: `${id}.cloudShadow`, fragment: cloudShadowFsWgsl(false), layouts: [this.shadowLayout], targets: SHADOW_TARGETS });
-    this.shadowInPlacePipeline = fullscreenPipeline({ label: `${id}.cloudShadowInPlace`, fragment: cloudShadowFsWgsl(true), layouts: [this.shadowInPlaceLayout], targets: SHADOW_TARGETS });
-    this.shadowBlitPipeline = fullscreenPipeline({ label: `${id}.cloudShadowBlit`, fragment: CLOUD_SHADOW_BLIT_FS_WGSL, layouts: [this.shadowBlitLayout], targets: SHADOW_TARGETS });
+    this.shadowPackedPipeline = fullscreenPipeline({ label: `${id}.cloudShadowPacked`, fragment: cloudShadowFsWgsl(true), layouts: [this.shadowLayout], targets: SHADOW_TARGETS });
+    this.shadowPlacePipeline = fullscreenPipeline({ label: `${id}.cloudShadowPlace`, fragment: CLOUD_SHADOW_PLACE_FS_WGSL, layouts: [this.shadowPlaceLayout], targets: SHADOW_TARGETS });
     this.shadowFilterLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowFilter`, entries: [uniform, tex(1, 'unfilterable-float')] });
     this.shadowFilterPipeline = fullscreenPipeline({ label: `${id}.cloudShadowFilter`, fragment: CLOUD_SHADOW_FILTER_FS_WGSL, layouts: [this.shadowFilterLayout], targets: [{ format: 'rgba32float' }] });
     this.momentMipLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowMips`, entries: [tex(0)] });
     this.momentMipPipeline = fullscreenPipeline({ label: `${id}.cloudShadowMips`, fragment: CLOUD_SHADOW_MIP_FS_WGSL, layouts: [this.momentMipLayout], targets: [{ format: 'rgba16float' }] });
 
-    // What is made once, outside a frame, has its pipelines in the set too (each was created synchronously where
-    // it was used: the noise pass in this constructor, the coverage passes whenever a map's file arrived).
+    // What is made once, outside a frame, has its pipelines in the set too: none is created synchronously.
     this.noiseLayout = device.createBindGroupLayout({
       label: `${id}.cloudNoise`,
       entries: [
@@ -436,9 +474,8 @@ export class CloudSystem {
     this.coverageLayout = device.createBindGroupLayout({ label: `${id}.coverage`, entries: [tex(0)] });
     const pack = (greyAlpha: boolean): Tracked<GPURenderPipeline> => this.coveragePipeline(`${id}.coverage.pack`, coveragePackWgsl(greyAlpha), 'rg8unorm');
     this.packPipelines = { greyAlpha: pack(true), colour: pack(false) };
-    // The wide map's passes carry a body's far shadow depth in their source: those of every body with clouds
-    // are created ahead (a depth that only turns up later is created then, asynchronously as well).
-    for (const def of Object.values(ctx.defs.bodies)) if (def.render.clouds && def.render.atmosphere) this.widePipelinesFor(resolveCloudParams(def.render.clouds).params.farShadowOpticalDepth);
+    this.wideFirst = this.coveragePipeline(`${id}.coverage.wide`, coverageWideWgsl(true), 'rgba8unorm');
+    this.wideNext = this.coveragePipeline(`${id}.coverage.wide.mip`, coverageWideWgsl(false), 'rgba8unorm');
     // The mip chain of a coverage map is the core's: its pipeline for the maps' format, ahead as well.
     void this.core.mips.prepare(COVERAGE_FORMAT);
 
@@ -459,18 +496,6 @@ export class CloudSystem {
         fragment: { module: m, entryPoint: 'fs', targets: [{ format }] },
       });
     });
-  }
-
-  /** The two passes of the wide map for a far shadow optical depth (buildCoverageWide), added to the set at their first asking. */
-  private widePipelinesFor(farOpticalDepth: number): { first: Tracked<GPURenderPipeline>; next: Tracked<GPURenderPipeline> } {
-    // k: the optical depth the ground sees under cover 1, along a sun 37 deg from the zenith.
-    const k = (Math.max(farOpticalDepth, 1e-3) / 0.8).toFixed(6);
-    let p = this.widePipelines.get(k);
-    if (!p) {
-      p = { first: this.coveragePipeline(`${this.id}.coverage.wide`, coverageWideWgsl(k, true), 'rgba8unorm'), next: this.coveragePipeline(`${this.id}.coverage.wide.mip`, coverageWideWgsl(k, false), 'rgba8unorm') };
-      this.widePipelines.set(k, p);
-    }
-    return p;
   }
 
   // ------------------------------------------------------------------------------------------ resources
@@ -538,8 +563,8 @@ export class CloudSystem {
       this.momentScratch.destroy();
     }
     this.shadowSize = size;
-    // (COPY_SRC: `readShadowMaps`, for tests and diagnosis.)
-    const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
+    // (The copies: a map that moves; `readShadowMaps`, for tests and diagnosis.)
+    const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST;
     const make = (label: string): GPUTexture => this.core.createTextureChecked({ label, format: 'rgba32float', size: [size, size], usage });
     this.shadowTex = make(`${this.id}.cloudShadow`);
     this.shadowScratch = make(`${this.id}.cloudShadow.scratch`);
@@ -557,12 +582,14 @@ export class CloudSystem {
     this.resourceVersion++;
   }
 
-  /** Generate the two noise volumes on the GPU, equalise their histograms on the CPU and upload them with mips. */
+  /** Generate the three noise volumes on the GPU, equalise the histogram of the first on the CPU and upload them with mips. */
   private async generateNoise(): Promise<void> {
     const device = this.device;
+    const tiles = Promise.all([this.sheetTile('wind'), this.sheetTile('puffs')]);
+    tiles.catch(() => undefined);   // (Heard below, when the volumes are there.)
     // The pass's pipeline is one of the set's, and it is asked for by itself here: the volumes are generated as
-    // soon as this one small pipeline exists, beside the compilation of the march's (they were generated at
-    // the start, on a pipeline created synchronously). A pass that cannot be built ends this in an error.
+    // soon as this one small pipeline exists, beside the compilation of the march's. A pass that cannot be built
+    // ends this in an error.
     await this.core.shaders.warm([this.noisePipeline]);
     if (this.disposed) return;
     const layout = this.noiseLayout;
@@ -613,16 +640,20 @@ export class CloudSystem {
         device.queue.writeTexture({ texture: tex, mipLevel }, bytes, { bytesPerRow: n * 4, rowsPerImage: n }, [n, n, n]);
         n >>= 1;
       });
+      this.noiseTextures.push(tex);
       return tex.createView();
     };
 
     try {
-      // The base volume: every channel equalised (shape, cells, smooth, fine cells); the detail volume: its two.
+      // The base volume: every channel equalised (shape, cells, smooth, fine cells). The other two are lengths, not thresholds.
       const base = await finish(await generate(BASE_SIZE, 0), BASE_SIZE, 4);
-      const detail = await finish(await generate(DETAIL_SIZE, 1), DETAIL_SIZE, 2);
+      const billow = await finish(await generate(BILLOW_SIZE, 1), BILLOW_SIZE, 0);
+      const warp = await finish(await generate(WARP_SIZE, 2), WARP_SIZE, 0);
       this.noiseFade = base.fade;
       this.baseNoise = upload(`${this.id}.cloudNoise.base`, base.levels, BASE_SIZE);
-      this.detailNoise = upload(`${this.id}.cloudNoise.detail`, detail.levels, DETAIL_SIZE);
+      this.billowNoise = upload(`${this.id}.cloudNoise.billow`, billow.levels, BILLOW_SIZE);
+      this.warpNoise = upload(`${this.id}.cloudNoise.warp`, warp.levels, WARP_SIZE);
+      [this.windTile, this.puffTile] = await tiles;
       this.noiseReady = true;
       this.resourceVersion++;
     } finally {
@@ -630,9 +661,25 @@ export class CloudSystem {
     }
   }
 
-  /** Share of the shape-noise amplitude lost at each mip level (for tests). */
-  noiseFadeTable(): number[] {
-    return [...this.noiseFade];
+  /** A tile of the far clouds (sheetTile.ts), made in a worker of its own. */
+  private async sheetTile(kind: SheetTileRequest['kind']): Promise<GPUTextureView> {
+    const worker = startWorker((Worker) => new Worker(new URL('./sheetWorker.ts', import.meta.url), { type: 'module', name: `${this.id}-cloud-${kind}` }));
+    this.tileWorkers.push(worker);
+    try {
+      const levels = await new Promise<Uint8Array<ArrayBuffer>[]>((resolve, reject) => {
+        worker.onmessage = (ev: MessageEvent<SheetTileAnswer>): void => (ev.data.ok ? resolve(ev.data.levels) : reject(new Error(ev.data.error)));
+        worker.onerror = (ev): void => reject(new Error(`the worker of the cloud tiles failed${ev.message ? `: ${ev.message}` : ''}`));
+        const request: SheetTileRequest = { kind };
+        worker.postMessage(request);
+      });
+      const size = 1 << (levels.length - 1);
+      const tex = this.core.createTextureChecked({ label: `${this.id}.cloudTile.${kind}`, format: 'rgba8unorm', size: [size, size, 1], mipLevelCount: levels.length, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      levels.forEach((bytes, mipLevel) => this.device.queue.writeTexture({ texture: tex, mipLevel }, bytes, { bytesPerRow: (size >> mipLevel) * 4 }, [size >> mipLevel, size >> mipLevel, 1]));
+      this.noiseTextures.push(tex);
+      return tex.createView();
+    } finally {
+      worker.terminate();
+    }
   }
 
   private paramsFor(def: BodyDef): CloudParams {
@@ -644,11 +691,6 @@ export class CloudSystem {
       this.params.set(def.id, p);
     }
     return p;
-  }
-
-  /** Re-read the cloud tunables of every body from the definitions (after editing them at run time). */
-  invalidateParams(): void {
-    this.params.clear();
   }
 
   private coverageFor(def: BodyDef, params: CloudParams): CoverageEntry {
@@ -667,7 +709,7 @@ export class CloudSystem {
     const show = async (texture: GPUTexture | null): Promise<void> => {
       // The wide map first (its passes are created ahead with the feature's other pipelines; a map that comes
       // before them waits for them): the entry then changes all at once, in one turn.
-      const wide = texture ? await this.buildCoverageWide(def.id, texture, params.farShadowOpticalDepth) : null;
+      const wide = texture ? await this.buildCoverageWide(def.id, texture) : null;
       if (entry.texture) this.retired.push(entry.texture);
       if (entry.wide) this.retired.push(entry.wide);
       entry.texture = texture;
@@ -710,21 +752,15 @@ export class CloudSystem {
   /**
    * The coverage map for pixels that are larger than its texels ('wide'): per block of COVERAGE_WIDE_BLOCK x
    * COVERAGE_WIDE_BLOCK texels, with mips, rgba8unorm:
-   *   r = the cover that casts the block's MEAN shadow: -ln(mean of exp(-k cover)) / k, with k = the far
-   *       shadow's optical depth at cover 1 over a typical sun cosine. What the far shadow term reads (the
-   *       render core's, through 'clouds.coverageMap', and this package's own) once a pixel spans blocks;
+   *   r = mean cover (this package's far shadow term reads it);
    *   g = mean of cover^2,  b = mean of cover x cloud top: their ratios to the mean cover are the cover and
-   *       the cloud top OF THE CLOUDY PART of what a large pixel sees (cloudColumnAt).
+   *       the cloud top OF THE CLOUDY PART of what a large pixel sees (sheetMap in shaders/cloudSheet.ts).
    * The map of a planet is clear skies and closed weather systems. Its mean over hundreds of kilometres is a
-   * middling cover that exists nowhere: clouds made from that mean are thin and grey where the systems they
-   * stand for are thick and white, and a shadow cast by that mean lies on all of the ground, where the real
-   * one leaves the clear half in the sun. Both make a planet that dims by a third as it recedes.
+   * middling cover that exists nowhere: clouds made from that mean alone are thin and grey where the systems
+   * they stand for are thick and white, on a planet that dims by a third as it recedes.
    */
-  private async buildCoverageWide(bodyId: string, map: GPUTexture, farOpticalDepth: number): Promise<GPUTexture> {
+  private async buildCoverageWide(bodyId: string, map: GPUTexture): Promise<GPUTexture> {
     const device = this.device;
-    // (The two passes: created ahead with the set's other pipelines, or now and asynchronously for a depth that
-    // was not known at the start.)
-    const passes = this.widePipelinesFor(farOpticalDepth);
     await this.coveragePassesReady();
     const B = COVERAGE_WIDE_BLOCK;
     const width = Math.max(1, Math.ceil(map.width / B));
@@ -739,7 +775,7 @@ export class CloudSystem {
     });
     const encoder = device.createCommandEncoder({ label: `${this.id}.coverage.wide` });
     for (let level = 0; level < levels; level++) {
-      const p = level === 0 ? passes.first.get() : passes.next.get();
+      const p = level === 0 ? this.wideFirst.get() : this.wideNext.get();
       const source = level === 0 ? map.createView({ baseMipLevel: 0, mipLevelCount: 1 }) : wide.createView({ baseMipLevel: level - 1, mipLevelCount: 1 });
       const pass = encoder.beginRenderPass({ colorAttachments: [{ view: wide.createView({ baseMipLevel: level, mipLevelCount: 1 }), loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(p);
@@ -837,14 +873,9 @@ export class CloudSystem {
     return tex;
   }
 
-  /** Coverage texture of a body (null until it is loaded), for test readbacks. */
-  coverageTexture(bodyId: string): GPUTexture | null {
-    return this.coverage.get(bodyId)?.texture ?? null;
-  }
-
   /** Nothing is being built or is on its way: a layer that draws from a reduced cover is NOT idle (its full map is coming). */
   isIdle(): boolean {
-    if (!this.noiseReady && !this.noiseFailed) return false;
+    if ((!this.noiseReady && !this.noiseFailed) || (this.settling && !this.coarsePipes.settled())) return false;
     for (const e of this.coverage.values()) if (e.state === 'loading' || e.refining) return false;
     return true;
   }
@@ -874,10 +905,12 @@ export class CloudSystem {
    * a ray then is marched in longer and longer steps).
    */
   stepBudget(frame: FrameContext): number {
-    return Math.max(8, Math.round(this.levelSteps() * frame.qualityScale));
+    return Math.max(12, Math.round(this.level('steps')[0]! * frame.qualityScale));
   }
-  private levelSteps(): number {
-    return coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY)['steps']!;
+  /** Values of the quality setting 'clouds'. */
+  private level(...names: string[]): number[] {
+    const params = coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY);
+    return names.map((name) => params[name]!);
   }
 
   /** Switch the cloud terms of the uniform block and of the deferred lighting off. */
@@ -888,9 +921,10 @@ export class CloudSystem {
     this.core.setCloudShadowParams({ near: null, far: null });
     this.shadowOn = false;
     this.shadowValid = false;
+    // (Clouds that come back into view are those of that moment.)
+    this.lastUt = null;
     this.placement = null;
     this.bodyId = null;
-    this.current = null;
   }
 
   /**
@@ -913,23 +947,32 @@ export class CloudSystem {
         break;
       }
     }
-    if (!picked) {
-      this.lastUt = ut;
-      return -1;
-    }
+    if (!picked) return -1;
     const { body, def, params, entry } = picked;
     const pose = frame.bodies[body.bodyIndex]!;
 
-    // Clouds live in simulation time, but never run more than maxTimeRate times faster than real time.
-    this.cloudTime = advanceCloudClock(this.cloudTime, this.lastUt, ut, frame.realDt, params.maxTimeRate);
+    const before = this.cloudTime;
+    this.cloudTime = cloudClock(this.cloudTime, this.lastUt, ut, frame.realDt, params.maxTimeRate, frame.snapshot.warp.factor);
     this.lastUt = ut;
+    const R = def.radius;
+    const drift = params.noiseDriftMps / R;
+    // How far (rad) the wind has carried the clouds since the last frame. (The end of a time warp, or another
+    // moment altogether: these are other clouds, and nothing of the last frame's holds.)
+    let blown = drift * (this.cloudTime - before);
+    if (Math.abs(this.cloudTime - before) > OTHER_CLOUDS_S) {
+      blown = 0;
+      this.lastMarchFrame = -10;
+      this.shadowValid = false;
+      this.field.forget();
+    }
+    // (The shadow map goes with the clouds: what it holds stays true while the wind blows, and time warps.)
+    if (this.anchorFixed) this.anchorFixed = quat.rotate(quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, blown), this.anchorFixed);
 
     if (this.bodyId !== def.id) {
       this.bodyId = def.id;
       this.shadowValid = false;
       this.lastMarchFrame = -10;
     }
-    this.current = params;
     if (this.coverageNow !== entry.view) {
       // Another map from this frame on (the first, or the full map in the place of its reduced cover): every
       // group that binds it is rebuilt, and the shadow map, which was marched through the old one, is marched whole.
@@ -940,57 +983,54 @@ export class CloudSystem {
     }
     this.allocateShadow(params.shadowMapSize);
 
-    const R = def.radius;
-    const coverageAngle = mod((params.coverageDriftMps / R) * this.cloudTime, 2 * Math.PI);
-    const noiseAngle = mod(((params.coverageDriftMps + params.noiseDriftMps) / R) * this.cloudTime, 2 * Math.PI);
-    const lonOffset = -coverageAngle;
-    this.lonOffset = lonOffset;
+    // (The map stays where it is on the ground; the clouds that it calls up drift through it.)
+    const noiseAngle = mod(drift * this.cloudTime, 2 * Math.PI);
     const cosN = Math.cos(noiseAngle);
     const sinN = Math.sin(noiseAngle);
     // Camera in the noise frame (body-fixed axes turned by the drift), float64, then modulo each tile.
     const cf = pose.cameraFixed;
     const camNoise = { x: cosN * cf.x + sinN * cf.y, y: cosN * cf.y - sinN * cf.x, z: cf.z };
-    const tile = (name: 'noiseBase' | 'noiseDetail' | 'noiseMeso' | 'noiseLarge', size: number): void => u.set(name, mod(camNoise.x, size), mod(camNoise.y, size), mod(camNoise.z, size), 1 / size);
-    tile('noiseBase', params.baseNoiseScaleM);
-    tile('noiseDetail', params.detailNoiseScaleM);
+    const tile = (name: 'noiseHigh' | 'noiseMeso' | 'noiseLarge', size: number): void => u.set(name, mod(camNoise.x, size), mod(camNoise.y, size), mod(camNoise.z, size), 1 / size);
+    tile('noiseHigh', params.highNoiseScaleM);
     tile('noiseMeso', params.mesoscaleScaleM);
     tile('noiseLarge', params.weatherScaleM);
-    u.set('noiseRot', cosN, sinN, lonOffset, entry.width);
+    u.set('noiseRot', cosN, sinN, 0, entry.width);
     u.set('noiseFadeA', this.noiseFade[0]!, this.noiseFade[1]!, this.noiseFade[2]!, this.noiseFade[3]!);
     u.set('noiseFadeB', this.noiseFade[4]!, this.noiseFade[5]!, this.noiseFade[6]!, this.noiseFade[7]!);
-    // Wind shear: the noise leans to the east with altitude (east at the camera, in the noise frame).
-    let east = v3.cross({ x: 0, y: 0, z: 1 }, camNoise);
-    east = v3.lenSq(east) > 1e-6 ? v3.normalize(east) : { x: 1, y: 0, z: 0 };
-    u.set('cloudWind', east.x * params.windShear, east.y * params.windShear, east.z * params.windShear, mod(params.detailRiseMps * this.cloudTime, params.detailNoiseScaleM));
+    u.set('cloudWind', params.windShear);
 
     u.set('cloudShell', R + params.bottomAltitude, R + params.topAltitude, params.bottomAltitude, params.topAltitude);
     u.set('cloudLow', params.lowThicknessM, params.lowExtinction, params.lowEdgeSoftness, params.lowCoverageGain);
-    u.set('cloudLow2', params.fairWeatherCoverage, params.mesoscaleAmplitude, params.detailErosion, params.detailFadeFootprintM);
-    // A lower quality level takes longer steps, so that a ray gets as far with its budget. (Not the governor's
+    u.set('cloudLow2', params.fairWeatherCoverage, 0, params.detailErosion, params.detailFadeFootprintM);
+    // A lower quality level takes longer steps, so that a ray gets as far with its smaller budget. (Not the governor's
     // scale, which changes in flight: longer steps find a little less cloud.)
-    u.set('cloudLow3', params.lowThinDensity, params.lowDensityVariation, Math.max(1, FULL_STEPS / this.levelSteps()));
+    u.set('cloudLow3', params.lowThinDensity, params.lowDensityVariation, this.level('stride')[0]!, lowCeiling(params));
     // Each half-resolution pixel is marched every fourth frame, through a different point of its area and at
     // a different step phase each time (a function of the march index alone, so it also runs while the
     // frame's noise is frozen): the resolve averages the marches of a pixel into an edge as wide as the
     // pixel, and into a picture without a step pattern.
     // (The march index runs on the core's sequence index: the frames since the temporal sequences last
     // started, which is the frame index until a frame-exact capture restarts them. A golden-ratio phase taken
-    // from the absolute frame index stands somewhere else in every capture: request core-4.)
+    // from the absolute frame index stands somewhere else in every capture.)
     const marchIndex = this.core.sequenceIndex() >> 2;
     const sub = taaJitter(marchIndex, 8);
-    u.set('cloudJitter', sub[0], sub[1], (marchIndex * 0.6180339887498949) % 1, marchIndex);
-    u.set('cloudHigh', params.highThicknessMinM, params.highThicknessMaxM, params.highExtinctionMin, params.highExtinctionMax);
-    u.set('cloudHigh2', params.highCoverageStart, params.highCoverageFull, params.deepCoverageStart, params.deepCoverageFull);
-    u.set('cloudDeep', params.deepExtinction, params.groundAlbedo, params.ambientScale, params.multiScatterGain);
+    u.set('cloudJitter', sub[0], sub[1], (marchIndex * 0.6180339887498949) % 1);
+    u.set('cloudHigh', params.highThicknessMinM, params.highThicknessMaxM, params.highOpticalDepth, params.highCoverage);
+    const eye = cameraInSphereSpace(pose, def)?.altitude ?? pose.cameraAltitude;
+    const sheets = this.level('sheetPixelM', 'sheetRiseM');
+    u.set('cloudHigh2', params.deepCoverageStart, params.deepCoverageFull, sheetPixel(params, eye - params.topAltitude, sheets[0]!, sheets[1]!), 0);
+    u.set('cloudDeep', params.groundAlbedo, params.ambientScale, params.multiScatterGain, 0);
     u.set('cloudLight', params.diffuseScatter, 0.75 * (1 - params.diffusionG), params.topReliefM, frame.qualityScale);
     u.set('cloudPhase', params.phaseG1, params.phaseG2, params.phaseMix, params.sunReachM);
-    const halfH = Math.ceil(frame.renderSize[1] / 2);
-    u.set('cloudMarch', params.stepFactor, params.stepMinM, params.stepMaxM, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
+    const pixelAngle = halfPixelAngle(frame);
+    u.set('cloudMarch', params.stepFactor, params.stepMinM, params.stepMaxM, pixelAngle);
+    const rings = this.level('ringSize', 'ringTexelM', 'rings');
+    this.field.configure(rings[0]!, rings[1]!, rings[2]!, params.lowScale);
+    this.field.place(camNoise, R, params, params.detailRiseMps * this.cloudTime);
 
     // Motion of a point of the clouds since the previous frame, less the identity.
     // (With the wind: without it a cloud a kilometre away is looked for up to half a pixel beside where it stood.)
-    const { turn, shift } = cloudMotion(pose, noiseAngle - this.lastNoiseAngle);
-    this.lastNoiseAngle = noiseAngle;
+    const { turn, shift } = cloudMotion(pose, blown);
     u.set('reproj0', turn[0] - 1, turn[1], turn[2], 0);
     u.set('reproj1', turn[3], turn[4] - 1, turn[5], 0);
     u.set('reproj2', turn[6], turn[7], turn[8] - 1, 0);
@@ -1019,17 +1059,30 @@ export class CloudSystem {
     const coreKey = `${def.id}:${entry.generation}:${coreLevel}`;
     if (coreKey !== this.coverageCoreKey) {
       this.coverageCoreKey = coreKey;
-      // (From the level whose texels are as large as a block of the 'wide' texture on: the cover that casts
-      // the block's mean shadow instead of its mean cover.)
-      const skip = Math.log2(COVERAGE_WIDE_BLOCK);
-      this.coverageCore =
-        coreLevel >= skip && entry.wide ? entry.wide.createView({ baseMipLevel: Math.min(coreLevel - skip, entry.wide.mipLevelCount - 1) }) : entry.texture!.createView({ baseMipLevel: coreLevel });
+      this.coverageCore = entry.texture!.createView({ baseMipLevel: coreLevel });
     }
 
     // Cloud shadows for the deferred lighting, the atmosphere march and the clouds themselves.
-    const far = { bodyIndex: body.bodyIndex, layerRadius: R + params.bottomAltitude + 0.5 * params.lowThicknessM, opticalDepth: params.farShadowOpticalDepth, longitudeOffset: lonOffset };
-    u.set('far', far.layerRadius, far.opticalDepth, far.longitudeOffset, 1);
-    this.placement = this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
+    // (Where no shadow map reaches a closed deck of the low clouds counts by its depth to the light that it passes on: of a high sun's
+    // light the ground gets 1 / (1 + depth / 2) + 0.08, of its beam exp(-4 depth); tall systems fitted to the sheets under closed cover.)
+    const far = {
+      bodyIndex: body.bodyIndex,
+      layerRadius: R + params.bottomAltitude + 0.5 * params.lowThicknessM,
+      opticalDepth: 0.015 * params.lowExtinction * params.lowThicknessM,
+      coverageGain: params.lowCoverageGain,
+      fairWeather: FAIR_MEAN * params.fairWeatherCoverage,
+      tallFrom: params.deepCoverageStart,
+      tallDepth: 0.225 * params.highOpticalDepth * sheetRoom(params),
+    };
+    u.set('far', far.layerRadius);
+    // (Of a body beside the picture nothing is drawn that its near shadow could fall on; the far law stays, for the light probe asks it.)
+    this.beside = body.bounds === null;
+    this.overRoof = eye > params.topAltitude;
+    const coarse = this.level('stride')[0]! > 1.5;
+    this.marchLevel = coarse && this.coarsePipes.ready() ? 'coarse' : 'fine';
+    this.settling = coarse && this.marchLevel === 'fine';
+    if (this.beside) this.dropShadow(u);
+    this.placement = this.beside ? null : this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
     this.shadowOn = this.placement !== null;
     const p = this.placement;
     this.core.setCloudShadowParams({
@@ -1039,9 +1092,15 @@ export class CloudSystem {
     return body.bodyIndex;
   }
 
+  /** No near shadow map this frame, and nothing kept of the last one. */
+  private dropShadow(u: AtmoUniforms): void {
+    u.set('shadowOrigin', 0, 0, 0, 0);
+    this.shadowValid = false;
+  }
+
   /**
-   * Place the near shadow map. Its texel lattice is anchored at a body-fixed point near the camera (so the
-   * clouds do not move through it and incremental refresh stays valid), its plane is perpendicular to the
+   * Place the near shadow map. Its texel lattice is anchored at a point near the camera that drifts with the clouds
+   * (so they do not move through it and incremental refresh stays valid), its plane is perpendicular to the
    * projection direction, and its origin follows the camera in whole texels.
    */
   private placeShadow(frame: FrameContext, pose: BodyPose, def: BodyDef, params: CloudParams, bodyIndex: number, u: AtmoUniforms): CloudShadowPlacement | null {
@@ -1085,8 +1144,7 @@ export class CloudSystem {
     const upA = quat.rotate(q, v3.normalize(anchor));
     const sinE = v3.dot(upA, pose.sunDir);
     if (sinE < Math.sin(SHADOW_OFF_ELEVATION)) {
-      u.set('shadowOrigin', 0, 0, 0, 0);
-      this.shadowValid = false;
+      this.dropShadow(u);
       return null;
     }
     let dir = pose.sunDir;
@@ -1125,18 +1183,18 @@ export class CloudSystem {
     this.shadowIJ = [i0, j0];
     const originRelCam = v3.add(anchorRelCam, v3.add(v3.scale(axisU, i0 * texel), v3.scale(axisV, j0 * texelV)));
     const scale = Math.max(v3.dot(dir, upA), 0.05);
-    // A low sun crosses the layer on a long slant: more steps per line (up to twice the base count), and in
-    // exchange half of the texels per frame. A frame that re-marches the whole map uses the same count: a
-    // map whose texels were marched with two different counts shows the 4 x 4 refresh pattern as a lattice
-    // (stripes along the sun's azimuth) until the incremental refresh has gone round once.
     // What one half-resolution pixel covers on the ground under the camera, once and a half: the finest
     // cloud shadow the frame can show.
     const pixelOnGround = (1.5 * Math.max(pose.cameraAltitude, 0) * 2 * Math.tan(frame.camera.fovY / 2)) / Math.ceil(frame.renderSize[1] / 2);
+    // A low sun crosses the layer on a long slant: more steps per line. (Of a map whose texels were marched with two counts
+    // the refresh pattern shows: a frame that marches all of it uses the same.)
     let steps = Math.min(Math.max(Math.round(params.shadowSteps / Math.max(scale, 1 / 2)), params.shadowSteps), 2 * params.shadowSteps);
-    // (A third of the lines per frame with the long count: the cost of a frame stays that of a high sun. And
-    // half of that again while the governor has lowered the quality scale: the map then follows the clouds
-    // and the sun over twice as many frames, and costs half as much in each.)
-    const rounds = (steps > 1.5 * params.shadowSteps ? 3 : 1) * (frame.qualityScale < 0.85 ? 2 : 1);
+    // (Every second frame, unless the map moved: a second goes by until every line has been marched again, for the weather
+    // moves over the clouds and the sun over the sky, both slowly. A third of the lines per frame with the long count: the
+    // cost of a frame stays that of a high sun. And half of that again while the governor has lowered the quality scale.
+    // In a time warp the sun moves.)
+    const quick = frame.snapshot.warp.factor > 1;
+    const rounds = (quick ? 1 : 2) * (steps > 1.5 * params.shadowSteps ? 3 : 1) * (frame.qualityScale < 0.85 ? 2 : 1);
     // From so far away that a pixel covers several texels of the map the density is read as wide as the pixel
     // and has no detail that half the steps would miss. (With hysteresis; the switch re-marches the whole
     // map: a map whose texels were marched with two counts shows the refresh pattern.)
@@ -1146,15 +1204,26 @@ export class CloudSystem {
       full = true;
     }
     if (coarse) steps = Math.max(8, Math.round(steps / 2));
+    // (Nor may a zoom leave it with the shade of both kinds of cloud, those that are marched and those that are sheets, in one place.)
+    const pixelAngle = halfPixelAngle(frame);
+    if (!(Math.abs(Math.log2(pixelAngle / this.shadowPixel)) < 0.3)) {
+      this.shadowPixel = pixelAngle;
+      full = true;
+    }
     u.set('shadowOrigin', originRelCam.x, originRelCam.y, originRelCam.z, he);
     u.set('shadowU', axisU.x, axisU.y, axisU.z, steps);
     u.set('shadowV', axisV.x, axisV.y, axisV.z, scale);
-    u.set('shadowL', dir.x, dir.y, dir.z, full ? 0 : 1);
+    u.set('shadowL', dir.x, dir.y, dir.z, this.shadowPixel);
     this.shadowFull = full;
-    this.shadowShifted = !full && (shift[0] !== 0 || shift[1] !== 0);
-    // (The refresh phase on the sequence index as well: its rounds of 48 and 96 frames are not powers of two.)
-    u.set('shadowShift', shift[0], shift[1], this.core.sequenceIndex() % (16 * rounds), n);
-    u.set('shadowFilter', pixelOnGround, vScale, rounds, vScale / Math.max(sinDir, 0.02));
+    this.shadowShift = shift;
+    this.shadowRounds = rounds;
+    // (The refresh phase on the sequence index as well: its rounds are not all powers of two.)
+    const turn = this.core.sequenceIndex();
+    this.shadowRests = !full && !quick && turn % 2 === 1 && shift[0] === 0 && shift[1] === 0;
+    // (Whose turn it is goes by the place on the lattice: by the texel of the map, one that slides under the eye could miss
+    // its turn for ever.)
+    u.set('shadowMap', (quick ? turn : turn >> 1) % (16 * rounds), rounds, n, mod(i0, 4 * rounds) + 64 * mod(j0, 4 * rounds));
+    u.set('shadowFilter', pixelOnGround, vScale, 0, vScale / Math.max(sinDir, 0.02));
     // The tent of the map the core reads: a texel either way, and up to three across the sun's azimuth as
     // the sun gets low (the shadows of single cloudlets then run tens of kilometres along it: hairlines of
     // one texel's width without it).
@@ -1165,47 +1234,36 @@ export class CloudSystem {
     return { bodyIndex, originRelCam, axisU, axisV: v3.scale(axisV, 1 / vScale), dir, halfExtent: he, opticalDepthScale: scale };
   }
 
-  /** Placement of the near shadow map this frame (null when it is off), for tests and labs. */
-  shadowPlacement(): CloudShadowPlacement | null {
-    return this.placement;
-  }
-
-  /**
-   * Longitude offset of the coverage map this frame, rad: the clouds over geographic longitude L are those of
-   * the map at longitude L + offset (the map drifts east with the wind).
-   */
-  coverageLongitudeOffset(): number {
-    return this.lonOffset;
-  }
-
-  /** Simulation-time clock of the clouds, s. */
+  /** The simulation time whose clouds are shown, s. */
   time(): number {
     return this.cloudTime;
   }
 
   /**
    * Start the temporal state again: the next frame has no cloud history and re-marches the whole shadow
-   * map. With `cloudTime` the cloud clock is set as well (s). For captures that have to repeat exactly:
-   * the picture then depends on the scene and on the number of frames rendered since, not on what the
-   * page showed before.
+   * map and the whole field. For captures that have to repeat exactly: the picture then depends on the
+   * scene and on the number of frames rendered since, not on what the page showed before.
    */
-  resetTemporal(cloudTime?: number): void {
+  resetTemporal(): void {
     this.lastMarchFrame = -10;
     this.shadowValid = false;
     // (What has hysteresis starts from nothing: the extent of the shadow map, its ratio along v, its coarse
-    // step count. After this they are functions of the scene, as on a fresh page.)
+    // step count, the pixel it was marched for. After this they are functions of the scene, as on a fresh page.)
     this.shadowHalfExtent = 0;
     this.shadowVScale = 1;
     this.shadowCoarse = false;
+    this.shadowPixel = 0;
     this.anchorFixed = null;
     this.lightChange.fill(0);
     this.lastSunFixed = null;
-    if (cloudTime !== undefined) this.cloudTime = cloudTime;
+    this.lastUt = null;
+    this.field.reset();
   }
 
   private ensureGroups(tables: { transmittance: GPUTextureView; irradiance: GPUTextureView }): void {
     const key = [
       this.resourceVersion,
+      this.field.version,
       this.quarterColor.version,
       this.screen.version,
       this.depth.version,
@@ -1221,6 +1279,7 @@ export class CloudSystem {
     if (key === this.groupKey && this.marchGroup) return;
     this.groupKey = key;
     const u: GPUBindGroupEntry = { binding: 0, resource: { buffer: this.uniformBuffer } };
+    const field = this.field.entries(this.billowNoise, this.warpNoise);
     this.marchGroup = this.device.createBindGroup({
       label: `${this.id}.cloudMarch`,
       layout: this.marchLayout,
@@ -1228,12 +1287,15 @@ export class CloudSystem {
         u,
         { binding: 1, resource: this.coverageNow },
         { binding: 2, resource: this.baseNoise },
-        { binding: 3, resource: this.detailNoise },
         { binding: 4, resource: tables.transmittance },
         { binding: 5, resource: tables.irradiance },
         { binding: 6, resource: this.momentTexView },
         { binding: 7, resource: this.ctx.resources.get('scene.depthHalf') },
         { binding: 9, resource: this.coverageWideNow },
+        { binding: 15, resource: this.windTile },
+        { binding: 16, resource: this.sheetSampler },
+        { binding: 17, resource: this.puffTile },
+        ...field,
       ],
     });
     this.marchFineGroup = this.device.createBindGroup({
@@ -1243,12 +1305,14 @@ export class CloudSystem {
         u,
         { binding: 1, resource: this.coverageNow },
         { binding: 2, resource: this.baseNoise },
-        { binding: 3, resource: this.detailNoise },
         { binding: 4, resource: tables.transmittance },
         { binding: 5, resource: tables.irradiance },
-        { binding: 6, resource: this.momentTexView },
         { binding: 7, resource: this.ctx.resources.get('scene.depth') },
         { binding: 9, resource: this.coverageWideNow },
+        { binding: 15, resource: this.windTile },
+        { binding: 16, resource: this.sheetSampler },
+        { binding: 17, resource: this.puffTile },
+        ...field,
       ],
     });
     // The frame that writes history / geometry target i reads the other one.
@@ -1266,35 +1330,33 @@ export class CloudSystem {
         ],
       }),
     );
-    const shadowInputs: GPUBindGroupEntry[] = [u, { binding: 1, resource: this.coverageNow }, { binding: 2, resource: this.baseNoise }, { binding: 3, resource: this.detailNoise }, { binding: 9, resource: this.coverageWideNow }];
-    this.shadowGroup = this.device.createBindGroup({
-      label: `${this.id}.cloudShadow`,
-      layout: this.shadowLayout,
-      entries: [...shadowInputs, { binding: 4, resource: this.shadowTexView }, { binding: 5, resource: this.momentTexView }],
-    });
-    this.shadowInPlaceGroup = this.device.createBindGroup({ label: `${this.id}.cloudShadowInPlace`, layout: this.shadowInPlaceLayout, entries: shadowInputs });
+    const shadowInputs: GPUBindGroupEntry[] = [u, { binding: 1, resource: this.coverageNow }, { binding: 2, resource: this.baseNoise }, { binding: 9, resource: this.coverageWideNow }, { binding: 15, resource: this.windTile }, { binding: 16, resource: this.sheetSampler }, { binding: 17, resource: this.puffTile }, ...field];
+    this.shadowGroup = this.device.createBindGroup({ label: `${this.id}.cloudShadow`, layout: this.shadowLayout, entries: shadowInputs });
     this.momentMipGroups = this.momentMipViews.slice(0, -1).map((view, i) => this.device.createBindGroup({ label: `${this.id}.cloudShadowMips${i}`, layout: this.momentMipLayout, entries: [{ binding: 0, resource: view }] }));
     this.shadowFilterGroup = this.device.createBindGroup({ label: `${this.id}.cloudShadowFilter`, layout: this.shadowFilterLayout, entries: [u, { binding: 1, resource: this.shadowTexView }] });
-    this.shadowBlitGroup = this.device.createBindGroup({
-      label: `${this.id}.cloudShadowBlit`,
-      layout: this.shadowBlitLayout,
-      entries: [
-        { binding: 0, resource: this.shadowScratchView },
-        { binding: 1, resource: this.momentScratchView },
-      ],
+    this.shadowPlaceGroup = this.device.createBindGroup({
+      label: `${this.id}.cloudShadowPlace`,
+      layout: this.shadowPlaceLayout,
+      entries: [u, { binding: 1, resource: this.shadowScratchView }, { binding: 2, resource: this.momentScratchView }],
     });
   }
 
   /**
-   * Compute hook: refresh the near shadow map (a sixteenth of its texels, or all of them after a re-anchor).
-   * While the map origin stands still the pass draws into the map itself; in a frame in which the origin
-   * has moved by whole texels it draws the shifted map into a scratch target and a second pass writes that
-   * back. Both passes are timed.
+   * Compute hook: what has come into reach of the field of the low clouds, then the near shadow map (a
+   * few of its texels, or all of them after a re-anchor). In a frame in which the map's origin has moved by whole
+   * texels the map is moved first, by way of the scratch targets, and what has come into reach is marched.
    */
   compute(frame: FrameContext, encoder: GPUCommandEncoder, on: boolean): void {
-    if (!on || !this.shadowOn) return;
+    if (!on) return;
+    if (this.beside) {
+      this.field.forget();
+      return;
+    }
+    this.field.render(frame, encoder, { version: this.resourceVersion, atmo: this.uniformBuffer, coverage: this.coverageNow, coverageWide: this.coverageWideNow, base: this.baseNoise, windTile: this.windTile, sheetSampler: this.sheetSampler, billow: this.billowNoise, warp: this.warpNoise });
+    if (!this.shadowOn || this.shadowRests) return;
     this.ensureGroups({ transmittance: this.ctx.resources.get('atmosphere.transmittanceLut'), irradiance: this.ctx.resources.get('atmosphere.skyIrradianceLut') });
-    const draw = (label: string, views: [GPUTextureView, GPUTextureView], loadOp: GPULoadOp, pipeline: GPURenderPipeline, group: GPUBindGroup): void => {
+    const n = this.shadowSize;
+    const draw = (label: string, views: [GPUTextureView, GPUTextureView], loadOp: GPULoadOp, pipeline: GPURenderPipeline, group: GPUBindGroup, rects: [number, number, number, number][] = [[0, 0, n, n]]): void => {
       const pass = encoder.beginRenderPass({
         label,
         colorAttachments: views.map((view) => ({ view, loadOp, storeOp: 'store' as const })),
@@ -1303,15 +1365,35 @@ export class CloudSystem {
       pass.setBindGroup(0, frame.frameBindGroup);
       pass.setPipeline(pipeline);
       pass.setBindGroup(1, group);
-      pass.draw(3);
+      for (const [x, y, w, h] of rects) {
+        pass.setScissorRect(x, y, w, h);
+        pass.draw(3);
+      }
       pass.end();
     };
     const maps: [GPUTextureView, GPUTextureView] = [this.shadowTexView, this.momentMipViews[0]!];
-    if (this.shadowShifted) {
-      draw(`${this.id}.cloudShadow`, [this.shadowScratchView, this.momentScratchView], 'clear', this.shadowPipeline.get(), this.shadowGroup!);
-      draw(`${this.id}.cloudShadowBlit`, maps, 'clear', this.shadowBlitPipeline.get(), this.shadowBlitGroup!);
+    if (this.shadowFull) {
+      draw(`${this.id}.cloudShadow`, maps, 'clear', this.shadowPipeline.get(), this.shadowGroup!);
     } else {
-      draw(`${this.id}.cloudShadow`, maps, this.shadowFull ? 'clear' : 'load', this.shadowInPlacePipeline.get(), this.shadowInPlaceGroup!);
+      const [dx, dy] = this.shadowShift;
+      if (dx !== 0 || dy !== 0) {
+        const size = [n - Math.abs(dx), n - Math.abs(dy)];
+        const from = [Math.max(dx, 0), Math.max(dy, 0)];
+        const to = [Math.max(-dx, 0), Math.max(-dy, 0)];
+        for (const [map, scratch] of [
+          [this.shadowTex, this.shadowScratch],
+          [this.momentTex, this.momentScratch],
+        ] as const) {
+          encoder.copyTextureToTexture({ texture: map, origin: from }, { texture: scratch, origin: to }, size);
+          encoder.copyTextureToTexture({ texture: scratch, origin: to }, { texture: map, origin: to }, size);
+        }
+        const strips: [number, number, number, number][] = [];
+        if (dx !== 0) strips.push([dx > 0 ? n - dx : 0, 0, Math.abs(dx), n]);
+        if (dy !== 0) strips.push([0, dy > 0 ? n - dy : 0, n, Math.abs(dy)]);
+        draw(`${this.id}.cloudShadowNew`, maps, 'load', this.shadowPipeline.get(), this.shadowGroup!, strips);
+      }
+      draw(`${this.id}.cloudShadow`, [this.shadowScratchView, this.momentScratchView], 'clear', this.shadowPackedPipeline.get(), this.shadowGroup!, [[0, 0, Math.ceil(n / 4 / this.shadowRounds) + 1, n / 4 + 1]]);
+      draw(`${this.id}.cloudShadowPlace`, maps, 'load', this.shadowPlacePipeline.get(), this.shadowPlaceGroup!);
     }
     {
       const pass = encoder.beginRenderPass({
@@ -1325,7 +1407,7 @@ export class CloudSystem {
       pass.draw(3);
       pass.end();
     }
-    // The blurred levels of the moment map (each the 2 x 2 mean of the one before).
+    // The blurred levels of the moment map (each from the one before).
     for (let level = 1; level < MOMENT_MIPS; level++) {
       const pass = encoder.beginRenderPass({
         label: `${this.id}.cloudShadowMips`,
@@ -1355,10 +1437,12 @@ export class CloudSystem {
         timestampWrites: this.ctx.perf.gpuPass(`${this.id}.cloudMarch`) as GPURenderPassTimestampWrites | undefined,
       });
       pass.setBindGroup(0, frame.frameBindGroup);
-      pass.setPipeline(this.marchPipeline.get());
       pass.setBindGroup(1, this.marchGroup!);
       pass.setScissorRect(...scissorOf(bounds, this.quarterColor.size[0], this.quarterColor.size[1], 3));
-      pass.draw(3);
+      for (const pipeline of [...(this.overRoof ? [this.sheetPipeline] : []), this.marchPipelines[this.marchLevel]]) {
+        pass.setPipeline(pipeline.get());
+        pass.draw(3);
+      }
       pass.end();
     }
     {
@@ -1442,30 +1526,21 @@ export class CloudSystem {
 
   /**
    * Read back what a frame's cloud passes worked with (tests and diagnosis), row 0 first: the shadow map as
-   * marched (`map`: total optical depth as the ground sees it, front distance, extinction, beam share), the
-   * map the render core reads (`published`: the same after the tent filter), and this frame's marched
-   * quarter of the pixels before the resolve (`fresh`, rgba: radiance and transmittance).
+   * marched (`map`: total optical depth as the ground sees it, front distance, extinction, beam share) and the
+   * map the render core reads (`published`: the same after the tent filter).
    */
-  async readShadowMaps(): Promise<{ size: number; map: Float32Array; published: Float32Array; fresh: { width: number; height: number; radiance: Float32Array } }> {
+  async readShadowMaps(): Promise<{ size: number; map: Float32Array; published: Float32Array }> {
     const size = this.shadowSize;
     const rect = { x: 0, y: 0, width: size, height: size };
     const map = new Float32Array(await readTexturePixels(this.device, this.shadowTex, rect, 16));
     const published = new Float32Array(await readTexturePixels(this.device, this.shadowPub, rect, 16));
-    const [width, height] = this.quarterColor.size;
-    const half = new Uint16Array(await readTexturePixels(this.device, this.quarterColor.texture, { x: 0, y: 0, width, height }, 8));
-    const radiance = new Float32Array(half.length);
-    for (let i = 0; i < half.length; i++) radiance[i] = f16ToF32(half[i]!);
-    return { size, map, published, fresh: { width, height, radiance } };
-  }
-
-  /** Tunables of the body whose clouds are being drawn. */
-  activeParams(): CloudParams | null {
-    return this.current;
+    return { size, map, published };
   }
 
   dispose(): void {
     this.disposed = true;
-    this.noiseWorker?.terminate();
+    for (const w of [this.noiseWorker, ...this.tileWorkers]) w?.terminate();
+    this.field.dispose();
     for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, this.motion, ...this.geoms, ...this.histories]) t.destroy();
     this.fineColor.destroy();
     this.fineGeom.destroy();
@@ -1478,6 +1553,6 @@ export class CloudSystem {
       e.texture?.destroy();
       e.wide?.destroy();
     }
-    for (const t of this.retired) t.destroy();
+    for (const t of [...this.retired, ...this.noiseTextures]) t.destroy();
   }
 }

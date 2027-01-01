@@ -36,7 +36,7 @@ export const groundOf =
 
 type Ground = ReturnType<PlanWorld['ground']>;
 type Place = { lat: number; lon: number };
-type Asked = 'resolve' | 'near' | 'around' | 'craft' | 'empty' | 'free' | 'record' | 'route';
+type Asked = 'resolve' | 'near' | 'around' | 'craft' | 'empty' | 'free' | 'record' | 'route' | 'room';
 
 /** Something a plan has to know of a universe that is elsewhere. Plain data, and so is the answer. */
 export type WorldQuestion = { [K in Asked]: readonly [K, ...Parameters<PlanWorld[K]>] }[Asked] | readonly ['ground', BodyId, readonly Place[]];
@@ -79,5 +79,6 @@ export function worldFrom(liveTick: number, system: BodySystem, ask: (question: 
     free: (...at) => once('free', ...at),
     record: (...of) => once('record', ...of),
     route: (...way) => once('route', ...way),
+    room: (...at) => once('room', ...at),
   };
 }

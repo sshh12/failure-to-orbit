@@ -1,12 +1,9 @@
 /**
- * The cloud noise volumes finished off the main thread (src/render/atmosphere/noiseVolume.ts, noiseWorker.ts;
- * cold-start: two tasks of about 90 ms in the atmosphere's start): what the worker's function gives is, byte
- * for byte and number for number, what the steps gave where they stood in clouds.ts `generateNoise` - the half
- * floats decoded, the channels equalised one by one, the levels by the box filter, the fade of the first
- * channel, the bytes of each level - and its levels are handed over, none copied.
+ * What the worker makes of a cloud noise volume: a threshold on an equalised channel leaves exactly its share of the
+ * volume, the other channels keep their values, and the levels are handed over, not copied.
  */
 import { describe, expect, it } from 'vitest';
-import { channelStd, downsampleVolume, equalise, finishNoiseVolume, noiseTransfer, type NoiseVolume } from '@/render/atmosphere/noiseVolume';
+import { finishNoiseVolume, noiseTransfer, type NoiseVolume } from '@/render/atmosphere/noiseVolume';
 import { f16ToF32, f32ToF16 } from '@/render/core/util/gpu';
 
 const f16 = new Float32Array(65536);
@@ -24,36 +21,11 @@ function generated(size: number, seed: number): Uint16Array<ArrayBuffer> {
   return raw;
 }
 
-/** The steps as `generateNoise` made them on the page's main thread. */
-function asItStood(raw: Uint16Array, size: number, equalised: number): { levels: Uint8Array[]; fade: number[] } {
-  const out = new Float32Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = f16[raw[i]!]!;
-  const voxels = size ** 3;
-  const channel = new Float32Array(voxels);
-  for (let c = 0; c < equalised; c++) {
-    for (let i = 0; i < voxels; i++) channel[i] = out[i * 4 + c]!;
-    equalise(channel);
-    for (let i = 0; i < voxels; i++) out[i * 4 + c] = channel[i]!;
-  }
-  const levels: Float32Array[] = [out];
-  for (let n = size; n > 1; n >>= 1) levels.push(downsampleVolume(levels[levels.length - 1]!, n, 4));
-  const std0 = channelStd(out, 4, 0);
-  const fade = levels.map((l) => Math.min(1, Math.max(0, 1 - channelStd(l, 4, 0) / std0)));
-  return {
-    fade,
-    levels: levels.map((data) => {
-      const bytes = new Uint8Array(data.length);
-      for (let i = 0; i < data.length; i++) bytes[i] = Math.min(255, Math.max(0, Math.round(data[i]! * 255)));
-      return bytes;
-    }),
-  };
-}
-
 describe('a cloud noise volume finished in the worker', () => {
-  for (const [name, size, equalised] of [['the base volume (every channel equalised)', 32, 4], ['the detail volume (two channels equalised)', 16, 2]] as const) {
-    it(`${name}: the levels' bytes and the fade table of the steps as they stood, through the message`, () => {
+  for (const [name, size, equalised] of [['every channel equalised', 32, 4], ['none equalised', 16, 0]] as const) {
+    it(`${name}: thresholds leave their share, and the levels cross without a copy`, () => {
       const raw = generated(size, 7 + size);
-      const here = asItStood(raw.slice(), size, equalised);
+      const before = Float32Array.from(raw, (h) => f16[h]!);
       // The request crosses with the volume transferred; the answer with its levels transferred.
       const request = structuredClone({ raw, size, equalised, f16 }, { transfer: [raw.buffer] });
       expect(raw.byteLength, 'the volume left the page').toBe(0);
@@ -62,9 +34,12 @@ describe('a cloud noise volume finished in the worker', () => {
       const crossed: NoiseVolume = structuredClone(made, { transfer });
       expect(transfer.map((b) => b.byteLength), "the levels left the worker").toEqual(transfer.map(() => 0));
       expect(crossed.levels.length).toBe(Math.log2(size) + 1);
-      expect(crossed.levels.map((l) => l.length)).toEqual(here.levels.map((l) => l.length));
-      crossed.levels.forEach((level, i) => expect(Buffer.from(level).equals(Buffer.from(here.levels[i]!)), `level ${i}`).toBe(true));
-      expect(crossed.fade).toEqual(here.fade);
+      expect(crossed.levels.map((l) => l.length)).toEqual(crossed.levels.map((_, i) => (size >> i) ** 3 * 4));
+      for (let c = 0; c < 4; c++) {
+        const values = crossed.levels[0]!.filter((_, i) => (i & 3) === c);
+        if (c < equalised) for (const cover of [0.1, 0.3, 0.8]) expect(values.filter((v) => v > (1 - cover) * 255).length / values.length, `cover ${cover}`).toBeCloseTo(cover, 2);
+        else expect(values.every((v, i) => Math.abs(v / 255 - before[4 * i + c]!) < 0.0021), `channel ${c}`).toBe(true);
+      }
       expect(crossed.fade[0]).toBe(0);
       expect(crossed.fade[crossed.fade.length - 1]).toBe(1);
     });

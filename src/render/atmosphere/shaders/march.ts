@@ -12,32 +12,44 @@
  * Composite: per full-resolution pixel, each of the four surrounding half-resolution texels gives its two
  * candidates; the value at the pixel's own depth is interpolated between them, the taps are blended with
  * bilinear x depth-agreement weights (nearest-depth fallback), and one dual-source blend writes
- * add + mul x destination.
+ * add + mul x destination. Where no depth edge is near, the far candidates come through a cubic filter instead (atmoSharp).
  */
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
 import { OVERHEAD_WGSL } from './overhead';
 
+/** What the air under clouds scatters towards the eye. */
+export const CLOUDED_SOURCE_WGSL = /* wgsl */ `
+/// ... at a point, given its clear-sky source terms: the singly scattered sunlight is that of the light the cloud lets
+/// through (beam and diffuse), and the multiply scattered light, which comes from the whole sky, keeps a floor and follows the same share.
+fn atmoCloudedSource(direct: vec3f, multi: vec3f, passed: f32) -> vec3f {
+  return direct * passed + multi * (0.3 + 0.7 * passed);
+}
+`;
+
 /**
  * Chunk "atmosphere_cloud_shadow": needs `atmo`, `atmoShadowTex` (the MOMENT map of the cloud shadow pass:
  * r = optical depth of the direct beam along the sun line, g, b = r x mean and mean squared altitude of the
- * extinction, altitudes as fractions of the cloud shell) and `atmoCoverageWide` (r = the cover that casts
- * the mean shadow of a block of 8 x 8 texels of the coverage map, with mips: CloudSystem.buildCoverageWide)
+ * extinction, altitudes as fractions of the cloud shell, a = r x the depth that the diffuse light has to cross) and `atmoCoverageWide` (r = the mean
+ * cover of a block of 8 x 8 texels of the coverage map, with mips: CloudSystem.buildCoverageWide)
  * declared by the includer.
  */
 export const CLOUD_SHADOW_WGSL = /* wgsl */ `
-/// Optical depth of the cloud between a camera-relative point of body 'bi' and the sun, along the sun line.
-/// 'up' = local vertical at the point, r = its radius, muS = dot(up, sun direction). Near the camera the
-/// moment map gives a depth-resolved answer (the share of a line's extinction that lies above the point's
-/// altitude; the three moments interpolate, so a lookup across a cloud edge is a thinner cloud, not a
-/// ramp of unlike quantities); beyond it the coverage map at the point where the sun ray leaves the layer.
+${CLOUDED_SOURCE_WGSL}
+/// What stands between a point and the sun: the optical depth that the near map gives for the beam and for the diffuse
+/// light, that map's weight, and what clouds known by their cover alone leave beyond it.
+struct AtmoCloudAbove { tau: f32, diffuse: f32, near: f32, far: vec2f }
+/// 'pos' = camera-relative point of body 'bi', 'up' = local vertical there, r = its radius, muS = dot(up, sun
+/// direction). Near the camera the moment map gives a depth-resolved answer along the sun line (the share of a
+/// line's extinction that lies above the point's altitude; the three moments interpolate, so a lookup across a
+/// cloud edge is a thinner cloud, not a ramp of unlike quantities); beyond it the coverage map at the point where
+/// the sun ray crosses the middle of the low layer.
 /// 'lod' = level of the moment map: 0 = its texels, higher = blurred (the penumbra far from the cloud, and
 /// all that a few samples along a sight line can carry).
-fn atmoCloudTauAt(pos: vec3f, bi: u32, up: vec3f, r: f32, muS: f32, lod: f32) -> f32 {
-  if (i32(bi) != atmo.bodies.z || r >= atmo.cloudShell.y) { return 0.0; }
+fn atmoCloudAbove(pos: vec3f, bi: u32, up: vec3f, r: f32, muS: f32, lod: f32) -> AtmoCloudAbove {
+  var o = AtmoCloudAbove(0.0, 0.0, 0.0, vec2f(1.0));
+  if (i32(bi) != atmo.bodies.z || r >= atmo.cloudShell.y) { return o; }
   let m = max(muS, 0.05);
   // The near map first: inside it (all but its outer eighth) the coverage map is not needed at all.
-  var nearTau = 0.0;
-  var nearW = 0.0;
   let he = atmo.shadowOrigin.w;
   if (he > 0.0) {
     let rel = pos - atmo.shadowOrigin.xyz;
@@ -52,62 +64,88 @@ fn atmoCloudTauAt(pos: vec3f, bi: u32, up: vec3f, r: f32, muS: f32, lod: f32) ->
         let hn = (r - atmo.cloudShell.x) / (atmo.cloudShell.y - atmo.cloudShell.x);
         // (The extinction of a line spread evenly over mean +- sqrt(3) sd; a small floor keeps a thin
         // layer from becoming a step.)
-        nearTau = b.r * saturate(0.5 + (mean - hn) / (3.4641 * sd + 0.02)) * atmo.shadowV.w / m;
+        let above = saturate(0.5 + (mean - hn) / (3.4641 * sd + 0.02)) * atmo.shadowV.w / m;
+        o.tau = b.r * above;
+        o.diffuse = b.a / b.r * above;
       }
-      nearW = saturate(edge * 8.0);
-      if (nearW >= 1.0) { return nearTau; }
+      o.near = saturate(edge * 8.0);
+      if (o.near >= 1.0) { return o; }
     }
   }
-  var farTau = 0.0;
-  if (atmo.far.w > 0.5 && r < atmo.far.x) {
+  if (r < atmo.far.x) {
     let sunDir = frame.bodies[bi].sunDir.xyz;
     let bq = r * muS;
     let t = -bq + sqrt(max(bq * bq + (atmo.far.x - r) * (atmo.far.x + r), 0.0));
     let dfix = normalize(rootToFixed(bi, up * r + sunDir * t));
-    let lon = atan2(dfix.y, dfix.x) + atmo.far.z;
-    let uv = vec2f(fract(lon / TWO_PI + 0.5), acos(clamp(dfix.z, -1.0, 1.0)) / PI);
+    let uv = vec2f(fract(atan2(dfix.y, dfix.x) / TWO_PI + 0.5), acos(clamp(dfix.z, -1.0, 1.0)) / PI);
     // Points well below the layer are under all of it; inside the layer the term fades out towards the
     // layer radius instead of switching. (Read at the size of the pixel that asks: from far away one pixel
-    // covers many texels of the map. The map's coverage is an opacity: the optical depth of the direct beam
-    // grows steeply with it. The texture holds blocks of eight texels of the map and their mips - this term
-    // only acts tens of kilometres from the camera and more - and in them the cover that casts the block's
-    // mean shadow: clear sky and closed systems averaged first would shade all of the ground between them.)
+    // covers many texels of the map. The texture holds blocks of eight texels of the map and their mips: this
+    // term only acts tens of kilometres from the camera and more.)
     let lod = max(log2(length(pos) * atmo.cloudMarch.w * atmo.noiseRot.w / (TWO_PI * frame.bodies[bi].center.w)) - 3.0, 0.0);
-    let c = textureSampleLevel(atmoCoverageWide, linearClamp, uv, lod).r;
-    farTau = c * (1.0 + 7.0 * c) * atmo.far.y / m * saturate((atmo.far.x - r) / 600.0);
+    let map = textureSampleLevel(atmoCoverageWide, linearClamp, uv, lod).r;
+    o.far = mix(vec2f(1.0), cloudFarLight(map, m), saturate((atmo.far.x - r) / 600.0));
   }
-  return mix(farTau, nearTau, nearW);
+  return o;
 }
 
-/// Share of the sun's illuminance that passes a cloud of optical depth tau along the sun line: x = in the
-/// direct beam, y = in the beam and diffusely together (two-stream, plus the light that the lit sides of the
-/// clouds around send into a shadow: 8 % of the sun's). The ground under an overcast is dim, not black.
-fn atmoCloudPass(tau: f32) -> vec2f {
+/// ... as one optical depth of the beam, along the sun line.
+fn atmoCloudTauAt(pos: vec3f, bi: u32, up: vec3f, r: f32, muS: f32, lod: f32) -> f32 {
+  let a = atmoCloudAbove(pos, bi, up, r, muS, lod);
+  return mix(-log(max(a.far.x, 1e-6)), a.tau, a.near);
+}
+
+/// Share of the sun's illuminance that passes a cloud of optical depth tau along the sun line, in the beam and diffusely
+/// together (two-stream, over the depth 'diffuse'; plus CLOUD_FILL). The ground under an overcast is dim, not black.
+fn atmoCloudPass(tau: f32, diffuse: f32) -> f32 {
   let direct = exp(-tau);
-  return vec2f(direct, min(direct + (1.0 - direct) * (1.0 / (1.0 + atmo.cloudLight.y * tau) + 0.08), 1.0));
+  return min(direct + (1.0 - direct) * (1.0 / (1.0 + atmo.cloudLight.y * diffuse) + CLOUD_FILL), 1.0);
 }
 
-/// Transmittance of the cloud layer between a point and the sun (direct beam; 1 = none).
-fn atmoCloudShadowAt(pos: vec3f, bi: u32, up: vec3f, r: f32, muS: f32) -> f32 {
-  return exp(-atmoCloudTauAt(pos, bi, up, r, muS, 0.0));
-}
-
-/// atmoCloudPass for the point at distance s along the path of 'ray' (camera ray d); (1, 1) for bodies
-/// without clouds.
-fn atmoCloudPassOnRay(bi: u32, d: vec3f, ray: AtmoRay, s: f32) -> vec2f {
-  if (i32(bi) != atmo.bodies.z) { return vec2f(1.0); }
+/// atmoCloudPass for the point at distance s along the path of 'ray' (camera ray d), which speaks for 'span' metres of it;
+/// 1 for bodies without clouds.
+fn atmoCloudPassOnRay(bi: u32, d: vec3f, ray: AtmoRay, s: f32, span: f32) -> f32 {
+  if (i32(bi) != atmo.bodies.z) { return 1.0; }
+  // (The map is read about as wide as that stretch is on it: one spot of kilometres would be a grain in the haze.)
+  let across = span * vec2f(dot(d, atmo.shadowU.xyz), dot(d, atmo.shadowV.xyz) / max(atmo.shadowFilter.y, 1e-3));
+  let lod = max(log2(max(0.35 * length(across) * atmo.shadowMap.z / max(atmo.shadowOrigin.w, 1.0), 1.0)), 2.5);
   let pos = d * (ray.t0 + s);
   let up = normalize(pos - frame.bodies[bi].center.xyz);
-  return atmoCloudPass(atmoCloudTauAt(pos, bi, up, frame.bodies[bi].center.w + max(atmoRayAltitude(ray, s), 0.0), dot(up, frame.bodies[bi].sunDir.xyz), 2.5));
-}
-
-/// What the air at a point under cloud scatters towards the eye, given its clear-sky source terms: the
-/// singly scattered sunlight is that of the light the cloud lets through (beam and diffuse), and the
-/// multiply scattered light, which comes from the whole sky, keeps a floor and follows the same share.
-fn atmoCloudedSource(direct: vec3f, multi: vec3f, passed: vec2f) -> vec3f {
-  return direct * passed.y + multi * (0.3 + 0.7 * passed.y);
+  let a = atmoCloudAbove(pos, bi, up, frame.bodies[bi].center.w + max(atmoRayAltitude(ray, s), 0.0), dot(up, frame.bodies[bi].sunDir.xyz), lod);
+  return mix(a.far.y, atmoCloudPass(a.tau, a.diffuse), a.near);
 }
 `;
+
+/** A texture of half the picture's size, enlarged without the loss of a bilinear filter. */
+const SHARP_WGSL = /* wgsl */ `
+/// The texture through a cubic filter (Catmull-Rom, five lookups), kept inside the range of the four texels around. Clouds come to the
+/// picture through two half-size textures: a bilinear filter at each would take a third of their detail of four to eight pixels.
+fn atmoSharp(tex: texture_2d<f32>, uv: vec2f) -> vec4f {
+  let size = vec2f(textureDimensions(tex));
+  let pos = uv * size;
+  let c1 = floor(pos - 0.5) + 0.5;
+  let f = pos - c1;
+  let w0 = -0.5 * f * (1.0 - f) * (1.0 - f);
+  let w3 = -0.5 * f * f * (1.0 - f);
+  let w12 = 1.0 - w0 - w3;
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  let a = (c1 - 1.0) / size;
+  let m = (c1 + w2 / w12) / size;
+  let b = (c1 + 2.0) / size;
+  let k = array<f32, 5>(w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y, w12.x * w3.y);
+  let sum = textureSampleLevel(tex, linearClamp, vec2f(m.x, a.y), 0.0) * k[0]
+          + textureSampleLevel(tex, linearClamp, vec2f(a.x, m.y), 0.0) * k[1]
+          + textureSampleLevel(tex, linearClamp, m, 0.0) * k[2]
+          + textureSampleLevel(tex, linearClamp, vec2f(b.x, m.y), 0.0) * k[3]
+          + textureSampleLevel(tex, linearClamp, vec2f(m.x, b.y), 0.0) * k[4];
+  let i = vec2i(c1);
+  let last = vec2i(size) - 1;
+  let q0 = textureLoad(tex, clamp(i, vec2i(0), last), 0);
+  let q1 = textureLoad(tex, clamp(i + vec2i(1, 0), vec2i(0), last), 0);
+  let q2 = textureLoad(tex, clamp(i + vec2i(0, 1), vec2i(0), last), 0);
+  let q3 = textureLoad(tex, clamp(i + vec2i(1, 1), vec2i(0), last), 0);
+  return clamp(sum / (k[0] + k[1] + k[2] + k[3] + k[4]), min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+}`;
 
 /**
  * The march. Bindings (group 1): 0 = AtmoU, 1 = transmittance, 2 = multi-scattering (texture_2d_array),
@@ -230,6 +268,7 @@ ${
 }
 }
 
+${fine ? '' : SHARP_WGSL}
 @fragment fn fs(in: FullscreenOut) -> MarchOut {
 ${
   fine
@@ -279,7 +318,7 @@ ${
   // The cloud buffers live on the unjittered pixel lattice: look them up where this (jittered) ray points.
   let uvCloud = in.uv - frame.jitter.xy * frame.renderSize.zw;
   let cloudSize = vec2i(textureDimensions(cloudGeomTex));
-  let cloud = textureSampleLevel(cloudTex, linearClamp, uvCloud, 0.0);
+  let cloud = atmoSharp(cloudTex, uvCloud);
   // r = where the cloud begins along the ray, g = where it ends, b = its opacity-weighted mean distance:
   // read with the same four texels and weights as the radiance (over those that hold a cloud), so that
   // wherever the radiance has cloud there is a distance for it, and the far and the near candidate below
@@ -357,7 +396,7 @@ ${
       var src = o.direct + o.multi;
       if (bix == atmo.bodies.z) {
         let sj = atmoInvCdf(&cdf, (f32(i) + fract(0.5 + (xi - 0.5) * frame.time.w + f32(i) * 0.61803398875)) / f32(n), kHere);
-        src = atmoOverheadSource(overhead, bi, d, ray, sj, sm, sEnd, o);
+        src = atmoOverheadSource(overhead, bi, d, ray, sj, sNext - sPrev, sm, sEnd, o);
       }
       var segA = sPrev;
       for (var e = 0; e < 2; e++) {
@@ -485,7 +524,7 @@ ${compositeOutWgsl(mode)}
 
 /**
  * Composite fragment shader. Bindings (group 1): 0..3 = addFar, mulFar, addNear, mulNear (half res),
- * 4 = 'scene.depthHalf', 5 = 'scene.depth'. `mode`: 'dual' = one draw with dual-source blending,
+ * 4 = 'scene.depthHalf', 5 = 'scene.depth', 6 = AtmoU. `mode`: 'dual' = one draw with dual-source blending,
  * 'mul' / 'add' = the two draws of the fallback, 'scatter' = the shell's in-scatter (CompositeMode).
  */
 export function compositeFsWgsl(mode: CompositeMode): string {
@@ -493,17 +532,23 @@ export function compositeFsWgsl(mode: CompositeMode): string {
   return /* wgsl */ `${mode === 'dual' ? 'enable dual_source_blending;' : ''}
 #include "frame"
 #include "fullscreen"
+${ATMO_UNIFORM_WGSL}
 @group(1) @binding(0) var addFarTex: texture_2d<f32>;
 @group(1) @binding(1) var mulFarTex: texture_2d<f32>;
 @group(1) @binding(2) var addNearTex: texture_2d<f32>;
 @group(1) @binding(3) var mulNearTex: texture_2d<f32>;
 @group(1) @binding(4) var depthHalfTex: texture_2d<f32>;
 @group(1) @binding(5) var sceneDepthTex: texture_depth_2d;
+@group(1) @binding(6) var<uniform> atmo: AtmoU;
 ${out}
+${SHARP_WGSL}
+/// The bilinear weight of the k-th of four texels around a point.
+fn compositeShare(fr: vec2f, k: i32) -> f32 { return select(1.0 - fr.x, fr.x, (k & 1) == 1) * select(1.0 - fr.y, fr.y, k > 1); }
 
 @fragment fn fs(in: FullscreenOut) -> CompositeOut {
   let pix = vec2i(in.position.xy);
-  let zFull = viewZFromDepth(textureLoad(sceneDepthTex, pix, 0));
+  let own = textureLoad(sceneDepthTex, pix, 0);
+  let zFull = viewZFromDepth(own);
   let size = vec2i(textureDimensions(addFarTex));
   let st = in.uv * vec2f(size) - 0.5;
   let base = floor(st);
@@ -514,6 +559,8 @@ ${out}
   var depths: array<vec2f, 4>;
   var diffs: array<f32, 4>;
   var uniformDepth = true;
+  var smoothHere = true;
+  var plane = 0.0;   // the depth here of the plane through the four (stored depths are linear over the screen on a plane)
   for (var k = 0; k < 4; k++) {
     let ip = clamp(vec2i(base) + vec2i(k & 1, k >> 1), vec2i(0), size - 1);
     let dh = textureLoad(depthHalfTex, ip, 0).rg;
@@ -525,12 +572,22 @@ ${out}
     let inside = min(max(zFull - zN, 0.0), max(zF - zFull, 0.0));
     diffs[k] = min((below + above + inside) / max(min(zFull, zF), 1e-3), 1000.0);
     uniformDepth = uniformDepth && dh.r == dh.g && diffs[k] < 2.0e-4;
+    smoothHere = smoothHere && dh.r > 0.0 && zF - zN < 0.05 * zN;
+    plane += 0.5 * (dh.r + dh.g) * compositeShare(fr, k);
   }
-  // Most of the frame: sky, and surfaces without a depth edge nearby. All four texels agree with the pixel,
-  // the weights below reduce to bilinear ones, and the filtering sampler does the same in two lookups.
-  if (uniformDepth) {
-    return pack(textureSampleLevel(addFarTex, linearClamp, in.uv, 0.0).rgb, textureSampleLevel(mulFarTex, linearClamp, in.uv, 0.0).rgb);
+  // (A smooth surface that runs away from the eye is no edge, though its depth changes with every row: water towards the
+  // horizon would show the clouds before it in doubled rows. It is curved, so by the square: a third of a percent is
+  // nothing, a twentieth is an edge. Where it ends, the sky behind is no part of it.)
+  let off = abs(plane - own) / max(own, 1e-12);
+  let bend = 60.0 * off * off;
+  // Most of the frame: sky, and surfaces without a depth edge nearby. The four texels agree with the pixel, or lie with it on
+  // one smooth surface (a planet seen from orbit): the weights below come to bilinear ones, and the cubic filter keeps more of
+  // the detail. (Not at the outline of a mountain: the clouds behind it are not its own.)
+  if (uniformDepth || (smoothHere && bend < 1.0e-5)) {
+    return pack(atmoSharp(addFarTex, in.uv).rgb, atmoSharp(mulFarTex, in.uv).rgb);
   }
+  // (Nor is a horizon an edge that an eye over the bases of the clouds sees: what it sees there are the clouds before it.)
+  let horizon = select(3.0e38, sqrt(2.0 * atmo.cloudShell.x * atmo.cloudShell.z), atmo.cloudShell.z > 0.0);
   var sumA = vec3f(0.0);
   var sumM = vec3f(0.0);
   var wsum = 0.0;
@@ -545,7 +602,7 @@ ${out}
     let zN = viewZFromDepth(dh.g);
     var a = textureLoad(addFarTex, ip, 0).rgb;
     var m = textureLoad(mulFarTex, ip, 0).rgb;
-    let diff = diffs[k];
+    let diff = select(diffs[k], min(diffs[k], bend), dh.r > 0.0) * (1.0 - smoothstep(0.5, 0.7, min(zFull, zN) / horizon));
     if (dh.r != dh.g) {
       // Interpolate between the texel's near and far candidates at the pixel's own depth.
       let w = saturate((zFull - zN) / max(zF - zN, 1e-6 * zN));
@@ -554,8 +611,7 @@ ${out}
         m = mix(textureLoad(mulNearTex, ip, 0).rgb, m, w);
       }
     }
-    let bil = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
-    let weight = (bil + 0.01) / (1.0 + diff * 200.0) * step(diff, 0.25);
+    let weight = (compositeShare(fr, k) + 0.01) / (1.0 + diff * 200.0) * step(diff, 0.25);
     sumA += a * weight;
     sumM += m * weight;
     wsum += weight;

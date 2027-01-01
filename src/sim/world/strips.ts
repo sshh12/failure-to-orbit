@@ -37,11 +37,18 @@ export interface GroundStrip extends Strip {
   levelled: boolean;
 }
 
-/** The strips of a vehicle's parts that stand still on them: decks, stands, lanes, catapults, berths. */
+/** The strips of a vehicle's parts that stand still on them: decks, stands, lanes, catapults, and berths, one along each line of fenders of a pier. */
 export function stripsOfVehicle(defs: Pick<DefLibrary, 'vehicles' | 'parts'>, vehicle: string): PartStrip[] {
   const out: PartStrip[] = [];
-  for (const { id: part, def } of defs.vehicles[vehicle]!.parts) {
-    const drives = (defs.parts[def] as PartDef).form?.drive ?? [];
+  const { parts, kind } = defs.vehicles[vehicle]!;
+  for (const { id: part, def } of parts) {
+    const { form, modules } = defs.parts[def] as PartDef;
+    // (Those of a ship are for what she pushes.)
+    for (const m of kind === 'structure' ? modules : []) {
+      const ends = m.type === 'fender' ? [m.from, m.to].flatMap((id) => form?.marks.find((mark) => mark.id === id) ?? []) : [];
+      if (ends.length === 2) out.push({ id: m.id ?? m.type, role: 'berth', axis: ends.map(({ at }) => v3.fromTuple(at)), width: 0, aim: 0, glide: 0, part, accepts: null });
+    }
+    const drives = form?.drive ?? [];
     for (const d of drives) {
       if (d.role === undefined || (d.axis?.length ?? 0) < 2 || d.on !== undefined) continue;
       const axis = d.axis!.map(v3.fromTuple);

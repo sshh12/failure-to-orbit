@@ -24,7 +24,7 @@ export interface AssistRules {
 }
 
 /** Six tugs of 60 t. */
-export const HARBOUR_ASSIST: AssistRules = { pull: 6 * 588e3, gentle: 0.06, arm: 0.4, lag: 10, speed: 3, reach: 3000, brake: 0.5, touch: 0.1 };
+export const HARBOUR_ASSIST: AssistRules = { pull: 6 * 588e3, gentle: 0.06, arm: 0.4, lag: 10, speed: 3, reach: 3000, brake: 0.5, touch: 0.06 };
 
 /** What they can pull this ship with, N. */
 export const assistPull = (hull: Hull, rules: AssistRules): number => Math.min(rules.pull, rules.gentle * hull.mass);
