@@ -128,7 +128,7 @@ export class LiteRooms {
       // (The light of those there is no room for comes from everywhere.)
       const rest = mine.slice(count).reduce((sum, l) => sum.map((c, i) => c + (l.intensity[i]! * lumens(l)) / (house.rooms[n]!.area * Math.PI)), [0, 0, 0]);
       const own = exposureFromEv100(shownAt(eye, evOf(light[n]!)));
-      data.set([...ambient.map((c, i) => (c + rest[i]!) * exposure), 0, own / exposure, next, count, 0], row * ROOM_FLOATS);
+      data.set([...ambient.map((c, i) => (c + rest[i]!) * exposure), 0, own / exposure, next, count, house.sunlit(n) ? 1 : 0], row * ROOM_FLOATS);
       for (const l of mine.slice(0, count)) {
         const k = exposure / Math.PI;
         const d = l.dir ?? { x: 0, y: 0, z: 1 };

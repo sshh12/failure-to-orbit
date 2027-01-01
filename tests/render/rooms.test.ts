@@ -61,7 +61,10 @@ function seen(modules: readonly Module[], eye: Vec3, ahead: Vec3, out: Outdoors 
   const row = (module: number, part: string, zone: string): number => rooms.of(`${module}/${part}`, zone);
   return {
     row,
+    rooms,
     exposure,
+    /** Whether the Sun itself shines into a room. */
+    sunny: (of: number): boolean => table[of * ROOM_FLOATS + 7] === 1,
     /** What a white surface at a place is shown at. */
     shown(at: Vec3, n: Vec3, of: number): number {
       const r = table.subarray(of * ROOM_FLOATS, (of + 1) * ROOM_FLOATS);
@@ -130,6 +133,9 @@ describe('the rooms of a town', () => {
     expect(before(apart)).toBeGreaterThan(0.1);
     expect(before(joined)).toBeLessThan(before(apart) / 3);
     expect(joined.row(NODE, 'hull', ROOM)).toBeGreaterThan(0);
+    const tunnel = joined.rooms.of('tunnel', '');
+    expect(tunnel).toBeGreaterThan(0);
+    expect(joined.sunny(tunnel)).toBe(false);
   });
 
   it('at noon one reads in the room, sees the ground outside, and from there into the room: neither is white, neither is black', () => {
@@ -142,6 +148,7 @@ describe('the rooms of a town', () => {
     const wall: [Vec3, Vec3] = [{ x: -1.9, y: 1.2, z: 0 }, { x: 1, y: 0, z: 0 }];
 
     const inside = seen([commons], { x: -0.8, y: 0, z: EYES }, v3.normalize({ x: 1, y: 0.5, z: -0.1 }), NOON);
+    expect(inside.sunny(inside.row(0, 'hull', ROOM))).toBe(true);
     const ofWall = inside.shown(...wall, inside.row(0, 'hull', ROOM));
     expect(ofWall).toBeGreaterThan(0.15);
     expect(white(ofWall)).toBe(false);

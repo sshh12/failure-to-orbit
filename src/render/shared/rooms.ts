@@ -148,6 +148,11 @@ export class House {
     return this.at(v3.zero(), DOORSTEP);
   }
 
+  /** Whether the Sun can shine into a room by an opening of its own. (Further in it lights little, and a shadow map lets it in at the seams of walls.) */
+  sunlit(room: number): boolean {
+    return this.openings.some((o) => ((o.a === room && o.b === OPEN) || (o.b === room && o.a === OPEN)) && o.open * o.clear >= AJAR);
+  }
+
   /** What an eye in a room has in its picture: the rooms, and how many openings away each is. The eye's own is always among them. */
   seen(from: number, sight: Sight): Map<number, number> {
     const out = new Map([[from, 0]]);

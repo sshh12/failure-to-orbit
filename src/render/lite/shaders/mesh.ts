@@ -2,7 +2,8 @@ import { COMMON, INST, LITE_MATERIALS, LITE_ROOM_LAMPS, LITE_ROOMS } from './com
 
 /**
  * A surface belongs to a room or to the open (0). In a room the walls' light is there for that of the sky, and lamps for the lamps
- * outside. A row: what comes from the walls; the exposure against the picture's, its first lamp and how many.
+ * outside. A row: what comes from the walls; the exposure against the picture's, its first lamp, how many, and
+ * whether the Sun comes in.
  */
 const SHADE = /* wgsl */ `
 struct Room { walls: vec4f, k: vec4f }
@@ -45,7 +46,7 @@ struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) n:
   let N = normalize(v.n.xyz) * select(-1.0, 1.0, front); var n = N; let c1 = cross(p2, n); let c2 = cross(n, p1); let T = c1 * u1.x + c2 * u2.x; let B = c1 * u1.y + c2 * u2.y; let s = 1.0 / sqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
   let bumpy = m.k.y >= 0.0; if (bumpy) { n = normalize(n + (T * (t.r - 0.502) + B * (t.g - 0.502)) * s * 1.8); }
   let frost = fract(v.x.w) * v.wear.y; let soot = floor(v.x.w) / 16.0 * v.wear.x; var c = m.c.rgb * select(vec3f(1.0), a.rgb, m.k.x >= 0.0) * mix(vec3f(1.0), v.tint.rgb, v.tint.a * m.t.y); c = mix(c, vec3f(0.85, 0.88, 0.9), frost * 0.6) * (1.0 - 0.7 * soot); let rough = clamp(m.k.z * select(1.0, t.b, bumpy), 0.05, 1.0);
-  let ao = clamp(v.n.w, 0.0, 1.0) * select(1.0, mix(1.0, t.a, 0.7), bumpy); let sun = sunTo(v.rel, max(dot(N, F.sun.xyz), 0.0), select(1.0, 0.0, room > 0u)); var o = shade(room, v.rel, n, c, m.c.a * (1.0 - frost), rough, ao * ao, sun); let V = -normalize(v.rel); let nv = max(dot(n, V), 0.0); let r = reflect(-V, n);
+  let ao = clamp(v.n.w, 0.0, 1.0) * select(1.0, mix(1.0, t.a, 0.7), bumpy); let sun = sunTo(v.rel, max(dot(N, F.sun.xyz), 0.0), select(1.0, 0.0, room > 0u)) * select(1.0, R.rooms[room].k.w, room > 0u); var o = shade(room, v.rel, n, c, m.c.a * (1.0 - frost), rough, ao * ao, sun); let V = -normalize(v.rel); let nv = max(dot(n, V), 0.0); let r = reflect(-V, n);
   let coat = m.k.w * (1.0 - frost); if (coat > 0.0) { o = o * (1.0 - 0.04 * coat) + coat * (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * mirrored(room, r, 0.0) * ao * 0.7; }
   o += vec3f(1.0, 0.3, 0.07) * v.x.x + m.e.rgb * v.x.z; if (room > 0u) { return vec4f(enc(o * R.rooms[room].k.x), 1.0); } let A = aerial(v.rel); return vec4f(enc(o * A.T + A.L), 1.0);
 }`;

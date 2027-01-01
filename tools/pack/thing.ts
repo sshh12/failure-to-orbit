@@ -38,14 +38,16 @@ function lookingInto(form: FormDef): ((p: Vec3Tuple, n: Vec3Tuple, wall: boolean
   return (p, n, wall) => {
     const before = p.map((c, a) => c + n[a]! * BEFORE) as Vec3Tuple;
     for (const z of form.zones) {
-      let [nearest, towards] = [Infinity, 0];
+      let [nearest, towards, inward] = [Infinity, 0, 0];
       for (const { at, size } of z.pieces) {
         const clamped = (q: Vec3Tuple): Vec3Tuple => q.map((c, a) => Math.max(at[a]! - size[a]! / 2, Math.min(at[a]! + size[a]! / 2, c)) - c) as Vec3Tuple;
         if (Math.hypot(...clamped(before)) === 0) return z.id;
         const to = clamped(p);
-        if (Math.hypot(...to) < nearest) [nearest, towards] = [Math.hypot(...to), dot(to, n)];
+        const middle = sub(at, p);
+        if (Math.hypot(...to) < nearest) [nearest, towards, inward] = [Math.hypot(...to), dot(to, n), dot(middle, n) / Math.hypot(...middle)];
       }
-      if (wall && ((nearest < BEHIND && towards > nearest * ASLANT) || (nearest < DEEP && towards >= -nearest * ASLANT))) return z.id;
+      // (A wall may be higher than the room's box: what of it is over the box looks over it.)
+      if (wall && ((nearest < BEHIND && (towards > nearest * ASLANT || inward > ASLANT)) || (nearest < DEEP && towards >= -nearest * ASLANT))) return z.id;
     }
     return doors.some(({ at, way }) => dot(sub(before, at), way) > 0 && dot(n, way) > ASLANT) ? PARENT : null;
   };
