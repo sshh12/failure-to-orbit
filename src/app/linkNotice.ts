@@ -7,8 +7,8 @@ const GROUND_PATIENCE = 2;
 /** The link of a practice flight. */
 export const NO_LINK: Pick<LinkState, 'state' | 'graceRemaining' | 'reason'> = { state: 'local', graceRemaining: null, reason: null };
 
-/** `groundWait`: seconds the flight has stood for ground that is not in. */
-export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'reason'>, time: Pick<TimeView, 'rate' | 'limitedBy'> | null = null, groundWait = 0): string | null {
+/** `groundWait`: seconds the flight has stood for ground that is not in. `aboard`: the player sits in a craft. */
+export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'reason'>, time: Pick<TimeView, 'rate' | 'limitedBy'> | null = null, groundWait = 0, aboard = true): string | null {
   switch (link.state) {
     case 'online':
     case 'local':
@@ -18,10 +18,11 @@ export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'r
     case 'reconnecting': {
       const s = link.graceRemaining === null ? null : Math.ceil(link.graceRemaining);
       if (s === null) return 'CONNECTION LOST · RECONNECTING';
+      if (!aboard) return `CONNECTION LOST · EVERYTHING SHOWN AS LAST SEEN${s > 0 ? ` · YOUR PLACE IS HELD ${s} s` : ''}`;
       return s > 0 ? `CONNECTION LOST · SHIP SHOWN AS LAST SEEN · YOUR SEAT IS HELD ${s} s` : 'CONNECTION LOST · SHIP SHOWN AS LAST SEEN · IT FLIES ON UNATTENDED';
     }
     case 'maintenance':
-      return 'THE SERVER IS RESTARTING · YOUR SHIP WAITS WHERE IT IS';
+      return `THE SERVER IS RESTARTING${aboard ? ' · YOUR SHIP WAITS WHERE IT IS' : ''}`;
     case 'connecting':
       return 'THE SERVER WAS UPDATED · JOINING IT AGAIN';
     case 'queued':
@@ -34,10 +35,10 @@ export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'r
 }
 
 /** The notice of a flight, asked once a frame: it counts how long the flight has stood for its ground. */
-export function createFlightNotice(): (session: Pick<FlightSession, 'held'>, link: Parameters<typeof linkNotice>[0], time: Parameters<typeof linkNotice>[1], realDt: number) => string | null {
+export function createFlightNotice(): (session: Pick<FlightSession, 'held'>, link: Parameters<typeof linkNotice>[0], time: Parameters<typeof linkNotice>[1], realDt: number, aboard?: boolean) => string | null {
   let groundWait = 0;
-  return (session, link, time, realDt) => {
+  return (session, link, time, realDt, aboard) => {
     groundWait = session.held ? groundWait + realDt : 0;
-    return linkNotice(link, time, groundWait);
+    return linkNotice(link, time, groundWait, aboard);
   };
 }

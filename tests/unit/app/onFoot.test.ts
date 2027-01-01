@@ -1,6 +1,7 @@
 /** A player without a ship in the page's link to the shared universe (src/app/universeLink.ts): in at a place, and there again after the server was gone. */
 import { afterEach, expect, it } from 'vitest';
 import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
+import { memoryStorage } from '@/client/identity';
 import { DEG } from '@/core/math/scalar';
 import { hashLibrary } from '@/core/defs/hash';
 import { v3 } from '@/core/math/vec3';
@@ -18,7 +19,7 @@ let link: UniverseLink | null = null;
 afterEach(() => link?.dispose());
 
 /** Somebody who has come in at a place, on a page that had the ground of it only after they asked. */
-async function standing() {
+async function standing(keys = memoryStorage()) {
   const defs = yard(await library());
   const { bodyId, location } = defs.sites['yard']!;
   const service = new AccountService();
@@ -26,7 +27,7 @@ async function standing() {
   await world.server.start();
   const region = createRegionHeights(new LateTiles(defs, () => LEVEL).terrain, defs);
   const ends: FlightEnd[] = [];
-  const page = createUniverseLink({ defs: { hash: hashLibrary(defs), rules: defs.rules! }, platform: rigPlatform(world, service), reportError: (m) => expect.unreachable(m), onFlightEnd: (e) => ends.push(e) });
+  const page = createUniverseLink({ defs: { hash: hashLibrary(defs), rules: defs.rules! }, platform: rigPlatform(world, service, null, keys), reportError: (m) => expect.unreachable(m), onFlightEnd: (e) => ends.push(e) });
   link = page;
   void page.flightReady({ defs, terrain: region.terrain, ground: { sets: [], bakeOf: () => Promise.resolve(null) } });
   let shown: UniverseLink['session'] = null;
@@ -56,7 +57,7 @@ async function standing() {
   await until(world, () => page.seatedIn(null) !== null, 2, { each });
   const show = (session: UniverseLink['session']): void => page.shown((shown = session));
   show(page.session);
-  return { world, page, show, ends, each, online, account: service.tables.account[0]!.id };
+  return { world, service, defs, page, show, ends, each, online, account: service.tables.account[0]!.id };
 }
 
 /** The server is gone for longer than a session is kept: it is another one that finds them there. `back`: done before anybody can reach it again. */
@@ -93,6 +94,23 @@ it('somebody who cannot be let in again is told that and why, and nothing of a s
   await goneAWhile(s, () => void s.world.server.u.account(s.account).cooldowns.set('enter', s.world.server.u.up + 3_600_000));
   expect(s.world.server.u).not.toBe(u);
   expect(s.ends).toEqual([{ cause: 'notLetIn', craftName: 'quay', reason: expect.stringContaining('You came in a moment ago') }]);
+}, 60_000);
+
+it('whoever had got up from their ship and cannot be let in again hears nothing of a ship that flew on either', async () => {
+  const s = await standing();
+  s.page.fly({ vesselId: 'kite', name: 'Kite' });
+  await goneAWhile(s, () => void s.world.server.u.account(s.account).cooldowns.set('enter', s.world.server.u.up + 3_600_000));
+  expect(s.ends).toEqual([{ cause: 'notLetIn', craftName: null, reason: expect.stringContaining('You came in a moment ago') }]);
+}, 60_000);
+
+it.each([null, 'kite'])('whoever is on their feet when another tab takes over is not told that it flies what they have no seat in (came in with %s)', async (vesselId) => {
+  const keys = memoryStorage();
+  const { world, service, defs, page, ends, each } = await standing(keys);
+  page.fly({ vesselId, name: 'quay' });
+  const other = createUniverseLink({ defs: { hash: hashLibrary(defs), rules: defs.rules! }, platform: rigPlatform(world, service, null, keys), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+  await until(world, () => ends.length > 0, 10, { each });
+  other.dispose();
+  expect(ends).toEqual([{ cause: 'takenOver', craftName: null, reason: null }]);
 }, 60_000);
 
 it('somebody who only looks on for a while sees a ship of theirs from outside, and comes in again where they were', async () => {

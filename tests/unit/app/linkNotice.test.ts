@@ -8,6 +8,7 @@ describe('the notice in flight', () => {
     expect(linkNotice({ state: 'online', graceRemaining: null, reason: null })).toBeNull();
     expect(linkNotice({ state: 'reconnecting', graceRemaining: 41.2, reason: null })).toMatch(/SHOWN AS LAST SEEN .* SEAT IS HELD 42 s/);
     expect(linkNotice({ state: 'reconnecting', graceRemaining: 0, reason: null })).toMatch(/UNATTENDED/);
+    for (const graceRemaining of [41.2, 0]) expect(linkNotice({ state: 'reconnecting', graceRemaining, reason: null }, null, 0, false), 'on their feet').not.toMatch(/SHIP|SEAT|FLIES/);
   });
 
   it('says what a ship that stands with the link up waits for', () => {

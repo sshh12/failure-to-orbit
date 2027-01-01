@@ -3,9 +3,10 @@
  * pack's check, and the bridge that answers the features' plain addresses from the packs' file sets.
  */
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLoadQueue } from '@/app/load';
 import { BRIDGED, bridgeFileSets, fetchBootPack, findPackList, readEndpointDocument, resolveDelivery } from '@/app/delivery';
+import { deliveryAhead } from '@/app/deliveryAhead';
 
 const PAGE = 'http://page.test/';
 const DOC = { v: 1, build: 'b1', gate: ['ws://gate.test'], api: ['http://api-a.test', 'http://api-b.test'], pub: ['http://pub.test'], bootPack: { url: '/boot/x.pack', hash: '', bytes: 0 } };
@@ -134,6 +135,82 @@ it('a server that has given out all it may today ends the start with a word inst
   });
   const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope: { fetch: s.fetch }, cache: false, reader: () => ({ addBootPack: () => undefined }) as never });
   await expect(d.begin()).rejects.toThrow('HTTP 429');
+});
+
+describe('a start without its boot pack', () => {
+  afterEach(() => void vi.useRealTimers());
+  const PACK = new Uint8Array([1, 2, 3, 4]);
+
+  /** A page that is starting: it asks for a planet's first file at once, and is told how that went. */
+  const starts = async (pack: () => Promise<Response>, ahead = false) => {
+    vi.useFakeTimers();
+    const s = server({ 'http://page.test/endpoints.json': () => json({ ...DOC, bootPack: { url: '/boot/x.pack', hash: (createHash('sha256').update(PACK).digest('hex')).slice(0, 32), bytes: 4 } }), 'http://api-a.test/packs.json': () => json({ v: 1 }), 'http://api-a.test/wake': () => new Response('') });
+    const platform = ((input: RequestInfo | URL, init?: RequestInit) => (String(input) === 'http://page.test/boot/x.pack' ? pack() : s.fetch(input, init))) as typeof fetch;
+    const early = ahead ? deliveryAhead(platform, PAGE, { askEndpoints: true, bootPack: true }) : null;
+    early?.programArrived();
+    await early?.issued;
+    const handed: number[] = [];
+    const lines: string[] = [];
+    const reader = { addBootPack: (bytes: Uint8Array) => void handed.push(...bytes), manifest: (set: string) => Promise.resolve(`the manifest of ${set}`) };
+    const d = await resolveDelivery({ fetch: early?.fetch ?? platform, pageUrl: PAGE, sha256, log: (l) => lines.push(l), scope: { fetch: s.fetch }, cache: false, reader: () => reader as never });
+    const seen = { d, handed, lines, file: null as unknown };
+    d.source.manifest('earth').then((m) => (seen.file = m), (e: unknown) => (seen.file = e));
+    return seen;
+  };
+
+  it.each([403, 404])('goes on with the files the pack is made of when the pack is refused (%i), and says so', async (status) => {
+    const page = await starts(() => Promise.resolve(new Response('', { status })));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(page.file).toBe('the manifest of earth');
+    expect(page.d.boot.done).toBe(true);
+    expect(page.lines.join(' ')).toContain(`HTTP ${status}`);
+  });
+
+  it.each([
+    ['never answers', () => new Promise<Response>(() => undefined)],
+    ['lets no page read its refusal', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['stops in the middle', () => Promise.resolve(new Response(new ReadableStream({ start: (c) => c.enqueue(PACK.slice(0, 2)) })))],
+  ])('goes on when the server of the pack %s', async (_, pack) => {
+    const page = await starts(pack);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(page.file).toBe('the manifest of earth');
+    expect(page.d.boot.done).toBe(true);
+    expect(page.lines.join(' ')).toContain('without');
+  });
+
+  it('takes the pack all the same when it comes late', async () => {
+    let come: (r: Response) => void = () => undefined;
+    const page = await starts(() => new Promise((resolve) => (come = resolve)));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(page.handed).toEqual([]);
+    come(new Response(PACK));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(page.handed).toEqual([...PACK]);
+  });
+
+  it('waits for a pack that comes in slowly, whoever asked for it', async () => {
+    const slowly = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            async start(c) {
+              for (const b of PACK) {
+                await new Promise((resolve) => setTimeout(resolve, 9000));
+                c.enqueue(new Uint8Array([b]));
+              }
+              c.close();
+            },
+          }),
+        ),
+      );
+    for (const ahead of [false, true]) {
+      const page = await starts(slowly, ahead);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect([page.file, page.d.boot.received], String(ahead)).toEqual([null, 3]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect([page.file, page.handed], String(ahead)).toEqual(['the manifest of earth', [...PACK]]);
+    }
+  });
 });
 
 describe('the page\'s one reader (request app-integration-26, item 1)', () => {

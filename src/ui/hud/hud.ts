@@ -176,6 +176,8 @@ export function towerArmed(s: SimSnapshot): boolean | null {
 export interface HudLoss {
   cause: string;
   advice: string | null;
+  /** What was lost, where that is no ship. */
+  craft?: string;
 }
 
 export interface HudFailureAction {
@@ -810,13 +812,14 @@ export function createHud(opts: HudOptions): HudImpl {
   const say = opts.words ?? ((text: string): string => text);
   const lossOf = opts.loss ?? ((s: SimSnapshot): HudLoss | null => (s.mission.failed ? { cause: s.mission.failureReason ?? 'The ship is lost', advice: null } : null));
   let loss: HudLoss | null = null;
+  const failTitle = new TextSlot('');
   const failReason = new TextSlot('');
   const failAdvice = new TextSlot('');
   const failAdviceEl = el('p', 'advice', [failAdvice.node]);
   const failAdviceShow = hiddenFlag(failAdviceEl);
   const failActions = (opts.failureActions ?? []).map((a) => hudButton([el('b', '', [a.label]), ...(a.key ? [keyCap(a.key)] : [])], 'failact', a.title ?? a.label, () => a.run()));
   const failed = el('div', 'failed', [
-    el('h2', '', ['SHIP LOST']),
+    el('h2', '', [failTitle.node]),
     el('p', '', [failReason.node]),
     failAdviceEl,
     ...(failActions.length > 0 ? [el('div', 'actions', failActions)] : [el('div', 'note', ['Flight controls are off'])]),
@@ -1295,6 +1298,7 @@ export function createHud(opts: HudOptions): HudImpl {
     failedShow.set(loss !== null);
     failedClass.set(loss !== null);
     if (loss) {
+      failTitle.set(`${(loss.craft ?? 'ship').toUpperCase()} LOST`);
       failReason.set(loss.cause);
       failAdvice.set(say(loss.advice ?? ''));
       failAdviceShow.set(loss.advice !== null);

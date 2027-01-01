@@ -83,7 +83,7 @@ export class Page {
     readonly defs: DefLibrary,
     o: PageOptions,
   ) {
-    this.loss = new FlightLossWatch(defs.bodies);
+    this.loss = new FlightLossWatch(defs);
     this.dt = o.frame ?? 1 / 60;
     this.names = o.names ?? shipKeys(defs);
     this.assist = createFlightAssist({ defs, session, names: this.names, storage: o.storage ?? memory(), notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v), stores: () => session.stores });

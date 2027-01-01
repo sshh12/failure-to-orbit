@@ -36,6 +36,15 @@ const A_STEP = 2;
 /** The shadow map of an eye in a room: so far before it and so wide that the walls between it and the Sun are in it, m. */
 const ROOM_AHEAD = 6;
 const ROOM_SHADOW = 20;
+/**
+ * That of somebody on their feet: their eyes are so high over what they stand on, wherever that is over the datum, and it reaches
+ * no further over the ground before them, m, for in a wider one nobody has a shadow (people.ts). It begins behind their feet.
+ */
+const EYES_UP = 1.7;
+const AFOOT_REACH = 85;
+const BEFORE_FEET = 0.85;
+/** The eye over somebody's shoulder is no further from theirs, m. */
+const SHOULDER = 10;
 /** Radius of a star's disc, px. */
 export const STAR_PIXELS = 1.35;
 
@@ -316,11 +325,14 @@ export class LiteFrames {
       // On a pad what stands round the craft and the ground its shadow falls on are in the picture as well.
       if (near && near.altitude < 5000) radius = Math.max(radius * 1.6, Math.min(v3.len(centre) * 0.9, 220));
     } else if (near) {
-      const down = v3.dot(forward, near.pose.centerRelCam) / Math.max(v3.len(near.pose.centerRelCam), 1);
-      const height = Math.max(near.altitude, 2);
-      const reach = Math.min(down > 0.02 ? height / down : 1500, 1500);
-      centre = v3.scale(forward, reach);
+      const below = v3.normalize(near.pose.centerRelCam);
+      const down = v3.dot(forward, below);
+      const { viewer } = frame.snapshot;
+      const afoot = viewer !== undefined && viewer.person !== null && viewer.person.mode !== 'float' && v3.dist(viewer.eyeRoot.p, camera.positionRoot) < SHOULDER;
+      const [height, far] = afoot ? [EYES_UP, AFOOT_REACH] : [Math.max(near.altitude, 2), 1500];
+      const reach = Math.min(down > 0.02 ? height / down : far, far);
       radius = Math.min(Math.max(reach * 0.7, 20), 500);
+      centre = afoot ? v3.scale(v3.reject(forward, below), Math.min(reach, radius * BEFORE_FEET)) : v3.scale(forward, reach);
     }
     const S = frame.sun.dirRoot;
     const X = v3.normalize(v3.cross(S, Math.abs(S.z) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 }));
