@@ -21,11 +21,12 @@ export function localFrame(up: Vec3): Quat {
   return quat.fromBasis(east, v3.cross(up, east), up);
 }
 
-/** What is done with a vehicle on its pad. `armed`: the lever of a pilot aboard is up; `burning`: its engines run, or it has left the mount. */
+/** What is done with a vehicle on its pad. `armed`: the lever of whoever steers it is up; `burning`: its engines run, or it has left the mount. */
 function doneOnPad(host: HostImpl, { island }: HostedIsland, row: PortVessel): { armed: boolean; burning: boolean } {
+  const { pilot, vessel } = island.member(row.id)!;
   return {
-    armed: host.u.pilotsAboard(row.id).some((p) => (island.seatOf(p.principal)?.controls.throttle ?? 0) > 0),
-    burning: row.liftoffTick !== null || anyEngineBurning(island.member(row.id)!.vessel),
+    armed: host.u.pilotsAboard(row.id).some((p) => p.principal === pilot && (island.seatOf(pilot)?.controls.throttle ?? 0) > 0),
+    burning: row.liftoffTick !== null || anyEngineBurning(vessel),
   };
 }
 

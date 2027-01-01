@@ -100,4 +100,31 @@ describe('a launch with others near its pad', () => {
     await r.run(0.3);
     expect(range.state().range).toBe('open');
   }, 60_000);
+
+  it('is begun by whoever steers and by nobody beside them: a passenger with an open lever neither begins the count nor keeps it', async () => {
+    const r = await makeRig(null, { rules: 'default' });
+    open(r, 1, 'ann');
+    open(r, 2, 'bob');
+    await r.run(0.3);
+    const range = about(r, 'ka-lae', 'lc-9');
+    const parked = await range.park('acc-eve', 100);
+    const craft = range.state().vesselId!;
+    r.client(1, board(1, craft));
+    await r.run(1);
+    r.client(1, { type: 'manage', cmdId: 5, ask: { kind: 'thing', craft, access: { use: 'anyone', take: 'anyone', edit: 'owner' } } });
+    await r.run(1);
+    r.client(2, board(1, craft));
+    await r.run(1);
+    expect(r.seat(2)!.result).toMatchObject({ ok: true });
+    r.client(2, input(levers(1, (await r.liveTick()) + 12, 255)));
+    await r.run(1);
+    expect(range.state().range).toBe('open');
+    expect(range.away(parked)).toBeLessThan(range.pad.towRadius);
+    r.client(1, input(levers(1, (await r.liveTick()) + 12, 255)));
+    await r.run(1);
+    expect(range.state().range).toBe('count');
+    r.client(1, input(levers(2, (await r.liveTick()) + 12, 0)));
+    await r.run(1);
+    expect(range.state().range).toBe('open');
+  }, 60_000);
 });
