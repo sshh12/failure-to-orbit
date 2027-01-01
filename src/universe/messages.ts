@@ -1533,6 +1533,8 @@ interface PendingInput {
   after: { station: StatedStation; hand: readonly number[]; changes: boolean } | null;
   /** What the watchers were told for its tick; null: nothing yet. */
   told: StatedStation | null;
+  /** That word, while nobody can have been sent it: it is made in the call that journals the input. */
+  word: ControlChange | null;
 }
 
 interface IslandLog {
@@ -1826,7 +1828,7 @@ export class IslandStream implements HostListener {
     const m = memberOf(h.island, input.accountId);
     if (!m) return;
     const now = input.tick <= h.island.tick;
-    l.pending.push({ tick: now ? h.island.tick : input.tick, vesselId: m.vessel.id, author: input.accountId, slot: m.slot, queued: !now, input, after: null, told: null });
+    l.pending.push({ tick: now ? h.island.tick : input.tick, vesselId: m.vessel.id, author: input.accountId, slot: m.slot, queued: !now, input, after: null, told: null, word: null });
     this.foretell(l, h.island, m.vessel.id);
   }
 
@@ -1894,7 +1896,8 @@ export class IslandStream implements HostListener {
       p.after = { station, hand: handOf(ahead.stationOf(p.author)!, p.author), changes: !sameStation(station, before) };
       if (p.told !== null ? again || !sameStation(p.told, station) : p.after.changes) {
         if (p.told !== null) again = true;
-        l.controls.push({ tick: p.tick, vesselId, slot: p.slot, author: p.author, stations: [station] });
+        p.word = { tick: p.tick, vesselId, slot: p.slot, author: p.author, stations: [station] };
+        l.controls.push(p.word);
         p.told = station;
       }
     }
@@ -1963,8 +1966,12 @@ export class IslandStream implements HostListener {
   }
 
   inputApplied(accountId: string, islandId: string, seq: number, stampTick: number, appliedTick: number, fate: InputFate): void {
+    if (fate === 'atStamp') {
+      const given = this.log(islandId).pending.find((p) => p.author === accountId && p.input.seq === seq);
+      if (given?.word) given.word.tick = appliedTick;
+    }
     if (!this.reads(accountId)) {
-      const taken = fate === 'atOnce' || fate === 'queued' ? this.host.islands.get(islandId) : undefined;
+      const taken = fate === 'atOnce' || fate === 'atStamp' || fate === 'queued' ? this.host.islands.get(islandId) : undefined;
       if (taken) this.seen(this.log(islandId), taken.island);
       return;
     }

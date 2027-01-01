@@ -37,6 +37,9 @@ const stateOf = (m: Moving): FrameState => ({ o: v3.clone(m.r), r: quat.clone(m.
 /** `dt` from a state on, as it moves there. */
 const gone = (s: FrameState, dt: number): FrameState => ({ o: v3.addScaled(s.o, s.v, dt), r: quat.normalize(quat.mul(s.r, quat.fromRotVec(v3.scale(s.w, dt)))), v: s.v, w: s.w });
 
+/** A track as it stood when the vessel's step of a tick was over. */
+export type Trodden = Readonly<{ tick: number; poses: FrameState[]; last: FrameState | null; past: FrameState[]; root: object | undefined }>;
+
 export class Track {
   /** The tick that starts at the first pose. */
   tick = NaN;
@@ -89,6 +92,18 @@ export class Track {
     }
     this.poses.length = 1;
     this.last = end;
+  }
+
+  /** For whoever goes through the tick again later. (What is handed out is never written into: a new tick begins with lists of its own.) */
+  trodden(): Trodden {
+    const { tick, poses, last, past, root } = this;
+    return { tick, poses, last, past, root };
+  }
+
+  /** It is again where it was then. */
+  again({ tick, poses, last, past, root }: Trodden): void {
+    Object.assign(this, { tick, poses, last, past, root });
+    this.told.length = 0;
   }
 
   private turned(vessel: Pick<Moving, 'parts'>, poses: FrameState[]): void {

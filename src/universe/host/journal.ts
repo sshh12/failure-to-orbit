@@ -149,6 +149,7 @@ export function checkpointOf(host: HostImpl, islandId: string): { bytes: Uint8Ar
   const h = host.islands.get(islandId);
   if (!h) return null;
   flushRun(host, h);
+  h.island.letPastGo();
   return { bytes: h.island.encode(), journalIndex: h.journal.length, tick: h.island.tick };
 }
 

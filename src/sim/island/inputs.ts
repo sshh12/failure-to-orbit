@@ -23,7 +23,7 @@ import { applyDeed, comingTo, decideFor, enterPerson, exitPerson, moveBody, onFo
 import { NO_PUMP, pumpInput } from './pumps';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
-import { tryRewind } from './rewind';
+import { notePast, tryRewind } from './rewind';
 import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
 import { setUpright } from './upset';
@@ -255,12 +255,15 @@ export const LAST_STATION = 'Of another station';
 const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState'] as const);
 
 export function applyNow(island: IslandImpl, input: IslandInput): InputReceipt {
+  const target = addressOf(island, input);
   const receipt = applyOne(island, input);
+  if (receipt.accepted) notePast(island, target, input, receipt.report);
   wakeUnsupported(island);
   return receipt;
 }
 
-function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
+/** The same and nothing that follows from it. */
+export function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
   // (A replica that holds a queued input of a kind it does not apply - it came in the island's bytes - refuses it here, changing nothing.)
   const replicaRefusal = replicaRefuses(island, input);
   if (replicaRefusal !== null) return { appliedTick: island.tick, accepted: false, reason: replicaRefusal };
