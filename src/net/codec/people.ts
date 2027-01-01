@@ -3,7 +3,7 @@
  *
  * `people`: tick s, presence s, n, then bits without gaps, the lowest first, zeros to the end of the last byte. Per person: slot 6,
  * frame 6, mode 3, flags 6, moving 1. Who holds a station is where the station is, and nothing follows. Else p 3 x 20 (1 mm),
- * pitch 7, afloat 1, then heading 10, or afloat the attitude in 2 + 3 x 10, then while moving v 3 x 9 (5 cm/s). Ten who walk are 171 bytes.
+ * pitch 7, attitude 1, then heading 10, or the attitude in 2 + 3 x 10, then while moving v 3 x 9 (5 cm/s). Ten who walk are 171 bytes.
  * A speed beyond the 9 bits is said as their end: it only shapes the way drawn between two places, and one who falls must not keep
  * everybody else from being seen.
  */

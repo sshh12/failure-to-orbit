@@ -4,7 +4,7 @@
  */
 import type { ActionDef, ControlProfile } from '@/core/contracts/control';
 import { SAS_MODES, SAS_TARGET_MODES, type SasMode } from '@/core/contracts/controls';
-import type { HullModuleState } from '@/core/contracts/machines';
+import type { HookModuleState, HullModuleState } from '@/core/contracts/machines';
 import type { SimEvent } from '@/core/contracts/sim';
 import { legsDeployed, setFineControl, setRcsEnabled, thrustersAnswer, toggleLegs, toggleLights } from '../vessel/staging';
 import { structureOf } from '../vessel/structure';
@@ -41,6 +41,8 @@ function hullOf(vessel: Vessel, craft: number): HullModuleState | null {
   for (const p of vessel.parts) if (p.craft === craft) for (const m of p.modules) if (m.type === 'hull') return m;
   return null;
 }
+
+const hooksOf = (vessel: Vessel, craft: number): HookModuleState[] => vessel.parts.flatMap((p) => (p.craft === craft ? p.modules.filter((m) => m.type === 'hook') : []));
 
 const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   mode: {
@@ -82,6 +84,15 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
       if (hull.moor === 'berth') return 'She lies at her berth';
       if ((hull.moor === 'anchor') !== (value !== 0)) hull.moor = value !== 0 ? 'anchor' : 'none';
       return null;
+    },
+  },
+  hook: {
+    whole: false,
+    read: (vessel, craft) => (hooksOf(vessel, craft).some((h) => h.down) ? 1 : 0),
+    write: (vessel, craft, value) => {
+      const hooks = hooksOf(vessel, craft);
+      for (const h of hooks) h.down = value !== 0;
+      return hooks.length === 0 ? 'No hook' : null;
     },
   },
   lights: {

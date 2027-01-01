@@ -139,7 +139,7 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
         takeHold(island, s, partFrame(key, on), (q) => {
           const form = at.thing(key)!.form!;
           if (ladderOf(form, item) !== null) onLadder(q, form, key, item, along, rules);
-          else onRail(q, key, item, along);
+          else onRail(q, form, key, item, along, rules);
         }),
       letGo: () => letGo(p),
       joint: (key, joint, to) => {

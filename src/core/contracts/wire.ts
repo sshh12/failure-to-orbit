@@ -363,7 +363,8 @@ export interface PeopleMessage {
    * `mode`: place in `PERSON_MODES` of src/net/codec/people.ts. `flags`: six bits (src/sim/person/presence.ts). `p`: 1 mm, up to 524 m from the frame's anchor; null =
    * in a station, and then nothing more is said. `v`: how they went in the last step: they were `v`/30 back one of `presence` before;
    * 5 cm/s, held at 12.7 m/s an axis; null = stands. `heading`, `pitch`: in
-   * the steps of `Person`, to 0.35 and 1.4 degrees. `q`: only while afloat, in place of `heading`.
+   * the steps of `Person`, to 0.35 and 1.4 degrees. `q`: their body axes, in place of `heading`, while they have an up of their own
+   * (`attitudeOf`): afloat, along a ladder or a rail, on a timed way.
    */
   samples: { slot: number; frame: number; mode: number; flags: number; p: Vec3 | null; v: Vec3 | null; heading: number; pitch: number; q: Quat | null }[];
 }
