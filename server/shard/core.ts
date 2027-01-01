@@ -254,6 +254,8 @@ export class ShardCore {
   private wantedOut!: WantedOut;
   private towns!: Settlements;
   private outs: readonly Out[] = [];
+  /** Those of them that only draw a picture: nothing for a page nobody looks at. */
+  private seen: ReadonlySet<Out> = new Set();
   /** The goals and their pilots (./agentHost.ts), made with the host. */
   private house!: AgentHost;
   private deeds!: Deeds;
@@ -730,7 +732,9 @@ export class ShardCore {
     this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
     this.towns.onChange = (change) => this.wantedOut.changed(change);
     this.towns.onState = (id) => this.wantedOut.stirred(id);
-    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits, this.wantedOut), new PersonsOut(stream, () => this.rules.limits, (s) => this.heard.get(s) ?? 0), new SlowOut(stream), this.records];
+    const picture = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits, this.wantedOut), new PersonsOut(stream, () => this.rules.limits, (s) => this.heard.get(s) ?? 0), new SlowOut(stream)];
+    this.seen = new Set(picture);
+    this.outs = [...picture, this.records];
     return stream;
   }
 
@@ -1210,6 +1214,10 @@ export class ShardCore {
       case 'rates':
         s.rates = m.rates;
         return;
+      case 'away':
+        s.away = m.on;
+        if (!m.on) this.stream.resync(s.accountId);
+        return;
       case 'want':
         this.wantedOut.want(s, m.docs);
         return;
@@ -1369,9 +1377,13 @@ export class ShardCore {
     const stream = this.stream.take(s.accountId, this.islandOut.frames(s));
     this.islandOut.taken(s, stream);
     const messages: ServerMessage[] = [];
-    for (const o of this.outs) if (o.due(s, up)) o.push(s, messages);
+    // (What moves is not told to a page that is hidden: it is sent the island whole when it is back. The numbers of frames are said once, whoever looks.)
+    const away = s.away === true;
+    if (away) stream.entries = stream.entries.filter(({ place, message }) => place.part !== 2 || message.type === 'frames');
+    for (const o of this.outs) if (!(away && this.seen.has(o)) && o.due(s, up)) o.push(s, messages);
     return {
       stream,
+      away,
       debris: this.records.debris(s, stream),
       closing: this.closingMarks.length > 0 ? this.closingMarks : null,
       members: this.islandOut.members(s),

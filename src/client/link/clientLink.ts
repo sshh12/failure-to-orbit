@@ -124,9 +124,6 @@ export class ClientLink {
   /** Who waits for a way, by the command that asked for it: its answer comes with the goals, before the command's own or after it. */
   private readonly planWaits = new Map<number, PlanFound>();
   private spawnReq: { reqId: number; request: SpawnRequest; resolve: (r: SeatResult) => void } | null = null;
-  /** The last answers nobody waited for yet: a session that cannot ask (over its own rate, taken over, refused) answers inside the call. */
-  private earlyResult: { id: number; result: SettledResult } | null = null;
-  private earlySeat: { id: number; result: EnteredMessage['result'] } | null = null;
 
   constructor(o: ClientLinkOptions) {
     const rules = o.stores.rules.get();
@@ -341,8 +338,7 @@ export class ClientLink {
         if (this.spawnReq?.reqId === m.reqId) this.spawnReq = null;
         this.stores.launchQueue.set(null);
         if (m.result.ok) this.seat = m;
-        if (wait) wait(m.result);
-        else this.earlySeat = { id: m.reqId, result: m.result };
+        wait?.(m.result);
         return;
       }
       case 'enterQueued':
@@ -352,8 +348,7 @@ export class ClientLink {
         const result: SettledResult = m.ok ? { ok: true, ...(m.founded === undefined ? {} : { founded: m.founded }) } : refused(m.reason ?? 'Refused');
         const wait = this.resultWaits.get(m.cmdId);
         this.resultWaits.delete(m.cmdId);
-        if (wait) wait(result);
-        else this.earlyResult = { id: m.cmdId, result };
+        wait?.(result);
         // (What was taken on can still be refused: when its session is over, and when it was asked again over a new line.)
         if (!m.ok) this.found(m.cmdId, null);
         return;
@@ -493,14 +488,14 @@ export class ClientLink {
 
   private command(ask: (s: ClientSession) => number, resolve: (r: SettledResult) => void, found?: PlanFound): void {
     if (this.over !== null) return resolve(refused(this.over));
-    let cmdId = 0;
-    this.earlyResult = null;
-    this.driver.enter((s) => (cmdId = ask(s)));
-    if (this.earlyResult !== null && (this.earlyResult as { id: number }).id === cmdId) return resolve((this.earlyResult as { result: SettledResult }).result);
-    if (found) this.planWaits.set(cmdId, found);
-    this.resultWaits.set(cmdId, (r) => {
-      if (!r.ok) this.planWaits.delete(cmdId);
-      resolve(r);
+    // (Inside the turn that asks: what is asked from within a message has its turn after it, and a session that cannot ask answers in the same one.)
+    this.driver.enter((s) => {
+      const cmdId = ask(s);
+      if (found) this.planWaits.set(cmdId, found);
+      this.resultWaits.set(cmdId, (r) => {
+        if (!r.ok) this.planWaits.delete(cmdId);
+        resolve(r);
+      });
     });
   }
 
@@ -512,25 +507,21 @@ export class ClientLink {
   }
 
   private makeUniverse(): UniverseCommands {
-    const enter = (request: EnterRequest, resolve: (r: EnteredMessage['result']) => void): number => {
-      let reqId = 0;
+    const enter = (request: EnterRequest, resolve: (r: EnteredMessage['result']) => void, asked?: (reqId: number) => void): void => {
       this.sink?.asking();
-      this.earlySeat = null;
-      this.driver.enter((s) => (reqId = s.enter(request)));
-      if (this.earlySeat !== null && (this.earlySeat as { id: number }).id === reqId) resolve((this.earlySeat as { result: EnteredMessage['result'] }).result);
-      else this.seatWaits.set(reqId, resolve);
-      return reqId;
+      this.driver.enter((s) => {
+        const reqId = s.enter(request);
+        this.seatWaits.set(reqId, resolve);
+        asked?.(reqId);
+      });
     };
-    const seat = (request: EnterRequest, resolve: (r: SeatResult) => void): number => enter(request, (result) => resolve(seatOf(result, (craft) => this.vesselOf(craft))));
+    const seat = (request: EnterRequest, resolve: (r: SeatResult) => void, asked?: (reqId: number) => void): void => enter(request, (result) => resolve(seatOf(result, (craft) => this.vesselOf(craft))), asked);
     const manage = (ask: ManageMessage['ask']): Promise<CommandResult> => new Promise((resolve) => this.command((s) => s.manage(ask), resolve));
     return {
       spawn: (request) =>
         new Promise<SeatResult>((resolve) => {
           this.seatTurn(
-            () => {
-              const reqId = seat(launchOf(request), resolve);
-              if (this.seatWaits.has(reqId)) this.spawnReq = { reqId, request, resolve };
-            },
+            () => seat(launchOf(request), resolve, (reqId) => (this.spawnReq = { reqId, request, resolve })),
             (reason) => resolve({ ok: false, reason, alternative: null }),
             true,
           );
@@ -556,14 +547,14 @@ export class ClientLink {
       attach: (vesselId) =>
         new Promise<SeatResult>((resolve) => {
           this.seatTurn(
-            () => void seat({ kind: 'station', craft: this.craftOf(vesselId) }, resolve),
+            () => seat({ kind: 'station', craft: this.craftOf(vesselId) }, resolve),
             (reason) => resolve({ ok: false, reason, alternative: null }),
           );
         }),
       enter: (request) =>
         new Promise((resolve) => {
           this.seatTurn(
-            () => void enter(request, resolve),
+            () => enter(request, resolve),
             (reason) => resolve({ ok: false, reason, instead: null }),
           );
         }),
