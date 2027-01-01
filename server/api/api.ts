@@ -13,9 +13,11 @@
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import type { LobbySummary } from '@/core/contracts/net';
+import { REPORT_BYTES } from '@/core/perf/report';
 import type { Accounts } from '../gate/identity';
 import { RequestRate, RouteBytes, type DayBudget, type RouteByteSettings } from '../pub/budget';
 import { PREFLIGHT } from '../pub/publisher';
+import type { PerfReports } from '../pub/perfReports';
 import type { FieldReports } from './fieldReports';
 
 export interface ApiSettings extends RouteByteSettings {
@@ -29,6 +31,8 @@ export interface ApiDeps {
   now: () => number;
   accounts: Accounts;
   field: Pick<FieldReports, 'take'>;
+  /** The reports of the performance test; a process made without them answers 404. */
+  perf?: Pick<PerfReports, 'take' | 'mayRun'>;
   /** Whether this process is the directory's writer now (an account is a write of the directory). */
   open: () => boolean;
   /** The lobby list; null while the directory cannot be asked. */
@@ -73,9 +77,9 @@ export interface ApiResponse {
   body: Uint8Array;
 }
 
-const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/ticket': 'POST', '/api/device': 'POST', '/api/field': 'POST', '/api/recover': 'POST', '/api/recovery/renew': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
+const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/ticket': 'POST', '/api/device': 'POST', '/api/field': 'POST', '/api/perf': 'POST', '/api/perf/run': 'POST', '/api/recover': 'POST', '/api/recovery/renew': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
 /** The longest body of a route, bytes: a plan request carries the states it asks about, a report what was measured. */
-export const mostBytes = (path: string): number => (path === '/api/plan' ? 65_536 : path === '/api/field' ? 6144 : 4096);
+export const mostBytes = (path: string): number => (path === '/api/plan' ? 65_536 : path === '/api/perf' ? REPORT_BYTES : path === '/api/field' ? 6144 : 4096);
 const packed = promisify(gzip);
 /** From here an answer of the planning endpoint is sent packed, bytes. */
 const PACK_FROM = 1024;
@@ -220,6 +224,16 @@ export class Api {
       case '/api/field': {
         const r = await d.field.take(body, req.address, now);
         return r.ok ? served(201, { id: r.id }) : refuse(r);
+      }
+      case '/api/perf': {
+        if (!d.perf) return refuse({ status: 404, reason: 'This server takes no performance reports' });
+        const r = await d.perf.take(body, req.address, now);
+        return r.ok ? served(201, { id: r.id }) : refuse(r);
+      }
+      case '/api/perf/run': {
+        if (!d.perf) return refuse({ status: 404, reason: 'This server takes no performance reports' });
+        const r = await d.perf.mayRun(body.batch, body.run, req.address, now);
+        return r.ok ? served(200, { batch: r.batch, left: r.left }) : refuse(r);
       }
       // (THE PROOFS: each over a sentence that ends with a nonce of `GET /api/challenge`, spent when presented.)
       case '/api/ticket': {

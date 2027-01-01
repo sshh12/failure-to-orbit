@@ -65,6 +65,8 @@ export interface HandsFrame {
    * place it was opened at, let go (springs 0, levers as they were), so send them there. Empty before the first place.
    */
   values: readonly number[];
+  /** Whose the push is on each of them that springs back, in the same order: the device that moved it last; null while it is at rest. */
+  by: readonly (Device | null)[];
   /**
    * Channel groups an assist or a plan has and whose lever the player took in this frame. Not every such push shows in `values`:
    * a throttle that is cut looks the same as one the hand had left at 0.
@@ -74,6 +76,8 @@ export interface HandsFrame {
   acts: { action: string; arg: ActionArg | null }[];
   /** Words for the page: 'view.map', 'view.sheet', 'time.faster', 'auto', 'mode.next', 'card:...'. */
   page: string[];
+  /** Levers that were put somewhere by a press ('set:throttle=0'): `values` has them there. */
+  sets: string[];
   /** For the camera, as it takes them: radians right and up, and a factor of distance. Turning is 0 where a look is a channel. */
   look: { yaw: number; pitch: number; zoom: number };
   /** Channels of the free camera, by the name after 'view.': levers 0..1, the others -1..1. */
@@ -171,6 +175,8 @@ interface Channel {
   taken: boolean;
   /** An assist has put it elsewhere than the hand left it. */
   led: boolean;
+  /** When a key last moved it. */
+  keyedAt: number;
 }
 
 interface Waiting {
@@ -201,6 +207,7 @@ const newChannel = (def: ChannelDef, group: number, value: number, over: Partial
   way: 0,
   taken: false,
   led: false,
+  keyedAt: -Infinity,
   ...over,
 });
 
@@ -217,6 +224,8 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   let turned = 0;
   let device = first;
   let now = 0;
+  /** When the last frame was. */
+  let last = 0;
   let bornAt = -Infinity;
   let channels: Channel[] = [];
   let groups: { over: number; taken: boolean }[] = [];
@@ -231,6 +240,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   let queue: { act: string; value: number | undefined }[] = [];
   let acts: HandsFrame['acts'] = [];
   let page: string[] = [];
+  let sets: string[] = [];
   let takes: string[] = [];
   let tick = false;
   let dragging = false;
@@ -378,7 +388,10 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
 
   const fire = (act: BoundAct, value?: number): void => {
     const [, to, at] = /^set:([^=]+)=(.+)$/.exec(act.act) ?? [];
-    if (to !== undefined) return hands.set(to, Number(at));
+    if (to !== undefined) {
+      sets.push(act.act);
+      return hands.set(to, Number(at));
+    }
     const ring = act.act.startsWith('ring:');
     // (Opening a ring is the glass's own.)
     if (ring && value === undefined) return;
@@ -463,6 +476,11 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   const push = (c: Channel, b: BoundChannel, d: Device, by: number): void => {
     if (by === 0) return;
     c.way += by;
+    if (d === 'keys') {
+      // (A key pressed anew is a hand anew: who was asked whether they mean it says so with the next press, however soon.)
+      if (c.keyedAt < last) c.taken = false;
+      c.keyedAt = now;
+    }
     // (Under an assist it often still stands where the hand left it: then a push only goes on.)
     if (d === 'keys' || Math.abs(c.way) >= LEVER_EDGE || (c.driver === 'assist' && !c.led)) take(c);
     const least = c.def.range === 'signed' ? -1 : 0;
@@ -645,9 +663,12 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
   // ------------------------------------------------------------------------------------ the frame
   const valuesNow = (): number[] => channels.map((c) => (c.def.by ? 0 : c.def.rest === 'latched' && !(c.bound && c.def.range === 'flags') ? c.sent : steps(c)));
 
+  const pushedBy = (): (Device | null)[] => channels.map((c) => (c.def.rest === 'spring' && c.value !== 0 ? c.owner : null));
+
   const hands: Hands = {
     update(at, next, person, taken = false) {
       const dt = clamp(at - now, 0, 0.25);
+      last = now;
       now = at;
       pointerTaken = taken;
       const m = mouse?.take() ?? NO_MOUSE;
@@ -658,6 +679,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       if (t.pointer) device = 'touch';
       acts = [];
       page = [];
+      sets = [];
       takes = [];
       tick = false;
       tapped = null;
@@ -670,7 +692,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         // A button that is held when the menu shuts was pressed for the menu.
         dragging = false;
         blocked = true;
-        return { values: valuesNow(), takes, acts, page, look: { yaw: 0, pitch: 0, zoom: 1 }, view: {}, pointer, device, mode: '', tick, holding: null, armed: null };
+        return { values: valuesNow(), by: pushedBy(), takes, acts, page, sets, look: { yaw: 0, pitch: 0, zoom: 1 }, view: {}, pointer, device, mode: '', tick, holding: null, armed: null };
       }
       const same = place !== null && place.number === next.number && place.scheme === next.scheme;
       if (away || !same) {
@@ -734,7 +756,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       for (const [key, end] of until) if (end <= now) until.delete(key);
       const view: Record<string, number> = {};
       for (const [id, c] of views) view[id.slice(5)] = c.value;
-      return { values: valuesNow(), takes, acts, page, look, view, pointer, device, mode: mode!.id, tick, holding, armed: tapped !== null && armed.has(tapped) ? tapped : null };
+      return { values: valuesNow(), by: pushedBy(), takes, acts, page, sets, look, view, pointer, device, mode: mode!.id, tick, holding, armed: tapped !== null && armed.has(tapped) ? tapped : null };
     },
     letGo() {
       forget(() => true);

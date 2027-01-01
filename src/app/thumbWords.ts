@@ -1,61 +1,15 @@
 /**
  * What the thumbs' controls are called, for the texts that name what to press: the guide, the notes, the docking card. They
- * read a table of keys; this is that table for hands that have none, its "keys" being the words on the glass.
+ * ask by the names of the page's actions, as they do for keys; here the answers are the words on the glass.
  */
-import { SAS_MODES, SAS_TARGET_MODES, type AxisAction, type ButtonAction, type SasMode } from '@/core/contracts/controls';
 import type { ControlProfile } from '@/core/contracts/control';
-import type { Binding, UiAction } from '@/input';
+import { ACTIONS, AXES, HOLDS, isFlown, type ControlNames, type PageAction } from '@/input';
 import { createHands, CONDITIONS, type HandPlace } from '@/input/hands';
 import { createTouch } from '@/input/devices/touch';
 import { createLabels, type PressLabel } from '@/input/labels';
 import type { Scheme } from '@/input/schemes';
 import type { DockingCardView, GuideCardView } from '@/ui';
 import type { Turn } from './rollCoach';
-
-/** The acts of a scheme by the page's own actions. */
-export const ACTIONS: Readonly<Record<string, ButtonAction | UiAction>> = {
-  use: 'ui:dock',
-  stage: 'stage',
-  abort: 'abort',
-  assist: 'toggleSas',
-  auto: 'ui:autopilot',
-  rcs: 'toggleRcs',
-  fine: 'toggleFineControl',
-  gear: 'toggleLegs',
-  lights: 'toggleLights',
-  reference: 'toggleNavballMode',
-  'set:throttle=1': 'throttleFull',
-  'set:throttle=0': 'throttleCut',
-  'view.map': 'toggleMap',
-  'view.menu': 'flightMenu',
-  'view.next': 'cycleCamera',
-  'view.centre': 'ui:resetCamera',
-  'view.hud': 'toggleHud',
-  'view.talk': 'openQuickComms',
-  'view.people': 'toggleRoster',
-  'view.accept': 'acceptPrompt',
-  'view.target': 'cycleTarget',
-  'view.guide': 'ui:guide',
-  'view.screen1': 'mfdCycle:0',
-  'view.screen2': 'mfdCycle:1',
-  'view.screen3': 'mfdCycle:2',
-  'time.slower': 'warpDown',
-  'time.faster': 'warpUp',
-  'time.live': 'warpStop',
-};
-
-/** The attitude holds in the order of the scheme's ring. */
-export const HOLDS: readonly SasMode[] = [...SAS_MODES, ...SAS_TARGET_MODES];
-
-/** The channels of a rocket by the axes they move. */
-export const AXES: readonly (readonly [channel: string, axis: AxisAction])[] = [
-  ['pitch', 'pitch'],
-  ['yaw', 'yaw'],
-  ['roll', 'roll'],
-  ['slideX', 'translateX'],
-  ['slideY', 'translateY'],
-  ['slideZ', 'translateZ'],
-];
 
 export interface ThumbPlace {
   /** The control, or the strip for what lies behind it. */
@@ -68,14 +22,14 @@ export interface ThumbPlace {
 
 /** What everything is called while the hands are in one of the scheme's modes. */
 export interface ThumbWords {
-  bindings: readonly Binding[];
+  names: ControlNames;
   placeOf(word: string): ThumbPlace | null;
   /** The control a text tells one to work: "... with Push ↑ Push ↓". */
   namedIn(text: string): ThumbPlace | null;
 }
 
 /** By mode; of one the scheme does not have: its first. */
-export function thumbWords(profile: ControlProfile, scheme: Scheme): (mode: string) => ThumbWords {
+export function thumbWords(profile: ControlProfile | null, scheme: Scheme): (mode: string) => ThumbWords {
   const hands = createHands({ touch: createTouch() }, 'touch');
   const place: HandPlace = { number: 1, profile, scheme, values: [], drivers: [], level: '', atRest: true, has: new Set(CONDITIONS) };
   const labels = createLabels(hands);
@@ -85,12 +39,12 @@ export function thumbWords(profile: ControlProfile, scheme: Scheme): (mode: stri
     hands.update(i, place, null);
     return new Map(asked.flatMap((what): [string, PressLabel][] => ((label) => (label?.slot ? [[what, label]] : []))(labels.of(what))));
   });
-  const all = new Map(scheme.modes.map((mode, i) => [mode.id, wordsOf(found[i]!, found)]));
+  const all = new Map(scheme.modes.map((mode, i) => [mode.id, wordsOf(found[i]!, found, isFlown(profile))]));
   return (mode) => all.get(mode) ?? all.get(scheme.modes[0]!.id)!;
 }
 
-/** `own`: what the mode itself has; what it has not is called as in the first of `modes` that has it. */
-function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyMap<string, PressLabel>[]): ThumbWords {
+/** `own`: what the mode itself has; what it has not is called as in the first of `modes` that has it. `docks`: of a craft that is flown. */
+function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyMap<string, PressLabel>[], docks: boolean): ThumbWords {
   const change = own.get('mode.next');
   const places = new Map<string, ThumbPlace>();
   const word = (what: string): string | null => {
@@ -98,27 +52,33 @@ function wordsOf(own: ReadonlyMap<string, PressLabel>, modes: readonly ReadonlyM
     if (!label) return null;
     const sheet = label.slot === 'sheet';
     // (The button for what is at hand says what it does: to dock is all that a text ever asks of it.)
-    const said = what === 'use' ? 'Dock' : sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
+    const said = what === 'use' && docks ? 'Dock' : sheet ? `More › ${label.text}` : what.startsWith('holdMode:') ? `Hold › ${label.text}` : label.text;
     if (own.has(what)) places.set(said, { slot: sheet ? 'strip' : label.slot!, act: sheet ? what : null, first: null });
     else if (change && !places.has(said)) places.set(said, { slot: change.slot!, act: null, first: change.text });
     return said;
   };
-  const bindings: Binding[] = [];
-  const button = (action: ButtonAction | UiAction, code: string | null): void => void (code !== null && bindings.push({ kind: 'button', action, code }));
-  for (const [act, action] of Object.entries(ACTIONS)) button(action, word(act));
-  HOLDS.forEach((mode, i) => button(`sas:${mode}`, word(`holdMode:${i}`)));
-  for (const [channel, action] of [['throttle', 'throttleRate'] as const, ...AXES])
-    for (const [sign, value] of [['+', 1], ['-', -1]] as const) {
-      const code = word(`${channel}${sign}`);
-      if (code !== null) bindings.push({ kind: 'axis', action, value, code });
+  const keys = new Map<PageAction, string>();
+  const ways = new Map<string, string>();
+  for (const [act, action] of Object.entries(ACTIONS)) {
+    const said = word(act);
+    if (said !== null) keys.set(action, said);
+  }
+  HOLDS.forEach((mode, i) => {
+    const said = word(`holdMode:${i}`);
+    if (said !== null) keys.set(`sas:${mode}`, said);
+  });
+  for (const [channel, axis] of [['throttle', 'throttle'] as const, ...AXES])
+    for (const way of ['+', '-']) {
+      const said = word(`${channel}${way}`);
+      if (said !== null) ways.set(`${axis}${way}`, said);
     }
-  const names = [...places.keys()].sort((a, b) => b.length - a.length);
+  const called = [...places.keys()].sort((a, b) => b.length - a.length);
   return {
-    bindings,
+    names: { key: (action) => keys.get(action) ?? null, axis: (axis, sign) => ways.get(`${axis}${sign > 0 ? '+' : '-'}`) ?? null },
     placeOf: (said) => places.get(said) ?? null,
     namedIn(text) {
       const from = text.indexOf(' with ') + ' with '.length;
-      const name = from < ' with '.length ? undefined : names.find((n) => text.startsWith(n, from));
+      const name = from < ' with '.length ? undefined : called.find((n) => text.startsWith(n, from));
       return name === undefined ? null : places.get(name)!;
     },
   };

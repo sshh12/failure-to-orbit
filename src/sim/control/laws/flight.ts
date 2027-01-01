@@ -118,12 +118,14 @@ function leftStanding(state: StationState, view: AssistView): void {
 
 const wayDown = (state: StationState): SetPoint | undefined => state.setPoints.find((p) => p.id === 'final');
 
-/** On the wheels: power and brakes as they are asked, the nose kept where it points while nobody turns it. */
+/** On the wheels: power and brakes as they are asked, the nose kept where it points while nobody turns it, or to the heading that is to be kept. */
 function roll(state: StationState, view: AssistView, air: AirView | null, m: Memory, hands: Hands, levers: Levers, path: number, stall: number): void {
   const speed = Math.hypot(view.velocity.x, view.velocity.y, view.velocity.z);
   const across = clamp(hands.roll + hands.yaw, -1, 1);
   const most = SIDEWAYS / Math.max(speed, FREE_STEER);
-  if (Math.abs(across) > MOVED || speed < 1) m.heading = view.attitude.heading;
+  const heading = kept(state, 'heading');
+  if (heading !== null) m.heading = heading;
+  else if (Math.abs(across) > MOVED || speed < 1) m.heading = view.attitude.heading;
   const off = m.heading - view.attitude.heading;
   const turning = Math.abs(across) > MOVED ? across * most : clamp(0.8 * (off - 2 * Math.PI * Math.round(off / (2 * Math.PI))), -most, most);
   // (At rest nobody's wheel is turned for a heading.)
@@ -223,7 +225,7 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
       if (design > 0) flaps *= 1 - clamp(((air?.speed ?? 0) / design - FLAPS_IN[0]) / (FLAPS_IN[1] - FLAPS_IN[0]), 0, 1);
       levers.set('flaps', flaps);
     }
-    if (wayDown(state) !== undefined && final.memory.length > 0) final.step(state, view, applied);
+    if (wayDown(state) !== undefined && (air !== null || touches)) final.step(state, view, applied);
     else if (aloft && air !== null) fly(view, air, m, hands, levers, state, stall, flaps);
     else {
       const wish = air === null || !(air.speed > 1) ? 0 : handsMean(state, view, air, m, hands, stall).path;

@@ -23,6 +23,7 @@ import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
 import { isGroundFixed } from '@/sim/vessel/massProps';
 import { portConditions, portModulesOf, portStateAt } from '@/sim/modules/dockingPortState';
+import { buildOf } from '@/sim/modules/registry';
 import { nameOfPart } from '@/sim/vessel/ids';
 import { applyStageInstant, nextLiveStage } from '@/sim/vessel/staging';
 
@@ -222,6 +223,7 @@ function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft
     kg: s.kg,
     stages: s.stages,
     resources: s.resources,
+    origin: s.origin,
     ...(s.apart && { apart: s.apart }),
     share,
     at: quat.rotateInv(vessel.q, v3.sub(s.r, whole.r)),
@@ -237,6 +239,9 @@ function afloatOf(vessel: Vessel, env: VesselEnvironment): PlanState['afloat'] |
   const quay = (side: number): number => env.ocean!.toQuay(quat.rotateInv(env.qFixedToInertial, v3.normalize(v3.add(vessel.r, quat.rotate(vessel.q, { ...waterline, x: waterline.x + (side * hull.def.waterline.beam) / 2 })))));
   return { held: vessel.hold?.kind !== 'moored' ? null : state.moor === 'berth' ? 'berth' : 'anchor', quay: [quay(-1), quay(1)] };
 }
+
+/** Where a craft's own place is among everything joined, in the axes of the whole. */
+const rootOf = ({ parts, crafts }: Vessel, craft: number): Vec3 => (parts.find((p) => p.craft === craft && p.instanceId === crafts[craft]!.root) ?? parts.find((p) => p.craft === craft))?.pos ?? v3.zero();
 
 /** The state a plan is made from. `vessel` is in axes of the body it flies round, as every readout of a vessel takes it; `craft`: which of a docked pair. */
 export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number, craft: number = vessel.helm.craft): PlanState {
@@ -263,6 +268,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
     v: v3.add(vessel.v, quat.rotate(vessel.q, v3.cross(vessel.w, com))),
     q: { ...vessel.q },
     w: v3.clone(vessel.w),
+    origin: v3.sub(rootOf(vessel, craft), com),
     alt: landed ? 0 : shownRadarAltitude(vessel, env),
     landed,
     dockedTo: host?.id ?? loads[0] ?? null,
@@ -438,6 +444,29 @@ const sizeOf = (vessel: Vessel): Capabilities['size'] => {
   }
   return { radius, length: hi.y - lo.y, width: Math.max(hi.x - lo.x, hi.z - lo.z), below: com.y - lo.y };
 };
+
+const extents = new WeakMap<ReturnType<typeof structureOf>, { lo: Vec3; hi: Vec3 }>();
+/** Two corners of the box that a craft and all it is joined to are in, in its axes: with its doors open as they go. */
+export function extentOf(vessel: Vessel): { lo: Vec3; hi: Vec3 } {
+  const structure = structureOf(vessel);
+  let known = extents.get(structure);
+  if (known !== undefined) return known;
+  known = { lo: { x: Infinity, y: Infinity, z: Infinity }, hi: { x: -Infinity, y: -Infinity, z: -Infinity } };
+  for (const p of vessel.parts) {
+    if (isGroundFixed(p)) continue;
+    const { radius: r, yMin, yMax } = p.def.bounds;
+    const { min, max } = p.def.form?.envelope ?? { min: [-r, yMin, -r] as const, max: [r, yMax, r] as const };
+    for (let i = 0; i < 8; i++) {
+      const c = partPoint(p, [(i & 1 ? max : min)[0], (i & 2 ? max : min)[1], (i & 4 ? max : min)[2]]);
+      for (const k of ['x', 'y', 'z'] as const) {
+        known.lo[k] = Math.min(known.lo[k], c[k]);
+        known.hi[k] = Math.max(known.hi[k], c[k]);
+      }
+    }
+  }
+  extents.set(structure, known);
+  return known;
+}
 
 /** Least distance from the axis through the centre of mass to an edge between neighbouring feet: over that edge it tips. */
 function stanceOf(feet: readonly Vec3[], com: Vec3): number {
@@ -636,7 +665,17 @@ function measured<K extends keyof typeof HANDLING>(handling: Readonly<Record<str
   return handling as Measured<K>;
 }
 
-function movesOf(parts: readonly PartRuntime[], handling: Readonly<Record<string, number>> | undefined): Pick<Capabilities, 'air' | 'ground' | 'sea'> {
+/** Its wheels, motor and tanks by what they are built like; `root`: its own place. */
+function rollsOn(parts: readonly PartRuntime[], root: Vec3, { lo, hi }: ReturnType<typeof extentOf>): Pick<NonNullable<Capabilities['ground']>, 'axle' | 'ahead' | 'behind' | 'width' | 'over' | 'fuel'> {
+  const turns = parts.find((p) => buildOf(p.def)['steerPivot'] !== undefined);
+  const axle = turns === undefined ? 0 : partPoint(turns, [0, buildOf(turns.def)['steerPivot']!, 0]).y;
+  const burns = parts.flatMap((p) => p.def.modules).find((m) => m.type === 'wheels' && m.drive?.fuel !== undefined);
+  const id = burns?.type === 'wheels' ? burns.drive?.fuel : undefined;
+  const kg = parts.flatMap((p) => p.def.resources ?? []).reduce((sum, t) => (t.resource === id ? sum + t.capacity : sum), 0);
+  return { axle: axle - root.y, ahead: hi.y - axle, behind: axle - lo.y, width: hi.x - lo.x, over: root.z - lo.z, fuel: id === undefined ? null : { id, kg } };
+}
+
+function movesOf(vessel: Vessel, craft: number, parts: readonly PartRuntime[], handling: Readonly<Record<string, number>> | undefined): Pick<Capabilities, 'air' | 'ground' | 'sea'> {
   const modules = parts.flatMap((p) => p.def.modules);
   const has = (type: (typeof modules)[number]['type']): boolean => modules.some((m) => m.type === type);
   const wings = has('surface') ? measured(handling, 'air') : null;
@@ -671,6 +710,7 @@ function movesOf(parts: readonly PartRuntime[], handling: Readonly<Record<string
       lateral,
       clearance: wheels.clearance,
       range: wheels.range,
+      ...rollsOn(parts, rootOf(vessel, craft), extentOf(vessel)),
     },
     sea:
       hull && afloat
@@ -737,7 +777,7 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
             glide: glideOf(vessel, parts),
           }
         : null,
-    ...movesOf(parts, def.handling),
+    ...movesOf(vessel, craft, parts, def.handling),
   };
 }
 

@@ -12,9 +12,8 @@ import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts
 import { v3 } from '@/core/math/vec3';
 import { placeText } from '@/core/pilots';
 import { spanText, whenText } from '@/core/spans';
-import type { Binding, FlightInputFrame } from '@/input';
+import type { ControlNames, FlightInputFrame } from '@/input';
 import { formatDeg, formatDistance, formatDuration, formatSpeed, type FriendsView, type PilotRowView, type TargetView } from '@/ui';
-import { keyOf } from './assist';
 import type { CrewDesk } from './crews';
 
 export const WARP_WARNING_KEY = 'fto.warpWarning.v1';
@@ -36,7 +35,8 @@ export interface FriendsOptions {
   shared(): boolean;
   me(): string | null;
   commands(): PlayerCommands;
-  bindings: readonly Binding[];
+  /** What the player presses for each action. */
+  names: ControlNames;
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   notify(message: string, tone?: 'caution' | 'info'): void;
   /** The link that brings a friend to this pilot, and the clipboard. */
@@ -140,7 +140,7 @@ export function createFriends(o: FriendsOptions): Friends {
   const titleOf = (v: VesselSnapshot, s: SimSnapshot): string => shipTitle(v, activeVesselOf(s)?.helm.accountId ?? null);
   const inView = (vesselId: string | null): VesselSnapshot | undefined => (vesselId === null ? undefined : snapshot?.vessels.find((v) => v.id === vesselId && v.presence === 'solid'));
   const sameTime = (e: RosterEntry): boolean => e.clockId !== null && e.clockId === snapshot?.time.clockId;
-  const key = (action: ButtonAction): string => keyOf(o.bindings, action) ?? '';
+  const key = (action: ButtonAction): string => o.names.key(action) ?? '';
 
   const send = (what: string, r: CommandResult | undefined, then: { yes: string | null; no?(): void }): boolean => {
     if (!r?.ok) {
@@ -239,10 +239,10 @@ export function createFriends(o: FriendsOptions): Friends {
     viewDue = 0;
   };
 
-  /** The digit an action's key shows (1..9), while the phrases are open. */
+  /** The digit on an action's key, 1 to 9: while the phrases are open it says one of them. */
   const digitOf = (action: ButtonAction): number | null => {
-    const code = o.bindings.find((b) => b.kind === 'button' && b.action === action && /^Digit[1-9]$/.test(b.code))?.code;
-    return code ? Number(code.slice(5)) : null;
+    const digit = Number(o.names.key(action));
+    return digit >= 1 && digit <= 9 ? digit : null;
   };
 
   /** The pilots a warp would leave behind: those who fly at the player's time, the nearest first. */

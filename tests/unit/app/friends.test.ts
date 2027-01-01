@@ -7,7 +7,7 @@ import { createFriends, WARP_WARNING_KEY, type Friends } from '@/app/friends';
 import { joinLink, joinOf } from '@/app/joinLink';
 import { createNameplates, type PlatesInput } from '@/app/nameplates';
 import { MutableStore } from '@/client/net';
-import type { AxisAction, ButtonAction, CommandResult, PlayerCommands } from '@/core/contracts/controls';
+import type { ButtonAction, CommandResult, PlayerCommands } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type Prompt, type RosterEntry, type TargetRef, type UniverseRules } from '@/core/contracts/net';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
@@ -15,13 +15,13 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { DEFAULT_BINDINGS, type FlightInputFrame } from '@/input';
 import { CONDITIONS } from '@/input/hands';
 import { glassOf, joinScheme } from '@/input/schemes';
 import { createSession } from '@/session';
 import { phoneBoxes } from '@/ui/hud/layouts/boxes';
 import { placeGlass } from '@/ui/touch/place';
 import { fleetTerrain } from '../fleet/flights';
+import { handsSay, shipKeys } from './page';
 
 let defs: DefLibrary;
 let base: SimSnapshot;
@@ -33,7 +33,6 @@ beforeAll(async () => {
 });
 
 const MINUTES = 60 * TICKS_PER_SECOND;
-const NO_AXES: Record<AxisAction, number> = { pitch: 0, yaw: 0, roll: 0, translateX: 0, translateY: 0, translateZ: 0, throttleRate: 0, cameraYaw: 0, cameraPitch: 0, cameraZoom: 0 };
 const own = (s: SimSnapshot): VesselSnapshot => s.vessels.find((v) => v.id === s.activeVesselId)!;
 
 /** Another pilot's ship, `offset` m from the player's and moving at `drift` m/s against it. */
@@ -99,7 +98,7 @@ class Page {
       shared: () => this.shared,
       me: () => 'BOB',
       commands: () => commands,
-      bindings: DEFAULT_BINDINGS,
+      names: shipKeys(defs),
       storage: { getItem: (k) => this.kept[k] ?? null, setItem: (k, v) => void (this.kept[k] = v) },
       notify: (m) => this.notes.push(m),
       inviteLink: (c) => `https://game.example/?join=${c}`,
@@ -127,8 +126,7 @@ class Page {
   /** One frame; returns the actions that go on to the flight's controls. */
   frame(...press: ButtonAction[]): ButtonAction[] {
     this.now += 0.5;
-    const pointer = { x: 0, y: 0, dx: 0, dy: 0, wheel: 0, buttons: 0, pressed: false, released: false, doubleClick: false, overUi: false } as unknown as FlightInputFrame['pointer'];
-    const f = this.friends.input({ axes: NO_AXES, pressed: new Set(press), pointer, ui: new Set() } as unknown as FlightInputFrame, this.snapshot(), this.now);
+    const f = this.friends.input(handsSay(press, {}, 0, 0.5), this.snapshot(), this.now);
     this.friends.update(this.snapshot(), this.now, true);
     return [...f.pressed];
   }

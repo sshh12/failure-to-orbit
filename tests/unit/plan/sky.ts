@@ -1,12 +1,12 @@
 /** Crafts in one island above a body, each flown by the pilot of its goal with nobody at its controls: what a server does, without one. */
 import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import type { CraftId } from '@/core/contracts/ids';
-import type { Capabilities, Goal, GoalRecord, LegOutput, PlanAnswer, PlanState, PlanWorld, SeenCraft } from '@/core/contracts/plan';
-import { stepsOf } from '@/core/controls/bind';
+import type { Capabilities, Goal, GoalRecord, LegOutput, PlanAnswer, PlanState, PlanWorld, SeenCraft, SeenThing } from '@/core/contracts/plan';
+import type { SimEvent } from '@/core/contracts/sim';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
-import { Flyer, type FlyerWish, linkedPort, seen, stateOf } from '@/plan/flyer';
+import { Flyer, type FlyerWish, handsFor, seen, stateOf } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
 import { plan } from '@/plan/plan';
 import { capabilitiesOf, isWith, portsSeen } from '@/plan/state';
@@ -43,8 +43,15 @@ export class Sky {
   readonly pilots: Pilot[] = [];
   /** What the books of a place say to a craft that asks to be entered: null is yes. */
   books: (ask: NonNullable<LegOutput['ask']>) => string | null = () => null;
+  /** What else a pilot sees within so many metres of itself: what it could run into. */
+  about: ((craft: CraftId, reach: number) => Iterable<SeenThing>) | undefined;
+  /** What happened in the island while it ran. */
+  readonly events: SimEvent[] = [];
   /** Ticks its clock is before everybody's, until a pilot goes back to that. */
   ahead = 0;
+  /** Ticks after which a craft hears what its pilot says, as over a slow line. */
+  late = 0;
+  private readonly said: { at: number; hear: () => void }[] = [];
   private seq = 0;
 
   constructor(
@@ -134,9 +141,10 @@ export class Sky {
   /** Until every pilot is through, or for so many seconds. */
   run(seconds: number, each?: () => void): void {
     const end = this.island.tick + seconds * TICKS_PER_SECOND;
-    for (; this.island.tick < end && this.pilots.some((p) => p.end === null); this.island.step()) {
+    for (; this.island.tick < end && this.pilots.some((p) => p.end === null); this.events.push(...this.island.step().events)) {
       if (this.island.tick % 4 !== 0) continue;
       for (const pilot of this.pilots) if (pilot.end === null) this.fly(pilot);
+      while (this.said.length > 0 && this.said[0]!.at <= this.island.tick) this.said.shift()!.hear();
       each?.();
     }
   }
@@ -156,9 +164,9 @@ export class Sky {
     }
     const profile = [...controlProfiles(this.s.defs).values()].find((p) => p.number === station.controls.profile)!;
     const state = this.state(craft);
-    const wishes = flyer.step(seen({ vessel, state, caps: pilot.caps, body: this.s.system.body(this.body), station, profile, ahead: this.ahead / TICKS_PER_SECOND, craft: vessel.crafts.findIndex((c) => c.craftId === craft), others: (id) => this.craft(id) }));
+    const wishes = flyer.step(seen({ vessel, state, caps: pilot.caps, body: this.s.system.body(this.body), station, profile, ahead: this.ahead / TICKS_PER_SECOND, craft: vessel.crafts.findIndex((c) => c.craftId === craft), others: (id) => this.craft(id), ...(this.about && { about: (reach) => this.about!(craft, reach) }) }));
     for (const wish of wishes) {
-      if (wish.kind === 'fly') this.press(vessel, station, profile, record.id, craft, wish.out);
+      if (wish.kind === 'fly') this.said.push({ at: this.island.tick + this.late, hear: () => this.press(vessel, station, profile, record.id, craft, wish.out) });
       else if (wish.kind === 'ask') {
         pilot.asked.push(wish.ask);
         flyer.told(this.books(wish.ask));
@@ -175,24 +183,14 @@ export class Sky {
     if (kind !== undefined && pilot.legs.at(-1) !== kind) pilot.legs.push(kind);
   }
 
-  private press(vessel: Vessel, station: StationRuntime, profile: Profile, goal: string, craft: CraftId, { channels, acts }: LegOutput): void {
+  private press(vessel: Vessel, station: StationRuntime, profile: Profile, goal: string, craft: CraftId, wants: LegOutput): void {
     const { island } = this;
     const by = { station: 0, tick: island.tick, accountId: goal } as const;
-    const values = profile.def.channels.map((c, i) => {
-      const x = channels[c.id];
-      return x === undefined || c.by !== undefined || c.range === 'dir' ? station.controls.values[i]! : stepsOf(c, x);
-    });
-    if (values.some((x, i) => x !== station.controls.values[i])) island.applyInput({ ...by, kind: 'controls', controls: { profile: profile.number, values }, seq: ++this.seq });
-    for (const act of acts) {
-      const action = profile.def.actions.findIndex((a) => a.id === act.action);
-      let { arg } = act;
-      if (act.action === 'undock' && arg.kind === 'part') {
-        const key = linkedPort(vessel, craft, arg.key);
-        if (key === null) continue;
-        arg = { kind: 'part', key };
-      }
+    const { values, presses } = handsFor(wants, vessel, craft, station, profile);
+    if (values !== null) island.applyInput({ ...by, kind: 'controls', controls: { profile: profile.number, values }, seq: ++this.seq });
+    for (const { action, arg } of presses) {
       const done = island.applyInput({ ...by, kind: 'act', action, arg, seq: ++this.seq });
-      if (done.outcome?.ok === false || !done.accepted) this.refused.push(`${act.action}: ${done.reason ?? JSON.stringify(done.outcome)}`);
+      if (done.outcome?.ok === false || !done.accepted) this.refused.push(`${profile.def.actions[action]!.id}: ${done.reason ?? JSON.stringify(done.outcome)}`);
     }
   }
   readonly refused: string[] = [];

@@ -45,7 +45,8 @@ describe.skipIf(!D)('forty craft in a field of rocks', () => {
     };
     const bare = await drawn(BareGround);
     const stony = await drawn(StonyGround);
-    expect(stony.other - bare.other).toBeGreaterThan(20_000);
+    // (Those in the view: what is beside it is not drawn.)
+    expect(stony.other - bare.other).toBeGreaterThan(15_000);
     expect(stony.all).toBeLessThan(MOST_TRIANGLES);
     // (What the rocks take the craft and their pads go without: coarser, not fewer.)
     expect(stony.all - stony.other).toBeLessThan(bare.all - bare.other - 5_000);

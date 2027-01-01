@@ -538,7 +538,6 @@ export const HUD_CSS = /* css */ `
 .hud .help .item .kbd { font-size: 0.9em; }
 .hud .help .item .kbd.glyph { font-size: 1.12em; }
 .hud .help .item .kbd.glyph.punct { font-size: 1.4em; }
-.hud .help .item .kbd.locked { border-color: rgba(255, 187, 77, 0.6); color: #ffe2b0; }
 /* ------------------------------------------------------------- launch guide */
 /* Lower left, under the left column's panels and beside the instrument housing. */
 .hud .guide { position: absolute; left: var(--gap); bottom: var(--gap); width: calc(var(--u) * 40); display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 0.8); }

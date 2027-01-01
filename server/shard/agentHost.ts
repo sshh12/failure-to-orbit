@@ -8,7 +8,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { AccountId, CraftId, GoalId } from '@/core/contracts/ids';
-import type { CraftRef, Errand, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
+import type { CraftRef, Errand, Goal, GoalRecord, PlanAnswer, SeenThing, Task, TimeWish } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking, EnterRequest } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
@@ -17,20 +17,21 @@ import type { StoredUniverse } from '@/core/contracts/universe';
 import { difference } from '@/plan/flyer';
 import { plan as planned } from '@/plan/plan';
 import { craftsOf, isCraftId, settleEntered, settleTask, type Crafts } from '@/plan/refs';
-import { carry, type CraftAt, seenAs, type WorldDeps, worldOf } from '@/plan/universe';
+import { carry, type CraftAt, seenAs, thingAt, type WorldDeps, worldOf } from '@/plan/universe';
 import { utOfTick } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { standsAt } from '@/sim/support/hold';
-import type { Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { findCraft, may } from '@/universe/access';
+import { findCraft, may, thingOf } from '@/universe/access';
 import { readDocument, writeDocument } from '@/universe/documents';
 import type { HostedIsland, UniverseHost } from '@/universe/host';
 import { islandInput, stamp } from '@/universe/islands';
 import { loadsOf } from '@/universe/launch';
+import { hasControls } from '@/universe/kinds';
 import { padsOf } from '@/universe/pads';
 import { openGoal as actFor, sessionOf } from '@/universe/principal';
 import type { ClockRec, Effect, PilotRec, VesselRec } from '@/universe/records';
@@ -106,6 +107,7 @@ const NO_GOAL = 'There is no such goal.';
 const NO_CRAFT = 'There is no such ship.';
 const NOT_YOURS = 'That ship is not yours to send.';
 const NO_CONTROLS = 'Nobody can fly it: it has no controls.';
+const HAS_HANDS = 'Somebody else is at its controls.';
 const NOT_BEGUN = 'It has not begun yet: call it off instead.';
 const HAS_GOAL = 'Another goal has that ship.';
 const OVER = 'That goal is over.';
@@ -318,6 +320,7 @@ export class AgentHost implements Out {
         const at = this.craftAt(id, tick);
         return at && seenAs(carry(system, at, tick));
       },
+      about: (...at) => this.around(...at),
     };
     host.taps.push({ effect: (e: Effect) => this.heard(e) });
   }
@@ -548,8 +551,25 @@ export class AgentHost implements Out {
     const { u } = this.deps;
     const found = findCraft(u, craft);
     if (found === null || found.rec.status === 'tombstone') return NO_CRAFT;
-    if (!found.craft.command) return NO_CONTROLS;
+    if (!hasControls(u, found.craft)) return NO_CONTROLS;
     return may(u, owner, 'engageGoal', found.rec, found.craft) ? null : NOT_YOURS;
+  }
+
+  /**
+   * Somebody else has the controls of a craft that is not this one's own: what is anybody's to take is theirs while they sit there, and for
+   * as long as a lost link may come back. (A goal that flies it already flies on: whoever sits down beside it takes it by hand.)
+   */
+  private isTaken(owner: AccountId, craft: CraftId): boolean {
+    const { u, host } = this.deps;
+    const found = findCraft(u, craft);
+    if (found === null || thingOf(u, found.rec, found.craft).owner === owner) return false;
+    if ([...this.going].some(({ flight, record }) => flight !== null && record.owner === owner && record.craft === craft)) return false;
+    const island = host.islandOfMember(found.rec.id)?.island;
+    return this.aboard(found.rec.id).some((p) => {
+      if (p.accountId === owner || !(hasHands(p) || (p.lostUpMs !== null && this.up - p.lostUpMs < AWAY_MS))) return false;
+      const seat = island?.seatOf(p.principal) ?? null;
+      return seat === null ? p.seatCraft === craft : seat.craftId === craft && seat.profile !== null;
+    });
   }
 
   private newId(owner: AccountId): GoalId {
@@ -577,6 +597,7 @@ export class AgentHost implements Out {
     const craft = idOf(settled);
     const barred = craft === null ? NO_CRAFT : this.no(owner, craft);
     if (barred !== null) return barred;
+    if (this.isTaken(owner, craft!)) return HAS_HANDS;
     // (What the goal that has the craft now has booked is free for this one too: it would take its place.)
     return look(this.of(owner).find((r) => !isOver(r) && shipOf(r) === craft)?.record.id ?? '', () => {
       const at = this.lookAt(craft);
@@ -758,6 +779,28 @@ export class AgentHost implements Out {
     }
   }
 
+  /** The same as what one runs into, and with them whoever is on their feet there. */
+  private *around(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<SeenThing> {
+    const { u } = this.deps;
+    const { system } = u;
+    for (const id of this.about(body, r, tick, reach, but)) {
+      const at = this.craftAt(id, tick);
+      if (at !== null && v3.dist(at.r, r) <= reach + structureOf(at.vessel).boundingRadius) yield thingAt(carry(system, at, tick));
+    }
+    const size = u.rules.person?.size;
+    if (!size) return;
+    const turned = system.orientation(body, utOfTick(tick));
+    const here = quat.rotateInv(turned, r);
+    for (const [id, { doc, island, goneUpMs }] of u.persons) {
+      // (Who sits is in what they sit in; who has gone stands nowhere.)
+      if (doc.mode === 'station' || (goneUpMs !== null && island === null)) continue;
+      const s = u.present?.whereIs(id);
+      if (s?.bodyId !== body || v3.dist(s.p, here) > reach) continue;
+      const p = quat.rotate(turned, s.p);
+      yield { r: p, v: v3.cross(system.spin(body), p), q: quat.normalize(quat.mul(turned, quat.fromTo(v3.unitY(), s.up))), box: { at: [0, size.h / 2, 0], half: [size.r, size.h / 2, size.r] }, person: true };
+    }
+  }
+
   /** What the goal does that flies a craft, or one joined to it. */
   private errand(id: CraftId): Errand | null {
     const rec = findCraft(this.deps.u, id)?.rec;
@@ -822,11 +865,12 @@ export class AgentHost implements Out {
     if (!('craft' in settled)) return refused(noWay('no' in settled ? settled.no : settled.waits));
     const { craft } = settled;
     const { goal: next } = settled.tasks[instead === null ? task : 0]!;
+    if (this.isTaken(record.owner, craft)) return refused(noWay(HAS_HANDS));
     const look = this.lookAt(craft);
     if (look === null) return refused(noWay(LOST));
     /** Until there was a plan much may have happened: what it goes on with is another task by now, or its ship is gone. */
     const late = (): boolean => instead === null && record.task !== task;
-    const barred = (): string | null => this.barred(record.owner, craft);
+    const barred = (): string | null => this.barred(record.owner, craft) ?? (this.isTaken(record.owner, craft) ? HAS_HANDS : null);
     // (A goal that is replaced keeps what it has booked until the new one has its own: `book` takes the place of the last.)
     this.answered(run, askPlan(this.pilot, { by: record.id, books: () => wanted() && !late() && barred() === null, turn: { name: record.id, looks: false } }, look, instead === null && run.flight !== null ? run.flight.goal : next, (e) => this.broke(run, e)), (answer) => {
       if (!wanted()) return;
@@ -1281,15 +1325,11 @@ export class AgentHost implements Out {
       return;
     }
     run.groundSince = null;
+    if (this.isTaken(record.owner, id)) return this.keptOut(run, HAS_HANDS);
     actFor(u, record.id, record.owner);
     const seat = u.attach(record.id, rec.id, null, id);
     host.settle();
-    if (!seat.ok) {
-      run.keptOut ??= this.up;
-      run.lacks = this.up - run.keptOut >= KEPT_OUT_MS;
-      run.again = this.up + SEAT_MS;
-      return this.because(run, `${seat.reason}.`);
-    }
+    if (!seat.ok) return this.keptOut(run, `${seat.reason}.`);
     this.took(run);
     record.tasks = tasks;
     record.craft = id;
@@ -1302,6 +1342,13 @@ export class AgentHost implements Out {
     this.fly(run, fresh ? first : null, 'due');
     this.arm(run);
     this.touch(run);
+  }
+
+  private keptOut(run: Run, why: string): void {
+    run.keptOut ??= this.up;
+    run.lacks = this.up - run.keptOut >= KEPT_OUT_MS;
+    run.again = this.up + SEAT_MS;
+    this.because(run, why);
   }
 
   // ---------------------------------------------------------------------------------------------- at the controls

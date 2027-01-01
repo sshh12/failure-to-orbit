@@ -9,7 +9,7 @@ import type { CommandResult } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
 import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, GoalRecord, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Goal, GoalRecord, LegOutput, Plan, PlanAnswer, PlanState, PlanWorld, SeenThing, TimeWish } from '@/core/contracts/plan';
 import type { LocalSession } from '@/core/contracts/session';
 import type { GoalMessage, GoalsMessage } from '@/core/contracts/wire';
 import { quat } from '@/core/math/quat';
@@ -20,10 +20,10 @@ import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { plan as planned } from '@/plan/plan';
 import { type Crafts, settleEntered, settleTask } from '@/plan/refs';
 import { capabilitiesOf } from '@/plan/state';
-import { type CraftAt, worldOf } from '@/plan/universe';
+import { type CraftAt, thingAt, worldOf } from '@/plan/universe';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import type { Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { comOf } from '@/sim/view/snapshot';
 import { WorldRoster } from '@/sim/world/roster';
@@ -329,7 +329,15 @@ export class PracticeGoals {
   }
 
   private view({ vessel, profile }: Seat, state: PlanState, station: Parameters<typeof seen>[0]['station']): FlyerView {
-    return seen({ vessel, state, caps: this.capabilities(vessel, state), body: this.session.system.body(state.body), station, profile, ahead: 0, others: (id) => this.world.craft(id, state.tick) });
+    return seen({ vessel, state, caps: this.capabilities(vessel, state), body: this.session.system.body(state.body), station, profile, ahead: 0, others: (id) => this.world.craft(id, state.tick), about: (reach) => this.around(vessel, state, reach) });
+  }
+
+  /** (Nobody is on their feet here.) */
+  private *around(own: Vessel, { r, body }: PlanState, reach: number): Iterable<SeenThing> {
+    for (const vessel of this.session.roster) {
+      const at = vessel === own ? null : this.session.view.entry(vessel);
+      if (at?.bodyId === body && v3.dist(at.r, r) <= reach + structureOf(vessel).boundingRadius) yield thingAt({ vessel, r: at.r, v: at.v, q: vessel.q });
+    }
   }
 
   private capabilities(vessel: Vessel, s: PlanState): Capabilities {

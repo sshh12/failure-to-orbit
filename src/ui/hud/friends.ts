@@ -95,7 +95,7 @@ export interface PlatesView {
 
 export interface FriendsHudOptions {
   /** Key labels; null = no key. */
-  keys: { list: string | null; accept: string | null };
+  keys: { list: string | null; accept: string | null; address: string | null };
   /** The rules of time, as the chip explains them. */
   timeRules: readonly string[];
   onList(open: boolean): void;
@@ -251,7 +251,7 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   const phraseTo = new TextSlot('');
   const phraseItems = el('div', 'fr-phrases');
   const drawnPhrases = new Drawn<PhrasesView['items']>(phraseItems, (items) => items.map((p, i) => hudButton([el('span', 'kbd', [p.key]), p.text], 'fr-phrase', '', () => o.onPhrase(i))));
-  const phrases = el('div', 'panel fr-say', [el('div', 'ghead', [el('span', 'gname', ['Say to']), hudButton([el('b', '', [phraseTo.node]), el('span', 'kbd', ['Tab'])], 'fr-to', 'Say it to somebody else', () => o.onPhraseTo())]), phraseItems]);
+  const phrases = el('div', 'panel fr-say', [el('div', 'ghead', [el('span', 'gname', ['Say to']), hudButton([el('b', '', [phraseTo.node]), ...cap(o.keys.address)], 'fr-to', 'Say it to somebody else', () => o.onPhraseTo())]), phraseItems]);
   phrases.dataset['testid'] = 'phrases';
   const phrasesShow = hiddenFlag(phrases);
 

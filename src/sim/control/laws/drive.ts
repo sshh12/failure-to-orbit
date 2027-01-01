@@ -228,13 +228,16 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
   const weight = Math.max(m.felt, LEAST_PULL);
   const to = road === undefined || !(steerBase > 0) ? null : along(road, view, way, ahead, steerBase, pivot, weight);
 
-  let turn = to !== null && !byHand('steer') ? clamp(Math.atan(to.bend * base) / steerMax, -1, 1) : asked('steer');
+  const follows = to !== null && !byHand('steer');
+  let turn = follows ? clamp(Math.atan(to.bend * base) / steerMax, -1, 1) : asked('steer');
   let back = BACKWARDS;
   if (steerBase > 0) {
     // What pushes her aside goes with the square of the speed: this is her speed squared times the tangent of the wheel's angle.
     const bears = SLIP_ANGLE * sideways(view) * weight * Math.abs(base);
     if (base > 0) back = Math.min(back, Math.sqrt((STEERS_LAST * bears) / Math.max(Math.tan(Math.abs(turn) * steerMax), TINY)));
-    turn *= Math.min(1, Math.atan2(ahead * base < 0 ? STEERS_LAST * bears : bears, ahead * ahead + aside * aside) / steerMax);
+    const most = Math.min(1, Math.atan2(ahead * base < 0 ? STEERS_LAST * bears : bears, ahead * ahead + aside * aside) / steerMax);
+    // (A hand has the whole of its stick for what bears; a road is steered for as it lies, or she would drift off it at speed.)
+    turn = follows ? clamp(turn, -most, most) : turn * most;
   }
   const speed = to?.speed ?? (cruise?.kind === 'value' ? cruise.value : null);
   const pedals = speed !== null && pedal === 0 && foot === 0 && !byHand('drive') ? keep(speed, ahead, m, view.dt) : press(pedal, foot, ahead, back, m);

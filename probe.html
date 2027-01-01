@@ -85,8 +85,11 @@
         border-radius: 4px;
       }
       /* Once there is a report, sending it comes first. */
-      #copy:not([hidden]) + button {
+      #send:not([hidden]) ~ button {
         background: #aebccf;
+      }
+      button:disabled {
+        opacity: 0.5;
       }
       textarea {
         flex: 1;
@@ -103,6 +106,7 @@
       }
       #buttons {
         display: flex;
+        flex-wrap: wrap;
         gap: 12px;
       }
     </style>
@@ -117,6 +121,7 @@
       <div id="code" hidden></div>
       <textarea id="report" readonly spellcheck="false" aria-label="Report" hidden></textarea>
       <div id="buttons">
+        <button id="send" type="button" hidden>Send report</button>
         <button id="copy" type="button" hidden>Copy report</button>
         <button id="start" type="button">Start</button>
       </div>
