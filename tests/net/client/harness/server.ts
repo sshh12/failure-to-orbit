@@ -33,7 +33,6 @@ import { MemoryStorage } from '@/universe/memory';
 import { carriedByInput, clockMessageOf, commandResultOf, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/messages';
 import { Universe } from '@/universe/universe';
 import { OutcomeLog, ServerTicks, type ServerTick } from './compare';
-import { goesOn } from './record';
 
 export interface ServerOptions {
   defs: DefLibrary;
@@ -182,7 +181,9 @@ export class InProcessServer implements ServerHost {
    * absence that the server made, shown at that tick or later, are the server's.
    */
   readonly welded: { vesselId: string; tick: number; parts: number }[] = [];
-  readonly ended: { vesselId: string; tick: number; goesOn: boolean }[] = [];
+  readonly ended: { vesselId: string; tick: number }[] = [];
+  /** Who was let go alive by the island it was in, and when last: it goes on elsewhere, and a picture may hold it there. */
+  readonly left = new Map<string, number>();
   /**
    * A WELD THE ISLAND BROKE AGAIN: a member that came into being at a tick at which a body a weld had made lost
    * parts (the body, the new piece, the tick, and how many ticks after that body's last weld). Since
@@ -192,6 +193,7 @@ export class InProcessServer implements ServerHost {
    */
   readonly brokeOff: { fromId: string; vesselId: string; tick: number; afterWeldTicks: number }[] = [];
   private readonly membersOf = new Map<string, Map<string, number>>();
+  private joined = '';
   /** Time requests that reached the universe (every one counts against the account's rate limit). */
   timeRequests = 0;
   /** Lever samples the gateway session let through and the host accepted. */
@@ -277,6 +279,7 @@ export class InProcessServer implements ServerHost {
       // bytes and hash - from the tick it stood at to its own: `queuedSpans`, where a replica's ring may hold it at other ticks.)
       inputTaken: (islandId, input, receipt) => {
         if (!receipt.accepted) return;
+        this.noteJoined(islandId);
         const h = this.host.islands.get(islandId);
         if (!h || !carriedByInput(h.island, input)) return;
         const name = called(input);
@@ -300,6 +303,16 @@ export class InProcessServer implements ServerHost {
         if (island.tick % 4 === 0 || island.tick % 4 === this.pumpResidue.get(islandId)) this.hashes.set(`${islandId}@${island.tick}`, this.ticks.note(island));
         this.notePoses(island);
       },
+      // (Another island was taken in at the tick it stands at, and after it those aboard: whoever is sent the island of that tick is sent it with them.)
+      journal: (islandId, row) => {
+        if (row.kind === 'remove') {
+          const { vesselId, reason } = row.input as { vesselId: string; reason?: string };
+          if (reason === 'left') this.left.set(vesselId, this.host.islands.get(islandId)!.island.tick);
+        }
+        if (row.kind !== 'margins') return;
+        this.joined = `${islandId}@${this.host.islands.get(islandId)?.island.tick}`;
+        this.noteJoined(islandId);
+      },
       // (What a session's stream is offered of the island's outcomes: a tick one of them will still change is not settled, `Bot.compare`.)
       ops: (islandId, ops) => this.outcomes.note(islandId, ops),
       events: (source, events) => {
@@ -313,6 +326,13 @@ export class InProcessServer implements ServerHost {
         }
       },
     });
+  }
+
+  /** An island that has taken in another is noted again at that tick, with all that came. */
+  private noteJoined(islandId: string): void {
+    const island = this.host.islands.get(islandId)?.island;
+    const key = `${islandId}@${island?.tick}`;
+    if (island !== undefined && key === this.joined && this.hashes.has(key)) this.hashes.set(key, this.ticks.note(island));
   }
 
   private notePoses(island: Island): void {
@@ -336,7 +356,7 @@ export class InProcessServer implements ServerHost {
         // (A member that was none before, at a tick at which a welded body lost parts: a weld that was broken again.)
         if (!before.has(id) && broken.length > 0) this.brokeOff.push({ fromId: broken[0]!.id, vesselId: id, tick: island.tick, afterWeldTicks: island.tick - broken[0]!.weldTick });
       }
-      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick, goesOn: goesOn(this.host.u, id) });
+      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick });
       if (this.welded.length > 4096) this.welded.splice(0, 2048);
       if (this.ended.length > 4096) this.ended.splice(0, 2048);
     }

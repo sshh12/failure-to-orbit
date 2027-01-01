@@ -1,5 +1,5 @@
 {
-  "$comment": "Empty and dry. The strut and its tyre share the give of a leg: each spring here is the strut alone. The gear hangs down while its channel is 1, so its drive takes 1 less the control. The rate of a joint with a curve is in the unit of its channel: the gear is in in five seconds. The nozzle is that of an engine of its class, standing, at full dry power: throat 264 square inches, exit 1.32 times that (NASA TM 4538, table 4).",
+  "$comment": "Empty and dry. The strut and its tyre share the give of a leg: each spring here is the strut alone. The main struts are softer than their tyres, held out by their gas, and slow to come out: else the blow of a landing goes into the tyres, which give it all back. The gear hangs down while its channel is 1, so its drive takes 1 less the control. The rate of a joint with a curve is in the unit of its channel: the gear is in in five seconds. The nozzle is that of an engine of its class, standing, at full dry power: throat 264 square inches, exit 1.32 times that (NASA TM 4538, table 4).",
   "name": "Skua",
   "dryMass": 10810,
   "comOffset": [0, 0.15, 0],
@@ -62,8 +62,8 @@
       "lateral": 0.35,
       "bind": { "brake": { "channel": "brake" }, "park": { "channel": "park" } },
       "wheels": [
-        { "id": "main-l.wheel", "on": "main-l.fold", "at": [-1.555, -0.25, -1.8295], "up": [0, 0, 1], "spring": 1813000, "stroke": 0.65, "compress": 135000, "rebound": 135000, "pair": "main-r.wheel", "steer": 0, "drive": false, "brake": 45000, "park": true },
-        { "id": "main-r.wheel", "on": "main-r.fold", "at": [1.555, -0.25, -1.8295], "up": [0, 0, 1], "spring": 1813000, "stroke": 0.65, "compress": 135000, "rebound": 135000, "pair": "main-l.wheel", "steer": 0, "drive": false, "brake": 45000, "park": true }
+        { "id": "main-l.wheel", "on": "main-l.fold", "at": [-1.555, -0.25, -1.8295], "up": [0, 0, 1], "spring": 200000, "preload": 45000, "stroke": 0.65, "compress": 60000, "rebound": 300000, "pair": "main-r.wheel", "steer": 0, "drive": false, "brake": 45000, "park": true },
+        { "id": "main-r.wheel", "on": "main-r.fold", "at": [1.555, -0.25, -1.8295], "up": [0, 0, 1], "spring": 200000, "preload": 45000, "stroke": 0.65, "compress": 60000, "rebound": 300000, "pair": "main-l.wheel", "steer": 0, "drive": false, "brake": 45000, "park": true }
       ]
     },
     { "type": "drive", "id": "gear", "joint": "nose.fold", "rate": 0.22, "soft": 0.4, "bind": { "to": { "channel": "gear", "gain": -1, "offset": 1 } }, "presets": { "in": 0, "down": 1 } },

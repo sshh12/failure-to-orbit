@@ -99,6 +99,8 @@ export interface StationState {
 export interface AssistLaw {
   readonly id: string;
   readonly setPoints: readonly string[];
+  /** Pairs of them that cannot both be kept: the newer ends the older. */
+  readonly either?: readonly (readonly [string, string])[];
   readonly memory: readonly string[];
   /** Levels at which it adds nothing: what is asked there is what the modules get, at once and not from the next control tick. */
   readonly plain?: readonly string[];

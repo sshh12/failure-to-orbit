@@ -214,7 +214,7 @@ describe('what stands on wheels', () => {
     let [lift, pitch, roll] = [0, 0, 0];
     const feet = wheels.map(({ w, tyre }) => {
       const pose = jointPose(form, form.joints.find((j) => j.channel === `${w.id}.travel`)!.id, channels(form.rest), { p: v3.zero(), q: quat.identity() });
-      const force = w.spring * (pose.p.z - w.at[2]);
+      const force = (w.preload ?? 0) + w.spring * (pose.p.z - w.at[2]);
       lift += force;
       pitch += force * (w.at[1] - mp.com.y);
       roll += force * (w.at[0] - mp.com.x);

@@ -65,7 +65,9 @@ export interface WorldServer {
   readonly contactTicks: ReadonlySet<string>;
   /** What the islands did to their pieces (a member that gained parts, a vessel that ceased to be a member), and the hard docks. */
   readonly welded: readonly { vesselId: string; tick: number; parts: number }[];
-  readonly ended: readonly { vesselId: string; tick: number; goesOn: boolean }[];
+  readonly ended: readonly { vesselId: string; tick: number }[];
+  /** Who was let go alive by the island it was in, and at which tick last: it is in the world, and not among `islandParts`. */
+  readonly left: ReadonlyMap<string, number>;
   /** What the server's islands said happened, by the tick it happened at. */
   readonly events: readonly { tick: number; event: SimEvent }[];
   readonly merges: readonly { islandId: string; vesselId: string; tick: number; afterContact: boolean }[];
@@ -259,7 +261,7 @@ export class Bot {
   /** The newest tick of the pilot's island on the server while the pilot had a vessel in it: what the server handed the session reaches that far. */
   private handedThrough = -Infinity;
   /** What the frames drew of the pieces, to be held against the server when it has stood at their tick (`compare`). */
-  private pendingPieces: ({ kind: 'gained'; tick: number; id: string; parts: number } | { kind: 'back'; tick: number; id: string; missed: number[] } | { kind: 'total'; tick: number; islandId: string; parts: number; of: ReadonlyMap<string, number> })[] = [];
+  private pendingPieces: ({ kind: 'gained'; tick: number; id: string; parts: number } | { kind: 'back'; tick: number; id: string; missed: number[] } | { kind: 'total'; tick: number; islandId: string; drawn: ReadonlyMap<string, number> })[] = [];
   nextFrameAt: number;
 
   constructor(
@@ -365,10 +367,8 @@ export class Bot {
     // The pieces on screen (judged against the server's island at this tick in `compare`).
     const tick = snap.time.myTick;
     const parts = new Map<string, number>();
-    let total = 0;
     for (const v of snap.vessels) {
       parts.set(v.id, v.parts.length);
-      total += v.parts.length;
       const span = this.drawnIds.get(v.id);
       if (span) span.last = tick;
       else this.drawnIds.set(v.id, { first: tick, last: tick });
@@ -388,7 +388,7 @@ export class Bot {
       else if (missed.length < 64 && missed[missed.length - 1] !== tick) missed.push(tick);
     }
     this.lastParts = parts;
-    if (s.replica.islandId !== null) this.pendingPieces.push({ kind: 'total', tick, islandId: s.replica.islandId, parts: total, of: parts });
+    if (s.replica.islandId !== null) this.pendingPieces.push({ kind: 'total', tick, islandId: s.replica.islandId, drawn: parts });
     // What was drawn, to be compared when the server has stood at that tick.
     const m = s.memberStates();
     if (m) {
@@ -477,33 +477,33 @@ export class Bot {
         }
       } else {
         const theirs = server.islandParts.get(`${p.islandId}@${p.tick}`);
-        // (A vessel that had left the island by then and goes on as one of its own - a clamp on its pad, a piece out of reach - is drawn as any other near her.)
-        let drew = p.parts;
-        for (const [id, n] of p.of) if (!server.poses.has(`${id}@${p.tick}`) && server.ended.some((e) => e.goesOn && e.vesselId === id && e.tick <= p.tick)) drew -= n;
-        if (theirs !== undefined && drew < theirs) {
+        // (A craft the island has let go alive is in view where it goes on: neither a part too many nor one in place of another.)
+        let parts = 0;
+        for (const [id, n] of p.drawn) if (!(server.left.get(id)! <= p.tick) || server.poses.has(`${id}@${p.tick}`)) parts += n;
+        if (theirs !== undefined && parts < theirs) {
           // Fewer than the server holds at this tick. What its island GAINED within the second before may not have
           // reached the picture when it drew the tick (`PARTS_LATE_TICKS`): the fewest it held in that second counts.
           let least = theirs;
-          for (let t = p.tick - 1; t >= p.tick - PARTS_LATE_TICKS && least > drew; t--) {
+          for (let t = p.tick - 1; t >= p.tick - PARTS_LATE_TICKS && least > parts; t--) {
             const n = server.islandParts.get(`${p.islandId}@${t}`);
             if (n !== undefined && n < least) least = n;
           }
-          if (drew < least) {
+          if (parts < least) {
             this.partsMissing++;
-            note(`the frame of tick ${p.tick} drew ${drew} parts in all, the server's island holds ${theirs} there and held no fewer than ${least} in the second before`);
+            note(`the frame of tick ${p.tick} drew ${parts} parts in all, the server's island holds ${theirs} there and held no fewer than ${least} in the second before`);
           } else this.partsLate++;
-        } else if (theirs !== undefined && drew > theirs) {
+        } else if (theirs !== undefined && parts > theirs) {
           // More than the server holds at this tick. What its island LOST within the second before (a part destroyed,
           // a piece that left) may not have reached the picture when it drew the tick: the most it held in that second counts.
           let most = theirs;
-          for (let t = p.tick - 1; t >= p.tick - PARTS_LATE_TICKS && most < drew; t--) {
+          for (let t = p.tick - 1; t >= p.tick - PARTS_LATE_TICKS && most < parts; t--) {
             const n = server.islandParts.get(`${p.islandId}@${t}`);
             if (n !== undefined && n > most) most = n;
           }
-          const destroyed = drew > most ? server.events.filter((e) => e.event.type === 'partDestroyed' && e.tick <= p.tick && e.tick >= p.tick - PARTS_LATE_TICKS).length : 0;
-          if (drew > Math.max(most, theirs + destroyed)) {
+          const destroyed = parts > most ? server.events.filter((e) => e.event.type === 'partDestroyed' && e.tick <= p.tick && e.tick >= p.tick - PARTS_LATE_TICKS).length : 0;
+          if (parts > Math.max(most, theirs + destroyed)) {
             this.partsDoubled++;
-            note(`the frame of tick ${p.tick} drew ${drew} parts in all, the server's island holds ${theirs} there and held no more than ${most} in the second before, in which ${destroyed} were destroyed`);
+            note(`the frame of tick ${p.tick} drew ${parts} parts in all, the server's island holds ${theirs} there and held no more than ${most} in the second before, in which ${destroyed} were destroyed`);
           }
         }
       }

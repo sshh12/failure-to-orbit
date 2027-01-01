@@ -6,8 +6,9 @@
  * - What was held for one place is not meant for the next: a stick has its new middle under the thumb, a key counts again
  *   after it was let go.
  * - A lever starts where the place says it stands and is only ever moved from there, so it never jumps.
- * - What is sent is the hand's own word. A lever that an assist or a plan moves is not sent back: that would be a message in
- *   every tick, and would read as a hand that takes it.
+ * - What is sent is the hand's own word. A lever that a plan moves is not sent back: that would be a message in every tick,
+ *   and would read as a hand that takes it. Where an assist has put one is said: pushed from there to where the hand had it
+ *   before, it would have moved nothing.
  */
 import type { ActionArg, ActionDef, ChannelDef, ControlProfile, Driver, PadAxis } from '@/core/contracts/control';
 import type { PointerState } from '@/core/contracts/controls';
@@ -172,6 +173,8 @@ interface Channel {
   driver: Driver;
   way: number;
   taken: boolean;
+  /** An assist has put it elsewhere than the hand left it. */
+  led: boolean;
   /** When a key last moved it. */
   keyedAt: number;
 }
@@ -203,6 +206,7 @@ const newChannel = (def: ChannelDef, group: number, value: number, over: Partial
   driver: 'hand',
   way: 0,
   taken: false,
+  led: false,
   keyedAt: -Infinity,
   ...over,
 });
@@ -478,7 +482,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       c.keyedAt = now;
     }
     // (Under an assist it often still stands where the hand left it: then a push only goes on.)
-    if (d === 'keys' || Math.abs(c.way) >= LEVER_EDGE || (c.driver === 'assist' && steps(c) === c.sent)) take(c);
+    if (d === 'keys' || Math.abs(c.way) >= LEVER_EDGE || (c.driver === 'assist' && !c.led)) take(c);
     const least = c.def.range === 'signed' ? -1 : 0;
     const way = Math.sign(by);
     c.movedAt = now;
@@ -536,7 +540,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
     } else if (c.driver === 'hand' || c.way !== 0) c.movedAt = now;
   };
 
-  /** Whose the levers are. One that is not the hand's stands, for the next push, where its driver has put it; what is sent does not follow. */
+  /** Whose the levers are. One that is not the hand's stands, for the next push, where its driver has put it; what is sent follows an assist, and no plan. */
   const settle = (): void => {
     channels.forEach((c, i) => {
       if (c.def.rest !== 'latched' || c.def.by) return;
@@ -557,8 +561,10 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         c.way = 0;
         c.taken = false;
       }
+      if (driver === 'hand' || c.taken) c.led = false;
+      else if (driver === 'assist' && free && steps(c) !== c.sent) c.led = true;
       // A plan that is over leaves the lever where it has put it.
-      if (driver === 'hand' || c.taken || (was === 'plan' && driver !== 'plan')) c.sent = steps(c);
+      if (driver === 'hand' || c.taken || (was === 'plan' && driver !== 'plan') || (driver === 'assist' && free)) c.sent = steps(c);
     });
   };
 

@@ -73,10 +73,10 @@ export function nextEvent(island: IslandImpl): IslandEvent | null {
 /**
  * The tick this island must not pass before it is merged with another; null = none. A REPLICA THAT HAS COME TO IT GOES ON:
  * it runs ahead of its server, so it always comes to the merge before the word of it, flies on as if alone, and takes the
- * other island's vessels in where the server says they came.
+ * other island's vessels in where the server says they came. So does its look ahead (`Island.onward`).
  */
 export function mergeBound(island: IslandImpl): number | null {
-  return island.mergeTick !== null && island.mode === 'predict' && island.tick >= island.mergeTick ? null : island.mergeTick;
+  return island.mergeTick !== null && (island.mode === 'predict' || island.onward) && island.tick >= island.mergeTick ? null : island.mergeTick;
 }
 
 export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {

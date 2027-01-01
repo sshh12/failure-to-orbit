@@ -25,8 +25,6 @@ const CLIMBS_AT = 12 * DEG;
 /** Of the speed at which they do: what is fired for, and the least that is fired. */
 const WITH_ROOM = 1.15;
 const LEAST = 1.05;
-/** Nobody may be this near the track ahead, m. */
-const CLEAR = 3;
 /** Fast enough for the air to be felt, slow enough for it not to be pressed together, m/s, and the speed of sound there. */
 const TRIED_AT = 70;
 const SOUND = 340;
@@ -86,6 +84,9 @@ export function flyingSpeed(v: Vessel, gravity: number, density: number, ut: num
 const heldOf = (ctx: ActionContext, bar: Bar): DeviceHit | undefined =>
   ctx.devices('catapult', placeOf(ctx.vessel, bar), NEARLY).find((d) => d.module === bar.state.catapult && partKey(d.key.craft, d.key.part) === bar.state.engaged);
 
+/** Half the breadth of a craft at the most, m. */
+const halfOf = (v: Vessel): number => Math.max(...v.parts.map((p) => Math.hypot(p.pos.x, p.pos.z) + p.def.bounds.radius));
+
 /** The shot for the craft on the catapult; or why it is not fired. */
 function shotOf(ctx: ActionContext, bar: Bar): { on: DeviceHit; vEnd: number } | string {
   const { vessel: v } = ctx;
@@ -94,7 +95,9 @@ function shotOf(ctx: ActionContext, bar: Bar): { on: DeviceHit; vEnd: number } |
   if (state.phase === 'off') return 'Hook up to a catapult first';
   const on = heldOf(ctx, bar);
   if (on === undefined) return 'No catapult here';
-  if (ctx.someoneNear(placeOf(v, bar), on.b, CLEAR)) return 'Somebody is on the track';
+  // (From where the craft is and not from its bar: the wings come from behind.)
+  const met = ctx.inTheWay(on.key, v.r, on.b, quat.rotate(v.q, partDir(bar.p, [0, 0, 1])), halfOf(v));
+  if (met !== null) return met === 'somebody' ? 'Somebody is on the track' : 'Something stands on the track';
   const def = on.def as CatapultModuleDef;
   const { way, length } = trackOf(on);
   const most = mostSpeed(def, length, v.mp.mass);

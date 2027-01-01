@@ -678,7 +678,7 @@ function buttonFor({ actions }: Profile['def'], p: SetPoint): { action: string; 
   const gone = p.kind === 'value' && Number.isNaN(p.value);
   const button = actions.find((a) => a.params?.['set'] === p.id && (gone ? a.does === 'setPoint' || a.optional === true : a.does === PUTS[p.kind]));
   if (button === undefined || p.kind === 'dir') return null;
-  if (p.kind === 'value') return { action: button.id, arg: button.does === 'setPoint' ? { kind: 'number', value: p.value } : { kind: 'none' } };
+  if (p.kind === 'value') return { action: button.id, arg: gone ? { kind: 'none' } : { kind: 'number', value: p.value } };
   return { action: button.id, arg: { kind: 'path', frame: p.frame, points: p.points, speeds: p.speeds } };
 }
 

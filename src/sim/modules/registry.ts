@@ -187,6 +187,32 @@ export function channelsOf(p: PartRuntime, tick = Infinity): PartChannels | null
   return { names, values };
 }
 
+/** By joint the modules that say where it stands, itself or one that it hangs from. */
+const MOVERS = new WeakMap<PartDef, Map<string, readonly number[]>>();
+
+function moversOf(def: PartDef, joint: string): readonly number[] {
+  let known = MOVERS.get(def);
+  if (known === undefined) MOVERS.set(def, (known = new Map()));
+  let list = known.get(joint);
+  if (list === undefined) {
+    const joints = def.form?.joints ?? [];
+    const chain = new Set<string>();
+    for (let j = joints.find((x) => x.id === joint); j !== undefined; j = joints.find((x) => x.id === j!.parent)) chain.add(j.channel);
+    list = def.modules.flatMap((m, i) => ((kindOf(m.type).channels?.(m, def.form ?? null) ?? []).some((c) => chain.has(c.name)) ? [i] : []));
+    known.set(joint, list);
+  }
+  return list;
+}
+
+/** As `channelsOf`, for who looks at one joint alone: a ship has dozens of others, and is asked at every sub-step of whoever stands on her. Only its own channels and those of what it hangs from are to be read. */
+export function channelsOfJoint(p: PartRuntime, joint: string, tick: number): PartChannels | null {
+  const { names, firstChannel } = tablesOf(p.def);
+  if (names.length === 0) return null;
+  const values = new Float64Array(names.length);
+  for (const m of moversOf(p.def, joint)) kindOf(p.modules[m]!.type).publish?.(p.def.modules[m], p.modules[m], values, firstChannel[m]!, tick, p.def.form ?? null);
+  return { names, values };
+}
+
 // --------------------------------------------------------------------------------- the vessel put together
 
 const fitted = (p: PartRuntime, part: number, mod: number): Fitted<unknown, unknown, unknown> => ({ p, part, mod, def: p.def.modules[mod]!, state: p.modules[mod]!, rt: p.rt[mod]! });

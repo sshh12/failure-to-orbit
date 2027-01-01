@@ -16,9 +16,6 @@ import { carriedByInput } from '@/universe/messages';
 import { OutcomeLog, ServerTicks } from './compare';
 import type { ServerPose } from './server';
 
-/** A vessel that is no member of an island any more is one of its own, not destroyed nor welded into another. */
-export const goesOn = (u: UniverseHost['u'], id: string): boolean => (u.vessels.get(id)?.status ?? 'tombstone') !== 'tombstone';
-
 export class IslandRecord {
   readonly hashes = new Map<string, string>();
   readonly poses = new Map<string, ServerPose>();
@@ -30,7 +27,8 @@ export class IslandRecord {
   readonly islandParts = new Map<string, number>();
   readonly contactTicks = new Set<string>();
   readonly welded: { vesselId: string; tick: number; parts: number }[] = [];
-  readonly ended: { vesselId: string; tick: number; goesOn: boolean }[] = [];
+  readonly ended: { vesselId: string; tick: number }[] = [];
+  readonly left = new Map<string, number>();
   readonly merges: { islandId: string; vesselId: string; tick: number; afterContact: boolean }[] = [];
   readonly events: { tick: number; event: SimEvent }[] = [];
   /** The inputs the islands took of a kind the operation carries, in the call and queued. */
@@ -38,12 +36,14 @@ export class IslandRecord {
   /** The tick each island stood at when it took an input, by `<islandId>|<account>|<sequence>|<stamp>` (the rig's check of the wire's rule). */
   readonly takenAt = new Map<string, number>();
   private readonly membersOf = new Map<string, Map<string, number>>();
+  private joined = '';
 
   /** Kept from `host`'s taps from now on (`carries`: the host's stream carries the island's inputs, as the shard's does). */
   constructor(private readonly host: UniverseHost, carries: boolean) {
     host.taps.push({
       inputTaken: (islandId, input, receipt) => {
         if (!receipt.accepted) return;
+        this.noteJoined(islandId);
         const h = host.islands.get(islandId);
         if (!h) return;
         // (Where the island stood when it took the input: the rig's check of the route a carried input states.)
@@ -62,6 +62,16 @@ export class IslandRecord {
         this.hashes.set(`${islandId}@${h.island.tick}`, this.ticks.note(h.island));
         this.notePoses(h.island);
       },
+      // (Another island was taken in at the tick it stands at, and after it those aboard: whoever is sent the island of that tick is sent it with them.)
+      journal: (islandId, row) => {
+        if (row.kind === 'remove') {
+          const { vesselId, reason } = row.input as { vesselId: string; reason?: string };
+          if (reason === 'left') this.left.set(vesselId, host.islands.get(islandId)!.island.tick);
+        }
+        if (row.kind !== 'margins') return;
+        this.joined = `${islandId}@${host.islands.get(islandId)?.island.tick}`;
+        this.noteJoined(islandId);
+      },
       ops: (islandId, ops) => this.outcomes.note(islandId, ops),
       events: (source, events) => {
         for (const event of events) {
@@ -77,6 +87,13 @@ export class IslandRecord {
     });
   }
 
+  /** An island that has taken in another is noted again at that tick, with all that came. */
+  private noteJoined(islandId: string): void {
+    const island = this.host.islands.get(islandId)?.island;
+    const key = `${islandId}@${island?.tick}`;
+    if (island !== undefined && key === this.joined && this.hashes.has(key)) this.hashes.set(key, this.ticks.note(island));
+  }
+
   /** `InProcessServer.notePoses`, rule for rule. */
   private notePoses(island: Island): void {
     let parts = 0;
@@ -85,7 +102,7 @@ export class IslandRecord {
     for (const m of island.members) now.set(m.vessel.id, m.vessel.parts.length);
     if (before) {
       for (const [id, n] of now) if ((before.get(id) ?? n) < n) this.welded.push({ vesselId: id, tick: island.tick, parts: n });
-      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick, goesOn: goesOn(this.host.u, id) });
+      for (const id of before.keys()) if (!now.has(id)) this.ended.push({ vesselId: id, tick: island.tick });
       if (this.welded.length > 4096) this.welded.splice(0, 2048);
       if (this.ended.length > 4096) this.ended.splice(0, 2048);
     }
