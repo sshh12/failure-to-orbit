@@ -6,8 +6,10 @@ import { homeBodyId } from '@/core/defs/home';
 import { loadDefs } from '@/core/defs/loader';
 import { mat3, quat, v3 } from '@/core/math';
 import { airglowTop } from '@/render/atmosphere/airglow';
-import { advanceCloudClock, channelStd, cloudMotion, cloudShadowAxes, downsampleVolume, equalise } from '@/render/atmosphere/clouds';
-import { CLOUD_PARAM_KEYS, resolveCloudParams } from '@/render/atmosphere/params';
+import { ringDue, ringRects } from '@/render/atmosphere/cloudField';
+import { cloudClock, cloudMotion, cloudShadowAxes } from '@/render/atmosphere/clouds';
+import { channelStd, downsampleVolume, equalise } from '@/render/atmosphere/noiseVolume';
+import { CLOUD_PARAM_KEYS, resolveCloudParams, lowCeiling } from '@/render/atmosphere/params';
 import { distanceToTop, hitsGround, luminanceOf, mediumAt, multiScatter, opticalDepth, referenceAtmosphere, skyRadiance, transmittanceToTop } from '@/render/atmosphere/reference';
 import { atmosphereLayers, FINE_TILE_SIZE, fitsFineTile, scissorOf, selectMarchBodies, sphereScreenBounds, type ViewFrustum } from '@/render/atmosphere/select';
 import { ATMO_UNIFORM_BYTES, ATMO_UNIFORM_WGSL, AtmoUniforms } from '@/render/atmosphere/uniforms';
@@ -40,7 +42,7 @@ describe('atmosphere and cloud definitions of the shipped bodies', () => {
       const r = resolveCloudParams(b.render.clouds);
       expect(r.problems, b.id).toEqual([]);
       expect(r.params.topAltitude).toBeLessThan(b.render.atmosphere!.topAltitude);
-      expect(r.params.bottomAltitude + r.params.lowThicknessM * 1.2).toBeLessThan(r.params.topAltitude);
+      expect(lowCeiling(r.params), `${b.id}: its low clouds fit into the shell`).toBeLessThan(r.params.topAltitude);
       // The data file states every tunable explicitly (no silent defaults in shipped content).
       for (const key of CLOUD_PARAM_KEYS) expect(b.render.clouds.params, `${b.id}.clouds.params.${key}`).toHaveProperty(key);
     }
@@ -65,8 +67,10 @@ describe('atmosphere and cloud definitions of the shipped bodies', () => {
     expect(r.problems).toHaveLength(5);
     for (const key of ['lowThicknessM', 'topReliefM', 'lowEdgeSoftness', 'stepMaxM', 'phaseG1'] as const) {
       expect(r.problems.join(' '), key).toContain(`"${key}"`);
-      expect(r.params[key], key).toBe(defaults.params[key]);
+      if (key !== 'stepMaxM') expect(r.params[key], key).toBe(defaults.params[key]);
     }
+    // (Or by what of the default fits: the longest step is no shorter than the shortest.)
+    expect(r.params.stepMaxM).toBe(900);
     // Values inside the range pass untouched.
     const ok = resolveCloudParams({ ...shell, params: { lowThicknessM: 600, topReliefM: 0, lowEdgeSoftness: 0.6, detailErosion: 0.45 } });
     expect(ok.problems).toEqual([]);
@@ -89,12 +93,6 @@ describe('atmosphere and cloud definitions of the shipped bodies', () => {
     // The threshold is a fifth of the shell's depth.
     expect(fitsFineTile([0, 0, 300, 300], 20_001, 100_000)).toBe(true);
     expect(fitsFineTile([0, 0, 300, 300], 19_999, 100_000)).toBe(false);
-  });
-
-  it('the cloud clock follows simulation time, rate-limited and never backwards', () => {
-    expect(advanceCloudClock(10, 100, 101, 1 / 60, 4)).toBeCloseTo(10 + 4 / 60, 9);
-    expect(advanceCloudClock(10, 100, 99, 1 / 60, 4)).toBe(10);
-    expect(advanceCloudClock(0, null, 123, 1 / 60, 4)).toBe(123);
   });
 
   it('atmosphere bodies are physically sensible', () => {
@@ -253,24 +251,67 @@ describe('body selection', () => {
 });
 
 describe('cloud clock', () => {
-  it('follows simulation time at 1x, is rate-limited under time warp, never runs backwards', () => {
-    // First frame: the clock starts at the simulation time.
-    expect(advanceCloudClock(0, null, 5000, 1 / 60, 4)).toBe(5000);
-    // Real time: one frame of simulation time.
-    expect(advanceCloudClock(5000, 5000, 5000 + 1 / 60, 1 / 60, 4)).toBeCloseTo(5000 + 1 / 60, 9);
-    // Warp x1000: 16.7 s of simulation in one frame, the clouds get 4 frames' worth.
-    expect(advanceCloudClock(5000, 5000, 5000 + 1000 / 60, 1 / 60, 4)).toBeCloseTo(5000 + 4 / 60, 9);
-    // A minute of warp x100000 moves the weather by four minutes, not by ten weeks.
-    let t = 0;
-    let ut = 0;
-    for (let i = 0; i < 3600; i++) {
-      t = advanceCloudClock(t, ut, ut + 100000 / 60, 1 / 60, 4);
-      ut += 100000 / 60;
+  it('shows everyone the clouds of the same moment, however they came to it', () => {
+    // One joins, one has watched for a minute at 1x, one comes out of a time warp, one goes back to an earlier moment.
+    expect(cloudClock(0, null, 5000, 1 / 60, 12, 1)).toBe(5000);
+    let watched = cloudClock(0, null, 4940, 1 / 60, 12, 1);
+    for (let i = 1; i <= 3600; i++) watched = cloudClock(watched, 4940 + (i - 1) / 60, 4940 + i / 60, 1 / 60, 12, 1);
+    expect(watched).toBe(5000);
+    expect(cloudClock(77, 5000 - 1 / 60, 5000, 1 / 60, 12, 1)).toBe(5000);
+    expect(cloudClock(9000, 9000, 5000, 1 / 60, 12, 1)).toBe(5000);
+  });
+  it('holds the clouds of the beginning while time runs too fast to follow, and lets them run at a slow warp', () => {
+    let shown = 5000;
+    let ut = 5000;
+    for (let i = 0; i < 600; i++) shown = cloudClock(shown, ut, (ut += i % 7 ? 1000 / 60 : 0), 1 / 60, 12, 1000);   // (now and then its clock stands)
+    expect(shown).toBe(5000);
+    expect(cloudClock(5000, 5000, 5000 + 4 / 60, 1 / 60, 12, 4)).toBe(5000 + 4 / 60);
+    // A page that hung for two seconds while the server's clock ran on is right again a frame later.
+    const held = cloudClock(5000, 5000, 5002, 0.1, 12, 1);
+    expect(cloudClock(held, 5002, 5002 + 1 / 60, 1 / 60, 12, 1)).toBe(5002 + 1 / 60);
+  });
+});
+
+describe('the rings round the eye', () => {
+  it('hold, wherever the eye has flown, what belongs to each place: no strip of an earlier one is left', () => {
+    const size = 64;
+    const held = new Map<string, string>();
+    const at = (x: number, y: number): string => `${((x % size) + size) % size},${((y % size) + size) % size}`;
+    const path = [[0, 0], [8, 0], [8, 8], [-16, 24], [-16, 24], [40, -32], [400, 0], [392, 8], [-8, -8]] as const;
+    let from: { x: number; y: number } | null = null;
+    for (const [x, y] of path) {
+      const to = { x, y };
+      const place = (v: number, c: number): number => c - size / 2 + (((v - (c - size / 2)) % size) + size) % size;
+      let drawn = 0;
+      for (const [rx, ry, w, h] of ringRects(size, from, to, -1)) {
+        expect(rx >= 0 && ry >= 0 && rx + w <= size && ry + h <= size && w > 0 && h > 0).toBe(true);
+        for (let i = rx; i < rx + w; i++) for (let j = ry; j < ry + h; j++) held.set(`${i},${j}`, `${place(i, x)},${place(j, y)}`);
+        drawn += w * h;
+      }
+      if (from && from.x === x && from.y === y) expect(drawn).toBe(0);
+      for (let i = x - size / 2; i < x + size / 2; i++) for (let j = y - size / 2; j < y + size / 2; j++) expect(held.get(at(i, j))).toBe(`${i},${j}`);
+      from = to;
     }
-    expect(t).toBeCloseTo(240, 6);
-    // Paused, or a jump back in time (quickload): the clouds stand still.
-    expect(advanceCloudClock(77, 5000, 5000, 1 / 60, 4)).toBe(77);
-    expect(advanceCloudClock(77, 5000, 100, 1 / 60, 4)).toBe(77);
+  });
+  it('are all drawn anew within nine seconds where the eye stands still, for the weather moves over them', () => {
+    for (const [first, last] of [[0, 4], [0, 0], [3, 6], [5, 6]] as const) {
+      const seen = new Map<number, Map<number, number>>();
+      const wait = new Map<number, number>();
+      for (let turn = 1; turn <= 1600; turn++) {
+        const { ring, band } = ringDue(turn, first, last);
+        for (const [, y, w, h] of ringRects(64, { x: 0, y: 0 }, { x: 0, y: 0 }, band)) {
+          expect(w).toBe(64);
+          const rows = seen.get(ring) ?? new Map<number, number>();
+          seen.set(ring, rows);
+          for (let j = y; j < y + h; j++) {
+            wait.set(ring, Math.max(wait.get(ring) ?? 0, turn - (rows.get(j) ?? 0)));
+            rows.set(j, turn);
+          }
+        }
+      }
+      for (let ring = first; ring <= last; ring++) expect(seen.get(ring)?.size).toBe(64);
+      expect(2 * Math.max(...wait.values())).toBeLessThanOrEqual(540);   // (a turn is two frames)
+    }
   });
 });
 

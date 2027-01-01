@@ -7,8 +7,8 @@
  * Frame:
  *   prepare              pick the atmosphere bodies in range and the cloud body, fill the uniform block,
  *                        place the cloud shadow maps (coreOf(ctx).setCloudShadowParams), publish resources
- *   compute              cloud noise (once), cloud shadow map refresh, static tables when stale,
- *                        sky-view table and aerial-perspective volume
+ *   compute              the field of the low clouds round the eye, cloud shadow map refresh, static tables when
+ *                        stale, sky-view table and aerial-perspective volume
  *   compositeAtmosphere  cloud march + temporal resolve, half-resolution atmosphere march, one blend into HDR
  */
 import type { BodyDef } from '@/core/contracts/defs';
@@ -93,10 +93,8 @@ export interface AtmosphereFeature extends RenderFeature, TemporalFeature {
    * Start everything that is refined over frames again (the core calls it at every restart of the temporal
    * sequences: frame-exact captures): the clouds' radiance and geometry history, the
    * cloud shadow map (marched whole in the next frame, with its extent and axes chosen from the scene as on
-   * a fresh page), the light-change detection, the cloud clock (set to 0, where it stands when the clouds of
-   * a freshly loaded page first draw: the clock counts simulation time from there, so on a page that has run
-   * it holds how long, which is not the scene's). The frames after it depend on the scene and on their count
-   * alone. Starts no work: `isIdle()` is what it was.
+   * a fresh page), the field of the low clouds, the light-change detection. The frames after it depend on the
+   * scene and on their count alone. Starts no work: `isIdle()` is what it was.
    */
   resetTemporal(): void;
   /** Progress of the one-off work (tables, cloud noise, coverage maps). Does not change `isIdle()`. */
@@ -254,6 +252,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
         ...marchTargets.map((t, binding) => ({ binding, resource: t.view })),
         { binding: 4, resource: ctx.resources.get('scene.depthHalf') },
         { binding: 5, resource: ctx.resources.get('scene.depth') },
+        { binding: 6, resource: { buffer: uniformBuffer } },
       ],
     });
     marchFineGroup = device.createBindGroup({
@@ -336,7 +335,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
       });
       compositeLayout = device.createBindGroupLayout({
         label: `${id}.composite`,
-        entries: [tex(0), tex(1), tex(2, 'unfilterable-float'), tex(3, 'unfilterable-float'), tex(4, 'unfilterable-float'), tex(5, 'depth')],
+        entries: [tex(0), tex(1), tex(2, 'unfilterable-float'), tex(3, 'unfilterable-float'), tex(4, 'unfilterable-float'), tex(5, 'depth'), { binding: 6, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }],
       });
       marchPipeline = addFullscreenPipeline(pipes.add, c, {
         label: `${id}.march`,
@@ -622,7 +621,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
     },
 
     resetTemporal() {
-      clouds?.resetTemporal(0);
+      clouds?.resetTemporal();
     },
 
     status() {

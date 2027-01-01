@@ -7,6 +7,7 @@
  */
 import { AERIAL_SIZE, MULTISCATTER_LUT_SIZE, SKY_IRRADIANCE_LUT_SIZE, SKY_VIEW_LUT_SIZE, TRANSMITTANCE_LUT_SIZE } from '../math';
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
+import { CLOUD_FAR_LIGHT_WGSL } from './march';
 
 const HEADER = /* wgsl */ `
 #include "atmosphere_model"
@@ -209,6 +210,45 @@ ${HEADER}
 @group(1) @binding(4) var atmoCoverageTex: texture_2d<f32>;
 @group(1) @binding(5) var irradianceLut: texture_2d_array<f32>;
 
+${CLOUD_FAR_LIGHT_WGSL}
+struct SkyPath {
+  near: vec3f,   // luminance (cd / m^2) scattered in on the way to the distance 'split'
+  far: vec3f,    // ... and beyond it
+  T: vec3f,      // transmittance
+}
+/// In-scatter and transmittance of body 'bi' along the whole path of 'ray' with n samples placed by the importance
+/// distribution, each at the middle of its stratum. 'passed' = what the clouds leave of the sun's light under them.
+fn skyIntegrate(bi: u32, layer: i32, d: vec3f, ray: AtmoRay, n: i32, passed: f32, split: f32) -> SkyPath {
+  var path = SkyPath(vec3f(0.0), vec3f(0.0), vec3f(1.0));
+  if (ray.len <= 0.0) { return path; }
+  let cosSun = dot(d, frame.bodies[bi].sunDir.xyz);
+  let phase = vec2f(atmoPhaseR(cosSun), atmoPhaseM(cosSun, frame.bodies[bi].mie.w));
+  var cdf = atmoBuildCdf(bi, ray, 0.0, ray.len);
+  let othersA = atmoOtherVisibility(d * ray.t0, frame.bodies[bi].sunDir.xyz, bi);
+  let othersB = atmoOtherVisibility(d * (ray.t0 + ray.len), frame.bodies[bi].sunDir.xyz, bi);
+  var sPrev = 0.0;
+  var k = 0;   // knot interval in which the current stratum begins
+  for (var i = 0; i < n; i++) {
+    let sm = atmoInvCdf(&cdf, (f32(i) + 0.5) / f32(n), k);
+    var sNext = ray.len;
+    if (i < n - 1) {
+      k = atmoCdfInterval(&cdf, f32(i + 1) / f32(n), k);
+      sNext = atmoCdfAt(&cdf, f32(i + 1) / f32(n), k);
+    }
+    let o = atmoSampleAt(transLut, msLut, bi, layer, d, ray, sm, phase, mix(othersA, othersB, sm / ray.len));
+    let dt = sNext - sPrev;
+    // (Up to the altitude where the march's air leaves the clouds behind.)
+    let under = saturate((atmo.far.x - frame.bodies[bi].center.w - atmoRayAltitude(ray, sm)) / 600.0);
+    let light = path.T * atmoCloudedSource(o.direct, o.multi, mix(1.0, passed, under)) * atmoSegment(o.ext, dt);
+    let before = saturate((split - sPrev) / max(dt, 1e-3));
+    path.near += light * before;
+    path.far += light * (1.0 - before);
+    path.T *= exp(-o.ext * dt);
+    sPrev = sNext;
+  }
+  return path;
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= ${SKY_VIEW_LUT_SIZE[0]}u || id.y >= ${SKY_VIEW_LUT_SIZE[1]}u) { return; }
@@ -226,39 +266,52 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   e = normalize(e);
   let nrm = cross(up, e);
   let d = normalize(cos(l) * (cos(az) * e + sin(az) * nrm) + sin(l) * up);
-  let path = atmoIntegrate(transLut, msLut, bi, layer, d, atmoRay(bi, d), i32(atmo.steps.z));
-  var L = path.L;
-  var a = dot(path.T, vec3f(1.0 / 3.0));
   let h0 = frame.bodies[bi].sunDir.w;
   let mu = dot(d, up);
-  if (atmo.bodies.z == i32(bi) && atmo.cloudShell.x > 0.0 && h0 < atmo.cloudShell.z && mu > 0.0) {
+  var passed = 1.0;
+  // A cloud base on the way: how far it is, how much of the way ends there, its luminance here.
+  var split = 1.0e30;
+  var share = 0.0;
+  var base = vec3f(0.0);
+  let deck = h0 - (atmo.far.x - frame.bodies[bi].center.w);   // how far the eye is above the altitude up to which clouds shade the air
+  let enter = atmoRaySphere(frame.bodies[bi].cameraUp.w, deck, mu, atmo.far.x);
+  if (atmo.bodies.z == i32(bi) && (deck < 0.0 || (mu < 0.0 && enter.y > enter.x))) {
     let rb = frame.bodies[bi].center.w;
-    let tc = atmoRaySphere(frame.bodies[bi].cameraUp.w, h0 - atmo.cloudShell.z, mu, atmo.cloudShell.x).y;
-    if (tc > 0.0) {
-      let pos = d * tc;
-      let upC = normalize(pos - frame.bodies[bi].center.xyz);
-      let dfix = normalize(rootToFixed(bi, pos - frame.bodies[bi].center.xyz));
-      let lon = atan2(dfix.y, dfix.x) + atmo.noiseRot.z;
-      let uvC = vec2f(lon / TWO_PI + 0.5, clamp(acos(clamp(dfix.z, -1.0, 1.0)) / PI, 0.0005, 0.9995));
-      // (One texel of the table is about three degrees: the map is read at that size.)
-      let texel = TWO_PI * rb / atmo.noiseRot.w;
-      let c = textureSampleLevel(atmoCoverageTex, linearRepeat, uvC, log2(max(0.05 * tc / texel, 1.0))).r;
-      // The low layer's cover as the density model has it on average (fair-weather fields included).
-      let cover = saturate(c * atmo.cloudLow.w + atmo.cloudLow2.x * 0.375 * (1.0 - smoothstep(0.0, 0.3, c)));
-      let share = 1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, upC), 0.2));
-      // A cloud base: what the column passes of the sun's light, and half the sky's from its sides.
-      let muS = dot(upC, sunDir);
+    let below = h0 < atmo.cloudShell.z;
+    // (On a way down the clouds are those that its mirror image upwards would meet: they shade the air below. From within the layer, those overhead;
+    // from above it, those that the ray comes through.)
+    var tc = max(enter.x, 0.0);
+    var pos = d * tc;
+    if (deck < 0.0) {
+      tc = select(0.0, max(atmoRaySphere(frame.bodies[bi].cameraUp.w, h0 - atmo.cloudShell.z, abs(mu), atmo.cloudShell.x).y, 0.0), below);
+      pos = (d - 2.0 * min(mu, 0.0) * up) * tc;
+    }
+    let upC = normalize(pos - frame.bodies[bi].center.xyz);
+    let dfix = normalize(rootToFixed(bi, pos - frame.bodies[bi].center.xyz));
+    let lon = atan2(dfix.y, dfix.x);
+    let uvC = vec2f(lon / TWO_PI + 0.5, clamp(acos(clamp(dfix.z, -1.0, 1.0)) / PI, 0.0005, 0.9995));
+    // (One texel of the table is about three degrees: the map is read at that size.)
+    let texel = TWO_PI * rb / atmo.noiseRot.w;
+    let c = textureSampleLevel(atmoCoverageTex, linearRepeat, uvC, log2(max(0.05 * tc / texel, 1.0))).r;
+    // The low layer's cover as the density model has it on average (fair-weather fields included).
+    let cover = atmoCloudCover(c);
+    let muS = dot(upC, sunDir);
+    passed = atmoCloudFarLight(cover, max(muS, 0.05)).y;
+    if (below && mu > 0.0) {
+      split = tc;
+      share = 1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, upC), 0.2));
+      // What the column passes of the sun's light, and half the sky's from its sides.
       let tau = atmo.cloudLow.y * 0.6 * atmo.cloudLow.x * mix(0.45, 1.0, cover);
       let rc = rb + atmo.cloudShell.z;
-      let sun = frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, rc, muS) * (atmoHorizonVisibility(rc, rb, muS) * saturate(muS) * (1.0 / (1.0 + atmo.cloudLight.y * tau) + 0.08));
+      let passes = 1.0 / (1.0 + atmo.cloudLight.y * tau) + CLOUD_FILL;
+      let sun = frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, rc, muS) * (atmoHorizonVisibility(rc, rb, muS) * saturate(muS) * passes);
       let sky = textureSampleLevel(irradianceLut, linearClamp, skyIrradianceUvFromRMuS(rc, muS, rb, frame.bodies[bi].prevCenter.w), layer + atmo.layers.z, 0.0).rgb;
-      let base = (sun + 0.5 * sky) / PI;
-      // (The air in front of the cloud: what the path to it has not let through is the clear sky's light.)
-      let front = exp(-atmoMedium(bi, 0.5 * (h0 + atmo.cloudShell.z)).ext * tc);
-      L = L * (vec3f(1.0) - share * front) + base * (share * front);
-      a *= 1.0 - share;
+      base = (sun + 0.5 * sky) * (atmoOtherVisibility(pos, sunDir, bi) / PI) * exp(-atmoMedium(bi, 0.5 * (h0 + atmo.cloudShell.z)).ext * tc);
     }
   }
+  let path = skyIntegrate(bi, layer, d, atmoRay(bi, d), i32(atmo.steps.z), passed, split);
+  let L = path.near + mix(path.far, base, share);
+  let a = dot(path.T, vec3f(1.0 / 3.0)) * (1.0 - share);
   // rgb = sky luminance (cd/m^2); a = mean transmittance of the path (to space, or to the reference sphere).
   textureStore(outTex, id.xy, vec4f(L, a));
 }
@@ -317,7 +370,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         if (s <= 0.0 || s >= rays[a].len) { continue; }
         let bi = u32(atmo.bodies[a]);
         let o = atmoSampleAt(transLut, msLut, bi, atmo.layers[a], d, rays[a], s, phases[a], mix(others[a].x, others[a].y, s / rays[a].len));
-        src += atmoCloudedSource(o.direct, o.multi, atmoCloudPassOnRay(bi, d, rays[a], s));
+        src += atmoCloudedSource(o.direct, o.multi, atmoCloudPassOnRay(bi, d, rays[a], s, dt));
         ext += o.ext;
       }
       L += T * src * atmoSegment(ext, dt);

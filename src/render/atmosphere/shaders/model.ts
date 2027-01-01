@@ -339,39 +339,4 @@ fn atmoCdfAt(cdf: ptr<function, AtmoCdf>, u: f32, k: i32) -> f32 {
 fn atmoInvCdf(cdf: ptr<function, AtmoCdf>, u: f32, k0: i32) -> f32 {
   return atmoCdfAt(cdf, u, atmoCdfInterval(cdf, u, k0));
 }
-
-struct AtmoPath {
-  L: vec3f,   // in-scattered luminance, cd / m^2
-  T: vec3f,   // transmittance
-}
-
-/// In-scatter and transmittance of body 'bi' along the whole path of 'ray' with n samples placed by the
-/// importance distribution, each at the middle of its stratum. No cloud shadow.
-fn atmoIntegrate(trans: texture_2d_array<f32>, ms: texture_2d_array<f32>, bi: u32, layer: i32, d: vec3f, ray: AtmoRay, n: i32) -> AtmoPath {
-  var path: AtmoPath;
-  path.L = vec3f(0.0);
-  path.T = vec3f(1.0);
-  if (ray.len <= 0.0) { return path; }
-  let cosSun = dot(d, frame.bodies[bi].sunDir.xyz);
-  let phase = vec2f(atmoPhaseR(cosSun), atmoPhaseM(cosSun, frame.bodies[bi].mie.w));
-  var cdf = atmoBuildCdf(bi, ray, 0.0, ray.len);
-  let othersA = atmoOtherVisibility(d * ray.t0, frame.bodies[bi].sunDir.xyz, bi);
-  let othersB = atmoOtherVisibility(d * (ray.t0 + ray.len), frame.bodies[bi].sunDir.xyz, bi);
-  var sPrev = 0.0;
-  var k = 0;   // knot interval in which the current stratum begins
-  for (var i = 0; i < n; i++) {
-    let sm = atmoInvCdf(&cdf, (f32(i) + 0.5) / f32(n), k);
-    var sNext = ray.len;
-    if (i < n - 1) {
-      k = atmoCdfInterval(&cdf, f32(i + 1) / f32(n), k);
-      sNext = atmoCdfAt(&cdf, f32(i + 1) / f32(n), k);
-    }
-    let o = atmoSampleAt(trans, ms, bi, layer, d, ray, sm, phase, mix(othersA, othersB, sm / ray.len));
-    let dt = sNext - sPrev;
-    path.L += path.T * (o.direct + o.multi) * atmoSegment(o.ext, dt);
-    path.T *= exp(-o.ext * dt);
-    sPrev = sNext;
-  }
-  return path;
-}
 `;
