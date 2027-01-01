@@ -151,7 +151,7 @@ describe('why the ship was lost', () => {
     const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
     await session.ready;
     const s = session.snapshot();
-    const watch = new FlightLossWatch(defs.bodies);
+    const watch = new FlightLossWatch(defs);
     watch.update(s);
     const falls = { ...s, simUt: s.simUt + 60, vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const })), readouts: { ...s.readouts, altitudeAsl: 9_000, altitudeRadar: 9_000, dynamicPressure: 15_000, angleOfAttack: 178 * DEG, gLoad: 7 } };
     watch.update(falls);
