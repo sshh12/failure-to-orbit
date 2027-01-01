@@ -10,13 +10,17 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { View } from '@/core/contracts/view';
 import { createFreeRig, createOrbitRig, padFrameFixed, sightOf, sightsIn, viewForward, type Aim, type Sight, type ViewManager } from '@/camera';
 import { padLocationOf } from '@/core/defs/sites';
-import { DEG } from '@/core/math/scalar';
-import { v3 } from '@/core/math/vec3';
+import { clamp, DEG } from '@/core/math/scalar';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import type { HandsFrame } from '@/input/hands';
 import type { WatchedFrom } from '@/shell';
 
 /** What is so near to the middle of the picture is meant. */
 const MEANT = 12 * DEG;
+/** What is not in the middle of the picture is only gone along with from so near, m: further off it is no company, and flies away with the camera. */
+const BESIDE = 20_000;
+/** A line of sight that goes this much of its radius below the surface of a body ends at it. */
+const DEPTH = 0.01;
 /** Something that was sent for is given up after this long, s. */
 const SOUGHT = 8;
 /** Where the lever stands at first, 0..1: at a few hundred metres a second. */
@@ -72,8 +76,18 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
     return { kind: 'place', body: site.bodyId, dir: u, height: typeof at.padElevation === 'number' ? at.padElevation : ground(), name };
   };
   const called = (x: Sight): string => x.name || 'this';
-  /** The thing in the middle of the picture, else the nearest; else the body below. */
-  const meant = (s: SimSnapshot, { positionRoot: eye, qViewToRoot }: CameraState): Sight | null => {
+  /** Whether a body stands between two places. */
+  const hidden = (s: SimSnapshot, a: Vec3, b: Vec3): boolean => {
+    const way = v3.sub(b, a);
+    const length2 = v3.dot(way, way);
+    return s.bodies.some(({ id, rRoot }) => {
+      const to = v3.sub(rRoot, a);
+      const t = length2 > 0 ? clamp(v3.dot(to, way) / length2, 0, 1) : 0;
+      return v3.dist(to, v3.scale(way, t)) < (1 - DEPTH) * (defs.bodies[id]?.radius ?? 0);
+    });
+  };
+  /** The thing in the middle of the picture, else the nearest that is no further off than `most`; else the body below. */
+  const meant = (s: SimSnapshot, { positionRoot: eye, qViewToRoot }: CameraState, most = Infinity): Sight | null => {
     const ahead = viewForward(qViewToRoot);
     const all = sightsIn(s).map((x) => {
       const way = v3.sub(x.centre, eye);
@@ -81,8 +95,8 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
       return { x, far, off: far <= x.radius ? 0 : v3.angle(way, ahead) - Math.asin(x.radius / far) };
     });
     const near = (a: (typeof all)[number], b: (typeof all)[number]): number => a.far - b.far;
-    const seen = all.filter(({ off }) => off < MEANT);
-    const through = seen.filter(({ off }) => off <= 0).sort(near)[0] ?? seen.sort((a, b) => a.off - b.off)[0] ?? all.sort(near)[0];
+    const seen = all.filter(({ x, off }) => off < MEANT && !hidden(s, eye, x.centre));
+    const through = seen.filter(({ off }) => off <= 0).sort(near)[0] ?? seen.sort((a, b) => a.off - b.off)[0] ?? all.filter(({ far }) => far <= most).sort(near)[0];
     return through?.x ?? sightOf(defs, s, { kind: 'body', body: s.frame.origin.bodyId });
   };
   const go = (aim: Aim, name: string, s: SimSnapshot, views: ViewManager, round: boolean): void => {
@@ -140,7 +154,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
           if (next) go(next.aim, next.name, s, views, false);
           else notify('There is nothing else near.', 'info');
         } else if (word === 'view.keep') {
-          const on = free.keeping || views.mode !== 'free' ? null : meant(s, picture);
+          const on = free.keeping || views.mode !== 'free' ? null : meant(s, picture, BESIDE);
           free.keep(on?.aim ?? null, s);
           notify(on ? `You go with ${called(on)} now.` : 'You go with what is near again.', 'info');
         } else if (word === 'view.back') {

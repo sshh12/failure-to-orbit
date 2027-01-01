@@ -48,6 +48,8 @@ interface Told {
   beyond?: boolean;
   /** There is nothing at all. */
   empty?: boolean;
+  /** There is nothing but the station. */
+  lone?: boolean;
 }
 
 /** The world at `t`. */
@@ -69,8 +71,8 @@ function world(t: number, o: Told = {}): SimSnapshot {
   const earth = base.bodies.find((b) => b.id === HOME)!;
   return {
     ...base, ut: base.ut + t, activeVesselId: null, followedVesselId: null, time: { ...base.time, clockId: 'live', rate: 1 },
-    vessels: o.empty ? [] : [vessel('rocket', pad, v3.cross(SPIN, pad.p), 40, { situation: 'prelaunch' }), ...(o.gone ? [] : [vessel('station', s, speed, 50, { situation: 'orbiting', w: spin })])],
-    standing: o.empty ? [] : [{ craft: 'garden', settlement: 'town', vehicleId: 'garden', body: HOME, poseRoot: { ...garden, p: v3.sub(garden.p, origin) }, radius: 14, parts: [], channels: {}, revision: 1, name: 'Garden' } satisfies StandingSnapshot],
+    vessels: o.empty ? [] : [...(o.lone ? [] : [vessel('rocket', pad, v3.cross(SPIN, pad.p), 40, { situation: 'prelaunch' })]), ...(o.gone ? [] : [vessel('station', s, speed, 50, { situation: 'orbiting', w: spin })])],
+    standing: o.empty || o.lone ? [] : [{ craft: 'garden', settlement: 'town', vehicleId: 'garden', body: HOME, poseRoot: { ...garden, p: v3.sub(garden.p, origin) }, radius: 14, parts: [], channels: {}, revision: 1, name: 'Garden' } satisfies StandingSnapshot],
     bodies: base.bodies.map((b) => (b.id === HOME ? { ...b, rRoot: v3.neg(origin), vRoot: v3.zero(), qFixedToRoot: turned, spinRoot: SPIN } : { ...b, rRoot: v3.sub(v3.sub(b.rRoot, earth.rRoot), origin) })),
     viewer: { mode: 'free', frame: { kind: 'body', body: HOME }, eye: pad, eyeRoot: { p: v3.sub(pad.p, origin), q: quat.identity() }, personId: null, station: null, offers: [], person: null, next: null },
   };
@@ -350,13 +352,17 @@ describe('the camera of whoever only looks on', () => {
     expect(was).toBeLessThan(150);
   });
 
-  it('kept with the world below it where nothing else is, it stays over its place while the world turns', () => {
+  it.each([
+    ['nothing else is', { empty: true }],
+    ['the only other thing flies far overhead', { lone: true }],
+    ['the only other thing is beyond the world', { lone: true, beyond: true }],
+  ])('kept with the world below it where %s, it stays over its place while the world turns', (_, told: Told) => {
     const eye = new Onlook(defs, hills());
-    let t = atPad(eye, { empty: true });
+    let t = atPad(eye, told);
     const at = (): Vec3 => seenBy({ p: v3.zero(), q: world(t).bodies.find((b) => b.id === HOME)!.qFixedToRoot }, eye.camera!.positionRoot);
     const stood = at();
-    eye.looking.hands({ view: {}, page: ['view.keep'] }, eye.camera, world(t, { empty: true }), eye.views);
-    t = film(eye, t, 5, () => undefined, { empty: true });
+    eye.looking.hands({ view: {}, page: ['view.keep'] }, eye.camera, world(t, told), eye.views);
+    t = film(eye, t, 5, () => undefined, told);
     expect(eye.notes).toEqual(['You go with Earth now.']);
     expect(v3.dist(at(), stood)).toBeLessThan(0.01);
   });
