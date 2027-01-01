@@ -57,10 +57,7 @@ export class Seat implements Seated {
 
   get station(): StationRuntime | null {
     const vessel = this.#island.rec(this.vesselId)?.vessel;
-    return vessel === undefined ? this.#last : this.stationIn(vessel);
-  }
-  /** The same for who has its vessel at hand already. */
-  stationIn(vessel: Vessel): StationRuntime | null {
+    if (vessel === undefined) return this.#last;
     const part = this.partIn(vessel);
     return (this.#last = part === null || this.item === null ? null : stationOn(part, this.item));
   }
@@ -286,7 +283,7 @@ function controlPointIn(island: IslandImpl, rec: Rec, seat: Seat): string | null
 /** What a member is steered with: what the station at its helm answers, or everything at rest. */
 export function controlsOf(island: IslandImpl, rec: Rec): ControlInputs {
   const seat = seatFor(island, rec);
-  const station = seat?.stationIn(rec.vessel) ?? null;
+  const station = seat?.station ?? null;
   const profile = seat?.flownAt(station) ?? null;
   return profile === null ? NEUTRAL_CONTROLS : leversOf(profile.def, station!.applied);
 }
@@ -538,7 +535,7 @@ export function sasHoldDirection(island: IslandImpl, rec: Rec, seat: Seat, ut: n
 
 export function updateSasHold(island: IslandImpl, rec: Rec, seat: Seat): void {
   const v = rec.vessel;
-  if (!v.sas.enabled || (v.sas.mode === 'stability' && seat.steeredAt(seat.stationIn(v)) === null)) {
+  if (!v.sas.enabled || (v.sas.mode === 'stability' && seat.steered === null)) {
     if (v.sas.holdDir !== null) setSasHoldDirection(v, null);
     return;
   }
